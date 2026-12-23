@@ -100,7 +100,15 @@ export function landPagesText(body: unknown, write: PagesLanding): unknown {
   if (write.mode === "quote" && !write.source.title.trim()) throw pagesErrors.invalid("Missing quote source title", { key: "pages.error.quote-source" });
   const tr = EditorState.create({ doc }).tr;
   try {
-    if (write.mode === "link") tr.replaceRange(from, to, new Slice(Fragment.from(pagesSchema.nodes.paragraph.create(null, pagesSchema.text(write.text, [pagesSchema.marks.link.create({ href: write.href })]))), 1, 1));
+    if (write.mode === "link") {
+      const { link } = pagesSchema.marks, line = pagesSchema.nodes.paragraph.create(null, pagesSchema.text(write.text, [link.create({ href: write.href })])), at = doc.resolve(from);
+      // Code keeps no links. There it stands in a line of its own after the code, which stays as it was: its name alone would pass for words.
+      if (at.parent.isTextblock && !at.parent.type.allowsMarkType(link)) {
+        let depth = at.depth;
+        while (depth > 1 && !at.node(depth - 1).canReplaceWith(at.indexAfter(depth - 1), at.indexAfter(depth - 1), line.type)) depth -= 1;
+        tr.insert(at.after(depth), line);
+      } else tr.replaceRange(from, to, new Slice(Fragment.from(line), 1, 1));
+    }
     else if (write.mode === "quote") tr.replaceRangeWith(from, to, pagesSchema.nodes.blockquote.create(null, [...paragraphs(write.text), sourceLine(write.source)]));
     // Open on both sides, as a paste is: one line joins the paragraph at the cursor, more lines split it.
     else tr.replaceRange(from, to, new Slice(Fragment.from(paragraphs(write.text)), 1, 1));

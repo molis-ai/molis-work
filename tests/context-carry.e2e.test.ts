@@ -11,6 +11,20 @@ test("a passage dragged out of one plugin's page goes into the message box unsen
   const { left, right, pages, title, evaluate, waitFor, frameAt, mouse, carry, chip, undo, box, press, take } = b;
   assert.equal(await evaluate("[...document.scripts].some(script => script.src.includes('molis-work-carry'))"), false, "nothing is fetched before the first drag");
 
+  // S-30: what a page's own scripts make up is no drag, however it is put together. Only the pointer of the person is.
+  await take(title);
+  await mouse("mouseReleased", 5, 5);
+  const [away, made] = [await frameAt(goals), await left.evaluate<{ x: number; y: number }>("(() => { const box = getSelection().getRangeAt(0).getBoundingClientRect(); return { x: box.left + 20, y: box.top + box.height / 2 }; })()")];
+  await left.evaluate(`(() => {
+    const on = document.querySelector('[data-assistant-context] h1'), kind = { bubbles: true, cancelable: true, isPrimary: true, pointerId: 1, pointerType: 'mouse' };
+    const point = (type, target, x, y, buttons) => target.dispatchEvent(new PointerEvent(type, { ...kind, button: 0, buttons, clientX: x, clientY: y }));
+    point('pointerdown', on, ${made.x}, ${made.y}, 1);
+    on.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: new DataTransfer(), clientX: ${made.x}, clientY: ${made.y} }));
+    for (const type of ['pointermove', 'pointerup']) point(type, window, ${box.x} - ${away.left}, ${box.y} - ${away.top}, type === 'pointerup' ? 0 : 1);
+  })()`);
+  await new Promise(resolve => setTimeout(resolve, 300));
+  assert.equal(await evaluate(`${taken} === 0 && ${clean} && ![...document.scripts].some(script => script.src.includes('molis-work-carry'))`), true);
+
   // Escape: whatever was lit goes out, and letting go afterwards puts nothing anywhere. The words are in hand as before, with their bar.
   await carry(await take(title), box);
   await chip("放进输入框，先不发出");
@@ -44,6 +58,26 @@ test("a passage dragged out of one plugin's page goes into the message box unsen
   assert.equal(await right.evaluate("document.querySelectorAll('.ProseMirror p')[1].textContent"), "雨天改走西门。", "nothing is written before it is confirmed");
   await right.evaluate(`${confirm}.click()`);
   await right.waitFor(`document.querySelectorAll('.ProseMirror p')[1].textContent === ${JSON.stringify(part + "雨天改走西门。")}`);
+
+  // Let go while still moving, past the point that was last answered: it goes where it was let go.
+  const [passed, last] = await right.evaluate<{ x: number; y: number }[]>("[1, 4].map(at => { const text = document.createTreeWalker(document.querySelectorAll('.ProseMirror p')[0], NodeFilter.SHOW_TEXT).nextNode(), range = document.createRange(); range.setStart(text, at); range.setEnd(text, at + 1); const box = range.getBoundingClientRect(); return { x: box.left + 1, y: box.top + box.height / 2 }; })");
+  await carry(await take(part), { x: frame.left + passed!.x, y: frame.top + passed!.y });
+  await chip("放在这里");
+  await mouse("mouseReleased", frame.left + last!.x, frame.top + last!.y);
+  await waitFor("document.querySelectorAll('.mw-carry-ways button').length === 2");
+  await evaluate("document.querySelector('.mw-carry-ways button').click()");
+  await right.waitFor(confirm);
+  await right.evaluate(`${confirm}.click()`);
+  await right.waitFor(`document.querySelectorAll('.ProseMirror p')[0].textContent === ${JSON.stringify("东门开放" + part + "。")}`);
+
+  // Its page is put away while something is dragged from it: nothing of the drag stays over the workbench.
+  await carry(await take(title), box);
+  await chip("放进输入框，先不发出");
+  await evaluate("document.querySelector('iframe[data-plugin-frame=\"" + goals + "\"]').closest('[data-work-surface]').hidden = true");
+  await waitFor(clean);
+  await mouse("mouseReleased", box.x, box.y);
+  await new Promise(resolve => setTimeout(resolve, 300));
+  assert.equal(await evaluate(`${taken} === 0 && ${clean}`), true);
 });
 
 test("words of the document being edited go into the message box as a copy, and inside the document they are moved by its editor", { timeout: 180_000 }, async t => {

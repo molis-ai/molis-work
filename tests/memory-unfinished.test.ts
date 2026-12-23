@@ -133,6 +133,71 @@ test("an edit Prologue took just before the stop gets its line at the next start
   assert.deepEqual(await shown(service), lines);
 });
 
+test("a save sent again never decides anew: what it would meet may have changed since", async t => {
+  const f = await fixture(t), save = { scope: "project", kind: "convention" } as const;
+  // It named the memory it replaces and stopped before reading it; the person has edited that memory since.
+  const named = (await f.write(TEXT, "seed")).memory!, replacing = { ...save, text: "Deploys never wait", replaces: named.memory_id };
+  await assert.rejects(f.stopping(() => ({ screen: stop })).write(person("replace"), replacing), /stopped/);
+  await f.service().change(person("later"), { action: "update", memory_id: named.memory_id, text: "Deploys wait for both tests" });
+  await assert.rejects(f.service().write(person("replace"), replacing), { code: "memory.conflict" });
+  // It met a duplicate and stopped before saying so; the person has forgotten that memory since.
+  const repeated = { ...save, text: "Releases need two reviews" }, met = (await f.service().write(person("seed-2"), repeated)).memory!;
+  let effects = 0;
+  const meeting = new MemoryService({ ledger: f.ledger(), backend: f.raw(), beforeEffect: () => { if (++effects === 2) throw new Error("stopped"); } });
+  await assert.rejects(meeting.write(person("repeat"), repeated), /stopped/);
+  await f.service().change(person("forget"), { action: "remove", memory_id: met.memory_id });
+  await assert.rejects(f.service().write(person("repeat"), repeated), { code: "memory.conflict" });
+  // Refused while saving was off; it stays refused once saving is on again.
+  const assistant: MemoryCaller = { ...person("off"), consumer: "assistant", person: false, current_scene: "assistant" }, off = { ...save, text: "Never on Friday", said: "Never on Friday" };
+  f.service().savePrefs(person(), "project", { form: false });
+  assert.equal((await f.service().write(assistant, off, { originals: [off.said] })).outcome, "refused");
+  f.service().savePrefs(person(), "project", { form: true });
+  await assert.rejects(f.service().write(assistant, off, { originals: [off.said] }), { code: "memory.conflict" });
+  assert.deepEqual(await f.left(), ["Deploys wait for both tests"]);
+});
+
+test("one save delivered twice at once is saved once, and asking again still gets its answer", async t => {
+  const f = await fixture(t), request = { scope: "project", text: TEXT, kind: "convention", said: TEXT } as const;
+  let at = Date.parse("2026-12-20T00:00:00Z");
+  const deliver = () => new MemoryService({ ledger: f.ledger(), backend: f.raw(), now: () => new Date(at += 1000) }).write(person("save"), request);
+  const [first, second] = await Promise.allSettled([deliver(), deliver()]), saved = (first as PromiseFulfilledResult<Awaited<ReturnType<typeof deliver>>>).value.memory!;
+  assert.deepEqual([first!.status, second!.status], ["fulfilled", "rejected"], "the second cannot tell yet what became of the first");
+  for (const answer of [await deliver(), await deliver()]) assert.deepEqual([answer.outcome, answer.memory!.memory_id], ["written", saved.memory_id]);
+  assert.deepEqual(await f.left(), [TEXT]);
+});
+
+test("a missed version is credited to the request Prologue took it from, once that request can no longer say so itself", async t => {
+  const f = await fixture(t), seed = async (text: string) => (await f.write(text, `seed-${text}`)).memory!, a = await seed("Alpha"), b = await seed("Beta");
+  const by = async (service: MemoryService, id: string) => (await service.history(person(), id)).revisions.map(revision => [revision.version, revision.change, revision.by]);
+  const cancelled = async (work: () => Promise<unknown>) => {
+    const line = t.mock.method(f.ledger(), "addRevision", () => { throw new Error("stopped before the line was written"); });
+    await assert.rejects(work(), /stopped before the line/); line.mock.restore();
+  };
+  // The Assistant's edit never reached Prologue; the person's own did.
+  const assistant: MemoryCaller = { ...person("assistant-edit"), consumer: "assistant", person: false, current_scene: "assistant" };
+  await assert.rejects(f.stopping(() => ({ update: stop })).change({ ...assistant, person: true }, { action: "restore", memory_id: a.memory_id, version: 9 }), { code: "memory.not_found" });
+  await cancelled(() => f.service().change(person("edit"), { action: "update", memory_id: a.memory_id, text: "Alpha two" }));
+  await cancelled(() => f.service().write(person("replace"), { scope: "project", text: "Beta two", kind: "convention", replaces: b.memory_id }));
+  const now = Date.now(), upkeep = (after: number) => new MemoryService({ ledger: f.ledger(), backend: f.raw(), startedAt: new Date(now - 3_600_000).toISOString(), now: () => new Date(now + after) })
+    .upkeep(person(), { projects: ["project-a"] });
+  // Moments later the request may still be about to write its line.
+  await upkeep(1000);
+  assert.equal(f.ledger().revisions(a.memory_id).length, 1);
+  // The next day it is not, whether or not the process has ended since.
+  await upkeep(86_400_000);
+  assert.deepEqual(await by(f.service(), a.memory_id), [[1, "created", "person"], [2, "edited", "person"]]);
+  assert.deepEqual(await by(f.service(), b.memory_id), [[1, "created", "person"], [2, "replaced", "person"]]);
+  assert.deepEqual((await f.service().changes(person(), { scope: "project" })).filter(change => change.memory_id === a.memory_id).map(change => [change.kind, change.by]), [["edited", "person"], ["kept", "person"]]);
+  // A save does not say which memory it made until it is sent again.
+  await cancelled(() => f.write("Delta", "save"));
+  const service = await f.reopen(), made = (await service.list(person(), { scope: "project" })).items.find(item => item.text === "Delta")!;
+  await service.resumeUnfinished(person(), ["project-a"]);
+  await service.upkeep(person(), { projects: ["project-a"] });
+  assert.deepEqual(await by(service, made.memory_id), [[1, "created", "unknown"]]);
+  await f.write("Delta", "save");
+  assert.deepEqual(await by(service, made.memory_id), [[1, "created", "person"]]);
+});
+
 test("a finished request keeps no row of its own; one that recorded no change is cleared a month later", async t => {
   const f = await fixture(t), rows = () => f.ledger().tasks("operation", LOCAL_PERSON_ACTOR_ID).map(row => row.id);
   const memory = (await f.write(TEXT, "write")).memory!;

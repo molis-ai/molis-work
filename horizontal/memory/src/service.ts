@@ -108,7 +108,7 @@ export class MemoryService {
       backend: ports.backend, ledger: ports.ledger, operations: this.operations, promotions: this.promotions,
       beforeEffect: ports.beforeEffect, assertCurrent: ports.assertCurrent,
       scopes: this.scopeCommands, preferences: this.preferences, candidates: this.candidateFacts,
-      timeZone: ports.timeZone, now, newId, recordChange,
+      timeZone: ports.timeZone, startedAt: ports.startedAt, now, newId, recordChange,
       disableMemory: (caller, memoryId) => this.writes.change(caller, { memory_id: memoryId, action: "disable" }),
     });
     this.sessionClear = createMemorySessionClear({

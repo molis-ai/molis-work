@@ -345,8 +345,9 @@ export function openMemoryLedger(options: { homeDirectory: string; storageOwner?
       retention.assertNotForgotten(memoryId);
       // Historical text and snapshots stay in Prologue's single encrypted record; the ledger keeps only change attribution.
       const stored: MemoryRevision = { version: revision.version, change: revision.change, by: revision.by, at: revision.at };
-      // The first attribution of a version stands: a retry never rewrites who made it.
-      db.prepare("INSERT OR IGNORE INTO memory_log(entry,id,memory_id,version,at,body) VALUES ('version',?,?,?,?,?)")
+      // The first attribution of a version stands: a retry never rewrites who made it, and only says so where nobody knew.
+      db.prepare(`INSERT INTO memory_log(entry,id,memory_id,version,at,body) VALUES ('version',?,?,?,?,?)
+        ON CONFLICT(entry,id) DO UPDATE SET at=excluded.at, body=excluded.body WHERE json_extract(memory_log.body, '$.by')='unknown'`)
         .run(versionId(memoryId, stored.version), memoryId, stored.version, stored.at, JSON.stringify(stored));
     }),
     candidates: actorId => db.prepare("SELECT body FROM memory_tasks WHERE kind='suggestion' AND actor_id=? ORDER BY rowid").all(actorId)

@@ -85,7 +85,7 @@ export interface MemoryOperations {
   caller(caller: MemoryCaller): MemoryCaller;
   child(caller: MemoryCaller, step: string): MemoryCaller;
   find(caller: Pick<MemoryCaller, "actor_id" | "operation_id">, key: string): OperationMark | undefined;
-  /** Writes down what was begun: before Prologue is asked to change anything, and before a decision to forget. */
+  /** Writes down what was begun: a decision a retry must not take anew, and always before Prologue is asked to change anything. */
   flush(): void;
   /** The steps of an operation that is about to have its line in the log, which keeps them from now on. */
   take(caller: MemoryCaller): Record<string, OperationMark> | undefined;
@@ -119,7 +119,8 @@ function assertSameStep(existing: OperationMark, identity: OperationIdentity): v
 /**
  * Prologue answers a repeated operation only when it is asked exactly what it was asked before, so what each step asks is
  * fixed here: one row for an operation, never a proposed body. A step is written down just before Prologue is first asked to
- * change something (`flush`), all of an operation's steps together; an attempt that never got there leaves nothing. Once the
+ * change something, all of an operation's steps together; what a request decides before that (which version it is about, which
+ * duplicate it met) is written down as it decides (`flush`). Once the
  * operation has a line in the log its steps move there (`take`), and one that records no change is cleared by upkeep later.
  */
 export function createMemoryOperations(ledger: MemoryLedgerPort, newId: () => string, now: () => Date): MemoryOperations {
@@ -151,6 +152,7 @@ export function createMemoryOperations(ledger: MemoryLedgerPort, newId: () => st
             assertSameStep(existing, mark);
             if (existing.expected_version !== mark.expected_version) throw memoryErrors.conflict("Retry does not match the confirmed memory version", { key: "workbench.memory.error.retry-version" });
           } catch (error) { begun.delete(at); throw error; }
+          if (mark.phase === "pending") one.steps[key] = existing;
         }
         saveTask(ledger, "operation", one.actor, one.id, { by: row?.by ?? one.by, steps: { ...row?.steps, ...one.steps } }, Object.values({ ...row?.steps, ...one.steps })[0]!.at);
       }

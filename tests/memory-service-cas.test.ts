@@ -1008,7 +1008,7 @@ test("matching adoption metadata at version plus one is not an original SDK rece
   } finally { await env.close(); }
 });
 
-test("ordinary saving that left nothing behind is simply done when it is asked again", async t => {
+test("ordinary saving without a durable branch stays unknown after restart", async t => {
   const setup = await fixture(t); let env = await setup.open();
   try {
     const input = { scope: "personal" as const, text: "Prefer short release notes", kind: "preference" as const }, who = caller("ordinary-undecided");
@@ -1021,8 +1021,7 @@ test("ordinary saving that left nothing behind is simply done when it is asked a
     await assert.rejects(env.service.write(who, input), /duplicate decision interrupted/); fail.mock.restore();
     const before = await env.raw.list("personal", "memory-owner");
     await env.close(); env = await setup.open();
-    assert.deepEqual(operationSteps(env.ledger, who.actor_id, who.operation_id!), {});
-    assert.equal((await env.service.write(who, input)).outcome, "duplicate");
+    await assert.rejects(env.service.write(who, input), { code: "memory.conflict" });
     assert.deepEqual(await env.raw.list("personal", "memory-owner"), before);
     assert.equal(operationStep(env.ledger, who.actor_id, "ordinary-undecided:append"), null);
   } finally { await env.close(); }
@@ -1177,7 +1176,7 @@ for (const interruptLater of [false, true]) test(`import retains a skipped targe
   } finally { await env.close(); }
 });
 
-test("an import whose duplicate decision was not written down decides again, and adds no copy", async t => {
+test("an import interrupted before a reliable duplicate decision stays unknown rather than guessing a new branch", async t => {
   const setup = await fixture(t); let env = await setup.open();
   try {
     await env.service.write(caller("undecided-seed"), { scope: "personal", text: "Prefer short release summaries", kind: "preference" });
@@ -1190,7 +1189,10 @@ test("an import whose duplicate decision was not written down decides again, and
     await assert.rejects(env.service.importScope(who, "personal", pack), { code: "memory.conflict" }); fail.mock.restore();
     const before = await env.raw.list("personal", "memory-owner");
     await env.close(); env = await setup.open();
-    assert.deepEqual(await env.service.importScope(who, "personal", pack), { written: 0, skipped: 1, refused: 0 });
+    await assert.rejects(env.service.importScope(who, "personal", pack), error => {
+      const failure = error as { code?: string; details?: Record<string, unknown> };
+      assert.equal(failure.code, "memory.conflict"); assert.equal(failure.details?.failed_outcome, "unknown"); return true;
+    });
     assert.deepEqual(await env.raw.list("personal", "memory-owner"), before);
     assert.equal(operationStep(env.ledger, who.actor_id, "undecided-import:import:0:append"), null);
   } finally { await env.close(); }

@@ -1,3 +1,4 @@
+import { NO_JUDGE } from "./fixtures/judgment-provider.js";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -112,7 +113,7 @@ const owners: Record<string, (t: TestContext, spaceId?: string) => Promise<Owner
   },
   "a judgment rule"(t, spaceId = SPACE) {
     const home = mkdtempSync(join(tmpdir(), "config-conflict-rule-"));
-    const functions = createFunctionsService({ home, credential: () => null });
+    const functions = createFunctionsService({ home, provider: NO_JUDGE });
     const db = openHomeBlockDatabase(home, FUNCTIONS_HOME_TABLES);
     t.after(() => { db.close(); functions.close(); rmSync(home, { recursive: true, force: true }); });
     const rule = functions.createChoice({ name: "Rule", function_key: "personal_rule" });

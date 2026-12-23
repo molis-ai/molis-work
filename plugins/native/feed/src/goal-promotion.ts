@@ -58,7 +58,7 @@ export interface FeedGoalPromotionPorts {
   transaction<T>(operation: () => T): T | Promise<T>;
   /** Awaited before Feed writes: the call may have been withdrawn while Goals was working. */
   beforeEffect(): Promise<void>;
-  /** Whether the person asked (not an assistant, Agent, workflow, MCP client, scene or Feed's own timer): what the input receipt's reason may
+  /** Whether the person asked (not an assistant, Agent, workflow, MCP client, judgment or Feed's own timer): what the input receipt's reason may
    * say the user did and whether the Goal names Feed as its channel. Goals decides the receipt's state itself, from the trusted caller. */
   by_person: boolean;
 }

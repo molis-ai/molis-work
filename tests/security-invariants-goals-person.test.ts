@@ -181,7 +181,7 @@ test("P0-03: Goals refuses delegated and scene-bound human callers even when aud
 
     const imposters: Array<[string, ActionCallContext, ActionCallContext]> = [
       ["delegated", { ...basePerson, delegated_by: THIRD_PARTY, delegated_audience: "user" }, { ...managementPerson, delegated_by: THIRD_PARTY, delegated_audience: "user" }],
-      ["scene_bound", { ...basePerson, scene_binding: { scene_id: "scene-1", binding_id: "bind-1" } }, { ...managementPerson, scene_binding: { scene_id: "scene-1", binding_id: "bind-1" } }],
+      ["scene_bound", { ...basePerson, judgment_use: { use_id: "scene-1" } }, { ...managementPerson, judgment_use: { use_id: "scene-1" } }],
     ];
     for (const [label, caller, mgmtCaller] of imposters) {
       assert.ok(

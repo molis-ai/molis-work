@@ -1,7 +1,7 @@
 import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import {
   ACTION_USAGES_OUTPUT_TYPE, actionFieldLabel, DUE_REMINDERS_INPUT_TYPE, FRAGMENT_OFFERS_OUTPUT_TYPE,
-  isArtifactCompareAction, isArtifactLinkSubjectsAction, isArtifactPreviewAction, isArtifactReferrersAction, isIrreversible, isSceneConfigurationAction, isSubjectReader, SUBJECT_OFFERS_OUTPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE,
+  isArtifactCompareAction, isArtifactLinkSubjectsAction, isArtifactPreviewAction, isArtifactReferrersAction, isIrreversible, isSubjectReader, JUDGMENT_SLOTS_OUTPUT_TYPE, SUBJECT_OFFERS_OUTPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE,
   type ActionSchema, type ActionView, type EffectClass, type ExactActionReference,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { assistantHandedActions } from "@molis-ai/molis-work-contracts/services/assistant-handed";
@@ -115,9 +115,9 @@ export function isAbility(view: ActionView): boolean {
 }
 
 /** What answers the platform rather than a person: it reads an object for a page, offers what to do with a selection, or feeds a list of the platform's own. */
-const PLATFORM_ANSWERS: readonly unknown[] = [FRAGMENT_OFFERS_OUTPUT_TYPE, SUBJECT_OFFERS_OUTPUT_TYPE, ACTION_USAGES_OUTPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, PRESENTATION_OVERVIEW_OUTPUT_TYPE];
-const answersPlatform = ({ capability_id, action }: ActionView): boolean => PLATFORM_ANSWERS.includes(action.output_type) || action.input_type === DUE_REMINDERS_INPUT_TYPE || isSubjectReader(action)
-  || isArtifactPreviewAction(action) || isArtifactCompareAction(action) || isArtifactReferrersAction(action) || isArtifactLinkSubjectsAction(action) || isSceneConfigurationAction({ capability_id });
+const PLATFORM_ANSWERS: readonly unknown[] = [FRAGMENT_OFFERS_OUTPUT_TYPE, SUBJECT_OFFERS_OUTPUT_TYPE, ACTION_USAGES_OUTPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, PRESENTATION_OVERVIEW_OUTPUT_TYPE, JUDGMENT_SLOTS_OUTPUT_TYPE];
+const answersPlatform = ({ action }: ActionView): boolean => PLATFORM_ANSWERS.includes(action.output_type) || action.input_type === DUE_REMINDERS_INPUT_TYPE || isSubjectReader(action)
+  || isArtifactPreviewAction(action) || isArtifactCompareAction(action) || isArtifactReferrersAction(action) || isArtifactLinkSubjectsAction(action);
 
 /**
  * The abilities worth showing to someone choosing a step. Every ability can be a step; left out here, by what they declare, are those that answer the

@@ -1,3 +1,4 @@
+import { createProjectJudgments } from "./judgment-uses.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { realpathSync } from "node:fs";
 import { ActionError, asActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -520,7 +521,7 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
 /** A host opened without the project's action directory (a standalone test) gets one of its own. */
 function standaloneActions(projectId: string): NonNullable<InstalledPluginHostOptions["actions"]> {
   const service = new ActionService();
-  return { registry: service, client: service, scenes: service, project_id: projectId };
+  return { registry: service, client: service, judgments: createProjectJudgments({ actions: service }), project_id: projectId };
 }
 
 async function openInstalledRegistry(options: InstalledPluginHostOptions, actions: PluginPlatformOptions["actions"], storage: PartitionPrivateStorage): Promise<{ platform: PluginPlatform; actions: PluginPlatformOptions["actions"] }> {

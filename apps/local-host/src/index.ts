@@ -147,7 +147,7 @@ export { bindProjectArtifacts, projectArtifactDeclaration } from "./version-bodi
 export { readArtifactDisplayFor } from "./artifact-type-registry.js";
 export { heldInstalls, pluginHeldElsewhereExcluding, readHolders, type HeldInstall, type InstallHolders, type InstallRef, type InstallScope } from "./plugin-callers.js";
 export { liveHostJudgmentRuleAuthoringCatalog } from "./recommendation-catalog.js";
-export { seedSceneRules, withFunctionsService } from "./judgment-rules-host.js";
+export { seedUseRules, withFunctionsService } from "./judgment-rules-host.js";
 
 
 

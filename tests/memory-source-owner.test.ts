@@ -11,7 +11,7 @@ import {
 } from "@molis-ai/molis-work-app-local-host";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MemoryService, type MemoryCaller, initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
+import { MemoryService, type MemoryCaller, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { acquireStorageOwner, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentMemoryCaller, AgentMemoryMeta, AgentMemorySourceRef, AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -67,7 +67,6 @@ async function sourceHome(t: test.TestContext, response: (turn: number) => Respo
   const home = await mkdtemp(join(tmpdir(), "memory-source-owner-"));
   const model = await localModel(t, response);
   const storageOwner = acquireStorageOwner(join(home, "agent-runtime"));
-  initializeMemoryForgetting({ homeDirectory: home, storageOwner, assertCurrent() {} });
   await writeFile(join(home, "read.txt"), "read-only fixture");
   let ledger = openMemoryLedger({ homeDirectory: home, storageOwner });
   let service: MemoryService, adapter!: Awaited<ReturnType<typeof createPrologueNodeAdapter>>, alive = true, contextTokens: number | undefined;

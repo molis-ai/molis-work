@@ -25,7 +25,6 @@ export interface MemoryForgettingDecision extends MemoryForgettingSelection {
 }
 
 export interface MemoryForgettingFacts {
-  readonly format_version: 1;
   readonly decisions: readonly MemoryForgettingDecision[];
 }
 
@@ -63,9 +62,6 @@ export const memoryLearningActions = {
 };
 
 // ── memory-preferences.ts ──
-
-/** Marker namespace for a single preference profile, including its revision and durable request receipts. */
-export const memoryPreferenceMarkerPrefix = (profile: string): string => "settings/" + JSON.stringify(profile) + "/";
 
 /** Switches of one scope: the person's (personal memories), or one project's. */
 export interface MemoryPrefs {

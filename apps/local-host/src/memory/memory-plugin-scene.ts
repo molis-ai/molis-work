@@ -10,11 +10,11 @@ import { personalInputText } from "@molis-ai/molis-work-contracts/services/agent
 import { MEMORY_READ_PERMISSION, type MemoryItem, type MemoryPluginScene } from "@molis-ai/molis-work-contracts/services/memory";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {
-  defaultPrefs, hasMemoryLedger, initializeMemoryForgetting, inspectMemoryForgetting, isCompletePrefs,
+  defaultPrefs, hasMemoryLedger, isCompletePrefs,
   memoryErrors, openMemoryLedger, savePreferenceLayer,
 } from "@molis-ai/molis-work-service-memory";
 import {
-  acquireStorageOwner, hasOnlyStorageOwnerFiles, hasStorageBusinessFiles, onHeldHomeSqliteReleased,
+  acquireStorageOwner, assertStorageOwner, hasOnlyStorageOwnerFiles, hasStorageBusinessFiles, HOME_BLOCKS, HOME_SECURITY_DIRNAME, onHeldHomeSqliteReleased,
   readStorageSpace, resolveHomeDirectory, scopedMolisWorkHome, type StorageOwner,
 } from "@molis-ai/molis-work-storage";
 import { agentRuntimeDirectory } from "../agent-runtime-paths.js";
@@ -75,14 +75,31 @@ export function freshMemoryHome(home: string, owner: StorageOwner | undefined): 
   return owner !== undefined && entries.length === 1 && entries[0] === basename(runtime) && hasOnlyStorageOwnerFiles(runtime, owner);
 }
 
+/**
+ * Rechecked under the storage owner, because a Home taken for new starts with no decision to forget and nothing rejected.
+ * Only the installer can attest to its program directories; a storage block, a vault, a file or a link is never admitted.
+ */
+function assertFreshHome(home: string, owner: StorageOwner, ownsInstallDirectories?: (entries: readonly Dirent[]) => boolean): void {
+  const runtime = agentRuntimeDirectory(home);
+  assertStorageOwner(runtime, owner);
+  const entries = readdirSync(home, { withFileTypes: true }).filter(entry => entry.name !== basename(runtime)
+    && (entry.name !== "storage-space.json" || ownsInstallDirectories !== undefined || readStorageSpace(home) === null));
+  if (!hasOnlyStorageOwnerFiles(runtime, owner)
+    || entries.some(entry => !entry.isDirectory() || entry.name === HOME_SECURITY_DIRNAME || HOME_BLOCKS.some(block => block === entry.name))
+    || entries.length && !ownsInstallDirectories?.(entries))
+    throw memoryErrors.unavailable("Nonempty Home lacks a memory ledger", { key: "common.error.unavailable" });
+}
+
 function preparePreferences(home: string, newHome: boolean, owner?: StorageOwner, ownsInstallDirectories?: (entries: readonly Dirent[]) => boolean): boolean {
-  if (newHome) {
-    const held = owner ?? acquireStorageOwner(agentRuntimeDirectory(home));
-    try { initializeMemoryForgetting({ homeDirectory: home, storageOwner: held, assertCurrent() {} }, ownsInstallDirectories); }
-    finally { if (!owner) held.release(); }
-  } else {
-    inspectMemoryForgetting(home);
-  }
+  if (!newHome) return openPreferences(home, false);
+  const held = owner ?? acquireStorageOwner(agentRuntimeDirectory(home));
+  try {
+    assertFreshHome(home, held, ownsInstallDirectories);
+    return openPreferences(home, true);
+  } finally { if (!owner) held.release(); }
+}
+
+function openPreferences(home: string, newHome: boolean): boolean {
   const ledger = openMemoryLedger({ homeDirectory: home });
   let initialized = false;
   try {
@@ -123,7 +140,7 @@ export function prepareMemoryHome(home: string, owner?: StorageOwner): boolean {
 export function prepareMemoryForInstall(home: string, ownsInstallDirectories: (entries: readonly Dirent[]) => boolean): boolean {
   // Acquiring and releasing storage ownership leaves its lock behind, even when
   // the locked recheck rejected an interrupted first install. Only storage can
-  // classify those files. initializeMemoryForgetting repeats the check under lock.
+  // classify those files. assertFreshHome repeats the check under lock.
   const runtime = agentRuntimeDirectory(home);
   const entries = readdirSync(home, { withFileTypes: true });
   const remaining = entries.filter(entry => entry.name !== basename(runtime) || !entry.isDirectory());

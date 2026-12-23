@@ -9,7 +9,7 @@ import {
   type PluginRouteBinding, type PluginStartContext,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { RUN_MATERIAL_BYTES, type BoundedInferenceReceipt } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { CONVERSATION_ATTACHMENT_IMAGE_TYPES, MATERIAL_FILE_MAX_BYTES, materialFormatOf, type MaterialExtraction } from "@molis-ai/molis-work-contracts/services/materials";
+import { MATERIAL_FILE_MAX_BYTES, materialFormatOf, type MaterialExtraction } from "@molis-ai/molis-work-contracts/services/materials";
 import { bindPluginActionRoute, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { say, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
@@ -20,6 +20,7 @@ import type { ShelfAiPorts, ShelfAiStatus, ShelfDeviceSettings, ShelfExecutionCo
 import { isShelfFailure, openShelfService, SHELF_BUTTONS, shelfErrors, shelfFileTooLarge, type ShelfFailure, type ShelfService } from "../index.js";
 import { assertEnoughUsed, noText, partialReason, unusableReason, type StoredMaterialUse } from "../material-use.js";
 import { promptBodies } from "../native-markdown.js";
+import { pictureForModel } from "../readable.js";
 import { tellRunProgress } from "../run-progress.js";
 import { createShelfActionHandlers, createShelfProjectActionHandlers, SHELF_PROJECT_ACTIONS, type ShelfActionPorts } from "./actions.js";
 import { bindShelfPreferences } from "./device-preferences.js";
@@ -31,7 +32,6 @@ import { shelfSettingsUiContribution } from "./settings-ui.js";
 import { shelfManifest } from "./surface.js";
 import { shelfUiContribution } from "./ui.js";
 
-const originalImageTypes: readonly string[] = CONVERSATION_ATTACHMENT_IMAGE_TYPES;
 const MAX_IMAGES = 50;
 /** Past this many, a folder's files left out for one reason are told as a count: each has its own line on the item (`material_use`). */
 const NAMED_LEFT_OUT = 5;
@@ -82,7 +82,7 @@ async function prepareSources(
     if (totalBytes > RUN_MATERIAL_BYTES.batch) throw shelfFileTooLarge();
     const format = materialFormatOf(relative);
     if (kind === "image" || format?.extractor === "image" || mime?.startsWith("image/")) {
-      if (!originalImageTypes.includes(format?.mime ?? "") && !originalImageTypes.includes(mime ?? "")) throw shelfErrors.image_unsupported("Unsupported input image format", { key: "shelf.use.unsupported" });
+      if (!pictureForModel(relative, mime)) throw shelfErrors.image_unsupported("Unsupported input image format", { key: "shelf.use.unsupported" });
       if (!seesPictures) throw shelfErrors.image_unsupported("The selected model does not read pictures", { key: "shelf.use.no-vision" });
       if (images.length >= MAX_IMAGES) throw shelfErrors.too_large(`Model request exceeds the ${MAX_IMAGES} image limit`, { key: "common.error.invalid" });
       images.push({ bytes: found(files.read(relative)), label: display });
@@ -254,7 +254,11 @@ function websiteReader(materials: PluginMaterialsClient, localPages = false): No
 
 function shelfMaterialPorts(materials: PluginMaterialsClient): ShelfMaterialPorts {
   const { claimOriginal, readOriginal, releaseOriginal } = materials;
+  // The platform's own readers are part of the running Host: asked once, for every item on the shelf. `documents` is `readDocuments`'s.
+  let own: ReadonlySet<string> | undefined;
+  const extensions = () => own ??= new Set(materials.extractors?.().filter(reader => reader.plugin_uuid === null && reader.extractor !== "documents").flatMap(reader => reader.extensions));
   return {
+    reads: name => extensions().has(path.extname(name).toLowerCase()),
     readWebsite: websiteReader(materials),
     extract: (source, options) => materials.extract!(source, options),
     imageTextAvailable: () => materials.imageTextAvailable?.() ?? false,
@@ -275,7 +279,7 @@ async function withOriginState(snapshot: ShelfSnapshot, projects: Pick<PluginPro
     for (const id of batch) if (Object.hasOwn(answer, id) && typeof answer[id] === "boolean") exist[id] = answer[id];
   }
   if (Object.keys(exist).length === 0) return snapshot;
-  const mark = (item: ShelfItemRecord): ShelfItemRecord => item.artifact_source && typeof exist[item.artifact_source.project_id] === "boolean"
+  const mark = <Item extends ShelfItemRecord>(item: Item): Item => item.artifact_source && typeof exist[item.artifact_source.project_id] === "boolean"
     ? { ...item, origin_project_deleted: !exist[item.artifact_source.project_id] } : item;
   return { ...snapshot, materials: snapshot.materials.map(mark), results: snapshot.results.map(mark) };
 }

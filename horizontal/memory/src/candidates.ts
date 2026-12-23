@@ -7,7 +7,7 @@ import type {
   MemoryKind, MemoryLedgerPort, MemoryMetaRecord, MemoryRevision, MemoryScope, MemorySource,
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { basisReason } from "./change-content.js";
-import { candidateView, disableEarlierContentUndo, formatOrigin, fromEntryMeta, toEntryMeta } from "./facts.js";
+import { candidateView, disableEarlierContentUndo, formatOrigin, fromAppliesWhen, fromEntryMeta, suggestionFromMemory, suggestionWithWords, toEntryMeta } from "./facts.js";
 import type { MemoryPromotionApi } from "./forgetting.js";
 import type { MemoryOperations } from "./operations.js";
 import { assertFormationFacts, assertManagedMemorySession, belongsToMemorySession, CANDIDATE_TTL_MS, candidateExpired, callerClassAllowed, newMemoryClassification } from "./policy.js";
@@ -15,9 +15,13 @@ import { consumerAccess, type MemoryPreferencesApi } from "./preferences.js";
 import type { Located, MemoryScopeCommandsApi } from "./scope-commands.js";
 import { learnedInSession } from "./forgetting.js";
 import { isErrorCode, memoryErrors, optSignal, personOnly, placeOf, refusedAsNothing, sdkScope, type MemoryBackendCandidate, type MemoryBackendEntry, type MemoryBackendPort, type MemoryCaller, type MemorySourceSession } from "./support.js";
+import { suggestionFingerprint } from "./storage/memory-ledger.js";
 import { looksLikeInstruction, sameText, sameWords } from "./text.js";
 
 const PENDING_PER_WORK = 3;
+/** The same words already suggested; a correction only counts against another correction of the same memory. */
+export const sameSuggestion = (note: MemoryCandidateRecord, text: string, supersedes: string | null | undefined): boolean =>
+  note.fingerprint === suggestionFingerprint(text) && (!supersedes || note.supersedes === supersedes);
 const expiryOperation = (scope: MemoryScope, owner: string, candidate: string) => `candidate-expiry:${scope}:${owner}:${candidate}`;
 
 export interface ProposalInput {
@@ -73,7 +77,7 @@ export function createMemoryCandidates(ports: {
       if (found) {
         if (!belongsToMemorySession(caller, found.meta) && !learnedInSession(caller, found.meta, found.sources ?? [], ports.sourceSession)) continue;
         canonical?.set(found.candidate_id, found);
-        out.push({ ...note, version: found.version, state: "pending" });
+        out.push({ ...suggestionWithWords(note, found), version: found.version, state: "pending" });
         continue;
       }
       if (note.state !== "pending") { if (!caller.memory_session) out.push(note); continue; }
@@ -81,7 +85,7 @@ export function createMemoryCandidates(ports: {
       const kept = formal.get(note.candidate_id);
       if (kept) {
         if (!belongsToMemorySession(caller, kept.meta)) continue;
-        out.push({ ...note, version: kept.version, state: "accepted", memory_id: kept.memory_id });
+        out.push({ ...suggestionFromMemory(note, kept), version: kept.version, state: "accepted", memory_id: kept.memory_id });
         continue;
       }
       if (!caller.memory_session) out.push(note);
@@ -115,15 +119,15 @@ export function createMemoryCandidates(ports: {
     for (const note of ports.ledger.candidates(caller.actor_id)) {
       if (note.candidate_id === record.candidate_id || note.state !== "pending" || note.scope !== record.scope || note.owner !== record.owner
         || note.kind !== record.kind || note.formal_expires_at !== record.formal_expires_at || note.supersedes !== record.supersedes
-        || !isDeepStrictEqual(note.applies, record.applies) || !sameWords(note.text, text)) continue;
+      ) continue;
       if (ports.isForgotten(note.scope, note.owner, "memory-candidate", note.candidate_id)) continue;
       const twin = candidates.get(note.candidate_id), operation = ports.operations.find(caller, `discarded:${note.candidate_id}`);
       if (!twin) { if (resume && operation) pending.push(note); continue; }
-      if (!sameWords(twin.text, text) || !isDeepStrictEqual(twin.replacement, original.replacement)
+      if (!sameWords(twin.text, text) || !isDeepStrictEqual(fromAppliesWhen(twin.meta.applies_when), record.applies) || !isDeepStrictEqual(twin.replacement, original.replacement)
         || twin.meta.namespace !== original.meta.namespace || !isDeepStrictEqual(twin.meta.classification, original.meta.classification)
         || !isDeepStrictEqual(twin.meta.session_ref, original.meta.session_ref)) continue;
       if (resume && !operation) continue;
-      pending.push({ ...note, version: twin.version });
+      pending.push({ ...suggestionWithWords(note, twin), version: twin.version });
     }
     return pending;
   };
@@ -155,8 +159,7 @@ export function createMemoryCandidates(ports: {
     const prefs = ports.scopes.prefsAt(caller.actor_id, where), keptMeta = new Map(formal.map(located => [located.entry.memory_id, located.entry.meta]));
     earlier = earlier.filter(note => caller.person || callerClassAllowed(prefs, caller, input.scope,
       canonical.get(note.candidate_id)?.meta ?? (note.memory_id ? keptMeta.get(note.memory_id) : undefined) ?? { kind: note.kind, classification: null }, "formation"));
-    const alreadySuggested = (item: MemoryCandidateRecord) => item.state !== "expired" && !(combines && item.candidate_id === options.combines)
-      && (input.supersedes ? item.supersedes === input.supersedes && sameText(item.text, text) : sameText(item.text, text));
+    const alreadySuggested = (item: MemoryCandidateRecord) => item.state !== "expired" && !(combines && item.candidate_id === options.combines) && sameSuggestion(item, text, input.supersedes);
     if (!replay && earlier.some(alreadySuggested)) throw memoryErrors.invalid("Memory already suggested", { key: "workbench.memory.error.already-suggested" }, { reason: "already-suggested" });
     if (!replay && formal.some(located => sameText(located.entry.text, text))) throw memoryErrors.invalid("Memory already kept", { key: "workbench.memory.error.already-kept" }, { reason: "already-kept" });
     if (!replay && work && earlier.filter(item => item.work?.work_id === work.work_id && item.state === "pending").length >= PENDING_PER_WORK)
@@ -175,12 +178,13 @@ export function createMemoryCandidates(ports: {
     const classified = toEntryMeta({ ...facts, plugin_id: retained.namespace ?? facts.plugin_id }, retained);
     if (!caller.person && !callerClassAllowed(ports.scopes.prefsAt(caller.actor_id, where), caller, input.scope, classified, "formation"))
       throw memoryErrors.forbidden("Suggestions disabled for this memory class", { key: "workbench.memory.error.class-off" });
-    const held = await ports.backend.withCaller(candidateCaller).candidates.propose({ scope: input.scope, owner: where.owner, text, origin: `Suggestion · ${input.from}`, tags: [input.from, input.kind],
+    const why = input.why.trim().slice(0, 300);
+    const held = await ports.backend.withCaller(candidateCaller).candidates.propose({ scope: input.scope, owner: where.owner, text, origin: why || `Suggestion · ${input.from}`, tags: [input.from, input.kind],
       meta: { ...classified, expires_at_ms: Math.min(formalExpiry ? Date.parse(formalExpiry) : Infinity, Date.parse(at) + CANDIDATE_TTL_MS) },
       ...(options.sources?.length ? { sources: [...options.sources] } : {}), expected_version: 0, operation_id: mark.operation_id, ...optSignal(caller.signal) });
     const record: MemoryCandidateRecord = { candidate_id: held.candidate_id, version: held.version,
       ...(held.sources?.length ? { source_refs: held.sources.map(({ event_id, version }) => ({ event_id, version })) } : {}), actor_id: caller.actor_id, owner: where.owner, scope: input.scope,
-      project_id: where.project, formal_expires_at: formalExpiry, kind: input.kind, text, applies: input.applies ?? {}, basis: input.basis, why: input.why.trim().slice(0, 300),
+      project_id: where.project, formal_expires_at: formalExpiry, kind: input.kind, text, applies: input.applies ?? {}, basis: input.basis, why, ...(why ? { why_in_origin: true as const } : {}),
       from: input.from, work, hold_reason: input.hold_reason ?? looksLikeInstruction(text), supersedes: input.supersedes ?? null, state: "pending", created_at: at, memory_id: null };
     ports.ledger.transaction(() => {
       if (ports.operations.find(caller, "propose")?.phase === "committed") return;
@@ -194,8 +198,9 @@ export function createMemoryCandidates(ports: {
     records,
     settle,
     expire: async (caller, scope, owner) => {
-      const canonical = new Map<string, MemoryBackendCandidate>();
-      for (const record of await records(caller, scope, owner, canonical)) {
+      const canonical = new Map<string, MemoryBackendCandidate>(), listed = await ports.backend.withCaller(caller).candidates.list(scope, owner);
+      const noted = new Set(ports.ledger.candidates(caller.actor_id).map(note => note.candidate_id));
+      for (const record of await records(caller, scope, owner, canonical, listed)) {
         const waiting = canonical.get(record.candidate_id);
         const due = record.state === "pending" && (waiting ? candidateExpired(waiting, ports.now().getTime())
           : ports.operations.find({ ...caller, operation_id: expiryOperation(scope, owner, record.candidate_id) }, "step:expire") !== undefined);
@@ -203,6 +208,12 @@ export function createMemoryCandidates(ports: {
         await ports.beforeEffect?.(); caller.signal?.throwIfAborted();
         if (ports.isForgotten(scope, owner, "memory-candidate", record.candidate_id)) continue;
         await settle(ports.operations.child({ ...caller, operation_id: expiryOperation(scope, owner, record.candidate_id) }, "expire"), record, "expired");
+      }
+      // One formed again after the person turned it down, or beside its twin, was never noted: it lapses all the same.
+      for (const entry of listed) if (!noted.has(entry.candidate_id) && candidateExpired(entry, ports.now().getTime()) && !ports.isForgotten(scope, owner, "memory-candidate", entry.candidate_id)) {
+        await ports.beforeEffect?.(); caller.signal?.throwIfAborted();
+        await ports.backend.withCaller(caller).candidates.close({ scope, owner, candidate_id: entry.candidate_id, expected_version: entry.version,
+          operation_id: `${expiryOperation(scope, owner, entry.candidate_id)}:unnoted`, ...optSignal(caller.signal) });
       }
     },
     list: async (caller, filter = {}) => {
@@ -239,16 +250,20 @@ export function createMemoryCandidates(ports: {
     accept: async (caller, candidateId, input = {}) => {
       caller = ports.operations.caller(caller);
       personOnly(caller, "Only the person can accept a memory suggestion");
-      const candidateScope = new Map<string, MemoryBackendCandidate>(), record = await ownCandidate(caller, candidateId, candidateScope);
+      const candidateScope = new Map<string, MemoryBackendCandidate>();
+      let record = await ownCandidate(caller, candidateId, candidateScope);
       ports.preferences.assertEnabled(caller.actor_id, { ...record, project: record.project_id });
       const original = ports.operations.find(caller, `accept:${candidateId}`);
       if (record.state !== "pending" && !original) throw memoryErrors.invalid("Suggestion is no longer pending",
         { key: record.state === "accepted" ? "workbench.memory.error.already-kept" : "workbench.memory.error.suggestion-missing" });
-      const text = typeof input.text === "string" && input.text.trim() ? input.text.trim() : record.text;
       const holder: MemoryCaller = { ...caller, project_id: record.project_id ?? caller.project_id, work: record.work };
       const candidate = candidateScope.get(candidateId);
       if (!candidate && !original) throw memoryErrors.conflict("Suggestion no longer available", { key: "workbench.memory.error.suggestion-missing" });
       const backend = ports.backend.withCaller(holder), entries = await ports.scopes.located(holder, record.scope, record.owner);
+      // An earlier attempt settled it, on its own or into the memory it replaces: the suggestion's words are that memory's now.
+      const settled = candidate ? undefined : entries.find(located => located.entry.memory_id === (original?.memory_id ?? record.memory_id));
+      if (settled) record = suggestionFromMemory(record, settled.entry);
+      const text = typeof input.text === "string" && input.text.trim() ? input.text.trim() : record.text;
       ports.preferences.assertEnabled(caller.actor_id, { ...record, project: record.project_id });
       if (original?.phase === "committed") {
         const current = entries.find(one => one.entry.memory_id === original.result?.memory_id);
@@ -258,7 +273,7 @@ export function createMemoryCandidates(ports: {
           throw memoryErrors.conflict("Accepted suggestion result changed", { key: "workbench.memory.error.check-result" });
         ports.bindEditTargets?.([current.entry.memory_id]);
         for (const twin of duplicateSuggestions(holder, record, candidate ?? current.entry, candidateScope, text, true))
-          await settle(holder, twin, "discarded");
+          await settle(holder, { ...twin, memory_id: current.entry.memory_id }, "discarded");
         if (ports.isForgotten(record.scope, record.owner, "memory", current.entry.memory_id)) throw memoryErrors.conflict("Accepted memory was deleted", { key: "workbench.memory.error.forgotten" });
         return { candidate: candidateView(record), memory: ports.scopes.item(current) };
       }
@@ -314,7 +329,8 @@ export function createMemoryCandidates(ports: {
         ports.ledger.saveCandidate(kept);
         for (const twin of duplicates) ports.operations.candidate(holder, twin, "discarded");
       });
-      for (const twin of duplicates) await settle(holder, twin, "discarded");
+      // Not turned down: the same words became this memory, and are forgotten with it.
+      for (const twin of duplicates) await settle(holder, { ...twin, memory_id: located.entry.memory_id }, "discarded");
       if (ports.isForgotten(record.scope, record.owner, "memory", located.entry.memory_id)) throw memoryErrors.conflict("Accepted memory was deleted", { key: "workbench.memory.error.forgotten" });
       return { candidate: candidateView(kept), memory: ports.scopes.item(located) };
     },

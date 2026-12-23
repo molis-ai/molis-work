@@ -19,7 +19,7 @@ import {
   prologueModelConfiguration,
 } from "@molis-ai/molis-work-service-agent-host";
 import {
-  initializeMemoryForgetting,
+  
   MemoryService,
   openMemoryLedger,
 } from "@molis-ai/molis-work-service-memory";
@@ -234,7 +234,6 @@ async function startControlledStreamServer(t: TestContext) {
 test("Ruling A3: background memory extraction outlives 120s under modelIdleMinutes heartbeats, stops on idle silence, and respects AbortSignal and C-09 revocation", { timeout: 60_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-ruling-a3-memory-"));
   const storageOwner = acquireStorageOwner(join(home, "agent-runtime"));
-  initializeMemoryForgetting({ homeDirectory: home, storageOwner, assertCurrent() {} });
   const ledger = openMemoryLedger({ homeDirectory: home, storageOwner });
   const server = await startControlledStreamServer(t);
   const project = "project-a3";

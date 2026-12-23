@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createPrologueNodeAdapter, type PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
 import { memoryRuntimePolicy, prologueMemoryBackend, type MemoryRuntimePolicyOwner } from "@molis-ai/molis-work-app-local-host";
-import { MemoryService, initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
+import { MemoryService, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { observeMemoryBackend } from "./fixtures/memory-service-home.js";
@@ -22,7 +22,6 @@ type Request = Parameters<Memory["authorize"]>[1];
 
 async function fixture(t: TestContext) {
   const home = await mkdtemp(join(tmpdir(), "molis-authorize-operation-")), storageOwner = acquireStorageOwner(join(home, "agent-runtime"));
-  initializeMemoryForgetting({ homeDirectory: home, storageOwner, assertCurrent() {} });
   const ledger = openMemoryLedger({ homeDirectory: home, storageOwner });
   let service!: MemoryService, adapter: Awaited<ReturnType<typeof createPrologueNodeAdapter>> | undefined;
   t.after(async () => { await adapter?.close(); ledger.close(); storageOwner.release(); await rm(home, { recursive: true, force: true }); });

@@ -157,9 +157,9 @@ test("S-search-cross-project P0-03 personalSpace reachedFrom and openSearchHit r
   const humanOpen = await search.open({ client: actions, caller: person("a") }, { hit_id: personalHit.hit_id });
   assert.equal(humanOpen.state, "ok");
 
-  // Indirect callers carrying audience: "user" (scene_binding, delegated_by, plugin page) MUST NOT reach or open personalSpace.
+  // Indirect callers carrying audience: "user" (judgment_use, delegated_by, plugin page) MUST NOT reach or open personalSpace.
   const indirectCallers: Record<string, ActionCallContext> = {
-    "scene_binding": { ...person("a"), scene_binding: { scene_id: "s1", binding_id: "b1" } },
+    "judgment_use": { ...person("a"), judgment_use: { use_id: "s1" } },
     "delegated_by": { ...person("a"), delegated_by: "00000000-0000-4000-8000-000000000001" },
     "plugin page": others["plugin page"]!("a"),
     "scheduled task": others["scheduled task"]!("a"),

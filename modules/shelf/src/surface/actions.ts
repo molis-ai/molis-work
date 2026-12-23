@@ -108,7 +108,7 @@ export const shelfActions = {
   edit: define<{ item: ShelfItemRecord; content_hash: string }>()("items.edit", "修改 Shelf 文字", "Edit the text copy without changing the original. Previous bytes are retained. The optional expected_content_hash is advisory and cannot prevent an intervening edit.", "local_write",
     object({ item_id: id, text, expected_content_hash: { type: "string", pattern: "^[a-f0-9]{64}$" } }, ["item_id", "text"]), object({ item, content_hash: text }), write, SHARED),
   generate: jobDefinition("jobs.generate", "用 AI 处理 Shelf 材料", "Process Shelf materials with the configured model. This may incur model costs. No terminal command is run.", jobInput(AI_RECIPES), "metered", [...write, "model:invoke", "materials:read", "materials:original"]),
-  extract: jobDefinition("jobs.extract", "在本机提取 Shelf 文字", "Extract text from a PDF or image locally without network access or a model call.", jobInput(["extract_text"]), "none", [...write, "materials:read", "materials:original"]),
+  extract: jobDefinition("jobs.extract", "在本机提取 Shelf 文字", "Extract text from a PDF, image, Office file or web page file locally, without network access or a model call.", jobInput(["extract_text"]), "none", [...write, "materials:read", "materials:original"]),
   tryRecipe: metered(define<ShelfRecipeTrial>()("recipe.try", "拿材料试一下做法", "用编辑中的说明处理选中的材料，只把结果显示在本机界面，不建条目、不留作业记录；会调用模型", "query",
     tryInput(ITEM_KINDS, METHOD_RECIPES), object({ text, material_use: { type: "array", items: record(["item_id", "source", "used"]) }, output_truncated: { const: true } }, ["text", "material_use"]),
     [...read, "model:invoke", "materials:read", "materials:original"], LOCAL)),

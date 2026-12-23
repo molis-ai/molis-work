@@ -3,7 +3,9 @@ import type { LocalHostProjectClient, LocalHostProjectReference } from "@molis-a
 import { refuseCall, type ActionSelection, type CallReports } from "@molis-ai/molis-work-kernel";
 import { inLanguagePreview, repeatingFailure } from "@molis-ai/molis-work-host-base";
 import type { HostCapabilityHandler, LocalHost } from "./local-host.js";
-import type { HostActionClient, HostSceneClient } from "./local-host-project-line.js";
+import type { HostActionClient } from "./local-host-project-line.js";
+import { createProjectJudgments, type JudgmentUsePorts, type ProjectJudgments } from "./judgment-uses.js";
+import type { ActionLocaleReaders } from "./action-words.js";
 import type { SurfaceInstallRegistry } from "./surface-installation.js";
 import { prepareProjectActionDirectory, type ProjectPluginHost } from "./project-plugin-ports.js";
 import { withPreparedActions } from "./plugin-actions-client.js";
@@ -73,11 +75,7 @@ export class HostActionAccess<Runtime> {
 
   prepareActionReview(caller: ActionCallContext, view: ActionView, input: unknown, project?: LocalHostProjectReference, related?: ExactActionReference) { return this.ports.host().prepareActionReview(caller, view, input, project, related); }
 
-  inspectSceneMetadata(caller: ActionCallContext, reference?: LocalHostProjectReference) { return this.ports.host().inspectSceneMetadata(caller, reference); }
-
-  holdRequiredScene(caller: ActionCallContext, scene: { scene_id: string; version: number }, providerId: string, reference?: LocalHostProjectReference) {
-    return this.ports.host().holdRequiredScene(caller, scene, providerId, reference);
-  }
+  judgmentUses(reference?: LocalHostProjectReference) { return this.ports.host().judgmentUses(reference); }
 
   /** Local caller construction needs the prepared providers' declarations, not an availability result it would discard. */
   async inspectPreparedActionMetadata(caller: ActionCallContext, reference?: LocalHostProjectReference) {
@@ -141,17 +139,16 @@ export class HostActionAccess<Runtime> {
     this.ports.systemFunctions()?.refresh();
   }
 
-  sceneClient(reference?: LocalHostProjectReference): HostSceneClient {
-    const client = this.ports.host().sceneClient(reference);
-    const refresh = () => this.prepareHomeActions();
-    return {
-      discoverScenes: async (caller, judgment, sceneRef) => { await refresh(); return client.discoverScenes(caller, judgment, sceneRef); },
-      discoverScenesFor: async (caller, judgments, selection) => { await refresh(); return client.discoverScenesFor(caller, judgments, selection); },
-      usages: async (caller, judgment) => { await refresh(); return client.usages(caller, judgment); },
-      targets: async (caller, judgment, selection) => { await refresh(); return client.targets(caller, judgment, selection); },
-      bind: async (caller, binding, options) => { await refresh(); return client.bind(caller, binding, options); },
-      runScene: async (caller, scene, id, event) => { await refresh(); return client.runScene(caller, scene, id, event); },
-    };
+  /** What `services.judgments` and the judgment pages ask in this project, or in the Home alone. */
+  judgments(reference?: LocalHostProjectReference, projectReaders?: ActionLocaleReaders): ProjectJudgments {
+    return createProjectJudgments({ actions: reference ? this.actionClient(reference) : this.homeActionClient(),
+      asking: reference ? this.ports.host().actionClient(reference, true) : this.ports.host().homeActionClient(true), ...this.judgmentRules(), ...(projectReaders ? { projectReaders } : {}) });
+  }
+
+  /** The rule library as judgments read it; nothing in a Host without a Home. */
+  judgmentRules(): Pick<JudgmentUsePorts, "read" | "modelAvailable" | "homeDirectory"> {
+    const rules = this.ports.systemFunctions();
+    return rules ? { read: rules.read, modelAvailable: rules.modelAvailable, homeDirectory: rules.home } : {};
   }
 
   actionRegistry(reference?: LocalHostProjectReference): SurfaceInstallRegistry {

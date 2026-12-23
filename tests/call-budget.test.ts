@@ -6,8 +6,8 @@ import { createRequire } from "node:module";
 import test, { type TestContext } from "node:test";
 
 const zeroCounts = () => ({
-  prepareContext: 0, inspectActions: 0, discover: 0, discoverScenes: 0, projectPluginReads: 0, sqliteOpens: 0,
-  actionDirectoryRows: 0, sceneDirectoryRows: 0,
+  prepareContext: 0, inspectActions: 0, discover: 0, projectPluginReads: 0, sqliteOpens: 0,
+  actionDirectoryRows: 0,
 });
 type Counts = ReturnType<typeof zeroCounts>;
 const counters = Object.keys(zeroCounts()) as Array<keyof Counts>;
@@ -59,18 +59,6 @@ async function callMeter(t: TestContext) {
     count("discover");
     const directory = await discoverAsync.apply(this, args);
     return counts ? rows("actionDirectoryRows", directory) : directory;
-  });
-  const scenes = ActionService.prototype.discoverScenes;
-  t.mock.method(ActionService.prototype, "discoverScenes", function (this: typeof ActionService.prototype, ...args: Parameters<typeof scenes>) {
-    count("discoverScenes");
-    const directory = scenes.apply(this, args);
-    return counts ? rows("sceneDirectoryRows", directory) : directory;
-  });
-  const scenesAsync = ActionService.prototype.discoverScenesAsync;
-  t.mock.method(ActionService.prototype, "discoverScenesAsync", async function (this: typeof ActionService.prototype, ...args: Parameters<typeof scenesAsync>) {
-    count("discoverScenes");
-    const directory = await scenesAsync.apply(this, args);
-    return counts ? rows("sceneDirectoryRows", directory) : directory;
   });
   const membership = MolisWorkProjectCatalog.prototype.projectPluginMembership;
   t.mock.method(MolisWorkProjectCatalog.prototype, "projectPluginMembership", function (this: typeof MolisWorkProjectCatalog.prototype, ...args: Parameters<typeof membership>) {

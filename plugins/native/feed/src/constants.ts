@@ -60,8 +60,8 @@ export function feedRunFailure(run: Pick<FeedUiSourceRun, "phase" | "outcome" | 
   return "kept";
 }
 
-// Feed's own Functions scene and its options (M9, specs/plugin-specials-demotion).
-export const FEED_CAPTURE_SCENE_ID = "feed.capture";
+// Where Feed uses a judgment, and what a rule may answer there (M9, specs/plugin-specials-demotion).
+export const FEED_CAPTURE_USE_ID = "feed.capture";
 /** Feed's 「进入 Inbox」 option; the value is the one rules recorded when the option was first offered. */
 export const INBOX_ADMIT_OPTION_ID = "inbox.admit";
 export const FEED_REAUTH_OPTION_ID = "feed.reauth";

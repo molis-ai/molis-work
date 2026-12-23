@@ -1,4 +1,3 @@
-import path from "node:path";
 import { ActionError, actionErrorFromAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginOwnerFilesWriter } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { MATERIAL_FILE_MAX_BYTES } from "@molis-ai/molis-work-contracts/services/materials";
@@ -27,6 +26,7 @@ import { isShelfFailure, openShelfCopy, shelfErrors, type ShelfFailure } from ".
 import { extractionNote, extractionText, markdownFromExtract, ocrMarkdown, resultNameForExtract } from "./extract.js";
 import { diskName, previewFor, resultKind, resultMime, uniqueName } from "./item-names.js";
 import { assertEnoughUsed, noText, partialReason, unusableReason, wordedUse, type StoredMaterialUse } from "./material-use.js";
+import { itemReadable, readerName, unfit } from "./readable.js";
 import { tellRunProgress } from "./run-progress.js";
 import { normalizeShelfSettings, shortcutOutputName } from "./settings.js";
 
@@ -72,11 +72,14 @@ function assertRunning(catalog: Pick<CatalogFile, "jobs">, jobId: string): void 
 const localActor = (kind: StoredItem["kind"]): string => kind === "pdf" ? "pdfkit" : kind === "image" ? "vision" : "local";
 
 /** Whether this run may read this material. Asked when the run is planned and again as it starts: the check of the originals waits in between. */
-function assertUsable(item: StoredItem, spec: JobPlan["spec"], shortcut: ShelfShortcutAction | undefined): void {
+function assertUsable(item: StoredItem, { spec, shortcut }: Pick<JobPlan, "spec" | "shortcut">, materials: ShelfMaterialPorts): void {
   if (item.group !== "material" || item.hidden) throw shelfErrors.item_not_found("Selected item is not a visible material", { key: "shelf.panes.choose-a-material" });
   if (item.sensitive) throw shelfErrors.forbidden("Sensitive material cannot be processed automatically", { key: "workbench.shelf.error.sensitive-processing" }, { floor: "C-03" });
   if (item.reference_only) throw shelfErrors.invalid("Job needs a copy of the referenced file", { key: "workbench.shelf.error.reference-job" });
-  if (!spec.accepts.includes(item.kind)) {
+  const reason = unfit(spec, item, itemReadable(item, materials));
+  if (reason === "no_ocr") throw shelfErrors.no_ocr("On-device OCR unavailable", { key: "shelf.bar.this-mac-has-no-on" });
+  if (reason === "format") throw shelfErrors.recipe_unavailable("Nothing here reads this file format", { key: "shelf.bar.format-unread", args: { name: item.name } });
+  if (reason) {
     if (shortcut?.name) throw shelfErrors.recipe_unavailable("Shortcut does not accept the selected material", { key: "workbench.shelf.error.shortcut-unsupported", args: { name: shortcut.name } });
     throw shelfErrors.recipe_unavailable(`${spec.recipe} does not accept ${item.kind}`, { key: "shelf.recipe.unsupported-kind" });
   }
@@ -104,12 +107,11 @@ function planRun(input: Pick<ShelfRunJobInput, "recipe" | "item_id" | "item_ids"
   const itemIds = input.item_ids?.length ? [...input.item_ids] : input.item_id ? [input.item_id] : [];
   if (!itemIds.length) throw shelfErrors.empty_selection("No material selected", { key: "shelf.panes.choose-a-material" });
   const items = itemIds.map((id) => requireItem(catalog, id));
-  for (const item of items) assertUsable(item, spec, shortcut);
+  for (const item of items) assertUsable(item, { spec, shortcut }, ports.materials);
   if (items.length < spec.minimum_count) throw shelfErrors.recipe_unavailable(`${spec.recipe} requires at least ${spec.minimum_count} materials`, { key: "shelf.bar.combine-needs-at-least-two" });
   const ai = spec.requires_agent ? ports.ai?.status(settings.model_selection) ?? noAi : noAi;
   if (spec.requires_agent && (!ai.available || !ai.selected)) throw actionErrorFromAvailability(ai.available ? noAi : ai);
   if (!spec.requires_agent && !ports.materials.extract) throw shelfErrors.extraction_unavailable("Material extractor unavailable", { key: "workbench.shelf.error.extract-unavailable" });
-  if (!spec.requires_agent && items.some(item => item.kind === "image") && !(ports.materials.imageTextAvailable?.() ?? false)) throw shelfErrors.no_ocr("On-device OCR unavailable", { key: "shelf.bar.this-mac-has-no-on" });
   const optionId = !button ? null
     : input.option_id && (button.recipe === "extract_text" || button.choices.some(choice => choice.id === input.option_id))
       ? input.option_id : button.default_choice;
@@ -120,17 +122,17 @@ function planRun(input: Pick<ShelfRunJobInput, "recipe" | "item_id" | "item_ids"
 }
 
 /** The materials as they stand now, checked once more: the check of the originals waited since they were planned. */
-function pinSources(catalog: CatalogFile, files: Pick<PluginOwnerFilesWriter, "stat">, plan: JobPlan): StoredItem[] {
+function pinSources(catalog: CatalogFile, files: Pick<PluginOwnerFilesWriter, "stat">, plan: JobPlan, materials: ShelfMaterialPorts): StoredItem[] {
   return plan.items.map(({ item_id }) => {
     const source = { ...requireItem(catalog, item_id) };
-    assertUsable(source, plan.spec, plan.shortcut);
+    assertUsable(source, plan, materials);
     if (!files.stat(source.relative_path)) throw shelfErrors.missing_output("Shelf copy is missing", { key: "workbench.shelf.error.copy-missing" });
     return source;
   });
 }
 
 /** Files the `running` row and, in the same write, pins the version each material has at that moment (`paths`). */
-async function startJob(access: CatalogAccess, plan: JobPlan, jobId: string, run: { paths: readonly string[] }, control?: { readonly signal?: AbortSignal; assertCurrent?(): void }): Promise<Pick<RunContext, "running" | "sources">> {
+async function startJob(access: CatalogAccess, materials: ShelfMaterialPorts, plan: JobPlan, jobId: string, run: { paths: readonly string[] }, control?: { readonly signal?: AbortSignal; assertCurrent?(): void }): Promise<Pick<RunContext, "running" | "sources">> {
   const { spec, items, optionId } = plan;
   const running: ShelfJobRecord = {
     job_id: jobId, recipe: spec.recipe, status: "running", item_id: items[0].item_id, item_ids: items.map((item) => item.item_id),
@@ -144,7 +146,7 @@ async function startJob(access: CatalogAccess, plan: JobPlan, jobId: string, run
     control?.signal?.throwIfAborted();
     control?.assertCurrent?.();
     const catalog = access.from(writer);
-    const sources = pinSources(catalog, writer, plan);
+    const sources = pinSources(catalog, writer, plan, materials);
     run.paths = sources.map(item => item.relative_path);
     catalog.jobs.unshift(running);
     saveCatalog(writer, catalog);
@@ -160,9 +162,8 @@ async function extractLocally(run: Reading): Promise<string> {
   const { access, materials, plan, sources, lifetime, state, beforeEffect } = run;
   const parts: string[] = [], use: StoredMaterialUse[] = [];
   const read = async (item: StoredItem) => {
-    const sourceName = item.kind === "pdf" ? "source.pdf" : path.extname(item.name) ? item.name : `source.${item.mime.slice("image/".length)}`;
-    const extracted = await materials.extract!({ file_name: sourceName, blob: openShelfCopy(access.files, item.relative_path) },
-      { signal: lifetime.signal, pdfMode: "text", ...(item.kind === "image" && plan.optionId && plan.optionId !== "auto" ? { ocrLanguages: [plan.optionId] } : {}),
+    const extracted = await materials.extract!({ file_name: readerName(item), blob: openShelfCopy(access.files, item.relative_path) },
+      { signal: lifetime.signal, pdfMode: "text", textFormat: "markdown", ...(item.kind === "image" && plan.optionId && plan.optionId !== "auto" ? { ocrLanguages: [plan.optionId] } : {}),
         limits: { maxBytes: MATERIAL_FILE_MAX_BYTES } });
     const lines = extracted.pages.flatMap(page => page.lines ?? (page.text ? [{ text: page.text, confidence: null }] : []));
     if (!extracted.text.trim() && !(item.kind === "image" && lines.length)) throw noText("Material has no extractable text");
@@ -305,7 +306,7 @@ export async function runShelfJob(
   activeJobs.set(key, underWay);
   const lifetime = createExecutionLifetime({ signal: control?.signal ? AbortSignal.any([control.signal, controller.signal]) : controller.signal });
   try {
-    const started = await startJob(access, plan, jobId, underWay, control);
+    const started = await startJob(access, materials, plan, jobId, underWay, control);
     const beforeEffect = async () => {
       await lifetime.wait(Promise.resolve(control?.beforeEffect?.()));
       lifetime.assertActive();
@@ -359,7 +360,7 @@ export async function tryShelfRecipe(
   const lifetime = createExecutionLifetime({ signal: control?.signal ? AbortSignal.any([control.signal, controller.signal]) : controller.signal });
   try {
     // Pinned and listed in one step: a delete either came before, and the material is gone here, or finds this run reading it.
-    const sources = pinSources(access.read(), access.files, plan);
+    const sources = pinSources(access.read(), access.files, plan, materials);
     activeJobs.set(key, { controller, item_ids: sources.map(item => item.item_id), paths: sources.map(item => item.relative_path) });
     const beforeEffect = async () => {
       await lifetime.wait(Promise.resolve(control?.beforeEffect?.()));

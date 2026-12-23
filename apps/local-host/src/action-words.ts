@@ -13,19 +13,17 @@ import {
   ACTION_USAGES_OUTPUT_TYPE,
   defineActionUsagesAction,
   intakeMaterial,
-  sceneConfigurationActions,
   type ActionCallContext,
   type ActionClient,
   type ActionDefinition,
   type ActionHandlerBinding,
   type ActionProviderRegistration,
   type ActionReference,
-  type ActionSceneDefaultRule,
-  type ActionSceneDefinition,
   type ActionUsage,
   type ActionView,
   type InferActionInput,
   type IntakeNeed,
+  type JudgmentUseDefaultRule,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, mcpActionReference, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
@@ -37,48 +35,33 @@ import { installedPluginDeclarations } from "./effective-plugin-manifests.js";
 import { grantClientId, grantProjectId, listClientGrants } from "./mcp-action-client.js";
 import { HOST_SURFACE_REGISTRATIONS } from "./platform-sync-catalog.js";
 import { SYSTEM_LIBRARY_WORDS } from "./system-action-words.js";
-import { actionProviderReaders, manifestWordResolver, resolveActionProviderTitle, workbenchDisplayReader, workbenchPlatformText } from "./ui-text-provider.js";
+import { actionProviderReaders, manifestWordResolver, resolveActionProviderTitle, workbenchPlatformText } from "./ui-text-provider.js";
 import { currentLocale } from "./web-locale.js";
 
 export type ActionLocaleReaders = Pick<ReadonlyMap<string, PluginTextReader | null>, "get"> & {
-  readonly scenes?: readonly PluginManifest[];
+  readonly manifests?: readonly PluginManifest[];
 };
 
-/** A consumer supplies the labels for its configurable targets and its default judgment.
- * Match the declaration's own identities. Never parse its title, version or instructions. The declarations are the platform's parts and
- * the Home's installations, the same for every plugin, and the project's running releases over them. */
-function sceneLabels(project: ActionLocaleReaders | undefined, home: string | undefined) {
-  type Operation = keyof ReturnType<typeof sceneConfigurationActions>;
-  const configuration = new Map<string, { owner: string; scene: ActionSceneDefinition; op: Operation }>();
-  const rules = new Map<string, { owner: string; declaration: ActionSceneDefaultRule } | null>();
+/** A plugin's own words for the default rule of a use it declares, matched by the rule's key and unchanged text, never parsed from them.
+ * The declarations are the platform's parts and the Home's installations, the same for every plugin, and the project's running releases
+ * over them. */
+function declaredRuleWords(project: ActionLocaleReaders | undefined, home: string | undefined) {
+  const rules = new Map<string, { owner: string; declaration: JudgmentUseDefaultRule } | null>();
   const remember = (manifest: PluginManifest) => {
-    const owner = manifest.plugin_uuid;
-    for (const scene of manifest.action_scenes ?? []) {
-      if (scene.configuration_permissions) {
-        const generated = sceneConfigurationActions(scene);
-        for (const op of Object.keys(generated) as Operation[]) {
-          configuration.set(JSON.stringify([owner, generated[op].capability_id]), { owner, scene, op });
-        }
-      }
-      const declaration = scene.default_rule;
-      if (declaration) {
-        const id = declaration.function_key;
-        // A second claimant must never supply words for another publisher's rule.
-        rules.set(id, rules.has(id) ? null : { owner, declaration });
-      }
+    for (const { default_rule: declaration } of manifest.judgment_uses ?? []) {
+      if (!declaration) continue;
+      const id = declaration.function_key;
+      // A second claimant must never supply words for another publisher's rule.
+      rules.set(id, rules.has(id) ? null : { owner: manifest.plugin_uuid, declaration });
     }
   };
   const declared = [...HOST_SURFACE_REGISTRATIONS.map(({ manifest }) => manifest), ...installedPluginDeclarations(home).flatMap(({ manifest }) => manifest ? [manifest] : [])];
   for (const manifest of declared) {
     if (project?.get(manifest.plugin_uuid) === undefined) remember(manifest);
   }
-  for (const manifest of project?.scenes ?? []) remember(manifest);
-  return (view: Omit<ActionView, "availability">, rule: string | null) => {
-    const owner = view.provider.plugin_id;
-    if (view.provider.kind === "plugin" && owner) {
-      return configuration.get(JSON.stringify([owner, view.capability_id]));
-    }
-    const match = rule && rules.get(rule);
+  for (const manifest of project?.manifests ?? []) remember(manifest);
+  return (view: Omit<ActionView, "availability">, rule: string) => {
+    const match = rules.get(rule);
     // The saved action can be a personal rule or a different release. Only localize an unchanged default.
     return match && match.declaration.name === view.action.title && match.declaration.instructions === view.action.description
       ? match : undefined;
@@ -111,8 +94,7 @@ export function resolveActionLibraryWords<T extends Omit<ActionView, "availabili
   const verbs = new Map<T, DestinationWords>();
   const readers = new Map<string, PluginTextReader | null>();
   const locale = options.locale ?? activeLocale() ?? currentLocale();
-  let display: ReturnType<typeof workbenchDisplayReader> | undefined;
-  let sceneFor: ReturnType<typeof sceneLabels> | undefined;
+  let ruleWords: ReturnType<typeof declaredRuleWords> | undefined;
   const readerForOwner = actionProviderReaders(owner => options.projectReaders?.get(owner), options.host?.shelf, options.homeDirectory);
   for (const view of actions) {
     const { kind, provider_id, plugin_id } = view.provider;
@@ -137,35 +119,13 @@ export function resolveActionLibraryWords<T extends Omit<ActionView, "availabili
     if (title) titles.set(view, resolveManifestText(owner, view.action.title, title, resolve));
     if (description) descriptions.set(view, resolveManifestText(owner, view.action.description, description, resolve));
     const rule = ruleFunctionKey({ provider_id, capability_id: view.capability_id });
-    if (view.capability_id.startsWith("scenes.") || (rule && !title)) {
-      const scene = (sceneFor ??= sceneLabels(options.projectReaders, options.homeDirectory ?? options.host?.shelf?.homeDirectory ?? scopedMolisWorkHome()))(view, rule);
-      const source = scene && readerForOwner(scene.owner);
-      if (scene && source) {
-        const lookup = manifestWordResolver(source, locale);
-        if ("declaration" in scene) {
-          const { name_text, description_text } = scene.declaration;
-          if (name_text) titles.set(view, resolveManifestText(source.textOwner, view.action.title, name_text, lookup));
-          if (description_text) descriptions.set(view, resolveManifestText(source.textOwner, view.action.description, description_text, lookup));
-        } else {
-          const name = resolveManifestText(source.textOwner, scene.scene.title, scene.scene.title_text, lookup);
-          const args = [{ name: "scene", kind: "text" as const, text: name }];
-          const { text } = display ??= workbenchDisplayReader(locale);
-          const workbenchOwner = workbenchPlatformText.owner;
-          switch (scene.op) {
-            case "targets":
-              titles.set(view, text({ owner: workbenchOwner, key: "workbench.capability-library.scene-targets.title", args }));
-              descriptions.set(view, text({ owner: workbenchOwner, key: "workbench.capability-library.scene-targets.description", args }));
-              break;
-            case "enable":
-              titles.set(view, text({ owner: workbenchOwner, key: "workbench.capability-library.scene-enable.title", args }));
-              descriptions.set(view, text({ owner: workbenchOwner, key: "workbench.capability-library.scene-enable.description", args }));
-              break;
-            case "disable":
-              titles.set(view, text({ owner: workbenchOwner, key: "workbench.capability-library.scene-disable.title", args }));
-              descriptions.set(view, text({ owner: workbenchOwner, key: "workbench.capability-library.scene-disable.description", args }));
-              break;
-          }
-        }
+    if (rule && !title) {
+      const declared = (ruleWords ??= declaredRuleWords(options.projectReaders, options.homeDirectory ?? options.host?.shelf?.homeDirectory ?? scopedMolisWorkHome()))(view, rule);
+      const source = declared && readerForOwner(declared.owner);
+      if (declared && source) {
+        const lookup = manifestWordResolver(source, locale), { name_text, description_text } = declared.declaration;
+        if (name_text) titles.set(view, resolveManifestText(source.textOwner, view.action.title, name_text, lookup));
+        if (description_text) descriptions.set(view, resolveManifestText(source.textOwner, view.action.description, description_text, lookup));
       }
     }
     if (view.provider.title_text !== undefined) {

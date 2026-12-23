@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { seedSceneRules, withFunctionsService } from "@molis-ai/molis-work-app-local-host";
+import { seedUseRules, withFunctionsService } from "@molis-ai/molis-work-app-local-host";
 import { ownerFilesProbe, ownerFilesProject } from "./fixtures/plugin-owner-files.js";
-import { DECLARED_RULE_OPTIONS as OPTIONS, declaredRule, declaredScene } from "./fixtures/declared-rules.js";
+import { DECLARED_RULE_OPTIONS as OPTIONS, declaredRule, declaredUse } from "./fixtures/declared-rules.js";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,7 +11,7 @@ import { join } from "node:path";
 const KEY = "scope_shared";
 
 function rules(home: string, pluginId: string) {
-  const declare = (plugin: string) => seedSceneRules(home, { provider_id: `${plugin}.provider`, plugin_id: plugin, title: "插件", kind: "plugin" }, [declaredScene(`scene.${KEY}`, declaredRule(KEY))], OPTIONS);
+  const declare = (plugin: string) => seedUseRules(home, { provider_id: `${plugin}.provider`, plugin_id: plugin, title: "插件", kind: "plugin" }, [declaredUse(`scene.${KEY}`, declaredRule(KEY))], OPTIONS);
   declare(pluginId);
   const sample = withFunctionsService(home, service => service.addSample(service.getByKey(KEY)!.id, { input: "同一作用域里留下的示例" }), OPTIONS);
   const rule = () => withFunctionsService(home, service => service.getByKey(KEY), OPTIONS);

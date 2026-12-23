@@ -140,11 +140,20 @@ export type SettingsNotice = { plugin_id: string; label: string } & (
   | { state: "blocked" | "failed" | "disabled"; code?: string | null }
 );
 
+export interface JudgmentSettingsView {
+  readonly status: import("@molis-ai/molis-work-contracts/modules/functions").JudgmentModelStatus;
+  readonly options: readonly import("@molis-ai/molis-work-contracts/modules/functions").JudgmentModelOption[];
+  /** What saving a TypeSafe key here writes; null once it is connected. */
+  readonly typesafe: { readonly provider_id: string; readonly display_name: string; readonly base_url: string; readonly models: readonly unknown[]; readonly model_id: string; readonly updated_at: string | null } | null;
+  readonly namesakes: readonly { readonly function_key: string; readonly name: string; readonly own_id: string; readonly choice: "undecided" | "declared" | "own" }[];
+}
+
 export interface MolisWorkSettingsView {
   agent_display_model?: AgentDisplayModel;
   section: WebSettingsSection | string;
   capabilities?: import("./settings-capability-library.js").CapabilitiesView;
-  functions_settings?: Omit<import("./judgment-rules/ui.js").FunctionsSettingsUiModel, "primitives">;
+  /** Which model judges, and the rules that share a name; the connections page says it in one sentence. */
+  judgment?: JudgmentSettingsView;
   characters?: Omit<import("./characters/ui.js").CharactersUiModel, "primitives">;
   settings_frame?: SettingsFrame;
   settings_notice?: SettingsNotice;

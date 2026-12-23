@@ -9,7 +9,7 @@ import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platfo
 import { SESSIONS_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/sessions";
 import { hostErrors, hostLog } from "@molis-ai/molis-work-host-base";
 import type { ActionSelection } from "@molis-ai/molis-work-kernel";
-import type { DeclaredSceneRule } from "@molis-ai/molis-work-module-judgment-rules";
+import type { DeclaredUseRule } from "@molis-ai/molis-work-module-judgment-rules";
 import type { StorageOwner } from "@molis-ai/molis-work-storage";
 import { ActionCallLog } from "./action-call-log.js";
 import type { AgentHostComposition } from "./agent-host-composition.js";
@@ -34,8 +34,10 @@ import { bindHomeSide, bindPluginCatalog, releaseHomeSide } from "./home-side.js
 import { closeHomeStorageLifetime, ensureHomeStorageOwner, releaseHomeStorageOwner, retainInitializationCleanup } from "./home-storage-lifetime.js";
 import { currentInstalledPluginHost, installedPluginsStarting } from "./installed-plugin-host.js";
 import { admitProviderRules, SystemFunctionsActions } from "./judgment-rules-actions.js";
-import { completeSceneRuleTargets, registeredSubjectOffers, resolveJoinedRule, seedSceneRules, type SubjectOfferSource } from "./judgment-rules-host.js";
-import type { HostActionClient, HostSceneClient } from "./local-host-project-line.js";
+import { completeUseRuleTargets, registeredSubjectOffers, resolveJoinedRule, seedUseRules, type SubjectOfferSource } from "./judgment-rules-host.js";
+import type { HostActionClient } from "./local-host-project-line.js";
+import type { ProjectJudgments } from "./judgment-uses.js";
+import type { ActionLocaleReaders } from "./action-words.js";
 import { LocalHost, type HostCapabilityHandler } from "./local-host.js";
 import { LOCAL_OWNER_PERMISSIONS, localWebActionContext } from "./local-web-actions.js";
 import { mainlinePresentations } from "./mainline-actions.js";
@@ -45,7 +47,7 @@ import { existingPartitionPluginHost } from "./partition-plugin-hosts.js";
 import { onPluginChanged } from "./partition-plugin-scope.js";
 import { actionPermission, servicePermission, type EnabledPlugins, type HostPermissions } from "./permission-host.js";
 import type { PlacementHost } from "./placement-actions.js";
-import { platformActions, platformScenes } from "./platform-identities.js";
+import { platformActions, platformJudgmentUses } from "./platform-identities.js";
 import { onPlatformChange } from "./platform-sync-catalog.js";
 import { homePluginActions } from "./plugin-actions-client.js";
 import { pluginInstallRecords } from "./plugin-install-records.js";
@@ -118,8 +120,8 @@ export class MolisWorkLocalHost implements HostActionClients, HostActionDirector
   get permissions(): HostPermissions | undefined { return this.authorization.permissions; }
   private readonly checkWorkspacePath: WorkspacePathCheck = request => this.authorization.checkWorkspacePath(request);
   private readonly callReports = hostCallReports(this, () => this.catalog.home);
-  /** The declared rules of subject-offers scenes, by function key, and the offers they were last completed against (BL-531). */
-  private readonly subjectOfferRules = new Map<string, DeclaredSceneRule>();
+  /** The declared rules of subject-offers uses, by function key, and the offers they were last completed against (BL-531). */
+  private readonly subjectOfferRules = new Map<string, DeclaredUseRule>();
   private subjectOffersCompleted = "";
   private readonly stopJoinedRuleRefresh?: () => void;
   private readonly dueWokenPartitions = new Set<string>();
@@ -137,13 +139,13 @@ export class MolisWorkLocalHost implements HostActionClients, HostActionDirector
   actionClient(reference: LocalHostProjectReference, preparePlugins = true): HostActionClient { return this.actions.actionClient(reference, preparePlugins); }
   readonly syncActionClient: LocalHost<MolisWorkProjectRuntime>["syncActionClient"] = reference => this.actions.syncActionClient(reference);
   homeActionClient(): HostActionClient { return this.actions.homeActionClient(); }
-  sceneClient(reference?: LocalHostProjectReference): HostSceneClient { return this.actions.sceneClient(reference); }
+  judgments(reference?: LocalHostProjectReference, projectReaders?: ActionLocaleReaders): ProjectJudgments { return this.actions.judgments(reference, projectReaders); }
+  judgmentRules(): ReturnType<HostActionAccess<MolisWorkProjectRuntime>["judgmentRules"]> { return this.actions.judgmentRules(); }
   readonly localPersonContext: (reference?: LocalHostProjectReference, signal?: AbortSignal) => Promise<ActionCallContext> = (reference, signal) => localWebActionContext(this, reference, LOCAL_OWNER_PERMISSIONS, signal);
   readonly inspectActionMetadata: (caller: ActionCallContext, reference?: LocalHostProjectReference, select?: ActionSelection) => ReturnType<HostActionAccess<MolisWorkProjectRuntime>["inspectActionMetadata"]> = (caller, reference, select) => this.actions.inspectActionMetadata(caller, reference, select);
   readonly inspectOneActionMetadata: (caller: ActionCallContext, action: ActionReference, reference?: LocalHostProjectReference) => ReturnType<HostActionAccess<MolisWorkProjectRuntime>["inspectOneActionMetadata"]> = (caller, action, reference) => this.actions.inspectOneActionMetadata(caller, action, reference);
   readonly prepareActionReview: (caller: ActionCallContext, view: ActionView, input: unknown, project?: LocalHostProjectReference, related?: ExactActionReference) => ReturnType<HostActionAccess<MolisWorkProjectRuntime>["prepareActionReview"]> = (caller, view, input, project, related) => this.actions.prepareActionReview(caller, view, input, project, related);
-  readonly inspectSceneMetadata: (caller: ActionCallContext, reference?: LocalHostProjectReference) => ReturnType<HostActionAccess<MolisWorkProjectRuntime>["inspectSceneMetadata"]> = (caller, reference) => this.actions.inspectSceneMetadata(caller, reference);
-  readonly holdRequiredScene: (caller: ActionCallContext, scene: { scene_id: string; version: number }, providerId: string, reference?: LocalHostProjectReference) => ReturnType<HostActionAccess<MolisWorkProjectRuntime>["holdRequiredScene"]> = (caller, scene, providerId, reference) => this.actions.holdRequiredScene(caller, scene, providerId, reference);
+  readonly judgmentUses: (reference?: LocalHostProjectReference) => ReturnType<HostActionAccess<MolisWorkProjectRuntime>["judgmentUses"]> = reference => this.actions.judgmentUses(reference);
   inspectPreparedActionMetadata(caller: ActionCallContext, reference?: LocalHostProjectReference): ReturnType<HostActionAccess<MolisWorkProjectRuntime>["inspectPreparedActionMetadata"]> { return this.actions.inspectPreparedActionMetadata(caller, reference); }
   readonly refuseUnlistedAction: (caller: ActionCallContext, project: LocalHostProjectReference | undefined, match: ActionSelection) => Promise<void> = (caller, project, match) => this.actions.refuseUnlistedAction(caller, project, match);
   readonly inspectPreparedOneActionMetadata: (caller: ActionCallContext, action: ActionReference, reference?: LocalHostProjectReference) => ReturnType<HostActionAccess<MolisWorkProjectRuntime>["inspectPreparedOneActionMetadata"]> = (caller, action, reference) => this.actions.inspectPreparedOneActionMetadata(caller, action, reference);
@@ -189,10 +191,10 @@ export class MolisWorkLocalHost implements HostActionClients, HostActionDirector
       if (home) { this.callLog = new ActionCallLog(home); this.recommendations = new AutomationRecommender(home); }
       const documentAuthority = artifactDocumentAuthority(projectId => this.host.openRuntimes().find(runtime => runtime.project_id === projectId));
       this.host = new LocalHost({
-        instanceId: options.instanceId, reservedSystemActions: platformActions(), reservedSystemScenes: platformScenes(),
+        instanceId: options.instanceId, reservedSystemActions: platformActions(), reservedJudgmentUses: platformJudgmentUses(),
         assertProjectAvailable: projectId => { if (home) assertPassiveProjectAvailable(home, projectId); },
         actionSettled: this.callReports.settled, actionObserved: this.callReports.observed,
-        admitActionProvider: (provider, scenes) => admitProviderRules(home, provider, scenes),
+        admitActionProvider: (provider, uses) => admitProviderRules(home, provider, uses),
         ...(options.recordedAnswer ? { recordedAnswer: options.recordedAnswer } : {}),
         pluginPermits: actionPermission(() => this.permissions?.service),
         inputAuthority: (caller, definition, provider, input) => {
@@ -202,17 +204,17 @@ export class MolisWorkLocalHost implements HostActionClients, HostActionDirector
           return resolveActionAccount(home, caller, definition, provider, input, this.permissions?.service,
             projectSavedFiles(home, projectId => this.host.openRuntimes().find(runtime => runtime.project_id === projectId), () => this.permissions?.service));
         },
-        actionProvidersChanged: (provider, scenes, offersChanged) => {
+        actionProvidersChanged: (provider, uses, offersChanged) => {
           this.search?.providerChanged(provider);
-          if (!home || (!scenes?.length && !offersChanged)) return;
+          if (!home || (!uses?.length && !offersChanged)) return;
           const offers = registeredSubjectOffers(this.host.capabilities.descriptors(), home);
-          if (scenes?.length) {
-            try { for (const rule of seedSceneRules(home, provider, scenes, options.functions, offers)) this.subjectOfferRules.set(rule.rule.function_key, rule); }
-            catch (error) { hostLog.warn("functions", "scene_rule_seed_failed", error); }
+          if (uses?.length) {
+            try { for (const rule of seedUseRules(home, provider, uses, options.functions, offers)) this.subjectOfferRules.set(rule.rule.function_key, rule); }
+            catch (error) { hostLog.warn("functions", "declared_rule_seed_failed", error); }
           }
           this.completeSubjectOfferTargets(home, offers);
         },
-        actionAvailability: options.actionAvailability, sceneAvailability: options.sceneAvailability,
+        actionAvailability: options.actionAvailability,
         runtimeFactory: projectRuntimeFactory({
           options, homeStorage, readCatalog, catalogOwner, host: () => this.host, local: this,
           webCatalog: () => this.catalog.webAccess, agents: () => this.agents, systemFunctions: () => this.systemFunctions,
@@ -249,14 +251,14 @@ export class MolisWorkLocalHost implements HostActionClients, HostActionDirector
         this.systemFunctions = new SystemFunctionsActions(this.host.actionRegistry(), home, options.functions ?? {}, caller => {
           const project = caller.project_id ? this.host.projects().find(row => row.project_id === caller.project_id) : undefined;
           if (caller.project_id && !project) throw new ActionError("actions.scope_mismatch", "Judgment directory requires a project runtime", { text_key: "common.error.forbidden" });
-          return { actions: project ? this.actionClient(project) : this.homeActionClient(), scenes: this.sceneClient(project), projectId: project?.project_id };
+          return { actions: project ? this.actionClient(project) : this.homeActionClient(), uses: this.host.judgmentUses(project), projectId: project?.project_id };
         }, this.permissions?.service);
         this.stopJoinedRuleRefresh = onPluginChanged(changedHome => {
           if (changedHome !== home || !this.subjectOfferRules.size) return;
           try {
             for (const [key, rule] of this.subjectOfferRules) if (rule.joined) this.subjectOfferRules.set(key, resolveJoinedRule(home, rule));
             this.completeSubjectOfferTargets(home, registeredSubjectOffers(this.host.capabilities.descriptors(), home), true);
-          } catch (error) { hostLog.warn("functions", "scene_rule_targets_failed", error); }
+          } catch (error) { hostLog.warn("functions", "declared_rule_targets_failed", error); }
         });
       }
       this.plugins = { host: this.host, localHost: this, options: this.options, ownerClosing: () => !!this.closing.started, agents: () => this.agents?.service, shelf: () => this.shelf, catalog: () => this.catalog.runner, servicePermits: projectId => servicePermission(() => this.permissions?.service, projectId) };
@@ -311,10 +313,10 @@ export class MolisWorkLocalHost implements HostActionClients, HostActionDirector
     if (seen === this.subjectOffersCompleted && !manifestsChanged) return;
     const previous = this.subjectOffersCompleted;
     try {
-      if (seen !== this.subjectOffersCompleted) completeSceneRuleTargets(homeDirectory, [...this.subjectOfferRules.values()], offers);
+      if (seen !== this.subjectOffersCompleted) completeUseRuleTargets(homeDirectory, [...this.subjectOfferRules.values()], offers);
       this.subjectOffersCompleted = seen;
       this.systemFunctions?.refresh(offers);
-    } catch (error) { this.subjectOffersCompleted = previous; hostLog.warn("functions", "scene_rule_targets_failed", error); }
+    } catch (error) { this.subjectOffersCompleted = previous; hostLog.warn("functions", "declared_rule_targets_failed", error); }
   }
 
   withProject<Result>(reference: LocalHostProjectReference, operation: (runtime: MolisWorkProjectRuntime) => Result | Promise<Result>, options?: { activatePlugins?: boolean }): Promise<Result> {
@@ -341,7 +343,7 @@ export class MolisWorkLocalHost implements HostActionClients, HostActionDirector
 
   close(): Promise<void> {
     return closeHomeStorageLifetime(this, this.closing, [
-      ["joined-scene-rules", () => this.stopJoinedRuleRefresh?.()], ["shell-events", () => this.stopShellEvents?.()], ["page-drafts", () => this.draftReferences.close()], ["evaluation", () => closeHomeEvaluation(this.catalog.home)], ["search", () => this.search?.close()], ["placement", () => this.placement?.close()],
+      ["joined-rules", () => this.stopJoinedRuleRefresh?.()], ["shell-events", () => this.stopShellEvents?.()], ["page-drafts", () => this.draftReferences.close()], ["evaluation", () => closeHomeEvaluation(this.catalog.home)], ["search", () => this.search?.close()], ["placement", () => this.placement?.close()],
       ["projects", async () => { if (this.host) await this.host.close(); }], ["partition-plugins", () => existingPartitionPluginHost(this.options.homeDirectory)?.close()], ["functions", () => this.systemFunctions?.dispose()], ["agents", () => this.agents?.service.dispose()], ["shelf", () => this.shelf?.close()], ["studio-page", () => releasePluginStudioPageActivation(this)], ["studio-sandbox", async () => { if (this.options.homeDirectory) await closePluginStudioSandbox(this.options.homeDirectory); }], ["extension-host", async () => { if (this.options.homeDirectory) await closeHomeExtensionHost(this.options.homeDirectory); }], ["permissions", () => this.permissions?.close()], ["observation", () => this.observation?.close()], ["sessions", () => this.sessions?.close()], ["appearance", () => closeHomeAppearance(this.catalog.home)], ["assistant", () => this.assistantStore?.close()],
     ], () => this.catalog.close(), [
       ["connectors", () => closeConnectorResources(this.options.homeDirectory, this.connectorMcp)],

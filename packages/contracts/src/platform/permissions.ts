@@ -104,7 +104,7 @@ export type PermissionGrantRecord = ({ readonly lifespan: "permanent" } | { read
  * (`"personal"` for the personal space, `null` for a Home-wide caller): the cross-space floor (C-11) reads it from here and nowhere else. A
  * caller that is not an action (a conversation board's rule, for one) has it filled by the Host from its own records, never from input.
  */
-export type PermissionCaller = Pick<ActionCallContext, "principal" | "project_id" | "delegated_by" | "scene_binding" | "user_action" | "call_id" | "runtime_session_id">;
+export type PermissionCaller = Pick<ActionCallContext, "principal" | "project_id" | "delegated_by" | "judgment_use" | "user_action" | "call_id" | "runtime_session_id">;
 
 export interface PermissionCheckRequest {
   readonly scope: PermissionScope;
@@ -460,28 +460,28 @@ export type CallPrincipal =
 
 /**
  * The one answer to "is this the person acting directly?", replacing the separate `isPerson` checks: a signed human principal whose call no
- * plugin handed in (`delegated_by`) and no scene runs (`scene_binding`).
+ * plugin handed in (`delegated_by`) and no judgment makes (`judgment_use`).
  */
 export function isDirectHuman(caller: PermissionCaller): boolean {
-  return caller.principal.kind === "human" && caller.delegated_by === undefined && caller.scene_binding === undefined;
+  return caller.principal.kind === "human" && caller.delegated_by === undefined && caller.judgment_use === undefined;
 }
 
 export type DirectPersonCaller = Pick<
   ActionCallContext,
-  "audience" | "principal" | "delegated_by" | "scene_binding" | "host_plugin" | "calling_plugin_uuid" | "calling_install_id" | "plugin_install_id" | "delegated_action"
+  "audience" | "principal" | "delegated_by" | "judgment_use" | "host_plugin" | "calling_plugin_uuid" | "calling_install_id" | "plugin_install_id" | "delegated_action"
 >;
 
 export type LocalPersonCaller = DirectPersonCaller & Pick<ActionCallContext, "actor_id">;
 
 /**
- * Direct human caller whose call no plugin handed in and no scene runs, without constraining `actor_id` to `LOCAL_PERSON_ACTOR_ID`.
+ * Direct human caller whose call no plugin handed in and no judgment makes, without constraining `actor_id` to `LOCAL_PERSON_ACTOR_ID`.
  */
 export function isDirectPerson(caller: DirectPersonCaller): boolean {
   return (
     caller.audience === "user"
     && caller.principal?.kind === "human"
     && caller.delegated_by === undefined
-    && caller.scene_binding === undefined
+    && caller.judgment_use === undefined
     && caller.host_plugin === undefined
     && caller.calling_plugin_uuid === undefined
     && caller.calling_install_id === undefined
@@ -491,7 +491,7 @@ export function isDirectPerson(caller: DirectPersonCaller): boolean {
 }
 
 /**
- * Single authoritative predicate for "the local person acting directly" — never delegated, never a scene binding,
+ * Single authoritative predicate for "the local person acting directly" — never delegated, never a judgment's own call,
  * never a plugin/runtime/non-user context. Replaces hand-rolled `isPerson` / `assertPerson` guards.
  */
 export function isDirectLocalPerson(caller: LocalPersonCaller): boolean {

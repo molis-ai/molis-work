@@ -5,7 +5,7 @@ import type { SyncReplicaAdapter } from '@molis-ai/molis-work-contracts/platform
 import type { ProjectCopyAsset, ProjectCopyOwner } from '@molis-ai/molis-work-contracts/services/placement';
 import { portableCell, readFields, readRow, splitFields, sqlPlaceholders } from '@molis-ai/molis-work-plugin-sdk';
 import { readDatabaseSpace } from '@molis-ai/molis-work-storage';
-import { createSqliteReplica, hasReplicaHistory, initializeReplica, readReplicaExtras, replicaMarkSql, replicaTransaction, syncError, writeReplicaExtras, type ReplicaDatabase } from '@molis-ai/molis-work-sync-journal';
+import { createSqliteReplica, hasReplicaHistory, initializeReplica, readReplicaExtras, replicaDeletionSchemaSql, replicaMarkSql, replicaSchemaSql, replicaTransaction, syncError, writeReplicaExtras, type ReplicaDatabase } from '@molis-ai/molis-work-sync-journal';
 import { putProperty } from './replica-primitives.js';
 
 export type { SyncPortableRow as PortableRow, SyncAggregateRecords as AggregateRecords, SyncAggregateDefinition as AggregateDefinition } from '@molis-ai/molis-work-contracts/platform/plugin-sync';
@@ -26,6 +26,19 @@ const projectOf = (d: SyncAggregateDeclaration, row: string | undefined, namespa
   if (!namespace) throw new ActionError('sync.invalid_aggregate_scope', 'Aggregate tracking needs a partition namespace', { kind: 'internal', text_key: 'common.error.internal' });
   return `(SELECT project_id FROM ${prefix(namespace)}context WHERE id=1)`;
 };
+
+/**
+ * The technical tables one synced collection keeps in its owner's library, made with that library's own tables: the change journal and its
+ * deletions, the editor versions the triggers below raise, and the row that names the partition the library is bound to. An open library
+ * calls the last two `aggregate_editor_versions` and `sync_context`.
+ */
+export function collectionJournalSchemaSql(namespace: string): string {
+  return replicaSchemaSql(namespace) + replicaDeletionSchemaSql(namespace) + `
+CREATE TABLE IF NOT EXISTS ${namespace}_aggregate_editor_versions (key TEXT PRIMARY KEY, version INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS ${namespace}_context (id INTEGER PRIMARY KEY CHECK(id=1), project_id TEXT);
+INSERT OR IGNORE INTO ${namespace}_context(id,project_id) VALUES(1,NULL);
+INSERT OR IGNORE INTO ${namespace}_replica_state(id,device) VALUES(1,lower(hex(randomblob(16))));`;
+}
 
 /** Compile the aggregate journal alongside the complete library baseline, before a plugin can run. */
 export function compileAggregateTrackingSql(definitions: readonly SyncAggregateDeclaration[], namespace?: string): string {

@@ -7,8 +7,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { NotificationLevel } from "@molis-ai/molis-work-contracts/platform/notifications";
 import type { NotificationOccurrence } from "@molis-ai/molis-work-contracts/services/notifications";
-import { NOTIFICATION_HOME_TABLES, openNotifications } from "@molis-ai/molis-work-service-notifications";
-import { forgetHomeProject } from "@molis-ai/molis-work-storage";
+import { NOTIFICATION_HOME_TABLES, Notifications } from "@molis-ai/molis-work-service-notifications";
+import { forgetHomeProject, openHomeBlockDatabase } from "@molis-ai/molis-work-storage";
 
 type Said = { text: string };
 const HOUR = 3_600_000, DAY = 24 * HOUR, OWNER = "1f390ec9-90d4-40dc-9d14-6a9f4f341144";
@@ -18,9 +18,11 @@ const occurrence = (over: Partial<NotificationOccurrence<Said>> = {}): Notificat
 function setup(t: TestContext) {
   const home = mkdtempSync(join(tmpdir(), "notifications-"));
   const clock = { at: Date.parse("2026-12-23T10:00:00.000Z") }, levels = new Map<string, NotificationLevel>(), heard = { times: 0 };
-  const open = () => openNotifications<Said>(home, { now: () => new Date(clock.at), chosen: (_owner, channel) => levels.get(channel), changed: () => { heard.times += 1; } });
+  const opened: ReturnType<typeof openHomeBlockDatabase>[] = [];
+  const connect = () => { const db = openHomeBlockDatabase(home, NOTIFICATION_HOME_TABLES); opened.push(db); return db; };
+  const open = () => new Notifications<Said>(connect(), { now: () => new Date(clock.at), chosen: (_owner, channel) => levels.get(channel), changed: () => { heard.times += 1; } });
   const all = open();
-  t.after(() => { all.dispose(); rmSync(home, { recursive: true, force: true }); });
+  t.after(() => { for (const db of opened) db.close(); rmSync(home, { recursive: true, force: true }); });
   return { home, clock, levels, heard, all, open, texts: () => all.unseen().map(row => row.content.text) };
 }
 
@@ -31,7 +33,6 @@ test("one occurrence is told once: saying it again, even after a restart or afte
   assert.deepEqual(all.post(occurrence()), { notification_id: first.notification_id, outcome: "same" });
   assert.equal(all.close({ notification_id: first.notification_id }, "removed"), 1);
   const again = open();
-  t.after(() => again.dispose());
   assert.equal(again.post(occurrence()).outcome, "same");
   assert.deepEqual(again.unseen(), []);
   assert.equal(heard.times, 2, "only the first telling and putting it away are news to a page");

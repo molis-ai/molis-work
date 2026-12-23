@@ -4,7 +4,6 @@ import { existsSync, mkdirSync, writeFileSync, readFileSync } from "node:fs";
 import { ASSISTANT_STORE_NAME, AssistantStore, raiseConnectionNotice } from "@molis-ai/molis-work-app-local-host";
 import { connectorAuthorizationStatus, ConnectorConnectionStore, listConnectorConnectionViews, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { CONNECTOR_CONNECTIONS_SCHEMA, connectorProtocolSecrets } from "@molis-ai/molis-work-service-connectors/testing";
-import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { homeSqlitePath, openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";

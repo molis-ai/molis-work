@@ -229,7 +229,7 @@ export class AssistantJobs {
     if (this.#listening === null) return;
     const work = this.#follower(at.taskboard_id, at.node_id), told = `job:${at.taskboard_id}:${at.node_id}`;
     // Heard again at every start: one already told, with no card still waiting on it, needs nothing read.
-    if (!work || this.ports.store.notices.told("done", workPartition(work), told) && !this.ports.store.cards(work.work_id).some(card => card.status === "running" && card.job_step?.node_id === at.node_id)) return;
+    if (!work || this.ports.store.notices.told(workPartition(work), told) && !this.ports.store.cards(work.work_id).some(card => card.status === "running" && card.job_step?.node_id === at.node_id)) return;
     const step = (await this.#steps(at.taskboard_id)).find(node => node.node_id === at.node_id);
     if (this.#listening === null || !step?.job.ended) return;
     if (step.ended_by_person) {

@@ -668,7 +668,7 @@ export class AssistantSdkSubtasks {
     for (const candidate of candidates) {
       const run = candidate.parent_run, work = bySession.get(run.session_id);
       const key = resultNoticeKey(run, candidate.subagent_id, candidate.attempt_run_id);
-      if (!work || this.store.notices.told("done", workPartition(work), key)) continue;
+      if (!work || this.store.notices.told(workPartition(work), key)) continue;
       const parent = JSON.stringify([run.session_id, run.run_id]);
       const group = pending.get(parent) ?? { work, run, keys: new Set<string>() };
       group.keys.add(key);

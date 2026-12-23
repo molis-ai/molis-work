@@ -12,15 +12,17 @@ type NoticeContent = Omit<AssistantNotice, "held" | "notice_id" | "created_at" |
 export type StoredNotice = NoticeContent & Pick<AssistantNotice, "notice_id" | "created_at" | "work_id">;
 export type NewNotice = NoticeContent & Pick<AssistantNotice, "work_id">;
 
+const PLATFORM = "system.platform";
+
 /** The kinds the platform and the Assistant have of their own, each with its owner and the level it starts at (125.md, plan-125-3a). */
 const OWN_KINDS = {
   /** Work that goes on only once the person has answered. */
-  confirm: { owner: "system.platform", recommended: "strong", waits: true },
-  done: { owner: "system.platform", recommended: "gentle" },
-  stuck: { owner: "system.platform", recommended: "gentle" },
+  confirm: { owner: PLATFORM, recommended: "strong", waits: true },
+  done: { owner: PLATFORM, recommended: "gentle" },
+  stuck: { owner: PLATFORM, recommended: "gentle" },
   /** A connection or a plugin that needs a hand. */
-  upkeep: { owner: "system.platform", recommended: "gentle" },
-  "directory-read": { owner: "system.platform", recommended: "gentle" },
+  upkeep: { owner: PLATFORM, recommended: "gentle" },
+  "directory-read": { owner: PLATFORM, recommended: "gentle" },
   /** Something new elsewhere that touches what the person is doing. */
   related: { owner: "system.assistant", recommended: "gentle" },
 } as const satisfies Record<string, { owner: string; recommended: NotificationLevel; waits?: true }>;
@@ -50,7 +52,8 @@ export class PersonNotices {
       recommended: "strong", key, content, ...(content.open ? { object_id: content.open.id } : {}) }).outcome !== "same";
   }
 
-  told(kind: OwnKind, space: string | null, key: string): boolean { return this.#all.told(OWN_KINDS[kind].owner, space, key); }
+  /** Whether the platform ever told this, under whichever of its kinds. */
+  told(space: string | null, key: string): boolean { return this.#all.told(PLATFORM, space, key); }
 
   /** What the person has not seen, newest first. */
   open(): StoredNotice[] {

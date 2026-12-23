@@ -6,7 +6,7 @@ Package name: `@molis-ai/molis-work-service-notifications`. It is an internal wo
 
 ## A typical call
 
-The Host opens it with `openNotifications(home)`, or builds `Notifications` over a connection it already holds. An owner says that something happened with `post`: its id, the space, the kind, a key for this one occurrence, and the words. `close` says that it was seen, put away or is over, by its id, its conversation, the object it opens, or the start of its key.
+The Host opens the Home block `home` with `NOTIFICATION_HOME_TABLES` and builds `Notifications` over that connection. An owner says that something happened with `post`: its id, the space, the kind, a key for this one occurrence, and the words. `close` says that it was seen, put away or is over, by its id, its conversation, the object it opens, or the start of its key.
 
 Saying the same occurrence again in the same words changes nothing, whatever the person did with it. In other words, it has arrived again.
 

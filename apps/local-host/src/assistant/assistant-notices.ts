@@ -53,9 +53,9 @@ export class AssistantNotices {
     if (before === null) return;
     if (!assistantAsksPerson(state)) this.store.notices.settle({ work_id: work.work_id, kinds: ["confirm"] }, "over");
     if (state === "running") {
-      // The last round's end is old news once another starts; what a job or a sub-task handed back stays until the person sees it.
+      // The last round's end is old news once another starts; what a job, a sub-task or a plugin handed back stays until the person sees it.
       this.store.notices.settle({ work_id: work.work_id, kinds: ["stuck"] }, "over");
-      this.store.notices.over("done", `${work.work_id}:`);
+      this.store.notices.over("done", `${work.work_id}:`, `${work.work_id}:result:`);
     }
     const round = this.store.rounds(work.work_id).at(-1)?.run_id ?? "none";
     const own = { "needs-decision": "confirm", failed: "stuck", completed: "done" } as const satisfies Partial<Record<AssistantNoticeKind, OwnKind>>;

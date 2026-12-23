@@ -191,6 +191,14 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
   };
   let threads: AssistantThreads;
   const terminals = new AssistantTerminals(ports.homeDirectory, store, WEB_ACTOR);
+  const defaultFolder: HoldFolder = project => {
+    const id = ports.localHost.assistantDefaultFolder(project);
+    if (id === undefined) return undefined;
+    const held = holdRoundFolder((partition, selected) => ports.localHost.assistantFolders(partition, selected), project, id);
+    return { ...held, folder: { ...held.folder, default: true },
+      // Another folder made the default lets this one go without taking it back: what was started there goes on (shared-sources spec §3).
+      assertCurrent() { if (!ports.localHost.assistantFolderReplaced(project, { workspace_id: id, canonical_path: held.directory.canonical_path })) held.assertCurrent(); } };
+  };
   const servicePorts: AssistantServicePorts = {
     terminals,
     due: { ...platformDueEntries(ports.homeDirectory, ASSISTANT_DUE_OWNER), attach: owner => attachPlatformDue(ports.homeDirectory, ASSISTANT_DUE_OWNER, owner) },
@@ -216,6 +224,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
       void memoryHostFor(ports.localHost)?.learnLater({ actor_id: WEB_ACTOR, work_id: work.work_id, run_id, session_id: work.session_id, sources })
         .catch(error => hostLog.warn("memory", "learning_not_queued", error));
     },
+    defaultFolder,
     authority: async (work, origin, locale, namedSkills, autoSkills, categories, sent) => work.reply_target ? { manifest: ASSISTANT_AGENT, prompts: ASSISTANT_PROMPTS, authorizedDirectories: [], beforeDispatch: () => threads.authorize(work), assertBeforeDispatch: () => threads.assertAuthority(work) } : ({ ...assistantRoundActions(ports.localHost, work, () => store.disabledActions(WEB_ACTOR), (offer, views, signal) => service.offers.recordOffer(work, offer, views, undefined, () => signal?.throwIfAborted()),
       (view, input, output) => service.outcomes.recordResult(work, view, input, output, origin?.source !== "card"), service.delegation(work),
       (view, call) => service.dispatcher.trackUnsettled(work, view, call), service.memory.memoryTools(work, origin?.source === "host"), () => store.confirmAlways(WEB_ACTOR),
@@ -302,10 +311,6 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
   // The runtime looks at the background jobs these works follow with the work's own authority, from its first look on.
   registerWorkAuthority(ports.localHost, at => service.jobs.authority(at));
   // The person's attention rules are the Assistant's own actions: found like any capability, changed only on confirmation.
-  const defaultFolder: HoldFolder = project => {
-    const id = project === PERSONAL_SPACE_PROJECT_ID ? undefined : ports.localHost.assistantDefaultFolder(project);
-    return id === undefined ? undefined : holdRoundFolder((partition, selected) => ports.localHost.assistantFolders(partition, selected), project, id);
-  };
   const scheduledActions = assistantScheduledRegistration(() => service.scheduled, id => ports.projectReference(id), defaultFolder);
   const handedActions = assistantHandedRegistration(() => service.handed, id => ports.projectReference(id), defaultFolder);
   const threadActions = assistantThreadRegistration(threads), relatedActions = assistantRelatedRegistration(() => relatedSource(service)), lineActions = assistantLineRegistration(() => assistantLineSource(store, taskTable, service, WEB_ACTOR,

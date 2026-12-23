@@ -321,16 +321,17 @@ function renderRoundHeader(
   if (round.executor === "plugin") { const tag = keyed(node, "data-entry", "executor", () => el("p", "assistant-round-executor")); const carrier = getWork(); setText(tag, carrier && carrier.executor.kind === "plugin" ? globalThis.t.text("workbench.assistant-conversation.carried-name", { name: carrier.executor.title }) : globalThis.t.text("workbench.assistant-conversation.carried-executor-plugin")); put(tag); }
   else if (round.character) { const tag = keyed(node, "data-entry", "executor", () => el("p", "assistant-round-executor")); setText(tag, globalThis.t.text("workbench.assistant-conversation.carried-named", { title: round.character.title })); put(tag); }
   let carried: HTMLElement | null = null, sourcesChanged = false;
-  if (round.folder || round.materials?.length) {
+  const chosen = round.folder?.default ? undefined : round.folder;
+  if (chosen || round.materials?.length) {
     carried = keyed(node, "data-entry", "materials", () => el("div", "assistant-attachments"));
     const compositionHere = host.positions && work.scope.project_id === session.project?.id;
     const shown = (round.materials ?? []).filter(material => !material.terminal && (!material.object || !compositionHere));
-    const signature = JSON.stringify([round.folder, compositionHere, round.materials?.map(material => [material.material_id, material.title, material.draft, material.citation, material.object?.version, material.expired])]);
+    const signature = JSON.stringify([chosen, compositionHere, round.materials?.map(material => [material.material_id, material.title, material.draft, material.citation, material.object?.version, material.expired])]);
     if (carried.dataset.signature !== signature) {
       sourcesChanged = carried.hasAttribute("data-signature"); carried.dataset.signature = signature;
       carried.setAttribute("aria-label", readText("workbench.assistant-source.attached"));
       carried.replaceChildren(...shown.map(material => attachmentChip(material, round)));
-      if (round.folder) carried.prepend(folderReceipt(round.folder, readText));
+      if (chosen) carried.prepend(folderReceipt(chosen, readText));
     }
   }
   if (update || !round.text) { if (carried) { put(carried); carried = null; } }

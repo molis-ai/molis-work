@@ -18,7 +18,7 @@
     "coding-project.step.change": "改代码，看改动",
     "coding-project.step.share": "推送和开 PR",
     "coding-project.task.title": "读懂这份代码",
-    "coding-project.task.input": "读一遍代码，列出能先做的三件事。",
+    "coding-project.task.input": "看一遍代码，列出能先做的三件事；文件夹还是空的，就先问我想做什么。",
     "coding-project.task.location": "Coding 里的一次会话"
   }
 }

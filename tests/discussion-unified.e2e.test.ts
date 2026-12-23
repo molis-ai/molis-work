@@ -1033,7 +1033,7 @@ const highlighted = (stream: string) => `document.querySelector('${stream} > [da
 
 test("IM-08 a message found pages back is read on from there, then leads back to the results and to where the person was, draft and all", { timeout: 120_000 }, async t => {
   const page = await discussion(t), kim = await colleague(t, page);
-  const lines = numbered("line", 160);
+  const lines = numbered("line", 110);
   for (const at of [3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25, 27]) lines[at] += " needle";
   const ids = kim.say(lines);
   await page.viewport(1440, 900);

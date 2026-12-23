@@ -9,7 +9,7 @@ import type {
 } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import {
-  isMemorySessionBindingAction, MEMORY_PROVIDER_ID, memoryActions, memoryLearningActions, type MemoryPageResponse,
+  isMemorySessionBindingAction, MEMORY_PROVIDER_ID, memoryActions, memoryLearningActions, type MemoryListResponse, type MemoryPageResponse,
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { hostLog, localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
 import type { AgentHost, PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
@@ -526,17 +526,19 @@ export async function handleMemoryHttp(request: IncomingMessage, response: Serve
       // Side sections retain their contracts; formal memories use the same bounded page as subsequent requests.
       if (method === "GET" && parts.length === 1 && parts[0] === "overview") {
         const wanted = scope(url.searchParams.get("scope")) ?? (projectRef ? "project" : "personal");
-        const [page, prefs, candidates, changes] = await Promise.all([
+        // Counting reads every memory: only where the numbers themselves are asked for.
+        const counting = url.searchParams.get("counts") === "1" ? call(memoryActions.list, { scope: "all" }).then(list => ({ counts: (list as MemoryListResponse).counts })) : undefined;
+        const [page, prefs, candidates, changes, counts] = await Promise.all([
           call(memoryActions.page, { scope: wanted }), session ? call(memoryActions.prefs, { scope: wanted })
             : call(memorySettingActions.read, { keys: [MEMORY_SETTING_KEYS[wanted]] }).then(preferenceView),
           call(memoryActions.candidates, { scope: wanted }).catch(error => {
             if (abort.signal.aborted) throw error;
             // The failed Action keeps its diagnostic; null means unread, never an empty candidate list.
             return { candidates: null };
-          }), call(memoryActions.changes, { scope: wanted, limit: 30 }),
+          }), call(memoryActions.changes, { scope: wanted, limit: 30 }), counting,
         ]);
         const pluginTitles = projectSessionPluginTitles(ports.localHost, await context(), projectRef);
-        return { status: 200, body: { scope: wanted, ...(page as object), project_id: wanted === "project" ? projectRef?.project_id : null, ...(prefs as object), ...(candidates as object), ...(changes as object), pairs: null,
+        return { status: 200, body: { scope: wanted, ...(page as object), project_id: wanted === "project" ? projectRef?.project_id : null, ...(prefs as object), ...(candidates as object), ...(changes as object), ...counts, pairs: null,
           ...(sessionOwner ? { session_owner: sessionOwner } : {}),
           ...(pluginTitles ? { plugin_titles: pluginTitles } : {}),
           labels: await pageLabels(page as MemoryPageResponse), scenes: memorySceneChoices(hosts.get(ports.localHost)!.home), last_upkeep: memoryHostFor(ports.localHost)?.service.lastUpkeep(LOCAL_PERSON) ?? null } };

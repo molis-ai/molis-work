@@ -10,7 +10,7 @@ import { KNOWLEDGE_READ_PERMISSION } from "@molis-ai/molis-work-contracts/servic
 import { SKILLS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/skills";
 import { PROMPT_COMMANDS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/prompt-commands";
 import { PLUGIN_VCS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
-import { CODING_GOAL_CONTEXT_TYPE, CODING_PLAN_TYPE, CODING_CHANGESET_TYPE, CODING_DIAGRAM_TYPE, CODING_REPORT_TYPE, CODING_ARTIFACT_SCHEMA_VERSIONS } from "./artifacts.js";
+import { CODING_GOAL_CONTEXT_TYPE, CODING_PLAN_TYPE, CODING_CHANGESET_TYPE, CODING_DIAGRAM_TYPE, CODING_REPORT_TYPE, CODING_TEXT_EXCERPT_TYPE, CODING_ARTIFACT_SCHEMA_VERSIONS } from "./artifacts.js";
 import { CODING_RUN_UPDATED_EVENT, CODING_FILE_CHANGED_EVENT, CODING_PREFERENCE_EVENT, CODING_WORKSPACE_INVALIDATED_EVENT, codingSync } from "./events.js";
 import { codingAgentManifest, type CodingRoleId } from "./roles.js";
 import { CODING_ACTIONS, codingOnboardingTake, codingCreateSessionAction, codingWriteDraft } from "./route-actions.js";
@@ -201,7 +201,7 @@ export const codingManifest: PluginManifest = {
   },
   // A change set is text a person may copy out of the project (Shelf takes it); the rest stays exchange data.
   process_items: {
-    produces: [CODING_PLAN_TYPE, CODING_GOAL_CONTEXT_TYPE, CODING_CHANGESET_TYPE, CODING_DIAGRAM_TYPE].map(artifact_type_id => ({ artifact_type_id, schema_version: CODING_ARTIFACT_SCHEMA_VERSIONS[artifact_type_id]!,
+    produces: [CODING_PLAN_TYPE, CODING_GOAL_CONTEXT_TYPE, CODING_CHANGESET_TYPE, CODING_DIAGRAM_TYPE, CODING_TEXT_EXCERPT_TYPE].map(artifact_type_id => ({ artifact_type_id, schema_version: CODING_ARTIFACT_SCHEMA_VERSIONS[artifact_type_id]!,
       ...(artifact_type_id === CODING_CHANGESET_TYPE ? { copy_out: true as const } : {}) })),
     consumes: [CODING_PLAN_TYPE, CODING_GOAL_CONTEXT_TYPE, CODING_CHANGESET_TYPE].map(artifact_type_id => ({ artifact_type_id, schema_version: CODING_ARTIFACT_SCHEMA_VERSIONS[artifact_type_id]! })),
   },
@@ -311,6 +311,9 @@ export const codingManifest: PluginManifest = {
     { route_id: "coding.start-run", method: "POST", path: "/sessions/:sessionId/runs" },
     // One picture of at most 5 MB, as base64 in JSON (routes-images.ts).
     { route_id: "coding.attachments", method: "POST", path: "/sessions/:sessionId/attachments", max_body_bytes: 7_100_000 },
+    // A passage let go over the session's box, kept for its next send (excerpts.ts).
+    { route_id: "coding.excerpts", method: "POST", path: "/sessions/:sessionId/excerpts", max_body_bytes: 2_000_000 },
+    { route_id: "coding.excerpt", method: "GET", path: "/excerpts/:excerptId" },
     { route_id: "coding.commands", method: "GET", path: "/commands" },
     { route_id: "coding.round-images", method: "GET", path: "/sessions/:sessionId/runs/:runId/images" },
     // A source a reply cites, by its material id (routes-sources.ts).

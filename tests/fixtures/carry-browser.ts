@@ -7,11 +7,11 @@ import { openPagesStore } from "./plugin-home-stores.js";
 
 // A pressed pointer reports to the page it was pressed in, over other pages too. DevTools gives each move to whichever process is under
 // it and leaves that out, so here a plugin's page shares the workbench's process; a mouse in a person's hand needs nothing of the kind.
-const chrome = sharedGoalChrome({ chromeArgs: ["--disable-features=IsolateSandboxedIframes"] });
+export const carryChrome = sharedGoalChrome({ chromeArgs: ["--disable-features=IsolateSandboxedIframes"] });
 
 /** A goal on the left, a document on the right, with the pointer's moves in the workbench's viewport. */
 export async function sideBySide(t: TestContext, more: readonly string[] = []) {
-  const browser = await openGoalBrowser(t, "user", seedDemoGoals, undefined, undefined, undefined, { chrome, projectPlugins: ["goals", "pages", ...more] });
+  const browser = await openGoalBrowser(t, "user", seedDemoGoals, undefined, undefined, undefined, { chrome: carryChrome, projectPlugins: ["goals", "pages", ...more] });
   if (!browser) return;
   const { origin, projectId, homeDirectory, navigate, command, sessionId, waitFor, evaluate } = browser;
   const goals = builtinPluginUuid("goals"), pages = builtinPluginUuid("pages"), home = `/projects/${projectId}/`;

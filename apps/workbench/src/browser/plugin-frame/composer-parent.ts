@@ -1,5 +1,6 @@
 import type { ComposerControl, ComposerDraftAdapter, ComposerFileFact, ComposerHandle, ComposerMention, ComposerMentionPick, ComposerOptions, ComposerOutcome } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { isActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ComposerPickItem } from "@molis-ai/molis-work-contracts/platform/composer";
 import { assertMaterialRef } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { PLUGIN_ICON_NAMES, type MwComposerAiLabels, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { barReceivers } from "./bar-receivers.js";
@@ -145,12 +146,12 @@ function bounded(snapshot: ComposerSnapshot): ComposerSnapshot | null {
     const next = raw.newDraftOnSend === undefined ? undefined : record(raw.newDraftOnSend);
     const near = raw.near === null ? null : record(raw.near);
     const required = raw.required === null || typeof raw.required === "string" ? raw.required : record(raw.required);
-    want(typeof raw.stop === "boolean" && typeof raw.mentions === "boolean" && typeof raw.sources === "boolean" && typeof raw.submitKeys === "boolean" && (typeof raw.draft === "boolean" || raw.draft === "owner"));
+    want(typeof raw.stop === "boolean" && typeof raw.mentions === "boolean" && typeof raw.sources === "boolean" && typeof raw.excerpts === "boolean" && typeof raw.submitKeys === "boolean" && (typeof raw.draft === "boolean" || raw.draft === "owner"));
     return {
       entry: text(raw.entry), labels: words(record(raw.labels)), placeholder: text(raw.placeholder),
       receiver: receiverOf(raw.receiver), delivery: deliveryOf(raw.delivery),
       pause: pause ? { label: text(pause.label), title: text(pause.title), ...(flag(pause.busy) ? { busy: true } : {}) } : null,
-      stop: raw.stop as boolean, mentions: raw.mentions as boolean, sources: raw.sources as boolean, submitKeys: raw.submitKeys as boolean, draft: raw.draft as ComposerSnapshot["draft"], ...(flag(raw.held) ? { held: true } : {}),
+      stop: raw.stop as boolean, mentions: raw.mentions as boolean, sources: raw.sources as boolean, excerpts: raw.excerpts as boolean, submitKeys: raw.submitKeys as boolean, draft: raw.draft as ComposerSnapshot["draft"], ...(flag(raw.held) ? { held: true } : {}),
       controls: list(raw.controls).map(controlOf), commands: list(raw.commands).map(commandOf), commandMenu: commandMenuOf(raw.commandMenu), chip: chipOf(raw.chip),
       ...(next ? { newDraftOnSend: { restore: text(next.restore), returnToDraft: text(next.returnToDraft), checking: text(next.checking) } } : {}),
       attachments: attachments ? { ...(flag(attachments.release) ? { release: true } : {}), ...optional("accept", maybe(attachments.accept)), ...picturesOf(attachments.pictures) } : null,
@@ -169,13 +170,19 @@ function mentionsOf(answer: unknown, take: (list: number, index: number, signal:
   });
 }
 
-function pickOf(value: unknown): ComposerMentionPick {
+function itemOf(value: unknown): ComposerPickItem {
   try {
-    const raw = record(value), title = text(raw.title), label = text(raw.label);
-    want(title.trim() !== "" && label.trim() !== "");
+    const raw = record(value), title = text(raw.title);
+    want(title.trim() !== "");
     assertMaterialRef(raw.ref);
-    return { ref: raw.ref, title, label, ...optional("hint", maybe(raw.hint)) };
+    return { ref: raw.ref, title, ...optional("hint", maybe(raw.hint)) };
   } catch { throw new Error(""); }
+}
+
+function pickOf(value: unknown): ComposerMentionPick {
+  const label = (value as { label?: unknown } | null)?.label;
+  if (typeof label !== "string" || !label.trim()) throw new Error("");
+  return { ...itemOf(value), label };
 }
 
 const factsOf = (value: unknown): ComposerFileFact[] => Array.isArray(value) ? value.flatMap(one => {
@@ -192,7 +199,7 @@ const uploadOf = (raw: unknown): ComposerCalls["upload"][1] => {
 };
 
 const shape = (snapshot: ComposerSnapshot) => JSON.stringify([snapshot.entry, snapshot.stop, snapshot.mentions,
-  snapshot.newDraftOnSend, snapshot.attachments && { accept: snapshot.attachments.accept, release: snapshot.attachments.release, pictures: Boolean(snapshot.attachments.pictures) }, snapshot.sources, snapshot.submitKeys, snapshot.draft, snapshot.held]);
+  snapshot.newDraftOnSend, snapshot.attachments && { accept: snapshot.attachments.accept, release: snapshot.attachments.release, pictures: Boolean(snapshot.attachments.pictures) }, snapshot.sources, snapshot.excerpts, snapshot.submitKeys, snapshot.draft, snapshot.held]);
 
 function outcomeOf(value: BridgedOutcome, check: (key: number) => Promise<ComposerCalls["check"][1]>): ComposerOutcome {
   return !value || typeof value !== "object" ? { state: "failed", message: "" }
@@ -248,6 +255,7 @@ function buildReceiverOptions(
     ...(at.newDraftOnSend ? { newDraftOnSend: at.newDraftOnSend } : {}),
     ...(at.attachments ? { attachments: { accept: at.attachments.accept, pictures: at.attachments.pictures,
       ...(at.attachments.release ? { release: (ref: string) => act(mine, "release", ref) } : {}), upload: (file: File, signal: AbortSignal) => call(mine, "upload", file, signal).then(uploadOf) } } : {}),
+    ...(at.excerpts ? { excerpts: { keep: (excerpt, signal) => call(mine, "excerpt", excerpt, signal).then(itemOf) } } : {}),
     onMaterials: () => onMaterials(mine),
     near: () => { const near = now().near; return near ? { ...near, plugin_id: pluginId } : null; },
     get commandMenu() { return now().commandMenu ?? undefined; },
@@ -321,6 +329,7 @@ export function pageComposer(port: MessagePort, scope: FrameScope, root: HTMLEle
     withdraw?.();
     receiver = {
       key, root, visible, itemTabId, placeholder: at.placeholder,
+      box: () => bound && mine === id ? { handle: bound, alive: () => drafts.has(mine) } : null,
       options: buildReceiverOptions(mine, pack.plugin_id, () => mine === id ? snapshot : null, drafts, call, act, owner => { if (bound && owner === id) sendMaterials(id, bound); }),
       bind(handle: ComposerHandle | null, box?: HTMLTextAreaElement, updateWords?: () => void, owns?: () => boolean) {
         if (bound !== handle) readiness.discard();

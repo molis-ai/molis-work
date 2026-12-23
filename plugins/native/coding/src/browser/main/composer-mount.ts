@@ -1,6 +1,7 @@
 import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { CODING_PLUGIN_ID } from "../../contract.js";
 import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { ComposerPickItem } from "@molis-ai/molis-work-contracts/platform/composer";
 import type { ComposerCommand, ComposerControl, ComposerDelivery, ComposerNotice, ComposerOutcome, ComposerPause, ComposerRequirement, ComposerSubmission } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { sessionTitle } from "../dom.js";
 import { codingComposerLabels } from "../../words.js";
@@ -289,6 +290,8 @@ export function mountCodingComposer(page: Page, id: string) {
     // Pictures pasted, dropped or picked (A3): the platform keeps each; the strip shows them as thumbnails that open larger.
     ...(images ? { attachments: { accept: images.accept, upload: (file: File, signal: AbortSignal) => images.upload(file, signal),
       pictures: { get label() { return readText("coding.images.strip"); }, get open() { return readText("coding.images.open"); }, get close() { return readText("coding.images.close"); } } } } : {}),
+    // A passage let go over the box from another page is kept as a material of this session, never as the person's own words.
+    ...(id ? { excerpts: { keep: (excerpt, signal) => api<ComposerPickItem>(page, sessionPath(id) + "/excerpts", "POST", { ...excerpt }, signal) } } : {}),
     required: () => missing(page),
     notice: () => noticeOf(page),
     submit: (input, _signal, acknowledge) => submit(page, id, input, acknowledge),

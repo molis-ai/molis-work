@@ -124,7 +124,7 @@ for (const boundary of ["backend", "beforeEffect"] as const) {
 }
 
 for (const phase of ["filter", "delivery"] as const) for (const mutation of ["forgetting", "preferences"] as const)
-test(`synchronous ${phase} reentry changing ${mutation} refuses every collected body and writes no receipt`, async t => {
+test(`synchronous ${phase} reentry changing ${mutation} refuses every collected body`, async t => {
   const f = await memoryServiceHome(t, { projects: [] }), original = await f.open();
   for (const text of ["发布前验证完整清单", "发布后核查错误日志"])
     await original.write(person, { scope: "personal", text, kind: "convention" });

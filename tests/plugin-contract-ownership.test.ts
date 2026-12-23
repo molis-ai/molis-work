@@ -257,7 +257,7 @@ test("RAC-1753: what the RSS integration refuses, YouTube channels included (fol
 });
 
 test("RAC-1754: the Host, the integrations and the Runtime name no Feed contract, or Feed package", () => {
-  const roots = ["apps/local-host/src", "plugins/official-integrations/catalog/src", "packages/plugin-runtime/src", "packages/plugin-sdk/src", "packages/contracts/src"];
+  const roots = ["apps/local-host/src", "horizontal/models/src", "plugins/official-integrations/catalog/src", "packages/plugin-runtime/src", "packages/plugin-sdk/src", "packages/contracts/src"];
   const naming: string[] = [];
   for (const root of roots) for (const [file, text] of sourcesUnder(join(REPOSITORY, root))) {
     const where = file.slice(REPOSITORY.length + 1);

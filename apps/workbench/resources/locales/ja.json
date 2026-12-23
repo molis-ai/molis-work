@@ -3320,6 +3320,7 @@
     "common.voice.problem-missing": "このインストールには録音機能がありません。再インストールしてください。",
     "common.voice.problem-service-required": "この macOS ではオフラインの音声入力ができません（macOS 26 が必要）。変換サービスを選ぶか、システムを更新してください。",
     "common.voice.problem-service-unavailable": "選択したサービスは停止中、キーなし、またはアドレス変更のため使えません。録音は送信していません。",
+    "common.voice.service-changed-sending": "文字起こしの途中で、選択したサービスが変更または取り消されました。録音は送信された可能性がありますが、結果は使っていません。",
     "common.voice.choose-service": "サービスを選ぶ",
     "common.voice.connection-lost": "ローカルサービスとの接続が切れました。この録音は残っていません。",
     "common.workspaces.allow-plugin-link-folder-project-project-path": "{plugin}がプロジェクト「{project}」にフォルダを関連付けることを許可しますか？\n{path}",

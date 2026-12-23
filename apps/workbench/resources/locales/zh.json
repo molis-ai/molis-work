@@ -3325,6 +3325,7 @@
     "common.voice.problem-missing": "这次安装没有带录音组件，重新安装后再试。",
     "common.voice.problem-service-required": "这台电脑的系统不能离线听写，需要 macOS 26。可以选一个转写服务，或升级系统。",
     "common.voice.problem-service-unavailable": "选好的转写服务现在用不了：它被停用、缺密钥或换了地址。没有发送任何录音。",
+    "common.voice.service-changed-sending": "转写途中，选好的服务变了或不再允许使用。录音可能已经发给它，结果没有采用。",
     "common.voice.choose-service": "选转写服务",
     "common.voice.connection-lost": "和本机服务的连接断了，这次录音没有保留。",
     "common.workspaces.allow-plugin-link-folder-project-project-path": "允许 {plugin} 为项目 {project} 关联目录？\n{path}",

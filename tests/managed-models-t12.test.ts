@@ -13,9 +13,10 @@ import { prepareMemoryHome } from "../apps/local-host/dist/memory/memory-plugin-
 import { defaultPrefs, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import {
   bindManagedAccount, clearManagedStatusCache, ModelProviderStore, saveManagedPreferences, managedEstimateHint, managedRuntimeResponseSnapshot,
-  managedSettingsView, hostCompleteText, hostTextGeneration,
+  managedSettingsView, hostCompleteText, hostTextGeneration, configuredRunModel, openConfiguredModels, selectConfiguredTextModel,
 } from "@molis-ai/molis-work-service-models";
 import { ensureSystemAgentService, initializeCatalog, MolisWorkLocalHost } from "../apps/local-host/dist/index.js";
+import { benchModel } from "../apps/local-host/dist/evaluation/host.js";
 import { testPermissionService } from "./fixtures/test-permissions.ts";
 import { sameProjectBoards } from "./fixtures/board-permission.ts";
 
@@ -225,6 +226,13 @@ test("managed settings view keeps string balances, price estimates and effective
   const { managedModelRecord } = await import("@molis-ai/molis-work-service-models");
   assert.equal(managedModelRecord(home, "molis/deepseek-flash")?.model.max_output_tokens, 16384);
   assert.equal(managedModelRecord(home, "molis/deepseek-v4-pro")?.model.max_output_tokens, 32768);
+  const opened = openConfiguredModels(home);
+  assert.ok(opened);
+  try {
+    const round = configuredRunModel(home, opened.store), single = selectConfiguredTextModel(home, opened.store);
+    assert.deepEqual([round?.model.model_id, round?.managed, round?.api_key, single?.model.model_id], ["molis/deepseek-flash", true, "", "molis/deepseek-flash"], "an Agent's round and a single call both use the platform's model");
+    assert.equal(benchModel(home, opened.store), null, "an evaluation's own process has no account to pay with, so a model has to be named");
+  } finally { opened.storage.close(); }
   const status = {
     available_credits: "10000000000000001",
     reserved_credits: "0",

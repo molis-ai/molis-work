@@ -128,6 +128,7 @@ test("S-voice-input: a recording goes to a service only at the address the perso
   await c.f.web.post("/api/settings/authorizations", { owner: row!.owner, id: row!.id, expected: row!.expected, kind: "revoke" });
   const failed = await second.until("failed");
   assert.equal(failed.code, "voice.service_unavailable");
+  assert.match(failed.message, /可能已经发给它|may have reached it/u);
   release.resolve();
   assert.deepEqual([(await c.settings()).chosen, (await c.settings()).availability], [null, { available: true, route: { kind: "device" } }], "the choice was that permission and nothing else");
   second.send({ type: "retry" });
@@ -162,7 +163,9 @@ test("S-voice-input: what a service heard is not used when it was switched off m
   await arrived();
   await c.provide(studio.base, { enabled: false });
   release.resolve();
-  assert.equal((await page.until("failed")).code, "voice.service_unavailable");
+  const failed = await page.until("failed");
+  assert.equal(failed.code, "voice.service_unavailable");
+  assert.match(failed.message, /可能已经发给它|may have reached it/u, "the person is not told that nothing was sent");
   assert.equal(page.said.some(message => message.type === "text"), false);
   await c.provide(studio.base);
   page.send({ type: "retry" });

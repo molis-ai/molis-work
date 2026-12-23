@@ -3464,6 +3464,7 @@
     "common.voice.problem-missing": "This installation has no recorder. Reinstall and try again.",
     "common.voice.problem-service-required": "This version of macOS cannot dictate offline; macOS 26 can. Choose a transcription service or update the system.",
     "common.voice.problem-service-unavailable": "The service you chose cannot be used: it is off, has no key or has moved. No recording was sent.",
+    "common.voice.service-changed-sending": "The service you chose changed or was withdrawn while it was transcribing. The recording may have reached it; its answer was not used.",
     "common.voice.choose-service": "Choose a service",
     "common.voice.connection-lost": "The connection to the local service was lost. This recording was not kept.",
     "common.workspaces.allow-plugin-link-folder-project-project-path": "Allow {plugin} to link this folder to project {project}?\n{path}",

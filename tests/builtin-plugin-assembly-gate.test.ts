@@ -18,7 +18,7 @@ import { installRecordsOf } from "./fixtures/plugin-installations.js";
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 
 test("PSD-04 the shell reads only installed declarations, with no shipped plugin list", async () => {
-  for (const dir of ["apps/workbench/src", "apps/local-host/src", "horizontal/connectors/src", "apps/desktop/src", "packages/ui-host/src"]) {
+  for (const dir of ["apps/workbench/src", "apps/local-host/src", "horizontal/connectors/src", "horizontal/models/src", "apps/desktop/src", "packages/ui-host/src"]) {
     for (const entry of await readdir(join(repoRoot, dir), { recursive: true, withFileTypes: true })) {
       if (!entry.isFile() || !entry.name.endsWith(".ts")) continue;
       const path = join(entry.parentPath, entry.name);

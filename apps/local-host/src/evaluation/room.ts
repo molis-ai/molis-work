@@ -17,7 +17,7 @@ import { MolisWorkProjectCatalog } from "../project-catalog.js";
 import { ensureSystemAgentService } from "../system-agent-service.js";
 import { installHostUiText } from "../ui-text-provider.js";
 import type { LocalWebCatalogRunner } from "../web-project-settings.js";
-import { evaluationHostErrors, recordedCapabilityErrors } from "./host.js";
+import { evaluationHostErrors, recordedCapabilityErrors, recordedFailure } from "./host.js";
 
 /** The person's model as their Host resolved it for one question: the provider's own settings, the one model to use and its key. Never written down. */
 export type RoomModel = NonNullable<ReturnType<Models["resolveConfiguration"]>>;
@@ -25,6 +25,11 @@ export type RoomModel = NonNullable<ReturnType<Models["resolveConfiguration"]>>;
 /** How long one message may take the Assistant. A round that waits on nothing and still goes on past it is stopped. */
 const TURN_MS = 6 * 60_000;
 const LOOK_AGAIN_MS = 120;
+/**
+ * The project's name in every room. The Assistant reads it, and a question's title may say what is scored, so it is never made from one.
+ * Changing it changes what every question starts from: each shipped question then needs a new version.
+ */
+const PROJECT_NAME = "Project 1";
 /**
  * The kinds of confirmation given on the person's behalf: an action, a plugin's operation, the next step. A command, a file edit or an MCP
  * server works on this computer, outside the room, and is refused. An action that would reach outside is stopped where it is called (`RoomHost`).
@@ -133,7 +138,7 @@ function recordedAnswers(capability: EvaluationRecordedCapability): (input: unkn
     const matching = capability.answers.filter(answer => fits(answer.when, input)), next = matching.find(answer => !used.has(answer));
     if (next) used.add(next);
     const answer = next ?? (capability.effect === "read" ? [...matching].reverse().find(given => given.failure_class === undefined) : undefined);
-    if (answer?.failure_class !== undefined) throw recordedCapabilityErrors.failed(`This failed then too: ${answer.failure_class}`, { key: "workbench.evaluation.error.recorded-failure" });
+    if (answer?.failure_class !== undefined) throw recordedFailure(answer.failure_class);
     if (answer) return answer.output ?? null;
     if (capability.effect === "read") throw recordedCapabilityErrors.nothing("Nothing is kept for this input", { key: "workbench.evaluation.error.recorded-nothing" });
     return { done: true };
@@ -215,7 +220,7 @@ export async function answerInRoom(home: string, sample: EvaluationSampleView, m
     await system.ready;
     const referenceOf = (projectId: string) => withCatalog({ homeDirectory: home }, catalog => molisWorkHostProjectReference({ projectId, databasePath: catalog.getProject(projectId).database_path }));
     const project = await withCatalog({ homeDirectory: home }, async catalog => {
-      const made = await catalog.createProject({ display_name: sample.title, actor_id: LOCAL_PERSON_ACTOR_ID });
+      const made = await catalog.createProject({ display_name: PROJECT_NAME, actor_id: LOCAL_PERSON_ACTOR_ID });
       for (const plugin_id of task.plugins ?? []) catalog.addProjectPlugin({ project_id: made.project_id, plugin_id, actor_id: LOCAL_PERSON_ACTOR_ID });
       return made.project_id;
     });
@@ -236,7 +241,7 @@ export async function answerInRoom(home: string, sample: EvaluationSampleView, m
     }
 
     const { service } = assistantServiceFor({ localHost: host, homeDirectory: home, agentHost: system.agentHost, agentReady: () => system.ready, projectReference: referenceOf,
-      projectTitle: async () => sample.title, pages: async () => ["home"] });
+      projectTitle: async () => PROJECT_NAME, pages: async () => ["home"] });
     const deciding = new Set<string>();
     const settle = async (work_id: string, reviews: readonly AssistantPendingReview[]) => {
       for (const review of reviews) {

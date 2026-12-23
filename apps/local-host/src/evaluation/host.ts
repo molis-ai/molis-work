@@ -5,9 +5,10 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ActionError, defineErrorCodes, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ACTION_ERROR_KIND_NAMES, ActionError, defineErrorCodes, isActionErrorKind, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionErrorKind, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { evaluationActions, EVALUATION_POINT_VERDICTS, type EvaluationModelChoice, type EvaluationPointVerdict, type EvaluationSampleView } from "@molis-ai/molis-work-contracts/services/evaluation";
+import type { ObservationFailureClass } from "@molis-ai/molis-work-contracts/services/observation";
 import {
   EVALUATION_HOME_TABLES, EvaluationBenchFailure, EvaluationService,
   type EvaluationBench, type EvaluationBenchRequest, type EvaluationBenchResult,
@@ -42,11 +43,22 @@ export const evaluationHostErrors = defineErrorCodes("evaluation_host", {
 
 /** What a recorded capability refuses with inside a question's environment. The Assistant sees these as it would any owner's refusal. */
 export const recordedCapabilityErrors = defineErrorCodes("recorded_capability", {
-  /** The call failed when it was recorded; only that it did is kept. */
-  failed: "unavailable",
   /** No answer is kept for what was asked. */
   nothing: "not_found",
 });
+
+const recordedFailures = defineErrorCodes("recorded_capability",
+  Object.fromEntries(ACTION_ERROR_KIND_NAMES.map(kind => [kind, kind])) as { readonly [Kind in ActionErrorKind]: Kind });
+
+/**
+ * A call that failed when it was recorded, failing again as the same sort (`recorded_capability.forbidden`). One whose effect was not known is
+ * the platform's own code, which sends the Assistant to check first; one the record could not sort says only that it failed.
+ */
+export function recordedFailure(failure: ObservationFailureClass): ActionError {
+  const message = `This failed then too: ${failure}`, key = "workbench.evaluation.error.recorded-failure";
+  if (isActionErrorKind(failure)) return recordedFailures[failure](message, { key });
+  return new ActionError(failure === "outcome_unknown" ? "actions.outcome_unknown" : "recorded_capability.failed", message, { text_key: key });
+}
 
 export interface BenchOrder { readonly sample: EvaluationSampleView; readonly model: RoomModel }
 export type BenchReply =

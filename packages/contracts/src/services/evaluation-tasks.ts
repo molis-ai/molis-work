@@ -3,7 +3,7 @@ import type { EffectClass } from "../platform/permissions.js";
 import type { ModelProviderCheckReason } from "../modules/model-providers.js";
 import type { AgentStopCategory } from "./agent-host-runtime.js";
 import type { OwnedTextRef } from "../platform/ui-surface-types.js";
-import type { ObservationOutcome } from "./observation.js";
+import type { ObservationFailureClass, ObservationOutcome } from "./observation.js";
 import type { EvaluationJudgeOptions, EvaluationRunUsage, EvaluationSamplePurpose, EvaluationUnknownReason, EvaluationVerdict, EvaluationUnreadable } from "./evaluation-types.js";
 import type { ActionDefinition } from "../platform/actions.js";
 import { inputSchemaFor } from "../platform/action-types-meta.js";
@@ -23,12 +23,13 @@ export interface EvaluationMaterial {
 
 /**
  * One answer a recorded capability gives. With `when`, only to a call whose input holds those values. Answers are used once each, in order;
- * `failure_class` alone is a call that failed, whose content nobody kept (S-18).
+ * `failure_class` alone is a call that failed, whose content nobody kept (S-18): the sort the work record gives a failed call, and the sort the
+ * Assistant meets again.
  */
 export interface EvaluationRecordedAnswer {
   readonly when?: Readonly<Record<string, string | number | boolean>>;
   readonly output?: unknown;
-  readonly failure_class?: string;
+  readonly failure_class?: ObservationFailureClass;
 }
 
 /**

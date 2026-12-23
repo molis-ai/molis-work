@@ -186,8 +186,8 @@ test("a work hands an independent part to a work of its own, waits for it, reads
     assert.equal(handed.text, INTERVIEW, "a long text goes whole, nothing dropped");
     assert.ok(parentTools[0]!.includes("delegate-work"), "the parent may delegate");
     assert.ok(!childTools[0]!.includes("delegate-work") && !childTools[0]!.includes("check-delegated-work"), "a delegated work does not delegate further");
-    // The hand-off fills the context. The SDK compacts before the parent asks for its child's result.
-    assert.deepEqual(done.rounds[0]!.activity.map(item => item.verb), ["delegate", "compact", "delegate-check"]);
+    // The hand-off fills the context. The SDK compacts it once the parent has been sent it, and leaves the child's result, which it has not, whole.
+    assert.deepEqual(done.rounds[0]!.activity.map(item => item.verb), ["delegate", "delegate-check", "compact"]);
     // The side panel is a grant the Assistant gives its own conversation's round; a delegated work's round is not given it.
     assert.equal(starts[0]!.sidePanel, true, "the person's own work may use the side panel browser");
     assert.ok(starts.length > 1 && starts.slice(1).every(input => input.sidePanel === undefined), "the delegated work starts without it");

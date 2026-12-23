@@ -55,13 +55,16 @@ async function lab(t: TestContext) {
     resolveCredential: () => "test", observeRun: () => ({ record: fact => { facts.push(fact); } }) });
   t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
   const session = await adapter.createSession({ ...owner, title: "Long work" });
-  const round = async (task: string, wanted: Step[], above_tokens = compaction.above_tokens, live?: (n: number) => void, commands = false, more: { execution?: AgentStartExecution; actions?: { tools: ActionView[]; client: AgentActionClient }; session?: typeof session } = {}) => {
+  const begin = async (task: string, wanted: Step[], above_tokens = compaction.above_tokens, live?: (n: number) => void, commands = false, more: { execution?: AgentStartExecution; actions?: { tools: ActionView[]; client: AgentActionClient }; session?: typeof session } = {}) => {
     steps = [...wanted]; onRequest = live;
-    const handle = await adapter.start({ ...owner, session: more.session ?? session, directory: { canonical_path: root, realpath_verified: true }, role_id: "reader", task,
+    return adapter.start({ ...owner, session: more.session ?? session, directory: { canonical_path: root, realpath_verified: true }, role_id: "reader", task,
       model_selection: { provider_id: "p", model_id: "first" },
       ...(more.actions && { action_tools: more.actions.tools.map(({ capability_id, provider }) => ({ capability_id, provider_id: provider.provider_id })) }),
       role: { role_id: "reader", ...(commands ? { execution: "operate", host_tools: ["read-file", "run-command", "edit-file"] } : { execution: "read-only", host_tools: ["read-file"] }), prompts: [],
         ...(more.actions && { actions: more.actions }), compaction: { above_tokens, prompt: resolvedPrompt("compact", compaction.prompt, { layer: "base" }) } } }, more.execution);
+  };
+  const round = async (...asked: Parameters<typeof begin>) => {
+    const handle = await begin(...asked);
     for (const deadline = Date.now() + 20_000; ;) {
       const view = await adapter.read(handle.ref);
       if (["completed", "failed", "stopped", "cancelled"].includes(view.phase)) { assert.equal(view.phase, "completed", view.stop_reason); return view; }
@@ -69,7 +72,7 @@ async function lab(t: TestContext) {
       await new Promise(resolve => setTimeout(resolve, 10));
     }
   };
-  return { adapter, session, main, sides, facts, held, round, compact: (execution?: Parameters<NonNullable<typeof adapter.conversation>["compact"]>[2]) => adapter.conversation!.compact(session, compaction, execution) };
+  return { adapter, session, main, sides, facts, held, begin, round, compact: (execution?: Parameters<NonNullable<typeof adapter.conversation>["compact"]>[2]) => adapter.conversation!.compact(session, compaction, execution) };
 }
 const reads = (count: number): Step[] => Array.from({ length: count }, (_, n) => ({ name: "read", input: { path: `part-${n + 1}.txt` } }));
 
@@ -256,6 +259,29 @@ test("an earlier step is read back whole, and an action's answer only while the 
   tools = [skill];
   const refused = await readBack("call-1");
   assert.match(refused, /may not use now/); assert.doesNotMatch(refused, /ANSWER of/);
+});
+
+test("a supplement is read back by its id once a round has read it, never while it waits or after it is taken back", { timeout: 60_000 }, async t => {
+  const { adapter, session, main, held, begin, round } = await lab(t), answer = Promise.withResolvers<void>(), text = "LEAVE THE DATABASE ALONE";
+  const ref = await begin("Read a part.", reads(1), 50_000, n => { if (n === 1) held.answer = answer.promise; }).then(handle => handle.ref);
+  const until = async (done: () => unknown) => { for (const deadline = Date.now() + 20_000; !await done();) { if (Date.now() > deadline) throw new Error("timed out"); await new Promise(resolve => setTimeout(resolve, 10)); } };
+  await until(() => main.length === 1);
+  const say = (key: string) => adapter.inputs!.send(ref, { source: "host", text, key, original: { text, source: "person" } });
+  const sent = await say("send.unread");
+  const second = Promise.withResolvers<void>();
+  held.answer = second.promise; answer.resolve();
+  // The round has it in its context and is stopped before the model answers, so it goes back to the queue.
+  await until(() => main.length === 2 && main[1]!.includes(text));
+  await adapter.control(ref, { kind: "cancel" }); second.resolve(); held.answer = undefined;
+  await until(async () => (await adapter.readSession(session)).queued_inputs?.some(input => input.input_id === sent.input_id));
+  const readBack = async (id: string) => {
+    await round("Read it back.", [{ name: "read-round-text", input: { id, offset: 0 } }], 50_000);
+    const { content } = (JSON.parse(main.at(-1)!) as { messages: { content: { type: string; content?: unknown }[] }[] }).messages.at(-1)!;
+    return JSON.stringify(content.find(part => part.type === "tool_result")?.content);
+  };
+  assert.doesNotMatch(await readBack("send.unread"), /LEAVE THE DATABASE/, "still waiting");
+  await adapter.inputs!.withdraw!(ref, sent.input_id);
+  assert.doesNotMatch(await readBack("send.unread"), /LEAVE THE DATABASE/, "taken back");
 });
 
 test("CHO-10: a check that failed, and the edit after the one that passed, are still told apart once their steps are gone", { timeout: 60_000 }, async t => {

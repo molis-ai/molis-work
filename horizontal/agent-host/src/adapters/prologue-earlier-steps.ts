@@ -12,7 +12,7 @@ import type { RunDeps } from "./prologue-node-port.js";
 import type { SessionIndex } from "./prologue-session-index.js";
 import { matchCommandReceipts, readCommandReceipt } from "./prologue-run-store.js";
 
-/** What an earlier round holds under an id: the person's own long supplement, or a step and what it answered. */
+/** What this conversation's rounds hold under an id: the person's own long supplement, or a step and what it answered. */
 export interface EarlierText { readonly kind: "supplement" | "step"; readonly text: string }
 
 /**
@@ -20,8 +20,9 @@ export interface EarlierText { readonly kind: "supplement" | "step"; readonly te
  * kept. Compaction leaves one line for such a step; this is where the rest is read. Only this conversation's own ledger is searched, the
  * round asking first.
  *
- * A supplement too long to send whole stays in the conversation as the way to read it, so later rounds read it here by the same id. One
- * still queued, or withdrawn, was never part of the conversation and is not found.
+ * A supplement too long to send whole stays in the conversation as the way to read it, so this round and later ones read it here by the
+ * same id. One still queued or withdrawn is not found, nor one its round ended without reading: that went back to the queue, where the
+ * person can still take it back.
  *
  * What an action answered is given back only while this round may still use that action. A Skill's text is never given back here, nor a page
  * read of something else: the Skill catalog and the text's own reader each decide that now, as they did then.
@@ -52,7 +53,7 @@ export function earlierStepReader(deps: Pick<RunDeps, "runtime" | "index" | "sta
     for (const run of [...(runId ? [{ kind: "run", id: runId, revision: 1 } as const] : []), ...finished.filter(one => one.id !== runId)]) {
       signal?.throwIfAborted();
       const events = await originalRunEvents(session, run);
-      const said = projectInputReceipts(events).find(item => item.key === callId && item.applied && item.state !== "withdrawn")?.original?.text;
+      const said = projectInputReceipts(events).find(item => item.key === callId && (item.state === "read" || run.id === runId && item.state === "applied"))?.original?.text;
       if (said !== undefined) return { kind: "supplement", text: said };
       const result = [...events].reverse().find(event => event.type === "tool-result" && event.callId === callId);
       if (result?.type !== "tool-result") continue;

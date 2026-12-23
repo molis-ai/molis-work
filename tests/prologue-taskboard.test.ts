@@ -140,8 +140,9 @@ test("only step-progress from the current holder changes confirmed-plan progress
 // Compaction keeps the plan the round opened with and the receipt of a state-changing board-open; what was read goes.
 test("after compaction a held step still requires an explicit version, and a fresh read lets the round report", { timeout: 45_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-compacted-board-"));
-  // Enough text that reading it takes the round past the compaction threshold below.
-  await writeFile(join(root, "evidence.txt"), Array.from({ length: 400 }, (_, line) => `evidence line ${line}: ${"the draft cites its sources and each one checks out. ".repeat(3)}`).join("\n"));
+  // Enough text that reading either takes the round past the compaction threshold below. What the model has not been sent yet is never
+  // compacted, so the second read is what lets the first one go.
+  for (const name of ["evidence", "appendix"]) await writeFile(join(root, `${name}.txt`), Array.from({ length: 400 }, (_, line) => `${name} line ${line}: ${"the draft cites its sources and each one checks out. ".repeat(3)}`).join("\n"));
   const run = Promise.withResolvers<AgentRunRef>();
   let compactions = 0, heldVersion: number | undefined, freshVersion: number | undefined;
   let phase: "open" | "work" | "reread" | "report" | "done" = "open";
@@ -161,13 +162,17 @@ test("after compaction a held step still requires an explicit version, and a fre
         phase = "work";
         return response("", { name: "board-open", input: { node: cell } });
       case "work":
-        if (compactions === 0) {
+        if (heldVersion === undefined) {
           heldVersion = board.version;
           return response("", { name: "read", input: { path: "evidence.txt" } });
         }
+        if (!messages.includes("appendix line 0:")) {
+          assert.ok(messages.includes("evidence line 0:"), "the model reads what it asked for before any of it is compacted");
+          return response("", { name: "read", input: { path: "appendix.txt" } });
+        }
         assert.ok(messages.includes(`version ${heldVersion}`) && messages.includes(cell), "the board-open receipt survives compaction");
         assert.ok(messages.includes("BEGIN_PLAN_"), "the plan the round opened with stays whole");
-        assert.ok(!messages.includes("evidence line 399:"), "the evidence it read was compacted away");
+        assert.ok(!messages.includes("evidence line 0:"), "the evidence it had read was compacted away");
         beforeStale = board; phase = "reread";
         return report(undefined, "Missing the required version");
       case "reread":

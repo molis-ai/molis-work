@@ -189,6 +189,7 @@ type Wire = { system: SystemBlock[]; messages: Array<{ role: string; content: st
 test("62-4B-1f: a reminder rides the conversation's tail after the write that set it off, never the system part; switched off there is none and the system part does not change", { timeout: 30_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "reminder-prefix-")), project = join(home, "project");
   await mkdir(project);
+  await writeFile(join(project, "long.md"), "A line of an older note.\n".repeat(200));
   const requests: Wire[] = [], prefixes: string[] = [], selected = new Set<string>(), compactions: string[] = [];
   let switches: AgentExecutionReminders = { ...DEFAULT_AGENT_EXECUTION_REMINDERS, living_document: { enabled: true, appends: 2, min_bytes: 1 } };
   const current = { ref: undefined as AgentRunRef | undefined, calls: 0, file: "" };
@@ -210,8 +211,8 @@ test("62-4B-1f: a reminder rides the conversation's tail after the write that se
         if (switches.living_document.enabled) await until(async () => (await adapter.read(current.ref!)).turns.some(turn => turn.notice === "execution-reminder"));
         return read();
       }
-      // One more read after the note was: the next compaction covers it.
-      case 7: return read();
+      // The note has been read by now. A longer read fills the context again, so the next compaction covers the note.
+      case 7: return cogniaScriptedResponse({ name: "read", input: { path: "long.md" } });
       default: return cogniaModelResponse("Done.");
     }
   });

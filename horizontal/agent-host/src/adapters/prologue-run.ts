@@ -12,10 +12,10 @@ import { resultSubmissionTool } from "./prologue-round-lifecycle.js";
 import { roundTextReader } from "./prologue-common.js";
 import { bindChildGateway, attachChildTail, childSetup, limitRolelessTools } from "./prologue-round-children.js";
 import { sessionOpeningReader } from "./prologue-session-index.js";
-import { originalRunEvents, recordOriginalInput } from "./prologue-model-switch.js";
+import { recordOriginalInput } from "./prologue-model-switch.js";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { isTerminalEventType, projectInputReceipts, type DynamicTool, type ExactRef, type ResolveCheck, type Runtime } from "@prologue/sdk";
+import { isTerminalEventType, type DynamicTool, type ExactRef, type ResolveCheck, type Runtime } from "@prologue/sdk";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { permissionScopeKey, subjectKeyOf, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -440,13 +440,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       runDone.signal.throwIfAborted();
       fence();
       const original = originals.get(id), past = pastTasks.get(id);
-      let text = original?.text ?? past?.text;
-      if (text === undefined && !reach.bare && runId) {
-        // Read the currently acting Run's ledger only. A queued or withdrawn supplement cannot be reached by guessing its key.
-        const events = await originalRunEvents(session, { kind: "run", id: runId, revision: 1 });
-        text = projectInputReceipts(events).find(item => item.key === id && item.applied && item.state !== "withdrawn")?.original?.text;
-      }
-      text ??= await input.readHeldText?.(id, runDone.signal);
+      const text = original?.text ?? past?.text ?? await input.readHeldText?.(id, runDone.signal);
       runDone.signal.throwIfAborted();
       fence();
       if (text !== undefined) {

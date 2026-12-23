@@ -69,6 +69,26 @@ test("clearing a session cut short after the decision is finished at the next st
   assert.deepEqual([await f.left(), (await service.sessionClear.clear(who)).complete], [[], true]);
 });
 
+test("a move or an erase that stopped before the original was given up is not finished behind the person's back: asked again, it is", async t => {
+  const f = await fixture(t), all = async () => [...await f.left(), ...(await f.raw().list("personal", LOCAL_PERSON_ACTOR_ID)).map(entry => entry.text)].sort();
+  // A cancel looks exactly like a stop here, and after a cancel nothing more is written (C-09).
+  const halves = [["move", { action: "move", to: "personal" }, "Alpha"], ["erase", { action: "erase", passage: "secret" }, "Beta secret"], ["move", { action: "move", to: "personal" }, "Gamma"]] as const, asked: (() => Promise<unknown>)[] = [];
+  for (const [id, request, text] of halves) {
+    const memory_id = (await f.write(text, `write-${text}`)).memory!.memory_id, ask = (service: MemoryService, operation = `${id}-${text}`) => service.change(person(operation), { memory_id, ...request });
+    const giving = t.mock.method(f.ledger().forgetting, "accept", () => { throw new Error("stopped before the original was given up"); });
+    await assert.rejects(ask(f.service()), { code: "memory.unavailable" }); giving.mock.restore();
+    // The same request again, or asked for anew, as a page opened again does.
+    asked.push(() => ask(f.service(), text === "Gamma" ? undefined : `anew-${text}`));
+  }
+  const twice = ["Alpha", "Alpha", "Beta secret", "Beta ••••", "Gamma", "Gamma"];
+  const service = await f.reopen();
+  assert.deepEqual(await service.resumeUnfinished(person(), ["project-a"]), { finished: 0, waiting: 0, failures: [] });
+  await service.upkeep(person(), { projects: ["project-a"] });
+  assert.deepEqual([await all(), f.ledger().forgetting.read().decisions], [twice.sort(), []]);
+  for (const again of asked) await again();
+  assert.deepEqual(await all(), ["Alpha", "Beta ••••", "Gamma"]);
+});
+
 test("an erase finished later stays the Assistant's own, and leaves the copy as the person has it by then", async t => {
   const f = await fixture(t), memory = (await f.write(TEXT, "write")).memory!, work = { work_id: "work", title: "Release" };
   const stopped = new MemoryService({ ledger: f.ledger(), backend: observeMemoryBackend(f.raw(), bound => ({ ...bound, ...cutShort })), bindEditTargets() {} });

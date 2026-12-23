@@ -1,0 +1,275 @@
+import { bindDiffFolds, codeOf, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { GITHUB_SLOT } from "../github-slot.js";
+import type { PullCheck, PullDetail, PullFile, PullsAnswer, PullTalk } from "../pull-schemas.js";
+import { inFolder, inItem, request, type GitPage } from "./page.js";
+import { failing, sectionHtml, threadHtml, type PullsState } from "./pulls-view.js";
+
+/** GitHub is asked again on its own only this long after the last answer: the working tree changes far more often than a pull request does. */
+const FRESH_MS = 60_000;
+/** While checks run in the open pull request, how often it is read again. */
+const RUNNING_MS = 30_000;
+
+interface Held extends PullsState { workspace: string; readAt: number; ticket: number; detailTicket: number; timer: ReturnType<typeof setTimeout> | undefined;
+  /** The thread the person asked to see at its line, until its file is there to show it. */
+  seek: string | null; connection: AbortController | null }
+const held = new WeakMap<GitPage, Held>();
+const fresh = (workspace: string): Held => ({ workspace, readAt: 0, ticket: 0, detailTicket: 0, timer: undefined, seek: null, connection: null, answer: null, failed: false, reading: false, connecting: false, rest: false, open: null, detail: null, talk: null,
+  detailFailed: false, talkFailed: false, items: new Set(), files: new Set(), patches: new Map(), checks: new Map(), more: new Set() });
+/** The state of the folder on show. Another folder starts anew. */
+function stateOf(page: GitPage): Held {
+  const now = held.get(page);
+  if (now?.workspace === page.workspace) return now;
+  now?.connection?.abort();
+  if (now) clearTimeout(now.timer);
+  const next = fresh(page.workspace);
+  held.set(page, next);
+  // The other folder's pull requests go at once: a press on one of them would open that number in this folder's repository.
+  const section = box(page);
+  section.innerHTML = "";
+  section.hidden = true;
+  page.home.toggleAttribute("data-pull-open", false);
+  return next;
+}
+const current = (page: GitPage, state: Held) => page.lifetime.alive && held.get(page) === state && page.workspace === state.workspace;
+
+// --- Drawing ---
+
+const box = (page: GitPage) => page.q("[data-git-pulls]");
+const PLACES = "[data-pull-anchor], [data-pull-do], a[href]";
+/** What an element is found again by once the section is drawn anew. */
+const placeOf = (element: HTMLElement | null) => element && (element.dataset.pullAnchor ?? (element.dataset.pullDo ? `do:${element.dataset.pullDo}:${element.dataset.value}` : element.getAttribute("href")));
+const anchored = (page: GitPage, name: string) => [...box(page).querySelectorAll<HTMLElement>(PLACES)].find(element => placeOf(element) === name);
+
+/** Draws the section again. What the person is at stays where it is on the screen, and keeps the focus. */
+function draw(page: GitPage, at?: string): void {
+  const state = stateOf(page), section = box(page), focused = document.activeElement instanceof HTMLElement && section.contains(document.activeElement) ? placeOf(document.activeElement.closest<HTMLElement>(PLACES)) ?? undefined : undefined;
+  const hold = at ?? focused, before = hold === undefined ? undefined : anchored(page, hold)?.getBoundingClientRect().top;
+  // The connection card is the platform's, over a place in this section: drawing it again would take the place away from under it.
+  if (state.connecting) return;
+  section.innerHTML = sectionHtml(state);
+  section.hidden = !section.innerHTML;
+  page.home.toggleAttribute("data-pull-open", state.open !== null || state.connecting);
+  hang(section, state);
+  if (state.seek !== null && soughtLine(page, state)) return;
+  // What had the focus may be gone, as "try again" is once it worked: the open pull request takes it.
+  if (focused !== undefined) (anchored(page, focused) ?? anchored(page, `row:${state.open}`))?.focus({ preventScroll: true });
+  if (before === undefined) return;
+  const now = anchored(page, hold!)?.getBoundingClientRect().top;
+  if (now !== undefined) page.home.scrollTop += now - before;
+}
+
+/** Goes to the thread's line once its file is read; to the file itself when the change on show no longer has that line. */
+function soughtLine(page: GitPage, state: Held): boolean {
+  const thread = state.talk?.threads.find(one => one.id === state.seek), read = thread && state.patches.get(thread.path);
+  if (thread && (read === undefined || read === "reading")) return false;
+  const place = anchored(page, `thread:${state.seek}`) ?? (thread && anchored(page, `file:${thread.path}`));
+  state.seek = null;
+  if (!place) return false;
+  reveal(page, place.dataset.pullAnchor!);
+  return true;
+}
+
+/** Puts each open thread under the line it is on, in a file whose change is on show. */
+function hang(section: HTMLElement, state: Held): void {
+  section.querySelectorAll<HTMLElement>("[data-pull-diff]").forEach(diff => {
+    const rows = [...diff.querySelectorAll<HTMLElement>(".mw-diff-rows > li")];
+    for (const thread of state.talk?.threads ?? []) {
+      if (thread.resolved || thread.outdated || thread.path !== diff.dataset.pullDiff) continue;
+      const number = String(thread.line), side = thread.side === "before" ? ".mw-diff-before" : ".mw-diff-after";
+      const line = rows.find(row => row.querySelector(side)?.textContent === number);
+      if (!line) continue;
+      let after: Element = line;
+      while (after.nextElementSibling?.matches(".pr-hang")) after = after.nextElementSibling;
+      const place = document.createElement("li");
+      place.className = "pr-hang";
+      place.dataset.pullAnchor = `thread:${thread.id}`;
+      place.innerHTML = threadHtml(state, thread, true);
+      after.after(place);
+    }
+  });
+}
+
+/** Brings what just opened into view: only as far as needed, or from its top when it is taller than the page. */
+function reveal(page: GitPage, name: string): void {
+  const element = anchored(page, name);
+  if (!element) return;
+  const box = element.getBoundingClientRect(), frame = page.home.getBoundingClientRect(), head = 8, room = frame.height - 48 - head;
+  const by = box.height > room || box.top < frame.top + head ? box.top - frame.top - head : box.bottom > frame.bottom - 48 ? box.bottom - frame.bottom + 48 : 0;
+  if (by) page.home.scrollBy({ top: by, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+}
+
+// --- Reading ---
+
+export async function readPulls(page: GitPage, asked = false): Promise<void> {
+  if (!page.workspace || !page.lifetime.visible) return;
+  const state = stateOf(page);
+  if (state.connecting || !asked && (state.reading || state.answer && !state.failed && Date.now() - state.readAt < FRESH_MS)) { draw(page); return; }
+  const ticket = ++state.ticket;
+  state.reading = true;
+  if (asked && state.open !== null) void readDetail(page, state, state.open);
+  try {
+    const answer = await request<PullsAnswer>(page, inFolder("/pulls", state.workspace));
+    if (!current(page, state) || ticket !== state.ticket) return;
+    state.answer = answer; state.failed = false; state.readAt = Date.now();
+    const opened = answer.state === "ready" ? [...answer.open, ...answer.merged].find(pull => pull.number === state.open) : undefined;
+    if (!opened) close(state);
+    // The list is newer than what is on show of the open one: a push, a comment or a check since. A check that ends does not move the time of the last change.
+    else if (!asked && state.detail && (opened.head_sha !== state.detail.head_sha || opened.updated_at > state.detail.updated_at || JSON.stringify(opened.checks) !== JSON.stringify(state.detail.checks))) void readDetail(page, state, opened.number);
+  } catch (error) {
+    if (!current(page, state) || ticket !== state.ticket || isAbort(error)) return;
+    state.failed = true;
+  } finally {
+    if (ticket === state.ticket) state.reading = false;
+  }
+  draw(page);
+}
+
+function close(state: Held): void {
+  state.open = null; state.detail = null; state.talk = null; state.detailFailed = state.talkFailed = false;
+  state.items.clear(); state.files.clear(); state.patches.clear(); state.checks.clear(); state.more.clear();
+}
+
+/** Reads the open pull request and what people said on it. Results belong to a commit: once the head moves, what was read of the old one goes. */
+async function readDetail(page: GitPage, state: Held, number: number): Promise<void> {
+  const ticket = ++state.detailTicket, first = state.detail === null, here = () => current(page, state) && ticket === state.detailTicket && state.open === number;
+  const query = (path: string) => inFolder(`${path}?number=${number}`, state.workspace);
+  clearTimeout(state.timer);
+  const talk = request<PullTalk>(page, query("/pulls/discussion")).then(value => { if (here()) { state.talk = value; state.talkFailed = false; } }, error => { if (here() && !isAbort(error)) state.talkFailed = true; });
+  try {
+    const detail = await request<PullDetail>(page, query("/pulls/detail"));
+    if (!here()) return;
+    if (state.detail && state.detail.head_sha !== detail.head_sha) { state.patches.clear(); state.checks.clear(); for (const path of state.files) void readFile(page, state, path, detail); }
+    state.detail = detail; state.detailFailed = false;
+    const answer = state.answer;
+    if (answer?.state === "ready") state.answer = { ...answer, open: answer.open.map(pull => pull.number === number ? { ...pull, ...summaryOf(detail) } : pull), merged: answer.merged.map(pull => pull.number === number ? { ...pull, ...summaryOf(detail) } : pull) };
+    // What to deal with first is open already.
+    if (first) {
+      if (!detail.mine && detail.review_requested) { const path = detail.files[0]?.path; if (path) openFile(page, state, path); }
+      else if (failing(detail).length) state.items.add("checks");
+    }
+    if (state.items.has("checks")) for (const check of failing(detail)) void readCheck(page, state, check.id, check.kind);
+  } catch (error) {
+    if (!here() || isAbort(error)) return;
+    state.detailFailed = true;
+  }
+  draw(page);
+  if (first) reveal(page, "open");
+  await talk;
+  if (!here()) return;
+  if (first && !state.items.size && !state.files.size && state.talk?.threads.some(thread => !thread.resolved)) state.items.add("talk");
+  draw(page);
+  const again = () => { if (!here()) return; if (page.lifetime.visible && !inItem(page)) void readDetail(page, state, number); else wait(); };
+  // While a file is open over the list it only waits on: what is on show then is not this.
+  const wait = () => { state.timer = setTimeout(again, RUNNING_MS); };
+  if (state.detail?.checks?.running) wait();
+}
+/** The fields a line of the list shows, from the newer read of the same pull request. */
+const summaryOf = ({ title, state, draft, head, head_sha, base, checks, checks_unreadable, open_threads, review, mergeable, merge_state, can_merge, standing, here }: PullDetail) =>
+  ({ title, state, draft, head, head_sha, base, checks, checks_unreadable, open_threads, review, mergeable, merge_state, can_merge, standing, here });
+
+async function readFile(page: GitPage, state: Held, path: string, detail = state.detail): Promise<void> {
+  const position = (detail?.files.findIndex(file => file.path === path) ?? -1) + 1;
+  if (!detail || !position) { state.files.delete(path); return; }
+  state.patches.set(path, "reading");
+  const query = new URLSearchParams({ number: String(detail.number), path, position: String(position) });
+  let read: PullFile | "failed" | "moved";
+  try { read = await request<PullFile>(page, inFolder("/pulls/file?" + query, state.workspace)); }
+  catch (error) { if (isAbort(error)) { state.patches.delete(path); return; } read = codeOf(error) === "git.changed" ? "moved" : "failed"; }
+  if (!current(page, state) || state.detail?.head_sha !== detail.head_sha) return;
+  state.patches.set(path, read);
+  draw(page);
+}
+function openFile(page: GitPage, state: Held, path: string): void {
+  state.files.add(path);
+  const read = state.patches.get(path);
+  if (read === undefined || read === "failed") void readFile(page, state, path);
+}
+
+async function readCheck(page: GitPage, state: Held, id: string, kind: "run" | "status"): Promise<void> {
+  // A status another service set says all it has in the list already.
+  if (kind === "status" || typeof state.checks.get(id) === "object" || state.checks.get(id) === "reading") return;
+  state.checks.set(id, "reading");
+  let read: PullCheck | "failed";
+  try { read = await request<PullCheck>(page, inFolder("/pulls/check?" + new URLSearchParams({ id }), state.workspace)); }
+  catch (error) { if (isAbort(error)) { state.checks.delete(id); return; } read = "failed"; }
+  if (!current(page, state) || !state.detail?.check_rows.some(check => check.id === id)) return;
+  state.checks.set(id, read);
+  draw(page);
+}
+
+/** The platform's own card, in place: the person chooses or signs in to the account there. Connected, the list is read at once. */
+async function connect(page: GitPage, state: Held): Promise<void> {
+  const place = box(page).querySelector<HTMLElement>("[data-pull-connection]");
+  if (!place || state.connecting) return;
+  const asking = new AbortController();
+  state.connecting = true; state.connection = asking;
+  page.home.toggleAttribute("data-pull-open", true);
+  let connected = false;
+  try { connected = (await page.host.connectionNeed(place, { kind: "slot", slot_id: GITHUB_SLOT }, { signal: AbortSignal.any([asking.signal, page.lifetime.signal]) })).status === "connected"; }
+  catch (error) { if (!isAbort(error) && current(page, state)) state.failed = true; }
+  finally { state.connecting = false; state.connection = null; }
+  if (!current(page, state)) return;
+  if (connected) await readPulls(page, true); else draw(page);
+}
+
+// --- What the person does ---
+
+const toggle = (set: Set<string>, value: string) => { if (!set.delete(value)) set.add(value); };
+
+function act(page: GitPage, name: string, value: string): void {
+  const state = stateOf(page);
+  switch (name) {
+    case "open": {
+      const number = Number(value), again = state.open === number;
+      close(state);
+      state.detailTicket++;
+      if (!again) { state.open = number; void readDetail(page, state, number); }
+      draw(page, `row:${number}`);
+      return;
+    }
+    case "rest": state.rest = !state.rest; draw(page, "rest"); return;
+    case "item":
+      toggle(state.items, value);
+      if (value === "checks" && state.items.has("checks") && state.detail) for (const check of failing(state.detail)) void readCheck(page, state, check.id, check.kind);
+      draw(page, `item:${value}`);
+      return;
+    case "file": if (!state.files.delete(value)) openFile(page, state, value); draw(page, `file:${value}`); return;
+    case "file-again": void readFile(page, state, value); draw(page, `file:${value}`); return;
+    case "check": state.checks.delete(value); void readCheck(page, state, value, "run"); draw(page); return;
+    case "more": toggle(state.more, value); draw(page, `more:${value}`); return;
+    case "line": {
+      const thread = state.talk?.threads.find(one => one.id === value);
+      if (!thread) return;
+      state.items.add("files");
+      state.seek = thread.id;
+      openFile(page, state, thread.path);
+      draw(page);
+      anchored(page, `file:${thread.path}`)?.focus({ preventScroll: true });
+      return;
+    }
+    case "again": if (state.open !== null) { state.detailFailed = state.talkFailed = false; void readDetail(page, state, state.open); draw(page); } return;
+    case "list": void readPulls(page, true); return;
+    case "connect": void connect(page, state); return;
+  }
+}
+
+export function installPulls(page: GitPage): void {
+  const section = box(page), { lifetime } = page;
+  bindDiffFolds(section, { signal: lifetime.signal });
+  lifetime.listen(section, "click", event => {
+    const target = event.target as Element, button = target.closest<HTMLButtonElement>("[data-pull-do]");
+    // Pressed after the page moved to another folder and before that one's are drawn: it names a pull request of the folder before.
+    if (button && held.get(page)?.workspace !== page.workspace) return;
+    if (button) { act(page, button.dataset.pullDo!, button.dataset.value ?? ""); return; }
+    const link = target.closest<HTMLAnchorElement>("a[href]");
+    if (!link || !globalThis.molisWorkOpenExternalUrl) return;
+    event.preventDefault();
+    void globalThis.molisWorkOpenExternalUrl(link.href);
+  });
+  // The timer that reads running checks again does not run while the page is hidden; what may have finished meanwhile is read on return.
+  lifetime.whenVisible(() => {
+    const state = held.get(page);
+    if (state && current(page, state) && state.open !== null && state.detail?.checks?.running) void readDetail(page, state, state.open);
+    return () => { if (state) clearTimeout(state.timer); };
+  });
+}

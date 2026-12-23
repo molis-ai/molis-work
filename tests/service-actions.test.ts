@@ -137,6 +137,11 @@ test("a calling plugin reads through its binding or the personal space grant and
   assert.deepEqual(new Set(visible.map(row => row.account)), new Set([mine, other]));
   await assert.rejects(search(), { code: "service.account_choice" });
   assert.deepEqual((await search(mine) as { items: unknown[] }).items, []);
+  // Of several it may reach, the one the person chose for this plugin is used, and none takes its place when it cannot be.
+  withConnectorConnections(home, store => store.bind({ scopeId, pluginId: consumer.id, slotId: "repo", serviceId: "github", connectionId: mine! }));
+  assert.deepEqual((await search() as { items: unknown[] }).items, []);
+  withConnectorConnections(home, store => store.setEnabled(mine!, false));
+  await assert.rejects(search(), { code: "service.account_unavailable" });
 });
 
 async function authorize(home: string, origin: string, connectionId?: string, withhold = false) {

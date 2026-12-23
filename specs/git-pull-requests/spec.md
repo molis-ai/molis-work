@@ -1,6 +1,6 @@
 # Git 插件的 PR、检查、评论和提交签名（第 115-9 步）
 
-状态：样稿和方案**已确认**（用户 2026-12-23，[决定 116](../post-anticorruption-roadmap/reference/decisions.md#decision-116)），还没开工。样稿见 [`docs/design/git-pull-requests`](../../docs/design/git-pull-requests/README.md)。任务出处是 [115-9](../post-anticorruption-roadmap/reference/batches/115.md#batch-115-item-9)，原文是 [67-1A](../post-anticorruption-roadmap/reference/batches/67.md#batch-67-item-1a)，验收标准取自 [Coding D2、D5、D6](../coding-plugin/next-requirements.md) 和 [Harness R10](../coding-harness-optimization/spec.md)。
+状态：样稿和方案**已确认**（用户 2026-12-23，[决定 116](../post-anticorruption-roadmap/reference/decisions.md#decision-116)）。① 看 已经做好，② 到 ⑤ 还没开工。样稿见 [`docs/design/git-pull-requests`](../../docs/design/git-pull-requests/README.md)。任务出处是 [115-9](../post-anticorruption-roadmap/reference/batches/115.md#batch-115-item-9)，原文是 [67-1A](../post-anticorruption-roadmap/reference/batches/67.md#batch-67-item-1a)，验收标准取自 [Coding D2、D5、D6](../coding-plugin/next-requirements.md) 和 [Harness R10](../coding-harness-optimization/spec.md)。
 
 ## 1. 做完是什么样
 
@@ -66,13 +66,13 @@ PR 建好以后不用再去 GitHub 网页，也不用在 Git 里换页：PR 在�
 
 ## 5. 开工先查清的三件事
 
-1. **完整日志可能读不到。** GitHub 把日志放在另一个每次会变的下载地址上，而平台只放行写明的地址。先用真实账号试。不行就先显示检查自带的摘要和出错位置，「看完整日志」改成去 GitHub 打开；要放宽联网规则会另外来问。
+1. **完整日志读不到（① 已定做法）。** GitHub 把日志放在另一个每次会变的下载地址上，而平台只放行写明的地址，跳过去会被拒绝。所以显示没过的步骤、检查自带的摘要和出错位置，「看完整日志」去 GitHub 打开。要放宽联网规则会另外来问。
 2. **账号权限够不够。** 读检查、重跑和合并各要什么权限，用真实账号逐条试出来。缺权限时在原处请本人补，不提前多要。
 3. **后台读到的留话凭什么代表本人。** 后台任务以插件身份运行，平台现有的交办入口会拒绝不是本人发起的工作（C-11）。⑤ 开工前先定：本人打开这个开关算不算事先授权、管到哪个仓库和哪些操作、怎么撤回。定不下来就不做 ⑤，不临时放宽安全规则。
 
 ## 6. 怎么算做完
 
-- **CGH-01**：Coding 和另一入口复用同一已连接账号，解析当前项目的确切仓库、分支与 PR；在有效委托内完成推送、建 PR 和评论，无重复登录，每次写入经本人批准一次，回执与实际远端结果一致。原文是「不逐次确认」，按第 7 节 G 改。
+- **CGH-01**：Coding 和另一入口复用同一已连接账号，解析当前项目的确切仓库、分支与 PR；在有效委托内完成推送、建 PR 和评论，无重复登录，每次写入经本人批准一次（例外见决定 116 ⑧），回执与实际远端结果一致。原文是「不逐次确认」，按第 7 节 G 改。
 - **CGH-02**：陌生人的评论和 `/molis`、被别人改过的本人评论、隐藏指令、改过的项目规则都不会让 AI 动手或多拿权限；换账号、撤权后，下一次请求就停。
 - **CGH-03**：检查没过 → 修 → 推新提交 → 显示的是新提交的检查；中途断线、重启，不会重复推送、建 PR 或发评论。
 - 真实 PR 上的提交显示 Verified，和审批卡写的一致。
@@ -81,7 +81,7 @@ PR 建好以后不用再去 GitHub 网页，也不用在 Git 里换页：PR 在�
 - 界面逐屏对照样稿：三种语言、深浅色、390 和 600 宽、只用键盘。
 - 安全用例：原有断言不放宽，下面几处是已知会碰到的，动手前先把「原来拒绝、以后放行」的逐条列给用户看：
   - `S-47`：`tests/plugin-page-reviews.e2e.test.ts` 要求 Git 的批准必须经过平台自己的确认框。原处的卡去掉这次确认之前，先补上发送卡已有的那种防护：卡完整露出、没被盖住、停稳了，并且是本人真的点了，才认这次批准。
-  - `S-53`：写明了 Git 命令能带哪些预设，SSH 签名要加一种；同一条里关于 `gh` 的说明一起去掉。
+  - `S-53`：写明了 Git 命令能带哪些预设，SSH 签名和项目自己的提交身份各要加一种；同一条里关于 `gh` 的说明一起去掉。项目另设的邮箱如果没在签名密钥所属的 GitHub 账号上验证过，GitHub 多半不会显示 Verified，② 做的时候先核实，设置里照实说明。
   - `S-git-plugin-command-scope`：去掉 `gh` 是收紧；「用临时暂存区提交」是放行一种现在会拒绝的用法。
   - 清洗、目标分支规则、留话只认本人各加一条。
 

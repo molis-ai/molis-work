@@ -80,8 +80,10 @@ export async function memoryServiceHome(t: Pick<TestContext, "after" | "mock">, 
   generate?: Generation;
   /** Which business session an original source belongs to; the Host reads its own source identity format. */
   sourceSession?: (ref: { event_id: string; version: string }) => string | undefined;
+  /** A Home that is there already; whoever made it removes it. */
+  home?: string;
 }) {
-  const home = await realpath(await mkdtemp(join(tmpdir(), "molis-memory-service-")));
+  const home = options.home ?? await realpath(await mkdtemp(join(tmpdir(), "molis-memory-service-")));
   const projects = new Set(options.projects);
   // NodeHost.readClock uses Date.now; the Service and its real storage owner must share this test's clock.
   if (options.now) t.mock.method(Date, "now", () => options.now!().getTime());
@@ -111,7 +113,7 @@ export async function memoryServiceHome(t: Pick<TestContext, "after" | "mock">, 
   };
   const close = async () => { alive = false; await adapter?.close(); adapter = undefined; ledger?.close(); ledger = undefined;
     storageOwner?.release(); storageOwner = undefined; };
-  t.after(async () => { await close(); await rm(home, { recursive: true, force: true }); });
+  t.after(async () => { await close(); if (!options.home) await rm(home, { recursive: true, force: true }); });
   // RAC-2375: seed current SDK shape 2 via its public storage owner; unknown facts need no historical conversion or online exception.
   const seedUnclassified = async (scope: "user" | "project", ownerId: string, id: string, text: string) => {
     await close();

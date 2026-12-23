@@ -151,7 +151,9 @@ function candidates(home: string, caller: ActionCallContext, use: ActionAccount,
       const unknownScopes = method === "token" && granted === undefined;
       const missing = unknownScopes ? [] : use.scopes?.filter(scope => !granted?.includes(scope)) ?? [];
       const label = row.account_label && row.account_label !== row.display_name ? `${row.display_name} · ${row.account_label}` : row.display_name;
-      return [{ row, uses, problem, missing, unknownScopes, upgraded, origin: use.send?.origin ?? use.post?.origin ?? store.targetOrigin(row.connection_id) ?? profile.origins[0],
+      // The person chose this account for the plugin itself; one bound to a single record of it says nothing of its other calls.
+      const chosen = bindings.some(binding => binding.project_id === undefined);
+      return [{ row, uses, chosen, problem, missing, unknownScopes, upgraded, origin: use.send?.origin ?? use.post?.origin ?? store.targetOrigin(row.connection_id) ?? profile.origins[0],
         choice: { account: row.connection_id, label, method } }];
     });
   }, true) ?? [];
@@ -168,7 +170,9 @@ export function listActionAccounts(home: string, caller: ActionCallContext, use:
 
 function selectActionCandidate(home: string, caller: ActionCallContext, use: ActionAccount, provider: ActionProvider, permissions: Permissions, account: string | undefined) {
   const id = use.service_id;
-  const { service, rows, profile } = candidates(home, caller, use, permissions, account);
+  const { service, rows: reachable, profile } = candidates(home, caller, use, permissions, account);
+  // What the person chose for the calling plugin comes before the other accounts it may reach, and also when it cannot be used now.
+  const chosen = account === undefined ? reachable.filter(item => item.chosen) : [], rows = chosen.length ? chosen : reachable;
   if (service.owner !== provider.plugin_id) refuse("forbidden", id);
   if (!rows.length) refuse(account === undefined ? "account_required" : "account_unavailable", id);
   const usable = rows.filter(item => !item.problem);

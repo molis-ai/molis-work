@@ -68,7 +68,7 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
     return surface && hit ? { kind: "surface", element: surface, under: hit } : null;
   };
   let place: Place | null = null, answer: Answer | null = null, asked = 0, reached = 0, answered = 0, frame = 0, spoken = "";
-  let dropped: ((answer: Answer | null) => void) | null = null;
+  let dropped: ((answer: Answer | null) => void) | null = null, letGo = false;
   const takers = new Map<string, Promise<boolean>>();
 
   const ask = (element: Element, point: SurfaceLandingAt["point"], reply: SurfaceLandingAt["answer"]) =>
@@ -103,7 +103,8 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
       answered = mine;
       say();
       if (dropped) dropped(answer);
-      else if (!shown && row.shown()) over(x, y);
+      // Not as it is let go: nothing goes to a place that nobody saw.
+      else if (!letGo && !shown && row.shown()) over(x, y);
     };
     const pending = !ask(place.under, { x, y }, (landing, refused) => {
       heard = true;
@@ -141,6 +142,7 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
 
   const drop = async (x: number, y: number) => {
     cancelAnimationFrame(frame);
+    letGo = true;
     over(x, y);
     const at = place;
     if (!at) { end(); return; }

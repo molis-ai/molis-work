@@ -201,6 +201,9 @@ export function shelfAiPorts(model: PluginModelClient, materials: ShelfMaterialP
       assertEnoughUsed(use, input.minimum_count);
       const optionId = input.option_id ?? "";
       const { shortcut } = input, recipe = shortcut ? shortcut.replaces : input.recipe;
+      // A redacted copy is made to be given away, and a material's name may hold the very thing that is to be hidden: the model is told no name, and none is written into the file. The item says what was left out.
+      const unnamed = recipe === "redact", filed = unnamed ? [] : notes;
+      const pictures = unnamed ? images.map((image, index) => ({ ...image, label: `Picture ${index + 1}` })) : images;
       const button = SHELF_BUTTONS.find(entry => entry.recipe === recipe && entry.requires_agent) as Extract<ShelfButton, { requires_agent: true }> | undefined;
       const built = button?.instructions.find(row => !row.options || row.options.includes(optionId));
       // The person's words answer in the language the built-in action would have: a translation or a redaction never follows the interface's.
@@ -210,20 +213,21 @@ export function shelfAiPorts(model: PluginModelClient, materials: ShelfMaterialP
       const request = { recipe: recipe ?? input.recipe, option: optionId,
         ...(shortcut ? { user_instruction: shortcut.prompt } : {}),
         ...(choice ? { choice_name: say.text({ owner: SHELF_PLUGIN_ID, ...choice.title }), choice_requirement: button!.choice_meanings[choice.id] } : {}) };
-      const call = { prompt_id, data: JSON.stringify(request), materials: { materials: text, images: images.map(image => image.label), coverage } };
+      const call = { prompt_id, data: JSON.stringify(request), materials: {
+        materials: unnamed ? text.map((one, index) => ({ ...one, source: `Material ${index + 1}` })) : text, images: pictures.map(image => image.label), coverage: unnamed ? [] : coverage } };
       if (promptCallData(call).text.length > 180_000) throw shelfErrors.too_large("Shelf input exceeds the model request limit", { key: "shelf.error.text-too-long", args: { limit: 180_000 } });
       const output = recipe === "extract_structure" && optionId === "json" ? { schema: FACTS, name: "shelf_extract_structure" } : "text";
       let execution: BoundedInferenceReceipt | undefined;
       tellRunProgress({ phase: "writing" });
       try {
-        const result = await model.complete(call, { system: SHELF_PREAMBLE, selection: input.selection, signal: control.signal, images, output });
+        const result = await model.complete(call, { system: SHELF_PREAMBLE, selection: input.selection, signal: control.signal, images: pictures, output });
         execution = result.execution;
         await check();
         const truncated = result.truncated || result.stop_reason === "max_tokens";
         if (truncated) {
-          notes.push(tryUiText("shelf.ai.output-truncated") ?? "Model output reached the length limit. The end may be incomplete; split the input or continue generating if needed.");
+          filed.push(tryUiText("shelf.ai.output-truncated") ?? "Model output reached the length limit. The end may be incomplete; split the input or continue generating if needed.");
         }
-        return { text: finalizeShelfRecipeResult(result, notes), ...(execution ? { execution } : {}), ...(truncated ? { truncated } : {}) };
+        return { text: finalizeShelfRecipeResult(result, filed), ...(execution ? { execution } : {}), ...(truncated ? { truncated } : {}) };
       } catch (error) {
         if (error instanceof ActionError && error.code === "actions.configuration_changed") throw error;
         const source = error as PluginModelFailure;

@@ -262,8 +262,11 @@ export function createComposer(options: Options) {
       toAssistant();
       const held = composer && !editorState.boundPage ? composer.files() : [], fresh = chosen.filter(file => !held.some(one => sameFile(one, file)));
       if (!fresh.length) return { added: 0, undo: () => {} };
-      const into = addFiles(fresh) ? composer : null;
-      return into && { added: fresh.length, undo: () => into.attach([], fresh) };
+      const into = addFiles(fresh) ? composer : null, draft = draftHere;
+      return into && { added: fresh.length, undo: () => {
+        into.attach([], fresh);
+        if (draft && draft !== draftHere && !into.files().length && !into.materials().length) withFiles.delete(draft);
+      } };
     },
     pickFile: () => compose.querySelector<HTMLElement>("[data-composer-add]")?.click(),
     getDraft: () => draftHere, toAssistant, unsent, enterDiscussion, openConversation, say, checkingReceipt: sender.checkingReceipt, destroyComposer: () => composer?.destroy() };

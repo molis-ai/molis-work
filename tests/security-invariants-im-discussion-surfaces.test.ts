@@ -116,6 +116,13 @@ test("IUI-02 IUI-03 IUI-10 IUI-21 ordered discussion objects belong to the origi
   const opened = await json<{ item_id: string }>(await post(surfaces, click));
   assert.equal(opened.item_id, subjects[0]!.id);
   await json(await post(surfaces, { ...click, views: [{ message_id: duplicate.message.id, part: "quote" }] }), 409);
+  // A draft asks what it brings along is called now, by the same proof as sending it, and under the same authorities.
+  const held = { objects: [subjects[3], subjects[1], { kind: "goal", id: "not-readable" }] };
+  const { items: named } = await json<{ items: { kind: string; id: string; label: string }[] }>(await post(surfaces, held));
+  assert.deepEqual(named.map(({ kind, id, label }) => ({ kind, id, label })), [3, 1].map(index => ({ ...subjects[index]!, label: names[index] })));
+  await json(await post(surfaces, held, owner.cookie, false), 403);
+  await json(await post(surfaces, held, guest.cookie), 403);
+  await json(await post(surfaces, { ...held, query: "x" }), 400);
 
   // IUI-02: PPT owns the title and navigation even without a presentation declaration (Pages added presentation in Batch 39).
   const deckTitle = "Live PPT title for this discussion", privateBody = "PPT notes never sent to the discussion surface";

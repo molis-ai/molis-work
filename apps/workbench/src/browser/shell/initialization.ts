@@ -245,6 +245,7 @@ function mountHomeAndDeferred(
   const positions = (refs.projectPositions = globalThis.molisWorkHomeView?.createPositionViews({
     shown: () => refs.pageLifetime!.visible,
     navigationFrom: (source) => tw?.positionNavigationFrom!(source) ?? (() => false),
+    openObject,
     changed: positionChanged,
     receipt: showToast,
   }));

@@ -66,18 +66,24 @@ function discussionInputOf(body: Record<string, unknown>): DiscussionIntent {
 const discussionPart = (view: unknown): view is Record<string, unknown> & Pick<DiscussionParts, "message_id" | "part"> => isRecord(view)
   && typeof view.message_id === "string" && DISCUSSION_ID.test(view.message_id) && (view.part === "message" || view.part === "quote" || view.part === "share");
 /** As many as one page of messages can bring, read together. */
-const SOURCES_AT_ONCE = 50;
+const SUBJECTS_AT_ONCE = 50;
+
+function askedSubjects(asked: unknown): ActionSubject[] {
+  if (!Array.isArray(asked) || !asked.length || asked.length > SUBJECTS_AT_ONCE) throw discussionInvalid();
+  return asked.map(subject => {
+    if (!isRecord(subject) || Object.keys(subject).length !== 2 || typeof subject.kind !== "string" || !subject.kind || subject.kind.length > 200
+      || typeof subject.id !== "string" || !subject.id || subject.id.length > 512) throw discussionInvalid();
+    return { kind: subject.kind, id: subject.id };
+  });
+}
 
 /** Where quoted words came from is asked alone, never beside the objects of a message. */
 function discussionSourcesOf(body: Record<string, unknown>): DiscussionSources | undefined {
   if (body.excerpts === undefined && body.sources === undefined) return undefined;
-  const asked = body.excerpts ?? body.sources;
-  if (Object.keys(body).length !== 1 || !Array.isArray(asked) || !asked.length || asked.length > SOURCES_AT_ONCE) throw discussionInvalid();
-  if (body.sources !== undefined) return { subjects: asked.map(subject => {
-    if (!isRecord(subject) || Object.keys(subject).length !== 2 || typeof subject.kind !== "string" || !subject.kind || subject.kind.length > 200
-      || typeof subject.id !== "string" || !subject.id || subject.id.length > 512) throw discussionInvalid();
-    return { kind: subject.kind, id: subject.id };
-  }) };
+  if (Object.keys(body).length !== 1) throw discussionInvalid();
+  if (body.sources !== undefined) return { subjects: askedSubjects(body.sources) };
+  const asked = body.excerpts;
+  if (!Array.isArray(asked) || !asked.length || asked.length > SUBJECTS_AT_ONCE) throw discussionInvalid();
   return { excerpts: asked.map(view => {
     if (!discussionPart(view) || Object.keys(view).length !== 3 || !Number.isSafeInteger(view.excerpt) || Number(view.excerpt) < 0) throw discussionInvalid();
     return { message_id: view.message_id, part: view.part, excerpt: Number(view.excerpt) };
@@ -168,6 +174,16 @@ export function discussionSurfaces(
         if (!query) throw discussionInvalid();
         const reference = await referenceFor(project, roomCurrent);
         const items = await host.surfaceSearch(reference, query, signal, roomCurrent);
+        roomCurrent();
+        if (!items) throw discussionDenied();
+        sendLocalWebJson(response, 200, { items });
+        return true;
+      }
+      // What a draft brings along, or is about to: the same proof as sending it, and what each is called now.
+      if (body.objects !== undefined) {
+        if (Object.keys(body).length !== 1) throw discussionInvalid();
+        const subjects = askedSubjects(body.objects), reference = await referenceFor(project, roomCurrent);
+        const items = await host.surfaceNames(reference, subjects, signal, roomCurrent);
         roomCurrent();
         if (!items) throw discussionDenied();
         sendLocalWebJson(response, 200, { items });

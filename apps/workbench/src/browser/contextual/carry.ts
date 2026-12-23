@@ -1,7 +1,7 @@
 import {
   SURFACE_LANDING_AT_EVENT, type ContextualCandidate, type SurfaceFocus, type SurfaceLanding, type SurfaceLandingAt,
 } from "@molis-ai/molis-work-contracts/services/contextual";
-import { assistantBox, messageBox } from "./carry-box.js";
+import { assistantBox, discussionBox, DOCK, messageBox } from "./carry-box.js";
 import type { CarryAt, CarryClient, CarryPorts } from "./carry-loader.js";
 import { filesOf, FOLDER, OWN_PLACE_EVENT, OWN_PLACES, type OwnPlace, type OwnPlaceAsked } from "./carry-source.js";
 import { BOX, closed, filePlaces, glyph, listed, placesAtOnce, placesRow, pluginFilePlaces, pluginPlaces, type Choice, type LightPlace } from "./carry-places.js";
@@ -41,7 +41,7 @@ function style() {
 .mw-carry-row [data-carry-more] span{display:none}
 .mw-carry-row [data-refused]{background:none;box-shadow:none;outline:1.5px dashed var(--line-strong,var(--line));outline-offset:-1.5px}
 .mw-carry-row [data-dropping]:not([data-refused]){background:var(--accent-soft,var(--surface));box-shadow:inset 0 0 0 1.5px var(--accent);color:var(--ink);font-weight:500}
-:is([data-carry-own],.is-carrying :is(.tab-item,[data-side-plugin],[data-side-block]))[data-dropping]{outline:1.5px solid var(--accent);outline-offset:-1.5px}
+:is([data-carry-own],.is-carrying :is(.mw-disc-dock-composer,.tab-item,[data-side-plugin],[data-side-block]))[data-dropping]{outline:1.5px solid var(--accent);outline-offset:-1.5px}
 .mw-carry-ways{position:fixed;inset:auto;margin:0;max-height:calc(100dvh - 16px);overflow-y:auto}
 .mw-carry-ways [aria-disabled]{color:var(--muted)}`);
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, css];
@@ -74,14 +74,17 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
   document.body.append(chip);
   document.documentElement.classList.add("is-carrying");
 
-  const boxes = theBox(focus, ports, box => { row.change(box); if (place?.kind === "light" && place.place.id === BOX) place = { ...place, place: box }; say(); }), choose = (label: string, choices: readonly Choice[], at: { readonly x: number; readonly y: number }) => pick(label, choices, at, () => focusOn(from));
+  const changed = (box: LightPlace) => { row.change(box); if (place?.kind === "light" && place.place.id === box.id) place = { ...place, place: box }; say(); };
+  const boxes = theBox(focus, ports, changed), choose = (label: string, choices: readonly Choice[], at: { readonly x: number; readonly y: number }) => pick(label, choices, at, () => focusOn(from));
   const row = placesRow([...boxes.places(), ...placesAtOnce(focus, ports, choose)], focus.granularity === "object" ? null : pluginPlaces(focus, ports), ports, choose);
+  let aside: ReturnType<typeof theBox> | null = null;
   const placeAt = (x: number, y: number): Place | null => {
-    const hit = document.elementFromPoint(x, y), light = row.at(hit), box = hit?.closest<HTMLElement>("[data-assistant-composer]");
+    const hit = document.elementFromPoint(x, y), light = row.at(hit), box = hit?.closest<HTMLElement>("[data-assistant-composer]"), dock = hit?.closest<HTMLElement>(DOCK);
     // Let go in the panel it was dragged out of, it stays where it was.
     if (light) return from && light.element.contains(from) ? null : { kind: "light", ...light };
     const own = ownPlace(hit, focus.granularity === "object" ? "object" : "words", ports, focus.object);
     if (own) return { kind: "light", element: own.element, place: own.place };
+    if (dock) return { kind: "light", element: dock, place: (aside ??= theBox(focus, ports, changed, ASIDE, discussionBox)).now() };
     if (box) return { kind: "light", element: box.querySelector<HTMLElement>(".mw-composer__box") ?? box, place: boxes.now() };
     const surface = hit?.closest<HTMLElement>("[data-work-surface]");
     return surface && hit ? { kind: "surface", element: surface, under: hit } : null;
@@ -144,6 +147,7 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
   };
   const over = (x: number, y: number) => {
     boxes.look();
+    aside?.look();
     const next = placeAt(x, y);
     if (next?.element !== place?.element) {
       leave();
@@ -159,7 +163,7 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
     chip.style.transform = `translate3d(${Math.max(6, Math.min(x + 12, innerWidth - chip.offsetWidth - 6))}px,${above ?? (y + 14 + chip.offsetHeight > innerHeight - 6 ? y - chip.offsetHeight - 14 : y + 14)}px,0)`;
   };
   let held = true;
-  const release = () => { if (!held) return; held = false; boxes.end(); row.remove(); document.documentElement.classList.remove("is-carrying"); };
+  const release = () => { if (!held) return; held = false; boxes.end(); aside?.end(); row.remove(); document.documentElement.classList.remove("is-carrying"); };
   const end = () => { cancelAnimationFrame(frame); leave(); chip.remove(); release(); };
   /** What takes seconds (a plugin that has to start first, an owner that is asked): what was let go stays in sight until it is there. */
   const putting = () => setTimeout(() => { hint.textContent = globalThis.t.text("workbench.carry.putting"); hint.hidden = false; chip.removeAttribute("data-refused"); document.body.append(chip); }, 300);
@@ -172,7 +176,7 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
     if (!at) { end(); return; }
     if (at.kind === "light") {
       end();
-      if (at.place.refused && at.place.id !== BOX) ports.refused(at.place.refused, "");
+      if (at.place.refused && at.place.id !== BOX && at.place.id !== ASIDE) ports.refused(at.place.refused, "");
       else {
         const waiting = putting();
         try { await at.place.put({ x, y }); } catch (reason) { ports.failed(reason); }
@@ -264,11 +268,11 @@ function pick(label: string, choices: readonly Choice[], at: { readonly x: numbe
  * The message box as a place among the others: its receiver's, and the Assistant's beside it when that is somebody else. A page can take
  * the box over, or let it go, while something is held over it: whoever it is for by then is said, and is who gets it.
  */
-function theBox(carried: SurfaceFocus | "files", ports: CarryPorts, changed: (place: LightPlace) => void) {
+function theBox(carried: SurfaceFocus | "files", ports: CarryPorts, changed: (place: LightPlace) => void, id = BOX, make: (carried: SurfaceFocus | "files", ports: CarryPorts) => MessageBox = messageBox) {
   const text = globalThis.t.text;
-  let box = messageBox(carried, ports), no = "", asking = false, over = false, told = "";
+  let box = make(carried, ports), no = "", asking = false, over = false, told = "";
   // Beside the pointer there is room for the whole reason. Files from outside have no words there: theirs is short, and stands on the place.
-  const now = (): LightPlace => ({ id: BOX, title: box.title, face: glyph("message"), put: (_at, given) => box.put(given?.map(one => one.file)),
+  const now = (): LightPlace => ({ id, title: box.title, face: glyph("message"), put: (_at, given) => box.put(given?.map(one => one.file)),
     ...(!no ? { said: text("workbench.carry.to-receiver", { name: box.name }) } : { refused: no, ...(carried === "files" ? {} : { note: asking ? "…" : text("workbench.carry.nowhere") }) }) });
   /** Only what is news is said. */
   const tell = () => { const place = now(), words = JSON.stringify([place.title, place.refused]); if (words !== told) { told = words; changed(place); } };
@@ -278,7 +282,7 @@ function theBox(carried: SurfaceFocus | "files", ports: CarryPorts, changed: (pl
     no = box.refused ?? (asking ? text("workbench.carry.checking") : "");
     if (asking) void box.refuses().then(why => { if (over || box !== mine) return; asking = false; no = why ?? ""; tell(); });
   };
-  const look = () => { if (box.current()) return; box = messageBox(carried, ports); take(); tell(); };
+  const look = () => { if (box.current()) return; box = make(carried, ports); take(); tell(); };
   take();
   told = JSON.stringify([box.title, no || undefined]);
   // A pointer held still says nothing, and the box can turn meanwhile.
@@ -290,6 +294,9 @@ function theBox(carried: SurfaceFocus | "files", ports: CarryPorts, changed: (pl
     async settled() { this.end(); no = await box.refuses() ?? ""; asking = false; return this.places(); },
   };
 }
+/** The discussion open on the right, whose own box is a place too. */
+const ASIDE = "discussion";
+const asidePlace = async (focus: SurfaceFocus, ports: CarryPorts) => document.querySelector(DOCK)?.checkVisibility() ? (await theBox(focus, ports, () => undefined, ASIDE, discussionBox).settled()).slice(0, 1) : [];
 const assistantPlace = (carried: SurfaceFocus | "files", ports: CarryPorts): LightPlace => {
   const { title, put } = assistantBox(carried, ports);
   return { id: "assistant", title, face: glyph("sparkles"), put: (_at, given) => put(given?.map(one => one.file)) };
@@ -297,9 +304,9 @@ const assistantPlace = (carried: SurfaceFocus | "files", ports: CarryPorts): Lig
 
 const places: CarryClient["places"] = async (focus, target, ports, bar, still = () => true, left = () => undefined) => {
   const held = document.activeElement, at = bar.getBoundingClientRect(), point = { x: at.left, y: at.bottom + 4 }, back = () => focusOn(held);
-  const [ways, plugins, boxes] = await Promise.all([target ? waysAt(focus, target.value, ports) : [], pluginPlaces(focus, ports), theBox(focus, ports, () => undefined).settled()]);
+  const [ways, plugins, boxes, aside] = await Promise.all([target ? waysAt(focus, target.value, ports) : [], pluginPlaces(focus, ports), theBox(focus, ports, () => undefined).settled(), asidePlace(focus, ports)]);
   if (!still()) return;
-  const light = [...boxes, ...placesAtOnce(focus, ports, (label, choices, where) => pick(label, choices, where, back)), ...plugins];
+  const light = [...boxes, ...aside, ...placesAtOnce(focus, ports, (label, choices, where) => pick(label, choices, where, back)), ...plugins];
   const own = focus.granularity !== "object" ? [] : [...document.querySelectorAll<HTMLElement>(OWN_PLACES)].filter(element => element.checkVisibility()).flatMap(element => ownPlace(element, "object", ports, focus.object) ?? []);
   pick(globalThis.t.text("workbench.carry.where"), [
     ...listed(light, point, ports).map(choice => ({ ...choice, run: () => { left(); choice.run(); } })),

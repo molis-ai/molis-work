@@ -22,7 +22,7 @@ import type { ShelfPart } from "./shelf-part.js";
 import type { ConnectorMcpDirectory, ProjectMcpManagementPort } from "@molis-ai/molis-work-service-connectors";
 import type { AgentHostComposition } from "./agent-host-composition.js";
 import type { projectSurfaceHome } from "./surface-home-http.js";
-import type { projectSurfaceContext, projectSurfacePosition, projectSurfaceSearch } from "./surface-project-read.js";
+import type { projectSurfaceContext, projectSurfaceNames, projectSurfacePosition, projectSurfaceSearch } from "./surface-project-read.js";
 import type { projectSurfaceSources } from "./surface-sources.js";
 
 /*
@@ -134,6 +134,7 @@ export interface HostHomeParts {
   readonly surfaceHome: ReturnType<typeof projectSurfaceHome>;
   readonly surfacePosition: ReturnType<typeof projectSurfacePosition>;
   readonly surfaceSearch: ReturnType<typeof projectSurfaceSearch>;
+  readonly surfaceNames: ReturnType<typeof projectSurfaceNames>;
   readonly surfaceSources: ReturnType<typeof projectSurfaceSources>;
   readonly surfaceOperation: ReturnType<typeof projectSurfaceContext>;
   readonly projectCatalogActions: ReturnType<typeof registerHostPlatformProviders>;

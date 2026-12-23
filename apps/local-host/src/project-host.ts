@@ -76,7 +76,7 @@ import { ShelfPart } from "./shelf-part.js";
 import type { SurfaceHomeCatalogReader } from "./surface-home-directory.js";
 import { projectSurfaceHome } from "./surface-home-http.js";
 import type { SurfaceInstallRegistry } from "./surface-installation.js";
-import { projectSurfaceContext, projectSurfacePosition, projectSurfaceSearch } from "./surface-project-read.js";
+import { projectSurfaceContext, projectSurfaceNames, projectSurfacePosition, projectSurfaceSearch } from "./surface-project-read.js";
 import { projectSurfaceSources } from "./surface-sources.js";
 import { ensureSystemAgentService, releaseSystemAgentService } from "./system-agent-service.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
@@ -93,6 +93,7 @@ export class MolisWorkLocalHost implements HostActionClients, HostActionDirector
   readonly surfaceHome: ReturnType<typeof projectSurfaceHome>;
   readonly surfacePosition: ReturnType<typeof projectSurfacePosition>;
   readonly surfaceSearch: ReturnType<typeof projectSurfaceSearch>;
+  readonly surfaceNames: ReturnType<typeof projectSurfaceNames>;
   readonly surfaceSources: ReturnType<typeof projectSurfaceSources>;
   readonly surfaceOperation: ReturnType<typeof projectSurfaceContext>;
   readonly projectCatalogActions: ReturnType<typeof registerHostPlatformProviders>;
@@ -232,7 +233,7 @@ export class MolisWorkLocalHost implements HostActionClients, HostActionDirector
       this.synchronization = projectSyncAccess(this.host);
       this.surfaceHome = projectSurfaceHome(this.host, this, home, readCatalog);
       const position = projectSurfaceContext(this.host, this, home, readCatalog);
-      this.surfaceOperation = position; this.surfacePosition = projectSurfacePosition(position); this.surfaceSearch = projectSurfaceSearch(position); this.surfaceSources = projectSurfaceSources(position);
+      this.surfaceOperation = position; this.surfacePosition = projectSurfacePosition(position); this.surfaceSearch = projectSurfaceSearch(position); this.surfaceNames = projectSurfaceNames(position); this.surfaceSources = projectSurfaceSources(position);
       if (home) {
         const { pages, release } = retainHostPluginPages(home);
         const unbind = pages.events.bindSubjectReader(shellSubjectReader(this));

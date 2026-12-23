@@ -294,13 +294,15 @@ function paintSubjectChips(state: DiscussionState, saveAttached: () => void, pai
             seen ||
             (seen === undefined
               ? t.text("workbench.discussion.object-checking")
-              : t.text("workbench.discussion.object-unavailable"));
+              : t.text("workbench.discussion.object-unavailable")),
+          // The button keeps the focus as its object moves, so where that is now is part of what it is called.
+          place = { name: label, at: index + 1, count: state.subjects.length };
         const act = (label: string, icon: "x" | "chevron-left" | "chevron-right", attrs: Record<string, string>) =>
           renderButton({ label, variant: "ghost", iconOnly: true, icon, attrs });
         chip.innerHTML =
-          (index ? act(t.text("workbench.discussion.move-object-earlier", { name: label }), "chevron-left", { "data-move": "-1" }) : "") +
+          (index ? act(t.text("workbench.discussion.move-object-earlier", place), "chevron-left", { "data-move": "-1" }) : "") +
           (index + 1 < state.subjects.length
-            ? act(t.text("workbench.discussion.move-object-later", { name: label }), "chevron-right", { "data-move": "1" })
+            ? act(t.text("workbench.discussion.move-object-later", place), "chevron-right", { "data-move": "1" })
             : "") +
           act(t.text("workbench.discussion.remove-object", { name: label }), "x", { "data-remove": "" });
         chip.prepend(el("span", "", label));
@@ -357,6 +359,8 @@ export function createView(
 ) {
   const setError = (message: DiscussionState["error"], retryRefresh: DiscussionState["retryRefresh"] = null) => {
     state.error = message || "";
+    // Something else is said now, or nothing.
+    if (state.error !== state.waiting) state.waiting = "";
     state.retryRefresh = retryRefresh;
     paintStatusBars(state);
   };

@@ -14368,8 +14368,8 @@
         "other": "{count} unread"
       }
     },
-    "workbench.discussion.move-object-earlier": "Move {name} earlier",
-    "workbench.discussion.move-object-later": "Move {name} later",
+    "workbench.discussion.move-object-earlier": "Move {name} earlier, now {at} of {count}",
+    "workbench.discussion.move-object-later": "Move {name} later, now {at} of {count}",
     "workbench.discussion.remove-object": "Remove {name}",
     "workbench.discussion.write-placeholder": "Write to project discussion…",
     "workbench.plugins.install.personal-space-scope-warning": "Installing in Personal Space activates this plugin across all your projects.",

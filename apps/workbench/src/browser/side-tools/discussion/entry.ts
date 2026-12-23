@@ -12,7 +12,7 @@ import {
   type DiscussionState,
   type Room,
 } from "./room.js";
-import { createSteps, type Steps } from "./steps.js";
+import { createSteps, focusBox, type Steps } from "./steps.js";
 import { sortDiscussionTopics as sortTopics } from "./topics.js";
 import { createTrail, type Trail } from "./trail.js";
 import {
@@ -117,6 +117,7 @@ function createBindings(
         state.quote = null;
         drafts.saveAttached();
         paintAll();
+        focusBox(state);
       });
     }
     for (const btn of document.querySelectorAll<HTMLElement>(

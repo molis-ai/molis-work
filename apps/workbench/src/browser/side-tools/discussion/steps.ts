@@ -44,6 +44,16 @@ export function focusBox(state: DiscussionState): void {
     )
     ?.focus();
 }
+/** The messages can be folded away or closed, in either place: something that happened among them brings them back. */
+export function showMessages(state: DiscussionState): void {
+  if (state.dockedRight) {
+    if (!document.querySelector("[data-discussion-dock]")?.checkVisibility())
+      document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: "discussion", focus: false } }));
+  } else if (!state.bottomActive && document.querySelector("[data-assistant-island][data-receiver=discussion]"))
+    document.dispatchEvent(
+      new CustomEvent("molis:discussion-return-bottom", { detail: { threadId: state.target.threadId } }),
+    );
+}
 /** The lists stand over the messages when there is no room beside them; a step or a message opened from them needs that room. */
 export function uncover(): void {
   const drawer = document.querySelector<HTMLElement>("[data-discussion-dock-drawer]");

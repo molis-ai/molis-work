@@ -79,15 +79,15 @@ test("W5-01-CODING-60: /highlight imports nothing and each function runs alone f
   for (const hint of ["src/app.tsx", "language-python", "Dockerfile", "notes.md"]) assert.equal(language(hint), highlight.codeLanguage(hint), hint);
 });
 
-/** What `/rich-text` loads besides the SDK (B27SRC: Micromark with GFM replaced Marked, so a fenced block keeps its code as written). */
+/** What `/rich-text` and `/visible-text` load besides the SDK (B27SRC: Micromark with GFM replaced Marked, so a fenced block keeps its code as written). */
 const PEERS = ["micromark", "micromark-extension-gfm", "sanitize-html"];
 
-test("W5-01-CODING-61 B27SRC-03: only /rich-text loads the Markdown parser and sanitizer, which the SDK takes as optional peers", () => {
+test("W5-01-CODING-61 B27SRC-03: only /rich-text and /visible-text load the Markdown parser, which the SDK takes as optional peers", () => {
   const parsers = /["'](?:micromark|micromark-extension-gfm|sanitize-html)["']/u;
-  assert.match(built("./rich-text"), parsers);
+  for (const reader of ["./rich-text", "./visible-text"]) assert.match(built(reader), parsers);
   // Every other built file of the SDK, the root entry and /highlight among them, loads neither.
   const dist = join(sdkDirectory, "dist");
-  const others = readdirSync(dist).filter(name => name.endsWith(".js") && name !== "rich-text.js");
+  const others = readdirSync(dist).filter(name => name.endsWith(".js") && !["rich-text.js", "visible-text.js"].includes(name));
   assert.ok(others.includes("index.js") && others.includes("highlight.js"));
   for (const name of others) assert.doesNotMatch(readFileSync(join(dist, name), "utf8"), parsers, name);
   // A plugin author's project installs contracts and the SDK alone (tests/plugin-sample.e2e.test.ts installs them offline from an

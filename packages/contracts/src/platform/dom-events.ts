@@ -423,6 +423,11 @@ export const DOM_EVENTS = [
     summary: "The active work item on this project's mainline changed, or its list/counts refreshed; attention, tab workspace, assistant, work bar, side contents and global search follow it.",
   },
   {
+    name: "molis-work:work-item-holds-changed", kind: "announcement", owner: "context-actions", on: "document",
+    detail: "none",
+    summary: "Something was dragged into a work item, or taken back out: the list of what the current one holds is read again (119-4).",
+  },
+  {
     name: "molis-work:work-item-hold-open", kind: "request", owner: "mainline-switcher", on: "document",
     detail: "{ subject, title?, mode?: 'hold' | 'as-item' }",
     summary: "Open the 「放进事项」 dialog or create a work item from an object on the current project's mainline.",
@@ -536,6 +541,11 @@ export const DOM_EVENTS = [
     name: "molis:context-carry", kind: "request", owner: "context-actions", on: "element", bubbles: true,
     detail: "{ phase: start | move | drop, x, y, item? } | { phase: cancel } | { phase: put, item }",
     summary: "The thing in hand is being dragged, in the workbench's own viewport. Raised on the element that reported it in hand; a plugin frame's adapter and the side panel relay the pointer from their documents, never what is dragged. The workbench's own tabs and directory rows name theirs as an item ({ plugin, id, title }), on the document (119-4).",
+  },
+  {
+    name: "molis:files", kind: "request", owner: "context-actions", on: "element", bubbles: true,
+    detail: "{ files, x, y } | null",
+    summary: "Files from another app are over a plugin's page (null, repeated while they are), or were let go in the workbench where nothing opens them: the person is shown where they can go (119-4).",
   },
   {
     name: "molis:landing-at", kind: "request", owner: "surface-landing", on: "element", bubbles: true, cancelable: true,

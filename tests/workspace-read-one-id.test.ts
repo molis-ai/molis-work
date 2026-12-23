@@ -201,7 +201,9 @@ test("one read action serves everyone: the whole file is for plugins, and a call
     const reading = [gitActions.state, gitActions.selectDiff, gitActions.summary, gitActions.prSupport, gitActions.conflict, gitActions.directoryList];
     // Its own read (`git.inspect`), the index reconciliation and the writer actions (moved in from the Host) read the folder too.
     const alsoReading = [gitActions.inspect, gitActions.reconcileIndex, gitActions.writersList, gitActions.writersRemove, gitActions.writersPrepare, gitActions.integrationRead,
-      gitActions.integrationPrepare, gitActions.integrationResults];
+      gitActions.integrationPrepare, gitActions.integrationResults,
+      // Which repository a folder's pull requests are in is read from its remotes; they take an account as well.
+      gitActions.pullsList, gitActions.pullsRead, gitActions.pullsDiscussion, gitActions.pullsFile];
     const others = GIT_ACTIONS.filter(definition => ![...reading, ...alsoReading].includes(definition as never));
     for (const definition of [...reading, ...alsoReading]) {
       assert.equal(definition.action.required_actions, undefined, definition.capability_id);

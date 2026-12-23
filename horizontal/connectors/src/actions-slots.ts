@@ -27,7 +27,7 @@ import {
   defineConnectorUsagesAction,
   defineConnectorUsagesSwitchAction,
 } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { pluginTextOwner, resolveManifestText, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readWorkbenchText, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import { pluginSlotScope, targetScope } from "./access-transport.js";
 import { connectorHost } from "./connector-host.js";
@@ -332,7 +332,7 @@ export function connectorPluginSlotUsagesHandler(home: string, directory: Plugin
       const manifest = await manifestOf(use);
       const declared = matchPluginConnectionSlot(manifest?.connections, use.slot_id);
       const project = use.project_id === undefined ? undefined : (await names).get(use.project_id) ?? use.project_id;
-      return { usage_id: use.usage_id, title: `${manifest?.name ?? use.plugin_id} · ${declared?.reason ?? use.slot_id}`, enabled: found.connected, actions: [],
+      return { usage_id: use.usage_id, title: `${manifest?.name ?? use.plugin_id} · ${manifest && declared ? connectorHost().text.plugin(manifest, resolve => resolveManifestText(pluginTextOwner(manifest), declared.reason, declared.reason_text, resolve)) : use.slot_id}`, enabled: found.connected, actions: [],
         detail: project === undefined
           ? readWorkbenchText("workbench.connectors.usage.installation")
           : readWorkbenchText("workbench.connectors.usage.records", undefined, textArgs({ project, count: String(use.scopes.length) })) };

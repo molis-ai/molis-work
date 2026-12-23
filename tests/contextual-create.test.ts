@@ -6,7 +6,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkLocalHost, createChosen, draftIntake, findTargets, makeConfirmed, putInto, handleContextualHttp, intakeKey, molisWorkHostProjectReference, undoCreated, type DraftPorts } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, createChosen, dropDestinations, draftIntake, findTargets, makeConfirmed, putInto, handleContextualHttp, intakeKey, molisWorkHostProjectReference, undoCreated, type DraftPorts } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, FRAGMENT_ANY_OBJECT, defineFragmentOffersAction, takesSelectedText, type ActionCallContext, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pagesActions } from "@molis-ai/molis-work-plugin-pages";
 import type { SurfaceFocus } from "@molis-ai/molis-work-contracts/services/contextual";
@@ -44,6 +44,15 @@ test("W4-1 Q02/Q04/Q08: 记成待办 and 记下灵光 are creation entries, made
     const entries = contextualCandidates(directory, focus("c0")).filter(item => item.origin === "intake");
     const keyOf = (verb: string, at: SurfaceFocus) => contextualCandidates(directory, at).find(item => item.origin === "intake" && item.title === verb)!.key;
     assert.ok(entries.some(item => item.title === "记成待办") && entries.some(item => item.title === "记下灵光"), entries.map(item => item.title).join(" / "));
+    // Dragged (119-4): what the bar recommends first, another plugin's before the one the words come from, and which can be made by letting go.
+    const drop = (at: SurfaceFocus, recommended: string[] = []) => dropDestinations(directory, at, undefined, recommended);
+    const dropped = drop(focus("c0")).find(item => item.title === "记成待办")!, own = { ...focus("c0"), plugin_id: dropped.plugin_id! };
+    assert.equal(dropped.at_once, true, "its owner declared the undo");
+    assert.equal(drop(own).at(-1)!.key, dropped.key);
+    assert.equal(drop(own, [dropped.key])[0]!.key, dropped.key);
+    const unmade = directory.filter(view => view.action.undo === undefined || view.action.intake === undefined);
+    assert.ok(dropDestinations([...unmade, ...directory.filter(view => view.action.intake && view.action.undo).map(view => ({ ...view, action: { ...view.action, undo: undefined } }))], focus("c0"), undefined, [])
+      .every(item => item.at_once === undefined), "without an undo it is shown before it is made");
     const create = (verb: string, at: SurfaceFocus, request: string) => createChosen(OWNER, directory, at, undefined, keyOf(verb, at), request, { actions, ports, signal: live });
 
     // 记下灵光: made at once from the provider's own prepare, once per request, with verbatim body and structured source (Decision 91 / P1-23).

@@ -9,17 +9,17 @@
   "source": {
     "repository": "git+https://github.com/molis-ai/molis-prologue.git",
     "path": "packages/sdk",
-    "commit": "2578a0a4bd83d54295f8bafaa6c174ddc1939a76",
+    "commit": "ac6da11727ca1205f74f6c9235bbf9e737daec20",
     "dirty": false,
     "dirtyPaths": [],
     "patches": [],
-    "note": "Official main commit 2578a0a4bd (Prologue PR #272, tree 616cf3d436c7ae73b593c195c99ed64de2224083), after #270 and #271. A refusal tells the model who refused: the person, a policy, or an approval nobody answered; Effect.deniedBy carries it and is stored. Isolated commands may change their own workspace's node_modules; network.commandLocalPorts and privatePaths are available and off unless the App supplies them; each command's CONNECT relay takes only that command's credential. No local SDK patches."
+    "note": "Official main commit ac6da11727 (Prologue PR #275, tree 0fff88f26a335a97ef30c5ffeaf0dc15c323f9df), after #273 and #274. An App may start an MCP program for the person with environment variables, open network, a directory of its own, or, by the person's decision, without isolation; its processes end when the Host is gone. MCP sessions take a message size, report the server's notifications, and say the HTTP status or JSON-RPC code of a failure. One run may set its own microcompaction. A Linux sandbox no longer fails when host sockets vanish while it is prepared. No local SDK patches."
   },
   "artifact": {
     "file": "prologue-sdk-0.1.0-rc.4.tgz",
-    "bytes": 2011091,
-    "sha256": "49cc78a05452c54aea59fda5eafac6d190398cf683cfbd651d9104312bcb2e2c",
-    "integrity": "sha512-zPgY9rWDsanlAvwzLCQC1Ct+TN08lT/VBChIEZoJ/s01a5SYGjspOxc2LxrjMeX0d4BuMnsWwRuwwUS7SZuq8w=="
+    "bytes": 2020324,
+    "sha256": "d743e9853e4aa8b5d8d2678cabb02bf69ead98015e5b46bebb83b7f786844cd6",
+    "integrity": "sha512-Sc3LyNIJfhEyKu2ZjjdF5yBpj0JP8nlApSc0D7FGQ+aqudjk6bGX6ycKMPvEEfaXe94BshfXHO4zs+tjenXNNg=="
   },
   "build": {
     "node": "24.15.0",
@@ -27,11 +27,11 @@
     "platform": "darwin",
     "architecture": "arm64",
     "steps": [
-      "Extract git archive 2578a0a4bd83d54295f8bafaa6c174ddc1939a76 into two clean source directories (scratch pack/a and pack/b).",
+      "Extract git archive ac6da11727ca1205f74f6c9235bbf9e737daec20 into two clean source directories (scratch pack/a and pack/b).",
       "In each, run pnpm install --frozen-lockfile --offline, pnpm --filter @prologue/sdk build, and pnpm pack in packages/sdk with Node 24.15.0 and pnpm 11.9.0.",
       "Compare the tarballs byte for byte and compute the size, SHA-256 and SHA-512 integrity of the matching archive."
     ],
     "packedOn": "2026-12-22",
-    "note": "Both clean archives built with Node 24.15.0 and pnpm 11.9.0 matched byte for byte (2011091 bytes)."
+    "note": "Both clean archives built with Node 24.15.0 and pnpm 11.9.0 matched byte for byte (2020324 bytes)."
   }
 }

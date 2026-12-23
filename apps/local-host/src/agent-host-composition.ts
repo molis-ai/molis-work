@@ -26,7 +26,7 @@ import {
   type AgentMaterialReaders,
   type AgentStartAuthority,
   type PrologueNodeAdapterOptions,
-  type AgentPromptResolver, mcpProgramFolder,
+  type AgentPromptResolver, mcpProgramFolders,
 } from "@molis-ai/molis-work-service-agent-host";
 import { shippedOwnerManifest } from "./host-surfaces.js";
 import { CHARACTER_PLUGIN_ID } from "@molis-ai/molis-work-contracts/modules/characters";
@@ -204,7 +204,7 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
         commandSandboxConsent: consentToRunUnsandboxed(),
         // A command may use this Mac's ports, and with these it could call the local service as the person (115-2).
         privatePaths: () => installationCredentialFolders(options.homeDirectory ?? resolveConfiguredHome()),
-        mcpProgramFolder: serverId => mcpProgramFolder(options.homeDirectory ?? resolveConfiguredHome(), `project-${serverId}`),
+        mcpProgramFolders: mcpProgramFolders(options.homeDirectory ?? resolveConfiguredHome()),
         budgets: options.prologue.budgets ?? options.localHost.assistantStore?.().preferences.budgets(LOCAL_PERSON_ACTOR_ID),
         permissions: options.prologue.permissions ?? permissions,
         // File, owner and background-job waits each recheck the authority of their own source.

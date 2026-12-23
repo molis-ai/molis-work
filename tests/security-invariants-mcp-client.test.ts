@@ -45,7 +45,7 @@ async function setUp(t: TestContext) {
 }
 const call = (name: string) => ["tools/call", { name, arguments: {} }] as const;
 
-test("a program on this machine runs isolated unless the person says otherwise: the network and its own folder, but not their files or this app's secrets", { skip: process.platform === "win32" }, async t => {
+test("S-36 a program on this machine runs isolated unless the person says otherwise: the network and its own folder, but not their files or this app's secrets", { skip: process.platform === "win32" }, async t => {
   const { home, open, client } = await setUp(t);
   const isolated = await (await open({ environment: { SERVICE_TOKEN: "typed value" } })).request(...call("reach"));
   assert.deepEqual([isolated.network, isolated.inside, isolated.outside, isolated.own, isolated.secret], [200, true, false, true, false]);
@@ -53,9 +53,9 @@ test("a program on this machine runs isolated unless the person says otherwise: 
   const free = await (await open({ isolation: "off" })).request(...call("reach"));
   assert.deepEqual([free.network, free.outside, free.secret], [200, true, true]);
   assert.equal((free.env as Record<string, string>).npm_config_cache, undefined, "outside the isolation it uses the person's own caches");
-  assert.ok(existsSync(join(home, "connectors", "programs", "one")));
+  assert.ok(existsSync(join(home, "mcp-programs", "own", "one")));
   await client.forgetProgram(home, "one");
-  assert.equal(existsSync(join(home, "connectors", "programs", "one")), false);
+  assert.equal(existsSync(join(home, "mcp-programs", "own", "one")), false);
 });
 
 test("a slow answer is delivered once and a cancel reaches the server, however long the call takes", async t => {

@@ -1,5 +1,6 @@
 import { mkdir, realpath, rm } from "node:fs/promises";
 import { join } from "node:path";
+import type { HomeStoreDeclaration } from "@molis-ai/molis-work-storage";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import {
   type McpClient, McpClientError, type McpLocalProgram, type McpRemoteServer, type McpSession, type McpSessionOptions,
@@ -78,7 +79,8 @@ function networkOf(send: typeof fetch, raised: Raised) {
         onResponse?.({ status: response.status, contentType: response.headers.get("content-type") ?? undefined,
           mcpSessionId: response.headers.get("mcp-session-id") ?? undefined });
         const decoder = new TextDecoder();
-        for await (const chunk of response.body ?? []) onFrame(decoder.decode(chunk as Uint8Array, { stream: true }));
+        const reader = response.body?.getReader();
+        for (let part = await reader?.read(); part && !part.done; part = await reader!.read()) onFrame(decoder.decode(part.value, { stream: true }));
         const rest = decoder.decode();
         if (rest) onFrame(rest);
         return "completed";
@@ -111,16 +113,28 @@ async function openRemote(server: McpRemoteServer): Promise<McpSession> {
   } catch (error) { server.signal?.throwIfAborted(); throw raised.error ?? failureOf(error, ended); }
 }
 
-const folderOf = (home: string, name: string) => join(home, "connectors", "programs", name);
-/** The folder of a Home kept for one program between its runs, made when it is first asked for. */
-export async function mcpProgramFolder(home: string, name: string): Promise<string> {
-  await mkdir(folderOf(home, name), { recursive: true, mode: 0o700 });
-  return realpath(folderOf(home, name));
+/** What a Home keeps for the MCP programs it starts: their own folders (what they download), and their Host's own state. */
+export const MCP_PROGRAMS_HOME_STORE: HomeStoreDeclaration = { path: "mcp-programs" };
+/** The folders of a Home kept for single programs between their runs. */
+export interface McpProgramFolders {
+  /** Made when it is first asked for. */
+  folder(name: string): Promise<string>;
+  forget(name: string): Promise<void>;
+}
+export function mcpProgramFolders(home: string): McpProgramFolders {
+  const at = (name: string) => join(home, MCP_PROGRAMS_HOME_STORE.path, "own", name);
+  return {
+    async folder(name) {
+      await mkdir(at(name), { recursive: true, mode: 0o700 });
+      return realpath(at(name));
+    },
+    forget: name => rm(at(name), { recursive: true, force: true }),
+  };
 }
 
 /** One Host for a Home's programs: it isolates them, and ends them however this process ends. */
 function programsOf(home: string, privatePaths: () => readonly string[]) {
-  const storageRoot = join(home, "connectors", "program-host");
+  const storageRoot = join(home, MCP_PROGRAMS_HOME_STORE.path, "host");
   let host: Promise<NodeHost> | undefined;
   const start = async () => {
     await mkdir(storageRoot, { recursive: true, mode: 0o700 });
@@ -130,8 +144,7 @@ function programsOf(home: string, privatePaths: () => readonly string[]) {
   };
   return {
     host: () => host ??= start().catch(error => { host = undefined; throw error; }),
-    folder: (name: string) => mcpProgramFolder(home, name),
-    forget: (name: string) => rm(folderOf(home, name), { recursive: true, force: true }),
+    ...mcpProgramFolders(home),
   };
 }
 

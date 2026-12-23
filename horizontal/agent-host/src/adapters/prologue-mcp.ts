@@ -17,7 +17,7 @@ import type { ReviewDecisionControl } from "../review-decisions.js";
 import type { DispatchControl } from "./prologue-node-kit.js";
 import { type HeldMcpTool, type McpTransport, cancelledFromSignal, canonicalEndpoint, configurations, type HostMcpConnection, type McpControl, type McpFailure, mcpConnectionId, mcpFailure, mcpText, mcpToolVersion, operationControl, sameOwner, saveConfiguration, type SaveMcpConnection, type Saved, sdkDispatchControl } from "./prologue-mcp-dispatch.js";
 import { agentErrors } from "../errors.js";
-import { runnerCaches } from "./mcp-client.js";
+import { type McpProgramFolders, runnerCaches } from "./mcp-client.js";
 
 
 async function prepareMcpAuthentication(input: AgentMcpServerInput, previous: Saved | undefined, address: string,
@@ -83,11 +83,12 @@ interface McpLibraryOptions {
   saveConnection?: SaveMcpConnection;
   directoryAuthorized?: (projectId: string, directory: string) => Promise<boolean>;
   holdDirectory?: (projectId: string, directory: string) => Promise<(ReviewDecisionControl & { identity: string }) | undefined>;
-  /** The folder kept for a server's program, where a runner such as `npx` puts what it downloads. */
-  programFolder?: (serverId: string) => Promise<string>;
+  /** Each server's program has a folder of its own, where a runner such as `npx` puts what it downloads. */
+  programFolders?: McpProgramFolders;
   credentialRefFor?: (ref: string, control?: McpControl) => Promise<ExactRef<"credential">>;
 }
 type Held = { saved: Saved; version: number };
+const programFolderName = (serverId: string) => `project-${serverId}`;
 const findConnection = (runtime: Runtime, id: string) => runtime.mcp.list().find(item => item.id === id);
 
 async function heldConfiguration(runtime: Runtime, owner: AgentSkillOwner, id: string): Promise<Held> {
@@ -176,7 +177,7 @@ interface McpState {
   held(owner: AgentSkillOwner, id: string): Promise<Held>;
   assertDirectory(saved: Saved): Promise<void>;
   holdDirectory(saved: Saved): Promise<ReviewDecisionControl & { identity?: string }>;
-  programFolder: McpLibraryOptions["programFolder"];
+  programFolders: McpLibraryOptions["programFolders"];
   resolveHost(saved: Saved, control?: McpControl): ReturnType<typeof resolveHostCredential>;
   withDispatchGuard: McpLibraryOptions["withDispatchGuard"];
   requestGuard: McpLibraryOptions["requestGuard"];
@@ -214,7 +215,7 @@ async function connectConfiguration(state: McpState, { saved }: Held, connection
     await dispatch.beforeEffect();
     dispatch.assertCurrent();
     const root = await runtime.workspace.authorize({ path: saved.directory!.canonical_path });
-    const identity = projectIdentity(saved, control.identity), folder = await state.programFolder?.(id);
+    const identity = projectIdentity(saved, control.identity), folder = await state.programFolders?.folder(programFolderName(id));
     const transport: Extract<McpTransport, { kind: "stdio" }> = { source: id, connection: connectionId, kind: "stdio", control, identity };
     await connectTransport(state, saved, transport, abort.signal, dispatch,
       ({ signal, guard }) => runtime.connectMcp({ ref: conn.ref, signal, transport: { kind: "stdio", rootRef: root.ref,
@@ -461,7 +462,7 @@ export function createPrologueMcpLibrary(runtime: Runtime, options: McpLibraryOp
     assertCurrent();
     return { assertCurrent, beforeEffect: async () => { await assertDirectory(saved); assertCurrent(); } };
   };
-  const state: McpState = { permissions: options.permissions, runtime, transports, linked, invalidated, held, assertDirectory, holdDirectory, resolveHost, withDispatchGuard: options.withDispatchGuard, programFolder: options.programFolder,
+  const state: McpState = { permissions: options.permissions, runtime, transports, linked, invalidated, held, assertDirectory, holdDirectory, resolveHost, withDispatchGuard: options.withDispatchGuard, programFolders: options.programFolders,
     requestGuard: options.requestGuard, refreshSelected };
   type ReconnectParticipant = {
     readonly signal?: AbortSignal;
@@ -672,6 +673,7 @@ export function createPrologueMcpLibrary(runtime: Runtime, options: McpLibraryOp
           else if (action === "remove") {
             await close(id, dispatch);
             await options.withStorageGuard(sdkDispatchControl(dispatch), () => saveConfiguration(runtime, id, record.version, { ...record.saved, enabled: false, removed: true }));
+            await options.programFolders?.forget(programFolderName(id));
           } else throw agentErrors.mcp_refused("Unsupported MCP control action", { key: "common.error.invalid" });
         } finally { callOptions?.signal?.removeEventListener("abort", cancelled); }
       });

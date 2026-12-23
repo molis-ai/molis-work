@@ -1,6 +1,16 @@
 # Prologue SDK 构建来源
 
-## 当前包 · 官方 main `2578a0a4bd`（2026-12-22，本人拒绝的就说是本人拒绝的）
+## 当前包 · 官方 main `ac6da11727`（2026-12-22，App 替人起的 MCP 程序）
+
+`prologue-sdk-0.1.0-rc.4.tgz` 共 **2,020,324 字节**，SHA-256 为 `d743e9853e4aa8b5d8d2678cabb02bf69ead98015e5b46bebb83b7f786844cd6`。官方提交为 `ac6da11727ca1205f74f6c9235bbf9e737daec20`，树为 `0fff88f26a335a97ef30c5ffeaf0dc15c323f9df`。用户于 2026-12-22 弹窗同意合并两套 MCP 客户端时换这一次包。相对 `2578a0a4bd` 多三个首父提交：
+
+- [#275](https://github.com/molis-ai/molis-prologue/pull/275)：App 替人起的 MCP 程序可以带变量（值或 Host 填的凭据）、放开的网络和自己的目录；人可以对某一个程序关掉隔离。Host 没了，它起的程序跟着结束。MCP 会话的单条消息大小可以调，听得到服务器自己发的通知，没答成时说得出 HTTP 状态码或 JSON-RPC 的错误码。
+- [#274](https://github.com/molis-ai/molis-prologue/pull/274)：单次运行可以自己定微压缩。
+- [#273](https://github.com/molis-ai/molis-prologue/pull/273)：Linux 上准备隔离时，主机套接字中途消失不再让隔离起不来。
+
+两份独立的官方 `git archive` 使用 Node 24.15.0 和 pnpm 11.9.0 离线构建，两份逐字节一致。来源表累计记录 207 个 Prologue 提交。上一份 `2578a0a4bd` 包（2,011,091 字节）可按 Git blob `28027946f7fa1010a5c27c92606b026a342fbd71` 取回。[构建记录](prologue-sdk-0.1.0-rc.4.tgz.provenance.json) · [来源历史](patch-history.json)
+
+## 上一份 · 官方 main `2578a0a4bd`（2026-12-22，本人拒绝的就说是本人拒绝的）
 
 `prologue-sdk-0.1.0-rc.4.tgz` 共 **2,011,091 字节**，SHA-256 为 `49cc78a05452c54aea59fda5eafac6d190398cf683cfbd651d9104312bcb2e2c`。官方提交为 `2578a0a4bd83d54295f8bafaa6c174ddc1939a76`，树为 `616cf3d436c7ae73b593c195c99ed64de2224083`。用户于 2026-12-22 同意合并 #272 并换包（[134-2](../../specs/conversation-execution-ui/spec.md#conversation-134-2-record)）；#270、#271 用户同日为 115-2 同意换包，随这一次带进来。相对 `f4d2926423` 多三个首父提交：
 

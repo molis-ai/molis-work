@@ -533,7 +533,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
     })),
     saveConnection: options.saveMcpConnection,
     subscribeConnections: options.subscribeMcpConnections,
-    ...(options.mcpProgramFolder ? { programFolder: options.mcpProgramFolder } : {}),
+    ...(options.mcpProgramFolders ? { programFolders: options.mcpProgramFolders } : {}),
     credentialRefFor: (ref, control) => credentials.mcpRefFor(ref, { signal: control?.signal, beforeDispatch: control?.beforeEffect, assertCurrent: control?.assertCurrent }),
   });
   const closeMcp = onFailureClose(() => mcpLibrary.dispose());

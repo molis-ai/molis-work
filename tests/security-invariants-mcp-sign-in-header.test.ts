@@ -7,6 +7,7 @@ import test from "node:test";
 import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { validMcpSignInHeader } from "@molis-ai/molis-work-contracts/platform/mcp-connection";
+import type { McpSession } from "@molis-ai/molis-work-contracts/services/mcp-client";
 import { AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { createAgentConnectorPorts, withConnectorConnections, withConnectorProtocols } from "@molis-ai/molis-work-service-connectors";
 import { createConnectorMcpHost, createMcpConnectionPool, guardConnectorMcpFetch, type McpConfiguration, resolveMcpConnectionToken } from "@molis-ai/molis-work-service-connectors/testing";
@@ -181,10 +182,10 @@ test("124-2 HP-15: a call that hears nothing for the chosen time ends with its r
   }));
 
 test("124-2: a quiet connection is let go after its own idle time", async () => {
-  const waited: number[] = [], client = { onclose: undefined, setNotificationHandler() {}, getServerCapabilities: () => ({}) };
+  const waited: number[] = [], session: McpSession = { offers: { tools: true, resources: false, announces_tools: false }, request: async () => ({}), hearing: () => undefined, close: async () => {} };
   const pool = createMcpConnectionPool({ idleRelease: (_release, idleMs) => { waited.push(idleMs); return () => {}; } });
   const use = (id: string, idleMs?: number) => pool.use({ home: tmpdir(), id, project: null, subject: "person", fingerprint: id, ...(idleMs ? { idleMs } : {}) }, () => ({}),
-    async () => ({ client: client as never, close: async () => {} }), async () => {}, () => true, () => false);
+    async () => ({ session }), async () => {}, () => true, () => false);
   await use("chosen", 60_000);
   await use("unset");
   assert.deepEqual(waited, [60_000, 300_000]);

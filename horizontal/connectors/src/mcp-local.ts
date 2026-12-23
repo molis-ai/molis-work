@@ -203,7 +203,7 @@ export function setLocalMcpIsolation(home: string, id: string, isolated: boolean
     if (config?.protocol !== "mcp" || config.transport !== "stdio") throw localMcpInvalid();
     const { isolation: _, ...launch } = config.launch;
     store.saveProgram(id, { ...config, launch: isolated ? launch : { ...launch, isolation: "off" } } as LocalMcpConfiguration);
-  }, "required");
+  });
 }
 
 export type LocalMcpSetup = Omit<LocalMcpSetupInput, "display_name" | "connection_id">;

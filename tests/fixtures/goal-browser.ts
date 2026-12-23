@@ -290,7 +290,7 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
       const method = String(init?.method ?? request?.method ?? 'GET').toUpperCase();
       if (url.origin === fixtureOrigin && method === 'GET') {
         if (url.pathname === '/api/personal/status') return Promise.resolve(Response.json({ configured: false, identity: null, ready: true, space: 'local' }));
-        if (url.pathname === '/api/sync') return Promise.resolve(Response.json({ available: false, reason: '本地空间不参与同步，请先切换到个人空间。' }));
+        if (url.pathname === '/api/sync') return Promise.resolve(Response.json({ available: false, reason: '本地工作空间不参与同步，请先切换到个人云空间。' }));
       }
       return original(input, init);
     };

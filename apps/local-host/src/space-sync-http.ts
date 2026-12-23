@@ -22,7 +22,7 @@ export function sendTeamReadOnly(response: ServerResponse) {
 }
 
 /** The caller has already checked the current space, Origin, control token and mutation key. */
-export async function serveSpaceSync(input:{request:IncomingMessage;response:ServerResponse;url:URL;spaceId:string;local:boolean;team?:boolean;teamHome?:string;readOnly?():boolean;expired?():boolean;service():Promise<LocalPersonalSync|null>;copy?():Promise<LocalProjectsCopyContext|null>|LocalProjectsCopyContext|null}){
+export async function serveSpaceSync(input:{request:IncomingMessage;response:ServerResponse;url:URL;spaceId:string;local:boolean;signedIn?:boolean;team?:boolean;teamHome?:string;readOnly?():boolean;expired?():boolean;service():Promise<LocalPersonalSync|null>;copy?():Promise<LocalProjectsCopyContext|null>|LocalProjectsCopyContext|null}){
   const {request,response,url}=input,query=url.searchParams,namespace=query.get('namespace')??'',key=query.get('key')??'';
   let pluginWords: LocalPersonalSync["pluginWords"] | undefined;
   let requestedNamespace = namespace;
@@ -75,8 +75,8 @@ export async function serveSpaceSync(input:{request:IncomingMessage;response:Ser
     if(!service&&permanentCleanup){sendLocalWebRefusal(response, new ActionError("actions.conflict", "Sync purge unavailable", { text_key: "common.error.sync-purge-disabled" }));return;}
     if(!service){
       // An expired login pauses sync until the same person signs in again; the page says so instead of hiding sync.
-      const expired=!input.local&&input.expired?.()===true;
-      sendLocalWebJson(response,200,{available:false,reason:readErrorWord(input.local?"common.error.sync-personal-required":expired?"common.error.account-session-expired":"common.error.sync-unavailable"),...(expired?{expired:true}:{})});
+      const expired=input.expired?.()===true;
+      sendLocalWebJson(response,200,{available:false,...(input.local?{loginRequired:!input.signedIn}:{}),reason:readErrorWord(expired?"common.error.account-session-expired":input.local?"common.error.sync-personal-required":"common.error.sync-unavailable"),...(expired?{expired:true}:{})});
       return;
     }
     if(request.method==='GET'){

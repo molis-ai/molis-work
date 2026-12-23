@@ -4,15 +4,16 @@ import {GatewayError, unavailable} from './bindings.mjs';
 const cancelled = () => new GatewayError(409,'TEAM_AI_CANCELLED');
 
 export function manifest(db, reference) {
-  return db.prepare('SELECT reference AS payload,parts,model,segments,cancelled FROM team_ai_results WHERE reference=?')
+  return db.prepare('SELECT reference AS payload,parts,model,cancelled FROM team_ai_results WHERE reference=?')
     .bind(reference).first();
 }
 
 export async function saveResult(db, state, result, signal) {
-  const reference = state.usage.referenceId;
+  const reference = state.referenceId;
   const parts = prepareParts(db, reference, new TextEncoder().encode(result.text).buffer);
-  const receipt = db.prepare('INSERT INTO team_ai_results(reference,parts,model,segments) VALUES(?,?,?,?)')
-    .bind(reference,parts.length,result.configuredModel,JSON.stringify(result.segments));
+  const model = typeof result.configuredModel === 'string' ? result.configuredModel : null;
+  const receipt = db.prepare('INSERT INTO team_ai_results(reference,parts,model) VALUES(?,?,?)')
+    .bind(reference,parts.length,model);
   if (signal.aborted) throw cancelled();
   let cancellation;
   const cancel = () => {
@@ -23,12 +24,21 @@ export async function saveResult(db, state, result, signal) {
   signal.addEventListener('abort',cancel,{once:true});
   try {
     await commitContent(db,state.proof,[receipt,...parts]);
+    if (signal.aborted) {
+      await deleteResult(db, reference);
+      throw cancelled();
+    }
   } catch (error) {
+    if (error instanceof GatewayError) throw error;
     if (error instanceof AccessChanged) throw new GatewayError(403,error.message);
     // D1 may have committed before the response was lost. Recover by reference.
     const row = await manifest(db,reference);
     if (row?.cancelled) throw cancelled();
     if (!row) throw error;
+    if (signal.aborted) {
+      await deleteResult(db, reference);
+      throw cancelled();
+    }
   } finally {
     signal.removeEventListener('abort',cancel);
     await cancellation;

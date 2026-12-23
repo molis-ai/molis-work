@@ -85,6 +85,8 @@ export interface PrologueTextInput extends PrologueCredentialInput {
   thinking_off?: true;
   /** When true, cancelling mid-stream after text has arrived returns the paid partial text with `kept: "cancelled"` (unless authority/credential was revoked). */
   keep_partial_on_cancel?: boolean;
+  /** Gateway metadata is captured only for managed model calls. */
+  managed_response_metadata?: boolean;
 }
 
 export interface PrologueInputImage {
@@ -119,6 +121,7 @@ export interface PrologueTextResult extends PrologueExecutionReceipt {
    * `"cancelled"`: the stream stopped or was cancelled after paid text had already arrived, so the received prefix is kept.
    */
   kept?: "structure_invalid" | "truncated" | "cancelled";
+  effective_max_output_tokens?: string;
 }
 
 interface PrologueImageInput extends PrologueCredentialInput {
@@ -217,6 +220,10 @@ export function modelFailureReason(code: string, facts: ModelFailureFacts = {}):
  * A model call's failure. When the provider is why, it is one of ours: `code` is `model_provider.<reason>` with that kind and the
  * reason's words (`text_key`), so every exit reads it as an `ActionError`. `sdk_code` keeps the code as raised.
  */
+export interface PrologueGatewayErrorMetadata {
+  readonly code?: string;
+  readonly retryable?: boolean;
+}
 export class PrologueInferenceError extends Error {
   /** The runtime's or this adapter's code: retries and salvage read it. */
   readonly sdk_code: string;
@@ -226,7 +233,7 @@ export class PrologueInferenceError extends Error {
   declare readonly text_key?: string;
   declare readonly recovery?: ActionRecovery;
   constructor(sdk_code: string, message: string, readonly status?: number, readonly execution?: PrologueExecutionReceipt,
-    readonly stop_category?: "model-idle", reason = modelFailureReason(sdk_code, { status, stop_category })) {
+    readonly stop_category?: "model-idle", reason = modelFailureReason(sdk_code, { status, stop_category }), readonly gateway?: PrologueGatewayErrorMetadata) {
     super(message); this.name = "PrologueInferenceError";
     this.sdk_code = sdk_code; this.code = reason ? `model_provider.${reason}` : sdk_code;
     if (!reason) return;
@@ -237,7 +244,7 @@ export class PrologueInferenceError extends Error {
   }
   /** The same failure, said in other words. */
   saying(message: string): PrologueInferenceError {
-    return new PrologueInferenceError(this.sdk_code, message, this.status, this.execution, this.stop_category, this.reason);
+    return new PrologueInferenceError(this.sdk_code, message, this.status, this.execution, this.stop_category, this.reason, this.gateway);
   }
 }
 

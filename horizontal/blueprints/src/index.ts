@@ -29,6 +29,10 @@ export function createBlueprintsService(home: string): BlueprintsService {
   };
 }
 
+/** Asked by whoever else turned a Skill on, before turning it off again: a scene that found it on wrote nothing, so the Skill's revision does not tell. */
+export const sceneUsesSkill = (home: string, scope: BlueprintDraftScope, skill: { readonly install_id: string; readonly skill_id: string }): boolean =>
+  new AdoptionStore(home).holdsSkill(scope, skill);
+
 export interface BlueprintHostPorts {
   readonly home: string;
   readonly locale: () => string;

@@ -321,6 +321,14 @@ export class AdoptionStore {
       .some(row => same(JSON.parse(String(row.plan_json)) as StepPlan, plan)));
   }
 
+  /** Whether a scene adopted here still uses this Skill as it is set in this space, whoever turned it on first. */
+  holdsSkill({ actor_id, project_id }: Scope, skill: { readonly install_id: string; readonly skill_id: string }): boolean {
+    return this.access(db => db.prepare(`SELECT 1 FROM adoption_steps s JOIN adoptions a USING (preview_id)
+      WHERE a.actor_id=? AND a.project_id IS ? AND a.adoption_id IS NOT NULL AND json_extract(s.plan_json,'$.kind')='skill' AND json_extract(s.plan_json,'$.layer')='project'
+      AND json_extract(s.plan_json,'$.install_id')=? AND json_extract(s.plan_json,'$.skill_id')=? AND ${STILL_HELD} LIMIT 1`)
+      .get(actor_id, project_id, skill.install_id, skill.skill_id) !== undefined);
+  }
+
   /** The packages whose scenes this space still holds something of. Outside every project there is no space to hold anything. */
   scenesInUse({ actor_id, project_id }: Scope): ReadonlySet<string> {
     if (project_id === null) return new Set();

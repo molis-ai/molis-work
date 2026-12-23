@@ -1,6 +1,6 @@
 {
-  "revision": "c60c86fba6185cf1adfcfc86e9e228d56f818603",
-  "generatedAt": "2026-12-23T14:23:48Z",
+  "revision": "6b03e79db922bb82924cb804a0fa839c994a85f8",
+  "generatedAt": "2026-12-23T14:31:04Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 2,
@@ -6610,15 +6610,17 @@
       "batch": "115",
       "title": "Git 签名、PR 权限和 CI 反馈",
       "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "可开始",
+      "status": "部分合入",
+      "progressText": "部分合入",
+      "condition": "可继续",
       "group": "ready",
-      "prs": [],
+      "prs": [
+        "3804"
+      ],
       "openPrs": [],
       "parts": [],
       "who": "",
-      "note": "",
+      "note": "① 看：Git 首页的 PR 一栏和原处展开、GitHub 插件的五个读动作、隐藏文字的识别",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8933,7 +8935,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/c60c86fba6185cf1adfcfc86e9e228d56f818603/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/6b03e79db922bb82924cb804a0fa839c994a85f8/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10051,10 +10053,6 @@
       "title": "fix: 修复 2026-12-21 日评复核确认的 P1/P2 缺陷与文档/Skill 收口"
     },
     {
-      "number": 3804,
-      "title": "115-9 ① · Git 首页能看 PR：检查、讨论、改动在原处展开"
-    },
-    {
       "number": 3811,
       "title": "同步个人分支的空间能力与 AI 计费到 main"
     },
@@ -10065,6 +10063,10 @@
     {
       "number": 3814,
       "title": "docs(roadmap): 124-8 定稿与范围，工作流自己开始由本人打开（决定 119）"
+    },
+    {
+      "number": 3816,
+      "title": "132-5 · 讨论里的结论定样：依据在消息上勾，结论写在下面"
     }
   ]
 }

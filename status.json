@@ -1,6 +1,6 @@
 {
-  "revision": "024c7f442db7823672701bbb0d8fe4ff7a1bd957",
-  "generatedAt": "2026-12-23T15:37:22Z",
+  "revision": "538ecb0a6b33094d383ed58f2c1a71ec70cb24fc",
+  "generatedAt": "2026-12-23T15:39:44Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -6756,12 +6756,10 @@
         "3803",
         "3812"
       ],
-      "openPrs": [
-        "3812"
-      ],
+      "openPrs": [],
       "parts": [],
       "who": "",
-      "note": "118-3 合入后的后续修补：助理自己摆的方案也问代码文件夹。 另有对应的开放 PR。",
+      "note": "118-3 后续：没选文件夹就用默认文件夹，全平台查过一遍；助理平常的对话也带上默认文件夹（用户同意改 S-assistant-round-folder）。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -6883,8 +6881,8 @@
       "batch": "119",
       "title": "置物架暂存、材料提取和输入框接入",
       "kind": "实现",
-      "status": "实施中",
-      "progressText": "部分合入 · 实施中",
+      "status": "待评审",
+      "progressText": "部分合入 · 待评审",
       "condition": "",
       "group": "active",
       "prs": [
@@ -8956,7 +8954,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/024c7f442db7823672701bbb0d8fe4ff7a1bd957/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/538ecb0a6b33094d383ed58f2c1a71ec70cb24fc/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },

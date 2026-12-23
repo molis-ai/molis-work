@@ -166,7 +166,12 @@ function roleHandlers(drafts: CharactersService, projectId: string, write: Write
   return {
     rolesList: () => roles.catalog(projectId, drafts.list()),
     resolve: (input: CharacterRoleResolveInput) => roles.resolve(projectId, input.selection),
-    content: (input: CharacterContentReadInput) => roles.content(projectId, input.role).content,
+    content: ({ role }: CharacterContentReadInput) => {
+      if (role.kind !== "plugin") return roles.content(projectId, role).content;
+      // Whoever reads it works as it (a workflow's step does), so one that cannot be chosen here is refused as a choice is.
+      roles.effective(projectId, role);
+      return roles.pluginContent(projectId, role);
+    },
     rolesRead: (input: CharacterRoleReadInput) => ({ results: roles.read(projectId, input.queries) }),
     memberAdd: (input: CharacterMemberAddInput) => write(() => ({ role: roles.addMember(requireProject(projectId), input.character_id) }), input.character_id),
     memberSave: (input: CharacterMemberSaveInput) => {

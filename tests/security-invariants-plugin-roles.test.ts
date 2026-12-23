@@ -86,6 +86,8 @@ test("S-character-role-scope G-10 a plugin's role is usable once the plugin is o
   assert.deepEqual(shown(await a.role()), ["审阅角色", "disabled", { available: false, reason: "disabled" }]);
   assert.deepEqual((await a.assistant()).map(shown), [["审阅角色", "disabled", { available: false, reason: "disabled" }]]);
   await assert.rejects(a.start(), { code: "characters.disabled", text_key: "common.error.character-disabled" });
+  const words = (at: typeof a) => at.http("POST", "/roles/content", { role: REVIEWER });
+  assert.deepEqual([(await words(a)).status, (await words(b)).body.instructions], [400, "按我的办法核对。"], "nor may a workflow's step read and work as it");
   assert.deepEqual([await a.material(), await b.material()], [0, 1], "the Assistant is not offered it here either");
   assert.equal((await a.recheck()).instructions, running.instructions, "a round that already runs with it goes on");
   assert.deepEqual(shown(await b.role()), ["审阅角色", "active", { available: true }], "another project is not affected");

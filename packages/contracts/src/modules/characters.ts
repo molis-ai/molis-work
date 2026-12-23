@@ -429,12 +429,12 @@ export const CHARACTER_ROLE_SNAPSHOT_SCHEMA: ActionSchema = objectSchema({
   project_id: { anyOf: [nonEmptyString, nullValue] }, owner_actor_id: nonEmptyString, saved_at: nonEmptyString,
 }, ["title", "instructions", "host_tools", "ref", "character_id", "project_id", "owner_actor_id", "saved_at"]);
 
-const roleRef = { oneOf: [personalRef, projectRef] } as const;
+const roleRef = { oneOf: [personalRef, projectRef, pluginRef] } as const;
 const sectionName = { enum: ["work_style", "capabilities"] } as const;
 const memberResult = objectSchema({ role: memberRoleSchema });
 
 export type CharacterRoleListInput = Record<string, never>;
-export type CharacterContentReadInput = { role: PersonalCharacterRef | ProjectCharacterMemberRef };
+export type CharacterContentReadInput = { role: CharacterChoiceRef };
 export type CharacterMemberAddInput = { character_id: string };
 export type CharacterSectionPatch = { work_style?: { instructions: string }; capabilities?: Pick<CharacterRoleContent, "host_tools" | "action_tools" | "skills"> };
 export type CharacterMemberSaveInput = CharacterSectionPatch & { member_id: string; original?: CharacterSectionPatch;
@@ -622,7 +622,7 @@ export const characterRoleActions: {
     "List personal roles with project usage counts, project roles with inherited or changed sections, and the roles this project's plugins bring. Include both defaults, the effective role for new work and current availability for each role.", READERS, CHARACTER_ROLE_SCHEMAS.list),
   resolve: roleAction("characters.roles.resolve", "query", "Resolve the role for new work",
     "Resolve the role and stable selection for new work in order of explicit selection, project default, personal default and assistant itself. If an explicitly selected role is unavailable, refuse with the reason. Never silently substitute another role.", READERS, CHARACTER_ROLE_SCHEMAS.resolve),
-  content: roleAction("characters.content.read", "query", "Read role content", "Read current content from the original role or its project membership.", CONTENT_READERS, CHARACTER_ROLE_SCHEMAS.content),
+  content: roleAction("characters.content.read", "query", "Read role content", "Read current content from the original role, its project membership or a role one of this project's plugins brings. A plugin's role that is turned off here is refused.", CONTENT_READERS, CHARACTER_ROLE_SCHEMAS.content),
   memberAdd: roleAction("characters.members.add", "command", "Add a role to this project", "Add a personal role to the current project with both sections following the original.", WRITERS, CHARACTER_ROLE_SCHEMAS.memberAdd),
   memberSave: roleAction("characters.members.save", "command", "Save role changes",
     "Save selected role sections. If updating the original too, make those project sections follow it again.", WRITERS, CHARACTER_ROLE_SCHEMAS.memberSave),

@@ -1,24 +1,24 @@
 {
-  "revision": "9ea8ba087f9484723b8e758de26dea72853f2ee2",
-  "generatedAt": "2026-12-23T09:43:16Z",
+  "revision": "a4424f0c11b0897c69d5f6a12ccc609e66e448e6",
+  "generatedAt": "2026-12-23T09:44:04Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 4,
-    "next": 2,
+    "active": 3,
+    "next": 3,
     "ready": 10,
     "design": 1,
     "check": 0,
-    "paused": 1
+    "paused": 2
   },
   "groups": {
     "active": [
-      "118-3",
       "119-4",
       "119-5",
       "124-3"
     ],
     "next": [
       "124-5",
+      "124-6",
       "124-8"
     ],
     "ready": [
@@ -28,7 +28,7 @@
       "116-2",
       "118-4",
       "120-3",
-      "123-5",
+      "123-6",
       "125-3",
       "126-2",
       "132-5"
@@ -38,6 +38,7 @@
     ],
     "check": [],
     "paused": [
+      "123-5",
       "130-1"
     ]
   },
@@ -6736,10 +6737,10 @@
       "batch": "118",
       "title": "行业观察与写作、写代码两套场景包",
       "kind": "实现",
-      "status": "待评审",
-      "progressText": "部分合入 · 待评审",
+      "status": "已合入",
+      "progressText": "已合入",
       "condition": "",
-      "group": "active",
+      "group": "merged",
       "prs": [
         "3767",
         "3763",
@@ -6748,12 +6749,10 @@
         "3768",
         "3777"
       ],
-      "openPrs": [
-        "3777"
-      ],
+      "openPrs": [],
       "parts": [],
-      "who": "yijunw0212",
-      "note": "开放 PR：#3777 lane/118-3-coding-project。此前② Pages 上首页。剩：① 补问与推荐（#3763）、③ 待办上首页、④ 行业观察与写作、⑤ 写代码、真实模型和界面走查。；① 场景包补问、默认放哪与助理推荐。剩：② Pages 上首页、③ 待办上首页、④ 行业观察与写作、⑤ 写代码。；③ 待办上首页。剩：①②④⑤⑥ 合入、真实模型和界面走查。；⑥ Feed 按地址加来源（做 ④ 时发现的缺口）。剩：①～⑤ 合入、真实模型和界面走查。；④ 行业观察与写作场景包。剩：⑤ 写代码。",
+      "who": "",
+      "note": "118-3 全部六个 PR、真实模型试跑和收尾检查都已完成；⑤ 是最后一个。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -7048,6 +7047,26 @@
       "batch": "123",
       "title": "生成内容可追溯、可编辑",
       "kind": "实现",
+      "status": "暂停",
+      "progressText": "暂停",
+      "condition": "",
+      "group": "paused",
+      "prs": [],
+      "openPrs": [],
+      "parts": [],
+      "who": "",
+      "note": "2026-12-22 按用户要求本期不做（决定 115）。方案和样稿已备好，未写产品代码。不阻塞 124-6、114-7A、123-6 和 90。",
+      "waiting": [],
+      "partial": [],
+      "externalPrereqs": [],
+      "scope": "本期暂停，恢复后再派发。方案和样稿在 specs/content-origins。"
+    },
+    "123-6": {
+      "code": "123-6",
+      "anchor": "batch-123-item-6",
+      "batch": "123",
+      "title": "文稿和数据整体验收",
+      "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
       "condition": "可开始",
@@ -8043,27 +8062,6 @@
       "partial": [],
       "externalPrereqs": []
     },
-    "123-6": {
-      "code": "123-6",
-      "anchor": "batch-123-item-6",
-      "batch": "123",
-      "title": "文稿和数据整体验收",
-      "kind": "验收运维",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "等 123-5",
-      "group": "local",
-      "prs": [],
-      "openPrs": [],
-      "parts": [],
-      "who": "",
-      "note": "",
-      "waiting": [
-        "123-5"
-      ],
-      "partial": [],
-      "externalPrereqs": []
-    },
     "124-5": {
       "code": "124-5",
       "anchor": "batch-124-item-5",
@@ -8093,16 +8091,15 @@
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 124-3、123-5",
-      "group": "local",
+      "condition": "等 124-3",
+      "group": "next",
       "prs": [],
       "openPrs": [],
       "parts": [],
       "who": "",
       "note": "",
       "waiting": [
-        "124-3",
-        "123-5"
+        "124-3"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -8584,7 +8581,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 117-2、118-3 等 7 项",
+      "condition": "等 117-2、118-4 等 6 项",
       "group": "personal",
       "prs": [],
       "openPrs": [],
@@ -8593,7 +8590,6 @@
       "note": "",
       "waiting": [
         "117-2",
-        "118-3",
         "118-4",
         "117-4",
         "120-3",
@@ -8768,7 +8764,7 @@
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 114-5、114-6 等 3 项",
+      "condition": "等 114-5、114-6",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -8777,8 +8773,7 @@
       "note": "",
       "waiting": [
         "114-5",
-        "114-6",
-        "123-5"
+        "114-6"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -8835,7 +8830,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 118-3、118-4 等 3 项",
+      "condition": "等 118-4、118-5",
       "group": "personal",
       "prs": [],
       "openPrs": [],
@@ -8843,7 +8838,6 @@
       "who": "",
       "note": "",
       "waiting": [
-        "118-3",
         "118-4",
         "118-5"
       ],
@@ -8943,7 +8937,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/9ea8ba087f9484723b8e758de26dea72853f2ee2/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/a4424f0c11b0897c69d5f6a12ccc609e66e448e6/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -9402,7 +9396,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 57、73-B 等 71 项",
+      "condition": "等 57、73-B 等 69 项",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -9447,7 +9441,6 @@
         "117-7",
         "117-8",
         "117-9",
-        "118-3",
         "118-4",
         "118-5",
         "118-6",
@@ -9468,7 +9461,6 @@
         "122-2",
         "122-3",
         "122-4",
-        "123-5",
         "123-6",
         "124-3",
         "124-5",
@@ -10065,10 +10057,6 @@
     {
       "number": 3787,
       "title": "116-2 · 待办（一）：没办完的和忘掉的决定收进一张表，被打断的自己接着做"
-    },
-    {
-      "number": 3788,
-      "title": "docs(roadmap): 123-5 出处与反查本期暂停，后续批次不再等它（决定 115）"
     },
     {
       "number": 3790,

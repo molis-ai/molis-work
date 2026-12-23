@@ -329,7 +329,7 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
   const updateAppearance = frameAppearance(config.origin, config.appearance, scope);
   childComposer(port, scope, config.bar, credentials.take); childVoice(port, scope, credentials.take);
   childIntake(port, scope, credentials.take); childNew(port, scope, credentials.take); childMaterialsPicker(port, scope, credentials.take); childSkillPicks(port, scope, credentials.take);
-  childContext(port, scope, root, credentials.take); ui.surfaceFocus({ surfaceOnly: true });
+  childContext(port, scope, root, credentials.take, config.recordRow ?? config.searchRow); ui.surfaceFocus({ surfaceOnly: true });
   globalThis.EventSource = pageEventSource(scope, config.origin);
   const copyText = childCopy(port, scope, credentials.take);
   Object.defineProperty(navigator, "clipboard", { value: { writeText: copyText } });

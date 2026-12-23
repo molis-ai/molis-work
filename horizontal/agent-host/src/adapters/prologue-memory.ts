@@ -1,7 +1,6 @@
 import { formationInput, formationView, candidateView, fromSdkMemoryMeta, memoryView, memoryPageView, toSdkMemoryMeta } from "./prologue-memory-values.js";
 import { randomUUID } from "node:crypto";
 import type { PrologueEffects } from "./prologue-effects.js";
-import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { agentErrors } from "../errors.js";
 import { HARD_SECRET_PATTERNS, redactText, screenInbound, createPrologueError, isPrologueError, type ExactRef, type Runtime, type MemoryCallerContext, type AgentMemoryControl, type MemoryRecallReference } from "@prologue/sdk";
 import { type AgentMemoryCaller, type AgentMemoryFormationContext, type AgentMemoryMutation, type AgentMemoryChange, type AgentMemoryExecutionControl, type AgentMemoryCapability, type AgentMemoryEntry, type AgentMemoryMeta, isTerminalAgentPhase, type AgentActionClient, type AgentFrozenRole, type AgentRecalledMemory, type AgentStartExecution } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -106,7 +105,7 @@ function historyAndPortabilityCapability(call: <T>(work: (bound: Bound) => Promi
       const items = [];
       for (const item of input.items) items.push({ ref: await formal(bound, { ...input, memory_id: item.memory_id }),
         expectedVersion: item.version, operationId: `${input.operation_id}:${item.memory_id}`,
-        mutation: input.action === "remove" ? { kind: "purge" as const } : { kind: "disable" as const, reason: tryUiText("workbench.agent-host.memory.disabled-by-person") ?? "Paused by you" } });
+        mutation: input.action === "remove" ? { kind: "purge" as const } : { kind: "disable" as const, reason: "person" } });
       const decision = await bound.memory.preview({ scope: input.scope, owner: input.owner, items, ...(input.signal ? { signal: input.signal } : {}) });
       return { operation_id: input.operation_id, items: input.items.map(item => ({ ...item })),
         decision: { ...decision, scope: input.scope, items: items.map(item => ({ ...item, ref: { ...item.ref, revision: 1 as const } })) } };

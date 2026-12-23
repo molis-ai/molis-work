@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {
-  ActionError, actionErrorFromAvailability, bindActionHandler, defineErrorCodes,
+  ActionError, actionErrorFromAvailability, attachTakes, bindActionHandler, defineErrorCodes,
   FRAGMENT_GRANULARITIES, FRAGMENT_OFFERS_INPUT_TYPE, FRAGMENT_ROLES, intakeMaterial, isDeliveredIntake, SUBJECT_OFFERS_INPUT_TYPE, SUBJECT_OFFERS_OUTPUT_TYPE,
   type ActionAvailability, type ActionCallContext, type ActionClient, type ActionReference,
   type ActionSchema, type ActionSubject, type ActionView, type FragmentActionOffer, type FragmentOffersInput,
@@ -363,8 +363,9 @@ function attachInput(view: ActionView, focus: SurfaceFocus, landing: SurfaceLand
   const attach = view.action.attach;
   const fields = (view.action.input_schema as { properties?: Record<string, unknown> }).properties ?? {};
   const target = landing.targets?.find(item => Number.isInteger(item.anchor) && Number.isInteger(item.head));
-  const material = focus.selection_text ?? focus.targets.map(item => item.text).join("\n\n");
-  if (!attach || !material.trim()) throw contextualErrors.empty("No text to attach", { key: "workbench.context-bus.there-nothing-put" });
+  const { kind, id, title } = focus.object;
+  const material = attach && attachTakes(attach) === "object" ? { kind, id, title: title || id } : focus.selection_text ?? focus.targets.map(item => item.text).join("\n\n");
+  if (!attach || typeof material === "string" && !material.trim()) throw contextualErrors.empty("No text to attach", { key: "workbench.context-bus.there-nothing-put" });
   const input: Record<string, unknown> = { id: landing.object.id };
   if ("expected_version" in fields) input.expected_version = landing.version;
   if (target && "anchor" in fields && "head" in fields) { input.anchor = target.anchor; input.head = target.head; }
@@ -395,12 +396,14 @@ export async function prepareAttach(actions: ContextualDirectory, focus: Surface
 
 /**
  * Runs a confirmed attach through the action service, with the person's authority. Right before, the landing object is read
- * again from its owner (H3): gone, or not the person's to use now, and nothing runs; without the check nothing runs either.
+ * again from its owner (H3), and so is a whole object about to be referred to: gone, or not the person's to use now, and nothing
+ * runs; without the check nothing runs either.
  * The owner then compares the version.
  */
 export async function runAttach(actions: ContextualDirectory, confirm: ConfirmReferences | undefined, focus: SurfaceFocus, landing: SurfaceLanding | undefined, key: string) {
   const { candidate, at, input } = await chosenAttach(actions, focus, landing, key);
-  const [usable] = confirm ? await confirm([{ kind: at.kind, id: at.id }], [at.kind]) : [false];
-  if (!usable) throw contextualErrors.reference_unavailable("Attachment reference is unavailable", { key: "workbench.contextual.error.reference-unavailable" });
+  const named = [at, ...(candidate.takes === "object" ? [focus.object] : [])].map(({ kind, id }) => ({ kind, id }));
+  const usable = confirm ? await confirm(named, named.map(one => one.kind)) : [];
+  if (!named.every((_, index) => usable[index])) throw contextualErrors.reference_unavailable("Attachment reference is unavailable", { key: "workbench.contextual.error.reference-unavailable" });
   return { ...attachOfferOf(candidate, input), output: await actions.invoke(candidate.action, input) };
 }

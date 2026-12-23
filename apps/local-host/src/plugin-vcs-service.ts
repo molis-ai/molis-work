@@ -5,7 +5,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginErrors, type PluginManifest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
   PLUGIN_VCS_PERMISSION, type PluginVcsClient, type PluginVcsDirectory, type PluginVcsFile, type PluginVcsProgram,
-  type PluginVcsRunInput, type PluginVcsRunResult, type PluginVcsScratch, type PluginVcsWriteClient,
+  type PluginVcsRunInput, type PluginVcsRunResult, type PluginVcsScratch, type PluginVcsSigningKeys, type PluginVcsWriteClient,
 } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import { assertCapturedPluginActionCurrent, currentPluginInvocation, inPluginInstance, pluginInvocationOpen } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginCatalogFor } from "./home-side.js";
@@ -17,7 +17,7 @@ import {
   writeVcsReviewedFiles,
 } from "./plugin-vcs-operations.js";
 import {
-  type CallVetting, type ConfigLocations, exactKeys, GIT, plain, probeVcsVersion, type ScratchArea, spawnVcsProcess,
+  agentSigningKeys, commitIdentity, type CallVetting, type ConfigLocations, exactKeys, GIT, plain, probeVcsVersion, type ScratchArea, spawnVcsProcess,
   VCS_GIT_MINIMUM, VCS_OUTPUT_LIMIT, type VcsCall, type VcsCallingPlugin, type VcsDirectoryPort, vcsEnvironment, type VcsInstall,
   type VcsInstallOptions, type VcsProcessPort, type VcsProcessRequest, type VcsProcessResult, type VcsReadCall,
   type VcsReviewBinding, type VcsRunFact, type VcsRuntimeCore, type VcsSourceRunCaller, type VcsSourceRunPort,
@@ -179,6 +179,8 @@ class VcsExecutor implements VcsRuntimeCore {
   scratch(call: VcsCall): Promise<PluginVcsScratch> { return createScratchArea(this, call); }
   readFile(call: VcsCall, input: unknown): Promise<PluginVcsFile> { return readVcsFile(this, call, input); }
   isCredentialFile(call: VcsCall, input: unknown): Promise<boolean> { return checkCredentialFile(this, call, input); }
+  async signingKeys(call: VcsCall): Promise<PluginVcsSigningKeys> { this.alive(call); const found = await agentSigningKeys(this); this.alive(call); return Object.freeze(found); }
+  commitIdentity(call: VcsCall, input: unknown): ReturnType<PluginVcsClient["commitIdentity"]> { return commitIdentity(this, call, input); }
   indexState(call: VcsCall, input: unknown): Promise<{ readonly checksum: string | null; readonly locked: boolean }> { return readIndexState(this, call, input); }
   publishIndex(call: VcsCall, input: unknown): Promise<void> { return publishVcsIndex(this, call, input); }
   writeReviewedFiles(call: VcsCall, input: unknown): Promise<void> { return writeVcsReviewedFiles(this, call, input); }
@@ -214,6 +216,8 @@ export function createVcsReadClient(install: VcsInstall, bind: () => VcsReadCall
     readFile: input => executor.readFile(call(), input),
     isCredentialFile: input => executor.isCredentialFile(call(), input),
     indexState: input => executor.indexState(call(), input),
+    signingKeys: () => executor.signingKeys(call()),
+    commitIdentity: input => executor.commitIdentity(call(), input),
   });
 }
 
@@ -239,7 +243,7 @@ export function createVcsWriteClient(input: VcsWriteClientInput): PluginVcsWrite
     },
     beforeEffect: () => input.beforeEffect(),
     open: () => !closed && !input.signal.aborted,
-    review: Object.freeze({ ...review, ...(review.remove_derived ? { remove_derived: Object.freeze({ ...review.remove_derived }) } : {}), reviewed }),
+    review: Object.freeze({ ...review, ...(review.remove_derived ? { remove_derived: Object.freeze({ ...review.remove_derived }) } : {}), ...(review.commit_as ? { commit_as: Object.freeze(structuredClone(review.commit_as)) } : {}), reviewed }),
     allocated: new Set<string>(),
   });
   return Object.freeze({
@@ -249,6 +253,8 @@ export function createVcsWriteClient(input: VcsWriteClientInput): PluginVcsWrite
     readFile: (read: Parameters<PluginVcsClient["readFile"]>[0]) => executor.readFile(call, read),
     isCredentialFile: (file: Parameters<PluginVcsClient["isCredentialFile"]>[0]) => executor.isCredentialFile(call, file),
     indexState: (state: { readonly directory: PluginVcsDirectory }) => executor.indexState(call, state),
+    signingKeys: () => executor.signingKeys(call),
+    commitIdentity: (asked: Parameters<PluginVcsClient["commitIdentity"]>[0]) => executor.commitIdentity(call, asked),
     publishIndex: (publish: Parameters<PluginVcsWriteClient["publishIndex"]>[0]) => executor.publishIndex(call, publish),
     writeReviewedFiles: (write: Parameters<PluginVcsWriteClient["writeReviewedFiles"]>[0]) => executor.writeReviewedFiles(call, write),
     allocate: (allocate: Parameters<PluginVcsWriteClient["allocate"]>[0]) => executor.allocate(call, allocate),

@@ -58,7 +58,7 @@ function mount() {
   });
   const directories = createDirectories(selection, progress, render), uploads = createUploads(selection, progress, page, render, saves.save, store);
   const flow = createFlow({ selection, page, progress, choices, render, requests, sources, sessions, directories, saves, store, firstRun, installWords: draftWords(selection, requests.endpoint) });
-  const host = { selection, page, progress, sources, choices, packs: flow.packs, space: flow.space, words: flow.words, talk: flow.talk, asking: flow.asking, noFolder: flow.noFolder, waitsForFolder: flow.waitsForFolder, planAhead: flow.planAhead, personal: flow.personal, replies: flow.replies, waiting: flow.waiting, preview: flow.preview, adopting: flow.adopting, firstTask: flow.firstTask, title: flow.title } satisfies AskHost & TalkHost & PlanHost;
+  const host = { selection, page, progress, sources, choices, packs: flow.packs, space: flow.space, words: flow.words, talk: flow.talk, asking: flow.asking, noFolder: flow.noFolder, planAhead: flow.planAhead, personal: flow.personal, replies: flow.replies, waiting: flow.waiting, preview: flow.preview, adopting: flow.adopting, firstTask: flow.firstTask, title: flow.title } satisfies AskHost & TalkHost & PlanHost;
 
   bindActions({ ...host, frame, app, render, flow, welcome, directories, uploads, store, sessions, saves });
   // The page's language changes in place: every sentence here is drawn again in the new one.

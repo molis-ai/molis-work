@@ -30,6 +30,17 @@
  * Batch 119-5 step 6 brings this to the protected local project discussion only:
  * until a server reads them it drops them without a word, so a page offers excerpts
  * only where it knows they are read.
+ * POST /rooms/:room/conclusions and .../threads/:thread/conclusions take
+ * ImRecordConclusionInput -> { message: ImMessage }: a new message at the end of that
+ * conversation, holding the first version of a conclusion or the next one. Search,
+ * quotes, read cursors, events and `share` treat it as any other message; it cannot be
+ * deleted. A version saved meanwhile from another window never refuses this one: both stay.
+ * GET /rooms/:room/conclusions?page_size=n&cursor=c -> ImConclusionPage: the newest
+ * version of each conclusion in the room, the last saved first (default page_size 50).
+ * These are routes of their own so that a server without them answers 404 instead of
+ * keeping a conclusion as an ordinary message. The local service has them. On a server
+ * without them, the team's among them, `conclusions` is absent from ImRoomState, and a
+ * page offers recording only where it is present.
  * GET /rooms/:room/search?q=text&page_size=n&cursor=c -> ImSearchPage, matching
  * message bodies or topic titles within this room, newest first. The caller picks
  * page_size (default 50); next_cursor, passed back as cursor, reads the next page.
@@ -81,6 +92,25 @@ export interface ImExcerptInput { text: string; source: ImExcerptSource }
  */
 export interface ImExcerpt { text: string; source?: "assistant" }
 
+/** Which version of which conclusion a message holds. The conclusion's words are the message's own `body`. */
+export interface ImConclusionVersion {
+  /** The same in every version: the id of the message that holds the first. */
+  conclusion_id: string;
+  /** From 1, in the order they were saved. */
+  version: number;
+  /** Not settled yet: an open question, never shown as a conclusion. */
+  open: boolean;
+}
+/** What one person recorded from the discussion: their own judgment, not everyone's agreement. */
+export interface ImConclusion extends ImConclusionVersion {
+  /** The version it was written from; null in the first. Not always the one just before it: two windows can revise the same version. */
+  revises: null | { message_id: string; version: number };
+  /** The messages it rests on, whole, in the order they were chosen; at least one. None of them holds or shares a conclusion. */
+  sources: ImMessage[];
+}
+/** Where the newest version of a conclusion is. Older versions, and shares of them, keep their words and point here. */
+export interface ImConclusionHead { conclusion_id: string; version: number; message_id: string; thread_id: string | null }
+
 export interface ImMessage {
   id: string;
   sequence: number;
@@ -92,6 +122,8 @@ export interface ImMessage {
   /** Quoted from outside the chat, in order; absent when nothing is. `body` is empty when the message holds only these. Not a reply: that is `quoted_message`. */
   excerpts?: ImExcerpt[];
   quoted_message: null | { id: string; body: string; excerpts?: ImExcerpt[]; author: ImMember; thread_id: string | null };
+  /** Present when the message holds a version of a conclusion. */
+  conclusion?: ImConclusion;
   /** A group message sharing a real reply; original content is not copied. */
   shared_reply: null | {
     message_id: string;
@@ -100,6 +132,8 @@ export interface ImMessage {
     author: ImMember;
     body: string;
     excerpts?: ImExcerpt[];
+    /** Present when the reply holds a version of a conclusion: the one that was shared, whatever came after it. */
+    conclusion?: ImConclusionVersion;
   };
 }
 
@@ -115,11 +149,23 @@ export interface ImThread {
   latest_reply: string | null;
 }
 export interface ImRoomList { rooms: ImRoom[] }
-export interface ImRoomState { room: ImRoom; members: ImMember[]; threads: ImThread[] }
+export interface ImRoomState {
+  room: ImRoom;
+  members: ImMember[];
+  threads: ImThread[];
+  /**
+   * Where the newest version of each conclusion in the room is. A message already read does not change when a later version
+   * is saved, so whether one has been revised since is told from here: `version` is higher than its own. Empty when there is
+   * none yet; absent when the server does not record conclusions.
+   */
+  conclusions?: ImConclusionHead[];
+}
 export interface ImThreadState { thread: ImThread; context: ImMessage[] }
 export interface ImMessagePage { messages: ImMessage[]; has_more: boolean; next_before: number | null }
 /** Matching messages, newest first. */
 export type ImSearchPage = Page<ImMessage>;
+/** The newest version of each conclusion, open questions included. */
+export type ImConclusionPage = Page<ImMessage>;
 export interface ImReadState { positions: Record<string, number>; unread: Record<string, boolean> }
 /** Safe invitation state. The caller keeps the original token only in its current page's memory. */
 export interface ImInviteState { room_id: string; token_hash: string | null }
@@ -135,5 +181,21 @@ export interface ImChange {
 
 /** Each POST carries a fresh stable client_id, reused only for that exact operation. */
 export interface ImMutation { client_id: string }
+/** Saves a conclusion, or the next version of one. It takes no object references and no excerpts. */
+export interface ImRecordConclusionInput extends ImMutation {
+  /** As the person wrote it; blank is refused. */
+  body: string;
+  open: boolean;
+  /**
+   * Messages of the same room, at least one; duplicates keep their first position. A message that holds a conclusion, or
+   * shares one, is refused: a conclusion rests on what was said.
+   */
+  source_ids: string[];
+  /**
+   * The message whose version this one revises, in the same conversation. Only the person who recorded it may. It need not
+   * be the newest: the new version still follows the newest one.
+   */
+  revises_id?: string;
+}
 /** One explicit generation/rotation intent. Reuse both fields after an uncertain response. */
 export interface ImRotateInviteInput extends ImMutation { token: string }

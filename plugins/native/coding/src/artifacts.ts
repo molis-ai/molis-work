@@ -32,12 +32,23 @@ export const CODING_PLAN_TYPE = "coding.plan.v1";
 /** The one number a plan is written and read at, and the Manifest declares. */
 export const CODING_PLAN_SCHEMA_VERSION = 1;
 
+/** A passage from elsewhere, kept for one session's next send (excerpts.ts): the words as they were chosen, and what they were chosen in. */
+export const CODING_TEXT_EXCERPT_TYPE = "coding.text-excerpt.v1";
+export const CODING_TEXT_EXCERPT_SCHEMA_VERSION = 1;
+export interface CodingTextExcerpt {
+  session_id: string;
+  text: string;
+  /** As the page the passage came from named it; it proves nothing about what may be read. */
+  source: { kind: string; id: string; title?: string; plugin_id?: string };
+}
+
 export const CODING_ARTIFACT_TYPES = [
   CODING_CHANGESET_TYPE,
   CODING_REPORT_TYPE,
   CODING_DIAGRAM_TYPE,
   CODING_GOAL_CONTEXT_TYPE,
   CODING_PLAN_TYPE,
+  CODING_TEXT_EXCERPT_TYPE,
 ] as const;
 
 export type CodingArtifactType = (typeof CODING_ARTIFACT_TYPES)[number];
@@ -123,4 +134,5 @@ export const CODING_ARTIFACT_SCHEMA_VERSIONS: Readonly<Record<string, number>> =
   [CODING_DIAGRAM_TYPE]: 1,
   [CODING_GOAL_CONTEXT_TYPE]: 1,
   [CODING_PLAN_TYPE]: CODING_PLAN_SCHEMA_VERSION,
+  [CODING_TEXT_EXCERPT_TYPE]: CODING_TEXT_EXCERPT_SCHEMA_VERSION,
 };

@@ -1,3 +1,4 @@
+import { managedPreferences, managedSettingsView } from "./managed-models.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { manifestSettingsViews, platformSettingsAt, type CapabilitySection, type DynamicPluginSettingsNavItem, type MolisWorkSettingsView, type PlatformSettingsPage, type WebSettingsProject } from "@molis-ai/molis-work-app-workbench";
 import { TEXT_MODEL_API_FORMATS } from "@molis-ai/molis-work-contracts/modules/model-providers";
@@ -146,8 +147,8 @@ export const PLATFORM_SETTINGS_DATA: Readonly<Partial<Record<PlatformSettingsPag
     ...callDiagnosticsView(localHost.callLog, url, { host: localHost, ...(homeDirectory ? { homeDirectory } : {}) }),
     periodic_tasks: composition.periodicTasks.list(),
   }),
-  models: async ({ ctx: { serverOptions: { homeDirectory }, url, composition } }) => ({
-    model_settings: await composition.withCatalog({ homeDirectory }, catalog => {
+  models: async ({ ctx: { serverOptions: { homeDirectory }, url, composition } }) => {
+    const read = await composition.withCatalog({ homeDirectory }, catalog => {
       const connections = homeDirectory ? listConnectorConnectionViews(homeDirectory, "model-api") : [];
       const providers = catalog.models.list(), templates = modelTemplatePageData(url.searchParams);
       const selected = url.searchParams.get("provider");
@@ -161,7 +162,7 @@ export const PLATFORM_SETTINGS_DATA: Readonly<Partial<Record<PlatformSettingsPag
         }
         return { refs, revisions };
       }, "required") : { refs: new Map<string | null, string>(), revisions: new Map<string, string>() };
-      return {
+      return { preferences: managedPreferences(catalog.models), model_settings: {
         providers, health: withModelChecks(homeDirectory, providers, catalog.models.health()), connections,
         provider_template_ids: Object.fromEntries(providers.map(p => [p.provider_id, modelTemplateIdForAddress(p.base_url)])),
         selected_connection_ids: Object.fromEntries(providers.map(provider => [provider.provider_id, refs.get(provider.credential_ref) ?? ""])),
@@ -169,9 +170,11 @@ export const PLATFORM_SETTINGS_DATA: Readonly<Partial<Record<PlatformSettingsPag
         selected_provider_id: selected,
         ...(shown ? { key_hint: modelKeyHint(shown.base_url, templates.draft_template_id), address_from_template: modelAddressFromTemplate(shown.base_url, templates.draft_template_id) } : {}),
         ...templates,
-      };
-    }),
-  }),
+      }};
+    });
+    const managed = homeDirectory ? await managedSettingsView(homeDirectory, { preferences: read.preferences }) : undefined;
+    return { model_settings: { ...read.model_settings, ...(managed ? { managed } : {}) } };
+  },
   prompts: ({ ctx: { serverOptions: { homeDirectory } } }) => homeDirectory && inLanguagePreview()
     ? { agent_display_model: agentDisplayModel(openedAgentDefinitions(homeDirectory)?.registrations() ?? [], currentLocale() ?? undefined) } : {},
   runtimes: async ({ ctx: { serverOptions: { homeDirectory }, localHost, url, runtimeIntegrations, composition }, projects }) => ({

@@ -88,7 +88,7 @@ export interface AgentMemoryEntry {
   disabled?: { reason?: string; at_ms: number };
   tombstoned: boolean;
   key?: { domain: string; key: string };
-  /** 0 for entries written before the runtime kept times. */
+  /** 0 when the runtime has no time for it. */
   created_at_ms: number;
   updated_at_ms: number;
 }

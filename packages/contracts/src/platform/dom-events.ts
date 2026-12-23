@@ -464,8 +464,8 @@ export const DOM_EVENTS = [
   },
   {
     name: "molis:assistant-open", kind: "request", owner: "assistant", on: "document",
-    detail: "{ work_id?, new?, open?, source?, materials? ({ title, text }, a piece of project knowledge { title, subject: { kind, id } }, or a materials reference { title, ref: MaterialRef }), files? (File[], attached in the message box), object? }", cancelable: true,
-    summary: "Open the Assistant panel on a Work, or a new one, with what is in hand (materials and the object they are from) put in its strip; no words are written and nothing is sent. Cancelled once the materials or files are taken. Passing `open: false` (floating toolbar `✦ 助理` / POLISH-49) places what is in hand in the strip and focuses the input without changing whether the dialog is open or closed. A piece of project knowledge goes in by its subject (the knowledge picker sends these), a quote or snapshot of the project's folders by its materials reference (the side panel's reader), and either is read from its owner when the message is sent.",
+    detail: "{ work_id?, new?, open?, source?, materials? ({ title, text }, a piece of project knowledge { title, subject: { kind, id } }, or a materials reference { title, ref: MaterialRef }), files? (File[], attached in the message box), object?, ask? }", cancelable: true,
+    summary: "Open the Assistant panel on a Work, or a new one, with what is in hand (materials and the object they are from) put in its strip; no words are written and nothing is sent. Cancelled once the materials or files are taken. Passing `open: false` (floating toolbar `✦ 助理` / POLISH-49) places what is in hand in the strip and focuses the input without changing whether the dialog is open or closed. `ask: true` turns the message box to the Assistant when the page in front has it, so that what came is seen there. A piece of project knowledge goes in by its subject (the knowledge picker sends these), a quote or snapshot of the project's folders by its materials reference (the side panel's reader), and either is read from its owner when the message is sent.",
   },
   {
     name: "molis:assistant-starter-choose", kind: "request", owner: "context-actions", on: "document",
@@ -540,12 +540,17 @@ export const DOM_EVENTS = [
   {
     name: "molis:context-carry", kind: "request", owner: "context-actions", on: "element", bubbles: true,
     detail: "{ phase: start | move | drop, x, y, item? } | { phase: cancel } | { phase: put, item }",
-    summary: "The thing in hand is being dragged, in the workbench's own viewport. Raised on the element that reported it in hand; a plugin frame's adapter and the side panel relay the pointer from their documents, never what is dragged. The workbench's own tabs and directory rows name theirs as an item ({ plugin, id, title }), on the document (119-4).",
+    summary: "The thing in hand is being dragged, in the workbench's own viewport. Raised on the element that reported it in hand; a plugin frame's adapter and the side panel relay the pointer from their documents, never what is dragged. The workbench's own tabs and directory rows name theirs as an item ({ plugin, id, title }), on the document; a row of a plugin's page (`record_row`, `search_row`) is named the same way, as an object of that plugin (119-4).",
   },
   {
     name: "molis:files", kind: "request", owner: "context-actions", on: "element", bubbles: true,
     detail: "{ files, x, y } | null",
     summary: "Files from another app are over a plugin's page (null, repeated while they are), or were let go in the workbench where nothing opens them: the person is shown where they can go (119-4).",
+  },
+  {
+    name: "molis-work:carry-place", kind: "request", owner: "context-actions", on: "element", bubbles: true,
+    detail: "OwnPlaceAsked (apps/workbench/src/browser/contextual/carry-source.ts)",
+    summary: "What is dragged is over a part of the workbench's own page that may take it, or the keyboard lists those in sight: the part answers with what letting go there means and how it is put there (119-4).",
   },
   {
     name: "molis:landing-at", kind: "request", owner: "surface-landing", on: "element", bubbles: true, cancelable: true,

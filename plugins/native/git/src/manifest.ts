@@ -134,6 +134,10 @@ export const gitManifest: PluginManifest = {
     { route_id: "git.prepare-index", method: "POST", path: "/prepare-index" },
     { route_id: "git.summary", method: "GET", path: "/summary" },
     { route_id: "git.pr-support", method: "GET", path: "/pr-support" },
+    { route_id: "git.signing.read", method: "GET", path: "/signing" },
+    { route_id: "git.signing.set", method: "POST", path: "/signing" },
+    { route_id: "git.signing.known", method: "GET", path: "/signing/known" },
+    { route_id: "git.withdraw-operation", method: "POST", path: "/operations/withdraw" },
     { route_id: "git.pulls.list", method: "GET", path: "/pulls" },
     { route_id: "git.pulls.read", method: "GET", path: "/pulls/detail" },
     { route_id: "git.pulls.discussion", method: "GET", path: "/pulls/discussion" },
@@ -159,6 +163,7 @@ export const gitManifest: PluginManifest = {
     },
     contributions: [GIT_UI_CONTRIBUTION_ID],
     search_row: { selector: "[data-git-path]", id_dataset: "gitPath" },
+    style_features: ["settings-document"],
     views: [
       {
         view_id: "changes",

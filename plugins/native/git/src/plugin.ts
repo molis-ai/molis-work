@@ -40,6 +40,10 @@ function gitRoutes(context: PluginStartContext): PluginRouteBinding[] {
     // Source control: the repository's state, whether a PR can be opened, the operations asked for, and a new one.
     route(gitActions.summary, named),
     route(gitActions.prSupport, named),
+    route(gitActions.signingRead, named),
+    route(gitActions.signingSet, request => request.body),
+    route(gitActions.signingKnown, request => ({ public_key: String(request.query?.public_key ?? "") })),
+    route(gitActions.withdrawOperation, request => request.body),
     // Pull requests on GitHub, read through the GitHub plugin with the account the person chose for Git.
     route(gitActions.pullsList, named),
     route(gitActions.pullsRead, request => ({ ...named(request), number: numbered(request, "number") })),

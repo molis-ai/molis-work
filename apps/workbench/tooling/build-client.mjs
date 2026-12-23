@@ -71,6 +71,7 @@ const BROWSER_BUNDLES = [
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/publishing/entry.ts"], outfile: "dist/publishing.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/contextual/make.ts"], outfile: "dist/make.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/contextual/carry.ts"], outfile: "dist/carry.js" },
+  { ...DEFAULT_BROWSER, entryPoints: ["src/browser/side-tools/discussion/note.ts"], outfile: "dist/note.js" },
   ...["skin", "bar", "specimen"].map(file => ({
     ...DEFAULT_BROWSER, entryPoints: ["src/board/browser/" + file + ".ts"], outfile: "dist-board/board-" + file + "-client.js",
   })),

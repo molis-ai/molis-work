@@ -1,6 +1,6 @@
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ImMessage, ImThread } from "@molis-ai/molis-work-contracts/services/im";
-import { createStore, type Draft, type Drafts, type TopicDraft } from "./drafts.js";
+import { createStore, isNote, type Draft, type Drafts, type NoteDraft, type TopicDraft } from "./drafts.js";
 import type { Reading } from "./reading.js";
 import { statusOf, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { accessEnded, errorText, imApi, projectId, type DiscussionState, type Room } from "./room.js";
@@ -11,7 +11,8 @@ import type { DiscussionView } from "./view.js";
 export type Ask =
   | { kind: "message"; draft: Pick<Draft, "text" | "quote" | "subjects"> }
   | { kind: "topic"; topic: Pick<TopicDraft, "title" | "text"> & { source: string } }
-  | { kind: "share"; reply: string };
+  | { kind: "share"; reply: string }
+  | { kind: "conclusion"; note: Omit<NoteDraft, "sent"> };
 type Kind = Ask["kind"];
 
 /** One of them on its way: exactly what was sent, where, and the receipt it went under. */
@@ -31,7 +32,7 @@ export interface Outgoing {
   cause?: unknown;
   /** The page it was asked from still shows how it goes. */
   watched?(): boolean;
-  /** Where the topic or the shared reply it made can be seen. */
+  /** Where the topic, the shared reply or the conclusion it made can be seen. */
   made?: { threadId: string; messageId: string };
 }
 /** The service's answer: the message it wrote, or the topic. */
@@ -58,6 +59,7 @@ const isAsk = (ask: Ask | undefined) => {
     return typeof ask.draft?.text === "string" && Array.isArray(ask.draft.subjects) && ask.draft.subjects.every(isSubject);
   if (ask?.kind === "topic")
     return [ask.topic?.title, ask.topic?.text, ask.topic?.source].every((part) => typeof part === "string");
+  if (ask?.kind === "conclusion") return isNote(ask.note);
   return ask?.kind === "share" && typeof ask.reply === "string";
 };
 /** The same request every time it is asked, so the service can tell it by its receipt. */
@@ -66,6 +68,10 @@ function requestOf(ask: Ask): Record<string, unknown> {
   if (ask.kind === "topic") {
     const { title, text, source } = ask.topic;
     return { title: title.trim(), ...(source ? { source_message_id: source } : { body: text.trim() }) };
+  }
+  if (ask.kind === "conclusion") {
+    const { text, open, sources, revises } = ask.note;
+    return { body: text.trim(), open, source_ids: sources.map(({ id }) => id), ...(revises ? { revises_id: revises.id } : {}) };
   }
   const { text, quote, subjects } = ask.draft;
   return {
@@ -87,7 +93,7 @@ function parse(raw: string | null): Outgoing | null {
 }
 
 /**
- * A message, a new topic or a shared reply leaves the box at once and is kept here, whole, until the service has said what
+ * A message, a new topic, a shared reply or a conclusion leaves the box at once and is kept here, whole, until the service has said what
  * became of it. Each conversation has one of each at a time: the next one waits until the last is settled, so nothing goes out
  * twice or out of order.
  */
@@ -199,6 +205,7 @@ export function createSender(
     if (shown() && thread && !state.threads.some(({ id }) => id === thread.id)) state.threads = [...state.threads, thread];
     if (kind === "topic" && thread) entry.made = { threadId: thread.id, messageId: "" };
     if (kind === "share" && message) entry.made = { threadId: "", messageId: message.id };
+    if (kind === "conclusion" && message) entry.made = { threadId: message.thread_id ?? "", messageId: message.id };
     if (!asker.landed?.(answer, entry.made)) {
       say(key, entry);
       view.paintNotices();
@@ -291,7 +298,7 @@ export function createSender(
     view.paintAll();
     return deliver(key, entry, messageAsker(draftKey, entry, draft));
   };
-  /** Starts a topic or shares a reply of the open one, under the same rules as a message. `taken` says it is kept from here on. */
+  /** Starts a topic, shares a reply of the open one or saves a conclusion in it, under the same rules as a message. `taken` says it is kept from here on. */
   const submit = async (
     ask: Exclude<Ask, { kind: "message" }>,
     id: string,
@@ -303,7 +310,7 @@ export function createSender(
       last = outgoing.get(key);
     if (last) return waitFor(last);
     settled.delete(key);
-    const path = ask.kind === "topic" ? room.roomPath("") + "/threads" : room.roomPath() + "/share",
+    const path = ask.kind === "topic" ? room.roomPath("") + "/threads" : room.roomPath() + (ask.kind === "share" ? "/share" : "/conclusions"),
       entry: Outgoing = { id: id || crypto.randomUUID(), path, ask, state: "sending", watched: asker.watched };
     outgoing.put(key, entry);
     asker.taken();
@@ -322,7 +329,7 @@ export function createSender(
     return { id: entry.id, topic: entry.ask.topic, cause: entry.cause };
   };
 
-  const kinds = (): Kind[] => (state.target.threadId ? ["message", "topic", "share"] : ["message", "topic"]);
+  const kinds = (): Kind[] => (state.target.threadId ? ["message", "topic", "share", "conclusion"] : ["message", "topic", "conclusion"]);
   /** What the page offers for what is not settled in the open conversation. */
   const settle = {
     entries: (): Outgoing[] =>
@@ -344,7 +351,7 @@ export function createSender(
       entry.slow = true;
       await deliver(key, entry, ask.kind === "message" ? messageAsker(draftKey, entry, ask.draft) : {});
     },
-    /** Goes to what a topic or a shared reply became. */
+    /** Goes to what a topic, a shared reply or a conclusion became. */
     visit: (entry: Outgoing) => {
       const { made } = entry;
       settle.dismiss(entry);

@@ -1,0 +1,175 @@
+import type { ImConclusionHead, ImMessage } from "@molis-ai/molis-work-contracts/services/im";
+import type { Drafts, NoteSource } from "./drafts.js";
+import type { Sender } from "./outgoing.js";
+import { el, smallButton, wordsOf, type DiscussionState, type Room } from "./room.js";
+
+/** What writing a conclusion needs from the discussion around it. */
+export interface NoteActions {
+  submit: Sender["submit"];
+  selectTarget: Room["selectTarget"];
+  roomPath: Room["roomPath"];
+  follow(threadId: string, messageId: string, from: { message: string; act: string }): void;
+  setError(message: string): void;
+  paintNotices(): void;
+  /** Keeps a message this far below the top edge of the messages, wherever they were going. */
+  hold(message: ImMessage, offset: number): void;
+  /** While something waits for this person's approval, the page's one main button is that one. */
+  yieldPrimary(): void;
+  /** A conclusion was saved here: it is the newest version before the room says so. */
+  saved(message: ImMessage): void;
+  /** Reads the discussion again, which says whether it can be reached. */
+  recheck(): void;
+  /** Another page of the discussion makes room for it. */
+  leaveStep(): void;
+}
+export interface Recorder {
+  record(message: ImMessage): void;
+  revise(message: ImMessage): void;
+  resume(name: string): void;
+  paint(): void;
+  leave(): void;
+}
+declare global {
+  var molisWorkNote: { createRecorder(state: DiscussionState, drafts: Drafts, actions: NoteActions): Recorder } | undefined;
+}
+
+/** What was said, not a conclusion about it: only that can be a source. */
+export const canCite = (message: ImMessage) => !message.conclusion && !message.shared_reply?.conclusion;
+export const sourceOf = ({ id, sequence, thread_id }: ImMessage): NoteSource => ({ id, sequence, threadId: thread_id ?? "" });
+export const sourceLine = (message: ImMessage) =>
+  (message.author?.display_name || "") + " · " + globalThis.format.date(message.created_at, "time") + "  " + wordsOf(message);
+
+const kindOf = ({ open, version }: { open: boolean; version: number }) =>
+  open
+    ? globalThis.t.text("workbench.discussion.question-version", { version })
+    : globalThis.t.text("workbench.discussion.conclusion-version", { version });
+type Follow = (threadId: string, messageId: string, act: string) => void;
+/** A line that leads to another message of the discussion. */
+function lead(cls: string, act: string, text: string, go: () => void) {
+  const button = el("button", cls, text);
+  button.type = "button";
+  button.dataset.discussionAct = act;
+  button.addEventListener("click", go);
+  return button;
+}
+
+/** Says that a message holds or shares a conclusion, which version, and whether it is still open. */
+export function conclusionKind({ conclusion, shared_reply }: ImMessage): HTMLElement[] {
+  const version = conclusion ?? shared_reply?.conclusion;
+  return version ? [el("p", "mw-disc-conclusion-kind", kindOf(version))] : [];
+}
+
+/** What a message says of the conclusion it holds or shares: above its words, and below them. What came later is painted apart. */
+export function conclusionParts(message: ImMessage, follow: Follow): { above: HTMLElement[]; below: HTMLElement[] } {
+  const { conclusion } = message,
+    version = conclusion ?? message.shared_reply?.conclusion;
+  if (!version) return { above: [], below: [] };
+  const next = el("div", "mw-disc-conclusion-next"),
+    below: HTMLElement[] = [next];
+  next.dataset.conclusionNext = "";
+  if (conclusion) {
+    const sources = el("details", "mw-disclosure mw-disc-conclusion-sources");
+    sources.open = true;
+    sources.append(
+      el("summary", "", globalThis.t.text("workbench.discussion.conclusion-sources", { count: conclusion.sources.length })),
+      ...conclusion.sources.map((source) =>
+        lead("mw-disc-msg-quote mw-disc-reference mw-disc-source-line", "source-" + source.id, sourceLine(source), () =>
+          follow(source.thread_id || "", source.id, "source-" + source.id),
+        ),
+      ),
+    );
+    below.unshift(sources);
+  }
+  return { above: conclusionKind(message), below };
+}
+
+/** Rows stay as they were drawn; which version is the newest, and what can be done with it, is said again when that changes. */
+export function paintNext(
+  row: HTMLElement,
+  message: ImMessage,
+  state: DiscussionState,
+  { follow, revise, share }: { follow: Follow; revise(message: ImMessage): void; share(message: ImMessage): void },
+): void {
+  const host = row.querySelector<HTMLElement>(":scope > [data-conclusion-next]"),
+    { conclusion } = message,
+    version = conclusion ?? message.shared_reply?.conclusion;
+  if (!host || !version) return;
+  const head = state.conclusions?.get(version.conclusion_id),
+    later: ImConclusionHead | null = head && head.version > version.version ? head : null,
+    drawn = later ? String(later.version) : head ? "newest" : "";
+  if (host.dataset.conclusionNext === drawn && host.childElementCount) return;
+  const held = host.contains(document.activeElement);
+  // An older version keeps its words. What it rested on is folded away, one press from being read.
+  if (later) row.querySelector("details")?.removeAttribute("open");
+  host.dataset.conclusionNext = drawn;
+  const parts: HTMLElement[] = [];
+  if (later) {
+    const { version, thread_id, message_id } = later;
+    parts.push(
+      lead("mw-disc-conclusion-lead", "later", globalThis.t.text("workbench.discussion.conclusion-later", { version }), () =>
+        follow(thread_id || "", message_id, "later"),
+      ),
+    );
+  } else {
+    const from = conclusion?.revises;
+    if (from)
+      parts.push(
+        lead(
+          "mw-disc-conclusion-lead",
+          "revised-from",
+          globalThis.t.text("workbench.discussion.conclusion-revised-from", { version: from.version }),
+          () => follow(message.thread_id || "", from.message_id, "revised-from"),
+        ),
+      );
+    if (conclusion && head) {
+      const act = (name: string, label: string, run: (message: ImMessage) => void) => {
+        const button = smallButton(label, () => run(message), "secondary");
+        button.dataset.discussionAct = name;
+        parts.push(button);
+      };
+      if (message.thread_id) act("share", globalThis.t.text("workbench.discussion.share-main"), share);
+      if (message.author.id === state.member?.id) act("revise", globalThis.t.text("workbench.discussion.conclusion-revise"), revise);
+    }
+  }
+  host.replaceChildren(...parts);
+  host.hidden = !parts.length;
+  if (held) (host.querySelector("button") ?? row.querySelector("button"))?.focus({ preventScroll: true });
+}
+
+/** Writing one is fetched by the first time someone does. */
+export function createNotes(state: DiscussionState, drafts: Drafts, actions: NoteActions) {
+  let recorder: Recorder | null = null,
+    loading: Promise<Recorder> | undefined;
+  const load = () =>
+    (loading ??= new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = "/assets/molis-work-note.js";
+      script.onload = () => resolve((recorder = globalThis.molisWorkNote!.createRecorder(state, drafts, actions)));
+      script.onerror = () => {
+        script.remove();
+        loading = undefined;
+        reject(new Error("Conclusion client did not load"));
+      };
+      document.head.append(script);
+    }));
+  const start = async (run: (recorder: Recorder) => void) => {
+    const { target } = state;
+    try {
+      const ready = recorder ?? (await load());
+      // Gone to another conversation while it was fetched: nothing opens there.
+      if (target !== state.target || !state.booted) return;
+      actions.leaveStep();
+      run(ready);
+    } catch {
+      actions.setError(globalThis.t.text("workbench.discussion.request-failed"));
+    }
+  };
+  return {
+    record: (message: ImMessage) => void start((it) => it.record(message)),
+    revise: (message: ImMessage) => void start((it) => it.revise(message)),
+    resume: (name: string) => void start((it) => it.resume(name)),
+    paint: () => recorder?.paint(),
+    leave: () => recorder?.leave(),
+  };
+}
+export type Notes = ReturnType<typeof createNotes>;

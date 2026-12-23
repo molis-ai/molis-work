@@ -8,17 +8,20 @@ import type { CarryPorts } from "./carry-loader.js";
 import { FOLDER } from "./carry-source.js";
 
 /**
- * Where a drag can be let go at once (119-1 「拖：轻的」): a row in place of the message box while something is carried. The Assistant and the
- * Shelf, then for words the two plugins that fit best and the rest under 更多, for a whole object a work item. Each one takes it
+ * Where a drag can be let go at once (119-1 「拖：轻的」): a row in place of the message box while something is carried. Whoever the box is for, the
+ * Assistant and the Shelf, then for words the two plugins that fit best and the rest under 更多, for a whole object a work item and, in the personal space, publishing. Each one takes it
  * without asking and says how to take it back; one that cannot take this kind of thing says why where it stands.
  */
 type Point = { readonly x: number; readonly y: number };
-export interface LightPlace { readonly id: string; readonly title: string; readonly face: string; readonly refused?: string; put(at: Point, given?: readonly Given[]): unknown }
+export interface LightPlace { readonly id: string; readonly title: string; readonly face: string; readonly refused?: string; /** Said on the place itself where `refused` is too long for it. */ readonly note?: string; /** Said beside the pointer while it is over the place. */ readonly said?: string; put(at: Point, given?: readonly Given[]): unknown }
 /** A file from outside the window. Of a folder, `inside` is what it holds. */
 export interface Given { readonly file: File; readonly inside?: FileSystemDirectoryEntry }
 /** One a plugin declared, by the name of the plugin. */
 type PluginPlace = LightPlace & { readonly from: string; readonly plugin?: string };
-export interface Choice { readonly title: string; readonly hint?: string; run(): void }
+/** `refused`: it stands in the list with its reason, and cannot be chosen. */
+export interface Choice { readonly title: string; readonly hint?: string; readonly refused?: boolean; run(): void }
+/** The place whoever has the message box is given things at. */
+export const BOX = "box";
 /** Shows a list at the point; the caller's own, so a drag and the keyboard look alike. */
 export type Pick = (label: string, choices: readonly Choice[], at: Point) => void;
 
@@ -97,19 +100,25 @@ const entry = (focus: SurfaceFocus, { key, title, plugin_title, plugin_id, at_on
   },
 });
 
-export const placesAtOnce = (focus: SurfaceFocus, ports: CarryPorts, pick: Pick): LightPlace[] => [...shelf(focus, ports), ...(whole(focus) ? [workItem(focus, ports, pick)] : [])];
+/** Sending something of the person's own to a project is confirmed where publishing always is: letting go only puts it there. */
+function toPublish({ object: { kind, id, title } }: SurfaceFocus, ports: CarryPorts): LightPlace[] {
+  const send = ports.publish({ kind, id, title: title || id });
+  return send ? [{ id: "publish", title: globalThis.t.text("workbench.publishing.put"), face: glyph("upload"), put: send }] : [];
+}
+
+export const placesAtOnce = (focus: SurfaceFocus, ports: CarryPorts, pick: Pick): LightPlace[] => [...shelf(focus, ports), ...(whole(focus) ? [workItem(focus, ports, pick), ...toPublish(focus, ports)] : [])];
 /** The plugins' own, best fitting first: the bar's order. */
 export const pluginPlaces = async (focus: SurfaceFocus, ports: CarryPorts) => whole(focus) ? [] :
   (await molisWorkRequest<{ destinations: Destination[] }>(ports.route("/api/contextual/destinations"), { body: { pane_id: "carry", focus } })).destinations.map(one => entry(focus, one, ports));
 
-/** Places as a list to choose from. */
+/** Places as a list to choose from. The one the message box is for is there also when it takes nothing of this, with why. */
 export const listed = (places: readonly (LightPlace & { readonly from?: string })[], at: Point, ports: CarryPorts, given?: readonly Given[]): Choice[] =>
-  places.filter(place => !place.refused).map(place => ({ title: place.title, ...(place.from ? { hint: place.from } : {}), run: () => void Promise.resolve(place.put(at, given)).catch(ports.failed) }));
+  places.filter(place => !place.refused || place.id === BOX).map(place => ({ ...(place.refused ? { title: globalThis.t.text("workbench.carry.way-in", { title: place.title, way: place.refused }), refused: true } : { title: place.title }), ...(place.from ? { hint: place.from } : {}), run: () => void Promise.resolve(place.put(at, given)).catch(ports.failed) }));
 
 /* ---- files from outside the window ---- */
 interface FilePlace { readonly action: { readonly capability_id: string; readonly provider_id: string }; readonly intake_id: string; readonly title: string; readonly hint: string; readonly name_only?: true }
-/** The Assistant's message box takes what it reads; the Shelf keeps a copy of anything. */
-export const filePlaces = (ports: CarryPorts, assistant: LightPlace): LightPlace[] => [assistant, ...onShelf(async (_at, given = []) => {
+/** Whoever the message box is for takes what it reads; the Shelf keeps a copy of anything. */
+export const filePlaces = (ports: CarryPorts, boxes: readonly LightPlace[]): LightPlace[] => [...boxes, ...onShelf(async (_at, given = []) => {
   const { done, failed } = await each(given, one => shelved(one));
   if (done.length) { fly("shelf"); ports.said(globalThis.t.text("workbench.carry.on-shelf"), () => void Promise.all(done.map(takeBack)).catch(ports.failed), "[data-assistant-island]"); }
   if (failed.length) ports.refused(failed.map(one => one.file.name).join(" · "), failed[0]!.error);
@@ -203,7 +212,7 @@ export function placesRow(first: readonly LightPlace[], later: Promise<readonly 
       node.toggleAttribute("data-refused", Boolean(place.refused));
       node.innerHTML = place.face;
       node.append(Object.assign(document.createElement("span"), { textContent: place.title }));
-      if (place.refused) node.append(Object.assign(document.createElement("small"), { textContent: place.refused }));
+      if (place.refused) node.append(Object.assign(document.createElement("small"), { textContent: place.note ?? place.refused }));
     }
     return node;
   };
@@ -231,13 +240,22 @@ export function placesRow(first: readonly LightPlace[], later: Promise<readonly 
       const width = Math.min(Math.max(box?.width ?? 0, 620), innerWidth - 20), middle = box?.width ? box.left + box.width / 2 : innerWidth / 2;
       Object.assign(row.style, { width: width + "px", left: Math.max(10, Math.min(middle - width / 2, innerWidth - width - 10)) + "px", bottom: Math.max(10, innerHeight - (box?.height ? box.bottom : innerHeight - 20)) + "px" });
     },
-    /** In the row, or where the same place stands in the workbench: the Shelf by its button or open beside the work, a plugin by its tab. */
+    /** In the row, or where the same place stands in the workbench: the Shelf by its button or open beside the work, publishing by its circle, a plugin by its tab. */
     at(hit: Element | null): { readonly element: HTMLElement; readonly place: LightPlace } | null {
       const near = (selector: string) => hit?.closest<HTMLElement>(selector) ?? null;
-      const cell = near("[data-carry-place]"), station = near('[data-side-tools] [data-side-plugin^="system.shelf"], [data-side-panel] [data-side-block*="system.shelf"]'), ear = near('.tab-item[data-tab-kind="plugin"]');
-      const element = cell ?? station ?? ear;
-      const place = cell ? all.get(cell.dataset.carryPlace!) : station ? all.get("shelf") : ear ? plugins.get(ear.dataset.plugin!) ?? (known ? nowhere : undefined) : undefined;
+      const cell = near("[data-carry-place]"), station = near('[data-side-tools] [data-side-plugin^="system.shelf"], [data-side-panel] [data-side-block*="system.shelf"]'), waiting = near('[data-bar-menu="publish"]'), ear = near('.tab-item[data-tab-kind="plugin"]');
+      const element = cell ?? station ?? waiting ?? ear;
+      const place = cell ? all.get(cell.dataset.carryPlace!) : station ? all.get("shelf") : waiting ? all.get("publish") : ear ? plugins.get(ear.dataset.plugin!) ?? (known ? nowhere : undefined) : undefined;
       return element && place ? { element, place } : null;
+    },
+    /** The same place with other words on it, where it stands: who the message box is for can change under the drag. */
+    change(place: LightPlace) {
+      const was = [...row.children].find(node => (node as HTMLElement).dataset.carryPlace === place.id) as HTMLElement | undefined;
+      if (!was) return;
+      const now = cell(place);
+      was.replaceChildren(...now.childNodes);
+      all.set(place.id, place);
+      was.toggleAttribute("data-refused", Boolean(place.refused));
     },
     shown: () => !row.hidden,
     remove: () => row.remove(),

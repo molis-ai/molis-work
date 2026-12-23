@@ -3,8 +3,8 @@
   "name": "molis-work-test",
   "account_id": "200c8682734af6babc8d4ae4afaff221",
   "main": "dist/index.js",
-  "durable_objects": {"bindings":[{"name":"REALTIME_ROOMS","class_name":"RealtimeRoom"},{"name":"TEAM_AI_INVOCATIONS","class_name":"TeamAIInvocation"}]},
-  "migrations": [{"tag":"realtime-v1","new_sqlite_classes":["RealtimeRoom"]},{"tag":"team-ai-v1","new_sqlite_classes":["TeamAIInvocation"]}],
+  "durable_objects": {"bindings":[{"name":"REALTIME_ROOMS","class_name":"RealtimeRoom"},{"name":"TEAM_AI_INVOCATIONS","class_name":"TeamAIInvocation"},{"name":"AI_BILLING_GUARDS","class_name":"AIBillingGuard"}]},
+  "migrations": [{"tag":"realtime-v1","new_sqlite_classes":["RealtimeRoom"]},{"tag":"team-ai-v1","new_sqlite_classes":["TeamAIInvocation"]},{"tag":"ai-gateway-v1","new_sqlite_classes":["AIBillingGuard"]}],
   "compatibility_date": "2026-09-19",
   "workers_dev": false,
   "preview_urls": false,
@@ -15,13 +15,13 @@
     {"binding": "BillingInternal", "service": "molis-billing-test", "entrypoint": "BillingInternal"}
   ],
   "vars": {
+    "AI_GATEWAY_ENV": "test",
     "AUTH_ORIGIN": "https://auth.test.molis.ai",
     "BILLING_ORIGIN": "https://billing.test.molis.ai",
     "APPLICATION_ID": "molis-work-staging-app",
     "DEPLOYMENT_MODE": "cloud",
     "SYNC_READ_AUTH": "signed",
-    "SYNC_WRITE_MODE": "read-write",
-    "SYNC_QUOTA_BYTES": "100000000"
+    "SYNC_WRITE_MODE": "read-write"
   },
   // Enable hourly maintenance only after cloud Auth and attachment acceptance.
   "triggers": {"crons": []},

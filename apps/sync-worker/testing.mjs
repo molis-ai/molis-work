@@ -8,7 +8,7 @@ const MIGRATIONS_DIR=new URL('../../server/migrations/',import.meta.url);
 /** Run one sync migration file as separate statements, in file order (D1's local binding takes one statement per prepare). */
 export async function applySql(db,file){
   const sql=readFileSync(new URL('../../server/migrations/'+file,import.meta.url),'utf8');
-  for(const [statement] of sql.matchAll(/CREATE TRIGGER[\s\S]*?\nEND;|CREATE (?:TABLE|VIEW|INDEX|UNIQUE INDEX)[\s\S]*?;|DROP TRIGGER \w+;|INSERT INTO sync_schema[\s\S]*?;/g))await db.prepare(statement).run();
+  for(const [statement] of sql.matchAll(/CREATE TRIGGER[\s\S]*?\nEND;|CREATE (?:TABLE|VIEW|INDEX|UNIQUE INDEX)[\s\S]*?;|DROP TRIGGER \w+;|INSERT (?:OR IGNORE )?INTO (?:sync_schema|ai_pricing_versions)[\s\S]*?;/g))await db.prepare(statement).run();
 }
 
 /** Run every server D1 migration in filename order (`0001_sync.sql`, `0002_...`, ...). */
@@ -19,10 +19,23 @@ export async function applyMigrations(db){
 }
 
 /** Synthetic upstream + ephemeral D1 only. No Cloudflare credentials or live Auth. */
-export async function cloudFixture(t,{authOrigin='https://auth.example.test',mode='cloud',schema=true,rateLimit=600,imAuth,signedAuth,permanentCleanup=true,quota='100000000',teamAuth,managedAI}={}) {
+export async function cloudFixture(t,{authOrigin='https://auth.example.test',mode='cloud',schema=true,rateLimit=600,imAuth,signedAuth,permanentCleanup=true,quota=100000000,billing,teamAuth,managedAI}={}) {
   const {Miniflare,Response,convertV4MiniflareOptions}=await import(process.env.MOLIS_SYNC_MINIFLARE_MODULE||'miniflare');
-  const requests=[];
-  const options={modulesRoot:fileURLToPath(new URL('./dist/',import.meta.url)),modules:[{type:'ESModule',path:fileURLToPath(new URL('./dist/rust-worker.js',import.meta.url))},{type:'CompiledWasm',path:fileURLToPath(new URL('./dist/index_bg.wasm',import.meta.url))}],compatibilityDate:'2026-09-19',d1Persist:false,r2Persist:false,ratelimits:{SYNC_RATE_LIMIT:{namespace_id:'471982705',simple:{limit:rateLimit,period:60}}},r2Buckets:{FILES:"isolated-blobs"},d1Databases:{DB:'cloud-quota-test'},bindings:{DEPLOYMENT_MODE:mode,AUTH_ORIGIN:authOrigin,APPLICATION_ID:'work'},outboundService:async request=>{
+  const requests=[], billingRequests=[];
+  const billingRead=async request=>{
+    const url=new URL(request.url);
+    if(teamAuth&&url.searchParams.get('ownerKind')==='TENANT')return teamAuth.billing(request,Response);
+    assert.equal(url.origin,'https://billing.example.test');
+    assert.equal(url.pathname,'/api/v1/entitlements/check');
+    assert.equal(request.method,'POST');
+    assert.equal(url.searchParams.get('product'),'WORK');
+    assert.equal(url.searchParams.get('ownerKind'),'USER');
+    billingRequests.push(url.searchParams.get('ownerId'));
+    if(billing)return billing(request,Response);
+    return Response.json({data:{active:true,seatAssigned:true,entitlements:{syncEnabled:true,storageLimitBytes:quota}}});
+  };
+  const options={modulesRoot:fileURLToPath(new URL('./dist/',import.meta.url)),modules:[{type:'ESModule',path:fileURLToPath(new URL('./dist/rust-worker.js',import.meta.url))},{type:'CompiledWasm',path:fileURLToPath(new URL('./dist/index_bg.wasm',import.meta.url))}],compatibilityDate:'2026-09-19',d1Persist:false,r2Persist:false,ratelimits:{SYNC_RATE_LIMIT:{namespace_id:'471982705',simple:{limit:rateLimit,period:60}}},r2Buckets:{FILES:"isolated-blobs"},d1Databases:{DB:'cloud-quota-test'},bindings:{DEPLOYMENT_MODE:mode,AUTH_ORIGIN:authOrigin,BILLING_ORIGIN:'https://billing.example.test',APPLICATION_ID:'work'},outboundService:async request=>{
+    if(new URL(request.url).origin==='https://billing.example.test')return billingRead(request);
     requests.push(request.url);assert.equal(new URL(request.url).origin,new URL(authOrigin).origin);
     const path=new URL(request.url).pathname;
     if(teamAuth&&(path==='/api/v1/tenants'||path.startsWith('/api/v1/tenants/')))return teamAuth.member(request,Response);
@@ -41,21 +54,26 @@ export async function cloudFixture(t,{authOrigin='https://auth.example.test',mod
     options.modules.unshift(...[
       './dist/index.js','./src/realtime-worker.mjs','../../server/src/team-content.mjs','../../server/src/realtime/operations.mjs','../../server/src/realtime/protocol.mjs','../../server/src/realtime/room.mjs',
       '../../server/src/team-ai/results.mjs','../../server/src/team-ai/gateway.mjs','../../server/src/team-ai/bindings.mjs','../../server/src/team-ai/invocation.mjs',
+      '../../server/src/ai-gateway/router.mjs','../../server/src/ai-gateway/errors.mjs','../../server/src/ai-gateway/pricing.mjs',
+      '../../server/src/ai-gateway/amounts.mjs','../../server/src/ai-gateway/metering.mjs',
+      '../../server/src/ai-gateway/budget.mjs','../../server/src/ai-gateway/identity.mjs','../../server/src/ai-gateway/renewal.mjs',
+      '../../server/src/ai-gateway/settlement.mjs','../../server/src/ai-gateway/recovery.mjs',
+      '../../server/src/ai-gateway/auth-client.mjs','../../server/src/ai-gateway/billing-client.mjs','../../server/src/ai-gateway/deepseek.mjs',
+      '../../server/src/ai-gateway/ledger.mjs','../../server/src/ai-gateway/receipts.mjs','../../server/src/ai-gateway/guard-do.mjs','../../server/src/ai-gateway/reconciliation.mjs',
     ].map(path=>({type:'ESModule',path:fileURLToPath(new URL(path,import.meta.url))})));
-    options.durableObjects={REALTIME_ROOMS:{className:'RealtimeRoom',useSQLite:true},TEAM_AI_INVOCATIONS:{className:'TeamAIInvocation',useSQLite:true}};
+    options.durableObjects={REALTIME_ROOMS:{className:'RealtimeRoom',useSQLite:true},TEAM_AI_INVOCATIONS:{className:'TeamAIInvocation',useSQLite:true},AI_BILLING_GUARDS:{className:'AIBillingGuard',useSQLite:true}};
     options.bindings.AUTH_INTERNAL_SECRET='fixture-secret';
-    options.bindings.BILLING_ORIGIN='https://billing.example.test';
     options.serviceBindings={
       AuthInternal:request=>teamAuth.policy(request,Response),
       BillingInternal:request=>managedAI&&new URL(request.url).pathname.startsWith('/internal/')
-        ? managedAI.billing(request,Response):teamAuth.billing(request,Response),
+        ? managedAI.billing(request,Response):billingRead(request),
     };
     if(managedAI){
       options.bindings.BILLING_INTERNAL_SECRET='fixture-billing-secret';
       options.serviceBindings.ManagedInference=request=>managedAI.inference(request,Response);
     }
   }
-  if(quota!==null)options.bindings.SYNC_QUOTA_BYTES=quota;
+  if(!teamAuth&&mode!=='local')options.serviceBindings={BillingInternal:billingRead};
   if(signedAuth)options.bindings.SYNC_READ_AUTH='signed';
   if(permanentCleanup)options.bindings.SYNC_PERMANENT_CLEANUP='enabled';
   const mf=new Miniflare(convertV4MiniflareOptions(options));
@@ -76,5 +94,5 @@ export async function cloudFixture(t,{authOrigin='https://auth.example.test',mod
   const transport=(url,options={})=>{const headers=new Headers(options.headers);if(options.body instanceof Uint8Array)headers.set('Content-Length',String(options.body.byteLength));return mf.dispatchFetch(String(url),{...options,headers});};
   const rebind=async bindings=>{Object.assign(options.bindings,bindings);await mf.setOptions(convertV4MiniflareOptions(options));db=await mf.getD1Database('DB');bucket=await mf.getR2Bucket('FILES');};
   const writeMode=value=>rebind({SYNC_WRITE_MODE:value});
-  return {get db(){return db;},call,space,namespace,selection,enable,write,requests,transport,writeMode,rebind,get bucket(){return bucket;},scheduled:async()=>{const worker=await mf.getWorker();return worker.scheduled({cron:'17 * * * *',scheduledTime:Date.now()});}};
+  return {get db(){return db;},call,space,namespace,selection,enable,write,requests,billingRequests,transport,writeMode,rebind,get bucket(){return bucket;},scheduled:async()=>{const worker=await mf.getWorker();return worker.scheduled({cron:'17 * * * *',scheduledTime:Date.now()});}};
 }

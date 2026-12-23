@@ -23,6 +23,8 @@ export interface ContextHost extends Omit<PaneHost, "paneMessages"> {
   openSearch?(query: string | undefined): void;
   width?(): number;
   records?: Pick<ReturnType<typeof workRecordsFactory>, "record" | "subject">;
+  /** In the personal space: puts this object aside to publish and opens the panel where that is confirmed. Null for a kind that is not published. */
+  publish?(item: { readonly kind: string; readonly id: string; readonly title: string }): (() => void) | null;
 }
 
 export interface Source {

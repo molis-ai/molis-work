@@ -3,6 +3,8 @@ import { markNoFiles, refuseFiles } from "../../no-files.js";
 import { createReading, type Reading } from "./reading.js";
 import { createObjectPicker, type ObjectPicker } from "./objects.js";
 import { createDrafts, type Drafts } from "./drafts.js";
+import { createConclusionList } from "./conclusions.js";
+import { createNotes } from "./notes.js";
 import { createOutgoing, createSender, type Sender } from "./outgoing.js";
 import {
   createRoom,
@@ -190,6 +192,8 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
       settle: () => sender.settle,
       steps: () => steps,
       trail: () => trail,
+      notes: () => notes,
+      conclusions: () => conclusions,
     },
     reading,
     discussionObjects,
@@ -204,7 +208,32 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
     selectTarget: room.selectTarget,
     setError: view.setError,
     paintNotices: () => view.paintNotices(),
+    leaveNote: () => notes.leave(),
   });
+  const notes = createNotes(state, drafts, {
+    submit: sender.submit,
+    selectTarget: room.selectTarget,
+    roomPath: room.roomPath,
+    follow: trail.follow,
+    setError: view.setError,
+    paintNotices: () => view.paintNotices(),
+    yieldPrimary: () => view.syncPrimaryYield(),
+    hold: ({ id, sequence }, offset) => {
+      reading.resume({ id, sequence, offset, passed: 0 }, true);
+      view.paintAll();
+    },
+    saved: ({ conclusion, id, thread_id }) => {
+      const heads = state.conclusions;
+      if (!conclusion || !heads || (heads.get(conclusion.conclusion_id)?.version ?? 0) >= conclusion.version) return;
+      const { conclusion_id, version } = conclusion;
+      heads.delete(conclusion_id);
+      // Last saved first, as the room gives them.
+      state.conclusions = new Map([[conclusion_id, { conclusion_id, version, message_id: id, thread_id }], ...heads]);
+    },
+    recheck: room.scheduleRefresh,
+    leaveStep: () => steps.leave(),
+  });
+  const conclusions = createConclusionList(state, room, () => trail);
   const objects = createObjectPicker(state, drafts.saveAttached, view, room.ensureReady);
   const bindDom = createBindings(state, drafts, view, room, reading, sender, steps, trail, objects);
   const { draftKey, draftAdapter } = drafts;

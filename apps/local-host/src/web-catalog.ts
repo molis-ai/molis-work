@@ -1,3 +1,4 @@
+import { readStorageSpace } from "@molis-ai/molis-work-storage";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { MOVED_SETTINGS_ADDRESSES, type WebProjectNavigation } from "@molis-ai/molis-work-app-workbench";
 import { PROJECT_WORKSPACE_PROVIDER_ID, projectPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
@@ -147,7 +148,7 @@ export const CATALOG_ROUTES: readonly WebRoute<CatalogRequestContext>[] = [
   { id: "project-index", handle: async ({ request, response, url, serverOptions, projects, projectCount, controlToken, composition }) => {
     if (!(request.method === "GET" && url.pathname === "/")) return false;
     const onboarding = molisWorkOnboardingStatus(serverOptions.homeDirectory, projectCount);
-    if (onboarding.first_run_required || onboarding.update_required) {
+    if ((!serverOptions.localWorkbench && onboarding.first_run_required) || onboarding.update_required) {
       response.writeHead(302, { location: onboarding.update_required ? "/onboarding?mode=update" : `/projects/${PERSONAL_SPACE_PROJECT_ID}/`, ...noStore });
       response.end();
       return true;
@@ -160,6 +161,7 @@ export const CATALOG_ROUTES: readonly WebRoute<CatalogRequestContext>[] = [
       opened: Object.fromEntries(Object.entries(remembered.projects).flatMap(([id, record]) => record.last_opened_at ? [[id, record.last_opened_at]] : [])),
       plugin_directory: pagePluginDirectory(serverOptions.homeDirectory),
       eventCursor,
+      space_kind: serverOptions.homeDirectory ? readStorageSpace(serverOptions.homeDirectory)?.kind : undefined,
     }));
     return true;
   } },

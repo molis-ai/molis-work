@@ -7,13 +7,19 @@ import {containsSensitiveTeamAiKey, isSensitiveTeamAiKey, teamAI} from '../src/t
 
 const actor = {teamId:'t',userId:'alice',displayName:'Alice Chen'};
 const ok = value => Response.json(value);
-function fixture() {
+const assertDecimalAmount = value => {
+  assert.equal(typeof value,'string');
+  assert.match(value,/^(?:0|[1-9][0-9]*)$/u);
+  return BigInt(value);
+};
+function fixture(t = null, {managed = true} = {}) {
   const {db,sql}=openD1();
   const proof={space:'s',userId:'alice',versions:{membership:0,write:0}};
   const kv = new Map(), requests = [], receipts = new Map();
   let wake, alarmTime;
   const entered = new Promise(resolve => { wake = resolve; });
-  const state = {runs:0, accesses:0, reserve:8, actual:3, denied:false};
+  const state = {runs:0, accesses:0, reserve:'1000000000', denied:false,
+    usage:{prompt_tokens:1000,prompt_cache_hit_tokens:0,prompt_cache_miss_tokens:1000,completion_tokens:100}};
   const storage = {get:async key => structuredClone(kv.get(key)),put:async (key,value) => kv.set(key,structuredClone(value)),
     delete:async key => kv.delete(key),setAlarm:async time => { alarmTime = time; }};
   const authority = async request => {
@@ -21,14 +27,17 @@ function fixture() {
     assert.equal(request.headers.get('Authorization'),'Bearer alice');
     assert.equal(new URL(request.url).pathname,'/internal/team/ai/access');
     if (state.accesses === state.unauthorizedAt) return Response.json({error:'UNAUTHORIZED'}, {status:401});
-    return state.denied ? Response.json({error:'TEAM_POLICY_DENIED'}, {status:403}) : ok({...actor,proof});
+    return state.denied ? Response.json({error:'TEAM_POLICY_DENIED'}, {status:403})
+      : ok({...actor,proof:state.proof ?? proof});
   };
   const ctx = {storage,waitUntil() {},exports:{RealtimeAuthority:{fetch:authority}}};
   const env = {
     DB:db,
     BILLING_INTERNAL_SECRET:'billing-test',
     BillingInternal:{async fetch(req) {
-      const action = new URL(req.url).pathname.split('/').at(-1);
+      const url = new URL(req.url);
+      const path = url.pathname;
+      const action = path.split('/').at(-1);
       const key = req.headers.get('Idempotency-Key');
       if (!key || !/^[A-Za-z0-9._-]{1,128}$/.test(key)) {
         return Response.json({error:{code:'INVALID_REQUEST'}}, {status:400});
@@ -44,45 +53,86 @@ function fixture() {
       assert.equal(body.actorUserId,'alice');
       assert.ok(body.occurredAt <= Date.now());
       const usage = ['callingService','actorUserId','product','owner','referenceId','occurredAt'];
-      const extra = action === 'holds' ? ['amount','expiresAt'] : action === 'settle' ? ['segments'] : [];
-      assert.deepEqual(Object.keys(body).sort(),[...usage,...extra].sort());
+      const extra = action === 'holds' ? ['amount','expiresAt']
+        : action === 'settle' ? ['mode','requestedUnits','procurement']
+          : action === 'renew' ? [] : null;
+      if (extra) assert.deepEqual(Object.keys(body).sort(),[...usage,...extra].sort());
       assert.equal(req.headers.get('X-Request-Id'),body.referenceId);
       if (receipts.has(key)) {
         const previous = receipts.get(key);
         assert.deepEqual(previous.body,body);
         return Response.json(previous.value,{status:previous.status});
       }
-      if (state.insufficient === action) return Response.json({settledSegments:[{amount:1}],failedSegment:1},{status:402});
-      if (action === 'holds') assert.equal(body.amount,state.reserve);
-      if (action === 'settle') assert.equal(body.segments[0].amount,state.actual);
-      const reserved = action === 'holds' ? state.reserve : action === 'settle' ? state.reserve - state.actual : 0;
-      const value = {data:{hold:{id:'hold',referenceId:body.referenceId,reserved}}}, status = action === 'holds' ? 201 : 200;
+      if (state.insufficient === action) {
+        return Response.json({error:{code:'INSUFFICIENT_CREDITS'}},{status:402});
+      }
+      let value, status;
+      if (action === 'holds') {
+        assertDecimalAmount(body.amount);
+        if (state.captureAmounts) state.reserve = body.amount;
+        else assert.equal(body.amount,state.reserve);
+        const expiresAt = Number.isSafeInteger(body.expiresAt) ? body.expiresAt : body.occurredAt + 180000;
+        value = {data:{hold:{id:'hold',referenceId:body.referenceId,reserved:state.reserve,
+          expiresAt,renewCount:0,settled:'0',released:'0'}}};
+        status = 201;
+      } else if (action === 'renew') {
+        const holdId = decodeURIComponent(path.split('/').at(-2));
+        assert.equal(holdId,'hold');
+        const sequence = Number(key.split('.').at(-1));
+        assert.ok(Number.isSafeInteger(sequence) && sequence >= 1 && sequence <= 15);
+        value = {data:{hold:{id:'hold',referenceId:body.referenceId,reserved:state.reserve,
+          expiresAt:body.occurredAt + 180000,renewCount:sequence,settled:'0',released:'0'}}};
+        status = 200;
+      } else if (action === 'settle') {
+        const holdId = decodeURIComponent(path.split('/').at(-2));
+        assert.equal(holdId,'hold');
+        assert.equal(body.mode,'CAP_TO_HOLD');
+        assertDecimalAmount(body.requestedUnits);
+        assert.ok(body.procurement && typeof body.procurement === 'object');
+        const requested = BigInt(body.requestedUnits), reserved = BigInt(state.reserve);
+        const billed = requested < reserved ? requested : reserved;
+        const released = reserved - billed;
+        if (state.captureAmounts) state.actual = body.requestedUnits;
+        value = {data:{hold:{id:'hold',referenceId:body.referenceId,reserved:'0',
+          settled:billed.toString(),released:released.toString()},
+          procurement:body.procurement,reconciled:false}};
+        status = 200;
+      } else {
+        return Response.json({error:{code:'NOT_FOUND'}},{status:404});
+      }
       receipts.set(key,{value,status,body});
       if (state.lose === action) { state.lose = null; throw Error('simulated lost response'); }
       return Response.json(value,{status});
     }},
-    ManagedInference:{async fetch(req) {
-      assert.equal(req.headers.get('Authorization'),null);
-      assert.equal(req.headers.get('X-Molis-Internal-Secret'),null);
-      if (new URL(req.url).pathname === '/quote') { state.quoteInput = await req.json(); return ok({amount:state.reserve}); }
-      state.runs++;
-      state.runInput = await req.json();
-      wake();
-      if (state.pause) {
-        if (req.signal.aborted) throw Error('aborted');
-        await new Promise(resolve => req.signal.addEventListener('abort',resolve,{once:true}));
-        throw Error('aborted');
-      }
-      if (state.modelFailure) return new Response(null,{status:503});
-      return ok({text:state.text ?? 'answer',configuredModel:'test-model',segments:[{occurredAt:Date.now(),amount:state.actual}]});
-    }},
+    ...(managed ? {
+      ManagedInference:{async fetch(req) {
+        assert.equal(req.headers.get('Authorization'),null);
+        assert.equal(req.headers.get('X-Molis-Internal-Secret'),null);
+        if (new URL(req.url).pathname === '/quote') {
+          state.quoteInput = await req.json();
+          return ok({amount:state.reserve, pricingVersion:'v2026.12', model:'molis/deepseek-flash'});
+        }
+        state.runs++;
+        state.runInput = await req.json();
+        wake();
+        if (state.pause) {
+          if (req.signal.aborted) throw Error('aborted');
+          await new Promise(resolve => req.signal.addEventListener('abort',resolve,{once:true}));
+          throw Error('aborted');
+        }
+        if (state.modelFailure) return new Response(null,{status:503});
+        return ok({text:state.text ?? 'answer', configuredModel:'test-model',
+          upstreamRequestId:'up-1', usage:state.usage});
+      }},
+    } : {DEEPSEEK_API_KEY:'sk-test'}),
   };
   let object = new TeamAIInvocation(ctx,env);
   env.TEAM_AI_INVOCATIONS = {idFromName:key => key, get:() => object};
   const send = (body = {requestId:'one',prompt:'p'}, path = 'invoke') => teamAI(
     new Request('https://example.test/v1/team/ai/' + path,{method:'POST',
       headers:{Authorization:'Bearer alice','X-Molis-Team-Id':'t'},body:JSON.stringify(body)}),env,authority);
-  return {send,state,requests,entered,db,sql,billing:env.BillingInternal,kv,
+  return {send,state,requests,entered,db,sql,billing:env.BillingInternal,kv,env,
+    object:() => object,
     alarm:() => { alarmTime = undefined; return object.alarm(); }, alarmTime:() => alarmTime,
     restart:() => { object = new TeamAIInvocation(ctx,env); }};
 }
@@ -106,25 +156,35 @@ test('T6 Billing holds reject the historical slash key and enforce the 1–128 A
   for (const key of ['a','Az09._-','Z'.repeat(128)]) assert.equal((await hold(key)).status,201);
 });
 
-test('T6 concurrently replayed managed calls reserve once and release the unused portion',async () => {
+test('T6 concurrently replayed managed calls reserve once and settle CAP_TO_HOLD once',async () => {
   const f = fixture();
   const input = {requestId:'one',prompt:'question',system:'instruction',maxOutputTokens:300};
   const answers = await Promise.all([f.send(input), f.send(input)]);
   const reply = {requestId:'one',text:'answer',teamId:'t',actorUserId:'alice',label:'AI（Alice Chen发起）',configuredModel:'test-model'};
   for (const response of answers) { assert.equal(response.status,200); assert.deepEqual(await response.json(),reply); }
-  assert.deepEqual(f.state.quoteInput,{prompt:'question',system:'instruction',maxOutputTokens:300});
+  assert.deepEqual(f.state.quoteInput,{prompt:'question',system:'instruction',maxOutputTokens:300,promptId:'general.chat'});
   assert.deepEqual(f.state.runInput,f.state.quoteInput);
   assert.equal(f.state.runs,1);
-  assert.deepEqual(f.requests.map(r => r.action),['holds','settle','release']);
+  assert.deepEqual(f.requests.map(r => r.action),['holds','settle']);
   for (const {key} of f.requests) assert.match(key,/^[A-Za-z0-9._-]{1,128}$/);
-  assert.equal(new Set(f.requests.map(r => r.key)).size,3);
+  assert.equal(new Set(f.requests.map(r => r.key)).size,2);
+  const settle = f.requests[1].body;
+  assert.equal(settle.mode,'CAP_TO_HOLD');
+  assert.equal(settle.requestedUnits,'3220000');
+  assert.equal(settle.procurement.usageSource,'OFFICIAL');
+  assert.equal(settle.procurement.attribution,'USER');
+  assert.equal(settle.procurement.costMicroCny,'2800');
+  assert.equal(settle.procurement.inputMissTokens,'1000');
+  assert.equal(settle.procurement.outputTokens,'100');
+  assert.equal(f.sql.prepare('SELECT count(*) AS n FROM ai_billing_receipts').get().n,1);
+  assert.equal(f.sql.prepare('SELECT count(*) AS n FROM ai_usage_ledger').get().n,1);
   assert.equal((await f.send({...input,system:'changed'})).status,409);
   f.state.denied = true;
   assert.equal((await f.send(input)).status,403);
 });
 
 test('T6 unknown Billing responses recover with stable bodies and operation-specific keys after restart', async t => {
-  for (const action of ['holds','settle','release']) await t.test(action,async () => {
+  for (const action of ['holds','settle']) await t.test(action,async () => {
     const f = fixture();
     f.state.lose = action;
     assert.equal((await f.send()).status,503);
@@ -137,20 +197,30 @@ test('T6 unknown Billing responses recover with stable bodies and operation-spec
   });
 });
 
-test('T6 alarm cleans up an ambiguous reserve; partial 402 never resubmits settled usage',async () => {
+test('T6 alarm recovers an ambiguous reserve zero-fee; settle refusal never resubmits a different body',async () => {
   const orphan = fixture();
   orphan.state.lose = 'holds';
   assert.equal((await orphan.send()).status,503);
   orphan.restart();
   await orphan.alarm();
   assert.equal((await orphan.send()).status,503);
-  assert.deepEqual(orphan.requests.map(r => r.action),['holds','holds','release']);
+  assert.deepEqual(orphan.requests.map(r => r.action),['holds','holds','settle']);
+  assert.equal(orphan.requests[2].body.mode,'CAP_TO_HOLD');
+  assert.equal(orphan.requests[2].body.requestedUnits,'0');
+  assert.equal(orphan.requests[2].body.procurement.attribution,'PLATFORM_FAULT');
+  assert.equal(orphan.requests[2].body.procurement.usageSource,'ZERO');
   assert.equal(orphan.state.runs,0);
+  assert.equal(orphan.sql.prepare('SELECT count(*) AS n FROM team_content_parts').get().n,0);
   const f = fixture();
   f.state.insufficient = 'settle';
   assert.equal((await f.send()).status,402);
   assert.equal((await f.send()).status,402);
-  assert.deepEqual(f.requests.map(r => r.action),['holds','settle','release']);
+  assert.deepEqual(f.requests.map(r => r.action),['holds','settle']);
+  const settleFailure = f.sql.prepare('SELECT status,error_code FROM ai_usage_ledger').get();
+  assert.equal(settleFailure.status,'settle_failed');
+  assert.equal(settleFailure.error_code,'SETTLE_INSUFFICIENT_CREDITS');
+  await f.alarm();
+  assert.deepEqual(f.requests.map(r => r.action),['holds','settle']);
 });
 
 test('T6 failure, cancellation, insufficient credit and untrusted fields cannot run or charge twice',async () => {
@@ -158,7 +228,11 @@ test('T6 failure, cancellation, insufficient credit and untrusted fields cannot 
   failed.state.modelFailure = true;
   assert.equal((await failed.send()).status,503);
   assert.equal((await failed.send()).status,503);
-  assert.deepEqual(failed.requests.map(r => r.action),['holds','release']);
+  assert.equal(failed.state.runs,1);
+  assert.deepEqual(failed.requests.map(r => r.action),['holds','settle']);
+  assert.equal(failed.requests[1].body.requestedUnits,'0');
+  assert.equal(failed.requests[1].body.procurement.attribution,'PLATFORM_FAULT');
+  assert.equal(failed.sql.prepare('SELECT count(*) AS n FROM team_ai_results').get().n,0);
   const funds = fixture();
   funds.state.insufficient = 'holds';
   assert.equal((await funds.send()).status,402);
@@ -169,11 +243,19 @@ test('T6 failure, cancellation, insufficient credit and untrusted fields cannot 
   await cancel.entered;
   await Promise.all([cancel.send({requestId:'one'},'cancel').then(res => assert.equal(res.status,200)),
     pending.then(res => assert.equal(res.status,409))]);
-  assert.deepEqual(cancel.requests.map(r => r.action),['holds','release']);
+  assert.deepEqual(cancel.requests.map(r => r.action),['holds','settle']);
+  assert.equal(cancel.requests[1].body.requestedUnits,'0');
+  assert.equal(cancel.requests[1].body.procurement.attribution,'PLATFORM_FAULT');
+  assert.equal(cancel.sql.prepare('SELECT count(*) AS n FROM team_content_parts').get().n,0);
+  assert.equal(cancel.sql.prepare('SELECT count(*) AS n FROM team_ai_results').get().n,0);
   for (const key of ['actorUserId','displayName','apiKey','tools','remoteDeviceId','amount','segments',
     'secrets','tokens','cookies','authTokens','userSecrets','passcodes','proofs','jwt','sshKey','signingKey']) {
     assert.equal((await cancel.send({requestId:'two',prompt:'safe',[key]:'x'})).status,400);
   }
+  assert.equal((await cancel.send({requestId:'three',taskId:'task_1'},'cancel')).status,400);
+  assert.equal((await cancel.send({requestId:'four',promptId:'assistant.work-title'},'cancel')).status,400);
+  assert.equal((await cancel.send({requestId:'five',prompt:'safe',taskId:'bad task!'})).status,400);
+  assert.equal((await cancel.send({requestId:'six',prompt:'safe',promptId:7})).status,400);
   const extra = fixture();
   assert.equal((await extra.send({requestId:'three',prompt:'safe',futureHint:'v2'})).status,200);
   assert.equal('futureHint' in extra.state.runInput,false);
@@ -210,7 +292,7 @@ test('T6 renewed admission reuses the original hold and runs or charges once', a
     assert.equal(f.state.runs,unauthorizedAt === 2 ? 0 : 1);
     assert.equal((await f.send()).status,200);
     assert.equal(f.state.runs,1);
-    assert.deepEqual(f.requests.map(r => r.action),['holds','settle','release']);
+    assert.deepEqual(f.requests.map(r => r.action),['holds','settle']);
   }
 });
 
@@ -234,16 +316,19 @@ test('T6 completed responses expire after 24 hours without permitting the same r
   await f.alarm();
   assert.deepEqual([...f.kv], [['op',{phase:'expired'}]]);
   assert.equal(f.sql.prepare('SELECT count(*) AS n FROM team_content_parts').get().n,0);
+  assert.equal(f.sql.prepare('SELECT count(*) AS n FROM team_ai_results').get().n,0);
   f.restart();
   assert.equal((await f.send({requestId:'one'},'cancel')).status,200);
   const expired = await f.send();
   assert.equal(expired.status,410);
   assert.deepEqual(await expired.json(),{error:'TEAM_AI_RESULT_EXPIRED'});
   assert.equal(f.state.runs,1);
-  assert.deepEqual(f.requests.map(r => r.action),['holds','settle','release']);
+  assert.deepEqual(f.requests.map(r => r.action),['holds','settle']);
+  assert.equal(f.sql.prepare('SELECT count(*) AS n FROM ai_billing_receipts').get().n,1);
+  assert.equal(f.sql.prepare('SELECT count(*) AS n FROM ai_usage_ledger').get().n,1);
 });
 
-test('a revocation at the result transaction rolls back every chunk and leaves only a failed receipt',async t=>{
+test('a revocation at the result transaction rolls back every chunk and settles the independent receipt',async t=>{
   const f=fixture();
   t.after(()=>f.sql.close());
   f.state.text='文'.repeat(200000);
@@ -257,8 +342,98 @@ test('a revocation at the result transaction rolls back every chunk and leaves o
   assert.equal((await f.send()).status,403);
   assert.equal(f.sql.prepare('SELECT count(*) AS n FROM team_content_parts').get().n,0);
   assert.equal(f.sql.prepare('SELECT count(*) AS n FROM team_ai_results').get().n,0);
+  const receiptRows = f.sql.prepare('SELECT reference_id,usage_source,attribution,requested_units FROM ai_billing_receipts').all();
+  assert.equal(receiptRows.length,1);
+  assert.equal(receiptRows[0].attribution,'USER');
+  assert.equal(BigInt(receiptRows[0].requested_units),3220000n);
+  const ledgerRows = f.sql.prepare('SELECT status,attribution,settled_credits FROM ai_usage_ledger').all();
+  assert.equal(ledgerRows.length,1);
+  assert.equal(ledgerRows[0].status,'forbidden');
+  assert.equal(BigInt(ledgerRows[0].settled_credits),3220000n);
   f.restart();
   assert.equal((await f.send()).status,403);
   assert.equal(f.state.runs,1);
-  assert.deepEqual(f.requests.map(r=>r.action),['holds','release']);
+  assert.deepEqual(f.requests.map(r=>r.action),['holds','settle']);
+  assert.equal(f.sql.prepare('SELECT count(*) AS n FROM team_content_parts').get().n,0);
+  assert.equal(f.sql.prepare('SELECT count(*) AS n FROM team_ai_results').get().n,0);
+});
+
+test('T7 non-ManagedInference team path shares metering and CAP_TO_HOLD with decimal string amounts', async t => {
+  const f = fixture(t, {managed:false});
+  f.state.captureAmounts = true;
+  const realFetch = globalThis.fetch;
+  const deepseekCalls = [];
+  globalThis.fetch = async (input, init) => {
+    const url = typeof input === 'string' ? input : input.url;
+    if (url.startsWith('https://api.deepseek.com')) {
+      const headers = new Headers(init?.headers);
+      const body = init?.body ? JSON.parse(String(init.body)) : null;
+      deepseekCalls.push({url, headers, body});
+      return Response.json({
+        id: 'ds-team-local-1',
+        choices: [{message:{role:'assistant', content:'answer'}}],
+        usage: {prompt_tokens:1000, prompt_cache_hit_tokens:0, prompt_cache_miss_tokens:1000, completion_tokens:100},
+      });
+    }
+    return realFetch(input, init);
+  };
+  t.after(() => { globalThis.fetch = realFetch; });
+  const response = await f.send();
+  assert.equal(response.status, 200, await response.clone().text());
+  const payload = await response.json();
+  assert.equal(payload.text, 'answer');
+  assert.equal(payload.configuredModel, 'molis/deepseek-flash');
+  assert.equal(deepseekCalls.length, 1);
+  assert.equal(deepseekCalls[0].headers.get('Authorization'), 'Bearer sk-test');
+  assert.equal(deepseekCalls[0].body.model, 'deepseek-flash');
+  assert.equal(deepseekCalls[0].body.max_tokens, 16384);
+  assert.deepEqual(f.requests.map(request => request.action), ['holds','settle']);
+  const holdAmount = f.requests.find(request => request.action === 'holds').body.amount;
+  const settle = f.requests.find(request => request.action === 'settle').body;
+  assertDecimalAmount(holdAmount);
+  assert.ok(BigInt(holdAmount) > 0n);
+  assert.equal(settle.mode,'CAP_TO_HOLD');
+  assert.equal(settle.requestedUnits, '3220000');
+  assert.equal(settle.procurement.usageSource,'OFFICIAL');
+  assert.equal(settle.procurement.costMicroCny,'2800');
+  assert.equal(settle.procurement.inputMissTokens,'1000');
+  assert.equal(settle.procurement.outputTokens,'100');
+  assert.equal(f.state.reserve, holdAmount);
+  assert.equal((await f.send()).status, 200);
+  assert.equal(deepseekCalls.length, 1);
+  assert.equal(f.requests.length, 2);
+});
+
+test('T7 team AI rejects numeric ManagedInference quote amounts and caps overrun at the hold', async () => {
+  const quote = fixture();
+  quote.state.reserve = 8;
+  assert.equal((await quote.send()).status, 503);
+  assert.equal(quote.requests.length, 0);
+  const settle = fixture();
+  settle.state.reserve = '1';
+  assert.equal((await settle.send()).status, 200);
+  const body = settle.requests.find(r => r.action === 'settle').body;
+  const requested = BigInt(body.requestedUnits);
+  const reserved = BigInt(settle.state.reserve);
+  assert.equal(requested, 3220000n);
+  assert.equal(body.procurement.attribution, requested > reserved ? 'HOLD_OVERRUN' : 'USER');
+});
+
+test('team AI accepts optional taskId and promptId and caps light tasks at 4096', async () => {
+  const f = fixture();
+  const response = await f.send({requestId:'light',prompt:'title',taskId:'task-1',promptId:'assistant.work-title'});
+  assert.equal(response.status,200);
+  assert.equal(f.state.quoteInput.taskId,'task-1');
+  assert.equal(f.state.quoteInput.promptId,'assistant.work-title');
+  const receipt = f.sql.prepare('SELECT task_id,prompt_id,CAST(estimated_output_tokens AS TEXT) AS estimated_output_tokens FROM ai_billing_receipts').get();
+  assert.equal(receipt.task_id,'task-1');
+  assert.equal(receipt.prompt_id,'assistant.work-title');
+  assert.equal(receipt.estimated_output_tokens,'4096');
+  const ledger = f.sql.prepare('SELECT task_id,prompt_id FROM ai_usage_ledger').get();
+  assert.equal(ledger.task_id,'task-1');
+  assert.equal(ledger.prompt_id,'assistant.work-title');
+  const general = fixture();
+  const unknown = await general.send({requestId:'unknown',prompt:'p',promptId:'unknown.prompt'});
+  assert.equal(unknown.status,200);
+  assert.equal(general.sql.prepare('SELECT prompt_id FROM ai_billing_receipts').get().prompt_id,'general.chat');
 });

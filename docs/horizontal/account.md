@@ -2,6 +2,14 @@
 
 Work and Club use the `/api/v1` that Auth unified. The account contract package version is `2.0.0`. The profile, the current session and the sign-in methods come from the same `GET /api/v1/users/me`, and identity sync also uses that path. Old sign-in material is not migrated; after the switch the person must sign in again.
 
+The signed-out root opens the device workspace without contacting Auth. The account menu and sync settings open the shared login form on demand. A device workspace sign-in can retain the local Home, with explicit selection of personal and team Homes. Only explicitly selected projects may be copied into it. Logout returns to the device workspace. The installation caches public login methods for five minutes, shares outstanding reads and never caches failures. Its root page proof is revoked on handoff. Native entry still checks for a session to attach first.
+
+Password and verification code submissions exchange a single grant and identify once. Adoption checks the candidate user and login session against the saved record before replacing anything. A browser attaching to an existing space receives that space’s active view. A provider start combines creation and authorization in the Host. The initiating page waits for a transaction-specific completion event over an authenticated HTTP read, with a timeout for reconnection. The callback remains plain text.
+
+The signed-out entry and the account dialog share one form. Remembering an identifier is opt-in and stores only its display value. During password and code submission, the installation can notify the submitting page that adoption succeeded while the workspace opens. The one-shot read is bound to the login nonce, has no account data, and is cancelled when the submission settles.
+
+The signed-out entry displays capabilities without reserving an installation login. Each new sign-in action obtains its own attempt. The ten-minute window covers that attempt only. Code verification and provider callbacks stay bound to the original attempt.
+
 ## Boundary and entry points
 
 `horizontal/account` is the central protocol adapter inside the Host, and its public contract is `packages/contracts/src/services/account.ts`. It calls the configured Auth only through fixed operationIds, and strictly checks requests, responses and identity binding. The credential is an opaque Token and is never decoded as a JWT. Browsers, plugins and Agents never get a Token or a key reference. The central user, the current personal/tenant Scope, the local actor and the Home are different concepts: signing in does not replace the local identity and does not move content.

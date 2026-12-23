@@ -33,6 +33,7 @@ export function renderDiscussionBottomStream(): string {
     </div>
     <div class="mw-disc-step" data-discussion-step hidden></div>
     <button type="button" class="mw-btn mw-btn--secondary mw-btn--sm mw-disc-latest" data-discussion-latest hidden>${uiText("workbench.discussion.back-latest")}</button>
+    <div class="mw-disc-note-host" data-discussion-note></div>
     <div class="mw-disc-notices" data-discussion-notices role="status" hidden></div>
   </div>`;
 }
@@ -62,6 +63,10 @@ export function renderDiscussionSidePane(): string {
       </div>
       <div class="mw-disc-topic-list" data-discussion-topics role="list"></div>
     </div>
+    <div class="mw-disc-side-group" data-discussion-conclusions hidden>
+        <div class="mw-disc-side-head"><strong>${uiText("workbench.discussion.conclusion-label")}</strong></div>
+        <div class="mw-disc-topic-list" data-discussion-conclusion-list role="list"></div>
+      </div>
     <div class="mw-disc-side-group">
       <div class="mw-disc-side-head">
         <strong>${uiText("workbench.discussion.members-heading")}</strong>
@@ -94,6 +99,10 @@ export function renderDiscussionDockedPane(glyph: (name: PluginIconName) => stri
         ${renderButton({ variant: "ghost", size: "sm", icon: "plus", label: uiText.text("workbench.discussion.new-topic"), attrs: { "data-discussion-new-topic": "" } })}
       </div>
       <div class="mw-disc-topic-list" data-discussion-dock-topics role="list"></div>
+      <div class="mw-disc-side-group" data-discussion-conclusions hidden>
+        <div class="mw-disc-side-head"><strong>${uiText("workbench.discussion.conclusion-label")}</strong></div>
+        <div class="mw-disc-topic-list" data-discussion-conclusion-list role="list"></div>
+      </div>
     </div>
     <div class="mw-disc-name-gate" data-discussion-dock-name-gate hidden>
       <p>${uiText("workbench.discussion.name-prompt")}</p>
@@ -112,6 +121,7 @@ export function renderDiscussionDockedPane(glyph: (name: PluginIconName) => stri
     </div>
     <div class="mw-disc-step" data-discussion-step hidden></div>
     <button type="button" class="mw-btn mw-btn--secondary mw-btn--sm mw-disc-latest" data-discussion-dock-latest hidden>${uiText("workbench.discussion.back-latest")}</button>
+    <div class="mw-disc-note-host" data-discussion-note></div>
     <form class="mw-disc-dock-composer" data-discussion-dock-form>
       <div class="mw-disc-notices" data-discussion-notices role="status" hidden></div>
       <div class="mw-disc-quote-bar" data-discussion-dock-quote hidden>
@@ -167,12 +177,14 @@ export const DISCUSSION_UNIFIED_STYLES = String.raw`
 .mw-disc-msg{overflow-wrap:anywhere;display:flex;flex-direction:column;gap:4px;padding:8px 10px;border-radius:var(--r-row,8px);border:1px solid transparent;transition:background-color var(--dur-hover) var(--ease-out),border-color var(--dur-hover) var(--ease-out)}
 .mw-disc-msg:hover{background:var(--surface);border-color:var(--line)}
 .mw-disc-msg[data-highlight="true"]{background:var(--accent-soft);border-color:var(--accent)}
-.mw-disc-msg-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px;min-width:0}
+.mw-disc-msg-head{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0;min-height:28px}
 .mw-disc-msg-author{font-size:var(--type-control-size,13px);font-weight:600;color:var(--ink)}
 .mw-disc-msg-time{font-size:var(--type-note-size,12px);color:var(--muted)}
-.mw-disc-msg-acts{margin-left:auto;display:inline-flex;max-width:100%;flex-wrap:wrap;justify-content:flex-end;gap:4px;opacity:0;pointer-events:none;transition:opacity var(--dur-hover) var(--ease-out)}
+/* They come over the end of the line, not in it: what is not in view takes no line of its own from every message. */
+.mw-disc-msg-acts{position:absolute;top:0;right:0;padding-left:8px;background:var(--surface);display:inline-flex;max-width:100%;flex-wrap:wrap;justify-content:flex-end;gap:4px;opacity:0;pointer-events:none;transition:opacity var(--dur-hover) var(--ease-out)}
 .mw-disc-msg:hover .mw-disc-msg-acts,.mw-disc-msg:focus-within .mw-disc-msg-acts{opacity:1;pointer-events:auto}
-@media (hover:none),(pointer:coarse){.mw-disc-msg-acts{opacity:1;pointer-events:auto}}
+.mw-disc-msg[data-highlight="true"] .mw-disc-msg-acts{background:var(--accent-soft)}
+@media (hover:none),(pointer:coarse){.mw-disc-msg .mw-disc-msg-acts{position:static;margin-left:auto;padding-left:0;background:none;opacity:1;pointer-events:auto}}
 .mw-disc-msg-quote{padding:4px 8px;border-left:2px solid var(--line-strong);color:var(--muted);font-size:var(--type-note-size,12px);background:var(--surface);border-radius:var(--r-tag,6px)}
 .mw-disc-reference{display:block;width:100%;border-width:1px;font:inherit;font-size:var(--type-note-size,12px);text-align:left;white-space:pre-wrap;overflow-wrap:anywhere;cursor:pointer;user-select:text;max-height:12em;overflow:auto}
 .mw-disc-msg-quote.mw-disc-reference{border-width:0 0 0 2px}
@@ -212,6 +224,7 @@ export const DISCUSSION_UNIFIED_STYLES = String.raw`
 .mw-disc-dock-status:not(:empty){order:-1;flex-basis:100%;overflow-wrap:anywhere}
 .mw-disc-dock-status{flex:1 1 auto;min-width:0;font-size:var(--type-note-size,12px);color:var(--muted)}
 .mw-disc-dock-status.is-error{color:var(--red)}
+.mw-disc-dock-status>.mw-btn{margin-inline-end:8px}
 .mw-disc-status{margin:0;padding:6px 12px;font-size:var(--type-note-size,12px);color:var(--red);background:var(--surface);border-bottom:1px solid var(--line)}
 .mw-disc-status[hidden]{display:none}
 .mw-disc-side{display:flex;flex-direction:column;gap:14px;padding:10px 12px;overflow:auto;min-height:0;flex:1 1 auto}
@@ -223,6 +236,7 @@ export const DISCUSSION_UNIFIED_STYLES = String.raw`
 .mw-disc-topic-item.mw-disc-result{flex-direction:column;align-items:stretch;gap:2px}
 .mw-disc-result-text{overflow:hidden;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3}
 .mw-disc-side-group{display:flex;flex-direction:column;gap:6px}
+.mw-disc-side-group[hidden]{display:none}
 .mw-disc-side-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .mw-disc-side-head>strong{font-size:var(--type-note-size,12px);font-weight:600;color:var(--muted)}
 .mw-disc-topic-list{display:flex;flex-direction:column;gap:4px}
@@ -236,6 +250,40 @@ export const DISCUSSION_UNIFIED_STYLES = String.raw`
 /* A step (a topic's name, a reply about to be shared) takes the place of the messages and, on the right, of the box. The bottom's
    box stays in use, so what goes with its next message and what became of the last stay in view there. */
 [data-stepping]>:is(.mw-disc-back,.mw-disc-source-bar,.mw-disc-scroll,.mw-disc-latest,.mw-disc-dock-composer,.discussion-display-defaults){display:none}
+/* A conclusion is written under the messages, which stay and are ticked where they stand. It takes the place of the box. */
+.mw-disc-note-host:empty{display:none}
+.mw-disc-note-host{flex:none;max-height:64%;overflow:auto;padding:10px 12px;border-top:1px solid var(--line);background:var(--paper)}
+[data-discussion-bottom]>.mw-disc-note-host{border:1px solid var(--line);border-radius:var(--r-card,12px)}
+.mw-disc-note{display:flex;flex-direction:column;gap:8px;min-width:0}
+.mw-disc-note>textarea{min-height:52px;max-height:140px;resize:none}
+.mw-disc-note>.mw-disc-step-head{justify-content:space-between}
+.mw-disc-note-foot{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px}
+.mw-disc-note-foot>.mw-check-row{display:flex;align-items:center;gap:8px;font-size:var(--type-control-size,13px);cursor:pointer}
+.mw-disc-note-foot>.mw-disc-step-acts{margin-left:auto}
+:is(.mw-disc-tick,.mw-disc-note-foot>.mw-check-row)>.mw-check{margin:0}
+.mw-disc-note-sources{display:flex;flex-direction:column;max-height:96px;overflow:auto}
+.mw-disc-note-source{display:flex;align-items:center;gap:4px;flex:none;padding-left:8px;border-left:2px solid var(--line-strong);font-size:var(--type-note-size,12px);color:var(--ink-soft)}
+.mw-disc-note-source>button:first-child{flex:1 1 auto}
+.mw-disc-tick{display:inline-grid;place-items:center;align-self:center;margin:-2px 0 -2px auto;width:28px;height:28px;cursor:pointer;flex:none}
+[data-recording] :is(.mw-disc-msg-acts,.mw-disc-source-bar>button,.mw-disc-conclusion-next>.mw-btn){display:none}
+[data-recording]>.mw-disc-dock-composer{border-top:0}
+/* What is said beside the messages stays: what is not settled, and why they could not be read with the way to try again. */
+[data-recording]>.mw-disc-dock-composer>:not([data-discussion-notices],.mw-disc-dock-foot),[data-recording] .mw-disc-dock-foot>:not([data-discussion-dock-status]),[data-recording] .mw-disc-dock-foot:has(>[data-discussion-dock-status]:empty){display:none}
+[data-recording]>.mw-disc-dock-composer:has(>[data-discussion-notices][hidden]):has([data-discussion-dock-status]:empty){display:none}
+/* The bottom's box is away: the panel comes down over where it was and the messages get that room. The bar keeps its height. Only while
+   the discussion is what the bottom shows: turned to the assistant, that room is the assistant's own box. */
+[data-assistant-island][data-receiver=discussion]:has([data-assistant-panel]:not([hidden]) [data-recording]){min-height:56px}
+body.immersive-workbench .assistant-panel:has([data-discussion-bottom][data-recording]:not([hidden])){--assistant-foot:0px;max-height:min(62dvh + 104px,664px,var(--assistant-room-y))}
+[data-recording] .mw-disc-msg:has(.mw-disc-tick :checked){background:var(--accent-soft)}
+[data-assistant-island][data-receiver=discussion]:has([data-assistant-panel]:not([hidden]) [data-recording])>:is([data-assistant-composer],[data-discussion-carried]){display:none}
+.mw-disc-conclusion-kind{margin:0;font-size:var(--type-control-size,13px);font-weight:600;color:var(--ink)}
+.mw-disc-conclusion-sources{font-size:var(--type-note-size,12px);color:var(--ink-soft)}
+.mw-disc-conclusion-sources>summary{width:fit-content;padding:2px 0;cursor:pointer}
+.mw-disc-conclusion-sources>.mw-disc-source-line{margin-top:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mw-disc-conclusion-next{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.mw-disc-conclusion-next[hidden]{display:none}
+.mw-disc-conclusion-lead{padding:2px 0;border:0;background:none;color:var(--accent);font:inherit;font-size:var(--type-note-size,12px);text-align:left;cursor:pointer;flex-basis:100%}
+.mw-disc-conclusion-lead:hover{text-decoration:underline}
 .mw-disc-step{flex:1 1 auto;min-height:0;overflow:auto;padding:12px}
 .mw-disc-step[hidden]{display:none}
 .mw-disc-step-form{display:flex;flex-direction:column;gap:12px;min-width:0}
@@ -251,7 +299,7 @@ export const DISCUSSION_UNIFIED_STYLES = String.raw`
 .mw-disc-members{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
 .mw-disc-members>li{font-size:var(--type-control-size,13px);color:var(--ink-soft);padding:3px 6px;border-radius:var(--r-tag,6px)}
 @media(pointer:coarse){
-  :is(.mw-disc-dock,.mw-disc-stream-host,.mw-disc-side,.mw-disc-object-dialog) :is(.mw-btn,.mw-disc-topic-item,.mw-disc-dock-input,.mw-disc-step-field>input){min-height:44px;min-width:44px}
+  :is(.mw-disc-dock,.mw-disc-stream-host,.mw-disc-side,.mw-disc-object-dialog) :is(.mw-btn,.mw-disc-topic-item,.mw-disc-dock-input,.mw-disc-step-field>input,.mw-disc-tick,.mw-disc-conclusion-lead,.mw-disc-conclusion-sources>summary,.mw-disc-note-foot>.mw-check-row){min-height:44px;min-width:44px}
 }
 .mw-dialog.mw-disc-object-dialog{width:min(420px,calc(100vw - 32px));padding:12px;border:0;border-radius:var(--r-card,12px);background:var(--paper);color:var(--ink);box-shadow:var(--lift-3)}
 .mw-disc-object-dialog-head{display:flex;gap:8px;align-items:center;margin-bottom:8px}

@@ -75,6 +75,10 @@ export function createActionDefinition<Input = unknown, Output = unknown>(
   };
 }
 
+/** A query that answers with a list, saying where the list is and what tells one item from another (`ActionMetadata.result_items`). */
+export const withResultItems = <Input, Output>(definition: ActionDefinition<Input, Output>, items: NonNullable<ActionMetadata["result_items"]>): ActionDefinition<Input, Output> =>
+  ({ ...definition, action: { ...definition.action, result_items: items } });
+
 /** A definition whose schema is still a literal; one already typed `ActionSchema` has nothing to infer from and goes to the handwritten form. */
 type LiteralSchemaDefinition<S extends ActionSchema, Output> = Omit<ActionDefinition<unknown, Output>, "action"> & {
   readonly action: Omit<ActionMetadata, "input_schema"> & { readonly input_schema: S & (string extends keyof S ? never : unknown) };
@@ -163,7 +167,7 @@ function checkRead({ status, headers }: PluginConnectionResponse) {
 export function serviceAction<const S extends ActionSchema, O>(id: string,
   options: Pick<ActionMetadata, "title" | "description" | "title_text" | "description_text"> & {
     input: S; output: ActionSchema;
-  } & ({ effect: "read"; finds?: true; account: ActionAccount & { send?: never } }
+  } & ({ effect: "read"; finds?: true; result_items?: NonNullable<ActionMetadata["result_items"]>; account: ActionAccount & { send?: never } }
     | { effect: "external_send"; account: ActionAccount & { post?: never; send: NonNullable<ActionAccount["send"]> } }),
   run: (input: Omit<InferActionInput<ServiceSchema<S>>, "account">, call: ServiceCall) => Promise<O>
 ): { definition: ActionDefinition<InferActionInput<ServiceSchema<S>>, O>; handler: ActionHandlerBinding } {

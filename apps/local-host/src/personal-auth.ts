@@ -3,12 +3,12 @@ import fs from "node:fs";
 import type { IncomingMessage } from "node:http";
 import path from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { AccountCallControl, AccountEnvironmentConfig, AccountView, UserView } from "@molis-ai/molis-work-contracts/services/account";
+import type { AccountCallControl, AccountEnvironmentConfig, AccountView, LoginCapabilities, UserView } from "@molis-ai/molis-work-contracts/services/account";
 import {
   accountErrors, createAccountAuthentication, createAccountSessionManager, parseAccountEnvironment,
   type AccountSessionManager,
 } from "@molis-ai/molis-work-service-account";
-import { assertSecretStoreWritable, createFileSecretStore, personalStorageSpace, runWithMolisWorkHome, type SecretStore } from "@molis-ai/molis-work-storage";
+import { assertSecretStoreWritable, createLazyFileSecretStore, personalStorageSpace, type SecretStore } from "@molis-ai/molis-work-storage";
 import { configuredAccountEnvironment, localAccountGeneration } from "./active-release-profile.js";
 import { resolveConfiguredHome } from "./product-home.js";
 import { connectionClosed, pageOwnRequest, type WebSessionConnection } from "@molis-ai/molis-work-host-base";
@@ -22,8 +22,8 @@ export interface AccountSecrets extends Pick<SecretStore, "get" | "put" | "delet
 /** The vault of the Home the store is opened on, asked as its own writes ask it (`assertSecretStoreWritable`). */
 export function fileAccountSecrets(): AccountSecrets {
   const home = resolveConfiguredHome();
-  const store = runWithMolisWorkHome(home, () => createFileSecretStore());
-  return { get: ref => store.get(ref), put: (ref, value) => store.put(ref, value), delete: ref => store.delete(ref), assertWritable: () => assertSecretStoreWritable(home) };
+  const store = createLazyFileSecretStore(home);
+  return { get: ref => store.get(ref), put: (ref, value) => store.put(ref, value), delete: ref => store.delete(ref), assertWritable: () => { assertSecretStoreWritable(home); store.backend(); } };
 }
 
 export type PersonalCloudConfig = AccountEnvironmentConfig;
@@ -65,6 +65,28 @@ const assertAuthVaultWritable = (secrets: AccountSecrets, onError: () => void): 
 
 /** The installation owns one active Auth session. A replacement has no Home authority until explicitly adopted. */
 export class PersonalAuth {
+  private cached?: { value: LoginCapabilities; until: number };
+  private loading?: Promise<LoginCapabilities>;
+
+  cachedCapabilities() {
+    return this.cached && this.cached.until > this.now() ? this.cached.value : undefined;
+  }
+
+  async capabilities(): Promise<LoginCapabilities> {
+    this.assertCurrent();
+    const hit = this.cachedCapabilities();
+    if (hit) return hit;
+    if (!this.loading) {
+      this.loading = this.active.authentication.capabilities(authControl(() => this.assertCurrent())).then(data => {
+        this.assertCurrent();
+        const value = Object.freeze({ methods: Object.freeze([...(data as LoginCapabilities).methods]) });
+        this.cached = { value, until: this.now() + 300_000 };
+        return value;
+      }).finally(() => { this.loading = undefined; });
+    }
+    return this.loading;
+  }
+
   private epoch = 0;
   private controller = new AbortController();
   private pending: string | null = null;
@@ -166,7 +188,7 @@ export class PersonalAuth {
   loginPending(): boolean { if (this.pending && this.expires <= this.now()) this.cancelLogin(); return this.pending !== null; }
 
   async begin(redirect: string, _desktop = false, _force = false): Promise<string> {
-    this.assertCurrent(); assertAuthVaultWritable(this.secrets, () => this.cancelLogin()); await this.currentIdentity();
+    this.assertCurrent(); assertAuthVaultWritable(this.secrets, () => this.cancelLogin()); if (this.user || this.sessions.localOwner()) await this.currentIdentity();
     const url = new URL(redirect);
     if (url.origin !== this.config.productOrigin || url.pathname !== "/account/callback" || url.search || url.hash) throw new Error("INVALID_LOGIN_CALLBACK");
     this.cancelLogin(); this.candidate = this.owner(false); this.pending = randomBytes(32).toString("base64url"); this.expires = this.now() + 600000;
@@ -174,13 +196,17 @@ export class PersonalAuth {
   }
 
   /** Candidate tokens are validated by the account session owner before the installation receives them. */
-  async adoptLogin(attachOnly: boolean): Promise<void> {
+  async adoptLogin(attachOnly: boolean, verified?: AccountView): Promise<AccountView> {
     assertAuthVaultWritable(this.secrets, () => this.cancelLogin());
     const candidate = this.candidate, nonce = this.pending;
     if (!candidate || !nonce || !this.loginPending()) throw new Error("INVALID_LOGIN_CALLBACK");
     const check = () => { this.assertCurrent(); if (this.candidate !== candidate || this.pending !== nonce || !this.loginPending()) throw new Error("LOGIN_CANCELLED"); };
-    const view = await candidate.manager.readSession({ assertCurrent: check }); check();
-    if (view.state !== "AUTHENTICATED") throw new Error("LOGIN_REQUIRED");
+    const view = verified ?? await candidate.manager.readSession({ assertCurrent: check }); check();
+    const saved = candidate.record as { state?: string; user?: UserView; tokens?: { session?: { loginSessionId: string } } } | null;
+    if (view.state !== "AUTHENTICATED" || saved?.state !== "ACTIVE" || saved.user?.userId !== view.user.userId ||
+        saved.tokens?.session?.loginSessionId !== view.session.loginSessionId) {
+      throw accountErrors.forbidden("Login candidate mismatch", { key: "common.error.forbidden" });
+    }
     // The same person signing in again after their login expired takes the login back here; anyone else stays a browser check.
     const renewing = this.expiredLogin && !!this.user && spaceOfUser(this.config, view.user) === spaceOfUser(this.config, this.user);
     if (attachOnly && !renewing) {
@@ -190,7 +216,7 @@ export class PersonalAuth {
         if (spaceOfUser(this.config, view.user) !== spaceOfPerson(lease)) throw accountErrors.forbidden("Browser verification belongs to another account", { key: "workbench.personal-account.another-account-signed-in" });
         lease.assertCurrent();
       } finally { await candidate.manager.logout("CURRENT_LOGIN", randomBytes(24).toString("hex"), { assertCurrent: check }); }
-      check(); candidate.authentication.close(); await candidate.manager.close(); this.candidate = undefined; return;
+      check(); candidate.authentication.close(); await candidate.manager.close(); check(); this.candidate = undefined; return this.sessions.readSession(authControl(() => this.assertCurrent()));
     }
     const previous = this.active;
     // Persist first. Failure leaves A authoritative and the candidate isolated.
@@ -199,6 +225,7 @@ export class PersonalAuth {
     this.accept({ user: view.user }, !renewing); previous.authentication.close();
     await previous.manager.logout("CURRENT_LOGIN", randomBytes(24).toString("hex"), authControl(() => this.assertCurrent())).catch(() => undefined);
     retireOwner(this.closing, previous);
+    return view;
   }
 
   cancel(state: string): void { if (state !== this.pending) throw new Error("INVALID_LOGIN_CALLBACK"); this.cancelLogin(); }
@@ -212,7 +239,7 @@ export class PersonalAuth {
     const result = await this.sessions.logout(scope, randomBytes(24).toString("hex"), authControl(() => this.assertCurrent()));
     return result.remoteRevocation === "CONFIRMED";
   }
-  suspend(): void { this.cancelLogin(); this.closed = true; this.controller.abort(); this.active.authentication.close(); retireOwner(this.closing, this.active); }
+  suspend(): void { this.cached = undefined; this.cancelLogin(); this.closed = true; this.controller.abort(); this.active.authentication.close(); retireOwner(this.closing, this.active); }
   async safeView(control: AccountCallControl): Promise<AccountView> { return this.sessions.readSession(control); }
 }
 

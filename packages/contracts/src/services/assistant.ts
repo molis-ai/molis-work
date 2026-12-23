@@ -562,6 +562,8 @@ export interface AssistantFolder {
   workspace_id: string;
   name: string;
   access: "read" | "read_write" | null;
+  /** On a round: the default folder, given because the person named none. */
+  default?: true;
 }
 
 /** Reserved structured ask-user id, declared by the Assistant work prompt (62-1A). */

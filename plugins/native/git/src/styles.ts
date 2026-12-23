@@ -329,6 +329,25 @@ body.immersive-workbench .git-list .git-row { display: grid; grid: auto / 16px m
 .git-b:is(:hover, :focus-within, .is-new) > .mw-btn { opacity: 1; }
 .git-b.is-new { margin-top: 4px; }
 
+/* How this project's commits are signed, over the page it is changed from. */
+.git-signing { width: min(460px, calc(100% - 16px)); padding: 12px 16px 8px; }
+.git-signing > header { display: flex; align-items: center; gap: 8px; }
+.git-signing > header > h2 { margin: 0; font-size: 13px; line-height: 20px; font-weight: var(--weight-title, 600); }
+.git-signing > header > small { flex: 1; font-size: 12px; color: var(--muted); }
+.git-signing > header > .mw-btn { width: 28px; min-height: 28px; margin-right: -6px; border-color: transparent; background: transparent; box-shadow: none; color: var(--muted); }
+.git-signing .mw-setting-row:last-of-type { border-bottom: 0; }
+.git-signing .mw-setting-row__copy { flex-basis: 160px; }
+.git-signing .mw-select-picker { max-width: 200px; }
+.git-signing .mw-setting-row__control > .mw-select-picker > .mw-select-picker__trigger { width: 100%; }
+.git-signing .mw-select-picker__trigger > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.git-seal { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 12px; color: var(--ink-soft); }
+.git-seal > svg { flex: none; width: 14px; height: 14px; color: var(--green); }
+.git-seal[data-no] > svg { color: var(--amber); }
+.git-identity { display: grid; gap: 4px; width: 200px; }
+.git-identity > .mw-btn { justify-self: end; }
+.git-signing[data-inline] { position: static; width: auto; margin: 0 0 12px; padding: 12px 16px 0; border: 1px solid var(--line); box-shadow: none; animation: none; }
+[data-git-signing-place] > .mw-btn { margin: 0 0 8px; }
+
 /* Narrow. */
 @container plugin-stage (max-width: 639px) {
   /* The page's own edge is a few pixels here: nothing reaches past it, or bringing a field into view would shift the page sideways. */

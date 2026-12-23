@@ -1,6 +1,6 @@
 {
   "revision": "5386fc136f7d1fc87c275ca069b1dfaafd59d477",
-  "generatedAt": "2026-12-23T10:02:23Z",
+  "generatedAt": "2026-12-23T10:09:54Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -10067,7 +10067,7 @@
     },
     {
       "number": 3794,
-      "title": "docs(roadmap): 115-2A 实施方案，分八个 PR"
+      "title": "docs(roadmap): 115-2A 实施方案，不换会话，分七个 PR"
     },
     {
       "number": 3795,

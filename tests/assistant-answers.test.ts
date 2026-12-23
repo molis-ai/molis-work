@@ -830,7 +830,7 @@ test("the assistant keeps its steps on the conversation's board: it plans them, 
     () => reply({ name: "board-plan", input: { nodes: [{ id: "guide", title: "Replace the guide" }, { id: "english", title: "Check English", dependsOn: ["guide"] }, { id: "print", title: "Print the signs" }] } }),
     report("guide", "running"), report("guide", "succeeded"), report("print", "running"), () => reply(),
     // The work's own step stays the round's: another is not taken up, it is not reported finished, and steps are not nested out of reach.
-    () => reply({ name: "board-open", input: { node: "english" } }), then(read), then(report("work", "succeeded")),
+    () => reply({ name: "board-open", input: { node: "english" } }), then(read), then(report("work", "succeeded")), then(read), then(report("work", "running")),
     then(() => reply({ name: "board-plan", input: { nodes: [{ id: "deep", title: "Too deep", parent: "english" }] } })), then(read), then(() => reply()),
   ], seen);
   const caller = { project_ref: project };
@@ -844,8 +844,8 @@ test("the assistant keeps its steps on the conversation's board: it plans them, 
   await service.send({ work_id: id, text: "Go on", request_id: "gate-later" }, caller);
   await completed(id);
   assert.match(answers[0]!, /already hold this work's own step/u);
-  assert.match(answers[2]!, /ends with the work, not by a report/u);
-  assert.match(answers[3]!, /without a parent/u);
+  for (const refused of [answers[2]!, answers[4]!]) assert.match(refused, /the person does not see reports on it/u, "neither its end nor its progress is written where nobody looks");
+  assert.match(answers[5]!, /without a parent/u);
   assert.equal((await tasks()).length, 3, "nothing refused was written");
   const { facts } = await service.handoff.preview(id, project.project_id);
   assert.deepEqual(facts.filter(fact => fact.kind === "decision" || fact.kind === "todo"),

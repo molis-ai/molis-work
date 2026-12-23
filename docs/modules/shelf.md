@@ -12,7 +12,7 @@
 
 **公开执行与模型选择：** `shelf.jobs.generate` 要求 `shelf:write` + `model:invoke`、成本 metered；`shelf.jobs.extract` 只需 `shelf:write`、成本 none。两者通过共同目录向 MCP、Workflow、Agent 暴露，仍需各自授权。原先的兼容入口 `shelf.jobs.run` 已删除（界面和内置调用方一直走这两个）；AI 分支的 `model:invoke` 现在写在 `shelf.jobs.generate` 的声明权限里，而不是处理器里临时查。设置的 `model_selection` 默认从可用模型目录选择，显式选择失效拒绝，不偷偷换模型。原图只发送到声明 vision 的模型。目录逐文件保留相对来源；读不了的二进制和图片格式记为没用上并写明原因（见「用上哪几份」），整次输入过长仍明确拒绝。
 
-**能不能读：** 快照给每件材料带一个 `readable`，写明本机能不能读、模型能不能读，不能读的写原因（格式不支持、这台机器没有本机文字识别、标为敏感、只记了位置）。答案来自平台自己的读取方（`services.materials.extractors`）；动作栏、做法的试用区和任务检查都读它，不再各按种类判断。`accepts` 只说一个做法给哪几类材料用。读不了的，做法点不了，动作栏上方写出是哪一份、为什么；助理、工作流和外部工具来调用，也整次拒绝并说出是哪一份。文件夹里读不了的不拦，照旧略过并记下来。文件名看不出格式的（`LICENSE`、`Dockerfile`、`.srt`），收下时看内容，是 UTF-8 文字就当文字。已经是文字的不显示「提取文字」。标记只在快照里，不存盘、不同步。
+**能不能读：** 快照给每件材料带一个 `readable`，写明本机能不能读、模型能不能读，不能读的写原因（格式不支持、这台机器没有本机文字识别、标为敏感、只记了位置）。答案来自平台自己的读取方（`services.materials.extractors`）；动作栏、做法的试用区和任务检查都读它，不再各按种类判断。`accepts` 只说一个做法给哪几类材料用。读不了的，做法点不了，动作栏上方写出是哪一份、为什么；助理、工作流和外部工具来调用，也整次拒绝；格式不支持的说出是哪一份。文件夹里读不了的不拦，照旧略过并记下来。文件名看不出格式的（`LICENSE`、`Dockerfile`、`.srt`），收下时看内容，是 UTF-8 文字就当文字。已经是文字的不显示「提取文字」。标记只在快照里，不存盘、不同步。
 
 **本机提取：** PDF、Word、Excel、PowerPoint、OpenDocument、RTF、EPUB 和网页文件走公共 Host worker，图片走同一 Host 的 Vision 组件；都不调用 Agent、不上网。PDF 入库时先读一段文字作预览。Word、Excel 这类文件在打开时才读（`GET /items/:id/text`，走 `shelf.documents.read`，显示开头最多 20,000 字），不存进条目：条目只要 `shelf:read` 就能读，文档正文还要 `materials:read`。预览从不把文件的原始字节当文字显示。Shelf 保留中/英语言选择、逐行低置信度“待确认”和 32 MiB 入库，默认公共提取限制仍为 25 MiB。多选逐项处理，缺页/截断等不完整信息保留在输出，也记在结果上（见下条）。旧 `molis-work-ocr` 与 `MOLIS_WORK_OCR_BIN` 接线已移除，组件随 Local Host 安装并构建。
 

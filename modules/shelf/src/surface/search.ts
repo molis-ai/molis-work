@@ -55,7 +55,11 @@ export function assertSensitiveReadable(item: ShelfItemRecord | undefined, calle
 export function shelfTextMaterial(file: { item: ShelfItemRecord; bytes: Buffer }) {
   const { item, bytes } = file;
   if (item.hidden || item.status !== "done" || !item.relative_path) throw shelfErrors.invalid("Material removed or has no readable content", { key: "shelf.error.material-unreadable" });
-  if (!itemWords(item)) throw shelfErrors.not_text("Project material needs an extracted text copy", { key: "shelf.error.extract-first" });
+  if (!itemWords(item)) {
+    // An archive or a film has no text the Shelf could extract: it is not told to.
+    const format = materialFormatOf(readerName(item));
+    throw shelfErrors.not_text("Project material needs an extracted text copy", { key: format?.extractor || format?.office ? "shelf.error.extract-first" : "shelf.error.convert-to-text" });
+  }
   let text: string;
   try { text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes); }
   catch { throw shelfErrors.not_text("Material is not UTF-8 text", { key: "shelf.error.convert-to-text" }); }

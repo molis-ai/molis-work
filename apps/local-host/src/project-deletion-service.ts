@@ -8,6 +8,7 @@ import { isPluginUuid, PLUGIN_LIBRARIES_DIRECTORY } from "@molis-ai/molis-work-c
 import { partitionRoot, type ProjectRecycleInput } from "@molis-ai/molis-work-module-projects";
 import type { SyncRegistration } from "@molis-ai/molis-work-module-sync-replication";
 import { hasMemoryLedger, memoryErrors, openMemoryLedger, purgeProjectMemories } from "@molis-ai/molis-work-service-memory";
+import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { sessionsProjectData } from "@molis-ai/molis-work-service-sessions";
 import {
   forgetHomeProject, hasStorageBusinessFiles, homeSqlitePath, isPathInsideRoot, pluginLibraryFile,
@@ -33,6 +34,7 @@ import {
 } from "./project-deleted-hooks.js";
 import type { HostHomeParts, HostProjects } from "./project-host-ports.js";
 import { readCatalogAccess } from "./team-spaces.js";
+import type { TerminalPanels } from "./terminal-launch.js";
 import { declarationText } from "./ui-text-provider.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 
@@ -361,9 +363,7 @@ export class ProjectDeletionService {
         access.require(ability, options);
         if (!this.ports.isProjectBusy) throw catalogErrors.project_storage_invalid("Project activity check is unavailable", { key: "workbench.sync-error.catalog-unavailable" });
         if (this.ports.isProjectBusy(observed.database_path)) throw catalogErrors.project_task_live("Project has running or queued tasks", { key: "workbench.project.error.live-tasks" }, { sync_waiting: true });
-        if (input.recycled && catalog.terminalPanels.listIds(input.project_id).some(panelId => this.ports.isPanelAlive(panelId))) {
-          throw catalogErrors.project_terminal_live("Live terminals block project deletion", { key: "workbench.project-deletion-service.close-running-terminals-project-before-deleting" });
-        }
+        if (input.recycled) this.refuseLiveTerminals(catalog.terminalPanels, input.project_id);
       };
       assertReady();
       return withPassiveProjectChange(homeDirectory, input.project_id, async () => {
@@ -378,6 +378,13 @@ export class ProjectDeletionService {
         });
       });
     });
+  }
+
+  /** A terminal that still runs is ended by the person, not by the deletion: the refusal says which ones. */
+  private refuseLiveTerminals(terminals: Pick<TerminalPanels, "listIds" | "get">, projectId: string): void {
+    const live = terminals.listIds(projectId).filter(panelId => this.ports.isPanelAlive(panelId));
+    if (live.length) throw catalogErrors.project_terminal_live("Live terminals block project deletion", {
+      key: "workbench.project-deletion-service.close-running-terminals-project-before-deleting", args: { terminals: listArg(live.map(panelId => terminals.get(panelId)!.title)) } });
   }
 
   async deleteProject(homeDirectory: string | undefined, input: DeleteProjectInput, beforeEffect?: () => void): Promise<ProjectDeletionResult> {
@@ -399,9 +406,7 @@ export class ProjectDeletionService {
       if (!project) return catalog.deleteProject(input);
       const assertReady = () => {
         beforeEffect?.();
-        if (catalog.terminalPanels.listIds(project.project_id).some(panelId => this.ports.isPanelAlive(panelId))) {
-          throw catalogErrors.project_terminal_live("Live terminals block project deletion", { key: "workbench.project-deletion-service.close-running-terminals-project-before-deleting" });
-        }
+        this.refuseLiveTerminals(catalog.terminalPanels, project.project_id);
         // Deleting the files of the default location waits for every running or queued task: one still writing there would leave
         // files behind. Without a way to ask, nothing is deleted (absence is never taken for idle).
         if (deleteOutput) {
@@ -460,9 +465,7 @@ export class ProjectDeletionService {
         guards.authorize();
         if (!this.ports.isProjectBusy) throw catalogErrors.project_storage_invalid("Project activity check is unavailable", { key: "workbench.sync-error.catalog-unavailable" });
         if (this.ports.isProjectBusy(observed.database_path)) throw catalogErrors.project_task_live("Project has running or queued tasks", { key: "workbench.project.error.live-tasks" }, { sync_waiting: true });
-        if (catalog.terminalPanels.listIds(projectId).some(panelId => this.ports.isPanelAlive(panelId))) {
-          throw catalogErrors.project_terminal_live("Live terminals block project deletion", { key: "workbench.project-deletion-service.close-running-terminals-project-before-deleting" });
-        }
+        this.refuseLiveTerminals(catalog.terminalPanels, projectId);
         guards.assertChildrenSettled(projectId);
       };
       await guards.refreshChildren?.();

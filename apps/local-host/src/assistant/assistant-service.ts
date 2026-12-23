@@ -585,6 +585,7 @@ async function executeAssistantSend(deps: SendDeps, input: AssistantSendInput, c
     materials = await readComposerMaterials(materials, { project_ref: partition }, ports);
     if (caller.thread_context) materials = [...materials, caller.thread_context];
     if (caller.session_handoff) materials = [...materials, ...caller.session_handoff];
+    if (caller.terminal_reading) materials = [...materials, caller.terminal_reading.material];
     await caller.beforeStart?.();
     assertSendCurrent(stillCurrent);
     const assertOrigin = () => {
@@ -644,11 +645,17 @@ async function executeAssistantSend(deps: SendDeps, input: AssistantSendInput, c
     const beforeStart = async () => { await caller.beforeStart?.(); if (input.subtask && !accepted) await service.workSubtasks.assert(input.subtask.binding, input.subtask.operation); };
     const assertBeforeStart = () => { assertInput!(); if (input.subtask) assertSubtaskWork(store, actorId, input.subtask.binding); };
     const result = await service.dispatcher.dispatch(work, text, methods.chosen, context, input.work_id ? undefined : input.mode, author, stillCurrent, beforeStart, assertBeforeStart, { id: input.request_id, folder, submission_id: input.submission_id, ...(writtenBy === "host" && caller.schedule_label ? { schedule_label: caller.schedule_label } : {}), ...(input.reask !== undefined ? { reask: true as const } : {}), subtask: input.subtask, handed: () => { handed = true; },
-      delivered: (run_id, outcome) => { delivered = { run_id, outcome }; }, steer_run_id: input.steer_run_id, delivery: input.delivery, byHost: Boolean(author) || !original_input, about: input.about, original_input, reply_locale: caller.reply_locale, draftCurrent, connector_categories: methods.categories, bindings: methods.bindings, roles: methods.roles, ...(input.auto_skills === false ? { auto_skills: false as const } : {}) }, { assertCurrent: methods.handoff.assertCurrent, accepted: runId => { accepted = true; methods.handoff.accepted(runId); } });
+      delivered: (run_id, outcome) => {
+        delivered = { run_id, outcome };
+        // A round already running keeps what it started with; what its next message brings of the terminal is kept with it here.
+        const reading = caller.terminal_reading;
+        if (reading) { reading.taken(); store.joinRound(draftWorkId, run_id, { ...reading.material, terminal: { ...reading.material.terminal!, input: `send.${input.request_id}` } }); }
+      }, steer_run_id: input.steer_run_id, delivery: input.delivery, byHost: Boolean(author) || !original_input, about: input.about, original_input, reply_locale: caller.reply_locale, draftCurrent, connector_categories: methods.categories, bindings: methods.bindings, roles: methods.roles, ...(input.auto_skills === false ? { auto_skills: false as const } : {}) }, { assertCurrent: methods.handoff.assertCurrent, accepted: runId => { accepted = true; methods.handoff.accepted(runId); } });
     delivered = undefined;
     if (input.submission_id !== undefined) result.submission_id = input.submission_id;
     try {
       inputHold?.accept();
+      if (result.outcome === "started") caller.terminal_reading?.taken();
       assertInput();
       linkSentMaterials(store.relations, work, methods.chosen);
       if (inputHold) result.work = await service.reads.summary(store.get(actorId, work.work_id));

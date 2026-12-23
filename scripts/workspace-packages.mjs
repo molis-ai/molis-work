@@ -205,6 +205,7 @@ export const WORKSPACE_PACKAGES = [
       typescript: "^5.8.0",
       esbuild: "^0.28.2",
       ws: "^8.23.1",
+      "@xterm/xterm": "^6.0.0",
       "@adeptify/search-evidence-layer": "file:../../vendor/search-evidence-layer/adeptify-search-evidence-layer-0.4.1.tgz"
     }
   }),

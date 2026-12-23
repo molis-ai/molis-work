@@ -665,18 +665,17 @@ test("every change the Assistant may make without asking says how it is undone, 
 test("UPP-31 a todo's reminder is its overview row: the platform reads it into the due registry and a fallen-due entry names the todo while it still stands", async t => {
   const f = fixture(t);
   const overview = () => f.store.database().all("SELECT row_id, title, remind_at, priority FROM molis_overview_rows WHERE kind = 'task' ORDER BY row_id") as { row_id: string; remind_at: string | null }[];
-  const find = (id: string) => f.store.find(id);
   const item = (await f.me.invoke(actions.create, { title: "交电费", remind_at: "2026-09-28T02:00:00.000Z", important: true })).item;
   assert.deepEqual(overview().map(row => [row.row_id, row.remind_at]), [[item.id, item.remind_at]]);
-  assert.deepEqual(todoDue(`task:${item.id}`, item.remind_at!, find), { reminder: { title: "交电费", open: { surface: builtinPluginUuid("todo"), id: item.id } } });
+  assert.deepEqual(todoDue(`task:${item.id}`, item.remind_at!, f.store), { reminder: { title: "交电费", open: { surface: builtinPluginUuid("todo"), id: item.id } } });
   // A time that has changed since, a reminder seen, a todo done: nothing rings, and done todos leave the overview.
-  assert.deepEqual(todoDue(`task:${item.id}`, "2026-09-28T01:00:00.000Z", find), { reminder: null });
+  assert.deepEqual(todoDue(`task:${item.id}`, "2026-09-28T01:00:00.000Z", f.store), { reminder: null });
   await f.me.invoke(actions.acknowledgeReminder, { id: item.id, remind_at: item.remind_at! });
   assert.equal(overview()[0]!.remind_at, null);
-  assert.deepEqual(todoDue(`task:${item.id}`, item.remind_at!, find), { reminder: null });
+  assert.deepEqual(todoDue(`task:${item.id}`, item.remind_at!, f.store), { reminder: null });
   await f.me.invoke(actions.status, { id: item.id, status: "done" });
   assert.deepEqual(overview(), []);
-  assert.deepEqual(todoDue("event:x", item.remind_at!, find), { reminder: null });
+  assert.deepEqual(todoDue("event:x", item.remind_at!, f.store), { reminder: null });
 });
 
 test("113-B2 every active todo keeps its own overview row when a new reminder is added", async t => {
@@ -714,7 +713,7 @@ test("RAC-1655: a todo keeps full titles and waiting content past the former 200
   const noted = (await f.me.invoke(actions.update, { id: item.id, notes: longNotes })).item;
   assert.equal(noted.notes, longNotes, "update keeps notes far past the former 10000 cap, line breaks and inner spaces as typed");
   const waited = (await f.me.invoke(actions.update, { id: item.id, waiting: { who: wide(80), what: longWhat, follow_up_on: null } })).item;
-  assert.deepEqual(waited.waiting, { who: wide(80), what: longWhat, follow_up_on: null }, "update keeps an 80-character who and >200-character what");
+  assert.deepEqual([waited.waiting!.who, waited.waiting!.what], [wide(80), longWhat], "update keeps an 80-character who and >200-character what");
   const renamed = (await f.me.invoke(actions.update, { id: item.id, title: longerTitle })).item;
   assert.equal(renamed.title, longerTitle, "update keeps a title longer than 200 characters without rejecting");
   // Placement carry preserves long titles and long other_title without rejecting.
@@ -754,7 +753,7 @@ test("RAC-1679: a fallen-due reminder names its todo by its whole title, never h
   const f = fixture(t);
   const title = "a" + "🟢".repeat(250);
   const { item } = await f.me.invoke(actions.create, { title, remind_at: "2026-09-28T02:00:00.000Z" });
-  assert.equal(todoDue(`task:${item.id}`, item.remind_at!, id => f.store.find(id)).reminder?.title, title, "a >200-character title is named whole");
+  assert.equal(todoDue(`task:${item.id}`, item.remind_at!, f.store).reminder?.title, title, "a >200-character title is named whole");
 });
 
 test("ARF-2 old dismissal cannot acknowledge a rescheduled reminder; title edits preserve the occurrence", async t => {

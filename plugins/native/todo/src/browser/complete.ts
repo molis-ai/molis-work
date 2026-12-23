@@ -1,5 +1,5 @@
 import { isAbort, isCraftStill, motionDuration, reflow, waitForMotion } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { iconSvg, undoOf, type ItemPayload, type TodoPage } from "./page.js";
+import { completedNote, iconSvg, undoOf, type ItemPayload, type TodoPage } from "./page.js";
 
 const uiText = globalThis.t;
 
@@ -35,7 +35,7 @@ export function installComplete(page: TodoPage): void {
     const active = document.activeElement;
     const hadFocus = active instanceof HTMLElement && row.contains(active);
     const onDone = hadFocus && active.matches("[data-todo-done]");
-    const group = row.closest<HTMLElement>(".todo-group");
+    const group = row.closest<HTMLElement>(".todo-group:not([data-todo-closed])");
     const lastInGroup = Boolean(group && group.querySelectorAll("[data-todo-row]").length === 1);
     const box = lastInGroup || !group ? el.rowsEl : group;
     const change = () => {
@@ -52,9 +52,11 @@ export function installComplete(page: TodoPage): void {
     };
     reflow(box, change);
     // The counts say what the list now shows, before the list is read again.
-    state.items = state.items.filter(item => item.id !== id);
-    if (state.counts[state.view]) state.counts[state.view] = state.counts[state.view]! - 1;
-    if (state.listTotal) state.listTotal -= 1;
+    if (state.items.some(item => item.id === id)) {
+      state.items = state.items.filter(item => item.id !== id);
+      if (state.counts[state.view]) state.counts[state.view] = state.counts[state.view]! - 1;
+      if (state.listTotal) state.listTotal -= 1;
+    }
     page.paintListChrome();
     if (state.picked.has(id)) page.paintPicks();
     await waitForMotion(box);
@@ -62,7 +64,7 @@ export function installComplete(page: TodoPage): void {
   };
 
   page.completeRow = async (id) => {
-    const item = state.items.find(entry => entry.id === id);
+    const item = page.rowOf(id);
     const row = el.rowsEl.querySelector<HTMLElement>(`[data-todo-row="${CSS.escape(id)}"]`);
     const done = row?.querySelector<HTMLButtonElement>("[data-todo-done]");
     if (!page.host.scope.alive || !item || !row || !done || inFlight.has(id)) return;
@@ -87,7 +89,7 @@ export function installComplete(page: TodoPage): void {
       if (!page.host.scope.alive) return;
       if (finishing && !isCraftStill()) window.molisCraft?.celebrate(done);
       // A done todo leaves every view but 已完成 and a search; one opened again leaves 已完成.
-      const leaves = !state.query && (finishing ? state.view !== "closed" : state.view === "closed");
+      const leaves = !state.query && (finishing ? state.view !== "closed" : state.view === "closed" || row.closest("[data-todo-closed]") !== null);
       if (leaves) await stepOut(id, row);
       if (!page.host.scope.alive) return;
       await page.load();
@@ -95,7 +97,7 @@ export function installComplete(page: TodoPage): void {
       if (state.selected?.id === id) await page.openDetail(id, true);
       if (!page.host.scope.alive) return;
       const title = payload.item.title;
-      page.showNote(uiText.text(finishing ? "todo.note.completed" : "todo.note.reopened", { title }), { undo: undoOf(payload) });
+      page.showNote(finishing ? completedNote(payload) : uiText.text("todo.note.reopened", { title }), { undo: undoOf(payload) });
     } finally {
       inFlight.delete(id);
       done.removeAttribute("aria-busy");

@@ -1,9 +1,9 @@
 import type { ActionResultPresentation, BackgroundJobStep, DeclaredUndo, EntityRef, ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { WORKFLOWS_PLUGIN_ID, workflowsErrors } from "./errors.js";
-import { OPEN_RUN_STATES, type RunState, type WorkflowStep } from "./shape.js";
+import { OPEN_RUN_STATES, type EachStep, type RunState, type WorkflowStep } from "./shape.js";
 import type { StepResults } from "./steps.js";
-import { definitionAt, flatSteps } from "./tree.js";
+import { definitionAt, flatSteps, laneSteps } from "./tree.js";
 
 /** One run of a workflow: where each step stands and what it handed on. Pure rules; the store saves what these return. */
 
@@ -31,6 +31,16 @@ export interface RunStep {
   readonly conversation?: string;
   /** Saved before an action that changes or sends something is called, removed once it answered: left behind, its outcome is not known. */
   readonly attempted_at?: string;
+  /** It changed or sent something, or may have: what stands here is not begun again from nothing. */
+  readonly changed?: true;
+  /** What tells the things in the list it read apart, as its action declared it then (`result_items`). */
+  readonly items_by?: { readonly list: string; readonly id: string; readonly title?: string };
+  /** For an `EachStep`: how many things it was given, and how many of them there were to do. */
+  readonly found?: { readonly total: number; readonly todo: number };
+  /** For an `EachStep`: things that were there before it ever ran on them. The person says whether they are done too. */
+  readonly asks?: number;
+  /** What they said to that: do them, or count them as done. */
+  readonly answer?: "all" | "none";
   /** Why it stands still, as words read in the page's language. */
   readonly problem?: OwnedTextRef;
   /** The model's answer was cut short or did not keep the asked shape; its words are kept whole. */
@@ -41,14 +51,30 @@ export interface RunStep {
   readonly undone_at?: string;
 }
 
+/**
+ * One thing an `EachStep` is done for: a small run of that step's own steps. `skipped`: the person left it out. `stopped`: the run was stopped before
+ * anything was changed for it, so it is done from the start next time.
+ */
+export interface RunItem {
+  readonly id: string;
+  readonly title: string;
+  readonly value: unknown;
+  readonly state: "queued" | "skipped" | RunState;
+  readonly steps: readonly RunStep[];
+  /** Changes with every save, like that of a run. */
+  readonly updated_at: string;
+}
+
 export interface WorkflowRun {
+  /** Set while this is the small run of one thing (`RunItem`): the run it belongs to and the step it is done for. */
+  readonly outer?: { readonly run: WorkflowRun; readonly step: EachStep; readonly item: RunItem };
   readonly run_id: string;
   readonly workflow_id: string;
   readonly title: string;
   readonly state: RunState;
   /** The steps as they were when it started; later edits to the workflow do not rewrite it. */
   readonly definition: readonly WorkflowStep[];
-  /** One for every step of the definition, those inside paths too, in the order of `flatSteps`. */
+  /** One for every step it goes through, those inside paths too, in the order of `laneSteps`. */
   readonly steps: readonly RunStep[];
   readonly created_at: string;
   /** Changes with every save; a write computed from an older one is refused. */
@@ -67,11 +93,35 @@ export interface Workflow {
 const PASSED: readonly RunStep["state"][] = ["done", "skipped"];
 /** The step the run stands at: the first that is not behind it. */
 export const currentStep = (run: Pick<WorkflowRun, "steps">): number => run.steps.findIndex(step => !PASSED.includes(step.state));
-export const resultsOf = (run: Pick<WorkflowRun, "steps">): StepResults => id => run.steps.find(step => step.step_id === id)?.output;
+export const resultsOf = (run: Pick<WorkflowRun, "steps" | "outer">): StepResults => id => run.steps.find(step => step.step_id === id)?.output
+  ?? (run.outer && (id === run.outer.step.step_id ? { item: run.outer.item.value } : resultsOf(run.outer.run)(id)));
+/** All the steps of the workflow, for a run or for one thing in it. */
+export const wholeOf = (run: WorkflowRun): readonly WorkflowStep[] => (run.outer?.run ?? run).definition;
 
 export function newRun(workflow: Pick<Workflow, "workflow_id" | "title" | "steps">, run_id: string, at: string): WorkflowRun {
   return { run_id, workflow_id: workflow.workflow_id, title: workflow.title, state: "running", definition: workflow.steps,
-    steps: flatSteps(workflow.steps).map(step => ({ step_id: step.step_id, state: "queued" })), created_at: at, updated_at: at };
+    steps: queued(workflow.steps), created_at: at, updated_at: at };
+}
+const queued = (steps: readonly WorkflowStep[]): RunStep[] => laneSteps(steps).map(step => ({ step_id: step.step_id, state: "queued" }));
+
+export const newItem = (step: EachStep, item: Pick<RunItem, "id" | "title" | "value">, at: string): RunItem => ({ ...item, state: "queued", steps: queued(step.steps), updated_at: at });
+/** One thing as a run: every rule for a run holds for it. */
+export const runOf = (run: WorkflowRun, step: EachStep, item: RunItem): WorkflowRun =>
+  ({ ...run, definition: step.steps, steps: item.steps, state: item.state === "queued" ? "running" : item.state === "skipped" ? "stopped" : item.state, updated_at: item.updated_at, outer: { run, step, item } });
+/** Nothing more is to come of it: done, ended by a judge step, or left out by the person. */
+export const isSettled = (item: Pick<RunItem, "state">): boolean => item.state === "done" || item.state === "ended" || item.state === "skipped";
+/** It is not done again by a later run: it came to its end, or something was already changed for it. */
+export const countsAsDone = (item: Pick<RunItem, "state" | "steps">): boolean => isSettled(item) || item.steps.some(step => step.changed);
+export const beganAgain = (step: EachStep, item: RunItem): RunItem => ({ ...item, state: "queued", steps: queued(step.steps) });
+
+/** One thing when its run is stopped: what is on its way is to be checked, what was half done says so, and what changed nothing begins again next time. */
+export function stoppedItem(run: WorkflowRun): RunItem {
+  const { step, item } = run.outer!;
+  if (item.state !== "queued" && !OPEN_RUN_STATES.includes(run.state)) return item;
+  const index = currentStep(run), at = run.steps[index];
+  if (at?.attempted_at) return { ...item, state: "checking", steps: withStep(run, index, { state: "checking" }).steps };
+  if (!run.steps.some(one => one.changed)) return { ...beganAgain(step, item), state: "stopped" };
+  return { ...item, state: "held", steps: withStep(run, index, { state: "held", problem: { owner: WORKFLOWS_PLUGIN_ID, key: "workflows.each.half" } }).steps };
 }
 
 /** The concurrency token a write leaves: `at`, or one millisecond past the token it was computed from when the clock did not move on. */
@@ -100,6 +150,10 @@ export function endedAt(run: WorkflowRun, index: number, verdict: Verdict, at: s
   return { ...run, state: "ended", steps: run.steps.map((step, i) => i === index ? { ...step, state: "done", ended_at: at, verdict, output: verdict }
     : i > index ? { ...step, state: "skipped" } : step) };
 }
+
+/** There was nothing to do: what comes after a step done for each thing is not done either. */
+export const nothingToDo = (run: WorkflowRun, index: number, found: NonNullable<RunStep["found"]>, at: string): WorkflowRun => ({ ...run, state: "ended", steps: run.steps.map((step, i) => i === index
+  ? { step_id: step.step_id, state: "done", ...(step.started_at ? { started_at: step.started_at } : {}), ended_at: at, found, output: { done: 0, skipped: 0 } } : i > index ? { ...step, state: "skipped" } : step) });
 
 /** A judge step chose one of its paths: the steps of the others are not done, and the run goes on with those of this one. */
 export function onPath(run: WorkflowRun, index: number, verdict: Verdict, at: string): WorkflowRun {

@@ -11,7 +11,7 @@ const response = objectSchema({ files: arraySchema(file), nextPageToken: str, in
 const search = serviceAction("google-drive.file.search", {
   title: "Search Google Drive files", description: "Search Google Drive file names and contents, excluding folders and trash.",
   title_text: { key: "google-drive.file.search" }, description_text: { key: "google-drive.file.search.description" },
-  account: read, effect: "read", finds: true,
+  account: read, effect: "read", finds: true, result_items: { list: "items", id: "id", title: "name" },
   input: objectSchema({ query: str, cursor }, ["query"]),
   output: objectSchema({ items: arraySchema(file), next_cursor: cursor, incomplete: { type: "boolean" } }),
 }, async ({ query }, { request, cursor }) => {

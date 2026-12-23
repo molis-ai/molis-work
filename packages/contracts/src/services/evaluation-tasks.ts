@@ -198,7 +198,7 @@ export interface EvaluationRoundGetInput {
 }
 
 /** What keeps two rounds' numbers from being set side by side without saying so. */
-export const EVALUATION_ROUND_DIFFERENCES = ["model", "times", "judge", "questions"] as const;
+export const EVALUATION_ROUND_DIFFERENCES = ["model", "times", "judge", "rules", "questions"] as const;
 export type EvaluationRoundDifference = (typeof EVALUATION_ROUND_DIFFERENCES)[number];
 
 export interface EvaluationRoundComparison {

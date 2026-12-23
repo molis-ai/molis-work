@@ -681,7 +681,7 @@ test("a folder answer returns before completion and another question leaves the 
   const sent = await service.send({ work_id: id, text: "Keep the time", request_id: "keep-time" }, caller);
   assert.equal(sent.run_id, accepted.rounds[0]!.run_id);
   gate.resolve(reply({ name: "ask-user", input: { why: "Which day?" } }));
-  await until(() => store.openNotices("web-user").find(item => "key" in item.text && item.text.key === "workbench.assistant-notice.folder-unused"), "folder notice");
+  await until(() => store.notices.open().find(item => "key" in item.text && item.text.key === "workbench.assistant-notice.folder-unused"), "folder notice");
   const view = await service.read(id);
   assert.equal(view.work.state, "waiting-input");
   assert.equal(view.rounds.length, 1);

@@ -10,7 +10,7 @@ const event = objectSchema({ created: { type: "number" }, type: str, text: { typ
 const list = serviceAction("vercel.deployment.list", {
   title: "Vercel · List deployments", description: "List a Vercel project's deployments by project ID.",
   title_text: { key: "vercel.deployment.list" }, description_text: { key: "vercel.deployment.list.help" },
-  account, effect: "read", input: objectSchema({ projectId: str, teamId: str, cursor }, ["projectId"]),
+  account, effect: "read", result_items: { list: "items", id: "uid", title: "url" }, input: objectSchema({ projectId: str, teamId: str, cursor }, ["projectId"]),
   output: objectSchema({ items: arraySchema(deployment), next_cursor: cursor }),
 }, async ({ projectId, teamId }, { request, cursor }) => {
   const params = new URLSearchParams({ projectId });

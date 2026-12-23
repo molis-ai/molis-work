@@ -54,7 +54,7 @@ export interface AssistantAnswerExecution {
  * `link`.
  */
 export class AssistantOutcomes {
-  constructor(private readonly store: Pick<AssistantStore, "addCard" | "get" | "permissionTransitions" | "raiseNotice" | "relations" | "rounds" | "saveUndo" | "rememberObjectTitle" | "undos" | "workChanged">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly titles: Map<string, CapabilityTitles>, private readonly link: AssistantOutcomesLinks) {}
+  constructor(private readonly store: Pick<AssistantStore, "addCard" | "get" | "permissionTransitions" | "notices" | "relations" | "rounds" | "saveUndo" | "rememberObjectTitle" | "undos" | "workChanged">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly titles: Map<string, CapabilityTitles>, private readonly link: AssistantOutcomesLinks) {}
 
   async answer(workId: string, input: { run_id: string; pending_id: string; pending_revision?: number; text?: string; workspace_id?: string;
     answers?: ReadonlyArray<import("@molis-ai/molis-work-contracts/services/agent-interaction").AgentQuestionAnswer> }, caller: AssistantCaller | AssistantRoundControl = {}, execution?: AssistantAnswerExecution, fromParent?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentParentAnswer): Promise<AssistantWorkView> {
@@ -158,7 +158,7 @@ export class AssistantOutcomes {
         } finally { held.release(); }
       };
       void continueWithFolder().catch(() => false).then(used => {
-        if (!used && !signal.aborted) this.store.raiseNotice(this.actorId, { kind: "result", work_id: workId, work_title: work.title,
+        if (!used && !signal.aborted) this.store.notices.raise("stuck", workPartition(work), { kind: "result", work_id: workId, work_title: work.title,
           text: assistantWords("workbench.assistant-notice.folder-unused", { name: folder.folder.name }) }, `${run.ref.run_id}:folder:${question.pending_id}`);
       });
       if (question.parked) this.store.workChanged(workId);
@@ -250,7 +250,7 @@ export class AssistantOutcomes {
     const kind = text(object?.kind), id = text(object?.id), from = text(source?.title) ?? text(source?.surface);
     if (!kind || !id || !from) throw assistantErrors.invalid("Missing result subject or origin", { key: "common.error.invalid" });
     this.store.relations.link(identity(work), "result", { kind, id, revision: revisionOf(typeof object?.version === "number" || typeof object?.version === "string" ? object.version : undefined) }, `${from} 交回`);
-    this.store.raiseNotice(this.actorId, { kind: "result", work_id: work.work_id, work_title: work.title,
+    this.store.notices.raise("done", workPartition(work), { kind: "result", work_id: work.work_id, work_title: work.title,
       text: assistantWords("workbench.assistant-notice.result", { from, title: work.title }) }, `${work.work_id}:result:${kind}:${id}:${String(object?.version ?? "")}`);
     return this.link.read(workId);
   }

@@ -21,7 +21,7 @@ const comments = objectSchema({ comments: arraySchema(comment) });
 const list = serviceAction("figma.comment.list", {
   title: "Read Figma comments", description: "Read the comments on a Figma file.",
   title_text: { key: "figma.comment.list" }, description_text: { key: "figma.comment.list.description" },
-  account: { ...account, scopes: ["file_comments:read"] }, effect: "read",
+  account: { ...account, scopes: ["file_comments:read"] }, effect: "read", result_items: { list: "comments", id: "id" },
   input: objectSchema({ file_key: segment }), output: comments,
 }, async ({ file_key }, { request }) => {
   const { data } = await request(`/v1/files/${encodeURIComponent(file_key)}/comments`, { response: comments });

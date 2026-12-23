@@ -1,12 +1,16 @@
+import { createHash } from "node:crypto";
+import { uuidFromDigest } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { sameCarriedRecord, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { liveMarks, mergeLine, mergeLines } from "@molis-ai/molis-work-plugin-sdk";
-import { addDays, cursorKey, finishPage, pageSize, todoErrors, type TodoBatchChange, type TodoCreateInput, type TodoFields, type TodoLinkChange, type TodoLinkInput, type TodoRevertInput } from "./action-schema.js";
-import { TODO_SUBJECT_KIND, type TodoChange, type TodoItem, type TodoLink, type TodoSourceInput, type TodoStatus, type TodoView } from "./contract.js";
-import { carriedTodo, todoRecord } from "./replication.js";
+import { canonicalJsonText, clockInstant, liveMarks, mergeLine, mergeLines } from "@molis-ai/molis-work-plugin-sdk";
+import { addDays, cursorKey, finishPage, isTodoDate, localDate, pageSize, todoErrors, type TodoBatchChange, type TodoCreateInput, type TodoFields, type TodoLinkChange, type TodoLinkInput, type TodoRevertInput } from "./action-schema.js";
+import { TODO_SUBJECT_KIND, type TodoChange, type TodoItem, type TodoLink, type TodoRepeat, type TodoSourceInput, type TodoStatus, type TodoView, type TodoWaitingPerson } from "./contract.js";
+import { nextRepeat, repeatWithReminder, startRepeat } from "./repeat.js";
+import { carriedTodo, todoRecord, validRepeat } from "./replication.js";
 import { TODO_BATCH_SUBJECT_KIND, showsText } from "./shared.js";
 import { EDITABLE, TODO_DATABASE, changeFromRow, fromRow, itemWritten, normalizeFields, normalizeOpen, normalizeSources, removeTodoOverview, restore, text, toRow, todoRequestKey, typedRows, writeTodoOverview, type ChangeRow, type ItemRow, type RecordChange, type TodoAccess, type TodoRead, type TodoSql } from "./store-support.js";
-import { sortKey, viewCounts, viewPage, type ListView, type ViewItem } from "./views.js";
+import { compareKeys, sortKey, viewCounts, viewPage, waitingKeys, type ListView, type ViewItem } from "./views.js";
+import { mailContact, waitingFrom } from "./waiting.js";
 
 export { TODO_DATABASE, todoRequestKey };
 export type { TodoAccess, TodoSql, TodoSqlValue } from "./store-support.js";
@@ -21,7 +25,15 @@ export interface TodoStores {
 type ViewRow = Pick<ItemRow, keyof Omit<ViewItem, "waiting"> | "waiting_json">;
 type SearchRow = ViewRow & Pick<ItemRow, "title" | "notes" | "sources_json">;
 
-/** The active picker and unfiltered "all" view share the six-part view cursor. Only the requested rows leave SQLite. */
+const viewItem = (row: ViewRow): ViewItem => ({ id: row.id, status: row.status as TodoItem["status"], important: row.important === 1,
+  waiting: row.waiting_json ? JSON.parse(row.waiting_json) : null, due_date: row.due_date, planned_date: row.planned_date,
+  archived_at: row.archived_at, completed_at: row.completed_at, updated_at: row.updated_at, created_at: row.created_at });
+const VIEW_COLUMNS = "id, status, archived_at, important, due_date, planned_date, waiting_json, completed_at, updated_at, created_at";
+
+/**
+ * The unfiltered "all" view: first what the person does, read from SQLite only as far as the page goes, then what they wait on. The people
+ * are told apart over every wait, so those are read whole once the page reaches them.
+ */
 function readActivePage(db: TodoSql, day: string, request: PageRequest) {
   const cursor = cursorKey(request, 6), size = pageSize(request);
   const active = "status IN ('open','doing','waiting') AND archived_at IS NULL";
@@ -34,12 +46,23 @@ function readActivePage(db: TodoSql, day: string, request: PageRequest) {
     count(*) FILTER (WHERE ${active}) AS "all",
     count(*) FILTER (WHERE status IN ('done','cancelled') AND archived_at IS NULL) AS closed FROM todo_items`,
   [day, day, day, day, addDays(day, 7)]) as Record<TodoView, number>;
-  const order = `CASE WHEN important=1 THEN '0' ELSE '1' END, coalesce(due_date,'9999-99-99'),
-    coalesce(planned_date,'9999-99-99'), coalesce(${follow},'9999-99-99'), created_at, id`;
-  const rows = typedRows<ItemRow>(db.all(`SELECT * FROM todo_items WHERE ${active}
-    ${cursor ? `AND (${order}) > (?,?,?,?,?,?)` : ""} ORDER BY ${order} LIMIT ?`, [...(cursor ?? []), size + 1])).map(fromRow);
-  return { ...finishPage(rows, size, row => sortKey("all", row), row => row), total: counts.all, counts };
+  const order = `CASE WHEN important=1 THEN '0' ELSE '1' END, coalesce(due_date,'9999-99-99'), coalesce(planned_date,'9999-99-99'), created_at, id`;
+  const own = cursor?.[0] === "1" ? [] : typedRows<ItemRow>(db.all(`SELECT * FROM todo_items WHERE status IN ('open','doing') AND archived_at IS NULL
+    ${cursor ? `AND (${order}) > (?,?,?,?,?)` : ""} ORDER BY ${order} LIMIT ?`, [...(cursor?.slice(1) ?? []), size + 1])).map(fromRow);
+  const entries: { key: string[]; item: TodoItem; person: TodoWaitingPerson | null }[] = own.map(item => ({ key: sortKey("all", item), item, person: null }));
+  if (own.length <= size && counts.waiting) {
+    const waits = (db.all(`SELECT ${VIEW_COLUMNS} FROM todo_items WHERE status='waiting' AND archived_at IS NULL`) as unknown as ViewRow[]).map(viewItem);
+    const keyed = waits.map(waitingKeys(waits)).sort((a, b) => compareKeys("all", a.key, b.key)).filter(entry => cursor?.[0] !== "1" || compareKeys("all", entry.key, cursor) > 0);
+    const page = keyed.slice(0, size + 1 - own.length), rows = rowsOf(db, page.map(entry => entry.key.at(-1)!));
+    entries.push(...page.map((entry, index) => ({ ...entry, item: rows[index]! })));
+  }
+  const page = finishPage(entries, size, entry => entry.key, entry => entry);
+  return { ...page, items: page.items.map(entry => entry.item), persons: page.items.map(entry => entry.person), total: counts.all, counts };
 }
+
+/** The items of these ids, in the order asked for. */
+const rowsOf = (db: TodoSql, ids: readonly string[]): TodoItem[] => typedRows<ItemRow>(db.all(`SELECT todo_items.* FROM json_each(?) AS picked
+  JOIN todo_items ON todo_items.id = picked.value ORDER BY picked.key`, [JSON.stringify(ids)])).map(fromRow);
 
 /** The todo store's connection and plumbing: reading, transactions, and the statements every write shares. */
 export abstract class TodoStoreBase {
@@ -61,33 +84,35 @@ export abstract class TodoStoreBase {
     return this.db.all("SELECT id, status FROM todo_items WHERE id IN (SELECT value FROM json_each(?)) ORDER BY id", [JSON.stringify(ids)]) as Pick<TodoItem, "id" | "status">[];
   }
 
-  listPage(_access: TodoAccess, view: ListView, query: string, day: string, request: PageRequest) {
+  listPage(_access: TodoAccess, view: ListView, query: string, day: string, request: PageRequest, person?: string) {
     const words = query.trim().toLocaleLowerCase();
     if (view === "all" && !words) return readActivePage(this.db, day, request);
-    const rows = this.db.all(`SELECT id, status, archived_at, important, due_date, planned_date, waiting_json, completed_at, updated_at, created_at
+    const rows = this.db.all(`SELECT ${VIEW_COLUMNS}
       ${words ? ", title, notes, sources_json" : ""} FROM todo_items`) as readonly (ViewRow | SearchRow)[];
     const candidates: ViewItem[] = [];
     for (const row of rows) {
-      const waiting: TodoItem["waiting"] = row.waiting_json ? JSON.parse(row.waiting_json) : null;
+      const candidate = viewItem(row), { waiting } = candidate;
       if ("sources_json" in row) {
         const sources: TodoItem["sources"] = JSON.parse(row.sources_json);
-        if (![row.title, row.notes, waiting?.who ?? "", waiting?.what ?? "", ...sources.map(source => source.title)]
+        if (![row.title, row.notes, waiting?.who ?? "", waiting?.contact?.address ?? "", waiting?.what ?? "", ...sources.map(source => source.title)]
           .some(value => value.toLocaleLowerCase().includes(words))) continue;
       }
-      candidates.push({ id: row.id, status: row.status as TodoItem["status"], important: row.important === 1, waiting,
-        due_date: row.due_date, planned_date: row.planned_date, archived_at: row.archived_at, completed_at: row.completed_at,
-        updated_at: row.updated_at, created_at: row.created_at });
+      candidates.push(candidate);
     }
-    const ids = viewPage(candidates, view, day, request);
-    const items = typedRows<ItemRow>(this.db.all(`SELECT todo_items.* FROM json_each(?) AS picked
-      JOIN todo_items ON todo_items.id = picked.value ORDER BY picked.key`, [JSON.stringify(ids.items)])).map(fromRow);
-    return { ...ids, items, counts: viewCounts(candidates, day) };
+    const ids = viewPage(candidates, view, day, request, person);
+    return { ...ids, items: rowsOf(this.db, ids.items), counts: viewCounts(candidates, day) };
   }
 
   get(id: string, _access: TodoAccess): TodoItem {
     const row = this.db.get("SELECT * FROM todo_items WHERE id = ?", [id]) as ItemRow | undefined;
     if (!row) throw todoErrors.not_found("To-do not found", { key: "todo.error.not-found" });
     return fromRow(row);
+  }
+
+  /** What the same nudge asked about and still waits for its reminder, `item` included, the oldest first. */
+  nudgedTogether(item: TodoItem): string[] {
+    return this.db.all(`SELECT id FROM todo_items WHERE status = 'waiting' AND archived_at IS NULL AND reminder_acknowledged_at IS NULL
+      AND waiting_json ->> '$.nudged_at' = ? AND remind_at = ? ORDER BY waiting_json ->> '$.since', created_at, id`, [item.waiting?.nudged_at ?? "", item.remind_at ?? ""]).map(row => String(row.id));
   }
 
   find(id: string): TodoItem | null {
@@ -130,15 +155,15 @@ export abstract class TodoStoreBase {
 
   protected insert(item: TodoItem): void {
     this.db.run(`INSERT INTO todo_items (id, title, notes, status, due_date, due_time, planned_date, remind_at, important,
-      waiting_json, sources_json, links_json, edited_fields_json, archived_at, completed_at, created_at, updated_at, revision, reminder_acknowledged_at, other_title, notes_marks_json)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, toRow(item));
+      waiting_json, repeat_json, sources_json, links_json, edited_fields_json, archived_at, completed_at, created_at, updated_at, revision, reminder_acknowledged_at, other_title, notes_marks_json)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, toRow(item));
     writeTodoOverview(this.db, item);
     this.itemChanged(null, item);
   }
 
   protected write(current: TodoItem, next: TodoItem): void {
     const result = this.db.run(`UPDATE todo_items SET id = ?, title = ?, notes = ?, status = ?, due_date = ?, due_time = ?,
-      planned_date = ?, remind_at = ?, important = ?, waiting_json = ?, sources_json = ?, links_json = ?, edited_fields_json = ?, archived_at = ?,
+      planned_date = ?, remind_at = ?, important = ?, waiting_json = ?, repeat_json = ?, sources_json = ?, links_json = ?, edited_fields_json = ?, archived_at = ?,
       completed_at = ?, created_at = ?, updated_at = ?, revision = ?, reminder_acknowledged_at = ?, other_title = ?, notes_marks_json = ? WHERE id = ? AND revision = ?`, [...toRow(next), current.id, current.revision]);
     if (result.changes !== 1) throw todoErrors.conflict("To-do revision changed before update", { key: "todo.error.changed" });
     writeTodoOverview(this.db, next);
@@ -158,8 +183,15 @@ export abstract class TodoStoreBase {
   }
 }
 
+const sameJson = (a: unknown, b: unknown) => canonicalJsonText(a) === canonicalJsonText(b);
+
 interface StoreWriter {
   get(id: string, access: TodoAccess): TodoItem;
+  /** Whether a to-do with this id was ever here. */
+  known(id: string): boolean;
+  /** Whether the wait kept on this to-do is one that ended: its status left waiting after the wait was last written. */
+  waitEnded(id: string): boolean;
+  insert(item: TodoItem): void;
   write(current: TodoItem, next: TodoItem): void;
   record(change: Omit<TodoChange, "reverted_by">): void;
   now(): Date;
@@ -173,10 +205,27 @@ function applyUpdate(w: StoreWriter, id: string, patch: TodoFields, access: Todo
     : { text: current.title, other: current.other_title };
   const notes = typeof patch.notes === "string" && stale ? mergeLines({ base: read.notes, mine: patch.notes, theirs: current.notes }) : null;
   const merged: TodoFields = { ...patch, ...(typeof patch.title === "string" ? { title: title.text } : {}), ...(notes ? { notes: notes.text } : {}) };
-  let next: TodoItem = { ...current, ...normalizeFields(merged, current, access) };
+  const now = w.now(), day = localDate(now);
+  let next: TodoItem = { ...current, ...normalizeFields(merged, current, access, day) };
+  next = { ...next, waiting: waitingFrom(next.status, next.waiting, day) };
+  // The reminder a nudge set stands for its follow-up day, so it moves with that day.
+  const followed = current.waiting?.nudged_at ? current.waiting.follow_up_on : null, follow = next.waiting?.follow_up_on ?? null;
+  if (patch.remind_at === undefined && followed !== null && follow !== followed && current.remind_at === followUpReminder(followed)) next = { ...next, remind_at: follow && followUpReminder(follow) };
+  if (patch.repeat === null) next = { ...next, repeat: null };
+  else if (patch.repeat && !sameJson(patch.repeat, current.repeat?.rule)) next = startRepeat(next, patch.repeat, Boolean(patch.due_date || patch.planned_date), day);
+  else if (next.repeat && next.remind_at !== current.remind_at) next = { ...next, repeat: repeatWithReminder(next.repeat, current.remind_at, next.remind_at, now) };
   if (!showsText(next.title)) throw todoErrors.invalid("A to-do needs a title", { key: "todo.error.title-empty" });
   if (next.due_time && !next.due_date) throw todoErrors.invalid("A due time requires a due date", { key: "todo.error.due-date-required" });
   next = { ...next, other_title: title.other, notes_marks: liveMarks(next.notes, [...current.notes_marks, ...(notes?.marks ?? [])]) };
+  return saveFields(w, current, next, access, batchId, now);
+}
+
+/** A nudge is looked at again at nine on the day chosen for it. */
+const followUpReminder = (day: string): string => clockInstant(day, "09:00", null);
+
+/** Writes the fields that differ as one change; nothing is written when none does. */
+function saveFields(w: StoreWriter, current: TodoItem, wanted: TodoItem, access: TodoAccess, batchId: string | null, now: Date): { item: TodoItem; change_id: string | null } {
+  let next = wanted;
   const before: Record<string, unknown> = {}, after: Record<string, unknown> = {};
   for (const field of [...EDITABLE, "other_title", "notes_marks"] as const) {
     if (JSON.stringify(current[field]) !== JSON.stringify(next[field])) { before[field] = current[field]; after[field] = next[field]; }
@@ -184,27 +233,49 @@ function applyUpdate(w: StoreWriter, id: string, patch: TodoFields, access: Todo
   if (!Object.keys(after).length) return { item: current, change_id: null };
   if ("remind_at" in after) next = { ...next, reminder_acknowledged_at: null };
   const edited = access.actor === "user" ? [...new Set([...current.edited_fields, ...EDITABLE.filter(field => field in after)])] : current.edited_fields;
-  const at = w.now().toISOString();
+  const at = now.toISOString();
   const saved: TodoItem = { ...next, edited_fields: edited, updated_at: at, revision: current.revision + 1 };
   const changeId = crypto.randomUUID();
   w.write(current, saved);
-  w.record({ change_id: changeId, item_id: id, batch_id: batchId, kind: "update", actor: access.actor, at, before, after, revision_after: saved.revision });
+  w.record({ change_id: changeId, item_id: current.id, batch_id: batchId, kind: "update", actor: access.actor, at, before, after, revision_after: saved.revision });
   return { item: saved, change_id: changeId };
 }
 
-function applyStatus(w: StoreWriter, id: string, status: TodoStatus, access: TodoAccess, batchId: string | null): { item: TodoItem; change_id: string | null } {
+/** The todo that follows a completed repeating one: the same work on the rule's next date, not started, with nobody asked yet. */
+function followingTodo(w: StoreWriter, item: TodoItem, now: Date): TodoItem | null {
+  const dates = nextRepeat(item, now, localDate(now)), at = now.toISOString();
+  if (!dates) return null;
+  // Named after what it follows and its date, so completing the same one on two devices apart makes one next to-do, not two.
+  const named = uuidFromDigest(createHash("sha256").update(JSON.stringify(["todo.next", item.id, dates.repeat!.on])).digest("hex"));
+  return { ...item, ...dates, id: w.known(named) ? crypto.randomUUID() : named, status: "open", waiting: null, reminder_acknowledged_at: null,
+    sources: item.sources.map(source => ({ ...source, source_id: crypto.randomUUID() })),
+    links: item.links.filter(link => link.kind === "goal" || link.kind === "material").map(link => ({ ...link, link_id: crypto.randomUUID() })),
+    archived_at: null, completed_at: null, created_at: at, updated_at: at, revision: 1, other_title: null };
+}
+
+function applyStatus(w: StoreWriter, id: string, status: TodoStatus, access: TodoAccess, batchId: string | null): { item: TodoItem; change_id: string | null; next: TodoItem | null } {
   const current = w.get(id, access);
-  if (current.status === status) return { item: current, change_id: null };
-  const at = w.now().toISOString();
+  if (current.status === status) return { item: current, change_id: null, next: null };
+  const now = w.now(), at = now.toISOString();
   const closed = status === "done" || status === "cancelled";
-  const next: TodoItem = { ...current, status, completed_at: status === "done" ? at : null,
-    archived_at: closed ? current.archived_at : null, updated_at: at, revision: current.revision + 1 };
+  const following = status === "done" && current.repeat ? followingTodo(w, current, now) : null;
+  // Waiting again after it had ended is another wait: counted from today, with nobody nudged yet.
+  const again = status === "waiting" && current.waiting !== null && w.waitEnded(id);
+  const waiting = again ? { ...current.waiting!, since: localDate(now), follow_up_on: null, nudged_at: null } : waitingFrom(status, current.waiting, localDate(now));
+  const next: TodoItem = { ...current, status, waiting, repeat: following ? null : current.repeat,
+    completed_at: status === "done" ? at : null, archived_at: closed ? current.archived_at : null, updated_at: at, revision: current.revision + 1 };
   const changeId = crypto.randomUUID();
+  // What the status brought with it is part of the same change, so undoing it takes all of it back.
+  const also = (item: TodoItem) => ({ ...(next.waiting !== current.waiting ? { waiting: item.waiting } : {}), ...(following ? { repeat: item.repeat } : {}) });
   w.write(current, next);
   w.record({ change_id: changeId, item_id: id, batch_id: batchId, kind: "status", actor: access.actor, at,
-    before: { status: current.status, completed_at: current.completed_at, archived_at: current.archived_at },
-    after: { status, completed_at: next.completed_at, archived_at: next.archived_at }, revision_after: next.revision });
-  return { item: next, change_id: changeId };
+    before: { status: current.status, completed_at: current.completed_at, archived_at: current.archived_at, ...also(current) },
+    after: { status, completed_at: next.completed_at, archived_at: next.archived_at, ...also(next), ...(following ? { next_id: following.id } : {}) }, revision_after: next.revision });
+  if (following) {
+    w.insert(following);
+    w.record({ change_id: crypto.randomUUID(), item_id: following.id, batch_id: batchId, kind: "create", actor: access.actor, at, before: null, after: { title: following.title }, revision_after: 1 });
+  }
+  return { item: next, change_id: changeId, next: following };
 }
 
 function applyArchive(w: StoreWriter, id: string, archived: boolean, access: TodoAccess, batchId: string | null): { item: TodoItem; change_id: string | null } {
@@ -238,7 +309,14 @@ function normalizeLink(w: StoreWriter, input: TodoLinkInput, ownerId: string, ac
 
 export class TodoStore extends TodoStoreBase {
   private writer(): StoreWriter {
-    return { get: (id, access) => this.get(id, access), write: (cur, next) => this.write(cur, next), record: change => this.record(change), now: this.now };
+    return { get: (id, access) => this.get(id, access),
+      known: id => this.db.get("SELECT 1 FROM todo_items WHERE id = ? UNION ALL SELECT 1 FROM todo_editor_versions WHERE id = ?", [id, id]) !== undefined,
+      waitEnded: id => {
+        const at = this.db.get(`SELECT MAX(CASE WHEN before_json ->> '$.status' = 'waiting' THEN revision_after END) AS ended, MAX(CASE WHEN after_json -> '$.waiting' IS NOT NULL THEN revision_after END) AS written
+          FROM todo_changes WHERE item_id = ? AND reverted_by IS NULL AND kind <> 'revert'`, [id]) as { ended: number | null; written: number | null };
+        return at.ended !== null && at.ended > (at.written ?? 0);
+      },
+      insert: item => this.insert(item), write: (cur, next) => this.write(cur, next), record: change => this.record(change), now: this.now };
   }
 
   /** A writer on this same transaction, with a receipt belonging only to this call. */
@@ -246,7 +324,8 @@ export class TodoStore extends TodoStoreBase {
     return new TodoStore(this.db, this.atomically, undefined, this.now, record);
   }
 
-  create(input: TodoCreateInput, access: TodoAccess, batchId: string | null = null): { item: TodoItem; change_id: string; replayed: boolean } {
+  /** `series` is the repeat of the to-do this one is a copy of: it goes on where it was instead of starting the rule again. */
+  create(input: TodoCreateInput, access: TodoAccess, batchId: string | null = null, series: TodoRepeat | null = null): { item: TodoItem; change_id: string; replayed: boolean } {
     const requestKey = todoRequestKey(access, input.request_id);
     if (requestKey) {
       const seen = this.db.get("SELECT item_id FROM todo_requests WHERE request_id = ?", [requestKey]) as { item_id: string } | undefined;
@@ -255,17 +334,20 @@ export class TodoStore extends TodoStoreBase {
         return { item: this.get(seen.item_id, access), change_id: change?.change_id ?? "", replayed: true };
       }
     }
-    const at = this.now().toISOString(), fields = normalizeFields(input, null, access);
+    const now = this.now(), at = now.toISOString(), day = localDate(now), fields = normalizeFields(input, null, access, day);
     const status = input.status ?? (fields.waiting ? "waiting" : "open");
-    const item: TodoItem = {
+    let item: TodoItem = {
       id: crypto.randomUUID(), title: fields.title ?? "", notes: fields.notes ?? "", status,
       due_date: fields.due_date ?? null, due_time: fields.due_time ?? null, planned_date: fields.planned_date ?? null,
       remind_at: fields.remind_at ?? null, reminder_acknowledged_at: null, important: fields.important ?? false,
-      waiting: fields.waiting ?? null, sources: normalizeSources(input.sources, access, at), links: [], edited_fields: [],
+      waiting: waitingFrom(status, fields.waiting ?? null, day), repeat: null, sources: normalizeSources(input.sources, access, at), links: [], edited_fields: [],
       other_title: null, notes_marks: [], archived_at: null, completed_at: status === "done" ? at : null, created_at: at, updated_at: at, revision: 1,
     };
     if (!showsText(item.title)) throw todoErrors.invalid("A to-do needs a title", { key: "todo.error.title-empty" });
     if (item.due_time && !item.due_date) throw todoErrors.invalid("A due time requires a due date", { key: "todo.error.due-date-required" });
+    if (!validRepeat(series)) throw todoErrors.invalid("Repeat rule cannot be used", { key: "todo.error.repeat-invalid" });
+    if (series) item = { ...item, repeat: series };
+    else if (input.repeat) item = startRepeat(item, input.repeat, Boolean(item.due_date || item.planned_date), day);
     const changeId = crypto.randomUUID();
     this.atomically(() => {
       this.insert(item);
@@ -278,6 +360,16 @@ export class TodoStore extends TodoStoreBase {
 
   update(id: string, patch: TodoFields, access: TodoAccess, batchId: string | null = null, read?: TodoRead) {
     return this.atomically(() => applyUpdate(this.writer(), id, patch, access, batchId, read));
+  }
+  /** They were just nudged about these. The day chosen to follow up is also the reminder, at nine; without one the reminder stays as it is. */
+  nudged(ids: readonly string[], { follow_up_on: followUpOn, address }: { follow_up_on: string | null; address?: string }, access: TodoAccess): { items: TodoItem[]; batch_id: string | null } {
+    const batchId = crypto.randomUUID(), now = this.now(), w = this.writer();
+    if (followUpOn !== null && (!isTodoDate(followUpOn) || followUpOn <= localDate(now))) throw todoErrors.invalid("Invalid follow-up date", { key: "todo.error.follow-up-date-invalid" });
+    const items = this.atomically(() => ids.map(id => {
+      const current = this.get(id, access), waiting = { ...current.waiting!, contact: address === undefined ? current.waiting!.contact : mailContact(address), follow_up_on: followUpOn, nudged_at: now.toISOString() };
+      return saveFields(w, current, { ...current, waiting, ...(followUpOn ? { remind_at: followUpReminder(followUpOn) } : {}) }, access, batchId, now).item;
+    }));
+    return { items, batch_id: items.length ? batchId : null };
   }
   setStatus(id: string, status: TodoStatus, access: TodoAccess, batchId: string | null = null) {
     return this.atomically(() => applyStatus(this.writer(), id, status, access, batchId));
@@ -384,7 +476,10 @@ export class TodoStore extends TodoStoreBase {
       ? typedRows<ChangeRow>(this.db.all("SELECT * FROM todo_changes WHERE batch_id = ? ORDER BY revision_after, rowid", [target.batch_id]))
       : typedRows<ChangeRow>(this.db.all("SELECT * FROM todo_changes WHERE change_id = ?", [target.change_id ?? ""]));
     if (!rows.length) throw todoErrors.not_found("Change to undo not found", { key: "todo.error.change-not-found" });
-    const changes = rows.map(changeFromRow);
+    const picked = rows.map(changeFromRow);
+    // Undoing the completion of a repeating todo also takes back the next one it made; one the person has since worked on stops the undo below.
+    const made = picked.map(change => change.after.next_id).filter((id): id is string => typeof id === "string" && !picked.some(change => change.item_id === id));
+    const changes = [...picked, ...made.flatMap(id => typedRows<ChangeRow>(this.db.all("SELECT * FROM todo_changes WHERE item_id = ? AND kind = 'create'", [id])).map(changeFromRow))];
     if (changes.some(change => change.reverted_by)) throw todoErrors.conflict("Change already reverted", { key: "todo.error.already-undone" });
     if (changes.some(change => change.kind === "revert")) throw todoErrors.invalid("Cannot revert an undo", { key: "todo.error.undo-of-undo" });
     const groups = new Map<string, TodoChange[]>();
@@ -429,7 +524,7 @@ export class TodoStore extends TodoStoreBase {
       return this.create({ title: carried.item.title, notes: carried.item.notes, status: carried.item.status, due_date: carried.item.due_date,
         due_time: carried.item.due_time, planned_date: carried.item.planned_date, remind_at: carried.item.remind_at, important: carried.item.important,
         waiting: carried.item.waiting, sources: carried.item.sources.map(({ source_id: _id, added_at: _at, ...source }) => source), request_id: `copy:${requestId}` },
-      { actor: "user", actorId: "placement" }).item;
+      { actor: "user", actorId: "placement" }, null, carried.item.repeat).item;
     }
     return this.atomically(() => {
       const here = this.find(targetId);

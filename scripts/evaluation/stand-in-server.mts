@@ -33,6 +33,8 @@ export interface IsolatedModelProviderInput {
   readonly apiFormat: ModelApiFormat;
   readonly modelId: string;
   readonly apiKey: string;
+  /** The model's own output limit, as the settings page saves it. Left out, the platform assumes a small one, which a model that thinks can use up. */
+  readonly maxOutputTokens?: number;
 }
 
 export async function configureIsolatedModelProvider(input: IsolatedModelProviderInput): Promise<void> {
@@ -58,7 +60,7 @@ export async function configureIsolatedModelProvider(input: IsolatedModelProvide
         api_format: input.apiFormat,
         credential_ref: connection.credential_ref,
         enabled: true,
-        models: [{ model_id: input.modelId, enabled: true }],
+        models: [{ model_id: input.modelId, enabled: true, ...(input.maxOutputTokens ? { max_output_tokens: input.maxOutputTokens } : {}) }],
       });
     }),
   );

@@ -1,19 +1,21 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { UiClientTranslate as Translate, UiFailureSteps, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import { createElement, isAbort, pluginRequest, requiredQuery, svgIcon } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 // The workbench's page helpers on `window` (molisFit …): types only.
 import type {} from "@molis-ai/molis-work-plugin-sdk/page-globals";
-import { TODO_PLUGIN_ID, type TodoBatch, type TodoCandidate, type TodoChange, type TodoItem } from "../contract.js";
+import { TODO_PLUGIN_ID, type TodoBatch, type TodoCandidate, type TodoChange, type TodoItem, type TodoWaitingPerson } from "../contract.js";
 import type { TodoQuickRead } from "../shared.js";
+import type { SideDraw } from "./side.js";
 
 export type { Translate };
 export type TodoClientHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>,
-  "root" | "route" | "pluginRoute" | "pluginId" | "projectId" | "projectTitle" | "readRefusal" | "confirmBox" | "surfaceFor" | "invokeAction" | "scope" | "onRefresh" | "onOpenRecord">;
+  "root" | "route" | "pluginRoute" | "pluginId" | "projectId" | "projectTitle" | "readRefusal" | "confirmBox" | "surfaceFor" | "invokeAction" | "actionAvailability" | "returns" | "letter" | "scope" | "onRefresh" | "onOpenRecord">;
 export type TodoRequest = <T>(method: "GET" | "POST", path: string, body?: Record<string, unknown>, signal?: AbortSignal) => Promise<T>;
 export type TodoFlag = "overdue" | "due_today" | "planned_past" | "planned_today" | "stale";
-export interface TodoRow extends TodoItem { readonly flags: readonly TodoFlag[] }
-export interface ListPayload extends Page<TodoRow> { readonly total: number; readonly today: string; readonly counts: Record<string, number> }
-export interface ItemPayload { readonly item: TodoItem; readonly change_id?: string | null }
+export interface TodoRow extends TodoItem { readonly flags: readonly TodoFlag[]; readonly person: string | null }
+export interface ListPayload extends Page<TodoRow> { readonly total: number; readonly today: string; readonly counts: Record<string, number>; readonly people: readonly TodoWaitingPerson[] }
+export interface ItemPayload { readonly item: TodoItem; readonly change_id?: string | null; readonly next?: TodoItem | null }
 export interface DetailPayload { readonly item: TodoItem; readonly history: Page<TodoChange>; readonly backlinks: Backlink[]; readonly related: Pick<TodoItem, "id" | "status">[] }
 interface Backlink { readonly item_id: string; readonly title: string; readonly relation: string | null }
 export interface ReminderEntry { readonly item: TodoItem; readonly late: boolean }
@@ -39,7 +41,7 @@ export interface TodoElements {
 }
 
 export interface TodoState {
-  view: string; query: string; items: TodoRow[]; counts: Record<string, number>; today: string; listSeq: number; listCursor: string | null; listTotal: number;
+  view: string; query: string; items: TodoRow[]; people: Map<string, TodoWaitingPerson>; closed: { items: readonly TodoRow[]; more: boolean } | null; counts: Record<string, number>; today: string; listSeq: number; listCursor: string | null; listTotal: number;
   selected: TodoItem | null; works: AssistantWork[]; history: Page<TodoChange>; backlinks: Backlink[]; linkPool: TodoRow[]; related: DetailPayload["related"];
   picked: Set<string>; undo: UndoTarget | null; noteView: NoteView | null; noteTimer: number; saveTimer: number; saving: Promise<void> | null; dirtyKeys: Set<string>;
   read: { revision: number; title: string; notes: string } | null; busy: boolean; quickAttempt: { fingerprint: string; request_id: string } | null;
@@ -58,12 +60,17 @@ export interface TodoPage {
   ask(message: string, okLabel: string, run?: () => Promise<unknown>, tone?: "primary" | "danger"): Promise<boolean>;
   tellAssistant(purpose: string, item: TodoItem, extra?: Record<string, unknown>): void;
   publishContext(): void; load(): Promise<void>; loadList(signal?: AbortSignal, more?: boolean): Promise<void>;
+  /** A row wherever it is drawn: in the list, or among what is done. */
+  rowOf(id: string): TodoRow | undefined; showClosed(open: boolean): Promise<void>;
   renderList(): void; paintListChrome(): void; paintPicks(): void; completeRow(id: string): Promise<void>;
   renderBatch(): void; renderReminders(): void; loadReminders(signal?: AbortSignal): Promise<void>;
   loadBatches(signal?: AbortSignal): Promise<void>; renderReview(): void;
   openDetail(id: string, keepEdits?: boolean): Promise<void>; reloadDetail(id: string): Promise<boolean>;
   refreshDetail(signal: AbortSignal): Promise<void>; refreshLinkPool(signal?: AbortSignal): Promise<void>;
   moreHistory(): Promise<void>; closeDetail(): Promise<void>; flush(): Promise<void>; setStatus(id: string, status: string): Promise<void>;
+  /** The column at the right (`side.ts`). `back` finds what opened it, to take the focus back. */
+  openSide(name: string, options: { readonly title: string; readonly back: string }, draw: SideDraw): void; closeSide(focusBack?: boolean): void;
+  openRepeat(item: TodoItem, back: string): Promise<void>; openNudge(person: TodoWaitingPerson): Promise<void>;
   setBusy(value: boolean): void; renderQuick(): void; paintSave(): void; loadWorks(item: TodoItem, signal?: AbortSignal): Promise<void>;
   post<T = ItemPayload>(item: TodoItem, tail: string, body?: Record<string, unknown>): Promise<T>;
   candidateOf(id: string): { batch: TodoBatch; candidate: TodoCandidate } | null;
@@ -107,6 +114,11 @@ export const weekday = (date: string) => uiText.text(WEEKDAY_KEYS[civil(date).ge
 export const monthDay = (date: string) => {
   const at = civil(date);
   return uiText.text(at.getFullYear() === new Date().getFullYear() ? "todo.date.month-day" : "todo.date.year-month-day", { y: at.getFullYear(), m: at.getMonth() + 1, d: at.getDate() });
+};
+/** What completing a todo says: a repeating one also says when the next is. */
+export const completedNote = ({ item, next }: ItemPayload): string => {
+  const day = next?.due_date ?? next?.planned_date;
+  return day ? uiText.text("todo.note.completed-next", { title: item.title, date: dateArg(day, "weekday-month-day") }) : uiText.text("todo.note.completed", { title: item.title });
 };
 export const undoOf = (payload: ItemPayload): UndoTarget | null => (payload.change_id ? { change_id: payload.change_id } : null);
 
@@ -156,7 +168,7 @@ function collectElements(bench: HTMLElement): { $: TodoPage["$"]; el: TodoElemen
 export function todoPage(host: TodoClientHost, bench: HTMLElement): TodoPage {
   const { $, el } = collectElements(bench);
   const state: TodoState = {
-    view: "today", query: "", items: [], counts: {}, today: "", listSeq: 0, listCursor: null, listTotal: 0, selected: null, works: [],
+    view: "all", query: "", items: [], people: new Map(), closed: null, counts: {}, today: "", listSeq: 0, listCursor: null, listTotal: 0, selected: null, works: [],
     history: { items: [], next_cursor: null }, backlinks: [], related: [], linkPool: [], picked: new Set(), undo: null, noteView: null, noteTimer: 0, saveTimer: 0,
     saving: null, dirtyKeys: new Set(), read: null, busy: false, quickAttempt: null, dropped: new Set(), quickRead: null, detailTicket: 0, reminders: [],
     reminderSeq: 0, batchSeq: 0, batches: [], focusBatch: "", choices: new Map(), linkRelation: "blocked_by",

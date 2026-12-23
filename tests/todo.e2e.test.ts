@@ -59,7 +59,9 @@ for (const width of [1440, 390]) test(`Todo ${width}px: quick entry, views, comp
   if (await browser.evaluate("document.body.dataset.desktopSurface") !== builtinPluginUuid("todo")) await browser.click(`[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("todo")}"]`);
   await browser.waitFor(`document.body.dataset.desktopSurface === '${builtinPluginUuid("todo")}'`);
   await waitFor("document.querySelector('[data-todo-loading]').hidden && !document.querySelector('[data-todo-empty]').hidden");
-  assert.equal(await evaluate("document.querySelector('[data-todo-empty-title]').textContent"), "今天没有要处理的事");
+  assert.equal(await evaluate("document.querySelector('[data-todo-view=\"all\"]').getAttribute('aria-pressed')"), "true");
+  await click('[data-todo-view="today"]');
+  await waitFor("document.querySelector('[data-todo-empty-title]').textContent === '今天没有要处理的事'");
   assert.equal(await evaluate("document.querySelectorAll('[data-todo=workbench]').length"), 1);
   assert.equal(await evaluate("document.querySelectorAll('[data-todo-calendar] th').length"), 7);
   await noOverflow();
@@ -238,6 +240,8 @@ test("91B-2 Todo list by keyboard: Space, Shift+↓, Ctrl+A and Esc pick rows; t
   await waitFor("document.querySelectorAll('[data-todo-row]').length === 4");
   assert.deepEqual(await evaluate("[document.querySelector('[data-todo-rows]').getAttribute('role'), document.querySelector('[data-todo-rows]').getAttribute('aria-multiselectable')]"), ["listbox", "true"]);
   assert.equal(await evaluate("document.querySelector('[data-todo-view=today]').textContent"), "今天 4");
+  await click("[data-todo-view=today]");
+  await waitFor("document.querySelector('[data-todo-view=today]').getAttribute('aria-pressed') === 'true' && document.querySelectorAll('[data-todo-row]').length === 4");
   // Created in one moment, the rows keep Todo's own order; the checks follow the order on the page.
   const order = await evaluate<string[]>("[...document.querySelectorAll('[data-todo-row] .todo-title')].map(node => node.textContent)");
   assert.deepEqual([...order].sort(), [...titles].sort());

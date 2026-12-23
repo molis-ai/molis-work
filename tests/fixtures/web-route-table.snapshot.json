@@ -701,6 +701,7 @@
       "counts",
       "items",
       "next_cursor",
+      "people",
       "today",
       "total"
     ]
@@ -1053,6 +1054,7 @@
       "counts",
       "items",
       "next_cursor",
+      "people",
       "today",
       "total"
     ]

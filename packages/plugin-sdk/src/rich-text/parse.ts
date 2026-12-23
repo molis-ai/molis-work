@@ -22,18 +22,22 @@ interface Effects { readonly attempt: Hook; readonly check: Hook; readonly inter
  * characters of those keep it busy for a minute, on a plugin's only thread or in the page. An ordinary text of that length takes a tenth of a
  * second. So the clock is looked at from inside the parser, wherever it calls a construct, and past this the text is given up.
  */
-const LIMIT_MS = 500;
-/** How much more than the text itself its page may hold: a table's empty cells, and an address or title written once and used by many links. */
-const GROWTH = 1_000_000;
+const LIMIT_MS = 1_000;
+/** How much more than the text itself its page may hold, and how many quotes and lists may stand in each other: each is drawn once for every one around it. */
+const GROWTH = 1_000_000, DEPTH = 100;
 
 /** The text takes far more work than its length explains. Its reader treats it as one that cannot be read. */
 export class TangledMarkdownError extends Error {}
 
-/** The last texts given up. A page draws its texts again at every change, and is not held up by the same one twice. */
-const tangled = new Set<string>(), REMEMBERED = 100;
+/**
+ * The last texts given up, and when. A page draws its texts again at every change, and is not held up by the same one each time. After a while it
+ * is tried again: the computer may only have been busy.
+ */
+const tangled = new Map<string, number>(), REMEMBERED = 100, FORGOTTEN_MS = 60_000;
 function giveUp(source: string, why: string): never {
-  if (tangled.size >= REMEMBERED) tangled.delete(tangled.values().next().value!);
-  tangled.add(source);
+  tangled.delete(source);
+  if (tangled.size >= REMEMBERED) tangled.delete(tangled.keys().next().value!);
+  tangled.set(source, performance.now());
   throw new TangledMarkdownError(why);
 }
 
@@ -60,15 +64,20 @@ function joinWords(this: MarkdownEvents, start: number, remove?: number, ...item
   return out;
 }
 
+/** A tag of raw HTML, and the elements a page opens again in every new block until they are closed. */
+const TAG = /<(\/?)([a-z][a-z0-9]*)/giu, FORMATS = new Set(["a", "b", "big", "code", "em", "font", "i", "nobr", "s", "small", "strike", "strong", "tt", "u"]);
+
 /**
- * How much more than what is written the page would hold: GitHub's rule fills every row up to the header's width, however short it is, and each
- * link through a definition repeats its address and title.
+ * Whether the page would be far larger, or nested far deeper, than what is written: GitHub's rule fills every table row up to the header's width,
+ * however short it is; each link through a definition repeats its address and title; and what raw HTML leaves open is opened again block after block.
  */
-function growthOf(events: MarkdownEvents): number {
-  let columns = 0, cells = 0, links = 0, longest = 0, defined = 0;
-  for (const [kind, token] of events) {
+function outgrows(events: MarkdownEvents): boolean {
+  let columns = 0, cells = 0, links = 0, longest = 0, defined = 0, depth = 0, open = 0, reopened = 0;
+  for (const [kind, token, context] of events) {
+    const type = token.type as string;
+    if (type === "blockQuote" || type === "listOrdered" || type === "listUnordered" || type === "gfmFootnoteDefinition") { depth += kind === "enter" ? 1 : -1; if (depth > DEPTH) return true; }
     if (kind !== "enter") continue;
-    switch (token.type as string) {
+    switch (type) {
       case "table": columns = 0; break;
       case "tableHeader": columns += 1; break;
       case "tableRow": cells += columns; break;
@@ -77,9 +86,15 @@ function growthOf(events: MarkdownEvents): number {
       case "link": case "image": links += 1; break;
       // The address is written out in the link itself.
       case "resource": links -= 1; break;
+      case "paragraph": case "listItemPrefix": case "tableData": reopened += open; break;
+      case "htmlText": case "htmlFlow":
+        for (const [, closes, name] of context.sliceSerialize(token).matchAll(TAG)) {
+          if (!FORMATS.has(name!.toLowerCase())) reopened += open; else open = Math.max(0, open + (closes ? -1 : 1));
+        }
+        break;
     }
   }
-  return cells * 10 + links * longest;
+  return (cells + reopened) * 10 + links * longest > GROWTH;
 }
 
 /** What pairs two runs of marks looks back for the first through everything before the second. */
@@ -90,7 +105,7 @@ const PAIRS: Readonly<Record<string, string>> = { attention: "attentionSequence"
  * would be far larger than the text.
  */
 export function parseEvents(source: string, extensions: Extensions): MarkdownEvents {
-  if (tangled.has(source)) throw new TangledMarkdownError("The Markdown was given up before");
+  if (performance.now() - (tangled.get(source) ?? -Infinity) < FORGOTTEN_MS) throw new TangledMarkdownError("The Markdown was given up before");
   const parser = parse({ extensions }), until = performance.now() + LIMIT_MS;
   let since = 0;
   /** `steps`: how much was done since the last look, roughly; the clock is not worth asking for every character. */
@@ -142,11 +157,12 @@ export function parseEvents(source: string, extensions: Extensions): MarkdownEve
     : typeof (given as Construct).tokenize === "function" ? wrapOne(given as Construct)
       : once(given, () => Object.fromEntries(Object.entries(given as Record<string, Given | undefined>).map(([code, one]) => [code, one && wrap(one)])) as Given);
 
-  const { text } = parser;
+  const { text, string } = parser;
   parser.text = from => { const context = text(from); joining(context.events); return context; };
+  parser.string = from => { const context = string(from); joining(context.events); return context; };
   const constructs = parser.constructs as unknown as Record<string, Given>;
   for (const where of ["document", "contentInitial", "flowInitial", "flow", "string", "text", "insideSpan"]) constructs[where] = wrap(constructs[where]!);
   const events = postprocess(parser.document().write(preprocess()(source, undefined, true)));
-  if (growthOf(events) > GROWTH) giveUp(source, "The Markdown makes a page far larger than itself");
+  if (outgrows(events)) giveUp(source, "The Markdown makes a page far larger or deeper than itself");
   return events;
 }

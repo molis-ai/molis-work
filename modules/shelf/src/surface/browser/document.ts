@@ -1,6 +1,7 @@
 import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { SHELF_PLUGIN_ID } from "../../contract.js";
-import { admitFiles, copySelection, shelveClipboard, showAdmissionError } from "./admit.js";
+import { admitFiles, copySelection, readBar, shelveClipboard, showAdmissionError } from "./admit.js";
+import { fillConfirm } from "./confirm.js";
 import { selectClip, selectItem } from "./controls.js";
 import { closest, post } from "./dom.js";
 import { isConcealed, matchesPanelKey, renderBar, stageBusy, type ShelfPage, type SnapshotAnswer } from "./model.js";
@@ -172,6 +173,16 @@ export function installPageEvents(page: ShelfPage): void {
     page.stickyHint = detail && detail.message ? String(detail.message) : "";
     renderBar(page, page.lastBarKind);
   });
+  // Settings › Shelf saves in a page of its own. Only the bar and an open confirmation follow: the rest of the page stays as the person left it.
+  const followBar = async () => {
+    const before = page.snapshot.action_bar_revision;
+    try { await readBar(page); } catch { return; }
+    if (!lifetime.alive || page.snapshot.action_bar_revision === before) return;
+    renderBar(page, page.lastBarKind);
+    if (page.pending && page.stage.classList.contains("is-confirm")) fillConfirm(page);
+  };
+  const release = page.host.onRefresh?.(followBar);
+  if (release) lifetime.signal.addEventListener("abort", release, { once: true });
   lifetime.listen(window, "molis:shelf-refresh", async (event) => {
     if (page.editing || page.editLoading || stageBusy(page)) return;
     try {

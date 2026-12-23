@@ -264,12 +264,14 @@ export function createShelfRouteHandlers(options: ShelfRouteHandlerPorts): Recor
       const minimumCount = button?.minimum_count ?? 1;
       if (selectedIds.length < minimumCount) return failWithShelf(shelfErrors.recipe_unavailable(`${recipe} requires at least ${minimumCount} materials`, { key: "shelf.bar.combine-needs-at-least-two" }));
       const definition = recipe === "extract_text" ? shelfActions.extract : shelfActions.generate;
+      // This is the person's own run: a recipe they changed follows the words they keep for it now, whatever the page last read.
+      const words = button?.requires_agent ? (await call(shelfActions.settings, {})).shortcuts.find((action) => action.replaces === recipe) : undefined;
       const jobInput: ShelfRunJobInput = {
-        recipe,
+        recipe: words ? "shortcut" : recipe,
         ...(itemId ? { item_id: itemId } : {}),
         ...(itemIds.length ? { item_ids: itemIds } : {}),
         option_id: stringValue(request.body.option_id) || null,
-        shortcut_id: shortcutId,
+        shortcut_id: words?.id ?? shortcutId,
       };
       if (request.body.async === true) {
         const invoke = options.invokeBackground ?? ((def, input, control) => options.actions.invoke(def, input, control));
@@ -278,6 +280,7 @@ export function createShelfRouteHandlers(options: ShelfRouteHandlerPorts): Recor
       try { return await withShelf(await call(definition, jobInput)); }
       catch (error) { return failWithShelf(error); }
     },
+    "shelf.recipe.try": async ({ request }) => ({ status: 200, body: await call<unknown, unknown>(shelfActions.tryRecipe, request.body) }),
     "shelf.job.read": async ({ params }) => {
       await snapshot();
       const tracked = jobs.read(requireJobId(params.job_id));

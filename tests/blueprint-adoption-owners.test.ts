@@ -6,8 +6,8 @@ import test, { type TestContext } from "node:test";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { characterRoleActions } from "@molis-ai/molis-work-contracts/modules/characters";
 import { partitionPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
-import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionDefinition, type ActionExecutionContext, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { BlueprintProposal, ContentAdoptionInput, ContentAdoptionReadInput, ContentAdoptionReadOutput, ContentAdoptionResult, ContentAdoptionRevertInput, ContentAdoptionRevertResult } from "@molis-ai/molis-work-contracts/platform/blueprints";
+import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionDefinition, type ActionExecutionContext, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { BLUEPRINT_ANSWER, type BlueprintProposal, type ContentAdoptionInput, type ContentAdoptionReadInput, type ContentAdoptionReadOutput, type ContentAdoptionResult, type ContentAdoptionRevertInput, type ContentAdoptionRevertResult } from "@molis-ai/molis-work-contracts/platform/blueprints";
 import { blueprintActions as a } from "@molis-ai/molis-work-contracts/services/blueprints";
 import { skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { blueprintProvider, type AdoptionAccess, type ContentOwner } from "@molis-ai/molis-work-service-blueprints";
@@ -17,7 +17,7 @@ import { adopt, hostWithProject, plugin, role, scene, states } from "./fixtures/
 // 118-2: every kind of part goes to its own owner. Plugins, Skills and roles run through a real Host; content runs against a stand-in owner,
 // since no shipped plugin takes scene content yet.
 
-const USUAL_THREE = "0703d68c-0142-494e-aff9-f44cd9b7cb65", PLANNING = "475194e3-663f-4855-87af-a64ff4b4b3d0";
+const USUAL_THREE = "0703d68c-0142-494e-aff9-f44cd9b7cb65", INDUSTRY_WATCH = "2b7e4c91-5d38-4f0a-9c6e-71a4d0b85f23", PLANNING = "475194e3-663f-4855-87af-a64ff4b4b3d0";
 const pages = builtinPluginUuid("pages"), risk = builtinPluginUuid("risk"), dataset = builtinPluginUuid("dataset");
 test("118-2 plugins: a scene opens what is closed, uses what is open, says what is missing, and undo closes only what it opened", async t => {
   const { user, open } = await hostWithProject(t);
@@ -79,14 +79,43 @@ test("118-2 the usual three come with the application as one scene and open in a
   const request = { preview_id: preview.preview_id, part_ids: ["pages", "todo", "jelly"], request_id: "usual" };
   const made = await user.invoke(a.apply, request);
   assert.ok(made.target.kind === "project");
-  const { project_id: projectId } = made.target;
-  const { database_path: databasePath } = await withCatalog({ homeDirectory: home }, catalog => catalog.getProject(projectId));
-  const reference = molisWorkHostProjectReference({ projectId, databasePath });
-  const caller = await host.localPersonContext(reference), inside = bindActionClient(host.actionClient(reference), () => caller);
+  const inside = await inSpace({ host, home, withCatalog }, made.target.project_id);
   const done = await inside.invoke(a.apply, request);
   assert.ok(done.steps.every(step => step.state === "applied"));
   const now = (await inside.invoke(partitionPluginActions.get, {})).plugins;
   for (const id of ["pages", "todo", "jelly"]) assert.ok(now.includes(builtinPluginUuid(id)), id);
+});
+
+/** The person's calls in one space of this Home, the way its own pages make them. */
+async function inSpace({ host, home, withCatalog }: Pick<Awaited<ReturnType<typeof hostWithProject>>, "host" | "home" | "withCatalog">, projectId: string) {
+  const { database_path: databasePath } = await withCatalog({ homeDirectory: home }, catalog => catalog.getProject(projectId));
+  const reference = molisWorkHostProjectReference({ projectId, databasePath }), caller = await host.localPersonContext(reference);
+  return bindActionClient(host.actionClient(reference), () => caller);
+}
+
+test("118-3 following a field goes into the person's own space with its two roles, and its Skills start by themselves only there", async t => {
+  const served = await hostWithProject(t), mine = await inSpace(served, PERSONAL_SPACE_PROJECT_ID);
+  const { packs } = await mine.invoke(a.library, {}), watch = packs.find(pack => pack.source.plugin_id === INDUSTRY_WATCH)!;
+  assert.equal(watch.place, "personal");
+  assert.ok(watch.ask && watch.ask.options.length > 0 && [watch.ask.title, watch.ask.first_task].every(ref => "literal" in ref && ref.literal.split(BLUEPRINT_ANSWER).length === 2), "each sentence takes the answer once");
+  const preview = await mine.invoke(a.preview, { source: watch.source, target: { kind: "current_project" }, part_ids: watch.part_ids });
+  assert.deepEqual(preview.parts.filter(part => part.decision === "skip"), []);
+  const applied = await mine.invoke(a.apply, { preview_id: preview.preview_id, part_ids: watch.part_ids, request_id: "watch" });
+  assert.ok(applied.steps.every(step => step.state === "applied"), JSON.stringify(applied.steps));
+
+  const open = (await mine.invoke(partitionPluginActions.get, {})).plugins;
+  assert.ok(watch.plugins.every(id => open.includes(id)));
+  const starts = async (user: BoundActionClient) => (await user.invoke(skillCatalogActions.list, {})).skills.filter(skill => skill.pack.plugin_id === INDUSTRY_WATCH).map(skill => skill.state);
+  assert.deepEqual([await starts(mine), await starts(served.user)], [["auto", "auto"], ["manual", "manual"]]);
+  const { members } = await mine.invoke(characterRoleActions.list, {});
+  assert.equal(members.length, 2);
+  for (const { role } of members) {
+    const { skills } = await mine.invoke(characterRoleActions.content, { role: { kind: "project", member_id: role.current.member_id } });
+    assert.deepEqual(skills?.map(({ source }) => source), [{ kind: "plugin", plugin_id: INDUSTRY_WATCH }], "each works by its own method");
+  }
+
+  await mine.invoke(a.remove, { adoption_id: applied.adoption_id, request_id: "stop" });
+  assert.deepEqual([await starts(mine), (await mine.invoke(characterRoleActions.list, {})).members.length], [["manual", "manual"], 0]);
 });
 
 test("118-2 Skills: a scene sets how a Skill starts here, and undo puts back what this space had", async t => {

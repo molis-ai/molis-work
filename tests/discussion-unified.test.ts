@@ -117,6 +117,7 @@ async function openDiscussion(body: string, search?: () => Promise<unknown>) {
   });
   const page = {
     document, window, t, CustomEvent, AbortController,
+    CSS: { escape: (id: string) => id },
     ResizeObserver: class { observe() {} },
     Notification: class { constructor() { assert.fail("the discussion never requests an OS notification"); } },
     localStorage: { getItem: (key: string) => storage.get(key), setItem: (key: string, value: string) => storage.set(key, value), removeItem: (key: string) => storage.delete(key) },
@@ -280,7 +281,7 @@ test("IM-12 a connection answered after the person changed project opens nothing
 
 // 决定 91: a topic takes the person's title and refers to the whole message by id.
 test("a topic started from a message takes the name the person writes and links the message, however long", async () => {
-  const start = async (typed: string, body: string) => {
+  const start = async (typed: string, body: string, leave = false) => {
     const place = new FakeNode(), host = place.querySelector("[data-discussion-step]");
     const { created, asked, elements, api } = await openDiscussion(body);
     elements.set("[data-discussion-bottom]", place);
@@ -292,8 +293,8 @@ test("a topic started from a message takes the name the person writes and links 
     const form = host.children[0]!, title = created.find(node => "discussionTopicTitle" in node.dataset)!;
     title.value = typed;
     form.dispatch("input");
-    form.dispatch("submit");
-    form.dispatch("submit");
+    if (leave) created.find(node => node.textContent === t.text("common.control.cancel"))!.dispatch("click");
+    else for (let press = 0; press < 2; press += 1) form.dispatch("submit");
     await settle();
     return { asked, api };
   };
@@ -303,6 +304,7 @@ test("a topic started from a message takes the name the person writes and links 
     "the title is what the person wrote; the message goes by its id, so nothing of it is cut, and pressing twice asks once");
   assert.equal(api.target().threadId, "t-1", "the person is taken to the topic");
   assert.deepEqual((await start("   ", long)).asked, [], "an empty name makes no topic");
+  assert.deepEqual((await start("预算讨论", long, true)).asked, [], "cancelled: no topic is made");
 });
 
 /** Runs the shipped authorization page script on a fake page for one project whose rule save answers with `save`. */

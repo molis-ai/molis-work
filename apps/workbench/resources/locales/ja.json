@@ -13223,6 +13223,7 @@
     "workbench.discussion.back-place": "元の位置に戻る",
     "workbench.discussion.back-results": "検索結果に戻る",
     "workbench.discussion.view-original": "元のメッセージを見る",
+    "workbench.discussion.objects-only": "オブジェクトだけのメッセージ",
     "workbench.discussion.create-topic": "作成",
     "workbench.discussion.dock-right": "右サイドに固定",
     "workbench.discussion.empty": "メッセージはまだありません。下から投稿できます。",

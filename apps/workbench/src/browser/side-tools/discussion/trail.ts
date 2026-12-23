@@ -1,7 +1,7 @@
 import type { ImMessage, ImSearchPage } from "@molis-ai/molis-work-contracts/services/im";
 import type { Reading } from "./reading.js";
-import { el, formatTime, imApi, type DiscussionState, type Room, type Search, type Stop } from "./room.js";
-import { uncover } from "./steps.js";
+import { el, imApi, type DiscussionState, type Room, type Search, type Stop } from "./room.js";
+import { uncover, type Steps } from "./steps.js";
 
 const inputs = () =>
   document.querySelectorAll<HTMLInputElement>("[data-discussion-search], [data-discussion-dock-search]");
@@ -21,7 +21,7 @@ function excerpt(body: string, text: string): string {
  * Looking for a message and following one to where it came from. Every step away can be taken back: from the message to the
  * results it was opened from, and from there to where the person was reading.
  */
-export function createTrail(state: DiscussionState, reading: Reading, room: Room) {
+export function createTrail(state: DiscussionState, reading: Reading, room: Room, steps: () => Steps) {
   const { t } = globalThis;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const drawn = new WeakMap<HTMLElement, Search | null>();
@@ -42,6 +42,7 @@ export function createTrail(state: DiscussionState, reading: Reading, room: Room
     if (!active || active === document.body || !active.checkVisibility()) backButton()?.focus({ preventScroll: true });
   };
   const visit = async (threadId: string, messageId: string) => {
+    steps().leave();
     uncover();
     await room.selectTarget(threadId, messageId, true);
     paint();
@@ -139,7 +140,7 @@ export function createTrail(state: DiscussionState, reading: Reading, room: Room
       el(
         "span",
         "mw-disc-msg-time",
-        [placeName(message), message.author?.display_name, formatTime(message.created_at)].filter(Boolean).join(" · "),
+        [placeName(message), message.author?.display_name, globalThis.format.date(message.created_at, "datetime")].filter(Boolean).join(" · "),
       ),
       el("span", "mw-disc-result-text", excerpt(message.body || message.shared_reply?.body || "", search.text)),
     );

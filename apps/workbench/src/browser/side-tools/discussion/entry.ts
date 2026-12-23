@@ -194,12 +194,13 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
   );
   const room = createRoom(state, drafts, view, reading);
   const sender = createSender(state, drafts, createOutgoing(state), view, reading, room);
-  const trail = createTrail(state, reading, room);
+  const trail = createTrail(state, reading, room, () => steps);
   const steps = createSteps(state, drafts, {
     submit: sender.submit,
     ensureReady: room.ensureReady,
     selectTarget: room.selectTarget,
     setError: view.setError,
+    paintNotices: () => view.paintNotices(),
   });
   const bindDom = createBindings(state, drafts, view, room, reading, sender, steps, trail);
   const { draftKey, draftAdapter } = drafts;
@@ -249,7 +250,12 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
       await show();
     },
     closeEvents,
-    send: sender.sendMessage,
+    // The bottom's box stays in use beside a step; what is sent from it is seen among the messages.
+    send: (text: string, taken?: () => void) =>
+      sender.sendMessage(text, () => {
+        steps.leave();
+        taken?.();
+      }),
     activeTitle,
     memberCount: () => state.members.length,
     topics: () => sortTopics(state.threads, state.unread),

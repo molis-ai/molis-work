@@ -363,7 +363,10 @@ export function createView(
     for (const list of document.querySelectorAll<HTMLElement>(
       "[data-discussion-topics], [data-discussion-dock-topics]",
     ))
-      paintTopicsList(state, list, selectTarget);
+      paintTopicsList(state, list, async (threadId) => {
+        steps().leave();
+        await selectTarget(threadId);
+      });
   };
   const activeTitle = () =>
     state.target.threadId

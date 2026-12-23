@@ -3,15 +3,17 @@ import { renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ImMessage } from "@molis-ai/molis-work-contracts/services/im";
 import type { Drafts } from "./drafts.js";
 import type { Sender } from "./outgoing.js";
-import { conversationKey, el, errorText, formatTime, type DiscussionState, type Room } from "./room.js";
+import { conversationKey, el, errorText, formatTime, projectId, type DiscussionState, type Room } from "./room.js";
 
 /** A page of its own inside the discussion: name a topic, or look at a reply before it goes to the main discussion. */
 type Step = { kind: "topic"; source: ImMessage | null } | { kind: "share"; reply: ImMessage };
 interface Open {
   step: Step;
-  /** The conversation it was opened in. Leaving that conversation leaves the step; what was typed is kept. */
-  at: string;
+  /** The conversation it was opened in. Going elsewhere, a message in the same one included, leaves the step; its words are kept. */
+  target: DiscussionState["target"];
   busy: boolean;
+  /** The receipt these very words were refused under. */
+  sent: string;
   error: string;
   paint(): void;
 }
@@ -20,6 +22,7 @@ interface StepActions {
   ensureReady: Room["ensureReady"];
   selectTarget: Room["selectTarget"];
   setError(message: string): void;
+  paintNotices(): void;
 }
 
 const PLACES = ["[data-discussion-dock]", "[data-discussion-bottom]"] as const;
@@ -52,6 +55,12 @@ function field<K extends "input" | "textarea">(tag: K, label: string, value: str
   row.append(el("span", "", label), input);
   return { row, input };
 }
+/** What a message says: its own words, the reply it shares, or that it only carries objects. */
+export function wordsOf({ body, shared_reply: shared }: ImMessage): string {
+  if (body) return body;
+  if (shared?.body) return shared.thread_title + " · " + (shared.author?.display_name || "") + ": " + shared.body;
+  return globalThis.t.text("workbench.discussion.objects-only");
+}
 function preview(message: ImMessage): HTMLElement {
   const box = el("div", "mw-disc-msg-quote mw-disc-step-preview");
   box.append(
@@ -60,17 +69,30 @@ function preview(message: ImMessage): HTMLElement {
       "mw-disc-msg-time",
       (message.author?.display_name || "") + " · " + formatTime(message.created_at),
     ),
-    el("p", "", message.body),
+    el("p", "", wordsOf(message)),
   );
   return box;
 }
 
 export function createSteps(state: DiscussionState, drafts: Drafts, actions: StepActions) {
   let open: Open | null = null;
+  const placeNow = () => PLACES[state.dockedRight ? 0 : 1];
+  /** Whether the person is still in the step, not writing somewhere else while it is on its way. */
+  const attended = () => {
+    const active = document.activeElement;
+    return (
+      !active ||
+      active === document.body ||
+      Boolean(document.querySelector(placeNow() + " [data-discussion-step]")?.contains(active))
+    );
+  };
 
   /** Takes the step off the page. Its words stay in the draft. */
   const clear = () => {
+    if (!open) return;
     open = null;
+    // The line beside the box says from here on how it goes.
+    actions.paintNotices();
     for (const place of PLACES) {
       const container = document.querySelector<HTMLElement>(place),
         host = container?.querySelector<HTMLElement>("[data-discussion-step]");
@@ -85,7 +107,7 @@ export function createSteps(state: DiscussionState, drafts: Drafts, actions: Ste
     const left = open?.step;
     clear();
     if (!left) return;
-    const container = document.querySelector<HTMLElement>(PLACES[state.dockedRight ? 0 : 1]),
+    const container = document.querySelector<HTMLElement>(placeNow()),
       message = left.kind === "share" ? left.reply : left.source,
       row = message && container?.querySelector('[data-message="' + CSS.escape(message.id) + '"]'),
       opener =
@@ -97,7 +119,8 @@ export function createSteps(state: DiscussionState, drafts: Drafts, actions: Ste
 
   const topicForm = (mine: Open, source: ImMessage | null, form: HTMLFormElement, send: HTMLButtonElement) => {
     const id = source?.id ?? "",
-      draft = drafts.readTopic(id),
+      kept = drafts.topicKey(id),
+      draft = drafts.readTopic(kept),
       title = field("input", globalThis.t.text("workbench.discussion.topic-title-placeholder"), draft.title),
       first = source ? null : field("textarea", globalThis.t.text("workbench.discussion.topic-first"), draft.text);
     title.input.dataset.discussionTopicTitle = "";
@@ -111,8 +134,8 @@ export function createSteps(state: DiscussionState, drafts: Drafts, actions: Ste
     const now = () => ({ title: title.input.value, text: first?.input.value ?? "" }),
       ready = () => Boolean(now().title.trim() && (source || now().text.trim()));
     form.addEventListener("input", () => {
-      const kept = drafts.writeTopic(id, { ...now(), sent: "" });
-      mine.error = kept ? "" : globalThis.t.text("workbench.discussion.draft-only-here");
+      const saved = drafts.writeTopic(kept, { ...now(), sent: "" });
+      mine.error = saved ? "" : globalThis.t.text("workbench.discussion.draft-only-here");
       mine.paint();
     });
     const ime = createImeGuard();
@@ -125,15 +148,16 @@ export function createSteps(state: DiscussionState, drafts: Drafts, actions: Ste
       paint: () => {
         title.input.readOnly = mine.busy;
         if (first) first.input.readOnly = mine.busy;
-        send.disabled = mine.busy || !ready();
+        send.disabled = !ready();
       },
       submit: () => {
         const topic = now();
         if (!ready()) return;
         // The same words again after a refusal go under the same receipt; changed ones are a new topic.
-        void run(mine, { kind: "topic", topic: { ...topic, source: id } }, drafts.readTopic(id).sent, {
-          taken: () => drafts.writeTopic(id, { title: "", text: "", sent: "" }),
-          refused: (sent) => drafts.writeTopic(id, { ...topic, sent }),
+        mine.sent = drafts.readTopic(kept).sent;
+        void run(mine, { kind: "topic", topic: { ...topic, source: id } }, {
+          taken: () => drafts.writeTopic(kept, { title: "", text: "", sent: "" }),
+          refused: (sent) => drafts.writeTopic(kept, { ...topic, sent }),
         });
       },
     };
@@ -143,26 +167,37 @@ export function createSteps(state: DiscussionState, drafts: Drafts, actions: Ste
   const run = async (
     mine: Open,
     ask: Parameters<Sender["submit"]>[0],
-    sent: string,
     draft: { taken?(): void; refused?(sent: string): void },
   ) => {
     if (mine.busy) return;
-    const id = sent || crypto.randomUUID(),
-      here = () => open === mine;
+    // The project was changed behind it: nothing written for one is sent to another.
+    if (state.projectId !== projectId()) return clear();
+    const id = mine.sent || crypto.randomUUID(),
+      // A message asked for meanwhile is where they are going now, before the step is off the page.
+      here = () => open === mine && mine.target === state.target;
+    let taken = false;
     mine.busy = true;
     mine.error = "";
     mine.paint();
     const out = await actions.submit(ask, id, {
-      taken: () => draft.taken?.(),
+      watched: () => open === mine,
+      taken: () => {
+        taken = true;
+        draft.taken?.();
+      },
       refused: (error) => {
         if (!here()) return false;
+        mine.sent = id;
         draft.refused?.(id);
         mine.error = errorText(error);
         return true;
       },
       landed: (_answer, made) => {
         if (!here() || !made) return false;
+        const stayed = attended();
         clear();
+        // They have gone on writing somewhere else: the line beside the box says it, and nothing moves under their hands.
+        if (!stayed) return false;
         actions.setError("");
         void actions.selectTarget(made.threadId, made.messageId);
         focusBox(state);
@@ -173,11 +208,10 @@ export function createSteps(state: DiscussionState, drafts: Drafts, actions: Ste
     if (!here()) return;
     if (out.state === "failed" && !mine.error) {
       // Nobody knows yet whether it arrived, or an earlier one is still open: that is settled beside the messages.
+      const stayed = attended();
       clear();
-      actions.setError(out.message);
-      document
-        .querySelector<HTMLElement>(PLACES[state.dockedRight ? 0 : 1] + " [data-discussion-notices] button")
-        ?.focus();
+      if (!taken) actions.setError(out.message);
+      if (stayed) document.querySelector<HTMLElement>(placeNow() + " [data-discussion-notices] button")?.focus();
       return;
     }
     mine.paint();
@@ -211,10 +245,8 @@ export function createSteps(state: DiscussionState, drafts: Drafts, actions: Ste
         ? topicForm(mine, step.source, form, send)
         : {
             field: send as HTMLElement,
-            paint: () => {
-              send.disabled = mine.busy;
-            },
-            submit: () => void run(mine, { kind: "share", reply: step.reply.id }, "", {}),
+            paint: () => {},
+            submit: () => void run(mine, { kind: "share", reply: step.reply.id }, {}),
           };
     if (step.kind === "share") form.append(preview(step.reply));
     status.setAttribute("role", "status");
@@ -226,6 +258,8 @@ export function createSteps(state: DiscussionState, drafts: Drafts, actions: Ste
     });
     mine.paint = () => {
       body.paint();
+      // Still there to hold the focus; pressing it again while it is on its way does nothing.
+      send.setAttribute("aria-disabled", String(mine.busy));
       form.setAttribute("aria-busy", String(mine.busy));
       status.classList.toggle("is-error", Boolean(mine.error));
       status.textContent = mine.busy
@@ -243,7 +277,7 @@ export function createSteps(state: DiscussionState, drafts: Drafts, actions: Ste
   const paint = () => {
     if (!open) return;
     // Another conversation, or access that ended, takes the step with it: it shows someone's words.
-    if (!state.booted || open.at !== conversationKey(state)) return clear();
+    if (!state.booted || open.target !== state.target) return clear();
     for (const [index, place] of PLACES.entries()) {
       const container = document.querySelector<HTMLElement>(place),
         host = container?.querySelector<HTMLElement>("[data-discussion-step]"),
@@ -261,7 +295,7 @@ export function createSteps(state: DiscussionState, drafts: Drafts, actions: Ste
   };
   const start = (step: Step) => {
     clear();
-    open = { step, at: conversationKey(state), busy: false, error: "", paint: () => {} };
+    open = { step, target: state.target, busy: false, sent: "", error: "", paint: () => {} };
     uncover();
     paint();
   };
@@ -277,9 +311,16 @@ export function createSteps(state: DiscussionState, drafts: Drafts, actions: Ste
 
   return {
     paint,
-    share: (reply: ImMessage) => start({ kind: "share", reply }),
+    /** Back to the messages: something else in the discussion was asked for. */
+    leave: clear,
+    share: (reply: ImMessage) => {
+      if (state.projectId === projectId()) start({ kind: "share", reply });
+    },
     topic: async (source: ImMessage | null = null) => {
-      if (await actions.ensureReady()) start({ kind: "topic", source });
+      // Opening may turn to another project; the message pressed belongs to the one it was read in.
+      const from = conversationKey(state);
+      if (source && state.projectId !== projectId()) return;
+      if ((await actions.ensureReady()) && (!source || from === conversationKey(state))) start({ kind: "topic", source });
     },
   };
 }

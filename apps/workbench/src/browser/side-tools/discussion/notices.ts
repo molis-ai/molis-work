@@ -1,6 +1,7 @@
 import type { Drafts } from "./drafts.js";
 import type { Outgoing, Sender } from "./outgoing.js";
 import { el, errorText, type DiscussionState } from "./room.js";
+import { wordsOf } from "./steps.js";
 
 type Action = [label: string, run: (button: HTMLButtonElement) => void];
 
@@ -65,7 +66,8 @@ function wordsFor({ ask }: Outgoing) {
 function textOf({ ask }: Outgoing, state: DiscussionState): string {
   if (ask.kind === "message") return ask.draft.text;
   if (ask.kind === "topic") return ask.topic.title + (ask.topic.text ? "\n" + ask.topic.text : "");
-  return state.messages.find((message) => message.id === ask.reply)?.body ?? "";
+  const reply = state.messages.find((message) => message.id === ask.reply);
+  return reply ? wordsOf(reply) : "";
 }
 
 function outgoingRow(entry: Outgoing, settle: Sender["settle"], state: DiscussionState): HTMLElement | null {
@@ -84,7 +86,7 @@ function outgoingRow(entry: Outgoing, settle: Sender["settle"], state: Discussio
         : [],
     );
   if (entry.asking || entry.state === "sending") {
-    if (!entry.slow && entry.state === "sending") return null;
+    if ((!entry.slow && entry.state === "sending") || entry.watched?.()) return null;
     return noticeRow(entry.state === "unsure" ? t.text("workbench.discussion.checking") : words.going, text, []);
   }
   const refused = entry.state === "refused";

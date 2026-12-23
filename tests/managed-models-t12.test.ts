@@ -11,6 +11,8 @@ import type { PrologueInferenceClient, PrologueUsageReceipt } from "@molis-ai/mo
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { prepareMemoryHome } from "../apps/local-host/dist/memory/memory-plugin-scene.js";
 import { defaultPrefs, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
+import { configuredRunModel, openConfiguredModels, selectConfiguredTextModel } from "../apps/local-host/dist/configured-models.js";
+import { benchModel } from "../apps/local-host/dist/evaluation/host.js";
 import { bindManagedAccount, clearManagedStatusCache, ensureSystemAgentService, initializeCatalog, ModelProviderStore, MolisWorkLocalHost, saveManagedPreferences } from "../apps/local-host/dist/index.js";
 import { managedEstimateHint, managedRuntimeResponseSnapshot, managedSettingsView } from "../apps/local-host/dist/managed-models.js";
 import { hostCompleteText, hostTextGeneration } from "../apps/local-host/dist/host-complete-text.js";
@@ -223,6 +225,13 @@ test("managed settings view keeps string balances, price estimates and effective
   const { managedModelRecord } = await import("../apps/local-host/dist/managed-models.js");
   assert.equal(managedModelRecord(home, "molis/deepseek-flash")?.model.max_output_tokens, 16384);
   assert.equal(managedModelRecord(home, "molis/deepseek-v4-pro")?.model.max_output_tokens, 32768);
+  const opened = openConfiguredModels(home);
+  assert.ok(opened);
+  try {
+    const round = configuredRunModel(home, opened.store), single = selectConfiguredTextModel(home, opened.store);
+    assert.deepEqual([round?.model.model_id, round?.managed, round?.api_key, single?.model.model_id], ["molis/deepseek-flash", true, "", "molis/deepseek-flash"], "an Agent's round and a single call both use the platform's model");
+    assert.equal(benchModel(home, opened.store), null, "an evaluation's own process has no account to pay with, so a model has to be named");
+  } finally { opened.storage.close(); }
   const status = {
     available_credits: "10000000000000001",
     reserved_credits: "0",

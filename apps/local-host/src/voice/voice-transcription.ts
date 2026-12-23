@@ -75,7 +75,10 @@ export function voiceChoice(home: string): VoiceChoice {
 }
 
 async function transcribe(home: string, agreement: string, recording: Uint8Array, language: string, signal: AbortSignal): Promise<string> {
-  const unavailable = () => voiceErrors.service_unavailable("The chosen transcription service changed since the recording was made", { key: "common.voice.problem-service-unavailable" });
+  let sending = false;
+  // Once the recording is on its way, nothing may say that it was not sent.
+  const unavailable = () => voiceErrors.service_unavailable("The chosen transcription service changed since the recording was made",
+    { key: sending ? "common.voice.service-changed-sending" : "common.voice.problem-service-unavailable" });
   const before = binding(home);
   if (before?.grant_id !== agreement) throw unavailable();
   const { provider, model } = before.target, keyless = provider.auth_mode === "none";
@@ -87,7 +90,7 @@ async function transcribe(home: string, agreement: string, recording: Uint8Array
     const inference = await resolvePrologueInference(home);
     const text = await inference.transcribe({
       protocol: provider.api_format, endpoint: modelEndpointUrl(provider), model: model.model_id, recording,
-      language: language.split("-")[0]!.toLowerCase(), signal: AbortSignal.any([signal, withdrawn.signal]), beforeDispatch: current,
+      language: language.split("-")[0]!.toLowerCase(), signal: AbortSignal.any([signal, withdrawn.signal]), beforeDispatch: () => { current(); sending = true; },
       credential_ref: keyless ? "" : provider.credential_ref,
       resolveCredential: () => { current(); return runWithMolisWorkHome(home, () => createFileSecretStore().get(provider.credential_ref))?.trim() ?? ""; },
     });

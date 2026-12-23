@@ -11,6 +11,7 @@ import { withConnectorConnections } from "@molis-ai/molis-work-service-connector
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createFileSecretStore, resetSecretStoreCache, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { configuredRunModel } from "../apps/local-host/dist/configured-models.js";
+import { benchModel } from "../apps/local-host/dist/evaluation/host.js";
 import { toolField } from "./fixtures/connector-assistant-model.js";
 import { createSingleHomeTestWebServer } from "./fixtures/local-web-core.js";
 import { startModelStandIn } from "./fixtures/model-stand-in.js";
@@ -324,8 +325,10 @@ test("F-hc-01: orphan credential_ref, unpinned model-api connection, and non-mod
     assert.equal(resolved?.provider.provider_id, "zeta-valid");
     assert.equal(resolved?.model.model_id, "m-valid");
     assert.equal(resolved?.api_key, validKey);
+    assert.deepEqual(benchModel(fixture.home, catalog.models), resolved, "an evaluation without a named model uses the Assistant's own");
+    assert.equal(benchModel(fixture.home, catalog.models, { provider_id: "zeta-valid", model_id: "gone" }), null, "a named one that is gone is not replaced");
   });
-  assert.deepEqual(readRefs, [validConn.credential_ref], "only the valid origin-pinned model-api credential is decrypted");
+  assert.deepEqual([...new Set(readRefs)], [validConn.credential_ref], "only the valid origin-pinned model-api credential is decrypted");
   trackingSpy.mock.restore();
   assert.equal(standIn.requests.length, 0);
 });

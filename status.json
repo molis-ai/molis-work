@@ -1,6 +1,6 @@
 {
   "revision": "a81ad8cd14a24c7b69f878c6e13c985cce977934",
-  "generatedAt": "2026-12-23T04:52:13Z",
+  "generatedAt": "2026-12-23T05:04:25Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -10156,10 +10156,6 @@
       "title": "助理看得懂能力目录：写明插件名字和每个来源读什么"
     },
     {
-      "number": 3760,
-      "title": "chore(gates,docs): align giant-unit thresholds to 800/300/25/150 and codify anti-fragmentation guidelines"
-    },
-    {
       "number": 3761,
       "title": "Linux 命令沙箱不再因套接字接连消失而失败：换包到 Prologue #273"
     },
@@ -10182,6 +10178,10 @@
     {
       "number": 3770,
       "title": "feat(assistant): 对话里的文档最大 500 MB，边传边存，PDF 读到最后一页"
+    },
+    {
+      "number": 3772,
+      "title": "116-2 · 记事：变动、版本归属和最近使用收进一张表"
     }
   ]
 }

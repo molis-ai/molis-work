@@ -16,6 +16,8 @@ export interface MessageBox {
   /** As the box itself names who it is for; what it is called among the places; and what it says while the thing is over it. */
   readonly name: string;
   readonly title: string;
+  /** Why it takes nothing of this, where that is known without asking. */
+  readonly refused?: string;
   /** Whether `refuses` has to ask first: until it answers, nothing says that it can go there. */
   readonly checks: boolean;
   /** Whether the box is still for this one: a page can take it over, or let it go, while the thing is held over it. */
@@ -35,7 +37,7 @@ const objectsOf = (focus: SurfaceFocus): readonly SurfaceFocus["object"][] | nul
 
 const giveTo = (name: string) => globalThis.t.text("workbench.carry.give-to", { name });
 const refusing = (name: string, title: string, why: string, current: () => boolean, ports: CarryPorts): MessageBox =>
-  ({ assistant: false, name, title, checks: false, current, refuses: async () => why, put: async () => ports.refused(why, "") });
+  ({ assistant: false, name, title, refused: why, checks: false, current, refuses: async () => why, put: async () => ports.refused(why, "") });
 
 export function messageBox(carried: Carried, ports: CarryPorts): MessageBox {
   const receiver = receiverNow();
@@ -77,9 +79,10 @@ function pageBox(page: BarReceiver, box: ReturnType<NonNullable<BarReceiver["box
   const takes = Boolean(files ? box && page.options.attachments : box?.handle.put && (objects ? pageId : page.options.excerpts));
   let asked: Promise<ComposerReference[]> | undefined;
   const references = () => asked ??= Promise.all(objects!.map(object => referenceTo(object, pageId!)));
+  const current = () => receiverNow() === "page" && globalThis.molisBarReceivers?.front() === page && page.box?.()?.handle === box?.handle;
+  const gone = () => globalThis.t.text("workbench.carry.receiver-gone", { name });
   return {
-    assistant: false, name, title: giveTo(name), checks: takes && Boolean(objects),
-    current: () => receiverNow() === "page" && globalThis.molisBarReceivers?.front() === page && page.box?.()?.handle === box?.handle,
+    assistant: false, name, title: giveTo(name), ...(takes ? {} : { refused: missing }), checks: takes && Boolean(objects), current,
     async refuses() {
       if (!takes) return missing;
       if (objects) try { await references(); } catch (error) { asked = undefined; return why(error); }
@@ -88,9 +91,9 @@ function pageBox(page: BarReceiver, box: ReturnType<NonNullable<BarReceiver["box
     async put(given_files = []) {
       if (!takes) { ports.refused(missing, ""); return; }
       // As if dropped on the box itself: the page reads each one and says on its row what it cannot take.
-      if (carried === "files") { box!.handle.attach(given_files); return; }
+      if (carried === "files") { if (current()) box!.handle.attach(given_files); else ports.refused(gone(), ""); return; }
       // The handle is the one of the draft it was let go on: what takes a while to keep lands there, whoever the box is for by then.
-      const { handle, alive } = box!, gone = () => globalThis.t.text("workbench.carry.receiver-gone", { name });
+      const { handle, alive } = box!;
       let given: ComposerReference[];
       try {
         await handle.ready();

@@ -4,7 +4,7 @@ import {
 import { assistantBox, messageBox } from "./carry-box.js";
 import type { CarryAt, CarryClient, CarryPorts } from "./carry-loader.js";
 import { filesOf, FOLDER } from "./carry-source.js";
-import { closed, filePlaces, glyph, listed, placesAtOnce, placesRow, pluginFilePlaces, pluginPlaces, type Choice, type LightPlace } from "./carry-places.js";
+import { BOX, closed, filePlaces, glyph, listed, placesAtOnce, placesRow, pluginFilePlaces, pluginPlaces, type Choice, type LightPlace } from "./carry-places.js";
 
 /**
  * A drag across the workbench (119-4): what follows the pointer, what lights up under it, and what letting go does. A light place takes
@@ -38,7 +38,8 @@ function style() {
 .mw-carry-row [data-refused]{background:none;box-shadow:none;outline:1.5px dashed var(--line-strong,var(--line));outline-offset:-1.5px}
 .mw-carry-row [data-dropping]:not([data-refused]){background:var(--accent-soft,var(--surface));box-shadow:inset 0 0 0 1.5px var(--accent);color:var(--ink);font-weight:500}
 .is-carrying :is(.tab-item,[data-side-plugin],[data-side-block])[data-dropping]{outline:1.5px solid var(--accent);outline-offset:-1.5px}
-.mw-carry-ways{position:fixed;inset:auto;margin:0;max-height:calc(100dvh - 16px);overflow-y:auto}`);
+.mw-carry-ways{position:fixed;inset:auto;margin:0;max-height:calc(100dvh - 16px);overflow-y:auto}
+.mw-carry-ways [aria-disabled]{color:var(--muted)}`);
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, css];
 }
 
@@ -83,6 +84,8 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
     row.show(place?.kind !== "surface" || !!answer && !("refused" in answer && !answer.refused));
     const words = !place ? "" : light ? light.refused ?? light.said ?? (place!.element.closest(".mw-carry-row") ? "" : light.title)
       : !answer ? "" : "refused" in answer ? answer.refused : globalThis.t.text("workbench.carry.here");
+    // The box itself lights only for what it takes; a place in the row says so with its own look.
+    if (light && !place!.element.closest(".mw-carry-row")) place!.element.toggleAttribute("data-dropping", !refused);
     hint.textContent = words;
     hint.hidden = !words;
     chip.toggleAttribute("data-refused", refused);
@@ -199,6 +202,7 @@ function pick(label: string, choices: readonly Choice[], at: { readonly x: numbe
     const item = document.createElement("button");
     item.type = "button"; item.className = "mw-menu__item"; item.textContent = choice.title; item.title = choice.hint ?? "";
     item.setAttribute("role", "menuitem");
+    if (choice.refused) item.setAttribute("aria-disabled", "true");
     item.addEventListener("click", () => { chosen = true; menu.hidePopover(); choice.run(); });
     menu.append(item);
   }
@@ -222,28 +226,27 @@ function pick(label: string, choices: readonly Choice[], at: { readonly x: numbe
   items[0]!.focus();
 }
 
-const BOX = "box";
 /**
  * The message box as a place among the others: its receiver's, and the Assistant's beside it when that is somebody else. A page can take
  * the box over, or let it go, while something is held over it: whoever it is for by then is said, and is who gets it.
  */
 function theBox(carried: SurfaceFocus | "files", ports: CarryPorts, changed: (place: LightPlace) => void) {
   const text = globalThis.t.text;
-  let box = messageBox(carried, ports), no = "", asking = false, over = false;
-  const now = (): LightPlace => ({ id: BOX, title: box.title, face: glyph("message"), ...(no ? { refused: no, note: asking ? "…" : text("workbench.carry.nowhere") } : { said: text("workbench.carry.to-receiver", { name: box.name }) }),
-    put: (_at, given) => box.put(given?.map(one => one.file)) });
+  let box = messageBox(carried, ports), no = "", asking = false, over = false, told = "";
+  // Beside the pointer there is room for the whole reason. Files from outside have no such words: theirs stand on the place.
+  const now = (): LightPlace => ({ id: BOX, title: box.title, face: glyph("message"), put: (_at, given) => box.put(given?.map(one => one.file)),
+    ...(!no ? { said: text("workbench.carry.to-receiver", { name: box.name }) } : { refused: no, ...(carried === "files" ? {} : { note: asking ? "…" : text("workbench.carry.nowhere") }) }) });
+  /** Only what is news is said. */
+  const tell = () => { const place = now(), words = JSON.stringify([place.title, place.refused]); if (words !== told) { told = words; changed(place); } };
   const take = () => {
     const mine = box;
     asking = box.checks;
-    no = asking ? text("workbench.carry.checking") : "";
-    void box.refuses().then(why => {
-      if (over || box !== mine || (why ?? "") === no) return;
-      asking = false; no = why ?? "";
-      changed(now());
-    });
+    no = box.refused ?? (asking ? text("workbench.carry.checking") : "");
+    if (asking) void box.refuses().then(why => { if (over || box !== mine) return; asking = false; no = why ?? ""; tell(); });
   };
-  const look = () => { if (box.current()) return; box = messageBox(carried, ports); take(); changed(now()); };
+  const look = () => { if (box.current()) return; box = messageBox(carried, ports); take(); tell(); };
   take();
+  told = JSON.stringify([box.title, no || undefined]);
   // A pointer held still says nothing, and the box can turn meanwhile.
   const watch = setInterval(look, 250);
   return {
@@ -290,6 +293,7 @@ const files: CarryClient["files"] = (ports, dropped) => {
   const end = () => { boxes.end(); clearTimeout(over); life.abort(); light(null); row.remove(); holding = null; };
   holding = { beat() { clearTimeout(over); over = window.setTimeout(end, 1000); } };
   for (const type of ["dragover", "drop"] as const) window.addEventListener(type, event => {
+    boxes.look();
     const place = row.at(event.target as Element);
     light(place?.element ?? null);
     if (place) {

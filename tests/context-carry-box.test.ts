@@ -120,6 +120,22 @@ test("until the page's plugin has been asked, nothing says a whole object can go
   assert.deepEqual(s.given, []);
 });
 
+test("a box that turns to one that takes nothing says that and nothing before it, once", async t => {
+  const s = setup(t, {}), { cells } = drawn(t), heard: string[] = [];
+  Object.assign(globalThis.window, { molisAnnounce: (words: string) => { heard.push(words); } });
+  await import("../apps/workbench/src/browser/contextual/carry.js");
+  const drag = globalThis.molisWorkCarry!.begin(passage, null, s.ports);
+  drag.step({ phase: "move", x: 10, y: 10 });
+  await s.settled();
+  s.island.dataset.receiver = "discussion";
+  await new Promise(resolve => setTimeout(resolve, 600));
+  assert.deepEqual(heard, ["carry.to-receiver:common.assistant", "carry.not-discussion"]);
+  assert.deepEqual(cells(), ["discussion.main-title carry.nowhere ✕"]);
+  drag.step({ phase: "drop", x: 10, y: 10 });
+  await s.settled();
+  assert.deepEqual([s.refused, s.opened], [["carry.not-discussion"], []]);
+});
+
 test("said to the Assistant while a page has the box, the box turns to it; files go to whoever has it", async t => {
   const s = setup(t, { receiver: "page" }), attached: File[][] = [];
   await assistantBox(passage, s.ports).put();
@@ -128,8 +144,12 @@ test("said to the Assistant while a page has the box, the box turns to it; files
   assert.equal(await messageBox("files", s.ports).refuses(), "carry.not-taken:修登录页", "a page that reads no files");
   Object.assign(s.page.options, { attachments: {} });
   Object.assign(s.page.box()!.handle, { attach: (files: File[]) => { attached.push(files); } });
-  await messageBox("files", s.ports).put([file]);
+  const box = messageBox("files", s.ports);
+  await box.put([file]);
   assert.deepEqual([attached, s.opened.length], [[[file]], 1]);
+  s.now.page = { ...s.page };
+  await box.put([file]);
+  assert.deepEqual([attached.length, s.refused], [1, ["carry.receiver-gone:修登录页"]], "never into a box that has gone to another page");
 });
 
 test("with nobody else in front the Assistant takes it as before: words as a material, a whole object as itself", async t => {

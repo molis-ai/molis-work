@@ -61,6 +61,8 @@ export interface FeedUiSource extends SourceRecord {
   readonly configured_endpoint: string;
   readonly protocol_status: string | null;
   readonly home_url: string | null;
+  /** The web search that last answered a web query source, whether or not its pages could be read; `null` when none of the runs shown has one. */
+  readonly searched_with: string | null;
   readonly fields?: readonly { key: string; label: string; value: string; editable: boolean }[];
   readonly messages: readonly string[];
   readonly runs: readonly FeedUiSourceRun[];

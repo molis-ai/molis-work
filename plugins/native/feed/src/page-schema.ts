@@ -42,7 +42,7 @@ const values = { type: "object", additionalProperties: text } as const;
 /** A configured source's setup declares the fields inside values. */
 export const registerInput = { type: "object", oneOf: [
   object({ kind: { const: "web_query" }, query: text, name: text }, ["kind", "query"]),
-  object({ kind: { const: "address" }, url: { ...text, description: "The https address of an RSS or Atom feed itself, not of the page it belongs to. A feed the catalog has is added as that catalog source." },
+  object({ kind: { const: "address" }, url: { ...text, description: "The https address of an RSS or Atom feed itself, not of the page it belongs to. A feed the catalog has is added as that catalog source. YouTube's own feed addresses are not taken." },
     name: { ...text, description: "What the source is called in the list, such as the publication's name." } }, ["kind", "url"]),
   object({ kind: { const: "configured" }, integration_id: id, values, preset_id: id, name: text }, ["kind", "integration_id", "values"]),
 ] } as const;

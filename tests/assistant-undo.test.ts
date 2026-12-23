@@ -105,8 +105,8 @@ test("a change that can be undone runs when asked without a confirmation, and th
     const sent = await service.send({ text: "记一下：周三前交方案", request_id: "undo-send-1" }, { project_ref: project });
     await until(() => requests[0], "first request");
     const direct = (body: string) => JSON.parse(capabilities(body)!).available.find(
-      (row: { provider_id: string; capability_ids: string[] }) =>
-        row.provider_id === "51356ef3-5972-4da7-acd6-9636384c01ff" && row.capability_ids.includes("fixture.notes.add"),
+      (row: { provider_id: string; capability_ids?: string[] }) =>
+        row.provider_id === "51356ef3-5972-4da7-acd6-9636384c01ff" && row.capability_ids?.includes("fixture.notes.add"),
     )?.direct_with_undo;
     assert.equal(direct(requests[0]!), true, "the directory marks what may run without asking");
     assert.ok(JSON.parse(requests[0]!).tools.some((tool: { name: string }) => tool.name === "change-reversible"), JSON.stringify(JSON.parse(requests[0]!).tools.map((tool: { name: string }) => tool.name)));

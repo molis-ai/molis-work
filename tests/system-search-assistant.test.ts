@@ -16,7 +16,7 @@ import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import { AssistantService } from "@molis-ai/molis-work-app-local-host";
 import { assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
 import { compactionAnswer } from "./fixtures/connector-assistant-model.js";
-import { roundCatalogResult, roundPointers } from "./fixtures/round-parts.js";
+import { roundPointers } from "./fixtures/round-parts.js";
 import { answeringTitles } from "./fixtures/background-calls.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
@@ -49,17 +49,28 @@ test("an Assistant round on the real Host finds the capability, searches unopene
   const form = (await local.actionClient(reference).invoke(owner, formActions.create, { title: "供应商准入问卷" }) as { form: { id: string; version: number } }).form;
   await local.actionClient(reference).invoke(owner, formActions.update, { id: form.id, read_version: form.version, description: "准入前需要核对营业执照与银行账户" });
 
-  const requests: any[] = [];
+  const requests: any[] = [], pages: string[] = [];
+  /** The model turn after the directory was read. */
+  let turn = 0, searched = Infinity;
   const script: Array<(body: any) => Response> = [
     body => {
       assert.ok(roundPointers(JSON.stringify(body)).has("capabilities"));
       return reply({ name: "read-round-text", input: { id: "capabilities", offset: 0 } });
     },
-    body => {
-      const directory = JSON.parse(roundCatalogResult(JSON.stringify(body), "capabilities"));
-      assert.ok(directory.available.some((row: { provider_id: string; capability_ids: string[] }) =>
-        row.provider_id === SEARCH_PROVIDER_ID && row.capability_ids.includes("search.query")));
-      return reply({ name: "find-capabilities", input: {} });
+    function directory(body) {
+      const result = body.messages.at(-1).content.find((part: { type: string }) => part.type === "tool_result");
+      const page = JSON.parse(result.content) as { text: string; next: number | null };
+      pages.push(page.text);
+      // The whole directory is more than one answer may carry. Each page is complete and the next starts where it ended.
+      if (page.next !== null) {
+        assert.equal(page.next, pages.join("").length);
+        script.splice(turn, 0, directory);
+        return reply({ name: "read-round-text", input: { id: "capabilities", offset: page.next } });
+      }
+      const text = pages.join(""), { available } = JSON.parse(text.slice(text.indexOf("{")));
+      assert.ok(available.some((row: { provider_id: string; reads?: Record<string, string> }) => row.provider_id === SEARCH_PROVIDER_ID && row.reads?.["search.query"]));
+      searched = turn;
+      return reply({ name: "find-capabilities", input: { provider_id: SEARCH_PROVIDER_ID } });
     },
     body => {
       assert.ok(JSON.stringify(body.messages).includes("search.query"), "search is found in the Assistant's directory");
@@ -75,12 +86,12 @@ test("an Assistant round on the real Host finds the capability, searches unopene
       return reply(undefined, "找到了：供应商准入问卷，要求核对营业执照与银行账户。");
     },
   ];
-  let turn = 0, compactions = 0;
+  let compactions = 0;
   const modelEndpoint = await loopbackModel(t, answeringTitles(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     // A growing installed directory can trigger real compaction between tool calls. The compactor keeps the passage the next step needs:
     // the round's capability directory before the search, the search result after it. It must still reach the next foreground turn.
-    const selection = compactionAnswer(body, turn <= 2 ? "search.query" : "供应商准入问卷", { context: true });
+    const selection = compactionAnswer(body, turn <= searched ? "search.query" : "供应商准入问卷", { context: true });
     if (selection !== undefined) { compactions++; return reply(undefined, selection); }
     requests.push(body);
     return (script[turn++] ?? (() => reply()))(body);
@@ -103,7 +114,7 @@ test("an Assistant round on the real Host finds the capability, searches unopene
     assert.deepEqual(steps.filter(item => item.verb === "compact").map(item => item.state), Array(compactions).fill("completed"));
     const actions = steps.filter(item => item.verb !== "compact");
     assert.deepEqual(actions.map(item => [item.verb, item.state, item.read_material_id, item.capability_id]), [
-      ["read", "completed", "capabilities", undefined],
+      ...pages.map(() => ["read", "completed", "capabilities", undefined]),
       ["lookup", "completed", undefined, undefined],
       ["read", "completed", undefined, "search.query"],
       ["read", "completed", undefined, "form.subject.read"],

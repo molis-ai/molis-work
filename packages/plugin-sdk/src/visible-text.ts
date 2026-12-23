@@ -59,7 +59,7 @@ class HtmlReader {
       if (next < 0) { say(decoded(html.slice(at))); break; }
       say(decoded(html.slice(at, next)));
       // `</` before anything but a letter is a comment to a page as well.
-      if (html[next + 1] === "!" || html[next + 1] === "?" || html[next + 1] === "/" && /[^a-z]/iu.test(html[next + 2] ?? "a")) {
+      if (html[next + 1] === "!" || html[next + 1] === "?" || html[next + 1] === "/" && /[^a-zA-Z]/u.test(html[next + 2] ?? "a")) {
         const comment = html.startsWith("<!--", next), end = html.indexOf(comment ? "-->" : ">", next + (comment ? 4 : 2));
         this.#note("comment", html.slice(next + (comment ? 4 : 2), end < 0 ? html.length : end));
         at = end < 0 ? html.length : end + (comment ? 3 : 1);

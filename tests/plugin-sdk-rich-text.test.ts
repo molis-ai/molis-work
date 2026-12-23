@@ -373,10 +373,14 @@ test("formatting that raw HTML leaves open is not there to be opened again in ev
   for (const [left, kept] of [
     ["<b a0><i a1></u><font size=1>", ""], ["<b a=\"0</b\">", ""], ["<b a0><!--</b>-->", ""], ["<table><tr><td><b a0></b></table>", "<table><tr><td></table>"],
     ["<strong a0><em a1><code class=language-a>", "<strong><em><code>"], [`<a href="https://a.example/${"x".repeat(900)}"><table></a>`, "<a><table></a>"],
+    // Read as a page reads it: a value left empty, a letter that only looks like one, and a link closed around more than a page closes it around.
+    ["<x a=\"\" =b=\"<strong a0>\">", "<x a=\"\" =b=\"<strong a0>\">"], ["<\u017fx y=\"<strong a0>\">", "&lt;\u017fx y=\"<strong>\">"],
+    [`<a href="https://a.example">${"<div>".repeat(8)}</a>${"</div>".repeat(8)}`, `<a>${"<div>".repeat(8)}</a>${"</div>".repeat(8)}`],
   ] as const) assert.equal(parseMarkdown(`<div>\n${left}</div>\n<p>a`).replace(/\n$/u, ""), `<div>\n${kept}</div>\n<p>a`, left);
   assert.match(parseMarkdown("<div>\n<a href=\"https://a.example\">" + "<p>a".repeat(300)), /^<div>\n<a><p>a/u, "a link that nothing ends");
   // What is closed where it should be is as it was, unread elements and comments aside.
-  for (const same of ["<ul>\n<li><a href=\"https://a.example/?a=1&amp;b\" title=\"it's\"><code>1234567</code></a> Fix</li>\n</ul>", "<pre><code class=\"language-js\">a &lt; b<br></code></pre>", "<p align=\"center\"><img src=\"a.png\" alt=\"a &quot;b&quot;\"></p>", "<details open>\n<summary>More</summary>\n</details>"])
+  for (const same of ["<ul>\n<li><a href=\"https://a.example/?a=1&amp;b\" title=\"it's\"><code>1234567</code></a> Fix</li>\n</ul>", "<pre><code class=\"language-js\">a &lt; b<br></code></pre>", "<p align=\"center\"><img src=\"a.png\" alt=\"a &quot;b&quot;\"></p>", "<details open=\"\">\n<summary>More</summary>\n</details>",
+    "<pre><code class=\"language-js\"><span>let</span> <em>a</em><br><span>b</span></code></pre>", "<p><a href=\"https://a.example\"><svg width=\"16\"><path d=\"M0\"/></svg> Open</a><svg/>after</p>"])
     assert.equal(parseMarkdown(same), same);
   assert.equal(parseMarkdown("<div>\n1 < 2 <script>\"<b>\"</script><!-- x --></ y>3</div>"), "<div>\n1 &lt; 2 3</div>");
 });

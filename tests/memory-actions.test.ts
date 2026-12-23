@@ -23,6 +23,7 @@ import { typedActionClient } from "./fixtures/typed-actions.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 import { inspectMemoryForgetting } from "./fixtures/memory-forgetting.js";
+import { operationStep } from "./fixtures/memory-operation-steps.js";
 
 function freshMemoryOwner(home: string) {
   return acquireStorageOwner(join(home, "agent-runtime"));
@@ -511,11 +512,11 @@ for (const stop of ["cancel", "revoke"] as const)
     const request: MemoryWriteRequest = { scope: "personal", text, said: text };
     const pending = client.invoke(controlled, memoryActions.write, request), rejected = assert.rejects(pending, stop === "cancel" ? { name: "AbortError" } : { code: "actions.permission_revoked" });
     await entered.promise;
-    const snapshot = { marker: ledger.task("operation", LOCAL_PERSON_ACTOR_ID, key), revisions: ledger.revisions(original.memory_id), changes: ledger.changesOf(original.memory_id) };
+    const snapshot = { marker: operationStep(ledger, LOCAL_PERSON_ACTOR_ID, key), revisions: ledger.revisions(original.memory_id), changes: ledger.changesOf(original.memory_id) };
     assert.equal((snapshot.marker!.body as { phase: string }).phase, "pending");
     if (stop === "cancel") controller.abort(); else revoked = true;
     holding = false; release.resolve(); await Promise.all([rejected, finished.promise]);
-    assert.deepEqual({ marker: ledger.task("operation", LOCAL_PERSON_ACTOR_ID, key), revisions: ledger.revisions(original.memory_id), changes: ledger.changesOf(original.memory_id) }, snapshot);
+    assert.deepEqual({ marker: operationStep(ledger, LOCAL_PERSON_ACTOR_ID, key), revisions: ledger.revisions(original.memory_id), changes: ledger.changesOf(original.memory_id) }, snapshot);
     const applied = (await bound.list("personal", LOCAL_PERSON_ACTOR_ID)).find(item => item.memory_id === original.memory_id)!;
     assert.equal(applied.version, automatic.version + 1); assert.equal(applied.meta.source, "manual");
     assert.equal((await client.invoke(originalCall, memoryActions.write, request)).outcome, "duplicate");

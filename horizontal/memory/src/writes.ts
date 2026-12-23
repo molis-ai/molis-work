@@ -15,7 +15,7 @@ import { readChangeContent, saidReason } from "./change-content.js";
 import { candidateView, changeView, disableEarlierContentUndo, EXPLICIT_SOURCES, formatOrigin, fromEntryMeta, isMergedAway, memoryActor, mergedInto, toEntryMeta } from "./facts.js";
 import type { MemoryForgettingApi, MemoryPromotionApi } from "./forgetting.js";
 import { createMemoryDuplicates, createMemoryEdits, createMemoryMoves } from "./mutations.js";
-import type { MemoryOperations, MemoryPurgeTarget } from "./operations.js";
+import { editUndo, type MemoryOperations, type MemoryPurgeTarget } from "./operations.js";
 import { assertFormationFacts, assertManagedMemorySession, automaticMemoryHold, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, memoryGateRuleText, newMemoryClassification, requestedMemoryClassification } from "./policy.js";
 import type { MemoryPreferencesApi } from "./preferences.js";
 import type { Located, MemoryScopeCommandsApi } from "./scope-commands.js";
@@ -248,6 +248,8 @@ export function createMemoryWrites(ports: MemoryWritesPorts) {
       throw memoryErrors.forbidden("Forgotten source cannot form a new memory", { key: "workbench.memory.error.source-forgotten" });
     const retrying = ports.operations.find(caller, "commit") !== undefined;
     const commitMark = ports.operations.begin(caller, "commit", { kind: "commit", scope: input.scope, owner: where.owner, ...(input.replaces ? { memory_id: input.replaces } : {}) });
+    // Sent again after it stopped or was refused, this save never decides anew: what it would meet may have changed since.
+    ports.operations.flush();
     ports.preferences.assertEnabled(caller.actor_id, where);
     const projectName = projectId ? await ports.projectTitle?.(projectId).catch(() => null) ?? null : null;
     const appliesText = memoryAppliesText(input.scope, input.applies, projectName, null, tryUiText);
@@ -361,6 +363,8 @@ export function createMemoryWrites(ports: MemoryWritesPorts) {
       throw memoryErrors.conflict("Memory changed since it was read", { key: "workbench.memory.error.memory-changed" });
     const stamp = ports.operations.begin(caller, `change:${request.memory_id}`, { kind: request.action, scope, owner, memory_id: located.entry.memory_id, expected_version: located.entry.version, original_state: located.meta.state,
       ...(request.action === "enable" && located.meta.state_reason ? { original_reason: located.meta.state_reason } : {}) });
+    // From here on this request is about this version: sent again after the memory changed, it is refused.
+    ports.operations.flush();
     const at = stamp.at, by = memoryActor(caller);
     switch (request.action) {
       case "renew": case "reclassify": case "update": case "restore": return edits.apply(caller, located, request, at, undoing);
@@ -369,12 +373,13 @@ export function createMemoryWrites(ports: MemoryWritesPorts) {
         const meta: MemoryMetaRecord = { ...located.meta, state: request.action === "disable" ? "disabled" : "active",
           state_reason: request.action === "disable" ? (assistant ? "assistant" : "person") : null, updated_at: at };
         const entry = await saveFacts(caller, located, meta, located.meta);
-        ports.ledger.addRevision(entry.memory_id, { version: entry.version, change: "edited", by, at });
-        const change = ports.recordChange(caller, { kind: request.action === "disable" ? "disabled" : "enabled", scope, owner, project_id: project ?? null, memory_id: located.entry.memory_id, text: located.entry.text,
-          applied_version: entry.version, by, rule: null,
-          reason: assistant ? tryUiText("workbench.memory.change.assistant-disabled") ?? "Paused by the Assistant at your request; you can undo it" : null,
-          undo: undoing ? null : request.action === "disable" && stamp.original_state === "active" ? { action: "enable" }
-            : request.action === "enable" && stamp.original_state === "disabled" ? { action: "disable", ...(stamp.original_reason ? { reason: stamp.original_reason } : {}) } : null });
+        const change = ports.ledger.transaction(() => {
+          ports.ledger.addRevision(entry.memory_id, { version: entry.version, change: "edited", by, at });
+          return ports.recordChange(caller, { kind: request.action === "disable" ? "disabled" : "enabled", scope, owner, project_id: project ?? null, memory_id: located.entry.memory_id, text: located.entry.text,
+            applied_version: entry.version, by, rule: null,
+            reason: assistant ? tryUiText("workbench.memory.change.assistant-disabled") ?? "Paused by the Assistant at your request; you can undo it" : null,
+            undo: undoing ? null : editUndo(stamp) });
+        });
         return { memory: ports.scopes.item({ ...located, entry, meta }), change: changeView(change) };
       }
       case "remove": return { memory: null, change: changeView((await removed(caller, located, stamp.expected_version!, by, project ?? null))!) };

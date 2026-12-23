@@ -335,7 +335,7 @@ export function createMemoryLearning(ports: LearningPorts) {
             && !ports.isForgotten(note.scope, note.owner, "memory-candidate", note.candidate_id)) : undefined;
           // What the person turned down does not come back by being drawn out of another conversation; saying it themselves still saves it.
           const refused = !saved && ports.ledger.candidates(caller.actor_id).find(note => note.scope === slot.scope && note.owner === slot.owner
-            && note.state === "discarded" && sameSuggestion(note, entry.text, record.supersedes));
+            && note.state === "discarded" && !note.memory_id && sameSuggestion(note, entry.text, record.supersedes));
           if (refused) {
             // It has no note, so nothing shows it; upkeep clears it with the other lapsed ones.
             learned.push({ text: entry.text, outcome: "skipped", reason: tryUiText("workbench.memory.learning.already-decided") ?? "This suggestion has already been decided", candidate_id: refused.candidate_id, memory_id: null });

@@ -794,6 +794,8 @@ export interface MemoryChangeRecord extends MemoryChange {
    * Gone once the memory is forgotten.
    */
   content?: { reason?: "said" | "basis" | "merged"; evidence?: true };
+  /** What each step of this operation asked Prologue, so that the same request sent again gets the same answer. */
+  steps?: Record<string, unknown>;
 }
 
 /**
@@ -896,6 +898,9 @@ export interface MemoryLedgerPort {
   /** In order of id. `state`: only those whose body says so. */
   tasks(kind: MemoryTaskKind, actorId: string, input?: { after?: string; limit?: number; state?: string }): MemoryTaskRow[];
   saveTask(kind: MemoryTaskKind, actorId: string, id: string, body: unknown, at: string): void;
+  dropTask(kind: MemoryTaskKind, actorId: string, id: string): void;
+  /** The steps of a finished operation, from the changes it recorded. */
+  recordedSteps(actorId: string, operationId: string): Record<string, unknown>;
   /** One unit of work: all or nothing. */
   transaction<T>(work: () => T): T;
   close(): void;

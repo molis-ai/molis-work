@@ -13,7 +13,7 @@ import {
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { isDeepStrictEqual } from "node:util";
 import { readChangeContent } from "./change-content.js";
-import { applies, changeView, EXPLICIT_SOURCES, fromEntryMeta, isExpired, isMergedAway, MEMORY_PACKAGE_VERSION, mergedInto, packageFingerprint, readPackage, revisionView, useTitle, visibleTo } from "./facts.js";
+import { memoryActor, applies, changeView, EXPLICIT_SOURCES, fromEntryMeta, isExpired, isMergedAway, MEMORY_PACKAGE_VERSION, mergedInto, packageFingerprint, readPackage, revisionView, useTitle, visibleTo } from "./facts.js";
 import { learnedInSession, type MemoryForgettingApi } from "./forgetting.js";
 import type { MemoryOperations } from "./operations.js";
 import { belongsToMemorySession, callerClassAllowed, memoryClassReadPossible } from "./policy.js";
@@ -529,6 +529,7 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
               ports.ledger.transaction(() => {
                 const mark = ports.operations.find(child, `disabled:${target.entry.memory_id}`);
                 if (mark) ports.operations.committed(child, mark, { memory_id: updated.memory_id, version: updated.version });
+                ports.ledger.addRevision(updated.memory_id, { version: updated.version, change: "edited", by: memoryActor(caller), at: stamp.at });
               });
             }
           }

@@ -43,7 +43,7 @@ const refusing = (name: string, title: string, why: string, current: () => boole
 
 export function messageBox(carried: Carried, ports: CarryPorts): MessageBox {
   const receiver = receiverNow();
-  if (receiver === "discussion") return discussionBox(carried, ports, () => receiverNow() === "discussion");
+  if (receiver === "discussion") return discussionBox(carried, ports, () => receiverNow() === "discussion", "[data-assistant-composer]");
   if (receiver !== "page") return assistantBox(carried, ports);
   const page = globalThis.molisBarReceivers?.front(), box = page?.box?.();
   // The box still says a page's while the workbench turns to another one: what is let go then is nobody else's.
@@ -69,14 +69,18 @@ const FILES = ["workspace_file", "workspace_folder", "shelf_item"];
 /** The box of the discussion on the right. */
 export const DOCK = "[data-discussion-dock-form]";
 
-/** The conversation open in the discussion. `mine`: whether the box it is written in is still the discussion's. */
-export function discussionBox(carried: Carried, ports: CarryPorts, mine = () => Boolean(document.querySelector(DOCK)?.checkVisibility())): MessageBox {
+/** The conversation open in the discussion. `mine`: whether the box it is written in is still the discussion's; `field`: that box. */
+export function discussionBox(carried: Carried, ports: CarryPorts, mine = () => Boolean(document.querySelector(DOCK)?.checkVisibility()), field = "[data-discussion-dock-input]"): MessageBox {
   const text = globalThis.t.text, room = globalThis.molisWorkDiscussion, name = room?.activeTitle() || text("workbench.discussion.main-title");
   const files = carried === "files" || Boolean(objectsOf(carried)?.some(object => FILES.includes(object.kind)));
   const what = files ? null : given(carried as SurfaceFocus), box = what && room && givenTo(room.intake)(what);
   if (!box) return refusing(name, giveTo(name), files ? text("workbench.carry.no-files") : text("workbench.carry.not-taken", { name }), mine, ports);
-  return { assistant: false, name, title: giveTo(name), checks: true, current: () => mine() && box.current(), refuses: box.refuses,
+  // While a conclusion is written in its place, what is put there would not be seen. Gone to look something up, or with the panel away, the box is there.
+  const covered = () => room!.intake.state.note && !document.querySelector(field)?.checkVisibility() ? text("workbench.carry.writing-conclusion") : null;
+  return { assistant: false, name, title: giveTo(name), checks: true, current: () => mine() && box.current(), refuses: async () => covered() ?? box.refuses(),
     async put() {
+      const why = covered();
+      if (why) { ports.refused(why, ""); return; }
       const { added, refused, undo } = await box.put();
       if (added) said(name, undo, ports); else ports.refused(refused || text("workbench.carry.already-there"), "");
     } };

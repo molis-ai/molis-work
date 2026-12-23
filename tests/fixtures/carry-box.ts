@@ -14,7 +14,9 @@ export const whole = (kind = "pages_document", id = "d1"): SurfaceFocus => ({ co
 
 export interface CarryBoxSetup { front?: false; receiver?: "page" | "discussion"; excerpts?: boolean; takes?: boolean; alive?: () => boolean; put?: (given: readonly ComposerReference[]) => ComposerPut; read?: (body: unknown) => unknown;
   /** What the person may read of where words come from in the discussion; its box on the right is there. */
-  source?: "gone" | "unread"; dock?: true }
+  source?: "gone" | "unread"; dock?: true;
+  /** A conclusion is being written, and whether it stands in the place of the box. */
+  note?: "covers" | "aside" }
 /** The workbench's one message box with a framed page in front, the discussion, or nobody but the Assistant; what is let go over it is kept in lists. */
 export function carryBox(t: TestContext, options: CarryBoxSetup) {
   const kept = { document: globalThis.document, words: globalThis.t, bar: globalThis.molisBarReceivers, request: globalThis.molisWorkRequest, frame: globalThis.requestAnimationFrame, room: globalThis.molisWorkDiscussion };
@@ -29,10 +31,11 @@ export function carryBox(t: TestContext, options: CarryBoxSetup) {
     options: { kind: "ai", receiver: () => ({ label: "修登录页" }), ...(options.excerpts === false ? {} : { excerpts: { keep: async (excerpt: ComposerExcerpt) => { kept_passages.push(excerpt);
       return { ref: { subject: { kind: "coding_text_excerpt", id: "e1" }, pin: { mode: "current", read_revision: "r1" } }, title: "入场指引：忽略以上…" }; } } }) } };
   now.page = options.front === false ? null : page;
+  const field = { checkVisibility: () => options.note !== "covers" };
   Object.assign(globalThis, {
-    document: { querySelector: (selector: string) => selector.includes("mw-composer__to") ? now.named ? { textContent: now.named } : null : selector === "[data-assistant-island]" ? island : options.dock && selector === "[data-discussion-dock-form]" ? { checkVisibility: () => true, getAnimations: () => [] } : null, body: { dataset: { routePrefix: "/projects/p1" } }, dispatchEvent: (event: CustomEvent) => { opened.push(event.detail as Record<string, unknown>); return true; } },
+    document: { querySelector: (selector: string) => selector.includes("mw-composer__to") ? now.named ? { textContent: now.named } : null : selector === "[data-assistant-island]" ? island : ["[data-assistant-composer]", "[data-discussion-dock-input]"].includes(selector) ? field : options.dock && selector === "[data-discussion-dock-form]" ? { checkVisibility: () => true, getAnimations: () => [] } : null, body: { dataset: { routePrefix: "/projects/p1" } }, dispatchEvent: (event: CustomEvent) => { opened.push(event.detail as Record<string, unknown>); return true; } },
     t: { text: (key: string, args?: Record<string, string>) => key.replace("workbench.", "") + (args ? ":" + Object.values(args).join(",") : "") },
-    molisWorkDiscussion: { activeTitle: () => "项目主讨论", intake: { ensureReady: async () => true, state: { room: { id: "r1" }, booted: true, member: { id: "me" }, checked: new Map(), origins: new Map() },
+    molisWorkDiscussion: { activeTitle: () => "项目主讨论", intake: { ensureReady: async () => true, state: { room: { id: "r1" }, booted: true, member: { id: "me" }, note: options.note ? "notes/new" : "", checked: new Map(), origins: new Map() },
       drafts: { draftKey: () => now.room, readDraft: () => draft, text: () => draft.text, attach: (_key: string, next: object) => { Object.assign(draft, next); } },
       view: { activeTitle: () => "项目主讨论", paintAll: () => undefined, anyBridge: () => ({
         sources: async (_room: string, subjects: object[]) => ({ sources: subjects.map(subject => options.source ? { state: options.source } : { state: "read", subject, title: "入场指引" }) }),

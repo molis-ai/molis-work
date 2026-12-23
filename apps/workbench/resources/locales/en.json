@@ -6549,7 +6549,7 @@
     "workbench.carry.give-to": "To {name}",
     "workbench.carry.not-taken": "{name} can't take this yet",
     "workbench.carry.join-first": "Open the discussion and add your name first",
-    "workbench.carry.writing-conclusion": "Put away the conclusion you’re writing first",
+    "workbench.carry.writing-conclusion": "Put away the decision you’re writing first",
     "workbench.carry.source-gone": "You can’t see where this came from right now, so it can’t go in the discussion",
     "workbench.carry.source-unread": "Couldn’t load where this came from. Drag it again",
     "workbench.carry.too-long": "Too long for one message. Select a part of it and try again",

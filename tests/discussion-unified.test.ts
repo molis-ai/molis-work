@@ -249,16 +249,12 @@ test("IM-05 a source that could not be read this time says so and is asked for a
 
 test("IM-05 what the discussion cannot bring along says why and leaves the draft as it was", async () => {
   const answers = { sources: [{ state: "gone" }] as object[], items: [] as object[] };
-  const { api, given, draft } = await withOwners({ sources: async () => ({ sources: answers.sources }) as never, named: async () => ({ items: answers.items }) as never }), words = (key: string, args?: Record<string, string>) => t.text(key, args);
+  const { given, draft } = await withOwners({ sources: async () => ({ sources: answers.sources }) as never, named: async () => ({ items: answers.items }) as never }), words = (key: string, args?: Record<string, string>) => t.text(key, args);
   const refused = async (what: DiscussionGiven) => { const place = given(what), why = await place.refuses(); assert.equal((await place.put()).refused, why ?? undefined); return why; };
   assert.equal(await refused(quoted()), words("workbench.carry.source-gone"));
   const goal = { kind: "goal", id: "g-1", label: "旧名字" };
   assert.equal(await refused({ objects: [goal] }), words("workbench.carry.not-taken", { name: words("workbench.discussion.main-title") }));
   assert.equal(draft(), null);
-  // Over a conclusion being written the draft is out of sight.
-  api.intake.state.note = "somewhere";
-  assert.equal(await refused(quoted()), words("workbench.carry.writing-conclusion"));
-  api.intake.state.note = "";
   // Nobody can be asked about a line of a diff: its words go alone, and nothing pretends to know where they are from.
   answers.sources = [{ state: "none" }];
   assert.equal((await given(quoted("一行差异")).put()).added, 1);

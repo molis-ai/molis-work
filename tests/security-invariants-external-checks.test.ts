@@ -107,7 +107,7 @@ test("S-27 S-agent-network with the network off a wait on something outside is n
   await until("the first look", async () => (await f.wait())?.conditions[0]?.last?.status === "pending");
   await network("off");
   const before = f.calls.status;
-  await until("a look while it is off", async () => (await f.wait())?.conditions[0]?.last?.note === "network_off");
+  await until("a look while it is off", async () => (await f.wait())?.conditions[0]?.last?.note?.startsWith("The network is off") ?? false);
   assert.equal(f.calls.status, before, "that look sent nothing");
   f.switches.state = "done";
   await network("on");

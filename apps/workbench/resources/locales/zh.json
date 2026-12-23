@@ -14235,6 +14235,7 @@
     "workbench.agent-host.screening.instruction": "有像指令的文字（{rule}），已作为数据处理",
     "workbench.agent-host.screening.redacted": "去掉了形似密钥、凭据或本机路径的内容",
     "workbench.agent-host.wait.action-missing-state": "动作的回答里没有这个状态",
+    "workbench.agent-host.wait.action-network-off": "联网关着，打开后接着查",
     "workbench.agent-host.wait.action-state": "回答 {state}",
     "workbench.agent-host.wait.action-unavailable": "动作暂不可用",
     "workbench.agent-host.wait.action-unlisted-state": "动作的回答不在给定的状态里",

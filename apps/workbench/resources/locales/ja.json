@@ -14095,6 +14095,7 @@
     "workbench.agent-host.screening.instruction": "指示のように見える文字（{rule}）はデータとして扱いました",
     "workbench.agent-host.screening.redacted": "キー、認証情報、またはこの端末のパスに見える内容を取り除きました",
     "workbench.agent-host.wait.action-missing-state": "操作の応答にこの状態が含まれていません",
+    "workbench.agent-host.wait.action-network-off": "ネットワークがオフです。オンにすると確認を続けます",
     "workbench.agent-host.wait.action-state": "応答は {state} です",
     "workbench.agent-host.wait.action-unavailable": "操作は現在利用できません",
     "workbench.agent-host.wait.action-unlisted-state": "操作の応答が想定された状態に含まれていません",

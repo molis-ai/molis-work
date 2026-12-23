@@ -1,9 +1,11 @@
+import { ARTIFACT_SUBJECT_KIND, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ComposerReference } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import type { SurfaceFocus } from "@molis-ai/molis-work-contracts/services/contextual";
 import type { BarReceiver } from "../plugin-frame/composer-bridge.js";
-import { givenTo, type DiscussionGiven } from "../side-tools/discussion/given.js";
+import { givenTo, type DiscussionBrings, type DiscussionGiven } from "../side-tools/discussion/given.js";
 import { inHand, selectionMaterial } from "./api.js";
+import { objectsOf, offShelf, once, reasonOf, shelfSubject, type Carried, type Shelved } from "./carry-held.js";
 import type { CarryPorts } from "./carry-loader.js";
 
 /**
@@ -29,13 +31,8 @@ export interface MessageBox {
   /** `files`: the ones let go, when it is files that are carried. */
   put(files?: readonly File[]): Promise<void>;
 }
-/** What is carried: something in hand in the workbench, or files from outside the window. */
-type Carried = SurfaceFocus | "files";
 
 const ISLAND = "[data-assistant-island]", receiverNow = () => document.querySelector<HTMLElement>(ISLAND)?.dataset.receiver;
-
-const objectsOf = (focus: SurfaceFocus): readonly SurfaceFocus["object"][] | null => focus.granularity === "object" ? [focus.object]
-  : focus.granularity === "objects" && focus.targets.every(target => target.ref) ? focus.targets.map(target => target.ref!) : null;
 
 const giveTo = (name: string) => globalThis.t.text("workbench.carry.give-to", { name });
 const refusing = (name: string, title: string, why: string, current: () => boolean, ports: CarryPorts): MessageBox =>
@@ -58,26 +55,58 @@ function said(name: string, undo: () => void, ports: CarryPorts) {
     .then(() => ports.said(globalThis.t.text("workbench.carry.in-receiver", { name }), undo, ISLAND)));
 }
 
+type Placed = { readonly added: number; readonly refused?: string; undo(): void };
+/** Files off the Shelf, each for itself: why one stays, whether the box takes anything at all now, and putting in those that go. */
+interface Taker { why(item: Shelved): string | Promise<string>; ready?(): Promise<string | null>; take(items: readonly Shelved[]): Promise<Placed> }
+function shelfBox(box: Pick<MessageBox, "assistant" | "name" | "title" | "current">, read: () => Promise<readonly Shelved[]>, { why, ready, take }: Taker, ports: CarryPorts): MessageBox {
+  const text = globalThis.t.text, otherwise = () => text("workbench.carry.not-taken", { name: box.name });
+  const sorted = once(async () => Promise.all((await read()).map(async item => ({ item, why: item.why || await why(item) }))));
+  return { ...box, checks: true,
+    async refuses() {
+      try { const all = await sorted(); return all.every(one => one.why) ? all[0]!.why : await ready?.() ?? null; } catch (error) { return reasonOf(error, otherwise()); }
+    },
+    async put() {
+      try {
+        const all = await sorted(), go = all.filter(one => !one.why), left = all.filter(one => one.why);
+        if (go.length) {
+          const { added, refused, undo } = await take(go.map(one => one.item));
+          if (added) said(box.name, undo, ports);
+          if (refused || !added) ports.refused(refused || text("workbench.carry.already-there"), "");
+        }
+        if (left.length) ports.refused(text("workbench.carry.left-out", { files: left.map(one => one.item.name).join(" · ") }), left[0]!.why);
+      } catch (error) { ports.refused(reasonOf(error, otherwise()), ""); }
+    } };
+}
+
 /** Whose words: an answer of the person's own assistant, which nobody else has, or something with an owner that can be asked. */
 const given = (carried: SurfaceFocus): DiscussionGiven | null => {
   const objects = objectsOf(carried), { kind, id } = carried.object;
   return objects ? { objects: objects.map(({ kind, id, title }) => ({ kind, id, label: title || id })) }
-    : { text: selectionMaterial(carried, "").text, source: kind === "assistant_reply" ? { kind: "assistant" } : { kind: "object", subject: { kind, id } } };
+    : { excerpts: [{ text: selectionMaterial(carried, "").text, source: kind === "assistant_reply" ? { kind: "assistant" } : { kind: "object", subject: { kind, id } } }] };
 };
-/** What a message has no place for yet: it brings what the project's plugins have, by its owner's name, and no files. */
-const FILES = ["workspace_file", "workspace_folder", "shelf_item"];
+/** What a message has no place for yet: it brings what the project's plugins have, by its owner's name, and no files. What is text on the Shelf goes as a quote. */
+const FILES = ["workspace_file", "workspace_folder"];
+/** Text that can be read as text. */
+const quotable = async (item: Shelved) => item.words ? item.text().then(() => "", error => reasonOf(error, "")) : globalThis.t.text("workbench.carry.no-files");
 /** The box of the discussion on the right. */
 export const DOCK = "[data-discussion-dock-form]";
 
 /** The conversation open in the discussion. `mine`: whether the box it is written in is still the discussion's; `field`: that box. */
 export function discussionBox(carried: Carried, ports: CarryPorts, mine = () => Boolean(document.querySelector(DOCK)?.checkVisibility()), field = "[data-discussion-dock-input]"): MessageBox {
   const text = globalThis.t.text, room = globalThis.molisWorkDiscussion, name = room?.activeTitle() || text("workbench.discussion.main-title");
-  const files = carried === "files" || Boolean(objectsOf(carried)?.some(object => FILES.includes(object.kind)));
-  const what = files ? null : given(carried as SurfaceFocus), box = what && room && givenTo(room.intake)(what);
+  const files = carried === "files" || Boolean(objectsOf(carried)?.some(object => FILES.includes(object.kind))), shelf = offShelf(carried);
+  const quotes = shelf && (async () => {
+    const taken = await Promise.all((await shelf()).map(async item => item.why || await quotable(item) ? [] : [{ text: await item.text(), source: { kind: "object" as const, subject: shelfSubject(item.id) } }]));
+    return { excerpts: taken.flat() };
+  });
+  const what: DiscussionBrings | null = files ? null : quotes ?? given(carried as SurfaceFocus), box = what && room && givenTo(room.intake)(what);
   if (!box) return refusing(name, giveTo(name), files ? text("workbench.carry.no-files") : text("workbench.carry.not-taken", { name }), mine, ports);
   // While a conclusion is written in its place, what is put there would not be seen. Gone to look something up, or with the panel away, the box is there.
   const covered = () => room!.intake.state.note && !document.querySelector(field)?.checkVisibility() ? text("workbench.carry.writing-conclusion") : null;
-  return { assistant: false, name, title: giveTo(name), checks: true, current: () => mine() && box.current(), refuses: async () => covered() ?? box.refuses(),
+  const plain = { assistant: false, name, title: giveTo(name), current: () => mine() && box.current() };
+  if (shelf) return shelfBox(plain, shelf, { why: quotable, ready: async () => covered() ?? box.refuses(),
+    take: async () => { const why = covered(); return why ? { added: 0, refused: why, undo: () => undefined } : box.put(); } }, ports);
+  return { ...plain, checks: true, refuses: async () => covered() ?? box.refuses(),
     async put() {
       const why = covered();
       if (why) { ports.refused(why, ""); return; }
@@ -92,7 +121,15 @@ export function assistantBox(carried: Carried, ports: CarryPorts): MessageBox {
   const own = !receiverNow(), plain = globalThis.t.text("workbench.common.assistant");
   const name = own && document.querySelector("[data-assistant-composer] .mw-composer__to .mw-tag > :is(button, span)")?.textContent?.trim() || plain;
   const open = (detail: object) => document.dispatchEvent(new CustomEvent("molis:assistant-open", { cancelable: true, detail: { ...detail, open: false, ask: true } }));
-  return { assistant: true, name, title: name === plain ? globalThis.t.text("workbench.carry.say") : giveTo(name), checks: false, current: () => !receiverNow(), refuses: async () => null,
+  const box = { assistant: true, name, title: name === plain ? globalThis.t.text("workbench.carry.say") : giveTo(name), current: () => !receiverNow() }, shelf = offShelf(carried);
+  // Off the Shelf a file is a file, as from the desktop: a picture is then seen, and a document read.
+  if (shelf) return shelfBox(box, shelf, { why: () => "", async take(items) {
+    const files = await Promise.all(items.map(item => item.file()));
+    let undo: (() => void) | null = null;
+    open({ files, placed: (back: () => void) => { undo = back; } });
+    return undo ? { added: files.length, undo } : { added: 0, refused: globalThis.t.text("workbench.desktop-shelf.no-message-box"), undo: () => undefined };
+  } }, ports);
+  return { ...box, checks: false, refuses: async () => null,
     put: async (files = []) => {
       if (carried === "files") { open({ files }); return; }
       const { new: _new, ...given } = inHand(carried), { object: { kind, id, title }, granularity } = carried;
@@ -110,7 +147,8 @@ function pageBox(page: BarReceiver, box: ReturnType<NonNullable<BarReceiver["box
   let asked: Promise<ComposerReference[]> | undefined;
   const references = () => asked ??= Promise.all(objects!.map(object => referenceTo(object, pageId!)));
   const current = () => receiverNow() === "page" && globalThis.molisBarReceivers?.front() === page && page.box?.()?.handle === box?.handle;
-  const gone = () => globalThis.t.text("workbench.carry.receiver-gone", { name });
+  const gone = () => globalThis.t.text("workbench.carry.receiver-gone", { name }), shelf = offShelf(carried);
+  if (shelf) return shelfBox({ assistant: false, name, title: giveTo(name), current }, shelf, shelfToPage(box, page, pageId, missing, gone, ports), ports);
   return {
     assistant: false, name, title: giveTo(name), ...(takes ? {} : { refused: missing }), checks: takes && Boolean(objects), current,
     async refuses() {
@@ -131,6 +169,30 @@ function pageBox(page: BarReceiver, box: ReturnType<NonNullable<BarReceiver["box
       } catch (error) { ports.refused(alive() ? why(error) : gone(), ""); return; }
       const { added, refused, undo } = alive() ? handle.put!(given) : { added: 0, refused: gone(), undo: () => undefined };
       if (added) said(name, undo, ports); else ports.refused(refused || globalThis.t.text("workbench.carry.already-there"), "");
+    },
+  };
+}
+
+/** A picture is attached. Anything else goes as the project's own copy, which the plugin reads and everyone in the project can: only text can be kept so, and the Shelf says what cannot. */
+function shelfToPage(box: ReturnType<NonNullable<BarReceiver["box"]>>, page: BarReceiver, pageId: string | undefined, missing: string, gone: () => string, ports: CarryPorts): Taker {
+  const kept = new Map<string, () => Promise<{ fingerprint: string }>>(), route = (item: Shelved) => ports.route(`/api/platform/shelf/items/${encodeURIComponent(item.id)}/project-material`);
+  const copy = (item: Shelved) => { const read = kept.get(item.id) ?? once(() => molisWorkRequest<{ fingerprint: string }>(route(item), { method: "GET" })); kept.set(item.id, read); return read(); };
+  return {
+    why: async item => item.image ? box && page.options.attachments ? "" : missing : !box?.handle.put || !pageId ? missing : copy(item).then(() => "", error => (error as { code?: string }).code === "shelf.not_text" ? globalThis.t.text("workbench.shelf.error.extract-first") : reasonOf(error, missing)),
+    async take(items) {
+      const { handle, alive } = box!;
+      await handle.ready();
+      const [references, pictures] = await Promise.all([
+        Promise.all(items.filter(item => !item.image).map(async item => {
+          const { reference } = await molisWorkRequest<{ reference: ArtifactReference }>(route(item), { body: { expected_fingerprint: (await copy(item)).fingerprint } });
+          return referenceTo({ kind: ARTIFACT_SUBJECT_KIND, id: reference.version_uuid, title: item.name }, pageId!);
+        })),
+        Promise.all(items.filter(item => item.image).map(item => item.file())),
+      ]);
+      if (!alive()) return { added: 0, refused: gone(), undo: () => undefined };
+      const put = references.length ? handle.put!(references) : { added: 0, undo: () => undefined };
+      if (pictures.length) handle.attach(pictures);
+      return { ...put, added: put.added + pictures.length, undo() { put.undo(); if (pictures.length) handle.attach([], pictures); } };
     },
   };
 }

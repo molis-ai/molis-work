@@ -2,6 +2,7 @@ import {
   SURFACE_LANDING_AT_EVENT, type ContextualCandidate, type SurfaceFocus, type SurfaceLanding, type SurfaceLandingAt,
 } from "@molis-ai/molis-work-contracts/services/contextual";
 import { assistantBox, discussionBox, DOCK, messageBox, type MessageBox } from "./carry-box.js";
+import { nameOf, offShelf, whole, type Carried } from "./carry-held.js";
 import type { CarryAt, CarryClient, CarryPorts } from "./carry-loader.js";
 import { filesOf, FOLDER, OWN_PLACE_EVENT, OWN_PLACES, type OwnPlace, type OwnPlaceAsked } from "./carry-source.js";
 import { ASIDE, BOX, closed, filePlaces, glyph, listed, placesAtOnce, placesRow, pluginFilePlaces, pluginPlaces, type Choice, type LightPlace } from "./carry-places.js";
@@ -48,20 +49,38 @@ function style() {
 }
 
 /** A part of this page that takes what is dragged by itself: it shows what that means before anything is written. */
-function ownPlace(hit: Element | null, what: OwnPlaceAsked["what"], ports: CarryPorts, object?: SurfaceFocus["object"]): { readonly element: HTMLElement; readonly place: LightPlace; readonly listed: string } | null {
-  const element = hit?.closest<HTMLElement>(OWN_PLACES), answers: OwnPlace[] = [];
+function ownPlace(hit: Element | null, carried: Carried, ports: CarryPorts): { readonly element: HTMLElement; readonly place: LightPlace; readonly listed: string } | null {
+  const element = hit?.closest<HTMLElement>(OWN_PLACES), answers: OwnPlace[] = [], off = offShelf(carried), things = carried !== "files" && whole(carried);
+  // A file off the Shelf is a file here too: the page keeps a copy of its own.
+  const what: OwnPlaceAsked["what"] = carried === "files" || off ? "files" : things ? "object" : "words", text = globalThis.t.text;
   element?.dispatchEvent(new CustomEvent<OwnPlaceAsked>(OWN_PLACE_EVENT, { bubbles: true, detail: { what, answer: place => { answers.push(place); } } }));
   const found = answers[0];
-  return element && found ? { element, listed: found.listed, place: { id: "own", title: found.title, face: "", ...(found.refused ? { refused: found.refused } : {}), put(_at, given) {
+  const refused = found?.refused ?? (what === "object" && (carried as SurfaceFocus).granularity === "objects" ? text("workbench.carry.one-only") : "");
+  return element && found ? { element, listed: found.listed, place: { id: "own", title: found.title, face: "", ...(refused ? { refused } : {}), async put(_at, given) {
+    if (off) {
+      const all = await off(), left = all.filter(one => one.why), files = await Promise.all(all.filter(one => !one.why).map(one => one.file()));
+      if (files.length) found.put({ files });
+      if (left.length) ports.refused(text("workbench.carry.left-out", { files: left.map(one => one.name).join(" · ") }), left[0]!.why);
+      return;
+    }
     const files = given?.map(one => one.file);
-    if (files && closed(files)) ports.refused(globalThis.t.text("workbench.carry.folder"), "");
-    else found.put(files ? { files } : { object: object! });
+    if (files && closed(files)) ports.refused(text("workbench.carry.folder"), "");
+    else found.put(files ? { files } : { object: (carried as SurfaceFocus).object });
   } } } : null;
 }
 
-/** A whole object goes into a page only as a reference: its title alone would pass for its words. */
-const waysAt = async (focus: SurfaceFocus, landing: SurfaceLanding, ports: CarryPorts) =>
-  (await ports.api.candidates({ pane_id: "carry", focus, landing })).plan.candidates.filter(item => item.origin === "attach" && item.available && (focus.granularity !== "object" || item.takes === "object"));
+/** A way to put it into a page, and what goes in by it. */
+interface Way { readonly way: ContextualCandidate; readonly focus: SurfaceFocus }
+/**
+ * A whole object goes into a page only as a reference: its title alone would pass for its words. What is text on the Shelf can go in as that
+ * text too, which is what a result is usually for, so that comes first.
+ */
+const waysAt = async (focus: SurfaceFocus, landing: SurfaceLanding, ports: CarryPorts): Promise<Way[]> => {
+  const [item] = focus.granularity === "object" ? await offShelf(focus)?.() ?? [] : [], text = item?.words && !item.why ? await item.text() : "";
+  const forms: SurfaceFocus[] = [...(text.trim() ? [{ ...focus, granularity: "range" as const, targets: [{ kind: "text_range" as const, text }], selection_text: text }] : []), focus];
+  return (await Promise.all(forms.map(async form => (await ports.api.candidates({ pane_id: "carry", focus: form, landing })).plan.candidates
+    .filter(way => way.origin === "attach" && way.available && (!whole(form) || way.takes === "object")).map(way => ({ way, focus: form }))))).flat();
+};
 const focusOn = (element: Element | null) => { if (element instanceof HTMLElement && element.isConnected) element.focus({ preventScroll: true }); };
 
 function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
@@ -69,20 +88,20 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
   const chip = document.createElement("div"), name = document.createElement("b"), hint = document.createElement("span");
   chip.className = "mw-carry";
   chip.setAttribute("aria-hidden", "true");
-  name.textContent = (focus.selection_text ?? focus.targets.map(target => target.text).join(" ")).replace(/\s+/g, " ").trim() || focus.object.title || "";
+  name.textContent = nameOf(focus);
   chip.append(name, hint);
   document.body.append(chip);
   document.documentElement.classList.add("is-carrying");
 
-  const changed = (box: LightPlace) => { row.change(box); if (place?.kind === "light" && place.place.id === box.id) place = { ...place, place: box }; say(); };
+  const changed = (box: LightPlace) => { if (!held) return; row.change(box); if (place?.kind === "light" && place.place.id === box.id) place = { ...place, place: box }; say(); };
   const boxes = theBox(focus, ports, changed), choose = (label: string, choices: readonly Choice[], at: { readonly x: number; readonly y: number }) => pick(label, choices, at, () => focusOn(from));
-  const row = placesRow([...boxes.places(), ...placesAtOnce(focus, ports, choose)], focus.granularity === "object" ? null : pluginPlaces(focus, ports), ports, choose);
+  const row = placesRow([...boxes.places(), ...placesAtOnce(focus, ports, choose)], whole(focus) && !offShelf(focus) ? null : pluginPlaces(focus, ports), ports, choose);
   let aside: ReturnType<typeof theBox> | null = null;
   const placeAt = (x: number, y: number): Place | null => {
     const hit = document.elementFromPoint(x, y), light = row.at(hit), box = hit?.closest<HTMLElement>("[data-assistant-composer]"), dock = hit?.closest<HTMLElement>(DOCK);
     // Let go in the panel it was dragged out of, it stays where it was.
     if (light) return from && light.element.contains(from) ? null : { kind: "light", ...light };
-    const own = ownPlace(hit, focus.granularity === "object" ? "object" : "words", ports, focus.object);
+    const own = ownPlace(hit, focus, ports);
     if (own) return { kind: "light", element: own.element, place: own.place };
     if (dock) return { kind: "light", element: [...dock.querySelectorAll("textarea")].find(field => field.checkVisibility()) ?? dock, place: (aside ??= theBox(focus, ports, changed, ASIDE, discussionBox)).now() };
     if (box) return { kind: "light", element: box.querySelector<HTMLElement>(".mw-composer__box") ?? box, place: boxes.now() };
@@ -135,7 +154,8 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
       reached = mine;
       if (!landing) { settle({ refused: refused ?? globalThis.t.text("workbench.carry.nowhere") }); return; }
       const found: Answer = { landing: { ...landing, aimed: true } };
-      if (focus.granularity !== "object") { settle(found); return; }
+      if (!whole(focus)) { settle(found); return; }
+      if (focus.granularity === "objects") { settle({ refused: globalThis.t.text("workbench.carry.one-only") }); return; }
       // A page with a place for words may take no objects: asked once for each page, and what fails is said when it is let go.
       const page = landing.plugin_id + " " + landing.object.id + " " + landing.position;
       const taken = takers.get(page) ?? waysAt(focus, found.landing, ports).then(ways => ways.length > 0, () => true);
@@ -206,9 +226,9 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
     try {
       const ways = await waysAt(focus, last.landing, ports);
       if (!ways.length) { ports.refused(globalThis.t.text("workbench.carry.nowhere"), ""); return; }
-      const put = (way: ContextualCandidate) => ports.put(focus, way, { element: at.element, value: last.landing });
+      const put = (one: Way) => ports.put(one.focus, one.way, { element: at.element, value: last.landing });
       if (ways.length === 1) put(ways[0]!);
-      else pick(globalThis.t.text("workbench.carry.ways"), ways.map(way => ({ title: way.title, hint: way.hint, run: () => put(way) })), { x, y }, () => focusOn(from));
+      else pick(globalThis.t.text("workbench.carry.ways"), ways.map(one => ({ title: one.way.title, hint: one.way.hint, run: () => put(one) })), { x, y }, () => focusOn(from));
     } catch (reason) { ports.failed(reason); }
   };
 
@@ -268,7 +288,7 @@ function pick(label: string, choices: readonly Choice[], at: { readonly x: numbe
  * The message box as a place among the others: its receiver's, and the Assistant's beside it when that is somebody else. A page can take
  * the box over, or let it go, while something is held over it: whoever it is for by then is said, and is who gets it.
  */
-function theBox(carried: SurfaceFocus | "files", ports: CarryPorts, changed: (place: LightPlace) => void, id = BOX, make: (carried: SurfaceFocus | "files", ports: CarryPorts) => MessageBox = messageBox) {
+function theBox(carried: Carried, ports: CarryPorts, changed: (place: LightPlace) => void, id = BOX, make: (carried: Carried, ports: CarryPorts) => MessageBox = messageBox) {
   const text = globalThis.t.text;
   let box = make(carried, ports), no = "", asking = false, over = false, told = "";
   // Beside the pointer there is room for the whole reason. Files from outside have no words there: theirs is short, and stands on the place.
@@ -289,27 +309,44 @@ function theBox(carried: SurfaceFocus | "files", ports: CarryPorts, changed: (pl
   const watch = setInterval(look, 250);
   return {
     now, look, end() { over = true; clearInterval(watch); },
-    places: (): LightPlace[] => [now(), ...(box.assistant ? [] : [assistantPlace(carried, ports)])],
+    places(): LightPlace[] {
+      if (box.assistant) return [now()];
+      const beside = assistantPlace(carried, ports);
+      void beside.settled().then(place => { if (!over && place.refused) changed(place); });
+      return [now(), beside.place];
+    },
     /** Once it is known what it takes. */
-    async settled() { this.end(); no = await box.refuses() ?? ""; asking = false; return this.places(); },
+    async settled(): Promise<LightPlace[]> { this.end(); no = await box.refuses() ?? ""; asking = false; return [now(), ...(box.assistant ? [] : [await assistantPlace(carried, ports).settled()])]; },
   };
 }
 const asidePlace = async (focus: SurfaceFocus, ports: CarryPorts) => document.querySelector(DOCK)?.checkVisibility() ? (await theBox(focus, ports, () => undefined, ASIDE, discussionBox).settled()).slice(0, 1) : [];
-const assistantPlace = (carried: SurfaceFocus | "files", ports: CarryPorts): LightPlace => {
-  const { title, put } = assistantBox(carried, ports);
-  return { id: "assistant", title, face: glyph("sparkles"), put: (_at, given) => put(given?.map(one => one.file)) };
+const assistantPlace = (carried: Carried, ports: CarryPorts) => {
+  const { title, checks, refuses, put } = assistantBox(carried, ports), place: LightPlace = { id: "assistant", title, face: glyph("sparkles"), put: (_at, given) => put(given?.map(one => one.file)) };
+  return { place, async settled(): Promise<LightPlace> { const why = checks ? await refuses() : null; return why ? { ...place, refused: why, note: globalThis.t.text("workbench.carry.nowhere") } : place; } };
+};
+
+/** By a button that names the place: no list in between, and what cannot go there says why. */
+const send: CarryClient["send"] = async (focus, to, target, ports) => {
+  if (to === "assistant") {
+    const place = await assistantPlace(focus, ports).settled();
+    if (place.refused) ports.refused(place.refused, ""); else await place.put({ x: 0, y: 0 });
+    return;
+  }
+  const [first] = target && focus.granularity !== "objects" ? await waysAt(focus, target.value, ports) : [];
+  // The page shows it in place first, and the person confirms there.
+  if (first) ports.put(first.focus, first.way, target!); else ports.refused(globalThis.t.text("workbench.carry.no-page"), "");
 };
 
 const places: CarryClient["places"] = async (focus, target, ports, bar, still = () => true, left = () => undefined) => {
-  const held = document.activeElement, at = bar.getBoundingClientRect(), point = { x: at.left, y: at.bottom + 4 }, back = () => focusOn(held);
-  const [ways, plugins, boxes, aside] = await Promise.all([target ? waysAt(focus, target.value, ports) : [], pluginPlaces(focus, ports), theBox(focus, ports, () => undefined).settled(), asidePlace(focus, ports)]);
+  const held = document.activeElement, at = "x" in bar ? null : bar.getBoundingClientRect(), point = "x" in bar ? { x: bar.x, y: bar.y + 4 } : { x: at!.left, y: at!.bottom + 4 }, back = () => focusOn(held);
+  const [ways, plugins, boxes, aside] = await Promise.all([target && focus.granularity !== "objects" ? waysAt(focus, target.value, ports) : [], pluginPlaces(focus, ports), theBox(focus, ports, () => undefined).settled(), asidePlace(focus, ports)]);
   if (!still()) return;
   const light = [...boxes, ...aside, ...placesAtOnce(focus, ports, (label, choices, where) => pick(label, choices, where, back)), ...plugins];
-  const own = focus.granularity !== "object" ? [] : [...document.querySelectorAll<HTMLElement>(OWN_PLACES)].filter(element => element.checkVisibility()).flatMap(element => ownPlace(element, "object", ports, focus.object) ?? []);
+  const own = !whole(focus) ? [] : [...document.querySelectorAll<HTMLElement>(OWN_PLACES)].filter(element => element.checkVisibility()).flatMap(element => ownPlace(element, focus, ports) ?? []).filter(({ place }) => !place.refused);
   pick(globalThis.t.text("workbench.carry.where"), [
     ...listed(light, point, ports).map(choice => ({ ...choice, run: () => { left(); choice.run(); } })),
-    ...ways.map(way => ({ title: globalThis.t.text("workbench.carry.way-in", { title: target!.value.object.title || way.provider_title, way: way.title }), hint: way.hint, run: () => ports.put(focus, way, target!) })),
-    ...own.map(({ listed: title, place }) => ({ title, run: () => { left(); void place.put(point); } })),
+    ...ways.map(({ way, focus: form }) => ({ title: globalThis.t.text("workbench.carry.way-in", { title: target!.value.object.title || way.provider_title, way: way.title }), hint: way.hint, run: () => ports.put(form, way, target!) })),
+    ...own.map(({ listed: title, place }) => ({ title, run: () => { left(); void Promise.resolve(place.put(point)).catch(ports.failed); } })),
   ], point, back);
 };
 
@@ -353,4 +390,4 @@ const files: CarryClient["files"] = (ports, dropped) => {
   holding.beat();
 };
 
-globalThis.molisWorkCarry = { begin, places, files };
+globalThis.molisWorkCarry = { begin, places, send, files };

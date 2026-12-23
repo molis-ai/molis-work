@@ -104,6 +104,9 @@ export const SHELF_STYLES = `
     flex: none; margin-top: auto; padding: 12px 8px 0; border-top: 1px solid var(--da-line);
     font-size: 11px; color: var(--da-faint);
   }
+  [data-shelf] .shelf-side-foot > .shelf-paper { height: 28px; margin: -6px 0; }
+  [data-shelf] .shelf-side-foot > [hidden] { display: none; }
+  [data-shelf] .shelf-next { margin: 0 0 16px; }
   [data-shelf] .shelf-search {
     display: flex; align-items: center; gap: 8px; height: 30px; min-height: 30px;
     margin: 0; padding: 0 8px; border-radius: 8px; box-sizing: border-box;
@@ -156,6 +159,8 @@ export const SHELF_STYLES = `
     display: flex; align-items: center; gap: 8px; height: 31px;
     padding: 0 8px 0 24px; border-radius: 6px; cursor: pointer; position: relative;
     transition: background var(--da-t) var(--da-ease); color: var(--ink);
+    /* Pressed anywhere, a row is picked up: its name is no text to select. */
+    user-select: none; -webkit-user-select: none;
   }
   [data-shelf] .shelf-row:hover { background: var(--da-hover); }
   [data-shelf] .shelf-row:is(:hover, :focus-within, .is-on):not(.is-child) { padding-right: 72px; }

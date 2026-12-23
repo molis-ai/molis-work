@@ -1,0 +1,122 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { clean, sideBySide, taken } from "./fixtures/carry-browser.js";
+import { pageText } from "./fixtures/page-text.js";
+import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
+
+const words = pageText("zh", "pages"), PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=";
+const OWNER = '[data-side-body^="plugin:system.shelf/"] iframe[data-side-frame]';
+
+/** The two pages side by side, and the Shelf open on the right with what the test puts on it. */
+async function withShelf(t: Parameters<typeof sideBySide>[0], items: readonly object[]) {
+  const b = await sideBySide(t);
+  if (!b) return;
+  const { evaluate, mouse } = b;
+  for (const item of items) await evaluate(`molisWorkRequest('/api/platform/shelf/${"entries" in item ? "folders" : "items"}', { body: ${JSON.stringify(item)} }).then(() => true)`);
+  await evaluate("document.querySelector('[data-side-tools] [data-side-plugin^=\"system.shelf\"]').click()");
+  const side = await pluginFrameBrowser(t, b, undefined, OWNER), row = (name: string) => `[...document.querySelectorAll('[data-shelf-entry]')].find(item => item.dataset.shelfName === ${JSON.stringify(name)})`;
+  await side.waitFor(`document.querySelectorAll('[data-shelf-entry]').length >= ${items.length}`);
+  /** Presses on a row, on its very name, where the pointer is in the workbench's own viewport. */
+  const press = async (name: string) => {
+    const at = await side.evaluate<{ x: number; y: number }>(`(() => { const row = ${row(name)}; row.scrollIntoView({ block: 'nearest' }); const r = row.querySelector('.shelf-name').getBoundingClientRect(); return { x: r.left + 6, y: r.top + r.height / 2 }; })()`);
+    const [outer, inner] = await evaluate<{ left: number; top: number }[]>(`(() => { const owner = document.querySelector('${OWNER}'); return [owner, owner.contentDocument.querySelector('iframe[data-plugin-frame]')].map(frame => { const { left, top } = frame.getBoundingClientRect(); return { left, top }; }); })()`);
+    const from = { x: outer!.left + inner!.left + at.x, y: outer!.top + inner!.top + at.y };
+    await mouse("mousePressed", from.x, from.y);
+    return from;
+  };
+  const strip = "[...document.querySelectorAll('[data-assistant-composer] .mw-upload .mw-composer__name')].map(name => name.textContent)";
+  const pressed = (name: string) => side.evaluate(`${row(name)}.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, metaKey: true }))`);
+  /** What asks for the page's own press: a real one, on the button. */
+  const click = async (selector: string) => {
+    await side.waitFor(`document.querySelector(${JSON.stringify(selector)})?.checkVisibility()`);
+    await side.click(selector);
+  };
+  return { ...b, side, row, press, strip, pick: pressed, click };
+}
+const file = (filename: string, text: string) => ({ filename, bytes_base64: Buffer.from(text).toString("base64"), mime: "text/markdown" });
+const picture = { filename: "平面图.png", bytes_base64: PNG, mime: "image/png" };
+
+test("a picture and several rows of the Shelf go into the message box as files, by a drag, a button or a key; a folder says why it cannot", { timeout: 180_000 }, async t => {
+  const b = await withShelf(t, [file("集合说明.md", "东门十七点半开放。"), picture, { name: "布展素材", entries: [{ relative: "a.txt", mime: "text/plain", bytes_base64: Buffer.from("灯串").toString("base64") }] }]);
+  if (!b) return;
+  const { side, row, press, strip, pick, click, evaluate, waitFor, mouse, carry, chip, box } = b;
+  assert.equal(await side.evaluate("document.querySelectorAll('[data-shelf-entry][draggable]').length"), 0, "in a browser the workbench carries the row");
+
+  await carry(await press("平面图.png"), box);
+  await chip("平面图.png");
+  await chip("放给助理，先不发出");
+  await mouse("mouseReleased", box.x, box.y);
+  await waitFor(`${clean} && ${strip}.join() === '平面图.png'`);
+  assert.equal(await evaluate("document.querySelector('[data-assistant-composer] .mw-composer__input').value"), "", "nothing is written, and nothing is sent");
+  // What is attached is the picture itself, read back from where the message keeps it.
+  await waitFor("document.querySelector('[data-assistant-composer] .mw-upload img')?.naturalWidth === 1");
+  await waitFor("document.querySelector('.placement-toast button')");
+  await evaluate("[...document.querySelectorAll('.placement-toast button')].find(button => button.textContent === '撤销').click()");
+  await waitFor(`${strip}.length === 0`);
+
+  await carry(await press("布展素材"), box);
+  await chip("「布展素材」是文件夹，整个放不进去");
+  await waitFor("document.querySelector('[data-carry-place=\"box\"]').hasAttribute('data-refused')");
+  await mouse("mouseReleased", box.x, box.y);
+  await waitFor(`${clean} && document.querySelector('.placement-toast')?.textContent.includes('没放进去：布展素材')`);
+  assert.deepEqual(await evaluate(strip), []);
+
+  // Several picked: the row under the pointer brings the others along.
+  await pick("集合说明.md");
+  await pick("平面图.png");
+  await side.waitFor("document.querySelector('[data-shelf-put=assistant]')?.checkVisibility()");
+  await carry(await press("集合说明.md"), box);
+  await chip("等 2 件");
+  await mouse("mouseReleased", box.x, box.y);
+  await waitFor(`${clean} && ${strip}.sort().join() === ['集合说明.md', '平面图.png'].sort().join()`);
+  await waitFor("[...document.querySelectorAll('.placement-toast button')].some(button => button.textContent === '撤销')");
+  await evaluate("[...document.querySelectorAll('.placement-toast button')].findLast(button => button.textContent === '撤销').click()");
+  await waitFor(`${strip}.length === 0`);
+
+  // The same by the button under the list.
+  await click("[data-shelf-put=assistant]");
+  await waitFor(`${strip}.length === 2`);
+
+  // And from the keyboard: M on a row asks where; the list has the focus, and gives it back.
+  await side.evaluate(`${row("布展素材")}.focus()`);
+  await side.frameCommand("Input.dispatchKeyEvent", { type: "keyDown", key: "m", code: "KeyM", text: "m", windowsVirtualKeyCode: 77 });
+  await waitFor("document.activeElement?.closest('.mw-carry-ways')");
+  const list = await evaluate<string[]>("[...document.querySelectorAll('.mw-carry-ways button')].map(item => item.textContent)");
+  assert.equal(list[0], "说给助理 · 「布展素材」是文件夹，整个放不进去");
+  assert.ok(!list.includes("Shelf"), "it is on the Shelf already");
+  await side.frameCommand("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }).catch(() => undefined);
+});
+
+test("text on the Shelf goes into the document beside it as text, shown there first; a result has a button for it", { timeout: 180_000 }, async t => {
+  const said = "志愿者先到露台集合。", b = await withShelf(t, [file("集合说明.md", said), picture]);
+  if (!b) return;
+  const { side, right, row, press, click, evaluate, waitFor, mouse, carry, chip, frameAt, pages, projectId } = b;
+  const place = await right.evaluate<{ x: number; y: number }>("(() => { const r = document.querySelectorAll('.ProseMirror p')[1].getBoundingClientRect(); return { x: r.left + 2, y: r.top + r.height / 2 }; })()");
+  const frame = await frameAt(pages), to = { x: frame.left + place.x, y: frame.top + place.y };
+  const confirm = `[...document.querySelectorAll('.pages-pop button')].find(button => !button.hidden && button.textContent === ${JSON.stringify(words("pages.landing.put-in"))})`;
+  await carry(await press("集合说明.md"), to);
+  await chip("放在这里");
+  await mouse("mouseReleased", to.x, to.y);
+  await waitFor("document.querySelectorAll('.mw-carry-ways button').length >= 3");
+  const ways = await evaluate<string[]>("[...document.querySelectorAll('.mw-carry-ways button')].map(item => item.textContent)");
+  assert.deepEqual(ways, [words("pages.attach.insert.verb"), words("pages.attach.quote.verb"), words("pages.attach.link.verb")], "as its text first, or as a link to it");
+  await evaluate("document.querySelector('.mw-carry-ways button').click()");
+  await right.waitFor(confirm);
+  assert.equal(await right.evaluate("document.querySelectorAll('.ProseMirror p')[1].textContent"), "雨天改走西门。", "nothing is written before it is confirmed");
+  await right.evaluate(`${confirm}.click()`);
+  await right.waitFor(`document.querySelector('.ProseMirror').textContent.includes(${JSON.stringify(said)})`);
+
+  // A result made here: one press puts it into the page that is open, shown first in the same way.
+  await evaluate(`(async () => { const send = (path, body) => molisWorkRequest('/api/platform/shelf/' + path, { body }); const { item } = await send('sample', {}); await send('jobs', { recipe: 'extract_text', item_ids: [item.item_id], option_id: '', shortcut_id: '' }); return true; })()`);
+  await side.waitFor("document.querySelector('[data-shelf-list=results] [data-shelf-entry]')");
+  const result = await side.evaluate<string>("document.querySelector('[data-shelf-list=results] [data-shelf-entry]').dataset.shelfName");
+  await side.click("[data-shelf-list=results] [data-shelf-entry] .shelf-name");
+  await click("[data-shelf-put=page]");
+  await right.waitFor(confirm);
+  const body = await evaluate<string>(`molisWorkRequest('/api/platform/shelf/', { method: 'GET' }).then(({ results }) => results[0].preview_text.trim().split(/\\s+/)[0])`);
+  assert.ok(!await right.evaluate(`document.querySelector('.ProseMirror').textContent.includes(${JSON.stringify(result)})`));
+  await right.evaluate(`${confirm}.click()`);
+  await right.waitFor(`document.querySelector('.ProseMirror').textContent.includes(${JSON.stringify(body)})`);
+  assert.equal(await evaluate(taken), 0);
+  assert.ok(projectId && row);
+});

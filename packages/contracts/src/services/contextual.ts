@@ -161,6 +161,21 @@ export interface SurfaceLandingAt {
   answer(landing: SurfaceLanding | null, refused?: string): void;
 }
 
+/**
+ * What a drag of a page's own rows does, by a button of that page instead (119-5): raised on the button, bubbling, as the person presses
+ * it. The workbench puts them where `to` says, or asks where beside the button. Nothing is sent, and a page that is open is shown what
+ * would go into it first.
+ */
+export const SURFACE_PUT_EVENT = "molis:surface-put";
+
+/** `detail` of `SURFACE_PUT_EVENT`. */
+export interface SurfacePut {
+  /** Objects of the page's own, as its rows (`record_row`) name them. */
+  readonly items: readonly { readonly id: string; readonly title: string }[];
+  /** `assistant`: into its message box. `page`: into what is open in the work area. */
+  readonly to?: "assistant" | "page";
+}
+
 /** Letters a tool may show as its face, besides an icon name from the design system. */
 export type ContextToolGlyph = "B" | "I" | "U" | "S" | "H1" | "H2" | "H3" | "A";
 

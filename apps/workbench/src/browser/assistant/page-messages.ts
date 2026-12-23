@@ -131,14 +131,16 @@ export function createPageMessages(options: Options) {
     else { composer.toAssistant(); if (detail.ask) composer.askAssistant(); if (detail.new === true) void heading.startNew(); }
     const source = tidySource(detail.source);
     const held = tray.files.length, count = appendOpenMaterials(tray, detail, source, tidyMessage);
-    if (count && typeof detail.placed === "function") {
-      const put = tray.files.slice(held);
-      detail.placed(() => { for (const one of put) { const at = tray.files.indexOf(one); if (at >= 0) tray.files.splice(at, 1); } materials.paintMats(); });
-    }
+    const put = tray.files.slice(held);
     if (count) tray.sel = null; materials.paintMats();
     // The message box reads files like any given to it; only this window itself can hand one over. Cancelling says it has what came.
-    const attached = Array.isArray(detail.files) && detail.files.length > 0 && composer.addFiles(detail.files);
+    const files = Array.isArray(detail.files) ? detail.files : [], attached = files.length > 0 && composer.addFiles(files);
     if (count || attached) event.preventDefault();
+    if ((count || attached) && typeof detail.placed === "function") detail.placed(() => {
+      for (const one of put) { const at = tray.files.indexOf(one); if (at >= 0) tray.files.splice(at, 1); }
+      if (attached) composer.dropFiles(files);
+      materials.paintMats();
+    });
     if (count && source?.surface !== "knowledge") requestTransfer({ to: { kind: "assistant-composer" }, count });
     if (detail.open !== false) setPanel(true);
     if (detail.open !== false && (document.activeElement === before || document.activeElement === document.body) && (!info.detailsPane || info.detailsPane.hidden || !info.detailsPane.contains(document.activeElement))) typeableOrCap(input, session.signal);

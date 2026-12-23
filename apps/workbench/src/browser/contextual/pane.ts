@@ -1,5 +1,5 @@
 import type { ContextualCandidate, SurfaceFocus } from "@molis-ai/molis-work-contracts/services/contextual";
-import type { CarryDetail, DroppedFiles } from "./carry-source.js";
+import { putAgain, type CarryDetail, type DroppedFiles } from "./carry-source.js";
 import { createContextApi, deliver, type PaneHost, type SelectionOnly } from "./api.js";
 import { anchorFor, coarse, listenToSelection, observeObjects, type MakeToolbar, type ToolbarView } from "./view.js";
 
@@ -78,6 +78,7 @@ export function mount(host: PaneHost | SelectionOnly, makeToolbar: MakeToolbar) 
   // window. How it goes on and ends is said also when what was in hand has changed since.
   let carried: string | null = null;
   const carry = (step: CarryDetail) => {
+    if (step.phase === "put") { parent.postMessage({ type: "workbench-context-put", plugin: step.item.plugin, put: putAgain(step) }, location.origin); return; }
     if (step.phase === "start") carried = shown?.context_id ?? "";
     if (carried === null) return;
     parent.postMessage({ type: "workbench-context-carry", context_id: carried, step }, location.origin);

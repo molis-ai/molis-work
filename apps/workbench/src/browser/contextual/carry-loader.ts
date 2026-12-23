@@ -27,8 +27,10 @@ export interface CarryPorts {
 }
 
 export interface CarryClient {
-  /** The same places without a pointer: a list under `bar`, while the same thing is `still` in hand. Closing it gives the focus back. */
-  places(focus: SurfaceFocus, target: CarryTarget | null, ports: CarryPorts, bar: Element, still?: () => boolean, left?: () => void): Promise<void>;
+  /** The same places without a pointer: a list under `bar`, or at a point, while the same thing is `still` in hand. Closing it gives the focus back. */
+  places(focus: SurfaceFocus, target: CarryTarget | null, ports: CarryPorts, bar: Element | { readonly x: number; readonly y: number }, still?: () => boolean, left?: () => void): Promise<void>;
+  /** To one place at once, by a button that names it: the Assistant's message box, or what is open in the work area (`target`). */
+  send(focus: SurfaceFocus, to: "assistant" | "page", target: CarryTarget | null, ports: CarryPorts): Promise<void>;
   /** Files from outside the window. Without any: they are still over it, and the row stays. With them: they were let go where nothing took them. */
   files(ports: CarryPorts, dropped?: DroppedFiles): void;
   begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts): { step(at: CarryAt): void };

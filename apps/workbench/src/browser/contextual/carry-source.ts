@@ -1,3 +1,5 @@
+import type { SurfacePut } from "@molis-ai/molis-work-contracts/services/contextual";
+
 /**
  * The hand's side of a drag (119-4). The page and every plugin frame run it; a side tool hands on what the frame inside it says. It says only
  * where the pointer is; what is being dragged is what that document already reported to be in hand, so nothing new crosses a frame.
@@ -6,13 +8,17 @@
  * its events go to whatever document is under it, and none of them can be told what is coming.
  */
 export type CarryStep = { readonly phase: "start" | "move" | "drop"; readonly x: number; readonly y: number; readonly row?: CarriedRow } | { readonly phase: "cancel" };
-/** With the first step: a row or a card a page lists one of its own objects in (`record_row`, `search_row`). Whose page it is, the workbench knows. */
-export interface CarriedRow { readonly id: string; readonly title: string }
+/**
+ * With the first step: a row or a card a page lists one of its own objects in (`record_row`, `search_row`). Whose page it is, the workbench knows.
+ * `more`: the other rows picked with it, where it is one of several in its list.
+ */
+export interface CarriedRow { readonly id: string; readonly title: string; readonly more?: readonly { readonly id: string; readonly title: string }[] }
 
 /** A tab or a row of the directory: an object by where it opens. Only the workbench's own page says this. */
-export interface CarriedItem { readonly plugin: string; readonly id: string; readonly title: string }
-/** `put`: straight into the message box, from a menu. */
-export type CarryDetail = (CarryStep & { readonly item?: CarriedItem }) | { readonly phase: "put"; readonly item: CarriedItem };
+export interface CarriedItem extends CarriedRow { readonly plugin: string }
+/** The same without a pointer, from a menu, a key or a page's own button: to one receiver at once (`to`), or it is asked where, `at` a point. */
+export interface CarryPut { readonly phase: "put"; readonly item: CarriedItem; readonly to?: SurfacePut["to"]; readonly at?: { readonly x: number; readonly y: number } }
+export type CarryDetail = (CarryStep & { readonly item?: CarriedItem }) | CarryPut;
 
 /**
  * A part of the workbench's own page that takes what is dragged and shows first what that means (a requirement takes evidence). It is asked
@@ -71,6 +77,16 @@ export const isCarriedItem = (value: unknown): value is CarriedItem => {
   const item = value as Partial<CarriedItem> | null | undefined;
   return namesRow(item) && typeof (item as Partial<CarriedItem>).plugin === "string" && !!(item as Partial<CarriedItem>).plugin;
 };
+/** What a page asks to have put somewhere, in the viewport around it: how it is named, and nothing else it may have written there. */
+export function putIn(value: unknown, plugin: string, { left, top }: { readonly left: number; readonly top: number }): CarryPut | null {
+  const { items, to, x, y } = (value ?? {}) as { items?: unknown; to?: unknown; x?: unknown; y?: unknown };
+  if (!Array.isArray(items) || !items.length || items.length > MOST_ROWS || !items.every(namesRow)) return null;
+  const [first, ...more] = items.map(plainRow) as [CarriedRow, ...CarriedRow[]];
+  return { phase: "put", item: { plugin, ...first, ...(more.length ? { more } : {}) }, ...(to === "assistant" || to === "page" ? { to } : {}),
+    ...(Number.isFinite(x) && Number.isFinite(y) ? { at: { x: x as number + left, y: y as number + top } } : {}) };
+}
+/** As a row, for a frame around that frame, which reads it again. */
+export const putAgain = ({ item: { plugin: _plugin, more = [], ...first }, to, at }: CarryPut) => ({ items: [first, ...more], to, ...at });
 export function isCarryStep(value: unknown): value is CarryStep {
   const step = value as { phase?: unknown; x?: unknown; y?: unknown } | null;
   if (!step || typeof step !== "object") return false;
@@ -79,8 +95,15 @@ export function isCarryStep(value: unknown): value is CarryStep {
 
 /** A frame's step in the viewport around it, with the row it starts from, and nothing else it may have written there. */
 export const stepIn = (step: CarryStep, { left, top }: { readonly left: number; readonly top: number }): CarryStep => step.phase === "cancel" ? { phase: "cancel" }
-  : { phase: step.phase, x: step.x + left, y: step.y + top, ...(step.phase === "start" && namesRow(step.row) ? { row: { id: step.row.id, title: step.row.title } } : {}) };
+  : { phase: step.phase, x: step.x + left, y: step.y + top, ...(step.phase === "start" && namesRow(step.row) ? { row: rowOf(step.row) } : {}) };
+/** A list that long is not dragged by hand. */
+const MOST_ROWS = 200;
 const namesRow = (row: Partial<CarriedRow> | null | undefined): row is CarriedRow => typeof row?.id === "string" && !!row.id && typeof row.title === "string" && !!row.title;
+const plainRow = ({ id, title }: CarriedRow): CarriedRow => ({ id, title });
+export const rowOf = (row: CarriedRow): CarriedRow => {
+  const more = Array.isArray(row.more) ? row.more.slice(0, MOST_ROWS - 1).filter(namesRow).map(plainRow) : [];
+  return { ...plainRow(row), ...(more.length ? { more } : {}) };
+};
 /** Pressing and moving on words selects them, and that stays so: a row is lifted beside its words, or by them where they cannot be selected. */
 const onWords = (target: Element, { clientX: x, clientY: y }: MouseEvent) => !target.closest("button, [role=button]") && getComputedStyle(target).getPropertyValue("-webkit-user-select") !== "none"
   && [...target.childNodes].some(node => {
@@ -122,7 +145,7 @@ export function reportCarry(say: (step: CarryStep, from?: Element) => void, sign
     if (!now.pressed || Math.hypot(now.x - then.x, now.y - then.y) < LIFT) return;
     moved = true;
     const target = pressed.target instanceof Element && !pressed.target.closest(OWN_DRAG) && !onWords(pressed.target, pressed) ? pressed.target : null, row = target && rowAt(target);
-    if (row) follow(pressed.pointerId, pressed, row.element, undefined, { id: row.id, title: row.title });
+    if (row) follow(pressed.pointerId, pressed, row.element, undefined, rowOf(row));
   }, always);
 
   /** Where a selection was lifted from: a page that says what it shows. */

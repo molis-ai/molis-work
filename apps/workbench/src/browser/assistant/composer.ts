@@ -255,6 +255,8 @@ export function createComposer(options: Options) {
     hasMaterials, leaveDiscussion, externalMentions: () => (composer && !editorState.boundPage ? composer.materials() : []).flatMap(one => one.kind === "material" && one.ref?.subject?.kind === "external_session" ? [{ id: one.ref.subject.id, title: one.title }] : []),
     /** False when nothing took them. */
     addFiles: (chosen: File[]): boolean => { toAssistant(); if (island.dataset.receiver === "discussion") return false; if (editorState.boundPage) { host.showToast?.(readText("workbench.side-panel-browser.files-were-not-given-page"), true); return false; } composer?.attach(chosen); return !!composer; },
+    /** Out again, while they wait in this message. */
+    dropFiles: (given: File[]) => composer?.attach([], given),
     pickFile: () => compose.querySelector<HTMLElement>("[data-composer-add]")?.click(),
     getDraft: () => draftHere, toAssistant, unsent, enterDiscussion, openConversation, say, checkingReceipt: sender.checkingReceipt, destroyComposer: () => composer?.destroy() };
 }

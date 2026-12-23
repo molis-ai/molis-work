@@ -6,7 +6,7 @@ import { asText, OPEN_RUN_STATES, type JudgeStep, type ReviewStep, type RunState
 import { definitionAt, flatSteps, numberOf } from "../tree.js";
 import { abilityFor, type Ui, type WorkflowsPage } from "./page.js";
 import { pickerHtml } from "./picker.js";
-import { answerWords, pathSentence, restSentence, stepSentence } from "./words.js";
+import { answersLeft, answerWords, pathSentence, restSentence, stepSentence } from "./words.js";
 
 const button = (label: string, action: string, attrs: Record<string, string> = {}, look = "secondary") =>
   `<button type="button" class="mw-btn mw-btn--${look} mw-btn--sm" data-wf="${action}"${Object.entries(attrs).map(([name, value]) => ` data-${name}="${esc(value)}"`).join("")}>${label}</button>`;
@@ -138,7 +138,8 @@ function pathsHtml(drawing: Drawing, step: JudgeStep): string {
   if (!step.paths) return locked ? "" : `<button type="button" class="wf-split" data-wf="split" data-step="${esc(step.step_id)}">${icon("git-branch")}<span>${t("workflows.path.split")}</span></button>`;
   const ways = step.paths.map((path, index) => `<div class="wf-path" role="group" aria-label="${t("workflows.path.name", { path: index + 1 })}"${verdict && verdict.path !== path.path_id ? " data-aside" : ""}><div class="wf-say">${pathSentence(step, path)}</div>${listHtml(drawing, path.steps)}${locked ? ""
     : `<button type="button" class="wf-split" data-wf="add" data-path="${esc(path.path_id)}" aria-haspopup="dialog">${icon("plus")}<span>${t("workflows.page.add")}</span></button>`}</div>`).join("");
-  return `<div class="wf-paths">${ways}<div class="wf-path"${verdict?.path ? " data-aside" : ""}><div class="wf-say">${restSentence(ui, step)}</div></div>${locked ? "" : `<button type="button" class="wf-split" data-wf="path-add" data-step="${esc(step.step_id)}">${icon("git-branch")}<span>${t("workflows.path.add")}</span></button>`}</div>`;
+  const rest = restSentence(ui, step);
+  return `<div class="wf-paths">${ways}${rest ? `<div class="wf-path"${verdict?.path ? " data-aside" : ""}><div class="wf-say">${rest}</div></div>` : ""}${locked || !answersLeft(ui, step).length ? "" : `<button type="button" class="wf-split" data-wf="path-add" data-step="${esc(step.step_id)}">${icon("git-branch")}<span>${t("workflows.path.add")}</span></button>`}</div>`;
 }
 
 const listHtml = (drawing: Drawing, list: readonly WorkflowStep[]): string => list.length ? `<ol class="wf-steps"${drawing.locked ? " data-locked" : ""}>${list.map((_, index) => stepHtml(drawing, list, index)).join("")}</ol>` : "";

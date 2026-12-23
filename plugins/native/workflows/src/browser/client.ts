@@ -9,7 +9,7 @@ import { changeList, changeOne, changePath, flatSteps, stepsBefore } from "../tr
 import { drawFlow, drawList, isLive, sameSteps } from "./draw.js";
 import { abilityFor, createPage, loadAbilities, loadObjects, mountWorkflows, type Menu, type WorkflowsHost, type WorkflowsPage } from "./page.js";
 import { answersMenu, doingMenu, howMenu, moreMenu, otherwiseMenu, outMenu, passMenu, pickerHtml, pickerRows, stepMenu, valueMenu, whoMenu } from "./picker.js";
-import { answersOf } from "./words.js";
+import { answersLeft } from "./words.js";
 
 const PAGE = 50;
 const placeKey = (page: WorkflowsPage) => "molis-workflows:" + page.host.route("/");
@@ -340,8 +340,11 @@ function pressed(page: WorkflowsPage, button: HTMLElement): void {
       return openMenu(page, { kind: "add", after }, place ?? button);
     }
     // What went on by itself becomes the first path; the answers that ended the run stay so until they are given one.
-    case "split": return changeJudge(page, step, ({ pass = [], ...judge }) => ({ ...judge, paths: [{ path_id: newId(), when: judge.rule ? pass : ["yes"], steps: [] }, { path_id: newId(), when: free(page, judge, judge.rule ? pass : ["yes"]), steps: [] }] }));
-    case "path-add": return changeJudge(page, step, judge => ({ ...judge, paths: [...judge.paths ?? [], { path_id: newId(), when: free(page, judge, (judge.paths ?? []).flatMap(path => path.when)), steps: [] }] }));
+    case "split": return changeJudge(page, step, ({ pass = [], ...judge }) => {
+      const on = { ...judge, paths: [{ path_id: newId(), when: judge.rule ? pass : ["yes"], steps: [] }] };
+      return { ...on, paths: [...on.paths, { path_id: newId(), when: free(page, on), steps: [] }] };
+    });
+    case "path-add": return changeJudge(page, step, judge => ({ ...judge, paths: [...judge.paths ?? [], { path_id: newId(), when: free(page, judge), steps: [] }] }));
     case "within": ui.within = { owner: button.dataset.owner!, group: button.dataset.group! }; ui.query = ""; return refreshPicker(page);
     case "within-more": ui.within = { owner: "", group: "", more: true }; ui.query = ""; return refreshPicker(page);
     case "within-object": {
@@ -357,7 +360,7 @@ function pressed(page: WorkflowsPage, button: HTMLElement): void {
 }
 
 /** The first answer nothing leads on from yet, for a new path to start with. */
-const free = (page: WorkflowsPage, judge: JudgeStep, taken: readonly string[]) => answersOf(page.ui, judge).filter(answer => !taken.includes(answer)).slice(0, 1);
+const free = (page: WorkflowsPage, judge: JudgeStep) => answersLeft(page.ui, judge).slice(0, 1);
 
 /** A press inside the menu of one step. */
 function chosen(page: WorkflowsPage, menu: Exclude<Menu, { kind: "add" }>, button: HTMLElement): void {

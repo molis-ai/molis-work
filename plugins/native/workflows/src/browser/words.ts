@@ -72,9 +72,13 @@ const answersWords = (step: JudgeStep, answers: readonly string[]) => listed(ans
 
 /** Which answers take this path, as the first words of it. */
 export const pathSentence = (step: JudgeStep, path: JudgePath) => sentence(slots => t.text("workflows.path.when", slots), { answers: word(step.step_id, `answers:${path.path_id}`, answersWords(step, path.when)) });
-/** What becomes of the answers no path takes. */
+/** The answers no path takes yet. */
+export const answersLeft = (ui: Ui, step: JudgeStep) => answersOf(ui, step).filter(answer => !step.paths?.some(path => path.when.includes(answer)));
+/** What becomes of the answers no path takes. A comparison that has a path for both has no other; a rule can still be unsure. */
 export function restSentence(ui: Ui, step: JudgeStep): string {
-  const rest = answersOf(ui, step).filter(answer => !step.paths?.some(path => path.when.includes(answer))), then = word(step.step_id, "otherwise", step.otherwise === "show" ? t("workflows.path.show") : t("workflows.path.end"));
+  const rest = answersLeft(ui, step);
+  if (!rest.length && !step.rule) return "";
+  const then = word(step.step_id, "otherwise", step.otherwise === "show" ? t("workflows.path.show") : t("workflows.path.end"));
   return rest.length ? sentence(slots => t.text("workflows.path.else-with", slots), { then, rest: answersWords(step, rest) }) : sentence(slots => t.text("workflows.path.else", slots), { then });
 }
 

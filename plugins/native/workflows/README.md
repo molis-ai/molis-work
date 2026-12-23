@@ -13,7 +13,7 @@ A workflow is an ordered list of steps. The person starts it once and it goes on
 ## Where things are
 
 - `shape.ts`, `steps.ts`: the steps, reading a value by path (`rows[].email`), filling a blank, reading saved or received steps.
-- `tree.ts`: steps inside steps. Walking, finding and changing them, which steps surely ran before one, and how one is named by number (`3.1`).
+- `tree.ts`: steps inside steps. Walking, finding and changing them, which steps surely ran before one, and how one is named by number (`3.1`, counted on from path to path).
 - `catalog.ts`: abilities, their blanks and what they hand on, the objects a person can pick, judgment rules. Everything is read from the caller's own directory.
 - `run.ts`: a run and how a step changes it. `execute.ts`: carries a run on, one step after another.
 - `actions.ts`, `store.ts`, `search.ts`, `replication.ts`: the actions, one library per partition, search and sync.

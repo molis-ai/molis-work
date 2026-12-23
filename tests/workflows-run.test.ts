@@ -459,7 +459,7 @@ test("a send on a path waits for the person like any other, and stopping there l
 test("a step reads what surely ran before it: never what is inside a path, unless it is on that path too", async () => {
   const tree = parseSteps(forked()), at = (id: string) => stepsBefore(tree, id)!.map(step => step.step_id);
   assert.deepEqual([at("step-few-1"), at("step-many1"), at("step-last1")], [[QUERY, JUDGE, WRITE], [QUERY, JUDGE], [QUERY, JUDGE]]);
-  assert.deepEqual(flatSteps(tree).map(step => numberOf(tree, step.step_id)), ["1", "2", "2.1", "2.2", "2.1", "3"]);
+  assert.deepEqual(flatSteps(tree).map(step => numberOf(tree, step.step_id)), ["1", "2", "2.1", "2.2", "2.3", "3"]);
   const s = world(), reads = (title: object) => { const list = forked(); list[2] = FILE("step-last1", "", { title }); return list; };
   const { workflow } = await s.call(w.create, { title: "", steps: reads({ step: WRITE, path: "title" }) as never });
   const gaps = (await s.call(w.get, { id: workflow.workflow_id })).gaps;

@@ -48,8 +48,9 @@ export const WORKFLOWS_STYLES = `
   ${W} .wf-word > svg { display: inline-block; width: 14px; height: 14px; margin-right: 4px; vertical-align: -2px; color: var(--muted); }
   ${W} .wf-more { border: 0; opacity: 0; }
   ${W} .wf-more > svg { margin: 0; }
-  ${W} .wf-step:is(:hover, :focus-within) .wf-more { opacity: 1; }
-  ${W} .wf-num { display: inline-grid; place-items: center; width: 16px; height: 16px; margin-right: 4px; border-radius: 50%; background: var(--control-fill); font-size: 11px; font-weight: 650; vertical-align: 1.5px; font-variant-numeric: tabular-nums; }
+  /* Of a step inside another, only the inner one shows what can be done with it. */
+  ${W} .wf-step:is(:hover, :focus-within):not(:has(.wf-step:is(:hover, :focus-within))) .wf-more { opacity: 1; }
+  ${W} .wf-num { display: inline-grid; place-items: center; min-width: 16px; height: 16px; margin-right: 4px; padding: 0 3px; border-radius: 8px; background: var(--control-fill); font-size: 11px; font-weight: 650; vertical-align: 1.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
   ${W} .wf-steps[data-locked] .wf-word { border-color: transparent; margin: 0 2px; pointer-events: none; }
   ${W} .wf-steps[data-locked] .wf-more { display: none; }
   ${W} .wf-ask { margin-top: 8px; padding: 10px 14px; border-radius: 12px; outline: none; background: var(--control-fill); color: var(--ink); font-size: 15px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -107,10 +108,10 @@ export const WORKFLOWS_STYLES = `
   /* Adding, moving, taking away */
   ${W} .wf-dots { position: absolute; right: -34px; top: -3px; display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 8px; background: none; color: var(--muted); opacity: 0; cursor: pointer; transition: opacity var(--wf-turn), background-color var(--wf-turn); }
   ${W} .wf-dots:hover { background: var(--nav-hover); color: var(--ink); }
-  ${W} .wf-step:is(:hover, :focus-within) .wf-dots, ${W} .wf-dots[data-open] { opacity: 1; }
+  ${W} .wf-step:is(:hover, :focus-within):not(:has(.wf-step:is(:hover, :focus-within))) > .wf-dots, ${W} .wf-dots[data-open] { opacity: 1; }
   ${W} .wf-between { position: absolute; left: 1px; bottom: 0; z-index: 1; display: grid; place-items: center; width: 22px; height: 22px; border: 0; border-radius: 50%; background: var(--paper); box-shadow: 0 0 0 1px var(--line); color: var(--muted); opacity: 0; transform: scale(0.8); cursor: pointer; transition: opacity var(--wf-turn), transform var(--wf-turn); }
   ${W} .wf-between svg { width: 12px; height: 12px; }
-  ${W} .wf-step:hover .wf-between, ${W} .wf-between:is(:focus-visible, [data-open]) { opacity: 1; transform: none; }
+  ${W} .wf-step:hover:not(:has(.wf-step:hover)) > .wf-between, ${W} .wf-between:is(:focus-visible, [data-open]) { opacity: 1; transform: none; }
   ${W} .wf-between:hover { box-shadow: 0 0 0 1px var(--ink); color: var(--ink); }
   ${W} .wf-add { display: flex; align-items: center; gap: 14px; min-height: 34px; margin: -2px 0 0; padding: 0; border: 0; background: none; color: var(--ink-soft); font: inherit; font-size: 15px; cursor: pointer; }
   ${W} .wf-add:hover { color: var(--ink); }

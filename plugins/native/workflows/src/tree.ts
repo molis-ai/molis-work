@@ -38,13 +38,15 @@ export function stepsBefore(steps: Steps, id: string): Steps | undefined {
   return undefined;
 }
 
-/** How a step is named by number: `3`, and `3.1` for the first step of a path of the third. Steps of different paths are never named side by side. */
-export function numberOf(steps: Steps, id: string): string | undefined {
+/** How a step is named by number: `3`, and `3.1` for the first step inside the third. The numbers go on from one path to the next, so each names one step. `first` is where this list begins. */
+export function numberOf(steps: Steps, id: string, first = 1): string | undefined {
   for (const [index, step] of steps.entries()) {
-    if (step.step_id === id) return String(index + 1);
+    if (step.step_id === id) return String(first + index);
+    let next = 1;
     for (const list of listsIn(step)) {
-      const inside = numberOf(list, id);
-      if (inside) return `${index + 1}.${inside}`;
+      const inside = numberOf(list, id, next);
+      if (inside) return `${first + index}.${inside}`;
+      next += list.length;
     }
   }
   return undefined;

@@ -154,7 +154,7 @@ test("a judge step is split into paths by hand, a step is put on one, and a run 
   await browser.surfaceReady(WORKFLOWS_PLUGIN_ID);
   await waitFor("document.querySelector('[data-wf=split]')");
   await click("[data-wf=split]");
-  await waitFor("document.querySelectorAll('.wf-path').length === 3");
+  await waitFor("document.querySelectorAll('.wf-path').length === 2");
   await click(".wf-path:nth-child(1) > [data-wf=add]");
   await waitFor("document.querySelector('[data-wf-pop] [data-wf=choose-own][data-own=review]')");
   await click("[data-wf-pop] [data-wf=choose-own][data-own=review]");
@@ -165,8 +165,8 @@ test("a judge step is split into paths by hand, a step is put on one, and a run 
   assert.ok(await evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), "nothing slides sideways at a phone's width");
   await click("[data-wf=start]");
   await waitFor("document.querySelector('.wf-path [data-wf-read]')", 20_000);
-  assert.deepEqual(await evaluate("[...document.querySelectorAll('.wf-path')].map(one => one.hasAttribute('data-aside'))"), [false, true, true]);
-  assert.equal(await evaluate("document.querySelector('.wf-path .wf-word').matches('[data-locked] *') && !document.querySelector('[data-wf=path-add]')"), true, "nothing is edited while it runs");
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('.wf-path')].map(one => one.hasAttribute('data-aside'))"), [false, true]);
+  assert.equal(await evaluate("document.querySelector('.wf-path .wf-word').matches('[data-locked] *') && !document.querySelector('[data-wf=add], [data-wf=step-menu]')"), true, "nothing is edited while it runs");
   await click("[data-wf=read]");
   await waitFor("!document.querySelector('[data-wf-read]')", 20_000);
   const { items: [last] } = await web.get<{ items: { run_id: string }[] }>(`${path}/${workflow.workflow_id}/runs`);

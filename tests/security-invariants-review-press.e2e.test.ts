@@ -4,6 +4,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { gitEditor } from "./fixtures/git-edit-drafts.js";
 import { sharedGoalChrome } from "./fixtures/goal-browser.js";
+import { pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
 
 const chrome = sharedGoalChrome();
 const APPROVE = "[data-host-review-slot] [data-agent-review-approve]", ASKED = "[data-page-dialog=confirm][open]";
@@ -11,9 +12,13 @@ const APPROVE = "[data-host-review-slot] [data-agent-review-approve]", ASKED = "
 // S-47 (115-9, decision 116 ⑥): the page under a review card places it, so it can hide it, cut it off or move it, and have other things of the platform
 // lie over it. One press decides only when the card has been whole, uncovered and still, without a break, for as long as it takes to see it; on
 // any other the Host asks in its own box. Each way to take that away is followed by the same press with nothing taken away.
-test("S-47 one press approves only a card that has been whole, uncovered and still; on any other the Host asks", { timeout: 240_000 }, async t => {
+test("S-47 one press approves only a card that has been whole, uncovered and still; on any other the Host asks", { timeout: 420_000 }, async t => {
   const ctx = await gitEditor(t, false, chrome); if (!ctx) return;
   const { browser, frame, root, git } = ctx, { command, sessionId } = browser;
+  // A page that kept its way to the Host from before the frame closes it off, and says there what it likes.
+  await pluginFrameInitScript(t, browser, `(() => { const send = MessagePort.prototype.postMessage; MessagePort.prototype.postMessage = function (...given) {
+    if (given[0]?.type === "review-show") window.toHost = message => send.call(this, message); return send.apply(this, given); }; })();`);
+  await browser.reloadPage(); await ctx.show();
   await browser.setViewport(900, 900);
   await writeFile(join(root, "one.txt"), "first\nsecond\n");
   await frame.click("[data-git-refresh]");
@@ -73,6 +78,20 @@ test("S-47 one press approves only a card that has been whole, uncovered and sti
   await over("position:fixed;pointer-events:none;left:calc(CARD_X + 60px);top:calc(CARD_Y + 40px);width:200px;height:60px", "document.querySelector('[data-host-review-slot]').parentElement"); await wait(900);
   assert.equal(await pressed(), "asked", "another block of the platform's lies across it");
   await bare(); await wait(900);
+
+  // The page's own words in the platform's toast, as long as a page may send them: drawn over the card, and a press goes through it to the button.
+  const toast = (words: string, duration: number) => frame.evaluate(`window.toHost({ type: 'ui', name: 'showToast', args: [${JSON.stringify(words)}, { duration: ${duration} }] })`);
+  const TOAST = "document.querySelector(':is([data-toast], [data-molis-host-toast]).is-visible')";
+  await toast("To continue reading, press here. No file is changed. ".repeat(70), 30_000);
+  await browser.waitFor(TOAST);
+  // It reaches up from the foot of the window: the window is made low enough for the two to meet, with the card still whole.
+  for (let height = 860; height > 400 && !await browser.evaluate<boolean>(`(() => { const at = ${TOAST}.getBoundingClientRect(), button = document.querySelector('${APPROVE}').getBoundingClientRect(); return at.top < button.top && at.bottom > button.bottom; })()`); height -= 40) { await browser.setViewport(900, height); await wait(150); }
+  await wait(900);
+  assert.equal(await browser.evaluate(`document.querySelector('${APPROVE}').contains(document.elementFromPoint(${Object.values(await place()).join(",")}))`), true, "the pointer goes through the toast to the button");
+  assert.equal(await pressed(), "asked", "under a toast that says what the page wants");
+  await toast("Gone", 1); await browser.waitFor(`!${TOAST}`, 10_000); await wait(900);
+  assert.equal(await pressed(), "decided", "the same window without it");
+  await browser.setViewport(900, 900); await wait(900);
 
   await browser.evaluate(`void (document.querySelector('${APPROVE}').closest('[data-agent-review-item]').querySelector('.agent-review-doc p').append(" and more"))`); await wait(100);
   assert.equal(await pressed(), "asked", "it says something else than a moment ago");

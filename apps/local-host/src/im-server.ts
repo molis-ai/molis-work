@@ -315,7 +315,7 @@ export function createLocalImServer(
           let session = identity.session(request);
           const stored = continuity.projectOwner(project.id), owners = continuity.projectOwners();
           // Possession of the host control token authorizes this local operator, who is the persisted owner of this project or, when
-          // nobody has opened its discussion yet, of this machine's first one. No browser-supplied ID/name is accepted.
+          // nobody has opened its discussion yet, of this Home's first one. No browser-supplied ID/name is accepted.
           const operator = stored ?? owners[0];
           if (!session?.member_id && operator) {
             const { code } = identity.code("bootstrap", operator.id);
@@ -324,14 +324,14 @@ export function createLocalImServer(
           if (session?.member_id) {
             const member = identity.requireMember(session);
             if (!stored) {
-              // This machine has its owner: another member's session, such as an invited colleague's, does not become a second one.
-              if (operator && !owners.some(owner => owner.id === member.id)) throw new ImError("im.identity.forbidden", "Session does not belong to this machine's owner", 403, { text_key: "workbench.local-collab.error.project-denied" });
+              // This Home has its owner: another member's session, such as an invited colleague's, does not become a second one.
+              if (operator && !owners.some(owner => owner.id === member.id)) throw new ImError("im.identity.forbidden", "Session does not belong to this Home's owner", 403, { text_key: "workbench.local-collab.error.project-denied" });
               continuity.registerProject({ id: project.id, title: project.title, item_ids: [], artifacts: [] }, member.id);
             }
             identity.access(session, project.id);
             if (stored) continuity.syncProjectTitle(project);
           }
-          // On a machine nobody has opened a discussion on yet, the person still needs the normal name form.
+          // In a Home where nobody has opened a discussion yet, the person still needs the normal name form.
           response.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
           response.end(JSON.stringify({ ok: true }));
         } catch (error) {

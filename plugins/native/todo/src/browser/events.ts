@@ -22,6 +22,7 @@ async function openRecord(page: TodoPage, id: string): Promise<boolean> {
   }
   try {
     await page.flush();
+    page.closeSide();
     await page.openDetail(id);
     return true;
   } catch (error) {
@@ -87,7 +88,7 @@ export function listen(page: TodoPage): void {
     const target = targetElement(event);
     if (target && page.popClick(target)) return;
     const button = target?.closest("button");
-    if (!button || button.matches('[data-molis-failure-step],[data-molis-call-id],[data-todo-batch-action="clear"]') || button.closest("dialog") || button.disabled) return;
+    if (!button || button.matches('[data-molis-failure-step],[data-molis-call-id],[data-todo-batch-action="clear"]') || button.closest("dialog, [data-todo-side]") || button.disabled) return;
     void runCommand(page, button);
   }, { signal });
   el.bench.addEventListener("molis-work:select-item", (event) => {

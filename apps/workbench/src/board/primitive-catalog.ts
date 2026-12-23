@@ -13,7 +13,7 @@ import { CONDITIONS_SECTION_SCRIPT, CONDITIONS_SECTION_STYLES, PLUGIN_ROWS_SECTI
 import { ASSISTANT_SECTION_STYLES, renderAssistantBoardSection } from "./assistant-board-frame.js";
 import {
   CONNECTION_NEED_SECTION_STYLES, PACKAGE_INSTALL_SECTION_STYLES, SERVICE_CONNECTION_SECTION_SCRIPT, SERVICE_CONNECTION_SECTION_STYLES,
-  renderConnectionNeedSection, renderPackageInstallSection, renderServiceConnectionSection,
+  renderConnectionNeedSection, renderLetterCardSection, renderPackageInstallSection, renderServiceConnectionSection,
 } from "./service-connection-specimens.js";
 import { renderSendCardSection, SEND_CARD_SECTION_STYLES } from "./send-card-specimens.js";
 import {
@@ -151,6 +151,7 @@ export function renderMolisWorkPrimitiveCatalog(say: (text: string, values?: Rec
     { chapter: "platform", id: "subtask-conversation", title: boardSay("workbench.subtask-conversation.title"), render: () => renderSubtaskConversationSection() },
     { chapter: "platform", id: "service-connections", title: boardSay("workbench.service-connection-specimens.service-connections"), render: () => renderServiceConnectionSection(say, markUri) },
     { chapter: "platform", id: "connection-need", title: boardSay("workbench.connection-need-specimens.connection-card-place-platform-area"), render: () => renderConnectionNeedSection(boardSay) },
+    { chapter: "platform", id: "letter-card", title: boardSay("workbench.letter-card.board-title"), render: () => renderLetterCardSection(boardSay) },
     { chapter: "platform", id: "send-card", title: boardSay("workbench.send-card-specimens.section"), render: () => renderSendCardSection(boardSay) },
     { chapter: "platform", id: "install-sheet", title: boardSay("workbench.package-install-specimens.install-sheet-in-place-platform-area"), render: () => renderPackageInstallSection(say) },
     { chapter: "platform", id: "return-trips", title: boardSay("workbench.return-trip-specimens.back-where-were"), render: () => renderReturnTripSection(say) },

@@ -24,7 +24,14 @@ type Command = (page: TodoPage, button: HTMLButtonElement) => Promise<boolean>;
 const listControls: Command = async (page, button) => {
   const { state, el } = page, data = button.dataset;
   if (button.matches("[data-todo-more]")) { await page.loadList(undefined, true); return true; }
-  if (button.matches("[data-todo-view]")) { state.view = data.todoView ?? "today"; state.picked.clear(); await page.load(); return true; }
+  if (button.matches("[data-todo-nudge]")) { const person = state.people.get(data.todoNudge ?? ""); if (person) await page.openNudge(person); return true; }
+  if (button.matches("[data-todo-repeat-open]")) {
+    const item = page.rowOf(data.todoRepeatOpen ?? "");
+    if (item) await page.openRepeat(item, `[data-todo-repeat-open="${CSS.escape(item.id)}"]`);
+    return true;
+  }
+  if (button.matches("[data-todo-closed-fold]")) { await page.showClosed(state.closed === null); return true; }
+  if (button.matches("[data-todo-view]")) { page.closeSide(); state.view = data.todoView ?? "all"; state.picked.clear(); await page.load(); return true; }
   if (button.matches("[data-todo-quick-drop]")) { state.dropped.add(data.todoQuickDrop ?? ""); page.renderQuick(); el.quickInput.focus(); return true; }
   if (button.matches("[data-todo-note-view]") && state.noteView) {
     const target = state.noteView;
@@ -122,6 +129,7 @@ const detailControls: Command = async (page, button) => {
     page.tellAssistant("delegate", state.selected, { materials: [page.material(state.selected)], work_id: data.todoContinueWork });
     return true;
   }
+  if (button.matches("[data-todo-repeat-here]") && state.selected) { await page.openRepeat(state.selected, "[data-todo-repeat-here]"); return true; }
   if (button.matches("[data-todo-back]")) { await page.closeDetail(); return true; }
   return false;
 };

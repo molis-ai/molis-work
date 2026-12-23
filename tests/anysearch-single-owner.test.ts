@@ -70,6 +70,7 @@ test("Feed web search works behind a fake-IP proxy: the AnySearch host name is c
   const seen = scriptAnysearchNetwork(t, { system: "198.18.0.12", dnsRecord: "1.1.1.1", proxy: true });
   const result = await port(f).pull(webQuery(), run());
   assert.equal(result.materials[0]?.canonical_url, "https://research.example/interviews", "a fake-IP answer must not make the Feed source unavailable");
+  assert.deepEqual(result.search, { source_id: "builtin:anysearch", title: "AnySearch" }, "the pull names the search it went through");
   assert.deepEqual(seen.calls, ["search", "page"]);
   assert.ok(seen.recordQueries >= 2, "the synthetic answer is replaced by the system resolver's A and AAAA records");
   assert.equal(seen.systemLookups >= 1, true);

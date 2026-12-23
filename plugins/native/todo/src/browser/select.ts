@@ -7,7 +7,7 @@ export function installSelect(page: TodoPage): void {
     signal: page.host.scope.signal,
     selected: page.state.picked,
     keyOf: row => row.dataset.todoRow!,
-    action: "[data-todo-done]",
+    action: "[data-todo-done], [data-todo-repeat-open]",
     checkbox: "[data-todo-pick]",
     bar: page.el.batchBar,
     clearSelector: '[data-todo-batch-action="clear"]',

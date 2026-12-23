@@ -162,7 +162,7 @@ export function listListenerRuns(
   projectId: string,
   page?: { source_id?: string; after_id?: string; cursor?: string | null; limit: number; summaries?: boolean },
 ): ListenerRunRecord[] {
-  // The history pane only needs the retry time and HTTP status from a receipt.
+  // The page only needs the retry time, the HTTP status and the web search used from a receipt.
   if (page?.summaries) {
     const where: string[] = [], args: string[] = [];
     if (page.source_id) { where.push("source_id = ?"); args.push(page.source_id); }
@@ -171,7 +171,7 @@ export function listListenerRuns(
       where.push("(started_at < ? OR (started_at = ? AND run_id > ?))"); args.push(started, started, id);
     }
     return (db.all(`SELECT run_id,source_id,operation_id,phase,outcome,empty,error_code,
-    json_object('retry_after_at',json_extract(receipt_json,'$.retry_after_at'),'http_status',json_extract(receipt_json,'$.http_status')) AS receipt_json,
+    json_object('retry_after_at',json_extract(receipt_json,'$.retry_after_at'),'http_status',json_extract(receipt_json,'$.http_status'),'search',json_extract(receipt_json,'$.search')) AS receipt_json,
     created_count,deduped_count,recovery_count,started_at,completed_at,updated_at FROM
     feed_source_runs${where.length ? " WHERE " + where.join(" AND ") : ""} ORDER BY started_at DESC, run_id LIMIT ?`, ...args, page.limit) as Row[]).map(row => mapRun(row, projectId));
   }

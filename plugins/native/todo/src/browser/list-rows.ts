@@ -1,9 +1,18 @@
-import { STATUS_RINGS } from "./detail-panels.js";
+import { dateArg, recurrenceText, renderAvatar } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { TodoWaitingPerson } from "../contract.js";
+import { STATUS_RINGS, sourceTitleOf } from "./detail-panels.js";
 import { iconSvg, make, readTodoPages, type ListPayload, type ReminderEntry, type TodoFlag, type TodoPage, type TodoRow } from "./page.js";
 
 const uiText = globalThis.t;
 
-export interface Group { readonly key: string; readonly title: string; readonly items: readonly TodoRow[] }
+export interface Group {
+  readonly key: string;
+  readonly title: string;
+  readonly items: readonly TodoRow[];
+  readonly person?: TodoWaitingPerson;
+  /** The part of the page this group begins, with how many the whole part holds. */
+  readonly section?: { readonly title: string; readonly count: number; readonly hint?: string };
+}
 
 export const VIEW_KEYS: Record<string, string> = {
   today: "todo.date.today", waiting: "todo.view.waiting", unscheduled: "todo.view.unscheduled",
@@ -36,17 +45,27 @@ export function summaryText(page: TodoPage): string {
   }
   if (view === "waiting") {
     const due = items.filter(item => item.waiting?.follow_up_on && item.waiting.follow_up_on <= today).length;
-    return due ? uiText.text("todo.summary.waiting-follow-up", { count: items.length, due }) : uiText.text("todo.summary.waiting", { count: items.length });
+    return due ? uiText.text("todo.summary.waiting-follow-up", { count: items.length, due }) : "";
   }
   if (view === "unscheduled") return uiText.text("todo.summary.unscheduled", { count: items.length });
   if (view === "upcoming") return uiText.text("todo.summary.upcoming", { count: items.length });
   return "";
 }
 
+const personTitle = (person: TodoWaitingPerson | undefined) => person?.who ? uiText.text("todo.person.title", { who: person.who }) : uiText.text("todo.person.nobody");
+const daysWaited = (page: TodoPage, since: string | null) => since === null ? null : Math.max(0, -page.dayDiff(since));
+
 /** How a view sorts its todos into folds; a view with one list has a single untitled group. */
 export function groupsFor(page: TodoPage): Group[] {
   const { items, view, query } = page.state;
-  if (query || view === "waiting" || view === "unscheduled" || view === "closed" || view === "all") return [{ key: "all", title: "", items }];
+  if ((view === "waiting" || view === "all") && !query) {
+    const theirs = new Map<string, TodoRow[]>(), own = items.filter(item => item.person === null), { counts } = page.state;
+    for (const item of items) if (item.person !== null) theirs.set(item.person, [...(theirs.get(item.person) ?? []), item]);
+    const waiting = { title: uiText.text("todo.section.waiting"), count: counts.waiting ?? 0, hint: uiText.text("todo.summary.by-person") };
+    return [...(own.length ? [{ key: "own", title: "", items: own, section: { title: uiText.text("todo.section.own"), count: (counts.all ?? 0) - (counts.waiting ?? 0) } }] : []),
+      ...[...theirs].map(([key, rows], index) => { const person = page.state.people.get(key); return { key: "person:" + key, title: personTitle(person), items: rows, ...(person ? { person } : {}), ...(index ? {} : { section: waiting }) }; })];
+  }
+  if (query || view === "unscheduled" || view === "closed") return [{ key: "all", title: "", items }];
   if (view === "today") {
     const overdue = items.filter(item => item.flags.includes("overdue"));
     const replan = items.filter(item => !item.flags.includes("overdue") && item.flags.includes("planned_past"));
@@ -61,12 +80,20 @@ export function groupsFor(page: TodoPage): Group[] {
   return [{ key: "all", title: "", items }];
 }
 
+/** Whether the row stands under the person it waits on, who is then not named again on it. */
+const byPerson = (page: TodoPage, item: TodoRow) => item.status === "waiting" && item.person !== null && !page.state.query;
+
 function metaFor(page: TodoPage, item: TodoRow): [string, string][] {
   const { state } = page, meta: [string, string][] = [];
   if (item.due_date && state.view === "upcoming" && !state.query) { if (item.due_time) meta.push(["due", uiText.text("todo.quick.due", { date: item.due_time })]); }
   else if (item.due_date) meta.push(["due", uiText.text("todo.quick.due", { date: page.dayLabel(item.due_date) + (item.due_time ? ` ${item.due_time}` : "") })]);
   if (item.planned_date && state.view !== "upcoming") meta.push(["planned", uiText.text("todo.quick.planned", { date: page.dayLabel(item.planned_date) })]);
-  if (item.status === "waiting") {
+  if (byPerson(page, item)) {
+    const source = item.sources.find(entry => !entry.manually_entered && entry.title);
+    if (item.waiting) meta.push(["asked", uiText.text("todo.wait.asked", { date: dateArg(item.waiting.since, "month-day") })]);
+    if (source) meta.push(["source", sourceTitleOf(source)]);
+    if (item.waiting?.follow_up_on) meta.push(["follow", uiText.text("todo.wait.follow-up", { when: page.dayLabel(item.waiting.follow_up_on) })]);
+  } else if (item.status === "waiting") {
     const waiting = item.waiting?.who ? uiText.text("todo.review.waiting-who", { who: item.waiting.who }) : uiText.text("todo.meta.waiting");
     meta.push(["waiting", item.waiting?.follow_up_on ? uiText.text("todo.meta.follow-up", { waiting, day: page.dayLabel(item.waiting.follow_up_on) }) : waiting]);
   }
@@ -113,14 +140,53 @@ export function renderRow(page: TodoPage, item: TodoRow, group = ""): HTMLElemen
     if (!name || saidByGroup[group] === flag) continue;
     trail.append(make("span", `mw-status mw-status--${flag === "overdue" ? "blocked" : "quiet"}`, name));
   }
-  if (item.status === "doing" || item.status === "cancelled" || (item.status === "waiting" && state.view !== "waiting")) {
+  if (item.status === "doing" || item.status === "cancelled" || (item.status === "waiting" && !byPerson(page, item))) {
     const status = make("span", `mw-status mw-status--${item.status === "doing" ? "progress" : "quiet"}`, page.statusName(item.status));
     status.dataset.mwState = STATUS_RINGS[item.status] ?? "idle";
     trail.append(status);
   }
-  entry.append(title, line, trail);
+  const days = byPerson(page, item) ? daysWaited(page, item.waiting?.since ?? null) : null;
+  if (item.repeat && !closed) {
+    const repeat = make("button", "todo-repeat");
+    repeat.type = "button";
+    repeat.tabIndex = -1;
+    repeat.title = uiText.text("todo.repeat.change");
+    repeat.dataset.todoRepeatOpen = item.id;
+    repeat.innerHTML = iconSvg("refresh");
+    repeat.append(make("span", "", recurrenceText(item.repeat.rule)));
+    trail.prepend(repeat);
+  }
+  entry.append(title, trail, line);
+  if (days !== null) {
+    const waited = make("span", "todo-days", days ? uiText.text("todo.wait.days", { count: days }) : uiText.text("todo.date.today"));
+    waited.id = `todo-days-${item.id}`;
+    row.setAttribute("aria-labelledby", `${row.getAttribute("aria-labelledby")} ${waited.id}`);
+    entry.append(waited);
+  }
   row.append(pick, done, entry);
   return row;
+}
+
+/** Whom these are waited on from: how many, for how long, and the one letter that asks about all of them. */
+function personHead(page: TodoPage, person: TodoWaitingPerson, head: HTMLElement): void {
+  const days = daysWaited(page, person.since), facts = make("span", "todo-person-facts"), who = make("span", "todo-person-who");
+  head.classList.add("todo-person");
+  who.append(...head.childNodes, facts);
+  head.insertAdjacentHTML("afterbegin", renderAvatar({ label: person.who || "?" }));
+  facts.append(...[person.contact ? uiText.text("todo.person.by-mail") : "", uiText.text("todo.person.count", { count: person.total }), days ? uiText.text("todo.person.longest", { count: days }) : ""]
+    .filter(Boolean).map(text => make("span", "", text)));
+  if (person.contact) facts.title = person.contact.address;
+  head.append(who);
+  if (!person.who) return;
+  const ahead = person.follow_up_on !== null && page.dayDiff(person.follow_up_on) > 0 ? person.follow_up_on : null;
+  if (person.nudged_at) head.append(make("span", "todo-person-nudged", ahead
+    ? uiText.text("todo.person.nudged-until", { when: dateArg(person.nudged_at, "relative"), date: dateArg(ahead, "month-day") }) : uiText.text("todo.person.nudged", { when: dateArg(person.nudged_at, "relative") })));
+  // Nudged and the day to look again not here yet: nothing to press.
+  if (person.nudged_at && ahead) return;
+  const nudge = make("button", "mw-btn mw-btn--secondary mw-btn--sm", uiText.text(person.nudged_at ? "todo.person.nudge-again" : person.total > 1 ? "todo.person.nudge-all" : "todo.person.nudge"));
+  nudge.type = "button";
+  nudge.dataset.todoNudge = person.key;
+  head.append(nudge);
 }
 
 const markView = (page: TodoPage) => (button: HTMLElement) => {
@@ -141,7 +207,8 @@ export function installList(page: TodoPage): void {
     page.$("[data-todo-more]").hidden = state.listCursor === null;
     el.summary.textContent = state.listCursor === null ? summaryText(page) : uiText.text("todo.summary.page", { shown: state.items.length, total: state.listTotal });
     el.summary.hidden = !el.summary.textContent;
-    el.bench.querySelectorAll<HTMLElement>("[data-todo-view]").forEach(button => {
+    page.$("[data-todo-total]").textContent = state.counts.all ? String(state.counts.all) : "";
+    el.bench.querySelectorAll<HTMLElement>(".todo-views [data-todo-view]").forEach(button => {
       const view = button.dataset.todoView ?? "";
       const label = VIEW_KEYS[view] ? uiText.text(VIEW_KEYS[view]!) : (button.dataset.todoViewLabel ?? "");
       button.dataset.todoViewLabel = label;
@@ -150,6 +217,39 @@ export function installList(page: TodoPage): void {
       mark(button);
     });
   };
+  /** What is done, folded under the rest of the page. It is read only once the person opens it. */
+  const renderClosed = () => {
+    const count = state.counts.closed ?? 0;
+    if (state.view !== "all" || state.query || !count) return;
+    const box = make("div", "todo-group"), fold = make("button", "todo-section-head todo-closed-fold");
+    box.dataset.todoClosed = "";
+    box.setAttribute("role", "group");
+    box.setAttribute("aria-label", uiText.text("todo.status.done"));
+    fold.type = "button";
+    fold.dataset.todoClosedFold = "";
+    fold.setAttribute("aria-expanded", String(state.closed !== null));
+    fold.insertAdjacentHTML("afterbegin", iconSvg("chevron-right"));
+    fold.append(make("strong", "", uiText.text("todo.status.done")), make("span", "mw-num", String(count)));
+    box.append(fold);
+    for (const item of state.closed?.items ?? []) box.append(renderRow(page, item));
+    if (state.closed?.more) {
+      const more = make("button", "mw-btn mw-btn--link todo-closed-more", uiText.text("todo.closed.see-all"));
+      more.type = "button";
+      more.dataset.todoView = "closed";
+      box.append(more);
+    }
+    el.rowsEl.append(box);
+  };
+  const readClosed = async (signal?: AbortSignal) => {
+    const read = await page.request<ListPayload>("GET", "/items?view=closed&page_size=20", undefined, signal);
+    return { items: read.items, more: read.next_cursor !== null };
+  };
+  page.showClosed = async open => {
+    state.closed = open ? await readClosed(page.host.scope.signal) : null;
+    page.renderList();
+    el.rowsEl.querySelector<HTMLElement>("[data-todo-closed-fold]")?.focus({ preventScroll: true });
+  };
+  page.rowOf = id => state.items.find(item => item.id === id) ?? state.closed?.items.find(item => item.id === id);
   page.renderList = () => {
     const top = el.list.scrollTop;
     const focused = document.activeElement instanceof HTMLElement && el.rowsEl.contains(document.activeElement) ? document.activeElement : null;
@@ -164,18 +264,27 @@ export function installList(page: TodoPage): void {
     page.$("[data-todo-empty-title]").textContent = EMPTY_TITLE[emptyKey] ? uiText.text(EMPTY_TITLE[emptyKey]) : "";
     page.$("[data-todo-empty-text]").textContent = EMPTY_TEXT[emptyKey] ? uiText.text(EMPTY_TEXT[emptyKey]) : "";
     page.$("[data-todo-search-clear]").hidden = !state.query;
-    for (const group of groupsFor(page)) {
+    for (const [index, group] of groupsFor(page).entries()) {
+      if (group.section) {
+        const section = make("div", "todo-section-head");
+        section.append(make("strong", "", group.section.title), make("span", "mw-num", String(group.section.count)));
+        if (group.section.hint) section.append(make("span", "todo-section-hint", group.section.hint));
+        el.rowsEl.append(section);
+      }
       if (!group.title) { for (const item of group.items) el.rowsEl.append(renderRow(page, item)); continue; }
       const box = make("div", "todo-group"), head = make("div", "todo-group-head");
       box.setAttribute("role", "group");
       box.dataset.todoGroup = group.key;
-      head.id = `todo-group-${group.key}`;
-      head.append(make("strong", "", group.title), make("span", "mw-num", String(group.items.length)));
+      head.id = `todo-group-${index}`;
+      head.append(make("strong", "", group.title));
+      if (group.person) personHead(page, group.person, head);
+      else head.append(make("span", "mw-num", String(group.items.length)));
       box.setAttribute("aria-labelledby", head.id);
       box.append(head);
       for (const item of group.items) box.append(renderRow(page, item, group.key));
       el.rowsEl.append(box);
     }
+    renderClosed();
     page.paintListChrome();
     page.paintPicks();
     el.list.scrollTop = top;
@@ -194,7 +303,7 @@ export function installList(page: TodoPage): void {
     if (reviewing) {
       page.$("[data-todo-more]").hidden = true;
       el.empty.hidden = el.loading.hidden = el.summary.hidden = el.batchBar.hidden = true;
-      el.bench.querySelectorAll<HTMLElement>("[data-todo-view]").forEach(mark);
+      el.bench.querySelectorAll<HTMLElement>(".todo-views [data-todo-view]").forEach(mark);
       lastQuery = "";
       return;
     }
@@ -203,10 +312,11 @@ export function installList(page: TodoPage): void {
     const query = params.toString(), sameView = query === lastQuery;
     if (more) { if (!sameView || state.listCursor === null) return; params.set("cursor", state.listCursor); }
     else if (sameView && loadedSize) params.set("page_size", String(loadedSize));
-    const payload = await page.request<ListPayload>("GET", `/items?${params}`, undefined, signal);
+    const [payload, closed] = await Promise.all([page.request<ListPayload>("GET", `/items?${params}`, undefined, signal), state.closed && state.view === "all" && !state.query ? readClosed(signal) : null]);
     if (seq !== state.listSeq || signal?.aborted) return;
     const items = more ? [...new Map([...state.items, ...payload.items].map(item => [item.id, item])).values()] : [...payload.items];
-    const unchanged = sameView && payload.today === state.today && payload.next_cursor === state.listCursor && payload.total === state.listTotal
+    const people = new Map([...(more ? state.people : []), ...payload.people.map(person => [person.key, person] as const)]);
+    const unchanged = sameView && JSON.stringify([...people]) === JSON.stringify([...state.people]) && JSON.stringify(closed) === JSON.stringify(state.closed) && payload.today === state.today && payload.next_cursor === state.listCursor && payload.total === state.listTotal
       && Object.entries(payload.counts).every(([view, count]) => state.counts[view] === count)
       && items.length === state.items.length && items.every((item, index) => {
         const prior = state.items[index]!;
@@ -217,6 +327,8 @@ export function installList(page: TodoPage): void {
     state.listCursor = payload.next_cursor;
     state.listTotal = payload.total;
     state.items = items;
+    state.people = people;
+    state.closed = closed;
     state.counts = payload.counts;
     state.today = payload.today;
     if (!unchanged || !signal) page.renderList();

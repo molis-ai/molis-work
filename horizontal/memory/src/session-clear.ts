@@ -318,6 +318,25 @@ export function createMemoryBatch(ports: {
     });
   };
   return {
+    /**
+     * A pause that stopped halfway is not carried on without the person. What Prologue had paused by then gets its line, so that it is
+     * known who paused it and each one can be taken back.
+     */
+    recordPaused: async (caller: MemoryCaller, operationId: string): Promise<MemoryBatchResult> => {
+      const { at, body } = ports.ledger.task("batch", caller.actor_id, operationId)!, plan = body as BatchPlan;
+      for (const group of plan.groups) {
+        const child = { ...caller, operation_id: group.preview.operation_id }, backend = ports.backend.withCaller(child), entries = await backend.list(group.scope, group.owner);
+        const items = group.preview.items.map(({ memory_id, version }) => {
+          const paused = entries.find(entry => entry.memory_id === memory_id && entry.version === version + 1 && entry.disabled);
+          const known = group.results.find(item => item.memory_id === memory_id && batchFinished(item.outcome))
+            ?? ports.ledger.revisions(memory_id).find(revision => revision.version === version + 1 && revision.by !== "unknown");
+          return paused && !known ? { memory_id, outcome: "completed" as const, version: paused.version } : { memory_id, outcome: "not-executed" as const };
+        });
+        if (items.some(item => item.outcome === "completed"))
+          await closeGroup(child, "disable", group, { items }, backend, () => { plan.complete = resultOf(caller, plan).complete; saveTask(ports.ledger, "batch", caller.actor_id, operationId, plan, at); });
+      }
+      return resultOf(caller, plan);
+    },
     change: async (caller: MemoryCaller, request: MemoryBatchRequest): Promise<MemoryBatchResult> => {
       if (request.action !== "disable" || !ports.bindEditTargets) personOnly(caller, "Caller cannot manage the selected memories");
       caller = freezeCaller(ports.operations.caller(caller));

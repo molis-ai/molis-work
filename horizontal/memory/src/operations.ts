@@ -14,6 +14,8 @@ import { isMemoryClearPlan, isMemorySessionClearPlan, readTask, saveTask, type B
 export interface OperationIdentity {
   kind: string; scope: MemoryScope; owner: string; memory_id?: string; candidate_id?: string; expected_version?: number;
   original_state?: "active" | "disabled"; original_reason?: MemoryDisabledReason; candidate_expected_version?: number;
+  /** This step asks Prologue itself for a version; the others keep what a request decided before that. */
+  asks?: true;
   /** Number of evidence additions in a fixed duplicate adoption; never their contents. */
   evidence_count?: number;
   /** An absolute retention decision, not content or a reconstructed command. */
@@ -179,7 +181,7 @@ export function createMemoryOperations(ledger: MemoryLedgerPort, newId: () => st
     return { ...parent, operation_id: createHash("sha256").update(JSON.stringify([parent.operation_id, step])).digest("hex").slice(0, 40) };
   };
   const condition = (caller: MemoryCaller, key: string, identity: OperationIdentity & { expected_version: number }) => {
-    const mark = begin(caller, key, identity);
+    const mark = begin(caller, key, { ...identity, asks: true });
     if (!Number.isSafeInteger(mark.expected_version) || mark.expected_version! < 1) throw memoryErrors.invalid("Missing observed memory version", { key: "common.error.invalid" });
     return { expected_version: mark.expected_version!, operation_id: mark.operation_id, ...optSignal(caller.signal) };
   };

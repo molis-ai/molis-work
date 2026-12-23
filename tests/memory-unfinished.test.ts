@@ -3,7 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { defaultPrefs, MemoryService, openMemoryLedger, type MemoryBackendPort, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
+import { defaultPrefs, MemoryService, openMemoryLedger, purgeProjectMemories, type MemoryBackendPort, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
 import { ensureSystemAgentService, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { memoryServiceHome, observeMemoryBackend, originalMemorySources, scriptedMemoryExtraction } from "./fixtures/memory-service-home.js";
 import { untilSetup } from "./fixtures/connector-assistant-model.js";
@@ -275,16 +275,113 @@ test("a finished request keeps no row of its own; one that recorded no change is
   assert.deepEqual(rows(), []);
 });
 
-test("a clear the person confirmed but nothing accepted is left for them; a started pause is finished", async t => {
-  const f = await fixture(t), memory = (await f.write(TEXT, "write")).memory!, items = [{ memory_id: memory.memory_id, expected_version: memory.version }];
+test("a clear the person confirmed but nothing accepted, and a pause that stopped halfway, are left for them", async t => {
+  const f = await fixture(t), seed = async (text: string) => (await f.write(text, `seed-${text}`)).memory!, items = [await seed("One"), await seed("Two"), await seed("Three")].map(({ memory_id }) => ({ memory_id }));
+  const states = async (service: MemoryService) => (await service.list(person(), { scope: "project" })).items.map(item => `${item.text} ${item.state}`).sort();
   const accept = t.mock.method(f.ledger().forgetting, "accept", () => { throw new Error("disk full"); });
   await assert.rejects(f.service().clearScope(person("clear"), "project"), { code: "memory.unavailable" });
   accept.mock.restore();
-  await assert.rejects(f.stopping(() => cutShort).changeBatch(person("pause"), { scope: "project", action: "disable", items }), /stopped/);
+  // The page closed while Prologue had paused only the first: the call is cancelled, and that is all this Home ever sees of it.
+  const cancel = new AbortController(), pause = { scope: "project", action: "disable", items } as const;
+  const closing = f.stopping(bound => ({ applyBatch: async ({ preview }) => {
+    const [{ expectedVersion, operationId, mutation, ref }] = preview.decision.items as [typeof preview.decision.items[number]];
+    await bound.disable({ ...project, memory_id: ref.id, expected_version: expectedVersion, operation_id: operationId, reason: (mutation as { reason: string }).reason });
+    cancel.abort(new Error("cancelled")); throw cancel.signal.reason;
+  } }));
+  await assert.rejects(closing.changeBatch({ ...person("pause"), signal: cancel.signal }, pause), /cancelled/);
+  const halfway = ["One disabled", "Three active", "Two active"];
+  await f.service().upkeep(person("tonight"), { projects: ["project-a"] });
+  assert.deepEqual(await states(f.service()), halfway, "neither the same night");
   const service = await f.reopen();
+  assert.deepEqual(await service.resumeUnfinished(person(), ["project-a"]), { finished: 0, waiting: 0, failures: [] });
+  assert.deepEqual([await states(service), f.ledger().forgetting.read().decisions], [halfway, []], "nor at the next start");
+  assert.deepEqual((await f.waiting()).map(item => [item.kind, item.operation_id, item.forgetting]), [["batch", "pause", "not-accepted"], ["scope-clear", "clear", "not-accepted"]]);
+  // What was paused by then says who did it, and can be taken back.
+  const paused = async () => (await service.changes(person(), { scope: "project" })).filter(change => change.kind === "disabled").map(change => [change.text, change.by, change.undoable]).sort();
+  assert.deepEqual(await paused(), [["One", "person", true]]);
+  assert.equal((await service.changeBatch(person("pause"), pause)).complete, true);
+  assert.deepEqual([await states(service), await paused()], [["One disabled", "Three disabled", "Two disabled"], [["One", "person", true], ["Three", "person", true], ["Two", "person", true]]]);
+});
+
+for (const how of ["clear", "batch", "session"] as const) test(`${how} cancelled after its first decision: only that one is finished, and asked again the rest goes too`, async t => {
+  const f = await fixture(t), character = { id: "reviewer", title: "Reviewer" }, plugin_id = "4195638c-0ef3-4d89-9f95-e97baad5e8c8", cancel = new AbortController();
+  const session = await f.adapter().createSession({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", plugin_id, install_id: "coding", role_id: "coding", title: "Business" });
+  const here: Partial<MemoryCaller> = how === "session" ? { session_id: session.session_id, current_scene: "coding",
+    memory_session: { session, current_scene: "coding", target: { kind: "coding", id: "business", project_id: "project-a", plugin_id, provider_id: plugin_id } } } : {};
+  const second = how === "session" ? { scope: "personal" as const } : { scope: "character" as const, character };
+  const save = async (id: string, scope: "project" | "personal" | "character", extra: Partial<MemoryCaller> = {}) => (await f.service().write({ ...person(id), ...here, ...extra }, { scope, text: id, kind: scope === "personal" ? "preference" : "convention",
+    ...(how === "session" ? { classification: { scenes: ["coding"], lifecycle: "session" as const } } : {}) })).memory!;
+  const ids = [await save("first", "project"), await save("second", second.scope, "character" in second ? { character } : {})].map(({ memory_id }) => ({ memory_id }));
+  const ask = (service: MemoryService, signal?: AbortSignal): Promise<{ complete: boolean }> => {
+    const caller = { ...person("decided"), ...here, ...(signal ? { signal } : {}) };
+    return how === "clear" ? service.clearScope(caller, "project") : how === "batch" ? service.changeBatch(caller, { scope: "project", action: "remove", items: ids }) : service.sessionClear.clear(caller);
+  };
+  const accept = f.ledger().forgetting.accept.bind(f.ledger().forgetting);
+  const deciding = t.mock.method(f.ledger().forgetting, "accept", (selection: Parameters<typeof accept>[0]) => { const decision = accept(selection); cancel.abort(new Error("cancelled")); return decision; });
+  await assert.rejects(ask(f.service(), cancel.signal)); deciding.mock.restore();
+  const decided = f.ledger().forgetting.read().decisions, left = async () => (await Promise.all([f.raw().list("project", "project-a"), f.raw().list("personal", LOCAL_PERSON_ACTOR_ID),
+    ...f.ledger().owners("project-a").filter(owner => owner.scope === "character").map(owner => f.raw().list("character", owner.owner))])).flat().map(entry => entry.memory_id);
+  assert.equal(decided.length, 1);
+  const service = await f.reopen(), gone = decided[0]!.memories[0]!.memory_id;
   assert.deepEqual(await service.resumeUnfinished(person(), ["project-a"]), { finished: 1, waiting: 0, failures: [] });
-  assert.deepEqual((await service.list(person(), { scope: "project" })).items.map(item => [item.text, item.state]), [[TEXT, "disabled"]]);
-  assert.deepEqual((await f.waiting()).map(item => [item.kind, item.operation_id, item.forgetting]), [["scope-clear", "clear", "not-accepted"]]);
+  assert.deepEqual(await service.resumeUnfinished(person(), ["project-a"]), { finished: 0, waiting: 0, failures: [] });
+  assert.deepEqual([await left(), f.ledger().forgetting.read().decisions], [ids.map(one => one.memory_id).filter(id => id !== gone), decided], "nothing more is decided");
+  assert.equal((await ask(service)).complete, true);
+  assert.deepEqual([await left(), f.ledger().forgetting.read().decisions.length], [[], 2]);
+  const lines = (await service.changes(person(), { scope: "all", limit: 50 })).filter(change => change.kind === "removed" || change.kind === "cleared");
+  assert.deepEqual(lines.map(change => change.reason), how === "clear" ? ["Cleared 2 memories"] : how === "batch" ? [null, null] : []);
+});
+
+for (const how of ["batch", "session"] as const) test(`${how}: personal memories given up from a project that is gone since are still removed, and the others can be read again`, async t => {
+  const projects = ["project-a", "project-b"], f = await memoryServiceHome(t, { projects }), service = await f.open(), plugin_id = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
+  const agent: MemoryCaller = { ...person(undefined, "project-b"), consumer: "agent", person: false, purpose: "task", current_scene: "common" };
+  await service.write(person("keep", null), { scope: "personal", text: "Answer in short sentences", kind: "preference" });
+  const stopped = new MemoryService({ ledger: f.ledger(), backend: observeMemoryBackend(f.raw(), bound => ({ ...bound, ...cutShort })) });
+  if (how === "batch") {
+    const memory = (await service.write(person("write"), { scope: "personal", text: "To be forgotten", kind: "preference" })).memory!;
+    await assert.rejects(stopped.changeBatch(person("decided"), { scope: "personal", action: "remove", items: [{ memory_id: memory.memory_id }] }), { code: "memory.unavailable" });
+  } else {
+    const session = await f.adapter().createSession({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", plugin_id, install_id: "coding", role_id: "coding", title: "Business" });
+    const who: MemoryCaller = { ...person("decided"), session_id: session.session_id, current_scene: "coding",
+      memory_session: { session, current_scene: "coding", target: { kind: "coding", id: "business", project_id: "project-a", plugin_id, provider_id: plugin_id } } };
+    await service.write({ ...who, operation_id: "write" }, { scope: "personal", text: "To be forgotten", kind: "preference", classification: { scenes: ["coding"], lifecycle: "session" } });
+    assert.equal((await stopped.sessionClear.clear(who)).complete, false);
+  }
+  await purgeProjectMemories({ backend: f.raw(), ledger: f.ledger(), caller: person("delete-project") }, "project-a");
+  await f.close();
+  const later = await memoryServiceHome(t, { projects: ["project-b"], home: f.home }), next = await later.open();
+  const read = async () => (await next.recall(agent, { scopes: ["personal"] })).items.map(item => item.text);
+  assert.deepEqual(await read(), [], "nothing personal is read until it is gone");
+  assert.deepEqual(await next.resumeUnfinished(person(undefined, null), ["project-b"]), { finished: 1, waiting: 0, failures: [] });
+  assert.deepEqual([await read(), (await later.raw().list("personal", LOCAL_PERSON_ACTOR_ID)).map(entry => entry.text)], [["Answer in short sentences"], ["Answer in short sentences"]]);
+  assert.deepEqual((await next.listOperations(person(undefined, null), { scope: "personal" })).items, [], "and nobody is asked to go back there");
+  await later.close();
+});
+
+test("an undo or an edit that stopped before its line leaves no undo behind that would be refused", async t => {
+  const f = await fixture(t), changes = async (service: MemoryService) => (await service.changes(person(), { scope: "project" })).map(change => [change.kind, change.by, change.state, change.undoable]);
+  const after = (name: "update" | "restore" | "disable") => f.stopping(bound => ({ [name]: async (input: never) => { await (bound[name] as (input: never) => Promise<unknown>)(input); throw new Error("stopped"); } }));
+  const next = async () => { const service = await f.reopen(); await service.resumeUnfinished(person(), ["project-a"]); return service; };
+  // Taking back an edit.
+  const memory = (await f.write("First", "write")).memory!, edited = await f.service().change(person("edit"), { action: "update", memory_id: memory.memory_id, text: "Second" });
+  await assert.rejects(after("restore").undo(person("undo"), edited.change.change_id), /stopped/);
+  let service = await next();
+  assert.deepEqual(await changes(service), [["restored", "person", "active", false], ["edited", "person", "undone", false], ["kept", "person", "active", false]]);
+  assert.equal((await service.undo(person("undo"), edited.change.change_id)).change.state, "undone");
+  await service.change(person("clean"), { action: "remove", memory_id: memory.memory_id });
+  // Switching back off what upkeep had switched on.
+  await service.write(person("resting"), { scope: "project", text: "See the release page", kind: "convention", rests_on: { kind: "page", id: "release" } });
+  for (const state of ["missing", "ok"] as const) await service.upkeep(person(state), { projects: ["project-a"], objectState: async () => state });
+  const resumed = (await service.changes(person(), { scope: "project" })).find(change => change.kind === "resumed")!;
+  await assert.rejects(after("disable").undo(person("undo-resumed"), resumed.change_id), /stopped/);
+  service = await next();
+  assert.deepEqual((await changes(service)).slice(0, 2), [["disabled", "person", "active", false], ["resumed", "maintenance", "undone", false]]);
+  // Editing what a plugin had saved by itself: what it did can no longer be taken back, as after any edit.
+  const plugin: MemoryCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "plugin", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", current_scene: "common", operation_id: "plugin" };
+  const saved = (await service.write(plugin, { scope: "project", text: "Use the shared port", kind: "convention" })).memory!;
+  await assert.rejects(after("update").change(person("edit-port"), { action: "update", memory_id: saved.memory_id, text: "Use the shared port, 4000" }), /stopped/);
+  service = await next();
+  assert.deepEqual((await changes(service)).slice(0, 2).map(([kind, , state, undoable]) => [kind, state, undoable]), [["edited", "active", true], ["auto_kept", "active", false]]);
 });
 
 test("what still cannot be finished says why and waits for the next upkeep, which finishes it before it tidies", async t => {

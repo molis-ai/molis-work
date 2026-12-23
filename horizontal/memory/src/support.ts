@@ -181,6 +181,8 @@ export interface MemoryServicePorts {
   timeZone?: string;
   locale?: string | (() => string | undefined);
   projectTitle?(projectId: string): Promise<string | null>;
+  /** `false` only for a project that is known to be gone; `null` when that cannot be told. */
+  projectExists?(projectId: string): Promise<boolean | null>;
   /** The Runtime session an original input came from (the Host owns that identity): a session's page and clear include what was learned there. */
   sourceSession?: MemorySourceSession;
 }

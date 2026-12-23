@@ -54,7 +54,12 @@ async fn serve(
     let Access {
         db, space, team, ..
     } = access;
-    let (cleanup, limit, writable) = (access.cleanup, access.quota, access.writable);
+    let (cleanup, limit, include_round_quota, writable) = (
+        access.cleanup,
+        access.quota,
+        access.include_round_quota,
+        access.writable,
+    );
     let team = team.as_ref();
     if team.is_some()
         && req.method() == Method::Get
@@ -91,7 +96,8 @@ async fn serve(
             ))
         }
         (Method::Get, "/v1/round") => {
-            let mut snapshot = round::read(db, space, limit, trace).await?;
+            let mut snapshot =
+                round::read(db, space, include_round_quota.then_some(limit), trace).await?;
             if let Some(team) = team {
                 snapshot["readOnly"] = json!(!writable || team.read_only());
             }

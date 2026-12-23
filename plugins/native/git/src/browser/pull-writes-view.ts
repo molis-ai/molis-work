@@ -28,6 +28,8 @@ export interface WritesState {
   behind: boolean;
   /** When the last review from here went out. */
   posted: string | null;
+  /** How far the computer that sends is ahead of this page's clock, in milliseconds. */
+  clock: number;
   review: ReviewDraft;
   method: string | null;
 }
@@ -113,8 +115,10 @@ export function mergePart(state: WritesState, pull: PullDetail, said: string): s
   return `<div class="pr-next">${words}${how}${button("merge", uiText("git.pulls.merge"), { value: chosen, look: "primary", disabled: state.card !== null })}</div>${below}`;
 }
 
+/** What went out with a review is not known yet: until then nothing of it is changed. */
+export const reviewOut = (state: WritesState): boolean => state.sends.some(send => send.kind === "review" && send.state !== "waiting");
 /** A note kept for the review, or the one being written, under the line it is about. */
-export const noteHtml = (note: Note) => `<div class="pr-find"><span><b>${uiText("git.pulls.your-note")}</b>${esc(note.text)}</span>${button("note-edit", uiText("git.pulls.note-edit"), { value: lineTarget(note) })}${button("note-drop", uiText("git.pulls.note-drop"), { value: lineTarget(note) })}</div>`;
+export const noteHtml = (note: Note, out = false) => `<div class="pr-find"><span><b>${uiText("git.pulls.your-note")}</b>${esc(note.text)}</span>${out ? "" : button("note-edit", uiText("git.pulls.note-edit"), { value: lineTarget(note) }) + button("note-drop", uiText("git.pulls.note-drop"), { value: lineTarget(note) })}</div>`;
 export const jotHtml = (jot: NonNullable<ReviewDraft["jot"]>) => `<div class="pr-jot" data-pull-anchor="jot"><textarea class="mw-textarea" rows="1" data-fit data-pull-jot data-pull-anchor="jot-text" aria-label="${uiText("git.pulls.note")}" placeholder="${uiText("git.pulls.note-hint")}">${esc(jot.text)}</textarea><div class="pr-acts">${button("jot-keep", uiText("git.pulls.note-keep"), { look: "secondary" })}${button("jot-close", uiText("git.pulls.note-close"))}</div></div>`;
 
 /** The review with the note being written kept with the rest, unless nothing is written in it. */

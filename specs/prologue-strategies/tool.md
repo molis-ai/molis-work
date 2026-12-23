@@ -183,7 +183,7 @@ Molis 的 [Prologue AI 手册](../../docs/platform/PROLOGUE-AI.md) 已要求“�
 本节仅记录已拍板排期与红队强制护栏，**尚未实施写码**：
 
 - **第 91 批（91A）止血窗口**：修复 Prologue `edit` 工具函数替换防 `$` 损坏及唯一性校验、截断工具 JSON 拒执行、熔断器／`tool-after` 修复；Molis 侧改用已有 `ActionService.discoverOne()` 做按能力 O(1) 点查，**禁止盲目整轮缓存 `discover()` 结果**（防止中途撤权或版本变更被旧缓存绕过）。
-- **第 62 批窗口二（工具面全面静态化）**：① 个人助理动作网关保持静态 Schema，发现的能力 Schema 通过工具观察回传 + 精确参数纠错，须先通过 MiniMax G1–G4 参数纠错门槛再撤出 `parameterBranches`；② Anthropic 端点按需启用原生 `defer_loading`；③ Coding 56 字符 SHA-256 哈希工具名改为稳定可读命名空间短名并**强制保留 `act__` 前缀（守 `S-28`）**；④ 上游补齐 `apply_patch` 多段原子编辑、`read-resource`／`grep-resource` 按需读取溢出 `ResourceStore`（解除 Host 64 KiB 进程输出硬销毁）、Agent Loop 先修复 `invokeAll` 漏传回调与中止信号（及 `input.allowed` 锁表）且初期**仅限 `safe-read` 类工具并行**（并行波原子审批衔接 [105-1](../post-anticorruption-roadmap/reference/batches/105.md#batch-105-item-1)）、`code-mode` 结构化步骤传值与确定性 JSON 键序序列化。
+- **第 62 批窗口二（工具面全面静态化）**：① 个人助理动作网关保持静态 Schema，发现的能力 Schema 通过工具观察回传 + 精确参数纠错，须先通过 MiniMax G1–G4 参数纠错门槛再撤出 `parameterBranches`（2026-12-23 起先收窄为只在填错后才声明，见[网关记录 §6.0i](../prologue-adoption/gateway-records.md)）；② Anthropic 端点按需启用原生 `defer_loading`；③ Coding 56 字符 SHA-256 哈希工具名改为稳定可读命名空间短名并**强制保留 `act__` 前缀（守 `S-28`）**；④ 上游补齐 `apply_patch` 多段原子编辑、`read-resource`／`grep-resource` 按需读取溢出 `ResourceStore`（解除 Host 64 KiB 进程输出硬销毁）、Agent Loop 先修复 `invokeAll` 漏传回调与中止信号（及 `input.allowed` 锁表）且初期**仅限 `safe-read` 类工具并行**（并行波原子审批衔接 [105-1](../post-anticorruption-roadmap/reference/batches/105.md#batch-105-item-1)）、`code-mode` 结构化步骤传值与确定性 JSON 键序序列化。
 
 ## 9. 参考
 

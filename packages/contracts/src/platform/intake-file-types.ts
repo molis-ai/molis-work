@@ -260,12 +260,12 @@ export function isArtifactLinkSubjectsAction(action: { input_type?: string; outp
   return action.input_type === ARTIFACT_LINK_SUBJECTS_INPUT_TYPE && action.output_type === ARTIFACT_LINK_SUBJECTS_OUTPUT_TYPE;
 }
 
-/** The version a link points at, as the 成果库 gives it out (`…/artifacts/versions/<uuid>`, with or without a project). */
+/** The version a link points at: as the 成果库 gives it out (`…/artifacts/versions/<uuid>`, with or without a project), or by reference (`objectLink`). */
 export function linkedArtifactVersion(href: string): ArtifactReference | null {
-  let path: string;
-  try { path = new URL(href, "http://molis.invalid").pathname; } catch { return null; }
-  const match = /(?:^|\/)artifacts\/versions\/([0-9a-f-]{36})\/?$/u.exec(path);
-  return match && isUuid(match[1]) ? { version_uuid: match[1]! } : null;
+  let url: URL;
+  try { url = new URL(href, "http://molis.invalid"); } catch { return null; }
+  const id = url.searchParams.get("openObject") === ARTIFACT_SUBJECT_KIND ? url.searchParams.get("openItem") : /(?:^|\/)artifacts\/versions\/([0-9a-f-]{36})\/?$/u.exec(url.pathname)?.[1];
+  return isUuid(id) ? { version_uuid: id } : null;
 }
 
 /** Whether a structured document (any JSON of nodes, marks and attributes) links to one version anywhere in it. */
@@ -599,8 +599,18 @@ export function takesSelectedText(intake: ActionIntake): intake is PersonIntake 
   return !isDeliveredIntake(intake) && intakeAccepts(intake).some(material => material.kind === "text");
 }
 
+/**
+ * What goes into an existing Item: the selected text, or a whole object of any plugin (119-4). An object goes in as a reference, never as
+ * its words: `material_field` receives `{ kind, id, title }` (`AttachedObject`), and the Item keeps a way back to it (`objectLink`).
+ */
+export type AttachMaterial = { readonly kind: "text" } | { readonly kind: "object" };
+/** A whole object as the action that takes it receives it; `title` is what its own page called it at that moment. */
+export type AttachedObject = ActionSubject & { readonly title: string };
+
 /** This action puts material into an existing Item of the provider's own kind. */
 export interface ActionAttach extends DestinationDeclaration {
+  /** What it takes; omitted, the selected text. One, since one field receives it: an Item that takes both declares two actions. */
+  readonly accepts?: readonly [AttachMaterial];
   /** Stable and unique among this provider's attaches; same alphabet and length as an intake id. */
   readonly attach_id: string;
   /** A kind the same provider owns (it has an object reader for it): nobody writes into another plugin's objects. */
@@ -613,3 +623,6 @@ export interface ActionAttach extends DestinationDeclaration {
    */
   readonly find?: true;
 }
+
+/** The material an attach takes, with the default made explicit: the selected text. */
+export const attachTakes = (attach: Pick<ActionAttach, "accepts">): AttachMaterial["kind"] => attach.accepts?.[0]?.kind ?? "text";

@@ -1,5 +1,5 @@
 import { SURFACE_LANDING_AT_EVENT, type ContextActionChosen, type SurfaceLanding, type SurfaceLandingAt } from "@molis-ai/molis-work-contracts/services/contextual";
-import { isCarryStep, reportCarry, stepIn, type CarryStep } from "../contextual/carry-source.js";
+import { filesFromOutside, filesOf, isCarryStep, isDroppedFiles, reportCarry, stepIn, type CarryDetail, type CarryStep } from "../contextual/carry-source.js";
 import { playToEditor } from "./editor-playback.js";
 import { fallbackGestureCheck, type FrameGestureCheck, type TakeInteractionCredential } from "./interaction-credential.js";
 import { createPortRpc, errorMessage, plainRecord } from "./port-rpc.js";
@@ -143,31 +143,37 @@ export function pageNavigation(scope: FrameScope, port: MessagePort, side: boole
   } };
 }
 
+/** The object a page lists where `target` is, by the row its Manifest declares; not when that is a control inside the row. */
+function recordRowAt(target: Element | null, spec: FrameConfig["recordRow"]) {
+  if (!target || !spec || target.closest("a[href]")) return null;
+  let row: HTMLElement | null = null;
+  try { row = target.closest<HTMLElement>(spec.selector); } catch { return null; }
+  const id = row?.dataset[spec.idDataset];
+  if (!row || !id) return null;
+  const control = target.closest('button,a[href],input,select,textarea,summary,[contenteditable="true"],[role="button"]');
+  return { element: row, id, title: row.getAttribute("data-frame-asset-title") || row.querySelector("strong")?.textContent?.trim() || id, control: !!control && control !== row && row.contains(control) };
+}
+
 export function childNavigation(port: MessagePort, scope: FrameScope, config: FrameConfig, itemTab: () => FrameConfig["itemTab"]): void {
   const openBehind = (raw: Event) => {
     const event = raw as MouseEvent;
     const behind = event.type === "click" ? event.metaKey || event.ctrlKey : event.button === 1;
     const ordinary = event.type === "click" && event.isTrusted && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
     if (!behind && !ordinary) return;
-    const target = event.target instanceof Element ? event.target : null, rowSpec = config.recordRow ?? config.searchRow;
-    if (!target || !rowSpec || target.closest("a[href]")) return;
-    let row: HTMLElement | null = null;
-    try { row = target.closest<HTMLElement>(rowSpec.selector); } catch { return; }
-    const id = row?.dataset[rowSpec.idDataset];
-    if (!row || !id) return;
+    const found = recordRowAt(event.target instanceof Element ? event.target : null, config.recordRow ?? config.searchRow);
+    if (!found) return;
+    const { element: row, id, title } = found;
     if (ordinary) {
       const current = itemTab();
-      if (!current || current.itemId === id) return;
-      const control = target.closest('button,a[href],input,select,textarea,summary,[contenteditable="true"],[role="button"]');
-      if (control && control !== row && row.contains(control)) return;
+      if (!current || current.itemId === id || found.control) return;
       event.preventDefault(); event.stopImmediatePropagation();
       port.postMessage({ type: "ui", name: "openItem", itemTabId: current.tabId,
-        args: [config.surface, id, row.getAttribute("data-frame-asset-title") || row.querySelector("strong")?.textContent?.trim() || id] } satisfies FrameUp);
+        args: [config.surface, id, title] } satisfies FrameUp);
       return;
     }
     if (event.type === "click" && row.closest('[aria-multiselectable="true"]')) return;
     event.preventDefault(); event.stopImmediatePropagation();
-    port.postMessage({ type: "open-behind", itemId: id, title: row.getAttribute("data-frame-asset-title") || row.querySelector("strong")?.textContent?.trim() || id } satisfies FrameUp);
+    port.postMessage({ type: "open-behind", itemId: id, title } satisfies FrameUp);
   };
   for (const name of ["click", "auxclick"]) {
     window.addEventListener(name, openBehind, true);
@@ -207,6 +213,7 @@ export type ContextUp = { type: "context-key" } | { type: "context-report"; repo
   | { type: "context-landing-answer"; id: number; value: unknown; refused?: unknown }
   /** The first step carries the credential of the press it comes from. */
   | { type: "context-carry"; step: CarryStep; credential?: string }
+  | { type: "context-files"; files?: readonly File[]; x: number; y: number }
   | { type: "context-placement-flushed"; id: number; error?: string };
 export type ContextDown = { type: "context-choice"; choice: string; value: Omit<ContextActionChosen, "prepare" | "run" | "handled">; runnable: boolean }
   | { type: "context-result"; id: number; value?: unknown; error?: string }
@@ -341,7 +348,15 @@ export function frameContext(
       if (!carrying) return;
       if (phase === "drop" || phase === "cancel" || !scope.visible) carrying = false;
       // Out of sight meanwhile: it ends there, and what began is not left behind.
-      root.dispatchEvent(new CustomEvent<CarryStep>("molis:context-carry", { bubbles: true, detail: scope.visible ? stepIn(message.step, frame.getBoundingClientRect()) : { phase: "cancel" } }));
+      const step: CarryStep = scope.visible ? stepIn(message.step, frame.getBoundingClientRect()) : { phase: "cancel" }, row = "row" in step ? step.row : undefined;
+      // A page's row is an object of that page's own plugin, whatever the page says.
+      root.dispatchEvent(new CustomEvent<CarryDetail>("molis:context-carry", { bubbles: true, detail: row && step.phase !== "cancel" ? { phase: step.phase, x: step.x, y: step.y, item: { plugin: pluginId, ...row } } : step }));
+      return;
+    }
+    if (message.type === "context-files") {
+      const { files, x, y } = message, box = frame.getBoundingClientRect();
+      if (!scope.visible || (files === undefined ? !Number.isFinite(x) || !Number.isFinite(y) : !isDroppedFiles(message))) return;
+      root.dispatchEvent(new CustomEvent("molis:files", { bubbles: true, detail: files ? { files, x: x + box.left, y: y + box.top } : null }));
       return;
     }
     if (message.type === "context-landing-answer") {
@@ -371,7 +386,7 @@ export function frameContext(
 }
 
 /** Surface events stay in the child; only their data and callbacks for a choice the shell actually offered cross the port. */
-export function childContext(port: MessagePort, scope: FrameScope, root: HTMLElement, takeCredential?: TakeInteractionCredential): void {
+export function childContext(port: MessagePort, scope: FrameScope, root: HTMLElement, takeCredential?: TakeInteractionCredential, rows?: FrameConfig["recordRow"]): void {
   let returnFocus: HTMLElement | null = null, inHand = false;
   let landing: Element | null = null, tools: Element | null = null;
   const send = (message: ContextUp) => port.postMessage(message);
@@ -409,7 +424,27 @@ export function childContext(port: MessagePort, scope: FrameScope, root: HTMLEle
     tools = event.target instanceof Element ? event.target : null;
     send({ type: "context-report", report: "tools", value: (event as CustomEvent).detail });
   });
-  reportCarry(step => { const credential = step.phase === "start" ? takeCredential?.() : undefined; send({ type: "context-carry", step, ...(credential ? { credential } : {}) }); }, scope.signal, (start, editor) => inHand ? playToEditor(start, editor) : null);
+  reportCarry(step => { const credential = step.phase === "start" ? takeCredential?.() : undefined; send({ type: "context-carry", step, ...(credential ? { credential } : {}) }); }, scope.signal, (start, editor) => inHand ? playToEditor(start, editor) : null,
+    target => { const row = recordRowAt(target, rows); return row && !row.control ? row : null; });
+  // Files from another app: a page that wants them takes them. Of the rest the workbench is told, a few times a second while they are over it.
+  const files = filesFromOutside(scope.signal), outside = (event: DragEvent) => event.isTrusted && files(event);
+  // A file field takes what is let go on it by itself, a folder too, and nothing on the event says so.
+  const fileField = (target: EventTarget | null) => target instanceof HTMLInputElement && target.type === "file";
+  let told = 0;
+  scope.listen(window, "dragover", event => {
+    const { dataTransfer, clientX: x, clientY: y } = event as DragEvent;
+    if (!outside(event as DragEvent)) return;
+    if (!event.defaultPrevented && !fileField(event.target)) { event.preventDefault(); dataTransfer!.dropEffect = "copy"; }
+    if (event.timeStamp - told < 200) return;
+    told = event.timeStamp;
+    send({ type: "context-files", x, y });
+  });
+  scope.listen(window, "drop", event => {
+    const { dataTransfer, clientX: x, clientY: y } = event as DragEvent, files = filesOf(dataTransfer);
+    if (event.defaultPrevented || fileField(event.target) || !files.length || !outside(event as DragEvent)) return;
+    event.preventDefault();
+    send({ type: "context-files", files, x, y });
+  });
   const invoke = (choice: string, operation: "prepare" | "run") => rpc(id => send({ type: "context-call", id, choice, operation }));
   scope.listen(port, "message", event => {
     const message = (event as MessageEvent<ContextDown>).data;

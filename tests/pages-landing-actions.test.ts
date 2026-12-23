@@ -33,7 +33,7 @@ async function fixture(run: (f: { client: ReturnType<MolisWorkLocalHost["actionC
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
 }
 
-test("Pages declares four attaches on its own documents, each taken back by pages.revert", async () => {
+test("Pages declares five attaches on its own documents, each taken back by pages.revert", async () => {
   await fixture(async ({ client, caller }) => {
     const pages = (await client.discover(caller)).filter(row => row.capability_id.startsWith("pages."));
     const attaches = pages.filter(row => row.action.attach).map(row => [row.capability_id, row.action.attach!.attach_id, row.action.attach!.positions, row.action.attach!.item_kind, row.action.undo?.capability_id]);
@@ -41,6 +41,7 @@ test("Pages declares four attaches on its own documents, each taken back by page
       // On the document itself, found by its name (119-2): there is no position in it.
       ["pages.landing.append", "append", undefined, "pages_document", "pages.revert"],
       ["pages.landing.insert", "insert", ["cursor", "end"], "pages_document", "pages.revert"],
+      ["pages.landing.link", "link", ["cursor", "end"], "pages_document", "pages.revert"],
       ["pages.landing.quote", "quote", ["cursor", "end"], "pages_document", "pages.revert"],
       ["pages.landing.replace", "replace", ["selection"], "pages_document", "pages.revert"],
     ]);
@@ -65,6 +66,52 @@ test("insert, replace and quote write at the reported positions, and pages.rever
     assert.deepEqual(texts((await bound.invoke(actions.get, { id: document.id })).document.body), ["Hello bold", "New line world", "Second"]);
     // An earlier write is not taken back over a later one, the same rule as an agent's update.
     await assert.rejects(bound.invoke(actions.revert, { change_id: inserted.change_id }), { code: "pages.conflict" });
+  });
+});
+
+test("119-4: a whole object goes into a document as a link back to it, once its owner says the person may use it", async () => {
+  await fixture(async ({ client, caller, bound }) => {
+    const { document } = await bound.invoke(actions.create, { title: "Notes", body: doc("Hello world") });
+    const link = (await client.discover(caller)).find(view => view.capability_id === "pages.landing.link")!;
+    const focus = { context_id: "carry:1", plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", activity: "selecting", granularity: "object", place: "side",
+      object: { kind: "goal", id: "V1/甲", title: "开放东门" }, targets: [{ kind: "object", role: "object", text: "开放东门" }] };
+    const at = { pane_id: "p", plugin_id: link.provider.plugin_id ?? link.provider.provider_id, position: "cursor", version: document.version,
+      object: { kind: "pages_document", id: document.id, title: "Notes" }, targets: [{ kind: "text_range", role: "paragraph", text: "", anchor: 6, head: 6 }] };
+    let gone = "goal";
+    const asked: unknown[] = [];
+    const ports = { scope: "a", actor_id: "user", actions: () => ({ discover: async () => client.discover(caller), invoke: (reference: ActionReference, input: unknown) => client.invoke(caller, reference, input) }),
+      confirmReferences: async (picked: readonly { kind: string; id: string }[]) => { asked.push(picked); return picked.map(one => one.kind !== gone); } };
+    const server = createServer((request, response) => { void handleContextualHttp(request, response, new URL(request.url!, "http://local"), ports); });
+    await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+    const post = async (path: string, body: unknown) => {
+      const response = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/contextual/${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      return { status: response.status, body: await response.json() as { code?: string; plan?: { candidates: { key: string; takes?: string }[] } } };
+    };
+    const stored = async () => (await bound.invoke(actions.get, { id: document.id })).document.body;
+    try {
+      const key = (await post("candidates", { pane_id: "p", focus, landing: at, request_id: "r1" })).body.plan!.candidates.find(item => item.takes === "object")!.key;
+      assert.equal((await post("attach", { pane_id: "p", focus, landing: at, key, request_id: "r2" })).body.code, "contextual.reference_unavailable");
+      assert.deepEqual([asked, texts(await stored())], [[[{ kind: "pages_document", id: document.id }, { kind: "goal", id: "V1/甲" }]], ["Hello world"]], "nothing written");
+      gone = "";
+      assert.equal((await post("attach", { pane_id: "p", focus, landing: at, key, request_id: "r3" })).status, 200);
+      assert.deepEqual((((await stored()) as Block).content![0]!.content as (Block & { marks?: unknown })[]).map(node => [node.text, node.marks]), [["Hello", undefined],
+        ["开放东门", [{ type: "link", attrs: { href: "/projects/a/?openObject=goal&openItem=V1%2F%E7%94%B2" } }]], [" world", undefined]]);
+    } finally { server.close(); }
+  });
+});
+
+test("119-4: let go in code, which keeps no links, the link stands in a line of its own after it and the code stays as it was", async () => {
+  await fixture(async ({ client, caller, bound }) => {
+    const code = { type: "code_block", content: [{ type: "text", text: "const a = 1" }] }, object = { kind: "goal", id: "V1", title: "开放东门" };
+    const body = { type: "doc" as const, content: [code, paragraph("After"), { type: "bullet_list", content: [{ type: "list_item", content: [paragraph("Item"), code] }] }] };
+    const { document } = await bound.invoke(actions.create, { title: "Notes", body });
+    const put = async (version: number, at: number) => await client.invoke(caller, { capability_id: "pages.landing.link" }, { id: document.id, expected_version: version, anchor: at, head: at, object }) as Written;
+    const linked = (node: Block): boolean => (node as { marks?: { type: string }[] }).marks?.some(mark => mark.type === "link") === true || (node.content ?? []).some(linked);
+    const first = await put(document.version, 4), blocks = (first.document.body as Block).content!;
+    assert.deepEqual(blocks.slice(0, 3).map(node => [node.type, inline(node), linked(node)]), [["code_block", "const a = 1", false], ["paragraph", "开放东门", true], ["paragraph", "After", false]]);
+    // At the end of the document, and the end is code in a list: beside it, in the same item.
+    const nested = await put(first.document.version, 13 + 6 + 7 + 2 + 6 + 3), item = (nested.document.body as Block).content![3]!.content![0]!;
+    assert.deepEqual(item.content!.map(node => [node.type, inline(node), linked(node)]), [["paragraph", "Item", false], ["code_block", "const a = 1", false], ["paragraph", "开放东门", true]]);
   });
 });
 

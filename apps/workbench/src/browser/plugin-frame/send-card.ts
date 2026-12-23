@@ -1,3 +1,4 @@
+import { withKeptEdits } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import type { UiSendCardOutcome, UiSendCardTarget } from "@molis-ai/molis-work-contracts/platform/ui";
 import { SEND_CARD_HEIGHTS, sendCardFoot, sendCardHtml, sendIsBlank, sendValue, withSendValue, type SendCardContent, type SendCardStage } from "../../send-card.js";
 import { childFramedAreaRequest, gateFramedAreaPress, type FramedArea, type PageFramedAreas } from "./framed-area.js";
@@ -24,12 +25,6 @@ const written = (value: unknown): string => typeof value === "string" ? value : 
  * asks for is still the same. Only this document keeps it, and the page is told nothing of it.
  */
 const putOff = new Map<string, { readonly from: SendCardContent["input"]; readonly input: SendCardContent["input"] }>();
-const same = (one: unknown, other: unknown) => JSON.stringify(one) === JSON.stringify(other);
-function goingOn(given: SendCardContent["input"], kept: { readonly from: SendCardContent["input"]; readonly input: SendCardContent["input"] } | undefined): SendCardContent["input"] {
-  if (!kept) return given;
-  const names = new Set([...Object.keys(given), ...Object.keys(kept.input)]);
-  return Object.fromEntries([...names].map(name => [name, same(kept.from[name], given[name]) ? kept.input[name] : given[name]]).filter(([, value]) => value !== undefined));
-}
 const MOST_PUT_OFF = 50;
 
 /** The shell's half: one send at a time on a page. The page names what waits; everything the card says is the Host's, read from the command itself. */
@@ -89,7 +84,7 @@ export function pageSendCard(port: MessagePort, scope: FrameScope, areas: PageFr
   const keep = (own: Entry) => {
     const { content, from } = own, key = keyOf(own);
     putOff.delete(key);
-    if (!content || from === undefined || same(content.input, from)) return;
+    if (!content || from === undefined || JSON.stringify(content.input) === JSON.stringify(from)) return;
     putOff.set(key, { from, input: content.input });
     if (putOff.size > MOST_PUT_OFF) putOff.delete(putOff.keys().next().value!);
   };
@@ -102,8 +97,8 @@ export function pageSendCard(port: MessagePort, scope: FrameScope, areas: PageFr
       if (entry !== own) return;
       // The account it leaves from is named in what is approved: the one the step says, else the first the person has.
       const { accounts } = content, account = accounts?.some(row => row.account === content.input.account) ? content.input.account : accounts?.[0]?.account;
-      const given = account === undefined ? content.input : { ...content.input, account };
-      Object.assign(own, { from: given, content: { ...content, rows: content.rows.filter(row => !(accounts && row.at[0] === "account")), input: goingOn(given, putOff.get(keyOf(own))) }, stage: "ready", note: "", failure: undefined, key: undefined });
+      const given = account === undefined ? content.input : { ...content.input, account }, kept = putOff.get(keyOf(own));
+      Object.assign(own, { from: given, content: { ...content, rows: content.rows.filter(row => !(accounts && row.at[0] === "account")), input: kept ? withKeptEdits(kept, given) : given }, stage: "ready", note: "", failure: undefined, key: undefined });
       draw(own);
       own.area.unread();
     } catch (error) { if (entry === own && (error as { name?: string }).name !== "AbortError") say(own, "gone", t("workbench.send-card.unread"), error); }

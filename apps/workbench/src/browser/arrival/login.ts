@@ -30,9 +30,9 @@ export function bindLogin(failed: boolean) {
           return;
         }
       }
-      const result = await molisWorkRequest<{ loginUrl: string }>("/api/personal/login", { control: true, body: {} });
-      const url = new URL(result.loginUrl, location.origin);
+      const url = new URL("/", location.origin);
       url.searchParams.set("accountEntry", "1");
+      if (document.documentElement.dataset.nativeDesktop === "true") url.searchParams.set("desktop", "1");
       location.replace(url.href);
     } catch (error) {
       molisWorkRequest.show(status, error);

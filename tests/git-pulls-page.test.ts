@@ -19,7 +19,7 @@ const message = (more: Partial<PullMessage> = {}): PullMessage => ({ id: "c1", b
 const thread = (more: Partial<PullTalk["threads"][number]> = {}): PullTalk["threads"][number] => ({ id: "t1", comment_id: 77, can_reply: true, can_resolve: true, path: "src/order.ts", line: 8, original_line: 8, start_line: null, side: "after", resolved: false, outdated: false, hunk: "@@ -1,40 +1,41 @@\n a\n-b\n+c\n d", comments: [message()], comments_total: 1, ...more });
 const talk = (more: Partial<PullTalk> = {}): PullTalk => ({ head_sha: HEAD, read_at: null, threads: [thread()], comments: [], reviews: [], more: false, ...more });
 const state = (more: Partial<State> = {}): State => ({ answer: { state: "ready", repository: { owner: "corner", name: "shop" }, viewer: "linwan", open: [summary()], open_total: 1, merged: [], read_at: "2026-12-23T01:00:00Z" }, failed: false, reading: false, connecting: false, rest: false, open: 18, detail: detail(), talk: talk(), detailFailed: false, talkFailed: false,
-  items: new Set(), files: new Set(), patches: new Map(), checks: new Map(), more: new Set(), card: null, sends: [], checking: null, trouble: null, posted: null, behind: false, review: NO_REVIEW, method: null, ...more });
+  items: new Set(), files: new Set(), patches: new Map(), checks: new Map(), more: new Set(), card: null, sends: [], checking: null, trouble: null, posted: null, clock: 0, behind: false, review: NO_REVIEW, method: null, ...more });
 const drawn = (more: Partial<State> = {}) => withPageText("zh", ["git"], () => sectionHtml(state(more)));
 const words = (html: string) => html.replace(/<[^>]+>/gu, " ").replace(/\s+/gu, " ");
 
@@ -152,7 +152,7 @@ test("a note for a review is never dropped by writing another, by leaving it as 
   Object.assign(globalThis, { ResizeObserver: class { observe() {} disconnect() {} } });
   const { pressLine, writing } = await import("../plugins/native/git/src/browser/pull-writes.js");
   const page = (review: Partial<State["review"]> = {}, sends: State["sends"] = []) => {
-    const asked: { what?: { notes: unknown } }[] = [], held = { workspace: "w", open: 21, detail: detail({ number: 21, mine: false }), talk: null, card: null, sends, checking: null, trouble: null, posted: null, behind: false, method: null, review: { ...NO_REVIEW, ...review }, cardElement: { now: {} }, asking: { now: null } };
+    const asked: { what?: { notes: unknown } }[] = [], held = { workspace: "w", open: 21, detail: detail({ number: 21, mine: false }), talk: null, card: null, sends, checking: null, trouble: null, posted: null, clock: 0, behind: false, method: null, review: { ...NO_REVIEW, ...review }, cardElement: { now: {} }, asking: { now: null } };
     const signal = new AbortController().signal, shown = { drafts: null, heard: {}, viewSignal: signal, lifetime: { signal, alive: true, visible: true, assertCurrent() {} }, q: () => ({ querySelector: () => null }),
       host: { sendCard: async () => ({ status: "decided" }), request: async (_path: string, method: string, body: { what?: { notes: unknown } }) => method === "POST" ? (asked.push(body), { send: { id: "s", kind: "review", target: "", state: "waiting", problem: null } }) : { sends: [] } } };
     return { held, asked, on: { page: shown, state: held, current: () => true, draw() {}, reveal() {}, again: async () => {} } as unknown as Parameters<typeof pressLine>[0] };

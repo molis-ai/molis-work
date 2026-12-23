@@ -200,7 +200,7 @@ export class PersonalSync {
       assert, backoff: this.backoff,
       onWrite: () => { this.cycle.writes++; this.cycle.pendingWrites++; return () => { this.cycle.pendingWrites--; }; },
     });
-    this.scheduler = syncScheduler(() => void this.run(), () => !!this.running, () => this.backoff.delay(), () => this.options.authority.signal.aborted);
+    this.scheduler = syncScheduler(() => void this.run(false), () => !!this.running, () => this.backoff.delay(), () => this.options.authority.signal.aborted);
     const cache = (policy: SpaceSyncPolicy, wire?: Record<string, unknown>) => {
       assert();
       const saved = withSyncDatabase(options.home, db => db.prepare('INSERT INTO sync_policy VALUES (1,?) ON CONFLICT(id) DO UPDATE SET json=excluded.json WHERE json<>excluded.json').run(JSON.stringify(wire ?? policy)));
@@ -306,7 +306,7 @@ export class PersonalSync {
     }
   }
 
-  run(): Promise<void> {
+  run(refreshQuota = true): Promise<void> {
     if (this.running) return this.running;
     this.scheduler.running();
     let self!: Promise<void>;
@@ -314,7 +314,7 @@ export class PersonalSync {
       const signal = AbortSignal.any([this.options.authority.signal, this.controller.signal]);
       try {
         const { active, errors } = await withSyncCycleDatabase(this.options.home, signal, async () => {
-          try { return await runSyncCycle(this.cycle); }
+          try { return await runSyncCycle(this.cycle, refreshQuota); }
           finally { if (!signal.aborted) try { this.status(); } catch { this.lastProgress = null; } }
         });
         if (errors.length) { this.scheduler.completed(true); this.error = errors; return; }

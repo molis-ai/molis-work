@@ -1,4 +1,7 @@
+import {guardObjectName, isValidGatewayId} from '../ai-gateway/identity.mjs';
 import {GatewayError} from './bindings.mjs';
+
+const REQUEST_ID_RE = /^[A-Za-z0-9._-]{1,128}$/u;
 
 export function aiAccessRequest(request) {
   const headers = new Headers();
@@ -106,13 +109,15 @@ async function input(request, cancel) {
     text += decoder.decode(chunk.value, {stream:true});
   }
   const value = JSON.parse(text + decoder.decode());
-  const allowed = cancel ? ['requestId'] : ['requestId', 'prompt', 'system', 'maxOutputTokens'];
+  const allowed = cancel ? ['requestId'] : ['requestId', 'prompt', 'system', 'maxOutputTokens', 'taskId', 'promptId'];
   if (!value || typeof value !== 'object' || Array.isArray(value)
-      || typeof value.requestId !== 'string' || !/^[a-zA-Z0-9._:-]{1,128}$/.test(value.requestId)
+      || typeof value.requestId !== 'string' || !REQUEST_ID_RE.test(value.requestId)
       || (!cancel && (typeof value.prompt !== 'string' || !value.prompt.trim()))
       || (value.system !== undefined && typeof value.system !== 'string')
       || (value.maxOutputTokens !== undefined && !(Number.isSafeInteger(value.maxOutputTokens) && value.maxOutputTokens > 0))
-      || Object.keys(value).some(key => !allowed.includes(key) && (isSensitiveTeamAiKey(key) || containsSensitiveTeamAiKey(value[key])))) {
+      || (!cancel && value.taskId !== undefined && value.taskId !== null && !isValidGatewayId(value.taskId))
+      || (!cancel && value.promptId !== undefined && typeof value.promptId !== 'string')
+      || Object.keys(value).some(key => !allowed.includes(key) && (cancel || isSensitiveTeamAiKey(key) || containsSensitiveTeamAiKey(value[key])))) {
     throw new GatewayError(400, 'INVALID_TEAM_AI_INPUT');
   }
   // Tolerate and strip ordinary forward-compatible unknown keys (3C #15).
@@ -139,9 +144,10 @@ export async function teamAI(request, env, admit) {
     const cancel = path.endsWith('/cancel');
     let body;
     try { body = await input(request, cancel); }
-    catch (error) { return reply({error:error instanceof GatewayError ? error.message : 'INVALID_TEAM_AI_INPUT'}, error.status ?? 400); }
+    catch (error) { return reply({error:error instanceof GatewayError ? error.code : 'INVALID_TEAM_AI_INPUT'}, error?.status ?? 400); }
 
-    const scope = JSON.stringify([env.AUTH_ORIGIN, env.APPLICATION_ID, actor.teamId, actor.userId, body.requestId]);
+    // Four-tuple identity: (owner_kind=TENANT, owner_id=team, actor_user_id, request_id).
+    const scope = guardObjectName({ownerKind:'TENANT', ownerId:actor.teamId, actorUserId:actor.userId, requestId:body.requestId});
     const id = env.TEAM_AI_INVOCATIONS.idFromName(scope);
     const result = await env.TEAM_AI_INVOCATIONS.get(id).fetch(new Request('https://team-ai.internal/' + (cancel ? 'cancel' : 'invoke'), {
       method:'POST', headers:aiAccessRequest(request).headers, body:JSON.stringify({...body, actor}), signal:request.signal,

@@ -2,7 +2,7 @@ import { bindActionHandler, type ActionCallContext, type ActionDefinition, type 
 import { object, count, boolean, text, enumeration, goalRecordSchema, goalAction, affectsGoalSlices, goalPolicySchema, goalRelationSchema, identifier, goalPluginActions, goalConfigSchema, goalStateSchema, goalReportEventSchema, progress, concern, decisionRequest, decision, reason, closure, agreement, goalEntryActions, goalArchiveResultSchema, goalTrashResultSchema, planningImpactSchema, planningGraphIssueSchema, goalEventSchema, goalEventPageSchema, goalTimelineSchema, goalHistoryItemSchema, goalHistoryPageSchema } from "./contract/goal-actions.js";
 import { acknowledgeInput, addRelationInput, deactivateRelationInput, configureInput, reportInput, concernInput, requestDecisionInput, citeDecisionInput, agreeInput, closeInput, resumeInput, archiveInput, trashInput, eventsInput, historyInput, latestEventsInput, noteInput } from "./action-schema.js";
 import type { GoalEventAcknowledgementsApi, GoalEventAcknowledgementBy, GoalEventMutationResult, GoalPolicy, GoalRelationRecord, GoalsCommandApi, GoalsQueryApi, GoalAcceptanceReading, ConfigureGoalEventsResult, ReportGoalEventsResult, GoalEventConcernResult, GoalEventDecisionRequestResult, GoalEventDecisionResult, GoalEventAgreementResult, GoalEventClosureResult, GoalEventResumeResult, GoalsLifecycleApi, GoalRecord, GoalsPlanningApi, GoalEventHistoryPage, GoalEventListPage, GoalEventTimelinePage, GoalWorkEventRecord, GoalContractView } from "./contract/goals.js";
-import { arraySchema as array, nullableSchema as nullable, objectSchema, searchEntriesPage, pageCaller, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import { arraySchema as array, nullableSchema as nullable, objectSchema, searchEntriesPage, pageCaller, subjectContextPage, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
 import { buildGoalsDocumentCollection, readGoalsMembership } from "./document-model.js";
 import type { GoalsDocumentReadPorts } from "./document-model.js";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -90,9 +90,9 @@ function protectedHandler<I, O>(definition: ActionDefinition<I, O>, run: (input:
 const policy = goalPolicySchema;
 const relation = goalRelationSchema;
 export const goalsConfigurationActions = {
-  relations: goalAction<Page<GoalRelationRecord> & { observed_event_cursor: number }>()("goals.relations.list", "读取目标关系",
+  relations: withResultItems(goalAction<Page<GoalRelationRecord> & { observed_event_cursor: number }>()("goals.relations.list", "读取目标关系",
     "Lists incoming and outgoing relationships for the project or a goal, keeping proposed, active, and inactive states.", "query",
-    object({ goal_id: identifier, ...pageFields }, []), object({ ...pageSchema(relation).properties, observed_event_cursor: count })),
+    object({ goal_id: identifier, ...pageFields }, []), object({ ...pageSchema(relation).properties, observed_event_cursor: count })), { list: "items", id: "relation_id" }),
   relationAdd: affectsGoalSlices(userOperation(goalAction<ReturnType<GoalsCommandApi["addRelation"]>>()("goals.relations.add", "建立目标关系",
     "Create a directed relationship with explicit endpoints and type. The default state is active. Use proposed for a suggestion. Duplicates, self-links, trashed goals and cycles are rejected. Retry with the same key.", "local_write",
     addRelationInput, object({ relation_id: identifier, replayed: boolean, observed_event_cursor: count }))), "home"),
@@ -228,8 +228,8 @@ export const goalsLifecycleActions = {
   // Trashed Goals can be restored; it stays out of generated plugins because it needs the person's confirmation.
   trash: affectsGoalSlices(notForPlugins(goalAction<ReturnType<GoalsLifecycleApi["setTrashed"]>>()("goals.trash.set", "移入或恢复回收站", "Move a goal to trash or restore it. Trashing deactivates links and clears active selection. Restore only links with both endpoints available and preserve the others in history.", "local_write",
     trashInput, goalTrashResultSchema)), "home", "search", "mainline"),
-  trashed: goalAction<Page<GoalRecord> & { observed_event_cursor: number }>()("goals.trash.list", "读取回收站", "Lists goals in this project’s trash along with their latest record position. Read-only.", "query",
-    object(pageFields, []), object({ ...pageSchema(goalRecordSchema).properties, observed_event_cursor: count })),
+  trashed: withResultItems(goalAction<Page<GoalRecord> & { observed_event_cursor: number }>()("goals.trash.list", "读取回收站", "Lists goals in this project’s trash along with their latest record position. Read-only.", "query",
+    object(pageFields, []), object({ ...pageSchema(goalRecordSchema).properties, observed_event_cursor: count })), { list: "items", id: "goal_id", title: "title" }),
 } as const;
 
 export function createGoalsLifecycleActionHandlers(ports: GoalsLifecycleActionPorts, projectId: string): ActionHandlerBinding[] {
@@ -379,16 +379,16 @@ export const goalsActions = {
   state: goalPluginActions.state,
   states: goalsStatesAction,
   directoryItem: goalEntryActions.directoryItem,
-  events: goalAction<GoalEventListPage>()("goals.events.list", "读取目标事件", "Read original events in recorded order. Continue with the previous page's after_cursor.", "query",
-    eventsInput, goalEventPageSchema),
-  latestEvents: goalAction<GoalEventHistoryPage>()("goals.events.latest", "读取最近目标事件", "Read original events newest first. Continue with the previous page's before_cursor.", "query",
-    latestEventsInput, goalEventPageSchema),
-  timeline: goalAction<GoalEventTimelinePage>()("goals.timeline.list", "读取目标事件时间线", "Read a compact newest-first event index using numeric cursors. For the full journal including creation, updates, decisions and relationships, use goals.history.list.", "query",
-    latestEventsInput, goalTimelineSchema),
+  events: withResultItems(goalAction<GoalEventListPage>()("goals.events.list", "读取目标事件", "Read original events in recorded order. Continue with the previous page's after_cursor.", "query",
+    eventsInput, goalEventPageSchema), { list: "events", id: "event_id", title: "title" }),
+  latestEvents: withResultItems(goalAction<GoalEventHistoryPage>()("goals.events.latest", "读取最近目标事件", "Read original events newest first. Continue with the previous page's before_cursor.", "query",
+    latestEventsInput, goalEventPageSchema), { list: "events", id: "event_id", title: "title" }),
+  timeline: withResultItems(goalAction<GoalEventTimelinePage>()("goals.timeline.list", "读取目标事件时间线", "Read a compact newest-first event index using numeric cursors. For the full journal including creation, updates, decisions and relationships, use goals.history.list.", "query",
+    latestEventsInput, goalTimelineSchema), { list: "items", id: "event_id", title: "title" }),
   event: goalAction<GoalWorkEventRecord>()("goals.events.read", "读取目标事件正文", "Reads the full content, type version, and author of a specific goal event.", "query",
     object({ goal_id: identifier, event_id: identifier }), goalEventSchema),
-  history: goalAction<GoalHistoryTimelinePage>()("goals.history.list", "读取完整目标历史", "Read events plus creation, updates, decisions and relationships from the goal journal. Continue with the returned string cursor.", "query",
-    historyInput, goalHistoryPageSchema),
+  history: withResultItems(goalAction<GoalHistoryTimelinePage>()("goals.history.list", "读取完整目标历史", "Read events plus creation, updates, decisions and relationships from the goal journal. Continue with the returned string cursor.", "query",
+    historyInput, goalHistoryPageSchema), { list: "items", id: "item_id", title: "title" }),
   historyItem: goalAction<GoalHistoryReadResult | null>()("goals.history.read", "读取目标历史正文", "Reads one entry from a goal’s full history along with its source, returning empty if not found.", "query",
     object({ goal_id: identifier, item_id: identifier }), nullable(goalHistoryDetailSchema)),
   create: goalEntryActions.create,

@@ -90,7 +90,7 @@ export function fromAppliesWhen(when: AgentMemoryMeta["applies_when"] = {}): Mem
   };
 }
 
-/** The facts an entry carries, when the platform wrote them (`source` is always there then); null for older entries. */
+/** The facts an entry carries, when the platform wrote them (`source` is always there then); null for an entry something else wrote. */
 export function fromEntryMeta(input: { memory_id: string; scope: MemoryScope; owner: string; meta: AgentMemoryMeta; disabled?: { reason?: string }; created_at_ms: number; updated_at_ms: number }): MemoryMetaRecord | null {
   const meta = input.meta;
   if (!meta || typeof meta.source !== "string" || typeof meta.kind !== "string") return null;

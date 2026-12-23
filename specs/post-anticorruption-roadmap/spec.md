@@ -421,7 +421,7 @@
 |  | [`124-4` · 旧版 Office 文件离线提取](reference/batches/124.md#batch-124-item-4)（原 `55-7`） |
 |  | [`124-5` · Gmail 全文附件与 YouTube 字幕轨](reference/batches/124.md#batch-124-item-5)（原 `70-2`、`70-3`） |
 |  | [`124-6` · Cognia 材料变更后结论重看清单（暴露平台通用变更查询口）](reference/batches/124.md#batch-124-item-6)（原 `70-8`） |
-|  | [`124-8` · 工作流自己开始、分路与逐条做](reference/batches/124.md#batch-124-item-8)（2026-12-22 新增，[决定 112](reference/decisions.md#decision-112)） |
+|  | [`124-8` · 工作流自己开始、分路与逐条做](reference/batches/124.md#batch-124-item-8)（2026-12-22 新增，[决定 112](reference/decisions.md#decision-112)、[119](reference/decisions.md#decision-119)） |
 |  | [`124-7` · 整项验收](reference/batches/124.md#batch-124-item-7) |
 | [125](reference/batches/125.md) | [`125-1` · 体检与定样](reference/batches/125.md#batch-125-item-1)（2026-11-30 新增日程待办与提醒专项，[决定 73](reference/decisions.md#decision-73)、[决定 76](reference/decisions.md#decision-76)；Schedule 纯触发器化＋人用日程归 Jelly＋通用通知渠道 Manifest） |
 |  | [`125-2` · 等待分组与时长、待办整理样本](reference/batches/125.md#batch-125-item-2)（原 `55-2`、`55-3`） |

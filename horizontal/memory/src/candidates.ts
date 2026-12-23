@@ -284,7 +284,7 @@ export function createMemoryCandidates(ports: {
             && isDeepStrictEqual(located.meta.applies, record.applies) && sameWords(located.entry.text, text));
       if ((original?.memory_id || candidate?.replacement) && !target) throw memoryErrors.conflict("Original suggestion target is unreadable", { key: "workbench.memory.error.check-result" });
       if (target) ports.bindEditTargets?.([target.entry.memory_id]);
-      const decision = ports.operations.begin(caller, `accept:${candidateId}`, { kind: "accept", scope: record.scope, owner: record.owner,
+      const decision = ports.operations.begin(caller, `accept:${candidateId}`, { kind: "accept", asks: true, scope: record.scope, owner: record.owner,
         candidate_id: candidateId, ...(target ? { memory_id: target.entry.memory_id } : {}), expected_version: input.expected_version ?? record.version });
       if (input.expected_version !== undefined && input.expected_version !== decision.expected_version) throw memoryErrors.conflict("Retry changed the original suggestion version", { key: "workbench.memory.error.suggestion-changed" });
       const at = decision.at, origin = formatOrigin(holder, record.scope, "accepted", ports.date(at), { why: record.why });

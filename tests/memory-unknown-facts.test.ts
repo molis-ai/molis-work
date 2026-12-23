@@ -85,7 +85,7 @@ test("unknown timestamps stay unknown during search and cannot establish ninety 
   assert.equal(listed.items[0]!.memory_id, known.memory_id);
   const old = listed.items.find(item => item.memory_id === "historical")!;
   assert.equal(old.created_at, null);
-  // Run upkeep before recall writes a use receipt, so no recent use can mask a fabricated timestamp.
+  // No use is on record, so none can mask a fabricated timestamp.
   const report = await service.upkeep(caller("upkeep"), { projects: ["project-a"],
     tidy: async () => ({ duplicates: [[old.memory_id, known.memory_id]], conflicts: [] }) });
   assert.equal(report.pairs, 1, "the duplicate is offered for review");

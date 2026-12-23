@@ -71,9 +71,9 @@
 
 S11 目录只做导航。只产生成果时可省略发布。S13 发布原件需要 `artifacts.produces` 和 `push.kinds`，JSON 对象可复用 [SDK 示例](../../../skills/molis-plugin-dev/elements.md#example-a-note-with-an-editable-copy)。个人空间的「发布」和项目的「引用」由 `111-3a` 提供。把插件包安装到项目也不会自动发布包内的业务记录。只使用目标版本已经提供的接口。
 
-### 113 后新增的 5 项 Opt-In Manifest 与 SDK 扩展合同（[决定 78](decisions.md#decision-78)）
+### 113 后新增的 Opt-In Manifest 与 SDK 扩展合同（[决定 78](decisions.md#decision-78)）
 
-凡新增下述 5 项 113 后能力，均由对应归属步在**同一 PR** 内同步交付 Manifest／宿主服务合同、SDK 导出、`examples/plugin-sample` 示例与 `skills/molis-plugin-dev/` 指引，确保创作台生成插件与第三方插件零特例平等采用：
+凡新增下述 113 后能力，均由对应归属步在**同一 PR** 内同步交付 Manifest／宿主服务合同、SDK 导出、`examples/plugin-sample` 示例与 `skills/molis-plugin-dev/` 指引，确保创作台生成插件与第三方插件零特例平等采用：
 
 | 扩展合同 | 对应场景 | 归属步 | 声明与 SDK 接口要点 |
 | --- | --- | --- | --- |
@@ -81,6 +81,7 @@ S11 目录只做导航。只产生成果时可省略发布。S13 发布原件需
 | 统一侧栏挂载位 `ui.views[slot="side"]` | S11 | [`91B-0`](batches/91b.md#batch-91b-item-0) | 平台侧栏页签与全部插件共享同一套声明式侧栏槽合同，废止平台私有侧栏硬编码分支 |
 | 声明式交互与审批卡 `ActionCardDeclaration`（退役裸 HTML `services.interaction`） | S11 / S20 | [`121-2`](batches/121.md#batch-121-item-2)（消费 [`62-4B`](batches/62.md#batch-62-item-4b) `AgentReviewRow`） | 取代返回裸 HTML 字符串的旧 `services.interaction`，由宿主 `packages/ui-host` 统一渲染（守 `C-02`/`C-08` 宿主决定隔离） |
 | 晋升目标 `promote_target` + 材料变更查询 `services.materials.watchChanges` / `material_change` | S05 / S06 | [`124-6`](batches/124.md#batch-124-item-6) | 声明跨插件对象晋升／转建落点（消除硬编码耦合），并向所有插件开放材料变更重看查询口 |
+| 「东西变了就叫醒我」登记，和「列表里每一条靠什么认」声明 | S08 / S06 | [`124-8`](batches/124.md#batch-124-8-scope) | `services.due` 加一种登记，盯一件东西，变了就叫醒；动作输出写明哪一格是编号，供逐条处理时认出做过的（[决定 119](decisions.md#decision-119)） |
 | 本机材料提取原语 `services.materials.extract(blobHandle)` | S06 | [`119-5`](batches/119.md#batch-119-item-5) | 从纯平台 `modules/shelf` 抽成通用平台能力并补入 `PluginMaterialsClient`，供任意插件平等调用 |
 
 ### 三个容易漏掉的消费方

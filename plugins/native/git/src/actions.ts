@@ -321,9 +321,9 @@ export function gitActionHandlers(context: PluginStartContext): ActionHandlerBin
       await beforeWrite();
       return { send: await sends.ask(workspace_id, input.what) };
     }),
-    bindOwnerPluginAction(context, gitActions.pullsSends, async input => ({ sends: await sends.list((await scope.workspace(input.workspace_id)).workspace_id, input.number ?? null) })),
+    bindOwnerPluginAction(context, gitActions.pullsSends, async input => ({ sends: await sends.list((await scope.workspace(input.workspace_id)).workspace_id, input.number ?? null), now: new Date().toISOString() })),
     bindOwnerPluginAction(context, gitActions.pullsSendOffer, input => sends.offer(input.request_id, input.draft)),
-    bindOwnerPluginAction(context, gitActions.pullsSend, async input => ({ send: await sends.send(input) })),
+    bindOwnerPluginAction(context, gitActions.pullsSend, async (input, beforeWrite) => ({ send: await sends.send(input, beforeWrite) })),
     bindOwnerPluginAction(context, gitActions.pullsCheckSend, async input => ({ send: await sends.check(input.id, input.absent === true) })),
     bindOwnerPluginAction(context, gitActions.operations, async input => {
       const current = await scope.workspace(input.workspace_id);

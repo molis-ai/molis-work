@@ -168,7 +168,7 @@ test("PR-21 local-host root-a/b helpers localize user-facing strings without CJK
         requirements: [{
           id: "r1", version: 1, statement: "Verify output", expected: "ok", part: "Output", requires_person: true,
           stands_on: "v1", carried: false, recheck: "none", verified: true, gap: null, person: "pending",
-          decision: null, check: null, hands_on: null,
+          decision: null, check: null, hands_on: null, attached: [],
         }],
       } as never, "p1", { request_id: acceptanceRequestId(subject) }, () => null, "person");
       const label = offer.request.choices[0]!.label;

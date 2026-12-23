@@ -1,6 +1,7 @@
 import { escapeHtml as esc, format, icon, listArg, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { HandedValue } from "../catalog.js";
-import { isStepValue, OWN_VALUES, type AbilityStep, type JudgeStep, type StepValue, type ValueSource, type WorkflowStep } from "../shape.js";
+import { isStepValue, OWN_VALUES, TEST_ANSWERS, type AbilityStep, type JudgePath, type JudgeStep, type StepValue, type ValueSource, type WorkflowStep } from "../shape.js";
+import { flatSteps, numberOf } from "../tree.js";
 import { abilityFor, type Ui } from "./page.js";
 
 /** How a step reads: one sentence whose underlined words are what can be changed. */
@@ -24,16 +25,16 @@ export function handedBy(ui: Ui, step: WorkflowStep): readonly HandedValue[] {
 }
 
 export const valueTitle = (ui: Ui, steps: readonly WorkflowStep[], value: StepValue): string => {
-  const from = steps.find(step => step.step_id === value.step);
+  const from = flatSteps(steps).find(step => step.step_id === value.step);
   return from && handedBy(ui, from).find(one => one.path === value.path)?.title || (value.path ? value.path.replaceAll("[]", "") : t.text("workflows.value.all"));
 };
 
-const number = (index: number) => `<span class="wf-num" aria-hidden="true">${index + 1}</span>`;
+const number = (at: string | undefined) => at ? `<span class="wf-num" aria-hidden="true">${esc(at)}</span>` : "";
 
 /** The word a blank shows: where its value comes from, or that it is still empty. */
 function sourceWord(ui: Ui, steps: readonly WorkflowStep[], source: ValueSource | undefined): string {
   if (!source) return "";
-  const from = (value: StepValue) => { const at = steps.findIndex(step => step.step_id === value.step); return (at < 0 ? "" : number(at)) + esc(valueTitle(ui, steps, value)); };
+  const from = (value: StepValue) => number(numberOf(steps, value.step)) + esc(valueTitle(ui, steps, value));
   if (isStepValue(source)) return from(source);
   if ("text" in source) return source.text.map(part => typeof part === "string" ? esc(part) : from(part)).join("");
   if (source.label) return esc(source.label);
@@ -60,6 +61,29 @@ export function testWords(test: NonNullable<JudgeStep["test"]>): string {
   return test.operator === "at_least" ? t.text("workflows.test.at-least", { than }) : t.text("workflows.test.at-most", { than });
 }
 
+/** What a judge step can answer: what its rule says it can, or whether a comparison holds. While the rule is not known, the answers chosen for it. */
+export function answersOf(ui: Ui, step: JudgeStep): readonly string[] {
+  if (!step.rule) return TEST_ANSWERS;
+  const rule = ui.rules?.find(one => one.action.capability_id === step.rule!.capability_id && one.action.provider_id === step.rule!.provider_id);
+  return rule?.choices ?? [...new Set([...step.pass ?? [], ...(step.paths ?? []).flatMap(path => path.when)])];
+}
+/** Of the answers chosen here, those the rule no longer gives. */
+export const answersGone = (ui: Ui, step: JudgeStep, chosen: readonly string[]) => chosen.filter(answer => !answersOf(ui, step).includes(answer));
+export const answerWords = (step: JudgeStep, answer: string): string => step.rule ? answer : answer === "yes" ? t.text("workflows.path.yes") : t.text("workflows.path.no");
+const answersWords = (step: JudgeStep, answers: readonly string[]) => listed(answers.map(answer => esc(answerWords(step, answer))));
+
+/** Which answers take this path, as the first words of it. */
+export const pathSentence = (step: JudgeStep, path: JudgePath) => sentence(slots => t.text("workflows.path.when", slots), { answers: word(step.step_id, `answers:${path.path_id}`, answersWords(step, path.when)) });
+/** The answers no path takes yet. */
+export const answersLeft = (ui: Ui, step: JudgeStep) => answersOf(ui, step).filter(answer => !step.paths?.some(path => path.when.includes(answer)));
+/** What becomes of the answers no path takes. A comparison that has a path for both has no other; a rule can still be unsure. */
+export function restSentence(ui: Ui, step: JudgeStep): string {
+  const rest = answersLeft(ui, step);
+  if (!rest.length && !step.rule) return "";
+  const then = word(step.step_id, "otherwise", step.otherwise === "show" ? t("workflows.path.show") : t("workflows.path.end"));
+  return rest.length ? sentence(slots => t.text("workflows.path.else-with", slots), { then, rest: answersWords(step, rest) }) : sentence(slots => t.text("workflows.path.else", slots), { then });
+}
+
 export function stepSentence(ui: Ui, steps: readonly WorkflowStep[], step: WorkflowStep): string {
   const id = step.step_id;
   if (step.type === "review") return sentence(slots => t.text("workflows.say.review", slots), { value: usesWord(ui, steps, step) });
@@ -72,6 +96,8 @@ export function stepSentence(ui: Ui, steps: readonly WorkflowStep[], step: Workf
   }
   if (step.type === "judge") {
     const value = usesWord(ui, steps, step);
+    if (step.paths) return step.rule ? sentence(slots => t.text("workflows.say.paths-rule", slots), { value, rule: word(id, "how", esc(step.rule.title)) })
+      : sentence(slots => t.text("workflows.say.paths-test", slots), { value, test: word(id, "how", step.test ? esc(testWords(step.test)) : "") });
     if (step.rule) return sentence(slots => t.text("workflows.say.judge-rule", slots), { value, rule: word(id, "how", esc(step.rule.title)), pass: word(id, "pass", listed((step.pass ?? []).map(esc))) });
     return sentence(slots => t.text("workflows.say.judge-test", slots), { value, test: word(id, "how", step.test ? esc(testWords(step.test)) : "") });
   }

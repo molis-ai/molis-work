@@ -53,8 +53,8 @@ async function shop(t: TestContext, through: (respond: OAuthNetworkAnswer) => OA
   /** Looked for once nothing can still be on its way, unless `early`. */
   const check = async (id: string, { early, ...more }: { absent?: true; early?: true } = {}) => {
     if (!early) {
-      const kept = new DatabaseSync(sends(), { timeout: 10_000 }), left = kept.prepare("SELECT attempted_at FROM git_pull_sends WHERE send_id = ?").get(id)!.attempted_at;
-      kept.prepare("UPDATE git_pull_sends SET attempted_at = ? WHERE send_id = ?").run(new Date(Date.parse(String(left)) - 20_000).toISOString(), id);
+      const kept = new DatabaseSync(sends(), { timeout: 10_000 }), { attempted_at, moved_at } = kept.prepare("SELECT attempted_at, moved_at FROM git_pull_sends WHERE send_id = ?").get(id)!, before = (at: unknown) => new Date(Date.parse(String(at)) - 20_000).toISOString();
+      kept.prepare("UPDATE git_pull_sends SET attempted_at = ?, moved_at = ? WHERE send_id = ?").run(before(attempted_at), before(moved_at), id);
       kept.close();
     }
     const { send } = await actions.invoke(gitActions.pullsCheckSend, { id, ...more });
@@ -233,6 +233,25 @@ test("while GitHub is slow to take a send, nobody looks for it yet, and the fold
   release();
   assert.deepEqual(await pressed, { decided: true });
   assert.deepEqual([s.world.writes.length, (await s.waiting(18)).length], [1, 0], "the answer that did come settles it");
+});
+
+test("S-irreversible-callers a send the person ended is cut off before another goes", { timeout: 120_000 }, async t => {
+  let stalled: { reached: () => void; signal?: AbortSignal } | null = null, release = () => {};
+  const there = new Promise<void>(resolve => { stalled = { reached: resolve }; }), held = new Promise<void>(resolve => { release = resolve; });
+  // The connection stalls once; a request that was cut off never reaches GitHub, one that was not does when it comes back.
+  const s = await shop(t, respond => async (url, init) => {
+    if (init.method === "POST" && url.endsWith("/issues/18/comments") && stalled) { const mine = stalled; stalled = null; mine.reached(); await held; if (init.signal?.aborted) throw new Error("aborted"); }
+    return respond(url, init);
+  });
+  const comment = { kind: "comment", number: 18 } as const, { id } = await s.ask(comment), first = s.press(id, input => ({ ...input, body: "Thanks" }));
+  await there;
+  assert.deepEqual(await s.check(id), ["unknown", "unsure"]);
+  assert.deepEqual(await s.check(id, { absent: true }), ["waiting", null]);
+  await s.ask(comment);
+  assert.deepEqual(await s.press(id), { decided: true });
+  release();
+  await first;
+  assert.deepEqual([s.world.writes.map(write => write.body), (await s.waiting(18)).length], [[{ body: "Thanks" }], 0]);
 });
 
 test("a merge names the commit that was read, and settling a thread or running a check again takes one press", { timeout: 120_000 }, async t => {

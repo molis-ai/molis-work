@@ -5,7 +5,7 @@ import type { PullCheck, PullDetail, PullFile, PullsAnswer, PullTalk } from "../
 import { inFolder, inItem, request, type GitPage } from "./page.js";
 import { failing, sectionHtml, threadHtml, type PullsState } from "./pulls-view.js";
 import { clearPosted, loadReview, pressLine, putAway, readSends, type WritingPage, writing, written } from "./pull-writes.js";
-import { folded, jotHtml, lineOf, lineTarget, movedHtml, NO_REVIEW, noteHtml, outgoing, type LinePlace } from "./pull-writes-view.js";
+import { folded, jotHtml, lineOf, lineTarget, movedHtml, NO_REVIEW, noteHtml, outgoing, reviewOut, type LinePlace } from "./pull-writes-view.js";
 
 /** GitHub is asked again on its own only this long after the last answer: the working tree changes far more often than a pull request does. */
 const FRESH_MS = 60_000;
@@ -19,7 +19,7 @@ interface Held extends PullsState { workspace: string; readAt: number; ticket: n
   readonly cardElement: { now: HTMLElement | null }; readonly asking: { now: AbortController | null } }
 const held = new WeakMap<GitPage, Held>();
 const fresh = (workspace: string): Held => ({ workspace, readAt: 0, ticket: 0, detailTicket: 0, timer: undefined, seek: null, connection: null, answer: null, failed: false, reading: false, connecting: false, rest: false, open: null, detail: null, talk: null,
-  detailFailed: false, talkFailed: false, items: new Set(), files: new Set(), patches: new Map(), checks: new Map(), more: new Set(), card: null, sends: [], checking: null, trouble: null, review: NO_REVIEW, posted: null, behind: false, method: null, cardElement: { now: null }, asking: { now: null } });
+  detailFailed: false, talkFailed: false, items: new Set(), files: new Set(), patches: new Map(), checks: new Map(), more: new Set(), card: null, sends: [], checking: null, trouble: null, review: NO_REVIEW, posted: null, clock: 0, behind: false, method: null, cardElement: { now: null }, asking: { now: null } });
 /** The state of the folder on show. Another folder starts anew. */
 function stateOf(page: GitPage): Held {
   const now = held.get(page);
@@ -49,16 +49,23 @@ const anchored = (page: GitPage, name: string) => [...box(page).querySelectorAll
 /** Sections a pointer is down in, and what is to be drawn once nothing keeps it from it. */
 const pressed = new WeakSet<GitPage>(), owed = new WeakMap<GitPage, { readonly at?: string }>();
 /** What the person is writing in the section, once there is something in it. */
-const beingWritten = (section: HTMLElement): boolean => document.activeElement instanceof HTMLTextAreaElement && section.contains(document.activeElement) && document.activeElement.value !== "";
+const beingWritten = (section: HTMLElement): boolean => { const at = document.activeElement; return at?.localName === "textarea" && section.contains(at) && (at as HTMLTextAreaElement).value !== ""; };
+/** What is on show stays as it is for now: a pointer is down on it, or the person writes in it. */
+const heldStill = (page: GitPage): boolean => pressed.has(page) || beingWritten(box(page));
 /** After what is happening now: a click goes to what was pressed, and the focus to where it was moved. */
-const drawOwed = (page: GitPage) => setTimeout(() => { const waits = owed.get(page); if (waits && page.lifetime.alive) { owed.delete(page); draw(page, waits.at); } });
+const drawOwed = (page: GitPage) => setTimeout(() => {
+  const waits = owed.get(page), state = held.get(page);
+  if (!page.lifetime.alive || heldStill(page)) return;
+  if (state?.behind && !state.card && state.open !== null) { state.behind = false; void readDetail(page, state, state.open); }
+  if (waits) { owed.delete(page); draw(page, waits.at); }
+});
 /**
  * Draws the section again. What the person is at stays where it is on the screen, and keeps the focus. Something read may come in between a press
  * and its release, or while the person writes: drawn then, the click would go nowhere, and the next words with it. So it waits for the release and for
  * the box to be left, unless the platform's card needs its place `atOnce`.
  */
 function draw(page: GitPage, at?: string, atOnce = false): void {
-  if (!atOnce && (pressed.has(page) || beingWritten(box(page)))) { const before = owed.get(page)?.at, waits = at ?? before; owed.set(page, waits === undefined ? {} : { at: waits }); return; }
+  if (!atOnce && heldStill(page)) { const before = owed.get(page)?.at, waits = at ?? before; owed.set(page, waits === undefined ? {} : { at: waits }); return; }
   const state = stateOf(page), section = box(page), focused = document.activeElement instanceof HTMLElement && section.contains(document.activeElement) ? placeOf(document.activeElement.closest<HTMLElement>(PLACES)) ?? undefined : undefined;
   const hold = at ?? focused, before = hold === undefined ? undefined : anchored(page, hold)?.getBoundingClientRect().top;
   // The connection card is the platform's, over a place in this section: drawing it again would take the place away from under it.
@@ -115,7 +122,7 @@ function hang(section: HTMLElement, state: Held): void {
     }
     const head = state.detail!.head_sha;
     for (const note of folded(state.review).notes) if (note.path === path && note.commit !== head) under(note, movedHtml(note, true), `moved:${lineTarget(note)}`);
-    for (const note of state.review.notes) if (note.path === path && note.commit === head) under(note, noteHtml(note), `note:${lineTarget(note)}`);
+    for (const note of state.review.notes) if (note.path === path && note.commit === head) under(note, noteHtml(note, reviewOut(state)), `note:${lineTarget(note)}`);
     if (state.review.jot?.path === path && state.review.jot.commit === head) under(state.review.jot, jotHtml(state.review.jot), "jot-line");
     // A comment on a line of one's own pull request goes out from under that line, and so does what is known of the last one there.
     const targets = new Set([...[state.card?.place, state.trouble?.place].flatMap(place => place?.startsWith("line:") ? [place.slice("line:".length)] : []), ...state.sends.filter(send => send.kind === "line").map(send => send.target)]);
@@ -174,15 +181,18 @@ async function readDetail(page: GitPage, state: Held, number: number): Promise<v
   const ticket = ++state.detailTicket, first = state.detail === null, here = () => current(page, state) && ticket === state.detailTicket && state.open === number;
   const query = (path: string) => inFolder(`${path}?number=${number}`, state.workspace);
   clearTimeout(state.timer);
-  if (first) await Promise.all([loadReview(writes(page, state)), readSends(writes(page, state))]).catch(() => undefined);
+  // Read each time: a review can have gone out from another window, and then its draft here is not one any more.
+  const [known] = await Promise.all([readSends(writes(page, state)), first ? loadReview(writes(page, state)).catch(() => undefined) : undefined]);
   if (!here()) return;
-  if (first) clearPosted(writes(page, state));
+  // Without knowing what is on its way, the page cannot offer to write.
+  if (first && !known) { state.detailFailed = true; draw(page); return; }
+  if (known) clearPosted(writes(page, state));
   const talk = request<PullTalk>(page, query("/pulls/discussion")).then(value => { if (here()) { state.talk = value; state.talkFailed = false; } }, error => { if (here() && !isAbort(error)) state.talkFailed = true; });
   try {
     const detail = await request<PullDetail>(page, query("/pulls/detail"));
     if (!here()) return;
-    // What is on the open card is about the commit on show, and stands in it: the page goes on from a push when the card is closed.
-    if (state.detail && state.detail.head_sha !== detail.head_sha && state.card && state.card.stage !== "sent") { state.behind = true; return; }
+    // What the person approves, or writes about, is the commit on show: while a card is open or the page holds still, it goes on from a push only afterwards.
+    if (state.detail && state.detail.head_sha !== detail.head_sha && (state.card && state.card.stage !== "sent" || heldStill(page))) { state.behind = true; return; }
     if (state.detail && state.detail.head_sha !== detail.head_sha) { state.patches.clear(); state.checks.clear(); for (const path of state.files) void readFile(page, state, path, detail); }
     state.detail = detail; state.detailFailed = false;
     const answer = state.answer;

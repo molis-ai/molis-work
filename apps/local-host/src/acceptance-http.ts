@@ -88,14 +88,15 @@ export async function handleAcceptanceHttp(request: IncomingMessage, response: S
       maxBodyBytes: LOCAL_JSON_CONTROL_BYTES,
       async handle({ method, pathname, body }) {
         const door = pathname.slice("/api/acceptance/".length);
-        if (method !== "POST" || (door !== "read" && door !== "decide" && door !== "requirements")) return null;
+        const written = door === "requirements" ? acceptanceActions.set : door === "attach" ? acceptanceActions.attach : door === "withdraw" ? acceptanceActions.withdraw : null;
+        if (method !== "POST" || (!written && door !== "read" && door !== "decide")) return null;
         if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "Only the person may manage acceptance decisions", { text_key: "workbench.acceptance.error.personal" });
         const message = `web:${randomUUID()}`;
         const action = Object.freeze({ source: "web" as const, conversation_ref: `web:${project.project_id}`, message_ref: message });
         const assertCurrent = () => { controller.signal.throwIfAborted(); if (host.lifecycle() !== "running") throw new ActionError("actions.host_closed", "Host is closing", { text_key: "common.error.unavailable" }); };
-        if (door === "requirements") {
+        if (written) {
           const client = bindLocalWebActions(host, project, LOCAL_OWNER_PERMISSIONS, { signal: controller.signal, user_action: () => action });
-          const view = await client.invoke({ ...acceptanceActions.set, provider_id: ACCEPTANCE_PROVIDER_ID } as ActionDefinition, body) as AcceptanceView;
+          const view = await client.invoke({ ...written, provider_id: ACCEPTANCE_PROVIDER_ID } as ActionDefinition, body) as AcceptanceView;
           const caller = await projectReviewPerson({ host, project }, controller.signal, assertCurrent);
           return { status: 200, body: await attachReviewReference(host, project, view, { caller, action, assertCurrent }) };
         }

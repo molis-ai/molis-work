@@ -2,6 +2,7 @@ import type {} from "@molis-ai/molis-work-plugin-sdk";
 import { isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
 import type { StorageSpace, TeamSpaceStatus } from "@molis-ai/molis-work-contracts/platform/storage";
 import { icon, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { syncDetailsHref } from "./account-desktop-nav.js";
 import type { AccountIdentity } from "../account-cache-key.js";
 import { toastFailure } from "./browser-utils.js";
 import { openPageDialog } from "./page-dialog.js";
@@ -55,7 +56,7 @@ function createAccountMenu() {
   // The menu's sync row says what the dot on the avatar says, in words, and goes to the details (sync-indicator.ts paints it).
   // Its address is set here, not in the markup: the settings page lists its own /settings links, and this is not one of them.
   const syncRow = requiredElement(menu, ".mw-account-sync"), syncDot = document.querySelector<HTMLElement>("[data-sync-indicator]");
-  syncRow.setAttribute("href", "/settings/sync");
+  syncRow.setAttribute("href", syncDetailsHref(location.origin, document.documentElement.dataset.nativeDesktop === "true"));
   if (syncDot?.dataset.syncPhase) {
     syncRow.hidden = syncDot.hidden; syncRow.dataset.syncPhase = syncDot.dataset.syncPhase; syncRow.title = syncDot.title;
     requiredElement(syncRow, "[data-sync-indicator-label]").textContent = syncDot.querySelector("[data-sync-indicator-label]")?.textContent ?? "";
@@ -119,6 +120,7 @@ export function createAccountMenuController(state: () => AccountMenuState, refre
     note.hidden = !expired;
     note.textContent = expired ? uiText.text("workbench.account-menu.login-expired-note") : "";
     const login = requiredElement(menu, "[data-personal-action=login]");
+    requiredElement(menu, "[data-unified-account-link]").hidden = document.body.hasAttribute("data-local-workbench");
     login.hidden = !!identity && !expired;
     requiredElement(login, "span").textContent = uiText.text(expired ? "workbench.account.sign-in-again" : "workbench.account.sign-in-register");
     // Expired, 重新登录 is the one thing to do: the note and a bounded primary button form one block above the other rows,
@@ -376,7 +378,9 @@ function element<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, tex
   return node;
 }
 
-export async function openTeamSpaceSwitcher(select: (id: string | null) => Promise<void>) {
+export type SpaceTarget = { kind: "local" | "personal" } | { kind: "team"; teamId: string };
+
+export async function openTeamSpaceSwitcher(select: (target: SpaceTarget) => Promise<void>) {
   const t = globalThis.t.text;
   const dialog = element("dialog", "mw-dialog mw-dialog--form");
   const title = element("h2", "", t("workbench.spaces.switch"));
@@ -406,10 +410,12 @@ export async function openTeamSpaceSwitcher(select: (id: string | null) => Promi
     const label = element("label", "", t("workbench.spaces.space"));
     const choices = element("select", "mw-input");
     label.append(choices);
-    choices.add(new Option(t("workbench.account-menu.personal-space"), ""));
-    for (const { space, name } of view.teams) choices.add(new Option(name, space.teamId!));
-    const current = view.current.teamId ?? "";
-    if (current && !view.teams.some(team => team.space.teamId === current)) choices.add(new Option(current, current));
+    choices.add(new Option(t("workbench.account-menu.local-space"), "local"));
+    choices.add(new Option(t("workbench.account-menu.personal-space"), "personal"));
+    for (const { space, name } of view.teams) choices.add(new Option(name, "team:" + space.teamId!));
+    const currentTeam = view.current.teamId ?? "";
+    const current = currentTeam ? "team:" + currentTeam : view.current.kind === "local" ? "local" : "personal";
+    if (currentTeam && !view.teams.some(team => team.space.teamId === currentTeam)) choices.add(new Option(currentTeam, current));
     choices.value = current;
     body.prepend(label);
     if (view.seatUnconfirmed) body.append(element("p", "mw-muted", t("workbench.spaces.read-only")));
@@ -426,7 +432,7 @@ export async function openTeamSpaceSwitcher(select: (id: string | null) => Promi
       for (const [label, value] of facts) list.append(element("dt", "mw-muted", label!), element("dd", "", value));
       body.append(list);
       if (status.active && status.seatAssigned) body.append(teamAiPanel(controller.signal));
-      body.append(teamMemoryPanel(current, view.teams.find(team => team.space.teamId === current)?.name ?? current, status.readOnly, controller.signal));
+      body.append(teamMemoryPanel(currentTeam, view.teams.find(team => team.space.teamId === currentTeam)?.name ?? currentTeam, status.readOnly, controller.signal));
       if (status.readOnly) body.append(element("p", "mw-muted", t("workbench.spaces.read-only")));
       for (const [label, url] of [[t("workbench.spaces.auth-console"), status.authConsoleUrl], [t("workbench.spaces.billing-console"), status.billingConsoleUrl]] as const) {
         if (!url) continue;
@@ -443,7 +449,7 @@ export async function openTeamSpaceSwitcher(select: (id: string | null) => Promi
     const apply = element("button", "mw-btn mw-btn--primary", t("workbench.spaces.switch"));
     apply.disabled = true;
     choices.addEventListener("change", () => { apply.disabled = choices.value === current; });
-    apply.addEventListener("click", () => { dialog.close(); void select(choices.value || null); });
+    apply.addEventListener("click", () => { dialog.close(); void select(choices.value === "local" || choices.value === "personal" ? { kind: choices.value } : { kind: "team", teamId: choices.value.slice(5) }); });
     footer.append(apply);
   } catch (error) {
     if (dialog.open) molisWorkRequest.show(feedback, error, t("workbench.spaces.unavailable"));

@@ -252,17 +252,30 @@ test("118-3 a reload while a proposed scene is given its folder goes on with tha
   assert.equal(still.page.at, "ask");
 });
 
+/** The plan as the page draws it, in the keys of its words. */
+const drawnPlan = ({ selection, page, choices }: Pick<ReturnType<typeof openRound>, "selection" | "page" | "choices">, parts: object[], state: "idle" | "done", steps: [string, object][], rest: object = {}) => planView({ selection, page, choices,
+  words: (ref: { literal: string }) => ref.literal, packs: () => [], space: () => null, talk: () => null, replies: new Map(), asking: () => undefined, waiting: () => false,
+  preview: () => ({ preview_id: "p", target: { kind: "current_project" }, parts }), adopting: () => ({ state, steps: new Map(state === "done" ? steps : []) }),
+  firstTask: () => "", title: () => "", noFolder: () => false, waitsForFolder: () => false, personal: () => false, planAhead: () => false, ...rest } as unknown as PlanHost).left;
+
+test("118-3 a code folder is asked for only while the plan can still be changed", t => {
+  const round = openRound(t), PLAN = "workbench.arrange.plan.";
+  round.selection.journey = { id: "round", phase: "arranging", sources: [], model: null, error: null, summary: null, project_id: "" };
+  for (const [scene, asks] of [[true, "first-folder"], [false, "code-folder"]] as const) {
+    const drawn = (state: "idle" | "done") => { const left = drawnPlan(round, [{ part_id: "coding", decision: "create", proposal: { kind: "plugin", plugin_uuid: CODING, name: words("写代码") } }], state, [["coding", { state: "applied" }]], { noFolder: () => true, waitsForFolder: () => scene });
+      return ["first-folder", "code-folder", "first"].filter(key => new RegExp(`${PLAN}${key}(?![\\w-])`, "u").test(left)); };
+    assert.deepEqual([drawn("idle"), drawn("done")], [scene ? [asks] : [asks, "first"], scene ? [] : ["first"]]);
+  }
+});
+
 test("118-3 an account still to be connected is said as that: never set up, never failed, for a new space and for one being tidied", t => {
   const { selection, page, choices } = openRound(t), name = "代码托管账号";
   selection.journey = { id: "round", phase: "arranging", sources: [], model: null, error: null, summary: null, project_id: "", existing: true };
   const drawn = (tidy: boolean, state: "idle" | "done", decision: "needs_connection" | "reuse" = "needs_connection", step = decision === "reuse" ? "applied" : "needs_connection") => {
     page.tidy = tidy;
-    const preview = { preview_id: "p", target: { kind: "current_project" }, parts: [
+    const left = drawnPlan({ selection, page, choices }, [
       { part_id: "todo", decision: "create", proposal: { kind: "plugin", plugin_uuid: "t", name: words("待办") } },
-      { part_id: "source-control", decision, proposal: { kind: "connection", category: "source-control", purpose: words(name) } }] };
-    const { left } = planView({ selection, page, choices, words: (ref: { literal: string }) => ref.literal, packs: () => [], space: () => null, talk: () => null, replies: new Map(), asking: () => undefined, waiting: () => false,
-      preview: () => preview, adopting: () => ({ state, steps: new Map(state === "done" ? [["todo", { state: "applied" }], ["source-control", { state: step }]] : []) }),
-      firstTask: () => "", title: () => "", noFolder: () => false, waitsForFolder: () => false, personal: () => false, planAhead: () => false } as unknown as PlanHost);
+      { part_id: "source-control", decision, proposal: { kind: "connection", category: "source-control", purpose: words(name) } }], state, [["todo", { state: "applied" }], ["source-control", { state: step }]]);
     return ["workbench.arrange.plan.connection", "source-control", "workbench.arrange.adopt.accounts", "workbench.arrange.adopt.mostly", "workbench.arrange.adopt.tidied-mostly"].filter(word => left.includes(word));
   };
   for (const tidy of [false, true]) for (const state of ["idle", "done"] as const) assert.deepEqual(drawn(tidy, state), ["workbench.arrange.plan.connection"], `${tidy} ${state}`);

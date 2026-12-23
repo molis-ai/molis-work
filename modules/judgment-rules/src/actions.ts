@@ -5,7 +5,7 @@ import { defineConnectorUsagesAction } from "@molis-ai/molis-work-contracts/serv
 import {
   ACTION_REFERENCE_SCHEMA, bindActionHandler, requireSynchronous,
   type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionMetadata,
-  type ActionProviderRegistration, type ActionReference, type ActionSchema, type InferActionInput, type JudgmentUseReference,
+  type ActionProviderRegistration, type ActionSchema, type ExactActionReference, type InferActionInput, type JudgmentUseReference,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   AGENT_MCP_DESTINATION_ID, FUNCTIONS_PROVIDER_ID, RULE_FUNCTION_PREFIX, SCORE_LEVEL_SCHEMA, ruleFunctionKey,
@@ -13,7 +13,7 @@ import {
   type JudgmentRuleInvokeResult, type JudgmentRuleRecord, type JudgmentRuleSummary,
 } from "@molis-ai/molis-work-contracts/modules/functions";
 import { functionsErrors } from "./keys.js";
-import { addSampleInput, createInput, id, isReadyToEvaluate, nullableText, patchSchema, primitive, samplesSchema, text } from "./records.js";
+import { addSampleInput, createInput, id, isReadyToEvaluate, patchSchema, primitive, samplesSchema, text } from "./records.js";
 import type { FunctionsService, NamesakeRules } from "./service.js";
 
 export { FUNCTIONS_PROVIDER_ID, ruleFunctionKey };
@@ -117,7 +117,7 @@ export const functionContextActions = {
 const provider = { provider_id: FUNCTIONS_PROVIDER_ID, title: "Judgment rules", kind: "system" as const };
 
 /** Stable identity for a rule's callable action; callers do not need its complete action definition. */
-export function ruleFunctionReference(record: Pick<JudgmentRuleRecord, "function_key">): ActionReference {
+export function ruleFunctionReference(record: Pick<JudgmentRuleRecord, "function_key">): ExactActionReference {
   return { capability_id: `${RULE_FUNCTION_PREFIX}${record.function_key}`, provider_id: provider.provider_id };
 }
 

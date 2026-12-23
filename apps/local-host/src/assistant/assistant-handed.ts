@@ -58,7 +58,7 @@ function handingPlugin(caller: ActionExecutionContext): string {
   if (!answer.available) throw actionErrorFromAvailability(answer);
   return caller.delegated_by!;
 }
-const handing = { availability: (caller: ActionCallContext): ActionAvailability => caller.delegated_by && caller.principal.kind === "human" && !caller.scene_binding ? { available: true }
+const handing = { availability: (caller: ActionCallContext): ActionAvailability => caller.delegated_by && caller.principal.kind === "human" && !caller.judgment_use ? { available: true }
   : { available: false, code: "actions.forbidden", reason: "Only what the person started hands work over, through a plugin", text_key: "common.error.forbidden" } };
 
 /** Whose handed work a stop is about: the plugin that calls for someone, or the plugin itself. */

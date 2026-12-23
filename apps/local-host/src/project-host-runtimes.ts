@@ -26,7 +26,7 @@ import { releaseProjectPlugins, startPartitionPluginInstance } from "./project-p
 import { projectMaterialsProvider } from "./system-materials-actions.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { type ActionProviderRegistration, type ActionRegistryPort } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { HostActionClient, HostSceneClient } from "./local-host-project-line.js";
+import type { HostActionClient } from "./local-host-project-line.js";
 import type { AgentHostComposition } from "./agent-host-composition.js";
 import { partitionPluginHostFor } from "./partition-plugin-host.js";
 import { type PlacementHost } from "./placement-actions.js";
@@ -40,7 +40,6 @@ export interface ProjectRuntimeHost {
   readonly shelf?: Pick<ShelfPart, "records">;
   readonly permissions?: HostPermissions;
   actionClient(reference: LocalHostProjectReference): HostActionClient;
-  sceneClient(reference?: LocalHostProjectReference): HostSceneClient;
   projectPluginReach(projectId: string): Promise<(pluginId: string) => boolean | undefined>;
 }
 
@@ -90,7 +89,7 @@ export function projectRuntimeFactory(parts: ProjectRuntimeParts): LocalHostOpti
         add(projectGuidanceActionProvider(reference.project_id, store.db, clock));
         if (options.homeDirectory) add(charactersActionProvider(runtime, { ...options, homeDirectory: options.homeDirectory }, () => parts.agents()?.service.charactersCatalog(runtime), () => parts.local.shelf?.records() ?? [], parts.local.permissions?.service));
         if (options.homeDirectory) add(homeActionProvider(options.homeDirectory, reference.project_id,
-          { actions: parts.local.actionClient(reference), scenes: parts.local.sceneClient(reference), functions: options.functions, readFunctions: parts.systemFunctions()?.read, pageDrafts: parts.draftReferences,
+          { actions: parts.local.actionClient(reference), functions: options.functions, readFunctions: parts.systemFunctions()?.read, pageDrafts: parts.draftReferences,
             projectPlugins: projectId => parts.local.projectPluginReach(projectId) }, (judgment, caller) => {
             new LocalSqliteJournal(store.db).appendEvent({ eventId: `event-${randomUUID()}`, projectId: reference.project_id, actorId: caller.actor_id,
               objectType: "judgment", objectId: judgment.judgment_id, type: "judgment_completed", reason: judgment.outcome,

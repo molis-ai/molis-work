@@ -11,7 +11,6 @@ import { authorizationSettingsControl } from "./authorization-settings-control.j
 import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import { hostSurfaceByManifestId } from "./host-surfaces.js";
 import { homeIntegrationRegistry } from "./integration-registry.js";
-import { functionsConnectionStatus } from "./judgment-rules-host.js";
 import {
   connectorAuthorizationStatus, connectorDirectory, connectorManagementActions, connectorMcpProviderId, listConnectorConnectionViews,
   readConnectorAuthorizationPresentation, withConnectorConnections,
@@ -25,7 +24,8 @@ import { pluginSlotRows } from "./plugin-connection-slots-http.js";
 import { mergePluginDirectories, pagePluginDirectory } from "./plugin-directory.js";
 import type { HostPersonEntry } from "./project-host-ports.js";
 import { readCatalogAccess } from "./team-spaces.js";
-import { selectedTypeSafeConnection } from "./configured-models.js";
+import { typeSafeSetup } from "./configured-models.js";
+import { judgmentModelOptions, judgmentModelStatus } from "./judgment-model.js";
 import type { CatalogRequestContext } from "./web-catalog.js";
 import { responseAbortSignal } from "./web-entry-actions.js";
 import { readLocalWebBody, sendLocalWebJson as sendJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
@@ -136,11 +136,7 @@ export const PLATFORM_SETTINGS_DATA: Readonly<Partial<Record<PlatformSettingsPag
     ...await connectorSettingsView(localHost, homeDirectory, url, contextProject
       ? molisWorkHostProjectReference({ databasePath: contextProject.database_path, projectId: contextProject.project_id }) : undefined),
     ...(homeDirectory ? {
-      functions_settings: {
-        settings: functionsConnectionStatus(homeDirectory),
-        connections: listConnectorConnectionViews(homeDirectory, "model-api"),
-        selected_connection_id: selectedTypeSafeConnection(homeDirectory)?.connection_id,
-      },
+      judgment: { status: judgmentModelStatus(homeDirectory), options: judgmentModelOptions(homeDirectory), typesafe: typeSafeSetup(homeDirectory) },
     } : {}),
     ...homeDirectory ? { web_search: await webSearchSettingsView(localHost) } : {},
   }),

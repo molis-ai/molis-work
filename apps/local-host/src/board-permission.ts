@@ -57,7 +57,7 @@ export function hostAssetEditPermission(
   service: Pick<UnifiedPermissionService, "check"> | undefined,
   kind: EditableAssetKind,
 ): (id: string, caller: ActionCallContext, effect?: EffectClass, principalOverride?: CallPrincipal) => boolean {
-  return (id, { principal, project_id, delegated_by, scene_binding, user_action, call_id }, effect = "local_write", principalOverride) => {
+  return (id, { principal, project_id, delegated_by, judgment_use, user_action, call_id }, effect = "local_write", principalOverride) => {
     if (!service) return false;
     const effectivePrincipal = principalOverride ?? principal;
     try {
@@ -65,7 +65,7 @@ export function hostAssetEditPermission(
         // The asset is the Home's, but the caller is enabled (C-09) in the space it calls from: a project plugin is enabled in its project.
         scope: editScope(project_id),
         subject: permissionSubjectOf(effectivePrincipal),
-        caller: { principal, project_id, delegated_by, scene_binding, user_action, call_id },
+        caller: { principal, project_id, delegated_by, judgment_use, user_action, call_id },
         capability: capability.assetEdit(kind, id),
         effect,
       }).verdict === "allow";

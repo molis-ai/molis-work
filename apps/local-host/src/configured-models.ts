@@ -186,3 +186,19 @@ export function typeSafeAccess(home: string, selection: TextModelSelection): { e
   return { endpoint: provider.base_url, configuration: JSON.stringify([provider.base_url, provider.auth_mode, provider.credential_ref, connection_id, sealed]),
     resolveCredential: () => keyless ? "" : createModelSecretPort(home).get(provider.credential_ref, provider) };
 }
+
+const TYPESAFE_ENDPOINT = "https://api.typesafe.ai/v1/systemone";
+
+/**
+ * What the settings page saves when the person gives a TypeSafe key right there: the service they already have without a usable key, or a
+ * new one. Null once one can be asked.
+ */
+export function typeSafeSetup(home: string): Pick<ModelProviderRecord, "provider_id" | "display_name" | "base_url" | "models"> & { readonly model_id: string; readonly updated_at: string | null } | null {
+  if (configuredTypeSafeModels(home).length) return null;
+  const opened = openConfiguredModels(home);
+  try {
+    const existing = opened?.store.list().find(provider => provider.api_format === "typesafe");
+    const { provider_id, display_name, base_url, models, updated_at } = existing ?? { provider_id: "typesafe", display_name: "TypeSafe", base_url: TYPESAFE_ENDPOINT, models: [], updated_at: null };
+    return { provider_id, display_name, base_url, models, model_id: models.find(model => model.enabled)?.model_id ?? TYPESAFE_MODEL, updated_at };
+  } finally { opened?.storage.close(); }
+}

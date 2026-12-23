@@ -112,6 +112,7 @@ export const JUDGMENT_SLOTS_OUTPUT_TYPE = "molis.judgment-slots.v1";
 export const JUDGMENT_SLOT_INPUT_TYPE = "molis.judgment-slot.v1";
 export interface JudgmentSlots { readonly use_id: string; readonly slots: readonly JudgmentSlot[] }
 export interface JudgmentSlotChange {
+  readonly use_id: string;
   readonly slot_id: string;
   /** The rule to use there; left out, the slot keeps the one it has. */
   readonly rule?: ExactActionReference;
@@ -120,30 +121,33 @@ export interface JudgmentSlotChange {
 
 const text = { type: "string", minLength: 1 } as const;
 const ruleReference = { type: "object", properties: { capability_id: text, provider_id: text }, required: ["capability_id", "provider_id"] } as const;
-export const JUDGMENT_SLOTS_SCHEMA: ActionSchema = { type: "object", required: ["use_id", "slots"], properties: { use_id: text, slots: { type: "array", items: {
+const slotsSchema = (useId: string): ActionSchema => ({ type: "object", required: ["use_id", "slots"], properties: { use_id: { const: useId }, slots: { type: "array", items: {
   type: "object", required: ["slot_id", "title", "rule", "enabled", "revision"],
   properties: { slot_id: text, title: { type: "string" }, href: { type: "string" }, rule: { anyOf: [ruleReference, { type: "null" }] }, enabled: { type: "boolean" },
     revision: { type: ["string", "null"] }, availability: { type: "object", properties: { available: { type: "boolean" } }, required: ["available"] } },
-} } } };
-const JUDGMENT_SLOT_CHANGE_SCHEMA: ActionSchema = { type: "object", required: ["slot_id", "enabled"], properties: { slot_id: text, rule: ruleReference, enabled: { type: "boolean" } } };
+} } } });
+const slotChangeSchema = (useId: string): ActionSchema => ({ type: "object", required: ["use_id", "slot_id", "enabled"], properties: { use_id: { const: useId }, slot_id: text, rule: ruleReference, enabled: { type: "boolean" } } });
 
-type SlotActionMetadata = Pick<ActionMetadata, "title" | "description" | "permissions" | "subject_kinds"> & Partial<Pick<ActionMetadata, "title_text" | "description_text" | "scheduling">>;
+type SlotAction = { readonly capability_id: string } & Pick<ActionMetadata, "title" | "description" | "permissions"> & Partial<Pick<ActionMetadata, "title_text" | "description_text" | "scheduling" | "required_actions">>;
 
-/** The shapes of those two actions; the owner names them, words them and says what they need. */
-export function defineJudgmentSlotActions(slots: { readonly capability_id: string } & SlotActionMetadata, change: { readonly capability_id: string } & SlotActionMetadata): {
+/** The shapes of the two actions of one use; its owner names them, words them and says what they need. */
+export function defineJudgmentSlotActions(use: Pick<JudgmentUse, "use_id" | "subject_kinds">, slots: SlotAction, change: SlotAction): {
   readonly slots: ActionDefinition<Record<string, never>, JudgmentSlots>;
   readonly change: ActionDefinition<JudgmentSlotChange, JudgmentSlots>;
 } {
-  const shared = { scope: "project", audiences: ["user", "agent", "workflow", "mcp", "plugin"], output_schema: JUDGMENT_SLOTS_SCHEMA, output_type: JUDGMENT_SLOTS_OUTPUT_TYPE } as const;
+  const shared = { scope: "project", audiences: ["user", "agent", "workflow", "mcp", "plugin"], subject_kinds: use.subject_kinds, output_schema: slotsSchema(use.use_id), output_type: JUDGMENT_SLOTS_OUTPUT_TYPE } as const;
   const { capability_id: slotsId, ...slotsWords } = slots, { capability_id: changeId, ...changeWords } = change;
   return {
     slots: { capability_id: slotsId, operation: "query", action: { ...shared, kind: "query", effect: "read", input_schema: { type: "object", properties: {} }, ...slotsWords } },
-    change: { capability_id: changeId, operation: "command", action: { ...shared, kind: "operation", effect: "local_write", input_type: JUDGMENT_SLOT_INPUT_TYPE, input_schema: JUDGMENT_SLOT_CHANGE_SCHEMA, ...changeWords } },
+    change: { capability_id: changeId, operation: "command", action: { ...shared, kind: "operation", effect: "local_write", input_type: JUDGMENT_SLOT_INPUT_TYPE, input_schema: slotChangeSchema(use.use_id), ...changeWords } },
   };
 }
-export const isJudgmentSlotsQuery = ({ operation, action }: Pick<ActionDefinition, "operation" | "action">): boolean => operation === "query" && action.output_type === JUDGMENT_SLOTS_OUTPUT_TYPE;
-export const isJudgmentSlotChange = ({ operation, action }: Pick<ActionDefinition, "operation" | "action">): boolean =>
-  operation === "command" && action.input_type === JUDGMENT_SLOT_INPUT_TYPE && action.output_type === JUDGMENT_SLOTS_OUTPUT_TYPE;
+/** The use whose slots this action lists or changes, from its declaration; undefined for any other action. */
+export function judgmentSlotUse({ operation, action }: Pick<ActionDefinition, "operation" | "action">, part: "slots" | "change"): string | undefined {
+  const fits = part === "slots" ? operation === "query" : operation === "command" && action.input_type === JUDGMENT_SLOT_INPUT_TYPE;
+  const field = (action.output_schema?.properties as { use_id?: { const?: unknown } } | undefined)?.use_id?.const;
+  return fits && action.output_type === JUDGMENT_SLOTS_OUTPUT_TYPE && typeof field === "string" ? field : undefined;
+}
 
 /** The slot no longer asks the judgment that was made: turned off, given another rule, or gone. An edit that keeps both leaves the answer its own (decision 70, D-34). */
 export const sameSlotRule = (slot: Pick<JudgmentSlot, "rule" | "enabled"> | null | undefined, rule: ActionReference): boolean =>

@@ -113,6 +113,8 @@ export interface JudgmentRuleAuthoringDestination {
   readonly subject_kinds: readonly string[];
   readonly option_ids: readonly string[];
   readonly provider_id?: string;
+  /** Whose use it is: the plugin's UUID, or the platform provider's id. */
+  readonly owner?: string;
   /** The title of the plugin that declared the use, shown beside a destination another plugin offers under the same name. */
   readonly plugin_title?: string;
   readonly availability?: import("../platform/actions.js").ActionAvailability;

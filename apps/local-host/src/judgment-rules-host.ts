@@ -1,11 +1,12 @@
 import { isDeepStrictEqual } from "node:util";
-import { fencedMaterialText, sceneRulePrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { fencedMaterialText, judgmentRulePrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { homePrompts, preparePrompt } from "./agent-definitions/instructions.js";
-import { effectivePluginManifests } from "./effective-plugin-manifests.js";
-import { createPrologueTypeSafeProvider } from "./typesafe-prologue.js";
-import { typeSafeSource } from "./configured-models.js";
-import { HOME_DOCK_SCENE_ID, SYSTEM_HOME_DOCK_FUNCTION_KEY, type JudgmentRuleRecord, type JudgmentRuleSceneMap, type JudgmentRuleSettingsStatus } from "@molis-ai/molis-work-contracts/modules/functions";
-import { SUBJECT_OFFERS_INPUT_TYPE, SUBJECT_OFFERS_OUTPUT_TYPE, type ActionMetadata, type ActionProvider, type ActionSceneDefaultRule, type ActionSceneDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { effectivePluginManifests, installedPluginDeclarations } from "./effective-plugin-manifests.js";
+import { hasHostUiText } from "./ui-text-provider.js";
+import { say, UI_TEXT_UNAVAILABLE } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { askJudgment, judgmentAvailable } from "./judgment-model.js";
+import { HOME_DOCK_USE_ID, SYSTEM_HOME_DOCK_FUNCTION_KEY, type JudgmentRuleRecord, type JudgmentProvider, type JudgmentRuleOptionMap } from "@molis-ai/molis-work-contracts/modules/functions";
+import { SUBJECT_OFFERS_INPUT_TYPE, SUBJECT_OFFERS_OUTPUT_TYPE, type ActionMetadata, type ActionProvider, type JudgmentUse, type JudgmentUseDefaultRule } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { HOME_PROVIDER_ID } from "./local-provider-permissions.js";
 import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -14,11 +15,11 @@ import {
   admitDeclaredRulesIn,
   completeDeclaredRuleTargetsIn,
   createFunctionsService,
+  createJudgmentProvider,
   functionsErrors,
   hashChoiceConfig,
   type DeclaredRuleSubject,
-  type DeclaredSceneRule,
-  type TypeSafeProvider,
+  type DeclaredUseRule,
 } from "@molis-ai/molis-work-module-judgment-rules";
 import { subjectOfferChoiceKey } from "@molis-ai/molis-work-kernel";
 
@@ -49,12 +50,12 @@ export function registeredSubjectOffers(descriptors: readonly HostCapabilityDesc
 }
 
 /**
- * A rule whose scene recommends the offers plugins declare (`recommendation_source: "subject-offers"`) has an offer id for each of its
+ * A rule whose use takes the offers plugins declare as its answers (`option_source: "subject-offers"`) has an offer id for each of its
  * options, and its target is the key of the registered declaration that answers to that id, which names the declaring provider as the
  * key's owner. A pin offered in this scope is kept. A new ambiguous id is left unmapped. Any other rule keeps its option keys as they are.
  */
-function declaredRuleTargets(rule: DeclaredRuleSubject, offers: readonly SubjectOfferSource[], pinned: JudgmentRuleSceneMap = {}): JudgmentRuleSceneMap {
-  if (rule.recommendation_source !== "subject-offers") return {};
+function declaredRuleTargets(rule: DeclaredRuleSubject, offers: readonly SubjectOfferSource[], pinned: JudgmentRuleOptionMap = {}): JudgmentRuleOptionMap {
+  if (rule.option_source !== "subject-offers") return {};
   const targets = new Map<string, Set<string>>();
   for (const { action, capability_id, provider_id } of offers) {
     for (const choice of action.subject_offer_choices ?? []) {
@@ -69,16 +70,16 @@ function declaredRuleTargets(rule: DeclaredRuleSubject, offers: readonly Subject
   }));
 }
 
-/** Who a provider's declared rules are recorded under: the plugin, whichever installation registered it; the Host's own provider for a scene the Host declares. */
+/** Who a provider's declared rules are recorded under: the plugin, whichever installation registered it; the Host's own provider for a use the Host declares. */
 export const ruleDeclarer = (provider: ActionProvider): string => provider.plugin_id ?? provider.provider_id;
 
-function homeDockDefaultRule(manifests: readonly PluginManifest[]): ActionSceneDefaultRule {
+function homeDockDefaultRule(manifests: readonly PluginManifest[]): JudgmentUseDefaultRule {
   const kinds = new Set<string>();
-  const options = new Map<string, ActionSceneDefaultRule["options"][number]>();
+  const options = new Map<string, JudgmentUseDefaultRule["options"][number]>();
   for (const manifest of manifests) {
-    for (const scene of manifest.action_scenes ?? []) {
-      const rule = scene.default_rule;
-      if (!rule?.joins?.includes(HOME_DOCK_SCENE_ID)) continue;
+    for (const use of manifest.judgment_uses ?? []) {
+      const rule = use.default_rule;
+      if (!rule?.joins?.includes(HOME_DOCK_USE_ID)) continue;
       for (const kind of rule.subject_kinds) kinds.add(kind);
       for (const option of rule.options) if (!options.has(option.key)) options.set(option.key, option);
     }
@@ -88,43 +89,53 @@ function homeDockDefaultRule(manifests: readonly PluginManifest[]): ActionSceneD
     subject_kinds: [...kinds], options: [...options.values()] };
 }
 
-const declaredRules = (provider: ActionProvider, scenes: readonly ActionSceneDefinition[]): DeclaredSceneRule[] => scenes.flatMap(scene => {
+const declaredRules = (provider: ActionProvider, uses: readonly JudgmentUse[]): DeclaredUseRule[] => uses.flatMap(use => {
   const declarer = ruleDeclarer(provider);
-  const joined = provider.kind === "system" && declarer === HOME_PROVIDER_ID && scene.scene_id === HOME_DOCK_SCENE_ID;
-  const rule = joined ? homeDockDefaultRule([]) : scene.default_rule;
-  return rule ? [{ declarer, scene_id: scene.scene_id, recommendation_source: scene.recommendation_source, ...(joined && { joined }), rule }] : [];
+  const joined = provider.kind === "system" && declarer === HOME_PROVIDER_ID && use.use_id === HOME_DOCK_USE_ID;
+  const rule = joined ? homeDockDefaultRule([]) : use.default_rule;
+  return rule ? [{ declarer, use_id: use.use_id, option_source: use.option_source, ...(joined && { joined }), rule }] : [];
 });
 
 /**
- * Refuses a provider whose scenes declare a rule key another plugin already declared, before it is registered and before anything is
- * written. Scenes without a rule do not touch the library, and a Home without one has nothing declared yet.
+ * Refuses a provider whose uses declare a rule key another plugin already declared, before it is registered and before anything is
+ * written. Uses without a rule do not touch the library, and a Home without one has nothing declared yet.
  */
-export function admitSceneRules(homeDirectory: string, provider: ActionProvider, scenes: readonly ActionSceneDefinition[]): void {
-  const rules = declaredRules(provider, scenes);
+export function admitUseRules(homeDirectory: string, provider: ActionProvider, uses: readonly JudgmentUse[]): void {
+  const rules = declaredRules(provider, uses);
   if (rules.length) admitDeclaredRulesIn(homeDirectory, rules);
 }
 
 /**
- * Writes the rules the scenes just registered declare for themselves, built in or installed alike, each once into the Home's library.
- * Scenes without a rule do not open the library.
+ * Writes the rules the uses just registered declare for themselves, built in or installed alike, each once into the Home's library.
+ * Uses without a rule do not open the library.
  */
-export function seedSceneRules(homeDirectory: string, provider: ActionProvider, scenes: readonly ActionSceneDefinition[], options: FunctionsHostOptions = {},
-  offers: readonly SubjectOfferSource[] = []): DeclaredSceneRule[] {
-  const rules = declaredRules(provider, scenes).map(rule => resolveJoinedRule(homeDirectory, rule));
+export function seedUseRules(homeDirectory: string, provider: ActionProvider, uses: readonly JudgmentUse[], options: FunctionsHostOptions = {},
+  offers: readonly SubjectOfferSource[] = []): DeclaredUseRule[] {
+  const rules = declaredRules(provider, uses).map(rule => resolveJoinedRule(homeDirectory, rule));
   if (rules.length) withFunctionsService(homeDirectory, service => service.seedDeclaredRules(rules, rule => declaredRuleTargets(rule, offers)), options);
-  return rules.filter(rule => rule.recommendation_source === "subject-offers");
+  return rules.filter(rule => rule.option_source === "subject-offers");
 }
 
 /** The saved library definition collects the Home's contributions. Each project resolves its own callable definition below. */
-export const resolveJoinedRule = (home: string, declaration: DeclaredSceneRule): DeclaredSceneRule => declaration.joined
+export const resolveJoinedRule = (home: string, declaration: DeclaredUseRule): DeclaredUseRule => declaration.joined
   ? { ...declaration, rule: homeDockDefaultRule(effectivePluginManifests(undefined, home)) } : declaration;
 
 export const isJoinedHomeDock = (record: JudgmentRuleRecord) => record.function_key === SYSTEM_HOME_DOCK_FUNCTION_KEY && record.declared_by === HOME_PROVIDER_ID;
 
 /** The first declaration owns samples and action targets. The running installation supplies the question and its choices. */
-function sceneOf(record: JudgmentRuleRecord, manifest?: PluginManifest) {
-  return manifest?.action_scenes
-    ?.find(scene => scene.scene_id === record.scene_id && scene.default_rule?.function_key === record.function_key);
+function useOf(record: JudgmentRuleRecord, manifest?: PluginManifest) {
+  return manifest?.judgment_uses
+    ?.find(use => use.use_id === record.use_id && use.default_rule?.function_key === record.function_key);
+}
+
+/** What the person reads a declared rule as, in the language of the page. */
+function declaredRuleTitle(home: string, record: JudgmentRuleRecord): string | undefined {
+  if (!hasHostUiText() || !record.declared_by) return undefined;
+  const name = isJoinedHomeDock(record) ? undefined
+    : useOf(record, installedPluginDeclarations(home).flatMap(({ manifest }) => manifest ? [manifest] : []).find(manifest => manifest.plugin_uuid === record.declared_by))?.default_rule?.name_text;
+  if (!name) return undefined;
+  const text = say.text("literal" in name ? name : { ...name, owner: record.declared_by });
+  return text && text !== UI_TEXT_UNAVAILABLE ? text : undefined;
 }
 
 /** One manifest read for a whole directory. A call takes a fresh view, independently of directory caching. */
@@ -134,63 +145,48 @@ export function projectRules(home: string, projectId: string, offers: readonly S
     if (!record.declared_by || record.primitive !== "choice") return record;
     const manifests = snapshot ??= effectivePluginManifests(projectId, home);
     const joined = isJoinedHomeDock(record);
-    const scene = joined ? undefined : sceneOf(record, manifests.find(manifest => manifest.plugin_uuid === record.declared_by));
-    const rule = joined ? homeDockDefaultRule(manifests) : scene?.default_rule;
-    if (!rule || !record.scene_id) return null;
+    const use = joined ? undefined : useOf(record, manifests.find(manifest => manifest.plugin_uuid === record.declared_by));
+    const rule = joined ? homeDockDefaultRule(manifests) : use?.default_rule;
+    if (!rule || !record.use_id) return null;
     const keys = new Set(record.criteria.map(item => item.key));
     if (!joined && (rule.options.length !== keys.size || rule.options.some(item => !keys.has(item.key)))) return null;
     // A pinned offer is usable only when this project's current provider still offers it for this kind of subject.
-    const scene_map = declaredRuleTargets({ function_key: rule.function_key, scene_id: record.scene_id,
-      recommendation_source: joined ? "subject-offers" : scene?.recommendation_source,
+    const option_map = declaredRuleTargets({ function_key: rule.function_key, use_id: record.use_id,
+      option_source: joined ? "subject-offers" : use?.option_source,
       subject_kinds: rule.subject_kinds, option_keys: rule.options.map(option => option.key) },
-      offers.filter(offer => !offer.project_id || offer.project_id === projectId), record.scene_map);
-    return { ...record, name: rule.name, instructions: rule.instructions, criteria: rule.options, subject_kinds: rule.subject_kinds, scene_map,
-      config_hash: hashChoiceConfig({ model: record.model, instructions: rule.instructions, criteria: rule.options }) };
+      offers.filter(offer => !offer.project_id || offer.project_id === projectId), record.option_map);
+    return { ...record, name: rule.name, instructions: rule.instructions, criteria: rule.options, subject_kinds: rule.subject_kinds, option_map,
+      config_hash: hashChoiceConfig({ instructions: rule.instructions, criteria: rule.options }) };
   };
 }
 
 /**
  * Adds to subject-offers rules the targets that `offers` (the Host's registered offers now) name and the rules still lack: the providers
- * that offer them may register after the scene's rule was written. Returns the keys of the rules that changed; none when there is no library.
+ * that offer them may register after the use's rule was written. Returns the keys of the rules that changed; none when there is no library.
  */
-export function completeSceneRuleTargets(homeDirectory: string, rules: readonly DeclaredSceneRule[], offers: readonly SubjectOfferSource[]): string[] {
+export function completeUseRuleTargets(homeDirectory: string, rules: readonly DeclaredUseRule[], offers: readonly SubjectOfferSource[]): string[] {
   return rules.length ? completeDeclaredRuleTargetsIn(homeDirectory, rules, rule => declaredRuleTargets(rule, offers)) : [];
 }
 
 export interface FunctionsHostOptions {
-  /** A test's own key; otherwise the key is the TypeSafe connection bound for Functions. */
-  readonly credential?: () => string | null;
-  readonly provider?: TypeSafeProvider;
-  readonly env?: NodeJS.Dict<string>;
+  /** A test's own answers in place of a model; it is there to ask unless it says otherwise. */
+  readonly provider?: Pick<JudgmentProvider, "evaluate"> & Partial<Pick<JudgmentProvider, "available">>;
 }
 
-/** Discovery inspects configuration without unlocking the user's Keychain. Execution resolves the secret. */
-export function functionsCredentialConfigured(home: string, options: FunctionsHostOptions = {}): boolean {
-  return functionsConnectionSnapshot(home, options).available;
-}
-
-/** Read binding, connection and sealed presence once; never retain this display snapshot as execution authority. */
-export function functionsConnectionSnapshot(home: string, options: FunctionsHostOptions): { connection_id: string | null; available: boolean } {
-  if (options.credential) return { connection_id: null, available: !!options.credential()?.trim() };
-  const selected = typeSafeSource(home, options.env);
-  return { connection_id: selected.connection_id, available: selected.source !== "none" };
-}
-
-export function functionsConnectionStatus(home: string, options: FunctionsHostOptions = {}): JudgmentRuleSettingsStatus {
-  const source = options.credential ? (options.credential()?.trim() ? "ui" : "none") : typeSafeSource(home, options.env).source;
-  return { has_credential: source !== "none", source };
-}
+/** Whether there is a model to judge with. Reads settings and unlocks no key. */
+export const functionsModelAvailable = (home: string, options: FunctionsHostOptions = {}): boolean =>
+  options.provider ? options.provider.available?.() ?? true : judgmentAvailable(home);
 
 /** A service and its database connection, owned and closed by the calling Host resource. */
 export function openFunctionsService(homeDirectory: string, options: FunctionsHostOptions = {},
   offers: () => readonly SubjectOfferSource[] = () => []) {
-  const selected = () => typeSafeSource(homeDirectory, options.env);
-  const credential = options.credential ?? (() => selected().resolveCredential());
   const service = createFunctionsService({
     home: homeDirectory,
-    credential, projectRules: id => projectRules(homeDirectory, id, offers()),
-    provider: options.provider ?? createPrologueTypeSafeProvider(homeDirectory, {
-      resolveRule(record, state, projectId) {
+    projectRules: id => projectRules(homeDirectory, id, offers()),
+    declaredTitle: record => declaredRuleTitle(homeDirectory, record),
+    provider: options.provider ? { available: () => functionsModelAvailable(homeDirectory, options), evaluate: options.provider.evaluate.bind(options.provider) } : createJudgmentProvider({
+      ask: askJudgment(homeDirectory), available: () => judgmentAvailable(homeDirectory),
+      resolve(record, state, projectId) {
         const evidence = fencedMaterialText({ source: record.function_key, owner_id: record.declared_by, state });
         const input = { data: evidence.text, material_notice_offsets: evidence.material_notice_offsets, caller: "judgment.evaluate" };
         if (isJoinedHomeDock(record)) {
@@ -207,14 +203,14 @@ export function openFunctionsService(homeDirectory: string, options: FunctionsHo
         const owner_id = record.declared_by;
         const matches = (manifest: PluginManifest) => {
           if (manifest.plugin_uuid !== owner_id) return false;
-          const rule = sceneOf(record, manifest)?.default_rule;
+          const rule = useOf(record, manifest)?.default_rule;
           return rule?.instructions === record.instructions && isDeepStrictEqual(rule.options, record.criteria)
             && isDeepStrictEqual(rule.subject_kinds, record.subject_kinds);
         };
-        const activeRule = () => sceneOf(record, effectivePluginManifests(projectId, homeDirectory, matches)[0])?.default_rule;
+        const activeRule = () => useOf(record, effectivePluginManifests(projectId, homeDirectory, matches)[0])?.default_rule;
         const rule = activeRule();
         if (!rule) return;
-        const prompt = sceneRulePrompt(rule.function_key, rule.instructions);
+        const prompt = judgmentRulePrompt(rule.function_key, rule.instructions);
         const prepared = preparePrompt(homeDirectory, { owner_id, prompt_id: prompt.prompt_id,
           declared: [prompt], ...input });
         return { state: prepared.user, system: prepared.instructionParts()[0]!.body, recordUse: prepared.recordUse, assertCurrent() {
@@ -222,9 +218,6 @@ export function openFunctionsService(homeDirectory: string, options: FunctionsHo
           homePrompts(homeDirectory).inForce(owner_id, prompt.prompt_id, prompt);
         } };
       },
-      resolveCredential: () => credential()?.trim() ?? null,
-      configuration: () => options.credential ? "custom" : selected().configuration,
-      endpoint: () => selected().endpoint,
     }),
   });
   let closed = false;
@@ -241,7 +234,7 @@ export function withFunctionsService<T>(
   finally { resource.close(); }
 }
 
-export function parseSceneFunctionKey(body: Readonly<Record<string, unknown>>): string | null | undefined {
+export function parseRuleKey(body: Readonly<Record<string, unknown>>): string | null | undefined {
   if (!("function_key" in body)) return undefined;
   const value = body.function_key;
   if (value === null) return null;

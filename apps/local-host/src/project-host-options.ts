@@ -62,7 +62,6 @@ export interface MolisWorkLocalHostOptions {
    * a person's Home (web, MCP, CLI, desktop) does (RAC-995, `tests/plugin-in-process-call-sites.test.ts`).
    */
   membersWithoutCatalog?: "every shipped plugin";
-  sceneAvailability?: LocalHostOptions<MolisWorkProjectRuntime>["sceneAvailability"];
   actionAvailability?: LocalHostOptions<MolisWorkProjectRuntime>["actionAvailability"];
   onRuntimeOpen?: (reference: LocalHostProjectReference) => void;
   onRuntimeClose?: (reference: LocalHostProjectReference) => void;

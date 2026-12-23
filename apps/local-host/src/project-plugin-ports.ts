@@ -1,3 +1,4 @@
+import { createProjectJudgments } from "./judgment-uses.js";
 import type { HostAuthorizationAccess, HostHomeParts, HostPluginReach } from "./project-host-ports.js";
 import { hasPackage, isPersonalScopePackage, type InstalledPackageRepair } from './installed-release.js';
 import { preinstalledPackageOf } from "./preinstalled-packages.js";
@@ -204,6 +205,10 @@ function projectReaders(runtime: MolisWorkProjectRuntime): import("./action-word
   return { get: id => currentInstalledPluginHost(runtime.store, runtime.project_id)?.releaseFor(id)?.packaged.localePacks };
 }
 
+/** Asked through the running project's own client: preparing its plugins again from inside one of them would wait on itself. */
+const pluginJudgments = (source: ProjectPluginHost, reference: LocalHostProjectReference, runtime: MolisWorkProjectRuntime) =>
+  createProjectJudgments({ actions: source.host.actionClient(reference), ...source.localHost?.judgmentRules?.(), projectReaders: projectReaders(runtime) });
+
 async function installedPluginsOf(source: ProjectPluginHost, reference: LocalHostProjectReference, runtime: MolisWorkProjectRuntime, platformOpen = false) {
   const { host, options } = source;
   // The installed plugins run on the project's one platform (47-1 B): open it with the Runtime's own stores first, unless this request already did.
@@ -212,7 +217,7 @@ async function installedPluginsOf(source: ProjectPluginHost, reference: LocalHos
     routePrefix: options.projectRoutePrefix?.(reference.project_id) ?? `/projects/${encodeURIComponent(reference.project_id)}`,
     recordBuildMemberPermissions: memberPermissionRecorder(source.localHost, options.homeDirectory, runtime.project_id),
     dependencyCheck: hostDependencyCheck(host.client(reference)), servicePermits: source.servicePermits(runtime.project_id),
-    actions: { registry: host.actionRegistry(reference), projectReaders: projectReaders(runtime), client: { ...host.actionClient(reference), ...host.syncActionClient(reference) }, scenes: host.sceneClient(reference), project_id: reference.project_id,
+    actions: { registry: host.actionRegistry(reference), projectReaders: projectReaders(runtime), client: { ...host.actionClient(reference), ...host.syncActionClient(reference) }, judgments: pluginJudgments(source, reference, runtime), project_id: reference.project_id,
       // This internal directory is already in a prepared Host; recursing through the public entry would wait on itself.
       inspect: caller => host.inspectActions(caller, reference) } });
 }
@@ -494,7 +499,7 @@ function projectPluginPorts(source: ProjectPluginHost, reference: LocalHostProje
     store: runtime.store, artifacts: runtime.artifacts, processItems: runtime.processItems, projectId: runtime.project_id, actorId: LOCAL_PERSON_ACTOR_ID, homeDirectory: options.homeDirectory,
     dependencyCheck: hostDependencyCheck(host.client(reference)), servicePermits: source.servicePermits(runtime.project_id),
     recordBuildMemberPermissions: memberPermissionRecorder(source.localHost, options.homeDirectory, runtime.project_id),
-    actions: { registry: host.actionRegistry(reference), projectReaders: projectReaders(runtime), client: { ...host.actionClient(reference), ...host.syncActionClient(reference) }, scenes: host.sceneClient(reference), project_id: reference.project_id },
+    actions: { registry: host.actionRegistry(reference), projectReaders: projectReaders(runtime), client: { ...host.actionClient(reference), ...host.syncActionClient(reference) }, judgments: pluginJudgments(source, reference, runtime), project_id: reference.project_id },
     ...(agents() ? { observeReviewSettlements: listener => observeReviewSettlements(agents()!.agentHost.reviews, runtime.project_id, listener,
       agentWritePlaces(source, runtime.project_id)), observeContinuations: listener => agentContinuationStarts(agents()!.agentHost).observeProject(runtime.project_id, listener) } : {}),
   };

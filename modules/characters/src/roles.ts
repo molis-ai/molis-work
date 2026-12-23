@@ -4,7 +4,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
 import type { BlueprintPartOrigin } from "@molis-ai/molis-work-contracts/modules/characters";
 import { parseExactActionReferences } from "@molis-ai/molis-work-contracts/platform/actions";
-import { characterErrors, parseCharacterTools, type CharacterDefaultSelection, type CharacterDefaults, type CharacterRecord, type CharacterMemberEntry, type CharacterOriginalEntry,
+import { characterErrors, stableRefOf, characterIdOf, characterRefKey, CHARACTER_UNAVAILABLE_KEYS, parseCharacterTools, type CharacterChoiceRef, type CharacterPluginRoleEntry, type CharacterRoleUnavailable, type PluginCharacterRef, type CharacterDefaultSelection, type CharacterDefaults, type CharacterRecord, type CharacterMemberEntry, type CharacterOriginalEntry,
   type CharacterRole, type CharacterRoleAvailability, type CharacterRoleCatalog, type CharacterRoleContent, type CharacterRoleReadQuery, type CharacterRoleReadResult, type CharacterRoleSection,
   type CharacterTemplateAdoptionResult, type CharacterTemplateRevertInput, type CharacterTemplateRevertResult, type CharacterRoleSnapshot, type CharacterRoleResolution,
   type CharacterRoleRef, type CharacterSectionStatus, type CharacterTaskSelection, type CharacterTemplateAdoptionInput, type EffectiveCharacterSelection, type PersonalCharacterRef,
@@ -65,10 +65,27 @@ const writeMemberRow = (db: DatabaseSync, actorId: string, row: MemberRow, secti
     .run(JSON.stringify(sections), state, at, row.member_id, actorId, row.project_id);
 };
 
+/** One role a Plugin installed in the project declares. `unavailable` says why it cannot be used now. */
+export interface PluginRoleOffer {
+  ref: PluginCharacterRef;
+  title: string;
+  purpose: string;
+  plugin_title: string;
+  unavailable?: Extract<CharacterRoleUnavailable, "plugin_stopped" | "plugin_duplicate">;
+}
+
+/** The roles the Plugins of one project bring, read from their declarations at every call: Characters keeps only which ones are turned off. */
+export interface PluginRoleSource {
+  readonly project_id: string;
+  list(): PluginRoleOffer[];
+  /** The role's instructions now, in the person's edition when they edited the prompt. Refused while no running Plugin of this project offers it. */
+  instructions(ref: PluginCharacterRef): string;
+}
+
 /** Resolves roles only within the caller's owner and project. */
 export class CharacterRoles {
   constructor(private readonly db: DatabaseSync, private readonly actorId: string, private readonly records: { get(id: string): CharacterRecord | null },
-    private readonly texts: OwnPromptTextStore, private readonly now: () => string = () => new Date().toISOString()) {}
+    private readonly texts: OwnPromptTextStore, private readonly plugins: PluginRoleSource | null = null, private readonly now: () => string = () => new Date().toISOString()) {}
 
   originOf(characterId: string): BlueprintPartOrigin | null {
     const row = this.db.prepare("SELECT origin FROM character_origins WHERE character_id = ? AND owner_actor_id = ?").get(characterId, this.actorId) as { origin: string } | undefined;
@@ -173,6 +190,50 @@ export class CharacterRoles {
     return state === "removed" ? null : this.memberRole(projectId, memberId);
   }
 
+  // ---- the roles this project's Plugins bring ---------------------------------------------------------------------------------------
+
+  /** The project's own source, never another project's: a store opened for one project answers for that project alone. */
+  private pluginSource(project: string | null): PluginRoleSource | null {
+    return project && this.plugins?.project_id === project ? this.plugins : null;
+  }
+
+  /** The roles the person turned off in this project, by `characterRefKey`. */
+  pluginRolesOff(project: string): Set<string> {
+    return new Set((this.db.prepare("SELECT plugin_id, role_id FROM character_plugin_roles_off WHERE owner_actor_id = ? AND project_id = ?")
+      .all(this.actorId, project) as Array<{ plugin_id: string; role_id: string }>).map(row => characterRefKey({ kind: "plugin", ...row })));
+  }
+
+  pluginRoles(project: string | null): CharacterPluginRoleEntry[] {
+    const source = this.pluginSource(project);
+    if (!source) return [];
+    const off = this.pluginRolesOff(source.project_id);
+    return source.list().map(({ ref, title, purpose, plugin_title, unavailable }) => {
+      const state = off.has(characterRefKey(ref)) ? "disabled" : "active", reason = unavailable ?? (state === "disabled" ? "disabled" : undefined);
+      return { ref, title, purpose, plugin_title, state, availability: reason ? { available: false, reason } : { available: true }, host_tools: null };
+    });
+  }
+
+  private pluginRole(project: string | null, ref: PluginCharacterRef): CharacterPluginRoleEntry | null {
+    return this.pluginRoles(project).find(entry => characterRefKey(entry.ref) === characterRefKey(ref)) ?? null;
+  }
+
+  /** Turns a Plugin's role on or off in this project alone. */
+  setPluginRoleState(project: string, ref: PluginCharacterRef, state: "active" | "disabled"): CharacterPluginRoleEntry {
+    if (!this.pluginRole(project, ref)) throw pluginRoleMissing();
+    if (state === "active") this.db.prepare("DELETE FROM character_plugin_roles_off WHERE owner_actor_id = ? AND project_id = ? AND plugin_id = ? AND role_id = ?")
+      .run(this.actorId, project, ref.plugin_id, ref.role_id);
+    else this.db.prepare("INSERT INTO character_plugin_roles_off (owner_actor_id, project_id, plugin_id, role_id) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING")
+      .run(this.actorId, project, ref.plugin_id, ref.role_id);
+    return this.pluginRole(project, ref)!;
+  }
+
+  /** A Plugin's role as content: its words now. It inherits the caller's tools, so choosing it opens nothing. */
+  pluginContent(project: string | null, ref: PluginCharacterRef): CharacterRoleContent {
+    const source = this.pluginSource(project), entry = this.pluginRole(project, ref);
+    if (!source || !entry) throw pluginRoleMissing();
+    return { title: entry.title, instructions: source.instructions(ref), host_tools: null };
+  }
+
   /** Read current content for management or for freezing one execution. An asserted original must match the member. */
   content(project: string | null, ref: PersonalCharacterRef | ProjectCharacterMemberRef | ProjectCharacterRef): { content: CharacterRoleContent; saved_at: string; character_id: string } {
     const member = ref.kind === "project" && project ? this.liveMember(project, ref.member_id) : null;
@@ -190,7 +251,7 @@ export class CharacterRoles {
 
   // ---- defaults and the effective role --------------------------------------------------------------------------------------------
 
-  defaults(project: string | null): { personal: PersonalCharacterRef | null; project: ProjectCharacterMemberRef | { kind: "assistant" } | null } {
+  defaults(project: string | null): { personal: PersonalCharacterRef | null; project: ProjectCharacterMemberRef | PluginCharacterRef | { kind: "assistant" } | null } {
     const read = (key: string) => {
       const row = this.db.prepare("SELECT selection FROM character_defaults WHERE owner_actor_id = ? AND project_id = ?").get(this.actorId, key) as { selection: string } | undefined;
       return row ? JSON.parse(row.selection) as never : null;
@@ -198,12 +259,13 @@ export class CharacterRoles {
     return { personal: read(""), project: project ? read(project) : null };
   }
 
-  /** The personal layer takes an original only; the project layer a member of this project, the Assistant itself, or null to inherit. */
+  /** The personal layer takes an original only; the project layer a member of this project, a role one of its Plugins brings, the Assistant itself, or null to inherit. */
   setDefault(project: string | null, selection: CharacterDefaultSelection): void {
     if (selection.layer === "project" && !project) throw characterErrors.invalid("Project default role needs a project", { key: "workbench.characters.error.project-required" });
     const chosen = selection.selection;
     if (chosen?.kind === "personal" && !this.personalRole(chosen.character_id)) throw characterErrors.not_found("Character not found", { key: "workbench.characters.error.not-found" });
     if (chosen?.kind === "project") this.liveMember(project!, chosen.member_id);
+    if (chosen?.kind === "plugin" && !this.pluginRole(project, chosen)) throw pluginRoleMissing();
     const key = selection.layer === "personal" ? "" : project!;
     if (chosen === null) this.db.prepare("DELETE FROM character_defaults WHERE owner_actor_id = ? AND project_id = ?").run(this.actorId, key);
     else this.db.prepare("INSERT INTO character_defaults (owner_actor_id, project_id, selection, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT (owner_actor_id, project_id) DO UPDATE SET selection = excluded.selection, updated_at = excluded.updated_at")
@@ -212,12 +274,18 @@ export class CharacterRoles {
 
   /**
    * The role a new task gets: the task's own choice, else the project's default, else the person's, else the Assistant itself. A project
-   * default whose member or original is turned off gives the Assistant and names it, without falling back to the person's default (user
+   * default whose member, original or Plugin's role is turned off or gone gives the Assistant and names it, without falling back to the person's default (user
    * 2026-11-08). A task's own choice that cannot run is refused, never replaced.
    */
   effective(project: string | null, selection?: CharacterTaskSelection): EffectiveCharacterSelection {
     if (selection) {
       if (selection.kind === "assistant") return { kind: "assistant", source: "task" };
+      if (selection.kind === "plugin") {
+        const entry = this.pluginRole(project, selection);
+        if (!entry) throw characterErrors.disabled("Selected role removed or deleted", { key: "common.error.character-removed" });
+        if (!entry.availability.available) throw characterErrors.disabled("Selected role disabled", { key: CHARACTER_UNAVAILABLE_KEYS[entry.availability.reason] });
+        return { kind: "role", source: "task", role: entry.ref };
+      }
       const role = this.roleFor(project, selection);
       if (!role) throw characterErrors.disabled("Selected role removed or deleted", { key: "common.error.character-removed" });
       if (role.state !== "active") throw characterErrors.disabled("Selected role disabled", { key: "common.error.character-disabled" });
@@ -226,7 +294,7 @@ export class CharacterRoles {
     const defaults = this.defaults(project);
     if (project && defaults.project) {
       if (defaults.project.kind === "assistant") return { kind: "assistant", source: "project" };
-      const role = this.activeRole(project, defaults.project) as ProjectCharacterRef | null;
+      const role = this.activeRole(project, defaults.project) as ProjectCharacterRef | PluginCharacterRef | null;
       return role ? { kind: "role", source: "project", role } : { kind: "assistant", source: "assistant", stopped_project_default: defaults.project };
     }
     const personal = defaults.personal ? this.activeRole(project, defaults.personal) as PersonalCharacterRef | null : null;
@@ -234,7 +302,8 @@ export class CharacterRoles {
   }
 
   /** The current identity of a selectable role. */
-  activeRole(project: string | null, ref: PersonalCharacterRef | ProjectCharacterMemberRef): CharacterRoleRef | null {
+  activeRole(project: string | null, ref: CharacterChoiceRef): CharacterRoleRef | null {
+    if (ref.kind === "plugin") { const entry = this.pluginRole(project, ref); return entry?.availability.available ? entry.ref : null; }
     const role = this.roleFor(project, ref);
     return role?.state === "active" ? role.current : null;
   }
@@ -261,7 +330,7 @@ export class CharacterRoles {
       const availability: CharacterRoleAvailability = role.state === "active" ? { available: true } : { available: false, reason: original.state === "active" ? "disabled" : "original_disabled" };
       return [{ role, title: content.title, availability, ...toolsOf(content) }];
     }) : [];
-    return { in_project: Boolean(project), originals, members, defaults: this.defaults(project), effective: this.effective(project) };
+    return { in_project: Boolean(project), originals, members, plugin_roles: this.pluginRoles(project), defaults: this.defaults(project), effective: this.effective(project) };
   }
 
   defaultsWithEffective(projectId: string | null): { defaults: CharacterDefaults; effective: EffectiveCharacterSelection } {
@@ -270,6 +339,8 @@ export class CharacterRoles {
 
   /** Capture the current role for one round with its owner and project. */
   snapshot(projectId: string | null, ref: CharacterRoleRef): CharacterRoleSnapshot {
+    if (ref.kind === "plugin") return { ...this.pluginContent(projectId, ref), ref: structuredClone(ref), character_id: characterIdOf(ref), project_id: projectId,
+      owner_actor_id: this.actorId, saved_at: this.now() };
     const built = this.content(projectId, ref);
     return { ...built.content, ref: structuredClone(ref), character_id: built.character_id, project_id: ref.kind === "project" ? projectId : null,
       owner_actor_id: this.actorId, saved_at: built.saved_at };
@@ -279,7 +350,8 @@ export class CharacterRoles {
   resolve(projectId: string | null, selection?: CharacterTaskSelection): CharacterRoleResolution {
     const effective = this.effective(projectId, selection);
     if (effective.kind === "assistant") return { effective, selection: { kind: "assistant" } };
-    return { effective, selection: stableRefOf(effective.role), title: this.content(projectId, effective.role).content.title };
+    return { effective, selection: stableRefOf(effective.role), title: effective.role.kind === "plugin"
+      ? this.pluginRole(projectId, effective.role)!.title : this.content(projectId, effective.role).content.title };
   }
 
   // ---- template adoption (role-scope-contract §3) ---------------------------------------------------------------------------------
@@ -318,7 +390,7 @@ export class CharacterRoles {
   }
 
   /** The role one adoption created here, or null when that request adopted nothing or only reused a role. */
-  createdBy(project: string | null, { adopt_request_id, layer }: CharacterTemplateRevertInput): { found: boolean; role: CharacterRoleRef | null } {
+  createdBy(project: string | null, { adopt_request_id, layer }: CharacterTemplateRevertInput): { found: boolean; role: CharacterRole["current"] | null } {
     const row = layer === "project" && !project ? undefined : this.db.prepare("SELECT receipt FROM character_adoptions WHERE owner_actor_id = ? AND scope = ? AND request_id = ?")
       .get(this.actorId, layer === "personal" ? "" : project, adopt_request_id) as { receipt: string } | undefined;
     if (!row) return { found: false, role: null };
@@ -399,17 +471,16 @@ function requestDigest(value: unknown): string {
   return createHash("sha256").update(canonicalJsonText(value) ?? "").digest("hex");
 }
 
-/** The task selection for an original or a project member. */
-export const stableRefOf = (ref: CharacterRoleRef): PersonalCharacterRef | ProjectCharacterMemberRef =>
-  ref.kind === "personal" ? { kind: "personal", character_id: ref.character_id } : { kind: "project", member_id: ref.member_id };
+const pluginRoleMissing = () => characterErrors.not_found("Plugin role is no longer offered", { key: "workbench.plugin-role-offers.error.gone" });
 
 /**
- * The project is deleted: its members, its default and its adoption receipts go, whoever owns them. The person's
+ * The project is deleted: its members, the Plugins' roles turned off in it, its default and its adoption receipts go, whoever owns them. The person's
  * originals and personal default name no project, so they stay. Inside the caller's transaction.
  */
 export function purgeRoleProjectRows(db: DatabaseSync, projectId: string, texts: OwnPromptTextStore): void {
   for (const { member_id } of db.prepare("SELECT member_id FROM character_members WHERE project_id = ?").all(projectId) as Array<{ member_id: string }>) texts.remove(memberText(member_id));
   db.prepare("DELETE FROM character_members WHERE project_id = ?").run(projectId);
+  db.prepare("DELETE FROM character_plugin_roles_off WHERE project_id = ?").run(projectId);
   db.prepare("DELETE FROM character_defaults WHERE project_id = ?").run(projectId);
   db.prepare("DELETE FROM character_adoptions WHERE scope = ?").run(projectId);
 }

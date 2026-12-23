@@ -6,6 +6,10 @@ import { type ActionSchema, type ExactActionReference, parseExactActionReference
 import { BLUEPRINT_PART_ORIGIN_SCHEMA, type BlueprintPartOrigin } from "../platform/blueprints.js";
 import type { SkillRef } from "../services/agent-definitions.js";
 import { TEXT_REF_SCHEMA, type TextRef } from "../platform/ui-surface-types.js";
+import { characterRefKey, type CharacterChoiceRef, type CharacterRoleRef, type PersonalCharacterRef, type PluginCharacterRef,
+  type ProjectCharacterMemberRef, type ProjectCharacterRef } from "./character-refs.js";
+
+export * from "./character-refs.js";
 
 export {
   BLUEPRINT_PART_ORIGIN_SCHEMA,
@@ -141,12 +145,6 @@ export function selectCharacterImportSnapshot(value: unknown, selection: Charact
 
 // ── character-role-scope.ts ──
 
-/** Stable references. The owner resolves them in the caller's trusted scope. */
-export type PersonalCharacterRef = { kind: "personal"; character_id: string };
-export type ProjectCharacterMemberRef = { kind: "project"; member_id: string };
-export type ProjectCharacterRef = ProjectCharacterMemberRef & { original: PersonalCharacterRef };
-export type CharacterRoleRef = PersonalCharacterRef | ProjectCharacterRef;
-
 export type CharacterRoleSection = "work_style" | "capabilities";
 export type CharacterSectionStatus =
   | { mode: "follow" }
@@ -169,22 +167,21 @@ export type CharacterRole =
 
 export type CharacterDefaultSelection =
   | { layer: "personal"; selection: PersonalCharacterRef | null }
-  | { layer: "project"; selection: ProjectCharacterMemberRef | { kind: "assistant" } | null };
+  | { layer: "project"; selection: ProjectCharacterMemberRef | PluginCharacterRef | { kind: "assistant" } | null };
 
-export type CharacterTaskSelection = PersonalCharacterRef | ProjectCharacterMemberRef | { kind: "assistant" };
+export type CharacterTaskSelection = CharacterChoiceRef | { kind: "assistant" };
 
 /** Whether a fixed version belongs to the selected original or project member. */
 export function characterMatchesSelection(ref: CharacterRoleRef, selection: CharacterTaskSelection): boolean {
-  if (ref.kind === "personal") return selection.kind === "personal" && selection.character_id === ref.character_id;
-  return ref.kind === "project" && selection.kind === "project" && selection.member_id === ref.member_id;
+  return selection.kind !== "assistant" && characterRefKey(ref) === characterRefKey(selection);
 }
 
 export type EffectiveCharacterSelection =
   | { kind: "role"; source: "task"; role: CharacterRoleRef }
-  | { kind: "role"; source: "project"; role: ProjectCharacterRef }
+  | { kind: "role"; source: "project"; role: ProjectCharacterRef | PluginCharacterRef }
   | { kind: "role"; source: "personal"; role: PersonalCharacterRef }
   | { kind: "assistant"; source: "task" | "project" }
-  | { kind: "assistant"; source: "assistant"; stopped_project_default?: ProjectCharacterMemberRef };
+  | { kind: "assistant"; source: "assistant"; stopped_project_default?: ProjectCharacterMemberRef | PluginCharacterRef };
 
 export type CharacterTemplateAdoptionResult = {
   outcome: "created" | "reused";
@@ -201,7 +198,7 @@ export type CharacterTemplateRevertInput = { adopt_request_id: string; layer: "p
  * `removed`: the role that adoption made is gone from this layer, its original too unless another project uses it. `kept`: the person has
  * changed it since, or the adoption only reused it. `missing`: that request adopted nothing.
  */
-export type CharacterTemplateRevertResult = { outcome: "removed"; role: CharacterRoleRef } | { outcome: "kept" | "missing"; role: null };
+export type CharacterTemplateRevertResult = { outcome: "removed"; role: CharacterRole["current"] } | { outcome: "kept" | "missing"; role: null };
 
 export type CharacterRoleReadQuery =
   | { by: "role"; role: PersonalCharacterRef | ProjectCharacterMemberRef }
@@ -220,11 +217,12 @@ const nonEmptyString = { type: "string", minLength: 1 } as const;
 const nullValue = { type: "null" } as const;
 const personalRef = objectSchema({ kind: { const: "personal" }, character_id: nonEmptyString });
 const projectRef = objectSchema({ kind: { const: "project" }, member_id: nonEmptyString });
+const pluginRef = objectSchema({ kind: { const: "plugin" }, plugin_id: nonEmptyString, role_id: nonEmptyString });
 const assistant = objectSchema({ kind: { const: "assistant" } });
 const projectRoleRef = objectSchema({ ...projectRef.properties, original: personalRef });
-export const CHARACTER_ROLE_REF_SCHEMA: ActionSchema = { oneOf: [personalRef, projectRoleRef] };
-/** A task's stable choice as a caller names it (never a version: the Host pins that): an original, a member, or the Assistant itself. */
-export const CHARACTER_TASK_SELECTION_SCHEMA = { oneOf: [personalRef, projectRef, assistant] } as const;
+export const CHARACTER_ROLE_REF_SCHEMA: ActionSchema = { oneOf: [personalRef, projectRoleRef, pluginRef] };
+/** A task's stable choice as a caller names it (never a version: the Host pins that): an original, a member, a Plugin's role, or the Assistant itself. */
+export const CHARACTER_TASK_SELECTION_SCHEMA = { oneOf: [personalRef, projectRef, pluginRef, assistant] } as const;
 
 const sectionStatus = { oneOf: [
   objectSchema({ mode: { const: "follow" } }),
@@ -248,18 +246,18 @@ const roleSchema: ActionSchema = { oneOf: [
 
 export const CHARACTER_DEFAULT_SELECTION_SCHEMA = inputSchemaFor<CharacterDefaultSelection>()({ oneOf: [
   objectSchema({ layer: { const: "personal" }, selection: { oneOf: [personalRef, nullValue] } }),
-  objectSchema({ layer: { const: "project" }, selection: { oneOf: [projectRef, assistant, nullValue] } }),
+  objectSchema({ layer: { const: "project" }, selection: { oneOf: [projectRef, pluginRef, assistant, nullValue] } }),
 ] });
 
 export const CHARACTER_EFFECTIVE_SELECTION_SCHEMA: ActionSchema = { oneOf: [
   objectSchema({ kind: { const: "role" }, source: { const: "task" }, role: CHARACTER_ROLE_REF_SCHEMA }),
-  objectSchema({ kind: { const: "role" }, source: { const: "project" }, role: projectRoleRef }),
+  objectSchema({ kind: { const: "role" }, source: { const: "project" }, role: { oneOf: [projectRoleRef, pluginRef] } }),
   objectSchema({ kind: { const: "role" }, source: { const: "personal" }, role: personalRef }),
   objectSchema({ kind: { const: "assistant" }, source: { enum: ["task", "project"] } }),
   objectSchema({
     kind: { const: "assistant" },
     source: { const: "assistant" },
-    stopped_project_default: projectRef,
+    stopped_project_default: { oneOf: [projectRef, pluginRef] },
   }, ["kind", "source"]),
 ] };
 
@@ -314,14 +312,23 @@ export interface CharacterRoleContent {
 export type CharacterRoleSnapshot = CharacterRoleContent & {
   ref: CharacterRoleRef;
   character_id: string;
-  /** The project the member belongs to, or null for a personal original. */
+  /** The project the member belongs to or the Plugin's role is used in, or null for a personal original. */
   project_id: string | null;
   owner_actor_id: string;
   saved_at: string;
 };
 
 /** Why a role cannot be chosen now. The page words it; nothing stores the words. */
-export type CharacterRoleUnavailable = "disabled" | "original_disabled";
+const UNAVAILABLE_REASONS = ["disabled", "original_disabled", "plugin_stopped", "plugin_duplicate"] as const;
+/** `plugin_stopped`: its Plugin is installed here and does not run. `plugin_duplicate`: the same Plugin offers it from two installations. */
+export type CharacterRoleUnavailable = typeof UNAVAILABLE_REASONS[number];
+/** What the person is told when a choice cannot run for that reason. */
+export const CHARACTER_UNAVAILABLE_KEYS = {
+  disabled: "common.error.character-disabled",
+  original_disabled: "common.error.character-original-disabled",
+  plugin_stopped: "common.error.character-plugin-stopped",
+  plugin_duplicate: "workbench.plugin-role-offers.error.duplicate",
+} as const satisfies Record<CharacterRoleUnavailable, string>;
 export type CharacterRoleAvailability = { available: true } | { available: false; reason: CharacterRoleUnavailable };
 /** What a role asks of a run: its tools, and the names of the Skills it imported (a run may pick some). */
 type CharacterRoleTools = Pick<CharacterRoleContent, "host_tools" | "action_tools"> & { imported_skills?: CharacterImportedSkillEntry[] };
@@ -346,21 +353,36 @@ export type CharacterMemberEntry = CharacterRoleTools & {
 };
 
 /**
+ * A role a Plugin of this project brings, usable without adopting it. The names are the Plugin's own, in the page's language, and its
+ * instructions are read from the Plugin when a turn starts. Uninstalling the Plugin takes the entry out.
+ */
+export type CharacterPluginRoleEntry = CharacterRoleTools & {
+  ref: PluginCharacterRef;
+  title: string;
+  purpose: string;
+  plugin_title: string;
+  /** `disabled`: the person turned it off in this project. The Plugin and other projects are not affected. */
+  state: "active" | "disabled";
+  availability: CharacterRoleAvailability;
+};
+
+/**
  * Everything the picker and the two settings pages show, read once: the person's originals, this project's members (none in personal
- * work), the two default layers and the role a new task gets now. The capability-pack catalog reads scope, source and use from it too.
+ * work), the roles its Plugins bring, the two default layers and the role a new task gets now. The capability-pack catalog reads scope, source and use from it too.
  */
 export interface CharacterRoleCatalog {
   /** False in personal work: there is no project layer and no member. */
   in_project: boolean;
   originals: CharacterOriginalEntry[];
   members: CharacterMemberEntry[];
+  plugin_roles: CharacterPluginRoleEntry[];
   defaults: CharacterDefaults;
   effective: EffectiveCharacterSelection;
 }
 
 export type CharacterDefaults = {
   personal: PersonalCharacterRef | null;
-  project: ProjectCharacterMemberRef | { kind: "assistant" } | null;
+  project: ProjectCharacterMemberRef | PluginCharacterRef | { kind: "assistant" } | null;
 };
 
 /** What a task keeps when it starts: the effective value, the stable choice (never a version: the Host pins that) and its title. */
@@ -373,14 +395,15 @@ const importedSkills = { type: "array", maxItems: 200, items: objectSchema({ id:
   ["id", "name", "compatibility"]) } as const;
 const availability = { oneOf: [
   objectSchema({ available: { const: true } }),
-  objectSchema({ available: { const: false }, reason: { enum: ["disabled", "original_disabled"] } }),
+  objectSchema({ available: { const: false }, reason: { enum: UNAVAILABLE_REASONS } }),
 ] } as const;
 const memberRoleSchema = (roleSchema.oneOf as readonly ActionSchema[])[1]!;
 const roleSkills = { type: "array", items: skillRefSchema } as const;
 const defaultsSchema = objectSchema({
   personal: { oneOf: [personalRef, nullValue] },
-  project: { oneOf: [projectRef, assistant, nullValue] },
+  project: { oneOf: [projectRef, pluginRef, assistant, nullValue] },
 });
+const pluginRoleEntry = objectSchema({ ref: pluginRef, title: roleTitle, purpose: { type: "string" }, plugin_title: nonEmptyString, state, availability, host_tools: hostTools });
 /** The content of a version. The import snapshot is checked by its own parser where it is read, not by the wire schema. */
 export const CHARACTER_ROLE_CONTENT_SCHEMA = objectSchema({
   title: roleTitle, instructions: { type: "string" }, host_tools: hostTools, action_tools: actionTools, skills: roleSkills,
@@ -396,6 +419,7 @@ export const CHARACTER_ROLE_CATALOG_SCHEMA: ActionSchema = objectSchema({
   }, ["ref", "title", "state", "origin", "use", "availability", "host_tools"]) },
   members: { type: "array", items: objectSchema({ role: memberRoleSchema, title: roleTitle, availability, host_tools: hostTools, action_tools: actionTools, imported_skills: importedSkills },
     ["role", "title", "availability", "host_tools"]) },
+  plugin_roles: { type: "array", items: pluginRoleEntry },
   defaults: defaultsSchema,
   effective: CHARACTER_EFFECTIVE_SELECTION_SCHEMA,
 });
@@ -406,7 +430,6 @@ export const CHARACTER_ROLE_SNAPSHOT_SCHEMA: ActionSchema = objectSchema({
 }, ["title", "instructions", "host_tools", "ref", "character_id", "project_id", "owner_actor_id", "saved_at"]);
 
 const roleRef = { oneOf: [personalRef, projectRef] } as const;
-const taskSelection = { oneOf: [personalRef, projectRef, assistant] } as const;
 const sectionName = { enum: ["work_style", "capabilities"] } as const;
 const memberResult = objectSchema({ role: memberRoleSchema });
 
@@ -418,6 +441,7 @@ export type CharacterMemberSaveInput = CharacterSectionPatch & { member_id: stri
   follow?: CharacterRoleSection[] };
 export type CharacterMemberSectionInput = { member_id: string; section: CharacterRoleSection; to: "follow" | "keep" };
 export type CharacterMemberStateInput = { member_id: string; state: "active" | "disabled" | "removed"; restore?: boolean };
+export type CharacterPluginRoleStateInput = Omit<PluginCharacterRef, "kind"> & { state: "active" | "disabled" };
 export type CharacterRoleResolveInput = { selection?: CharacterTaskSelection };
 type ProjectRole = Extract<CharacterRole, { layer: "project" }>;
 
@@ -449,13 +473,17 @@ export const CHARACTER_ROLE_SCHEMAS = {
     }, ["member_id", "state"])),
     output: objectSchema({ role: { anyOf: [memberRoleSchema, nullValue] } }) as ActionSchema,
   },
+  pluginRoleState: {
+    input: inputSchemaFor<CharacterPluginRoleStateInput>()(objectSchema({ plugin_id: nonEmptyString, role_id: nonEmptyString, state: { enum: ["active", "disabled"] } })),
+    output: objectSchema({ role: pluginRoleEntry }) as ActionSchema,
+  },
   defaults: {
     input: CHARACTER_DEFAULT_SELECTION_SCHEMA,
     output: objectSchema({ defaults: defaultsSchema, effective: CHARACTER_EFFECTIVE_SELECTION_SCHEMA }) as ActionSchema,
   },
   resolve: {
-    input: inputSchemaFor<CharacterRoleResolveInput>()(objectSchema({ selection: taskSelection }, [])),
-    output: objectSchema({ effective: CHARACTER_EFFECTIVE_SELECTION_SCHEMA, selection: taskSelection, title: roleTitle }, ["effective", "selection"]) as ActionSchema,
+    input: inputSchemaFor<CharacterRoleResolveInput>()(objectSchema({ selection: CHARACTER_TASK_SELECTION_SCHEMA }, [])),
+    output: objectSchema({ effective: CHARACTER_EFFECTIVE_SELECTION_SCHEMA, selection: CHARACTER_TASK_SELECTION_SCHEMA, title: roleTitle }, ["effective", "selection"]) as ActionSchema,
   },
 } as const;
 
@@ -520,9 +548,8 @@ type CharacterTemplateRequest = { origin: BlueprintPartOrigin; request_id: strin
 export type CharacterTemplateAdoptionInput = CharacterTemplateRequest & CharacterTemplateSelection<RoleTemplate>;
 
 const observation = { type: "string", pattern: "\\S" } as const;
-/** A role a Plugin running in this project offers as a template: the Plugin's id (its `plugin_uuid`) and the role's id name it. */
-export interface PluginRoleTemplateRef { plugin_id: string; role_id: string }
-export interface PluginRoleTemplate extends PluginRoleTemplateRef { name: string; purpose: string; plugin_title: string }
+/** The Plugin's id (its `plugin_uuid`) and the role's id: what the person copies into a role of their own. */
+export type PluginRoleTemplateRef = Omit<PluginCharacterRef, "kind">;
 const pluginTemplateRef = { plugin_id: observation, role_id: observation };
 const templateRequest = { origin: BLUEPRINT_PART_ORIGIN_SCHEMA, request_id: observation };
 // TextRef's combinations are checked by the SDK after the gateway checks the wire envelope.
@@ -564,7 +591,7 @@ function roleAction<I, O>(capabilityId: string, operation: "query" | "command", 
  * work there is no project layer. Choosing a role grants nothing: a role only narrows what a task already opens.
  */
 export const characterRoleActions: {
-  pluginTemplates: ActionDefinition<Record<string, never>, { templates: PluginRoleTemplate[] }>;
+  pluginRoleState: ActionDefinition<CharacterPluginRoleStateInput, { role: CharacterPluginRoleEntry }>;
   adoptPluginTemplate: ActionDefinition<PluginRoleTemplateRef & { request_id: string }, CharacterTemplateAdoptionResult>;
   fromTemplate: ActionDefinition<CharacterTemplateAdoptionInput, CharacterTemplateAdoptionResult>;
   revertTemplate: ActionDefinition<CharacterTemplateRevertInput, CharacterTemplateRevertResult>;
@@ -578,21 +605,21 @@ export const characterRoleActions: {
   memberState: ActionDefinition<CharacterMemberStateInput, { role: CharacterMemberResult["role"] | null }>;
   defaults: ActionDefinition<CharacterDefaultSelection, { defaults: CharacterDefaults; effective: EffectiveCharacterSelection }>;
 } = {
-  pluginTemplates: roleAction("characters.roles.templates.list", "query", "List bundled roles", "List the roles supplied by plugins running in this project.", ["user"], {
-    input: inputSchemaFor<Record<string, never>>()(objectSchema({})), output: objectSchema({ templates: { type: "array", items: objectSchema({ ...pluginTemplateRef, name: observation, purpose: observation, plugin_title: observation }) } }) }),
-  adoptPluginTemplate: roleAction("characters.roles.templates.adopt", "command", "Adopt a bundled role", "Find the bundled role by plugin and role ID and create a project role from the plugin's text.", ["user"], {
+  pluginRoleState: roleAction("characters.plugin_roles.state", "command", "Turn a plugin's role on or off here",
+    "Turn a role that a plugin brings on or off in this project only. Existing work retains the content captured at start.", ["user"], CHARACTER_ROLE_SCHEMAS.pluginRoleState),
+  adoptPluginTemplate: roleAction("characters.roles.templates.adopt", "command", "Adopt a bundled role", "Copy a role a plugin brings, as it reads now, into a role of the person's own, added to this project (the personal space keeps it as an original). The copy no longer follows the plugin.", ["user"], {
     input: inputSchemaFor<PluginRoleTemplateRef & { request_id: string }>()(objectSchema({ ...pluginTemplateRef, request_id: observation })), output: CHARACTER_TEMPLATE_ADOPTION_RESULT_SCHEMA }),
   fromTemplate: roleAction("characters.from_template", "command", "Adopt a role template", "Create or reuse a role from the confirmed selection. Repeating the same request returns the original receipt.",
     ["user"], { input: CHARACTER_TEMPLATE_ADOPTION_INPUT_SCHEMA, output: CHARACTER_TEMPLATE_ADOPTION_RESULT_SCHEMA }),
   revertTemplate: roleAction("characters.from_template.revert", "command", "Take back an adopted role template", "Remove the role one adoption created, unless the person has changed it since. Its original stays while another project uses it.",
     ["user"], {
       input: inputSchemaFor<CharacterTemplateRevertInput>()(objectSchema({ adopt_request_id: observation, layer: { enum: ["personal", "project"] } })),
-      output: { oneOf: [objectSchema({ outcome: { const: "removed" }, role: CHARACTER_ROLE_REF_SCHEMA }), objectSchema({ outcome: { enum: ["kept", "missing"] }, role: { type: "null" } })] },
+      output: { oneOf: [objectSchema({ outcome: { const: "removed" }, role: { oneOf: [personalRef, projectRoleRef] } }), objectSchema({ outcome: { enum: ["kept", "missing"] }, role: { type: "null" } })] },
     }),
   read: roleAction("characters.roles.read", "query", "Read roles and adoption receipts", "Read roles and receipts by role reference or adoption request.",
     ["user"], { input: CHARACTER_ROLE_READ_INPUT_SCHEMA, output: CHARACTER_ROLE_READ_OUTPUT_SCHEMA }),
   list: roleAction("characters.roles.list", "query", "List roles",
-    "List personal roles with project usage counts and project roles with inherited or changed sections. Include both defaults, the effective role for new work and current availability for each role.", READERS, CHARACTER_ROLE_SCHEMAS.list),
+    "List personal roles with project usage counts, project roles with inherited or changed sections, and the roles this project's plugins bring. Include both defaults, the effective role for new work and current availability for each role.", READERS, CHARACTER_ROLE_SCHEMAS.list),
   resolve: roleAction("characters.roles.resolve", "query", "Resolve the role for new work",
     "Resolve the role and stable selection for new work in order of explicit selection, project default, personal default and assistant itself. If an explicitly selected role is unavailable, refuse with the reason. Never silently substitute another role.", READERS, CHARACTER_ROLE_SCHEMAS.resolve),
   content: roleAction("characters.content.read", "query", "Read role content", "Read current content from the original role or its project membership.", CONTENT_READERS, CHARACTER_ROLE_SCHEMAS.content),

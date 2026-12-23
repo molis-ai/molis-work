@@ -4,19 +4,19 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionDefinition, type ActionP
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { CHARACTER_PLUGIN_ID, characterErrors, type CharacterRoleRef, type PersonalCharacterRef, type ProjectCharacterMemberRef } from "@molis-ai/molis-work-contracts/modules/characters";
+import { CHARACTER_PLUGIN_ID, characterErrors, type CharacterChoiceRef, type CharacterRoleRef } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { AgentFrozenCharacter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { PtySpawnRequest } from "@molis-ai/molis-work-contracts/services/runtime-host";
 import { localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
-import { bindCharactersActions, CHARACTERS_ACTIONS, charactersActions, createCharactersActionHandlers, type CharactersActionPorts, type CharactersAgentCatalog } from "@molis-ai/molis-work-module-characters";
+import { bindCharactersActions, CHARACTERS_ACTIONS, charactersActions, createCharactersActionHandlers, type CharactersActionPorts, type CharactersAgentCatalog, type PluginRoleSource } from "@molis-ai/molis-work-module-characters";
 import { charactersManageLink } from "./agent-definitions/kit-report.js";
 import { holdAssetEditPermission, type RevocationTrackedPermissionService } from "./board-permission.js";
 import { createCharacterDiscovery } from "./character-import-discovery.js";
 import { characterNativeExecution, charactersOwner } from "./character-native-execution.js";
 import { LOCAL_JSON_CONTROL_BYTES, matchesNativePluginPrefix, readNativePluginJsonBody, writeNativePluginJsonResponse } from "./native-plugin-http.js";
 import { pluginInstallRecords } from "./plugin-install-records.js";
-import { characterPluginTemplates } from "./plugin-local-tools-service.js";
+import { projectPluginRoles } from "./plugin-local-tools-service.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { resolveConfiguredHome } from "./product-home.js";
 import type { MolisWorkLocalHostOptions, MolisWorkProjectRuntime } from "./project-host-options.js";
@@ -30,8 +30,8 @@ export type CharactersHostOptions = Pick<MolisWorkLocalHostOptions, "characterSp
 
 export function charactersActionProvider(runtime: MolisWorkProjectRuntime, options: CharactersHostOptions, agent: () => Omit<CharactersAgentCatalog, "pickedRuntime"> | undefined, homeRows: () => readonly PluginInstanceRecord[], permissions: UnifiedPermissionService | undefined): ActionProviderRegistration {
   const catalog = () => agent() ?? (() => { throw new ActionError("actions.service_unavailable", "Built-in agent directory not configured", { text_key: "common.error.unavailable" }); })();
-  return charactersProvider(runtime, { ...characterActionPorts(options, LOCAL_PERSON_ACTOR_ID, runtime.project_id),
-    pluginTemplates: characterPluginTemplates(options.homeDirectory, runtime.project_id, pluginInstallRecords(runtime.store.db), homeRows) }, {
+  const pluginRoles = projectPluginRoles(options.homeDirectory, runtime.project_id, pluginInstallRecords(runtime.store.db), homeRows);
+  return charactersProvider(runtime, characterActionPorts(options, LOCAL_PERSON_ACTOR_ID, runtime.project_id, pluginRoles), {
     listRuntimes: () => catalog().listRuntimes(),
     pickedRuntime: () => new ProjectRuntimeSettings(runtime.store.db).read(runtime.project_id),
     listActions: runtimeId => catalog().listActions(runtimeId),
@@ -63,7 +63,7 @@ export function charactersProvider(project: CharactersProject, actionPorts: Char
   };
 }
 
-function characterActionPorts(options: CharactersHostOptions, actorId: string, projectId: string): CharactersActionPorts {
+function characterActionPorts(options: CharactersHostOptions, actorId: string, projectId: string, pluginRoles: PluginRoleSource): CharactersActionPorts {
   const home = resolveConfiguredHome(options.homeDirectory);
   const discovery = createCharacterDiscovery({ userHome: homedir() });
   const spawn = (request: PtySpawnRequest) => {
@@ -91,13 +91,13 @@ function characterActionPorts(options: CharactersHostOptions, actorId: string, p
           : (options.workspaceFor ? await options.workspaceFor(projectId) : null)?.workspace_id === workspaceId,
         prepare: async workspaceId => { await options.prepareDirectory?.(projectId, workspaceId, "write"); } }),
     },
-    open: () => charactersOwner.open(home, actorId),
+    open: () => charactersOwner.open(home, actorId, pluginRoles),
   };
 }
 
 export function resolveRoleCharacter(homeDirectory: string | undefined, actorId: string, projectId: string,
-  choice: PersonalCharacterRef | ProjectCharacterMemberRef): AgentFrozenCharacter {
-  const handle = charactersOwner.open(resolveConfiguredHome(homeDirectory), actorId);
+  choice: CharacterChoiceRef, pluginRoles: PluginRoleSource): AgentFrozenCharacter {
+  const handle = charactersOwner.open(resolveConfiguredHome(homeDirectory), actorId, pluginRoles);
   try {
     const resolved = handle.service.roles.effective(projectId, choice);
     if (resolved.kind !== "role") throw characterErrors.invalid("Missing role selection", { key: "workbench.characters.error.select-role" });
@@ -105,8 +105,8 @@ export function resolveRoleCharacter(homeDirectory: string | undefined, actorId:
   } finally { handle.close(); }
 }
 
-export function readCurrentRole(homeDirectory: string | undefined, actorId: string, projectId: string, ref: CharacterRoleRef): AgentFrozenCharacter {
-  const handle = charactersOwner.open(resolveConfiguredHome(homeDirectory), actorId);
+export function readCurrentRole(homeDirectory: string | undefined, actorId: string, projectId: string, ref: CharacterRoleRef, pluginRoles: PluginRoleSource): AgentFrozenCharacter {
+  const handle = charactersOwner.open(resolveConfiguredHome(homeDirectory), actorId, pluginRoles);
   try { return handle.service.roles.snapshot(projectId, ref); } finally { handle.close(); }
 }
 
@@ -135,7 +135,7 @@ const ROUTES: readonly CharacterRoute[] = [
   { method: "POST", path: /^\/execution\/native$/u, action: a.launch, input: body => body() },
   { method: "GET", path: /^\/originals\/([^/]+)\/runs$/u, action: a.runs, input: (_body, id) => ({ id }) },
   { method: "POST", path: /^\/originals$/u, action: a.create, input: body => editable(body()) },
-  { method: "GET", path: /^\/roles\/templates$/u, action: a.pluginTemplates, input: () => ({}) },
+  { method: "POST", path: /^\/roles\/plugins\/state$/u, action: a.pluginRoleState, input: body => body() },
   { method: "POST", path: /^\/roles\/templates\/adopt$/u, action: a.adoptPluginTemplate, input: body => body() },
   { method: "GET", path: /^\/roles$/u, action: a.rolesList, input: () => ({}) },
   { method: "POST", path: /^\/roles\/content$/u, action: a.content, input: body => ({ role: body().role }) },

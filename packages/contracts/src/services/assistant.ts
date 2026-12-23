@@ -2,7 +2,7 @@ import type { ActionRecovery } from "../platform/action-errors-and-client.js";
 import type { RecurrenceTiming } from "../platform/recurrence.js";
 import type { Page } from "../platform/refresh.js";
 import type { AssistantSubtaskBinding, AssistantMemoryCandidate, AssistantRoundMemory, AssistantCard, AssistantPreparedCard, AssistantActivity, AssistantPendingReview } from "./assistant-parts.js";
-import type { CharacterRoleRef, PersonalCharacterRef, ProjectCharacterMemberRef } from "../modules/characters.js";
+import type { CharacterChoiceRef, CharacterRoleRef } from "../modules/characters.js";
 import type { ModelThinking } from "../modules/model-providers.js";
 import type { MaterialRef } from "../platform/project-materials.js";
 import type { SkillRef, SkillSelection } from "./agent-definitions.js";
@@ -351,7 +351,7 @@ export interface AssistantWork {
 }
 
 /** A role as the person chose it: one of their originals, or a member of this project. Never a version. */
-export type AssistantCharacterRef = PersonalCharacterRef | ProjectCharacterMemberRef;
+export type AssistantCharacterRef = CharacterChoiceRef;
 /** The chosen role with its title, and the original it is (a member's original): its memories are keyed by it, per project. */
 export interface AssistantCharacter { ref: AssistantCharacterRef; title: string; character_id: string }
 

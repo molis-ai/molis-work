@@ -3,20 +3,20 @@ import { access, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import type { ManifestSettingsViewDescriptor, WebSettingsProject } from "@molis-ai/molis-work-app-workbench";
-import { characterErrors } from "@molis-ai/molis-work-contracts/modules/characters";
+import { characterErrors, characterRefKey, type PluginCharacterRef } from "@molis-ai/molis-work-contracts/modules/characters";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type PluginDefinition, pluginErrors, type PluginInstanceRecord, type PluginLocalToolsClient, type PluginLocalToolsDeclaration, type PluginManifest, type PluginMaterialsClient, type PluginProjectsClient, type PluginRuntimeRepository, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { matchPluginConnectionSlot, PLUGIN_CONNECTIONS_PERMISSION, type PluginConnectionsClient, type PluginConnectionsDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import type { SettingsPageContext, TextRef, UiSettingsOverview } from "@molis-ai/molis-work-contracts/platform/ui";
 import { materialExtractors } from "@molis-ai/molis-work-contracts/services/materials";
-import type { CharactersActionPorts } from "@molis-ai/molis-work-module-characters";
+import type { PluginRoleSource } from "@molis-ai/molis-work-module-characters";
 import { createPluginConnectionsClient, createPluginLocalToolsClient, createPluginMaterialsClient, createPluginProjectsClient, type PluginLocalToolsPort, type PluginProjectsPort } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginTextOwner, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { HOST_SEARCH_PATH_ENV } from "@molis-ai/molis-work-service-runtime-host";
 import type { OfferedRoleView } from "./agent-definitions/agent-definitions.js";
 import { homeAgentDefinitions } from "./agent-definitions/instructions.js";
 import { createPluginConnectionsPort } from "@molis-ai/molis-work-service-connectors";
-import { effectivePluginManifests } from "./effective-plugin-manifests.js";
+import { effectivePluginManifests, installedPluginDeclarations } from "./effective-plugin-manifests.js";
 import { pluginCatalogFor, type PluginPlatformHome } from "./home-side.js";
 import { hostLog, readText } from "@molis-ai/molis-work-host-base";
 import { homeIntegrationRegistry } from "./integration-registry.js";
@@ -24,7 +24,7 @@ import { attachConversationFile, readConversationAttachment, readMaterialUploads
 import { homeSiteReaders } from "./material-site-readers.js";
 import { pluginMaterialSource } from "./plugin-material-handle.js";
 import { isRoutedMaterialLink } from "./material-entry.js";
-import { manifestWordResolver } from "./ui-text-provider.js";
+import { manifestWordResolver, pluginDisplayName } from "./ui-text-provider.js";
 
 /** A trusted picker or bind action resolves a catalog slot in its own Home, including packages installed since activation. */
 export async function homeConnectionSlot(home: string | undefined, declaration: PluginConnectionsDeclaration | undefined, slotId: string) {
@@ -269,25 +269,48 @@ export function pickScopedRole<T extends ScopedRole>(scoped: readonly T[], plugi
 /** The title a role's Plugin shows with it. */
 export const pluginTitleOf = (role: OfferedRoleView): string => role.source.kind === "plugin" ? role.source.title : role.owner_id;
 
-/** The roles Plugins running in one project offer Characters as templates, found by Plugin id and role id. */
-export function characterPluginTemplates(home: string, project: string, rows: PluginRuntimeRepository,
-  homeRows: () => readonly PluginInstanceRecord[]): NonNullable<CharactersActionPorts["pluginTemplates"]> {
-  const gone = () => characterErrors.invalid("Plugin role is no longer offered", { key: "workbench.plugin-role-offers.error.gone" });
-  const twice = () => characterErrors.conflict("Multiple installations offer the same role", { key: "workbench.plugin-role-offers.error.duplicate" });
-  const offered = () => {
-    const definitions = homeAgentDefinitions(home);
-    return { definitions, roles: scopedRoles(project, rows, homeRows, definitions.offeredRoles(), gone) };
+/**
+ * The roles the plugins of one project bring, for Characters (`PluginRoleSource`): one entry per plugin id and role id, read from the
+ * declarations and the install rows at every call. A plugin that is installed here and does not run keeps its entry, with the reason; an
+ * uninstalled one has none.
+ */
+export function projectPluginRoles(home: string, project: string, rows: PluginRuntimeRepository, homeRows: () => readonly PluginInstanceRecord[]): PluginRoleSource {
+  const read = () => {
+    const definitions = homeAgentDefinitions(home), found = new Map<string, { role: OfferedRoleView; stopped: boolean; twice: boolean }>();
+    const roles = definitions.offeredRoles(undefined, true);
+    if (!roles.length) return { definitions, found };
+    const records = new Map([...homeRows(), ...rows.list()].map(row => [row.install_id, row]));
+    for (const role of roles) {
+      const row = records.get(role.install_id);
+      if (row?.plugin_id !== role.owner_id || row.state === "uninstalled") continue;
+      const key = characterRefKey(refOf(role)), stopped = row.state !== "running" || !role.offered, held = found.get(key);
+      if (!held || held.stopped) found.set(key, { role, stopped, twice: false });
+      else if (!stopped) held.twice = true;
+    }
+    return { definitions, found };
   };
   return {
-    list: () => offered().roles.map(({ role }) => ({ plugin_id: role.owner_id, role_id: role.role_id, name: role.name, purpose: role.purpose, plugin_title: pluginTitleOf(role) })),
-    read(ref) {
-      const { definitions, roles } = offered();
-      const { role, assertCurrent } = pickScopedRole(roles, ref.plugin_id, ref.role_id, { gone, twice });
-      return { origin: { source: { kind: "package", plugin_id: role.owner_id }, part_id: role.role_id }, name: role.name,
-        body: definitions.roleMaterial(role.install_id, role.owner_id, role.role_id, "package").body, assertCurrent };
+    project_id: project,
+    list() {
+      const { found } = read();
+      if (!found.size) return [];
+      const names = new Map(installedPluginDeclarations(home).flatMap(({ manifest }) => manifest ? [[manifest.plugin_uuid, manifest] as const] : []));
+      return [...found.values()].map(({ role, stopped, twice }) => {
+        const manifest = names.get(role.owner_id);
+        return { ref: refOf(role), title: role.name, purpose: role.purpose, plugin_title: manifest ? pluginDisplayName(manifest, null) : pluginTitleOf(role),
+          ...(stopped ? { unavailable: "plugin_stopped" as const } : twice ? { unavailable: "plugin_duplicate" as const } : {}) };
+      });
+    },
+    instructions(ref) {
+      const { definitions, found } = read(), held = found.get(characterRefKey(ref));
+      if (!held || held.stopped) throw characterErrors.invalid("Plugin role is no longer offered", { key: "workbench.plugin-role-offers.error.gone" });
+      if (held.twice) throw characterErrors.conflict("Multiple installations offer the same role", { key: "workbench.plugin-role-offers.error.duplicate" });
+      return definitions.roleMaterial(held.role.install_id, ref.plugin_id, ref.role_id).body;
     },
   };
 }
+
+const refOf = (role: OfferedRoleView): PluginCharacterRef => ({ kind: "plugin", plugin_id: role.owner_id, role_id: role.role_id });
 
 type Project = Pick<WebSettingsProject, "project_id" | "display_name">;
 

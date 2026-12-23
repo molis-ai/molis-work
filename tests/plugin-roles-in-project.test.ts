@@ -1,0 +1,135 @@
+import assert from "node:assert/strict";
+import test, { type TestContext } from "node:test";
+import { characterRoleActions, type CharacterPluginRoleEntry, type CharacterRoleCatalog, type PluginCharacterRef } from "@molis-ai/molis-work-contracts/modules/characters";
+import { homeAgentDefinitions, pluginInstallActions, pluginInstallRecords } from "@molis-ai/molis-work-app-local-host";
+import { readCurrentRole, resolveRoleCharacter } from "../apps/local-host/dist/characters-host.js";
+import { projectPluginRoles } from "../apps/local-host/dist/plugin-local-tools-service.js";
+import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
+import { agentPrompt, declarationsOf } from "./fixtures/agent-prompts.js";
+import { codeBundle, packageAuthor, PACKAGE_PLUGIN_ID } from "./fixtures/code-package.js";
+import { serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { person, ref, sandboxTimeout } from "./fixtures/home-sandbox.js";
+import { installedPackageHost } from "./fixtures/installed-package-host.js";
+
+const REVIEWER: PluginCharacterRef = { kind: "plugin", plugin_id: PACKAGE_PLUGIN_ID, role_id: "reviewer" };
+const characters = <T extends { capability_id: string }>(action: T) => ({ capability_id: action.capability_id, provider_id: "system.characters" });
+const roleBundle = (body: string, version = "1.0.0", name = "审阅角色") => codeBundle(packageAuthor(), (files, manifest) => {
+  files["prompts/reviewer.md"] = body;
+  return { ...manifest, agent: { roles: [{ role_id: "reviewer", name, prompts: ["reviewer"] }] },
+    prompts: declarationsOf([agentPrompt("reviewer", body, { title: { literal: name } })]) };
+}, { version });
+
+type Runtime = Awaited<ReturnType<typeof serveHomeRuntime>>;
+type Project = Awaited<ReturnType<Runtime["project"]>>;
+
+/** One project as its role page, the pickers and a starting round reach it. */
+function space(f: Runtime, project: Project) {
+  const client = f.host.actionClient(project.reference), caller = person(project.project_id);
+  const http = async (method: string, path: string, body?: unknown) => {
+    const answer = await f.request(`/projects/${project.project_id}/api/platform/characters${path}`, { method, ...(body === undefined ? {} : { body }) });
+    return { status: answer.status, body: await answer.json() as any };
+  };
+  const source = () => f.host.withProject(project.reference, runtime =>
+    projectPluginRoles(f.home, project.project_id, pluginInstallRecords(runtime.store.db), () => []));
+  return { client, caller, http,
+    async install(bundle: ReturnType<typeof codeBundle>) {
+      const { preview_id } = await client.invoke(caller, ref(pluginInstallActions.preview), { bundle }) as { preview_id: string };
+      await client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id, consent: true });
+    },
+    catalog: async () => (await http("GET", "/roles")).body as CharacterRoleCatalog,
+    async role() { return (await this.catalog()).plugin_roles.find(entry => entry.ref.plugin_id === PACKAGE_PLUGIN_ID); },
+    turn: (state: "active" | "disabled") => http("POST", "/roles/plugins/state", { plugin_id: PACKAGE_PLUGIN_ID, role_id: "reviewer", state }),
+    start: async () => resolveRoleCharacter(f.home, "web-user", project.project_id, REVIEWER, await source()),
+    recheck: async () => readCurrentRole(f.home, "web-user", project.project_id, REVIEWER, await source()),
+    assistant: async () => {
+      const answer = await f.request(`/projects/${project.project_id}/api/assistant/characters`);
+      return (await answer.json() as { catalog: CharacterRoleCatalog }).catalog.plugin_roles.filter(entry => entry.ref.plugin_id === PACKAGE_PLUGIN_ID);
+    },
+    /** What a round may follow or hand on: the Assistant's own list of the plugins' role material. */
+    material: async () => (await (await f.request(`/projects/${project.project_id}/api/assistant/methods`)).json() as { methods: { kind: string; plugin_id?: string }[] })
+      .methods.filter(method => method.kind === "role" && method.plugin_id === PACKAGE_PLUGIN_ID).length,
+  };
+}
+const shown = (entry: CharacterPluginRoleEntry | undefined) => entry && [entry.title, entry.state, entry.availability];
+
+test("G-10 a plugin's role is usable once the plugin is on, and turning it off holds in that project alone", sandboxTimeout, async (t: TestContext) => {
+  const f = await serveHomeRuntime(t), projectA = await f.project("A"), projectB = await f.project("B"), a = space(f, projectA), b = space(f, projectB);
+  assert.equal(await a.role(), undefined, "nothing before the plugin is installed");
+  await a.install(roleBundle("先核对证据。"));
+  await addProjectPlugin(f.web, projectB.project_id, PACKAGE_PLUGIN_ID);
+  for (const at of [a, b]) {
+    const catalog = await at.catalog(), entry = await at.role();
+    assert.deepEqual(shown(entry), ["审阅角色", "active", { available: true }], "listed without adopting");
+    assert.notEqual(entry!.plugin_title, PACKAGE_PLUGIN_ID, "named by its plugin");
+    assert.deepEqual([catalog.members, catalog.originals], [[], []], "nothing was copied into the person's roles");
+    const started = await at.start();
+    assert.deepEqual([started.instructions, started.host_tools, started.ref], ["先核对证据。", null, REVIEWER]);
+  }
+  // The person's edit of the prompt is what a round gets.
+  homeAgentDefinitions(f.home).prompts.save(`${PACKAGE_PLUGIN_ID}/reviewer`, "按我的办法核对。", { actor_id: "web-user", mayEdit: () => true });
+  assert.equal((await a.start()).instructions, "按我的办法核对。");
+
+  assert.deepEqual([await a.material(), await b.material()], [1, 1]);
+  const running = await a.start();
+  const off = await a.turn("disabled");
+  assert.equal(off.status, 200, JSON.stringify(off.body));
+  assert.deepEqual(shown(await a.role()), ["审阅角色", "disabled", { available: false, reason: "disabled" }]);
+  assert.deepEqual((await a.assistant()).map(shown), [["审阅角色", "disabled", { available: false, reason: "disabled" }]]);
+  await assert.rejects(a.start(), { code: "characters.disabled", text_key: "common.error.character-disabled" });
+  assert.deepEqual([await a.material(), await b.material()], [0, 1], "the Assistant is not offered it here either");
+  assert.equal((await a.recheck()).instructions, running.instructions, "a round that already runs with it goes on");
+  assert.deepEqual(shown(await b.role()), ["审阅角色", "active", { available: true }], "another project is not affected");
+  assert.equal((await b.start()).instructions, "按我的办法核对。");
+  assert.equal((await a.turn("active")).status, 200);
+  assert.equal((await a.start()).instructions, "按我的办法核对。");
+
+  // A project default can be a plugin's role; turned off, new work goes to the Assistant and the page still names it.
+  assert.equal((await a.http("POST", "/roles/defaults", { layer: "project", selection: REVIEWER })).status, 200);
+  assert.deepEqual((await a.catalog()).effective, { kind: "role", source: "project", role: REVIEWER });
+  await a.turn("disabled");
+  assert.deepEqual((await a.catalog()).effective, { kind: "assistant", source: "assistant", stopped_project_default: REVIEWER });
+  assert.equal((await b.catalog()).defaults.project, null);
+  // Deleting the project forgets its switches with everything else (`purgeRoleProjectRows`): see characters-project-deletion.
+
+  // An AI, an MCP client or a plugin cannot turn one back on.
+  for (const audience of ["agent", "mcp", "plugin"] as const) {
+    await assert.rejects(a.client.invoke({ ...a.caller, audience, principal: audience === "plugin" ? { kind: "plugin", plugin_uuid: PACKAGE_PLUGIN_ID } : a.caller.principal } as never,
+      characters(characterRoleActions.pluginRoleState), { plugin_id: PACKAGE_PLUGIN_ID, role_id: "reviewer", state: "active" }), audience);
+  }
+  assert.equal((await a.role())!.state, "disabled");
+
+  // Changing its words: a copy of what it says now, the person's own from then on.
+  const copied = await a.http("POST", "/roles/templates/adopt", { plugin_id: PACKAGE_PLUGIN_ID, role_id: "reviewer", request_id: "copy-1" });
+  assert.equal(copied.status, 200, JSON.stringify(copied.body));
+  const [member] = (await a.catalog()).members;
+  assert.equal(member!.title, "审阅角色");
+  assert.equal((await a.http("POST", "/roles/content", { role: { kind: "project", member_id: member!.role.current.member_id } })).body.instructions, "按我的办法核对。");
+});
+
+test("G-10 the role follows its plugin: a new version changes its words, stopping it says why, uninstalling takes it out", sandboxTimeout, async t => {
+  const h = await installedPackageHost();
+  t.after(() => h.close());
+  const catalog = async () => await h.client.invoke(h.person, characters(characterRoleActions.list), {}) as CharacterRoleCatalog;
+  const role = async () => (await catalog()).plugin_roles.find(entry => entry.ref.plugin_id === PACKAGE_PLUGIN_ID);
+  const resolve = () => h.client.invoke(h.person, characters(characterRoleActions.resolve), { selection: REVIEWER });
+  const start = async () => resolveRoleCharacter(h.home, "web-user", h.reference.project_id, REVIEWER, await h.host.withProject(h.reference, runtime =>
+    projectPluginRoles(h.home, h.reference.project_id, pluginInstallRecords(runtime.store.db), () => [])));
+  await h.install(roleBundle("第一版。"));
+  assert.equal((await start()).instructions, "第一版。");
+  await h.install(roleBundle("第二版。", "1.1.0", "复核角色"));
+  assert.deepEqual([(await role())!.title, (await start()).instructions], ["复核角色", "第二版。"]);
+  await h.reopen();
+  assert.deepEqual(shown(await role()), ["复核角色", "active", { available: true }], "still there after the Host restarts");
+  assert.equal((await start()).instructions, "第二版。");
+
+  await h.control("disable", { plugin_id: PACKAGE_PLUGIN_ID });
+  assert.deepEqual(shown(await role()), ["复核角色", "active", { available: false, reason: "plugin_stopped" }]);
+  await assert.rejects(resolve(), { code: "characters.disabled", text_key: "common.error.character-plugin-stopped" });
+  await assert.rejects(start(), { code: "characters.disabled" });
+  await h.control("enable", { plugin_id: PACKAGE_PLUGIN_ID });
+  assert.equal((await start()).instructions, "第二版。");
+
+  await h.control("uninstall", { plugin_id: PACKAGE_PLUGIN_ID, keep_data: true });
+  assert.equal(await role(), undefined);
+  await assert.rejects(resolve(), { code: "characters.disabled", text_key: "common.error.character-removed" });
+});

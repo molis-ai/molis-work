@@ -8,7 +8,7 @@ import { appearanceLocale } from "@molis-ai/molis-work-host-base";
 import { arrangementProvider, type ArrangementRecord, type SceneSnapshot } from "@molis-ai/molis-work-service-blueprints";
 import { pluginNameWords } from "@molis-ai/molis-work-ui-host";
 import { ASSISTANT_WORK_KIND } from "./assistant/assistant-line-actions.js";
-import { assistantRoleCatalog } from "./assistant/assistant-service-shared.js";
+import { assistantRoleCatalog, choosableRoles } from "./assistant/assistant-service-shared.js";
 import type { PersonActions } from "./assistant/assistant-executor.js";
 import { adoptedReferences } from "./context-onboarding-adopt.js";
 import { readStagedText, withContextJourneys, type ContextJourney } from "./context-onboarding-store.js";
@@ -46,7 +46,7 @@ export async function arrangedSpace(home: string, projectId: string, title: stri
   return { title,
     plugins: reach && !reach.recycled ? openablePlugins(home).filter(({ plugin_uuid, manifest }) => partitionReachesPlugin(plugin_uuid, manifest, reach.reachable, reach.disabled))
       .map(({ manifest: _manifest, ...plugin }) => plugin) : [],
-    roles: (roles.in_project ? roles.members : roles.originals).map(role => role.title), guidance: told.flatMap(entry => entry.active ? [entry.content] : []) };
+    roles: choosableRoles(roles).map(role => role.title), guidance: told.flatMap(entry => entry.active ? [entry.content] : []) };
 }
 
 /** The arranging conversation's tools over this Home (118-2): its rounds, their materials, and what the space already has. */

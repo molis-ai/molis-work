@@ -1,14 +1,14 @@
 import { createHash } from "node:crypto";
-import { actionErrorFromAvailability, ActionError, bindActionHandler, referencesAction, requireSynchronous, type ActionAvailability, type ActionCallContext,
+import { PERSONAL_SPACE_PROJECT_ID, actionErrorFromAvailability, ActionError, bindActionHandler, referencesAction, requireSynchronous, type ActionAvailability, type ActionCallContext,
   type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionLocale, type ActionReference, type ActionUsage,
   type ActionUsagesInput, type ActionView, type EffectClass, type SearchEntriesInput, type SubjectContextRequest } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { KitManageLink, KitReport, KitReportedEntry } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import type { PluginFolderBusyNotice } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import { resolveProjectRuntime, type AgentRuntimeDescriptor } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { characterErrors, type CharacterContent, type CharacterContentReadInput, type CharacterDefaultSelection, type CharacterImportCandidate,
+import { characterErrors, characterRefKey, type CharacterContent, type CharacterContentReadInput, type CharacterDefaultSelection, type CharacterImportCandidate,
   type CharacterImportRuntimeId, type CharacterImportSnapshot, type CharacterMemberAddInput, type CharacterMemberSaveInput,
   type CharacterMemberSectionInput, type CharacterMemberStateInput, type CharacterRecord, type CharacterRoleReadInput, type CharacterRoleResolveInput,
-  type CharacterTemplateAdoptionInput, type CharacterTemplateRevertInput, type CharacterTemplateRevertResult, type PersonalCharacterRef, type PluginRoleTemplate, type PluginRoleTemplateRef,
+  type CharacterTemplateAdoptionInput, type CharacterTemplateRevertInput, type CharacterTemplateRevertResult, type CharacterPluginRoleStateInput, type PersonalCharacterRef, type PluginRoleTemplateRef,
   type ProjectCharacterMemberRef } from "@molis-ai/molis-work-contracts/modules/characters";
 import { pageCaller, searchEntriesPage, subjectContextPage, inspectCharacterTemplateAdoption } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -40,18 +40,10 @@ export interface CharactersImportPorts {
 /** The owner's role store, editor authorization and local Agent imports. */
 export interface CharactersActionPorts {
   actorId: string;
-  /** The person's Characters store, opened for one call and closed when it ends. */
+  /** The person's Characters store with the roles this project's Plugins bring, opened for one call and closed when it ends. */
   open(): { service: CharactersService; close(): void };
   mayEdit?(id: string): boolean;
   imports?: CharactersImportPorts;
-  /**
-   * The roles Plugins running in this project offer as templates, found by Plugin id and role id; `assertCurrent` holds while the
-   * role is still offered under that Plugin id and role id.
-   */
-  pluginTemplates?: {
-    list(): PluginRoleTemplate[];
-    read(ref: PluginRoleTemplateRef): { origin: CharacterTemplateAdoptionInput["origin"]; name: string; body: string; assertCurrent(): void };
-  };
 }
 
 /** The project and Agent capability catalog for this call. */
@@ -169,7 +161,7 @@ function requireProject(projectId: string): string {
 }
 
 /** The person's roles (role-service-design §3): catalog, resolution, content, members, defaults and template adoption. */
-function roleHandlers(drafts: CharactersService, projectId: string, write: WriteCharacter, templates?: CharactersActionPorts["pluginTemplates"]) {
+function roleHandlers(drafts: CharactersService, projectId: string, write: WriteCharacter) {
   const roles = drafts.roles;
   return {
     rolesList: () => roles.catalog(projectId, drafts.list()),
@@ -190,16 +182,20 @@ function roleHandlers(drafts: CharactersService, projectId: string, write: Write
       () => { roles.setDefault(projectId, input); return roles.defaultsWithEffective(projectId); },
       input.layer === "personal" ? "defaults:personal" : `defaults:${projectId || "personal"}`,
     ),
-    pluginTemplates: () => ({ templates: templates?.list() ?? [] }),
+    pluginRoleState: ({ plugin_id, role_id, state }: CharacterPluginRoleStateInput) => write(
+      () => ({ role: roles.setPluginRoleState(requireProject(projectId), { kind: "plugin", plugin_id, role_id }, state) }),
+      characterRefKey({ kind: "plugin", plugin_id, role_id }),
+    ),
+    // The personal space has no members of its own: a copy made there is one of the person's originals.
     adoptPluginTemplate: async (input: PluginRoleTemplateRef & { request_id: string }) => {
-      if (!templates) throw characterErrors.invalid("No character template provider in this project", { key: "workbench.characters.error.templates-missing" });
-      const selected = templates.read({ plugin_id: input.plugin_id, role_id: input.role_id });
-      const adopted: CharacterTemplateAdoptionInput = { origin: selected.origin, layer: "project", selection: { kind: "create" },
-        request_id: input.request_id, template: { title: { literal: selected.name }, instructions: selected.body } };
+      const { plugin_id, role_id } = input, { title, instructions } = roles.pluginContent(requireProject(projectId), { kind: "plugin", plugin_id, role_id });
+      const adopted: CharacterTemplateAdoptionInput = { origin: { source: { kind: "package", plugin_id }, part_id: role_id }, layer: projectId === PERSONAL_SPACE_PROJECT_ID ? "personal" : "project", selection: { kind: "create" },
+        request_id: input.request_id, template: { title: { literal: title }, instructions } };
       if (inspectCharacterTemplateAdoption(adopted).length) throw characterErrors.invalid("Invalid character template for adoption", { key: "workbench.characters.error.template-invalid" });
       return write(() => {
-        selected.assertCurrent();
-        return roles.adopt(requireProject(projectId), adopted, content => drafts.insertSaved(content));
+        // The wait before the write may have outlived the Plugin.
+        roles.pluginContent(projectId, { kind: "plugin", plugin_id, role_id });
+        return roles.adopt(projectId, adopted, content => drafts.insertSaved(content));
       }, "create");
     },
     revertTemplate: async (input: CharacterTemplateRevertInput): Promise<CharacterTemplateRevertResult> => {
@@ -254,7 +250,7 @@ export function createCharactersActionHandlers(ports: CharactersActionPorts, run
     }, id),
     restoreState: ({ id, state }: CharacterStateInput) => write(() => ({ character: characterBrowserPreview(drafts.setState(id, state)) }), id),
     delete: ({ id }: CharacterDeleteInput) => write(() => ({ character: characterBrowserPreview(drafts.setState(id, "tombstoned")) }), id),
-    ...roleHandlers(drafts, runtime.projectId, write, ports.pluginTemplates),
+    ...roleHandlers(drafts, runtime.projectId, write),
     actions: async () => ({ actions: [...await agentActionCatalog(runtime.agent)] }),
     execution: (input: CharacterExecutionInput) => imports().execution(drafts.requireActive(input.character_id)),
     usages: (input: ActionUsagesInput) => ({ usages: characterActionUsages(drafts, runtime.projectId, input.action) }),
@@ -323,7 +319,7 @@ export function bindCharactersActions(actorId: string, handlersFor: (caller: Act
     own(a.memberSection, (h, input) => h.memberSection(input)),
     own(a.memberState, (h, input) => h.memberState(input)),
     own(a.defaults, (h, input) => h.defaults(input)),
-    own(a.pluginTemplates, h => h.pluginTemplates()),
+    own(a.pluginRoleState, (h, input) => h.pluginRoleState(input)),
     own(a.adoptPluginTemplate, (h, input) => h.adoptPluginTemplate(input)),
     own(a.fromTemplate, (h, input) => h.fromTemplate(input)),
     own(a.revertTemplate, (h, input) => h.revertTemplate(input)),

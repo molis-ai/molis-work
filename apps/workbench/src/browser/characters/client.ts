@@ -2,8 +2,9 @@ import type {
   CharacterRoleCatalog,
   CharacterRoleContent,
   CharacterRoleSection,
-  PluginRoleTemplate,
+  CharacterTemplateAdoptionResult,
 } from "@molis-ai/molis-work-contracts/modules/characters";
+import { characterRefKey } from "@molis-ai/molis-work-contracts/modules/character-refs";
 import {
   escapeHtml as esc,
   icon,
@@ -15,6 +16,7 @@ import {
   renderSettingRow,
   renderSettingsSection,
   renderSourceLadder,
+  renderSwitch,
   type MwButtonOptions,
   type MwSourceLayer,
 } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -114,7 +116,6 @@ export async function renderBuiltinRoles(q: Part): Promise<void> {
 
 export interface PageUi {
   add: boolean;
-  templates?: PluginRoleTemplate[];
   menu: string | null;
   diff: string | null;
   flash: string | null;
@@ -156,8 +157,11 @@ export function renderRoleDiff(left: CharacterRoleContent, right: CharacterRoleC
   return `<div class="roles-diff">${render(left, labels[0])}${render(right, labels[1])}</div>`;
 }
 
-const memberTitle = (catalog: CharacterRoleCatalog, memberId: string): string | null =>
-  catalog.members.find(member => memberKey(member) === memberId)?.title ?? null;
+type PluginRole = CharacterRoleCatalog["plugin_roles"][number];
+const pluginRoleOf = (catalog: CharacterRoleCatalog, key: string): PluginRole | undefined => catalog.plugin_roles.find(entry => characterRefKey(entry.ref) === key);
+/** A project default's name: a member's, or a plugin's role's while its plugin is installed here. */
+const projectRoleTitle = (catalog: CharacterRoleCatalog, key: string): string | null =>
+  (catalog.members.find(member => "project:" + memberKey(member) === key) ?? pluginRoleOf(catalog, key))?.title ?? null;
 const personalTitle = (catalog: CharacterRoleCatalog): string | null => {
   const ref = catalog.defaults.personal;
   return ref ? catalog.originals.find(original => original.ref.character_id === ref.character_id)?.title ?? null : null;
@@ -166,10 +170,10 @@ const personalTitle = (catalog: CharacterRoleCatalog): string | null => {
 export function ladder(catalog: CharacterRoleCatalog): string {
   const effective = catalog.effective, project = catalog.defaults.project, mine = personalTitle(catalog);
   const stopped = effective.kind === "assistant" && effective.source === "assistant" && effective.stopped_project_default;
-  const projectValue = project === null ? null : project.kind === "assistant" ? say("workbench.roles.assistant") : memberTitle(catalog, project.member_id);
+  const projectValue = project === null ? null : project.kind === "assistant" ? say("workbench.roles.assistant") : projectRoleTitle(catalog, characterRefKey(project));
   const layers: MwSourceLayer[] = [
     { name: say("workbench.roles.layer-task"), value: say("workbench.roles.layer-task-only"), state: "empty" },
-    { name: say("workbench.roles.layer-project"), value: stopped ? say("workbench.roles.off-named", { name: projectValue ?? "" }) : projectValue ?? say("workbench.roles.not-set"),
+    { name: say("workbench.roles.layer-project"), value: stopped ? projectValue ? say("workbench.roles.off-named", { name: projectValue }) : say("workbench.roles.not-set") : projectValue ?? say("workbench.roles.not-set"),
       state: stopped ? "off" : effective.source === "project" ? "on" : project ? "under" : "empty" },
     { name: say("workbench.roles.layer-mine"), value: mine ?? say("workbench.roles.not-set"), state: effective.source === "personal" ? "on" : mine ? "under" : "empty" },
     { name: say("workbench.roles.layer-otherwise"), value: say("workbench.roles.assistant"), state: effective.source === "assistant" ? "on" : "under" },
@@ -177,24 +181,38 @@ export function ladder(catalog: CharacterRoleCatalog): string {
   return `<div class="roles-ladder">${renderSourceLadder({ label: say("workbench.roles.ladder-label"), layers })}</div>`;
 }
 
+/** Why a plugin's role no longer carries new tasks, and what brings it back. */
+function pluginDefaultOff(entry: PluginRole | undefined): string {
+  if (!entry || entry.availability.available) return renderAlert({ tone: "warning", title: say("workbench.roles.default-gone-title"), body: say("workbench.roles.default-gone-body") });
+  const why = entry.availability.reason, plugin = entry.plugin_title;
+  return renderAlert({ tone: "warning", title: say("workbench.roles.default-off-title", { name: entry.title }),
+    body: why === "plugin_stopped" ? say("workbench.roles.default-plugin-stopped-body", { plugin }) : why === "plugin_duplicate" ? say("workbench.roles.default-plugin-duplicate-body", { plugin })
+      : say("workbench.roles.default-off-body"),
+    ...(why === "disabled" ? { actions: [{ size: "sm" as const, label: say("workbench.roles.turn-back-on"), attrs: { "data-roles-act": "plugin-on", "data-roles-arg": characterRefKey(entry.ref) } }] } : {}) });
+}
+
 function projectDefault(catalog: CharacterRoleCatalog): string {
   const project = catalog.defaults.project, mine = personalTitle(catalog), effective = catalog.effective;
   const stopped = effective.kind === "assistant" && effective.source === "assistant" ? effective.stopped_project_default : undefined;
-  const current = project === null ? "inherit" : project.kind === "assistant" ? "assistant" : "project:" + project.member_id;
+  const current = project === null ? "inherit" : project.kind === "assistant" ? "assistant" : characterRefKey(project);
   const options = [
     option("inherit", say("workbench.roles.use-my-default", { name: mine ?? say("workbench.roles.assistant") }), current === "inherit"),
     option("assistant", say("workbench.roles.assistant"), current === "assistant"),
     ...catalog.members.filter(member => member.availability.available || current === "project:" + memberKey(member))
       .map(member => option("project:" + memberKey(member), member.availability.available ? member.title : say("workbench.roles.off-named", { name: member.title }), current === "project:" + memberKey(member))),
+    ...catalog.plugin_roles.filter(entry => entry.availability.available || current === characterRefKey(entry.ref)).map(entry => {
+      const key = characterRefKey(entry.ref), label = entry.title + " · " + entry.plugin_title;
+      return option(key, entry.availability.available ? label : say("workbench.roles.off-named", { name: label }), current === key);
+    }),
   ];
   const select = `<select class="mw-select" data-slot="select" data-roles-default="project" aria-label="${esc(say("workbench.roles.default-new"))}">${options.join("")}</select>`;
   const back = project ? act("default-inherit", "", { variant: "ghost", label: say("workbench.roles.use-mine-again") }) : "";
-  const member = stopped ? catalog.members.find(entry => memberKey(entry) === stopped.member_id) : undefined;
+  const member = stopped?.kind === "project" ? catalog.members.find(entry => memberKey(entry) === stopped.member_id) : undefined;
   const off = member ? renderAlert({ tone: "warning", title: say("workbench.roles.default-off-title", { name: member.title }), body: say("workbench.roles.default-off-body"),
     actions: [{ size: "sm", label: say("workbench.roles.turn-back-on"), attrs: {
       "data-roles-act": member.availability.available === false && member.availability.reason === "original_disabled" ? "original-on" : "member-on",
       "data-roles-arg": member.availability.available === false && member.availability.reason === "original_disabled" ? member.role.current.original.character_id : memberKey(member),
-    } }] }) : "";
+    } }] }) : stopped?.kind === "plugin" ? pluginDefaultOff(pluginRoleOf(catalog, characterRefKey(stopped))) : "";
   return sectionCard("roles-default-title", say("workbench.roles.default-title"), setRow(say("workbench.roles.default-new"), say("workbench.roles.default-new-hint"), select + back) + ladder(catalog) + off);
 }
 
@@ -244,14 +262,29 @@ function upstream(ui: PageUi, member: Member): string {
   return alert.replace(/<\/div>$/u, diff + "</div>");
 }
 
-function addPanel(catalog: CharacterRoleCatalog, templates: readonly PluginRoleTemplate[]): string {
+/** One role a plugin brings: ready to choose, with a switch for this project. Its words are the plugin's; a copy is the person's to edit. */
+function pluginRow(catalog: CharacterRoleCatalog, ui: PageUi, entry: PluginRole): string {
+  const key = characterRefKey(entry.ref), { title, plugin_title, purpose, availability } = entry, project = catalog.defaults.project;
+  const why = availability.available ? null : availability.reason;
+  const control = why === "plugin_stopped" ? statePill("neutral", say("workbench.roles.plugin-stopped"))
+    : why === "plugin_duplicate" ? statePill("warning", say("workbench.roles.plugin-duplicate"))
+    : moreMenu(ui, key, title, [["copy-plugin", "copy", say("workbench.roles.duplicate")]])
+      + renderSwitch({ checked: entry.state === "active", attrs: { "aria-label": say("workbench.roles.plugin-switch", { name: title }), "data-roles-plugin": key } });
+  const isDefault = project !== null && project.kind === "plugin" && characterRefKey(project) === key;
+  return `<div class="roles-row"${why ? " data-dimmed" : ""} data-roles-plugin-row="${esc(key)}">
+    <div class="settings-record-title">${renderAvatar({ label: title })}<div><h3><span translate="no">${esc(title)}</span>${isDefault ? renderBadge({ label: say("workbench.roles.project-default") }) : ""}</h3><p><span translate="no">${esc(plugin_title)}</span>${purpose ? ` · ${esc(purpose)}` : ""}</p></div></div>
+    <div class="roles-row__acts">${control}</div></div>`;
+}
+
+const pluginSection = (catalog: CharacterRoleCatalog, ui: PageUi, hint: string): string => catalog.plugin_roles.length
+  ? sectionCard("roles-plugins-title", say("workbench.roles.plugins-title"), `<p class="roles-hint">${esc(hint)}</p>${catalog.plugin_roles.map(entry => pluginRow(catalog, ui, entry)).join("")}`) : "";
+
+function addPanel(catalog: CharacterRoleCatalog): string {
   const here = new Set(catalog.members.map(member => member.role.current.original.character_id));
   const candidates = catalog.originals.filter(original => !here.has(original.ref.character_id) && original.state === "active");
   const rows = candidates.map(original => `<div class="roles-row"><div class="settings-record-title">${renderAvatar({ label: original.title })}<div><h3><span translate="no">${esc(original.title)}</span></h3><p>${esc(say("workbench.roles.original-caption", { count: original.use.projects }))}</p></div></div>
     <div class="roles-row__acts">${act("member-add", original.ref.character_id, { variant: "primary", label: say("workbench.roles.add"), attrs: { "aria-label": say("workbench.roles.add-named", { name: original.title }) } })}</div></div>`).join("");
-  const offered = templates.map(({ name, purpose, plugin_title }, index) => setRow(name, purpose ? `${plugin_title} · ${purpose}` : plugin_title, act("adopt-template", String(index), { label: say("workbench.roles.adopt-template") }))).join("");
   return inset(`<p class="roles-inset__title" id="roles-add-title">${esc(say("workbench.roles.add-about"))}</p>${rows || `<p class="roles-hint">${esc(say("workbench.roles.all-here"))}</p>`}
-    ${offered ? `<h3>${esc(say("workbench.roles.plugin-templates"))}</h3>${offered}` : ""}
     <div class="roles-inline">${act("open", "new", { variant: "ghost", icon: "plus", label: say("workbench.roles.write-new") })}</div>`, { labelledBy: "roles-add-title" }, " roles-inset--add");
 }
 
@@ -259,7 +292,8 @@ export function projectBody(catalog: CharacterRoleCatalog, ui: PageUi): string {
   const add = act("add", "", { icon: ui.add ? "x" : "plus", label: say(ui.add ? "workbench.roles.close" : "workbench.roles.add-role"), attrs: { "aria-expanded": String(ui.add) } });
   const rows = catalog.members.map(member => upstream(ui, member) + memberRow(catalog, ui, member)).join("");
   return projectDefault(catalog) + sectionCard("roles-members-title", say("workbench.roles.members-title"),
-    `<p class="roles-hint">${esc(say("workbench.roles.members-hint"))}</p>${ui.add ? addPanel(catalog, ui.templates ?? []) : ""}${rows || `<p class="roles-hint">${esc(say("workbench.roles.no-members"))}</p>`}`, add);
+    `<p class="roles-hint">${esc(say("workbench.roles.members-hint"))}</p>${ui.add ? addPanel(catalog) : ""}${rows || `<p class="roles-hint">${esc(say("workbench.roles.no-members"))}</p>`}`, add)
+    + pluginSection(catalog, ui, say("workbench.roles.plugins-hint"));
 }
 
 function originalRow(catalog: CharacterRoleCatalog, ui: PageUi, original: Original): string {
@@ -283,7 +317,8 @@ export function personalBody(catalog: CharacterRoleCatalog, ui: PageUi): string 
   const empty = renderEmpty({ icon: "user", title: say("workbench.roles.empty-title"), body: say("workbench.roles.empty-body"),
     action: `<div class="mw-empty__actions">${act("open", "new", { variant: "primary", icon: "plus", label: say("workbench.roles.new-role") })}${act("import", "", { icon: "upload", label: say("workbench.characters.import-local") })}</div>` });
   return sectionCard("roles-mydef-title", say("workbench.roles.default-title"), setRow(say("workbench.roles.my-default"), say("workbench.roles.my-default-hint"), select))
-    + sectionCard("roles-mine-title", say("workbench.roles.mine-title"), rows || empty, rows ? head : "");
+    + sectionCard("roles-mine-title", say("workbench.roles.mine-title"), rows || empty, rows ? head : "")
+    + pluginSection(catalog, ui, say("workbench.roles.plugins-hint-personal"));
 }
 
 /* ───────── Roles page controller ───────── */
@@ -306,10 +341,11 @@ function defaultSelectionOf(catalog: CharacterRoleCatalog | null, layer: "person
     ? (catalog?.defaults.personal?.character_id ?? "")
     : catalog?.defaults.project === null || catalog?.defaults.project === undefined
       ? "inherit"
-      : catalog.defaults.project.kind === "assistant" ? "assistant" : "project:" + catalog.defaults.project.member_id;
+      : catalog.defaults.project.kind === "assistant" ? "assistant" : characterRefKey(catalog.defaults.project);
   const selection = layer === "personal"
     ? (value ? { kind: "personal", character_id: value } : null)
-    : value === "inherit" ? null : value === "assistant" ? { kind: "assistant" } : { kind: "project", member_id: value.slice("project:".length) };
+    : value === "inherit" ? null : value === "assistant" ? { kind: "assistant" }
+      : value.startsWith("project:") ? { kind: "project", member_id: value.slice("project:".length) } : catalog?.plugin_roles.find(entry => characterRefKey(entry.ref) === value)?.ref ?? catalog?.defaults.project ?? null;
   return { prevValue, selection };
 }
 
@@ -401,7 +437,7 @@ class RolesPage {
     this.body.removeAttribute("aria-busy");
     const target = focus ?? key;
     if (target) this.body.querySelector<HTMLElement>(target)?.focus({ preventScroll: true });
-    this.body.querySelectorAll<HTMLButtonElement | HTMLSelectElement>("button, select").forEach(control => { control.disabled = this.busy; });
+    this.body.querySelectorAll<HTMLButtonElement | HTMLSelectElement | HTMLInputElement>("button, select, input").forEach(control => { control.disabled = this.busy; });
   }
 
   private flash(key: string): void {
@@ -425,6 +461,8 @@ class RolesPage {
 
   private bind(): void {
     this.body.addEventListener("change", event => {
+      const toggle = event.target instanceof HTMLInputElement ? event.target : null, plugin = toggle?.dataset.rolesPlugin;
+      if (toggle && plugin) { void this.act(() => this.pluginState(plugin, toggle.checked ? "active" : "disabled"), `[data-roles-plugin="${CSS.escape(plugin)}"]`); return; }
       const select = event.target instanceof HTMLSelectElement ? event.target : null;
       if (!select?.dataset.rolesDefault) return;
       void this.act(() => this.setDefault(select.dataset.rolesDefault === "personal" ? "personal" : "project", select.value), `[data-roles-default="${select.dataset.rolesDefault}"]`);
@@ -459,19 +497,9 @@ class RolesPage {
     switch (name) {
       case "open": void this.drawer.open(arg === "new" ? { kind: "new" } : { kind: kind === "member" ? "member" : "original", id }, control); return;
       case "import": this.imports.open(false); return;
-      case "add": void this.act(async () => {
-        ui.add = !ui.add;
-        if (ui.add) { ui.templates = []; ui.templates = (await this.request<{ templates: PluginRoleTemplate[] }>("GET", "/roles/templates")).templates; }
-      }, '[data-roles-act="add"]'); return;
-      case "adopt-template": void this.act(async () => {
-        const selected = ui.templates?.[Number(arg)];
-        if (!selected) return;
-        const { plugin_id, role_id } = selected, key = JSON.stringify([plugin_id, role_id]);
-        const request_id = this.adoptionRequests.get(key) ?? crypto.randomUUID();
-        this.adoptionRequests.set(key, request_id);
-        await this.request("POST", "/roles/templates/adopt", { plugin_id, role_id, request_id });
-        await this.load(); this.adoptionRequests.delete(key); ui.add = false;
-      }, '[data-roles-act="add"]'); return;
+      case "add": void this.act(async () => { ui.add = !ui.add; }, '[data-roles-act="add"]'); return;
+      case "copy-plugin": void this.act(() => this.copyPluginRole(arg)); return;
+      case "plugin-on": void this.act(() => this.pluginState(arg, "active"), '[data-roles-default="project"]'); return;
       case "more": ui.menu = ui.menu === arg ? null : arg; this.render(ui.menu ? `#roles-menu-${CSS.escape(arg)} [role=menuitem]` : undefined); return;
       case "stop-do": ui.menu = null; void this.act(() => kind === "member" ? this.memberState(id, "disabled") : this.originalState(id, "disabled"), `#roles-row-${kind}-${CSS.escape(id)}`); return;
       case "member-on": void this.act(() => this.memberState(arg, "active"), `[data-roles-act="more"][data-roles-arg="member:${CSS.escape(arg)}"]`); return;
@@ -505,6 +533,29 @@ class RolesPage {
       : state === "removed" ? async () => { await this.request("POST", "/members/" + encodeURIComponent(id) + "/state", { state: prevState, restore: true }); await this.load(); }
       : prevState === "active" || prevState === "disabled" ? () => this.memberState(id, prevState, false) : undefined;
     this.note(say(state === "active" ? "workbench.roles.turned-on" : state === "removed" ? "workbench.roles.removed" : "workbench.roles.turned-off-done", { name: member.title }), undo);
+  }
+
+  private async pluginState(key: string, state: "active" | "disabled", allowUndo = true): Promise<void> {
+    const entry = this.catalog && pluginRoleOf(this.catalog, key);
+    if (!entry) return;
+    const { plugin_id, role_id } = entry.ref, previous = entry.state;
+    await this.request("POST", "/roles/plugins/state", { plugin_id, role_id, state });
+    await this.load();
+    this.note(say(state === "active" ? "workbench.roles.turned-on" : "workbench.roles.turned-off-done", { name: entry.title }),
+      allowUndo && previous !== state ? () => this.pluginState(key, previous, false) : undefined);
+  }
+
+  /** Copies a plugin's role into one of the person's own; asking again after a lost reply makes no second copy. */
+  private async copyPluginRole(key: string): Promise<void> {
+    const entry = this.catalog && pluginRoleOf(this.catalog, key);
+    if (!entry) return;
+    const { plugin_id, role_id } = entry.ref, request_id = this.adoptionRequests.get(key) ?? crypto.randomUUID();
+    this.adoptionRequests.set(key, request_id);
+    const { role: { current } } = await this.request<CharacterTemplateAdoptionResult>("POST", "/roles/templates/adopt", { plugin_id, role_id, request_id });
+    this.adoptionRequests.delete(key);
+    this.flash(current.kind === "project" ? "member:" + current.member_id : "original:" + current.character_id);
+    await this.load();
+    this.note(say("workbench.roles.plugin-copied", { name: entry.title }));
   }
 
   private async originalState(id: string, state: "active" | "disabled", allowUndo = true): Promise<void> {

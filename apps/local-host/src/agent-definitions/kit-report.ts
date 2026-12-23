@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { ActionError, bindActionHandler, type ActionCallContext, type ActionDefinition, type ActionHandlerBinding, type ActionProviderRegistration, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionHandler, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition, type ActionHandlerBinding, type ActionProviderRegistration, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { defineKitReportAction, type KitManageLink, type KitReport, type KitReportedEntry, type KitRoleRef, type KitSource, type KitUsage } from "@molis-ai/molis-work-contracts/platform/kit-report";
+import { characterRefKey } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { PromptDefinition } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
@@ -18,6 +19,7 @@ import { workbenchDisplayReader, workbenchPlatformText } from "../ui-text-provid
 import type { AgentDefinitions } from "./agent-definitions.js";
 import { builtinRegistrations } from "./builtin-agents.js";
 import { agentDisplayModel, agentSourceTitle } from "./display-words.js";
+import { pluginRolesOff } from "../character-native-execution.js";
 import { homeAgentDefinitions, promptEditor } from "./instructions.js";
 
 // ── Prompt overrides export / preview / confirm (specs/capability-pack §4.9) ─
@@ -148,7 +150,9 @@ export const agentDefinitionsKitReport = defineKitReportAction("agent-definition
   "提示词与角色的能力包条目", [KIT_READ_PERMISSION], { title_text: { key: "workbench.kit-report.agent-definitions.title" } });
 
 type Common = Pick<KitReportedEntry, "declares" | "scope" | "availability" | "source" | "pack">;
-type Placed = { pack: string; source: KitSource; scope: "home" | "project"; available: boolean; tools: (role: AgentRoleRegistration) => string[] };
+type Placed = { pack: string; source: KitSource; scope: "home" | "project"; available: boolean; tools: (role: AgentRoleRegistration) => string[];
+  /** The person turned this role off in the project the report is for. */
+  off?: (role: AgentRoleRegistration) => boolean };
 const ASSISTANT: KitRoleRef = { kind: "assistant" };
 
 function words(locale = workbenchPlatformText.default) {
@@ -191,7 +195,7 @@ function ownerEntries(definitions: AgentDefinitions, owner: AgentDefinitionRegis
   const roles = owner.owner_id === ASSISTANT_PLUGIN_ID ? [assistantEntry(owner, common, usage, say)] : owner.roles.map((role): KitReportedEntry => {
     const tools = [...placed.tools(role)];
     const copy = display?.roles[role.role_id];
-    return { ...common, kind: "role", entry_id: `${placed.pack}/${owner.owner_id}/role:${role.role_id}`, name: (copy?.name ?? role.name), description: (copy?.purpose ?? role.purpose),
+    return { ...common, ...(placed.available && placed.off?.(role) ? { availability: { available: false as const, reason: "disabled" } } : {}), kind: "role", entry_id: `${placed.pack}/${owner.owner_id}/role:${role.role_id}`, name: (copy?.name ?? role.name), description: (copy?.purpose ?? role.purpose),
       declares: { ...common.declares, tools }, where: [], usage: usage(role.prompt_ids.map(id => `${owner.owner_id}/${id}`)),
       manage: charactersManageLink(locale), export: "reference", ref: roleRef(role),
       role: { subagent: Boolean(role.subagent), execution: role.execution, host_tools: tools } };
@@ -210,11 +214,12 @@ function assistantEntry(owner: AgentDefinitionRegistration, common: Common, usag
 /** The register's prompts and roles in the call's scope: each installation's in its pack, the Host's own in Molis Work's. */
 export async function agentDefinitionsKitEntries(home: string, source: ProjectPluginHost, caller: ActionCallContext): Promise<KitReport> {
   const definitions = homeAgentDefinitions(home);
-  return projectAgentDefinitionEntries(home, definitions, (await scopeInstallations(source, caller)).installations, caller.locale);
+  return projectAgentDefinitionEntries(home, definitions, (await scopeInstallations(source, caller)).installations, caller.locale, caller.project_id);
 }
 
-export function projectAgentDefinitionEntries(_home: string, definitions: AgentDefinitions,
-  installations: Awaited<ReturnType<typeof scopeInstallations>>["installations"], locale?: string): KitReport {
+export function projectAgentDefinitionEntries(home: string, definitions: AgentDefinitions,
+  installations: Awaited<ReturnType<typeof scopeInstallations>>["installations"], locale?: string, projectId?: string): KitReport {
+  const off = projectId ? pluginRolesOff(home, LOCAL_PERSON_ACTOR_ID, projectId) : new Set<string>();
   const say = words(locale), counts = definitions.prompts.useCounts();
   const entries: KitReportedEntry[] = [];
   for (const row of installations) {
@@ -222,7 +227,8 @@ export function projectAgentDefinitionEntries(_home: string, definitions: AgentD
     const owner = definitions.installation(record.plugin_id, record.install_id);
     if (!owner) continue;
     entries.push(...ownerEntries(definitions, owner, { pack: `plugin:${record.install_id}`, source: kitPluginSource(record, manifest, kitPluginWords(row, locale).name), scope,
-      available: row.kitEnabled, tools: manifestTools(manifest?.agent) }, counts, say, locale));
+      available: row.kitEnabled, tools: manifestTools(manifest?.agent),
+      off: role => off.has(characterRefKey({ kind: "plugin", plugin_id: owner.owner_id, role_id: role.role_id })) }, counts, say, locale));
   }
   const registered = new Map(definitions.registrations().map(owner => [owner.owner_id, owner]));
   for (const { owner_id } of builtinRegistrations()) {

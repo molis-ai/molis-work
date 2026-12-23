@@ -325,7 +325,7 @@ test("P1-37 characters drawer embeds [data-character-drawer-notice] and routes o
     },
     actions: { value: () => null, render() {}, controls() {} },
     skills: { value: () => [], render() {}, controls() {} },
-    catalog: () => ({ defaults: { personal: null, project: null }, effective: { kind: "assistant", source: "assistant" }, originals: [], members: [] }),
+    catalog: () => ({ defaults: { personal: null, project: null }, effective: { kind: "assistant", source: "assistant" }, originals: [], members: [], plugin_roles: [] }),
     reload: async () => undefined,
     note: (text: string) => pageNotes.push(text),
     failure: (error: unknown) => pageFailures.push(error),
@@ -367,7 +367,7 @@ test("P2-24 disabled character rows keep their remaining menu actions (remove fo
   const catalog: CharacterRoleCatalog = {
     defaults: { personal: null, project: null },
     effective: { kind: "assistant", source: "assistant" },
-    in_project: false,
+    in_project: false, plugin_roles: [],
     originals: [{
       ref: { kind: "personal", character_id: "orig-1" },
       title: "Orig Role",

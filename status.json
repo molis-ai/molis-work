@@ -1,11 +1,11 @@
 {
-  "revision": "8f88406996a6e53c8a7dcd675feda4be819ffcce",
-  "generatedAt": "2026-12-23T08:55:01Z",
+  "revision": "60396b29992f23fc228b4b4829beb89b38eae61d",
+  "generatedAt": "2026-12-23T09:04:20Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 5,
-    "next": 3,
-    "ready": 9,
+    "active": 4,
+    "next": 2,
+    "ready": 10,
     "design": 1,
     "check": 0,
     "paused": 1
@@ -15,13 +15,11 @@
       "118-3",
       "119-4",
       "119-5",
-      "124-3",
-      "132-4"
+      "124-3"
     ],
     "next": [
       "124-5",
-      "124-8",
-      "132-5"
+      "124-8"
     ],
     "ready": [
       "114-1",
@@ -32,7 +30,8 @@
       "120-3",
       "123-5",
       "125-3",
-      "126-2"
+      "126-2",
+      "132-5"
     ],
     "design": [
       "134-1"
@@ -6750,12 +6749,11 @@
         "3777"
       ],
       "openPrs": [
-        "3768",
         "3777"
       ],
       "parts": [],
       "who": "yijunw0212",
-      "note": "开放 PR：#3768 lane/118-3-industry-watch、#3777 lane/118-3-coding-project。此前② Pages 上首页。剩：① 补问与推荐（#3763）、③ 待办上首页、④ 行业观察与写作、⑤ 写代码、真实模型和界面走查。；① 场景包补问、默认放哪与助理推荐。剩：② Pages 上首页、③ 待办上首页、④ 行业观察与写作、⑤ 写代码。；③ 待办上首页。剩：①②④⑤⑥ 合入、真实模型和界面走查。；⑥ Feed 按地址加来源（做 ④ 时发现的缺口）。剩：①～⑤ 合入、真实模型和界面走查。",
+      "note": "开放 PR：#3777 lane/118-3-coding-project。此前② Pages 上首页。剩：① 补问与推荐（#3763）、③ 待办上首页、④ 行业观察与写作、⑤ 写代码、真实模型和界面走查。；① 场景包补问、默认放哪与助理推荐。剩：② Pages 上首页、③ 待办上首页、④ 行业观察与写作、⑤ 写代码。；③ 待办上首页。剩：①②④⑤⑥ 合入、真实模型和界面走查。；⑥ Feed 按地址加来源（做 ④ 时发现的缺口）。剩：①～⑤ 合入、真实模型和界面走查。；④ 行业观察与写作场景包。剩：⑤ 写代码。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -6874,8 +6872,8 @@
       "batch": "119",
       "title": "置物架暂存、材料提取和输入框接入",
       "kind": "实现",
-      "status": "待评审",
-      "progressText": "部分合入 · 待评审",
+      "status": "实施中",
+      "progressText": "部分合入 · 实施中",
       "condition": "",
       "group": "active",
       "prs": [
@@ -6884,12 +6882,11 @@
         "3791"
       ],
       "openPrs": [
-        "3786",
         "3791"
       ],
       "parts": [],
       "who": "yijunw0212",
-      "note": "开放 PR：#3786 lane/119-5-recipes、#3791 lane/119-5-formats。此前已做 ① 用上哪几份（逐份记录、进度、空架子／没做成／没模型）；剩余 ②～⑧",
+      "note": "开放 PR：#3791 lane/119-5-formats。此前已做 ① 用上哪几份（逐份记录、进度、空架子／没做成／没模型）；剩余 ②～⑧；已做 ① 用上哪几份、② 做法能改能加能试；剩余 ③～⑧",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -7703,21 +7700,38 @@
       "batch": "132",
       "title": "IM · 话题、查找与来源定位",
       "kind": "实现",
-      "status": "待评审",
-      "progressText": "部分合入 · 待评审",
+      "status": "已合入",
+      "progressText": "已合入",
       "condition": "",
-      "group": "active",
+      "group": "merged",
       "prs": [
         "3758",
         "3764",
         "3771"
       ],
-      "openPrs": [
-        "3771"
-      ],
+      "openPrs": [],
       "parts": [],
-      "who": "yijunw0212",
-      "note": "开放 PR：#3771 lane/132-4-objects。此前开题与分享的可靠提交、右栏独立开题、分享前预览。剩余：查找续读与返回、原话往返定位、引用与对象；查找续读与逐步返回、引用／分享／出处的往返定位。剩余：引用与对象（底部只发对象、失权不泄露）",
+      "who": "",
+      "note": "开题与分享的可靠提交、查找续读与逐步返回、引用／分享／出处往返定位、底部插入并只发对象。选区送入讨论归 119-5，联验归 132-6",
+      "waiting": [],
+      "partial": [],
+      "externalPrereqs": []
+    },
+    "132-5": {
+      "code": "132-5",
+      "anchor": "batch-132-item-5",
+      "batch": "132",
+      "title": "IM · 可追溯的结论与按需整理",
+      "kind": "实现",
+      "status": "待认领",
+      "progressText": "待认领",
+      "condition": "可开始",
+      "group": "ready",
+      "prs": [],
+      "openPrs": [],
+      "parts": [],
+      "who": "",
+      "note": "",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8129,27 +8143,6 @@
       "note": "",
       "waiting": [
         "125-3"
-      ],
-      "partial": [],
-      "externalPrereqs": []
-    },
-    "132-5": {
-      "code": "132-5",
-      "anchor": "batch-132-item-5",
-      "batch": "132",
-      "title": "IM · 可追溯的结论与按需整理",
-      "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "等 132-4",
-      "group": "next",
-      "prs": [],
-      "openPrs": [],
-      "parts": [],
-      "who": "",
-      "note": "",
-      "waiting": [
-        "132-4"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -8948,7 +8941,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/8f88406996a6e53c8a7dcd675feda4be819ffcce/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/60396b29992f23fc228b4b4829beb89b38eae61d/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -9407,7 +9400,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 57、73-B 等 72 项",
+      "condition": "等 57、73-B 等 71 项",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -9484,7 +9477,6 @@
         "125-5",
         "126-2",
         "126-3",
-        "132-4",
         "132-5",
         "132-6"
       ],
@@ -10083,6 +10075,10 @@
     {
       "number": 3793,
       "title": "test(work-brief): 修复逐节点刷新后失败恢复用例的假 DOM"
+    },
+    {
+      "number": 3794,
+      "title": "docs(roadmap): 115-2A 实施方案，分八个 PR，待本人定一项"
     }
   ]
 }

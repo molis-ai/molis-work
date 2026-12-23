@@ -20,8 +20,8 @@ export interface MwProcessStep {
 }
 
 export interface MwProcessLineOptions {
-  /** `live`: going on, the words change in place. `waiting`: held for the person. `ended`: over, whatever it came to. */
-  readonly state: "live" | "waiting" | "ended";
+  /** `live`: going on, the words change in place. `waiting`: held for the person. `paused`: the person paused it. `ended`: over, whatever it came to. */
+  readonly state: "live" | "waiting" | "paused" | "ended";
   readonly text: string;
   /** What the person refused, said beside the line so it is read without opening it. */
   readonly declined?: string;
@@ -34,7 +34,7 @@ export interface MwProcessLineOptions {
   readonly attrs?: Attrs;
 }
 
-const PROCESS_MARK = { live: "running", waiting: "approval" } as const;
+const PROCESS_MARK = { live: "running", waiting: "approval", paused: "paused" } as const;
 
 /** One step of the turn, inside its line. */
 export function renderProcessStep(step: MwProcessStep): string {

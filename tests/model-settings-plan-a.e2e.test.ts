@@ -217,7 +217,7 @@ test("备用模型只在确认后保存接收地址，设置重读后能看到�
     models: [{ model_id: "primary", enabled: true }, { model_id: "backup", enabled: true }], api_key: good, check_connection: true,
   });
   const saved = async () => {
-    const reply = await web.get<{ values: { key: string; value: unknown }[] }>("/api/assistant/preferences");
+    const reply = await web.get<{ values: { key: string; value: unknown }[] }>("/api/settings/model-preferences");
     return reply.values.find(item => item.key === "model.fallback_selection")?.value;
   };
   await navigate(() => command("Page.navigate", { url: origin + "/settings/models" }, sessionId));
@@ -233,7 +233,7 @@ test("备用模型只在确认后保存接收地址，设置重读后能看到�
     const request = window.fetch;
     window.fallbackWrites = 0;
     window.fetch = (url, init) => {
-      if (init?.method === 'POST' && new URL(url, location.href).pathname === '/api/assistant/preferences'
+      if (init?.method === 'POST' && new URL(url, location.href).pathname === '/api/settings/model-preferences'
         && JSON.parse(init.body).key === 'model.fallback_selection') fallbackWrites++;
       return request(url, init);
     };
@@ -257,7 +257,7 @@ test("备用模型只在确认后保存接收地址，设置重读后能看到�
   await choose(1);
   await click('[data-model-fallback-confirm] [value="confirm"]');
   await waitFor("!document.querySelector('[data-model-fallback-confirm]').open && " + enabled);
-  await waitFor(`(async () => (await (await fetch('/api/assistant/preferences')).json()).values
+  await waitFor(`(async () => (await (await fetch('/api/settings/model-preferences')).json()).values
     .some(item => item.key === 'model.fallback_selection' && item.value.model_id === 'backup'))()`);
   assert.deepEqual(await saved(), { provider_id: "stand-in", model_id: "backup", confirmed_origin: receiver });
   assert.equal(await evaluate("fallbackWrites"), 1, "one confirmation issues one write after repeated partial refreshes");

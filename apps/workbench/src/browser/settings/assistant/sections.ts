@@ -438,7 +438,10 @@ export async function refreshUsage(root: HTMLElement) {
   }
 }
 
-const fetchPreferences = (body?: object) => molisWorkRequest<{ values: Preference[] }>("/api/assistant/preferences", { body });
+const ASSISTANT_PREFERENCES = "/api/assistant/preferences";
+/** How long a silent model is waited for is shown here and holds for every AI, so it is saved with the models. */
+const MODEL_PREFERENCES = "/api/settings/model-preferences";
+const fetchPreferences = (path: string, body?: object) => molisWorkRequest<{ values: Preference[] }>(path, { body });
 
 function bindPreferenceForm<T>(
   fields: Map<string, (item: Preference, options?: { preserveDraft?: boolean }) => void>,
@@ -507,14 +510,14 @@ function bindPreferenceForm<T>(
     reset.disabled = true;
     error.hidden = true;
     try {
-      const result = await fetchPreferences(pending);
+      const result = await fetchPreferences(key === MODEL_IDLE_SETTING ? MODEL_PREFERENCES : ASSISTANT_PREFERENCES, pending);
       pending = undefined;
       render(result.values[0]);
     } catch (failure) {
       error.setAttribute("role", "alert");
       molisWorkRequest.show(error, failure, undefined, { retry_save: () => void write(change), retry: () => void write(change) });
       error.hidden = false;
-      if ((failure as UiRequestFailure).code === "assistant.setting_conflict") {
+      if (["assistant.setting_conflict", "model_settings.setting_conflict"].includes((failure as UiRequestFailure).code ?? "")) {
         pending = undefined;
         await reload({ preserveDraft: true });
       }
@@ -542,16 +545,22 @@ export function bindPreferences(root: HTMLElement) {
   const budgetError = budgetForm.querySelector<HTMLElement>("[data-budgets-error]")!;
   const report = root.querySelector<HTMLFormElement>("[data-assistant-report]")!;
   const reportError = root.querySelector<HTMLElement>("[data-report-error]")!;
-  const loadPreferences = async (options?: { preserveDraft?: boolean }) => {
+  const load = async (path: string, errors: HTMLElement[], options?: { preserveDraft?: boolean }) => {
     try {
-      for (const item of (await fetchPreferences()).values) fields.get(item.key)?.(item, options);
+      for (const item of (await fetchPreferences(path)).values) fields.get(item.key)?.(item, options);
     } catch (failure) {
-      for (const error of [rangeError, reportError, idleError, budgetError]) {
+      for (const error of errors) {
         error.setAttribute("role", "alert");
         molisWorkRequest.show(error, failure);
         error.hidden = false;
       }
     }
+  };
+  const loadPreferences = async (options?: { preserveDraft?: boolean }) => {
+    await Promise.all([
+      load(ASSISTANT_PREFERENCES, [rangeError, reportError, budgetError], options),
+      load(MODEL_PREFERENCES, [idleError], options),
+    ]);
   };
   bindPreferenceForm(
     fields, loadPreferences, "assistant.lookback", rangeForm,

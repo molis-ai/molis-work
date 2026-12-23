@@ -6,7 +6,7 @@
 
 **Provides:** the system actions below. The provider is `system.knowledge` and the permission is `knowledge:read`. The audiences are `user`, `agent`, `workflow`, `mcp` and `plugin`.
 
-- `knowledge.list`: lists cards by source; may carry `related_to` to rank by relevance.
+- `knowledge.list`: lists cards by source; may carry `related_to` to rank by relevance. The next page starts at `next_cursor`, until it is null. A page can be short or empty before that, because pieces their owner no longer has active are left out of it.
 - `knowledge.search`: searches cards. When results that contain every word are not enough, it adds those that contain only some of the words and marks them `related`.
 - `knowledge.outline`: the section tree with a one-sentence summary for each section.
 - `knowledge.read`: one stretch of the original, by section together with its subsections, by line or by position.

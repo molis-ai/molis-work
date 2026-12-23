@@ -1,3 +1,17 @@
+/** A made row without room for one line: the name and its menu keep the first line at any width, what it came to and the buttons take the next. */
+const STACKED = (row: string): string => `
+    .mw-made__row${row} { flex-wrap: wrap; padding-block: 4px; reading-flow: flex-visual; }
+    .mw-made__row${row}::after { content: ""; order: 3; flex: 0 0 100%; height: 0; margin-top: -4px; }
+    :where(.mw-made__row${row}) > .mw-made__name { flex: 1 1 0; min-height: 32px; }
+    .mw-made__row${row} > .mw-made__name > span { white-space: normal; overflow-wrap: anywhere; }
+    .mw-made__row${row} > .mw-made__acts { display: contents; }
+    .mw-made__row${row} .mw-btn--icon-only { order: 2; }
+    .mw-made__row${row} > small, .mw-made__item[data-attention] .mw-made__row${row} > small { order: 4; flex: 1 1 40%; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+    .mw-made__row${row} > .mw-made__count { order: 4; }
+    .mw-made__row${row} > small:empty { display: none; }
+    .mw-made__row${row} .mw-btn:not(.mw-btn--icon-only) { order: 5; margin-left: auto; }
+    .mw-made__row${row} > .mw-state-ring ~ small { padding-left: 26px; }`;
+
 /**
  * How one turn of a conversation reads (docs/design/conversation-reading/README.md, decision 120). The markup is `ui/reading.ts` in the
  * plugin SDK. The Assistant, Coding and the component board share both. Each part answers to its own width, not the window's: the same
@@ -15,13 +29,17 @@ export const CONVERSATION_READING_STYLES = `
   .mw-process__line > i > svg:not(.mw-state-ring) { width: 13px; height: 13px; }
   .mw-process details[open] > .mw-process__line > i > svg:not(.mw-state-ring) { transform: rotate(90deg); }
   /* What was refused is always read whole: it takes a line of its own as soon as the two do not fit beside each other. */
-  .mw-process__words { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; min-width: 0; }
+  .mw-process__words { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; min-width: 0; overflow-x: clip; }
+  .mw-process__words:has(> .mw-process__declined) { column-gap: 11px; }
   .mw-process__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .mw-process__declined { min-width: 0; color: var(--ink-soft); overflow-wrap: anywhere; }
-  .mw-process__text:has(+ .mw-process__declined)::after { content: "·"; margin-left: 6px; color: var(--faint); }
-  .mw-process__words > time { flex: none; margin-left: 2px; color: var(--faint); font-size: 12px; font-variant-numeric: tabular-nums; }
+  /* Words that change in place keep to one line; what a turn came to is read whole. */
+  .mw-process[data-state="ended"] .mw-process__text { white-space: normal; overflow-wrap: anywhere; }
+  .mw-process__declined { position: relative; min-width: 0; color: var(--ink-soft); overflow-wrap: anywhere; }
+  /* The dot between the two hangs in the gap: on a line of its own the refusal has no gap before it, and the dot is clipped. */
+  .mw-process__declined::before { content: "·"; position: absolute; left: -8px; color: var(--faint); }
+  .mw-process__words > time { flex: none; color: var(--faint); font-size: 12px; font-variant-numeric: tabular-nums; }
   .mw-process[data-state="live"] .mw-process__text { color: var(--ink-soft); }
-  .mw-process[data-state="waiting"] .mw-process__text { color: var(--ink); }
+  .mw-process:is([data-state="waiting"], [data-state="paused"]) .mw-process__text { color: var(--ink); }
   .mw-process__steps { display: grid; gap: 2px; margin: 4px 0 4px 2px; padding: 0 0 0 16px; border-left: 1px solid var(--line); list-style: none; color: var(--ink-soft); font-size: 13px; line-height: 20px; }
   .mw-process__step { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 0 8px; padding: 3px 0; }
   .mw-process__step > i { display: grid; place-items: center; height: 20px; color: var(--muted); }
@@ -36,8 +54,6 @@ export const CONVERSATION_READING_STYLES = `
   .mw-process:has(> details[open]) > .mw-process__tail { display: none; }
   @container (max-width: 520px) {
     .mw-process__text { white-space: normal; overflow-wrap: anywhere; }
-    .mw-process__text:has(+ .mw-process__declined) { flex-basis: 100%; }
-    .mw-process__text:has(+ .mw-process__declined)::after { content: none; }
   }
 
   /* What it made or checked: one thing a row, under the answer. */
@@ -64,19 +80,10 @@ export const CONVERSATION_READING_STYLES = `
   .mw-made__acts > .mw-btn--ghost:is(:hover, [aria-expanded="true"]) { background: var(--nav-hover); color: var(--ink); }
   .mw-made__changes { min-width: 0; margin: 2px 4px 6px; padding: 8px; border-radius: 8px; background: var(--paper); overflow: hidden; }
   .mw-made__changes[hidden] { display: none; }
-  @container (max-width: 480px) {
-    .mw-made__row { flex-wrap: wrap; padding-block: 4px; reading-flow: flex-visual; }
-    /* The name and its menu keep the first line at any width; what it came to and the buttons take the next. */
-    .mw-made__row::after { content: ""; order: 3; flex: 0 0 100%; height: 0; margin-top: -4px; }
-    .mw-made__name { flex: 1 1 0; min-height: 32px; }
-    .mw-made__name > span { white-space: normal; overflow-wrap: anywhere; }
-    .mw-made__acts { display: contents; }
-    .mw-made__acts > .mw-btn--icon-only { order: 2; }
-    .mw-made__row > small, .mw-made__item[data-attention] .mw-made__row > small { order: 4; flex: 1 1 40%; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
-    .mw-made__count { order: 4; }
-    .mw-made__row > small:empty { display: none; }
-    .mw-made__acts > .mw-btn:not(.mw-btn--icon-only) { order: 5; margin-left: auto; }
-    .mw-made__row > .mw-state-ring ~ small { padding-left: 26px; }
+  @container (max-width: 480px) {${STACKED("")}
+  }
+  /* A row with numbers of lines, which are never cut, runs out of room for its name sooner. */
+  @container (max-width: 560px) {${STACKED(":has(> .mw-made__count)")}
   }
 
   /* Not known yet: it stays in the open until it is. */

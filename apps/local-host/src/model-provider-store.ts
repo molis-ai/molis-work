@@ -18,7 +18,6 @@ import {
   ALL_MODEL_API_FORMATS,
   COMPACT_AT_PERCENT,
   DEFAULT_PROMPT_CACHE_MODE,
-  TEXT_MODEL_API_FORMATS,
   inspectPromptCacheChoice,
   inspectThinkingChoice,
   isCompactAtPercent,
@@ -54,6 +53,11 @@ export type ModelSecretTarget = Pick<ModelProviderRecord, "credential_ref" | "ba
 export interface ModelSecretPort {
   get(authRef: string, provider?: ModelSecretTarget): string | null;
 }
+
+const providersChanged = new Set<(home: string) => void>();
+/** Hears every change of a Home's model providers, for as long as the process runs. */
+export function onModelProvidersChanged(listener: (home: string) => void): void { providersChanged.add(listener); }
+export function modelProvidersChanged(home: string): void { for (const listener of providersChanged) listener(home); }
 
 const modelProviderErrors = defineErrorCodes("model_provider", {
   invalid: "invalid",
@@ -320,39 +324,28 @@ export class ModelProviderStore {
   }
 
   /**
-   * The configuration one Run needs, or null when nothing usable is configured.
+   * One saved provider with its key, or null when it cannot be used as it is saved. Which model a call uses when none is named is
+   * `selectConfiguredTextModel`'s to say (`configured-models.ts`).
    *
    * Returns null rather than a half-filled object: a caller that got a record
    * with an empty key would fail at the provider instead of at setup, where the
    * user can actually fix it.
    */
-  resolveConfiguration(input?: { provider_id?: string; model_id?: string; api_formats?: readonly ModelApiFormat[] }): {
+  resolveConfiguration({ provider_id, model_id }: { provider_id: string; model_id?: string }): {
     provider: ModelProviderRecord;
     model: ModelRecord;
     api_key: string;
     wire?: ModelWireTraits;
   } | null {
-    const candidates = input?.provider_id === undefined
-      ? this.list()
-      : [this.get(input.provider_id)].filter((entry): entry is ModelProviderRecord => entry !== null);
-    const allowedFormats = input?.api_formats ?? (input?.provider_id === undefined ? TEXT_MODEL_API_FORMATS : ALL_MODEL_API_FORMATS);
-    for (const provider of candidates) {
-      if (!provider.enabled || !allowedFormats.includes(provider.api_format)) continue;
-      let model = provider.models.find((entry) =>
-        entry.enabled && (input?.model_id === undefined || entry.model_id === input.model_id));
-      if (model === undefined && provider.api_format === "typesafe" && provider.models.length === 0) {
-        model = { model_id: input?.model_id?.trim() || "systemone", enabled: true };
-      }
-      if (model === undefined) continue;
-      // Reached without a key: the Run sends none (`auth_mode: "none"`, D-30).
-      if (provider.auth_mode === "none") return { provider, model, api_key: "" };
-      if (!provider.credential_ref) continue;
-      const apiKey = this.#secrets.get(provider.credential_ref, provider);
-      if (typeof apiKey !== "string" || apiKey.trim() === "") continue;
-      const wire = knownWireTraits(provider);
-      return { provider, model, api_key: apiKey, ...(wire ? { wire } : {}) };
-    }
-    return null;
+    const provider = this.get(provider_id);
+    const model = provider?.models.find(entry => entry.enabled && (model_id === undefined || entry.model_id === model_id));
+    if (!provider?.enabled || model === undefined) return null;
+    // Reached without a key: the Run sends none (`auth_mode: "none"`, D-30).
+    if (provider.auth_mode === "none") return { provider, model, api_key: "" };
+    const apiKey = provider.credential_ref ? this.#secrets.get(provider.credential_ref, provider) : null;
+    if (typeof apiKey !== "string" || apiKey.trim() === "") return null;
+    const wire = knownWireTraits(provider);
+    return { provider, model, api_key: apiKey, ...(wire ? { wire } : {}) };
   }
 }
 

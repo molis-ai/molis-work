@@ -12,15 +12,14 @@ const search = serviceAction("box.file.search", {
   title_text: { key: "box.file.search" }, description_text: { key: "box.file.search.description" },
   account: { ...account, scopes: ["root_readonly"] }, effect: "read", finds: true, result_items: { list: "items", id: "id", title: "name" },
   input: objectSchema({ query: str, cursor }, ["query"]),
-  output: objectSchema({ items: arraySchema(file), next_cursor: cursor, total: count, incomplete: { type: "boolean" } }),
+  output: objectSchema({ items: arraySchema(file), next_cursor: cursor, more: { type: "boolean" }, total: count }),
 }, async ({ query }, { request, cursor }) => {
   const params = new URLSearchParams({ query, type: "file", fields: "id,name", offset: cursor.read() ?? "0" });
   const { data } = await request(`/2.0/search?${params}`, { response });
-  const next = data.offset + data.limit;
+  const next = data.offset + data.limit, more = next < data.total_count;
   // Box Search rejects offsets above 10,000.
-  const incomplete = next < data.total_count && next > 10_000;
-  return { items: data.entries.map(({ id, name }) => ({ id, name })), total: data.total_count, incomplete,
-    next_cursor: !incomplete && next < data.total_count ? cursor.next(String(next)) : null };
+  return { items: data.entries.map(({ id, name }) => ({ id, name })), total: data.total_count, more,
+    next_cursor: more && next <= 10_000 ? cursor.next(String(next)) : null };
 });
 
 const fileId = { ...str, pattern: "^[0-9]+$" };

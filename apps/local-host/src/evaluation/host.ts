@@ -22,6 +22,7 @@ import { hostTextForCommit, hostTextGeneration, type HostCompleteText, type Host
 import { observeHostTextUsage } from "../host-complete-text.js";
 import { LOCAL_OWNER_PERMISSIONS } from "../local-web-actions.js";
 import { bindLocalWebActions } from "../local-web-actions.js";
+import { configuredRunModel } from "../configured-models.js";
 import type { ModelProviderStore } from "../model-provider-store.js";
 import { dispatchNativePluginJsonHttp } from "../native-plugin-http.js";
 import { SYSTEM_PROXY_ENV_NAMES } from "@molis-ai/molis-work-host-base/pinned-http";
@@ -105,6 +106,17 @@ async function runBenchProcess(order: BenchOrder, signal?: AbortSignal): Promise
     room.remove();
     rmSync(own, { recursive: true, force: true });
   }
+}
+
+/**
+ * The model a question is done with: the one named, else the Assistant's own. The platform's models are paid for with the person's
+ * signed-in account, which a question's own process does not have, so while they are in use a model has to be named.
+ */
+export function benchModel(home: string, models: ModelProviderStore, choice?: EvaluationModelChoice): RoomModel | null {
+  if (choice) return models.resolveConfiguration(choice);
+  const model = configuredRunModel(home, models);
+  if (model?.managed) throw evaluationHostErrors.model_required("The platform's models cannot be evaluated", { key: "workbench.evaluation.error.name-a-model" });
+  return model;
 }
 
 /** Questions done in processes of their own, with the model `resolve` gives each time: one the person has since removed is not used again. */
@@ -230,7 +242,7 @@ export function evaluationForHome(homeDirectory: string, ports: EvaluationHostPo
   }
   let current = ports;
   let closed = false;
-  const bench = evaluationBench(async choice => await current.withModels?.(models => models?.resolveConfiguration(choice) ?? null) ?? null);
+  const bench = evaluationBench(async choice => await current.withModels?.(models => models ? benchModel(home, models, choice) : null) ?? null);
   const service = new EvaluationService({
     home,
     clientFor: (caller) => current.clientFor(caller),

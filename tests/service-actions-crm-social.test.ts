@@ -56,7 +56,7 @@ test("Salesforce uses the selected instance, searches and saves exactly the revi
   });
   const account = await authorize({ organization_id: "org", user_id: "u1", preferred_username: "ada" });
   assert.deepEqual(await call("salesforce.record.search", { object: "Account", query: row.Name, fields: ["Name"] }),
-    { items: [row], next_cursor: null, incomplete: false });
+    { items: [row], next_cursor: null, more: false });
   assert.deepEqual(await call("salesforce.record.read", { object: "Account", id: Id }), row);
   const record = { attributes: { type: "Account" }, Name: "A  B\n原文" };
   const create = { records: [record] }, change = { records: [{ ...record, Id, Name: "New" }] };
@@ -108,7 +108,7 @@ test("HubSpot keeps grants separate by object and checks the update receipt", as
   assert.equal(sent.length, 1);
   const page = await call("hubspot.contact.search", { query }) as { next_cursor: string };
   assert.deepEqual(await call("hubspot.contact.search", { query, cursor: page.next_cursor }),
-    { items: [contact], next_cursor: null, incomplete: false, total: 11 });
+    { items: [contact], next_cursor: null, more: false, total: 11 });
   assert.deepEqual(await call("hubspot.deal.create", create), { id: "19" });
   const update = { inputs: [{ id: "19", properties: { dealname: "Renewal" } }] };
   assert.deepEqual(await call("hubspot.deal.update", update), { id: "19" });

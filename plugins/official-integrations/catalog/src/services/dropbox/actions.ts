@@ -22,6 +22,7 @@ const search = serviceAction("dropbox.file.search", {
   const { data } = await request(position ? post.cursor_path : post.path, { parameters: position ? { cursor: position } : { query },
     response: objectSchema({ matches: arraySchema(match), has_more: { type: "boolean" }, cursor: str }, ["matches", "has_more"]) });
   if (data.has_more && !data.cursor) return refuse("upstream");
+  // Dropbox stops at 10,000 matches. Its answer has no total and does not say that it stopped there, so the description says it.
   const items = data.matches.map(item => item.metadata.metadata).filter(item => item[".tag"] === "file").map(({ id, name }) => ({ id, name }));
   return { items, next_cursor: data.has_more ? cursor.next(data.cursor!) : null };
 });

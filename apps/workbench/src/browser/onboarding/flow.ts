@@ -57,11 +57,13 @@ export function createFlow(host: FlowHost) {
   const personal = () => !selection.existing() && (choices.personal ?? scene()?.place === "personal");
   /** The person took this plugin out of the plan. */
   const leftOut = (plugin: string) => Boolean(preview?.parts.some(part => choices.left.has(part.part_id) && part.proposal.kind === "plugin" && part.proposal.plugin_uuid === plugin));
-  /** The scene opens a plugin that works in a code folder. A project the person has keeps the folders it has. */
-  const usesFolder = () => !selection.existing() && Boolean(scene()?.plugins.some(id => !leftOut(id) && selection.config.folder_takers?.some(taker => taker.plugin_id === id)));
+  /** What the plan opens: the plugins of the scene the person picked, or those the Assistant proposed, as a ready-made scene or of its own choice. */
+  const opens = () => (journeyOf().pick ? pack() : proposal())?.plugins ?? [];
+  /** The plan opens a plugin that works in a code folder. A project the person has keeps the folders it has. */
+  const usesFolder = () => !selection.existing() && opens().some(id => !leftOut(id) && selection.config.folder_takers?.some(taker => taker.plugin_id === id));
   /** It does, and there is none yet. */
   const noFolder = () => usesFolder() && !selection.picked().some(one => directory(one) || one.kind === "directory");
-  /** Whoever chooses a folder now does it for a scene that goes on with it: the one they picked, or the one whose plan they were looking at. */
+  /** Whoever chooses a folder now does it for a plan that goes on with it: that of the scene they picked, or the one whose plan they were looking at. */
   const planAhead = () => Boolean(journeyOf().pick) || choosing;
   /** What the picked scene asks before its plan. */
   const packAsks = (): Asking | undefined => {
@@ -431,7 +433,7 @@ export function createFlow(host: FlowHost) {
       if (asking()) { page.at = "talk"; return; }
       if (!selection.picked().length) return openPlan();
     }
-    // A proposed scene whose folder was being chosen, or was left for later: its plan is still what this is for.
+    // A proposed plan whose folder was being chosen, or was left for later: it is still what this is for.
     if (journey.phase === "selecting" && journey.previewed && !journey.pick && journey.arrangement?.work_id && usesFolder() && !page.error) {
       talk = await api<Talk>(works());
       choosing = saidWish();

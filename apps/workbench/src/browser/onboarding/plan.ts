@@ -21,7 +21,7 @@ export interface PlanHost extends AskHost {
   preview(): BlueprintAdoptionPreviewResult | null;
   adopting(): Adopting;
   firstTask(): string;
-  /** The scene starts in a code folder that is still to be chosen, so there is no first task yet. */
+  /** The plan starts in a code folder that is still to be chosen, so there is no first task yet. */
   noFolder(): boolean;
   /** A new space goes into the person's own one. */
   personal(): boolean;

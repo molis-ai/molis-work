@@ -10,7 +10,7 @@ import { Choices, createSaves, journeyRequests, Page, Progress, Selection, type 
 
 const ASKS = "11111111-1111-4111-8111-111111111111", CODE = "22222222-2222-4222-8222-222222222222", CODING = "33333333-3333-4333-8333-333333333333", BOTH = "44444444-4444-4444-8444-444444444444";
 const words = (literal: string) => ({ literal });
-const pack = (plugin_id: string, rest: object) => ({ source: { kind: "package", plugin_id, version: "1", digest: "d" }, title: words("一套"), work: words("做事"), first_task: words("先做这件"), part_ids: ["one"], plugins: [], ...rest });
+const pack = (plugin_id: string, rest: { plugins?: string[] } & Record<string, unknown>) => ({ source: { kind: "package", plugin_id, version: "1", digest: "d" }, title: words("一套"), work: words("做事"), first_task: words("先做这件"), part_ids: ["one"], plugins: [], ...rest });
 const PACKS = [
   pack(ASKS, { place: "personal", ask: { prompt: words("盯哪个？"), options: [words("甲"), words("乙")], title: words("{answer}观察"), first_task: words("跟进{answer}") } }),
   pack(CODE, { plugins: [CODING] }),
@@ -32,7 +32,7 @@ function openRound(t: test.TestContext) {
       talk = { work: { work_id: "work", state: "open" }, rounds: [...talk?.rounds ?? [], { run_id: "run-" + said.length, text: body!.text as string, phase: "completed", turns: [], awaiting_input: [] }] };
       return host = { ...rest, phase: "arranging", arrangement: { target: "new_project", proposal: null, ...host.arrangement, work_id: "work" } };
     }
-    if (path.endsWith("/preview")) { previews.push({ path, target: body!.target as { kind: string } }); return { preview_id: "p", target: body!.target, source: body!.source, parts: [] }; }
+    if (path.endsWith("/preview")) { previews.push({ path, target: body!.target as { kind: string } }); return { preview_id: "p", target: body!.target, source: body!.source, parts: (host.arrangement?.proposal?.plugins ?? []).map(id => ({ part_id: id, decision: "create", proposal: { kind: "plugin", plugin_uuid: id, name: words("插件") } })) }; }
     if (path.endsWith("/apply")) throw new Error("not now");
     if (path.includes("/draft?")) return { draft: { blueprint: { parts: [{ part_id: "one" }] } } };
     if (path.includes("/assistant/works/")) return talk;
@@ -73,8 +73,9 @@ function openRound(t: test.TestContext) {
       else { page.folder = { state: "empty", kind: "directory", name: "空的" }; page.at = "materials"; }
     },
     /** The Assistant keeps a proposal and its round is over; the page reads it the way its own watch does. */
-    async proposes(source: ArrangementProposal["source"] | { plugin_id: string }, gaps: string[] = []) {
-      const proposal = { source: "kind" in source ? source : { kind: "package", version: "1", digest: "d", ...source }, title: "它起的名字", first_task: "它说的第一件事", understanding: "", gaps, unknown_plugins: [] } as unknown as ArrangementProposal;
+    async proposes(source: ArrangementProposal["source"] | { plugin_id: string }, { gaps = [], opens = [] }: { gaps?: string[]; opens?: string[] } = {}) {
+      const plugins = PACKS.find(one => "plugin_id" in source && one.source.plugin_id === source.plugin_id)?.plugins ?? opens;
+      const proposal = { source: "kind" in source ? source : { kind: "package", version: "1", digest: "d", ...source }, title: "它起的名字", first_task: "它说的第一件事", understanding: "", plugins, gaps, put_away: [], unknown_plugins: [] } as unknown as ArrangementProposal;
       host = { ...host, arrangement: { ...host.arrangement!, proposal, replaced: { change_id: "change-" + ++change } } };
       await this.read();
     },
@@ -109,7 +110,7 @@ test("118-3 the same scene proposed again opens again, with what the person chan
   choices.title = "改过的名字";
   await flow.back(); selection.journey!.wish = "写代码，不用推送"; await flow.begin();
   assert.equal(page.at, "talk");
-  await round.proposes({ plugin_id: ASKS }, ["没有连 GitHub"]);
+  await round.proposes({ plugin_id: ASKS }, { gaps: ["没有连 GitHub"] });
   assert.deepEqual([page.at, flow.title()], ["plan", "它起的名字"]);
 });
 
@@ -171,6 +172,25 @@ test("118-3 a folder chosen from the plan of a proposed scene comes back to that
   assert.equal(page.at, "materials");
   await flow.onward();
   assert.deepEqual([page.at, flow.title(), flow.personal(), flow.firstTask(), round.said], ["plan", "我的站点", true, "它说的第一件事", ["写代码"]]);
+});
+
+test("118-3 a plan of the Assistant's own choice asks for the code folder as a ready-made one does, a reload included, and not once that plugin is left out", async t => {
+  const round = openRound(t), { flow, page, selection, choices } = round, TODO = "55555555-5555-4555-8555-555555555555";
+  await flow.load();
+  selection.journey!.wish = "写个小工具，别放 Git"; await flow.begin();
+  await round.proposes(draft("tool"), { opens: [TODO] });
+  assert.deepEqual([page.at, flow.noFolder(), flow.firstTask()], ["plan", false, "它说的第一件事"], "nothing in it works in a folder");
+  await round.proposes(draft("tool"), { opens: [CODING, TODO] }); await flow.openPlan();
+  assert.deepEqual([page.at, flow.noFolder(), flow.firstTask()], ["plan", true, ""]);
+  choices.left.add(CODING);
+  assert.deepEqual([flow.noFolder(), flow.firstTask()], [false, "它说的第一件事"]);
+  choices.left.delete(CODING);
+
+  await round.folder("小工具/index.ts");
+  const again = round.open(); await again.flow.load();
+  assert.equal(again.page.at, "materials");
+  await again.flow.onward();
+  assert.deepEqual([again.page.at, again.flow.noFolder(), again.flow.firstTask(), round.said], ["plan", false, "它说的第一件事", ["写个小工具，别放 Git"]]);
 });
 
 test("118-3 a folder with nothing to read is left behind and the scene goes on, picked or proposed, with what was answered", async t => {

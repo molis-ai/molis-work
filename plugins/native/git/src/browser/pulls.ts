@@ -179,6 +179,7 @@ export async function readPulls(page: GitPage, asked = false): Promise<void> {
     if (ticket === state.ticket) state.reading = false;
   }
   draw(page);
+  openWanted(page);
   await detail;
 }
 
@@ -292,11 +293,19 @@ export function hasPull(page: GitPage): boolean {
   const state = held.get(page), branch = page.summary?.branch;
   return state?.workspace === page.workspace && state.answer?.state === "ready" && state.answer.open.some(pull => !pull.from_fork && pull.head === branch);
 }
+/** Asked for before the list that has it was read, as when this page is opened on it: the folder is not known yet then. */
+const wanted = new WeakMap<GitPage, number>();
 /** Opens one pull request in its place in the list. The list is read anew when it is not in it, as one that was just made is not. */
 export async function showPull(page: GitPage, number: number): Promise<void> {
-  const listed = () => { const { answer } = stateOf(page); return answer?.state === "ready" && [...answer.open, ...answer.merged].some(pull => pull.number === number); };
-  if (!listed()) await readPulls(page, true);
-  if (stateOf(page).open !== number && listed()) act(page, "open", String(number), false);
+  wanted.set(page, number);
+  if (page.workspace && listed(stateOf(page), number)) openWanted(page); else await readPulls(page, true);
+}
+const listed = ({ answer }: Held, number: number) => answer?.state === "ready" && [...answer.open, ...answer.merged].some(pull => pull.number === number);
+function openWanted(page: GitPage): void {
+  const number = wanted.get(page), state = held.get(page);
+  if (number === undefined || !state?.answer) return;
+  wanted.delete(page);
+  if (state.open !== number && listed(state, number)) act(page, "open", String(number), false);
 }
 
 /** What writing needs of this page. */

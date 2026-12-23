@@ -1,6 +1,6 @@
 {
-  "revision": "3b91b1ad0922521129d7ab635cddc76856dacbdd",
-  "generatedAt": "2026-12-23T22:26:28Z",
+  "revision": "00b41574277064b09ea371f830b9d22936987fa9",
+  "generatedAt": "2026-12-23T22:30:31Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -8968,7 +8968,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/3b91b1ad0922521129d7ab635cddc76856dacbdd/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/00b41574277064b09ea371f830b9d22936987fa9/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10115,10 +10115,6 @@
     {
       "number": 3866,
       "title": "134-3 ③ · 两端共用的读法：一轮怎么说、重画时什么不动"
-    },
-    {
-      "number": 3867,
-      "title": "116-2 补修（三）：一条整理不了的记忆不再让每晚整理一直失败"
     },
     {
       "number": 3868,

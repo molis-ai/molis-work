@@ -1,6 +1,6 @@
 # Platform memory
 
-`@molis-ai/molis-work-service-memory` is Molis Work's platform memory service. Running on top of Prologue Memory, it owns the memory switch and caller policy, the deterministic write gate, recall filtering/ranking/budget, use receipts, candidate lifecycle, recent changes and undo, precise erase (`memory.erase`), and the independent forgetting barrier.
+`@molis-ai/molis-work-service-memory` is Molis Work's platform memory service. Running on top of Prologue Memory, it owns the memory switch and caller policy, the deterministic write gate, recall filtering/ranking/budget, where a memory was last used, candidate lifecycle, recent changes and undo, precise erase (`memory.erase`), and the independent forgetting barrier.
 
 ## Core semantics
 
@@ -33,7 +33,7 @@ Public entry: [src/index.ts](src/index.ts). Contract: `@molis-ai/molis-work-cont
 | [src/preferences.ts](src/preferences.ts) | `formationAllowed` global gate, presets, preference layers, settings handlers, and effective preferences |
 | [src/policy.ts](src/policy.ts) | Automatic approval/upkeep policy identifiers, class restrictions, and classification checks |
 | [src/change-content.ts](src/change-content.ts) | Reads the words of recent changes back from Prologue, at the version each one applied |
-| [src/facts.ts](src/facts.ts) | Entry metadata conversion, visibility/expiry/applicability, provenance/view formatting, usage receipts, and export package parsing |
+| [src/facts.ts](src/facts.ts) | Entry metadata conversion, visibility/expiry/applicability, provenance/view formatting, uses read from a Run's receipt, and export package parsing |
 | [src/spoken.ts](src/spoken.ts), [src/text.ts](src/text.ts) | `theirMessage` / `theirWords`, `DO_NOT_REMEMBER` veto, `looksLikeInstruction`, and `fold` comparison |
 | [src/support.ts](src/support.ts) | Error codes, locale/date formatting, backend port types, caller/scope utilities, and shared helpers |
 
@@ -45,7 +45,8 @@ Public entry: [src/index.ts](src/index.ts). Contract: `@molis-ai/molis-work-cont
 - A decision to forget is its own durable commit (never inside another transaction, only with the storage owner), checked strictly on write and on read; the owner's ledger refuses to open on one it cannot read. Decisions are decoded once and shared until any connection writes (`PRAGMA data_version`). They also keep their messages from forming the memory again.
 - Work a stop cut short goes on by itself: `resumeUnfinished` runs once the store is there and before each upkeep, and sends every accepted deletion or started batch again as its own original request. A clear nothing accepted yet stays for the person. An edit Prologue took just before its request stopped gets its line in the log then too (`recordMissed`); for a new memory only the save itself, sent again, can say who made it.
 - A request is one `operation` row, written at the latest just before Prologue is first asked to change something (`recordingBackend` sees to it), so that sending it again asks exactly the same. When it records a change its steps move into that line of the log and the row goes; a request that records no change (a duplicate, say) keeps its row for 30 days, and upkeep clears it. What a request decides is written down as it decides: an edit, a deletion, a move or an erase the version it is about, a save that it began and which duplicate it met. Sent again after that changed, it is refused; it never decides anew.
-- Synchronous read batches and `recordUses` check forgetting facts inside the SQLite `BEGIN IMMEDIATE` transaction (prefetching in input order, preserving execution/version conflicts and first-insert values), where no decision can be accepted. Any conflict or re-entry poisons and rolls back the outer transaction (`tests/memory-forgetting-facts.test.ts`, `tests/memory-ledger-transaction.test.ts`).
+- A `use` line is a memory in a piece of work, noted when a model answered a request that carried it (`noteUses`): the latest 20 pieces of work are kept, a late receipt turns no time back, and one about a forgotten memory is left out while the rest are noted (`tests/memory-use-receipts.test.ts`).
+- Forgetting facts are checked inside the SQLite `BEGIN IMMEDIATE` transaction that writes, where no decision can be accepted; a re-entry or a failed part rolls back the whole (`tests/memory-forgetting-facts.test.ts`, `tests/memory-ledger-transaction.test.ts`).
 - Selected disable/remove batches go through fixed preview/`mutateBatch`; scope clear and remove physically purge only after all fixed groups are accepted, surfacing missing requests/results as needing reconciliation.
 
 ## Local development
@@ -59,7 +60,7 @@ pnpm --filter @molis-ai/molis-work-service-memory build
 
 ## Development requirements
 
-- Owns: memory switch and caller policy, deterministic write gate, recall filtering/ranking/budget, use receipts, candidate lifecycle (same-text dedup, max 3 per work, 14-day expiry), recent changes and undo, `memory.erase`, forgetting barrier, session-link cleanup and project cleanup.
+- Owns: memory switch and caller policy, deterministic write gate, recall filtering/ranking/budget, where a memory was last used, candidate lifecycle (same-text dedup, max 3 per work, 14-day expiry), recent changes and undo, `memory.erase`, forgetting barrier, session-link cleanup and project cleanup.
 - Does not own: low-level memory body storage/isolation (Prologue Memory), extraction runs (Agent Host), assistant rules, project guidance (`modules/projects`) or settings UI (Workbench).
 - Public entry: `@molis-ai/molis-work-service-memory` (`src/index.ts`, exported through `dist`; no deep imports into `src/`); contract `@molis-ai/molis-work-contracts/services/memory`.
 - Depends on: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-plugin-sdk`, `@molis-ai/molis-work-storage`.
@@ -70,5 +71,5 @@ pnpm --filter @molis-ai/molis-work-service-memory build
   - Deterministic original-words check (`theirMessage` / `theirWords`); untrusted self-reports stay `inferred` candidates.
   - Independent forgetting barrier (`memory_tasks`), strict project/account isolation (`C-11`), global `formationAllowed` floor and `purgeProjectMemories`.
   - Refusals use `memoryErrors` (`ActionError` kinds: `forbidden`, `not_found`, `conflict`, `invalid`).
-- Run after a change: `node scripts/run-tests.mjs tests/memory-presets.test.ts tests/memory-initialization.test.ts tests/memory-runtime-policy.test.ts tests/memory-service.test.ts tests/memory-learning.test.ts tests/memory-upkeep.test.ts tests/memory-actions.test.ts tests/memory-text.test.ts tests/memory-spoken.test.ts tests/memory-scopes.test.ts tests/memory-forgetting-service.test.ts tests/memory-unfinished.test.ts tests/memory-use-receipts.test.ts tests/prologue-memory-run-context.test.ts tests/project-deletion-memory.test.ts tests/assistant-memory.test.ts tests/assistant-memory-error-model.test.ts`
+- Run after a change: `node scripts/run-tests.mjs tests/memory-presets.test.ts tests/memory-initialization.test.ts tests/memory-runtime-policy.test.ts tests/memory-service.test.ts tests/memory-learning.test.ts tests/memory-upkeep.test.ts tests/memory-actions.test.ts tests/memory-text.test.ts tests/memory-spoken.test.ts tests/memory-scopes.test.ts tests/memory-forgetting-service.test.ts tests/memory-unfinished.test.ts tests/memory-use-receipts.test.ts tests/memory-recall-breadth.test.ts tests/memory-vendor-keys.test.ts tests/prologue-memory-run-context.test.ts tests/project-deletion-memory.test.ts tests/assistant-memory.test.ts tests/assistant-memory-error-model.test.ts`
 - Related handbooks: [docs/horizontal/memory.md](../../docs/horizontal/memory.md), [specs/prologue-memory-strategy/spec.md](../../specs/prologue-memory-strategy/spec.md), [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md), [docs/system/HOME-DATA.md](../../docs/system/HOME-DATA.md).

@@ -41,7 +41,7 @@ const POLLUTED_FIELDS: ReadonlyArray<readonly [string, Partial<ActionCallContext
   ["delegated_action", { delegated_action: { capability_id: "notes.read", provider_id: "notes" } }],
   ["calling_plugin_uuid", { calling_plugin_uuid: "00000000-0000-4000-8000-000000000002" }],
   ["delegated_by", { delegated_by: "00000000-0000-4000-8000-000000000003" }],
-  ["scene_binding", { scene_binding: { scene_id: "scene-1", binding_id: "binding-1" } }],
+  ["judgment_use", { judgment_use: { use_id: "scene-1" } }],
 ];
 
 test("PR-01 isDirectLocalPerson sites reject plugin_install_id, calling_install_id, host_plugin, delegated_action, and non-local actors", async t => {
@@ -79,8 +79,8 @@ test("PR-01 isDirectLocalPerson sites reject plugin_install_id, calling_install_
   const stubLedger = {
     transaction: <T>(run: () => T) => run(),
     prefs: () => null,
-    marker: () => null,
-    setMarker: () => {},
+    prefsNote: () => null,
+    savePrefsNote: () => {},
   } as unknown as MemoryLedgerPort;
   const [readPrefs] = memorySettingHandlers(stubLedger, () => {});
   assert.equal(readPrefs!.availability!(baseCaller()).available, true);

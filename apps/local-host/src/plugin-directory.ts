@@ -1,11 +1,12 @@
 import { type PluginActiveInstance } from "@molis-ai/molis-work-plugin-runtime";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { declarationText, directoryWordResolver, platformSurfaceText } from "./ui-text-provider.js";
-import { pluginTextReader, projectDirectoryWords, type DirectoryWordSource, type PluginDirectory, type PluginDirectoryEntry, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
+import { pluginNameWords, pluginTextReader, projectDirectoryWords, type DirectoryWordSource, type PluginDirectory, type PluginDirectoryEntry, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { projectCompanions, type ProjectPluginDeclaration } from "./plugin-registry.js";
-import { effectiveManifestText, effectivePluginManifests, homeInstallationDirectory, installedPluginDeclarations, installedProjectPlugins, projectPluginCatalog, type PluginDeclaration } from "./effective-plugin-manifests.js";
+import { effectiveManifestText, effectivePluginManifests, homeInstallationDirectory, installedPluginDeclarations, installedProjectPlugins, partitionReachesPlugin, projectPluginCatalog, type PluginDeclaration } from "./effective-plugin-manifests.js";
 import { activationMatchesInstallation, installedManifestMatches } from "./installed-stage-identity.js";
-import { isPersonalScopePackage } from "./installed-release.js";
+import { isAvailableInstallState, isPersonalScopePackage } from "./installed-release.js";
+import { readPartitionReachSync } from "./partition-plugin-scope.js";
 import { HOST_SURFACE_REGISTRATIONS } from "./platform-sync-catalog.js";
 import { installedDeclaration } from "./plugin-package-store.js";
 import { preinstalledRow } from "./preinstalled-packages.js";
@@ -75,6 +76,34 @@ export function effectivePageDirectory(projectId: string | undefined, home?: str
     return { plugin_id: manifest.plugin_uuid,
       ...(isPersonalScopePackage(manifest) ? { home: true as const } : {}), ...projectDirectoryWords(manifest, directoryWordResolver(reader)) };
   });
+}
+
+/** A space's plugins for a round: the ones on here, and the others this Home has installed that the person could turn on. */
+export interface SpacePlugins {
+  readonly in_use: readonly SpacePlugin[];
+  readonly can_be_added: readonly SpacePlugin[];
+}
+export interface SpacePlugin { readonly plugin_id: string; readonly name: string; readonly summary: string }
+
+/**
+ * What a model is told about the plugins of a space: the name the person sees and the one-line summary its author wrote (no plugin is named
+ * here). Only plugins with a page of their own: a connector or a Skill package is found through what it offers. Being on is the space's
+ * own switch, not whether the plugin runs now: one that is starting, or failed to start, is still on and is never said to be addable.
+ */
+export function spacePlugins(projectId: string, home: string): SpacePlugins {
+  const listed = (manifest: PluginManifest, reader: PluginTextReader | null): readonly SpacePlugin[] => !hostedPart(manifest) && manifest.ui.views?.length && manifest.summary
+    ? [{ plugin_id: manifest.plugin_uuid, name: pluginNameWords(manifest, directoryWordResolver(reader)).name, summary: manifest.summary }] : [];
+  const reach = readPartitionReachSync(home, projectId), in_use: SpacePlugin[] = [], can_be_added: SpacePlugin[] = [], seen = new Set<string>();
+  if (!reach || reach.recycled) return { in_use, can_be_added };
+  for (const entry of installedProjectPlugins(home)) {
+    const { plugin_id, manifest, record } = entry;
+    if (!manifest || !record || !isAvailableInstallState(record)) continue;
+    seen.add(plugin_id);
+    (partitionReachesPlugin(plugin_id, manifest, reach.reachable, reach.disabled) ? in_use : can_be_added).push(...listed(manifest, declarationText(entry, home)));
+  }
+  // One registered live without an installation, as a plugin under development is, has no row in the list above.
+  for (const manifest of effectivePluginManifests(projectId, home)) if (!seen.has(manifest.plugin_uuid)) in_use.push(...listed(manifest, effectiveManifestText(manifest, home)));
+  return { in_use, can_be_added };
 }
 
 /**

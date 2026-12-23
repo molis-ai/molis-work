@@ -6,7 +6,7 @@ import test, { type TestContext } from "node:test";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { MemoryService, defaultPrefs, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, type MemoryCaller,
-  initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
+  openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
 import { prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
 import { memoryRuntimePolicy, type MemoryRuntimePolicyOwner } from "@molis-ai/molis-work-app-local-host";
@@ -22,7 +22,7 @@ async function fixture(t: TestContext) {
   const home = await mkdtemp(join(tmpdir(), "molis-memory-new-classification-"));
   // A current Home has its forgetting file before its ledger.
   const storageOwner = acquireStorageOwner(join(home, "agent-runtime"));
-  try { initializeMemoryForgetting({ homeDirectory: home, storageOwner, assertCurrent() {} }); } finally { storageOwner.release(); }
+  storageOwner.release();
   let ledger = openMemoryLedger({ homeDirectory: home });
   for (const key of ["personal", "project-default"]) ledger.savePrefs(LOCAL_PERSON_ACTOR_ID, key, defaultPrefs(key === "personal" ? "personal" : "project", "reviewed"));
   let service!: MemoryService, projectCheck: (() => Promise<boolean>) | undefined;

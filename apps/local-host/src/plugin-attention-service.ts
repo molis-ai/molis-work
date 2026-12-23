@@ -1,19 +1,19 @@
 import { assertAttentionTransition } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import type { ContextEdge } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import { callFieldsFor } from "@molis-ai/molis-work-contracts/platform/action-call-fields";
-import { ActionError, type ActionExecutionContext, type ActionSceneView, delegationPersonEntry, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
-import { PLUGIN_ATTENTION_READ_PERMISSION, PLUGIN_ATTENTION_WRITE_PERMISSION, PLUGIN_CONTEXT_LEDGER_READ_PERMISSION, PLUGIN_CONTEXT_LEDGER_WRITE_PERMISSION, PLUGIN_JUDGMENTS_READ_PERMISSION, PLUGIN_JUDGMENTS_WRITE_PERMISSION, PLUGIN_SCENES_PERMISSION, type PluginAttentionClient, type PluginContextLedgerClient, type PluginContextLedgerWriter, type PluginDatabase, pluginErrors, type PluginInstanceRecord, type PluginJudgmentInput, type PluginJudgmentsClient, type PluginManifest, type PluginSceneClient, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { ActionError, type ActionCallContext, delegationPersonEntry, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import { PLUGIN_ATTENTION_READ_PERMISSION, PLUGIN_ATTENTION_WRITE_PERMISSION, PLUGIN_CONTEXT_LEDGER_READ_PERMISSION, PLUGIN_CONTEXT_LEDGER_WRITE_PERMISSION, PLUGIN_JUDGMENTS_READ_PERMISSION, PLUGIN_JUDGMENTS_USE_PERMISSION, PLUGIN_JUDGMENTS_WRITE_PERMISSION, type PluginAttentionClient, type PluginContextLedgerClient, type PluginContextLedgerWriter, type PluginDatabase, pluginErrors, type PluginInstanceRecord, type PluginJudgmentInput, type PluginJudgmentsClient, type PluginManifest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PLUGIN_EVIDENCE_COLLECT_PERMISSION, type PluginEvidenceClient, type PluginEvidenceRelease } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import { attentionContentDigest, AttentionDispositions, type AttentionSqliteDatabase } from "./attention-dispositions.js";
 import { contextEdgeQueryKeys, type ContextLedgerDatabase, createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
 import { ruleFunctionKey } from "@molis-ai/molis-work-module-judgment-rules";
-import { assertCapturedPluginActionCurrent, awaitPluginEffect, currentPluginAction, currentPluginInvocation, enclosingPluginsOf, inPluginInstance, pluginInvocationReadOnly, type PluginRuntimeDatabase, pluginSceneEffectPassed } from "@molis-ai/molis-work-plugin-runtime";
+import { assertCapturedPluginActionCurrent, awaitPluginEffect, currentPluginAction, currentPluginInvocation, enclosingPluginsOf, inPluginInstance, pluginInvocationReadOnly, type PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
 import { pageCaller } from "@molis-ai/molis-work-plugin-sdk";
 import { createEvidenceContentStore, type EvidenceContentStore, type EvidenceHolder, type EvidenceLedger, openEvidenceLedger, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { attentionChanged } from "./attention-reader.js";
 import { attentionReader } from "./attention-reader.js";
 import { withFunctionsService } from "./judgment-rules-host.js";
-import type { HostSceneClient } from "./local-host-project-line.js";
+import type { ProjectJudgments } from "./judgment-uses.js";
 import { checkedReference } from "./plugin-action-query.js";
 import { joinPluginTransaction } from "./plugin-database-client.js";
 
@@ -54,7 +54,7 @@ export type Scope = ReturnType<typeof currentPluginInvocation>;
 export interface Gate {
   /** Whether the installation is still the running one and holds `permission`; the caller of an action, when there is one, is current. */
   read(permission: string): Scope;
-  /** The same, and a write: only inside this project's writable, concurrent action (or kept job) that itself declares `permission`, or a writable callback of a scene that declares it and whose `beforeEffect` returned. */
+  /** The same, and a write: only inside this project's writable, concurrent action (or kept job) that itself declares `permission`. */
   write(permission: string): NonNullable<Scope>;
 }
 
@@ -83,12 +83,7 @@ export function gateFor(context: PluginStartContext, projectId: string, assertAc
         throw new ActionError("actions.forbidden", "Attention write requires a writable plugin call in this project", { text_key: "common.error.forbidden" });
       }
       assertCapturedPluginActionCurrent(scope, context);
-      // A scene callback writes (user decision 2026-10-26, S-88) when the scene itself declares the permission and the callback's own
-      // `beforeEffect` already returned; a read-only callback was refused above, and any other scene or a scene without the permission stays refused.
-      if ("scene" in scope) {
-        if (!scope.scene.permissions.includes(permission)) throw new ActionError("actions.forbidden", "Scene did not declare the attention permission", { text_key: "common.error.forbidden" });
-        if (!pluginSceneEffectPassed(scope)) throw new ActionError("actions.forbidden", "Scene write preceded beforeEffect", { text_key: "common.error.forbidden" });
-      } else if ("definition" in scope && (scope.definition.action.scheduling !== "concurrent" || !scope.definition.action.permissions.includes(permission))
+      if ("definition" in scope && (scope.definition.action.scheduling !== "concurrent" || !scope.definition.action.permissions.includes(permission))
         || "job" in scope && !scope.caller.permissions.includes(permission)) throw new ActionError("actions.forbidden", "Attention write requires a permitted concurrent action or job", { text_key: "common.error.forbidden" });
       return scope;
     },
@@ -101,7 +96,7 @@ const actorOf = (scope: Scope, fallback: string) => scope ? scope.caller.audit_a
 /**
  * `services.attention` (batch 113 item 20). Reads need `attention:read` and go through the one merged reader (`attention-reader.ts`):
  * every owner's entries, read from where the owner keeps them, a page at a time. `setStatus` is the person's handling: it needs
- * `attention:write` in a writable concurrent call and waits for that call's `beforeEffect` (a scene callback's has already returned) before it
+ * `attention:write` in a writable concurrent call and waits for that call's `beforeEffect` before it
  * writes, checking the call again right after; it writes only the platform's `attention_dispositions` with the
  * call's actor and the platform clock, and never touches the owner's row. `join` is the shared-library owner's write into the
  * platform's `attention_entries`; it goes with that table in the Goals-move PR.
@@ -198,13 +193,13 @@ const refsOf = (value: readonly string[], what: string): string[] => {
  * partition and installation the Host started the instance for, plus the key the plugin names; the plugin never names the partition or
  * the installation, so it reaches only its own holds.
  *
- * A hold may come from an action, a scene callback, a kept job, or outside an action scope (such as `start` or a timer) while the
+ * A hold may come from an action, a kept job, or outside an action scope (such as `start` or a timer) while the
  * instance is active and holds `evidence:collect`. Giving holds back deletes bodies, so a release or a reclaim runs only inside the
  * plugin's own running action that declares `evidence:collect`, never read-only, never another instance's, and the instance must hold
  * the permission on every call. Collection itself is the ledger's decision: a body any partition or installation still holds is kept.
  *
  * Every write to the ledger waits for the calling action's `beforeEffect` right before it, so a call cancelled, revoked or stopped while it
- * worked records nothing; a scene callback writes only after its own `beforeEffect` returned, and a kept job on its captured authority.
+ * worked records nothing; a kept job writes on its captured authority.
  */
 export function pluginEvidenceFor(context: PluginStartContext, partitionId: string, home: string | undefined,
   assertActive: () => void, store?: EvidenceContentStore): PluginEvidenceClient | undefined {
@@ -237,7 +232,6 @@ export function pluginEvidenceFor(context: PluginStartContext, partitionId: stri
     if (!scope) return;
     if (pluginInvocationReadOnly(scope)) throw new ActionError("actions.forbidden", "Read-only call cannot hold or collect evidence", { text_key: "common.error.forbidden" });
     await awaitPluginEffect();
-    if ("scene" in scope && !pluginSceneEffectPassed(scope)) throw new ActionError("actions.forbidden", "Scene write preceded beforeEffect", { text_key: "common.error.forbidden" });
     assertActive();
     context.requireGrant(PLUGIN_EVIDENCE_COLLECT_PERMISSION);
     assertCapturedPluginActionCurrent(scope, context);
@@ -267,166 +261,90 @@ export function pluginEvidenceFor(context: PluginStartContext, partitionId: stri
   });
 }
 
-/** What the Host gives `services.judgments` of one installation: the Home whose Functions library holds the ledger, the project, and the questions every call asks. */
+/** What the Host gives `services.judgments` of one installation: the project's judgments, the Home whose Functions library holds the ledger, and the questions every call asks. */
 export interface PluginJudgmentsServicePorts {
+  readonly judgments: ProjectJudgments | undefined;
   readonly home_directory: string;
   readonly project_id: string;
   readonly assertActive: () => void;
   readonly record: () => PluginInstanceRecord | null;
 }
 
-const declared = (manifest: PluginManifest, permission: string) => manifest.permissions.some(entry => entry.permission === permission);
-
 /**
- * `services.judgments` (PG-032 P2, S-90): the judgment ledger of the consumption scenes this plugin's Manifest declares, for this project.
- * Reading needs `judgments:read`; recording needs `judgments:write` and a writable call (the gate `services.attention` writes through: a
- * concurrent action that declares the permission, a kept job, or a callback of the plugin's own scene that declares it once its
- * `beforeEffect` returned), and asks the original caller again right before the row is written, so a cancelled, revoked or stopped call
- * records nothing, not even a failure. The scene must be one the Manifest declares (`plugin.scene_not_declared`), the subject must be of
- * this project and of a kind the scene declares, and the function key is made from the function the plugin names, never passed.
- * The ledger is the Home's Functions library: a row commits there by itself and is not part of the plugin's project transaction.
- * The plugin UUID owns its recorded judgments. Another plugin declaring the same scene gets its own records.
- * Removing the installation data also removes its judgments (`forgetInstallationRecords`).
+ * `services.judgments` (S-89, S-90): the judgments of the uses this plugin's Manifest declares (`judgment_uses`), for this project. Every
+ * method names one of them and refuses any other (`plugin.judgment_use_not_declared`), so a plugin neither sees, nor asks for, nor reads
+ * what another plugin's use answered, though both may have given it the same id.
+ *
+ * Asking (`judgments:use`) runs inside this installation's own running action as that action's original caller, whom the plugin never
+ * names, with every check of the rule, its audience and its permissions as for any caller; the installation's grant and the caller's own
+ * last check are asked again after it, so a stopped, revoked or replaced installation, or a caller withdrawn meanwhile, gets no answer.
+ * `judge` waits for a model, so only from a concurrent action, and never from a read-only one.
+ *
+ * Reading the ledger needs `judgments:read`; recording needs `judgments:write` and a writable call (the gate `services.attention` writes
+ * through), and asks the original caller again right before the row is written. The subject must be of this project and of a kind the use
+ * declares, and the function key is made from the rule the plugin names, never passed. The ledger is the Home's Functions library: a row
+ * commits there by itself and is not part of the plugin's project transaction. The plugin UUID owns its recorded judgments; removing the
+ * installation data also removes them (`forgetInstallationRecords`).
  */
 export function pluginJudgmentsFor(manifest: PluginManifest, context: PluginStartContext, ports: PluginJudgmentsServicePorts): PluginJudgmentsClient | undefined {
-  const scenes = manifest.action_scenes ?? [];
-  if (scenes.length === 0 || !declared(manifest, PLUGIN_JUDGMENTS_READ_PERMISSION) && !declared(manifest, PLUGIN_JUDGMENTS_WRITE_PERMISSION)) return undefined;
+  const declared = new Map((manifest.judgment_uses ?? []).map(use => [use.use_id, { use, owner: manifest.plugin_uuid }]));
+  const { judgments } = ports, asked = [PLUGIN_JUDGMENTS_USE_PERMISSION, PLUGIN_JUDGMENTS_READ_PERMISSION, PLUGIN_JUDGMENTS_WRITE_PERMISSION];
+  if (declared.size === 0 || !manifest.permissions.some(entry => asked.includes(entry.permission))) return undefined;
   const gate = gateFor(context, ports.project_id, ports.assertActive, ports.record);
-  const kindsOf = (sceneId: string): ReadonlySet<string> => {
-    const own = scenes.filter(scene => scene.scene_id === sceneId);
-    if (own.length === 0) throw pluginErrors.scene_not_declared(`Plugin did not declare scene ${sceneId}`, { key: "common.error.forbidden" });
-    return new Set(own.flatMap(scene => scene.subject_kinds));
+  const useOf = (useId: string) => {
+    const own = declared.get(useId);
+    if (!own) throw pluginErrors.judgment_use_not_declared(`Plugin did not declare judgment use ${useId}`, { key: "common.error.forbidden" });
+    return own;
   };
-  const ledger = <T>(run: Parameters<typeof withFunctionsService<T>>[1]): T => withFunctionsService(ports.home_directory, run);
-  return Object.freeze<PluginJudgmentsClient>({
-    latest: sceneId => {
-      gate.read(PLUGIN_JUDGMENTS_READ_PERMISSION); kindsOf(sceneId);
-      return ledger(service => service.latestSceneJudgments(ports.project_id, sceneId, context.install_id));
-    },
-    record: (input: PluginJudgmentInput) => {
-      gate.write(PLUGIN_JUDGMENTS_WRITE_PERMISSION);
-      if (!kindsOf(input.scene_id).has(input.subject.kind)) throw new ActionError("actions.forbidden", "Scene did not declare this subject kind", { text_key: "common.error.forbidden" });
-      if (input.subject.project_id !== ports.project_id) throw new ActionError("actions.scope_mismatch", "Judgment subject belongs to another project", { text_key: "common.error.forbidden" });
-      return ledger(service => service.recordSceneJudgment({
-        function_key: ruleFunctionKey(input.function) ?? input.function.capability_id,
-        subject: input.subject, scene_id: input.scene_id, scene_provenance: input.scene_provenance,
-        outcome: input.outcome, suggested_behavior_ids: input.suggested_behavior_ids, error_code: input.error_code, install_id: context.install_id,
-      }));
-    },
-  });
-}
-
-/** What the Host gives `services.scenes` of one installation: the kernel's scene client for the project, and the questions every call asks. */
-export interface PluginSceneServicePorts {
-  readonly scenes: HostSceneClient | undefined;
-  readonly project_id: string;
-  readonly assertActive: () => void;
-  readonly record: () => PluginInstanceRecord | null;
-}
-
-const sceneKey = (sceneId: string, version: number) => `${sceneId}@${version}`;
-
-/**
- * `services.scenes` (PG-032 P1, S-89): the consumption scenes this plugin's Manifest declares (`action_scenes`), reached from inside its
- * own running action as that action's original caller, with the kernel's checks of the function, the scene, the audience and the
- * permissions as they are for any caller. What this adds on top: the installation's `scenes:use` grant on every call and again
- * after it (a stopped, revoked or replaced installation is refused), the caller the plugin never passes, a scene that is not one of
- * the Manifest's (`plugin.scene_not_declared`), every scene named as this installation's own (`context.provider_id`), so a scene of the same id
- * that another plugin or the Host registers is never bound, run or listed through here (S-89), and `bind` and `runScene` only from an action that may change things; `runScene` waits for a judgment, so only from a
- * concurrent one. Nothing here works outside a running action: not in `start`, a route, a timer or a scene callback.
- */
-export function pluginScenesFor(manifest: PluginManifest, context: PluginStartContext, ports: PluginSceneServicePorts): PluginSceneClient | undefined {
-  const declared = manifest.action_scenes ?? [];
-  if (!ports.scenes || declared.length === 0 || !manifest.permissions.some(item => item.permission === PLUGIN_SCENES_PERMISSION)) return undefined;
-  const selection = { plugin_id: manifest.plugin_uuid, scenes: declared.map(({ scene_id, version }) => ({ scene_id, version })) };
-  const scenes = ports.scenes, own = new Set(selection.scenes.map(scene => sceneKey(scene.scene_id, scene.version))), generation = ports.record()?.installation_generation;
-  /** This installation's provider: its scenes are registered under it, so naming it picks this plugin's scene among same-named ones. */
-  const provider = context.provider_id;
-  const isOwn = (view: ActionSceneView) => view.provider.provider_id === provider && own.has(sceneKey(view.definition.scene_id, view.definition.version));
-  const holding = () => {
-    ports.assertActive(); context.requireGrant(PLUGIN_SCENES_PERMISSION);
-    const current = ports.record();
-    if (!generation || current?.installation_generation !== generation || current.state !== "running") {
-      throw new ActionError("actions.forbidden", "Scene owner stopped or lost its grant", { text_key: "workbench.plugins.error.access-lost" });
-    }
-  };
-  const declares = (sceneId: string, version: number) => {
-    if (!own.has(sceneKey(sceneId, version))) throw pluginErrors.scene_not_declared(`Plugin did not declare scene ${sceneKey(sceneId, version)}`, { key: "common.error.forbidden" });
-  };
-  /** The running action of this installation whose caller the call is made for; the grant first, so a revoked grant is said as one. */
-  const originOf = () => {
-    holding();
+  /** One question as the running action's original caller: the grant and the caller's own last check before it and again after it. */
+  const ask = async <T>(waits: boolean, run: (client: ProjectJudgments, caller: ActionCallContext) => Promise<T>): Promise<T> => {
+    gate.read(PLUGIN_JUDGMENTS_USE_PERMISSION);
     const scope = currentPluginAction();
-    if (!scope || !inPluginInstance(scope, context)) throw new ActionError("actions.forbidden", "Scene access requires an action running in this plugin instance", { text_key: "common.error.forbidden" });
-    if (scope.caller.project_id !== ports.project_id) throw new ActionError("actions.scope_mismatch", "Scene caller and plugin instance belong to different projects", { text_key: "common.error.forbidden" });
-    return scope;
-  };
-  /** One call as the action's original caller: the grant and the caller's own last check before it and again after it. */
-  const call = async <T>(change: "none" | "change" | "wait", run: (caller: ActionExecutionContext, origin: ReturnType<typeof originOf>) => Promise<T> | T): Promise<T> => {
-    const scope = originOf(), original = scope.caller;
-    if (change !== "none" && pluginInvocationReadOnly(scope)) throw new ActionError("actions.forbidden", "A read-only invocation cannot change a scene", { text_key: "common.error.forbidden" });
-    if (change === "wait" && scope.definition.action.scheduling !== "concurrent") throw new ActionError("actions.forbidden", "Running a scene requires a concurrent action", { text_key: "common.error.forbidden" });
-    const check = () => { holding(); requireSynchronous(original.assert_authority_current?.(), "Final scene authority check must be synchronous"); };
+    if (!scope || !inPluginInstance(scope, context)) throw new ActionError("actions.forbidden", "Judgments require an action running in this plugin instance", { text_key: "common.error.forbidden" });
+    if (!judgments) throw new ActionError("actions.service_unavailable", "Judgment service is not ready", { text_key: "common.error.unavailable" });
+    if (waits && pluginInvocationReadOnly(scope)) throw new ActionError("actions.forbidden", "A read-only invocation cannot ask a judgment", { text_key: "common.error.forbidden" });
+    if (waits && scope.definition.action.scheduling !== "concurrent") throw new ActionError("actions.forbidden", "Asking a judgment requires a concurrent action", { text_key: "common.error.forbidden" });
+    const original = scope.caller;
+    const check = () => { gate.read(PLUGIN_JUDGMENTS_USE_PERMISSION); requireSynchronous(original.assert_authority_current?.(), "Final judgment authority check must be synchronous"); };
     check();
-    // With the action's own signal (its caller's and its activation's, C-09): a stop or a revoked grant ends what the scene is waiting on.
-    // The plugins the action's call came through (the one that handed it on, the ones it runs inside) stay with it, so what the scene reaches
-    // is asked of them too (C-11; 统筹 12-05 security review, fifth round).
-    const nested: ActionExecutionContext = { ...callFieldsFor(original, "scene"), ...(scope.signal ? { signal: scope.signal } : {}), delegated_by: manifest.plugin_uuid,
+    // With the action's own signal (its caller's and its activation's, C-09): a stop or a revoked grant ends what the judgment waits on.
+    // The plugins the action's call came through stay with it, so what the judgment reaches is asked of them too (C-11).
+    const nested: ActionCallContext = { ...callFieldsFor<ActionCallContext>(original, "judgment"), ...(scope.signal ? { signal: scope.signal } : {}), delegated_by: manifest.plugin_uuid,
       delegated_from_person: delegationPersonEntry(original, scope.source?.direct_person_entry === true),
       ...enclosingPluginsOf(original, manifest.plugin_uuid) };
-    const result = await run(nested, scope);
+    const result = await run(judgments, nested);
     check();
     return result;
   };
-  /**
-   * The declared scene is one this installation registers: scenes of the same id from different plugins coexist, each used by its own
-   * plugin, so a Manifest declaring an id that only another provider (another plugin, the Host) holds in the project is refused, never
-   * routed to that provider's scene.
-   */
-  const registeredByThis = async (caller: ActionExecutionContext, sceneId: string, version: number) => {
-    if ((await scenes.discoverScenes(caller, undefined, { scene_id: sceneId, version, provider_id: provider })).some(isOwn)) return;
-    if ((await scenes.discoverScenes(caller, undefined, { scene_id: sceneId, version })).length) throw pluginErrors.scene_not_declared(`Scene ${sceneKey(sceneId, version)} is registered by another provider`, { key: "common.error.forbidden" });
-  };
-  return Object.freeze<PluginSceneClient>({
-    discoverScenes: judgment => call("none", async caller => (await scenes.discoverScenes(caller, judgment)).filter(isOwn)),
-    discoverScenesFor: judgments => call("none", async caller => {
-      const refs = Array.from(judgments, judgment => {
-        const ref = checkedReference(judgment);
-        if (!ref.provider_id) throw new ActionError("actions.reference_invalid", "Scene judgment reference requires a provider", { text_key: "common.error.invalid" });
-        return { ...ref, provider_id: ref.provider_id };
-      });
-      if (!refs.length) return [];
-      return (await scenes.discoverScenesFor(caller, refs, selection)).map(rows => rows.filter(isOwn));
-    }),
-    usages: judgment => call("none", async (caller, scope) => {
-      const metadata = caller.stage_scene_metadata, entry = caller.current_action;
-      if (metadata && (!entry || metadata.entry.capability_id !== scope.definition.capability_id
-        || metadata.entry.provider_id !== entry.provider_id || metadata.owner.plugin_id !== manifest.plugin_uuid
-        || metadata.owner.install_id !== scope.install_id || metadata.owner.installation_generation !== scope.installation_generation
-        || metadata.actor_id !== caller.actor_id || metadata.audience !== caller.audience || metadata.project_id !== caller.project_id)) {
-        caller = { ...caller }; Reflect.deleteProperty(caller, "stage_scene_metadata");
-      }
-      return (await scenes.usages(caller, judgment)).filter(usage => usage.scene_provider_id === provider && own.has(sceneKey(usage.scene_id, usage.scene_version)));
-    }),
-    targets: (judgment, scene) => {
-      if (scene) declares(scene.scene_id, scene.scene_version);
-      return call("none", async caller => {
-        return (await scenes.targets(caller, judgment, scene)).filter(target => target.provider_id === provider && own.has(sceneKey(target.scene_id, target.scene_version)));
+  const ledger = <T>(run: Parameters<typeof withFunctionsService<T>>[1]): T => withFunctionsService(ports.home_directory, run);
+  return Object.freeze<PluginJudgmentsClient>({
+    availability: rule => {
+      gate.read(PLUGIN_JUDGMENTS_USE_PERMISSION);
+      return judgments?.available(checkedReference(rule)) ?? { available: false, code: "actions.service_unavailable", reason: "Judgment service is not ready", text_key: "common.error.unavailable" };
+    },
+    rules: useId => { const use = useOf(useId); return ask(false, (client, caller) => client.rules(caller, use)); },
+    describe: (useId, rule) => { const use = useOf(useId); return ask(false, (client, caller) => client.describe(caller, use, checkedReference(rule))); },
+    check: (useId, rule) => { const use = useOf(useId); return ask(false, (client, caller) => client.check(caller, use, checkedReference(rule))); },
+    judge: input => {
+      const use = useOf(input.use_id);
+      return ask(true, async (client, caller) => {
+        return client.judge(caller, use, checkedReference(input.rule), String(input.content));
       });
     },
-    bind: (binding, options) => {
-      declares(binding.scene_id, binding.scene_version);
-      return call("change", async caller => {
-        await registeredByThis(caller, binding.scene_id, binding.scene_version);
-        return scenes.bind(caller, { ...binding, scene_provider_id: provider }, options);
-      });
+    latest: useId => {
+      gate.read(PLUGIN_JUDGMENTS_READ_PERMISSION); useOf(useId);
+      return ledger(service => service.latestUseJudgments(ports.project_id, useId, context.install_id));
     },
-    runScene: (scene, bindingId, event) => {
-      declares(scene.scene_id, scene.version);
-      return call("wait", async caller => {
-        await registeredByThis(caller, scene.scene_id, scene.version);
-        return scenes.runScene(caller, { scene_id: scene.scene_id, version: scene.version, provider_id: provider }, bindingId, event);
-      });
+    record: (input: PluginJudgmentInput) => {
+      gate.write(PLUGIN_JUDGMENTS_WRITE_PERMISSION);
+      if (!useOf(input.use_id).use.subject_kinds.includes(input.subject.kind)) throw new ActionError("actions.forbidden", "Judgment use did not declare this subject kind", { text_key: "common.error.forbidden" });
+      if (input.subject.project_id !== ports.project_id) throw new ActionError("actions.scope_mismatch", "Judgment subject belongs to another project", { text_key: "common.error.forbidden" });
+      return ledger(service => service.recordUseJudgment({
+        function_key: ruleFunctionKey(input.function) ?? input.function.capability_id,
+        subject: input.subject, use_id: input.use_id, provenance: input.provenance,
+        outcome: input.outcome, suggested_behavior_ids: input.suggested_behavior_ids, error_code: input.error_code, install_id: context.install_id,
+        ...(typeof input.config_hash === "string" ? { function_config_hash: input.config_hash } : {}),
+      }));
     },
   });
 }

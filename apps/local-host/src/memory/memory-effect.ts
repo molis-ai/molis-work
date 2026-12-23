@@ -255,17 +255,17 @@ export function registerMemoryProjectDeletion(ports: {
       await whileRuntimeIsOurs(async () => {
         const hasRuntime = runtimeExists();
         if (hasRuntime) await ports.ready();
-        const key = `memory-project-delete:${projectId}`;
-        const marker = ports.ledger.marker(LOCAL_PERSON_ACTOR_ID, key)?.body as { operation_id?: string; complete?: boolean } | undefined;
+        const saved = ports.ledger.task("project-delete", LOCAL_PERSON_ACTOR_ID, projectId)?.body as { operation_id?: string; complete?: boolean } | undefined;
         if (!receipt && await ports.projectExists?.(projectId) !== true) throw memoryErrors.forbidden("Memory cleanup requires a current project deletion receipt", { key: "common.error.forbidden" });
-        const operation = receipt?.deletion_id ?? (marker?.complete === false && marker.operation_id ? marker.operation_id : `memory-project-delete:${randomUUID()}`);
-        if (!receipt) ports.ledger.setMarker(LOCAL_PERSON_ACTOR_ID, key, { operation_id: operation, complete: false }, new Date().toISOString());
+        const operation = receipt?.deletion_id ?? (saved?.complete === false && saved.operation_id ? saved.operation_id : `memory-project-delete:${randomUUID()}`);
+        const record = (complete: boolean) => { if (!receipt) ports.ledger.saveTask("project-delete", LOCAL_PERSON_ACTOR_ID, projectId, { operation_id: operation, complete }, new Date().toISOString()); };
+        record(false);
         const frame = { project: projectId, active: true };
         try {
           await deleting.run(frame, () => purgeProjectMemories({ backend: hasRuntime ? ports.backend : null, ledger: ports.ledger,
             caller: { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: projectId, consumer: "ui", person: true,
               current_scene: "common", purpose: "management", operation_id: operation } }, projectId));
-          if (!receipt) ports.ledger.setMarker(LOCAL_PERSON_ACTOR_ID, key, { operation_id: operation, complete: true }, new Date().toISOString());
+          record(true);
         } finally { frame.active = false; }
       });
     } });

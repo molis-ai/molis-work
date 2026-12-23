@@ -439,6 +439,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
         const events = await originalRunEvents(session, { kind: "run", id: runId, revision: 1 });
         text = projectInputReceipts(events).find(item => item.key === id && item.applied && item.state !== "withdrawn")?.original?.text;
       }
+      text ??= await input.readHeldText?.(id, runDone.signal);
       runDone.signal.throwIfAborted();
       fence();
       if (text !== undefined) {

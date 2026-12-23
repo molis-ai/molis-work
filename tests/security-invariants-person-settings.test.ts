@@ -51,7 +51,7 @@ test("UPP-15 S-person-settings-private only the person on this machine and the p
     ["a plugin call carrying human principal", { audience: "plugin", principal: { kind: "human", entry: "workbench" }, plugin_install_id: INSTALL }],
     ["a plugin call carrying calling_plugin_uuid", { audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, calling_plugin_uuid: PLUGIN, plugin_install_id: INSTALL }],
     ["the person's call handed on by a plugin", { delegated_by: "other-install" }],
-    ["a person call from a scene binding", { scene_binding: { scene_id: "s1", binding_id: "b1" } } as Partial<ActionCallContext>],
+    ["a person call from a scene binding", { judgment_use: { use_id: "s1" } } as Partial<ActionCallContext>],
     ["a person call with calling_install_id", { calling_install_id: "other-install" }],
     ["its own background handed another plugin's call", { audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, plugin_install_id: INSTALL, delegated_by: "other-install" }],
     ["a runtime under the person's name", { principal: { kind: "assistant" } }],

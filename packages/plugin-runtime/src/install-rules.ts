@@ -328,14 +328,14 @@ export function assertIdUnowned(id: string, owners: Pick<PluginOwners, "ids">): 
 /**
  * A default-rule key and a word prefix each have one owner (batch 113 X-1a): an install declaring one that is another's is refused before
  * any record is written, whoever it is. `t()` finds the platform's words by their prefixes, so a package that took one would have its words
- * stand in for the platform's; a rule key decides which default rule a scene runs. The owners are read from the declarations of the
+ * stand in for the platform's; a rule key decides which default rule a use asks. The owners are read from the declarations of the
  * release's own packages and the platform's parts, so a package owns neither unless it is that package (which the id check makes only
  * the listed package of its UUID).
  */
-export function assertOwnedNames(manifest: Pick<PluginManifest, "plugin_uuid" | "ui" | "action_scenes">, owners: Pick<PluginOwners, "ruleKeyOwners" | "textPrefixOwners">): void {
+export function assertOwnedNames(manifest: Pick<PluginManifest, "plugin_uuid" | "ui" | "judgment_uses">, owners: Pick<PluginOwners, "ruleKeyOwners" | "textPrefixOwners">): void {
   const ruleKeys = owners.ruleKeyOwners();
-  const taken = (manifest.action_scenes ?? []).flatMap(scene => {
-    const key = scene.default_rule?.function_key, owner = key === undefined ? undefined : ruleKeys.get(key);
+  const taken = (manifest.judgment_uses ?? []).flatMap(use => {
+    const key = use.default_rule?.function_key, owner = key === undefined ? undefined : ruleKeys.get(key);
     return key !== undefined && owner !== undefined && owner !== manifest.plugin_uuid ? [key] : [];
   });
   if (taken.length) throw pluginErrors.rule_key_reserved(`Default rule keys already owned by another plugin: ${taken.join(", ")}`,

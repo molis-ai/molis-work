@@ -14,6 +14,8 @@ import type { StepPlan } from "./owners.js";
 
 /** What a preview is made from: a draft at one revision, or a package's scene in the reader's language. */
 export interface SceneSnapshot { source: BlueprintSource; blueprint: Blueprint; locale: string }
+/** The plugins a scene opens, by `plugin_uuid`. */
+export const pluginsOpened = (blueprint: Blueprint) => blueprint.parts.flatMap(({ proposal }) => proposal.kind === "plugin" && !proposal.put_away ? [proposal.plugin_uuid] : []);
 
 const namespace = "personal_blueprints";
 const blueprintConfigJournal = personalConfigJournal(namespace, "blueprint_drafts", row => `${row}.draft_id`, row => `${row}.project_id IS NULL`);

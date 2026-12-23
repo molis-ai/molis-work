@@ -529,12 +529,11 @@
       "functions"
     ]
   },
-  "GET <project>/api/functions/settings": {
+  "GET <project>/api/functions/namesakes": {
     "status": 200,
     "type": "application/json",
     "keys": [
-      "has_credential",
-      "source"
+      "rules"
     ]
   },
   "POST <project>/api/composer/sources": {
@@ -866,10 +865,10 @@
     "status": 200,
     "type": "application/json",
     "keys": [
-      "binding",
       "capabilities",
       "function_key",
-      "functions"
+      "functions",
+      "slot"
     ]
   },
   "GET <project>/api/home/actions/choices": {

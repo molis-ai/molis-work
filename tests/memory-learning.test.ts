@@ -4,7 +4,7 @@ import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { MemoryService, MEMORY_GATE_RULE, type MemoryCaller, type MemoryProposal, initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
+import { MemoryService, MEMORY_GATE_RULE, type MemoryCaller, type MemoryProposal, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { acquireStorageOwner, openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import { ASSISTANT_STORE_NAME, AssistantStore, memoryRuntimePolicy, memorySources, memoryExtractor, prologueMemoryBackend, type HostTextGeneration } from "@molis-ai/molis-work-app-local-host";
@@ -273,7 +273,6 @@ async function reached<T>(read: () => Promise<T> | T): Promise<Exclude<T, false 
 async function queuedLearning(t: test.TestContext) {
   const home = await realpath(await mkdtemp(join(tmpdir(), "molis-memory-originals-")));
   const storageOwner = acquireStorageOwner(join(home, "agent-runtime"));
-  initializeMemoryForgetting({ homeDirectory: home, storageOwner, assertCurrent() {} });
   let roundGate: Promise<void> | null = null, modelCalls = 0, alive = true, completeEvidence = false;
   const asked = Promise.withResolvers<void>();
   const modelEndpoint = await loopbackModel(t, async () => { asked.resolve(); await roundGate; return cogniaModelResponse("完成。"); });

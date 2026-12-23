@@ -51,7 +51,7 @@ const FEED: OwnerCodes = { prefix: "feed", status: {
   source_configuration_changed: 400, source_changed: 400, source_wrong_sync_kind: 400,
   connector_wrong_sync_kind: 400, connector_needs_auth: 400, connector_failed: 400,
 } };
-const INBOX: OwnerCodes = { prefix: "inbox", status: { entry_not_found: 404, invalid: 400, revision_conflict: 409 } };
+const INBOX: OwnerCodes = { prefix: "inbox", status: { entry_not_found: 404, invalid: 400 } };
 const SCHEDULE: OwnerCodes = { prefix: "schedule", status: { invalid: 400, not_found: 404, plugin_unavailable: 503 } };
 
 /** Where each owner's declaration lives: Feed's in its own public contract (PG-111), Inbox's and Schedule's in their own plugin packages (PEQ-03/04). */

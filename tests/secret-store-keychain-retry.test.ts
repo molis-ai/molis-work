@@ -33,7 +33,7 @@ async function withKeychainFixture(run: (fixture: { home: string; root: string; 
     resetSecretStoreCache();
     if (initializeHome) {
       // This scenario creates a current Home before adding locked credentials; it is not an unadopted old Home.
-      const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, functions: { env: {} } });
+      const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, functions: {} });
       await host.close();
     }
     runWithMolisWorkHome(home, () => createFileSecretStore().put("fixture", "original credential"));
@@ -204,7 +204,7 @@ test("QEA-88 Functions local reads work with locked Keychain across Host, HTTP a
     // W2-10: the served Home and credential-refusal action share one execution Host.
     let providerCalls = 0;
     const actionHost = new MolisWorkLocalHost({ homeDirectory: home, functions: {
-      env: { TYPESAFE_API_KEY: "synthetic-env-credential" }, provider: { async evaluate() { providerCalls++; throw new Error("must not reach provider"); } },
+      provider: { async evaluate() { providerCalls++; throw new Error("must not reach provider"); } },
     } });
     // This already-selected Home owns the fixture credentials; the same production business core must reach its actual Keychain refusal.
     const server = createSingleHomeTestWebServer({ homeDirectory: home, localHost: actionHost, controlToken: "keychain-fixture-control-0123456789" });
@@ -343,7 +343,7 @@ test("QEA-89 passive Keychain access uses the original cache and does not poison
 test("QEA-89 Host evidence.get unlocks the original key and subsequent automatic capture resumes", { skip: process.platform !== "darwin" }, () => withKeychainFixture(async ({ home, calls, allow }) => {
   allow();
   runWithMolisWorkHome(home, () => assert.equal(createFileSecretStore().get("fixture"), "original credential"));
-  const openHost = () => new MolisWorkLocalHost({ homeDirectory: home, completeText: null, functions: { env: {} } });
+  const openHost = () => new MolisWorkLocalHost({ homeDirectory: home, completeText: null, functions: {} });
   const bind = (host: MolisWorkLocalHost) => bindActionClient(host.homeActionClient(),
     () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] }));
   // A person's own page result is intentionally digest-only (OCL-11); use the real MCP read path for sealed result evidence.

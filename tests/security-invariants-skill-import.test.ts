@@ -663,7 +663,7 @@ test("BL-skill-import-followups ② Home skill import actions accept absent proj
     await assert.rejects(h.actions.invoke(homeContext(null, { user_action: undefined }), previewRef, { source }), refused("actions.forbidden"));
     await assert.rejects(h.actions.invoke(homeContext(null, { delegated_by: "plugin-a" }), previewRef, { source }), refused("actions.forbidden"));
     await assert.rejects(
-      h.actions.invoke(homeContext(null, { scene_binding: { scene_id: "scene-1", binding_id: "binding-1" } }), previewRef, { source }),
+      h.actions.invoke(homeContext(null, { judgment_use: { use_id: "scene-1" } }), previewRef, { source }),
       refused("actions.forbidden"),
     );
 

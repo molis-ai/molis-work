@@ -12,7 +12,6 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost, pluginInstallRecords, projectActionAvailability, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
-import { sceneConfigurationActions } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import { SqlitePluginRuntimeRepository, pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
@@ -77,13 +76,11 @@ export async function answer(request: Promise<unknown>): Promise<number | string
   }
 }
 
-/** The actions the build declares for the plugin, as the person's directory in a project names them; a scene declaration brings its three configuration actions too. */
+/** The actions the build declares for the plugin, as the person's directory in a project names them. */
 export function declared(pluginId: string): string[] {
   const entry = PAGE_REGISTRATIONS.find(item => item.manifest.plugin_uuid === pluginId);
   assert.ok(entry, pluginId);
-  const actions = (entry.manifest.actions ?? []).filter(action => action.action.audiences.includes("user")).map(action => `${action.capability_id}`);
-  const scenes = (entry.manifest.action_scenes ?? []).flatMap(scene => Object.values(sceneConfigurationActions(scene)).map(action => `${action.capability_id}`));
-  return [...actions, ...scenes].sort();
+  return (entry.manifest.actions ?? []).filter(action => action.action.audiences.includes("user")).map(action => `${action.capability_id}`).sort();
 }
 
 /** Where the plugin is, for one Host: its routes in the project, the person's directory, and its installation. */

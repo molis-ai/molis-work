@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { homePrompts } from "@molis-ai/molis-work-app-local-host";
+import { AssistantStore, homePrompts } from "@molis-ai/molis-work-app-local-host";
+import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import type { ContextualDraft, ContextualJudgeResponse } from "@molis-ai/molis-work-contracts/services/contextual";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { allowedEditor } from "./fixtures/agent-prompts.js";
@@ -37,6 +39,9 @@ test("a project selection asks about the current activity, and only an explicit 
   await home.withCatalog({ homeDirectory: home.home }, catalog => {
     catalog.models.upsert({ ...catalog.models.get("select")!, api_format: "typesafe" });
   });
+  // Connecting a judging service changes nothing until the person picks it (124-3a).
+  const db = openHomeSqliteDatabase(home.home, "home");
+  try { new AssistantStore(db).preferences.set(LOCAL_PERSON_ACTOR_ID, "judgment_model", JSON.stringify({ provider_id: "select", model_id: "jev-latest" })); } finally { db.close(); }
 
   const register = homePrompts(home.home), actor = allowedEditor("web-user");
   const key = (id: string) => `system:contextual/contextual.${id}`;

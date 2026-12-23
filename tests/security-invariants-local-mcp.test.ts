@@ -8,7 +8,7 @@ import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
-  callMcpConnectionTool, connectLocalMcp, connectorLocalActions, connectorProtocolSecrets, createConnectorMcpHost, mcpSessionOwner, type McpSessionOwner,
+  callMcpConnectionTool, connectLocalMcp, connectorLocalActions, connectorProtocolSecrets, createConnectorMcpHost, mcpSessionOwner, type McpSessionOwner, openMcpConnections,
 } from "@molis-ai/molis-work-service-connectors/testing";
 import {
   connectorManagementActions, type ConnectorProtocolConfiguration, withConnectorConnections, withConnectorProtocols,
@@ -84,9 +84,12 @@ for await (const line of createInterface({ input: process.stdin })) { const { id
   assert.equal(log().includes("in the old shape"), false, "refused before it reached the changed tool");
   await check();
   await record("end");
+  assert.ok(openMcpConnections(home.home).includes(connectionId), "held open between calls");
   const starts = () => log().filter(line => line === "start").length, before = starts();
   await waitFor(() => log().includes("left"));
-  await delay(500);
+  // The connection ends once every program it was started with has gone too, up to a second after this one left (the SDK's exit grace;
+  // Linux's isolation keeps a helper beside it). Only then is there a call to hold to: the first one starts the program again.
+  await waitFor(() => !openMcpConnections(home.home).includes(connectionId));
   await record("after it ended");
   assert.equal(log().at(-1), "after it ended");
   assert.equal(starts(), before + 1);

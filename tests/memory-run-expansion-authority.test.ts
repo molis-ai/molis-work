@@ -8,7 +8,7 @@ import { LOCAL_PERSON_ACTOR_ID, type ActionView } from "@molis-ai/molis-work-con
 import { memoryActions, MEMORY_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/memory";
 import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { MemoryService, defaultPrefs, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
+import { MemoryService, defaultPrefs, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
 import { memoryRuntimePolicy, prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
@@ -20,7 +20,6 @@ for (const change of ["unchanged", "remove", "class-off"] as const) test(`C1 act
   const home = await mkdtemp(join(tmpdir(), "molis-c1-omitted-")), seen: Request[] = [];
   const inB = Promise.withResolvers<void>(), releaseB = Promise.withResolvers<void>();
   const storageOwner = acquireStorageOwner(join(home, "agent-runtime"));
-  initializeMemoryForgetting({ homeDirectory: home, storageOwner, assertCurrent() {} });
   const ledger = openMemoryLedger({ homeDirectory: home, storageOwner });
   for (const key of ["personal", "project-default"] as const) ledger.savePrefs(LOCAL_PERSON_ACTOR_ID, key, defaultPrefs(key === "personal" ? "personal" : "project", "reviewed"));
   const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "c1-project", consumer: "agent", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", current_scene: "coding" } as const;

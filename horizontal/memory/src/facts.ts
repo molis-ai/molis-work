@@ -12,10 +12,10 @@ import {
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { isIsoTimestamp, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { UPKEEP_PENDING_INDEX, upkeepStepKey } from "./operations.js";
 import { completeRevisionSnapshot, memoryGateRuleText } from "./policy.js";
 import { consumerLabel } from "./preferences.js";
 import { memoryErrors, type MemoryCaller } from "./support.js";
+import { pendingUpkeepSteps } from "./tasks.js";
 
 /** The Molis memory package envelope version; the SDK export payload is versioned separately. */
 export const MEMORY_PACKAGE_VERSION = 1 as const;
@@ -144,8 +144,7 @@ export const isMergedAway = (entry: { disabled?: { reason?: string } }): boolean
  * not finished recording. Identities only: whether each is still merged away is its own entry's state.
  */
 export function mergedInto(ledger: MemoryLedgerPort, actorId: string, memoryIds: Iterable<string>): Set<string> {
-  const plans = (ledger.marker(actorId, UPKEEP_PENDING_INDEX)?.body as { plans: string[] } | undefined)?.plans ?? [];
-  const unfinished = plans.flatMap(id => (ledger.marker(actorId, upkeepStepKey(id))?.body as { memory_id: string; drop?: { memory_id: string } } | undefined) ?? []);
+  const unfinished = pendingUpkeepSteps(ledger, actorId);
   const found = new Set<string>(), open = [...memoryIds];
   for (let id = open.pop(); id !== undefined; id = open.pop()) {
     const twins = [...ledger.changesOf(id).flatMap(change => change.merged && change.state === "active" ? [change.merged.memory_id] : []),
@@ -201,8 +200,18 @@ export function formatOrigin(caller: MemoryCaller, scope: MemoryScope, source: M
 }
 
 export function candidateView(record: MemoryCandidateRecord): MemoryCandidate {
-  const { actor_id: _actor, owner: _owner, formal_expires_at: _formalExpiry, source_refs: _sourceRefs, ...view } = record;
+  const { actor_id: _actor, owner: _owner, formal_expires_at: _formalExpiry, source_refs: _sourceRefs, fingerprint: _fingerprint, why_in_origin: _whyInOrigin, ...view } = record;
   return view;
+}
+
+/** A stored note with the words of the suggestion it is about, as Prologue holds it now. */
+export const suggestionWithWords = (note: MemoryCandidateRecord, entry: { text: string; origin: string; meta: AgentMemoryMeta }): MemoryCandidateRecord =>
+  ({ ...note, text: entry.text, applies: fromAppliesWhen(entry.meta.applies_when), ...(note.why_in_origin ? { why: entry.origin } : {}) });
+
+/** The same, once the suggestion has become (part of) a memory: its basis is the last work evidence that memory took from it. */
+export function suggestionFromMemory(note: MemoryCandidateRecord, entry: { text: string; meta: AgentMemoryMeta }): MemoryCandidateRecord {
+  const why = note.why_in_origin ? entry.meta.evidence?.filter(item => item.kind === "work").at(-1)?.text ?? "" : note.why;
+  return { ...note, text: entry.text, applies: fromAppliesWhen(entry.meta.applies_when), why };
 }
 
 export function changeView(record: MemoryChangeRecord): MemoryChange {

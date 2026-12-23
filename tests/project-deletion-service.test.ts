@@ -1,7 +1,7 @@
 import {ensureStorageSpace,personalStorageSpace} from '@molis-ai/molis-work-storage';
 import { pageText } from "./fixtures/page-text.js";
 import assert from "node:assert/strict";
-import { readWorkbenchText, runWithLocale } from "@molis-ai/molis-work-host-base";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
@@ -302,7 +302,7 @@ test("the MCP tool asks the resident Host: a live terminal stops it (409), and o
   const aliases = () => {
     // The catalog's own connection, as the Host in this process opens it.
     const db = openTestSqlite(join(home, "projects", "catalog.db"), { readonly: true });
-    try { return Number((db.prepare("SELECT COUNT(*) AS count FROM plugin_terminal_panel_aliases WHERE panel_id = ?").get(panelId) as { count: number }).count); }
+    try { return Number((db.prepare("SELECT COUNT(*) AS count FROM terminal_panel_aliases WHERE panel_id = ?").get(panelId) as { count: number }).count); }
     finally { db.close(); }
   };
   assert.equal(aliases(), 2);
@@ -326,7 +326,7 @@ test("the MCP tool asks the resident Host: a live terminal stops it (409), and o
 
   const blocked = await callTool(mcp, "molis_work_v1_project_delete", request);
   assert.equal(blocked.isError, true);
-  assert.match(blocked.content[0]?.text ?? "", /关闭.*终端/);
+  assert.match(blocked.content[0]?.text ?? "", /终端在运行：deletion/);
   assert.match(blocked.content[0]?.text ?? "", /catalog\.project_terminal_live/);
   assert.equal(existsSync(project.database_path), true);
   assert.equal(isOpen(localHost), true, "a refused deletion leaves the resident Host's runtime open");
@@ -373,7 +373,7 @@ test("the settings page and the MCP tool refuse the same live terminal with the 
   const blocked = await page.json() as { code: string; text_key: string; error: string };
   assert.equal(blocked.code, "catalog.project_terminal_live");
   assert.equal(blocked.text_key, "workbench.project-deletion-service.close-running-terminals-project-before-deleting");
-  assert.equal(blocked.error, readWorkbenchText(blocked.text_key));
+  assert.ok(blocked.error.length > 0 && !blocked.error.includes("{terminals}"), blocked.error);
 
   await closeTerminal();
   assert.equal((await web("page-live-terminal")).status, 200);

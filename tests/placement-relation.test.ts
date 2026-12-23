@@ -12,7 +12,7 @@ import type { PluginFixedVersion } from "@molis-ai/molis-work-contracts/platform
 import { createContextLedger, createContextLedgerSchema, type ContextLedgerDatabase } from "@molis-ai/molis-work-module-context-ledger";
 import {
   PLACEMENT_LEDGER_ACCESS, PlacementService, carryObjectKeptVersions, discoverConvertTargets, listConvertTargets,
-  prepareCarriedKeptVersions, type KeptVersionLibraryPort, type PlacementPorts,
+  prepareCarriedKeptVersions, type KeptVersionLibraryPort, type PlacementPorts, type PlacementScope,
 } from "@molis-ai/molis-work-service-placement";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pagePack, pageText } from "./fixtures/page-text.js";
@@ -170,6 +170,22 @@ test("RAC-633 a reader that leaves attached_to out is described as usual; one th
   assert.equal(own.length, 1);
   assert.match(own[0]!.label, /^话题「.*」 · .*里挂接$/);
   assert.equal(own[0]!.key, null);
+});
+
+test("the bar beside an open object asks only about the actions it uses, never about the whole directory", async t => {
+  const calls: string[] = [], asked: string[] = [];
+  const unrelated = { ...reader("a36a3beb-3382-44f1-ada6-9e3afdbb06ae", "report"), capability_id: "a36a3beb-3382-44f1-ada6-9e3afdbb06ae.unrelated" };
+  const views = [...owner("d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87", "topic", FIVE), reader("36c0caec-8f06-4e7a-b6a8-e3842d06334e", "note"),
+    reader("d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87", "topic", "话题"), unrelated];
+  const whole = directory(views, calls);
+  const selecting: PlacementScope["client"] = { ...whole,
+    discover: async () => { throw new Error("the whole directory was read"); },
+    discoverMatching: async (_caller, select) => views.filter(view => { const kept = select(view); if (kept) asked.push(view.capability_id); return kept; }) };
+  const described = await serviceOver(t, selecting).describe(NOTE);
+  assert.equal(described.state, "ok");
+  assert.ok(described.associations.some(item => item.type === "attached"));
+  assert.deepEqual(described, await serviceOver(t, whole).describe(NOTE), "the answer is the one the whole directory gives");
+  assert.ok(asked.length > 0 && !asked.includes(unrelated.capability_id), asked.join());
 });
 
 test("RAC-632 a failing owner does not hide the refusal: the error is the owner's own", async t => {

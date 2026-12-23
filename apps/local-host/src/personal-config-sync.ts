@@ -27,7 +27,7 @@ import {
 import { homePrompts } from "./agent-definitions/instructions.js";
 import { attentionChanged } from "./attention-reader.js";
 import { cachedSyncCatalog, projectSyncCatalog, projectSyncMap, teamProjectSyncMap } from "./catalog-lookup.js";
-import { charactersOwner } from "./character-native-execution.js";
+import { charactersOwner } from "./character-runs.js";
 import { HOST_SURFACE_REGISTRATIONS } from "./host-surfaces.js";
 import { liveObservation } from "./observation-live.js";
 import { ATTENTION_OVERVIEW_SOURCE, personSettingsChanged } from "./partition-platform-services.js";

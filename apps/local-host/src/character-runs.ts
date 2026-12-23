@@ -4,11 +4,10 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { externalTool } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import { characterErrors, type CharacterContent, type CharacterImportRuntimeId } from "@molis-ai/molis-work-contracts/modules/characters";
 import { directoryReadOnly, type ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
-import type { PtySpawnRequest, PtySpawnResult } from "@molis-ai/molis-work-contracts/services/runtime-host";
-import { createCharactersOwner, type CharacterRunRecord, type CharactersImportPorts } from "@molis-ai/molis-work-module-characters";
+import { createCharactersOwner, type CharacterLaunchControl, type CharacterRunRecord, type CharactersImportPorts } from "@molis-ai/molis-work-module-characters";
 import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { openOwnPromptTexts } from "@molis-ai/molis-work-service-prompts";
-import { localSearchPath } from "@molis-ai/molis-work-service-runtime-host";
+import { CHARACTER_EXTERNAL_RUN, CHARACTER_PACKAGE_GUIDE } from "./agent-definitions/system-prompts.js";
 import { folderBusyNotice } from "./directory-access.js";
 import { resolveConfiguredHome } from "./product-home.js";
 import { readWorkbenchText, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
@@ -22,10 +21,8 @@ export function pluginRolesOff(homeDirectory: string | undefined, actorId: strin
   try { return handle.service.roles.pluginRolesOff(projectId); } finally { handle.close(); }
 }
 
-const characterNativeNotice = () => readWorkbenchText("workbench.characters.native-notice");
-
 /** Interactive invocations deliberately preserve the original trust and permission prompts. */
-export function characterNativeArgs(runtime: CharacterImportRuntimeId, cwd: string, prompt: string): string[] {
+export function characterToolArgs(runtime: CharacterImportRuntimeId, cwd: string, prompt: string): string[] {
   return externalTool(runtime).character_import.argv_template.map(arg => arg === "{prompt}" ? prompt : arg === "{cwd}" ? cwd : arg);
 }
 
@@ -51,7 +48,7 @@ function writeCharacterBundle(home: string, character: CharacterContent): { path
   });
   const guide = [
     `# Character: ${character.title}`,
-    "This is the fixed Character package selected by the user. Read the listed rule files first, then read each skill's SKILL.md and relative resources as needed. Preserve each rule's original directory scope and conditions; do not expand permissions. If any packaged rule conflicts with live local configuration, inform the user instead of silently dropping it.",
+    CHARACTER_PACKAGE_GUIDE.body,
     `## Import Source\n${JSON.stringify({ runtime: snapshot.runtime_id, config_root: snapshot.config_root, project_root: snapshot.project_root, captured_at: snapshot.captured_at })}`,
     `## Rules\n${JSON.stringify(rules, null, 2)}`,
     `## Skills\n${JSON.stringify(skills, null, 2)}`,
@@ -59,7 +56,7 @@ function writeCharacterBundle(home: string, character: CharacterContent): { path
   ].join("\n\n");
   writeFileSync(join(path, "CHARACTER.md"), guide, { mode: 0o600 });
   writeFileSync(join(path, "character.json"), JSON.stringify(character), { mode: 0o600 });
-  return { path, prompt: `Use the user-selected Character "${character.title}". Before starting, read ${JSON.stringify(join(path, "CHARACTER.md"))}, then read the rules it lists and the pinned skill files and attachments needed for the task. Do not substitute live files from the original configuration directory for this snapshot; native permissions, trust, and authorization checks remain in effect.` };
+  return { path, prompt: `${CHARACTER_EXTERNAL_RUN.body}\n\n${JSON.stringify({ character: character.title, guide: join(path, "CHARACTER.md") })}` };
 }
 
 function sameRequest(previous: CharacterRunRecord, owner: { actorId: string; projectId: string }, content: CharacterContent,
@@ -68,10 +65,16 @@ function sameRequest(previous: CharacterRunRecord, owner: { actorId: string; pro
     && previous.task === input.task && previous.workspace_id === input.workspace_id;
 }
 
-export function characterNativeExecution(options: { home: string; actorId: string; projectId: string; workspaces(): Promise<readonly ProjectWorkspaceRef[]>;
+/** The terminal an imported Character runs in, opened by this Home's one launcher (`openTerminal`) under the run's own request. */
+export interface CharacterTerminal {
+  panelId(requestId: string): string;
+  open(input: { request_id: string; title: string; tool: CharacterImportRuntimeId; executable: string; args: readonly string[]; cwd: string }, control?: CharacterLaunchControl): Promise<void>;
+}
+
+export function characterRuns(options: { home: string; actorId: string; projectId: string; workspaces(): Promise<readonly ProjectWorkspaceRef[]>;
   writable(workspaceId: string): Promise<boolean>;
   prepare?(workspaceId: string): Promise<void>;
-  spawn(request: PtySpawnRequest): PtySpawnResult; executable(runtime: CharacterImportRuntimeId): string | null }): Pick<CharactersImportPorts, "execution" | "launch" | "runs"> {
+  terminal: CharacterTerminal; executable(runtime: CharacterImportRuntimeId): string | null }): Pick<CharactersImportPorts, "execution" | "launch" | "runs"> {
   const runs = <T>(action: (store: ReturnType<typeof charactersOwner.openRuns>["runs"]) => T): T => {
     const handle = charactersOwner.openRuns(options.home, options.actorId, options.projectId);
     try { return action(handle.runs); } finally { handle.close(); }
@@ -80,7 +83,7 @@ export function characterNativeExecution(options: { home: string; actorId: strin
     ? { ...run, status_message: resolveActionErrorText(JSON.parse(run.status_message!)) ?? readWorkbenchText("common.error.internal") } : run;
   return {
     execution: async content => ({ executable: content.import_snapshot ? options.executable(content.import_snapshot.runtime_id) : null,
-      workspaces: (await options.workspaces()).map(({ workspace_id, canonical_path }) => ({ workspace_id, canonical_path })), notice: characterNativeNotice() }),
+      workspaces: (await options.workspaces()).map(({ workspace_id, canonical_path }) => ({ workspace_id, canonical_path })), notice: readWorkbenchText("workbench.characters.native-notice") }),
     runs: async characterId => runs(store => store.list(characterId).map(present)),
     async launch(content, input, control) {
       if (!content.import_snapshot) throw characterErrors.invalid("Native execution requires an imported character", { key: "workbench.characters.error.not-imported" });
@@ -94,7 +97,6 @@ export function characterNativeExecution(options: { home: string; actorId: strin
       if (!await options.writable(workspace.workspace_id)) throw directoryReadOnly(workspace.workspace_id);
       const executable = options.executable(snapshot.runtime_id);
       if (!executable) throw characterErrors.invalid("External executable not found", { key: "workbench.characters.error.install-tool" });
-      await localSearchPath();
       await control?.beforeStart();
       await options.prepare?.(workspace.workspace_id);
       const cwd = realpathSync(workspace.canonical_path);
@@ -104,28 +106,31 @@ export function characterNativeExecution(options: { home: string; actorId: strin
         if (path === ".." || path.startsWith("../") || isAbsolute(path)) throw characterErrors.invalid("Project-specific character outside its source project", { key: "workbench.characters.error.wrong-project" });
       }
       control?.assert_current();
-      const panelId = `character-${input.request_id}`, spawn = { panelId, attachOnly: true } as const;
-      return runs(store => {
+      const panelId = options.terminal.panelId(input.request_id), spawn = { panelId, attachOnly: true } as const;
+      const begun = runs(store => {
         const previous = store.byPanel(panelId);
         if (previous) {
           if (!sameRequest(previous, options, content, input)) throw characterErrors.invalid("Native request already bound to another task", { key: "workbench.characters.error.request-used" });
-          return { run: present(previous.run), spawn };
+          return { previous: present(previous.run) };
         }
         const bundle = writeCharacterBundle(options.home, content);
-        const { run } = store.start({ panel_id: panelId, title: content.title, workspace_path: cwd, character_id: content.character_id,
-          task: input.task, workspace_id: workspace.workspace_id, runtime_id: snapshot.runtime_id, bundle_path: bundle.path });
-        try {
-          options.spawn({ panelId, command: executable, args: characterNativeArgs(snapshot.runtime_id, cwd, bundle.prompt + "\n\nTask:\n" + input.task), cwd });
-        } catch (error) {
-          const failure = error instanceof ActionError ? error : new ActionError("actions.execution_failed", "Native character launch failed", {
-            text_key: "workbench.characters.error.launch-failed", cause: error,
-          });
-          store.settle(run, "failed", JSON.stringify({ code: failure.code, text_key: failure.text_key, text_args: failure.text_args }));
-          throw failure;
-        }
-        const busy = folderBusyNotice(options.home, cwd);
-        return { run: store.settle(run, "dispatched", readWorkbenchText("workbench.characters.native-dispatched")), spawn, ...(busy ? { folder_busy: busy } : {}) };
+        return { bundle, run: store.start({ panel_id: panelId, title: content.title, workspace_path: cwd, character_id: content.character_id,
+          task: input.task, workspace_id: workspace.workspace_id, runtime_id: snapshot.runtime_id, bundle_path: bundle.path }).run };
       });
+      if (begun.previous) return { run: begun.previous, spawn };
+      const { bundle, run } = begun;
+      try {
+        await options.terminal.open({ request_id: input.request_id, title: content.title, tool: snapshot.runtime_id, executable, cwd,
+          args: characterToolArgs(snapshot.runtime_id, cwd, bundle.prompt + "\n\nTask:\n" + input.task) }, control);
+      } catch (error) {
+        const failure = error instanceof ActionError ? error : new ActionError("actions.execution_failed", "Native character launch failed", {
+          text_key: "workbench.characters.error.launch-failed", cause: error,
+        });
+        runs(store => store.settle(run, "failed", JSON.stringify({ code: failure.code, text_key: failure.text_key, text_args: failure.text_args })));
+        throw failure;
+      }
+      const busy = folderBusyNotice(options.home, cwd);
+      return { run: runs(store => store.settle(run, "dispatched", readWorkbenchText("workbench.characters.native-dispatched"))), spawn, ...(busy ? { folder_busy: busy } : {}) };
     },
   };
 }

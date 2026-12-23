@@ -19,7 +19,7 @@ import { workbenchDisplayReader, workbenchPlatformText } from "../ui-text-provid
 import type { AgentDefinitions } from "./agent-definitions.js";
 import { builtinRegistrations } from "./builtin-agents.js";
 import { agentDisplayModel, agentSourceTitle } from "./display-words.js";
-import { pluginRolesOff } from "../character-native-execution.js";
+import { pluginRolesOff } from "../character-runs.js";
 import { homeAgentDefinitions, promptEditor } from "./instructions.js";
 
 // ── Prompt overrides export / preview / confirm (specs/capability-pack §4.9) ─

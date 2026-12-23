@@ -35,7 +35,7 @@ test("the browser hand-back, re-ask and skill redo are page sends, while the inp
   const shared = { api, session, reload: async () => {}, poll: noop, getWork: () => work, host: { route: (path: string) => path } };
   assistantModule("browser-handback", globals).createBrowserHandback({ ...shared, paintSum: noop });
   doc.dispatchEvent(new CustomEvent("molis:side-browser-control", { detail: { session_id: "held", action: "handback" } }));
-  const sender = assistantModule("send", globals).createSend({ ...shared, inPartition: (_: string, path: string) => path, readText: t.text, remember: noop, paintList: noop, setPanel: noop,
+  const sender = assistantModule("send", globals).createSend({ ...shared, said: noop, inPartition: (_: string, path: string) => path, readText: t.text, remember: noop, paintList: noop, setPanel: noop,
     drafts: { writing: new Map() }, heading: { drawHead: noop }, scoped: String, store: { get: () => null, set: noop },
     targeting: {}, choices: {}, materials: { pageContext: () => ({ selection: { text: "not for the page" } }), sendMaterials: () => [], takeMaterials: noop },
     tray: { files: [], joined: new Set(), removed: new Set() }, conversation: { scrollOwner: noop, pending: { settle: noop, draw: noop } },

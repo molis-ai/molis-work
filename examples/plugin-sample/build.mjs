@@ -139,6 +139,18 @@ const actions = localizeManifestActions([
       },
     },
   }),
+  // Reading a file asks the platform's readers through `services.materials.extract`: the action lists `materials:read` and runs concurrently.
+  createActionDefinition(id("notes.from-file"), "local_write", {
+    title: "Make a note from a file",
+    description: "Read the text of one file (PDF, Word, Excel, web page, text and other formats the platform reads) and keep it as a sample note. Tells whether only part of it was read.",
+    invalidates: ["view:workbench", "view:checklist"],
+    scheduling: "concurrent",
+    audiences: ["user"],
+    permissions: ["storage:private", "materials:read"],
+    subject_kinds: [NOTE_KIND],
+    input_schema: objectSchema({ file_name: nonEmptyText, data_base64: { ...nonEmptyText, contentEncoding: "base64" } }),
+    output_schema: objectSchema({ note: noteRowSchema, partial: { type: "boolean" } }),
+  }),
   definePlacementRelationAction("note", "bind", id("attach.bind"), {
     kinds: [],
     audiences: ["user"],
@@ -229,6 +241,7 @@ const actions = localizeManifestActions([
   [id("notes.list")]: ["notes.action.list.title", "notes.action.list.description"],
   [id("notes.read")]: ["notes.action.read-note.title", "notes.action.read-note.description"],
   [id("notes.create")]: ["notes.start.title", "notes.start.hint"],
+  [id("notes.from-file")]: ["notes.action.notes-from-file.title", "notes.action.notes-from-file.description"],
   [id("attach.bind")]: ["notes.action.attach-bind.title", "notes.action.attach-bind.description"],
   [id("attach.list")]: ["notes.action.attach-list.title", "notes.action.attach-list.description"],
   [id("attach.release")]: ["notes.action.attach-release.title", "notes.action.attach-release.description"],
@@ -265,11 +278,13 @@ const manifest = parsePluginManifest({
     { permission: "artifact:write", reason: "Save sample results into the artifact library" },
     { permission: "artifact:read", reason: "Read previously saved versions of sample results" },
     { permission: "agent:run", reason: "Let the sample's helper write a note for you" },
+    { permission: "materials:read", reason: "Read the text of a file you turn into a note" },
   ], {
     "storage:private": { reason: "Save private counter data for this sample plugin", key: "notes.permission.storage-private.reason" },
     "artifact:write": { reason: "Save sample results into the artifact library", key: "notes.permission.artifact-write.reason" },
     "artifact:read": { reason: "Read previously saved versions of sample results", key: "notes.permission.artifact-read.reason" },
     "agent:run": { reason: "Let the sample's helper write a note for you", key: "notes.permission.agent-run.reason" },
+    "materials:read": { reason: "Read the text of a file you turn into a note", key: "notes.permission.materials-read.reason" },
   }),
   prompts: [{
     prompt_id: "notes-helper",

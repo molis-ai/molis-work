@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { ArrangementProposal } from "@molis-ai/molis-work-contracts/services/arrangement";
 import { createFlow } from "../apps/workbench/src/browser/onboarding/flow.js";
+import { planView, type PlanHost } from "../apps/workbench/src/browser/onboarding/plan.js";
 import { createSelection } from "../apps/workbench/src/browser/onboarding/selection.js";
 import { Choices, createSaves, journeyRequests, Page, Progress, Selection, type Journey, type Talk } from "../apps/workbench/src/browser/onboarding/state.js";
 
@@ -22,7 +23,7 @@ function openRound(t: test.TestContext) {
   const answer = (path: string, body?: Record<string, unknown>): unknown => {
     if (path === "/api/onboarding/context") return { ai_available: true, folder_takers: [{ plugin_id: CODING, name: "Coding" }], resume: null };
     if (path.endsWith("/library")) return { packs: PACKS };
-    if (path.endsWith("/selection")) { host = { ...host, sources: body!.sources as Journey["sources"], wish: body!.wish as string, pick: body!.pick as Journey["pick"] }; return host; }
+    if (path.endsWith("/selection")) { host = { ...host, sources: body!.sources as Journey["sources"], wish: body!.wish as string, pick: body!.pick as Journey["pick"], previewed: body!.previewed as boolean }; return host; }
     if (path.endsWith("/start")) return host = { ...host, phase: "arranging", drafts: { plugin_id: null, surface: null, status: "pending", batches: [], total: 0, error: null, timing: { ms: 0, calls: 0 } } };
     if (path.endsWith("/reopen")) return host = { ...host, phase: "selecting" };
     if (path.endsWith("/say")) {
@@ -41,7 +42,7 @@ function openRound(t: test.TestContext) {
   const listeners = () => {}, told = { text: (key: unknown) => typeof key === "string" ? key : "" };
   const globals = {
     document: { hidden: false, addEventListener: listeners }, window: { addEventListener: listeners, setTimeout: (next: () => void) => { due = next; return 0; } }, sessionStorage: { getItem: () => null, setItem: listeners, removeItem: listeners },
-    location: { href: "http://local/onboarding?journey=round", search: "?journey=round", assign: listeners }, t: told, say: told,
+    location: { href: "http://local/onboarding?journey=round", search: "?journey=round", assign: listeners }, t: told, say: told, format: { list: (items: string[]) => items.join("、") },
     molisWorkRequest: async (path: string, { body }: { body?: Record<string, unknown> }) => structuredClone(answer(path, body)),
   };
   for (const [name, value] of Object.entries(globals)) {
@@ -49,12 +50,18 @@ function openRound(t: test.TestContext) {
     Object.defineProperty(globalThis, name, { configurable: true, writable: true, value });
     t.after(() => { if (had) Object.defineProperty(globalThis, name, had); else Reflect.deleteProperty(globalThis, name); });
   }
-  const selection = new Selection(), page = new Page(), choices = new Choices(), saves = createSaves(selection), nothing = async () => {};
-  const flow = createFlow({ selection, page, progress: new Progress(), choices, sources: createSelection(selection, false), saves, requests: journeyRequests(selection), render: () => {}, firstRun: false, installWords: async () => false,
+  const nothing = async () => {};
+  /** The page as it opens on this round, also again after a reload: only what the Host keeps is still there. */
+  const open = () => {
+    const selection = new Selection(), page = new Page(), choices = new Choices(), saves = createSaves(selection);
+    const flow = createFlow({ selection, page, progress: new Progress(), choices, sources: createSelection(selection, false), saves, requests: journeyRequests(selection), render: () => {}, firstRun: false, installWords: async () => false,
     sessions: { refresh: nothing, allow: nothing }, directories: { refreshGrants: nothing } as unknown as Parameters<typeof createFlow>[0]["directories"],
     store: { restoreUploadFiles: nothing, clearJourneyUploads: nothing } as unknown as Parameters<typeof createFlow>[0]["store"] });
+    return { flow, page, selection, choices };
+  };
+  const { flow, page, selection, choices } = open();
   return {
-    flow, page, selection, choices, previews, said,
+    flow, page, selection, choices, previews, said, open,
     /** Notes or a folder the person brought, already read by the Host. */
     bring(kind: "files" | "directory", path: string) {
       Object.assign(selection.source(kind)!, { selected: true, metadata: { files: [{ path, size: 1, modified_ms: 0, identity: path }], skipped: 0, truncated: false }, staged_digests: { [path]: "d" } });
@@ -196,4 +203,49 @@ test("118-3 a plan that could not be carried out leaves where the next one goes 
   await flow.back(); selection.journey!.wish = "其实是办放映会"; await flow.begin();
   await round.proposes(draft("screening"));
   assert.equal(flow.personal(), false);
+});
+
+test("118-3 a reload while a proposed scene is given its folder goes on with that plan, with the folder or without", async t => {
+  const round = openRound(t), { flow, selection } = round;
+  await flow.load();
+  selection.journey!.wish = "写代码"; await flow.begin();
+  await round.proposes({ plugin_id: CODE });
+  await round.folder("放映站/index.ts");
+  const again = round.open(); await again.flow.load();
+  assert.equal(again.page.at, "materials");
+  await again.flow.onward();
+  assert.deepEqual([again.page.at, again.flow.noFolder(), round.said], ["plan", false, ["写代码"]]);
+
+  await again.flow.reopen(); again.selection.source("directory")!.selected = false; await again.flow.withoutFolder();
+  const later = round.open(); await later.flow.load();
+  assert.deepEqual([later.page.at, later.flow.noFolder(), later.flow.title(), round.said], ["plan", true, "它起的名字", ["写代码"]]);
+  // Gone back and started again with the same words, it is that plan again, a reload after it included.
+  await later.flow.back(); await later.flow.begin();
+  const same = round.open(); await same.flow.load();
+  assert.deepEqual([same.page.at, round.said], ["plan", ["写代码"]]);
+  // Back among the first choices, that is where a reload stays, a scene looked at on the way included.
+  await later.flow.back();
+  const back = round.open(); await back.flow.load();
+  assert.equal(back.page.at, "ask");
+  await back.flow.choosePack(ASKS); await back.flow.back();
+  const still = round.open(); await still.flow.load();
+  assert.equal(still.page.at, "ask");
+});
+
+test("118-3 an account still to be connected is said as that: never set up, never failed, for a new space and for one being tidied", t => {
+  const { selection, page, choices } = openRound(t), name = "代码托管账号";
+  selection.journey = { id: "round", phase: "arranging", sources: [], model: null, error: null, summary: null, project_id: "", existing: true };
+  const drawn = (tidy: boolean, state: "idle" | "done", decision: "needs_connection" | "reuse" = "needs_connection", step = decision === "reuse" ? "applied" : "needs_connection") => {
+    page.tidy = tidy;
+    const preview = { preview_id: "p", target: { kind: "current_project" }, parts: [
+      { part_id: "todo", decision: "create", proposal: { kind: "plugin", plugin_uuid: "t", name: words("待办") } },
+      { part_id: "source-control", decision, proposal: { kind: "connection", category: "source-control", purpose: words(name) } }] };
+    const { left } = planView({ selection, page, choices, words: (ref: { literal: string }) => ref.literal, packs: () => [], space: () => null, talk: () => null, replies: new Map(), asking: () => undefined, waiting: () => false,
+      preview: () => preview, adopting: () => ({ state, steps: new Map(state === "done" ? [["todo", { state: "applied" }], ["source-control", { state: step }]] : []) }),
+      firstTask: () => "", title: () => "", noFolder: () => false, personal: () => false, planAhead: () => false } as unknown as PlanHost);
+    return ["workbench.arrange.plan.connection", "source-control", "workbench.arrange.adopt.accounts", "workbench.arrange.adopt.mostly", "workbench.arrange.adopt.tidied-mostly"].filter(word => left.includes(word));
+  };
+  for (const tidy of [false, true]) for (const state of ["idle", "done"] as const) assert.deepEqual(drawn(tidy, state), ["workbench.arrange.plan.connection"], `${tidy} ${state}`);
+  assert.deepEqual([drawn(false, "idle", "reuse"), drawn(false, "done", "reuse")], [[], ["workbench.arrange.adopt.accounts"]], "one that is connected needs no word, and is ticked");
+  assert.deepEqual(drawn(false, "done", "reuse", "needs_connection"), ["workbench.arrange.plan.connection"], "one lost on the way is said too");
 });

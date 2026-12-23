@@ -155,6 +155,21 @@ class FakeElement {
     }
   }
   appendChild(item: FakeElement) { this.append(item); return item; }
+  /** What Work Brief's in-place repaint reads and moves. Text here is a string, not a node, so only elements are listed. */
+  get childNodes(): FakeElement[] { return this.children; }
+  get content(): FakeElement { return this; }
+  get attributes() { return this.getAttributeNames().map(name => ({ name, value: this.getAttribute(name) ?? "" })); }
+  getAttributeNames(): string[] { return [...this.attrs.keys()]; }
+  hasAttribute(name: string): boolean { return this.attrs.has(name.toLowerCase()); }
+  isEqualNode(other: FakeElement): boolean { return this === other; }
+  insertBefore(item: FakeElement, before: FakeElement | null) {
+    item.remove();
+    if (!before) { this.append(item); return item; }
+    item.parentElement = this;
+    this.children.splice(this.children.indexOf(before), 0, item);
+    this.nodes.splice(this.nodes.indexOf(before), 0, item);
+    return item;
+  }
   replaceChildren(...items: Array<FakeElement | string>) {
     this.clearChildren();
     this._text = "";

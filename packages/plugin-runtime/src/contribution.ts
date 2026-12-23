@@ -255,30 +255,18 @@ function assertActions(manifest: PluginManifest, contribution: PluginContributio
     actions.add(key);
   }
   for (const key of expectedActions.keys()) if (!actions.has(key)) problems.push(`Missing action ${key}`);
-  const expectedScenes = new Set((manifest.action_scenes ?? []).map(d => `${d.scene_id}@${d.version}`));
-  const scenes = new Set<string>();
-  for (const h of contribution.action_scenes ?? []) {
-    const key = `${h.scene_id}@${h.version}`;
-    if (!expectedScenes.has(key) || scenes.has(key) || [h.bindings, h.bind, h.consume].some(f => typeof f !== "function")) {
-      problems.push(`Undeclared, duplicate or incomplete scene handler ${key}`);
-    }
-    scenes.add(key);
-  }
-  for (const key of expectedScenes) if (!scenes.has(key)) problems.push(`Missing scene handler ${key}`);
   return problems;
 }
 
 /**
- * The Manifest as far as a redeemed contribution delivers it: the declared actions and scenes it offers, in declared
+ * The Manifest as far as a redeemed contribution delivers it: the declared actions it offers, in declared
  * order: every declared one, as redemption owes them all.
  */
 export function offeredManifest(manifest: PluginManifest, contribution: PluginContribution): PluginManifest {
   const actions = new Set((contribution.actions ?? []).map(h => `${h.capability_id}`));
-  const scenes = new Set((contribution.action_scenes ?? []).map(h => `${h.scene_id}@${h.version}`));
   return {
     ...manifest,
     ...(manifest.actions ? { actions: manifest.actions.filter(d => actions.has(`${d.capability_id}`)) } : {}),
-    ...(manifest.action_scenes ? { action_scenes: manifest.action_scenes.filter(d => scenes.has(`${d.scene_id}@${d.version}`)) } : {}),
   };
 }
 

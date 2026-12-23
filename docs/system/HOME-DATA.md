@@ -123,9 +123,9 @@ The project database's tables are created by this baseline. Install records and 
 
 Since batch 113 (`113-4 ②`), every stateful built-in plugin and every third-party installed package creates its tables in its own WAL plugin database (`<partition root>/libraries/<plugin_uuid>.db`) through the Manifest's `databases.partition`, and is instantiated separately per `(plugin, partition)` (`PARTITION_MAIN_GROUP`, `ProjectPluginPlatform`, `databases.project`, `services.project_database`, `services.overview` and `services.scheduler` are removed). Overview rows go to `molis_overview_rows` in each plugin's own database, due wake-ups go through `services.due`, and cross-plugin notifications are delivered asynchronously through `services.notifications.send`:
 
-- **Feed** (`plugins/native/feed/src/manifest.ts`): `feed_out_rules`, `feed_items`, `feed_materials`, `feed_item_events`, `feed_sources`, `source_events`, `signals`, `signal_revisions`, `signal_events`, `listener_instances`, `listener_deliveries`, `feed_source_runs` and `molis_overview_rows`, `molis_attention_entries`.
+- **Feed** (`plugins/native/feed/src/manifest.ts`): `feed_out_rules`, `feed_judgments_waiting`, `feed_items`, `feed_materials`, `feed_item_events`, `feed_sources`, `source_events`, `signals`, `signal_revisions`, `signal_events`, `listener_instances`, `listener_deliveries`, `feed_source_runs` and `molis_overview_rows`, `molis_attention_entries`.
 - **Goals** (`plugins/native/goals/src/project-database.ts`): `boards`, `goals`, `acceptance_criteria`, `goal_relations`, `goal_trash_records`, `goal_trash_relation_records`, `input_bindings`, `goal_requirement_links`, `goal_event_*`, `goal_tree_*` and `molis_attention_entries`.
-- **Inbox** (`plugins/native/inbox/src/scenes.ts`): `inbox_scene_bindings`.
+- **Inbox** (`plugins/native/inbox/src/judgments.ts`): `inbox_judgment_slots`.
 - **Schedule** (`plugins/native/schedule/src/database.ts`): `schedule_tasks`, `schedule_operations`, `schedule_runs`, `schedule_pending_notifications` and `molis_overview_rows`. The times are entries of the Home's due registry, and a conversation a time opened is the assistant's.
 - And the other plugins with their own plugin databases, such as Dataset, Form, Pages, PPT, Lingguang, Todo, Issues, Risk, Coding, Workflows, Images and Cognia.
 

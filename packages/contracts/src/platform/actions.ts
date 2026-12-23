@@ -1,3 +1,4 @@
+import { JUDGMENT_MISMATCHES, judgmentMismatchTextKey, type JudgmentUse, type JudgmentUseReference } from "./judgment-uses.js";
 import type { ActionSchema, ActionExecutionPolicy, ActionDelegationDeclaration, ActionDelegationSource, ActionPersonEntry, ActionResultView, SubjectOfferChoice } from "./action-types-meta.js";
 import type { EffectClass, CallPrincipal } from "./permissions.js";
 import { ACTION_ERROR_KINDS, ACTION_ERROR_TEXT_KEYS as errorTextKeys, ActionError, type ActionErrorKind } from "./action-errors-and-client.js";
@@ -12,7 +13,7 @@ import type { ComposerSourceDeclaration } from "./composer.js";
 
 export { actionReachesNetwork } from "./action-network.js";
 export { EFFECT_CLASSES, READ_ONLY_EFFECTS, isReadOnlyEffects, narrowAllowedEffects, type EffectClass } from "./shared-helpers.js";
-export { ACTION_SCENE_TARGETS_SCHEMA, isSceneConfigurationAction, sceneConfigurationActions, type SceneConfigurationInput } from "./action-types-meta.js";
+export * from "./judgment-uses.js";
 export { ACTION_RESULT_SUMMARY_KEYS, type ActionResultPresentation, type ActionResultSummaryKey, type ActionResultSummaryRef, type ActionResultView, presentActionResult, validActionResultSummaryRef, validActionResultView } from "./action-types-meta.js";
 export { actionDotPathValue, declaredUndo, type DeclaredUndo } from "./action-types-meta.js";
 export { bindActionHandler, type DeepReadonly, type FlatUnion, type InferActionInput, inputSchemaFor } from "./action-types-meta.js";
@@ -61,13 +62,6 @@ export interface ActionReference {
   readonly provider_id?: string;
 }
 
-/** Optional author intent; matching schemas alone must not redirect a pinned judgment. */
-export interface ActionSceneReference {
-  readonly scene_id: string;
-  readonly version: number;
-  readonly provider_id: string;
-}
-
 /**
  * The host's number for one operation (a page request, an MCP tool call, an Assistant or Agent round, a command, a timer
  * firing); every call that operation causes carries it. It is a diagnostic handle that names no one and grants nothing:
@@ -113,17 +107,6 @@ export interface ActionUserAction {
   readonly prompted_subject_id?: string;
 }
 
-/** Host-only metadata snapshot for one authenticated stage entry; never an execution grant or plugin callback field. */
-export interface StageSceneMetadataAuthority {
-  readonly actor_id: string;
-  readonly audience: ActionAudience;
-  readonly entry: ExactActionReference;
-  readonly owner: { readonly plugin_id: string; readonly install_id: string; readonly installation_generation: string; readonly scope: "home" | "project" };
-  readonly project_id: string | null;
-  readonly scenes: readonly { readonly scene_id: string; readonly version: number }[];
-  readonly actions: readonly ExactActionReference[];
-}
-
 /** Supplied by the authenticated host, never taken from model/tool arguments. */
 export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSource {
   /** Host-only capture for one exact subject-state call; never business input. */
@@ -131,13 +114,11 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
   readonly actor_id: string;
   /**
    * Who is calling, signed by the Host at the place it builds this context (C-05), never read from input or guessed from `audience`. A
-   * delegated, scene or nested call carries the original caller's principal unchanged; `delegated_by` / `scene_binding` say how it came.
+   * delegated, judgment or nested call carries the original caller's principal unchanged; `delegated_by` / `judgment_use` say how it came.
    * Whether this is the person acting directly is answered only by `isDirectHuman`. A plugin may read it on its view of the context; the
    * Host never reads it back from there.
    */
   readonly principal: CallPrincipal;
-  /** Only the same stage entry may inspect its own saved scene bindings through these accepted exact refs. */
-  readonly stage_scene_metadata?: StageSceneMetadataAuthority;
   /** Memory read intent fixed by a protected Host entry; never copied from business/model input. Absent means task. */
   readonly memory_read_mode?: "explicit" | "task";
   /** Validated Memory HTTP command identity, separate from this request's call_id. Grants nothing; never a model argument. */
@@ -264,7 +245,7 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
   readonly assert_authority_current?: (reference?: ActionReference, requiredPermissions?: readonly string[]) => void;
   /** In-process narrowing only. The current source owner synchronously checks every actual formation source. Never persisted. */
   readonly assert_memory_sources_current?: (sources: readonly Readonly<{ event_id: string; version: string; session_id: string }>[]) => void;
-  /** Recheck permissions consumed directly by a scene, without pretending it invoked another action. */
+  /** Recheck permissions consumed directly by a judgment's consumer, without pretending it invoked another action. */
   readonly validate_permissions?: (permissions: readonly string[]) => void | Promise<void>;
   readonly signal?: AbortSignal;
   /** Trusted entrypoint only: capture revocable authority independently of its completed transport.
@@ -275,8 +256,8 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
    * model wrote since the last event, a preview only: what the action returns, after its checks, is the result.
    */
   readonly on_progress?: (event: { readonly stage: string; readonly progress: number; readonly text_delta?: string }) => void;
-  /** Set by scene execution; result history is committed by the consumer after stale-state checks. */
-  readonly scene_binding?: { readonly scene_id: string; readonly binding_id: string };
+  /** Set by the Host on the call that asks a rule for a declared use: it is no direct act of the person, and the use's owner keeps the result's history. */
+  readonly judgment_use?: { readonly use_id: string };
 }
 
 /** Supplied only by the original dispatcher to an active handler, never by business input.
@@ -518,9 +499,8 @@ export interface ActionMetadata {
    * platform's own actions declare it.
    */
   readonly agent_session?: AgentSessionKind;
-  /** A trigger action needs an enabled compatible binding in this consumer scene. */
-  readonly required_scene?: { readonly scene_id: string; readonly version: number };
-  readonly result_scene?: ActionSceneReference;
+  /** On a judgment whose rule was written for one declared use (`JudgmentUse`): it serves that use and no other. */
+  readonly result_use?: JudgmentUseReference;
   /** Mandatory nested calls use the same caller's authority; this never grants access. */
   readonly required_actions?: readonly ActionReference[];
   /** Mandatory nested typed-role calls satisfied together by one available provider; never grants access. */
@@ -727,87 +707,6 @@ export interface ActionHandlerBinding {
 }
 
 /**
- * The rule a scene's owner ships for the judgment its scene consumes. The Host writes it once into the Home's rules when the scene
- * is registered (built in or installed alike); a rule that is already there under the same `function_key` keeps what it has.
- */
-export interface ActionSceneDefaultRule {
-  /** The rule's stable key; the first declaration of a key wins, a later one never replaces it. */
-  readonly function_key: string;
-  readonly name: string;
-  /** Directory words for the untouched default. Never substitute these into the judgment. */
-  readonly name_text?: TextRef;
-  readonly description_text?: TextRef;
-  readonly instructions: string;
-  /** The finite set the rule chooses from, each with the description the model reads; keys are symbolic (a recommendation or an offer id). */
-  readonly options: readonly { readonly key: string; readonly description: string }[];
-  /** The object kinds the rule judges; the scene's own `subject_kinds` can be empty when the rule's kinds come from its choice. */
-  readonly subject_kinds: readonly string[];
-  /** Optional platform scene IDs (e.g. `home.dock`) whose default rule synthesizes this rule's `subject_kinds` and `options`. */
-  readonly joins?: readonly string[];
-}
-
-/** A real consumer of a judgment, not just a label for a dropdown. */
-export interface ActionSceneDefinition {
-  readonly scene_id: string;
-  /** Display name used by the Host when rendering the generated configuration actions. */
-  readonly title_text?: TextRef;
-  readonly version: number;
-  readonly title: string;
-  readonly description: string;
-  readonly trigger: string;
-  readonly scope: "home" | "project";
-  readonly subject_kinds: readonly string[];
-  readonly input_schema: ActionSchema;
-  readonly result_schema: ActionSchema;
-  readonly input_type?: string;
-  readonly result_type?: string;
-  /** Recommendation results refer to declared, currently authorized subject-offer choices. */
-  readonly recommendation_source?: "subject-offers";
-  /** Display labels for the consumer's finite symbolic recommendation enum. */
-  readonly recommendation_labels?: Readonly<Record<string, string>>;
-  /** Optional localized text references for each key in `recommendation_labels`. */
-  readonly recommendation_label_texts?: Readonly<Record<string, TextRef>>;
-  readonly permissions: readonly string[];
-  /** Required when the owner offers configurable targets; discovery does not grant these permissions. */
-  readonly configuration_permissions?: readonly string[];
-  /** Trigger payload is separate from the context passed to the judgment. Required with prepare. */
-  readonly event_schema?: ActionSchema;
-  /** The rule the Host seeds for this scene when it is registered; the owner declares it, nothing else names it. */
-  readonly default_rule?: ActionSceneDefaultRule;
-}
-
-/**
- * Why a judgment cannot serve a scene, as a code and never as text (batch 113, #2585 follow-up): a page words it through `t()` with the
- * shared key `common.scene-mismatch.<code>` (`sceneMismatchTextKey`), and `choice` names the subject offer the `choice_*` codes are about.
- */
-export const ACTION_SCENE_MISMATCHES = [
-  "judgment_missing", "judgment_deleted", "judgment_provider_changed", "not_judgment", "other_scene", "subject_kinds", "input_type", "result_type", "input_schema",
-  "result_schema", "choices_undeclared", "choice_missing", "choice_unavailable", "choice_subjects",
-] as const;
-export type ActionSceneMismatchCode = (typeof ACTION_SCENE_MISMATCHES)[number];
-export interface ActionSceneMismatch {
-  readonly code: ActionSceneMismatchCode;
-  readonly choice?: string;
-}
-export const SCENE_MISMATCH_KEYS = {
-  judgment_missing: "common.scene-mismatch.judgment_missing",
-  judgment_deleted: "common.scene-mismatch.judgment_deleted",
-  judgment_provider_changed: "common.scene-mismatch.judgment_provider_changed",
-  not_judgment: "common.scene-mismatch.not_judgment",
-  other_scene: "common.scene-mismatch.other_scene",
-  subject_kinds: "common.scene-mismatch.subject_kinds",
-  input_type: "common.scene-mismatch.input_type",
-  result_type: "common.scene-mismatch.result_type",
-  input_schema: "common.scene-mismatch.input_schema",
-  result_schema: "common.scene-mismatch.result_schema",
-  choices_undeclared: "common.scene-mismatch.choices_undeclared",
-  choice_missing: "common.scene-mismatch.choice_missing",
-  choice_unavailable: "common.scene-mismatch.choice_unavailable",
-  choice_subjects: "common.scene-mismatch.choice_subjects",
-} as const satisfies Record<ActionSceneMismatchCode, string>;
-export const sceneMismatchTextKey = (mismatch: ActionSceneMismatch): string => SCENE_MISMATCH_KEYS[mismatch.code];
-
-/**
  * Which rule of its contract an action's input broke, as the person reads it (batch 113 B-14): the action service names the first field
  * that does not fit with the shared key `common.input-mismatch.<rule>` (`inputMismatchTextKey`) and the arguments `field` (the field's
  * path in the input, ` › ` between levels) and, for a rule with a bound, `limit`. Only the schema's own names and bounds, never a value.
@@ -836,7 +735,7 @@ export const inputMismatchTextKey = (rule: ActionInputMismatch): string => INPUT
 
 /**
  * The shared words any owner, a plugin included, may name for a refusal by `text_key` (batch 113): one sentence per kind of failure
- * (`common.error.<kind>`), the scene-mismatch words and the input-mismatch words. Every other key belongs to its owner; the Host reads a
+ * (`common.error.<kind>`), the judgment-mismatch words and the input-mismatch words. Every other key belongs to its owner; the Host reads a
  * plugin's refusal words only from this list or from the plugin's own text prefix, so a plugin cannot make the Host say the Host's or
  * another owner's sentences.
  */
@@ -856,7 +755,7 @@ export function serviceOutcomeUnknown(): ActionError {
 export const SHARED_REFUSAL_TEXT_KEYS: ReadonlySet<string> = /* @__PURE__ */ (() => new Set([
   ...Object.values(SERVICE_REFUSAL_KEYS),
   ...Object.values(ACTION_ERROR_TEXT_KEYS),
-  ...ACTION_SCENE_MISMATCHES.map(code => sceneMismatchTextKey({ code })),
+  ...JUDGMENT_MISMATCHES.map(code => judgmentMismatchTextKey({ code })),
   ...ACTION_INPUT_MISMATCHES.map(inputMismatchTextKey),
   // A plugin refusing a structured answer cut short at the model's output limit says so in the platform's words, not as a bad format (104-1b).
   "common.error.model-output-truncated",
@@ -910,134 +809,15 @@ export function pluginMayNameTextKey(key: string, textPrefix?: string): boolean 
   return isSharedRefusalTextKey(key) || (Boolean(textPrefix) && key.trim().startsWith(`${textPrefix}.`));
 }
 
-export interface ActionSceneView {
-  readonly configuration_availability: ActionAvailability;
-  readonly definition: ActionSceneDefinition;
-  readonly provider: ActionProvider;
-  readonly availability: ActionAvailability;
-  readonly compatible: boolean;
-  /** Present exactly when `compatible` is false. */
-  readonly mismatch?: ActionSceneMismatch;
-}
-
-export interface ActionSceneUsage extends ActionSceneBinding {
-  readonly availability: ActionAvailability;
-  /** Present only on an exact own binding read by an authenticated stage metadata entry. */
-  readonly function_title?: string;
-}
-
-/** An actual configuration location owned by the consumer, including an unbound fixed slot. */
-export interface ActionSceneTargetDefinition {
-  readonly binding_id: string;
-  readonly title: string;
-  readonly href?: string;
-  readonly revision: string | null;
-  readonly availability?: ActionAvailability;
-  /** Additional requirements for enabling a binding; do not prevent disabling it. */
-  readonly activation_availability?: ActionAvailability;
-  /** Per-location permissions needed only for enabling, e.g. an automatic Inbox write. */
-  readonly activation_permissions?: readonly string[];
-}
-export interface ActionSceneTarget extends ActionSceneTargetDefinition {
-  readonly scene_id: string;
-  readonly scene_version: number;
-  readonly provider_id: string;
-  readonly project_id: string | null;
-  readonly binding: ActionSceneBinding | null;
-  readonly availability: ActionAvailability;
-  /** Allows disabling an existing binding even when its judgment is unavailable. */
-  readonly configuration_availability: ActionAvailability;
-}
-/** Optimistic configuration writes must be checked atomically by the original owner. */
-export interface ActionSceneConfigureOptions {
-  readonly provider_id: string;
-  /** Omit to use the current target, or pass null for an unbound slot. The service passes the observed revision to the owner's atomic write. */
-  readonly expected_revision?: string | null;
-  /** Filled by the common service for the owner's final installation-grant check; caller values are ignored. */
-  readonly required_permissions?: readonly string[];
-  /** Trusted transport check, never accepted as business input or persisted. Runs for enable and disable. */
-  readonly before_write?: () => void | Promise<void>;
-}
-
-/** A Host filter limiting discovery to one plugin's declared scene identities. */
-export interface ActionSceneSelection {
-  readonly plugin_id: string;
-  readonly scenes: readonly { readonly scene_id: string; readonly version: number }[];
-}
-
-export interface ActionSceneClient {
-  discoverScenes(context: ActionCallContext, judgment?: ActionReference): readonly ActionSceneView[] | Promise<readonly ActionSceneView[]>;
-  /** One view list per exact reference, in input order, including repeated references. */
-  discoverScenesFor(context: ActionCallContext, judgments: readonly ExactActionReference[], selection?: ActionSceneSelection): readonly (readonly ActionSceneView[])[] | Promise<readonly (readonly ActionSceneView[])[]>;
-  usages(context: ActionCallContext, judgment?: ActionReference): Promise<readonly ActionSceneUsage[]>;
-  targets(context: ActionCallContext, judgment?: ActionReference, scene?: Pick<ActionSceneTarget, "scene_id" | "scene_version" | "provider_id">): Promise<readonly ActionSceneTarget[]>;
-  bind(context: ActionCallContext, binding: ActionSceneBinding, options?: ActionSceneConfigureOptions): Promise<void>;
-  /** `provider_id` names whose scene this is; without it, the only scene of this identity in scope, or `actions.provider_ambiguous`. */
-  runScene(context: ActionCallContext, scene: { scene_id: string; version: number; provider_id?: string }, bindingId: string, event: unknown): Promise<unknown>;
-}
-
-/** The consuming module owns this record. Catalogs derive usage from this port. */
-export interface ActionSceneBinding {
-  readonly binding_id: string;
-  readonly scene_id: string;
-  readonly scene_version: number;
-  /**
-   * Whose scene this binding is for: different plugins may register scenes of the same id and version. The Kernel names it on every
-   * binding it returns and a caller names it to bind; an owner never stores it, since the owner is that provider.
-   */
-  readonly scene_provider_id?: string;
-  readonly project_id: string | null;
-  readonly function: ActionReference;
-  readonly enabled: boolean;
-  readonly title: string;
-  readonly href?: string;
-  /** Consumer-owned revision detects edits made while a judgment is awaiting a result. */
-  readonly revision?: string;
-}
-
-/** Active scene callback control, issued by the Kernel; no action declaration or background authority is implied. */
-export interface ActionSceneExecutionContext extends ActionCallContext {
-  /** Recheck the original scene, judgment, permissions and caller after each wait and before committing an effect. */
-  beforeEffect(): Promise<void>;
-}
-
-export interface ActionSceneHandlerBinding {
-  readonly scene_id: string;
-  readonly version: number;
-  bindings(context: ActionCallContext): readonly ActionSceneBinding[] | Promise<readonly ActionSceneBinding[]>;
-  targets?(context: ActionCallContext): readonly ActionSceneTargetDefinition[] | Promise<readonly ActionSceneTargetDefinition[]>;
-  /** Must write through the authoritative owner; when options are supplied, expected_revision guards the Kernel's intra-request read-to-write TOCTOU window (D6). */
-  bind(context: ActionSceneExecutionContext, binding: ActionSceneBinding, options?: ActionSceneConfigureOptions): void | Promise<void>;
-  prepare?(context: ActionCallContext, event: unknown): { input: unknown; state?: unknown } | Promise<{ input: unknown; state?: unknown }>;
-  consume(context: ActionSceneExecutionContext, input: unknown, result: unknown, execution: { binding: ActionSceneBinding; state?: unknown }): unknown | Promise<unknown>;
-  /** Optional explicit failure consumption, after the same stale-state and authority checks. */
-  failed?(context: ActionSceneExecutionContext, input: unknown, error: unknown, execution: { binding: ActionSceneBinding; state?: unknown }): unknown | Promise<unknown>;
-  availability?(context: ActionCallContext): ActionAvailability;
-  /** Configuration-only availability must not depend on execution/model grants. */
-  configuration_availability?(context: ActionCallContext): ActionAvailability;
-}
-
 export interface ActionProviderRegistration {
   /** System actions offered only to a caller outside every project. Projects may register their own definition under the same identity. */
   readonly home_only?: true;
   readonly provider: ActionProvider;
   readonly definitions: readonly ActionDefinition[];
   readonly handlers: readonly ActionHandlerBinding[];
-  readonly scenes?: readonly ActionSceneDefinition[];
-  readonly scene_handlers?: readonly ActionSceneHandlerBinding[];
+  /** Where this provider uses a judgment: declarations only. The provider's own actions keep the slots and ask the judgments. */
+  readonly judgment_uses?: readonly JudgmentUse[];
   availability?(context: ActionCallContext): ActionAvailability;
-  /**
-   * Opt-in, for a provider that keeps its capabilities as facts of its own (a store of judgment rules): whether the capability `reference`
-   * names, of this provider, is gone from that store. Asked only for a saved scene binding whose judgment no longer resolves, so the binding
-   * can say `judgment_deleted`; true only when the owner's store truly has no such fact, never for one hidden from the caller or merely not
-   * registered now. A provider that does not answer leaves every such binding `judgment_missing`. Synchronous and read-only; an answer that
-   * throws or is not synchronous counts as not deleted. The answer tells only whether the owner's store holds this key, never what it holds,
-   * and does not depend on what the caller can see. Bindings saved through `ActionService` cannot carry a key the caller could not resolve,
-   * but a scene provider keeps its own bindings, so it can learn this one bit for a key it writes into its own store. Today only the Home's
-   * judgment rules answer; plugin capabilities come from their Manifest and do not use it, so it reaches the plugin SDK together with dynamic
-   * plugin capabilities, if those come.
-   */
-  deleted?(reference: ActionReference, context: ActionCallContext): boolean;
 }
 
 /** Host lifecycle registers and disposes contributions; clients cannot register implementations. */

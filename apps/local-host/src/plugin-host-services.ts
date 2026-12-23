@@ -38,7 +38,6 @@ import { pluginAttentionFor, pluginContextLedgerFor } from "./plugin-attention-s
 import { homePermissionServiceNow, pluginAgentRuntime } from "./home-side.js";
 import { pluginPredecessorFor } from "./plugin-predecessor.js";
 import { pluginReviewsFor, pluginSourceRunResolver } from "./plugin-reviews-service.js";
-import { pluginScenesFor } from "./plugin-attention-service.js";
 import { pluginJudgmentsFor } from "./plugin-attention-service.js";
 import type { PluginHostExecutorOptions } from "./plugin-executor.js";
 import { registerPluginAgentDefinitions } from "./plugin-instructions.js";
@@ -319,12 +318,11 @@ function projectServices(options: PluginHostExecutorOptions, manifest: PluginMan
   return { ...(attention ? { attention: platformClient(attention) } : {}), ...(contextLedger ? { contextLedger: vouchContextLedger(contextLedger) } : {}) };
 }
 
-/** `services.scenes` (PG-032 P1, S-89) and `services.judgments` (P2, S-90): the plugin's own consumption scenes and their judgment ledger, in the project the activation runs in. */
-function sceneServices(options: PluginHostExecutorOptions, manifest: PluginManifest, context: PluginStartContext, assertActive: () => void) {
+/** `services.judgments` (S-89, S-90): the judgments of the plugin's own declared uses and their ledger, in the project the activation runs in. */
+function judgmentServices(options: PluginHostExecutorOptions, manifest: PluginManifest, context: PluginStartContext, assertActive: () => void) {
   const record = () => options.record?.(context.install_id) ?? null;
-  const scenes = pluginScenesFor(manifest, context, { scenes: options.actions.scenes, project_id: options.project_id, assertActive, record });
-  const judgments = options.home ? pluginJudgmentsFor(manifest, context, { home_directory: options.home.directory, project_id: options.project_id, assertActive, record }) : undefined;
-  return { ...(scenes ? { scenes: platformClient(scenes) } : {}), ...(judgments ? { judgments: platformClient(judgments) } : {}) };
+  const judgments = options.home ? pluginJudgmentsFor(manifest, context, { judgments: options.actions.judgments, home_directory: options.home.directory, project_id: options.project_id, assertActive, record }) : undefined;
+  return judgments ? { judgments: platformClient(judgments) } : {};
 }
 
 function hostPluginCaller(options: PluginHostExecutorOptions, definition: PluginDefinition, context: PluginStartContext, assertActive: () => void, signal: AbortSignal): HostPluginCaller {
@@ -671,7 +669,7 @@ function hostedContext(options: PluginHostExecutorOptions, manifest: PluginManif
       ...(notifications ? { notifications: platformClient(notifications) } : {}),
       ...(installations ? { installations: platformClient(installations) } : {}),
       ...projectServices(options, manifest, context, database, parts.contextLedger, assertActive),
-      ...sceneServices(options, manifest, context, assertActive),
+      ...judgmentServices(options, manifest, context, assertActive),
       storage: platformClient(options.privateStorageFor(context, manifest)),
       artifacts,
       ...((manifest.process_items?.produces ?? []).length > 0 ? { processItems: platformClient(artifactService.process) } : {}),

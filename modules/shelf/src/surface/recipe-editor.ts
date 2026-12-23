@@ -2,7 +2,8 @@ import { format, say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { shortcutIdFromSlot } from "../action-schema.js";
 import { SHELF_BUTTONS, type ShelfButton } from "../buttons.js";
-import { DEFAULT_SHORTCUT_KINDS, SHELF_PLUGIN_ID, type ShelfDeviceSettings, type ShelfItemKind, type ShelfItemRecord, type ShelfShortcutAction } from "../contract.js";
+import { DEFAULT_SHORTCUT_KINDS, SHELF_PLUGIN_ID, type ShelfDeviceSettings, type ShelfItemKind, type ShelfItemRecord, type ShelfShortcutAction, type ShelfSnapshotItem } from "../contract.js";
+import { unfit } from "../readable.js";
 
 /** The recipes part of Settings › Shelf, drawn the same by the server and by the page after a change. */
 
@@ -16,7 +17,7 @@ export const KIND_LABELS = {
   text: "shelf.composer.text",
   website: "shelf.composer.web-page",
   url: "shelf.composer.link",
-  file: "shelf.composer.other-files",
+  file: "shelf.settings-ui.kind-file",
   folder: "shelf.composer.folder",
 } as const satisfies Record<ShelfItemKind, string>;
 
@@ -96,9 +97,9 @@ export function renderRecipeEditor(entry: RecipeEntry, draft: RecipeDraft): stri
     <div class="shelf-recipe-try" data-shelf-recipe-try></div>`;
 }
 
-/** The materials an action could run on here: a file kept as a reference, or marked sensitive, never is. */
-export const triable = (materials: readonly ShelfItemRecord[], kinds: readonly ShelfItemKind[]): ShelfItemRecord[] =>
-  materials.filter(item => !item.sensitive && !item.reference_only && kinds.includes(item.kind));
+/** The materials an action could run on here. */
+export const triable = (materials: readonly ShelfSnapshotItem[], kinds: readonly ShelfItemKind[]): ShelfSnapshotItem[] =>
+  materials.filter(item => unfit({ accepts: kinds, requires_agent: true }, item, item.readable) === null);
 
 export function renderRecipeTry(entry: RecipeEntry, usable: readonly ShelfItemRecord[], ticked: ReadonlySet<string>, option: string): string {
   const method = methodOf(entry), title = `<h3>${uiText("shelf.recipes.try-title")}</h3>`;

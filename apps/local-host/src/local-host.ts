@@ -1,21 +1,19 @@
 import { hostErrors } from "@molis-ai/molis-work-host-base";
-import { withSceneConfigurationActions } from "./judgment-rules-actions.js";
 import { HomeLine } from "./home-storage-lifetime.js";
 import type {
   HostCapabilityDescriptor,
-  HostSceneDescriptor,
   LocalHostProjectClient,
   LocalHostProjectReference,
   LocalHostStatus,
 } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { ActionService, callerSees, inDirectoryPass, refuseCall, providerReplaced, referenceError, registeredActionMetadata, registeredOneActionMetadata, resolutionAvailability, resolveAction, type ActionSelection, type CallReports, type CapabilityRegistry, type RetainedActionDirectory } from "@molis-ai/molis-work-kernel";
 import { ActionError, bindActionHandler, requireSynchronous, SUBJECT_OFFERS_INPUT_TYPE, SUBJECT_OFFERS_OUTPUT_TYPE, type SyncActionClient, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionReference,
-  type ActionProviderRegistration, type ActionView, type ActionSceneDefinition, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+  type ActionProviderRegistration, type ActionView, type ExactActionReference, type JudgmentUse } from "@molis-ai/molis-work-contracts/platform/actions";
 import { hostBoundSession } from "@molis-ai/molis-work-plugin-sdk";
 import { dependencyCaller, verifiedCaller } from "./plugin-callers.js";
 import { HostAvailability } from "./local-host-availability.js";
-import { LocalHostRuntimeBase, normalizeReference, runsBesideLine, type HostActionClient, type HostCapabilityHandler, type HostSceneClient, type LocalHostOptions, type ProjectLine } from "./local-host-project-line.js";
-import { admitSyncCall, callSignal, createSceneClient, createSyncActionClient, hostAuthorityContext, snapshotCaller, type SceneHost, type SyncClientHost } from "./local-host-scenes.js";
+import { LocalHostRuntimeBase, normalizeReference, runsBesideLine, type HostActionClient, type HostCapabilityHandler, type LocalHostOptions, type ProjectLine } from "./local-host-project-line.js";
+import { admitSyncCall, callSignal, createSyncActionClient, hostAuthorityContext, snapshotCaller, type SyncClientHost } from "./local-host-calls.js";
 import { isMcpToolCapability } from "@molis-ai/molis-work-service-connectors";
 import { HOST_PROVIDER_ID } from "./local-provider-permissions.js";
 import type { SurfaceInstallRegistry } from "./surface-installation.js";
@@ -35,7 +33,6 @@ interface HostRegistryContext<Runtime> {
   readonly catalogProjectActions: WeakSet<HostCapabilityDescriptor>;
   assertRunning(): void;
   running(): boolean;
-  sceneClient(reference?: LocalHostProjectReference): HostSceneClient;
 }
 
 interface HostClientContext<Runtime> extends HostRegistryContext<Runtime> {
@@ -50,7 +47,7 @@ interface HostClientContext<Runtime> extends HostRegistryContext<Runtime> {
 /**
  * One process-local composition owner. Each project's runtime is opened once and its queued action calls are serialized through
  * it (`ProjectLine`); the Home's calls wait in `HomeLine`. What the Host adds is the action registry and the clients built on it:
- * availability is `HostAvailability`'s, scenes are `createSceneClient`'s, the synchronous client for plugins `createSyncActionClient`'s.
+ * availability is `HostAvailability`'s, the synchronous client for plugins `createSyncActionClient`'s.
  */
 export class LocalHost<Runtime> extends LocalHostRuntimeBase<Runtime> {
   private readonly reports: CallReports = {
@@ -69,7 +66,6 @@ export class LocalHost<Runtime> extends LocalHostRuntimeBase<Runtime> {
     ...this.reports,
   });
   private readonly availability: HostAvailability;
-  private readonly sceneHost: SceneHost;
   private readonly syncHost: SyncClientHost<Runtime>;
   private readonly homeLine = new HomeLine();
   private readonly globalActionDisposers = new Set<() => void>();
@@ -78,20 +74,8 @@ export class LocalHost<Runtime> extends LocalHostRuntimeBase<Runtime> {
   constructor(options: LocalHostOptions<Runtime>) {
     super(options);
     this.capabilities.reserve(options.reservedSystemActions ?? []);
-    this.actionService.reserveScenes(options.reservedSystemScenes ?? []);
+    this.actionService.reserveJudgmentUses(options.reservedJudgmentUses ?? []);
     this.availability = new HostAvailability(this.actionService, this.capabilities, options);
-    this.sceneHost = {
-      actionService: this.actionService, options,
-      assertRunning: () => this.assertRunning(),
-      authorityCurrent: project => this.state === "running" && (!project || !this.line.isClosing(project.storage_key)) && !this.line.scopeClosing(),
-      withRuntime: (project, operation) => this.withRuntime(project, operation),
-      discoverActions: (caller, select) => this.availability.discover(caller, select),
-      checkActionAvailability: (caller, capability) => this.availability.check(caller, capability),
-      queueScene: (project, id, _version, operation) => project
-        ? this.line.enqueue(project, { capability_id: `scene.${id}` }, operation, true)
-        : this.homeLine.run(operation, "step"),
-      stepClient: project => project ? this.actionClient(project, true) : this.homeActionClient(true),
-    };
     this.syncHost = { actionService: this.actionService, line: this.line, options, assertRunning: () => this.assertRunning() };
   }
 
@@ -102,7 +86,7 @@ export class LocalHost<Runtime> extends LocalHostRuntimeBase<Runtime> {
       homeLine: this.homeLine, globalActionDisposers: this.globalActionDisposers,
       catalogProjectActions: this.catalogProjectActions,
       assertRunning: () => this.assertRunning(), running: () => this.state === "running",
-      sceneClient: ref => this.sceneClient(ref), withRuntime: (ref, op) => this.withRuntime(ref, op),
+      withRuntime: (ref, op) => this.withRuntime(ref, op),
       projectCatalogActionDescriptor: ref => this.projectCatalogActionDescriptor(ref),
     };
   }
@@ -187,15 +171,9 @@ export class LocalHost<Runtime> extends LocalHostRuntimeBase<Runtime> {
     return { ...held, assertCurrent, beforeEffect: async () => { assertCurrent(); await held.beforeEffect(); await other?.beforeEffect(); assertCurrent(); } };
   }
 
-  /** The same registered scene declarations and visibility rules discovery uses; never an execution grant. */
-  inspectSceneMetadata(caller: ActionCallContext, reference?: LocalHostProjectReference) {
-    return this.actionService.inspectSceneMetadata(this.metadataCaller(caller, reference));
-  }
-
-  /** Pin the scene an action of `providerId` requires: that provider's own scene when it registers one of this identity, else the only one in scope. */
-  holdRequiredScene(caller: ActionCallContext, scene: { scene_id: string; version: number }, providerId: string, reference?: LocalHostProjectReference) {
-    const metadata = this.metadataCaller(caller, reference);
-    return this.actionService.holdRequiredScene(metadata, this.actionService.requiredScene(metadata, providerId, scene));
+  /** The judgment uses declared in a project (and the Home), or in the Home alone. Declarations only. */
+  judgmentUses(reference?: LocalHostProjectReference) {
+    return this.actionService.judgmentUses(reference?.project_id.trim() ?? null);
   }
 
   async inspectActions(caller: ActionCallContext, reference?: LocalHostProjectReference, prepareRuntime = true): Promise<ActionView[]> {
@@ -212,10 +190,8 @@ export class LocalHost<Runtime> extends LocalHostRuntimeBase<Runtime> {
     return this.availability.views(bound, rows, generation === this.actionService.directoryGeneration() ? visible : undefined);
   }
 
-  /** `step`: composition-only. The calls a scene run makes are part of that run and take its place on the line. */
+  /** `step`: composition-only. The calls a running operation makes are part of it and take its place on the line. */
   homeActionClient(step = false): HostActionClient { return buildHomeActionClient(this.clientContext(), step); }
-
-  sceneClient(reference?: LocalHostProjectReference): HostSceneClient { return createSceneClient(this.sceneHost, reference); }
 
   /** Transaction-bound Plugin SDK calls only; public actions retain queued asynchronous dispatch. */
   syncActionClient(reference: LocalHostProjectReference): SyncActionClient { return createSyncActionClient(this.syncHost, reference); }
@@ -229,7 +205,7 @@ export class LocalHost<Runtime> extends LocalHostRuntimeBase<Runtime> {
     return buildLocalHostProjectClient(this.clientContext(), reference);
   }
 
-  status(): LocalHostStatus { return snapshotStatus(this, this.actionService.sceneDescriptors()); }
+  status(): LocalHostStatus { return snapshotStatus(this); }
 
   async close(): Promise<void> {
     if (this.state === "closed") return;
@@ -255,19 +231,19 @@ function createHostActionRegistry<Runtime>(
       throw new ActionError("actions.scope_mismatch", "Cannot register provider in another project", { text_key: "common.error.forbidden" });
     }
     if (routing && (registration.provider.kind !== "system" || registration.provider.plugin_id !== undefined
-      || registration.provider.plugin_install_id !== undefined || registration.provider.project_id !== undefined || registration.scenes?.length
+      || registration.provider.plugin_install_id !== undefined || registration.provider.project_id !== undefined || registration.judgment_uses?.length
       || registration.definitions.some(definition => definition.action.scope !== "project"))) {
       throw new ActionError("actions.scope_mismatch", "Catalog registration requires system project actions", { text_key: "common.error.forbidden" });
     }
     const bound = { ...registration.provider, ...(project ? { project_id: project.project_id } : {}) };
-    host.options.admitActionProvider?.(bound, registration.scenes);
+    host.options.admitActionProvider?.(bound, registration.judgment_uses);
     const answered = host.options.recordedAnswer;
     const handlers = answered && bound.kind === "system" ? registration.handlers.map(handler => {
       const definition = registration.definitions.find(item => item.capability_id === handler.capability_id), answer = definition && answered(bound, definition);
       return answer ? { ...handler, handle: (caller: ActionExecutionContext, input: unknown) => answer(input, caller) } : handler;
     }) : registration.handlers;
     const remove = host.actionService.registerProvider({
-      ...withSceneConfigurationActions({ ...registration, handlers }, host.sceneClient(project)),
+      ...registration, handlers,
       provider: bound,
       availability: caller => !host.running() || entry?.state === "closing"
         ? { available: false, code: "actions.host_closed", reason: "Action host closed", text_key: "common.error.unavailable" }
@@ -279,9 +255,9 @@ function createHostActionRegistry<Runtime>(
     const owner = entry?.actionDisposers ?? host.globalActionDisposers;
     const offersChanged = registration.definitions.some(({ action }) =>
       action.input_type === SUBJECT_OFFERS_INPUT_TYPE && action.output_type === SUBJECT_OFFERS_OUTPUT_TYPE);
-    const announce = (scenes?: readonly ActionSceneDefinition[]) => { try { host.options.actionProvidersChanged?.(bound, scenes, offersChanged); } catch { /* An observer never changes registration. */ } };
+    const announce = (uses?: readonly JudgmentUse[]) => { try { host.options.actionProvidersChanged?.(bound, uses, offersChanged); } catch { /* An observer never changes registration. */ } };
     const dispose = () => { remove(); owner.delete(dispose); announce(); };
-    owner.add(dispose); announce(registration.scenes);
+    owner.add(dispose); announce(registration.judgment_uses);
     return dispose;
   };
   return {
@@ -405,12 +381,11 @@ function buildLocalHostProjectClient<Runtime>(host: HostClientContext<Runtime>, 
 }
 
 /** Full diagnostic snapshot; project-only readers use projects() so they do not pay for this copy. */
-function snapshotStatus<Runtime>(host: LocalHost<Runtime>, scenes: HostSceneDescriptor[]): LocalHostStatus {
+function snapshotStatus<Runtime>(host: LocalHost<Runtime>): LocalHostStatus {
   return {
     instance_id: host.instanceId,
     state: host.lifecycle(),
     projects: host.projects(),
     capabilities: structuredClone(host.capabilities.descriptors()), // the registry's are frozen and shared; a status is the caller's own
-    scenes: structuredClone(scenes),
   };
 }

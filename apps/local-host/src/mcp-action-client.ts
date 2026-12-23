@@ -315,7 +315,7 @@ function assertHeldPermissions(
 ): void {
   const granted = resolveMcpActionContext(caller, catalog, service, fence).permissions;
   if (!required.every(permission => granted.includes(permission))) {
-    throw mcpGrantErrors.permission_revoked("MCP scene permission revoked", { key: "workbench.mcp-access.error.revoked" });
+    throw mcpGrantErrors.permission_revoked("MCP permission revoked", { key: "workbench.mcp-access.error.revoked" });
   }
 }
 
@@ -396,7 +396,7 @@ export async function authorizeMcpAction(
         throw error;
       }
       if (!one) return [];
-      if (!one.action.required_actions?.length && !one.action.required_roles?.length && !one.action.required_scene) return [one];
+      if (!one.action.required_actions?.length && !one.action.required_roles?.length) return [one];
     }
     return inspectCatalog(source);
   };

@@ -212,7 +212,7 @@ export interface PluginDatabase extends PluginDatabaseReader {
 export interface PluginWriteOptions {
   /**
    * Awaited after the platform's own recheck and before the transaction begins: for authority the platform cannot see from where the write
-   * runs. A writable scene callback passes its `beforeEffect` (it is refused without it), an event or a start its own, and a write
+   * runs. An event or a start its own, and a write
    * several calls share the check of the one it is for.
    */
   readonly before?: () => Promise<void>;

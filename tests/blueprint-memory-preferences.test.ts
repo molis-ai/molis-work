@@ -68,7 +68,7 @@ test("SPC-04/ONB-22/23: memory adoption preserves per-plugin inheritance and und
   assert.equal((await read(there)).setting.source, "provider_default", "replaying the original receipt does not overwrite the later default");
   await assert.rejects(env.host.homeActionClient().invoke({ ...homeCaller, principal: { kind: "assistant" } }, memorySettingActions.read, { keys: [key] }), { code: "memory.forbidden" });
   for (const [label, indirect] of [
-    ["scene_binding", { scene_binding: { scene_id: "scene-1", binding_id: "binding-1" } }],
+    ["judgment_use", { judgment_use: { use_id: "scene-1" } }],
     ["calling_plugin_uuid", { calling_plugin_uuid: "00000000-0000-4000-8000-000000000001" }],
   ] as const) {
     await assert.rejects(
@@ -108,7 +108,7 @@ test("SPC-04/ONB-22/23: memory adoption preserves per-plugin inheritance and und
     );
   }
   // Directly exercise memorySettingHandlers & blueprintProvider without the host's UPS gate to prove
-  // the handlers' own isDirectHuman(caller) checks reject delegated_by, scene_binding, plugin principal, and calling_plugin_uuid.
+  // the handlers' own isDirectHuman(caller) checks reject delegated_by, judgment_use, plugin principal, and calling_plugin_uuid.
   const directLedger = openMemoryLedger({ homeDirectory: env.home });
   t.after(() => directLedger.close());
   const directMemoryHandlers = memorySettingHandlers(directLedger, () => {});
@@ -131,7 +131,7 @@ test("SPC-04/ONB-22/23: memory adoption preserves per-plugin inheritance and und
     beforeEffect: async () => {},
   };
   for (const [label, indirect] of [
-    ["scene_binding", { scene_binding: { scene_id: "scene-1", binding_id: "binding-1" } }],
+    ["judgment_use", { judgment_use: { use_id: "scene-1" } }],
     ["delegated_by", { delegated_by: "00000000-0000-4000-8000-000000000001" }],
     ["calling_plugin_uuid", { calling_plugin_uuid: "00000000-0000-4000-8000-000000000001" }],
     ["plugin principal on user audience", { principal: { kind: "plugin" as const, plugin_uuid: "00000000-0000-4000-8000-000000000001" } }],

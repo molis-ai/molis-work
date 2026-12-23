@@ -24,7 +24,9 @@ import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform
 import { bindShelfPreferences } from "../modules/shelf/dist/surface/device-preferences.js";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pagePack, pageText, pageTextScript, withPageText } from "./fixtures/page-text.js";
-import { directShelfActions, ShelfPluginRouteTable, openTestShelfFiles, saveShelfSettings } from "./shelf-direct-actions.js";
+import { wordDocument, xlsx } from "./fixtures/office-files.js";
+import { shelfTestAi } from "./shelf-test-ai.js";
+import { directShelfActions, ShelfPluginRouteTable, openTestShelfFiles, saveShelfSettings, platformReads } from "./shelf-direct-actions.js";
 
 // Storage and HTTP handlers are real.
 
@@ -48,7 +50,7 @@ async function openShelfBrowser(t: TestContext, options: PageOptions = {}) {
   const chrome = locateTestChrome();
   if (!chrome) { t.skip("Chrome is required for Shelf boundary E2E"); return null; }
   const home = await mkdtemp(join(tmpdir(), "shelf-client-boundaries-"));
-  const shelf = openShelfService(join(home, "plugin-files", "system.shelf"), openTestShelfFiles(home), options.ports?.materials, options.ports?.ai);
+  const shelf = openShelfService(join(home, "plugin-files", "system.shelf"), openTestShelfFiles(home), { reads: platformReads, ...options.ports?.materials }, options.ports?.ai);
   if (!options.empty) await shelf.admit({ filename: "目录材料.md", bytes: Buffer.from("# Shelf 专用测试页\n"), mime: "text/markdown" });
   const unavailable = { available: false, code: "actions.model_required", reason: "No usable test model", text_key: "common.error.model-required" } as const;
   // The Host pushes a refresh for each step of a run; here the test's page is told the same way.
@@ -56,7 +58,7 @@ async function openShelfBrowser(t: TestContext, options: PageOptions = {}) {
   t.after(() => jobs.close());
   let refresh: () => Promise<unknown> = async () => undefined;
   const preferences: ActionHandlerBinding[] = bindShelfPreferences({ install_id: "test", installation_generation: "1" } as unknown as PluginStartContext, () => shelf, () => {});
-  const actions = directShelfActions(shelfStorePorts(() => shelf, () => options.ports?.ai ? { available: true } : unavailable), preferences);
+  const actions = directShelfActions({ ...shelfStorePorts(() => shelf, () => options.ports?.ai ? { available: true } : unavailable), extract: options.ports?.materials.extract }, preferences);
   const routes = new ShelfPluginRouteTable(createShelfRouteHandlers({ actions, jobs, invokeBackground: (definition, input) => actions.invoke(definition, input) }));
   const requests: string[] = [];
   let delayNextRead: (() => Promise<void>) | undefined;
@@ -490,6 +492,82 @@ test("a run says where it is, then which materials went in: the one left out say
   assert.equal(await evaluate(`Boolean(${row("说明.md")}.querySelector('[data-shelf-use-note]'))`), false);
 });
 
+test("an action takes what the platform can read: Word shows its text and runs here, a film says why it cannot, and one of each names the film", { timeout: 60_000 }, async t => {
+  const page = await openShelfBrowser(t, { ports: { materials: { extract: extractMaterial, imageTextAvailable: () => true }, ai: shelfTestAi() }, empty: true }); if (!page) return;
+  const { shelf, evaluate, waitFor } = page;
+  await shelf.admitFile({ filename: "报价.docx", bytes: wordDocument("椅子 120 把，周五前送到") });
+  await shelf.admitFile({ filename: "彩排.mp4", bytes: Buffer.from("not a film") });
+  await shelf.admitFile({ filename: "报价.xlsx", bytes: Buffer.from(xlsx([["价格|元", "A&amp;B"], ["8", "2 * 3 * 4"]])) });
+  await shelf.admitFile({ filename: "长文.docx", bytes: Buffer.from(wordDocument(Array.from({ length: 4_000 }, (_, n) => `第 ${n} 条。`).join(""))) });
+  await shelf.admitFile({ filename: "录屏.mov", reference_only: true, size_bytes: 900_000_000 });
+  await shelf.admitFile({ filename: "IMG_0042.HEIC", bytes: Buffer.from("not a photo") });
+  await shelf.admitFolder({ name: "资料", entries: [{ relative: "录音.m4a", bytes: Buffer.from([0, 1, 2]) }] });
+  await evaluate("window.dispatchEvent(new CustomEvent('molis:shelf-refresh'))");
+  const row = (name: string) => `[...document.querySelectorAll('[data-shelf-list=materials] [data-shelf-item]')].find(node => node.dataset.shelfName === '${name}')`;
+  const act = (id: string) => `document.querySelector('[data-shelf-act=${id}]')`, hint = "document.querySelector('[data-shelf-bar-hint]')", shown = "document.querySelector('[data-shelf-preview]').innerText";
+  const back = async () => { await evaluate("document.querySelector('[data-shelf-collapse]').click()"); };
+  await waitFor(row("报价.docx"));
+
+  await evaluate(`${row("报价.docx")}.click()`);
+  await waitFor(`${act("translate")} && !${act("translate")}.disabled && ${shown}.includes('椅子 120 把，周五前送到')`);
+  assert.equal(await evaluate(`${hint}.hidden`), true);
+  await back();
+
+  await evaluate(`${row("彩排.mp4")}.click()`);
+  await waitFor(`${hint}.textContent === '「彩排.mp4」用不了：不支持这种格式'`);
+  assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-shelf-act]')].map(node => [node.disabled, node.title])`), Array(7).fill([true, "不支持这种格式"]));
+  await waitFor(`${shown}.includes('不支持这种文件格式')`);
+  assert.doesNotMatch(await evaluate<string>(shown), /not a film/u);
+  await back();
+
+  // The photo's format is this Mac's to read and not a model's: one action stays, the others say why they do not.
+  await evaluate(`${row("IMG_0042.HEIC")}.click()`);
+  await waitFor(`${act("extract")} && !${act("extract")}.disabled`);
+  assert.deepEqual(await evaluate(`[${act("summarize")}.disabled, ${act("summarize")}.title, ${hint}.textContent]`), [true, "不支持这种格式", "「IMG_0042.HEIC」只能提取文字：模型看不了这种格式"]);
+  await back();
+
+  // A table's cells keep what was typed in them: the escapes the reader writes are never shown, and none of them opens a column.
+  await evaluate(`${row("报价.xlsx")}.click()`);
+  await waitFor("document.querySelector('[data-shelf-preview] table')");
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-shelf-preview] tr')].map(line => [...line.children].map(cell => cell.textContent))"), [["价格|元", "A&B"], ["8", "2 * 3 * 4"]]);
+  await back();
+  await evaluate(`${row("长文.docx")}.click()`);
+  await waitFor(`${shown}.includes('这里只显示开头一部分')`);
+  // A refresh of the shelf draws it again from what was read: no second read, and nothing blinks.
+  const reads = () => page.requests.filter(request => request.endsWith("/text")).length, before = reads();
+  await evaluate("window.dispatchEvent(new CustomEvent('molis:shelf-refresh'))");
+  await waitFor(`${shown}.includes('这里只显示开头一部分')`);
+  assert.equal(reads(), before);
+  await back();
+
+  // Kept by its place only: the pane must not say that a copy is here.
+  await evaluate(`${row("录屏.mov")}.click()`);
+  await waitFor(`${shown}.includes('置物架里没有副本')`);
+  assert.doesNotMatch(await evaluate<string>(shown), /副本已经存好/u);
+  assert.equal(reads(), before);
+  await back();
+
+  for (const name of ["报价.docx", "彩排.mp4"]) await evaluate(`${row(name)}.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,metaKey:true}))`);
+  await evaluate(`${row("报价.docx")}.click()`);
+  await waitFor(`${hint}.textContent.includes('彩排.mp4')`);
+  assert.deepEqual(await evaluate(`[${act("combine")}.disabled, ${act("combine")}.title]`), [true, "「彩排.mp4」用不了：不支持这种格式"]);
+  await back();
+
+  // Inside a folder a file is shown by the same rule.
+  await evaluate(`${row("资料")}.querySelector('.shelf-glyph').click()`);
+  await waitFor("document.querySelector('[data-shelf-child=\"录音.m4a\"]')");
+  await evaluate("document.querySelector('[data-shelf-child=\"录音.m4a\"]').click()");
+  await waitFor(`${shown}.includes('这种文件在这里看不到内容')`);
+  await back();
+
+  await evaluate(`${row("报价.docx")}.click()`);
+  await waitFor(`${act("extract")} && !${act("extract")}.disabled`);
+  await evaluate(`${act("extract")}.click()`);
+  await evaluate("document.querySelector('[data-shelf-run]').click()");
+  await waitFor("document.querySelector('[data-shelf-use]')?.textContent.includes('用上 1 份')");
+  assert.match(await evaluate<string>(shown), /椅子 120 把，周五前送到/u);
+});
+
 test("a run whose answer is lost is never offered as a new one: a run under way is looked up, a start nobody confirmed is only told", { timeout: 60_000 }, async t => {
   let release = Promise.withResolvers<void>(), asked = 0;
   const materials: ShelfMaterialPorts = { extract: extractMaterial };
@@ -612,7 +690,7 @@ test("Settings › Shelf changes a built-in recipe, tries it without filing anyt
   await waitFor("document.querySelector('[data-shelf-recipe-said]').textContent === '给这个做法起个名字。'");
   assert.deepEqual(shelf.settings().shortcuts, []);
   await type("recipe-name", "要准备的东西");
-  for (const kind of ["pdf", "text", "website"]) await press(`[data-shelf-recipe-kind="${kind}"]`);
+  for (const kind of ["pdf", "text", "website", "file"]) await press(`[data-shelf-recipe-kind="${kind}"]`);
   await evaluate("document.body.innerHTML = window.drawnPage; mountShelf = remountShelf(); bootShelf()");
   await waitFor("document.querySelector('[data-shelf-recipe-name]')?.value === '要准备的东西' && document.querySelectorAll('[data-shelf-recipe-kind]:checked').length === 1");
   // Saved, though the list cannot be read again right after: the editor is not left locked.

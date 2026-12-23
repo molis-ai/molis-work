@@ -62,6 +62,12 @@ export interface AgentStartExecution extends ActionCallOrigin {
    * The runtime takes them in for this Run.
    */
   images?: ReadonlyArray<{ material_id: string; bytes: Uint8Array }>;
+  /**
+   * Reads text the caller keeps and named to the round by id without sending it, each time the model asks for it with the round text
+   * reader. The caller answers from what it holds now: undefined means there is nothing to read under that id any more. Never persisted
+   * with the round, and never given to a child.
+   */
+  readHeldText?(id: string, signal: AbortSignal): Promise<string | undefined>;
   /** The work owner's exact subject for this Run, supplied only by the trusted Host. */
   delegation?: {
     readonly subject: Extract<AgentDelegationSubject, { kind: "work" }>;

@@ -22,6 +22,7 @@ import { sha256 } from "./copy-tree.js";
 import { shelfErrors } from "./errors.js";
 import { clearFormerJobFolders, type ShelfGarbageCollectionResult } from "./file-gc.js";
 import { cancelShelfJob, runShelfJob, tryShelfRecipe } from "./jobs.js";
+import { itemReadable } from "./readable.js";
 import { normalizeShelfSettings } from "./settings.js";
 import { createShelfCatalog, shelfHomeReplica, type ShelfSyncOptions } from "./sync.js";
 import { shelfSyncKey } from "./sync-data.js";
@@ -61,7 +62,8 @@ export class ShelfService {
   /** The catalog as it stands, read in one pass: nothing here probes the machine or asks another service. */
   snapshot(): ShelfSnapshot {
     const catalog = this.access.read();
-    const visible = (group: StoredItem["group"]) => catalog.items.filter((item) => item.group === group && !item.hidden).map(publicItem);
+    const visible = (group: StoredItem["group"]) => catalog.items.filter((item) => item.group === group && !item.hidden)
+      .map((item) => ({ ...publicItem(item), readable: itemReadable(item, this.materials) }));
     const settings = normalizeShelfSettings(catalog.settings);
     const state = this.ai?.status(settings.model_selection) ?? noAi;
     const ai = state.available ? state : { ...state, reason: tryUiText(state.text_key ?? "common.error.unavailable", state.text_args) ?? "" };

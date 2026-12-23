@@ -191,7 +191,7 @@ test("S-evaluation-isolation 7: rounds of questions and drafts from work refuse 
   const delegated = person({ delegated_by: "6079ae78-aa2e-4339-8c0a-da40e1ab87e0" });
   for (const [action, input] of calls) await assert.rejects(service.invoke(delegated, action as never, input as never), refused("evaluation.forbidden"), action.capability_id);
   const bypasses: ReadonlyArray<readonly [string, Partial<ActionCallContext>]> = [
-    ["scene_binding", { scene_binding: { scene_id: "s1", binding_id: "b1" } } as Partial<ActionCallContext>],
+    ["judgment_use", { judgment_use: { use_id: "s1" } } as Partial<ActionCallContext>],
     ["system principal", { principal: { kind: "system", subsystem: "scheduler" } } as unknown as Partial<ActionCallContext>],
     ["plugin principal", { principal: { kind: "plugin", plugin_uuid: "6079ae78-aa2e-4339-8c0a-da40e1ab87e0" } } as Partial<ActionCallContext>],
     ["host_plugin", { host_plugin: { plugin_id: "p", install_id: "i", actor_id: "local", project_id: null } as never }],

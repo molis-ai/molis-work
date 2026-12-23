@@ -37,9 +37,9 @@ const catalog = {
     action_ref: { capability_id: "notes.read", provider_id: "notes-install" } }]
 };
 var records = {
-  "fn-1": { id: "fn-1", name: "旧名称", function_key: "old_key", instructions: "旧说明",  primitive: "choice", criteria: [{ key: "yes", description: "是" }, { key: "no", description: "否" }], updated_at: "t0", scene_id: "agent.mcp", subject_kinds: [], scene_map: {},
+  "fn-1": { id: "fn-1", name: "旧名称", function_key: "old_key", instructions: "旧说明",  primitive: "choice", criteria: [{ key: "yes", description: "是" }, { key: "no", description: "否" }], updated_at: "t0", use_id: "agent.mcp", subject_kinds: [], option_map: {},
     action_map: { yes: { provider_id: "notes-install", capability_id: "notes.read" } }, samples: [], last_preview: null },
-  "fn-2": { id: "fn-2", name: "另一条", function_key: "other_key", instructions: "另一说明",  primitive: "choice", criteria: [{ key: "yes", description: "是" }, { key: "no", description: "否" }], updated_at: "t0", scene_id: null, subject_kinds: [], scene_map: {}, samples: [], last_preview: null }
+  "fn-2": { id: "fn-2", name: "另一条", function_key: "other_key", instructions: "另一说明",  primitive: "choice", criteria: [{ key: "yes", description: "是" }, { key: "no", description: "否" }], updated_at: "t0", use_id: null, subject_kinds: [], option_map: {}, samples: [], last_preview: null }
 };
 window.__posts = [];
 window.__delay = null;
@@ -50,7 +50,7 @@ window.__handle = async (method, path, body) => {
   if (method === "GET" && one && records[decodeURIComponent(one[1])]) return { status: 200, body: { function: records[decodeURIComponent(one[1])] } };
   if (method === "POST" && path === "/api/functions") {
     window.__posts.push({ path, body });
-    const created = { id: "fn-created-" + window.__posts.length, name: body.primitive, function_key: body.primitive + window.__posts.length, instructions: "",  primitive: body.primitive, criteria: body.primitive === "score" ? [{ endpoint: "low" }, { endpoint: "high" }] : body.primitive === "noul" ? { true_description: "", false_description: "" } : [{ key: "yes", description: "" }, { key: "no", description: "" }], updated_at: "t-created", scene_id: null, subject_kinds: [], scene_map: {}, samples: [], last_preview: null };
+    const created = { id: "fn-created-" + window.__posts.length, name: body.primitive, function_key: body.primitive + window.__posts.length, instructions: "",  primitive: body.primitive, criteria: body.primitive === "score" ? [{ endpoint: "low" }, { endpoint: "high" }] : body.primitive === "noul" ? { true_description: "", false_description: "" } : [{ key: "yes", description: "" }, { key: "no", description: "" }], updated_at: "t-created", use_id: null, subject_kinds: [], option_map: {}, samples: [], last_preview: null };
     records[created.id] = created;
     return { status: 200, body: { function: created } };
   }

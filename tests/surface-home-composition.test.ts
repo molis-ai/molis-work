@@ -103,7 +103,7 @@ test("SCS-07 SCS-08 home is personal before reads and ranks visible current cata
   assert.ok(Object.values(plugin.counts).every(count => count === 0));
 
   for (const [label, indirectCaller] of [
-    ["scene_binding", { ...person, scene_binding: { scene_id: "s1", binding_id: "b1" } }],
+    ["judgment_use", { ...person, judgment_use: { use_id: "s1" } }],
     ["delegated_by", { ...person, delegated_by: ownerId("alpha") }],
     ["calling_plugin_uuid", { ...person, calling_plugin_uuid: ownerId("alpha") }],
     ["host_plugin", { ...person, host_plugin: { plugin_id: ownerId("alpha"), install_id: "alpha-project", actor_id: `plugin:${ownerId("alpha")}`, project_id: person.project_id, declaration: { manifest: {} as never }, assertActive: () => {} } }],

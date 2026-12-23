@@ -1,4 +1,5 @@
 import type { ImMessage, ImSearchPage } from "@molis-ai/molis-work-contracts/services/im";
+import { cutTail } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { Reading } from "./reading.js";
 import { accessEnded, el, imApi, projectId, wordsOf, type DiscussionState, type Room, type Search, type Stop } from "./room.js";
 import { uncover, type Steps } from "./steps.js";
@@ -14,7 +15,7 @@ const backButton = () =>
 /** A long message starts a little before the words that were looked for. */
 function excerpt(body: string, text: string): string {
   const at = body.toLowerCase().indexOf(text.toLowerCase());
-  return at > 60 ? "…" + body.slice(at - 30).replace(/^[\uDC00-\uDFFF]/u, "") : body;
+  return at > 60 ? "…" + cutTail(body, body.length - at + 30) : body;
 }
 
 /**

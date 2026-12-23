@@ -164,6 +164,8 @@ export interface RoundMaterials {
   deliveredJobs?: string[];
   delegations?: import("./assistant-delegation.js").ToldDelegations;
   assertResults?: () => void;
+  /** Reads what this round lists of the text attached earlier. */
+  earlierText?: import("./assistant-earlier-attachments.js").EarlierTextReader;
   instructions?: readonly import("@molis-ai/molis-work-contracts/platform/model-prompts").OwnedPrompt[];
   knowledgeDispatch?: import("../knowledge-actions.js").KnowledgeDispatchControl; skillHandles?: ReadonlyMap<string, SkillSelection>; materials: AgentTextMaterial[]; told: { undos: string[]; unsettled: string[] } }
 

@@ -4,16 +4,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { createFunctionsService, createTypeSafeProvider, functionsActionProvider,
+import { createFunctionsService, createJudgmentProvider, functionsActionProvider,
   functionsActions, ruleFunctionProvider } from "@molis-ai/molis-work-module-judgment-rules";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 
 test("W2-18-FUNCTION-CHOICE-01 raw out-of-enum answers cannot save a preview or persist a successful judgment", async () => {
   const home = mkdtempSync(join(tmpdir(), "function-choice-"));
   let choice: string | null = "outside", calls = 0;
-  const service = createFunctionsService({ home, credential: () => "fixture", provider: createTypeSafeProvider(async request => {
-    calls++; return { model: request.model, answers: { [Object.keys(request.questions)[0]!]: { type: "choice", choice, probabilities: {} } } };
-  }) });
+  const service = createFunctionsService({ home, provider: createJudgmentProvider({ available: () => true, ask: async request => {
+    calls++; return { model: "fixture-model", answers: { [Object.keys(request.questions)[0]!]: { choice } } };
+  } }) });
   const owner: ActionCallContext = { actor_id: "owner", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["functions:invoke", "functions:manage"] };
   const refused = (error: unknown) => typeof error === "object" && error !== null && "code" in error && error.code === "functions.provider_failed";
   try {
@@ -26,9 +26,9 @@ test("W2-18-FUNCTION-CHOICE-01 raw out-of-enum answers cannot save a preview or 
     assert.equal(calls, 1, "a refused raw answer is not retried");
     choice = "yes"; await service.preview(draft.id, "valid");
     const record = service.get(draft.id), exact = ruleFunctionProvider(record, {
-      credentialAvailable: () => true, run: op => op(service),
+      modelAvailable: () => true, run: op => op(service),
     });
-    const general = functionsActionProvider({ credentialAvailable: () => true, read: op => op(service), run: op => op(service), holdEdit: () => () => true });
+    const general = functionsActionProvider({ modelAvailable: () => true, read: op => op(service), run: op => op(service), holdEdit: () => () => true });
     const actions = new ActionService();
     const dispose = actions.registerProvider({ ...general, definitions: [...general.definitions, ...exact.definitions], handlers: [...general.handlers, ...exact.handlers] });
     try {

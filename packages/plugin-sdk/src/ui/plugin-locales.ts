@@ -206,7 +206,7 @@ type NameFields = Pick<PluginManifest, "plugin_uuid" | "name_text" | "summary_te
   readonly permissions?: PluginManifest["permissions"];
   readonly read_groups?: PluginManifest["read_groups"];
   readonly actions?: PluginManifest["actions"];
-  readonly action_scenes?: PluginManifest["action_scenes"];
+  readonly judgment_uses?: PluginManifest["judgment_uses"];
   readonly overview_projection?: PluginManifest["overview_projection"];
 };
 
@@ -252,10 +252,11 @@ const localizedDeclarationFields = (manifest: DirectoryWordManifest) => [
     ...(title_text === undefined ? [] : [[`读取分组 ${group_id} 的 title_text`, title_text] as const]),
     ...(description_text === undefined ? [] : [[`读取分组 ${group_id} 的 description_text`, description_text] as const]),
   ]),
-  ...(manifest.action_scenes ?? []).flatMap(({ scene_id, title_text, default_rule }) => [
-    ...(title_text === undefined ? [] : [[`消费场景 ${scene_id} 的 title_text`, title_text] as const]),
-    ...(default_rule?.name_text === undefined ? [] : [[`消费场景 ${scene_id} 的 default_rule.name_text`, default_rule.name_text] as const]),
-    ...(default_rule?.description_text === undefined ? [] : [[`消费场景 ${scene_id} 的 default_rule.description_text`, default_rule.description_text] as const]),
+  ...(manifest.judgment_uses ?? []).flatMap(({ use_id, title_text, options, default_rule }) => [
+    ...(title_text === undefined ? [] : [[`判断用途 ${use_id} 的 title_text`, title_text] as const]),
+    ...(options ?? []).flatMap(option => option.title_text === undefined ? [] : [[`判断用途 ${use_id} 的 ${option.key}.title_text`, option.title_text] as const]),
+    ...(default_rule?.name_text === undefined ? [] : [[`判断用途 ${use_id} 的 default_rule.name_text`, default_rule.name_text] as const]),
+    ...(default_rule?.description_text === undefined ? [] : [[`判断用途 ${use_id} 的 default_rule.description_text`, default_rule.description_text] as const]),
   ]),
   ...(manifest.actions ?? []).flatMap(({ capability_id, action }) => [
     ...(action.title_text === undefined ? [] : [[`动作 ${capability_id} 的 title_text`, action.title_text] as const]),

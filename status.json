@@ -1,6 +1,6 @@
 {
-  "revision": "ac0971aaf4854cc853ec2454b0c10478d19a4f5d",
-  "generatedAt": "2026-12-23T17:25:03Z",
+  "revision": "27223d381acddcbfeed00da56168dadd5fe61096",
+  "generatedAt": "2026-12-23T17:28:34Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -7226,15 +7226,17 @@
       "batch": "124",
       "title": "工作流能自己开始，也能分路和逐条做",
       "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "可开始",
+      "status": "部分合入",
+      "progressText": "部分合入",
+      "condition": "可继续",
       "group": "ready",
-      "prs": [],
+      "prs": [
+        "3826"
+      ],
       "openPrs": [],
       "parts": [],
       "who": "",
-      "note": "",
+      "note": "只交 ① 分路；② 逐条做、③ 定时开始、④ 一变就跑还没做",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8954,7 +8956,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/ac0971aaf4854cc853ec2454b0c10478d19a4f5d/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/27223d381acddcbfeed00da56168dadd5fe61096/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10072,14 +10074,6 @@
     {
       "number": 3818,
       "title": "docs(roadmap): 125-3a 实施方案，通知收成一项平台能力，以后的插件登记就能接"
-    },
-    {
-      "number": 3826,
-      "title": "124-8 · ① 分路：判断的每种结果接自己的步骤"
-    },
-    {
-      "number": 3831,
-      "title": "124-8 · ② 先定共享合同：列表里每一项靠什么认"
     },
     {
       "number": 3832,

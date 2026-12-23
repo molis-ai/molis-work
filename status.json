@@ -1,6 +1,6 @@
 {
   "revision": "013609c3fc5234d7ad0ecc75a8bda5d0cce46d5d",
-  "generatedAt": "2026-12-23T02:53:41Z",
+  "generatedAt": "2026-12-23T03:46:42Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -6680,8 +6680,8 @@
       "batch": "117",
       "title": "在对话里唤起终端，助理读了接着办",
       "kind": "实现",
-      "status": "实施中",
-      "progressText": "实施中",
+      "status": "待评审",
+      "progressText": "待评审",
       "condition": "",
       "group": "active",
       "prs": [

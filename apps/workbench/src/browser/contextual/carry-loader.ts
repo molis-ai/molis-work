@@ -1,6 +1,6 @@
 import type { ContextualCandidate, SurfaceFocus, SurfaceLanding } from "@molis-ai/molis-work-contracts/services/contextual";
 import type { ContextApi } from "./api.js";
-import type { CarryStep } from "./carry-source.js";
+import type { CarryStep, DroppedFiles } from "./carry-source.js";
 import type { MadeReport } from "./make-loader.js";
 
 /** A step in the workbench's own viewport. */
@@ -28,7 +28,7 @@ export interface CarryClient {
   /** The same places without a pointer: a list under `bar`, while the same thing is `still` in hand. Closing it gives the focus back. */
   places(focus: SurfaceFocus, target: CarryTarget | null, ports: CarryPorts, bar: Element, still?: () => boolean, left?: () => void): Promise<void>;
   /** Files from outside the window. Without any: they are still over it, and the row stays. With them: they were let go where nothing took them. */
-  files(ports: CarryPorts, dropped?: { readonly files: readonly File[]; readonly x: number; readonly y: number }): void;
+  files(ports: CarryPorts, dropped?: DroppedFiles): void;
   begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts): { step(at: CarryAt): void };
 }
 declare global { var molisWorkCarry: CarryClient | undefined }

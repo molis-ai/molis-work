@@ -34,6 +34,12 @@ export function filesFromOutside(signal?: AbortSignal): (event: DragEvent) => bo
   // One that was refused never began, and never ends either: it is followed by its pointer instead.
   return event => !(own && !own.defaultPrevented) && !!event.dataTransfer?.types.includes("Files");
 }
+/** Files let go where nothing took them, and where that was. */
+export interface DroppedFiles { readonly files: readonly File[]; readonly x: number; readonly y: number }
+export const isDroppedFiles = (value: unknown): value is DroppedFiles => {
+  const { files, x, y } = (value ?? {}) as Partial<DroppedFiles>;
+  return Number.isFinite(x) && Number.isFinite(y) && Array.isArray(files) && files.length > 0 && files.every(file => file instanceof File);
+};
 /** The kind a folder goes by, as the Shelf writes it. A page is given it as a file with nothing in it. */
 export const FOLDER = "inode/directory";
 /** What was let go, in order. The browser says a folder is one only while the drop is being handled. */

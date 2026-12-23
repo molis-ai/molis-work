@@ -172,7 +172,7 @@ export function createPluginOutputsClient(input: PluginWiringServicesInput, asse
  * every call still under way goes to the service as before and is refused as before, but the refusal throws nothing: a
  * synchronous method returns `undefined`, an asynchronous one a promise that never settles, and `noted` hears of the call. A call
  * that succeeds (a read no gate refuses) returns what it returns. While the activation runs, and while its `stop` hook runs, every
- * error reaches the plugin as it did. So does every error of a call made inside an action, scene or job whose handler still runs,
+ * error reaches the plugin as it did. So does every error of a call made inside an action or job whose handler still runs,
  * or inside a route still open (BL-403; `insideOpenPluginCall`), whichever instance's it is: that call's caller hears it, and a call
  * left waiting or a write that did nothing reported as done would mislead it. A call made before the activation stopped keeps its own outcome even when it settles
  * after. Returned handles and the arguments a service hands a callback (a transaction, a writer, a job's control) are not

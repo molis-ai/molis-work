@@ -58,6 +58,23 @@ export function isModelFallbackSetting(value: unknown): value is ModelFallbackSe
     .every(name => typeof (value as Record<string, unknown>)[name] === "string" && ((value as Record<string, string>)[name] as string).trim() !== ""));
 }
 
+/**
+ * The model the person has judgments made by (124-3a, decision 112 ⑤): rules, sorting and suggestions. `{}`, the default, follows their
+ * default text model; so does a choice that is switched off or gone, and the settings sentence says so.
+ */
+export const JUDGMENT_MODEL_SETTING = "model.judgment_selection";
+export interface JudgmentModelSelection { provider_id: string; model_id: string }
+export type JudgmentModelSetting = JudgmentModelSelection | { [K in keyof JudgmentModelSelection]?: never };
+export const JUDGMENT_MODEL_SCHEMA = { type: "object", required: [] as string[], properties: {
+  provider_id: { type: "string", minLength: 1 }, model_id: { type: "string", minLength: 1 } } } as const;
+export function isJudgmentModelSetting(value: unknown): value is JudgmentModelSetting {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const { provider_id, model_id, ...rest } = value as Record<string, unknown>;
+  if (Object.keys(rest).length) return false;
+  if (provider_id === undefined && model_id === undefined) return true;
+  return typeof provider_id === "string" && provider_id.trim() !== "" && typeof model_id === "string" && model_id.trim() !== "";
+}
+
 /** The window the runtime assumes for a model that states none (`DEFAULT_CONTEXT_WINDOW_TOKENS` of the SDK), said in the settings. */
 export const ASSUMED_MODEL_WINDOW_TOKENS = 120_000;
 /** The person's compaction rate for a model. The top leaves the reply some room; the runtime reserves the rest (`prologue-frozen.ts`). */

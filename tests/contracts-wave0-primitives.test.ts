@@ -73,7 +73,7 @@ test("isDirectLocalPerson accepts only the direct local person without delegatio
   assert.equal(isDirectLocalPerson({ ...baseLocalPerson(), actor_id: "other-user" }), false);
   assert.equal(isDirectLocalPerson({ ...baseLocalPerson(), principal: { kind: "system" } }), false);
   assert.equal(isDirectLocalPerson({ ...baseLocalPerson(), principal: { kind: "plugin", plugin_uuid: "00000000-0000-4000-8000-000000000001" } }), false);
-  assert.equal(isDirectLocalPerson({ ...baseLocalPerson(), scene_binding: { scene_id: "s1", binding_id: "b1" } }), false);
+  assert.equal(isDirectLocalPerson({ ...baseLocalPerson(), judgment_use: { use_id: "s1" } }), false);
   assert.equal(isDirectLocalPerson({ ...baseLocalPerson(), delegated_by: "some.plugin" }), false);
   assert.equal(isDirectLocalPerson({ ...baseLocalPerson(), host_plugin: {} as NonNullable<LocalPersonCaller["host_plugin"]> }), false);
   assert.equal(isDirectLocalPerson({ ...baseLocalPerson(), calling_plugin_uuid: "00000000-0000-4000-8000-000000000001" }), false);

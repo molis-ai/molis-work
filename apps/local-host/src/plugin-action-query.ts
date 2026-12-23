@@ -106,7 +106,7 @@ export function pluginActionDependencies(context: PluginStartContext, manifest: 
     // checks only that the installation still holds this service and that the call it is made in is still current.
     const check = AsyncResource.bind((_reference?: ActionReference) => {
       options.assertActive(); context.requireGrant(permission);
-      if (!scope || "scene" in scope || !inPluginInstance(scope, context) || options.project_id !== undefined && scope.caller.project_id !== options.project_id) {
+      if (!scope || !inPluginInstance(scope, context) || options.project_id !== undefined && scope.caller.project_id !== options.project_id) {
         throw new ActionError("actions.forbidden", "Dynamic actions require an action or job of this installation", { text_key: "common.error.forbidden" });
       }
       assertCapturedPluginActionCurrent(scope, context);

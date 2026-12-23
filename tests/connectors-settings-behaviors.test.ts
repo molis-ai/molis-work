@@ -482,7 +482,7 @@ test("Functions and judgment sources do not talk to GitHub", async () => {
     "modules/judgment-rules/src/service.ts",
     "apps/local-host/src/judgment-rules-http/routes.ts",
     "apps/workbench/src/judgment-rules/client.ts",
-    ...["entry", "bootstrap", "context", "view", "connection"]
+    ...["entry", "bootstrap", "context", "view"]
       .map(name => `apps/workbench/src/browser/settings/judgment/${name}.ts`),
   ];
   for (const relative of files) {

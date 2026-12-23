@@ -29,7 +29,7 @@ export function pluginNotificationsFor(manifest: PluginManifest, context: Plugin
       throw new ActionError("actions.forbidden", "Notifications require a writable call in the current project", { text_key: "common.error.forbidden" });
     }
     assertCapturedPluginActionCurrent(scope, context);
-    if ("scene" in scope || "definition" in scope && (scope.definition.action.scheduling !== "concurrent" || !scope.definition.action.permissions.includes(NOTIFICATIONS_WRITE_PERMISSION))
+    if ("definition" in scope && (scope.definition.action.scheduling !== "concurrent" || !scope.definition.action.permissions.includes(NOTIFICATIONS_WRITE_PERMISSION))
       || "job" in scope && !scope.caller.permissions.includes(NOTIFICATIONS_WRITE_PERMISSION)) throw new ActionError("actions.forbidden", "Notification sender lacks a concurrent action or job with write permission", { text_key: "common.error.forbidden" });
   };
   const validateTarget = (input: PluginNotificationInput): string => {

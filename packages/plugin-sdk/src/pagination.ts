@@ -7,12 +7,12 @@ import { isCodedFailure } from "./errors.js";
 
 /** Stable, trusted identity only. Grants, call IDs and signals are evaluated afresh by each entry. */
 export function pageCaller(caller: ActionCallContext & Partial<Pick<ActionExecutionContext, "current_action">>): string {
-  const action = caller.current_action, scene = caller.scene_binding;
+  const action = caller.current_action, use = caller.judgment_use;
   return JSON.stringify([
     caller.actor_id, caller.audit_actor_id, caller.audience,
     Object.entries(caller.principal).sort(([left], [right]) => compareCodeUnits(left, right)),
     caller.project_id, caller.calling_plugin_uuid, caller.calling_install_id, caller.plugin_install_id, caller.host_plugin?.install_id,
-    caller.delegated_by, caller.runtime_session_id, scene && [scene.scene_id, scene.binding_id],
+    caller.delegated_by, caller.runtime_session_id, use?.use_id,
     action && [action.provider_id, action.capability_id],
   ]);
 }

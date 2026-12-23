@@ -6,12 +6,12 @@ import type { AttentionEntryRecord } from "@molis-ai/molis-work-contracts/module
 import type { InvalidateTopic, Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { attentionEntryKey, attentionEntryOfKey, type PluginAttentionEntryReference } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import type { PluginDefinition, PluginRouteRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { FEED_PLUGIN_ID, INBOX_NEXT_SCENE_ID } from "./identity.js";
+import { FEED_PLUGIN_ID } from "./identity.js";
 import { allInboxPages, createInboxActionHandlers, createInboxPagesHandlers, createInboxRouteHandlers, entryOrUndefined, inboxErrors, INBOX_PAGE_SIZE, isFeedMissingError, readInboxStageSubjects, recheckFeedSource, type InboxActionEntry, type InboxPagesDocument, type InboxPagesGeneration, type InboxPagesInputSnapshot } from "./actions.js";
 import { createInboxContentHandlers, createInboxPresentationHandlers, inboxDirectoryListAction, type InboxBriefs, type InboxContentPorts, type InboxItemBrief, type InboxSourceBrief } from "./content-actions.js";
 import { inboxEntryTitle, inboxOrigin, isActiveInboxStatus, isInboxFeedItem, sortWaitingEntries } from "./projection.js";
 import { inboxManifest } from "./manifest.js";
-import { createInboxSceneRuntime, InboxSceneBindings, type InboxFeedContent, type InboxSceneEntry } from "./scenes.js";
+import { createInboxJudgments, InboxJudgmentSlots, type InboxFeedContent, type InboxJudgmentEntry } from "./judgments.js";
 import { inboxUiContribution } from "./ui.js";
 
 /**
@@ -77,10 +77,9 @@ const sqlOf = (tx: { get(sql: string, parameters?: readonly never[]): unknown; r
   run: (statement: string, ...parameters: unknown[]) => tx.run(statement, parameters as never[]),
 });
 
-const sceneEntryOf = (entry: AttentionEntryRecord & { entry_key?: string }): InboxSceneEntry => ({
+const judgedEntryOf = (entry: AttentionEntryRecord & { entry_key?: string }): InboxJudgmentEntry => ({
   entry_key: entry.entry_key ?? attentionEntryKey(entry),
   owner_plugin_uuid: entry.owner_plugin_uuid,
-  revision: entry.revision,
   status: entry.status,
   reason: entry.reason,
   detail: entry.detail,
@@ -154,17 +153,17 @@ function createPagesPortFactory(ask: Ask, discover: () => Promise<readonly Actio
 
 /**
  * Inbox as a Plugin Runtime plugin, one instance per project (specs/archive/repository-anti-corruption/slices/feed-inbox-runtime-plugins.md). The
- * entries are Attention's and read and changed through `services.attention`; the next-step scene is its own (`services.scenes`,
- * `services.judgments`, the binding row in its own table); what Feed keeps arrives through Feed's public actions, and what Pages writes
+ * entries are Attention's and read and changed through `services.attention`; which rule recommends a next step is its own (the slot in
+ * its own table, asked through `services.judgments`); what Feed keeps arrives through Feed's public actions, and what Pages writes
  * through Pages', both by the action directory (`actions:delegate`) as the person or client that called.
  */
 export function createInboxPlugin(): PluginDefinition {
   return { manifest: inboxManifest, async start(context) {
     // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
     const projectId = context.project_id, services = context.services;
-    const attention = services?.attention, database = services?.database, scenes = services?.scenes, judgments = services?.judgments, own = services?.actions, directory = own?.directory;
+    const attention = services?.attention, database = services?.database, judgments = services?.judgments, own = services?.actions, directory = own?.directory;
     if (!projectId) throw new ActionError("actions.scope_mismatch", "Inbox runs only inside a project", { text_key: "common.error.forbidden" });
-    if (!services || !attention || !database?.journal || !scenes || !judgments || !own || !directory) throw new ActionError("actions.unredeemed", "Inbox needs attention, a journaled database, scenes, judgments and the action directory", { text_key: "common.error.unavailable" });
+    if (!services || !attention || !database?.journal || !judgments || !own || !directory) throw new ActionError("actions.unredeemed", "Inbox needs attention, a journaled database, judgments and the action directory", { text_key: "common.error.unavailable" });
     const ask: Ask = (reference, input) => directory.invoke(reference, input);
     const recordOf = (entry: AttentionEntryRecord): InboxActionEntry => ({ ...entry, project_id: projectId, entry_key: attentionEntryKey(entry) });
     const listEntries = ({ cursor, page_size = INBOX_PAGE_SIZE }: PageRequest) => {
@@ -188,29 +187,18 @@ export function createInboxPlugin(): PluginDefinition {
       if (!reference) throw inboxErrors.entry_not_found("Invalid Inbox entry key", { key: "common.error.not-found" });
       try { return attention.getWaiting(reference); } catch (error) { throw asInbox(error); }
     };
-    const bindings = new InboxSceneBindings({ get: (statement, ...parameters) => database.get(statement, parameters as never[]) ?? undefined,
-      run: () => { throw new ActionError("actions.execution_failed", "Write attempted through the Inbox binding reader", { text_key: "common.error.internal" }); } });
+    const slots = new InboxJudgmentSlots({ get: (statement, ...parameters) => database.get(statement, parameters as never[]) ?? undefined,
+      run: () => { throw new ActionError("actions.execution_failed", "Write attempted through the Inbox slot reader", { text_key: "common.error.internal" }); } });
     const subjects: ActionClient = { discover: () => directory.discover(), discoverOne: (_caller, reference) => directory.discoverOne(reference), invoke: (_caller, reference, input) => directory.invoke(reference, input) };
-    const sceneRuntime = createInboxSceneRuntime({ projectId, scenes, judgments,
-      bindings: {
-        get: () => bindings.get(INBOX_NEXT_SCENE_ID),
-        save: async (caller, binding, options) => {
-          const changed = await database.transaction(tx => {
-            const store = new InboxSceneBindings(sqlOf(tx)), current = store.get(binding.scene_id);
-            if (current && (options?.expected_revision === undefined || options.expected_revision === current.revision)
-              && current.binding_id === binding.binding_id && current.scene_version === binding.scene_version && current.project_id === binding.project_id
-              && current.enabled === binding.enabled && current.title === binding.title && current.href === binding.href
-              && current.function.capability_id === binding.function.capability_id
-              && current.function.provider_id === binding.function.provider_id) return false;
-            store.save(binding, options?.expected_revision);
-            return true;
-          }, { before: caller.beforeEffect });
-          if (changed) invalidate(["self", "home"]);
+    const judging = createInboxJudgments({ projectId, judgments,
+      slot: {
+        get: () => slots.get(),
+        save: async (caller, slot) => {
+          if (await database.transaction(tx => new InboxJudgmentSlots(sqlOf(tx)).save(slot), { before: caller.beforeEffect })) invalidate(["self", "home"]);
         },
       },
-      judgmentActions: () => directory.discover(),
-      entry: entryKey => sceneEntryOf(entryOf(entryKey)),
-      entries: () => waitingEntries().map(sceneEntryOf),
+      entry: entryKey => judgedEntryOf(entryOf(entryKey)),
+      entries: () => waitingEntries().map(judgedEntryOf),
       content: itemId => ask<InboxFeedContent>(FEED.content, { item_id: itemId }),
       recordEvent: async (caller, judgment) => {
         // The ledger has already committed this recommendation. The journal below owns a separate transaction.
@@ -264,7 +252,7 @@ export function createInboxPlugin(): PluginDefinition {
       const names = await stageSubjects(entries, caller);
       return [{ rows: entries.map((entry, index) => ({ id: entry.entry_key, title: inboxEntryTitle(entry, names[index]!.title, uiText.text) })) }];
     });
-    const actions = [directoryList, ...createInboxActionHandlers({ ...sceneRuntime.ports,
+    const actions = [directoryList, ...createInboxActionHandlers({ ...judging,
       preparePages: (input, caller) => pagesForRequest().preparePages(input, caller),
       generatePages: (input, caller) => pagesForRequest().generatePages(input, caller),
       pagesResults: caller => pagesForRequest().pagesResults(caller),
@@ -284,13 +272,13 @@ export function createInboxPlugin(): PluginDefinition {
           .catch((error: unknown) => { throw asInbox(error); });
         return recordOf(saved);
       },
-    }), ...createInboxContentHandlers(content), ...createInboxPresentationHandlers(content, sceneRuntime.ports.recommendations)];
+    }), ...createInboxContentHandlers(content), ...createInboxPresentationHandlers(content, judging.recommendations)];
     // The page's requests only adapt HTTP to the plugin's own actions, called as the person who made the request (their authority, not Inbox's).
     const routes = (inboxManifest.routes ?? []).map(({ route_id }) => ({ route_id, async handle(request: PluginRouteRequest) {
       const handlers = createInboxRouteHandlers({ actions: { discover: async () => [], discoverOne: async () => undefined, invoke: (definition, input) => own.invoke(definition, input, request.execution) } });
       return handlers[route_id]!({ params: request.params, request: { method: request.method as "GET" | "POST", pathname: request.pathname,
         query: new URLSearchParams(request.query), body: request.body && typeof request.body === "object" && !Array.isArray(request.body) ? request.body as Record<string, unknown> : {} } });
     } }));
-    return { views: [inboxUiContribution], actions, routes, action_scenes: [sceneRuntime.handler] };
+    return { views: [inboxUiContribution], actions, routes };
   } };
 }

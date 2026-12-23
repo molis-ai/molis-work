@@ -20,6 +20,8 @@ export const ACTION_TEXT = {
   "feed.rules.recommendations": ["feed.actions.rules-recommendations.title", "feed.actions.rules-recommendations.description"],
   "feed.rules.judgments": ["feed.actions.rules-judgments.title", "feed.actions.rules-judgments.description"],
   "feed.rules.preview-judgment": ["feed.actions.rules-preview-judgment.title", "feed.actions.rules-preview-judgment.description"],
+  "feed.rules.slots": ["feed.actions.rules-slots.title", "feed.actions.rules-slots.description"],
+  "feed.rules.slots.change": ["feed.actions.rules-slots-change.title", "feed.actions.rules-slots-change.description"],
   "feed.rules.list": ["feed.actions.rules-list.title", "feed.actions.rules-list.description"],
   "feed.rules.create": ["feed.actions.rules-create.title", "feed.actions.rules-create.description"],
   "feed.rules.update": ["feed.actions.rules-update.title", "feed.actions.rules-update.description"],

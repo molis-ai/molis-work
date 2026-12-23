@@ -4,7 +4,7 @@ import { INBOX_PLUGIN_ID, INBOX_TEXT_PREFIX } from "./identity.js";
 import { INBOX_UI_CONTRIBUTION_ID, inboxPresentation } from "./ui.js";
 import { INBOX_ACTIONS, INBOX_ACTION_PERMISSIONS, inboxActions } from "./actions.js";
 import { inboxCaptureActions, inboxContentActions, inboxDirectoryListAction, inboxPresentationActions, inboxSearchEntriesAction, inboxSubjectAction, inboxWorkEventsAction } from "./content-actions.js";
-import { INBOX_DATABASE, inboxNextScene } from "./scenes.js";
+import { INBOX_DATABASE, inboxNextUse } from "./judgments.js";
 export { INBOX_PLUGIN_ID } from "./identity.js";
 
 const ACTION_TEXT = {
@@ -17,6 +17,8 @@ const ACTION_TEXT = {
   "inbox.judgment.read": ["inbox.actions.judgment-read.title", "inbox.actions.judgment-read.description"],
   "inbox.judgment.recommendations": ["inbox.actions.judgment-recommendations.title", "inbox.actions.judgment-recommendations.description"],
   "inbox.judgment.write": ["inbox.actions.judgment-write.title", "inbox.actions.judgment-write.description"],
+  "inbox.judgment.slots": ["inbox.actions.judgment-slots.title", "inbox.actions.judgment-slots.description"],
+  "inbox.judgment.slots.change": ["inbox.actions.judgment-slots-change.title", "inbox.actions.judgment-slots-change.description"],
   "inbox.judgment.evaluate": ["inbox.actions.judgment-evaluate.title", "inbox.actions.judgment-evaluate.description"],
   "inbox.presentation.values": ["inbox.actions.presentation-values.title", "inbox.actions.presentation-values.description"],
   "inbox.presentation.overview": ["inbox.actions.presentation-overview.title", "inbox.actions.presentation-overview.description"],
@@ -30,11 +32,11 @@ const ACTION_TEXT = {
   "inbox.events": ["inbox.actions.events.title", "inbox.actions.events.description"],
 } as const;
 
-/** What Inbox needs of the platform to run: its entries are Attention's, its scene and its judgments are its own, and Feed and Pages answer for their part. */
+/** What Inbox needs of the platform to run: its entries are Attention's, where it uses a judgment is its own, and Feed and Pages answer for their part. */
 const PLATFORM_PERMISSIONS = [
   { permission: "attention:read", reason: "读取这个项目里的 Inbox 事项", reason_text: { key: "inbox.permission.attention-read.reason" } },
   { permission: "attention:write", reason: "更新这个项目里 Inbox 事项的处理状态", reason_text: { key: "inbox.permission.attention-write.reason" } },
-  { permission: "scenes:use", reason: "绑定并运行 Inbox 的下一步判断", reason_text: { key: "inbox.permission.scenes-use.reason" } },
+  { permission: "judgments:use", reason: "用你选的判断规则推荐 Inbox 事项的下一步", reason_text: { key: "inbox.permission.judgments-use.reason" } },
   { permission: "judgments:read", reason: "读取 Inbox 的下一步判断记录", reason_text: { key: "inbox.permission.judgments-read.reason" } },
   { permission: "judgments:write", reason: "保存 Inbox 的下一步判断结果", reason_text: { key: "inbox.permission.judgments-write.reason" } },
   { permission: "journal:project", reason: "把判断结果记进事项的处理历史", reason_text: { key: "inbox.permission.journal-project.reason" } },
@@ -62,13 +64,13 @@ export const inboxManifest: PluginManifest = {
     .filter(permission => !PLATFORM_PERMISSIONS.some(platform => platform.permission === permission))
     .map(permission => ({ permission, reason: "使用 Inbox 里对应的阅读与处理功能", reason_text: { key: "inbox.permission.action.reason" } })),
     { permission: "goals:read", reason: "可选：显示来自目标的待决定事项标题", reason_text: { key: "inbox.permission.goals-read.reason" } },
-    { permission: "storage:private", reason: "保存这个项目里 Inbox 的下一步规则绑定", reason_text: { key: "inbox.permission.storage-private.reason" } },
+    { permission: "storage:private", reason: "保存这个项目里 Inbox 用哪条判断规则", reason_text: { key: "inbox.permission.storage-private.reason" } },
     ...PLATFORM_PERMISSIONS],
   presentation: inboxPresentation,
   home: { refresh: { revalidate_on_visible: true } },
   mainline: { refresh: { revalidate_on_visible: true } },
   actions: localizeManifestActions([...INBOX_ACTIONS, ...inboxPresentationActions, ...Object.values(inboxContentActions), ...Object.values(inboxCaptureActions), inboxSubjectAction, inboxSearchEntriesAction, inboxDirectoryListAction, inboxWorkEventsAction], ACTION_TEXT),
-  action_scenes: [inboxNextScene],
+  judgment_uses: [inboxNextUse],
   // What another plugin's background task may be let read, one switch per group (specs/proactive-assistant/schedule-task-reads.md §3.2).
   read_groups: [{ group_id: "inbox", title: "来信", title_text: { key: "inbox.read-group.inbox.title" },
     description: "Inbox 里待处理的事项与它们的内容", description_text: { key: "inbox.read-group.inbox.description" },

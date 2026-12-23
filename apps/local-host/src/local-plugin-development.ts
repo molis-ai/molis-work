@@ -132,7 +132,7 @@ export async function developInPrivateHost(host: HostActionClients & HostActionD
       return await runPluginDevelopment(request, { project_id: runtime.project_id, actor_id: PLUGIN_DEVELOPMENT_ACTOR_ID,
         ...(devHome ? { home: pluginHomeFor(devHome) } : {}),
         projectLibrary: typeof runtime.store.db.name === "string" ? { db: runtime.store.db, path: runtime.store.db.name } : null,
-        actions: { registry: host.actionRegistry(reference), client: { ...host.actionClient(reference), ...host.syncActionClient(reference) }, scenes: host.sceneClient(reference), project_id: runtime.project_id },
+        actions: { registry: host.actionRegistry(reference), client: { ...host.actionClient(reference), ...host.syncActionClient(reference) }, judgments: host.judgments(reference), project_id: runtime.project_id },
         artifacts: runtime.artifacts, processItems: runtime.processItems, ui: new UiHost(),
         repository, bindInstallation: (view, grants) => {
           // The run's plugin counts as enabled in its project, while it is installed or running, as a supervisor's would (113 P 0a, C-09).

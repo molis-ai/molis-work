@@ -3,12 +3,12 @@ import { isDeepStrictEqual } from "node:util";
 import { isIsoTimestamp, isRecord, objectSchema, splitFields, type InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
 import { ACTION_REFERENCE_SCHEMA, type DeepReadonly } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
-  AGENT_MCP_DESTINATION_ID, FUNCTIONS_DEFAULT_MODEL, SCORE_LEVEL_SCHEMA, functionOutputKeys, isJudgmentRuleDestinationId,
+  AGENT_MCP_DESTINATION_ID, SCORE_LEVEL_SCHEMA, functionOutputKeys, isJudgmentRuleDestinationId,
   isScoreEndpoint, type ChoiceCriterion, type JudgmentRuleActionMap, type JudgmentRuleCriteria,
   type JudgmentRulePreviewRecord, type JudgmentRulePrimitive, type JudgmentRuleRecord,
-  type JudgmentRuleSample, type JudgmentRuleSceneMap, type NoulCriteria, type ScoreCriteria,
+  type JudgmentRuleSample, type JudgmentRuleOptionMap, type NoulCriteria, type ScoreCriteria,
 } from "@molis-ai/molis-work-contracts/modules/functions";
-import { assertFunctionKey, assertOptionKey, declarerOf, functionsErrors, hashFunctionConfig, isPinnedJevModel, numberRecord } from "./keys.js";
+import { assertFunctionKey, assertOptionKey, declarerOf, functionsErrors, hashFunctionConfig, numberRecord } from "./keys.js";
 
 export const text = { type: "string" } as const;
 export const id = { type: "string", minLength: 1 } as const;
@@ -21,9 +21,8 @@ const criteriaSchema = { oneOf: [
   { type: "object", properties: { true_description: text, false_description: text }, required: ["true_description", "false_description"] },
 ] } as const;
 export const patchSchema = { type: "object", properties: {
-  name: text, function_key: text, instructions: text, criteria: criteriaSchema, scene_id: nullableText,
-  scene_version: { type: ["integer", "null"], minimum: 1 }, scene_provider_id: nullableText,
-  subject_kinds: strings, scene_map: { type: "object", additionalProperties: text },
+  name: text, function_key: text, instructions: text, criteria: criteriaSchema, use_id: nullableText, use_owner: nullableText,
+  subject_kinds: strings, option_map: { type: "object", additionalProperties: text },
   action_map: { type: "object", additionalProperties: { ...ACTION_REFERENCE_SCHEMA, required: ["capability_id", "provider_id"] } },
 } } as const;
 export type JudgmentRuleDraftPatch = InferActionInput<typeof patchSchema>;
@@ -32,8 +31,8 @@ export type JudgmentRuleDraftPatch = InferActionInput<typeof patchSchema>;
  * A rule's full content, as a delete returns it: creating from it saves the rule again under exactly that key (undo of a delete), checked
  * field by field like any save. The id, times and trial are new.
  */
-const definitionSchema = { type: "object", properties: { ...patchSchema.properties, primitive, model: text },
-  required: ["name", "function_key", "primitive", "model", "instructions", "criteria", "scene_id", "scene_version", "scene_provider_id", "subject_kinds", "scene_map", "action_map"] } as const;
+const definitionSchema = { type: "object", properties: { ...patchSchema.properties, primitive },
+  required: ["name", "function_key", "primitive", "instructions", "criteria", "use_id", "use_owner", "subject_kinds", "option_map", "action_map"] } as const;
 export const samplesSchema = { type: "array", items: { type: "object", properties: { id, label: text, input: text }, required: ["id", "label", "input"] } } as const;
 /** A new rule from its fields, or (undoing a delete) from a deleted rule's full content and samples: one or the other, never both. */
 const freshInput = objectSchema({ primitive, name: text, function_key: text }, []);
@@ -72,14 +71,15 @@ export function assertPrimitive(value: string): JudgmentRulePrimitive {
   throw functionsErrors.invalid("Unknown judgment kind", { key: "common.error.invalid" });
 }
 
-export function assertSceneReference(sceneId: string | null, version: number | null, providerId: string | null): void {
-  if (version === null && providerId === null) return;
-  if (!sceneId || sceneId === AGENT_MCP_DESTINATION_ID || !Number.isSafeInteger(version) || (version ?? 0) < 1 || typeof providerId !== "string" || !providerId.trim() || providerId !== providerId.trim()) {
-    throw functionsErrors.invalid("Scene binding lacks a valid version or provider", { key: "common.error.invalid" });
+/** Whose use a rule is written for is named only with the use, and never for the Agents' own. */
+export function assertUseReference(useId: string | null, owner: string | null): void {
+  if (owner === null) return;
+  if (!useId || useId === AGENT_MCP_DESTINATION_ID || !owner.trim() || owner !== owner.trim()) {
+    throw functionsErrors.invalid("Judgment use reference is invalid", { key: "common.error.invalid" });
   }
 }
 
-export function normalizeSceneId(value: string | null, kind: JudgmentRulePrimitive): string | null {
+export function normalizeUseId(value: string | null, kind: JudgmentRulePrimitive): string | null {
   if (value == null || value === "") return null;
   if (!isJudgmentRuleDestinationId(value)) throw functionsErrors.invalid("Unsupported rule usage", { key: "common.error.invalid" });
   if (kind === "score" && value !== AGENT_MCP_DESTINATION_ID) throw functionsErrors.invalid("Score cannot be bound to a page", { key: "common.error.invalid" });
@@ -100,8 +100,8 @@ export function normalizeSubjectKinds(value: unknown): string[] {
   return kinds;
 }
 
-export function normalizeActionMap(value: JudgmentRuleActionMap, sceneId: string | null, kind: JudgmentRulePrimitive, criteria: JudgmentRuleCriteria): JudgmentRuleActionMap {
-  if (sceneId !== AGENT_MCP_DESTINATION_ID) return {};
+export function normalizeActionMap(value: JudgmentRuleActionMap, useId: string | null, kind: JudgmentRulePrimitive, criteria: JudgmentRuleCriteria): JudgmentRuleActionMap {
+  if (useId !== AGENT_MCP_DESTINATION_ID) return {};
   if (!value || typeof value !== "object" || Array.isArray(value)) throw functionsErrors.invalid("Invalid recommendation map", { key: "common.error.invalid" });
   const keys = new Set(functionOutputKeys({ primitive: kind, criteria }));
   const result: Record<string, JudgmentRuleActionMap[string]> = {};
@@ -116,10 +116,10 @@ export function normalizeActionMap(value: JudgmentRuleActionMap, sceneId: string
   return result;
 }
 
-export function normalizeSceneMap(value: unknown, kind?: JudgmentRulePrimitive, criteria?: JudgmentRuleCriteria, sceneId?: string | null): JudgmentRuleSceneMap {
+export function normalizeOptionMap(value: unknown, kind?: JudgmentRulePrimitive, criteria?: JudgmentRuleCriteria, useId?: string | null): JudgmentRuleOptionMap {
   if (value == null) return {};
   if (!isRecord(value) || Array.isArray(value)) throw functionsErrors.invalid("Invalid rule mapping", { key: "common.error.invalid" });
-  if (sceneId === AGENT_MCP_DESTINATION_ID || sceneId === "" || sceneId === null) return {};
+  if (useId === AGENT_MCP_DESTINATION_ID || useId === "" || useId === null) return {};
   const allowed = kind && criteria ? new Set(functionOutputKeys({ primitive: kind, criteria })) : null;
   const mapped: Record<string, string> = {};
   for (const [rawKey, rawTarget] of Object.entries(value)) {
@@ -131,9 +131,9 @@ export function normalizeSceneMap(value: unknown, kind?: JudgmentRulePrimitive, 
   return mapped;
 }
 
-export function pruneSceneMap(value: JudgmentRuleSceneMap, kind?: JudgmentRulePrimitive, criteria?: JudgmentRuleCriteria, sceneId?: string | null): JudgmentRuleSceneMap {
-  if (sceneId === AGENT_MCP_DESTINATION_ID || sceneId === "" || sceneId === null) return {};
-  if (sceneId === undefined || !kind || !criteria) return { ...value };
+export function pruneOptionMap(value: JudgmentRuleOptionMap, kind?: JudgmentRulePrimitive, criteria?: JudgmentRuleCriteria, useId?: string | null): JudgmentRuleOptionMap {
+  if (useId === AGENT_MCP_DESTINATION_ID || useId === "" || useId === null) return {};
+  if (useId === undefined || !kind || !criteria) return { ...value };
   const allowed = new Set(functionOutputKeys({ primitive: kind, criteria }));
   return Object.fromEntries(Object.entries(value).filter(([key, target]) => allowed.has(key) && Boolean(target)));
 }
@@ -216,44 +216,42 @@ function keyTaken(lookup: (key: string) => { id: string } | null, key: string, e
 }
 
 export interface FunctionRow {
-  id: string; name: string; function_key: string; primitive: string; model: string; instructions: string;
-  criteria_json: string; scene_id: string | null; scene_version: number | null; scene_provider_id: string | null;
-  subject_kinds_json: string | null; scene_map_json: string | null; action_map_json: string | null;
+  id: string; name: string; function_key: string; primitive: string; instructions: string;
+  criteria_json: string; use_id: string | null; use_owner: string | null;
+  subject_kinds_json: string | null; option_map_json: string | null; action_map_json: string | null;
   config_hash: string; last_preview_json: string | null; samples_json: string | null; created_at: string; updated_at: string;
 }
 
 export type RuleDefinition = {
-  readonly name: string; readonly function_key: string; readonly primitive: JudgmentRulePrimitive; readonly model: string;
-  readonly instructions: string; readonly criteria: JudgmentRuleCriteria; readonly scene_id: string | null;
-  readonly scene_version: number | null; readonly scene_provider_id: string | null; readonly subject_kinds: readonly string[];
-  readonly scene_map: JudgmentRuleSceneMap; readonly action_map: JudgmentRuleActionMap; readonly created_at: string;
+  readonly name: string; readonly function_key: string; readonly primitive: JudgmentRulePrimitive;
+  readonly instructions: string; readonly criteria: JudgmentRuleCriteria; readonly use_id: string | null;
+  readonly use_owner: string | null; readonly subject_kinds: readonly string[];
+  readonly option_map: JudgmentRuleOptionMap; readonly action_map: JudgmentRuleActionMap; readonly created_at: string;
 };
 
 /** The fields that define a rule, as a synced copy carries them and as a rule is created from its full content: no id, hash, trial or samples. */
-export const RULE_DEFINITION_FIELDS = ["name", "function_key", "primitive", "model", "instructions", "criteria", "scene_id", "scene_version",
-  "scene_provider_id", "subject_kinds", "scene_map", "action_map", "created_at"] as const;
+export const RULE_DEFINITION_FIELDS = ["name", "function_key", "primitive", "instructions", "criteria", "use_id", "use_owner", "subject_kinds", "option_map", "action_map", "created_at"] as const;
 
 const isIsoDate = (value: unknown): value is string => isIsoTimestamp(value) && value.length <= 32;
 
 const mutableRuleColumns = (record: JudgmentRuleRecord, lastPreviewJson: string | null) => [
-  record.name, record.function_key, record.primitive, record.model, record.instructions, JSON.stringify(record.criteria),
-  record.scene_id, record.scene_version ?? null, record.scene_provider_id ?? null, JSON.stringify(record.subject_kinds),
-  JSON.stringify(record.scene_map), JSON.stringify(record.action_map ?? {}), record.config_hash, lastPreviewJson,
+  record.name, record.function_key, record.primitive, record.instructions, JSON.stringify(record.criteria),
+  record.use_id, record.use_owner, JSON.stringify(record.subject_kinds),
+  JSON.stringify(record.option_map), JSON.stringify(record.action_map ?? {}), record.config_hash, lastPreviewJson,
   record.created_at, record.updated_at,
 ];
 
 export function insertRuleRow(db: DatabaseSync, record: JudgmentRuleRecord): void {
   const previewJson = record.last_preview ? JSON.stringify(record.last_preview) : null;
-  db.prepare(`INSERT INTO functions (
-      id, name, function_key, primitive, model, instructions, criteria_json, scene_id, scene_version, scene_provider_id,
-      subject_kinds_json, scene_map_json, action_map_json, config_hash, last_preview_json, created_at, updated_at, samples_json
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(record.id, ...mutableRuleColumns(record, previewJson), JSON.stringify(record.samples));
+  db.prepare(`INSERT INTO judgment_rules (
+      id, name, function_key, primitive, instructions, criteria_json, use_id, use_owner,
+      subject_kinds_json, option_map_json, action_map_json, config_hash, last_preview_json, created_at, updated_at, samples_json
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(record.id, ...mutableRuleColumns(record, previewJson), JSON.stringify(record.samples));
 }
 
 export function updateRuleRow(db: DatabaseSync, record: JudgmentRuleRecord, lastPreviewJson: string | null = record.last_preview ? JSON.stringify(record.last_preview) : null): void {
-  db.prepare(`UPDATE functions SET
-      name = ?, function_key = ?, primitive = ?, model = ?, instructions = ?, criteria_json = ?, scene_id = ?, scene_version = ?,
-      scene_provider_id = ?, subject_kinds_json = ?, scene_map_json = ?, action_map_json = ?, config_hash = ?, last_preview_json = ?,
+  db.prepare(`UPDATE judgment_rules SET
+      name = ?, function_key = ?, primitive = ?, instructions = ?, criteria_json = ?, use_id = ?, use_owner = ?, subject_kinds_json = ?, option_map_json = ?, action_map_json = ?, config_hash = ?, last_preview_json = ?,
       created_at = ?, updated_at = ?
     WHERE id = ?`).run(...mutableRuleColumns(record, lastPreviewJson), record.id);
 }
@@ -267,21 +265,18 @@ export function readRuleDefinitionWithExtras(input: unknown): { definition: Rule
   const { fields: row, rest } = splitFields(input, RULE_DEFINITION_FIELDS, () => { throw invalid(); });
   for (const field of RULE_DEFINITION_FIELDS) if (!Object.hasOwn(row, field)) throw invalid();
   if (typeof row.name !== "string" || typeof row.function_key !== "string" || typeof row.primitive !== "string"
-    || typeof row.model !== "string" || typeof row.instructions !== "string"
-    || !(row.scene_id === null || typeof row.scene_id === "string") || !(row.scene_provider_id === null || typeof row.scene_provider_id === "string")
-    || !(row.scene_version === null || Number.isSafeInteger(row.scene_version) && Number(row.scene_version) > 0)
-    || !isIsoDate(row.created_at) || !(row.model === FUNCTIONS_DEFAULT_MODEL || isPinnedJevModel(row.model))) throw invalid();
+    || typeof row.instructions !== "string"
+    || !(row.use_id === null || typeof row.use_id === "string") || !(row.use_owner === null || typeof row.use_owner === "string")
+    || !isIsoDate(row.created_at)) throw invalid();
   const kind = assertPrimitive(row.primitive);
-  const sceneId = normalizeSceneId(row.scene_id, kind);
+  const useId = normalizeUseId(row.use_id, kind);
   const criteria = normalizeCriteria(kind, row.criteria as JudgmentRuleCriteria, false);
-  const sceneVersion = row.scene_version as number | null;
-  assertSceneReference(sceneId, sceneVersion, row.scene_provider_id);
+  assertUseReference(useId, row.use_owner);
   const definition = {
-    name: row.name.trim(), function_key: assertFunctionKey(row.function_key), primitive: kind, model: row.model,
-    instructions: row.instructions.trim(), criteria, scene_id: sceneId, scene_version: sceneVersion,
-    scene_provider_id: row.scene_provider_id, subject_kinds: normalizeSubjectKinds(row.subject_kinds),
-    scene_map: normalizeSceneMap(row.scene_map, kind, criteria, sceneId),
-    action_map: normalizeActionMap(row.action_map as JudgmentRuleActionMap, sceneId, kind, criteria), created_at: row.created_at,
+    name: row.name.trim(), function_key: assertFunctionKey(row.function_key), primitive: kind,
+    instructions: row.instructions.trim(), criteria, use_id: useId, use_owner: row.use_owner, subject_kinds: normalizeSubjectKinds(row.subject_kinds),
+    option_map: normalizeOptionMap(row.option_map, kind, criteria, useId),
+    action_map: normalizeActionMap(row.action_map as JudgmentRuleActionMap, useId, kind, criteria), created_at: row.created_at,
   } as const;
   if (!isDeepStrictEqual(definition, row)) throw invalid();
   return { definition, extras: rest };
@@ -290,10 +285,9 @@ export function readRuleDefinitionWithExtras(input: unknown): { definition: Rule
 export function fromRow(row: FunctionRow): JudgmentRuleRecord {
   const kind = parsePrimitive(row.primitive);
   return buildRecord({
-    id: row.id, name: row.name, function_key: row.function_key, primitive: kind, model: row.model,
-    scene_id: row.scene_id && isJudgmentRuleDestinationId(row.scene_id) ? row.scene_id : null,
-    scene_version: row.scene_version ?? null, scene_provider_id: row.scene_provider_id ?? null,
-    subject_kinds: parseSubjectKinds(row.subject_kinds_json), scene_map: parseSceneMap(row.scene_map_json),
+    id: row.id, name: row.name, function_key: row.function_key, primitive: kind,
+    use_id: row.use_id && isJudgmentRuleDestinationId(row.use_id) ? row.use_id : null, use_owner: row.use_owner,
+    subject_kinds: parseSubjectKinds(row.subject_kinds_json), option_map: parseOptionMap(row.option_map_json),
     action_map: row.action_map_json ? JSON.parse(row.action_map_json) as JudgmentRuleActionMap : {},
     instructions: row.instructions, criteria: parseCriteria(kind, row.criteria_json, declarerOf(row.id, row.function_key) !== null),
     last_preview: parsePreview(row.last_preview_json, kind), samples: parseSamples(row.samples_json),
@@ -302,16 +296,16 @@ export function fromRow(row: FunctionRow): JudgmentRuleRecord {
 }
 
 export function buildRecord(input: {
-  id: string; name: string; function_key: string; primitive: JudgmentRulePrimitive; model: string; instructions: string;
-  criteria: JudgmentRuleCriteria; scene_id: string | null; scene_version?: number | null; scene_provider_id?: string | null;
-  subject_kinds: readonly string[]; scene_map: JudgmentRuleSceneMap; action_map?: JudgmentRuleActionMap;
+  id: string; name: string; function_key: string; primitive: JudgmentRulePrimitive; instructions: string;
+  criteria: JudgmentRuleCriteria; use_id: string | null; use_owner?: string | null;
+  subject_kinds: readonly string[]; option_map: JudgmentRuleOptionMap; action_map?: JudgmentRuleActionMap;
   last_preview: JudgmentRulePreviewRecord | null; samples: readonly JudgmentRuleSample[]; created_at: string; updated_at: string;
 }): JudgmentRuleRecord {
   const base = {
-    id: input.id, name: input.name, function_key: input.function_key, model: input.model, instructions: input.instructions,
-    scene_id: input.scene_id, scene_version: input.scene_version ?? null, scene_provider_id: input.scene_provider_id ?? null,
-    subject_kinds: input.subject_kinds, scene_map: input.scene_map, action_map: input.action_map ?? {},
-    config_hash: hashFunctionConfig({ primitive: input.primitive, instructions: input.instructions, criteria: input.criteria, model: input.model }),
+    id: input.id, name: input.name, function_key: input.function_key, instructions: input.instructions,
+    use_id: input.use_id, use_owner: input.use_owner ?? null,
+    subject_kinds: input.subject_kinds, option_map: input.option_map, action_map: input.action_map ?? {},
+    config_hash: hashFunctionConfig({ primitive: input.primitive, instructions: input.instructions, criteria: input.criteria }),
     last_preview: input.last_preview, samples: input.samples, declared_by: declarerOf(input.id, input.function_key),
     created_at: input.created_at, updated_at: input.updated_at,
   };
@@ -342,7 +336,8 @@ function parsePreview(raw: string | null, kind: JudgmentRulePrimitive): Judgment
     return {
       input: typeof value.input === "string" ? value.input : "", outcome: value.outcome === "needs_review" ? "needs_review" : "ok",
       primitive: parsePrimitive(typeof value.primitive === "string" ? value.primitive : kind),
-      choice: typeof value.choice === "string" ? value.choice : null, noul: typeof value.noul === "number" ? value.noul : null,
+      choice: typeof value.choice === "string" ? value.choice : null, holds: typeof value.holds === "boolean" ? value.holds : null,
+      probability: typeof value.probability === "number" ? value.probability : null,
       score: typeof value.score === "number" ? value.score : null,
       legend: Array.isArray(value.legend) ? value.legend.filter(item => typeof item === "string" || isScoreEndpoint(item)) : null,
       probabilities: numberRecord(value.probabilities), confidence: typeof value.confidence === "number" ? value.confidence : null,
@@ -375,11 +370,11 @@ function parseSubjectKinds(raw: string | null | undefined): string[] {
   try { return normalizeSubjectKinds(JSON.parse(raw) as unknown); } catch { return []; }
 }
 
-function parseSceneMap(raw: string | null | undefined): JudgmentRuleSceneMap {
+function parseOptionMap(raw: string | null | undefined): JudgmentRuleOptionMap {
   if (!raw) return {};
   try {
     const value = JSON.parse(raw) as unknown;
-    return isRecord(value) && !Array.isArray(value) ? normalizeSceneMap(value) : {};
+    return isRecord(value) && !Array.isArray(value) ? normalizeOptionMap(value) : {};
   } catch {
     return {};
   }

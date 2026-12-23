@@ -8,7 +8,7 @@ import {
   type ArrangementProposeInput, type ArrangementScene, type ArrangementState, type ArrangementTargetKind,
 } from "@molis-ai/molis-work-contracts/services/arrangement";
 import { assertCurrent } from "./adopt.js";
-import { AdoptionStore, type SceneSnapshot } from "./store.js";
+import { AdoptionStore, pluginsOpened, type SceneSnapshot } from "./store.js";
 
 /** One arrangement as its owner keeps it, read again on every call. */
 export interface ArrangementRecord {
@@ -117,7 +117,7 @@ export function arrangementProvider(host: ArrangementHostPorts): ActionProviderR
         await caller.beforeEffect(); assertCurrent(caller);
         const record = host.current(caller), change_id = randomUUID();
         // The package itself is what is previewed and adopted, so its Skills and connections come along and the space knows which scene it holds.
-        const proposal: ArrangementProposal = { source: scene.source, understanding, title, first_task, put_away: [], unknown_plugins: [], gaps };
+        const proposal: ArrangementProposal = { source: scene.source, understanding, title, first_task, plugins: pluginsOpened(scene.blueprint), put_away: [], unknown_plugins: [], gaps };
         host.keepProposal(record, proposal, { change_id, proposal: record.proposal, blueprint: null });
         return { change_id, unknown_plugins: [], proposal };
       }
@@ -130,7 +130,7 @@ export function arrangementProvider(host: ArrangementHostPorts): ActionProviderR
       const record = host.current(caller), previous = record.proposal?.source;
       const { draft, previous: before } = store.saveDraft({ actor_id: caller.actor_id, project_id: record.project_id },
         { blueprint, ...(previous?.kind === "draft" ? { draft_id: previous.draft_id } : {}) }, caller.locale ?? host.locale());
-      const proposal: ArrangementProposal = { source: draft.source, understanding, title, first_task,
+      const proposal: ArrangementProposal = { source: draft.source, understanding, title, first_task, plugins: pluginsOpened(blueprint),
         put_away: away.map(plugin => plugin.plugin_uuid),
         unknown_plugins: [...wanted.filter(id => !plugins.has(id)), ...asked.filter(id => !open.some(plugin => plugin.plugin_uuid === id))], gaps };
       const change_id = randomUUID();

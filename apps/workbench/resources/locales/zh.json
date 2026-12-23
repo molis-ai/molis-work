@@ -6457,6 +6457,7 @@
     "workbench.arrange.plan.unread-title": "没读成的",
     "workbench.arrange.plan.first": "第一件事：{task}",
     "workbench.arrange.plan.first-name": "第一件事",
+    "workbench.arrange.plan.code-folder": "代码在哪个文件夹：{folder}。还没有代码就不用选。",
     "workbench.arrange.plan.first-folder": "还差一个代码文件夹：{folder}。选好就能开始第一件事。",
     "workbench.arrange.plan.connection": "{name}：没连也能先用，之后在连接里接上。",
     "workbench.arrange.plan.missing": "这台电脑上没有 {name}，这次先不开。",

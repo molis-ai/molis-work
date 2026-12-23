@@ -2390,6 +2390,38 @@ test("IM-12 access that ends takes what it showed with it, the picker included, 
   await page.wait(`!molisWorkDiscussion.target().threadId && document.querySelector('${side}').lastElementChild?.textContent.includes('waits for a retest')`);
 });
 
+test("IM-12 one person is one member: with the session gone, a project never opened before knows them, and a connection that fails offers a retry instead of the name form", { timeout: 90_000 }, async t => {
+  const page = await discussion(t), f = homes.get(page)!;
+  const before = await page.evaluate<string>("location.href");
+  await page.evaluate("imRequest(roomPath + '/messages', {body:{client_id:crypto.randomUUID(),body:'said before'}})");
+  const { project_id } = await f.project("Opened later", []);
+  // Another browser, the desktop app, or a session that ran out: nothing of it is left here.
+  await page.command("Network.clearBrowserCookies");
+  await page.command("Page.enable");
+  const { identifier } = await page.command<{ identifier: string }>("Page.addScriptToEvaluateOnNewDocument", { source: `{
+    const send = window.fetch;
+    window.down = true;
+    window.fetch = async (...args) => window.down && String(args[0].url ?? args[0]).endsWith("/api/im/connect") ? new Response("<html>", { status: 502 }) : send(...args);
+  }` });
+  const open = async (url: string) => {
+    await page.command("Page.navigate", { url });
+    await page.wait(`location.pathname === ${JSON.stringify(new URL(url).pathname)} && globalThis.molisWorkDiscussion && document.readyState === 'complete'`);
+    await page.evaluate("void molisWorkDiscussion.dockRight()");
+  };
+  const asked = "document.querySelector('[data-discussion-dock-name-gate]').checkVisibility()";
+  await open(f.origin + "/projects/" + project_id + "/");
+  await page.wait("document.querySelector('[data-discussion-dock-status]').textContent.includes(t.text('workbench.discussion.read-failed'))");
+  assert.equal(await page.evaluate(asked), false);
+  await page.evaluate("window.down = false");
+  await page.click("[data-discussion-dock-status] button");
+  await page.wait("molisWorkDiscussion.memberCount() === 1");
+  assert.equal(await page.evaluate(asked), false);
+
+  await page.command("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+  await open(before);
+  await page.wait(`document.querySelector('${side}').textContent.includes('said before')`);
+});
+
 test("IM-08 words looked for before the room is open are looked for once it is, also when it had to be tried again, and a read that failed does not say that something was not sent", { timeout: 90_000 }, async t => {
   const page = await discussion(t);
   await page.evaluate("imRequest(roomPath + '/messages', {body:{client_id:crypto.randomUUID(),body:'the needle'}})");

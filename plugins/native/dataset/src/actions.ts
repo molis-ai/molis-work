@@ -156,8 +156,8 @@ export const datasetActions = {
   get: define<{ dataset: DatasetRecord }>()("get", "读取数据表", "Read a table’s columns, rows and current edit version. Use dataset.list for the latest fixed version number.", "query", object({ id }), changed),
   create: define<{ dataset: DatasetRecord }>()("create", "新建数据表", "Create a draft table in this project, optionally with a title. Use dataset.update to add columns and rows. This does not pin an Artifact.", "local_write", createInput, changed),
   update: define<{ dataset: DatasetRecord }>()("update", "修改数据表", "Update the title, description, columns or rows. Supply read_version, edited column and row IDs, and edited_cells to preserve concurrent changes elsewhere. This edit wins for the same cell. With read_version alone, every difference counts as an edit.", "local_write", updateInput, changed),
-  rows: withResultItems(define<DatasetRowsPage & { dataset: DatasetTable }>()("rows.list", "分页读取数据行", "Page through a table’s rows in order, with its columns and edit version. query keeps the rows with a cell containing that text. last returns the final page. Prefer this to dataset.get for a long table.", "query",
-    object({ id, ...pageFields, query: text, last: { type: "boolean" } }, ["id"]), object({ dataset: table, items: array(row), cursor: pageFields.cursor, next_cursor: pageFields.cursor, previous_cursor: pageFields.cursor, start: count, row_count: count })), { list: "items", id: "id" }),
+  rows: withResultItems(define<Omit<DatasetRowsPage, "items"> & { items: (DatasetRow & { title: string })[]; dataset: DatasetTable }>()("rows.list", "分页读取数据行", "Page through a table’s rows in order, with its columns and edit version. title is a row’s first filled cell. query keeps the rows with a cell containing that text. last returns the final page. Prefer this to dataset.get for a long table.", "query",
+    object({ id, ...pageFields, query: text, last: { type: "boolean" } }, ["id"]), object({ dataset: table, items: array(object({ ...row.properties, title: text }, [...row.required, "title"])), cursor: pageFields.cursor, next_cursor: pageFields.cursor, previous_cursor: pageFields.cursor, start: count, row_count: count })), { list: "items", id: "id", title: "title" }),
   summary: define<{ version: number; row_count: number; totals: DatasetTotal[]; groups: Page<DatasetGroup> | null }>()("summary", "汇总数据表", "Count a table’s rows and add up its number columns exactly, in code. With group_by, a column ID, also page through the same figures for each value of that column. count is how many cells hold a number; sum is null when none does.", "query",
     object({ id, group_by: id, ...pageFields }, ["id"]), object({ version, row_count: count, totals,
       groups: { anyOf: [{ type: "null" }, object({ items: array(object({ value: text, row_count: count, totals })), next_cursor: pageFields.cursor })] } })),
@@ -236,7 +236,10 @@ export function createDatasetActionHandlers(ports: DatasetActionPorts): ActionHa
     bindActionHandler(datasetActions.get, (input) => read(store => ({ dataset: store.get(input.id) }))),
     bindActionHandler(datasetActions.create, (input) => write(store => ({ dataset: store.create(input) }))),
     bindActionHandler(datasetActions.update, (input) => write(store => ({ dataset: store.update(input.id, input) }))),
-    bindActionHandler(datasetActions.rows, input => read(store => store.rowPage(input.id, input))),
+    bindActionHandler(datasetActions.rows, input => read(store => {
+      const page = store.rowPage(input.id, input);
+      return { ...page, items: page.items.map(one => ({ ...one, title: page.dataset.columns.map(({ id: column }) => one.cells[column]?.trim()).find(Boolean) ?? "" })) };
+    })),
     bindActionHandler(datasetActions.summary, input => read(store => store.summary(input.id, input))),
     bindActionHandler(datasetActions.edit, (input) => write(store => store.edit(input.id, input))),
     bindActionHandler(datasetActions.append, (input) => write(store => store.append(input.id, input))),

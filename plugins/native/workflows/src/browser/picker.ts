@@ -19,7 +19,10 @@ const abilityRow = (ability: Ability, name = ability.title) => row(name, { wf: "
   { note: effectNote(ability), ...(ability.available ? {} : { off: ability.reason ?? "" }) });
 /** The steps that are Workflows' own. */
 const OWN = () => [["ai", "sparkles", t.text("workflows.step.ai"), t.text("workflows.pick.ai")], ["judge", "git-branch", t.text("workflows.pick.judge"), t.text("workflows.pick.judge-note")],
-  ["review", "user", t.text("workflows.pick.review"), t.text("workflows.pick.review-note")]] as const;
+  ["review", "user", t.text("workflows.pick.review"), t.text("workflows.pick.review-note")],
+  ["each", "list", t.text("workflows.step.each"), t.text("workflows.pick.each-note")]] as const;
+/** A step done for each thing stands only in the workflow's own list. */
+const ownHere = (ui: Ui) => OWN().filter(([own]) => own !== "each" || !(ui.menu?.kind === "add" && ui.menu.inside || ui.menu?.kind === "swap" && !ui.flow?.steps.some(step => step.step_id === (ui.menu as { step: string }).step)));
 const ownRow = ([own, glyph, name, note]: ReturnType<typeof OWN>[number]) => row(name, { wf: "choose-own", own }, { glyph, note });
 
 /** The abilities for one object: those of its owner that act on its kind and say which blank is the object. */
@@ -50,7 +53,7 @@ export function pickerRows(ui: Ui): string {
   }
   if (query) {
     const found = ui.abilities.filter(one => has(one.group, one.title, one.description)).sort((left, right) => place(left) - place(right)).slice(0, FOUND), things = (ui.objects ?? []).filter(one => has(one.title)).slice(0, FOUND);
-    const rows = OWN().filter(([, , name, note]) => has(name, note)).map(ownRow).join("") + found.map(one => abilityRow(one, t.text("workflows.pick.of", { group: one.group, ability: one.title }))).join("") + things.map(one => objectRow(ui, one)).join("");
+    const rows = ownHere(ui).filter(([, , name, note]) => has(name, note)).map(ownRow).join("") + found.map(one => abilityRow(one, t.text("workflows.pick.of", { group: one.group, ability: one.title }))).join("") + things.map(one => objectRow(ui, one)).join("");
     return rows || quiet(t("workflows.pick.none"));
   }
   // What the project's plugins keep comes before the platform's own things.
@@ -58,7 +61,7 @@ export function pickerRows(ui: Ui): string {
   const all = providers(ui.abilities), near = all.filter(one => place(one) < 2).sort((left, right) => place(left) - place(right)), things = (ui.objects ?? []).filter(one => abilitiesOn(ui, one).length).sort((left, right) => Number(!mine(left)) - Number(!mine(right)));
   const plugins = near.map(one => providerRow(ui, one)).join("") + (all.length > near.length ? row(t.text("workflows.pick.more"), { wf: "within-more" }, { glyph: "more" }) : "");
   // An empty workflow starts from a thing or a plugin; what works on earlier results comes once there is one, or by its name.
-  return (ui.flow?.steps.length ? OWN().map(ownRow).join("") : "") + (things.length
+  return (ui.flow?.steps.length ? ownHere(ui).map(ownRow).join("") : "") + (things.length
     ? `<div class="wf-columns"><div>${group(t.text("workflows.pick.things"))}${things.slice(0, FOUND).map(one => objectRow(ui, one)).join("")}</div><div>${group(t.text("workflows.pick.plugins"))}${plugins}</div></div>`
     : `${group(t.text("workflows.pick.plugins"))}<div class="wf-columns wf-columns--flow">${plugins}</div>`);
 }
@@ -77,7 +80,7 @@ export function valueMenu(ui: Ui, steps: readonly WorkflowStep[], step: Workflow
   const before = stepsBefore(steps, step.step_id) ?? [], field = step.type === "ability" ? abilityFor(ui, step)?.fields.find(one => one.name === fieldName) : undefined;
   const now = step.type === "ability" ? step.input[fieldName] : undefined, chosen = step.type === "ability" ? [] : step.uses;
   const earlier = before.map(from => {
-    const values = handedBy(ui, from).filter(value => fits(value, field?.type));
+    const values = handedBy(ui, steps, from, step.step_id).filter(value => step.type === "each" ? value.type === "list" && !value.path.includes("[]") : fits(value, field?.type));
     return values.length ? group(t.text("workflows.pick.from-step", { step: numberOf(steps, from.step_id)! })) + values.map(value => row(value.title, { wf: "take", from: from.step_id, path: value.path },
       { now: same(now, { step: from.step_id, path: value.path }) || chosen.some(use => use.step === from.step_id && use.path === value.path) })).join("") : "";
   }).join("");
@@ -145,6 +148,11 @@ export function answersMenu(ui: Ui, step: WorkflowStep, pathId: string): string 
   const other = (answer: string) => step.paths!.findIndex(path => path.path_id !== pathId && path.when.includes(answer)), mine = step.paths.find(path => path.path_id === pathId)?.when ?? [];
   return group(t.text("workflows.path.choose")) + answersOf(ui, step).map(answer => row(answerWords(step, answer), { wf: "path-answer", answer }, { now: mine.includes(answer),
     note: other(answer) >= 0 ? t.text("workflows.path.in-other", { path: other(answer) + 1 }) : "" })).join("") + goneRows(ui, step, mine, answer => ({ wf: "path-answer", answer })) + row(t.text("workflows.path.remove"), { wf: "path-off" }, { glyph: "x" });
+}
+/** Which things of the list a step is done for: those no run did before, or every one each time. */
+export function onlyMenu(step: WorkflowStep): string {
+  if (step.type !== "each") return "";
+  return row(t.text("workflows.each.new"), { wf: "only", only: "new" }, { now: !step.all }) + row(t.text("workflows.each.all"), { wf: "only", only: "all" }, { now: !!step.all }) + quiet(t("workflows.each.what-counts"));
 }
 export function otherwiseMenu(step: WorkflowStep): string {
   if (step.type !== "judge") return "";

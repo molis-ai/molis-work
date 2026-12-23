@@ -2,6 +2,9 @@
 
 import { firstComposition } from "./composer-rules.js";
 
+/** Which stored keys are a shared input's unsent text: the account page clears them on leave and asks first (`account-transition.ts`). */
+export { composerDraftInner } from "./composer-rules.js";
+
 // The language script runs in the head. Later bundles (account, composer) need the
 // same record of edits made while they were downloading, scoped to this document.
 const typed = Symbol.for("molis-work:typed-inputs");

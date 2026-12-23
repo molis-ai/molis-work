@@ -6,7 +6,7 @@ import type { Page as Paged } from "@molis-ai/molis-work-contracts/platform/refr
 import type { UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { RunView, StepGaps } from "../actions.js";
 import type { Ability, JudgeRule, ObjectSource } from "../catalog.js";
-import type { Workflow } from "../run.js";
+import type { RunItem, Workflow } from "../run.js";
 import type { WorkflowStep } from "../shape.js";
 import type { RunSummary, WorkflowSummary } from "../store.js";
 
@@ -19,10 +19,10 @@ export interface PickedRole { readonly ref: CharacterTaskSelection; readonly tit
 
 /** What an open menu is about: adding a step after another, or one word of a step's sentence. */
 export type Menu =
-  | { readonly kind: "add"; readonly after: string | null; readonly path?: string }
+  | { readonly kind: "add"; readonly after: string | null; /** Inside a step: one of its paths, or the step done for each thing. */ readonly inside?: string }
   | { readonly kind: "answers"; readonly step: string; readonly path: string }
   | { readonly kind: "value"; readonly step: string; readonly field: string }
-  | { readonly kind: "swap" | "how" | "pass" | "otherwise" | "more" | "step" | "who" | "doing" | "out"; readonly step: string };
+  | { readonly kind: "swap" | "how" | "pass" | "otherwise" | "only" | "more" | "step" | "who" | "doing" | "out"; readonly step: string };
 
 export interface Ui {
   list: readonly WorkflowSummary[];
@@ -52,6 +52,8 @@ export interface Ui {
   /** Start was pressed on something unfinished: every step now says what it lacks. */
   asked: boolean;
   folds: Record<string, boolean>;
+  /** The thing of a run that is opened, and what was read of it. */
+  opened: { readonly step: string; readonly item: string; /** It waited for the person when it was opened: once dealt with, the next one opens. */ readonly asked?: true; readonly whole?: RunItem } | null;
   busy: boolean;
 }
 
@@ -83,7 +85,7 @@ export function createPage(host: WorkflowsHost, root: HTMLElement): WorkflowsPag
   return { host, root, listEl: required(root, "[data-wf-list]"), space: required(root, "[data-wf-workspace]"), view: required(root, "[data-wf-view]"), pop: required(root, "[data-wf-pop]"),
     api: (path, body) => request(body === undefined ? "GET" : "POST", "/workflows" + path, body), failure: createFailureToast(root, host.scope),
     ui: { list: [], listCursor: null, loaded: false, flow: null, gaps: {}, ai: false, run: null, past: false, runs: [], runsCursor: null, abilities: null, sources: [], objects: null, rules: null, roles: [],
-      menu: null, query: "", within: null, undo: null, asked: false, folds: {}, busy: false },
+      menu: null, query: "", within: null, undo: null, asked: false, folds: {}, opened: null, busy: false },
     nav: 0, asks: null, saving: Promise.resolve(), typed: null };
 }
 

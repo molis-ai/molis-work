@@ -7,7 +7,7 @@ export {
   type CandidateCheck, checkCandidateKey, createPluginConnectionsPort, forgetProjectConnectionBindings, inspectApiConnection,
   rememberCandidateCheck, verifyEnabledConnection, withAccount,
 } from "./access.js";
-export { resolveActionAccount, type SavedFileRequest, type SavedFiles } from "./action-account.js";
+export { listActionAccounts, resolveActionAccount, type SavedFileRequest, type SavedFiles } from "./action-account.js";
 export {
   connectorPluginSlotActions, connectorPluginSlotSwitch, connectorPluginSlotUsages, connectorUsagesAction, connectorUsagesSwitchAction,
 } from "./actions-slots.js";

@@ -3,27 +3,37 @@ import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { withItemBack } from "@molis-ai/molis-work-plugin-sdk/merge";
 import type { Page as Paged, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { RunView, StepGaps } from "../actions.js";
-import type { Workflow } from "../run.js";
-import { isStepValue, TEST_OPERATORS, type AbilityStep, type JsonValue, type JudgeStep, type TestOperator, type ValueSource, type WorkflowStep } from "../shape.js";
+import type { RunItem, Workflow } from "../run.js";
+import { isStepValue, TEST_OPERATORS, type AbilityStep, type EachStep, type JsonValue, type JudgeStep, type TestOperator, type ValueSource, type WorkflowStep } from "../shape.js";
 import type { RunSummary, WorkflowSummary } from "../store.js";
-import { changeList, changeOne, changePath, flatSteps, stepsBefore } from "../tree.js";
-import { drawFlow, drawList, isLive, sameSteps } from "./draw.js";
+import { changeInside, changeList, changeOne, flatSteps, insideOf, listsIn, stepsBefore } from "../tree.js";
+import { drawFlow, drawList, foldKey, isLive, isOver, needsPerson, sameSteps } from "./draw.js";
 import { abilityFor, createPage, loadAbilities, loadObjects, loadRules, mountWorkflows, type Menu, type WorkflowsHost, type WorkflowsPage } from "./page.js";
-import { answersMenu, doingMenu, howMenu, moreMenu, otherwiseMenu, outMenu, passMenu, pickerHtml, pickerRows, stepMenu, valueMenu, whoMenu } from "./picker.js";
-import { answersLeft } from "./words.js";
+import { answersMenu, doingMenu, howMenu, moreMenu, onlyMenu, otherwiseMenu, outMenu, passMenu, pickerHtml, pickerRows, stepMenu, valueMenu, whoMenu } from "./picker.js";
+import { answersLeft, handedBy } from "./words.js";
 
 const PAGE = 50;
 const placeKey = (page: WorkflowsPage) => "molis-workflows:" + page.host.route("/");
 const draw = (page: WorkflowsPage) => { drawList(page); drawRun(page); tell(page); };
 
-/** Draws the run, and brings the step that has just come to need the person into view. A step they have already seen stays where they scrolled it. */
+/** What waits for the person, thing by thing, in the order they are done. */
+const waiting = (page: WorkflowsPage) => Object.entries(page.ui.run?.run.steps.some(step => step.asks !== undefined && step.state === "waiting") ? {} : page.ui.run?.items ?? {}).flatMap(([step, items]) => items.filter(needsPerson).map(one => ({ step, item: one.id, one })));
+/** Opens the next thing that waits once the one that is open has come to its end. What the person opened to read stays open. */
+function openNext(page: WorkflowsPage): void {
+  const { ui } = page, needs = isLive(ui) ? waiting(page) : [], opened = ui.opened && ui.run?.items[ui.opened.step]?.find(one => one.id === ui.opened!.item);
+  if (!needs.length || ui.opened && !ui.opened.asked || opened && !isOver(opened)) return;
+  ui.opened = { step: needs[0]!.step, item: needs[0]!.item, asked: true };
+}
+
+/** Draws the run, and brings what has just come to need the person into view. What they have already seen stays where they scrolled it. */
 function drawRun(page: WorkflowsPage): void {
-  const { ui } = page, run = isLive(ui) ? ui.run?.run : undefined, step = run?.steps.find(one => ["waiting", "checking", "held", "failed"].includes(one.state));
-  const asks = step ? `${run!.run_id}:${step.step_id}:${step.state}` : null, came = asks !== null && asks !== page.asks;
+  openNext(page);
+  const { ui } = page, run = isLive(ui) ? ui.run?.run : undefined, thing = run && ui.opened?.asked ? ui.opened : undefined, step = run?.steps.find(one => ["waiting", "checking", "held", "failed"].includes(one.state));
+  const asks = thing ? `${run!.run_id}:${thing.step}:${thing.item}` : step ? `${run!.run_id}:${step.step_id}:${step.state}` : null, came = asks !== null && asks !== page.asks;
   drawFlow(page);
   openSend(page);
   page.asks = asks;
-  if (came) page.view.querySelector(`[data-wf-step="${CSS.escape(step!.step_id)}"]`)?.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  if (came) page.view.querySelector(thing ? `[data-wf-item="${CSS.escape(thing.item)}"]` : `[data-wf-step="${CSS.escape(step!.step_id)}"]`)?.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
 }
 
 /** What the Assistant is told this page shows. */
@@ -86,7 +96,7 @@ async function openFlow(page: WorkflowsPage, id: string): Promise<void> {
   flush(page);
   // Answers still on their way to that one are not shown here (`nav`).
   // Its title and words go with it: one that holds the cursor would otherwise be kept as the same field of the next.
-  if (!same()) { page.nav++; closeMenu(page); page.view.replaceChildren(); Object.assign(ui, { past: false, asked: false, undo: null, folds: {}, query: "", within: null, run: null, runs: [], runsCursor: null, flow: workflow, gaps }); }
+  if (!same()) { page.nav++; closeMenu(page); page.view.replaceChildren(); Object.assign(ui, { past: false, asked: false, undo: null, folds: {}, opened: null, query: "", within: null, run: null, runs: [], runsCursor: null, flow: workflow, gaps }); }
   // The page opens the same workflow again while it is already shown: what the person changed since then is newer than what was read.
   else if (saving === page.saving && workflow.revision >= ui.flow!.revision) Object.assign(ui, { flow: workflow, gaps });
   ui.ai = ai_available;
@@ -175,30 +185,37 @@ function listOf(steps: readonly WorkflowStep[], id: string): readonly WorkflowSt
 const stepOf = (page: WorkflowsPage, id: string) => flatSteps(page.ui.flow!.steps).find(step => step.step_id === id);
 
 const newId = () => crypto.randomUUID() as string;
-/** What the step before hands on that a new one most likely reads: the first text, else the first thing. */
-function likely(page: WorkflowsPage, before: readonly WorkflowStep[]): readonly { step: string; path: string }[] {
+/** Stands for a step that is not there yet. */
+const NEW = "";
+/** What the step before hands on that a new one most likely reads: the first text, else the first thing. `inside`: the new one is done for each thing, and starts from the thing at hand. */
+function likely(page: WorkflowsPage, before: readonly WorkflowStep[], inside?: EachStep): readonly { step: string; path: string }[] {
   const last = before.at(-1);
   if (!last) return [];
-  if (last.type === "judge") return likely(page, before.slice(0, -1));
+  if (last === inside) { const held = handedBy(page.ui, page.ui.flow!.steps, last, inside.steps[0]?.step_id ?? NEW)[0]; return held ? [{ step: last.step_id, path: held.path }] : []; }
+  if (last.type === "judge" || last.type === "each") return likely(page, before.slice(0, -1), inside);
   if (last.type === "ai" || last.type === "review") return [{ step: last.step_id, path: "text" }];
   const first = abilityFor(page.ui, last)?.gives[0];
   return first ? [{ step: last.step_id, path: first.path }] : [];
 }
+/** The latest list before a step, which it is most likely to be done for each thing of. */
+const latestList = (page: WorkflowsPage, before: readonly WorkflowStep[]) => [...before].reverse().flatMap(step => step.type === "ability" ? (abilityFor(page.ui, step)?.lists ?? []).map(list => ({ step: step.step_id, path: list.path })) : []).slice(0, 1);
 
-/** Puts a new step where the open menu stands: in place of a step, after one, at the end of a path, or at the end. `make` is given the steps that surely ran before it. */
-function insert(page: WorkflowsPage, make: (before: readonly WorkflowStep[]) => WorkflowStep): void {
+/** Puts a new step where the open menu stands: in place of a step, after one, at the end inside a step, or at the end. `make` is given the steps that surely ran before it. */
+function insert(page: WorkflowsPage, make: (before: readonly WorkflowStep[], inside?: EachStep) => WorkflowStep): void {
   const { ui } = page, steps = ui.flow!.steps, menu = ui.menu;
+  const within = (id: string) => flatSteps(steps).find((one): one is EachStep => one.type === "each" && (one.step_id === id || flatSteps(one.steps).some(inner => inner.step_id === id || inner.type === "judge" && inner.paths?.some(path => path.path_id === id))));
   let step: WorkflowStep;
   if (menu?.kind === "swap") {
-    step = { ...make(stepsBefore(steps, menu.step) ?? []), step_id: menu.step };
+    const outer = within(menu.step);
+    step = { ...make(stepsBefore(steps, menu.step) ?? [], outer?.step_id === menu.step ? undefined : outer), step_id: menu.step };
     change(page, changeOne(steps, menu.step, () => step));
-  } else if (menu?.kind === "add" && menu.path) {
-    const judge = flatSteps(steps).find(one => one.type === "judge" && one.paths?.some(path => path.path_id === menu.path)) as JudgeStep, inside = judge.paths!.find(path => path.path_id === menu.path)!.steps;
-    step = make([...stepsBefore(steps, judge.step_id) ?? [], judge, ...inside]);
-    change(page, changePath(steps, menu.path, list => [...list, step]));
+  } else if (menu?.kind === "add" && menu.inside) {
+    const id = menu.inside, holder = flatSteps(steps).find(one => one.step_id === id || one.type === "judge" && one.paths?.some(path => path.path_id === id))!;
+    step = make([...stepsBefore(steps, holder.step_id) ?? [], holder, ...insideOf(steps, id)], within(id));
+    change(page, changeInside(steps, id, list => [...list, step]));
   } else {
-    const after = menu?.kind === "add" ? menu.after : null;
-    step = make(after ? [...stepsBefore(steps, after) ?? [], stepOf(page, after)!] : steps);
+    const after = menu?.kind === "add" ? menu.after : null, outer = after ? within(after) : undefined;
+    step = make(after ? [...stepsBefore(steps, after) ?? [], stepOf(page, after)!] : steps, outer?.step_id === after ? undefined : outer);
     change(page, after ? changeList(steps, after, (list, index) => [...list.slice(0, index + 1), step, ...list.slice(index + 1)]) : [...steps, step]);
   }
   // On to what the step still needs from the person: what AI is asked, then the first blank.
@@ -222,8 +239,9 @@ function chooseAbility(page: WorkflowsPage, capability: string, provider: string
   });
 }
 
-const chooseOwn = (page: WorkflowsPage, kind: string) => insert(page, before => {
-  const uses = likely(page, before), step_id = newId();
+const chooseOwn = (page: WorkflowsPage, kind: string) => insert(page, (before, inside) => {
+  const uses = likely(page, before, inside), step_id = newId();
+  if (kind === "each") return { step_id, type: "each", uses: latestList(page, before), steps: [] };
   return kind === "ai" ? { step_id, type: "ai", how: "write", instructions: "", uses } : kind === "review" ? { step_id, type: "review", uses } : { step_id, type: "judge", uses, test: { operator: "not_empty" } };
 });
 
@@ -250,6 +268,7 @@ function menuHtml(page: WorkflowsPage, menu: Menu): string {
   if (menu.kind === "pass") return passMenu(ui, step);
   if (menu.kind === "answers") return answersMenu(ui, step, menu.path);
   if (menu.kind === "otherwise") return otherwiseMenu(step);
+  if (menu.kind === "only") return onlyMenu(step);
   if (menu.kind === "who") return whoMenu(ui, step);
   if (menu.kind === "doing") return doingMenu(step);
   if (menu.kind === "out") return outMenu(step);
@@ -306,13 +325,13 @@ async function act(page: WorkflowsPage, run: () => Promise<RunView | undefined>)
     ui.busy = false;
     if (nav === page.nav && ui.flow) {
       await Promise.all([readRuns(page, ui.flow.workflow_id).catch(() => undefined), readList(page).catch(() => undefined)]);
-      // The page did not follow the run while this was on its way, so it may have moved on since the answer was written.
-      const shown = nav === page.nav ? ui.run?.run : undefined, moved = shown && ui.runs.find(one => one.run_id === shown.run_id)?.updated_at !== shown.updated_at;
+      // The page did not follow the run while this was on its way, so it may have moved on since the answer was written; what is done for each thing moves without the run's own time changing.
+      const shown = nav === page.nav ? ui.run?.run : undefined, moved = shown && (ui.runs.find(one => one.run_id === shown.run_id)?.updated_at !== shown.updated_at || Object.keys(ui.run!.items).length > 0);
       const read = moved ? await readRun(page, shown.run_id).catch(() => null) : null;
       if (nav === page.nav) ui.run = laterRun(ui.run, read);
     }
     // Another workflow may be open by now: it can be started again.
-    if (ui.flow) draw(page);
+    if (ui.flow) { draw(page); readItem(page); }
   }
 }
 
@@ -329,6 +348,23 @@ async function start(page: WorkflowsPage): Promise<void> {
   await act(page, () => page.api<RunView>(`/${encodeURIComponent(flow.workflow_id)}/runs`, {}));
 }
 
+/** What is known of the thing that is open: whole while it waits for the person, else what was read when it was opened. */
+const openedItem = ({ ui }: WorkflowsPage) => ui.opened && (ui.run?.items[ui.opened.step]?.find(one => one.id === ui.opened!.item && one.whole) ?? ui.opened.whole);
+/** Opens or folds one thing. What it went through is read when it is opened, and again when it moved on. */
+function openItem(page: WorkflowsPage, step: string, item: string): void {
+  const { ui } = page, closes = ui.opened?.step === step && ui.opened.item === item, one = ui.run?.items[step]?.find(one => one.id === item);
+  ui.opened = closes ? null : { step, item, ...(one && needsPerson(one) ? { asked: true } : {}) };
+  drawRun(page); readItem(page);
+}
+function readItem(page: WorkflowsPage): void {
+  const { ui, nav } = page, { opened } = ui, one = opened && ui.run?.items[opened.step]?.find(one => one.id === opened.item);
+  if (!opened || !one || one.whole || one.state === "queued" || one.state === "stopped") return;
+  void page.api<{ item: RunItem }>(`/runs/${encodeURIComponent(ui.run!.run.run_id)}/item`, { step: opened.step, item: opened.item }).then(({ item }) => {
+    if (nav !== page.nav || ui.opened?.step !== opened.step || ui.opened.item !== opened.item) return;
+    ui.opened = { ...ui.opened, whole: item }; drawRun(page);
+  }, page.failure);
+}
+
 const answer = (page: WorkflowsPage, body: Record<string, unknown>) => act(page, () => page.api<RunView>(`/runs/${encodeURIComponent(page.ui.run!.run.run_id)}/answer`, body));
 
 /**
@@ -336,13 +372,17 @@ const answer = (page: WorkflowsPage, body: Record<string, unknown>) => act(page,
  * page then reads what came of it, or stops the run when they do not want it sent.
  */
 function openSend(page: WorkflowsPage): void {
-  const place = page.view.querySelector<HTMLElement>("[data-wf-send]");
+  const places = [...page.view.querySelectorAll<HTMLElement>("[data-wf-send]")], place = places.find(one => one === page.sending) ?? places[0];
+  // The platform shows one at a time, and the one the person is at stays: any other says that it comes next.
+  for (const other of places) if (other !== place) other.innerHTML = `<div class="wf-note">${t("workflows.page.send-next")}</div>`;
   if (!place || place === page.sending) return;
+  place.textContent = "";
   page.sending = place;
   void page.host.sendCard(place, { action: "workflows.runs.send", request_id: place.dataset.wfSend! }).then(({ status }) => {
-    const id = page.ui.run?.run.run_id;
+    const id = page.ui.run?.run.run_id, { step, item } = place.dataset;
     if (!id || !place.dataset.wfSend!.startsWith(id + ":")) return;
-    return act(page, () => status === "decided" ? readRun(page, id) : page.api<RunView>(`/runs/${encodeURIComponent(id)}/stop`, {}));
+    // Not wanted: a run that waits for this one send ends with it; one thing of many is only left out.
+    return act(page, () => status === "decided" ? readRun(page, id) : item === undefined ? page.api<RunView>(`/runs/${encodeURIComponent(id)}/stop`, {}) : page.api<RunView>(`/runs/${encodeURIComponent(id)}/answer`, { step, item, answer: "skip" }));
   }, error => { if (!isAbort(error)) page.failure(error); }).finally(() => { if (page.sending === place) page.sending = undefined; });
 }
 
@@ -361,7 +401,9 @@ function goForModel(page: WorkflowsPage): void {
 const CHANGES: ReadonlySet<string> = new Set(["word", "step-menu", "add", "split", "path-add"]);
 
 function pressed(page: WorkflowsPage, button: HTMLElement): unknown {
-  const { ui, nav } = page, { wf, step = "" } = button.dataset, menu = ui.menu;
+  const { ui, nav } = page, { wf, step = "", item } = button.dataset, menu = ui.menu, about = { step, ...(item === undefined ? {} : { item }) };
+  /** The run a step stands in: the whole, or the small one of the thing that is open. */
+  const place = item === undefined ? ui.run?.run : openedItem(page);
   if (button.getAttribute("aria-disabled") === "true") return;
   // While a run is shown the steps are only read, from the keyboard too.
   if ((ui.past || isLive(ui)) && CHANGES.has(wf ?? "")) return;
@@ -374,23 +416,26 @@ function pressed(page: WorkflowsPage, button: HTMLElement): unknown {
     case "start": return run(start(page));
     case "stop": return run(act(page, () => page.api<RunView>(`/runs/${encodeURIComponent(ui.run!.run.run_id)}/stop`, {})));
     case "model": return goForModel(page);
-    case "again": return run(answer(page, { step, answer: "again" }));
-    case "settled": return run(answer(page, { step, answer: "done" }));
-    case "read": return run(answer(page, { step, answer: "read", text: page.view.querySelector<HTMLTextAreaElement>(`[data-wf-read="${CSS.escape(step)}"]`)?.value ?? "" }));
-    case "undo-step": case "undo-step-again": return run(act(page, () => page.api<RunView>(`/runs/${encodeURIComponent(ui.run!.run.run_id)}/undo-step`, { step, ...(wf === "undo-step-again" ? { again: true } : {}) })));
-    case "open-made": { const made = ui.run?.run.steps.find(one => one.step_id === step)?.subject; if (made) page.host.openItem(made.owner, made.id); return; }
-    case "talk": { const work_id = ui.run?.run.steps.find(one => one.step_id === step)?.conversation; if (work_id) document.dispatchEvent(new CustomEvent("molis:assistant-open", { detail: { work_id } })); return; }
+    case "again": return run(answer(page, { ...about, answer: "again" }));
+    case "settled": return run(answer(page, { ...about, answer: "done" }));
+    case "each-answer": return run(answer(page, { ...about, answer: button.dataset.answer }));
+    case "each-fold": { const key = foldKey(step, item); ui.folds = { ...ui.folds, [key]: !ui.folds[key] }; return drawRun(page); }
+    case "item": return openItem(page, step, item!);
+    case "read": return run(answer(page, { ...about, answer: "read", text: page.view.querySelector<HTMLTextAreaElement>(`[data-wf-read="${CSS.escape(step)}"]${item === undefined ? "" : `[data-item="${CSS.escape(item)}"]`}`)?.value ?? "" }));
+    case "undo-step": case "undo-step-again": return run(act(page, () => page.api<RunView>(`/runs/${encodeURIComponent(ui.run!.run.run_id)}/undo-step`, { ...about, ...(wf === "undo-step-again" ? { again: true } : {}) })));
+    case "open-made": { const made = place?.steps.find(one => one.step_id === step)?.subject; if (made) page.host.openItem(made.owner, made.id); return; }
+    case "talk": { const work_id = place?.steps.find(one => one.step_id === step)?.conversation; if (work_id) document.dispatchEvent(new CustomEvent("molis:assistant-open", { detail: { work_id } })); return; }
     // The conversation starts with this workflow in hand; what to build is the person's to say.
     case "ask-assistant": { const flow = ui.flow!; document.dispatchEvent(new CustomEvent("molis:assistant-open", { detail: { new: true, source: { surface: page.host.pluginId, title: t.text("workflows.directory.name") },
       object: { kind: "workflow", id: flow.workflow_id, title: flow.title || t.text("workflows.page.untitled"), version: String(flow.revision) } } })); return; }
-    case "fold": ui.folds = { ...ui.folds, [step]: button.getAttribute("aria-expanded") !== "true" }; return drawFlow(page);
+    case "fold": ui.folds = { ...ui.folds, [foldKey(step, item)]: button.getAttribute("aria-expanded") !== "true" }; return drawFlow(page);
     case "run": return run(readRun(page, button.dataset.run!).then(found => {
       if (nav !== page.nav) return;
-      ui.run = found; ui.past = true; page.asks = null; drawRun(page);
+      ui.run = found; ui.past = true; ui.opened = null; page.asks = null; drawRun(page);
       // What waits for the person was brought into view; without it the run is read from its beginning.
       if (!page.asks) page.space.scrollTo({ top: 0 });
     }));
-    case "back": ui.past = false; return run(openFlow(page, ui.flow!.workflow_id));
+    case "back": ui.past = false; ui.opened = null; return run(openFlow(page, ui.flow!.workflow_id));
     case "undo": if (ui.undo) { const before = ui.undo; ui.undo = null; change(page, before, { undo: false }); } return;
     case "word": {
       const about = button.dataset.about!, field = about.startsWith("value:") ? about.slice("value:".length) : undefined;
@@ -399,7 +444,7 @@ function pressed(page: WorkflowsPage, button: HTMLElement): unknown {
     }
     case "step-menu": return openMenu(page, { kind: "step", step }, button);
     case "add": {
-      if (button.dataset.path) return openMenu(page, { kind: "add", after: null, path: button.dataset.path }, button);
+      if (button.dataset.inside) return openMenu(page, { kind: "add", after: null, inside: button.dataset.inside }, button);
       const after = button.dataset.after ?? null, place = page.pop.contains(button) ? page.view.querySelector<HTMLElement>(`[data-wf="step-menu"][data-step="${CSS.escape(after ?? "")}"]`) : button;
       return openMenu(page, { kind: "add", after }, place ?? button);
     }
@@ -410,7 +455,7 @@ function pressed(page: WorkflowsPage, button: HTMLElement): unknown {
         const on = { ...judge, paths: [{ path_id: first, when: judge.rule ? pass : ["yes"], steps: [] }] };
         return { ...on, paths: [...on.paths, { path_id: newId(), when: free(page, on), steps: [] }] };
       });
-      return land(page, `[data-wf="add"][data-path="${first}"]`);
+      return land(page, `[data-wf="add"][data-inside="${first}"]`);
     }
     case "path-add": return changeJudge(page, step, judge => ({ ...judge, paths: [...judge.paths ?? [], { path_id: newId(), when: free(page, judge), steps: [] }] }));
     case "within": ui.within = { owner: button.dataset.owner!, group: button.dataset.group! }; ui.query = ""; return refreshPicker(page);
@@ -449,6 +494,7 @@ function chosen(page: WorkflowsPage, menu: Exclude<Menu, { kind: "add" }>, butto
     return path.path_id !== menu.path || path.when.includes(data.answer!) ? { ...path, when: rest } : { ...path, when: [...rest, data.answer!] };
   }) }));
   if (data.wf === "path-off" && menu.kind === "answers") return pathOff(page, menu.step, menu.path);
+  if (data.wf === "only") return changeStep(page, menu.step, step => { if (step.type !== "each") return step; const { all: _all, ...rest } = step; return data.only === "all" ? { ...rest, all: true } : rest; });
   if (data.wf === "otherwise") return changeJudge(page, menu.step, ({ otherwise: _otherwise, ...judge }) => data.then === "show" ? { ...judge, otherwise: "show" } : judge);
   if (data.wf === "role") {
     const role = data.role === "" ? undefined : ui.roles[Number(data.role)];
@@ -464,8 +510,10 @@ function chosen(page: WorkflowsPage, menu: Exclude<Menu, { kind: "add" }>, butto
 function remove(page: WorkflowsPage, id: string): void {
   const { steps } = page.ui.flow!, list = listOf(steps, id), at = list.findIndex(step => step.step_id === id), step = list[at];
   if (!step) return;
-  const path = flatSteps(steps).flatMap(one => one.type === "judge" ? one.paths ?? [] : []).find(one => one.steps === list)?.path_id, back = (now: readonly WorkflowStep[]) => backIn(now, step, list.slice(0, at), one => one.step_id);
-  if (change(page, changeList(steps, id, without))) offer(page, t.text("workflows.page.removed-step"), now => path ? changePath(now, path, back) : back(now));
+  // The list it stood in: the workflow's own, that of a path, or what is done for each thing.
+  const holder = flatSteps(steps).find(one => listsIn(one).includes(list)), inside = holder?.type === "judge" ? holder.paths?.find(path => path.steps === list)?.path_id : holder?.step_id;
+  const back = (now: readonly WorkflowStep[]) => backIn(now, step, list.slice(0, at), one => one.step_id);
+  if (change(page, changeList(steps, id, without))) offer(page, t.text("workflows.page.removed-step"), now => inside ? changeInside(now, inside, back) : back(now));
 }
 
 function pathOff(page: WorkflowsPage, id: string, pathId: string): void {
@@ -609,7 +657,7 @@ function follow(page: WorkflowsPage): void {
     took(ui, runs, read);
     if (isLive(ui)) closeMenu(page);
     if (saved && saving === page.saving && !page.typed && !ui.menu && saved.workflow.revision >= ui.flow!.revision) { ui.flow = saved.workflow; ui.gaps = saved.gaps; }
-    drawRun(page);
+    drawRun(page); readItem(page);
     if (!isLive(ui)) renewRules(page);
   });
   if (off) host.scope.own(off);

@@ -187,7 +187,7 @@ test("assistant close withdraws a hand-back already waiting for start authority 
   release("开头");
   await entered.promise;
   const starting = dispatch.mock.calls.find(call => call.arguments[0].work_id === parentId)?.result;
-  const notices = () => store.openNotices("web-user").filter(notice => notice.work_id === parentId);
+  const notices = () => store.notices.open().filter(notice => notice.work_id === parentId);
   const before = notices();
   service.close();
   service.continuations.close();

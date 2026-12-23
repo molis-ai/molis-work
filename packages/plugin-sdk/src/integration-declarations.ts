@@ -146,7 +146,8 @@ export function validServiceAction(definition: ActionDefinition, services: reado
   if (send.encoding !== undefined && (send.encoding !== "rfc5322" || send.upload !== undefined ||
     !["to", "subject", "text"].every(field) || Object.hasOwn(properties, "raw") ||
     Object.values(properties).some(schema => !isRecord(schema) || schema.type !== "string"))) return false;
-  if (Object.keys(send).some(key => !["method", "path", "origin", "encoding", "upload", "definite_failures"].includes(key))) return false;
+  if (Object.keys(send).some(key => !["method", "path", "origin", "encoding", "graphql", "upload", "definite_failures"].includes(key))) return false;
+  if (send.graphql !== undefined && (send.method !== "POST" || send.encoding !== undefined || send.upload !== undefined || typeof send.graphql !== "string" || !/^mutation\b/u.test(send.graphql))) return false;
   const file = send.upload;
   if (file !== undefined && (!isRecord(file) || typeof file.field !== "string" || !field(file.field) || typeof file.content_type !== "string" ||
     !/^[\w.+-]+\/[\w.+-]+$/u.test(file.content_type) ||

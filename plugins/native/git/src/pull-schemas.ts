@@ -79,6 +79,6 @@ export type PullStanding = PullSummary["standing"];
 export type PullDetail = InferActionInput<typeof pullOutput>;
 export type PullTalk = InferActionInput<typeof talkOutput>;
 export type PullThread = PullTalk["threads"][number];
-export type PullMessage = PullTalk["comments"][number];
+export type PullMessage = PullThread["comments"][number];
 export type PullFile = InferActionInput<typeof fileOutput>;
 export type PullCheck = InferActionInput<typeof checkOutput>;

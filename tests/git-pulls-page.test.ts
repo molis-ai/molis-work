@@ -113,6 +113,11 @@ test("what can be written stands where it goes, one at a time, and not where the
   const refused = { ...talking, sends: [{ ...send, state: "waiting" as const, problem: { text_key: "git.sends.not-sent" } }] };
   assert.deepEqual(offered(refused, "reply", "check-send"), [["reply", "t1", true]]);
   assert.match(words(drawn(refused)), /没有发出去。写的还在/u);
+  // A plain comment has no such state on GitHub: it is noted here, said so, and can be taken back. One's own needs no settling.
+  const said = (handled: boolean) => drawn({ ...talking, talk: talk({ comments: [{ ...message({ id: "c1" }), handled }, { ...message({ id: "c2", mine: true }), handled: false }] }) });
+  assert.deepEqual([false, true].map(handled => offers(said(handled)).filter(([name]) => name === "handle")), [[["handle", "c1", true]], [["handle", "c1", true]]]);
+  assert.match(words(said(true)), /只记在这台电脑上/u);
+  assert.doesNotMatch(words(said(false)), /只记在这台电脑上/u);
   // A thread the account may not answer, and a pull request that is over, offer nothing.
   assert.deepEqual(offered({ ...talking, talk: talk({ threads: [thread({ can_reply: false, can_resolve: false })] }) }, "reply", "settle"), []);
   assert.deepEqual(offered({ ...talking, detail: detail({ state: "merged", standing: { turn: "done", state: "merged" } }) }, "comment", "merge"), []);

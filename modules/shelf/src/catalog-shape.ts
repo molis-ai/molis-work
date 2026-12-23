@@ -5,6 +5,7 @@ import { readTextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
 import { shelfPreferenceKey, type ShelfAiStatus, type ShelfClipboardRecord, type ShelfDeviceSettings, type ShelfItemRecord, type ShelfJobRecord, type ShelfPreferenceKey } from "./contract.js";
 import { defaultShelfDeviceSettings, normalizeShelfSettings } from "./settings.js";
 import { shelfErrors } from "./errors.js";
+import { validMaterialUse, type StoredMaterialUse } from "./material-use.js";
 import type { ShelfExtras } from "./sync-data.js";
 
 export const CATALOG_VERSION = 1;
@@ -14,8 +15,9 @@ export const noAi: Extract<ShelfAiStatus, { available: false }> = {
   code: "actions.model_required", reason: "No usable text model for Shelf", text_key: "common.error.model-required",
 };
 
-export interface StoredItem extends Omit<ShelfItemRecord, "hidden" | "size_bytes" | "preview_text" | "relative_path" | "failure_reason"> {
+export interface StoredItem extends Omit<ShelfItemRecord, "hidden" | "size_bytes" | "preview_text" | "relative_path" | "failure_reason" | "material_use"> {
   failure_reason: ShelfJobRecord["error"];
+  material_use?: readonly StoredMaterialUse[];
   hidden: boolean;
   size_bytes: number;
   preview_text: string | null;
@@ -87,7 +89,7 @@ function validItem(value: unknown): value is StoredItem {
   if (!isRecord(value) || typeof value.item_id !== "string" || !value.item_id) return false;
   const item = value as Partial<StoredItem>;
   return Array.isArray(item.source_item_ids) && Array.isArray(item.children)
-    && (item.status === "done" || item.status === "failed") && validFailure(item.failure_reason)
+    && (item.status === "done" || item.status === "failed") && validFailure(item.failure_reason) && validMaterialUse(item.material_use)
     && typeof item.relative_path === "string" && typeof item.copy_hash === "string" && /^(?:[a-f0-9]{64})?$/.test(item.copy_hash)
     && (item.retained_paths === undefined || (Array.isArray(item.retained_paths) && item.retained_paths.every((p: unknown) =>
       typeof p === "string" && p.startsWith("files/" + item.item_id + "/") && p.split("/").every(part => part && part !== "." && part !== ".."))))

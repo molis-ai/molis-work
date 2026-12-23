@@ -1,10 +1,9 @@
 import { contentHtml, isAbort, setContentHtml } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
 import { clipLabel } from "../../action-schema.js";
 import { SHELF_WRITE_BODY_BYTES } from "../../contract.js";
 import { escText, escapeAttr, post, readText, showFailure } from "./dom.js";
-import { cap, childOf, childUrl, comparisonSources, fileUrl, hasFile, isEditable, isFailed, itemById, renderBar, stageBusy, type Item, type Reading, type ShelfPage, type SnapshotAnswer } from "./model.js";
+import { cap, childOf, childUrl, comparisonSources, fileUrl, hasFile, isEditable, isFailed, itemById, renderBar, stageBusy, useNote, type Item, type Reading, type ShelfPage, type SnapshotAnswer } from "./model.js";
 
 const uiText = globalThis.t;
 
@@ -133,12 +132,25 @@ export const showProblem = (page: ShelfPage, title: string, error: unknown): voi
   showFailure(page.preview.querySelector<HTMLElement>(".shelf-doc > p:last-child")!, error);
 };
 
+const USE_LINES = 5;
+
+/** How many of the picked materials went into this result, then every one that did not, or not whole. A run that broke made nothing of the rest. */
+function usePane(item: Item): string {
+  const lines = item.material_use ?? [], picks = lines.filter((line) => !line.inside), used = picks.filter((line) => line.used).length, left = picks.length - used;
+  const summary = !picks.length || isFailed(item) ? "" : '<p class="shelf-use-sum">' + escText(left ? uiText.text("shelf.use.summary", { used, left }) : uiText.text("shelf.use.summary-all", { used })) + "</p>";
+  const rows = lines.filter((line) => line.reason || !line.used).map((line) => "<li><b>" + escText(line.source) + "</b> " + escText(useNote(line)) + "</li>");
+  const list = (part: readonly string[]) => part.length ? "<ul>" + part.join("") + "</ul>" : "", more = rows.slice(USE_LINES);
+  const body = summary + (item.output_truncated ? "<p>" + escText(uiText.text("shelf.ai.output-truncated")) + "</p>" : "") + list(rows.slice(0, USE_LINES))
+    + (more.length ? "<details><summary>" + escText(uiText.text("shelf.use.more", { count: more.length })) + "</summary>" + list(more) + "</details>" : "");
+  return body && '<div class="shelf-use" data-shelf-use>' + body + "</div>";
+}
+
 function failedPane(item: Item): string {
   const back = (item.source_item_ids || []).length
     ? '<div class="shelf-cta"><button type="button" class="shelf-primary" data-shelf-retry>' + escText(uiText.text("shelf.panes.back-to-materials-then-retry")) + "</button></div>"
     : "";
   return '<div class="shelf-preview-inner shelf-doc"><p class="shelf-kicker tone-clay">' + escText(uiText.text("shelf.panes.this-action-did-not-finish")) + '</p><h1 class="shelf-title">' + escText(item.name) + "</h1><p>"
-    + escText(item.failure_reason || uiText.text("shelf.panes.the-job-failed")) + '</p><p class="muted">' + escText(uiText.text("shelf.panes.the-materials-are-still-on")) + "</p>" + back + "</div>";
+    + escText(item.failure_reason || uiText.text("shelf.panes.the-job-failed")) + '</p><p class="muted">' + escText(uiText.text("shelf.panes.the-materials-are-still-on")) + "</p>" + usePane(item) + back + "</div>";
 }
 
 function folderPane(page: ShelfPage, item: Item): string {
@@ -167,8 +179,7 @@ function previewPane(page: ShelfPage, item: Item | null | undefined, kicker?: st
   }
   if (item.kind === "image") return '<div class="shelf-preview-inner"><p class="shelf-kicker">' + escText(label) + '</p><img alt="' + escapeAttr(item.name) + '" data-shelf-media="' + fileUrl(page, item.item_id) + '"></div>';
   const text = page.textCache.get(item.item_id) ?? item.preview_text ?? "";
-  const coverage = item.material_coverage?.length ? '<p class="settings-hint" data-shelf-coverage>' + uiText("shelf.panes.material-coverage", { items: listArg(item.material_coverage) }) + "</p>" : "";
-  return '<div class="shelf-preview-inner shelf-doc" data-shelf-read="' + escapeAttr(item.item_id) + '"><p class="shelf-kicker">' + escText(label) + "</p>" + coverage + '<div class="shelf-reading">' + contentHtml(page.reading.render(item, text)) + "</div></div>";
+  return '<div class="shelf-preview-inner shelf-doc" data-shelf-read="' + escapeAttr(item.item_id) + '"><p class="shelf-kicker">' + escText(label) + "</p>" + usePane(item) + '<div class="shelf-reading">' + contentHtml(page.reading.render(item, text)) + "</div></div>";
 }
 
 function editorHtml(page: ShelfPage, item: Item): string {

@@ -8,6 +8,7 @@ import type {
   ShelfDeviceSettings,
   ShelfFolderChild,
   ShelfItemRecord,
+  ShelfMaterialUse,
   ShelfJobRecord,
   ShelfRecipeAvailability,
   ShelfRecipeId,
@@ -80,6 +81,8 @@ export interface ShelfPage {
   readonly reading: Reading;
   snapshot: Snapshot;
   selected: Item | null;
+  /** The result last opened on this page. */
+  shownResult: string | null;
   selection: Set<string>;
   pending: Pending | null;
   choices: Record<string, string>;
@@ -192,6 +195,12 @@ export const fileUrl = (page: ShelfPage, id: string): string => page.api + "/ite
 export const childUrl = (page: ShelfPage, itemId: string, relative: string): string => fileUrl(page, itemId) + "?child=" + encodeURIComponent(relative);
 export const childOf = (item: Item, relative: string): Child | undefined => (item.children || []).find((entry) => entry.relative === relative);
 
+/** What the result last opened here says of one material, for that material's row: opening a result covers the list, so the rows speak once the person is back. */
+export const useOf = (page: ShelfPage, item: Item): ShelfMaterialUse | undefined =>
+  itemById(page, page.shownResult)?.material_use?.find((line) => !line.inside && line.item_id === item.item_id);
+/** Why it was left out, or why only part of it was read; nothing for a material used whole. */
+export const useNote = (line: ShelfMaterialUse): string => line.used ? line.reason ?? "" : uiText.text("shelf.use.left-out", { reason: line.reason ?? "" });
+
 export function comparisonSources(page: ShelfPage): Item[] {
   const { selected } = page;
   const ids = selected?.source_item_ids?.length ? selected.source_item_ids : [selected?.source_item_id].filter((id): id is string => Boolean(id));
@@ -235,6 +244,8 @@ function actionChip(page: ShelfPage, slot: string, picked: Item[], hidden: Set<s
   const spec = action
     ? { id: slot, accepts: action.kinds || [], minimum: 1, tone: "ochre", label: action.name }
     : recipe ? { id: actIdFor(recipe.recipe), accepts: recipe.accepts || [], minimum: recipe.minimum_count || 1, tone: recipe.tone, label: recipe.short_title || recipe.label } : null;
+  // With no model to run them, only the actions this machine does alone are on offer; the line above the bar says why.
+  if (agentMissing(page) && !page.arranging && (action || recipe?.requires_agent)) return "";
   if (!spec || !(picked.length > 0 && picked.every((item) => (spec.accepts as readonly string[]).includes(item.kind)))) return "";
   const enough = picked.length >= spec.minimum;
   if (hidden.has(slot)) {
@@ -254,8 +265,9 @@ function paintHint(page: ShelfPage, kind: BarKind): void {
     else showFailure(hint, page.stickyHint.error);
     return;
   }
-  hint.textContent = uiText.text("shelf.ui.configure-an-ai-model-in");
-  hint.hidden = !(kind === "pdf" || kind === "text" || kind === "markdown" || kind === "image" || kind === "url" || kind === "website") || !agentMissing(page);
+  const reason = ai(page).reason;
+  hint.innerHTML = escText(uiText.text("shelf.bar.actions-need-model")) + ' <a href="/settings/models"' + (reason ? ' title="' + escapeAttr(reason) + '"' : "") + ">" + escText(uiText.text("shelf.bar.choose-model")) + "</a>";
+  hint.hidden = kind === "empty" || kind === "none" || kind === "result" || kind === "clipboard" || !agentMissing(page);
 }
 
 function barActions(page: ShelfPage, kind: BarKind): string[] {

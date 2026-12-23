@@ -2580,7 +2580,6 @@
     "workbench.shelf.error.original-changed": "原文件有变化，这次任务已停止。请核对原文件。",
     "workbench.shelf.error.original-single-file": "只有单独放入的文件才能关联原件。",
     "workbench.shelf.error.original-unavailable": "暂时无法关联原件。请从 Molis Work 重新添加文件。",
-    "workbench.shelf.error.pdf-no-text": "这份 PDF 没有可提取的文字。",
     "workbench.shelf.error.project-required": "请在目标项目中打开置物架，再保存到项目资料。",
     "workbench.shelf.error.received-copy-missing": "之前接收的副本已无法读取，请先在置物架上核对。",
     "workbench.shelf.error.reference-job": "这份文件只保留了原件位置。请选择有副本的材料来处理。",

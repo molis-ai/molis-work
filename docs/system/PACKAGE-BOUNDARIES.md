@@ -104,9 +104,9 @@ Checked on 2026-12-23. Size alone is not a reason to split: each row had an owne
 | Code | Why it stays in the Host | Look again when |
 | --- | --- | --- |
 | Extension process isolation (`apps/local-host/src/extension-host/`) | Only the Host starts extension processes, there is no known fault, and many `S-*` tests hold its present shape | A second package has to start extension processes, or the sandbox itself changes |
-| Terminal registration and launch (`apps/local-host/src/terminal-launch.ts`) | `117-10` brought the terminal's several launch paths into this one file | A package outside the Host needs to start a terminal |
-| Git execution (`apps/local-host/src/plugin-vcs-*.ts`, `services.vcs`) | One owner, called only from inside the Host; `115-9` is changing it | `115-9` closes ([batch 115](../../specs/post-anticorruption-roadmap/reference/batches/115.md#package-notes-115)) |
-| Onboarding arrangement (`context-onboarding-*.ts`, `system.arrangement`) | No known fault; batch 118 is changing it | `118-7` acceptance ([batch 118](../../specs/post-anticorruption-roadmap/reference/batches/118.md#package-notes-118)) |
+| Terminal registration and launch (`apps/local-host/src/terminal-launch.ts`) | `117-10` brought the terminal's several launch paths into this one file | A package outside the Host needs to start a terminal (the command-line sign-in in `horizontal/connectors` runs one program and does not count) |
+| Git execution (`apps/local-host/src/plugin-vcs-*.ts`, `services.vcs`) | One owner; the Git plugin asks for it through `services.vcs`, and `115-9` is changing it | `115-9` closes ([batch 115](../../specs/post-anticorruption-roadmap/reference/batches/115.md#package-notes-115)) |
+| Onboarding arrangement (`context-onboarding-*.ts`, `arrangement-host.ts`) | The arrangement actions already belong to `horizontal/blueprints`; the rest has no known fault, and batch 118 is changing it | `118-7` acceptance ([batch 118](../../specs/post-anticorruption-roadmap/reference/batches/118.md#package-notes-118)) |
 | Memory run rules (`apps/local-host/src/memory/`) | The stored facts already belong to `horizontal/memory`; three files and the assistant import each other | Before `117-2` packages the assistant, then at the end of batch 116 ([batch 116](../../specs/post-anticorruption-roadmap/reference/batches/116.md#package-notes-116)) |
 | Cloud discussions (`cloud-im-client.ts`, `cloud-im-http.ts`) | No page uses them yet | `SRV-6-A` starts ([SRV-6](../../specs/post-anticorruption-roadmap/reference/batches/srv-6.md#package-notes-srv-6)) |
 

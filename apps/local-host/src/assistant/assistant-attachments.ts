@@ -235,7 +235,8 @@ export class AssistantMaterialAccess {
     options.signal?.throwIfAborted();
     const found = this.sentMaterial(workId, materialId, options.runId);
     if (isExternalSessionMaterial(found)) throw assistantErrors.expired("External session text was not retained", { key: "workbench.assistant-source.external" });
-    if (found.reading) {
+    // What was read of the person's own terminal is only kept here: it has no owner to ask and no other edition.
+    if (found.reading && found.reading.source !== "terminal") {
       if (!this.checkEdition) throw assistantErrors.scope("The source owner is unavailable", { key: "workbench.assistant-source.unavailable" });
       await this.checkEdition(this.store.get(this.actorId, workId), found, options.signal);
     }

@@ -3,9 +3,12 @@ import type { ScrollFollower } from "@molis-ai/molis-work-plugin-sdk/page-global
 import type { createBrowserHandback } from "./browser-handback.js";
 import type { createSideKit } from "./side-kit.js";
 import { clip } from "./stage.js";
+import { TERMINAL_WIDTH } from "./terminal.js";
 import type { Display, ReadText, Session } from "./types.js";
 
 interface LayoutOptions {
+  /** What stands in the side column needs more room than the information does: the terminal. */
+  wide: () => boolean;
   /** The conversation in front, "" for a new one. `begun`: the first message has just made it out of that new one. `tasks` stays undefined until its board has been read. */
   conversation: () => { id: string; begun: boolean; tasks: boolean | undefined };
   signal: AbortSignal;
@@ -21,12 +24,13 @@ interface LayoutOptions {
 
 /** The gap between two sheets, and what the information needs to stand beside the conversation. */
 const GAP = 10, SIDE_MAX = 304, SIDE_MIN = 240;
+const sideMost = (wide: boolean) => wide ? TERMINAL_WIDTH : SIDE_MAX;
 
 /**
  * The conversation stands on the input, as wide as it, and what is known about it beside it where there is room: never over the
  * right column's blocks, which keep their place. Elsewhere the information lies over the conversation when asked for.
  */
-export function createLayout({ conversation, signal, changed, paintStrip, syncComposer, side, sideToggle, display, island, panel }: LayoutOptions) {
+export function createLayout({ wide, conversation, signal, changed, paintStrip, syncComposer, side, sideToggle, display, island, panel }: LayoutOptions) {
   const expandMenu = island.querySelector<HTMLElement>("[data-assistant-expand-menu]");
   let beside = false, fullWidth = false, maximized = false, previousDrawer = false;
   const spacious = () => beside;
@@ -64,8 +68,8 @@ export function createLayout({ conversation, signal, changed, paintStrip, syncCo
     const end = (blocks?.getBoundingClientRect().left ?? window.innerWidth) - GAP;
     const was = beside, wasFull = fullWidth, wasMax = maximized;
     maximized = panel.hasAttribute("data-max");
-    const room = maximized ? Math.min(SIDE_MAX, Math.round(window.innerWidth * .23))
-      : blocks || phone ? 0 : Math.min(SIDE_MAX, Math.floor(end - box.right - GAP));
+    const room = maximized ? Math.min(sideMost(wide()), Math.round(window.innerWidth * (wide() ? .34 : .23)))
+      : blocks || phone ? 0 : Math.min(sideMost(wide()), Math.floor(end - box.right - GAP));
     fullWidth = !maximized && room >= SIDE_MAX;
     beside = maximized ? window.innerWidth >= 940 : room >= SIDE_MIN;
     if (!wasMax && maximized) previousDrawer = display.drawerOpen;

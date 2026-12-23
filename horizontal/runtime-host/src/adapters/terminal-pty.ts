@@ -355,6 +355,8 @@ const FORCE_KILL_GRACE_MS = 2_000;
 // Keep the compile-time surface local so builds also work without the optional package.
 export interface PtyProcess {
   readonly pid: number;
+  /** The program in front in this terminal now, by name. */
+  readonly process?: string;
   onData(listener: (data: string) => void): void;
   onExit(listener: (event: { exitCode: number; signal?: number }) => void): void;
   resize(cols: number, rows: number): void;
@@ -447,6 +449,9 @@ function signalPtyProcess(session: PtyProcess, force: boolean): void {
   }
 }
 
+/** Follows one running terminal on this Host: what it prints and the size it prints at. */
+export interface PtyFollower { print(data: string): void; resize(cols: number, rows: number): void }
+
 function clipReplay(value: string): string {
   const start = value.length - REPLAY_LIMIT;
   if (start <= 0) return value;
@@ -457,6 +462,8 @@ function clipReplay(value: string): string {
 export class MolisWorkPtyHost {
   private readonly sessions = new Map<string, PtyProcess>();
   private readonly replay = new Map<string, string>();
+  private readonly sizes = new Map<string, { cols: number; rows: number }>();
+  private readonly followers = new Map<string, Set<PtyFollower>>();
   private readonly dying = new Map<PtyProcess, ReturnType<typeof setTimeout>>();
   private readonly goneWatchers = new Map<string, Set<() => void>>();
 
@@ -467,6 +474,24 @@ export class MolisWorkPtyHost {
 
   alive(panelId: string): boolean {
     return this.sessions.has(panelId);
+  }
+
+  /** The program in front in a running terminal, by name: its shell while that waits for a command. */
+  foreground(panelId: string): string | null {
+    return this.sessions.get(panelId)?.process ?? null;
+  }
+
+  /**
+   * Follow a running terminal from here on, until its process is gone. `follower` is made for the terminal's size now, and first given the kept
+   * end of what it printed before. `stop` ends it earlier. Null when no process runs.
+   */
+  follow<T extends PtyFollower>(panelId: string, make: (cols: number, rows: number) => T): { readonly follower: T; stop(): void } | null {
+    const size = this.sizes.get(panelId);
+    if (!size || !this.sessions.has(panelId)) return null;
+    const follower = make(size.cols, size.rows), replay = this.replay.get(panelId), followers = this.followers.get(panelId) ?? new Set();
+    if (replay) follower.print(replay);
+    this.followers.set(panelId, followers.add(follower));
+    return { follower, stop: () => { followers.delete(follower); } };
   }
 
   /**
@@ -506,6 +531,7 @@ export class MolisWorkPtyHost {
     const existing = this.sessions.get(request.panelId);
     if (existing) {
       existing.resize(cols, rows);
+      this.sized(request.panelId, cols, rows);
       return { attached: true, started: false, replay: this.replay.get(request.panelId) ?? "" };
     }
     if (request.attachOnly) return { attached: false, started: false, replay: "" };
@@ -529,9 +555,11 @@ export class MolisWorkPtyHost {
       env,
     });
     this.replay.set(request.panelId, "");
+    this.sizes.set(request.panelId, { cols, rows });
     proc.onData((data) => {
       if (this.sessions.get(request.panelId) !== proc) return;
       this.replay.set(request.panelId, clipReplay((this.replay.get(request.panelId) ?? "") + data));
+      for (const follower of this.followers.get(request.panelId) ?? []) follower.print(data);
       this.handlers.onData(request.panelId, data);
     });
     proc.onExit(({ exitCode, signal }) => {
@@ -543,6 +571,8 @@ export class MolisWorkPtyHost {
       if (this.sessions.get(request.panelId) !== proc) return;
       this.sessions.delete(request.panelId);
       this.replay.delete(request.panelId);
+      this.sizes.delete(request.panelId);
+      this.followers.delete(request.panelId);
       this.gone(request.panelId);
       this.handlers.onExit(request.panelId, { exitCode: exitCode ?? -1, signal: signal ?? 0 });
     });
@@ -558,13 +588,23 @@ export class MolisWorkPtyHost {
 
   resize(panelId: string, cols: number, rows: number): void {
     const session = this.sessions.get(panelId);
-    if (session) session.resize(Math.max(20, Math.floor(cols)), Math.max(8, Math.floor(rows)));
+    if (!session) return;
+    const size = { cols: Math.max(20, Math.floor(cols)), rows: Math.max(8, Math.floor(rows)) };
+    session.resize(size.cols, size.rows);
+    this.sized(panelId, size.cols, size.rows);
+  }
+
+  private sized(panelId: string, cols: number, rows: number): void {
+    this.sizes.set(panelId, { cols, rows });
+    for (const follower of this.followers.get(panelId) ?? []) follower.resize(cols, rows);
   }
 
   kill(panelId: string): void {
     const session = this.sessions.get(panelId);
     this.sessions.delete(panelId);
     this.replay.delete(panelId);
+    this.sizes.delete(panelId);
+    this.followers.delete(panelId);
     if (!session) return;
     this.gone(panelId);
     signalPtyProcess(session, false);

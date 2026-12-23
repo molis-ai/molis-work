@@ -7,13 +7,12 @@ import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platfo
 import { CHARACTER_PLUGIN_ID, characterErrors, type CharacterRoleRef, type PersonalCharacterRef, type ProjectCharacterMemberRef } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { AgentFrozenCharacter } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { PtySpawnRequest } from "@molis-ai/molis-work-contracts/services/runtime-host";
 import { localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
 import { bindCharactersActions, CHARACTERS_ACTIONS, charactersActions, createCharactersActionHandlers, type CharactersActionPorts, type CharactersAgentCatalog } from "@molis-ai/molis-work-module-characters";
 import { charactersManageLink } from "./agent-definitions/kit-report.js";
 import { holdAssetEditPermission, type RevocationTrackedPermissionService } from "./board-permission.js";
 import { createCharacterDiscovery } from "./character-import-discovery.js";
-import { characterNativeExecution, charactersOwner } from "./character-native-execution.js";
+import { characterRuns, charactersOwner, type CharacterTerminal } from "./character-runs.js";
 import { LOCAL_JSON_CONTROL_BYTES, matchesNativePluginPrefix, readNativePluginJsonBody, writeNativePluginJsonResponse } from "./native-plugin-http.js";
 import { pluginInstallRecords } from "./plugin-install-records.js";
 import { characterPluginTemplates } from "./plugin-local-tools-service.js";
@@ -23,10 +22,11 @@ import type { MolisWorkLocalHostOptions, MolisWorkProjectRuntime } from "./proje
 import type { HostPersonEntry } from "./project-host-ports.js";
 import { ProjectRuntimeSettings } from "./project-database-schema.js";
 import { invokePersonPageAction } from "./side-files-http.js";
+import { openTerminal, terminalPanelId } from "./terminal-launch.js";
 
 // ---- Characters host provider & role resolution ----
 
-export type CharactersHostOptions = Pick<MolisWorkLocalHostOptions, "characterSpawn" | "workspacesFor" | "workspaceFor" | "directoriesFor" | "prepareDirectory"> & { readonly homeDirectory: string };
+export type CharactersHostOptions = Pick<MolisWorkLocalHostOptions, "workspacesFor" | "workspaceFor" | "directoriesFor" | "prepareDirectory"> & { readonly homeDirectory: string };
 
 export function charactersActionProvider(runtime: MolisWorkProjectRuntime, options: CharactersHostOptions, agent: () => Omit<CharactersAgentCatalog, "pickedRuntime"> | undefined, homeRows: () => readonly PluginInstanceRecord[], permissions: UnifiedPermissionService | undefined): ActionProviderRegistration {
   const catalog = () => agent() ?? (() => { throw new ActionError("actions.service_unavailable", "Built-in agent directory not configured", { text_key: "common.error.unavailable" }); })();
@@ -66,9 +66,13 @@ export function charactersProvider(project: CharactersProject, actionPorts: Char
 function characterActionPorts(options: CharactersHostOptions, actorId: string, projectId: string): CharactersActionPorts {
   const home = resolveConfiguredHome(options.homeDirectory);
   const discovery = createCharacterDiscovery({ userHome: homedir() });
-  const spawn = (request: PtySpawnRequest) => {
-    if (!options.characterSpawn) throw characterErrors.invalid("Native terminal not configured", { key: "common.error.invalid" });
-    return options.characterSpawn(request);
+  const owner = { install_id: CHARACTER_PLUGIN_ID, project_id: projectId, actor_id: actorId };
+  const terminal: CharacterTerminal = {
+    panelId: requestId => terminalPanelId(owner, requestId),
+    async open({ request_id: key, title, tool, executable, args, cwd }, control) {
+      // The folder is the run's: linked, read-write and made by its own checks right before this.
+      await openTerminal({ home, owner, key, subject: null, title, program: { tool, executable, args }, directory: async () => cwd, check: () => control?.assert_current() });
+    },
   };
   const workspaces = async () => options.workspacesFor ? await options.workspacesFor(projectId)
     : options.workspaceFor ? [await options.workspaceFor(projectId)].filter((value): value is ProjectWorkspaceRef => !!value) : [];
@@ -85,7 +89,7 @@ function characterActionPorts(options: CharactersHostOptions, actorId: string, p
         if (!snapshot) throw characterErrors.invalid("Import preview expired or missing file", { key: "workbench.characters.error.rescan-required" });
         return snapshot;
       },
-      ...characterNativeExecution({ home, actorId, projectId, workspaces, spawn, executable: runtime => discovery.executable(runtime),
+      ...characterRuns({ home, actorId, projectId, workspaces, terminal, executable: runtime => discovery.executable(runtime),
         writable: async workspaceId => options.directoriesFor
           ? (await options.directoriesFor(projectId)).directories.some(item => item.workspace_id === workspaceId && item.access === "read_write")
           : (options.workspaceFor ? await options.workspaceFor(projectId) : null)?.workspace_id === workspaceId,

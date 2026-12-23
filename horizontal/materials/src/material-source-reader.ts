@@ -8,7 +8,7 @@ import { materialSourceErrors } from "@molis-ai/molis-work-contracts/services/ma
 import { isLocalOnlyHostname, isLoopbackHostname, isPersonalNetworkAddress } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { resolveSystemAddressRecords } from "@molis-ai/molis-work-service-agent-host";
 import { isHostEndpointPort, readEncodedBody } from "@molis-ai/molis-work-host-base";
-import { pinnedHttpOptions } from "@molis-ai/molis-work-host-base/pinned-http";
+import { holdProxyTunnel, pinnedHttpOptions } from "@molis-ai/molis-work-host-base/pinned-http";
 import { isPublicAddress, isProxyPlaceholderAddress } from "@molis-ai/molis-work-contracts/platform/public-address";
 import type { Readable } from "node:stream";
 
@@ -111,8 +111,9 @@ export async function fetchMaterialPublicBytes(value: string, options: MaterialP
   if (addresses.some(entry => isLoopbackHostname(entry.address, { numeric: true })) && isHostEndpointPort(port)) throw materialSourceErrors.private_address("Refusing the local service endpoint", { key: "workbench.material.error.own-address" });
   return new Promise((resolve, reject) => {
     const finish = (page: MaterialPublicResponse) => resolve(privateAddress ? { ...page, privateAddress: true } : page);
+    const route = pinnedHttpOptions(url, address.address), tunnel = holdProxyTunnel(route);
     const send = url.protocol === "https:" ? httpsRequest : httpRequest;
-    const req = send(url, { ...pinnedHttpOptions(url, address.address), headers: { ...headers, host: url.host }, signal: options.signal }, response => {
+    const req = send(url, { ...route, headers: { ...headers, host: url.host }, signal: options.signal }, response => {
       const status = response.statusCode;
       if (status === undefined) { response.destroy(); reject(materialSourceErrors.unavailable("Missing HTTP response status", { key: "common.error.invalid" })); return; }
       if ([301, 302, 303, 307, 308].includes(status)) {
@@ -130,7 +131,13 @@ export async function fetchMaterialPublicBytes(value: string, options: MaterialP
       void readMaterialPublicBody(response, response.headers["content-encoding"] ?? "", maxBytes).then(data => finish({ data, type: response.headers["content-type"] ?? "", final_url: url.href, status }), reject);
     });
     // No wall clock (decision 88 D8): a remote that never answers is stopped by the caller's signal, which also ends the body read.
+    // The signal destroys the request, which leaves a tunnel still being built open and silent. Ending that connection makes the request report its error.
+    const abort = () => tunnel.close(materialSourceErrors.cancelled("Source read cancelled", { key: "common.error.cancelled" }));
+    options.signal?.addEventListener("abort", abort, { once: true });
+    req.on("close", () => options.signal?.removeEventListener("abort", abort));
+    req.on("socket", () => tunnel.handOver());
     req.on("error", (error: NodeJS.ErrnoException) => {
+      tunnel.close(error); // Node leaves the connection open when the proxy refuses the tunnel.
       if (options.signal?.aborted) reject(materialSourceErrors.cancelled("Source read cancelled", { key: "common.error.cancelled" }));
       else if (error.code === "ERR_PROXY_TUNNEL") reject(materialSourceErrors.unavailable("Proxy tunnel to source failed", { key: "workbench.material.error.proxy" }));
       else reject(error);

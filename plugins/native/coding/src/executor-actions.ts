@@ -5,12 +5,13 @@ const role = (name: string, title: string, description: string, permissions: rea
   ({ capability_id: `coding.executor.${name}`, title, description, permissions, subject_kinds: ["coding_session"], ...more });
 
 function localized<I, O>(definition: ActionDefinition<I, O>, titleKey: string, descriptionKey: string): ActionDefinition<I, O> {
-  return { ...definition, action: { ...definition.action, title_text: { key: titleKey }, description_text: { key: descriptionKey } } };
+  return { ...definition, action: { ...definition.action, owner_only: true, title_text: { key: titleKey }, description_text: { key: descriptionKey } } };
 }
 
 /**
  * Coding as an executor the Assistant may hand a work to (PG-036): the six roles of the work-executor protocol, open to the local person
  * only. They answer from the code Coding's page runs (`executor.ts`), so a session opened here is one the page shows, with the same settings.
+ * `owner_only` lets the Host compare the owner itself: without it every authority check of a running call blocks the Host on Coding's worker.
  */
 const rawExecutorActions = defineWorkExecutorActions({
   state: role("state", "Coding 执行方概况", "Inspect available modes, the current workspace folder, and MCP servers when Coding takes on a task.", ["artifact:read"]),

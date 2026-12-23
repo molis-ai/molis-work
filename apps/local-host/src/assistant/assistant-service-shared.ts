@@ -22,6 +22,7 @@ import type { RoleMaterial } from "../agent-definitions/agent-definitions.js";
 import type { ScopedRole } from "../plugin-local-tools-service.js";
 import type { SkillUse } from "../agent-definitions/skill-settings.js";
 import type { StoredWork } from "./assistant-store.js";
+import type { AssistantTerminals, TerminalReading } from "./assistant-terminal.js";
 import { assistantErrors, assistantFailureWords } from "./assistant-errors.js";
 import type { AssistantPersonDecision, PersonActions } from "./assistant-executor.js";
 import type { AssistantMemorySourceRef } from "./assistant-inputs.js";
@@ -49,6 +50,8 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
   setupMaterial?(work: StoredWork, offered: readonly ActionView[], previousWaitWithdrawn: boolean): AgentTextMaterial | undefined;
   /** The Home's conversation attachments, as the Assistant's: files the person brings, read once and kept by the platform. */
   attachments?: AssistantAttachmentPort;
+  /** The person's own terminals in these conversations; absent where no page can show one. */
+  terminals?: Pick<AssistantTerminals, "view">;
   /** The Home's Agent Host, ready to run. */
   host(): Promise<AgentHost>;
   /** A draft in a Home whose runtime has been used can have a grant before its first round. */
@@ -137,6 +140,8 @@ export interface AssistantCaller {
   thread_context?: import("@molis-ai/molis-work-contracts/services/assistant").AssistantMaterial;
   /** What an external session handoff carries, read by the Host from the handoff itself and never from HTTP input. */
   session_handoff?: readonly ReadMaterial[];
+  /** What is new in the person's own terminal of this conversation, read by the Host for the message they send and never from HTTP input. */
+  terminal_reading?: TerminalReading;
   beforeStart?: () => Promise<void>;
   assertBeforeStart?: () => void;
 }

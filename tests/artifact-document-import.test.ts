@@ -621,6 +621,7 @@ test("PMAT-14 a PDF or Word file keeps its original, and the text read out of it
   assert.match(pdfPayload.content, /The beta pass code is MW-0042\./u);
   assert.deepEqual(Buffer.from(pdfPayload.original_file.data_base64, "base64"), pdf, "the original is kept byte for byte");
   const pdfContext = artifactAnalysisContext(fromPdf.record);
+  assert.deepEqual(pdfContext.open, { surface: "artifacts", id: artifactVersionPath(fromPdf.record) }, "a version named by reference has a page to open");
   assert.match(pdfContext.content, /beta pass code is MW-0042/u, "a reader gets the text");
   assert.doesNotMatch(pdfContext.content, /data_base64|JVBERi0/u, "never the original's bytes");
 

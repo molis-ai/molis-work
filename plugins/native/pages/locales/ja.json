@@ -25,6 +25,7 @@
     "pages.offer.merge.hint": "複数の文章を、つながりのよい一つの段落にまとめます。",
     "pages.offer.proofread.hint": "文書全体の誤字、文法、句読点を直し、修正した全文を返します。",
     "pages.offer.translate-new.hint": "文書全体を翻訳し、確認後に新しい文書として保存します。原文は変更しません。",
+    "pages.attach.link.verb": "リンクとして入れる",
     "pages.attach.insert.verb": "カーソル位置に挿入",
     "pages.attach.append.verb": "文書に追記",
     "pages.attach.replace.verb": "選択範囲を置き換え",

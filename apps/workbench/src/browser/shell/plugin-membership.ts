@@ -578,7 +578,8 @@ export function createOpenObject(page: {
           return false;
         }
         if (to.kind === "surface" || !to.id) page.navigation.openSurfaceEntry(to.surface);
-        else page.tabWorkspace?.openItem(to.surface, to.id, to.title);
+        // The 成果库 names a version by its path, and its tabs by that path in this project.
+        else page.tabWorkspace?.openItem(to.surface, to.surface === "artifacts" ? page.route(to.id) : to.id, to.title);
         return true;
       })
       .catch((error) => {

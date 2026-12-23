@@ -420,7 +420,7 @@ test("G-10 the role page offers each plugin's role with its plugin's name and a 
 // P1-38: Main-area file drop (no-match toast, multi-handler chooser, L5 cap)
 // ============================================================================
 
-test("P1-38 tab-workspace drop guides unmatched files, opens chooser for multi-handler files, and enforces L5 byte cap before arrayBuffer()", async () => {
+test("P1-38 tab-workspace drop asks where unmatched files can go, opens chooser for multi-handler files, and enforces L5 byte cap before arrayBuffer()", async () => {
   const PLUGIN_A = "11111111-1111-4111-8111-111111111111";
   const PLUGIN_B = "22222222-2222-4222-8222-222222222222";
   const directory = [
@@ -543,7 +543,8 @@ test("P1-38 tab-workspace drop guides unmatched files, opens chooser for multi-h
     const ev = Object.assign(new Event("drop", { bubbles: true, cancelable: true }), {
       clientX: 300,
       clientY: 200,
-      dataTransfer: { types: ["Files"], files },
+      // As a browser hands them over: every file is an item too, and says whether it is a folder.
+      dataTransfer: { types: ["Files"], files, items: files.map(file => ({ kind: "file", getAsFile: () => file, webkitGetAsEntry: () => ({ isDirectory: false }) })) },
     });
     panesEl.dispatchEvent(ev);
   };
@@ -562,13 +563,14 @@ test("P1-38 tab-workspace drop guides unmatched files, opens chooser for multi-h
   assert.equal(transfer.dropEffect, "copy");
   assert.equal(openFileEvents.length, 0);
 
-  // 1. Unmatched file produces a toast and dispatches nothing.
+  // 1. A file nothing opens is not opened: the person is asked where it can go, at the place they let go (119-4).
+  const unopened: { files: { name: string }[]; x: number; y: number }[] = [];
+  doc.addEventListener("molis:files", event => { unopened.push((event as CustomEvent).detail); });
   drop([{ name: "mystery.xyz", type: "", size: 42 }]);
   await flush();
   assert.equal(openFileEvents.length, 0);
-  assert.equal(toasts.length, 1);
-  assert.match(toasts[0]!.msg, /mystery\.xyz/u);
-  assert.equal(toasts[0]!.error, true);
+  assert.equal(unopened.map(({ files, x, y }) => `${files.map(file => file.name).join()} ${x} ${y}`).join(), "mystery.xyz 300 200");
+  assert.equal(toasts.length, 0);
 
   // 2. Multi-handler file shows a chooser popover (never picks matches[0] silently) and dispatches the chosen handler.
   drop([{ name: "shared.dual", type: "", size: 12 }]);
@@ -596,8 +598,8 @@ test("P1-38 tab-workspace drop guides unmatched files, opens chooser for multi-h
   await flush();
   assert.equal(readCalls, 0, "L5 size check must run before arrayBuffer()");
   assert.equal(openFileEvents.length, 1, "oversized drop dispatches no event");
-  assert.equal(toasts.length, 2);
-  assert.match(toasts[1]!.msg, /huge\.big/u);
+  assert.equal(toasts.length, 1);
+  assert.match(toasts[0]!.msg, /huge\.big/u);
 
   // 4. Lying file size (> cap only in arrayBuffer) is still refused before Base64 encoding.
   drop([{
@@ -608,8 +610,8 @@ test("P1-38 tab-workspace drop guides unmatched files, opens chooser for multi-h
   }]);
   await flush();
   assert.equal(openFileEvents.length, 1, "buffer exceeding L5 cap dispatches no event");
-  assert.equal(toasts.length, 3);
-  assert.match(toasts[2]!.msg, /lying\.big/u);
+  assert.equal(toasts.length, 2);
+  assert.match(toasts[1]!.msg, /lying\.big/u);
 
   drop([{ name: "notes.single", type: "", size: 7 }]);
   await flush();
@@ -617,4 +619,5 @@ test("P1-38 tab-workspace drop guides unmatched files, opens chooser for multi-h
   assert.equal(openFileEvents[1]!.surfaceId, PLUGIN_A);
   assert.equal((openFileEvents[1]!.file as { name: string }).name, "notes.single");
   assert.equal(createdMenus.length, 1, "one handler needs no chooser");
+  assert.equal(unopened.length, 1, "what something opens is not asked about");
 });

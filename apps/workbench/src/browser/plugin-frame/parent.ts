@@ -247,7 +247,7 @@ function createFrameMessageRouter(d: MessageRouterDeps, slot: ReturnType<typeof 
     if (message.type === "shortcut" || message.type === "close-side") { if (scope.visible && message.type === "shortcut") focusPaneOf(host, root); h.navigation.receive(message); return; }
     if (message.type === "terminal") { void h.terminal(message); return; }
     if (message.type === "character-run-target") { h.characterRun(message.active); return; }
-    if (message.type === "context-key" || message.type === "context-report" || message.type === "context-taken" || message.type === "context-call" || message.type === "context-unreadable" || message.type === "context-landing-answer" || message.type === "context-carry" || message.type === "context-placement-flushed") {
+    if (message.type === "context-key" || message.type === "context-report" || message.type === "context-taken" || message.type === "context-call" || message.type === "context-unreadable" || message.type === "context-landing-answer" || message.type === "context-carry" || message.type === "context-files" || message.type === "context-placement-flushed") {
       if (scope.visible && message.type === "context-key") focusPaneOf(host, root);
       void h.contextMessage(message); return;
     }

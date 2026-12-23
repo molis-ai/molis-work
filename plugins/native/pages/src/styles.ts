@@ -258,7 +258,7 @@ const PAGES_BASE_STYLES = `
   .pages-editor-host .ProseMirror .pages-task-list { padding-left: 0; list-style: none; }
   .pages-editor-host .ProseMirror .pages-task-list .pages-task-list { padding-left: 1.5em; }
   .pages-editor-host .ProseMirror :is(.pages-task-content, .pages-quote) > :last-child { margin-bottom: 0; }
-  .pages-editor-host .ProseMirror a, .pages-editor-host .ProseMirror .pages-link {
+  .pages-editor-host .ProseMirror a, .pages-editor-host .ProseMirror .pages-link, .pages-landing-link {
     color: var(--ink-soft);
     text-decoration: underline;
     text-decoration-color: color-mix(in srgb, var(--ink-soft) 40%, transparent);

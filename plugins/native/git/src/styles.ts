@@ -128,6 +128,20 @@ body.immersive-workbench .git-list .git-row { display: grid; grid: auto / 16px m
 .pr-hint + .pr-talk { padding-top: 0; border-top: 0; }
 .pr-in > .pr-talk:last-child { padding-bottom: 0; }
 .pr-talk > .pr-hint { margin-block: 8px 0; }
+/* The platform draws its card over this place and gives it its height. */
+.pr-card { margin: 12px 0 4px; border-radius: var(--r-card, 12px); }
+.pr-hang > .pr-card { max-width: 640px; }
+.pr-next { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 44px; border-top: 1px solid var(--line); }
+.pr-next > .pr-ok { flex: 1 1 12rem; margin: 0; }
+.pr-next > small { font-size: 12px; color: var(--muted); }
+.pr-find { display: flex; align-items: flex-start; gap: 4px; padding: 10px 0; font-size: 13px; line-height: 20px; }
+.pr-find > span { flex: 1; min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.pr-find b { margin-right: 8px; font-size: 12px; font-weight: 400; color: var(--muted); }
+.pr-find > .mw-btn { border-color: transparent; background: transparent; box-shadow: none; color: var(--muted); }
+.pr-jot { padding: 8px 0 12px; }
+:is(.pr-jot, .pr-post) > textarea { display: block; width: 100%; font-size: 13px; line-height: 20px; }
+.pr-post { padding: 12px 0; border-top: 1px solid var(--line); }
+.pr-post > div { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
 .pr-talk[data-done] { color: var(--muted); }
 .pr-talk > header { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; line-height: 20px; }
 .pr-talk > header > strong { font-weight: var(--weight-control, 500); white-space: nowrap; }

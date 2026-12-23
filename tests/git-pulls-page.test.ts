@@ -6,20 +6,20 @@ import { withPageText } from "./fixtures/page-text.js";
 
 // The page's modules read the page's own words once, as they load.
 Object.assign(globalThis, { t: uiText, say, format });
-const { leftCount, sectionHtml } = await import("../plugins/native/git/src/browser/pulls-view.js");
+const { leftCount, sectionHtml } = await import("../plugins/native/git/src/browser/pulls-view.js"), { NO_REVIEW } = await import("../plugins/native/git/src/browser/pull-writes-view.js");
 type State = Parameters<typeof sectionHtml>[0];
 
 const HEAD = "c".repeat(40);
 const summary = (more: Partial<PullSummary> = {}): PullSummary => ({ id: "PR_18", number: 18, title: "Pickup <b>window</b>", url: "https://github.com/corner/shop/pull/18", state: "open", draft: false, updated_at: "2026-12-23T01:00:00Z", merged_at: null, author: "linwan", mine: true,
   head: "pickup", head_sha: HEAD, base: "main", from_fork: false, mergeable: "mergeable", merge_state: "blocked", review: "none", review_requested: false, reviewed_sha: null, open_threads: 1, checks: { total: 3, passed: 1, failed: 1, running: 0, skipped: 1 }, checks_unreadable: false, here: true, can_merge: false, standing: { turn: "you", state: "failed" }, ...more });
-const row = (id: string, name: string, state: "passed" | "failed" | "running" | "skipped") => ({ id, kind: "run" as const, name, state, required: true, seconds: 72, url: "https://github.com/corner/shop/actions/runs/1", note: null });
+const row = (id: string, name: string, state: "passed" | "failed" | "running" | "skipped") => ({ id, kind: "run" as const, name, state, required: true, seconds: 72, url: "https://github.com/corner/shop/actions/runs/1", note: null, job_id: 9001 });
 const detail = (more: Partial<PullDetail> = {}): PullDetail => ({ ...summary(), viewer: "linwan", body: "", hidden: [], head_repository: "corner/shop", additions: 3, deletions: 2, files_total: 1, files: [{ path: "src/order.ts", change: "modified", additions: 3, deletions: 2 }], rules: [],
-  reviewers: [{ name: "lixiang", state: "requested", current: true }], commits_total: 1, commits: [{ sha: HEAD, title: "one", at: "2026-12-23T00:00:00Z", signature: "none" }], check_rows: [row("k1", "phone", "failed"), row("k2", "types", "passed"), row("k3", "nightly", "skipped")], checks_total: 3, deployments: [], read_at: "2026-12-23T01:00:00Z", ...more });
+  reviewers: [{ name: "lixiang", state: "requested", current: true }], commits_total: 1, commits: [{ sha: HEAD, title: "one", at: "2026-12-23T00:00:00Z", signature: "none" }], check_rows: [row("k1", "phone", "failed"), row("k2", "types", "passed"), row("k3", "nightly", "skipped")], checks_total: 3, deployments: [], merge_methods: ["squash", "merge"], read_at: "2026-12-23T01:00:00Z", ...more });
 const message = (more: Partial<PullMessage> = {}): PullMessage => ({ id: "c1", body: "Closed by then.", hidden: [], url: null, at: "2026-12-23T00:00:00Z", author: "lixiang", bot: false, mine: false, edited_at: null, edited_by: null, outside: false, ...more });
-const thread = (more: Partial<PullTalk["threads"][number]> = {}): PullTalk["threads"][number] => ({ id: "t1", path: "src/order.ts", line: 8, start_line: null, side: "after", resolved: false, outdated: false, hunk: "@@ -1,40 +1,41 @@\n a\n-b\n+c\n d", comments: [message()], comments_total: 1, ...more });
+const thread = (more: Partial<PullTalk["threads"][number]> = {}): PullTalk["threads"][number] => ({ id: "t1", comment_id: 77, can_reply: true, can_resolve: true, path: "src/order.ts", line: 8, start_line: null, side: "after", resolved: false, outdated: false, hunk: "@@ -1,40 +1,41 @@\n a\n-b\n+c\n d", comments: [message()], comments_total: 1, ...more });
 const talk = (more: Partial<PullTalk> = {}): PullTalk => ({ head_sha: HEAD, threads: [thread()], comments: [], reviews: [], more: false, ...more });
 const state = (more: Partial<State> = {}): State => ({ answer: { state: "ready", repository: { owner: "corner", name: "shop" }, viewer: "linwan", open: [summary()], open_total: 1, merged: [], read_at: "2026-12-23T01:00:00Z" }, failed: false, reading: false, connecting: false, rest: false, open: 18, detail: detail(), talk: talk(), detailFailed: false, talkFailed: false,
-  items: new Set(), files: new Set(), patches: new Map(), checks: new Map(), more: new Set(), ...more });
+  items: new Set(), files: new Set(), patches: new Map(), checks: new Map(), more: new Set(), card: null, sends: [], checking: null, review: NO_REVIEW, method: null, ...more });
 const drawn = (more: Partial<State> = {}) => withPageText("zh", ["git"], () => sectionHtml(state(more)));
 const words = (html: string) => html.replace(/<[^>]+>/gu, " ").replace(/\s+/gu, " ");
 

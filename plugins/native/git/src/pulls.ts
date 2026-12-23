@@ -118,7 +118,7 @@ export function gitPulls(platform: GitPlatform) {
     },
     async talk(workspaceId: string, number: number): Promise<PullTalk> {
       const { branch: _branch, ...where } = await repository(workspaceId);
-      type Page = { head_sha: string; threads: (Omit<PullTalk["threads"][number], "comments"> & { comments: SaidOnGitHub[]; can_reply: boolean; can_resolve: boolean })[]; comments: SaidOnGitHub[]; reviews: (SaidOnGitHub & { verdict: string })[]; reviews_total: number; next_cursor: string | null };
+      type Page = { head_sha: string; threads: (Omit<PullTalk["threads"][number], "comments"> & { comments: SaidOnGitHub[] })[]; comments: SaidOnGitHub[]; reviews: (SaidOnGitHub & { verdict: string })[]; reviews_total: number; next_cursor: string | null };
       const pages: Page[] = [];
       let cursor: string | null = null;
       do {
@@ -127,7 +127,7 @@ export function gitPulls(platform: GitPlatform) {
         cursor = page.next_cursor;
       } while (cursor !== null && pages.length < TALK_PAGES);
       const threads: PullTalk["threads"] = [];
-      for (const { can_reply: _reply, can_resolve: _resolve, comments, ...thread } of pages.flatMap(page => page.threads)) threads.push({ ...thread, comments: await messaged(comments) });
+      for (const { comments, ...thread } of pages.flatMap(page => page.threads)) threads.push({ ...thread, comments: await messaged(comments) });
       return { head_sha: pages[0]!.head_sha, more: cursor !== null || pages[0]!.reviews_total > pages[0]!.reviews.length,
         threads, comments: await messaged(pages.flatMap(page => page.comments)), reviews: await messaged(pages.flatMap(page => page.reviews)) };
     },

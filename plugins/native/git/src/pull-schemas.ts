@@ -61,7 +61,7 @@ const message = {
   outside: flag,
 } as const;
 const talkOutput = objectSchema({ head_sha: text,
-  threads: arraySchema(objectSchema({ id: text, comment_id: nullableSchema(count), path: text, line: nullableSchema(count), start_line: nullableSchema(count), side: { enum: ["before", "after"] }, resolved: flag, outdated: flag, hunk: text, comments: arraySchema(objectSchema(message)), comments_total: count })),
+  threads: arraySchema(objectSchema({ id: text, comment_id: nullableSchema(count), path: text, line: nullableSchema(count), start_line: nullableSchema(count), side: { enum: ["before", "after"] }, resolved: flag, outdated: flag, can_reply: flag, can_resolve: flag, hunk: text, comments: arraySchema(objectSchema(message)), comments_total: count })),
   comments: arraySchema(objectSchema(message)), reviews: arraySchema(objectSchema({ ...message, verdict: text })),
   /** GitHub has more than Git reads at once: the rest is on its page. */
   more: flag });

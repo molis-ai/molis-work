@@ -1,23 +1,25 @@
 {
   "revision": "553ec59539f6807fd31d121e9f2313c078e8cc2f",
-  "generatedAt": "2026-12-23T16:01:56Z",
+  "generatedAt": "2026-12-23T16:11:37Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 4,
-    "next": 4,
-    "ready": 10,
+    "active": 5,
+    "next": 5,
+    "ready": 9,
     "design": 0,
     "check": 0,
     "paused": 3
   },
   "groups": {
     "active": [
+      "115-2A",
       "119-5",
       "125-3",
       "132-5",
       "134-1"
     ],
     "next": [
+      "115-3",
       "122-2",
       "124-5",
       "125-5",
@@ -25,7 +27,6 @@
     ],
     "ready": [
       "114-1",
-      "115-2A",
       "115-9",
       "116-2",
       "118-4",
@@ -6572,15 +6573,19 @@
       "batch": "115",
       "title": "任务板与长时间执行",
       "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "可开始",
-      "group": "ready",
-      "prs": [],
-      "openPrs": [],
+      "status": "待评审",
+      "progressText": "待评审",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "3830"
+      ],
+      "openPrs": [
+        "3830"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#3830 lane/115-2a-keep-going",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8068,7 +8073,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 115-2A",
-      "group": "proactive",
+      "group": "next",
       "prs": [],
       "openPrs": [],
       "parts": [],

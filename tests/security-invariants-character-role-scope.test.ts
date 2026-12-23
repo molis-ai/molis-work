@@ -105,7 +105,8 @@ test("S-character-role-scope G-10: a plugin's role is chosen only in the project
   const home = mkdtempSync(join(tmpdir(), "molis-plugin-role-scope-")), opened: Array<ReturnType<typeof openCharacters>> = [];
   t.after(() => { for (const handle of opened.reverse()) handle.close(); rmSync(home, { recursive: true, force: true }); });
   let offer: PluginRoleOffer[] = [{ ref: REVIEWER, title: "审阅", purpose: "", plugin_title: "插件" }], words = "先核对证据。";
-  const source = (project_id: string): PluginRoleSource => ({ project_id, list: () => offer, instructions: () => words });
+  const source = (project_id: string): PluginRoleSource => ({ project_id, list: () => offer,
+    read: () => offer.some(item => !item.unavailable) ? { title: "审阅", instructions: words } : null });
   const as = (actor: string, project: string) => { const handle = openCharacters(home, actor, source(project)); opened.push(handle); return handle.service.roles; };
   const inA = as("actor-a", PROJECT_A), inB = as("actor-a", PROJECT_B), other = as("actor-b", PROJECT_A);
   assert.deepEqual(inA.effective(PROJECT_A, REVIEWER), { kind: "role", source: "task", role: REVIEWER });

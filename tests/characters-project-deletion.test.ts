@@ -65,7 +65,7 @@ test("RAC-254 ROLE-10: forgetting a project clears its role members and its defa
     opened.service.roles.setDefault("kept", { layer: "project", selection: { kind: "project", member_id: kept.current.member_id } });
     for (const project_id of ["doomed", "kept"]) {
       const ref = { kind: "plugin", plugin_id: "plugin-a", role_id: "reviewer" } as const;
-      const at = openCharacters(directory, "person-a", { project_id, list: () => [{ ref, title: "审阅", purpose: "", plugin_title: "插件" }], instructions: () => "" });
+      const at = openCharacters(directory, "person-a", { project_id, list: () => [{ ref, title: "审阅", purpose: "", plugin_title: "插件" }], read: () => null });
       try { at.service.roles.setPluginRoleState(project_id, ref, "disabled"); } finally { at.close(); }
     }
   } finally { opened.close(); }

@@ -218,7 +218,7 @@ export async function agentDefinitionsKitEntries(home: string, source: ProjectPl
 }
 
 export function projectAgentDefinitionEntries(home: string, definitions: AgentDefinitions,
-  installations: Awaited<ReturnType<typeof scopeInstallations>>["installations"], locale?: string, projectId?: string): KitReport {
+  installations: Awaited<ReturnType<typeof scopeInstallations>>["installations"], locale?: string, projectId?: string | null): KitReport {
   const off = projectId ? pluginRolesOff(home, LOCAL_PERSON_ACTOR_ID, projectId) : new Set<string>();
   const say = words(locale), counts = definitions.prompts.useCounts();
   const entries: KitReportedEntry[] = [];

@@ -301,11 +301,11 @@ export function projectPluginRoles(home: string, project: string, rows: PluginRu
           ...(stopped ? { unavailable: "plugin_stopped" as const } : twice ? { unavailable: "plugin_duplicate" as const } : {}) };
       });
     },
-    instructions(ref) {
+    read(ref) {
       const { definitions, found } = read(), held = found.get(characterRefKey(ref));
-      if (!held || held.stopped) throw characterErrors.invalid("Plugin role is no longer offered", { key: "workbench.plugin-role-offers.error.gone" });
+      if (!held || held.stopped) return null;
       if (held.twice) throw characterErrors.conflict("Multiple installations offer the same role", { key: "workbench.plugin-role-offers.error.duplicate" });
-      return definitions.roleMaterial(held.role.install_id, ref.plugin_id, ref.role_id).body;
+      return { title: held.role.name, instructions: definitions.roleMaterial(held.role.install_id, ref.plugin_id, ref.role_id).body };
     },
   };
 }

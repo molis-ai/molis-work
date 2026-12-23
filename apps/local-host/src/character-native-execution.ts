@@ -10,6 +10,7 @@ import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { openOwnPromptTexts } from "@molis-ai/molis-work-service-prompts";
 import { localSearchPath } from "@molis-ai/molis-work-service-runtime-host";
 import { folderBusyNotice } from "./directory-access.js";
+import { resolveConfiguredHome } from "./product-home.js";
 import { readWorkbenchText, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 
 /** The Home's Characters, with the prompt register's tables keeping what the roles are told. */

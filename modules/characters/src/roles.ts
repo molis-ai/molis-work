@@ -78,8 +78,8 @@ export interface PluginRoleOffer {
 export interface PluginRoleSource {
   readonly project_id: string;
   list(): PluginRoleOffer[];
-  /** The role's instructions now, in the person's edition when they edited the prompt. Refused while no running Plugin of this project offers it. */
-  instructions(ref: PluginCharacterRef): string;
+  /** What the role says now, in the person's edition when they edited the prompt, or null while no running Plugin of this project offers it. Asked again before every dispatch. */
+  read(ref: PluginCharacterRef): Pick<CharacterRoleContent, "title" | "instructions"> | null;
 }
 
 /** Resolves roles only within the caller's owner and project. */
@@ -229,9 +229,9 @@ export class CharacterRoles {
 
   /** A Plugin's role as content: its words now. It inherits the caller's tools, so choosing it opens nothing. */
   pluginContent(project: string | null, ref: PluginCharacterRef): CharacterRoleContent {
-    const source = this.pluginSource(project), entry = this.pluginRole(project, ref);
-    if (!source || !entry) throw pluginRoleMissing();
-    return { title: entry.title, instructions: source.instructions(ref), host_tools: null };
+    const words = this.pluginSource(project)?.read(ref);
+    if (!words) throw pluginRoleMissing();
+    return { ...words, host_tools: null };
   }
 
   /** Read current content for management or for freezing one execution. An asserted original must match the member. */

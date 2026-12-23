@@ -4,6 +4,7 @@ import { GITHUB_SLOT } from "../github-slot.js";
 import type { PullCheck, PullDetail, PullFile, PullsAnswer, PullTalk } from "../pull-schemas.js";
 import { inFolder, inItem, request, type GitPage } from "./page.js";
 import { failing, sectionHtml, threadHtml, type PullsState } from "./pulls-view.js";
+import { fixing, type FixingPage, readFixes, sayTrouble } from "./pull-fixes.js";
 import { clearPosted, loadReview, pressLine, putAway, readSends, type WritingPage, writing, written } from "./pull-writes.js";
 import { folded, jotHtml, lineOf, lineTarget, movedHtml, NO_REVIEW, noteHtml, outgoing, reviewOut, type LinePlace } from "./pull-writes-view.js";
 
@@ -12,13 +13,13 @@ const FRESH_MS = 60_000;
 /** While checks run in the open pull request, how often it is read again. */
 const RUNNING_MS = 30_000;
 
-interface Held extends PullsState { workspace: string; readAt: number; ticket: number; detailTicket: number; timer: ReturnType<typeof setTimeout> | undefined;
+interface Held extends PullsState { workspace: string; readAt: number; ticket: number; detailTicket: number; timer: ReturnType<typeof setTimeout> | undefined; fixTimer: ReturnType<typeof setTimeout> | undefined;
   /** The thread the person asked to see at its line, until its file is there to show it. */
   seek: { readonly path: string; readonly anchor: string } | null; connection: AbortController | null;
   /** The element the platform draws its card over, carried from one drawing to the next, and what takes the card away. */
   readonly cardElement: { now: HTMLElement | null }; readonly asking: { now: AbortController | null } }
 const held = new WeakMap<GitPage, Held>();
-const fresh = (workspace: string): Held => ({ workspace, readAt: 0, ticket: 0, detailTicket: 0, timer: undefined, seek: null, connection: null, answer: null, failed: false, reading: false, connecting: false, rest: false, open: null, detail: null, talk: null,
+const fresh = (workspace: string): Held => ({ workspace, readAt: 0, ticket: 0, detailTicket: 0, timer: undefined, fixTimer: undefined, fixes: null, starting: null, fixTrouble: null, switchable: false, seek: null, connection: null, answer: null, failed: false, reading: false, connecting: false, rest: false, open: null, detail: null, talk: null,
   detailFailed: false, talkFailed: false, items: new Set(), files: new Set(), patches: new Map(), checks: new Map(), more: new Set(), card: null, sends: [], checking: null, trouble: null, review: NO_REVIEW, posted: null, clock: 0, behind: false, method: null, cardElement: { now: null }, asking: { now: null } });
 /** The state of the folder on show. Another folder starts anew. */
 function stateOf(page: GitPage): Held {
@@ -26,7 +27,7 @@ function stateOf(page: GitPage): Held {
   if (now?.workspace === page.workspace) return now;
   now?.connection?.abort();
   if (now) putAway(now);
-  if (now) clearTimeout(now.timer);
+  if (now) { clearTimeout(now.timer); clearTimeout(now.fixTimer); }
   const next = fresh(page.workspace);
   held.set(page, next);
   // The other folder's pull requests go at once: a press on one of them would open that number in this folder's repository.
@@ -74,6 +75,7 @@ function draw(page: GitPage, at?: string, atOnce = false): void {
   section.hidden = !section.innerHTML;
   hang(section, state);
   carryCard(state, section);
+  sayTrouble(section, state);
   section.querySelectorAll<HTMLTextAreaElement>("textarea[data-fit]").forEach(field => window.molisFit?.(field));
   page.home.toggleAttribute("data-pull-open", state.open !== null || state.connecting);
   if (state.seek !== null && soughtLine(page, state)) return;
@@ -171,6 +173,8 @@ export async function readPulls(page: GitPage, asked = false): Promise<void> {
 
 function close(state: Held): void {
   putAway(state);
+  clearTimeout(state.fixTimer);
+  state.fixes = null; state.starting = null; state.fixTrouble = null;
   state.sends = []; state.checking = state.trouble = state.posted = null; state.behind = false; state.review = NO_REVIEW; state.method = null;
   state.open = null; state.detail = null; state.talk = null; state.detailFailed = state.talkFailed = false;
   state.items.clear(); state.files.clear(); state.patches.clear(); state.checks.clear(); state.more.clear();
@@ -203,6 +207,7 @@ async function readDetail(page: GitPage, state: Held, number: number): Promise<v
       else if (failing(detail).length) state.items.add("checks");
     }
     if (state.items.has("checks")) for (const check of failing(detail)) void readCheck(page, state, check.id, check.kind);
+    void readFixes(fixes(page, state));
   } catch (error) {
     if (!here() || isAbort(error)) return;
     state.detailFailed = true;
@@ -287,13 +292,15 @@ export async function showPull(page: GitPage, number: number): Promise<void> {
 const writes = (page: GitPage, state: Held): WritingPage => ({ page, state, current: () => current(page, state), draw: atOnce => draw(page, undefined, atOnce), reveal: name => reveal(page, name),
   again: () => readPulls(page, true) });
 
+const fixes = (page: GitPage, state: Held): FixingPage => ({ page, state, current: () => current(page, state), draw: () => draw(page), reveal: name => reveal(page, name) });
+
 // --- What the person does ---
 
 const toggle = (set: Set<string>, value: string) => { if (!set.delete(value)) set.add(value); };
 
 function act(page: GitPage, name: string, value: string, inFile: boolean): void {
   const state = stateOf(page);
-  if (writing(writes(page, state), name, value, inFile)) return;
+  if (writing(writes(page, state), name, value, inFile) || fixing(fixes(page, state), name, value)) return;
   switch (name) {
     case "open": {
       const number = Number(value), again = state.open === number;
@@ -356,7 +363,7 @@ export function installPulls(page: GitPage): void {
   // The timer that reads running checks again does not run while the page is hidden; what may have finished meanwhile is read on return.
   lifetime.whenVisible(() => {
     const state = held.get(page);
-    if (state && current(page, state) && state.open !== null && state.detail?.checks?.running) void readDetail(page, state, state.open);
-    return () => { if (state) clearTimeout(state.timer); };
+    if (state && current(page, state) && state.open !== null) { if (state.detail?.checks?.running) void readDetail(page, state, state.open); else void readFixes(fixes(page, state)); }
+    return () => { if (state) { clearTimeout(state.timer); clearTimeout(state.fixTimer); } };
   });
 }

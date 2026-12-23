@@ -1,0 +1,61 @@
+import { escapeHtml as esc, icon, renderStateRing, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { fixBlock, type FixBlock } from "../pull-fix-block.js";
+import type { PullFix, PullFixes } from "../pull-fix-schemas.js";
+import type { PullDetail } from "../pull-schemas.js";
+import { baseName } from "./pull-writes-view.js";
+
+const uiText = globalThis.t, format = globalThis.format;
+
+/** What is being fixed from this page, and whether more can be. */
+export interface FixState {
+  /** `null` until it is read, and when it cannot be: then nothing is offered. */
+  fixes: PullFixes | null;
+  /** Being handed over, by its place. */
+  starting: string | null;
+  /** It was refused, or could not be stopped: told at its place until the next try. */
+  fixTrouble: { readonly place: string; readonly error: unknown } | null;
+  /** The pull request's branch is in the folder's repository, so it can be switched to. */
+  switchable: boolean;
+}
+export const fixPlace = ({ kind, target }: Pick<PullFix, "kind" | "target">): string => `${kind}:${target}`;
+export const goes = (fix: Pick<PullFix, "state">): boolean => fix.state === "running" || fix.state === "waiting";
+
+const button = (name: string, label: string, value: string, look: "ghost" | "secondary" | "primary" = "ghost", disabled = false) =>
+  `<button type="button" class="mw-btn mw-btn--${look} mw-btn--sm" data-pull-do="${name}" data-value="${esc(value)}"${disabled ? " disabled" : ""}><span>${label}</span></button>`;
+
+/** Only the person's own open pull request, and only where a plugin that changes files is on. */
+const offered = (state: FixState, pull: PullDetail) => pull.mine && pull.state === "open" && state.fixes?.taker ? { ...state.fixes, taker: state.fixes.taker } : null;
+
+const BLOCKS: Readonly<Record<FixBlock, string>> = { rules: "git.fix.block.rules", fork: "git.fix.block.fork", taker: "git.fix.block.taker", folder: "git.fix.block.folder", branch: "git.fix.block.branch", merging: "git.fix.block.merging", behind: "git.fix.block.behind" };
+/** Said once over a list of things to fix, when none of them can be from here now; with the step that makes it possible, where there is one. */
+export function fixNote(state: FixState, pull: PullDetail): string {
+  const with_ = offered(state, pull), block = with_ && fixBlock(pull, with_);
+  if (!with_ || !block) return "";
+  return `<div class="pr-hid" data-fix-block="${block}">${icon("alert")}<span>${uiText(BLOCKS[block], { executor: with_.taker.title, problem: with_.taker.problem ?? "", branch: pull.head })}</span>${
+    block === "branch" && state.switchable ? `<button type="button" data-pull-do="fix-branch" data-value="${esc(pull.head)}">${uiText("git.fix.switch")}</button>` : ""}</div>`;
+}
+
+const RINGS: Readonly<Record<PullFix["state"], StateRingState>> = { running: "running", waiting: "answer", succeeded: "done", failed: "failed", gone: "cancelled" };
+function told({ executor, state, doing, files }: PullFix): string {
+  if (state === "waiting") return uiText("git.fix.waiting", { executor });
+  if (state === "failed") return uiText("git.fix.failed", { executor });
+  if (state === "succeeded") return files.length ? uiText("git.fix.done", { executor, count: files.length }) : uiText("git.fix.nothing", { executor });
+  const file = doing?.file ? baseName(doing.file) : "";
+  return doing?.kind === "change" && file ? uiText("git.fix.changing", { executor, file }) : doing?.kind === "read" && file ? uiText("git.fix.reading", { executor, file }) : doing?.kind === "command" ? uiText("git.fix.command", { executor }) : uiText("git.fix.running", { executor });
+}
+
+/** The button that has it fixed, and under the thing itself how that goes. */
+export function fixPart(state: FixState, pull: PullDetail, kind: PullFix["kind"], target: string): { readonly act: string; readonly below: string } {
+  const with_ = offered(state, pull), place = fixPlace({ kind, target });
+  if (!with_) return { act: "", below: "" };
+  // A check is one of a commit: what was done about it on an earlier one is not told of this one.
+  const fix = with_.fixes.find(one => fixPlace(one) === place && one.state !== "gone" && (kind !== "check" || one.head_sha === pull.head_sha)), starting = state.starting === place;
+  const act = !fix || !goes(fix) ? fixBlock(pull, with_) === null && !starting ? button("fix", uiText(fix ? "git.fix.again" : "git.fix.start"), place, !fix && kind === "check" ? "primary" : "secondary", state.starting !== null) : "" : "";
+  const trouble = state.fixTrouble?.place === place ? `<p class="pr-hint" role="alert" data-fix-trouble></p>` : "";
+  if (starting) return { act, below: `<p class="pr-hint" role="status" data-pull-anchor="fix:${esc(place)}">${uiText("git.fix.starting", { executor: with_.taker.title })}</p>` };
+  if (!fix) return { act, below: trouble };
+  const files = fix.files.length && !goes(fix) ? `<ul class="pr-quiet">${fix.files.map(path => `<li>${icon("text")}<button type="button" class="pr-at" data-pull-do="fix-file" data-value="${esc(path)}" title="${esc(path)}" translate="no">${esc(baseName(path))}</button></li>`).join("")}</ul>` : "";
+  const mixed = fix.mixed.length && !goes(fix) ? `<p class="pr-hint">${uiText("git.fix.mixed", { files: format.list.text(fix.mixed.map(baseName)) })}</p>` : "";
+  return { act, below: `<div class="pr-work" data-pull-anchor="fix:${esc(place)}"><p role="status">${renderStateRing({ state: RINGS[fix.state], size: 16 })}<span>${told(fix)}</span></p>${files}${mixed}<div class="pr-acts">${
+    goes(fix) ? button("fix-stop", uiText("git.fix.stop"), fix.id) : ""}${fix.session ? button("fix-open", uiText(fix.state === "waiting" ? "git.fix.answer" : "git.fix.open"), fix.id, fix.state === "waiting" ? "secondary" : "ghost") : ""}</div>${trouble}</div>` };
+}

@@ -13318,6 +13318,8 @@
     "workbench.capability-library.system-assistant-rules--executors-handed-read.title": "See how handed work is going",
     "workbench.capability-library.system-assistant-rules--executors-handed-run.description": "Opens a conversation in this project and has the plugin that changes project files do it; you can follow it there",
     "workbench.capability-library.system-assistant-rules--executors-handed-run.title": "Hand work to a plugin that changes project files",
+    "workbench.capability-library.system-assistant-rules--executors-handed-stop.description": "Stops what that conversation is doing. What it changed stays",
+    "workbench.capability-library.system-assistant-rules--executors-handed-stop.title": "Stop handed work",
     "workbench.capability-library.system-assistant-rules--executors-handed-takers.description": "Lists the plugins in this project that can take such work, and the folder each works in now",
     "workbench.capability-library.system-assistant-rules--executors-handed-takers.title": "See who can take work on files",
     "workbench.capability-library.system-assistant-rules--assistant-scheduled-read.title": "See how scheduled conversations stand",

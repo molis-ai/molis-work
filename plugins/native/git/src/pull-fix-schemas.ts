@@ -1,0 +1,24 @@
+import type { InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { arraySchema, nullableSchema, objectSchema } from "@molis-ai/molis-work-plugin-sdk";
+
+/** What the person can have fixed from a pull request of theirs: a check that failed, a thread on a line, or a plain comment. */
+const text = { type: "string" } as const, id = { type: "string", minLength: 1 } as const, number = { type: "integer", minimum: 1 } as const, flag = { type: "boolean" } as const;
+const kind = { enum: ["check", "thread", "comment"] } as const;
+
+export const pullFixInput = objectSchema({ workspace_id: id, number, kind, target: id }, ["number", "kind", "target"]);
+export const pullFixesInput = objectSchema({ workspace_id: id, number }, ["number"]);
+export const pullFixStopInput = objectSchema({ id });
+
+/**
+ * One piece of work the person had another plugin do. `gone`: its conversation is not there any more. `mixed`: files it wrote that already held the
+ * person's own changes when it began, so what it did cannot be told from theirs.
+ */
+const fix = objectSchema({ id, kind, target: id, head_sha: text, executor: text, state: { enum: ["running", "waiting", "succeeded", "failed", "gone"] },
+  doing: nullableSchema(objectSchema({ kind: { enum: ["read", "change", "command", "other"] }, file: nullableSchema(text) })), files: arraySchema(text), mixed: arraySchema(text),
+  session: nullableSchema(objectSchema({ kind: text, id: text })) });
+/** Who would do it, or `null` when no plugin here can; and the folder as it is, for `fixBlock`. */
+const taker = nullableSchema(objectSchema({ title: text, problem: nullableSchema(text), here: flag }));
+const local = objectSchema({ head: nullableSchema(text), upstream: nullableSchema(text), behind: { type: "integer", minimum: 0 }, merging: flag });
+export const pullFixOutput = objectSchema({ fix }), pullFixesOutput = objectSchema({ taker, local, fixes: arraySchema(fix) }), pullFixStopOutput = objectSchema({ stopped: { const: true } });
+export type PullFixes = InferActionInput<typeof pullFixesOutput>;
+export type PullFix = PullFixes["fixes"][number];

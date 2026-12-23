@@ -164,6 +164,11 @@ body.immersive-workbench .git-list .git-row { display: grid; grid: auto / 16px m
 .pr-code code { font: inherit; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
 .pr-code > [data-kind="insert"] { background: color-mix(in srgb, var(--green) 9%, transparent); }
 .pr-code > [data-kind="delete"] { background: color-mix(in srgb, var(--red) 8%, transparent); }
+.pr-work { margin: 8px 0; padding: 8px 12px; border-radius: 8px; background: var(--surface-soft); }
+.pr-work > p { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 13px; line-height: 20px; }
+.pr-work > p > span { min-width: 0; overflow-wrap: anywhere; }
+.pr-work > .pr-quiet { margin: 4px 0 0; }
+.pr-work > .pr-acts { margin-top: 4px; }
 .pr-hid { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 8px 0; font-size: 12px; line-height: 18px; color: var(--muted); }
 .pr-hid > svg { width: 14px; height: 14px; }
 .pr-hid > button { padding: 0 2px; border: 0; background: none; color: var(--ink-soft); font: inherit; text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; cursor: pointer; }

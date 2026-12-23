@@ -1,7 +1,7 @@
 import { bindActionHandler, requireSynchronous, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { fencedMaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalAgentPhase, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { executorHandedActions, type ExecutorHandedRunInput, type ExecutorHandedWork, type ExecutorTaker } from "@molis-ai/molis-work-contracts/services/executor-handed";
 import { withHomeDatabase, type HomeTables } from "@molis-ai/molis-work-storage";
 import { assistantErrors, assistantFailureWords } from "./assistant-errors.js";
@@ -75,12 +75,25 @@ export class ExecutorHandedWorks {
   }
 
   async read(requestId: string, project: LocalHostProjectReference, caller: ActionExecutionContext): Promise<ExecutorHandedWork> {
-    const handed = this.#find({ by: handingPlugin(caller), project_id: project.project_id, request_id: requestId });
-    if (!handed?.run_id) return NOTHING;
-    const executor = await WorkExecutor.bind(this.ports.person(project), handed.executor, controlOf(caller));
-    const { runs, recovery } = await executor.read(handed.session_id, READ_ROUNDS), from = runs.findIndex(run => run.ref.run_id === handed.run_id), rounds = from < 0 ? [] : runs.slice(from), latest = rounds.at(-1);
-    if (!latest) return NOTHING;
+    const found = await this.#rounds(requestId, project, caller), latest = found?.rounds.at(-1);
+    if (!found || !latest) return NOTHING;
+    const { executor, handed, rounds, recovery } = found;
     return { state: HOSTED_STATE[stateOf(latest.phase, recovery !== null)], doing: doingOf(latest), files: filesOf(rounds), session: { kind: executor.provider.session_kind, id: handed.session_id } };
+  }
+
+  async stop(requestId: string, project: LocalHostProjectReference, caller: ActionExecutionContext): Promise<{ stopped: true }> {
+    const found = await this.#rounds(requestId, project, caller), latest = found?.rounds.at(-1);
+    if (found && latest && !isTerminalAgentPhase(latest.phase)) { await caller.beforeEffect(); await found.executor.control(found.handed.session_id, latest.ref.run_id, { kind: "stop" }); }
+    return { stopped: true };
+  }
+
+  /** The round handed over and those after it, of a request of the asking plugin's own. */
+  async #rounds(requestId: string, project: LocalHostProjectReference, caller: ActionExecutionContext) {
+    const handed = this.#find({ by: handingPlugin(caller), project_id: project.project_id, request_id: requestId });
+    if (!handed?.run_id) return undefined;
+    const executor = await WorkExecutor.bind(this.ports.person(project), handed.executor, controlOf(caller));
+    const { runs, recovery } = await executor.read(handed.session_id, READ_ROUNDS), from = runs.findIndex(run => run.ref.run_id === handed.run_id);
+    return { executor, handed, recovery, rounds: from < 0 ? [] : runs.slice(from) };
   }
 
   #find({ by, project_id, request_id }: Request): Handed | undefined {
@@ -122,5 +135,6 @@ export function executorHandedRegistration(works: ExecutorHandedWorks, project: 
     bindActionHandler(executorHandedActions.takers, async (_input, caller) => works.takers(await here(caller), caller), handing),
     bindActionHandler(executorHandedActions.run, async (input, caller) => works.run(input, await here(caller), caller), handing),
     bindActionHandler(executorHandedActions.read, async (input, caller) => works.read(input.request_id, await here(caller), caller), handing),
+    bindActionHandler(executorHandedActions.stop, async (input, caller) => works.stop(input.request_id, await here(caller), caller), handing),
   ] };
 }

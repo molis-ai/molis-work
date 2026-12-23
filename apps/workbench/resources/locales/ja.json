@@ -12679,6 +12679,8 @@
     "workbench.capability-library.system-assistant-rules--executors-handed-read.title": "渡した作業の進み具合を見る",
     "workbench.capability-library.system-assistant-rules--executors-handed-run.description": "このプロジェクトに会話を開き、ファイルを変更できるプラグインに任せます。経過はその会話で見られます",
     "workbench.capability-library.system-assistant-rules--executors-handed-run.title": "プロジェクトのファイルを変更できるプラグインに作業を渡す",
+    "workbench.capability-library.system-assistant-rules--executors-handed-stop.description": "その会話で進行中の作業を止めます。変更済みの内容は残ります",
+    "workbench.capability-library.system-assistant-rules--executors-handed-stop.title": "渡した作業を止める",
     "workbench.capability-library.system-assistant-rules--executors-handed-takers.description": "このプロジェクトで作業を受けられるプラグインと、いま作業するフォルダを一覧します",
     "workbench.capability-library.system-assistant-rules--executors-handed-takers.title": "ファイルの作業を受けられる相手を見る",
     "workbench.capability-library.system-assistant-rules--assistant-scheduled-read.title": "予定の会話の状況を見る",

@@ -1,6 +1,6 @@
 {
-  "revision": "910d5fdb094e7b2be09a76cb664942a76aad3245",
-  "generatedAt": "2026-12-23T11:09:34Z",
+  "revision": "2dc50edaf5538807f96e26867004e1880d80df3c",
+  "generatedAt": "2026-12-23T11:23:36Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 1,
@@ -6747,12 +6747,10 @@
         "3777",
         "3803"
       ],
-      "openPrs": [
-        "3803"
-      ],
+      "openPrs": [],
       "parts": [],
       "who": "",
-      "note": "118-3 全部六个 PR、真实模型试跑和收尾检查都已完成；⑤ 是最后一个。 另有对应的开放 PR。",
+      "note": "118-3 合入后的后续修补：助理自己摆的方案也问代码文件夹。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8924,7 +8922,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/910d5fdb094e7b2be09a76cb664942a76aad3245/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/2dc50edaf5538807f96e26867004e1880d80df3c/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },

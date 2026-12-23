@@ -1,6 +1,6 @@
 {
   "revision": "943c6b84405964ce38026d82264d9a79973eeaad",
-  "generatedAt": "2026-12-23T07:08:43Z",
+  "generatedAt": "2026-12-23T07:11:54Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -10156,6 +10156,10 @@
     {
       "number": 3782,
       "title": "平台收敛 · 两套 MCP 客户端合成一套，本机程序默认隔离可逐个关"
+    },
+    {
+      "number": 3783,
+      "title": "docs(roadmap): W0-P 拆给先用到的那一步逐份先合（决定 114）"
     }
   ]
 }

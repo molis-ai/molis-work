@@ -290,7 +290,7 @@ export async function runActionTool(call: Parameters<ToolRunner>[0], runSignal: 
       // without reusing the one-shot approval or repeating the request.
       let assertReadCurrent = actionReads(view) ? review?.control.assertCurrent : undefined;
       const holdRead = reference.provider_id === SKILLS_PROVIDER_ID ? (check: () => void) => { assertReadCurrent = check; } : undefined;
-      const send = () => client.invoke(reference, input, signal, undefined, review?.control, holdRead);
+      const send = () => client.invoke(reference, input, signal, undefined, review?.control, holdRead, call.callId ? { call_id: call.callId } : undefined);
       const result = actionReads(view) ? send() : dispatchWrite(`${view.provider.provider_id} / ${view.capability_id}`, send, review);
       // Both continuations stay attached to the original call, including when it aborts synchronously inside invoke.
       const value = await lifetime.wait(result);

@@ -32,6 +32,8 @@ export function roundGateway(
   work: PrologueWorkDelegation | undefined,
   mcp: RoundMcp | undefined,
   extensions: readonly RoundExtension[] = [],
+  /** For a subtask's own gateway: the round that started it, which its calls are recorded under. */
+  parentRun?: string,
 ) {
   const { state, runtime } = deps;
   const feedback = feedbackFor(input.selectPrompt);
@@ -84,9 +86,10 @@ export function roundGateway(
   } : undefined);
   state.actionReviews.set(input.session_id, reviews);
   // While the person has the network off, an action that would reach it is refused before anyone is asked to approve it, and again where it is sent.
-  const networked = <Client extends AgentActionClient>(client: Client): Client => ({ ...client, invoke: async (...call: Parameters<AgentActionClient["invoke"]>) => {
-    if (!deps.network.open(input.session_id) && await actionReaches(client, await exactBoundActionView(client, call[0]))) deps.network.assertOpen(input.session_id);
-    return client.invoke(...call);
+  const networked = <Client extends AgentActionClient>(client: Client): Client => ({ ...client, invoke: async (...[reference, value, signal, memory, review, holdRead, step]: Parameters<AgentActionClient["invoke"]>) => {
+    if (!deps.network.open(input.session_id) && await actionReaches(client, await exactBoundActionView(client, reference))) deps.network.assertOpen(input.session_id);
+    const run_id = step && (parentRun ?? callOrigins.get(step.call_id)?.run);
+    return client.invoke(reference, value, signal, memory, review, holdRead, step && run_id ? { ...step, run_id } : step);
   } });
   /** The catalog action a tool call names: one tool per frozen action, or the gateway's tools with the identity in their input. */
   const calledAction = async (toolName: string, args: unknown): Promise<ActionView | undefined> => {

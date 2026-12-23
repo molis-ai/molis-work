@@ -554,8 +554,9 @@ test("a gateway subagent's first run binds its own action session and keeps writ
   const budgets: Array<[string, number]> = [];
   const action: ActionView = { capability_id: "fixture.save", operation: "command", action: { title: "Save", description: "Save a note", kind: "operation", effect: "local_write", scope: "project", audiences: ["agent"], permissions: [], subject_kinds: [], input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } },
     provider: { provider_id: "fixture", kind: "plugin", title: "Fixture" }, availability: { available: true } };
-  const client = (sessionId: string): AgentActionClient => ({ discover: async () => [action], invoke: async (_ref, input) => {
-    actionSessions.push(sessionId); assert.deepEqual(input, { text: "saved by child" }); writes++; return { saved: true };
+  const rounds: Array<string | undefined> = [];
+  const client = (sessionId: string): AgentActionClient => ({ discover: async () => [action], invoke: async (_ref, input, _signal, _memory, _review, _hold, step) => {
+    actionSessions.push(sessionId); rounds.push(step?.run_id); assert.ok(step?.call_id); assert.deepEqual(input, { text: "saved by child" }); writes++; return { saved: true };
   }, budgetSkills: chars => { budgets.push([sessionId, chars]); } });
   const f = await fixture(body => {
     if (userTexts(body).some(one => one.startsWith("SAI_BUSINESS_CHILD"))) {
@@ -606,6 +607,7 @@ test("a gateway subagent's first run binds its own action session and keeps writ
     assert.equal(bindings, 1); assert.equal(writes, 2); assert.equal(childCalls, 6);
     assert.deepEqual(actionSessions, [child.child_run.session_id, child.child_run.session_id]);
     assert.deepEqual(childBudgets(), [skillAutoChars(WINDOW), skillAutoChars(WINDOW)], "a continued child is budgeted again");
+    assert.deepEqual(rounds, [parent.ref.run_id, parent.ref.run_id], "what a child changes belongs to the round that started it, on its first run and when it goes on (134-3)");
 
     assert.deepEqual(f.errors, []);
   } finally { await f.close(); }

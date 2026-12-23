@@ -10,5 +10,14 @@ const assets = { ptyClientFilePath() {
 /** One Home's web core on the same desktop platform, HTTP guards, routes and resource owners as production, for the installation's listener to drive. */
 export const createSingleHomeTestCore = createDesktopHomeCore(assets);
 
-/** Single-Home business fixture: that core on a listener of its own. */
-export const createSingleHomeTestWebServer = createDesktopWebCore(assets);
+const createWebServer = createDesktopWebCore(assets);
+
+/**
+ * Single-Home business fixture: that core on a listener of its own. Host, server and requests share this one process. On a busy machine it can stand still for longer than the server keeps an idle
+ * connection (6 s); the server then drops that connection just as the next request goes out on it (ECONNRESET). So it keeps them.
+ */
+export const createSingleHomeTestWebServer: typeof createWebServer = (...options) => {
+  const server = createWebServer(...options);
+  server.keepAliveTimeout = 0;
+  return server;
+};

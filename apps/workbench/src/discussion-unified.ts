@@ -52,7 +52,7 @@ export function renderDiscussionCarried(): string {
 
 /** Info-rail topic switcher & tools (mounted inside `assistant-side`, NO top tab row above the conversation). */
 export function renderDiscussionSidePane(): string {
-  return `<section class="mw-disc-side" data-discussion-side aria-label="${uiText("workbench.discussion.topics-heading")}" hidden>
+  return `<section class="mw-disc-side" data-discussion-side tabindex="-1" aria-label="${uiText("workbench.discussion.topics-heading")}" hidden>
     <div class="mw-disc-side-search">
       <input class="mw-input" type="search" data-discussion-search placeholder="${uiText("workbench.discussion.search-placeholder")}" aria-label="${uiText("workbench.discussion.search-placeholder")}">
       <div class="mw-disc-search-results" data-discussion-search-results hidden></div>
@@ -224,10 +224,11 @@ export const DISCUSSION_UNIFIED_STYLES = String.raw`
 .mw-disc-excerpts>.mw-disc-excerpt{flex:none;padding-right:32px}
 .mw-disc-excerpts>.mw-disc-excerpt>p{max-height:4.5em}
 .mw-disc-excerpts>.mw-disc-excerpt>button{position:absolute;top:2px;right:2px}
-.mw-disc-subjects-bar{display:flex;flex-wrap:wrap;gap:6px;padding:4px 10px}
+.mw-disc-subjects-bar{display:flex;flex-wrap:wrap;gap:6px;padding:4px 10px;max-height:min(22dvh,136px);overflow:auto}
 .mw-disc-subjects-bar[hidden]{display:none}
 [data-assistant-island]:not([data-receiver=discussion])>.mw-disc-carried{display:none}
-.mw-disc-carried{min-width:0}
+/* However much goes along, the messages it goes to stay in view. */
+.mw-disc-carried{min-width:0;max-height:min(36dvh,260px);overflow:auto}
 .mw-disc-carried>.mw-disc-quote-bar{border:0;border-radius:var(--r-row,8px)}
 .mw-disc-chip>span{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .mw-disc-chip{display:inline-flex;max-width:100%;align-items:center;gap:4px;padding:2px 8px;border-radius:var(--r-tag,6px);background:var(--surface);border:1px solid var(--line);font-size:var(--type-note-size,12px);color:var(--ink-soft)}
@@ -310,10 +311,12 @@ body.immersive-workbench .assistant-panel:has([data-discussion-bottom][data-reco
 .mw-disc-step-status:empty{display:none}
 .mw-disc-step-status.is-error{color:var(--red)}
 .mw-disc-step-acts{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px}
+/* In a low panel the fields scroll, and what finishes the step stays in reach. */
+.mw-disc-step-form>.mw-disc-step-acts{position:sticky;bottom:0;padding:8px 0;background:var(--paper)}
 .mw-disc-members{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
 .mw-disc-members>li{font-size:var(--type-control-size,13px);color:var(--ink-soft);padding:3px 6px;border-radius:var(--r-tag,6px)}
 @media(pointer:coarse){
-  :is(.mw-disc-dock,.mw-disc-stream-host,.mw-disc-carried,.mw-disc-side,.mw-disc-object-dialog) :is(.mw-btn,.mw-disc-topic-item,.mw-disc-dock-input,.mw-disc-step-field>input,.mw-disc-tick,.mw-disc-conclusion-lead,.mw-disc-conclusion-sources>summary,.mw-disc-note-foot>.mw-check-row,.mw-disc-excerpt-from>button){min-height:44px;min-width:44px}
+  :is(.mw-disc-dock,.mw-disc-stream-host,.mw-disc-carried,.mw-disc-side,.mw-disc-object-dialog) :is(.mw-btn,.mw-disc-quote-copy,.mw-disc-topic-item,.mw-disc-dock-input,.mw-disc-step-field>input,.mw-disc-tick,.mw-disc-conclusion-lead,.mw-disc-conclusion-sources>summary,.mw-disc-note-foot>.mw-check-row,.mw-disc-excerpt-from>button){min-height:44px;min-width:44px}
   .mw-disc-excerpt-from[data-discussion-excerpt]{min-height:44px}
   .mw-disc-excerpts>.mw-disc-excerpt{padding-right:48px}
 }

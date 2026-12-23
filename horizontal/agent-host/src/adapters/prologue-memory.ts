@@ -314,17 +314,17 @@ export function createRunMemoryBinding(recipe: AgentRecalledMemory | undefined, 
   };
   const wrapClient = (base: AgentActionClient, frozen?: readonly ActionView[]): AgentActionClient => ({
     ...base,
-    invoke: async (reference, input, signal, memorySelection, review, holdRead) => {
+    invoke: async (reference, input, signal, memorySelection, review, holdRead, step) => {
       if (reference.provider_id === MEMORY_PROVIDER_ID && reference.capability_id === memoryActions.write.capability_id) {
         // The service validates the full receipt. The model needs the decision and identity, never UI explanations or a second copy of the text.
-        const { outcome, memory, candidate, change_id } = await base.invoke(reference, input, signal, memorySelection, review, holdRead) as MemoryWriteResult;
+        const { outcome, memory, candidate, change_id } = await base.invoke(reference, input, signal, memorySelection, review, holdRead, step) as MemoryWriteResult;
         return { outcome, change_id,
           memory: memory && { memory_id: memory.memory_id, scope: memory.scope, version: memory.version },
           candidate: candidate && { candidate_id: candidate.candidate_id, scope: candidate.scope, version: candidate.version, basis: candidate.basis } };
       }
       const definition = reference.provider_id === MEMORY_PROVIDER_ID
         ? [memoryActions.list, memoryActions.recall].find(one => one.capability_id === reference.capability_id) : undefined;
-      if (!definition) return base.invoke(reference, input, signal, memorySelection, review, holdRead);
+      if (!definition) return base.invoke(reference, input, signal, memorySelection, review, holdRead, step);
       await current(signal);
       const live = await exactBoundActionView(base, reference);
       const original = frozen?.find(view => sameIdentity(view, reference)) ?? live;

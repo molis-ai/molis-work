@@ -46,9 +46,9 @@ test("the settings route refuses a half-written action and takes a good one", ()
     assert.ok("error" in parsed);
     return [parsed.error.code, parsed.error.text_key];
   };
-  assert.deepEqual(refusal({ shortcuts: [{ name: "", prompt: "写点什么" }] }), ["shelf.invalid", "workbench.shelf.error.shortcut-name-required"]);
-  assert.deepEqual(refusal({ shortcuts: [{ name: "摘要", prompt: "" }] }), ["shelf.invalid", "workbench.shelf.error.shortcut-prompt-required"]);
-  assert.deepEqual(refusal({}), ["shelf.invalid", "workbench.shelf.error.settings-empty"]);
+  assert.deepEqual(refusal({ shortcuts: [{ name: "", prompt: "写点什么" }] }), ["shelf.invalid", "shelf.error.shortcut-name-required"]);
+  assert.deepEqual(refusal({ shortcuts: [{ name: "摘要", prompt: "" }] }), ["shelf.invalid", "shelf.error.shortcut-prompt-required"]);
+  assert.deepEqual(refusal({}), ["shelf.invalid", "shelf.error.settings-empty"]);
   const good = parseSettingsWriteBody({ shortcuts: [{ name: "抽联系人", prompt: "把联系人写成一张表。", kinds: ["pdf", "nope"] }] });
   assert.ok("ok" in good);
   assert.equal(good.ok.shortcuts?.[0]?.name, "抽联系人");
@@ -120,11 +120,11 @@ test("a saved shortcut action runs on the copy and writes 原名-动作.md", asy
     const image = await store.admit({ filename: "图.png", bytes: Buffer.from([0x89, 0x50, 0x4e, 0x47]), mime: "image/png" });
     await assert.rejects(
       store.runJob({ recipe: "shortcut", item_id: image.item_id, shortcut_id: "act1" }),
-      { code: "shelf.recipe_unavailable", text_key: "workbench.shelf.error.shortcut-unsupported", text_args: { name: "抽联系人" } },
+      { code: "shelf.recipe_unavailable", text_key: "shelf.error.shortcut-unsupported", text_args: { name: "抽联系人" } },
     );
     await assert.rejects(
       store.runJob({ recipe: "shortcut", item_id: item.item_id, shortcut_id: "gone" }),
-      { code: "shelf.recipe_unavailable", text_key: "workbench.shelf.error.shortcut-missing" },
+      { code: "shelf.recipe_unavailable", text_key: "shelf.error.shortcut-missing" },
     );
   });
 });

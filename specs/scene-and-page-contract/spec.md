@@ -92,7 +92,12 @@ interface Blueprint {
   purpose: { audience: TextRef; work: TextRef; inputs: TextRef; outputs: TextRef; first_result: TextRef };
   steps: Array<{ step_id: string; title: TextRef; part_ids: string[] }>;
   example_task: { title: TextRef; input: TextRef; step_ids: string[]; result: { part_id: string; location: TextRef } };
+  place?: "personal";            // 默认放个人空间；不写就是新建一个项目（118-3）
+  ask?: BlueprintAsk;            // 看摆法之前问的一句，可以不答（118-3）
 }
+
+/** 按平台的提问格式（AgentQuestion）显示，有选项时也能自己写，不用模型。title 和 first_task 是回答之后的名字和第一件事，用 {answer} 写明回答放在哪里，原样放进去。 */
+interface BlueprintAsk { prompt: TextRef; options: TextRef[]; title: TextRef; first_task: TextRef }
 
 /** 场景包从哪来。不放进 Blueprint 本身：包的身份来自安装记录，草稿的来自场景服务，都不从内容里读。采用记录按它记。 */
 type BlueprintSource =
@@ -145,6 +150,8 @@ Manifest 只加 `blueprint?: { locales: string[] }`，不内嵌第二份 Bluepri
 | 模型、用量、主动程度、周期、通知、观察范围 | `setting` 部分引用主人的稳定 `key` 和建议值；插件依赖为 `plugin`，账号依赖为 `connection` | 有效值与来源由第 4 节读取；没有公开设置的标未支持，设置建议不自动形成委托 |
 | 首页与起步内容 | `content` 的首页类型、主人的内容类型；现有页面合同表达内容和动作绑定 | 首页服务、各内容主人；生成页面不变成插件；没有依赖不显示可用假按钮 |
 | 示范任务 | `example_task` 的标题、真实输入说明、`step_ids` 和结果 `part_id/location` | 结果部分须指向 `plugin` 或 `content` 的实际主人；location 是对结果位置的说明，不是假造的对象 ID。完成后对象由主人返回 |
+
+**问一句和默认放哪（118-3）。** `ask` 只决定这个空间叫什么、第一件事怎么写，不改零件；没答时用场景包自己的 `title` 和 `example_task.input`。要不要选代码文件夹不写进场景包：它打开的插件里有声明接收 `code_root` 的，而人还没选文件夹，引导就问，没选时不放第一件事。助理推荐一套现成的时直接指向那个包，不抄成草稿；这个空间还留着某套的东西时，不再列出这一套，移除后又能挑。
 
 所有场景共用这些字段，不设 `official` 或三个内置场景的分支。声明不能用文本冒充能力：缺少 owner schema、公开动作、目录绑定时只保留建议并说明未就绪。长正文仍在 `content.body`／`RoleTemplate.instructions`，不拆入界面词表；示范任务使用用户自己的输入，需要展示样例的正文须明确说明是示例。
 

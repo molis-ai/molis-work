@@ -39,7 +39,7 @@ function mount() {
   const steps = {
     get ids(): readonly StepId[] { return firstRun && !selection.existing() ? ["language", "appearance", "ask", "materials", "model", "talk", "plan"] : ["ask", "materials", "model", "talk", "plan"]; },
     // A step this round has no use for is passed over: nothing brought, a model already there, a ready-made scene that asks nothing.
-    needed: (id: StepId) => id === "materials" ? Boolean(selection.journey && selection.picked().length) : id === "model" ? page.at === "model" || !selection.config.ai_available && !selection.journey?.pick : id === "talk" ? !selection.journey?.pick : true,
+    needed: (id: StepId) => id === "materials" ? Boolean(selection.journey && selection.picked().length) : id === "model" ? page.at === "model" || !selection.config.ai_available && !selection.journey?.pick : id === "talk" ? !selection.journey?.pick || flow.packAsks() : true,
   };
   function step(): Step {
     if (welcome.at) return welcome.view();
@@ -58,7 +58,7 @@ function mount() {
   });
   const directories = createDirectories(selection, progress, render, saves.save), uploads = createUploads(selection, progress, page, render, saves.save, store);
   const flow = createFlow({ selection, page, progress, choices, render, requests, sources, sessions, directories, saves, store, firstRun, installWords: draftWords(selection, requests.endpoint) });
-  const host = { selection, page, progress, sources, choices, packs: flow.packs, space: flow.space, words: flow.words, talk: flow.talk, replies: flow.replies, waiting: flow.waiting, preview: flow.preview, adopting: flow.adopting, firstTask: flow.firstTask, title: flow.title } satisfies AskHost & TalkHost & PlanHost;
+  const host = { selection, page, progress, sources, choices, packs: flow.packs, space: flow.space, words: flow.words, talk: flow.talk, asking: flow.asking, noFolder: flow.noFolder, replies: flow.replies, waiting: flow.waiting, preview: flow.preview, adopting: flow.adopting, firstTask: flow.firstTask, title: flow.title } satisfies AskHost & TalkHost & PlanHost;
 
   bindActions({ ...host, frame, app, render, flow, welcome, directories, uploads, store, sessions, saves });
   // The page's language changes in place: every sentence here is drawn again in the new one.

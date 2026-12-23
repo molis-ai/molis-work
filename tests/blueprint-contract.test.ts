@@ -3,7 +3,7 @@ import test from "node:test";
 import { type Blueprint, type BlueprintPart, type BlueprintProposal } from "@molis-ai/molis-work-contracts/platform/blueprints";
 import type { RoleTemplate } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import { inspectBlueprint, inspectBlueprintLocales } from "@molis-ai/molis-work-plugin-sdk";
+import { blueprintInWords, inspectBlueprint, inspectBlueprintLocales } from "@molis-ai/molis-work-plugin-sdk";
 import { platformTextOwner, pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 // The package's words, from its Manifest: keyed `notes.*` (`ui.locales.text_prefix`).
@@ -249,4 +249,33 @@ test("SPC-C05: invalid package text in either file retains its own field path", 
   translated.editor.outputs = { key: "another.role.outputs" };
   const problems = inspectBlueprintLocales(original.blueprint, [{ locale: "zh", blueprint: translated.blueprint }], packageOptions);
   assert.deepEqual(problems.map(problem => problem.path), ["blueprint.json:$.title", "blueprint.zh.json:$.parts[2].proposal.template.outputs"]);
+});
+
+test("118-3 a scene may say where it goes and ask one thing; what it asks is checked like every other word of it", () => {
+  const { blueprint } = fixture(), key = (name: string): TextRef => ({ key: `notes.${name}` });
+  const ask = { prompt: key("ask.prompt"), options: [key("ask.ai"), key("ask.energy")], title: key("ask.title"), first_task: key("ask.first") };
+  const asking = { ...blueprint, place: "personal", ask } as Blueprint;
+  assert.deepEqual(inspectBlueprint(asking, packageOptions), []);
+  assert.deepEqual(inspectBlueprint({ ...asking, ask: { ...ask, options: [] } }, packageOptions), [], "without options it is written");
+  rejectAt({ ...asking, place: "project" }, "$.place", /personal/);
+  rejectAt({ ...asking, ask: { ...ask, required: true } }, "$.ask.required");
+  rejectAt({ ...asking, ask: { ...ask, options: [{ literal: "AI" }] } }, "$.ask.options[0]");
+  rejectAt({ ...asking, ask: { prompt: ask.prompt } }, "$.ask.first_task");
+  const own = (title: string) => ({ ...fixture(draftOptions).blueprint, ask: { prompt: { literal: "盯哪个行业？" }, options: [], title: { literal: title }, first_task: { literal: "写写{answer}" } } });
+  assert.deepEqual(inspectBlueprint(own("{answer}观察"), draftOptions), []);
+  assert.deepEqual(inspectBlueprint(own("观察"), draftOptions).map(problem => problem.path), ["$.ask.title"], "the answer has to go somewhere");
+  // The same scene in another language may only say it differently.
+  const other = { ...asking, ask: { ...ask, prompt: key("ask.other"), options: [key("ask.other"), key("ask.energy")] } };
+  assert.deepEqual(inspectBlueprintLocales(asking, [{ locale: "en", blueprint: other }], packageOptions), []);
+  assert.deepEqual(inspectBlueprintLocales(asking, [{ locale: "en", blueprint: { ...other, ask: { ...other.ask, options: [key("ask.ai")] } } }], packageOptions).map(problem => problem.path), ["blueprint.en.json:$.ask.options[1]"]);
+});
+
+test("118-3 what a scene asks is said with its slot still open, and a scene that asks nothing says nothing of it", () => {
+  const { blueprint } = fixture(), dictionary: Record<string, string> = { "notes.ask.title": "{answer}观察", "notes.ask.first": "先看看{answer}" };
+  const say = (ref: TextRef) => "literal" in ref ? ref.literal : (dictionary[ref.key] ?? ref.key).replace("{answer}", () => String(ref.args?.find(arg => arg.name === "answer" && arg.kind === "text")?.text));
+  const ask = { prompt: { key: "notes.ask.prompt" }, options: [{ key: "notes.ask.ai" }], title: { key: "notes.ask.title" }, first_task: { key: "notes.ask.first" } };
+  const said = blueprintInWords({ ...blueprint, place: "personal", ask }, say);
+  assert.deepEqual([said.place, said.ask], ["personal", { prompt: { literal: "notes.ask.prompt" }, options: [{ literal: "notes.ask.ai" }], title: { literal: "{answer}观察" }, first_task: { literal: "先看看{answer}" } }]);
+  const plain = blueprintInWords(blueprint, say);
+  assert.ok(!("ask" in plain) && !("place" in plain));
 });

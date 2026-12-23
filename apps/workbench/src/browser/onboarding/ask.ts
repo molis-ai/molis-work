@@ -7,7 +7,7 @@ export type Pack = BlueprintLibraryResult["packs"][number];
 export interface AskHost { selection: Selection; page: Page; progress: Progress; sources: Sources; packs(): readonly Pack[]; space(): Space | null; words(ref: Pack["title"]): string }
 
 /** A row that only chooses files opens the system chooser itself: the inputs stay in the page, out of sight. */
-const picker = (kind: "directory" | "files" | "chat") =>
+export const picker = (kind: "directory" | "files" | "chat") =>
   `<input id="ob-pick-${kind}" class="mw-sr-only" type="file" multiple tabindex="-1" aria-hidden="true" data-upload="${kind}"${kind === "directory" ? " webkitdirectory directory" : ""}>`;
 
 export function folderName(selection: Selection, source: Source): string {

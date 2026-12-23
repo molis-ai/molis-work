@@ -1,5 +1,5 @@
 import type { OnboardingDraftBatch, OnboardingDocumentsResult } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
-import type { AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
+import type { AgentPendingQuestion, AgentQuestionAnswer } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import type { ArrangementPlugin, ArrangementProposal, ArrangementTargetKind } from "@molis-ai/molis-work-contracts/services/arrangement";
 import type { ConnectorConnectionView } from "@molis-ai/molis-work-contracts/services/connector-host";
 
@@ -14,6 +14,7 @@ export interface Config {
   resume?: { id: string; title?: string } | null;
   mailboxes?: { service_id: string; title: string; account_title?: string; configured: boolean; connections: ConnectorConnectionView[] }[];
   document_takers?: Taker[];
+  folder_takers?: Taker[];
 }
 export interface Reference {
   label: string;
@@ -80,7 +81,8 @@ export interface Journey {
   project_title?: string | null;
   /** What the person wrote before the conversation, and the ready-made scene they picked instead. */
   wish?: string;
-  pick?: { plugin_id: string };
+  /** `answer`: what they said to the one thing the scene asks; null once they left it, absent while it is still to be asked. */
+  pick?: { plugin_id: string; answer?: AgentQuestionAnswer | null };
   arrangement?: { target: ArrangementTargetKind; work_id?: string; proposal: ArrangementProposal | null };
   takers?: Taker[];
   existing?: boolean;

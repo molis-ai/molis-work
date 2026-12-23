@@ -44,11 +44,12 @@ export interface ArrangementHostPorts {
 const said = (literal: string) => ({ literal });
 const words = (ref: Blueprint["title"]) => "literal" in ref ? ref.literal : ref.fallback ?? ref.key;
 
-function sceneRow({ source, blueprint }: SceneSnapshot): ArrangementScene {
+function sceneRow({ source, blueprint }: SceneSnapshot, used: ReadonlySet<string>): ArrangementScene {
   const of = <K extends BlueprintPart["proposal"]["kind"]>(kind: K) => blueprint.parts.flatMap(({ proposal }) =>
     proposal.kind === kind && !("put_away" in proposal) ? [proposal as Extract<BlueprintPart["proposal"], { kind: K }>] : []);
   return { source, title: words(blueprint.title), work: words(blueprint.purpose.work), plugins: of("plugin").map(part => words(part.name)),
-    roles: of("role").map(part => words(part.template.title)), first_task: words(blueprint.example_task.input) };
+    roles: of("role").map(part => words(part.template.title)), first_task: words(blueprint.example_task.input),
+    ...(source.kind === "package" && used.has(source.plugin_id) && { in_use: true }) };
 }
 
 /**
@@ -58,7 +59,7 @@ function sceneRow({ source, blueprint }: SceneSnapshot): ArrangementScene {
 function sceneOf(input: ArrangementProposeInput, plugins: ReadonlyMap<string, ArrangementPlugin>, putAway: readonly ArrangementPlugin[]): Blueprint {
   const project = { required: false, layer: "project" } as const;
   const parts: BlueprintPart[] = [
-    ...input.plugins.flatMap(id => {
+    ...(input.plugins ?? []).flatMap(id => {
       const found = plugins.get(id);
       return found ? [{ part_id: id, ...project, proposal: { kind: "plugin" as const, plugin_uuid: id, name: said(found.name) } }] : [];
     }),
@@ -88,8 +89,9 @@ export function arrangementProvider(host: ArrangementHostPorts): ActionProviderR
       return { target: record.target, space, available_plugins: [...host.plugins()], materials: [...materials], proposal: record.proposal };
     }),
     bindActionHandler(a.scenes, (_input, caller) => {
-      host.current(caller); assertCurrent(caller);
-      return { scenes: host.packs(caller).map(sceneRow) };
+      const { project_id } = host.current(caller), used = store.scenesInUse({ actor_id: caller.actor_id, project_id });
+      assertCurrent(caller);
+      return { scenes: host.packs(caller).map(scene => sceneRow(scene, used)) };
     }),
     bindActionHandler(a.material, async (input, caller) => {
       const record = host.current(caller), text = await host.material(record, input.label);
@@ -106,18 +108,31 @@ export function arrangementProvider(host: ArrangementHostPorts): ActionProviderR
       }
     }),
     bindActionHandler(a.propose, async (input, caller) => {
+      const { understanding, title, first_task, gaps = [] } = input;
+      if (input.scene !== undefined) {
+        const scene = host.packs(caller).find(({ source }) => source.kind === "package" && source.plugin_id === input.scene);
+        if (!scene) throw new ActionError("actions.input_invalid", "No ready-made scene has this id. Use a source.plugin_id from arrangement.scenes.list.", { text_key: "common.error.invalid" });
+        if (input.plugins?.length || input.put_away?.length || input.roles?.length) throw new ActionError("actions.input_invalid",
+          "A ready-made scene is proposed as it is: leave out plugins, put_away and roles, or leave out scene and list your own.", { text_key: "common.error.invalid" });
+        await caller.beforeEffect(); assertCurrent(caller);
+        const record = host.current(caller), change_id = randomUUID();
+        // The package itself is what is previewed and adopted, so its Skills and connections come along and the space knows which scene it holds.
+        const proposal: ArrangementProposal = { source: scene.source, understanding, title, first_task, put_away: [], unknown_plugins: [], gaps };
+        host.keepProposal(record, proposal, { change_id, proposal: record.proposal, blueprint: null });
+        return { change_id, unknown_plugins: [], proposal };
+      }
       const plugins = new Map(host.plugins().map(plugin => [plugin.plugin_uuid, plugin]));
       // Only what the space has open can be put away, and never something the same proposal opens.
       const asked = input.put_away ?? [], open = asked.length ? (await host.space(caller, host.current(caller)))?.plugins ?? [] : [];
-      const away = open.filter(plugin => asked.includes(plugin.plugin_uuid) && !input.plugins.includes(plugin.plugin_uuid));
+      const wanted = input.plugins ?? [], away = open.filter(plugin => asked.includes(plugin.plugin_uuid) && !wanted.includes(plugin.plugin_uuid));
       const blueprint = sceneOf(input, plugins, away);
       await caller.beforeEffect(); assertCurrent(caller);
       const record = host.current(caller), previous = record.proposal?.source;
       const { draft, previous: before } = store.saveDraft({ actor_id: caller.actor_id, project_id: record.project_id },
         { blueprint, ...(previous?.kind === "draft" ? { draft_id: previous.draft_id } : {}) }, caller.locale ?? host.locale());
-      const proposal: ArrangementProposal = { source: draft.source, understanding: input.understanding, title: input.title, first_task: input.first_task,
+      const proposal: ArrangementProposal = { source: draft.source, understanding, title, first_task,
         put_away: away.map(plugin => plugin.plugin_uuid),
-        unknown_plugins: [...input.plugins.filter(id => !plugins.has(id)), ...asked.filter(id => !open.some(plugin => plugin.plugin_uuid === id))], gaps: input.gaps ?? [] };
+        unknown_plugins: [...wanted.filter(id => !plugins.has(id)), ...asked.filter(id => !open.some(plugin => plugin.plugin_uuid === id))], gaps };
       const change_id = randomUUID();
       host.keepProposal(record, proposal, { change_id, proposal: record.proposal, blueprint: before?.blueprint ?? null });
       return { change_id, unknown_plugins: proposal.unknown_plugins, proposal };
@@ -127,6 +142,8 @@ export function arrangementProvider(host: ArrangementHostPorts): ActionProviderR
       await caller.beforeEffect(); assertCurrent(caller);
       const record = host.changed(input.change_id), replaced = record?.replaced, now = record?.proposal?.source;
       if (!record || !replaced) throw gone();
+      // Only a draft is changed in place. A ready-made scene, or the draft one took the place of, still stands as it was.
+      if (replaced.proposal && (now?.kind !== "draft" || replaced.proposal.source.kind !== "draft")) { host.keepProposal(record, replaced.proposal); return { proposal: replaced.proposal }; }
       if (!replaced.proposal || !replaced.blueprint || now?.kind !== "draft") { host.keepProposal(record, null); return { proposal: null }; }
       const { draft } = store.saveDraft({ actor_id: caller.actor_id, project_id: record.project_id }, { blueprint: replaced.blueprint, draft_id: now.draft_id }, caller.locale ?? host.locale());
       const proposal = { ...replaced.proposal, source: draft.source };

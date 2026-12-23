@@ -12,6 +12,7 @@ import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/a
 import { ACTION_ERROR_TEXT_KEYS, ActionError, platformErrorKind, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import type { OnboardingDocumentsResult, OnboardingDraftBatch } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
+import type { AgentQuestionAnswer } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import type { ExternalSessionEntry } from "@molis-ai/molis-work-contracts/services/sessions";
 import type { ReplacedProposal } from "@molis-ai/molis-work-service-blueprints";
 import type { ArrangementProposal, ArrangementTargetKind } from "@molis-ai/molis-work-contracts/services/arrangement";
@@ -30,6 +31,9 @@ export const contextOnboardingErrors = defineErrorCodes("onboarding.context", {
   invalid: "invalid",
   disk_full: "unavailable",
 });
+
+/** A ready-made scene and what the person answered to the one thing it asks: null once they left it, absent while it is still to be asked. */
+export interface ScenePick { plugin_id: string; answer?: AgentQuestionAnswer | null }
 
 /** Only structured facts go into a journey. Its reader supplies the language, even when resuming after a restart. */
 export interface ContextFailure {
@@ -158,7 +162,7 @@ export interface ContextJourney {
   folders?: string[];
   /** What the person wrote before the conversation started, exactly as typed, and the ready-made scene they picked instead. */
   wish?: string;
-  pick?: { plugin_id: string };
+  pick?: ScenePick;
   /** Set only for a workbench selection. Its original read authorization also binds review and adoption after restart. */
   session_keys?: string[];
   session_revision?: string;

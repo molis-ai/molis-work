@@ -4,6 +4,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { ActionError, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type Blueprint } from "@molis-ai/molis-work-contracts/platform/blueprints";
+import { blueprintActions, type BlueprintLibraryResult } from "@molis-ai/molis-work-contracts/services/blueprints";
 import type { PluginDeclarationProblem, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PluginPackageStore, homeAgentDefinitions, pluginInstallActions, pluginInstallRecords } from "@molis-ai/molis-work-app-local-host";
 
@@ -172,4 +173,21 @@ test("SPC-C04/SPC-C05: a real signed Blueprint-only package installs with unavai
   assert.deepEqual(homeAgentDefinitions(h.home).methods().filter(method => method.owner_id === CONTENT_PLUGIN_ID), []);
   const { packaged } = new PluginPackageStore(h.home).load(CONTENT_PLUGIN_ID);
   assert.deepEqual(packaged?.blueprint, { default: blueprint(), others: [{ locale: "en", blueprint: blueprint("en") }] });
+});
+
+test("118-3 a package installed by hand asks and says where it goes just as one that comes with the application", { timeout: 90_000 }, async t => {
+  const h = await installedPackageHost();
+  t.after(() => h.close());
+  const ask = { prompt: { key: "meeting-skills.ask.prompt" }, options: [{ key: "meeting-skills.ask.weekly" }], title: { key: "meeting-skills.ask.title" }, first_task: { key: "meeting-skills.ask.first" } };
+  const messages = { [titleKey]: "会议纪要", "meeting-skills.ask.prompt": "记哪个会？", "meeting-skills.ask.weekly": "周会", "meeting-skills.ask.title": "{answer}纪要", "meeting-skills.ask.first": "整理一次{answer}" };
+  await h.install(contentBundle(packageAuthor(), { skills: [] }, (files, manifest) => {
+    delete manifest.methods;
+    fillPack(files, manifest, false);
+    files["blueprint.json"] = JSON.stringify({ ...blueprint(), place: "personal", ask });
+    files["locales/zh.json"] = JSON.stringify({ format_version: 1, owner: manifest.plugin_uuid, locale: "zh", messages });
+  }));
+  const { packs } = await h.host.actionClient(h.reference).invoke(h.person, { capability_id: blueprintActions.library.capability_id }, {}) as BlueprintLibraryResult;
+  const { place, ask: said, plugins, in_use } = packs.find(pack => pack.source.plugin_id === CONTENT_PLUGIN_ID)!;
+  assert.deepEqual({ place, said, plugins, in_use }, { place: "personal", plugins: ["9b0f3c1e-52a4-4d0b-8c55-0c6a1f7e2d11"], in_use: undefined,
+    said: { prompt: { literal: "记哪个会？" }, options: [{ literal: "周会" }], title: { literal: "{answer}纪要" }, first_task: { literal: "整理一次{answer}" } } });
 });

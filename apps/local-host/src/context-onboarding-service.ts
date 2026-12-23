@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { realpath } from "node:fs/promises";
 import type { Readable } from "node:stream";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, requireSynchronous, type ActionDefinition, type ActionExecutionContext, type BoundActionClient, type HostOfferedOriginalFile } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { hostLog } from "@molis-ai/molis-work-host-base";
@@ -14,7 +15,7 @@ import { draftMaterials } from "./model-draft.js";
 import {
   contextFailure, contextOnboardingErrors, diskFull, isStagedDigest, presentContextJourney, readStagedText,
   removeJourneyStaging, secretDecision, stageContextUpload, stagedJourneyIds, withContextJourneys,
-  type ContextJourney, type ContextReference, type SecretDecision,
+  type ContextJourney, type ContextReference, type ScenePick, type SecretDecision,
 } from "./context-onboarding-store.js";
 import { codeRoot, contextFilePath, contextSources, sessionReadRefusal, type readContextSource } from "./context-onboarding-sources.js";
 import {
@@ -212,7 +213,16 @@ async function passFolders(home: string, journey: ContextJourney, ports: Context
   withContextJourneys(home, store => store.save(journey));
 }
 
-const isPick = (value: unknown): value is { plugin_id: string } => typeof (value as { plugin_id?: unknown } | null | undefined)?.plugin_id === "string";
+/** The scene the page says was picked, with the answer as the person gave it: which option, or their own words. */
+function scenePick(value: unknown): ScenePick | undefined {
+  if (!isRecord(value) || typeof value.plugin_id !== "string") return undefined;
+  const { plugin_id, answer } = value;
+  if (answer === null) return { plugin_id, answer };
+  if (!isRecord(answer) || typeof answer.question !== "number") return { plugin_id };
+  const { question, indexes, other, value: words } = answer;
+  return { plugin_id, answer: { question, ...(Array.isArray(indexes) ? { indexes: indexes.filter(index => typeof index === "number") } : {}),
+    ...(typeof other === "string" ? { other } : {}), ...(typeof words === "string" ? { value: words } : {}) } };
+}
 
 export function selectContextSources(home: string, id: string, input: Record<string, unknown>): ContextJourney {
   const journey = selectingJourney(home, id);
@@ -228,7 +238,7 @@ export function selectContextSources(home: string, id: string, input: Record<str
   // Which plugin drafts, when several declare it (contract-design §2.5); kept by its id and checked against the takers when the round runs.
   if (typeof input.drafts_taker === "string" && input.drafts_taker.length <= 200) journey.drafts_taker = input.drafts_taker;
   journey.wish = typeof input.wish === "string" && input.wish.trim() ? input.wish : undefined;
-  journey.pick = isPick(input.pick) ? { plugin_id: input.pick.plugin_id } : undefined;
+  journey.pick = scenePick(input.pick);
   if (journey.oauth_status === "pending" && !journey.sources.some(s => s.kind === "mail" && s.selected)) {
     journey.oauth_status = "cancelled";
     journey.auto_start = false;

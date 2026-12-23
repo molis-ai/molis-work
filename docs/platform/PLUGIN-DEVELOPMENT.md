@@ -862,6 +862,13 @@ Use the `pack` command above to produce an importable code package directly.
 
 A content package that holds only Skills also uses `pack`: put `skills/<skill_id>/SKILL.md` and a `pack-content.json` in the directory (with `plugin_uuid`, `name` and `publisher_id`, optionally `summary` and `locales`, and `"scope": "home"` for the personal space).
 
+A content package that carries a scene puts it in `blueprint.json` beside `pack-content.json` (the `Blueprint` type in `@molis-ai/molis-work-contracts/platform/blueprints`), and every word in it is a key of the package's own `locales/`. Besides its parts, steps and example task a scene can declare:
+
+- `place: "personal"`: it goes into the person's own space until they say otherwise. Without it, it gets a project of its own.
+- `ask`: the one question worth asking before the plan. `prompt` and `options` are shown in the platform's question shape, and the person can always write their own answer or leave it. `title` and `first_task` are the sentences used once it is answered; write `{answer}` where the answer goes. It needs no model, and the answer is used exactly as given.
+
+Do not ask for a code folder in `ask`. When a plugin the scene opens takes one (`accepts: [{ kind: "code_root" }]`), setup asks for it by itself.
+
 To import a distribution package that Plugin Studio published, use the plugin settings. The preview lists the author, scope and permissions. When the content under the same UUID has changed, it replaces the installed copy after the person confirms.
 
 A package has the shape `{ payload: { manifest, files } }`. A code package holds the files in the table below, plus `locales/<lang>.json` for each language that the Manifest's `ui.locales.available` declares (packing checks each one for missing words and arguments), the single English prompt body `prompts/<prompt_id>.md` for each prompt that `prompts` declares (at runtime `reply_language` is injected in one place for all of them), and the body `skills/<skill_id>/SKILL.md` and resources of each entry in `methods`:

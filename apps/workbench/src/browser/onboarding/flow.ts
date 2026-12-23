@@ -10,7 +10,7 @@ import { say, type Render } from "./parts.js";
 import { chosenParts, documentsKeeper, folderTaker, keptDrafts, type Adopting, type PlanHost } from "./plan.js";
 import { directory, included, invalidateSource, type Sessions } from "./selection.js";
 import { api, contextPath, keepFailure, native, type Journey, type Problem, type Requests, type Saves, type SourceKind, type Space, type Talk } from "./state.js";
-import { answersOf, canGoOn, lastRound, questionOf, type TalkHost } from "./talk.js";
+import { answersOf, canGoOn, lastRound, packAnswer, packQuestions, packWords, questionOf, type Asking, type TalkHost } from "./talk.js";
 import { stageFiles, type Directories, type UploadStore } from "./uploads.js";
 
 const UNDERWAY = "molis-work:onboarding-adopting:";
@@ -46,10 +46,24 @@ export function createFlow(host: FlowHost) {
   const works = () => (selection.existing() ? inProject(journeyOf().project_id) : "") + "/api/assistant/works/" + encodeURIComponent(journeyOf().arrangement!.work_id!);
   const running = () => { const round = lastRound(talk); return Boolean(round && !isTerminalAgentPhase(round.phase) && !questionOf(talk)); };
   const proposal = () => journeyOf().arrangement?.proposal ?? null;
-  const proposalAt = () => { const source = proposal()?.source; return source?.kind === "draft" ? source.draft_id + "@" + source.revision : ""; };
+  const proposalAt = () => { const at = proposal(); return !at ? "" : at.source.kind === "draft" ? at.source.draft_id + "@" + at.source.revision : JSON.stringify([at.source.plugin_id, at.title, at.first_task]); };
   /** Which plan it is: another one starts from what it says itself, the same one keeps what the person changed in it. */
   const planAt = () => journeyOf().pick ? "pack:" + journeyOf().pick!.plugin_id : proposalAt();
   const pack = () => packs.find(one => one.source.plugin_id === journeyOf().pick?.plugin_id);
+  /** The ready-made scene the plan is of: the one the person picked, or the one the Assistant proposed as it is. */
+  const scene = () => { const source = proposal()?.source; return journeyOf().pick ? pack() : source?.kind === "package" ? packs.find(one => one.source.plugin_id === source.plugin_id) : undefined; };
+  /** The picked scene opens a plugin that works in a code folder, and there is none yet. A project the person has keeps the folders it has. */
+  const noFolder = () => !selection.existing() && Boolean(pack()?.plugins.some(id => selection.config.folder_takers?.some(taker => taker.plugin_id === id))) && !selection.picked().some(one => directory(one) || one.kind === "directory");
+  /** What the picked scene asks before its plan. */
+  const packAsks = (): Asking | undefined => {
+    const picked = pack(), questions = picked ? packQuestions(picked, wordsOf) : [];
+    return questions.length || noFolder() ? { prompt: "", questions, ...(noFolder() ? { folder: true } : {}) } : undefined;
+  };
+  const asking = (): Asking | undefined => {
+    const { pick } = journeyOf(), question = questionOf(talk);
+    if (pick) return pick.answer === undefined ? packAsks() : undefined;
+    return question && { prompt: question.prompt, questions: question.questions! };
+  };
   const saidWish = () => talk?.rounds.some(round => round.text === journeyOf().wish?.trim()) ?? false;
 
   /* ───────── Reading how things stand ───────── */
@@ -114,7 +128,20 @@ export function createFlow(host: FlowHost) {
     catch (error) { page.error = keepFailure(error); }
     finally { sending = false; }
   }
+  /** What was asked stands answered from here, also when it was left: it is not asked again for this scene. */
+  function keepAnswer() {
+    const { pick } = journeyOf(), picked = pack();
+    if (!pick || !picked || pick.answer !== undefined) return;
+    pick.answer = answersOf(packQuestions(picked, wordsOf), replies)[0] ?? null;
+    replies.clear();
+  }
+  async function answerPack() {
+    keepAnswer();
+    await saves.save();
+    if (selection.picked().length) await toMaterials(); else await openPlan();
+  }
   async function answer() {
+    if (journeyOf().pick) return answerPack();
     const question = questionOf(talk), round = lastRound(talk);
     if (!question || !round) return;
     sending = true; render();
@@ -134,12 +161,13 @@ export function createFlow(host: FlowHost) {
       page.at = "talk";
       return tell(journey.wish?.trim() || say("workbench.arrange.from-materials"));
     }
-    delete journey.pick;
+    delete journey.pick; choices.personal = false;
     await saves.save();
     if (!selection.picked().length) return onward();
     await toMaterials();
   }
   async function toMaterials() {
+    keepAnswer();
     for (const source of selection.picked()) if (directory(source) && native && !source.metadata) await host.directories.metadata(source);
     const closed = selection.picked().find(source => directory(source) && source.error), empty = selection.picked().find(source => directory(source) && source.metadata && !source.metadata.files.length);
     if (closed || empty) page.folder = { state: closed ? "closed" : "empty", kind: (closed ?? empty)!.kind, name: folderOf((closed ?? empty)!.kind) };
@@ -151,8 +179,9 @@ export function createFlow(host: FlowHost) {
   async function choosePack(id: string) {
     const open = await reopen();
     if (!open) return;
-    journeyOf().pick = { plugin_id: id }; page.error = "";
+    journeyOf().pick = { plugin_id: id }; page.error = ""; planned = ""; replies.clear();
     await saves.save();
+    if (asking()) { page.at = "talk"; return; }
     if (selection.picked().length) await toMaterials(); else await openPlan();
   }
   /** Past the materials: the model if a sentence has to be understood and there is none, then what was brought, then the conversation. */
@@ -191,19 +220,24 @@ export function createFlow(host: FlowHost) {
   function targetOf(): BlueprintAdoptionTarget {
     return selection.existing() || choices.personal ? { kind: "current_project" } : { kind: "new_project", display_name: title() };
   }
-  const title = () => choices.title?.trim() || page.title || proposal()?.title || (pack() ? wordsOf(pack()!.title) : "") || say("workbench.context-onboarding.new-project");
+  const packSays = (field: "title" | "first_task") => { const picked = pack(); return picked ? packWords(picked, field, packAnswer(picked, journeyOf().pick!.answer, wordsOf), wordsOf) : ""; };
+  const title = () => choices.title?.trim() || page.title || (journeyOf().pick ? packSays("title") : proposal()?.title) || say("workbench.context-onboarding.new-project");
   const wordsOf = (ref: Pack["title"]) => "literal" in ref ? ref.literal : globalThis.say.text({ owner: "workbench", ...ref });
-  const firstTask = () => choices.firstTask ?? (journeyOf().pick ? (pack() ? wordsOf(pack()!.first_task) : "") : proposal()?.first_task ?? "");
+  const firstTask = () => choices.firstTask ?? (journeyOf().pick ? noFolder() ? "" : packSays("first_task") : proposal()?.first_task ?? "");
   async function readPreview() {
-    const picked = pack(), at = proposal();
-    if (!picked && !at) throw new Error(say("workbench.arrange.plan.gone"));
+    const picked = scene(), at = journeyOf().pick ? null : proposal();
+    if (!picked && at?.source.kind !== "draft") throw new Error(say("workbench.arrange.plan.gone"));
     const source = picked?.source ?? at!.source;
     const part_ids = picked?.part_ids ?? (source.kind === "draft" ? (await api<{ draft: { blueprint: { parts: { part_id: string }[] } } }>((selection.existing() ? scenes() : "/api/blueprints/") + "draft?id=" + encodeURIComponent(source.draft_id))).draft.blueprint.parts.map(part => part.part_id) : []);
     preview = await api<BlueprintAdoptionPreviewResult>(scenes() + "preview", { source, target: targetOf(), part_ids });
     applyRequest = crypto.randomUUID();
   }
   async function openPlan() {
-    if (planAt() !== planned) { choices.left.clear(); choices.title = null; choices.firstTask = null; }
+    if (planAt() !== planned) {
+      choices.left.clear(); choices.title = null; choices.firstTask = null;
+      const from = scene();
+      if (from) choices.personal = !selection.existing() && from.place === "personal";
+    }
     page.at = "plan"; planned = planAt(); preview = null; render();
     await showPlan();
   }
@@ -264,7 +298,7 @@ export function createFlow(host: FlowHost) {
       putFirstTask();
     }
     setting("materials", new Map(adopted.steps.map(step => [step.part_id, step]))); render();
-    const planHost = { ...host, choices, preview: () => preview, packs: () => packs, space: () => space, words: wordsOf, adopting: () => adopting, firstTask, title } satisfies PlanHost, take = preview ? folderTaker(planHost) : "", keeper = documentsKeeper(planHost);
+    const planHost = { ...host, choices, preview: () => preview, packs: () => packs, space: () => space, words: wordsOf, adopting: () => adopting, firstTask, title, noFolder } satisfies PlanHost, take = preview ? folderTaker(planHost) : "", keeper = documentsKeeper(planHost);
     if (leaving) void goOnceTaken();
     const done = await api<Journey>(requests.endpoint("adopt"), { adoption_id: adopted.adoption_id, keep: keptDrafts(planHost), ...(choices.personal ? { space: PERSONAL_SPACE_PROJECT_ID } : {}),
       ...(keeper ? { documents_taker: keeper.plugin_id } : {}), ...(take ? { take } : {}) }).catch(error => { page.error = keepFailure(error); return null; });
@@ -328,12 +362,13 @@ export function createFlow(host: FlowHost) {
     const { params } = requests;
     page.tidy = params.has("tidy"); page.title = (params.get("name") ?? "").trim();
     try {
-      const [config, library] = await Promise.all([requests.readConfig(), api<BlueprintLibraryResult>("/api/blueprints/library")]);
-      selection.config = config; packs = library.packs;
+      selection.config = await requests.readConfig();
       await host.directories.refreshGrants();
       const id = params.get("journey");
       if (id) selection.journey = await requests.readJourney(id); else await start();
       const journey = journeyOf();
+      // A project the person has knows which scenes it already holds.
+      packs = (await api<BlueprintLibraryResult>((journey.existing ? inProject(journey.project_id) : "") + "/api/blueprints/library")).packs;
       if (journey.phase === "complete") { location.assign(inProject(journey.project_id) + "/"); return; }
       if (journey.requires_reselection) await start();
       if (journeyOf().phase === "selecting") {
@@ -358,6 +393,7 @@ export function createFlow(host: FlowHost) {
     if (oauth === "failed" || oauth === "cancelled" || journey.oauth_status === "failed") page.error = journey.error || say("workbench.context-onboarding.mail-not-connected-yet", { provider: sources.mailAccountTitle(selection.source("mail")) });
     if (oauth === "connected") { const mail = selection.source("mail"); if (mail) mail.selected = true; await saves.save(); }
     if (takeUnderway()) { page.at = "plan"; void adopt().catch(error => { page.error = keepFailure(error); }).finally(() => render()); return; }
+    if (journey.phase === "selecting" && pack() && !selection.picked().length && !page.error) { if (asking()) page.at = "talk"; else await openPlan(); return; }
     if (journey.phase === "selecting") { page.at = journey.previewed && selection.picked().length && !page.error ? "materials" : "ask"; return; }
     if (journey.adoption) { page.at = "plan"; adopting = { state: journey.phase === "adopting" ? "materials" : "failed", steps: new Map() }; adopted = { adoption_id: "", steps: [] } as unknown as BlueprintAdoptionApplyResult; return; }
     if (journey.arrangement?.work_id) talk = await api<Talk>(works());
@@ -413,6 +449,8 @@ export function createFlow(host: FlowHost) {
     if (from === "materials" && journeyOf().phase === "selecting") { journeyOf().previewed = false; for (const kind of page.unticked) selection.source(kind)!.selected = true; page.unticked.clear(); page.at = "ask"; await saves.save(); return; }
     if (from === "model" && selection.picked().length && journeyOf().phase === "selecting") { page.at = "materials"; return; }
     page.at = "ask";
+    // Back among the scenes none is picked; the one pressed next asks again.
+    if (journeyOf().pick && journeyOf().phase === "selecting") { delete journeyOf().pick; await saves.save(); }
   }
 
   return {
@@ -423,7 +461,9 @@ export function createFlow(host: FlowHost) {
     decide: async () => { page.decide = true; await settle(journeyOf().phase); },
     where: async () => { choices.personal = !choices.personal; await showPlan(); },
     waiting: () => sending || awaited() || running(),
-    packs: () => packs, space: () => space, talk: () => talk, preview: () => preview, adopting: () => adopting, replies, firstTask, title, words: wordsOf,
+    asking, noFolder, packAsks: () => Boolean(packAsks()),
+    // One this space already holds is not offered again.
+    packs: () => packs.filter(one => !one.in_use), space: () => space, talk: () => talk, preview: () => preview, adopting: () => adopting, replies, firstTask, title, words: wordsOf,
   };
 }
 export type Flow = ReturnType<typeof createFlow>;

@@ -123,13 +123,15 @@ export function paintNotices(state: DiscussionState, drafts: Drafts, settle: Sen
         : null,
     ].filter((row) => row !== null);
     const active = place.contains(document.activeElement) ? document.activeElement : null,
-      entry = active && about.get([...place.children].find((row) => row.contains(active))!);
+      entry = active && about.get([...place.children].find((row) => row.contains(active))!),
+      at = active?.parentElement ? [...active.parentElement.children].indexOf(active) : 0;
     replaceChanged(place, rows, (now, next) => about.get(now) === about.get(next));
     place.hidden = !rows.length;
-    // The line under the keyboard says something else now: its first step, or the box when it has none.
+    // The line under the keyboard was drawn again: the step in the same place in it, or the box when it has none now.
     if (active && !active.isConnected) {
-      const step = [...place.children].find((row) => entry && about.get(row) === entry)?.querySelector("button");
-      if (step) step.focus({ preventScroll: true });
+      const row = [...place.children].find((row) => entry && about.get(row) === entry),
+        steps = row?.querySelectorAll<HTMLElement>(".mw-disc-notice-acts button");
+      if (steps?.length) (steps[at] ?? steps[0]!).focus({ preventScroll: true });
       else focusBox(state);
     }
   }

@@ -2035,7 +2035,7 @@ test("IM-04 IM-09 what goes with the next message is in view beside the box whil
   const focused = () => page.evaluate<string>("document.activeElement.getAttribute('aria-label') ?? ''");
   await page.click(`${chips} > :nth-child(3) [data-move="-1"]`);
   assert.deepEqual(await order(), ["Release scope", "Launch note", "Mobile retest"]);
-  assert.match(await focused(), /Launch note/u);
+  assert.equal(await focused(), await page.evaluate("t.text('workbench.discussion.move-object-earlier', {name:'Launch note', at:2, count:3})"), "the button under the keyboard says where its object is now");
   await press(page, "Enter");
   assert.deepEqual(await order(), ["Launch note", "Release scope", "Mobile retest"]);
   assert.equal(await page.evaluate("document.activeElement.dataset.move"), "1", "at the front the way back is under the finger, not Remove");
@@ -2078,12 +2078,68 @@ test("IM-06 a message refused after the right side was closed opens it again, an
   await page.click("[data-discussion-dock-send]");
   await page.wait("document.querySelector('[data-discussion-dock-status]').textContent === t.text('workbench.discussion.check-first')");
   await page.evaluate("globalThis.molisWorkRequest = imRequest");
+  await page.evaluate("molisWorkDiscussion.openInSide()");
+  assert.ok(await page.evaluate("document.querySelector('[data-discussion-dock-status]').textContent === t.text('workbench.discussion.check-first')"), "reading the messages again settles nothing");
   await page.evaluate(`[...document.querySelectorAll('${rail}${noticeButton}')].find(n => n.textContent === t.text('workbench.discussion.check-send')).click()`);
   await page.wait("document.querySelector('[data-discussion-dock-status]').textContent === ''");
   assert.deepEqual(await page.evaluate("readMessages()"), ["said before closing"]);
   await page.evaluate("globalThis.molisWorkRequest = Object.assign(async (path, options) => { if (path === roomPath + '/messages' && options?.body) throw Object.assign(Error('busy'), {status:503, code:'im.busy', recovery:'retry'}); return imRequest(path, options); }, imRequest)");
   await page.click("[data-discussion-dock-send]");
   await page.wait(`${railNotice}.textContent.includes(t.text('workbench.discussion.not-sent')) && document.querySelector('${railInput}').value === 'the next one'`);
+});
+
+test("IM-06 IM-07 a topic that waits for the last one is no longer told to once that one is let go", { timeout: 90_000 }, async t => {
+  const page = await discussion(t), line = "document.querySelector('[data-discussion-dock-status]').textContent";
+  const start = async (title: string) => {
+    await page.click("[data-discussion-dock-topics-toggle]");
+    await page.click(`${rail} [data-discussion-new-topic]`);
+    await page.fill(`${rail} ${stepTitle}`, title);
+    await page.fill(`${rail} ${stepFirst}`, "how it starts");
+    await page.click(`${rail} ${stepSend}`);
+  };
+  await page.evaluate(loseAnswer("/threads"));
+  await start("One");
+  await page.wait(`${railNotice}.textContent.includes(t.text('workbench.discussion.topic-unconfirmed'))`);
+  await start("Two");
+  await page.wait(`${line} === t.text('workbench.discussion.check-first')`);
+  await page.evaluate(`[...document.querySelectorAll('${rail}${noticeButton}')].find(n => n.textContent === t.text('workbench.discussion.stop-checking')).click()`);
+  await page.wait(`${line} === '' && ${railNotice}.hidden`);
+});
+
+test("IM-08 at the bottom Escape goes back one step too, what is open over a message closes first, and a quote is followed while the messages are folded away", { timeout: 120_000 }, async t => {
+  const page = await discussion(t);
+  await page.viewport(1440, 900);
+  const planned = await page.evaluate<string>("imRequest(roomPath + '/messages', {body:{client_id:crypto.randomUUID(),body:'the plan'}}).then(r => r.message.id)");
+  await page.evaluate("molisWorkDiscussion.openInSide()");
+  await returnToBottom(page);
+  const quoted = "[data-discussion-quote-copy]", back = backTo(below), open = `document.querySelector('${bottom}').checkVisibility()`;
+  await page.wait(`document.querySelector('${bottom} > [data-message="${planned}"]')`);
+  await page.evaluate(`document.querySelector('${bottom} > [data-message="${planned}"] [data-discussion-act=quote]').click()`);
+  await page.click(quoted);
+  await page.wait(`${back}.checkVisibility() && document.activeElement.matches('${quoted}')`);
+  await press(page, "Escape");
+  await page.wait(`!${back}.checkVisibility()`);
+  assert.ok(await page.evaluate(open), "back where they were, and the discussion stays open");
+
+  // What the page puts over a message, a menu or a dialog, is closed by Escape before anything moves behind it.
+  await page.click(quoted);
+  await page.wait(`${back}.checkVisibility()`);
+  await page.evaluate(`(() => {
+    const row = document.querySelector('${bottom} > [data-message="${planned}"]');
+    row.insertAdjacentHTML('beforeend', '<dialog data-over><button type="button">x</button></dialog>');
+    row.querySelector('[data-over]').showModal();
+  })()`);
+  await press(page, "Escape");
+  await page.wait("!document.querySelector('[data-over]').open");
+  assert.ok(await page.evaluate(`${back}.checkVisibility() && ${open}`), "only what was over the message is gone");
+
+  // Folded away, the quote is still there to press: the messages open at the one it names.
+  await page.click("[data-assistant-panel-close]");
+  await page.wait(`!${open}`);
+  await page.click(quoted);
+  await page.wait(`${open} && ${highlighted(bottom)} === '${planned}' && ${back}.checkVisibility()`);
+  await page.click("[data-discussion-quote-clear]");
+  assert.ok(await page.evaluate(`document.activeElement.matches('${bottomInput}')`), "the button left with the quote; the box has the keyboard");
 });
 
 test("IM-08 Escape on a message that was found goes back one step, and coming back late takes the caret from nobody", { timeout: 120_000 }, async t => {
@@ -2138,6 +2194,16 @@ test("IM-02 live updates leave the topic under the mouse and the button under th
   await page.command("Input.dispatchMouseEvent", { type: "mouseMoved", x: 5, y: 5 });
   await page.wait(`${titles}[1] === 'Newest' && ${titles}[2] === 'Older'`);
 
+  // A finger is there only while it presses: what comes in meanwhile does not put another topic under it.
+  const second = await page.evaluate<{ x: number; y: number; title: string }>(`(() => { const row = document.querySelector('${list} > :nth-child(3)'), at = row.getBoundingClientRect(); return { x: at.x + at.width / 2, y: at.y + at.height / 2, title: row.querySelector('.mw-disc-topic-name').textContent }; })()`);
+  await page.evaluate(`document.querySelector('${list} > :nth-child(3)').dispatchEvent(new PointerEvent('pointerdown', {bubbles:true, pointerType:'touch'}))`);
+  await page.evaluate("imRequest(roomPath + '/threads', {body:{client_id:crypto.randomUUID(),title:'While pressing',body:'w'}})");
+  await page.wait("molisWorkDiscussion.topics().some(topic => topic.title === 'While pressing')");
+  await page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+  assert.equal(await page.evaluate(`document.elementFromPoint(${second.x}, ${second.y}).closest('[data-discussion-topic]').querySelector('.mw-disc-topic-name').textContent`), second.title);
+  await page.evaluate(`document.querySelector('${list} > :nth-child(3)').dispatchEvent(new PointerEvent('pointerup', {bubbles:true, pointerType:'touch'}))`);
+  await page.wait(`${titles}.includes('While pressing')`);
+
   // A message whose answer was lost: the updates that follow do not take the focus off its check.
   await page.evaluate("globalThis.molisWorkRequest = Object.assign(async (path, options) => { const value = await imRequest(path, options); if (path === roomPath + '/messages' && options?.body) throw Object.assign(TypeError('answer lost'), {status:0}); return value; }, imRequest)");
   await page.fill(railInput, "did it arrive?");
@@ -2147,6 +2213,11 @@ test("IM-02 live updates leave the topic under the mouse and the button under th
   await page.evaluate("imRequest(roomPath + '/messages', {body:{client_id:crypto.randomUUID(),body:'someone goes on'}})");
   await page.wait(`document.querySelector('${side}').textContent.includes('someone goes on')`);
   assert.ok(await page.evaluate("document.activeElement === check && check.isConnected"));
+  // Copying changes what the button says; drawn again, the line keeps the keyboard on Copy, not on its first step.
+  await page.evaluate(`globalThis.molisCopy = button => { button.textContent = 'copied'; }, [...document.querySelectorAll('${rail}${noticeButton}')].find(n => n.textContent === t.text('common.control.copy')).focus()`);
+  await press(page, "Enter");
+  await page.evaluate("imRequest(roomPath + '/messages', {body:{client_id:crypto.randomUUID(),body:'and on'}})");
+  await page.wait(`document.querySelector('${side}').textContent.includes('and on') && document.activeElement.textContent === t.text('common.control.copy')`);
 });
 
 test("IM-04 IM-09 the right side's box follows the rules of the bottom's: Option-Enter does not send, and a file is refused in words", { timeout: 90_000 }, async t => {

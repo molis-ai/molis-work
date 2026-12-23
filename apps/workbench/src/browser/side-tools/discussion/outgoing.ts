@@ -4,6 +4,7 @@ import { createStore, type Draft, type Drafts, type TopicDraft } from "./drafts.
 import type { Reading } from "./reading.js";
 import { statusOf, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { accessEnded, errorText, imApi, projectId, type DiscussionState, type Room } from "./room.js";
+import { showMessages } from "./steps.js";
 import type { DiscussionView } from "./view.js";
 
 /** What is asked of the service. Someone else's words are kept by identity only. */
@@ -138,25 +139,13 @@ export function createSender(
   const settled = new Map<string, Outgoing>(),
     /** Why a message came back to the box, by the receipt its draft still carries. */
     reasons = new Map<string, unknown>();
-  /** What was said to someone whose next message has to wait. */
-  let waiting = "";
   /** A topic belongs to the project's discussion, the others to the conversation they were written in. */
   const homeOf = (kind: Kind) => (kind === "topic" ? drafts.draftKey("") : drafts.draftKey());
   const keyOf = (kind: Kind) => outgoing.keyOf(homeOf(kind), kind);
-  /** The messages can be folded away or closed, in either place, before there is an answer: what became of one brings them back. */
-  const bringBack = () => {
-    if (state.dockedRight) {
-      if (!document.querySelector("[data-discussion-dock]")?.checkVisibility())
-        document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: "discussion", focus: false } }));
-    } else if (!state.bottomActive && drafts.atBottom())
-      document.dispatchEvent(
-        new CustomEvent("molis:discussion-return-bottom", { detail: { threadId: state.target.threadId } }),
-      );
-  };
   /** The next one no longer waits for this one; the row above the box says what became of it. */
   const stopWaiting = () => {
-    if (waiting && state.error === waiting) view.setError("");
-    waiting = "";
+    if (state.waiting && state.error === state.waiting) view.setError("");
+    state.waiting = "";
   };
   /** Says it arrived. A message is there to be seen, so that line leaves by itself; the others lead to what they made. */
   const say = (key: string, entry: Outgoing) => {
@@ -194,7 +183,7 @@ export function createSender(
       else outgoing.put(key, entry);
       if (shown()) {
         stopWaiting();
-        bringBack();
+        showMessages(state);
       }
       // The refusal may be about this message alone. Reading the room says whether access itself has ended.
       if (shown() && accessEnded(error)) void room.reread();
@@ -217,24 +206,18 @@ export function createSender(
     }
     return { state: "sent" };
   };
-  /** The last one of its kind is not settled yet: it is shown, and the next waits. */
-  const waitFor = (last: Outgoing) => {
+  /** The last one of its kind is not settled yet: it is shown, and that the next one waits is said until it is. */
+  const waitFor = (last: Outgoing): SendResult => {
     last.slow = true;
     view.paintNotices();
-    bringBack();
-    return failed(
-      last.asking
-        ? globalThis.t.text("workbench.discussion.wait-last")
-        : last.state === "refused"
-          ? globalThis.t.text("workbench.discussion.refused-first")
-          : globalThis.t.text("workbench.discussion.check-first"),
-    );
-  };
-  /** A message waits for the one before it: said beside the conversation until that one is settled. */
-  const waitForMessage = (last: Outgoing): SendResult => {
-    const { message } = waitFor(last);
-    view.setError((waiting = message));
-    return { state: "failed", message, feedback: "page" };
+    showMessages(state);
+    state.waiting = last.asking
+      ? globalThis.t.text("workbench.discussion.wait-last")
+      : last.state === "refused"
+        ? globalThis.t.text("workbench.discussion.refused-first")
+        : globalThis.t.text("workbench.discussion.check-first");
+    view.setError(state.waiting);
+    return { state: "failed", message: state.waiting, feedback: "page" };
   };
 
   /** What the open conversation does once its message has an answer. */
@@ -292,7 +275,7 @@ export function createSender(
     const draftKey = drafts.draftKey(),
       key = keyOf("message"),
       last = outgoing.get(key);
-    if (last) return waitForMessage(last);
+    if (last) return waitFor(last);
     const before = drafts.readDraft(draftKey),
       draft = { text, quote: quote && { id: quote.id, sequence: quote.sequence }, subjects };
     const entry: Outgoing = {

@@ -16,7 +16,7 @@ import {
   type Search,
   type Stop,
 } from "./room.js";
-import { setDrawer, turnSide, uncover, type Steps } from "./steps.js";
+import { setDrawer, showMessages, turnSide, uncover, type Steps } from "./steps.js";
 
 const inputs = () =>
   document.querySelectorAll<HTMLInputElement>("[data-discussion-search], [data-discussion-dock-search]");
@@ -69,6 +69,8 @@ export function createTrail(state: DiscussionState, reading: Reading, rooms: Roo
     ].find((button) => button.checkVisibility());
   const visit = async (threadId: string, messageId: string) => {
     steps().leave();
+    // What goes with the next message stays in view while the messages are folded away, and can be followed from there.
+    showMessages(state);
     uncover();
     await rooms.selectTarget(threadId, messageId, true);
     paint();
@@ -255,13 +257,17 @@ export function createTrail(state: DiscussionState, reading: Reading, rooms: Roo
         keepFocus(searchStart);
       });
     }
-    // Away from the lists too, Escape takes the last step back before it puts the discussion away. In a box it is the box's own.
-    for (const place of document.querySelectorAll<HTMLElement>("[data-discussion-dock], [data-discussion-bottom]")) {
+    // Away from the lists too, Escape takes the last step back, while there is one, before it puts the discussion away.
+    for (const place of document.querySelectorAll<HTMLElement>(
+      "[data-discussion-dock], [data-discussion-bottom], [data-discussion-carried]",
+    )) {
       if (place.dataset.backBound) continue;
       place.dataset.backBound = "1";
       place.addEventListener("keydown", (event) => {
-        if (event.key !== "Escape" || event.defaultPrevented || composing(event) || !state.trail.length) return;
-        if ((event.target as Element).matches("input, textarea")) return;
+        if (event.key !== "Escape" || event.defaultPrevented || composing(event) || !backButton()) return;
+        // In a box it is the box's own, and what is open over a message closes first.
+        if ((event.target as Element).closest("input, textarea, dialog[open], [popover]:popover-open, .mw-presentation__more[open]"))
+          return;
         event.preventDefault();
         event.stopPropagation();
         back();

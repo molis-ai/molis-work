@@ -80,6 +80,8 @@ export interface DiscussionState {
   dockedRight: boolean;
   bottomActive: boolean;
   error: string | { cause: unknown };
+  /** The error, while it says that the next one waits for the last to be settled. Reading the room does not settle that. */
+  waiting: string;
   retryRefresh: (() => void) | null;
   seq: number;
 }
@@ -113,6 +115,7 @@ export function createState(): DiscussionState {
     dockedRight: false,
     bottomActive: false,
     error: "",
+    waiting: "",
     retryRefresh: null,
     seq: 0,
   };
@@ -232,7 +235,7 @@ function resetStateForProject(state: DiscussionState): void {
   state.target = { kind: "main", threadId: "" };
   state.subjects = [];
   state.quote = null;
-  state.error = "";
+  state.error = state.waiting = "";
   state.retryRefresh = null;
 }
 
@@ -350,7 +353,7 @@ async function fetchRoomMessages(
     state.locate = "";
     state.stale = false;
     state.loaded = true;
-    state.error = missing ? globalThis.t.text("workbench.discussion.message-unavailable") : "";
+    state.error = missing ? globalThis.t.text("workbench.discussion.message-unavailable") : state.waiting;
     state.retryRefresh = null;
     state.moreFailed = false;
     state.sourceMessage = threadState?.context?.at(-1) || null;
@@ -628,6 +631,7 @@ export function createRoom(
     state.seq++;
     state.locate = "";
     if (!changed) return;
+    state.waiting = "";
     drafts.load();
     clearMessages();
     state.sourceMessage = null;

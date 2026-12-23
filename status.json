@@ -1,6 +1,6 @@
 {
   "revision": "2d762db0af9a7ab97dcd057864edb881c261c6f7",
-  "generatedAt": "2026-12-23T01:51:01Z",
+  "generatedAt": "2026-12-23T02:10:05Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -7054,8 +7054,8 @@
       "batch": "124",
       "title": "判断能选模型，工作流能串任何插件",
       "kind": "实现",
-      "status": "实施中",
-      "progressText": "实施中",
+      "status": "待评审",
+      "progressText": "待评审",
       "condition": "",
       "group": "active",
       "prs": [

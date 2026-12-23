@@ -533,11 +533,11 @@ export class AgentHost implements AgentHostApi {
     const context = turnContext({ adapter, request, session, character, picks: picked.picks, skillRound, replyLanguage: authority.reply_language?.locale });
     const source: ActionSource = { adapter, runtimeId, authority, execution, validateCharacter, round: { session: session.session, skillRound, memory, context } };
     const actions = await frozenActions(source, actionRefs, character, roleSkillReads);
-    const gateway = request.action_gateway ? await frozenGateway(source) : undefined;
+    const gateway = request.action_gateway ? await frozenGateway(source, character) : undefined;
     const { mcp, sources } = await frozenMcp(request, execution, character, characterTools, () => this.mcpLibrary(runtimeId, authority));
     const compaction = frozenCompaction(adapter, promptAuthority);
     const { subagents, childWorkspaces, hostTools } = frozenSubagents(adapter, role, execution, request, promptAuthority, characterTools, worktrees);
-    const questions = checkReturn && !gateway && subagents?.length && hostTools.includes("dispatch-subagent")
+    const questions = checkReturn && subagents?.length && hostTools.includes("dispatch-subagent")
       ? await childInformation(this, authority, session, checkReturn.parts) : undefined;
     if (questions) resolvedTextMaterials.push(planTextMaterial({
       material_id: `subtask-questions-${randomUUID()}`, title: "Subtask information requests",

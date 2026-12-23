@@ -108,7 +108,7 @@ export const LOOKUPS = ["alpha", "bravo", "charlie", "delta", "echo", "foxtrot",
   "oscar", "papa", "quebec", "romeo", "sierra", "tango", "uniform", "victor", "whiskey", "xray", "yankee", "zulu"];
 
 export async function externalChecks(t: TestContext, script: (turn: number, messages: string, tools: readonly OfferedTool[]) => ModelReply, live?: LiveModel,
-  more: { readonly lookups?: number; readonly eagerToolSchemas?: number; readonly cancelEffect?: "external_send"; readonly owned?: NonNullable<PrologueNodeAdapterOptions["checks"]>["owned"];
+  more: { readonly lookups?: number; readonly eagerToolSchemas?: number; readonly cancelEffect?: "external_send"; /** The status query reaches an outside service. */ readonly statusExternal?: true; readonly owned?: NonNullable<PrologueNodeAdapterOptions["checks"]>["owned"];
     /** The Home's Skill catalog for the Skills Coding's roles carry, as the product lists and reads them (the 127-3 eval). */
     readonly roleSkills?: boolean } = {}) {
   const root = await mkdtemp(join(tmpdir(), "molis-external-checks-"));
@@ -143,7 +143,7 @@ export async function externalChecks(t: TestContext, script: (turn: number, mess
   const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
   const project = { project_id: "p", storage_key: "memory:p" };
   const provider = { provider_id: "b3596e29-a4af-47c7-be6f-c26022b0e278", kind: "plugin" as const, title: "Jobs" };
-  const status = definition("fixture.jobs.status", "query", "query", "Job status"), cancel = definition("fixture.jobs.cancel", "command", "operation", "Cancel job", more.cancelEffect),
+  const plain = definition("fixture.jobs.status", "query", "query", "Job status"), status: ActionDefinition = more.statusExternal ? { ...plain, action: { ...plain.action, external: true } } : plain, cancel = definition("fixture.jobs.cancel", "command", "operation", "Cancel job", more.cancelEffect),
     // A judgment asks a model; it is declared a command (Decision 107 #26 forbids command with effect: "read").
     judge = definition("fixture.jobs.judge", "command", "judgment", "Judge job", "local_write"),
     // A query that only reads but asks a model for its answer: it declares model:invoke.

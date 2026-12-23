@@ -124,6 +124,12 @@ export function discussionBox(carried: Carried, ports: CarryPorts, mine = () => 
     } };
 }
 
+/** What the Shelf knows to be text is given as text: whoever gets it goes by its type or its name, and `LICENSE` or a link has neither. */
+const typed = async (item: OnShelf) => {
+  const file = await item.file();
+  return item.words && !file.type ? new File([file], file.name, { type: "text/plain", lastModified: file.lastModified }) : file;
+};
+
 /** The Assistant, also while the box is somebody else's: it then turns to the Assistant, where what came is seen (`ask`). */
 export function assistantBox(carried: Carried, ports: CarryPorts): MessageBox {
   // A work of another executor's, or with a role of its own, is named on the box; plain, it is the Assistant's.
@@ -133,7 +139,7 @@ export function assistantBox(carried: Carried, ports: CarryPorts): MessageBox {
   const box = { assistant: true, name, title: name === plain ? globalThis.t.text("workbench.carry.say") : giveTo(name), current: () => !receiverNow() }, shelf = offShelf(carried);
   // Off the Shelf a file is a file, as from the desktop: a picture is then seen, and a document read.
   if (shelf) return shelfBox(box, shelf, { why: () => "", async take(items) {
-    const { done: files, left } = await eachOf(items, globalThis.t.text("workbench.desktop-shelf.file-read-failed"), item => item.file());
+    const { done: files, left } = await eachOf(items, globalThis.t.text("workbench.desktop-shelf.file-read-failed"), typed);
     let placed: Placed | undefined;
     if (files.length) open({ files, placed: (undo: () => void, added: number) => { placed = { added, left, undo }; } });
     return placed ?? { added: 0, left, ...(files.length ? { refused: globalThis.t.text("workbench.desktop-shelf.no-message-box") } : {}), undo: () => undefined };

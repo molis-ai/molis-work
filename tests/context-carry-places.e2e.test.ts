@@ -260,8 +260,10 @@ test("what is let go on a requirement is shown first, then attached to look at: 
   t.after(() => rm(folder, { recursive: true, force: true }));
   await writeFile(photo, "东门的牌子"); await writeFile(secret, "TOKEN=1");
   const drop = async (path: string, until: string) => {
+    // A refusal said above the list moves it down.
+    const at = await middle('[data-requirement="r1"]');
     for (const type of ["dragEnter", "dragOver", "dragOver", "drop"]) {
-      await command("Input.dispatchDragEvent", { type, ...to, data: { items: [], files: [path], dragOperationsMask: 1 } }, sessionId);
+      await command("Input.dispatchDragEvent", { type, ...at, data: { items: [], files: [path], dragOperationsMask: 1 } }, sessionId);
       await new Promise(resolve => setTimeout(resolve, 250));
     }
     await waitFor(until);

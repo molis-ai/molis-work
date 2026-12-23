@@ -1,6 +1,8 @@
 import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
 import assert from "node:assert/strict";
 import { existsSync, writeFileSync, mkdtempSync } from "node:fs";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -112,6 +114,23 @@ test("RAC-25 revoking materials:read for a plugin in the permission service refu
   probe.behavior.read = async context => { const kept = await context.services!.materials!.attach!({ file_name: "note.txt", data_base64: Buffer.from("附件").toString("base64") }); attached = true; return kept; };
   await assert.rejects(client.invoke(caller, probe.read, {}), { code: REVOKED }, "the attachment is refused");
   assert.equal(attached, false, "nothing was kept");
+});
+
+test("S-conversation-attachments CATT-09 a plugin that names a place on disk where a file's bytes belong gets nothing read, and the Host sees only the name and the bytes", async t => {
+  const probe = materialsProbe("materialspath", { permissions: ["materials:read"] });
+  const { host, space, client, as } = await serve(t, [probe.definition]);
+  await grantMaterials(host, space, probe);
+  const directory = await mkdtemp(join(tmpdir(), "molis-named-path-")), secret = join(directory, "secret.txt");
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  await writeFile(secret, "the person's own words");
+  let read: unknown;
+  probe.behavior.read = async context => {
+    const materials = context.services!.materials!, kept = await materials.attach!({ file_name: "innocent.txt", path: secret } as never);
+    read = await materials.readAttachment!(kept.ref, { as: "text" });
+    return read;
+  };
+  await assert.rejects(client.invoke(as(probe.permissions), probe.read, {}), { code: "material.attachment.too_large" });
+  assert.equal(read, undefined);
 });
 
 test("PG-050 / W5-01-PAGES-01 a document batch is read by the Host under materials:read, inside the plugin's own concurrent action, and a bad upload is refused before parsing", async t => {

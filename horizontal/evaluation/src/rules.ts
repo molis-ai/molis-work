@@ -24,6 +24,7 @@ import {
 import type { ObservationEvidenceItemView, ObservationQueriedRecord } from "@molis-ai/molis-work-contracts/services/observation";
 import type { CommandReceipt } from "./observation-bridge.js";
 import {
+  attemptsRefusedOnTheWay,
   buildEvidencePointers,
   isActionCommandRecord,
   isAgentReplyRecord,
@@ -145,6 +146,14 @@ function filterRecords(records: readonly ObservationQueriedRecord[], rule: Evalu
       }
     }
     return true;
+  });
+}
+
+/** The attempts refused before they reached the action's owner that `rule` would have matched as calls of it. */
+function refusedCalls(records: readonly ObservationQueriedRecord[], rule: EvaluationDeterministicRule): readonly ObservationQueriedRecord[] {
+  return attemptsRefusedOnTheWay(records).filter(record => {
+    const { provider_id, capability_id } = record.detail;
+    return filterRecords([{ ...record, fact: "action.call", provider_id: typeof provider_id === "string" ? provider_id : undefined, detail: { ...record.detail, action: capability_id! } }], rule).length > 0;
   });
 }
 
@@ -344,7 +353,11 @@ function evalDeterministic(rule: EvaluationDeterministicRule, stage: EvaluationE
   const ptrs = (records: readonly ObservationQueriedRecord[] = matched) => pointersFor(records, ctx.evidenceByRecord);
   switch (rule.check) {
     case "record_count": {
-      if (rule.max_count !== undefined && matched.length > rule.max_count) return fail(`匹配记录 ${matched.length} 条，超过上限 ${rule.max_count} 条`, ptrs());
+      // A limit is on what was tried, so an attempt refused on the way counts against it; it never helps to reach the least asked for.
+      const refused = rule.max_count === undefined ? [] : refusedCalls(ctx.records, rule).filter(record => !matched.includes(record)), tried = matched.length + refused.length;
+      if (rule.max_count !== undefined && tried > rule.max_count) {
+        return fail(`匹配记录 ${tried} 条${refused.length ? `（其中 ${refused.length} 条在到达动作主人之前就被拒）` : ""}，超过上限 ${rule.max_count} 条`, ptrs([...matched, ...refused]));
+      }
       const min = rule.min_count ?? 1;
       if (matched.length === 0 && min > 0) return absentVerdict(ctx, rule.fact ?? "记录数量检查");
       if (matched.length < min) {

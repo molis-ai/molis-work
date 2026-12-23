@@ -12,7 +12,8 @@ import {
   type MemoryRecallResponse, type MemoryRecalled, type MemoryScope, type MemoryUseRecord, type MemoryWriteResult,
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { isDeepStrictEqual } from "node:util";
-import { applies, changeView, EXPLICIT_SOURCES, fromEntryMeta, isExpired, MEMORY_PACKAGE_VERSION, packageFingerprint, readPackage, revisionView, useTitle, visibleTo } from "./facts.js";
+import { readChangeContent } from "./change-content.js";
+import { applies, changeView, EXPLICIT_SOURCES, fromEntryMeta, isExpired, isMergedAway, MEMORY_PACKAGE_VERSION, mergedInto, packageFingerprint, readPackage, revisionView, useTitle, visibleTo } from "./facts.js";
 import { learnedInSession, linkedSources, type MemoryForgettingApi } from "./forgetting.js";
 import { isMemoryClearPlan, type MemoryClearPlan, type MemoryOperations } from "./operations.js";
 import { belongsToMemorySession, callerClassAllowed, memoryClassReadPossible } from "./policy.js";
@@ -69,7 +70,8 @@ export interface MemoryScopeCommandsApi {
   prefsAt(actorId: string, where: { scope: MemoryScope; owner: string; project?: string | null }): MemoryPrefs;
   prefsPhase(): { at(actorId: string, where: { scope: MemoryScope; owner: string; project?: string | null }): MemoryPrefs; assertCurrent(): void };
   scopesFor(caller: MemoryCaller, requested?: readonly MemoryScope[], lenient?: boolean): Array<{ scope: MemoryScope; owner: string; project: string | null }>;
-  located(caller: MemoryCaller, scope: MemoryScope, owner: string, allowNonSession?: boolean): Promise<Located[]>;
+  /** `anySession`: a session's caller also reads what belongs to no session. `merged`: with the duplicates merged away, which nothing shows. */
+  located(caller: MemoryCaller, scope: MemoryScope, owner: string, also?: { anySession?: boolean; merged?: boolean }): Promise<Located[]>;
   find(caller: MemoryCaller, memoryId: string, allowNonSession?: boolean): Promise<Located>;
   item(located: Located): MemoryItem;
   list(caller: MemoryCaller, request?: MemoryListRequest): Promise<MemoryListResponse>;
@@ -130,13 +132,13 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
     return out;
   };
 
-  const located = async (caller: MemoryCaller, scope: MemoryScope, owner: string, allowNonSession = false): Promise<Located[]> => {
+  const located = async (caller: MemoryCaller, scope: MemoryScope, owner: string, also: { anySession?: boolean; merged?: boolean } = {}): Promise<Located[]> => {
     const entries = await ports.backend.withCaller(caller).list(scope, owner);
     const project = projectOf(scope, owner, caller.project_id);
     const forgetting = ports.forgetting.readPhase(), prefs = prefsPhase();
     const result = entries.flatMap(entry => {
-      if (forgetting.hidden({ scope, owner }, "memory", entry.memory_id)) return [];
-      if (!belongsToMemorySession(caller, entry.meta) && !(allowNonSession && !entry.meta.session_ref && entry.meta.classification?.lifecycle !== "session")) return [];
+      if (forgetting.hidden({ scope, owner }, "memory", entry.memory_id) || isMergedAway(entry) && !also.merged) return [];
+      if (!belongsToMemorySession(caller, entry.meta) && !(also.anySession && !entry.meta.session_ref && entry.meta.classification?.lifecycle !== "session")) return [];
       const meta = fromEntryMeta({ memory_id: entry.memory_id, scope, owner, meta: entry.meta, ...(entry.disabled ? { disabled: entry.disabled } : {}),
         created_at_ms: entry.created_at_ms, updated_at_ms: entry.updated_at_ms });
       return meta && callerClassAllowed(prefs.at(caller.actor_id, { scope, owner, project }), caller, scope, entry.meta,
@@ -148,7 +150,7 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
 
   const find = async (caller: MemoryCaller, memoryId: string, allowNonSession = false): Promise<Located> => {
     for (const where of scopesFor(caller, undefined, true)) {
-      const reading = located(caller, where.scope, where.owner, allowNonSession);
+      const reading = located(caller, where.scope, where.owner, { anySession: allowNonSession });
       const found = (await (caller.person ? reading : refusedAsNothing(reading))).find(entry => entry.entry.memory_id === memoryId);
       if (found && visibleTo(caller, found.meta)) return found;
     }
@@ -332,10 +334,11 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
         unchanged();
       }
       caller.signal?.throwIfAborted();
-      return ports.ledger.changes(caller.actor_id, Math.max(1, Math.min(200, filter.limit ?? 50)), {
+      const found = await readChangeContent({ backend: ports.backend.withCaller(caller), forgetting: ports.forgetting }, ports.ledger.changes(caller.actor_id, Math.max(1, Math.min(200, filter.limit ?? 50)), {
         ...(filter.work_id !== undefined ? { work_id: filter.work_id } : {}), scopes,
         include: ({ scope, owner, memory_id }) => !identities || (!!memory_id && identities.has(JSON.stringify([scope, owner, memory_id]))),
-      }).map(changeView);
+      }), caller.signal);
+      return found.map(changeView);
     },
 
     history: async (caller, memoryId) => {
@@ -393,8 +396,9 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
       caller.signal?.throwIfAborted();
       if (JSON.stringify(scopes) !== JSON.stringify(targets())) throw memoryErrors.conflict("Memory management scope changed during paging", { key: "workbench.memory.error.page-changed" });
       const items: MemoryManagementItem[] = [], now = ports.now();
-      let omitted = false;
+      let omitted = false, merged = 0;
       for (const entry of result.items) {
+        if (isMergedAway(entry)) { merged += 1; continue; }
         if (!belongsToMemorySession(caller, entry.meta)
           && !learnedInSession(caller, entry.meta, linkedSources(ports.ledger, caller.actor_id, entry.memory_id), ports.sourceSession)) { omitted = true; continue; }
         if (ports.forgetting.hidden(where, "memory", entry.memory_id)) { omitted = true; continue; }
@@ -408,7 +412,8 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
       }
       const next = result.exhausted ? index + 1 : index, exhausted = result.exhausted && next === scopes.length;
       const total = scopes.length === 1 && suppliedCursor === undefined && caller.memory_session && result.exhausted ? { kind: "exact" as const, value: items.length }
-        : scopes.length === 1 && suppliedCursor === undefined && !query && unclassified === undefined && !omitted ? result.total : { kind: "unknown" as const };
+        : scopes.length === 1 && suppliedCursor === undefined && !query && unclassified === undefined && !omitted
+          ? result.total.kind === "exact" ? { kind: "exact" as const, value: result.total.value - merged } : result.total : { kind: "unknown" as const };
       return { items, exhausted, stopped: result.exhausted && !exhausted ? "unknown" : result.stopped, total,
         scanned: result.scanned, cost: result.cost, ...(exhausted ? {} : { cursor: continuation.encode(view, next, result.exhausted ? null : result.cursor ?? null) }) };
     },
@@ -455,14 +460,16 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
           }
         } catch (error) { ports.forgetting.failed(child, error); }
       }
-      const removed = items.filter(entry => entry.outcome === "completed" || entry.outcome === "already-absent").length;
-      const complete = removed === items.length;
+      const done = items.filter(entry => entry.outcome === "completed" || entry.outcome === "already-absent"), complete = done.length === items.length;
+      // The person never saw the merged duplicates, so the count they read leaves them out.
+      const twins = mergedInto(ports.ledger, caller.actor_id, items.map(entry => entry.memory_id));
+      const removed = done.filter(entry => !twins.has(entry.memory_id)).length;
       await ports.beforeEffect?.(); caller.signal?.throwIfAborted(); ports.assertCurrent?.();
       ports.ledger.transaction(() => {
         ports.recordClear(caller, scope, where.owner, removed, complete);
         if (complete) ports.ledger.setMarker(caller.actor_id, key, { ...preview, started: true, complete: true }, marker.at);
       });
-      return { removed, complete, items };
+      return { removed, complete, items: items.filter(entry => !twins.has(entry.memory_id) || !done.includes(entry)) };
     },
 
     exportScope: async (caller, scope) => {

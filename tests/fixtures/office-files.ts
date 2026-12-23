@@ -3,7 +3,8 @@ import { deflateSync } from "node:zlib";
 
 // The smallest Office, OpenDocument, EPUB and RTF files the import's reader accepts (specs/project-knowledge PMAT-47), built here
 // so a test needs no office suite; and a blank PNG, which has no text to recognize.
-const { zipSync } = createRequire(new URL("../../horizontal/materials/package.json", import.meta.url))("fflate") as { zipSync(entries: Record<string, Uint8Array>): Uint8Array };
+type ZipLevel = [Uint8Array, { level: 0 }];
+const { zipSync, unzipSync } = createRequire(new URL("../../horizontal/materials/package.json", import.meta.url))("fflate") as { zipSync(entries: Record<string, Uint8Array | ZipLevel>): Uint8Array; unzipSync(bytes: Uint8Array): Record<string, Uint8Array> };
 const b = (text: string) => Buffer.from(text);
 const OOXML_TYPES = (parts: Record<string, string>) => b(`<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/>${
   Object.entries(parts).map(([part, type]) => `<Override PartName="${part}" ContentType="application/vnd.openxmlformats-officedocument.${type}"/>`).join("")}</Types>`);
@@ -85,4 +86,14 @@ export function wordDocument(text: string): Uint8Array {
     "[Content_Types].xml": OOXML_TYPES({ "/word/document.xml": "wordprocessingml.document.main+xml" }),
     "word/document.xml": b(`<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:body></w:document>`),
   });
+}
+
+/** The same document or deck with a picture in it, stored as it is, the way a photo makes a real one large. A Word document draws it, too. */
+export function withPicture(file: Uint8Array, name: string, picture: Uint8Array): Uint8Array {
+  const parts = unzipSync(file), body = parts["word/document.xml"];
+  if (body) {
+    parts["word/_rels/document.xml.rels"] = RELS("image", "media/photo.png");
+    parts["word/document.xml"] = b(Buffer.from(body).toString("utf8").replace("</w:p></w:body>", '<w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:blipFill><a:blip xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="rId1"/></pic:blipFill></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p></w:body>'));
+  }
+  return zipSync({ ...parts, [name]: [picture, { level: 0 }] });
 }

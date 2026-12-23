@@ -39,7 +39,7 @@ test("a work's older changes survive unrelated activity and visibility filtering
   }
   const recent = await service.changes(person, { scope: "all", work_id: work, limit: 20 });
   assert.deepEqual(recent.map(change => change.change_id), ["third", "second", "first"]);
-  assert.deepEqual((await service.changes(person, { work_id: work, limit: 2 })).map(change => change.text), ["third", "second"]);
+  assert.deepEqual((await service.changes(person, { work_id: work, limit: 2 })).map(change => change.change_id), ["third", "second"]);
   assert.deepEqual(await service.changes(person, { scope: "personal", work_id: work }), []);
   assert.equal((await service.changes(person, { limit: 2 }))[1]?.change_id, "another-83");
 });

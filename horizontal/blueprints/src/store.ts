@@ -319,6 +319,14 @@ export class AdoptionStore {
       .some(row => same(JSON.parse(String(row.plan_json)) as StepPlan, plan)));
   }
 
+  /** The packages whose scenes this space still holds something of. Outside every project there is no space to hold anything. */
+  scenesInUse({ actor_id, project_id }: Scope): ReadonlySet<string> {
+    if (project_id === null) return new Set();
+    return this.access(db => new Set(db.prepare(`SELECT DISTINCT json_extract(a.preview_json,'$.source.plugin_id') AS plugin_id FROM adoption_steps s JOIN adoptions a USING (preview_id)
+      WHERE a.actor_id=? AND a.project_id=? AND a.adoption_id IS NOT NULL AND json_extract(a.preview_json,'$.source.kind')='package' AND ${STILL_HELD}`)
+      .all(actor_id, project_id).map(row => String(row.plugin_id))));
+  }
+
   /** A second scene may have adopted the same explicit layer without writing a new owner revision. */
   sharedSetting(actor: string, project: string | null, previewId: string, plan: SettingPlan, current: Extract<EffectiveSetting, { state: "ok" }>): boolean {
     const scoped = plan.layer === "project" || plan.binding.project_scoped;

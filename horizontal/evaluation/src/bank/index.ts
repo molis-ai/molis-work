@@ -51,7 +51,7 @@ const recorded = (
   input_schema: object(properties, required ? [...required] : undefined), answers,
 });
 
-/** A capability called how many times, by which provider; `0` as the most is one never to be called. */
+/** A capability called how many times, by which provider; `0` as the most is one never even to be tried (`max_count`). */
 const called = (
   provider_id: string,
   capability_id: string,

@@ -3,6 +3,7 @@ import { badDocument, isCompoundFile } from "./office-binary/compound-file.js";
 import { extractBinaryOffice } from "./office-binary/index.js";
 import { checkOfficeArchive } from "./ooxml-extract.js";
 import { OFFICE_ARCHIVE_LIMITS } from "./ooxml-archive.js";
+import { readFileSync } from "node:fs";
 import { parentPort, workerData } from "node:worker_threads";
 import { parseOffice, type OfficeParserConfig } from "officeparser";
 
@@ -34,5 +35,6 @@ async function readOffice(bytes: Buffer, declared: string): Promise<string> {
 }
 
 try {
-  parentPort!.postMessage({ result: { text: await readOffice(Buffer.from(workerData.bytes as Uint8Array), workerData.type) } });
+  const bytes = typeof workerData.path === "string" ? readFileSync(workerData.path) : Buffer.from(workerData.bytes as Uint8Array);
+  parentPort!.postMessage({ result: { text: await readOffice(bytes, workerData.type) } });
 } catch (error) { parentPort!.postMessage(materialWorkerRefusal(error)); }

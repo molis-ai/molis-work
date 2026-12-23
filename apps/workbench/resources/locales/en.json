@@ -1558,8 +1558,6 @@
     "workbench.memory.error.query-too-long": "The search is too long. Shorten the search text or use fewer filters.",
     "workbench.memory.error.renew-first": "This memory has expired. Renew it before changing its classification.",
     "workbench.memory.error.renew-only": "Renewal only changes the expiry time. Save other edits separately.",
-    "workbench.memory.error.restore-classification": "No classification was recorded for this change. Choose one before restoring it.",
-    "workbench.memory.error.restore-incomplete": "The original record is incomplete, so this memory can’t be restored.",
     "workbench.memory.error.retry-version": "The original operation can only use the version you confirmed. Review and confirm the newer version separately.",
     "workbench.memory.error.revision-expired": "This version is past its retention period and can’t be restored.",
     "workbench.memory.error.revision-missing": "This version is no longer in the memory’s history.",

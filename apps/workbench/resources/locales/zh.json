@@ -1540,8 +1540,6 @@
     "workbench.memory.error.query-too-long": "要查找的内容太长，请缩短搜索内容或减少筛选条件。",
     "workbench.memory.error.renew-first": "这条记忆已到期。请先续期，再修改分类。",
     "workbench.memory.error.renew-only": "续期只能改截止时间，其他修改请分开保存。",
-    "workbench.memory.error.restore-classification": "原来的变动没有记录分类，请先选好分类再恢复。",
-    "workbench.memory.error.restore-incomplete": "原来的记录不完整，无法恢复这条记忆。",
     "workbench.memory.error.retry-version": "继续原操作时只能使用上次确认的版本。要使用新版，请重新确认。",
     "workbench.memory.error.revision-expired": "这个版本已超过保留期限，无法恢复。",
     "workbench.memory.error.revision-missing": "找不到这个历史版本。",

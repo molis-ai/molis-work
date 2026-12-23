@@ -14,7 +14,7 @@ import { isAbsolute, join, relative, sep } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
 import { inspectMemoryForgetting, openMemoryForgetting } from "./memory-forgetting.js";
-import { memoryErrors, sameFileStat } from "../support.js";
+import { memoryErrors, sameFileStat, withoutContent } from "../support.js";
 
 /**
  * The Host's memory ledger (specs/archive/memory-system §5.1): what the platform knows around Prologue memory entries —
@@ -33,6 +33,7 @@ CREATE INDEX IF NOT EXISTS memory_log_memory ON memory_log(entry, memory_id, at)
 CREATE INDEX IF NOT EXISTS memory_log_changes ON memory_log(actor_id, at) WHERE entry = 'change';
 CREATE INDEX IF NOT EXISTS memory_log_change_work ON memory_log(actor_id, work_id, at) WHERE entry = 'change';
 CREATE INDEX IF NOT EXISTS memory_log_change_scope ON memory_log(actor_id, json_extract(body, '$.scope'), json_extract(body, '$.owner'), at) WHERE entry = 'change';
+CREATE INDEX IF NOT EXISTS memory_log_merged ON memory_log(json_extract(body, '$.merged.memory_id')) WHERE entry = 'change';
 CREATE INDEX IF NOT EXISTS memory_log_use_receipt ON memory_log(receipt_id) WHERE entry = 'use';
 CREATE INDEX IF NOT EXISTS memory_log_use_work ON memory_log(work_id) WHERE entry = 'use';
 CREATE INDEX IF NOT EXISTS memory_log_signal ON memory_log(actor_id, signal) WHERE entry = 'signal';
@@ -207,11 +208,13 @@ function createMemoryLedgerRetention(db: DatabaseSync, transaction: MemoryLedger
       db.prepare("INSERT OR IGNORE INTO memory_markers(actor_id,key,at,body) VALUES ('',?,?,?)")
         .run(forgottenKey(memoryId), new Date().toISOString(), JSON.stringify({ memory_id: memoryId, state: "forgotten" }));
       db.prepare("DELETE FROM memory_log WHERE entry IN ('version', 'use') AND memory_id=?").run(memoryId);
-      // Recent changes stay (what happened, when), but no longer carry the deleted text or triggering evidence.
-      for (const row of db.prepare("SELECT id, body FROM memory_log WHERE entry='change' AND memory_id=?").all(memoryId)) {
-        const { trigger_evidence: _evidence, ...change } = JSON.parse(String(row.body)) as MemoryChangeRecord;
-        db.prepare("UPDATE memory_log SET body=? WHERE entry='change' AND id=?").run(JSON.stringify({ ...change, text: "", reason: null, undoable: false, undo: null, ...(options?.moved_to ? { moved_to: options.moved_to } : {}) }), String(row.id));
-      }
+      // Recent changes stay (what happened, when), with nothing left to read back or take back.
+      const saveBody = db.prepare("UPDATE memory_log SET body=? WHERE entry='change' AND id=?");
+      for (const row of db.prepare("SELECT id, body FROM memory_log WHERE entry='change' AND memory_id=?").all(memoryId))
+        saveBody.run(JSON.stringify({ ...withoutContent(JSON.parse(String(row.body)) as MemoryChangeRecord), ...(options?.moved_to ? { moved_to: options.moved_to } : {}) }), String(row.id));
+      // The memory it had been merged into stays, but that merge can no longer be undone.
+      for (const row of db.prepare("SELECT id, body FROM memory_log WHERE entry='change' AND json_extract(body, '$.merged.memory_id')=?").all(memoryId))
+        saveBody.run(JSON.stringify({ ...JSON.parse(String(row.body)) as MemoryChangeRecord, undoable: false, undo: null }), String(row.id));
       // A pair that named it shows no copy of it any more.
       for (const row of db.prepare("SELECT pair_id, body FROM memory_pairs").all()) {
         const pair = JSON.parse(String(row.body)) as { a: { memory_id: string }; b: { memory_id: string } };
@@ -262,10 +265,8 @@ export function openMemoryLedger(options: { homeDirectory: string; storageOwner?
       assertCurrent: () => { if (closed) throw new Error("Memory ledger is closed"); } }) : undefined;
   } catch (error) { db.close(); throw error; }
   const retention = createMemoryLedgerRetention(db, work => ledger.transaction(work), () => ledger.forgetting.read());
-  const visibleChange = ({ trigger_evidence, ...record }: MemoryChangeRecord, facts?: MemoryForgettingFacts): MemoryChangeRecord =>
-    record.memory_id && retention.isForgotten(record.memory_id, facts)
-      ? { ...record, text: "", reason: null, undoable: false, undo: null }
-      : { ...record, ...(trigger_evidence !== undefined ? { trigger_evidence } : {}) };
+  const visibleChange = (record: MemoryChangeRecord, facts?: MemoryForgettingFacts): MemoryChangeRecord =>
+    record.memory_id && retention.isForgotten(record.memory_id, facts) ? withoutContent(record) : record;
   const proposalWrites = new Map<string, Promise<void>>();
   const ledger: MemoryLedgerPort = {
     async withProposalIntake(scope, owner, submit) {
@@ -343,9 +344,13 @@ export function openMemoryLedger(options: { homeDirectory: string; storageOwner?
       return record ? visibleChange(record) : null;
     },
     saveChange: record => ledger.transaction(() => {
-      if (record.memory_id && (record.text || record.reason || record.trigger_evidence?.length || record.undoable || record.undo)) retention.assertNotForgotten(record.memory_id);
+      const { text, trigger_evidence, content = text ? {} : undefined, ...facts } = record;
+      if (record.memory_id && (content || record.reason || trigger_evidence?.length || record.undoable || record.undo)) retention.assertNotForgotten(record.memory_id);
+      // The words stay in Prologue's encrypted record; the log keeps only where to read them back from.
+      const stored: MemoryChangeRecord = { ...facts, text: "", reason: content?.reason ? null : record.reason,
+        ...(trigger_evidence !== undefined && !content?.evidence ? { trigger_evidence } : {}), ...(content ? { content } : {}) };
       db.prepare("INSERT INTO memory_log(entry,id,actor_id,memory_id,work_id,at,body) VALUES ('change',?,?,?,?,?,?) ON CONFLICT(entry,id) DO UPDATE SET memory_id=excluded.memory_id, body=excluded.body")
-        .run(record.change_id, record.actor_id, record.memory_id, record.work?.work_id ?? null, record.at, JSON.stringify(record));
+        .run(record.change_id, record.actor_id, record.memory_id, record.work?.work_id ?? null, record.at, JSON.stringify(stored));
     }),
     prefs: (actorId, key) => parse<Partial<MemoryPrefs>>(db.prepare("SELECT body FROM memory_prefs WHERE actor_id=? AND key=?").get(actorId, key)),
     savePrefs: (actorId, key, prefs) => {

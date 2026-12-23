@@ -296,7 +296,8 @@ test("M25: ledger.changes filters by actor, authorized scopes and work before li
     assert.equal(scrubbed.undoable, false);
     assert.equal(scrubbed.undo, null);
   }
-  assert.equal(found.find(row => row.change_id === "target-project-a")?.text, "Body for target-project-a");
+  const live = found.find(row => row.change_id === "target-project-a")!;
+  assert.deepEqual([live.text, live.content, live.undoable], ["", {}, true], "the log keeps no words, only that there are some to read back");
 
   // Empty scope list never leaks rows, and large scope sets work via json_each without hitting SQLite bind caps.
   assert.deepEqual(ledger.changes("actor-main", 50, { scopes: [], work_id: "work-target" }), []);

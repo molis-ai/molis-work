@@ -1540,8 +1540,6 @@
     "workbench.memory.error.query-too-long": "検索内容が長すぎます。検索語を短くするか、絞り込み条件を減らしてください。",
     "workbench.memory.error.renew-first": "このメモリは期限切れです。分類を変更する前に期限を更新してください。",
     "workbench.memory.error.renew-only": "期限の更新で変更できるのは期限日時だけです。ほかの変更は別に保存してください。",
-    "workbench.memory.error.restore-classification": "元の変更に分類が記録されていません。分類を選んでから復元してください。",
-    "workbench.memory.error.restore-incomplete": "元の記録が不完全なため、このメモリは復元できません。",
     "workbench.memory.error.retry-version": "元の操作で使えるのは前回確認したバージョンだけです。新しいバージョンは改めてご確認ください。",
     "workbench.memory.error.revision-expired": "このバージョンは保存期間を過ぎたため、復元できません。",
     "workbench.memory.error.revision-missing": "履歴にこのバージョンが見つかりません。",

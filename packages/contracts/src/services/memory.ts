@@ -51,6 +51,12 @@ export const MEMORY_DISABLED_REASONS = ["person", "assistant", "expired", "unuse
 export type MemoryDisabledReason = (typeof MEMORY_DISABLED_REASONS)[number];
 export const isMemoryDisabledReason = (value: unknown): value is MemoryDisabledReason =>
   typeof value === "string" && (MEMORY_DISABLED_REASONS as readonly string[]).includes(value);
+/**
+ * The `disabled.reason` of a duplicate that upkeep merged into another memory. It is not one of the reasons above because
+ * nothing ever shows it: such an entry stays out of every list, count, export and recall until the merge is undone, and
+ * is forgotten together with the memory it was merged into.
+ */
+export const MEMORY_MERGED_REASON = "merged";
 /** Who reads memories. Taken from the trusted call context, never from input. */
 export type MemoryConsumer = "assistant" | "agent" | "ui" | "plugin" | "mcp";
 
@@ -763,12 +769,14 @@ export interface MemoryMetaRecord {
   updated_at: string | null;
 }
 
-/** How a change is taken back: delete what was written, go back to a version, switch back on (and forget an expiry), or bring back one merged away. */
+/** How a change is taken back: delete what was written, go back to a version, switch back on (and forget an expiry), or switch the merged duplicate (`merged`) back on. */
 export type MemoryUndoPlan = { action: "remove" } | { action: "restore"; version: number } | { action: "enable"; clear_expiry?: boolean }
-  | { action: "disable"; reason?: MemoryDisabledReason }
-  | { action: "recreate"; memory_id: string; text: string; kind: MemoryFormalKind; source: MemorySource; basis: MemoryBasis | null; applies: MemoryApplies;
-    snapshot?: { origin: string; meta: import("./agent-host-memory.js").AgentMemoryMeta }; source_refs?: readonly { event_id: string; version: string }[] };
+  | { action: "disable"; reason?: MemoryDisabledReason } | { action: "unmerge" };
 
+/**
+ * One change as the log keeps it. The log holds no words of a memory: `text` always comes back empty, and `content` says
+ * what to read back from Prologue, at `applied_version`, before the change is shown.
+ */
 export interface MemoryChangeRecord extends MemoryChange {
   operation_id?: string;
   /** The formal version this change actually applied; automatic undo never rebases onto a later edit. */
@@ -776,6 +784,14 @@ export interface MemoryChangeRecord extends MemoryChange {
   actor_id: string;
   owner: string;
   undo: MemoryUndoPlan | null;
+  /** `kind: "merged"`: the duplicate this memory took in, and the version at which it was switched off. */
+  merged?: { memory_id: string; version: number };
+  /**
+   * Set while the change has words to read back: the memory's text, the evidence of that version when it is the change's
+   * own, and the words its reason quotes (what the person said, the suggestion's basis, or the merged duplicate's text).
+   * Gone once the memory is forgotten.
+   */
+  content?: { reason?: "said" | "basis" | "merged"; evidence?: true };
 }
 
 export interface MemoryCandidateRecord extends MemoryCandidate {

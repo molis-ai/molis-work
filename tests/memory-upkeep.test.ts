@@ -270,23 +270,22 @@ test("upkeep retains short child operations for a long parent when a merge is re
   clock.now = new Date(Math.max(Date.parse(keep.created_at!), Date.parse(drop.created_at!)) + 91 * 86_400_000);
   const maintenance = { ...person(), operation_id: "m".repeat(200) };
   const calls: Array<{ kind: string; operation_id: string; expected_version: number }> = [];
-  let failRemoval = true;
+  let failTwin = true;
   const controlled = () => new MemoryService({ ledger: env.ledger(), timeZone: "Asia/Shanghai", now: () => clock.now,
     backend: observeMemoryBackend(env.raw(), bound => ({ ...bound,
       update: async input => { calls.push({ kind: "update", operation_id: input.operation_id, expected_version: input.expected_version }); return bound.update(input); },
-      disable: async input => { calls.push({ kind: "disable", operation_id: input.operation_id, expected_version: input.expected_version }); return bound.disable(input); },
-      tombstone: async input => {
-        calls.push({ kind: "remove", operation_id: input.operation_id, expected_version: input.expected_version });
-        if (failRemoval) { failRemoval = false; throw new Error("isolated removal unavailable"); }
-        return bound.tombstone(input);
+      disable: async input => {
+        calls.push({ kind: input.memory_id === drop.memory_id ? "merge-away" : "disable", operation_id: input.operation_id, expected_version: input.expected_version });
+        if (failTwin && input.memory_id === drop.memory_id) { failTwin = false; throw new Error("isolated switch-off unavailable"); }
+        return bound.disable(input);
       },
     })),
   });
   const options = { projects: ["project-a"], tidy: async () => ({ duplicates: [[keep.memory_id, drop.memory_id] as [string, string]], conflicts: [] }) };
   memory = controlled();
-  await assert.rejects(memory.upkeep(maintenance, options), /isolated removal unavailable/);
+  await assert.rejects(memory.upkeep(maintenance, options), /isolated switch-off unavailable/);
   const afterMerge = (await memory.list(person())).items.find(item => item.memory_id === keep.memory_id)!;
-  assert.equal(afterMerge.version, keep.version + 1, "the real SDK committed the merge before removal failed");
+  assert.equal(afterMerge.version, keep.version + 1, "the real SDK committed the merge before the duplicate was switched off");
   assert.deepEqual(afterMerge.evidence, [...keep.evidence, ...drop.evidence]);
   assert.ok((await memory.list(person())).items.some(item => item.memory_id === drop.memory_id));
   const linked = env.ledger().marker(LOCAL_PERSON_ACTOR_ID, `memory-source-links:${keep.memory_id}`)!.body;
@@ -306,7 +305,8 @@ test("upkeep retains short child operations for a long parent when a merge is re
     "the merged survivor retains both originals without a source suppression barrier");
   assert.ok(!(await memory.list(person())).items.some(item => item.memory_id === drop.memory_id));
   assert.deepEqual(calls.filter(call => call.kind === "update").map(call => [call.operation_id, call.expected_version]),
-    Array.from({ length: 3 }, () => [calls[0]!.operation_id, keep.version]), "retry and the post-removal confirmation both retain the original CAS, not a new write");
+    Array.from({ length: 2 }, () => [calls[0]!.operation_id, keep.version]), "the retry retains the original CAS, not a new write");
+  assert.equal(new Set(calls.filter(call => call.kind === "merge-away").map(call => call.operation_id)).size, 1, "and so does switching the duplicate off");
   assert.ok(calls.every(call => call.operation_id.length <= 200), "the parent and full target identity remain in the ledger, not the SDK operation ID");
   assert.notEqual(calls.find(call => call.kind === "disable")!.operation_id, calls[0]!.operation_id);
   const changes = (await memory.changes(person(), { limit: 50 }));
@@ -500,7 +500,7 @@ test("upkeep recovers a committed pause after the ledger fails, survives restart
   assert.equal((await memory.list(person())).items.find(item => item.memory_id === original.memory_id)!.state, "active");
 });
 
-for (const failure of ["before-remove", "after-remove", "ledger-transaction"] as const) {
+for (const failure of ["before-disable", "after-disable", "ledger-transaction"] as const) {
   test(`upkeep merge recovers ${failure} from original versions, then preserves one usable undo after restart`, { timeout: 60_000 }, async t => {
     const clock = { now: new Date("2026-09-30T08:00:00.000Z") };
     const env = await memoryHome(t, clock);
@@ -510,10 +510,10 @@ for (const failure of ["before-remove", "after-remove", "ledger-transaction"] as
     const dropped = await env.automatic(memory, "recovery-b", "project", "发布之前先跑完整回归", "convention");
     const operation = { ...person(), operation_id: "merge-recovery-parent" };
     let armed = true;
-    const backend = observeMemoryBackend(env.raw(), bound => ({ ...bound, tombstone: async input => {
-      if (armed && failure === "before-remove") { armed = false; throw new Error("before-remove"); }
-      const result = await bound.tombstone(input);
-      if (armed && failure === "after-remove") { armed = false; throw new Error("after-remove"); }
+    const backend = observeMemoryBackend(env.raw(), bound => ({ ...bound, disable: async input => {
+      if (armed && failure === "before-disable") { armed = false; throw new Error("before-disable"); }
+      const result = await bound.disable(input);
+      if (armed && failure === "after-disable") { armed = false; throw new Error("after-disable"); }
       return result;
     } }));
     const saveMarker = env.ledger().setMarker.bind(env.ledger());
@@ -536,7 +536,8 @@ for (const failure of ["before-remove", "after-remove", "ledger-transaction"] as
     assert.equal(merge.length, 1);
     assert.equal(env.ledger().change(merge[0]!.change_id)!.applied_version, kept.version + 1);
     assert.equal((await memory.list(person())).items.length, 1);
-    assert.equal(env.ledger().revisions(dropped.memory_id).length, 0, "history cleanup happens only with the committed change");
+    const away = (await env.raw().list("project", "project-a")).find(entry => entry.memory_id === dropped.memory_id)!;
+    assert.deepEqual([away.version, away.text, away.disabled?.reason], [dropped.version + 1, dropped.text, "merged"], "the duplicate is switched off once and keeps its own words");
     await memory.upkeep(operation, options);
     assert.equal((await memory.changes(person())).filter(change => change.kind === "merged").length, 1);
     assert.equal((await memory.list(person())).items[0]!.version, kept.version + 1);
@@ -595,7 +596,7 @@ test("forgetting a partially merged survivor suppresses every original and block
   const keep = await env.automatic(memory, "partial-a", "project", "发布前先跑全量回归", "convention");
   const drop = await env.automatic(memory, "partial-b", "project", "发布之前先跑全量回归", "convention");
   const fault = new MemoryService({ ledger: env.ledger(), now: () => clock.now,
-    backend: observeMemoryBackend(env.raw(), bound => ({ ...bound, tombstone: async () => { throw new Error("remove not dispatched"); } })) });
+    backend: observeMemoryBackend(env.raw(), bound => ({ ...bound, disable: async () => { throw new Error("switch-off not dispatched"); } })) });
   await assert.rejects(fault.upkeep(person(), { projects: ["project-a"], tidy: async () => ({ duplicates: [[keep.memory_id, drop.memory_id]], conflicts: [] }) }), /not dispatched/);
   await memory.change(person(), { memory_id: keep.memory_id, action: "remove" });
   const sources = ["partial-a:input-1", "partial-a:input-2", "partial-b:input-1", "partial-b:input-2"].map(event_id => ({ event_id, version: "1" }));
@@ -624,7 +625,7 @@ test("cancellation after the real maintenance preview prepares no new history or
   assert.equal((await memory.changes(person())).filter(change => change.kind === "auto_disabled").length, 0);
 });
 
-test("merge undo only recreates the removed item and leaves a later human survivor edit untouched", { timeout: 60_000 }, async t => {
+test("merge undo only switches the merged item back on and leaves a later human survivor edit untouched", { timeout: 60_000 }, async t => {
   const clock = { now: new Date("2026-09-30T08:00:00.000Z") };
   const env = await memoryHome(t, clock), memory = await env.open();
   const keep = await env.automatic(memory, "undo-a", "project", "发布前先跑全量回归", "convention");
@@ -674,7 +675,7 @@ test("an automatic merge without the exact prior history fails before either for
   assert.equal((await memory.changes(person())).filter(change => change.kind === "merged").length, 0);
 });
 
-for (const failure of ["final-receipt", "creation-history"] as const) test(`recreate undo retries after ${failure} fails without losing the restored source identities`, { timeout: 60_000 }, async t => {
+for (const failure of ["final-receipt", "resume-history"] as const) test(`merge undo retries after ${failure} fails without losing the restored source identities`, { timeout: 60_000 }, async t => {
   const clock = { now: new Date("2026-09-30T08:00:00.000Z") };
   const env = await memoryHome(t, clock);
   let memory = await env.open();
@@ -695,23 +696,22 @@ for (const failure of ["final-receipt", "creation-history"] as const) test(`recr
   });
   const revision = env.ledger().addRevision.bind(env.ledger());
   const historyFault = t.mock.method(env.ledger(), "addRevision", (...args: Parameters<typeof revision>) => {
-    if (failure === "creation-history" && args[0] !== keep.memory_id && args[0] !== drop.memory_id) throw new Error("undo history interrupted");
+    if (failure === "resume-history" && args[0] === drop.memory_id) throw new Error("undo history interrupted");
     return revision(...args);
   });
   await assert.rejects(memory.undo({ ...person(), operation_id: "first-recreate-undo" }, merge.change_id), /undo (receipt|history) interrupted/);
   const written = await env.raw().list("project", "project-a");
-  assert.equal(written.length, 2, "the real SDK creation completed before the final undo receipt failed");
+  assert.equal(written.length, 2);
   const restored = written.find(entry => entry.memory_id !== keep.memory_id)!;
-  const changes = (await memory.changes(person(), { limit: 50 })).filter(change => change.memory_id === restored.memory_id);
+  assert.deepEqual([restored.memory_id, restored.version, restored.disabled], [drop.memory_id, drop.version + 2, undefined], "the real SDK switched it back on before the final undo receipt failed");
   fault.mock.restore(); historyFault.mock.restore();
   await env.close(); memory = await env.open();
   const result = await memory.undo({ ...person(), operation_id: "a-new-undo-request" }, merge.change_id);
   assert.equal(result.change.state, "undone");
-  assert.deepEqual(await env.raw().list("project", "project-a"), written, "a new request does not repeat the completed creation");
-  const after = (await memory.changes(person(), { limit: 50 })).filter(change => change.memory_id === restored.memory_id);
-  assert.equal(after.length, 1);
-  if (failure === "final-receipt") assert.deepEqual(after, changes);
-  assert.equal(env.ledger().revisions(restored.memory_id).length, 1);
+  assert.deepEqual(await env.raw().list("project", "project-a"), written, "a new request does not repeat the completed step");
+  const after = (await memory.changes(person(), { limit: 50 })).filter(change => change.memory_id === restored.memory_id && change.kind === "enabled");
+  assert.deepEqual(after.map(change => [change.text, change.undoable]), [[drop.text, false]]);
+  assert.deepEqual(env.ledger().revisions(restored.memory_id).map(one => one.version), [drop.version, drop.version + 1, drop.version + 2]);
   assert.deepEqual(env.ledger().marker(LOCAL_PERSON_ACTOR_ID, `memory-source-links:${restored.memory_id}`)?.body, sources);
 });
 
@@ -737,7 +737,7 @@ test("a full pending upkeep slot refuses another scope without ledger or SDK wri
   assert.equal((await memory.list(person(null))).items.find(item => item.memory_id === personal.memory_id)!.state, "active");
 });
 
-for (const later of ["edit", "forget"] as const) test(`recreate undo after an interrupted final receipt preserves a later ${later}`, { timeout: 60_000 }, async t => {
+for (const later of ["edit", "forget"] as const) test(`merge undo after an interrupted final receipt preserves a later ${later}`, { timeout: 60_000 }, async t => {
   const clock = { now: new Date("2026-09-30T08:00:00.000Z") };
   const env = await memoryHome(t, clock);
   let memory = await env.open();
@@ -766,7 +766,7 @@ for (const later of ["edit", "forget"] as const) test(`recreate undo after an in
   else {
     const refs = ["later-drop:input-1", "later-drop:input-2"].map(event_id => ({ event_id, version: "1" }));
     assert.equal(memory.sourceAllowed(LOCAL_PERSON_ACTOR_ID, "project", "project-a", refs), false);
-    await assert.rejects(memory.undo({ ...person(), operation_id: "retry-after-forget" }, merge.change_id), { code: "memory.conflict", text_key: "workbench.memory.error.operation-closed" });
+    await assert.rejects(memory.undo({ ...person(), operation_id: "retry-after-forget" }, merge.change_id), { code: "memory.invalid", text_key: "workbench.memory.error.undo-unavailable" });
   }
   assert.deepEqual(await env.raw().list("project", "project-a"), before, "retry neither changes the later decision nor creates a second copy");
 });

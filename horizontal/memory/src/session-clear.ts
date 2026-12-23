@@ -7,6 +7,7 @@ import {
   type MemorySessionClearItem, type MemorySessionClearResult, type MemorySessionPurgeSelection,
 } from "@molis-ai/molis-work-contracts/services/memory";
 import type { AgentMemoryBatchPreview, AgentMemoryClearResult } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isMergedAway, mergedInto } from "./facts.js";
 import { learnedInSession, linkedSources, type MemoryForgettingApi } from "./forgetting.js";
 import {
   isBoundedId, isMemorySessionClearPlan, MEMORY_SESSION_CLEAR_PREFIX, sessionClearKey, sessionClearOrder,
@@ -38,9 +39,11 @@ export function createMemorySessionClear(ports: {
     if (!ports.sourceSession) return [];
     const out: SessionClearTarget[] = [], plain: MemoryCaller = { ...caller, memory_session: undefined, session_id: undefined };
     for (const where of scopes) {
-      for (const one of await ports.scopes.located(plain, where.scope, where.owner))
-        if (learnedInSession(caller, one.entry.meta, linkedSources(ports.ledger, caller.actor_id, one.entry.memory_id), ports.sourceSession))
-          out.push({ ...where, kind: "memory", id: one.entry.memory_id, version: one.entry.version, operation_id: ports.newId(), learned: true });
+      const kept = await ports.scopes.located(plain, where.scope, where.owner, { merged: true });
+      const here = kept.filter(one => learnedInSession(caller, one.entry.meta, linkedSources(ports.ledger, caller.actor_id, one.entry.memory_id), ports.sourceSession));
+      const twins = mergedInto(ports.ledger, caller.actor_id, here.map(one => one.entry.memory_id));
+      for (const one of kept) if (here.includes(one) || isMergedAway(one.entry) && twins.has(one.entry.memory_id))
+        out.push({ ...where, kind: "memory", id: one.entry.memory_id, version: one.entry.version, operation_id: ports.newId(), learned: true });
       const notes = new Set(ports.ledger.candidates(caller.actor_id).filter(note => note.scope === where.scope && note.owner === where.owner).map(note => note.candidate_id));
       for (const one of await ports.backend.withCaller(plain).candidates.list(where.scope, where.owner))
         if (notes.has(one.candidate_id) && !ports.forgetting.hidden(where, "memory-candidate", one.candidate_id)
@@ -172,6 +175,8 @@ export function createMemorySessionClear(ports: {
         return formatResult(plan, state, failed, error instanceof ActionError && error.kind === "conflict");
       }
       const state = accepted(plan);
+      // A merged duplicate was never shown, so its removal is not a change of its own.
+      const twins = mergedInto(ports.ledger, caller.actor_id, plan.targets.filter(target => target.kind === "memory").map(target => target.id));
       for (let index = plan.done; index < plan.targets.length; index++) {
         const target = plan.targets[index]!;
         try {
@@ -181,7 +186,7 @@ export function createMemorySessionClear(ports: {
           else await ordinary.remove({ scope: identity.scope, owner: identity.owner, operation_id: identity.operation_id, expected_version: identity.version, memory_id: identity.id, ...signal });
           await ports.beforeEffect?.(); caller.signal?.throwIfAborted(); ports.assertCurrent?.();
           ports.ledger.transaction(() => {
-            if (target.kind === "memory") { ports.ledger.forget(target.id, "exact-identities"); if (isLearned) ports.recordRemoval?.({ ...caller, operation_id: operationId }, target); }
+            if (target.kind === "memory") { ports.ledger.forget(target.id, "exact-identities"); if (isLearned && !twins.has(target.id)) ports.recordRemoval?.({ ...caller, operation_id: operationId }, target); }
             else ports.ledger.dropCandidate(target.id);
             ports.ledger.setMarker(caller.actor_id, key, { ...plan, done: index + 1, complete: index + 1 === plan.targets.length }, ports.now().toISOString());
           });

@@ -620,7 +620,8 @@ test("undo commits source cleanup and its undone receipt together, then recovers
   const decisions = env.ledger.forgetting.read().decisions;
   assert.partialDeepStrictEqual(decisions, [{ operation_id: who.operation_id, memories: [{ memory_id: id, version: 1 }] }]);
   assert.deepEqual(env.ledger.revisions(id), []); assert.deepEqual(env.ledger.uses({ memory_id: id }), []);
-  assert.deepEqual(env.ledger.changesOf(id), before.changes.map(change => ({ ...change, text: "", reason: null, undoable: false, undo: null })));
+  assert.deepEqual(env.ledger.changesOf(id), before.changes.map(({ content: _content, ...change }) => ({ ...change, text: "", reason: null, undoable: false, undo: null })),
+    "nothing is left to read back");
   assert.equal(env.ledger.change(saved.change_id!)!.state, before.changes.find(change => change.change_id === saved.change_id)!.state);
   assert.deepEqual(env.ledger.marker("", `memory-forgotten:${id}`), forgotten);
   assert.deepEqual(env.ledger.marker(who.actor_id, seedKey), seedMarker);

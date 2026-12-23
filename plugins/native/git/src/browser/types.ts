@@ -37,7 +37,7 @@ export interface GitHost extends Pick<GitFactoryHost, "root" | "pluginId" | "dra
 
 declare global {
   /** The desktop shell's way to open an address in the system browser; absent in a plain browser. */
-  var molisWorkOpenExternalUrl: ((url: string) => Promise<unknown> | void) | undefined;
+  var molisWorkOpenExternalUrl: ((url: string) => Promise<void>) | undefined;
 }
 
 export interface Upstream { readonly name: string; readonly ahead: number; readonly behind: number }

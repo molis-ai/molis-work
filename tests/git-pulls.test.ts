@@ -62,7 +62,7 @@ test("Git reads its folder's pull requests as itself, with the account the perso
   assert.deepEqual(await list(), { state: "connect", repository }, "no account chosen yet");
   const [chosen] = withConnectorConnections(f.home, store => ["Work", "Private"].map(displayName => store.createToken({ serviceId: "github", displayName, token: "private-key-" + displayName }).connection_id));
   assert.deepEqual(await list(), { state: "connect", repository }, "accounts exist, and none of them is Git's to use until the person says so");
-  assert.deepEqual(sent, []);
+  assert.equal(sent.length, 0);
   const install = (await git.discoverOne(gitActions.pullsList))!.provider.plugin_install_id!;
   withConnectorConnections(f.home, store => store.bind({ scopeId: pluginBindingScope({ install_id: install }), pluginId: builtinPluginUuid("git"), slotId: "github", serviceId: "github", connectionId: chosen! }));
 

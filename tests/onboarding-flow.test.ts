@@ -219,6 +219,10 @@ test("118-3 a reload while a proposed scene is given its folder goes on with tha
   await again.flow.reopen(); again.selection.source("directory")!.selected = false; await again.flow.withoutFolder();
   const later = round.open(); await later.flow.load();
   assert.deepEqual([later.page.at, later.flow.noFolder(), later.flow.title(), round.said], ["plan", true, "它起的名字", ["写代码"]]);
+  // Gone back and started again with the same words, it is that plan again, a reload after it included.
+  await later.flow.back(); await later.flow.begin();
+  const same = round.open(); await same.flow.load();
+  assert.deepEqual([same.page.at, round.said], ["plan", ["写代码"]]);
   // Back among the first choices, that is where a reload stays, a scene looked at on the way included.
   await later.flow.back();
   const back = round.open(); await back.flow.load();
@@ -231,16 +235,17 @@ test("118-3 a reload while a proposed scene is given its folder goes on with tha
 test("118-3 an account still to be connected is said as that: never set up, never failed, for a new space and for one being tidied", t => {
   const { selection, page, choices } = openRound(t), name = "代码托管账号";
   selection.journey = { id: "round", phase: "arranging", sources: [], model: null, error: null, summary: null, project_id: "", existing: true };
-  const drawn = (tidy: boolean, state: "idle" | "done", decision: "needs_connection" | "reuse" = "needs_connection") => {
+  const drawn = (tidy: boolean, state: "idle" | "done", decision: "needs_connection" | "reuse" = "needs_connection", step = decision === "reuse" ? "applied" : "needs_connection") => {
     page.tidy = tidy;
     const preview = { preview_id: "p", target: { kind: "current_project" }, parts: [
       { part_id: "todo", decision: "create", proposal: { kind: "plugin", plugin_uuid: "t", name: words("待办") } },
       { part_id: "source-control", decision, proposal: { kind: "connection", category: "source-control", purpose: words(name) } }] };
     const { left } = planView({ selection, page, choices, words: (ref: { literal: string }) => ref.literal, packs: () => [], space: () => null, talk: () => null, replies: new Map(), asking: () => undefined, waiting: () => false,
-      preview: () => preview, adopting: () => ({ state, steps: new Map(state === "done" ? [["todo", { state: "applied" }], ["source-control", { state: decision === "reuse" ? "applied" : "needs_connection" }]] : []) }),
+      preview: () => preview, adopting: () => ({ state, steps: new Map(state === "done" ? [["todo", { state: "applied" }], ["source-control", { state: step }]] : []) }),
       firstTask: () => "", title: () => "", noFolder: () => false, personal: () => false, planAhead: () => false } as unknown as PlanHost);
     return ["workbench.arrange.plan.connection", "source-control", "workbench.arrange.adopt.accounts", "workbench.arrange.adopt.mostly", "workbench.arrange.adopt.tidied-mostly"].filter(word => left.includes(word));
   };
   for (const tidy of [false, true]) for (const state of ["idle", "done"] as const) assert.deepEqual(drawn(tidy, state), ["workbench.arrange.plan.connection"], `${tidy} ${state}`);
   assert.deepEqual([drawn(false, "idle", "reuse"), drawn(false, "done", "reuse")], [[], ["workbench.arrange.adopt.accounts"]], "one that is connected needs no word, and is ticked");
+  assert.deepEqual(drawn(false, "done", "reuse", "needs_connection"), ["workbench.arrange.plan.connection"], "one lost on the way is said too");
 });

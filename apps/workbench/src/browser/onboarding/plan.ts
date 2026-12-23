@@ -67,7 +67,7 @@ const FIRST = "\u00010\u0001", SECOND = "\u00011\u0001";
 const sentence = (text: string, ...slots: string[]) => esc(text).replace(/\u0001(\d)\u0001/g, (_whole, at) => slots[Number(at)] ?? "");
 
 /** What each account still to be connected is for. Everything else is set up without it. */
-const accountLines = (host: PlanHost, preview: BlueprintAdoptionPreviewResult) => partsOf(preview, "connection").filter(part => part.decision === "needs_connection")
+const accountLines = (host: PlanHost, preview: BlueprintAdoptionPreviewResult) => partsOf(preview, "connection").filter(part => part.decision === "needs_connection" || host.adopting().steps.get(part.part_id)?.state === "needs_connection")
   .map(part => say("workbench.arrange.plan.connection", { name: named(host, part, part.proposal.purpose) }));
 
 function planText(host: PlanHost, preview: BlueprintAdoptionPreviewResult): string {

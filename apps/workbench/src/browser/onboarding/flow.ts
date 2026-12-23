@@ -176,6 +176,7 @@ export function createFlow(host: FlowHost) {
       return tell(journey.wish?.trim() || say("workbench.arrange.from-materials"));
     }
     delete journey.pick;
+    if (same) journey.previewed = true;
     await saves.save();
     if (!selection.picked().length) return same ? openPlan() : onward();
     await toMaterials();

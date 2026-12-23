@@ -291,6 +291,12 @@ const WL_SHEET_2 = /* @__PURE__ */ (() => `.work-req-head,.work-req-why{align-it
 .work-req-why{padding:4px 8px;border-radius:var(--r-tag,6px);background:var(--amber-soft);color:var(--ink);font-size:12px}
 .work-req-evidence{display:flex;gap:6px;overflow-x:auto}
 .work-req-chip{flex:none;display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 8px;border:1px solid var(--line-strong);border-radius:var(--r-tag,6px);background:var(--surface-soft);font-size:12px;white-space:nowrap}
+.work-req-attached{display:flex;flex-direction:column;gap:4px;min-width:0}
+.work-req-attached small{color:var(--muted);font-size:12px}
+.work-req-attachment{display:flex;align-items:center;gap:6px;min-width:0}
+.work-req-attachment>.work-req-chip{flex:0 1 auto;min-width:0;color:inherit;cursor:pointer}
+.work-req-attachment>.work-req-chip>span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.work-req-attaching{display:flex;flex-direction:column;gap:6px}
 .work-req-history{color:var(--muted);font-size:12px}
 .work-req-history>summary{display:inline-flex;align-items:center;gap:5px;min-height:24px;cursor:pointer;list-style:none;white-space:nowrap}
 .work-req-history>summary::-webkit-details-marker{display:none}

@@ -3,7 +3,7 @@ import {
 } from "@molis-ai/molis-work-contracts/services/contextual";
 import { inHand } from "./api.js";
 import type { CarryAt, CarryClient, CarryPorts } from "./carry-loader.js";
-import { filesOf, FOLDER } from "./carry-source.js";
+import { filesOf, FOLDER, OWN_PLACE_EVENT, OWN_PLACES, type OwnPlace, type OwnPlaceAsked } from "./carry-source.js";
 import { closed, filePlaces, glyph, listed, placesAtOnce, placesRow, pluginFilePlaces, pluginPlaces, type Choice, type LightPlace } from "./carry-places.js";
 
 /**
@@ -37,9 +37,21 @@ function style() {
 .mw-carry-row [data-carry-more] span{display:none}
 .mw-carry-row [data-refused]{background:none;box-shadow:none;outline:1.5px dashed var(--line-strong,var(--line));outline-offset:-1.5px}
 .mw-carry-row [data-dropping]:not([data-refused]){background:var(--accent-soft,var(--surface));box-shadow:inset 0 0 0 1.5px var(--accent);color:var(--ink);font-weight:500}
-.is-carrying :is(.tab-item,[data-side-plugin],[data-side-block])[data-dropping]{outline:1.5px solid var(--accent);outline-offset:-1.5px}
+:is([data-carry-own],.is-carrying :is(.tab-item,[data-side-plugin],[data-side-block]))[data-dropping]{outline:1.5px solid var(--accent);outline-offset:-1.5px}
 .mw-carry-ways{position:fixed;inset:auto;margin:0}`);
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, css];
+}
+
+/** A part of this page that takes what is dragged by itself: it shows what that means before anything is written. */
+function ownPlace(hit: Element | null, what: OwnPlaceAsked["what"], ports: CarryPorts, object?: SurfaceFocus["object"]): { readonly element: HTMLElement; readonly place: LightPlace; readonly listed: string } | null {
+  const element = hit?.closest<HTMLElement>(OWN_PLACES), answers: OwnPlace[] = [];
+  element?.dispatchEvent(new CustomEvent<OwnPlaceAsked>(OWN_PLACE_EVENT, { bubbles: true, detail: { what, answer: place => { answers.push(place); } } }));
+  const found = answers[0];
+  return element && found ? { element, listed: found.listed, place: { id: "own", title: found.title, face: "", ...(found.refused ? { refused: found.refused } : {}), put(_at, given) {
+    const files = given?.map(one => one.file);
+    if (files && closed(files)) ports.refused(globalThis.t.text("workbench.carry.folder"), "");
+    else found.put(files ? { files } : { object: object! });
+  } } } : null;
 }
 
 /** A whole object goes into a page only as a reference: its title alone would pass for its words. */
@@ -62,6 +74,8 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
   const placeAt = (x: number, y: number): Place | null => {
     const hit = document.elementFromPoint(x, y), light = row.at(hit), box = hit?.closest<HTMLElement>("[data-assistant-composer]");
     if (light) return { kind: "light", ...light };
+    const own = ownPlace(hit, focus.granularity === "object" ? "object" : "words", ports, focus.object);
+    if (own) return { kind: "light", element: own.element, place: own.place };
     if (box) return { kind: "light", element: box.querySelector<HTMLElement>(".mw-composer__box") ?? box, place: assistant };
     const surface = hit?.closest<HTMLElement>("[data-work-surface]");
     return surface && hit ? { kind: "surface", element: surface, under: hit } : null;
@@ -233,9 +247,11 @@ const places: CarryClient["places"] = async (focus, target, ports, bar, still = 
   const [ways, plugins] = await Promise.all([target ? waysAt(focus, target.value, ports) : [], pluginPlaces(focus, ports)]);
   if (!still()) return;
   const light = [theAssistant(focus, ports), ...placesAtOnce(focus, ports, (label, choices, where) => pick(label, choices, where, back)), ...plugins];
+  const own = focus.granularity !== "object" ? [] : [...document.querySelectorAll<HTMLElement>(OWN_PLACES)].filter(element => element.checkVisibility()).flatMap(element => ownPlace(element, "object", ports, focus.object) ?? []);
   pick(globalThis.t.text("workbench.carry.where"), [
     ...listed(light, point, ports).map(choice => ({ ...choice, run: () => { left(); choice.run(); } })),
     ...ways.map(way => ({ title: globalThis.t.text("workbench.carry.way-in", { title: target!.value.object.title || way.provider_title, way: way.title }), hint: way.hint, run: () => ports.put(focus, way, target!) })),
+    ...own.map(({ listed: title, place }) => ({ title, run: () => { left(); void place.put(point); } })),
   ], point, back);
 };
 
@@ -262,7 +278,7 @@ const files: CarryClient["files"] = (ports, dropped) => {
   const end = () => { clearTimeout(over); life.abort(); light(null); row.remove(); holding = null; };
   holding = { beat() { clearTimeout(over); over = window.setTimeout(end, 1000); } };
   for (const type of ["dragover", "drop"] as const) window.addEventListener(type, event => {
-    const place = row.at(event.target as Element);
+    const place = row.at(event.target as Element) ?? ownPlace(event.target as Element, "files", ports);
     light(place?.element ?? null);
     if (place) {
       event.preventDefault(); event.stopImmediatePropagation();

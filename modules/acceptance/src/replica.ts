@@ -8,7 +8,7 @@ import { createSqliteReplica, namespacedReplicaDatabase, readReplicaExtras, repl
 /** The sync journal of the platform's requirements and acceptance (contract-design §10.5): one key per subject. */
 export const ACCEPTANCE_JOURNAL = "acceptance";
 
-const LOGS = ["requirements", "deliveries", "checks", "decisions"] as const;
+const LOGS = ["requirements", "deliveries", "checks", "decisions", "evidence"] as const;
 /** Every log refuses a change or a removal, except inside a sync resolution the person chose (the replica's own marker, §10.5). */
 const appendOnly = (table: string) => `
 CREATE TRIGGER acceptance_${table}_no_update BEFORE UPDATE ON acceptance_${table}
@@ -25,7 +25,7 @@ const mark = (row: "NEW" | "OLD") => replicaMarkSql(
  * (contract-design §10.2): the record is per project, so it lives, syncs and is deleted with the project. Every table but
  * `acceptance_subjects` is a log: a row is written once and never changed, so a requirement's earlier versions, every check and every
  * decision stay readable after rework (PWA-146). A requirement that changes gets a row with the next `version`; one taken off the list
- * gets a row marked `withdrawn`. `round` and `stands_round` say which delivery a row was made against; `clock` orders checks and
+ * gets a row marked `withdrawn`, and so does evidence the person takes off again. `round` and `stands_round` say which delivery a row was made against; `clock` orders checks and
  * decisions of one subject the same way on every device (§10.5); `subject_no` and `seq` are this library's own and never travel.
  */
 export const ACCEPTANCE_SCHEMA_SQL = `
@@ -106,6 +106,21 @@ export const ACCEPTANCE_SCHEMA_SQL = `
     UNIQUE (decision_id, requirement_id)
   );
   CREATE INDEX acceptance_decisions_by_subject ON acceptance_decisions (subject_no, requirement_id, clock);
+  CREATE TABLE acceptance_evidence (
+    seq INTEGER PRIMARY KEY,
+    evidence_id TEXT NOT NULL,
+    subject_no INTEGER NOT NULL REFERENCES acceptance_subjects(subject_no),
+    requirement_id TEXT NOT NULL,
+    requirement_version INTEGER NOT NULL,
+    round INTEGER NOT NULL,
+    version_uuid TEXT NOT NULL,
+    title TEXT NOT NULL,
+    withdrawn INTEGER NOT NULL CHECK (withdrawn IN (0, 1)),
+    actor_id TEXT NOT NULL,
+    recorded_at TEXT NOT NULL,
+    UNIQUE (evidence_id, withdrawn)
+  );
+  CREATE INDEX acceptance_evidence_by_subject ON acceptance_evidence (subject_no, recorded_at);
   CREATE TABLE acceptance_sync_resolving (marker INTEGER PRIMARY KEY CHECK (marker = 1));
 ${LOGS.map(appendOnly).join("\n")}
 ${replicaSchemaSql(ACCEPTANCE_JOURNAL)}
@@ -118,7 +133,7 @@ ${LOGS.flatMap(table => [`CREATE TRIGGER acceptance_${table}_mark AFTER INSERT O
 /*
  * The platform's requirements and acceptance between one person's devices (contract-design §10.5): one key per subject. Requirements and
  * deliveries move only forward: another device's copy that extends this one adds its tail, one this copy extends changes nothing, and two
- * that each went on is a conflict, kept local until the person picks a side. Checks and decisions are a union, each landing only where the
+ * that each went on is a conflict, kept local until the person picks a side. Checks, decisions and the person's evidence are a union, each landing only where the
  * requirement version and delivery it names are already here. Nothing here re-runs a trusted decision: a synced decision counts once its
  * record is in this library too (the project approvals collection travels with this one).
  */
@@ -130,9 +145,10 @@ const DELIVERY = ["round", "version", "summary", "touches_json", "made_in_sessio
 const CHECK = ["check_id", "clock", "requirement_id", "requirement_version", "round", "kind", "verdict", "gap", "checked_version", "method", "observed", "evidence_json",
   "reporter_session", "actor_id", "reported_at"] as const;
 const DECISION = ["decision_id", "clock", "requirement_id", "requirement_version", "stands_round", "version", "decision", "note", "origin", "origin_ref", "actor_id", "decided_at"] as const;
-const TABLES = { requirements: REQUIREMENT, deliveries: DELIVERY, checks: CHECK, decisions: DECISION } as const;
+const EVIDENCE = ["evidence_id", "requirement_id", "requirement_version", "round", "version_uuid", "title", "withdrawn", "actor_id", "recorded_at"] as const;
+const TABLES = { requirements: REQUIREMENT, deliveries: DELIVERY, checks: CHECK, decisions: DECISION, evidence: EVIDENCE } as const;
 type Table = keyof typeof TABLES;
-const ORDER: Record<Table, string> = { requirements: "seq", deliveries: "round", checks: "clock, check_id", decisions: "clock, decision_id, requirement_id" };
+const ORDER: Record<Table, string> = { requirements: "seq", deliveries: "round", checks: "clock, check_id", decisions: "clock, decision_id, requirement_id", evidence: "recorded_at, evidence_id, withdrawn" };
 
 const invalid = () => new ActionError("actions.input_invalid", "Synced acceptance records do not match the project", { text_key: "common.error.invalid" });
 const collision = () => new ActionError("actions.conflict", "Acceptance histories diverged across devices", { text_key: "workbench.acceptance.error.sync-conflict" });
@@ -151,9 +167,14 @@ const DECISIONS = new Set(["accepted", "returned"]);
 const nonEmptyText = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0;
 const positiveInt = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value) && value >= 1;
 const bitFlag = (value: unknown): boolean => value === 0 || value === 1;
+const evidenceKey = (row: Row) => `${row.evidence_id}\u0000${row.withdrawn}`;
 const requirementKey = (row: Row) => `${row.requirement_id}\u0000${row.version}`;
-const refExists = (requirements: Set<string>, rounds: Set<number>, row: Row, table: "checks" | "decisions") =>
-  requirements.has(`${row.requirement_id}\u0000${row.requirement_version}`) && rounds.has(Number(table === "checks" ? row.round : row.stands_round));
+const refExists = (requirements: Set<string>, rounds: Set<number>, row: Row, table: "checks" | "decisions" | "evidence") =>
+  requirements.has(`${row.requirement_id}\u0000${row.requirement_version}`)
+  // Evidence may be put beside a requirement before anything is delivered against it (round 0).
+  && (table === "evidence" && row.round === 0 || rounds.has(Number(table === "decisions" ? row.stands_round : row.round)));
+/** What was there comes before what took it off. */
+const paired = (rows: readonly Row[]) => rows.every(row => row.withdrawn === 0 || rows.some(one => one.withdrawn === 0 && one.evidence_id === row.evidence_id));
 
 function parseJson(raw: unknown): unknown {
   if (typeof raw !== "string") throw invalid();
@@ -206,6 +227,12 @@ function validateRow(table: Table, row: Row): void {
     evidence.map(validateEvidenceRef);
     return;
   }
+  if (table === "evidence") {
+    if (!isUuid(row.evidence_id) || !nonEmptyText(row.requirement_id) || !positiveInt(row.requirement_version)
+      || !(row.round === 0 || positiveInt(row.round)) || !isUuid(row.version_uuid) || !nonEmptyText(row.title) || !bitFlag(row.withdrawn)
+      || !nonEmptyText(row.actor_id) || !nonEmptyText(row.recorded_at)) throw invalid();
+    return;
+  }
   if (!nonEmptyText(row.decision_id) || !positiveInt(row.clock) || !nonEmptyText(row.requirement_id)
     || !positiveInt(row.requirement_version) || !positiveInt(row.stands_round) || !nonEmptyText(row.version)
     || typeof row.decision !== "string" || !DECISIONS.has(row.decision)
@@ -218,11 +245,12 @@ interface StoredAcceptanceExtras {
   readonly rows?: Partial<Record<Table, Record<string, Record<string, unknown>>>>;
 }
 
-const ENVELOPE_FIELDS = ["space_id", "project_id", "created_at", "requirements", "deliveries", "checks", "decisions"] as const;
+const ENVELOPE_FIELDS = ["space_id", "project_id", "created_at", "requirements", "deliveries", "checks", "decisions", "evidence"] as const;
 function rowKeyOf(table: Table, row: Row): string {
   if (table === "requirements") return requirementKey(row);
   if (table === "deliveries") return String(row.round);
   if (table === "checks") return String(row.check_id);
+  if (table === "evidence") return evidenceKey(row);
   return `${row.decision_id}\u0000${row.requirement_id}`;
 }
 
@@ -288,6 +316,7 @@ function buildEnvelope(spaceId: string, projectId: string, createdAt: unknown, t
     deliveries: attachRowExtras("deliveries", tables.deliveries, extras),
     checks: attachRowExtras("checks", tables.checks, extras),
     decisions: attachRowExtras("decisions", tables.decisions, extras),
+    evidence: attachRowExtras("evidence", tables.evidence, extras),
   });
 }
 
@@ -324,6 +353,7 @@ export function acceptanceReplica(db: ReplicaDatabase, projectId: string, spaceI
       deliveries: local(no, "deliveries"),
       checks: local(no, "checks"),
       decisions: local(no, "decisions"),
+      evidence: local(no, "evidence"),
     }, extras);
   };
   const parse = (input: unknown) => {
@@ -348,8 +378,8 @@ export function acceptanceReplica(db: ReplicaDatabase, projectId: string, spaceI
     for (let index = 0; index < shared; index += 1) if (!same(mine[index], incoming[index])) throw collision();
     for (const row of incoming.slice(mine.length)) insert(no, table, row);
   };
-  /** Checks and decisions: every one this copy lacks, as long as what it names is here. */
-  const union = (no: number, table: "checks" | "decisions", incoming: Row[], identity: (row: Row) => string) => {
+  /** Checks, decisions and the person's evidence: every one this copy lacks, as long as what it names is here. */
+  const union = (no: number, table: "checks" | "decisions" | "evidence", incoming: Row[], identity: (row: Row) => string) => {
     const mine = new Map(local(no, table).map(row => [identity(row), row]));
     const requirements = new Set(local(no, "requirements").map(requirementKey));
     const rounds = new Set(local(no, "deliveries").map(row => Number(row.round)));
@@ -366,6 +396,8 @@ export function acceptanceReplica(db: ReplicaDatabase, projectId: string, spaceI
     forward(no, "deliveries", value.deliveries);
     union(no, "checks", value.checks, row => String(row.check_id));
     union(no, "decisions", value.decisions, row => `${row.decision_id}\u0000${row.requirement_id}`);
+    union(no, "evidence", value.evidence, evidenceKey);
+    if (!paired(local(no, "evidence"))) throw invalid();
     const mergedExtras = mergeAcceptanceExtras(readReplicaExtras(replicaDb, key) as StoredAcceptanceExtras | undefined, value.extras);
     writeReplicaExtras(replicaDb, key, mergedExtras as Record<string, unknown> | undefined);
   };
@@ -390,6 +422,8 @@ export function acceptanceReplica(db: ReplicaDatabase, projectId: string, spaceI
       const rounds = new Set(value.deliveries.map(row => Number(row.round)));
       for (const row of value.checks) if (!refExists(requirements, rounds, row, "checks")) throw invalid();
       for (const row of value.decisions) if (!refExists(requirements, rounds, row, "decisions")) throw invalid();
+      for (const row of value.evidence) if (!refExists(requirements, rounds, row, "evidence")) throw invalid();
+      if (!paired(value.evidence)) throw invalid();
       db.exec("INSERT INTO acceptance_sync_resolving (marker) VALUES (1)");
       try {
         for (const table of Object.keys(TABLES) as Table[]) db.prepare(`DELETE FROM acceptance_${table} WHERE subject_no=?`).run(no);

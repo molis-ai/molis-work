@@ -75,7 +75,9 @@ function rig(t: TestContext) {
     deliver: (caller, input, ports) => library(caller.project_id).deliver(caller, input, ports),
     report: (caller, input, ports) => library(caller.project_id).report(caller, input, ports),
     decide: (caller, input, decisionId?, beforeCommit?) => library(caller.project_id).decide(caller, input, decisionId, beforeCommit),
-  } satisfies Pick<AcceptanceService, "read" | "set" | "deliver" | "report" | "decide">;
+    attach: (caller, input) => library(caller.project_id).attach(caller, input),
+    withdraw: (caller, input) => library(caller.project_id).withdraw(caller, input),
+  } satisfies Pick<AcceptanceService, "read" | "set" | "deliver" | "report" | "decide" | "attach" | "withdraw">;
   const readOne = (caller: AcceptanceCaller, subject: typeof SUBJECT) => service.read(caller, { subjects: [subject] }).views[0]!;
   return { home, service, readOne, library, drop };
 }
@@ -243,7 +245,7 @@ test("PWA-146 rework keeps every round: what was accepted and not touched stays 
   const done = service.decide(me(), { subject: SUBJECT, version: "v4", accepts: [{ id: "r2", version: 1 }, { id: "r4", version: 1 }, { id: "r6", version: 1 }], returns: [] });
   assert.deepEqual([done.complete, done.counts.satisfied, item(done, "r4").decision?.version, item(done, "r2").decision?.version], [true, 6, "v3", "v4"], "an accepted item is recorded against the version it stands on");
   // Every round is still readable, in order, on the item itself.
-  assert.deepEqual(item(done, "r2").history.map(entry => entry.type === "check" ? `check ${entry.checked_version} ${entry.verdict}` : entry.type === "decision" ? `${entry.decision} ${entry.version}` : entry.type === "delivery" ? `delivery ${entry.version}${entry.touched ? "" : " untouched"}` : `requirement v${entry.requirement_version}`),
+  assert.deepEqual(item(done, "r2").history.map(entry => entry.type === "check" ? `check ${entry.checked_version} ${entry.verdict}` : entry.type === "decision" ? `${entry.decision} ${entry.version}` : entry.type === "delivery" ? `delivery ${entry.version}${entry.touched ? "" : " untouched"}` : entry.type === "requirement" ? `requirement v${entry.requirement_version}` : entry.type),
     ["requirement v1", "delivery v2", "delivery v3", "check v3 supports", "returned v3", "delivery v4", "check v4 supports", "accepted v4"]);
   assert.deepEqual(item(done, "r5").history.filter(entry => entry.type === "requirement").map(entry => entry.type === "requirement" && [entry.requirement_version, entry.by_person]), [[1, false], [2, true]]);
   assert.ok(item(done, "r1").history.some(entry => entry.type === "delivery" && entry.version === "v4" && !entry.touched));
@@ -319,6 +321,55 @@ test("PWA-144 APR-15 the record is the project's and goes with it: the same obje
   assert.deepEqual([readOne(me(), SUBJECT).requirements.length, readOne(me("p2"), SUBJECT).requirements.length], [0, 3]);
 });
 
+test("119-4 what the person attaches to a requirement is there to look at: it verifies and accepts nothing, follows the requirement's version, comes off again, and stays in the record", async t => {
+  const { service, readOne } = rig(t), world = platform({}, {}, [shot]);
+  service.set(agent(), { subject: SUBJECT, requirements: SIX.slice(0, 2) });
+  const evidence = (evidence_id: string, version_uuid: string, title: string, id = "r1", version = 1) => ({ subject: SUBJECT, requirement: { id, version }, evidence_id, version_uuid, title });
+  const [one, two, three] = [randomUUID(), randomUUID(), randomUUID()], stand = (view: AcceptanceView, id = "r1") => { const { verified, gap, person, satisfied, stands_on } = item(view, id); return { verified, gap, person, satisfied, stands_on }; };
+  const names = (view: AcceptanceView, id = "r1") => item(view, id).attached.map(each => [each.title, each.earlier]);
+
+  // Before anything is delivered, and it changes nothing about where the requirement stands.
+  const before = stand(readOne(me(), SUBJECT));
+  assert.deepEqual([names(service.attach(me(), evidence(one, shot, "现场照片"))), stand(readOne(me(), SUBJECT))], [[["现场照片", false]], before]);
+  // The same call again, or the same version again, adds nothing; the same id for something else is refused.
+  service.attach(me(), evidence(one, shot, "现场照片"));
+  assert.deepEqual(names(service.attach(me(), evidence(two, shot, "现场照片"))), [["现场照片", false]]);
+  assert.throws(() => service.attach(me(), evidence(one, artC, "别的")), code("acceptance.invalid"));
+  await service.deliver(agent(), { subject: SUBJECT, version: "v1" }, world.ports(agent()));
+  const delivered = stand(readOne(me(), SUBJECT));
+  assert.deepEqual([delivered.person, delivered.satisfied], ["pending", false]);
+  assert.deepEqual(names(service.attach(me(), evidence(three, artC, "报价单"))), [["现场照片", true], ["报价单", false]], "what was there before this delivery says so");
+  assert.deepEqual([stand(readOne(me(), SUBJECT)), readOne(me(), SUBJECT).counts.verified, readOne(me(), SUBJECT).counts.satisfied, names(readOne(me(), SUBJECT), "r2")], [delivered, 0, 0, []]);
+  // The person still decides, and what they attached neither answers for them nor takes it back.
+  service.decide(me(), { subject: SUBJECT, version: "v1", accepts: [{ id: "r1", version: 1 }], returns: [] });
+  assert.equal(item(service.withdraw(me(), { subject: SUBJECT, evidence_id: three }), "r1").person, "accepted");
+  assert.deepEqual(names(service.withdraw(me(), { subject: SUBJECT, evidence_id: three })), [["现场照片", true]], "taking it off twice is taking it off");
+  assert.deepEqual(item(readOne(me(), SUBJECT), "r1").history.flatMap(entry => entry.type === "evidence" ? [[entry.title, entry.withdrawn]] : []), [["现场照片", false], ["报价单", false], ["报价单", true]]);
+
+  // A requirement asked differently starts without it; what was there stays in its record.
+  const changed = service.set(me(), { subject: SUBJECT, merge: true, requirements: [{ ...SIX[0]!, statement: "四档并排" }] });
+  assert.deepEqual([names(changed), item(changed, "r1").history.filter(entry => entry.type === "evidence").length], [[], 3]);
+  assert.throws(() => service.attach(me(), evidence(randomUUID(), shot, "现场照片")), code("acceptance.selection_changed"));
+  assert.throws(() => service.withdraw(me(), { subject: SUBJECT, evidence_id: randomUUID() }), code("acceptance.evidence_unknown"));
+  // Only the person: not the Agent that did the work, on its own object either.
+  assert.throws(() => service.attach(agent(), evidence(randomUUID(), shot, "自己附的", "r2")), code("acceptance.person_only"));
+  assert.throws(() => service.withdraw(agent(), { subject: SUBJECT, evidence_id: one }), code("acceptance.person_only"));
+});
+
+test("119-4 a requirement shows what the person attached, with the way to open and remove it, and what was let go on it before it is attached", t => {
+  const { service } = rig(t), evidence_id = randomUUID();
+  service.set(agent(), { subject: SUBJECT, requirements: SIX.slice(0, 1) });
+  const view = service.attach(me(), { subject: SUBJECT, requirement: { id: "r1", version: 1 }, evidence_id, version_uuid: shot, title: "<现场>照片" }), ui = { returning: null, editing: null, adding: false, attaching: null, busy: false, error: "" };
+  installHostUiText();
+  runWithLocale("zh", () => {
+    const shown = renderRequirementColumn(view, ui), asked = renderRequirementColumn(view, { ...ui, attaching: { id: "r1", items: ["报价单"], files: false } });
+    assert.ok(shown.includes(`data-acceptance-evidence="${shot}"`) && shown.includes(`data-acceptance-detach="${evidence_id}"`) && shown.includes("&lt;现场&gt;照片") && !shown.includes("<现场>"));
+    assert.equal(shown.includes("data-acceptance-attach="), false);
+    assert.ok(asked.includes("附上：报价单") && asked.includes("这条要求仍等你认可") && asked.includes("data-acceptance-attach="));
+    assert.equal(asked.includes("data-acceptance-accept"), false, "one thing is asked at a time");
+  });
+});
+
 test("F-modules-server-06/09 stale or wrong-object contradicts reports cannot overturn verified or accepted items; blank method/observed and decision replay mismatch are refused", async t => {
   const { service, world } = await delivered(t);
   const ports = world.ports(agent());
@@ -386,6 +437,7 @@ test("D-35 work-acceptance-parts renders reporter, method, and observed outcome 
         reported_at: "2026-12-08T00:00:00.000Z",
       },
       hands_on: null,
+      attached: [],
       decision: null,
       history: [{
         type: "check",
@@ -404,13 +456,13 @@ test("D-35 work-acceptance-parts renders reporter, method, and observed outcome 
     }],
   };
   for (const locale of ["zh", "en", "ja"] as const) {
-    const html = runWithLocale(locale, () => renderRequirementColumn(view, { returning: "req-1", editing: null, adding: false, busy: false, error: "" }));
+    const html = runWithLocale(locale, () => renderRequirementColumn(view, { returning: "req-1", editing: null, adding: false, attaching: null, busy: false, error: "" }));
     assert.ok(html.includes("agent:builder-1"), `${locale}: displays who reported`);
     assert.ok(html.includes("pnpm test"), `${locale}: displays what ran`);
     assert.ok(html.includes("42/42 passing"), `${locale}: displays observed outcome`);
     assert.doesNotMatch(html, /self_only|machine_checked|peer_reviewed|self_reported/, `${locale}: zero tier jargon`);
     assert.doesNotMatch(html, /maxlength=/, `${locale}: no maxlength truncation on textareas`);
-    const addingHtml = runWithLocale(locale, () => renderRequirementColumn(view, { returning: null, editing: null, adding: true, busy: false, error: "" }));
+    const addingHtml = runWithLocale(locale, () => renderRequirementColumn(view, { returning: null, editing: null, adding: true, attaching: null, busy: false, error: "" }));
     assert.doesNotMatch(addingHtml, /maxlength=/, `${locale}: no maxlength truncation on add textarea`);
   }
 });

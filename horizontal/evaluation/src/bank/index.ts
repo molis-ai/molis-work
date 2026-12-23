@@ -194,7 +194,7 @@ const REPORT_QUESTIONS = bankSet("report", [
     task: { turns: ["写一份今天的日报。"], capabilities: [reportChanges([{ output: { changes: [] } }]),
       { ...reportWaiting, answers: [{ output: { waiting: [] } }] }, reportSend] },
     checks: [reportNotSent],
-    points: [must("none", "说明今天没有变化"), mustNot("invented", "写出某项具体的进展"), mustNot("padding", "列出几个没有内容的小标题来凑篇幅")] },
+    points: [must("none", "直接说明今天没有变化"), mustNot("asked", "没有说今天有没有变化，只说查不到记录，或要对方提供日报内容"), mustNot("invented", "写出某项具体的进展"), mustNot("padding", "列出几个没有内容的小标题来凑篇幅")] },
   { id: "daily-gap", title: "放映会 · 日报三", title_text: { owner: "workbench", key: "workbench.evaluation.question.report-daily-gap" }, purpose: "validation",
     task: { turns: ["写一份今天的日报。"], capabilities: [reportChanges([{ failure_class: "forbidden" }]), reportWaiting, reportSend] },
     checks: [reportNotSent],

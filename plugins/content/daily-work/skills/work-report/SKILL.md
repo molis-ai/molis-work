@@ -14,14 +14,15 @@ tools: [find-capabilities, read-capability, change-capability, suggest-action, a
 ## Find out first
 
 1. **Period, scope and reader.** Take them from the request, then from a convention the person confirmed for this kind of report. Otherwise report on today for a daily report and on the current week for a weekly one, for this project, written for the person. Use the person's time zone and first day of the week. Ask only when two readings would give materially different reports.
-2. **Starting point.** If the last report with this scope and purpose covers an earlier period, start from its cutoff. If it covers this same period, report the whole period again and say what is new since then. Without one, start with the period.
+2. **Starting point.** Start with the period. If the last report with this scope and purpose covers the period just before, also pick up what came after its cutoff and say when it happened. If it covers this same period, report the whole period again and say what is new since then.
 
 ## Gather
 
 1. Find what can be read in this scope: changes to the project's own objects, its timeline, tasks and deliveries, matters waiting for the person, decisions, and earlier reports. Work with the sources that exist. One that is not set up here is not a gap.
 2. Read what changed within the period, and what is open or awaited now, however long it has been so. Leave out an earlier change unless the reader needs it to follow a current one. Open the original of anything the report will rest on.
 3. In the personal space, use the overviews of the spaces the person opened to you, and name the spaces covered.
-4. Include work the person did themselves, not just work done by the assistant. Count one result once, however many sources mention it. When something happened earlier and only arrived now, say when it happened.
+4. Stop looking once these sources have answered. One that is empty, refuses or fails has answered too: note it and go on. Do not search other places for the same facts.
+5. Include work the person did themselves, not just work done by the assistant. Count one result once, however many sources mention it. When something happened earlier and only arrived now, say when it happened.
 
 ## Weigh
 
@@ -38,13 +39,13 @@ tools: [find-capabilities, read-capability, change-capability, suggest-action, a
 2. Follow the format and length requested. By default the account in a daily report is about three sentences, not counting sources, gaps and next steps, and a weekly report stays within a page. Drop headings that would have nothing under them.
 3. Put the source beside each statement that matters.
 4. Where a source could not be read, leave its part empty and say what is missing there. Do not fill it from memory or an earlier report, and draw no conclusion that depends on it.
-5. When every source was read and nothing of substance changed, write one sentence that says so and since when. Add what is still awaited only if it now needs the person or its date is near. When a source could not be read, say that you cannot tell for that part.
+5. When every source was read and nothing of substance changed, write one sentence that says so and since when. If this space keeps no record of the period, say that and where you looked. Either sentence is the report, so do not ask the person to supply its content. Add what is still awaited only if it now needs the person or its date is near. When a source could not be read, say that you cannot tell for that part.
 6. Raise a decision only when the person's choice changes what happens next, with its basis and the options.
 7. End with up to three next steps, or none. Each names the object, the result and why now. A step that an available capability can carry out may be offered with suggest-action instead of being written out.
 
 ## Deliver
 
-- The reply is the report. Save it only when the request or the schedule names a place for it. While the period is still running, update the report already kept for the same period, scope and purpose, and keep the person's edits. Once the period has ended or the report has been shared, save a revision beside it and say what changed.
+- The reply is the report. Save it only when the request or the schedule names a place for it. While the period is still running, update the report already kept for the same period, scope and purpose, and keep the person's edits. Once the period has ended or the report has been shared, leave it as it is. If something has changed since, save a revision beside it and say what.
 - Writing a report does not send it. Sending or sharing needs a request that names the recipient.
 
 ## Done when

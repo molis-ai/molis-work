@@ -41,8 +41,7 @@ import { MODEL_SETTINGS_HOME_TABLES } from "./model-settings.js";
 import { NAVIGATION_PINS_HOME_TABLES } from "./navigation-pins-store.js";
 import { PERSON_SETTINGS_HOME_TABLES } from "./person-settings/index.js";
 import { NATIVE_SESSION_FILE } from "./personal-auth.js";
-import { TEAM_PUBLICATION_TABLES } from "./team-memory-http.js";
-import { TEAM_PAGE_DRAFT_TABLES } from "./team-page-drafts.js";
+import { TEAM_PAGE_DRAFT_TABLES, TEAM_PUBLICATION_TABLES } from "./team-page-drafts.js";
 
 const owned = (owner: string, ...stores: readonly HomeStoreDeclaration[]): HomeStore[] => stores.map(store => ({ ...store, owner }));
 

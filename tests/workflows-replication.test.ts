@@ -129,6 +129,26 @@ test("paths travel with their steps, and a run with one state for each step insi
   assert.deepEqual(b!.get(flow.workflow_id).steps, steps);
 });
 
+test("what was done for each thing travels after its run, a record for each; one its run knows nothing of is refused", t => {
+  const f = fixture(t), [a, b] = f.stores, steps = parseSteps([STEPS[0], { step_id: "step-each1", type: "each", uses: [{ step: "step-write", path: "text" }], steps: [STEPS[1]!] }]), each = steps[1] as Extract<(typeof steps)[number], { type: "each" }>;
+  const flow = a!.create({ title: "逐条", steps }), run = a!.beginRun(flow), long = `https://example.com/${"a".repeat(300)}`;
+  const thing = (id: string, state: "queued" | "done") => ({ id, title: ` ${id.slice(0, 5)} `, value: { id }, state, steps: [{ step_id: "step-look1", state: state === "done" ? "done" as const : "queued" as const }], updated_at: run.created_at });
+  a!.addItems(run, each, [thing("1", "done"), thing(long, "queued")]);
+  const [definition, history, first, second] = [f.take(), f.take(), f.take(), f.take()];
+  f.deliver(definition);
+  f.deliver(first);
+  assert.deepEqual(b!.items(run.run_id, "step-each1"), [], "a thing waits for the run it was done in");
+  f.deliver({ ...history, revision: 4 }); f.deliver({ ...second, revision: 5 });
+  f.replicas[1]!.retryWaiting!();
+  assert.deepEqual(b!.items(run.run_id, "step-each1").map(({ id, title, state, value }) => [id, title, state, value]), [["1", " 1 ", "done", { id: "1" }], [long, " https ", "queued", { id: long }]], "in their order, named as they came");
+  assert.throws(() => b!.saveItem(run, each, b!.item(run.run_id, "step-each1", "1"), thing("1", "done")), importedRun);
+  const strange = structuredClone(first.value) as { record: Record<string, unknown> };
+  strange.record.steps_json = JSON.stringify([{ step_id: "step-other", state: "done" }]);
+  f.deliver({ ...first, operationId: "strange", value: strange, revision: 6 });
+  assert.equal(f.replicas[1]!.counts().conflicts, 1);
+  assert.equal(b!.item(run.run_id, "step-each1", "1").steps[0]!.step_id, "step-look1");
+});
+
 test("a run synced from another computer can be read here, but nothing here carries it on or answers for it", async t => {
   const f = fixture(t), a = f.stores[0]!, b = f.stores[1]!;
   const flow = a.create({ title: "仅供查看", steps: STEPS }), run = a.beginRun(flow);

@@ -33,6 +33,7 @@ import {
   connectorDirectory, connectorManagementActions, connectorSetupAction, type IntegrationDeclarationsView, listConnectorSettingsCards,
   withConnectorConnections,
 } from "@molis-ai/molis-work-service-connectors";
+import { sceneUsesSkill } from "@molis-ai/molis-work-service-blueprints";
 import { liveObservation } from "./observation-live.js";
 import { onboardingTakers, type OnboardingTaker } from "./onboarding.js";
 import type { MolisWorkProjectCatalog } from "./project-catalog.js";
@@ -227,6 +228,7 @@ async function undo(ports: AutomationAdoptionPorts, input: { adoption_id: string
     if (!live) { kept.push({ title: skill.title, reason: uiText.text("workbench.automation-adoption.skill-removed") }); continue; }
     if (live.state === "off") { kept.push({ title: skill.title, reason: uiText.text("workbench.automation-adoption.already-off") }); continue; }
     if (live.settings_revision !== skill.revision) { kept.push({ title: skill.title, reason: uiText.text("workbench.automation-adoption.changed-since") }); continue; }
+    if (sceneUsesSkill(ports.home, { actor_id: subject.actor, project_id: subject.project }, skill)) { kept.push({ title: skill.title, reason: uiText.text("workbench.automation-adoption.scene-uses") }); continue; }
     try {
       await client.invoke(caller, setStateRef, { scope: "project", install_id: skill.install_id, skill_id: skill.skill_id, state: skill.restore });
       restored.push(skill.title);

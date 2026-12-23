@@ -11675,6 +11675,7 @@
     "workbench.automation-adoption.nothing-undone": "オフに戻す項目はありません。",
     "workbench.automation-adoption.kept": "{name}は現在の状態を維持しました：{reason}。",
     "workbench.automation-adoption.changed-since": "その後別の変更が行われました",
+    "workbench.automation-adoption.scene-uses": "採用中のシーンパックがまだ使っています（不要になったらスキル設定でオフにできます）",
     "workbench.automation-adoption.already-off": "すでにオフになっています",
     "workbench.automation-adoption.error.changed": "「{title}」が変わりました。アシスタントにもう一度確認を依頼してください。",
     "workbench.automation-adoption.error.connect": "ここでは「{title}」に接続できません。「外部接続」で設定してください。",

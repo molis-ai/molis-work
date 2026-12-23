@@ -67,13 +67,15 @@ export const CONVERSATION_READING_STYLES = `
   .mw-made__changes[hidden] { display: none; }
   @container (max-width: 480px) {
     .mw-made__row { flex-wrap: wrap; padding-block: 4px; }
-    .mw-made__name { flex: 1 1 60%; min-height: 32px; }
+    /* The name and its menu keep the first line at any width; what it came to and the buttons take the next. */
+    .mw-made__row::after { content: ""; order: 3; flex: 0 0 100%; height: 0; margin-top: -4px; }
+    .mw-made__name { flex: 1 1 0; min-height: 32px; }
     .mw-made__name > span { white-space: normal; overflow-wrap: anywhere; }
     .mw-made__acts { display: contents; }
-    .mw-made__row > small, .mw-made__item[data-attention] .mw-made__row > small { order: 3; flex: 1 1 55%; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
-    .mw-made__row > small:empty { display: none; }
-    .mw-made__acts > .mw-btn { order: 4; margin-left: auto; }
     .mw-made__acts > .mw-btn--icon-only { order: 2; }
+    .mw-made__row > small, .mw-made__item[data-attention] .mw-made__row > small { order: 4; flex: 1 1 55%; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+    .mw-made__row > small:empty { display: none; }
+    .mw-made__acts > .mw-btn:not(.mw-btn--icon-only) { order: 5; margin-left: auto; }
     .mw-made__row > .mw-state-ring ~ small { padding-left: 26px; }
   }
 

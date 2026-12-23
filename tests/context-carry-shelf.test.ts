@@ -104,7 +104,7 @@ test("a row brings the others picked with it across a frame, and nothing else th
   assert.equal(putIn({ ...asked, to: "publish" }, "p", at)!.to, undefined, "somewhere it cannot name is asked about");
   for (const items of [undefined, [], [{ id: "a" }], [{ id: "a", title: "甲" }, 7], [7]]) assert.equal(putIn({ items }, "p", at), null);
   const many = Array.from({ length: 300 }, (_, index) => ({ id: String(index), title: "x" }));
-  assert.equal(putIn({ items: many }, "p", at)!.item.more!.length, MOST_ROWS, "one more than can be carried, which says so");
+  assert.equal(putIn({ items: many }, "p", at)!.item!.more!.length, MOST_ROWS, "one more than can be carried, which says so");
 });
 
 const rowsOf = (...ids: string[]): SurfaceFocus => ({ ...lying(...ids.map(id => ({ item_id: id, name: "待办" + id, kind: "" }))), plugin_id: "todo", object: { kind: "todo", id: ids[0]!, title: "待办" + ids[0] },

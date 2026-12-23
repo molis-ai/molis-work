@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
-import { ActionError, defineSubjectContextAction, objectLink, objectLinkAt, objectLinkTemplate, validActionResultView, type ActionCallContext, type ActionClient, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, defineSubjectContextAction, objectLink, objectLinkAt, objectLinkTemplate, validActionResultView, WEB_PAGE_KIND, webPageAddress, type ActionCallContext, type ActionClient, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { mainlineActions } from "@molis-ai/molis-work-contracts/services/mainline";
 import { openObject } from "@molis-ai/molis-work-service-mainline";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -24,6 +24,12 @@ test("WLN-11 objectLink writes every workbench address: a place, an object by re
   assert.equal(objectLink("p1", { surface: builtinPluginUuid("pages"), id: "" }), `/projects/p1/?openPlugin=${builtinPluginUuid("pages")}`, "an empty item names the surface");
   assert.equal(objectLink("p1", { surface: builtinPluginUuid("feed"), params: { feedRule: "r&1" } }), `/projects/p1/?openPlugin=${builtinPluginUuid("feed")}&feedRule=r%261`, "what the surface itself reads");
   assert.equal(objectLink("p1", { kind: "todo_item", id: "t 1" }), "/projects/p1/?openObject=todo_item&openItem=t%201", "an object known only by reference: the page asks objects.open@1");
+  assert.equal(objectLink("p1", { kind: WEB_PAGE_KIND, id: "https://example.com/a?b=1#c" }), "https://example.com/a?b=1#c", "a page of the web is where it is");
+  for (const id of ["javascript:alert(1)", "file:///etc/hosts", "https://", "example.com"]) {
+    assert.equal(webPageAddress({ kind: WEB_PAGE_KIND, id }), null);
+    assert.equal(objectLink("p1", { kind: WEB_PAGE_KIND, id }), `/projects/p1/?openObject=web_page&openItem=${encodeURIComponent(id)}`, "nothing else passes for an address");
+  }
+  assert.equal(webPageAddress({ kind: "todo_item", id: "https://example.com/" }), null);
   assert.equal(objectLinkAt("", { surface: SHELF_PLUGIN_ID, id: "i1" }), `/?openPlugin=${SHELF_PLUGIN_ID}&openItem=i1`, "under no prefix");
   const shelf = objectLinkTemplate({ surface: SHELF_PLUGIN_ID, id: "{/item/item_id}", title: "{/item/name}" });
   assert.equal(shelf, `/projects/{project_id}/?openPlugin=${SHELF_PLUGIN_ID}&openItem={/item/item_id}&openTitle={/item/name}`);

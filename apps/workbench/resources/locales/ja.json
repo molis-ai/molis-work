@@ -678,6 +678,7 @@
     "workbench.browser.error.mask-failed": "機密情報の入力欄を隠せなかったため、スクリーンショットの撮影を中止しました。",
     "workbench.browser.error.one-key": "キーは1つずつ押してください。Ctrl や Shift などは同時に押せます。",
     "workbench.browser.error.page-unavailable": "元のページはもう使えません。現在のページをもう一度確認してください。",
+    "workbench.browser.error.picture": "この画像を取得できませんでした。まだ読み込み中か、ページに埋め込まれた別のサイトの画像の可能性があります。",
     "workbench.browser.error.save-download": "サイドパネルのダウンロード通知からファイルを保存してください。アシスタントは保存先を指定できません。",
     "workbench.browser.error.sensitive-field": "パスワードや認証コード、カード情報はご自身で入力してください。アシスタントはこの欄に入力できません。",
     "workbench.browser.error.site-address": "https://example.com のように、パスを含めずにサイトのアドレスを入力してください。",

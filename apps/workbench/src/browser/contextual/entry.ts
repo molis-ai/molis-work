@@ -13,7 +13,7 @@ type FromPane =
   | { type: "workbench-context-action-unhandled"; context_id: string; key: string; detail: InHand }
   | { type: "workbench-context-action-choose"; context_id: string; key: string }
   | { type: "workbench-context-carry"; context_id: string; step: CarryStep }
-  | { type: "workbench-context-put"; plugin: string; put: unknown }
+  | { type: "workbench-context-put"; plugin: unknown; put: unknown }
   | { type: "workbench-context-files"; dropped: DroppedFiles | null }
   | { type: "workbench-context-new"; id: number; plugin_id?: string; intake_id: string; text?: string; rect?: { left: number; top: number; bottom: number } }
   | { type: "workbench-context-assistant" | "workbench-context-dismiss" | "workbench-context-summon"; context_id: string }
@@ -73,13 +73,15 @@ function listenToCarry(route: ContextHost["route"], bus: Bus, bar: Bar, landing:
   };
   document.addEventListener("molis:context-carry", event => {
     const step = (event as CustomEvent<CarryDetail>).detail, current = bus.current();
-    if ("item" in step && step.item) {
-      const { id, more = [] } = step.item, many = more.length >= MOST_ROWS;
-      const object = many ? Promise.resolve(null) : objectOf(route, known, step.item), nothing = many ? globalThis.t.text("workbench.carry.too-many", { count: MOST_ROWS }) : globalThis.t.text("workbench.carry.no-object");
-      if (step.phase !== "put") { from(event.target); carrying.start(object, null, step, nothing); }
-      else void Promise.all([loadCarry(), object]).then(([client, focus]) => !focus ? ports.refused(nothing, "")
+    const item = "item" in step ? step.item : undefined, link = "link" in step ? step.link : undefined, many = (item?.more?.length ?? 0) >= MOST_ROWS;
+    // Named by itself: a tab or a row, a link, or what the side panel's browser gave up. Anything else is what is in hand.
+    const given = many ? Promise.resolve(null) : item ? objectOf(route, known, item) : link ? loadCarry().then(client => client.linked(link, { home: route("/"), known, item: one => objectOf(route, known, one) })) : "held" in step ? step.held : undefined;
+    if (given) {
+      const nothing = many ? globalThis.t.text("workbench.carry.too-many", { count: MOST_ROWS }) : globalThis.t.text("workbench.carry.no-object");
+      if (step.phase !== "put") { from(event.target); carrying.start(given, null, step, nothing, "picture" in step ? step.picture : undefined); }
+      else void Promise.all([loadCarry(), given]).then(([client, focus]) => !focus ? ports.refused(nothing, "")
         : step.to ? client.send(focus, step.to, landing.placeFor(focus), ports)
-          : client.places(focus, landing.placeFor(focus), ports, step.at ?? document.querySelector(`.tab-item[data-item-id="${CSS.escape(id)}"]`) ?? document.body)).catch(ports.failed);
+          : client.places(focus, landing.placeFor(focus), ports, step.at ?? (item && document.querySelector(`.tab-item[data-item-id="${CSS.escape(item.id)}"]`)) ?? document.body)).catch(ports.failed);
       return;
     }
     if (step.phase === "put") return;
@@ -91,7 +93,7 @@ function listenToCarry(route: ContextHost["route"], bus: Bus, bar: Bar, landing:
     from(current.source.element);
     carrying.start(focus, current.source.element, step);
   });
-  reportCarry((step, from) => (from ?? document).dispatchEvent(new CustomEvent<CarryStep>("molis:context-carry", { bubbles: true, detail: step })));
+  reportCarry((step, from) => (from ?? document).dispatchEvent(new CustomEvent<CarryDetail>("molis:context-carry", { bubbles: true, detail: step })));
 }
 
 /** Files from another app: over this page, or over a plugin's, which says so and hands on what its own page has no use for. */
@@ -120,7 +122,7 @@ function listenToSideViews(sideFrame: SideFrame, bus: Bus, bar: Bar, choices: Ch
       return;
     }
     if (data.type === "workbench-context-put") {
-      const put = typeof data.plugin === "string" && data.plugin ? putIn(data.put, data.plugin, frame.getBoundingClientRect()) : null;
+      const put = putIn(data.put, data.plugin, frame.getBoundingClientRect());
       if (put) frame.dispatchEvent(new CustomEvent<CarryDetail>("molis:context-carry", { bubbles: true, detail: put }));
       return;
     }
@@ -134,8 +136,8 @@ function listenToSideViews(sideFrame: SideFrame, bus: Bus, bar: Bar, choices: Ch
       if (!isCarryStep(data.step)) return;
       const step = stepIn(data.step, frame.getBoundingClientRect()), begins = step.phase === "start", { item } = data.step as { item?: unknown };
       const named = begins && isCarriedItem(item) ? { item: { plugin: item.plugin, ...rowOf(item) } } : null;
-      // It begins with what is in hand, or with a row of its page; how it goes on and ends is heard whatever is in hand by then.
-      if (begins ? stale && !named : dragging !== frame) return;
+      // It begins with what is in hand, or with a row or a link of its page; how it goes on and ends is heard whatever is in hand by then.
+      if (step.phase === "start" ? stale && !named && !step.link : dragging !== frame) return;
       dragging = begins || step.phase === "move" ? frame : null;
       frame.dispatchEvent(new CustomEvent<CarryDetail>("molis:context-carry", { bubbles: true, detail: { ...step, ...named } }));
       return;

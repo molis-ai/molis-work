@@ -298,8 +298,7 @@ export function createMemoryCandidates(ports: {
       if (target) {
         const meta: MemoryMetaRecord = { ...target.meta, ...facts,
           evidence: [...new Map([...target.meta.evidence, ...facts.evidence].map(item => [JSON.stringify(item), item])).values()].slice(-6), updated_at: at };
-        const targetCondition = candidate?.replacement ? { expected_version: candidate.replacement.expected_version }
-          : ports.operations.formal(caller, target, `accept-target:${candidateId}`);
+        const targetCondition = ports.operations.formal(caller, target, `accept-target:${candidateId}`, candidate?.replacement?.expected_version);
         const entry = await backend.candidates.settleInto({ scope: record.scope, owner: record.owner, candidate_id: candidateId,
           candidate_expected_version: decision.expected_version!, operation_id: decision.operation_id, ...optSignal(caller.signal),
           target: { memory_id: target.entry.memory_id, expected_version: targetCondition.expected_version, change: { text, meta: toEntryMeta(meta, target.entry.meta) } }, by: { by: "person" } });

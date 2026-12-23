@@ -129,8 +129,45 @@ test("an edit Prologue took just before the stop gets its line at the next start
   const lines = [["edited", request.text, "person"], ["kept", TEXT, "person"]];
   assert.deepEqual(await shown(service), lines);
   assert.deepEqual((await service.history(person(), memory.memory_id)).revisions.map(revision => [revision.version, revision.by]), [[1, "person"], [2, "person"]]);
-  assert.equal((await service.change(person("edit"), request)).memory!.version, 2);
+  const again = await service.change(person("edit"), request);
+  assert.deepEqual([again.memory!.version, again.change.undoable], [2, true]);
   assert.deepEqual(await shown(service), lines);
+  // It is taken back like any other edit, and so is a pause.
+  assert.equal((await service.undo(person("undo"), again.change.change_id)).change.state, "undone");
+  assert.equal((await service.list(person(), { scope: "project" })).items[0]!.text, TEXT);
+  const pause = t.mock.method(f.ledger(), "saveChange", () => { throw new Error("stopped before the line was written"); });
+  await assert.rejects(service.change(person("pause"), { action: "disable", memory_id: memory.memory_id }), /stopped before the line/);
+  pause.mock.restore();
+  const later = await f.reopen(); await later.resumeUnfinished(person(), ["project-a"]);
+  const paused = (await later.changes(person(), { scope: "project" })).find(change => change.kind === "disabled")!;
+  assert.equal((await later.undo(person("undo-pause"), paused.change_id)).change.state, "undone");
+  assert.equal((await later.list(person(), { scope: "project" })).items[0]!.state, "active");
+});
+
+test("a learned correction the person accepted just before the stop is theirs, and accepting it again answers", async t => {
+  const sources = originalMemorySources(["project-a"]), extraction = scriptedMemoryExtraction(), said = "Release notes are a table now";
+  const f = await memoryServiceHome(t, { projects: ["project-a"], sources: sources.port, generate: extraction.generate });
+  let service = await f.open(); service.savePrefs(person(), "project", "assisted");
+  const memory = (await service.write(person("seed"), { scope: "project", text: "Release notes are prose", kind: "fact" })).memory!;
+  for (const text of ["Release notes are a page", "Release notes are a list"]) await service.change(person(text), { action: "update", memory_id: memory.memory_id, text });
+  extraction.set([{ text: said, scope: "project", kind: "convention", basis: "explicit", quote: said, supersedes: memory.memory_id }]);
+  const learned = await service.learnFromWork({ ...person("learn"), consumer: "assistant", current_scene: "assistant", source_use: "learning", person: false }, { said: [said], sources: [sources.add("said-once", said)] });
+  const candidate = learned.learned[0]!.candidate_id!, line = t.mock.method(f.ledger(), "addRevision", () => { throw new Error("stopped before the line was written"); });
+  await assert.rejects(service.accept(person("accept"), candidate), /stopped before the line/); line.mock.restore();
+  await f.close(); service = await f.open(); await service.resumeUnfinished(person(), ["project-a"]); await service.upkeep(person(), { projects: ["project-a"] });
+  assert.deepEqual(f.ledger().revisions(memory.memory_id).at(-1), { ...f.ledger().revisions(memory.memory_id).at(-1), version: 4, change: "replaced", by: "person" });
+  assert.equal((await service.accept(person("accept"), candidate)).memory!.text, said);
+});
+
+test("a paused memory comes in paused by the person who imported it", async t => {
+  const f = await fixture(t), memory = (await f.write(TEXT, "write")).memory!;
+  await f.service().change(person("pause"), { action: "disable", memory_id: memory.memory_id });
+  const pack = await f.service().exportScope(person(), "project");
+  await f.service().change(person("remove"), { action: "remove", memory_id: memory.memory_id });
+  await f.service().importScope(person("import"), "project", pack);
+  await f.service().upkeep(person(), { projects: ["project-a"] });
+  const [came] = await f.raw().list(project.scope, project.owner);
+  assert.deepEqual(f.ledger().revisions(came!.memory_id).map(revision => [revision.version, revision.change, revision.by]), [[1, "created", "person"], [2, "edited", "person"]]);
 });
 
 test("a save sent again never decides anew: what it would meet may have changed since", async t => {

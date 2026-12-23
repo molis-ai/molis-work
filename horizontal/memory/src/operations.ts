@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from "node:util";
 import { pageCursor } from "@molis-ai/molis-work-plugin-sdk";
 import type {
   MemoryActor, MemoryCandidateRecord, MemoryChangeRequest, MemoryDisabledReason, MemoryForgettingDecision, MemoryForgettingSelection,
-  MemoryLedgerPort, MemoryOperationsPage, MemoryOperationsQuery, MemoryPendingOperation, MemoryScope, MemorySource,
+  MemoryLedgerPort, MemoryOperationsPage, MemoryOperationsQuery, MemoryPendingOperation, MemoryScope, MemorySource, MemoryUndoPlan,
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { memoryActor } from "./facts.js";
 import { isErrorCode, memoryErrors, optSignal, type MemoryBackendPort, type MemoryCaller } from "./support.js";
@@ -33,6 +33,12 @@ export interface OperationIdentity {
 export interface OperationMark extends OperationIdentity {
   operation_id: string; at: string; phase: "pending" | "committed" | "closed";
   result?: { memory_id?: string; candidate_id?: string; version?: number; memory_version?: number; outcome?: "duplicate" | "candidate" };
+}
+/** How the person takes back an edit, from what its request decided on: which version, and whether it was in use. */
+export function editUndo(decided: OperationMark): MemoryUndoPlan | null {
+  if (decided.kind === "disable") return decided.original_state === "active" ? { action: "enable" } : null;
+  if (decided.kind === "enable") return decided.original_state === "disabled" ? { action: "disable", ...(decided.original_reason ? { reason: decided.original_reason } : {}) } : null;
+  return decided.kind === "renew" ? null : { action: "restore", version: decided.expected_version! };
 }
 /** An operation under way: who asked, and its steps by key. */
 export interface OperationRow { by: MemoryActor; steps: Record<string, OperationMark> }

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { homePrompts, rememberUiLocale, replyLanguage } from "@molis-ai/molis-work-app-local-host";
+import { bindActionHandler } from "@molis-ai/molis-work-contracts/platform/actions";
+import { homePrompts, molisWorkHostProjectReference, rememberUiLocale, replyLanguage, type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import { WORKFLOWS_PLUGIN_ID, type RunView, type Workflow } from "@molis-ai/molis-work-plugin-workflows";
 import { composePrompt, replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
@@ -15,6 +16,7 @@ import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { directCallOf, pluginPromptBody } from "./fixtures/prompt-body.js";
 import { recordingTextModel } from "./fixtures/recording-text-model.js";
+import { deskAction, DESK_PROVIDER, deskStep } from "./fixtures/workflows-home.js";
 
 const words = (locale: string) => pageTextForPacks(locale, [shippedPagePack("workflows", locale)]);
 
@@ -244,4 +246,28 @@ test("a run of before stays on the page while a step of it is taken back, and th
   await waitFor("!document.querySelector('[data-wf=undo-step]')");
   const undone = async (id: string) => !!(await web.get<RunView>(`${path}/runs/${id}`)).run.steps[0]!.undone_at;
   assert.deepEqual([await undone(first), await undone(second), await evaluate("!!document.querySelector('.wf-past')")], [true, false, true]);
+});
+
+test("a run of before that still waits for a send shows what would go out as soon as it is opened", { timeout: 120_000 }, async t => {
+  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["workflows", "pages"] });
+  if (!browser) return;
+  const { origin, projectId, web, navigate, command, sessionId } = browser, path = `/projects/${projectId}/api/plugins/${WORKFLOWS_PLUGIN_ID}/workflows`;
+  const letter = deskAction("letter", [], { effect: "external_send" }), host = (browser as unknown as { localHost: MolisWorkLocalHost }).localHost;
+  t.after(host.actionRegistry(molisWorkHostProjectReference({ projectId: projectId!, databasePath: browser.databasePath })).registerProvider({ provider: { provider_id: DESK_PROVIDER, title: "台面", kind: "system" }, definitions: [letter],
+    handlers: [bindActionHandler(letter as never, async () => ({ note: "发了" }) as never)] }));
+  const { workflow } = await web.post<{ workflow: Workflow }>(path, { title: "发一封", steps: [deskStep(letter, "周六见")] });
+  const run = async (state: string) => {
+    const { run: { run_id } } = await web.post<RunView>(`${path}/${workflow.workflow_id}/runs`, {});
+    for (const end = Date.now() + 15_000; (await web.get<RunView>(`${path}/runs/${run_id}`)).run.state !== state; await new Promise(resolve => setTimeout(resolve, 50))) assert.ok(Date.now() < end, `the run is ${state}`);
+    return run_id;
+  };
+  const waits = await run("waiting");
+  await web.post(`${path}/${workflow.workflow_id}`, { steps: [{ step_id: "step-make1", type: "ability", title: "新建", group: "Pages", action: { capability_id: "pages.create", provider_id: PAGES_PLUGIN_ID }, input: { title: { value: "记下来" } } }] });
+  await run("done");
+  const { click, waitFor } = await pluginFrameBrowser(t, browser, WORKFLOWS_PLUGIN_ID);
+  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${WORKFLOWS_PLUGIN_ID}&openItem=${workflow.workflow_id}` }, sessionId));
+  await browser.surfaceReady(WORKFLOWS_PLUGIN_ID);
+  await waitFor(`document.querySelector('[data-wf=run][data-run="${waits}"]')`);
+  await click(`[data-wf=run][data-run="${waits}"]`);
+  await browser.waitFor("document.querySelector('[data-send-area] [data-send-field=\"title\"]')?.value === '周六见'", 15_000);
 });

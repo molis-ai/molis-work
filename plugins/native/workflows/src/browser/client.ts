@@ -384,7 +384,12 @@ function pressed(page: WorkflowsPage, button: HTMLElement): unknown {
     case "ask-assistant": { const flow = ui.flow!; document.dispatchEvent(new CustomEvent("molis:assistant-open", { detail: { new: true, source: { surface: page.host.pluginId, title: t.text("workflows.directory.name") },
       object: { kind: "workflow", id: flow.workflow_id, title: flow.title || t.text("workflows.page.untitled"), version: String(flow.revision) } } })); return; }
     case "fold": ui.folds = { ...ui.folds, [step]: button.getAttribute("aria-expanded") !== "true" }; return drawFlow(page);
-    case "run": return run(readRun(page, button.dataset.run!).then(found => { if (nav !== page.nav) return; ui.run = found; ui.past = true; drawFlow(page); page.space.scrollTo({ top: 0 }); }));
+    case "run": return run(readRun(page, button.dataset.run!).then(found => {
+      if (nav !== page.nav) return;
+      ui.run = found; ui.past = true; page.asks = null; drawRun(page);
+      // What waits for the person was brought into view; without it the run is read from its beginning.
+      if (!page.asks) page.space.scrollTo({ top: 0 });
+    }));
     case "back": ui.past = false; return run(openFlow(page, ui.flow!.workflow_id));
     case "undo": if (ui.undo) { const before = ui.undo; ui.undo = null; change(page, before, { undo: false }); } return;
     case "word": {

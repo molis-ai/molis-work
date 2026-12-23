@@ -60,7 +60,7 @@ function listenToCarry(route: ContextHost["route"], bus: Bus, bar: Bar, carrying
     if ("item" in step && step.item) {
       const object = objectOf(route, known, step.item);
       if (step.phase !== "put") { from(event.target); carrying.start(object, null, step); }
-      else void Promise.all([loadCarry(), object]).then(([client, focus]) => { if (focus) client.toAssistant(focus, ports); else ports.refused(globalThis.t.text("workbench.carry.no-object"), ""); }).catch(ports.failed);
+      else void Promise.all([loadCarry(), object]).then(([client, focus]) => { if (focus) return client.toBox(focus, ports); ports.refused(globalThis.t.text("workbench.carry.no-object"), ""); }).catch(ports.failed);
       return;
     }
     if (step.phase === "put") return;

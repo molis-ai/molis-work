@@ -21,8 +21,8 @@ export interface CarryPorts {
 export interface CarryClient {
   /** The same places without a pointer: a list under the bar, while the same thing is `still` in hand. Closing it gives the bar its focus back. */
   places(focus: SurfaceFocus, target: CarryTarget | null, ports: CarryPorts, bar: Element, still: () => boolean, left: () => void): Promise<void>;
-  /** Into the message box, unsent. */
-  toAssistant(focus: SurfaceFocus, ports: CarryPorts): void;
+  /** Into the message box, for whoever it is for now, unsent. */
+  toBox(focus: SurfaceFocus, ports: CarryPorts): Promise<void>;
   begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts): { step(at: CarryAt): void };
 }
 declare global { var molisWorkCarry: CarryClient | undefined }

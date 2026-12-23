@@ -1,7 +1,7 @@
 import {
   SURFACE_LANDING_AT_EVENT, type ContextualCandidate, type SurfaceFocus, type SurfaceLanding, type SurfaceLandingAt,
 } from "@molis-ai/molis-work-contracts/services/contextual";
-import { inHand } from "./api.js";
+import { messageBox, type MessageBox } from "./carry-box.js";
 import type { CarryAt, CarryClient, CarryPorts } from "./carry-loader.js";
 
 /**
@@ -9,7 +9,7 @@ import type { CarryAt, CarryClient, CarryPorts } from "./carry-loader.js";
  * the thing at once and can give it back; a heavy one shows it in place first and writes only when the person confirms.
  */
 type Place =
-  | { readonly kind: "assistant"; readonly element: HTMLElement }
+  | { readonly kind: "box"; readonly element: HTMLElement }
   /** `under`: what the pointer is on, a page's frame or a part of a page of the workbench's own; the question rises from there. */
   | { readonly kind: "surface"; readonly element: HTMLElement; under: Element };
 interface Choice { readonly title: string; readonly hint?: string; run(): void }
@@ -33,7 +33,7 @@ function style() {
 function placeAt(x: number, y: number): Place | null {
   const hit = document.elementFromPoint(x, y);
   const composer = hit?.closest<HTMLElement>("[data-assistant-composer]");
-  if (composer) return { kind: "assistant", element: composer.querySelector<HTMLElement>(".mw-composer__box") ?? composer };
+  if (composer) return { kind: "box", element: composer.querySelector<HTMLElement>(".mw-composer__box") ?? composer };
   const surface = hit?.closest<HTMLElement>("[data-work-surface]");
   return surface && hit ? { kind: "surface", element: surface, under: hit } : null;
 }
@@ -53,6 +53,8 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
   document.documentElement.classList.add("is-carrying");
 
   let place: Place | null = null, answer: Answer | null = null, asked = 0, answered = 0, frame = 0, spoken = "";
+  // Who the message box is for as the drag comes over it, and why it takes nothing of this, once that is known.
+  let box: MessageBox | null = null, no = "";
   let dropped: ((answer: Answer | null) => void) | null = null;
 
   const ask = (element: Element, point: SurfaceLandingAt["point"], reply: SurfaceLandingAt["answer"]) =>
@@ -64,7 +66,7 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
     place = null; answer = null;
   };
   const say = () => {
-    const refused = !!answer && "refused" in answer, words = !place ? "" : place.kind === "assistant" ? globalThis.t.text("workbench.carry.to-assistant")
+    const refused = place?.kind === "box" ? !!no : !!answer && "refused" in answer, words = !place ? "" : place.kind === "box" ? no || globalThis.t.text("workbench.carry.to-receiver", { name: box!.name })
       : !answer ? "" : "refused" in answer ? answer.refused : globalThis.t.text("workbench.carry.here");
     hint.textContent = words;
     hint.hidden = !words;
@@ -95,7 +97,17 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
     if (next?.element !== place?.element) {
       leave();
       place = next;
-      if (place?.kind === "assistant") place.element.setAttribute("data-dropping", "");
+      if (place?.kind === "box") {
+        const now = box = messageBox(focus, ports);
+        no = "";
+        place.element.setAttribute("data-dropping", "");
+        void now.refuses().then(why => {
+          if (box !== now || place?.kind !== "box" || !why) return;
+          no = why;
+          place.element.removeAttribute("data-dropping");
+          say();
+        });
+      }
     } else if (place?.kind === "surface" && next?.kind === "surface") place.under = next.under;
     question(x, y);
     say();
@@ -112,9 +124,9 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
     over(x, y);
     const at = place;
     if (!at) { end(); return; }
-    if (at.kind === "assistant") {
+    if (at.kind === "box") {
       end();
-      toAssistant(focus, ports);
+      await box!.put();
       return;
     }
     // What was said about a point passed on the way is no answer for where it was let go.
@@ -181,25 +193,17 @@ function pick(label: string, choices: readonly Choice[], at: { readonly x: numbe
   items[0]!.focus();
 }
 
-const toAssistant: CarryClient["toAssistant"] = (focus, ports) => {
-  const { new: _new, ...said } = inHand(focus), { object: { kind, id, title }, granularity } = focus;
-  // A whole object goes as itself: its owner is asked for its text when the message is sent.
-  const given = granularity === "object" ? { source: said.source, materials: [{ title: title || id, subject: { kind, id } }] } : said;
-  document.dispatchEvent(new CustomEvent("molis:assistant-open", { cancelable: true, detail: { ...given, open: false, placed: (undo: () => void) => {
-    // The box makes room for what came first: the line that says so then stands clear of it.
-    const box = document.querySelector("[data-assistant-island]");
-    requestAnimationFrame(() => void Promise.allSettled((box?.getAnimations({ subtree: true }) ?? []).map(one => one.finished)).then(() => ports.said(globalThis.t.text("workbench.carry.in-assistant"), undo, "[data-assistant-island]")));
-  } } }));
-};
+const toBox: CarryClient["toBox"] = (focus, ports) => messageBox(focus, ports).put();
 
 const places: CarryClient["places"] = async (focus, target, ports, bar, still, left) => {
-  const held = document.activeElement, ways = target ? await waysAt(focus, target.value, ports) : [];
+  const held = document.activeElement, box = messageBox(focus, ports);
+  const [ways, why] = await Promise.all([target ? waysAt(focus, target.value, ports) : [], box.refuses()]);
   if (!still()) return;
-  const at = bar.getBoundingClientRect();
+  const at = bar.getBoundingClientRect(), name = globalThis.t.text("workbench.carry.box-of", { name: box.name });
   pick(globalThis.t.text("workbench.carry.where"), [
-    { title: globalThis.t.text("workbench.carry.assistant"), run: () => { left(); toAssistant(focus, ports); } },
+    { title: why ? globalThis.t.text("workbench.carry.way-in", { title: name, way: why }) : name, run: () => { left(); void box.put(); } },
     ...ways.map(way => ({ title: globalThis.t.text("workbench.carry.way-in", { title: target!.value.object.title || way.provider_title, way: way.title }), hint: way.hint, run: () => ports.put(focus, way, target!) })),
   ], { x: at.left, y: at.bottom + 4 }, () => focusOn(held));
 };
 
-globalThis.molisWorkCarry = { begin, places, toAssistant };
+globalThis.molisWorkCarry = { begin, places, toBox };

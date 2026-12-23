@@ -112,7 +112,7 @@ test("a passage dragged out of one plugin's page goes into the message box unsen
 
   // Escape: whatever was lit goes out, and letting go afterwards puts nothing anywhere. The words are in hand as before, with their bar.
   await carry(await take(title), box);
-  await chip("放进输入框，先不发出");
+  await chip("放给助理，先不发出");
   await left.frameCommand("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
   await waitFor(clean);
   await mouse("mouseReleased", box.x, box.y);
@@ -121,7 +121,7 @@ test("a passage dragged out of one plugin's page goes into the message box unsen
 
   // The message box: at once, unsent, and back out again.
   await carry(await press(), box);
-  await chip("放进输入框，先不发出");
+  await chip("放给助理，先不发出");
   await mouse("mouseReleased", box.x, box.y);
   await waitFor(`${taken} === 1 && ${clean}`);
   assert.equal(await left.evaluate("getSelection().toString().trim()"), title, "what was selected is still selected");
@@ -158,7 +158,7 @@ test("a passage dragged out of one plugin's page goes into the message box unsen
 
   // Its page is put away while something is dragged from it: nothing of the drag stays over the workbench.
   await carry(await take(title), box);
-  await chip("放进输入框，先不发出");
+  await chip("放给助理，先不发出");
   await evaluate("document.querySelector('iframe[data-plugin-frame=\"" + goals + "\"]').closest('[data-work-surface]').hidden = true");
   await waitFor(clean);
   await mouse("mouseReleased", box.x, box.y);
@@ -188,7 +188,7 @@ test("words of the document being edited go into the message box as a copy, and 
   };
 
   await carry(await take(1), box);
-  await chip("放进输入框，先不发出");
+  await chip("放给助理，先不发出");
   await mouse("mouseReleased", box.x, box.y);
   await waitFor(`${taken} === 1 && ${clean}`);
   assert.deepEqual(await text(), ["东门开放。", "雨天改走西门。"], "the document keeps its words");
@@ -218,7 +218,7 @@ test("a whole document goes into the message box by its tab, or by its tab's men
   await carry(at, pane);
   await waitFor(`document.querySelector('.tab-drop-preview:not([hidden])') && ${clean}`);
   await carry(pane, box);
-  await chip("放进输入框，先不发出");
+  await chip("放给助理，先不发出");
   await mouse("mouseReleased", box.x, box.y);
   const named = "[...document.querySelectorAll('[data-strip-key^=\"file:\"]')].some(chip => chip.textContent.includes('入场指引'))";
   await waitFor(`${taken} === 1 && ${named} && ${clean}`);

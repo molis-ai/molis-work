@@ -68,7 +68,7 @@ function childSnapshot(ai: Extract<ComposerOptions, { kind: "ai" }>, field: HTML
     chip: bridgedChip(ai.chip?.() ?? null),
     ...(ai.newDraftOnSend ? { newDraftOnSend: { ...ai.newDraftOnSend } } : {}),
     mentions: Boolean(ai.mentions), attachments: ai.attachments ? { ...(ai.attachments.release ? { release: true } : {}), ...(ai.attachments.accept ? { accept: ai.attachments.accept } : {}), ...(ai.attachments.pictures ? { pictures: { ...ai.attachments.pictures } } : {}) } : null,
-    sources: ai.sources ?? true, near: ai.near?.() ?? null,
+    sources: ai.sources ?? true, excerpts: Boolean(ai.excerpts), near: ai.near?.() ?? null,
     required: required && typeof required !== "string" ? { text: required.text, label: required.label } : required,
     notice: bridgedNotice(ai.notice?.() ?? null), submitKeys: ai.submitKeys !== false,
     draft: ai.draft && "adapter" in ai.draft && ai.draft.adapter.serializesWrites ? "owner" : Boolean(ai.draft), ...(ai.draft && "adapter" in ai.draft && ai.draft.adapter.held ? { held: true as const } : {}), running, hold,
@@ -175,7 +175,8 @@ export function childComposerSourcePicker(port: MessagePort, scope: FrameScope, 
 }
 
 const MAX_PARKED_CLEAN = 24;
-const PARKED_OPS: ReadonlySet<ComposerOp> = new Set(["submit", "check", "draft-write", "draft-sent", "held-keep", "held-drop"]);
+/** What goes on after the page turned to another draft: a passage let go for the last one is kept for that one (`excerpt`). */
+const PARKED_OPS: ReadonlySet<ComposerOp> = new Set(["submit", "check", "draft-write", "draft-sent", "held-keep", "held-drop", "excerpt"]);
 
 interface Slot {
   readonly id: number;
@@ -298,6 +299,11 @@ async function runSlotOp<Op extends keyof ComposerCalls>(
     case "upload": {
       if (!ai.attachments) throw new Error("No attachments here");
       return await ai.attachments.upload(arg as File, signal) as ComposerCalls[Op][1];
+    }
+    case "excerpt": {
+      if (!ai.excerpts) throw new Error("No passages here");
+      const { ref, title, hint } = await ai.excerpts.keep(arg as ComposerCalls["excerpt"][0], signal);
+      return { ref, title, ...(hint ? { hint } : {}) } as ComposerCalls[Op][1];
     }
     case "check": {
       const asked = slot.checks.get(arg as number);
@@ -427,7 +433,10 @@ function mountRemoteSlot(state: ComposerState, root: HTMLElement, options: Extra
 export function childComposer(port: MessagePort, scope: FrameScope, bar: boolean, takeCredential?: TakeInteractionCredential): void {
   childComposerSourcePicker(port, scope, takeCredential);
   const local = window.molisComposer;
-  if (!bar || !local) return;
+  if (!local) return;
+  // Only the workbench hands a box what comes from elsewhere: a page's own handle has no `put`.
+  const own = (root: HTMLElement, options: ComposerOptions): ComposerHandle => { const { put: _put, ...handle } = local(root, options); return handle; };
+  if (!bar) { window.molisComposer = own; return; }
   const style = document.createElement("style"); style.textContent = STYLE; document.head.append(style);
   const state: ComposerState = {
     sequence: 0, live: 0,
@@ -474,11 +483,11 @@ export function childComposer(port: MessagePort, scope: FrameScope, bar: boolean
   window.molisComposer = (root, options) => {
     if (options.placement === "local") {
       state.mounted.get(root)?.("destroy"); delete root.dataset.composerRemote;
-      const handle = local(root, options), destroy = scope.own(handle.destroy);
+      const handle = own(root, options), destroy = scope.own(handle.destroy);
       state.mounted.set(root, () => destroy());
       return { ...handle, destroy };
     }
-    if (options.kind !== "ai" || options.draft && "conversation" in options.draft) return local(root, options);
+    if (options.kind !== "ai" || options.draft && "conversation" in options.draft) return own(root, options);
     return mountRemoteSlot(state, root, options);
   };
 }

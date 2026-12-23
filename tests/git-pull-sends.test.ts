@@ -121,7 +121,9 @@ test("a pull request goes out from the pushed branch the folder is on, from a fo
   await assert.rejects(s.ask(create), refusal("git.error.pr-push-first"), "a commit is not there yet");
   pushed("origin", "pickup");
   const opened = await s.ask(create);
-  assert.deepEqual((await s.read(opened.id)).input, { owner: "corner-coffee", repository: "shop-site", title: "Pickup", head: "pickup", base: "main", body: "- first\n- second", draft: true });
+  const shown = await s.read(opened.id);
+  assert.deepEqual(shown.rows.filter((row: { kind: string }) => row.kind === "fixed").map((row: { at: unknown; words?: string }) => [row.at, row.words]), [[["draft"], "是"]]);
+  assert.deepEqual(shown.input, { owner: "corner-coffee", repository: "shop-site", title: "Pickup", head: "pickup", base: "main", body: "- first\n- second", draft: true });
   s.world.nextWrite = "lost-after";
   await s.press(opened.id);
   await assert.rejects(s.ask(create), { text_key: "git.error.sends.unsettled" }, "not a second one before the first is looked for");

@@ -1,5 +1,5 @@
 import { escapeHtml as esc, icon, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { PullDetail, PullThread } from "../pull-schemas.js";
+import type { PullDetail, PullTalk, PullThread } from "../pull-schemas.js";
 import type { PullSend, SendAsk } from "../pull-send-schemas.js";
 
 const uiText = globalThis.t;
@@ -12,11 +12,13 @@ export const NO_REVIEW: ReviewDraft = { verdict: "comment", summary: "", notes: 
 
 /** What is on its way to GitHub from this page. */
 export interface WritesState {
-  /** Where the platform's card stands, or is being asked for. One at a time. */
-  card: { readonly place: string; readonly ready: boolean; readonly inFile?: boolean } | null;
+  /** Where the platform's card stands, is being asked for, or stood until what was sent is read back. One at a time. */
+  card: { readonly place: string; readonly stage: "asked" | "shown" | "sent"; readonly inFile?: boolean } | null;
   /** What GitHub has not confirmed: refused, or cut off on its way. */
   sends: readonly PullSend[];
   checking: string | null;
+  /** The card did not open, or GitHub could not be asked: said at its place until the next try. */
+  trouble: { readonly place: string; readonly what: "card" | "check" } | null;
   review: ReviewDraft;
   method: string | null;
 }
@@ -34,10 +36,11 @@ export const lineTarget = ({ path, line, side }: LinePlace) => `${path}:${side}:
  */
 export function outgoing(state: WritesState, kind: SendAsk["kind"], target = ""): string {
   const place = placeOf(kind, target), send = state.sends.find(one => one.kind === kind && one.target === target);
-  if (state.card?.place === place) return state.card.ready ? `<div class="pr-card" data-pull-card data-pull-anchor="card"></div>` : `<p class="pr-hint" data-pull-anchor="card" role="status">${uiText("git.sends.preparing")}</p>`;
-  if (!send) return "";
-  if (send.state === "unknown" || send.state === "sending") return `<div class="git-note" role="status">${icon("alert")}<span>${uiText("git.sends.unknown")}</span>${button("check-send", uiText(state.checking === send.id ? "git.sends.checking" : "git.sends.check"), { value: send.id, look: "secondary", disabled: state.checking !== null })}</div>`;
-  return send.problem ? `<div class="git-note" role="status">${icon("alert")}<span>${uiText(send.problem.text_key, send.problem.text_args as Record<string, string> | undefined)}</span></div>` : "";
+  if (state.card?.place === place) return state.card.stage === "shown" ? `<div class="pr-card" data-pull-card data-pull-anchor="card"></div>` : `<p class="pr-hint" data-pull-anchor="card" role="status">${uiText(state.card.stage === "sent" ? "git.sends.sent" : "git.sends.preparing")}</p>`;
+  const note = (said: string, act = "") => `<div class="git-note" role="status">${icon("alert")}<span>${said}</span>${act}</div>`, trouble = state.trouble?.place === place ? state.trouble.what : null;
+  if (!send) return trouble === "card" ? note(uiText("git.sends.card-failed")) : "";
+  if (send.state === "unknown" || send.state === "sending") return note(uiText(trouble === "check" ? "git.sends.check-failed" : "git.sends.unknown"), button("check-send", uiText(state.checking === send.id ? "git.sends.checking" : "git.sends.check"), { value: send.id, look: "secondary", disabled: state.checking !== null }));
+  return trouble === "card" ? note(uiText("git.sends.card-failed")) : send.problem ? note(uiText(send.problem.text_key, send.problem.text_args as Record<string, string> | undefined)) : "";
 }
 /** Whether something more can be asked at a place: not over a card, and not while the last one is unknown. */
 const free = (state: WritesState, kind: SendAsk["kind"], target = "") => state.card?.place !== placeOf(kind, target) && !state.sends.some(one => one.kind === kind && one.target === target && one.state !== "waiting");
@@ -52,6 +55,9 @@ export function threadActs(state: WritesState, thread: PullThread, inFile: boole
   const settle = thread.can_resolve && free(state, "settle", thread.id) ? button("settle", uiText(thread.resolved ? "git.pulls.reopen-thread" : "git.pulls.settle"), { value: thread.id, disabled: state.card !== null }) : "";
   return `${reply || settle ? `<div class="pr-acts"${inFile ? " data-in-file" : ""}>${reply}${settle}</div>` : ""}${here ? outgoing(state, "reply", thread.id) + outgoing(state, "settle", thread.id) : ""}`;
 }
+
+/** A plain comment cannot be settled on GitHub; the person can note here that they are done with it. */
+export const commentActs = (state: WritesState, comment: PullTalk["comments"][number]) => comment.mine ? "" : `<div class="pr-acts">${button("handle", uiText(comment.handled ? "git.pulls.reopen-thread" : "git.pulls.settle"), { value: comment.id, disabled: state.card !== null })}</div>`;
 
 export const commentPart = (state: WritesState) => outgoing(state, "comment") + (free(state, "comment") ? `<div class="pr-acts">${button("comment", uiText("git.pulls.comment"), { glyph: "message", disabled: state.card !== null })}</div>` : "");
 

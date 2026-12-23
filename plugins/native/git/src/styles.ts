@@ -128,11 +128,14 @@ body.immersive-workbench .git-list .git-row { display: grid; grid: auto / 16px m
 .pr-hint + .pr-talk { padding-top: 0; border-top: 0; }
 .pr-in > .pr-talk:last-child { padding-bottom: 0; }
 .pr-talk > .pr-hint { margin-block: 8px 0; }
+[data-pull-diff] [data-line-side] { display: block; width: 100%; min-width: 0; min-height: 0; height: 100%; padding: 0; border: 0; border-radius: 4px; background: none; box-shadow: none; color: inherit; font: inherit; text-align: inherit; }
+[data-pull-diff] [data-line-side]:is(:hover, :focus-visible) { background: var(--accent-soft); color: var(--accent); }
 /* The platform draws its card over this place and gives it its height. */
 .pr-card { margin: 12px 0 4px; border-radius: var(--r-card, 12px); }
 .pr-hang > .pr-card { max-width: 640px; }
 .pr-next { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 44px; border-top: 1px solid var(--line); }
 .pr-next > .pr-ok { flex: 1 1 12rem; margin: 0; }
+.pr-next :is(.mw-select-picker, select, .mw-select-picker__trigger) { width: auto; }
 .pr-next > small { font-size: 12px; color: var(--muted); }
 .pr-find { display: flex; align-items: flex-start; gap: 4px; padding: 10px 0; font-size: 13px; line-height: 20px; }
 .pr-find > span { flex: 1; min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }

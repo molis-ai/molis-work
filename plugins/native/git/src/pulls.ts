@@ -1,8 +1,11 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginVcsClient } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import { visibleText } from "@molis-ai/molis-work-plugin-sdk/visible-text";
+import type { DirectoryListSection } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
+import { pullId } from "./changes.js";
 import { gitErrors, gitRefusal } from "./errors.js";
 import { GITHUB_SLOT } from "./github-slot.js";
+import { handledComments } from "./pull-handled.js";
 import type { PullCheck, PullDetail, PullFile, PullMessage, PullsAnswer, PullStanding, PullSummary, PullTalk } from "./pull-schemas.js";
 import { currentBranch, folder, notRepository, optionalGit, runGit, type GitPlatform } from "./vcs.js";
 
@@ -65,12 +68,15 @@ async function messaged<T extends SaidOnGitHub>(rows: readonly T[]): Promise<Ret
   return read;
 }
 
+/** The directory asks GitHub again on its own only this long after the last answer. */
+const FRESH_MS = 60_000;
 /** How many pages of a discussion are read at once: 300 threads and 500 comments, from the oldest. Past that the page says the rest is on GitHub. */
 const TALK_PAGES = 10;
 
 const codeOf = (error: unknown): string => error instanceof ActionError ? error.code : "";
 
 export function gitPulls(platform: GitPlatform) {
+  const handled = handledComments(platform);
   const account = () => platform.services.connections?.describe(GITHUB_SLOT);
   /** As this installation, with the account the person chose for Git's own place, and nothing without one. The credential stays with the platform. */
   const github = async <T>(action: string, input: object): Promise<T> => {
@@ -93,23 +99,42 @@ export function gitPulls(platform: GitPlatform) {
   };
   const stood = <T extends FromGitHub<PullSummary>>(pull: T, branch: string | null) => ({ ...pull, here: !pull.from_fork && branch !== null && pull.head === branch, can_merge: MERGES.has(pull.merge_state), standing: standingOf(pull) });
 
+  const readList = async (workspaceId: string): Promise<PullsAnswer> => {
+    const { place: found, branch } = await place(workspaceId);
+    if (!found || found.kind === "local") return { state: "none" };
+    if (found.kind === "elsewhere") return { state: "elsewhere", host: found.host, alias: found.alias };
+    const named = { owner: found.owner, name: found.name };
+    try {
+      const answer = await github<{ viewer: string; open: FromGitHub<PullSummary>[]; open_total: number; merged: FromGitHub<PullSummary>[] }>("github.pull.list", { owner: found.owner, repository: found.name });
+      return { state: "ready", repository: named, viewer: answer.viewer, open: answer.open.map(pull => stood(pull, branch)), open_total: answer.open_total, merged: answer.merged.map(pull => stood(pull, branch)), read_at: new Date().toISOString() };
+    } catch (error) {
+      const code = codeOf(error);
+      if (code === "git.account_required" || code === "service.account_required" || code === "service.account_unavailable" || code === "service.method_unsupported") return { state: "connect", repository: named };
+      const reconnect = code === "service.reauth_required" || code === "service.scope_required", denied = code === "service.not_found" || code === "service.forbidden";
+      if (!reconnect && !denied) throw error;
+      return { state: reconnect ? "reconnect" : "denied", repository: named, account: (await account())?.display_name ?? null };
+    }
+  };
+
+  /** Whose turn it is in each folder's repository, as last read, for the page or for the directory. */
+  const yours = new Map<string, { readonly rows: DirectoryListSection["rows"]; readonly at: number }>();
+  const list = async (workspaceId: string): Promise<PullsAnswer> => {
+    const answer = await readList(workspaceId);
+    yours.set(workspaceId, { rows: answer.state === "ready" ? answer.open.filter(pull => pull.standing.turn === "you").map(pull => ({ id: pullId(pull.number), title: pull.title })) : [], at: Date.now() });
+    return answer;
+  };
+
   return {
     repository,
-    async list(workspaceId: string): Promise<PullsAnswer> {
-      const { place: found, branch } = await place(workspaceId);
-      if (!found || found.kind === "local") return { state: "none" };
-      if (found.kind === "elsewhere") return { state: "elsewhere", host: found.host, alias: found.alias };
-      const named = { owner: found.owner, name: found.name };
-      try {
-        const answer = await github<{ viewer: string; open: FromGitHub<PullSummary>[]; open_total: number; merged: FromGitHub<PullSummary>[] }>("github.pull.list", { owner: found.owner, repository: found.name });
-        return { state: "ready", repository: named, viewer: answer.viewer, open: answer.open.map(pull => stood(pull, branch)), open_total: answer.open_total, merged: answer.merged.map(pull => stood(pull, branch)), read_at: new Date().toISOString() };
-      } catch (error) {
-        const code = codeOf(error);
-        if (code === "git.account_required" || code === "service.account_required" || code === "service.account_unavailable" || code === "service.method_unsupported") return { state: "connect", repository: named };
-        const reconnect = code === "service.reauth_required" || code === "service.scope_required", denied = code === "service.not_found" || code === "service.forbidden";
-        if (!reconnect && !denied) throw error;
-        return { state: reconnect ? "reconnect" : "denied", repository: named, account: (await account())?.display_name ?? null };
+    list,
+    /** What the directory shows of them. A read that failed leaves what was there: why is said on the page. */
+    async directory(workspaceId: string): Promise<DirectoryListSection[]> {
+      const known = yours.get(workspaceId);
+      if (!known || Date.now() - known.at > FRESH_MS) {
+        try { await list(workspaceId); } catch { yours.set(workspaceId, { rows: known?.rows ?? [], at: Date.now() }); }
       }
+      const { rows } = yours.get(workspaceId)!;
+      return rows.length ? [{ title_text: { key: "git.pulls.your-turn" }, rows }] : [];
     },
     async read(workspaceId: string, number: number): Promise<PullDetail> {
       const { branch, ...where } = await repository(workspaceId);
@@ -128,9 +153,11 @@ export function gitPulls(platform: GitPlatform) {
       } while (cursor !== null && pages.length < TALK_PAGES);
       const threads: PullTalk["threads"] = [];
       for (const { comments, ...thread } of pages.flatMap(page => page.threads)) threads.push({ ...thread, comments: await messaged(comments) });
+      const comments = await messaged(pages.flatMap(page => page.comments)), done = handled.of(comments.map(comment => comment.id));
       return { head_sha: pages[0]!.head_sha, more: cursor !== null || pages[0]!.reviews_total > pages[0]!.reviews.length,
-        threads, comments: await messaged(pages.flatMap(page => page.comments)), reviews: await messaged(pages.flatMap(page => page.reviews)) };
+        threads, comments: comments.map(comment => ({ ...comment, handled: done.has(comment.id) })), reviews: await messaged(pages.flatMap(page => page.reviews)) };
     },
+    handle: handled.mark,
     async file(workspaceId: string, number: number, path: string, position: number): Promise<PullFile> {
       const { branch: _branch, ...where } = await repository(workspaceId);
       try { return await github<PullFile>("github.pull.file", { ...where, number, path, position }); }

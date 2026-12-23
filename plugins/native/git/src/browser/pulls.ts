@@ -1,4 +1,5 @@
 import { bindDiffFolds, codeOf, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { pullId } from "../changes.js";
 import { GITHUB_SLOT } from "../github-slot.js";
 import type { PullCheck, PullDetail, PullFile, PullsAnswer, PullTalk } from "../pull-schemas.js";
 import { inFolder, inItem, request, type GitPage } from "./page.js";
@@ -18,7 +19,7 @@ interface Held extends PullsState { workspace: string; readAt: number; ticket: n
   readonly cardElement: { now: HTMLElement | null }; readonly asking: { now: AbortController | null } }
 const held = new WeakMap<GitPage, Held>();
 const fresh = (workspace: string): Held => ({ workspace, readAt: 0, ticket: 0, detailTicket: 0, timer: undefined, seek: null, connection: null, answer: null, failed: false, reading: false, connecting: false, rest: false, open: null, detail: null, talk: null,
-  detailFailed: false, talkFailed: false, items: new Set(), files: new Set(), patches: new Map(), checks: new Map(), more: new Set(), card: null, sends: [], checking: null, review: NO_REVIEW, method: null, cardElement: { now: null }, asking: { now: null } });
+  detailFailed: false, talkFailed: false, items: new Set(), files: new Set(), patches: new Map(), checks: new Map(), more: new Set(), card: null, sends: [], checking: null, trouble: null, review: NO_REVIEW, method: null, cardElement: { now: null }, asking: { now: null } });
 /** The state of the folder on show. Another folder starts anew. */
 function stateOf(page: GitPage): Held {
   const now = held.get(page);
@@ -80,7 +81,7 @@ function soughtLine(page: GitPage, state: Held): boolean {
 function carryCard(state: Held, section: HTMLElement): void {
   const place = section.querySelector<HTMLElement>("[data-pull-card]"), { cardElement } = state;
   if (place && cardElement.now) place.replaceWith(cardElement.now); else if (place) cardElement.now = place;
-  else if (state.card?.ready) putAway(state);
+  else if (state.card?.stage === "shown") putAway(state);
 }
 
 /** Puts under each line of a file whose change is on show what belongs to it: open threads, notes for a review, and what is being sent there. */
@@ -104,7 +105,7 @@ function hang(section: HTMLElement, state: Held): void {
     for (const note of state.review.notes) if (note.path === path) under(note, noteHtml(note), `note:${lineTarget(note)}`);
     if (state.review.jot?.path === path) under(state.review.jot, jotHtml(state.review.jot), "jot-line");
     // A comment on a line of one's own pull request goes out from under that line, and so does what is known of the last one there.
-    const targets = new Set([...(state.card?.place.startsWith("line:") ? [state.card.place.slice("line:".length)] : []), ...state.sends.filter(send => send.kind === "line").map(send => send.target)]);
+    const targets = new Set([...[state.card?.place, state.trouble?.place].flatMap(place => place?.startsWith("line:") ? [place.slice("line:".length)] : []), ...state.sends.filter(send => send.kind === "line").map(send => send.target)]);
     for (const target of targets) {
       const [, at, side, line] = /^(.*):(before|after):(\d+)$/u.exec(target) ?? [];
       if (at === path) under({ line: Number(line), side: side as LinePlace["side"] }, outgoing(state, "line", target), `line:${target}`);
@@ -129,7 +130,7 @@ export async function readPulls(page: GitPage, asked = false): Promise<void> {
   if (state.connecting || !asked && (state.reading || state.answer && !state.failed && Date.now() - state.readAt < FRESH_MS)) { draw(page); return; }
   const ticket = ++state.ticket;
   state.reading = true;
-  if (asked && state.open !== null) void readDetail(page, state, state.open);
+  const detail = asked && state.open !== null ? readDetail(page, state, state.open) : null;
   try {
     const answer = await request<PullsAnswer>(page, inFolder("/pulls", state.workspace));
     if (!current(page, state) || ticket !== state.ticket) return;
@@ -145,11 +146,12 @@ export async function readPulls(page: GitPage, asked = false): Promise<void> {
     if (ticket === state.ticket) state.reading = false;
   }
   draw(page);
+  await detail;
 }
 
 function close(state: Held): void {
   putAway(state);
-  state.sends = []; state.checking = null; state.review = NO_REVIEW; state.method = null;
+  state.sends = []; state.checking = state.trouble = null; state.review = NO_REVIEW; state.method = null;
   state.open = null; state.detail = null; state.talk = null; state.detailFailed = state.talkFailed = false;
   state.items.clear(); state.files.clear(); state.patches.clear(); state.checks.clear(); state.more.clear();
 }
@@ -248,16 +250,16 @@ export function hasPull(page: GitPage): boolean {
   const state = held.get(page), branch = page.summary?.branch;
   return state?.workspace === page.workspace && state.answer?.state === "ready" && state.answer.open.some(pull => !pull.from_fork && pull.head === branch);
 }
-/** Opens one pull request in its place in the list, read anew: one that was just made is only in it now. */
+/** Opens one pull request in its place in the list. The list is read anew when it is not in it, as one that was just made is not. */
 export async function showPull(page: GitPage, number: number): Promise<void> {
-  await readPulls(page, true);
-  const state = stateOf(page);
-  if (state.open !== number && state.answer?.state === "ready" && state.answer.open.some(pull => pull.number === number)) act(page, "open", String(number), false);
+  const listed = () => { const { answer } = stateOf(page); return answer?.state === "ready" && [...answer.open, ...answer.merged].some(pull => pull.number === number); };
+  if (!listed()) await readPulls(page, true);
+  if (stateOf(page).open !== number && listed()) act(page, "open", String(number), false);
 }
 
 /** What writing needs of this page. */
 const writes = (page: GitPage, state: Held): WritingPage => ({ page, state, current: () => current(page, state), draw: () => draw(page), reveal: name => reveal(page, name),
-  again: async () => { if (state.open !== null) await Promise.all([readPulls(page, true)]); } });
+  again: () => readPulls(page, true) });
 
 // --- What the person does ---
 
@@ -271,7 +273,11 @@ function act(page: GitPage, name: string, value: string, inFile: boolean): void 
       const number = Number(value), again = state.open === number;
       close(state);
       state.detailTicket++;
-      if (!again) { state.open = number; void readDetail(page, state, number); }
+      if (!again) {
+        state.open = number;
+        page.host.recordSelected?.(pullId(number), (state.answer?.state === "ready" ? [...state.answer.open, ...state.answer.merged].find(pull => pull.number === number)?.title : undefined) ?? `#${number}`);
+        void readDetail(page, state, number);
+      }
       draw(page, `row:${number}`);
       return;
     }

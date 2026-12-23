@@ -12,7 +12,7 @@ import type { GitListItem, GitStateView } from "./porcelain.js";
 import { TRUSTED_REVIEW_OWNER_DRAFT_INPUT_SCHEMA, type TrustedReviewOffer } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import { type PullSend, sendAskInput, sendCheckInput, sendInput, sendOutput, sendsInput, sendsOutput } from "./pull-send-schemas.js";
 import { type KeyKnown, keyKnownInput, keyKnownOutput, signingOutput, signingReadInput, signingSetInput, type SigningView, withdrawInput } from "./signing-schemas.js";
-import { type PullCheck, pullCheckInput, type PullDetail, type PullFile, pullFileInput, pullInput, pullOutputs, type PullsAnswer, pullsInput, type PullTalk } from "./pull-schemas.js";
+import { type PullCheck, pullCheckInput, type PullDetail, type PullFile, pullFileInput, pullHandleInput, pullHandleOutput, pullInput, pullOutputs, type PullsAnswer, pullsInput, type PullTalk } from "./pull-schemas.js";
 
 export type { GitFileMode };
 
@@ -291,6 +291,7 @@ const ACTION_TEXT = {
   "git.pulls.list": ["git.cap.pulls-list.title", "git.cap.pulls-list.description"],
   "git.pulls.read": ["git.cap.pulls-read.title", "git.cap.pulls-read.description"],
   "git.pulls.discussion": ["git.cap.pulls-discussion.title", "git.cap.pulls-discussion.description"],
+  "git.pulls.handle": ["git.cap.pulls-handle.title", "git.cap.pulls-handle.description"],
   "git.pulls.file": ["git.cap.pulls-file.title", "git.cap.pulls-file.description"],
   "git.pulls.check": ["git.cap.pulls-check.title", "git.cap.pulls-check.description"],
   "git.pulls.ask": ["git.cap.pulls-ask.title", "git.cap.pulls-ask.description"],
@@ -412,14 +413,15 @@ const gitActionDefinitions = {
   withdrawOperation: forPerson(define<{ withdrawn: boolean }>()("git.withdraw-operation", "撤回等你批准的 Git 操作", "Take back a Git operation that still waits for the person's decision. A decided one is left as it is.", "operation", ["storage:private"], withdrawInput, objectSchema({ withdrawn: { type: "boolean" } }))),
   pullsList: readingPulls(define<PullsAnswer>()("git.pulls.list", "读取仓库的 PR", "Read the open and recently merged pull requests of the folder's GitHub repository, and whose turn each one is.", "query", [], pullsInput, pullOutputs.list)),
   pullsRead: readingPulls(define<PullDetail>()("git.pulls.read", "读取一个 PR", "Read one pull request of the folder's repository: checks, files, commits, reviewers and deployments.", "query", [], pullInput, pullOutputs.read)),
-  pullsDiscussion: readingPulls(define<PullTalk>()("git.pulls.discussion", "读取 PR 上的讨论", "Read the threads, comments and reviews on one pull request, with any text a reader would not see named separately.", "query", [], pullInput, pullOutputs.talk)),
+  pullsDiscussion: readingPulls(define<PullTalk>()("git.pulls.discussion", "读取 PR 上的讨论", "Read the threads, comments and reviews on one pull request, with any text a reader would not see named separately.", "query", ["storage:private"], pullInput, pullOutputs.talk)),
+  pullsHandle: forPerson(define<{ handled: boolean }>()("git.pulls.handle", "标为已处理", "Note on this computer that the person is done with a plain comment, or is not after all. GitHub is not told.", "operation", ["storage:private"], pullHandleInput, pullHandleOutput)),
   pullsFile: readingPulls(define<PullFile>()("git.pulls.file", "读取 PR 里一个文件的改动", "Read the patch of one file of a pull request.", "query", [], pullFileInput, pullOutputs.file)),
   pullsCheck: readingGithub(define<PullCheck>()("git.pulls.check", "读取一项检查的结果", "Read why one check of a pull request ended as it did.", "query", [], pullCheckInput, pullOutputs.check)),
-  operations: define<Page<GitOperationRecord> & { workspace: Workspace }>()("git.operations", "读取 Git 操作记录", "Read staging, commit, branch, push and pull request review results and outputs for the selected or default project folder. Do not count pending or unknown outcomes as successful.", "query", read, operationsInput, historyPage(operationRecord)),
+  operations: define<Page<GitOperationRecord> & { workspace: Workspace }>()("git.operations", "读取 Git 操作记录", "Read staging, commit, branch and push review results and outputs for the selected or default project folder. Do not count pending or unknown outcomes as successful.", "query", read, operationsInput, historyPage(operationRecord)),
   prepareOperation: define<{ review_id: string }>()("git.prepare-operation", "准备提交、分支或推送的审阅", "Prepare a review against the inspected repository state. The operation can run only after the person approves and is refused if the repository changes during review. A pull request is not opened here: use github.pull.create once the branch is pushed.", "operation", read, operationInput, reviewIdentity),
   saveResult: define<GitSaved>()("git.save-result", "归档 Git 暂存或取消暂存结果", "Archive a settled staging or unstaging review result as a fixed version. Saving it again reuses that version without repeating the Git operation.", "operation", write, saveResultInput, saved),
   // The repository read every caller shares: the person, the built-in Agent, workflows, MCP clients and plugins (was projects.workspace.git.inspect).
-  inspect: define<WorkspaceGitResult>()("git.inspect", "读取项目仓库状态", "Use the required workspace_id of a linked project folder to read Git status, summary, pull request support, a diff or a conflict file. Report a non-repository without changing the folder.", "query", ["workspace:read"], gitQueryInput, { type: "object" }),
+  inspect: define<WorkspaceGitResult>()("git.inspect", "读取项目仓库状态", "Use the required workspace_id of a linked project folder to read Git status, summary, a diff or a conflict file. Report a non-repository without changing the folder.", "query", ["workspace:read"], gitQueryInput, { type: "object" }),
   // What an uncertain staging review left in the index now: the `git-index` kind's reconcile action, offered on the platform's recovery view.
   reconcileIndex: define<GitIndexObservation>()("git.reconcile-index", "核对暂存审查结果", "Read the current index for files in a staging or unstaging review. Report whether it matches the before or after state without running the operation again.", "query", ["workspace:read"], reconcileInput, observation, ["user", "plugin"]),
   // Parallel writers, for a plugin that runs rounds (Coding) only: a writer's worktree and bringing a child's result back (were projects.workspace.writers.*, 109-2).

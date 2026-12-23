@@ -7,7 +7,7 @@ import { canPost, lineTarget, NO_REVIEW, placeOf, type LinePlace, type ReviewDra
 /** What the writing needs of the page that reads: the open pull request, and drawing or reading it again. */
 export interface WritingPage {
   readonly page: GitPage;
-  readonly state: WritesState & { readonly workspace: string; readonly open: number | null; readonly detail: PullDetail | null; readonly talk: PullTalk | null; readonly cardElement: { now: HTMLElement | null }; readonly asking: { now: AbortController | null } };
+  readonly state: WritesState & { readonly workspace: string; readonly open: number | null; readonly detail: PullDetail | null; talk: PullTalk | null; readonly cardElement: { now: HTMLElement | null }; readonly asking: { now: AbortController | null } };
   current(): boolean;
   draw(): void;
   reveal(name: string): void;
@@ -40,26 +40,40 @@ async function put(on: WritingPage, what: SendAsk, target = "", inFile = false):
   const { page, state } = on, place = placeOf(what.kind, target);
   if (state.card) return;
   const asking = new AbortController();
-  state.asking.now = asking; state.card = { place, ready: false, inFile };
+  state.asking.now = asking; state.card = { place, stage: "asked", inFile }; state.trouble = null;
   on.draw();
   let decided = false;
+  // The platform gives the place its height once the card is drawn, and more as more is written: it takes no press before it shows whole.
+  const whole = new ResizeObserver(() => on.reveal("card"));
   try {
     const { send } = await request<{ send: PullSend }>(page, "/pulls/sends", "POST", { workspace_id: state.workspace, what });
     if (!on.current() || asking.signal.aborted) return;
     state.sends = state.sends.filter(one => one.id !== send.id);
-    state.card = { place, ready: true, inFile };
+    state.card = { place, stage: "shown", inFile };
     on.draw();
     const element = state.cardElement.now;
     if (!element) return;
+    whole.observe(element);
     decided = (await page.host.sendCard(element, { action: "git.pulls.send", request_id: send.id }, { signal: AbortSignal.any([asking.signal, page.lifetime.signal]) })).status === "decided";
-    if (decided && what.kind === "review" && on.current()) keepReview(on, NO_REVIEW);
   } catch (error) {
-    if (!isAbort(error) && on.current()) page.heard.textContent = globalThis.t.text("git.sends.card-failed");
+    if (!isAbort(error)) state.trouble = { place, what: "card" };
   } finally {
+    whole.disconnect();
     if (state.asking.now === asking) { state.asking.now = null; state.card = null; state.cardElement.now = null; }
   }
   if (!on.current()) return;
-  if (decided) { await readSends(on); on.draw(); await on.again(); } else on.draw();
+  if (!decided) { on.draw(); return; }
+  await readSends(on);
+  if (!on.current()) return;
+  // Not known to be there, it can still have to be sent again: the review stays as it was written.
+  const held = state.sends.some(one => one.kind === what.kind && one.target === target);
+  if (!held && what.kind === "review") keepReview(on, NO_REVIEW);
+  // What went out stands here in a moment, once it is read back; until then the place says so.
+  const sent = held || state.card ? null : { place, stage: "sent" as const, inFile };
+  if (sent) state.card = sent;
+  on.draw();
+  await on.again();
+  if (sent && state.card === sent) { state.card = null; if (on.current()) on.draw(); }
 }
 
 /** The person went on to something else: what they wrote on the card is kept by the platform for the next time it is opened. */
@@ -68,17 +82,31 @@ export function putAway(state: WritingPage["state"]): void { state.asking.now?.a
 async function check(on: WritingPage, id: string): Promise<void> {
   const { page, state } = on;
   if (state.checking) return;
-  state.checking = id;
+  state.checking = id; state.trouble = null;
   on.draw();
   try {
     const { send } = await request<{ send: PullSend }>(page, "/pulls/sends/check", "POST", { workspace_id: state.workspace, id });
     if (!on.current()) return;
     state.sends = [...state.sends.filter(one => one.id !== id), ...(send.state === "sent" ? [] : [send])];
     page.heard.textContent = globalThis.t.text(send.state === "sent" ? "git.sends.arrived" : "git.sends.not-there");
+    if (send.state === "sent" && send.kind === "review") keepReview(on, NO_REVIEW);
     if (send.state === "sent") await on.again();
-  } catch (error) { if (!isAbort(error) && on.current()) page.heard.textContent = globalThis.t.text("git.sends.check-failed"); }
+  } catch (error) {
+    const send = state.sends.find(one => one.id === id);
+    if (!isAbort(error) && send) state.trouble = { place: placeOf(send.kind, send.target), what: "check" };
+  }
   finally { state.checking = null; }
   if (on.current()) on.draw();
+}
+
+/** Said at once and kept; taken back when it could not be. */
+async function handle(on: WritingPage, id: string): Promise<void> {
+  const { page, state } = on, said = state.talk?.comments.find(comment => comment.id === id);
+  if (!said || !state.talk) return;
+  const handled = !said.handled, show = (to: boolean) => { if (state.talk) state.talk = { ...state.talk, comments: state.talk.comments.map(comment => comment.id === id ? { ...comment, handled: to } : comment) }; on.draw(); };
+  show(handled);
+  try { await request(page, "/pulls/handled", "POST", { comment_id: id, handled }); }
+  catch (error) { if (on.current() && !isAbort(error)) show(!handled); }
 }
 
 /** A press on a line's number: a comment there, on one's own pull request; a note for the review, on one that asks for it. */
@@ -105,6 +133,7 @@ export function writing(on: WritingPage, name: string, value: string, inFile: bo
     case "reply": if (thread?.comment_id) void put(on, { kind: "reply", number, thread_id: thread.id, comment_id: thread.comment_id }, thread.id, inFile); return true;
     case "settle": if (thread) void put(on, { kind: "settle", number, thread_id: thread.id, resolved: !thread.resolved }, thread.id, inFile); return true;
     case "comment": void put(on, { kind: "comment", number }); return true;
+    case "handle": void handle(on, value); return true;
     case "rerun": void put(on, { kind: "rerun", number, job_id: Number(value) }, value); return true;
     case "merge": void put(on, { kind: "merge", number, head_sha, method: value as "merge" | "squash" | "rebase" }); return true;
     case "review": { const { verdict, summary, notes } = state.review; void put(on, { kind: "review", number, head_sha, verdict, summary, notes: [...notes] }); return true; }

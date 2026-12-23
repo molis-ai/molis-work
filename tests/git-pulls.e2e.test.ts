@@ -77,3 +77,77 @@ test("115-9 pull requests open in their place on Git's page and keep what was re
   await refresh("document.querySelector('.pr-none')?.innerText.includes('gitlab.example.com')");
   assert.equal(await frame.evaluate("document.querySelector('[data-git-composer]') !== null && document.querySelector('[data-git-refresh]').checkVisibility()"), true, "the rest of the page works as before");
 });
+
+const CARD = "[data-send-area]", SEND = `${CARD} [data-framed-control="send"]`;
+
+// 115-9 ③: what is written goes out from the platform's card, which stands in the page where it was asked for; nothing takes the list's place.
+test("115-9 a reply, a merge that is cut off, a review and a new pull request go out from the card in their place, each once", { timeout: 240_000 }, async t => {
+  const ctx = await gitEditor(t, false, chrome); if (!ctx) return;
+  const { browser, frame, git } = ctx, { world, respond } = fakeGithub(), { command, sessionId } = browser;
+  oauthNetwork(t, respond);
+  const pushed = (branch: string) => { git("update-ref", `refs/remotes/origin/${branch}`, "HEAD"); git("config", `branch.${branch}.remote`, "origin"); git("config", `branch.${branch}.merge`, `refs/heads/${branch}`); };
+  git("remote", "add", "origin", "git@github.com:corner-coffee/shop-site.git");
+  withConnectorConnections(browser.homeDirectory, store => {
+    const { connection_id } = store.createToken({ serviceId: "github", displayName: "linwan", token: "fixture-token-not-real" });
+    store.bind({ scopeId: pluginBindingScope({ install_id: builtinPluginUuid("git") }), pluginId: builtinPluginUuid("git"), slotId: "github", serviceId: "github", connectionId: connection_id });
+  });
+  const act = (name: string, value = "") => `[data-pull-do=${JSON.stringify(name)}][data-value=${JSON.stringify(value)}]`, row = (number: number) => `[data-pull-anchor="row:${number}"]`;
+  const refresh = async (until: string) => { await frame.waitFor("!document.querySelector('[data-git-refresh]').disabled"); await frame.click("[data-git-refresh]"); await frame.waitFor(until); };
+  /** The person's own press on the platform's card, once it stands still, with what they wrote in it. */
+  const send = async (words?: string) => {
+    await browser.waitFor(`document.querySelector('${CARD}')?.checkVisibility()`, 30_000);
+    if (words !== undefined) { await browser.click(`${CARD} [data-send-field]`); await command("Input.insertText", { text: words }, sessionId); }
+    // A card that just moved, or does not show whole yet, takes no press and says so: the person presses again.
+    for (let presses = 0, there = true; there; presses++) {
+      assert.ok(presses < 5, await browser.evaluate<string>(`document.querySelector('${CARD} [data-send-note]').textContent`));
+      await browser.waitFor(`document.querySelector('${SEND}') && !document.querySelector('${SEND}').disabled && !document.querySelector('${CARD}').hasAttribute("data-unready")`, 30_000);
+      await browser.click(SEND);
+      await browser.waitFor(`document.querySelector('${SEND}')?.disabled !== true`, 30_000);
+      there = await browser.evaluate<boolean>(`document.querySelector('${CARD}') !== null`);
+    }
+  };
+  await refresh("document.querySelectorAll('.pr-row').length === 3");
+
+  await frame.click(row(18));
+  await frame.waitFor("document.querySelector('.pr-log')");
+  await frame.click('[data-pull-anchor="item:talk"]');
+  await frame.click(act("reply", "t1"));
+  await send("打烊前半小时起不能勾了。");
+  await frame.waitFor("document.querySelector('[data-git-pulls]').innerText.includes('打烊前半小时起不能勾了。')");
+  assert.deepEqual(world.writes.map(({ path, body }) => [path, body]), [["/repos/corner-coffee/shop-site/pulls/18/comments/1001/replies", { body: "打烊前半小时起不能勾了。" }]]);
+
+  // The merge reached GitHub and the answer did not come back: the page reads it again, and there it is.
+  await frame.click(row(16));
+  await frame.click("[data-pull-do=merge]");
+  world.nextWrite = "lost-after";
+  await send();
+  await frame.waitFor("document.querySelector('[data-pull-anchor=\"row:16\"]').innerText.includes('合并了')");
+  assert.equal(world.writes.length, 2);
+
+  // A review asked of the person: a note under its line, and everything as one. Cut off, it is looked for, and never sent a second time.
+  await frame.click(row(21));
+  await frame.waitFor("document.querySelector('[data-pull-diff] [data-line-side=after][data-line=\"4\"]')");
+  await frame.click("[data-pull-diff] [data-line-side=after][data-line=\"4\"]");
+  await frame.waitFor("document.activeElement?.matches('[data-pull-jot]')");
+  await command("Input.insertText", { text: "先占好高度。" }, sessionId);
+  await frame.click(act("jot-keep"));
+  await frame.click(act("verdict", "changes"));
+  await frame.click(act("review"));
+  world.nextWrite = "lost-after";
+  await send();
+  await frame.waitFor("document.querySelector('[data-pull-do=check-send]')?.checkVisibility()");
+  assert.deepEqual(await frame.evaluate("[document.querySelector('[data-pull-do=review]'), document.querySelector('.pr-find').innerText.includes('先占好高度。')]"), [null, true], "what was written stays until it is known to be there");
+  await frame.click("[data-pull-do=check-send]");
+  await frame.waitFor("!document.querySelector('.pr-find') && !document.querySelector('[data-pull-do=check-send]')");
+  const { body } = world.writes[2]!;
+  assert.deepEqual([body.event, body.comments], ["REQUEST_CHANGES", [{ path: "src/pages/MenuList.tsx", line: 4, side: "RIGHT", body: "先占好高度。" }]]);
+
+  git("switch", "-q", "-c", "feature/loyalty"); pushed("feature/loyalty");
+  await refresh("document.querySelector('[data-git-branch]').textContent === 'feature/loyalty'");
+  await frame.evaluate("document.querySelector('[data-git-pr-open]').click()");
+  await frame.waitFor("!document.querySelector('[data-git-pr-create]').disabled");
+  await frame.click("[data-git-pr-create]");
+  await send();
+  await frame.waitFor("document.querySelector('.pr-open')?.innerText.includes('feature/loyalty') && document.querySelector('[data-git-browser]').checkVisibility()");
+  assert.deepEqual([world.writes.length, world.writes[3]!.body.head, world.writes[3]!.body.draft], [4, "feature/loyalty", false]);
+});

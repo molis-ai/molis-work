@@ -6,7 +6,7 @@ import { createPartitionStores, type PartitionStores } from "@molis-ai/molis-wor
 import { gitErrors, gitRefusal, vcsUnavailable } from "./errors.js";
 import type { PullSend, SendAsk } from "./pull-send-schemas.js";
 import { readGitSummary } from "./operations.js";
-import type { PullTalk } from "./pull-schemas.js";
+import type { PullMessage } from "./pull-schemas.js";
 import { remotePlace, type gitPulls } from "./pulls.js";
 import type { GitPlatform } from "./vcs.js";
 
@@ -81,7 +81,7 @@ export function gitPullSends(platform: GitPlatform, pulls: Pulls) {
   /** Whether what was on its way is at GitHub now, by what only it would have left there. */
   const arrived = async (row: Row, workspaceId: string): Promise<{ readonly there: boolean; readonly result: Row["result"] }> => {
     const since = Date.parse(row.attempted_at ?? "") - 60_000, body = String(row.input.body ?? ""), number = row.number;
-    const mine = (messages: readonly PullTalk["comments"][number][]) => messages.find(message => message.mine && message.body.trim() === body.trim() && Date.parse(message.at) >= since);
+    const mine = (messages: readonly PullMessage[]) => messages.find(message => message.mine && message.body.trim() === body.trim() && Date.parse(message.at) >= since);
     const none = { there: false, result: null };
     if (row.kind === "create") {
       const list = await pulls.list(workspaceId), head = String(row.input.head), fork = head.includes(":");

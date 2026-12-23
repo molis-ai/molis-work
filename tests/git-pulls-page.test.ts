@@ -19,7 +19,7 @@ const message = (more: Partial<PullMessage> = {}): PullMessage => ({ id: "c1", b
 const thread = (more: Partial<PullTalk["threads"][number]> = {}): PullTalk["threads"][number] => ({ id: "t1", comment_id: 77, can_reply: true, can_resolve: true, path: "src/order.ts", line: 8, start_line: null, side: "after", resolved: false, outdated: false, hunk: "@@ -1,40 +1,41 @@\n a\n-b\n+c\n d", comments: [message()], comments_total: 1, ...more });
 const talk = (more: Partial<PullTalk> = {}): PullTalk => ({ head_sha: HEAD, threads: [thread()], comments: [], reviews: [], more: false, ...more });
 const state = (more: Partial<State> = {}): State => ({ answer: { state: "ready", repository: { owner: "corner", name: "shop" }, viewer: "linwan", open: [summary()], open_total: 1, merged: [], read_at: "2026-12-23T01:00:00Z" }, failed: false, reading: false, connecting: false, rest: false, open: 18, detail: detail(), talk: talk(), detailFailed: false, talkFailed: false,
-  items: new Set(), files: new Set(), patches: new Map(), checks: new Map(), more: new Set(), card: null, sends: [], checking: null, review: NO_REVIEW, method: null, ...more });
+  items: new Set(), files: new Set(), patches: new Map(), checks: new Map(), more: new Set(), card: null, sends: [], checking: null, trouble: null, review: NO_REVIEW, method: null, ...more });
 const drawn = (more: Partial<State> = {}) => withPageText("zh", ["git"], () => sectionHtml(state(more)));
 const words = (html: string) => html.replace(/<[^>]+>/gu, " ").replace(/\s+/gu, " ");
 
@@ -103,7 +103,7 @@ test("what can be written stands where it goes, one at a time, and not where the
   const talking: Partial<State> = { items: new Set(["talk", "checks"]) };
   assert.deepEqual(offered(talking, "reply", "settle", "comment", "rerun"), [["rerun", "9001", true], ["reply", "t1", true], ["settle", "t1", true], ["comment", "", true]]);
   // While one is on its card, the others wait, and its own button is the card.
-  const card = { ...talking, card: { place: "reply:t1", ready: true } };
+  const card = { ...talking, card: { place: "reply:t1", stage: "shown" as const } };
   assert.deepEqual(offered(card, "reply", "settle", "comment"), [["settle", "t1", false], ["comment", "", false]]);
   assert.match(drawn(card), /class="pr-card" data-pull-card/u);
   const send = { id: "s1", number: 18, kind: "reply" as const, target: "t1", problem: null, result: null };

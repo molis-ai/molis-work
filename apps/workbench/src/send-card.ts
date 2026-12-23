@@ -50,11 +50,12 @@ export function sendCardFoot(t: Say, { stage, note, content }: SendCardView): st
 export function sendCardHtml(t: Say, view: SendCardView): string {
   const { content } = view;
   const facts = content ? content.rows.flatMap(({ label, kind }, index) => kind === "fact" ? [`<span>${escape(label)} <output data-send-value="${index}"></output></span>`] : []).join("") : "";
-  const rows = content ? content.rows.map(({ label, kind }, index) => {
+  const rows = content ? content.rows.map(({ at, label, kind }, index) => {
     if (kind === "fact") return "";
     const id = `send-field-${index}`, name = escape(label);
     if (kind === "fixed") return `<div class="send-area__row"><span>${name}</span><output data-send-value="${index}"></output></div>`;
-    return `<div class="send-area__row${kind === "text" ? " is-long" : ""}"><label for="${id}">${name}</label>${kind === "text"
+    // One of a list of things is named by all that is said of it, over its text.
+    return `<div class="send-area__row${kind === "text" ? " is-long" : ""}${at.length > 1 ? " is-one-of" : ""}"><label for="${id}">${name}</label>${kind === "text"
       ? `<textarea id="${id}" class="mw-input" data-mw-plain-input data-fit rows="1" data-send-field="${index}"></textarea>` : `<input id="${id}" class="mw-input" data-mw-plain-input data-send-field="${index}" autocomplete="off">`}</div>`;
   }).join("") : "";
   return `<header class="send-area__head" data-framed-area-head><strong>${escape(t("workbench.send-card.title"))}</strong>${content ? `<span>${escape(content.title.startsWith(content.provider) ? content.title : t("workbench.send-card.by", { provider: content.provider, action: content.title }))}</span>` : ""}</header>

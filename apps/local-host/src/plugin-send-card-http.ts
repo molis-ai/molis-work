@@ -3,7 +3,7 @@ import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { webManagementAuthenticated } from "@molis-ai/molis-work-host-base";
 import { canonicalJsonText, isRecord } from "@molis-ai/molis-work-plugin-sdk";
-import { providerTextOwner, resolveManifestText, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { providerTextOwner, resolveManifestText, t as uiText, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { listActionAccounts } from "@molis-ai/molis-work-service-connectors";
 import { pageOwnerClient, trustedPluginPage } from "./plugin-connection-slots-http.js";
 import { readPendingSend, type SendShown } from "./project-review-commands.js";
@@ -41,7 +41,7 @@ const writtenLong = (schema: FieldSchema | undefined, value: string) => schema?.
 /** The rows of what is sent, field by field; a list of things each with a text of its own, such as a review's comments, thing by thing. */
 export function sendCardRows(input: Record<string, unknown>, properties: Record<string, FieldSchema>, readTitle: (title: TextRef) => string | undefined): SendCardRow[] {
   const labelOf = (name: string, schema: FieldSchema | undefined) => actionFieldLabel(name, schema, tryUiText, readTitle);
-  const chosen = (schema: FieldSchema | undefined, value: unknown) => actionFieldOptions(schema, tryUiText, readTitle)?.find(option => option.value === value)?.label;
+  const chosen = (schema: FieldSchema | undefined, value: unknown) => typeof value === "boolean" ? uiText.text(value ? "common.generated.yes" : "common.generated.no") : actionFieldOptions(schema, tryUiText, readTitle)?.find(option => option.value === value)?.label;
   const row = (at: SendCardRow["at"], label: string, schema: FieldSchema | undefined, value: unknown): SendCardRow => {
     const words = chosen(schema, value);
     if (schema?.readOnly === true && (typeof value === "string" || typeof value === "number")) return { at, label, kind: "fact", ...(words === undefined ? {} : { words }) };

@@ -318,6 +318,7 @@ export function gitActionHandlers(context: PluginStartContext): ActionHandlerBin
     bindOwnerPluginAction(context, gitActions.pullsDiscussion, async input => pulls.talk((await scope.workspace(input.workspace_id)).workspace_id, input.number)),
     bindOwnerPluginAction(context, gitActions.pullsFile, async input => pulls.file((await scope.workspace(input.workspace_id)).workspace_id, input.number, input.path, input.position)),
     bindOwnerPluginAction(context, gitActions.pullsCheck, input => pulls.check(input.id)),
+    bindOwnerPluginAction(context, gitActions.pullsHandle, async (input, beforeWrite) => { await beforeWrite(); await pulls.handle(input.comment_id, input.handled); return { handled: input.handled }; }),
     bindOwnerPluginAction(context, gitActions.pullsAsk, async (input, beforeWrite) => {
       const { workspace_id } = await scope.workspace(input.workspace_id);
       await beforeWrite();
@@ -350,7 +351,7 @@ export function gitActionHandlers(context: PluginStartContext): ActionHandlerBin
       if (!current) return directoryList([], limit);
       const view = await scope.readStatus(current.workspace_id);
       if (view.phase === "error") throw gitRefusal("Git status could not be read", { key: "git.error.status-unreadable" }, gitErrors.read_failed);
-      return directoryList(gitDirectorySections(view), limit);
+      return directoryList([...await pulls.directory(current.workspace_id), ...gitDirectorySections(view)], limit);
     }, browsing),
     bindOwnerPluginAction(context, gitActions.state, async input => {
       const current = await scope.workspace(input.workspace_id, true), view = await scope.readStatus(current.workspace_id);

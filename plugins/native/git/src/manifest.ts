@@ -144,6 +144,7 @@ export const gitManifest: PluginManifest = {
     { route_id: "git.pulls.list", method: "GET", path: "/pulls" },
     { route_id: "git.pulls.read", method: "GET", path: "/pulls/detail" },
     { route_id: "git.pulls.discussion", method: "GET", path: "/pulls/discussion" },
+    { route_id: "git.pulls.handle", method: "POST", path: "/pulls/handled" },
     { route_id: "git.pulls.file", method: "GET", path: "/pulls/file" },
     { route_id: "git.pulls.check", method: "GET", path: "/pulls/check" },
     { route_id: "git.pulls.ask", method: "POST", path: "/pulls/sends", max_body_bytes: CHUNKED_JSON_POST_BYTES },

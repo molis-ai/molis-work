@@ -3,7 +3,7 @@ import { renderRichText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
 import { escapeHtml as esc, icon, renderStateRing, type PluginIconName, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PullCheck, PullDetail, PullFile, PullMessage, PullsAnswer, PullSummary, PullTalk, PullThread } from "../pull-schemas.js";
 import { diffLabels } from "./diff.js";
-import { commentPart, mergePart, rerunPart, reviewPart, threadActs, type WritesState } from "./pull-writes-view.js";
+import { commentActs, commentPart, mergePart, rerunPart, reviewPart, threadActs, type WritesState } from "./pull-writes-view.js";
 
 const uiText = globalThis.t;
 const format = globalThis.format;
@@ -221,12 +221,13 @@ function talk(state: PullsState): string {
   if (state.talkFailed && !said) return note(uiText("git.pulls.talk-failed"), action("again", uiText("git.pulls.try-again"), { look: "secondary" }));
   if (!said) return `<p class="pr-hint" role="status">${uiText("git.pulls.reading-talk")}</p>`;
   const open = said.threads.filter(thread => !thread.resolved), done = said.threads.filter(thread => thread.resolved);
-  const rest = [...said.comments.map(message => ({ message, extra: "" })), ...said.reviews.filter(review => review.body.trim() || verdict(review)).map(review => ({ message: review, extra: verdict(review) ? `<span class="mw-badge">${verdict(review)}</span>` : "" }))]
+  const rest = [...said.comments.filter(comment => !comment.handled).map(message => ({ message, extra: "", acts: commentActs(state, message) })), ...said.reviews.filter(review => review.body.trim() || verdict(review)).map(review => ({ message: review, extra: verdict(review) ? `<span class="mw-badge">${verdict(review)}</span>` : "", acts: "" }))]
     .sort((a, b) => Date.parse(a.message.at) - Date.parse(b.message.at));
   const comment = state.detail?.state === "open" ? commentPart(state) : "";
-  if (!open.length && !done.length && !rest.length) return `<p class="pr-hint">${uiText("git.pulls.nobody-said")}</p>${comment}`;
-  return `<p class="pr-hint">${uiText("git.pulls.talk-hint")}</p>${open.map(thread => threadHtml(state, thread)).join("")}${rest.map(({ message, extra }) => `<article class="pr-talk">${heading(message, extra)}${message.body.trim() ? words(state, message) : ""}</article>`).join("")}${
-    done.length ? done.map(thread => threadHtml(state, thread)).join("") : ""}${said.more ? `<p class="pr-hint">${uiText("git.pulls.talk-more")}</p>` : ""}${comment}`;
+  const handled = said.comments.filter(comment => comment.handled);
+  if (!open.length && !done.length && !rest.length && !handled.length) return `<p class="pr-hint">${uiText("git.pulls.nobody-said")}</p>${comment}`;
+  return `<p class="pr-hint">${uiText("git.pulls.talk-hint")}</p>${open.map(thread => threadHtml(state, thread)).join("")}${rest.map(({ message, extra, acts }) => `<article class="pr-talk">${heading(message, extra)}${message.body.trim() ? words(state, message) : ""}${acts}</article>`).join("")}${
+    done.map(thread => threadHtml(state, thread)).join("")}${handled.map(comment => `<article class="pr-talk" data-done>${heading(comment)}${words(state, comment)}<p class="pr-hint">${uiText("git.pulls.handled-here")}</p>${commentActs(state, comment)}</article>`).join("")}${said.more ? `<p class="pr-hint">${uiText("git.pulls.talk-more")}</p>` : ""}${comment}`;
 }
 
 // --- The change ---

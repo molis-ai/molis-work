@@ -4,7 +4,7 @@ import type { PullsAnswer } from "../pull-schemas.js";
 import type { PullSend } from "../pull-send-schemas.js";
 import { rememberForm } from "./form-drafts.js";
 import { home } from "./list.js";
-import { currentResult, inFolder, request, selectResult, type GitPage } from "./page.js";
+import { currentResult, inFolder, request, selectResult, tell, type GitPage } from "./page.js";
 import { askAccount, showPull } from "./pulls.js";
 import { branchesOf, clearOutcome, finish, paintSource } from "./source.js";
 import { setOptions } from "./workbench.js";
@@ -67,7 +67,7 @@ async function look(page: GitPage): Promise<void> {
       }
     }
     const open = pulls.open.find(pull => pull.here);
-    if (open) { say(page, uiText.text("git.pr.already", { number: open.number }), { label: uiText.text("git.pr.show"), go: () => { home(page); void showPull(page, open.number); } }); return; }
+    if (open) { opening.delete(page); home(page); tell(page, uiText.text("git.pr.already", { number: open.number })); void showPull(page, open.number); return; }
     const { sends } = await request<{ sends: PullSend[] }>(page, inFolder("/pulls/sends", workspace)), pushed = summary.upstream.slice(summary.upstream.indexOf("/") + 1);
     if (!here()) return;
     settle(page, now, sends.find(send => send.kind === "create" && send.target.slice(send.target.indexOf(":") + 1) === pushed));

@@ -47,6 +47,7 @@ function gitRoutes(context: PluginStartContext): PluginRouteBinding[] {
     route(gitActions.pullsList, named),
     route(gitActions.pullsRead, request => ({ ...named(request), number: numbered(request, "number") })),
     route(gitActions.pullsDiscussion, request => ({ ...named(request), number: numbered(request, "number") })),
+    route(gitActions.pullsHandle, request => request.body),
     route(gitActions.pullsFile, request => ({ ...named(request), number: numbered(request, "number"), path: String(request.query?.path ?? ""), position: numbered(request, "position") })),
     route(gitActions.pullsCheck, request => ({ ...named(request), id: String(request.query?.id ?? "") })),
     chunkedJsonRoute(route(gitActions.pullsAsk, request => request.body)),

@@ -388,7 +388,7 @@ export type ComposerReference = Extract<ComposerMaterial, { kind: "material" }> 
 export interface ComposerPut {
   /** How many went onto the strip. One already there (the same object, pin and range) is not put twice and not counted. */
   readonly added: number;
-  /** Why nothing was taken, in the person's language: the page is on `hold`, or this mount has ended. Absent when it was. */
+  /** Why nothing was taken, in the person's language: the page is on `hold`, or the draft this handle was mounted for is gone. Absent when it was. */
   readonly refused?: string;
   /**
    * Takes back what this call added and nothing else: what was on the strip before, and what the person typed or added since, stays.
@@ -431,7 +431,7 @@ export interface ComposerHandle {
    * first takes the handle at the drop and puts when the save is done. Like a pick, it is kept with that draft in this document.
    *
    * Only the workbench calls it, on the handle it mounted. It is there exactly where `sources` are offered; a framed page's own handle
-   * never has it, although the box drawn for that page does. Without it, do not show the box as a place that takes things.
+   * never has it, although the box drawn for that page does. Without it the box takes no references.
    */
   put?(references: readonly ComposerReference[]): ComposerPut;
   /** Read rows in strip order; none until loaded. A framed receiver sees only its own attachments here: parent source references arrive in submit after the person sends. */

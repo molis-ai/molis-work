@@ -24,8 +24,8 @@
  * or display values. The workbench uses that identity to read current objects.
  * `excerpts` (ImExcerptInput[], in the draft's order) are words quoted from outside
  * the chat. POST .../messages, .../threads/:thread/messages and .../threads take
- * them; share does not. With at least one that is not blank, neither a body nor an
- * object is needed. They are part of what a client_id stands for and of the
+ * them; share does not. A blank one refuses the request, so none is dropped unseen;
+ * with one or more, neither a body nor an object is needed. They are part of what a client_id stands for and of the
  * request's size. The sender must be able to read an `object` source at that moment.
  * Batch 119-5 step 6 brings this to the protected local project discussion only:
  * until a server reads them it drops them without a word, so a page offers excerpts

@@ -88,8 +88,7 @@ export function installFormDrafts(page: GitPage): void {
 export async function rememberOperation(page: GitPage, operationId: string, operation: { action: string } & Record<string, unknown>): Promise<void> {
   const form = page.formDraft;
   if (!form || form.workspace !== page.workspace) throw new Error(uiText.text("git.draft.not-ready"));
-  const fields: PreparedEdit["fields"] = operation.action === "commit" ? { message: String(operation.message) }
-    : operation.action === "pr-create" ? { prTitle: String(operation.title), prBody: String(operation.body) } : {};
+  const fields: PreparedEdit["fields"] = operation.action === "commit" ? { message: String(operation.message) } : {};
   const conflict = operation.action === "resolve" ? page.conflictDraft : null;
   if (!Object.keys(fields).length && !conflict) return;
   const saved = conflict?.entry.saved;

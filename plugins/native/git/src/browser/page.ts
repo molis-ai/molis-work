@@ -65,6 +65,7 @@ export interface GitHooks {
   openDiff(path: readonly string[], side: Selected["side"], options?: ShowOptions): Promise<void>;
   openConflict(path: string, options?: ShowOptions): Promise<ResultSelection>;
   openPullRequest(source?: HTMLElement | null): Promise<void>;
+  paintPullRequest(): void;
   openReview(source?: HTMLElement | null, back?: Place): Promise<void>;
   stageFiles(action: "stage" | "unstage", paths: readonly (readonly string[])[] | null, item?: Selected): Promise<void>;
   prepare(operation: { action: string } & Record<string, unknown>, title: string, source?: HTMLElement | null, revision?: string): Promise<void>;
@@ -79,7 +80,7 @@ export interface GitHooks {
 const noopAsync = async () => {};
 const defaultHooks: GitHooks = {
   paintPager: () => {}, paintFoot: () => {}, paintSource: () => {}, refresh: noopAsync, loadSource: async () => true,
-  openDiff: noopAsync, openConflict: async () => ({ kind: "list" }), openPullRequest: noopAsync, openReview: noopAsync,
+  openDiff: noopAsync, openConflict: async () => ({ kind: "list" }), openPullRequest: noopAsync, paintPullRequest: () => {}, openReview: noopAsync,
   stageFiles: noopAsync, prepare: noopAsync, clearOutcome: () => {}, refusedElsewhere: () => {}, remember: () => false, settleFocus: () => {}, readPulls: () => {},
 };
 

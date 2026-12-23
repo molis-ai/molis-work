@@ -515,7 +515,7 @@ test("Shelf UI contribution paints stage folds and DropAgent command chrome", ()
   assert.match(SHELF_STYLES, /shelf-drop-frame/);
   assert.match(SHELF_STYLES, /shelf-act-rule/);
   assert.match(SHELF_STYLES, /\[aria-disabled="true"\]/);
-  assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /application\/x-molis-shelf/);
+  assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /molis:surface-put/);
   assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /data-shelf-act-rule/);
   assert.ok(clientSays("整理做法"));
   assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /data-shelf-confirm-title/);

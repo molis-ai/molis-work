@@ -55,7 +55,7 @@ async function fixture(t: { after(fn: () => Promise<void>): void }) {
   const session = await adapter.createSession({ ...owner, role_id: "reader", title: "Frozen policy" });
   const recipe = async () => { const memory = await service.forRun(caller, { query: "Release checklist" }); assert.ok(memory); return memory; };
   const run = async (memory: AgentRecalledMemory, beforeDispatch?: () => void | Promise<void>) => {
-    const handle = await adapter.start({ ...owner, session, role_id: "reader", task: "Release checklist", history: "digest",
+    const handle = await adapter.start({ ...owner, session, role_id: "reader", task: "Release checklist",
       role: { role_id: "reader", execution: "read-only", host_tools: [], prompts: [], memory } }, { beforeDispatch });
     return finish(handle);
   };

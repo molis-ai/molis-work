@@ -7,7 +7,7 @@ const account = { service_id: "onedrive", methods: ["oauth", "token"] } as const
 const search = serviceAction("onedrive.file.search", {
   title: "Search OneDrive files", description: "Search files in the selected account's OneDrive.",
   title_text: { key: "onedrive.file.search" }, description_text: { key: "onedrive.file.search.description" },
-  account: { ...account, scopes: ["Files.Read.All"] }, effect: "read", finds: true,
+  account: { ...account, scopes: ["Files.Read.All"] }, effect: "read", finds: true, result_items: { list: "items", id: "id", title: "name" },
   input: objectSchema({ query: str, cursor }, ["query"]), output: filePage,
 }, ({ query }, call) => searchDrive(call, "me/drive", query));
 

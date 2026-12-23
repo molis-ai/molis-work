@@ -119,7 +119,7 @@ export function roundDiagnostics(
     frozen: frozen ? { model_id: frozen.model_id, role: { id: frozen.role_id }, execution: frozen.execution,
       character: frozen.character ? { ref: frozen.character.ref, title: frozen.character.title } : null,
       prompts: frozen.prompts.map(({ prompt_id, hash, layer, user_revision }) => ({ prompt_id, hash, layer, ...(user_revision !== undefined ? { user_revision } : {}) })),
-      ...(frozen.history ? { history: frozen.history } : {}), ...(frozen.thinking ? { thinking: frozen.thinking } : {}) } : null,
+      ...(frozen.thinking ? { thinking: frozen.thinking } : {}) } : null,
     materials: round.materials.map(material => ({ kind: material.kind,
       title: round.opening?.kind === "reask" && material.draft ? tryUiText("common.question.reask-draft") ?? material.title : material.title, explicit: material.explicit, ...(material.draft ? { draft: true } : {}),
       ...(material.object ? { object: { ...material.object } } : {}),

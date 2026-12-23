@@ -76,7 +76,7 @@ export function renderShelfWorkbench(model: ShelfListModel): string {
       ${stageFold(uiText.text("shelf.ui.results"), "results", model.results.length, `<ul class="shelf-tree" data-shelf-list="results" role="listbox" aria-multiselectable="true" aria-label="${uiText("shelf.ui.results")}">${model.results.map((item) => renderRow(item, item.item_id === model.selected_id, p)).join("") || emptyLine(uiText.text("shelf.rows.no-results-yet"))}</ul>`)}
       ${stageFold(uiText.text("shelf.ui.clipboard-history"), "clipboard", model.clipboard.length, `<p class="shelf-clip-hint" data-shelf-clip-hint ${model.clipboard.length ? "" : "hidden"}>${uiText("shelf.ui.click-to-select-double-make")}</p><ul class="shelf-tree" data-shelf-list="clipboard" role="listbox" aria-multiselectable="true" aria-label="${uiText("shelf.ui.clipboard-history")}">${model.clipboard.map((clip) => renderClip(clip, clip.clip_id === model.current_clip_id, clip.clip_id === model.selected_id, p)).join("") || emptyLine(uiText.text("shelf.rows.clipboard-is-empty"))}</ul><button class="shelf-clip-more" type="button" data-shelf-clip-more hidden>${uiText("shelf.rows.show-all")}</button>`)}
       </div>
-      <footer class="shelf-side-foot"><span data-shelf-foot-left>${uiText("shelf.rows.working-copies")}</span><span>${uiText("shelf.ui.v-pastes-current")}</span></footer>
+      <footer class="shelf-side-foot"><span data-shelf-foot-left>${uiText("shelf.rows.working-copies")}</span><span data-shelf-foot-right>${uiText("shelf.ui.v-pastes-current")}</span><button type="button" class="shelf-paper" data-shelf-put="assistant" hidden>${uiText("shelf.put.assistant")}</button></footer>
       ${renderDropOverlay()}
     </div>
     <dialog class="mw-dialog mw-dialog--form" data-shelf-result-dialog aria-label="${uiText("shelf.ui.receive-project-results")}">
@@ -98,6 +98,7 @@ export function renderShelfWorkbench(model: ShelfListModel): string {
         <button class="plugin-stage-back" type="button" data-shelf-collapse aria-label="${uiText("shelf.ui.back-to-material-list")}" title="${uiText("shelf.ui.back-to-material-list")}">${icon("chevron-right")}</button>
         <span class="shelf-chrome-title" data-shelf-chrome-title></span>
         <span class="shelf-chrome-tag" data-shelf-chrome-tag></span>
+        ${renderButton({ label: uiText.text("shelf.put.where"), variant: "ghost", attrs: { "data-shelf-put": "", hidden: true } })}
         ${renderButton({ label: uiText.text("shelf.ui.save-to-project-knowledge"), variant: "ghost", attrs: { "data-shelf-project-material": "", hidden: true, title: uiText.text("shelf.ui.save-an-unchanging-copy-to") } })}
         <a class="mw-btn mw-btn--ghost" data-shelf-original-artifact hidden>${uiText("shelf.ui.view-original-saved-result")}</a>
         <span class="shelf-chrome-tag" data-shelf-origin-gone hidden>${uiText("shelf.preview.origin-project-deleted")}</span>
@@ -193,7 +194,7 @@ export function renderRow(item: ShelfItemRecord, selected: boolean, p: ShelfUiPr
   const tone = toneForKind(item.kind, item.group);
   const failed = item.status === "failed";
   const when = item.group === "result" && !failed ? clockLabel(item.created_at) : "";
-  return `<li class="shelf-row${selected ? " is-on" : ""}${failed ? " is-failed" : ""}" data-shelf-item="${p.escape(item.item_id)}" data-shelf-kind="${item.kind}" data-shelf-group="${item.group}" data-shelf-name="${p.escape(item.name)}" role="option" tabindex="-1" aria-label="${p.escape(item.name)}" aria-selected="${selected ? "true" : "false"}" draggable="${failed && !item.relative_path ? "false" : "true"}">
+  return `<li class="shelf-row${selected ? " is-on" : ""}${failed ? " is-failed" : ""}" data-shelf-item="${p.escape(item.item_id)}" data-shelf-kind="${item.kind}" data-shelf-group="${item.group}" data-shelf-name="${p.escape(item.name)}" role="option" tabindex="-1" aria-label="${p.escape(item.name)}" aria-selected="${selected ? "true" : "false"}" data-shelf-entry>
     <span class="shelf-glyph tone-${tone}">${glyphForKind(item.kind)}</span>
     ${renderShelfName(item.name, p.escape)}
     ${when ? `<span class="shelf-when">${when}</span>` : ""}

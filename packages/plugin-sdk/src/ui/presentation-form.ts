@@ -29,7 +29,7 @@ export interface PresentationFormValues {
   readonly read: Pick<PresentationValueItem, "state" | "values" | "read_at"> | { readonly state: "unreadable" };
   readonly actions?: readonly PresentationControl[];
   readonly notices?: readonly { readonly reason: OwnedTextRef; readonly next?: PresentationControl }[];
-  /** A row's times in a narrow column: the hour for today, else how long ago. The full moment stays in the element's `datetime`. */
+  /** A row's time in a narrow column: the hour for today, else how long ago or until when it is due. The full moment stays in the element's `datetime`. */
   readonly compactTime?: boolean;
 }
 
@@ -181,7 +181,7 @@ function fieldContent(field: PresentationField, value: unknown, label: string, t
     case "happened_at":
     case "updated_at": {
       if (typeof value !== "string") return "";
-      const style: TextDateStyle = field.role === "due_at" ? "date" : !text.compactTime || !isReadTime(value) ? "datetime" : isToday(value) ? "time" : "relative";
+      const style: TextDateStyle = field.role === "due_at" ? text.compactTime ? "relative" : "date" : !text.compactTime || !isReadTime(value) ? "datetime" : isToday(value) ? "time" : "relative";
       return `<time${isReadTime(value) ? ` datetime="${escapeHtml(value)}"` : ""}>${escapeHtml(formatDate(value, style, text.locale ?? undefined))}</time>`;
     }
     case "children": {
@@ -246,7 +246,7 @@ export function renderPresentationForm(object: OwnedPresentationObject, form: Fo
   const locale = ownerFormatLocale(object.owner, values.locale);
   const word = (key: string) => say.text(platformWord(key), { locale });
   const words = sentTextOwner(object.owner, object.owner_prefix);
-  const text: DisplayContext = { locale, word, owned: ref => say.text((words && tryOwnedTextRef(ref, words)) ?? unavailableWord, { locale }), compactTime: values.compactTime };
+  const text: DisplayContext = { locale, word, owned: ref => say.text((words && tryOwnedTextRef(ref, words)) ?? unavailableWord, { locale }), compactTime: values.compactTime && selected.form === "row" };
   const shown = read.values ?? {};
   const value = (key: string) => Object.hasOwn(shown, key) ? shown[key] : undefined;
   const fields = selected.fields.flatMap(key => object.fields.find(field => field.key === key) ?? []);

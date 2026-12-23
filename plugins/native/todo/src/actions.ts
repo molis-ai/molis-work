@@ -11,6 +11,7 @@ import { TODO_PLUGIN_ID, TODO_SUBJECT_KIND, todoSourceRef, type TodoChange, type
 import { createTodoDateHandlers, todoDateActions, type TodoModelCall } from "./date-reading.js";
 import { createTodoNudgeHandlers, todoNudgeActions } from "./nudge.js";
 import { TodoOrganizer, createTodoOrganizeHandlers, todoOnboardingActions, todoOrganizeActions } from "./organize.js";
+import { createTodoPresentationHandlers, todoPresentationActions } from "./presentation.js";
 import { TODO_BATCH_SUBJECT_KIND } from "./shared.js";
 import { deleteTopics, fromRow, notifyingWrites, typedRows, type ItemRow, type TodoAccess } from "./store-support.js";
 import type { TodoStore, TodoStores } from "./store.js";
@@ -227,7 +228,7 @@ export const todoActions = {
     "Prepares ready-to-run to-do actions from your selected snippet without creating anything yet."),
 };
 
-export const TODO_ACTIONS: readonly ActionDefinition[] = [...Object.values(todoActions), ...Object.values(todoOrganizeActions), ...Object.values(todoOnboardingActions), ...Object.values(todoDateActions), ...Object.values(todoNudgeActions), ...todoPublication.actions];
+export const TODO_ACTIONS: readonly ActionDefinition[] = [...Object.values(todoActions), ...Object.values(todoOrganizeActions), ...Object.values(todoOnboardingActions), ...Object.values(todoDateActions), ...Object.values(todoNudgeActions), ...Object.values(todoPresentationActions), ...todoPublication.actions];
 export const TODO_ACTION_PERMISSIONS = [...new Set(TODO_ACTIONS.flatMap(definition => definition.action.permissions))];
 
 const readText = (key: string, values: Record<string, string | number>, fallback: string): string => tryUiText(key, values) ?? fallback;
@@ -336,6 +337,7 @@ export function createTodoActionHandlers(ports: TodoActionPorts): ActionHandlerB
     ...createTodoOrganizeHandlers({ read, write, today: ports.today, complete: ports.complete, access: todoAccess, modelAvailability }),
     ...createTodoDateHandlers({ complete: ports.complete, modelAvailability, now: ports.now }),
     ...createTodoNudgeHandlers({ read, write, complete: ports.complete, modelAvailability, access: todoAccess, today }),
+    ...createTodoPresentationHandlers(read, today),
     bindSearchEntriesHandler(todoSearchActions.entries, caller => read(store => store.list(readerAccess(caller)).map((entry): SearchEntry => ({
       subject: { kind: TODO_SUBJECT_KIND, id: entry.id }, revision: String(entry.revision), title: entry.title, summary: searchText(entry.notes, 1000), updated_at: entry.updated_at, content: "context", open: openRef(entry.id),
     })))),

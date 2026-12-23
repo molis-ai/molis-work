@@ -8,7 +8,7 @@ const words = pageText("zh", "pages");
 test("a passage dragged out of one plugin's page goes into the message box unsent, or into the document beside it once confirmed", { timeout: 180_000 }, async t => {
   const b = await sideBySide(t);
   if (!b) return;
-  const { left, right, pages, title, evaluate, waitFor, frameAt, mouse, carry, chip, undo, box, press, take } = b;
+  const { left, right, goals, pages, title, evaluate, waitFor, frameAt, mouse, carry, chip, undo, box, press, take } = b;
   assert.equal(await evaluate("[...document.scripts].some(script => script.src.includes('molis-work-carry'))"), false, "nothing is fetched before the first drag");
 
   // S-30: what a page's own scripts make up is no drag, however it is put together. Only the pointer of the person is.

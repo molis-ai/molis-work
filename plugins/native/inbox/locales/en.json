@@ -20,15 +20,13 @@
     "inbox.error.material-changed": "The material or its source changed. Refresh and try again.",
     "inbox.error.instructions-required": "Choose a preset or write instructions for the document.",
     "inbox.error.request-changed": "The selected materials, title, or instructions changed. Generate the document again.",
-    "inbox.error.rule-permission": "You don’t have permission to change the next-step rule for this inbox.",
     "inbox.error.rule-required": "Choose an available rule for suggesting next steps.",
-    "inbox.error.rule-changed": "The rule settings changed. Refresh and review them before trying again.",
+    "inbox.error.rule-changed": "This rule was turned off or replaced while judging, so the result wasn’t used.",
     "inbox.error.evaluate-in-inbox": "Go back to Inbox and update the suggested next step for this item.",
     "inbox.judgment.capability-bound": "Judgment rule connected",
     "inbox.judgment.rule-unbound": "No rule connected yet",
     "inbox.judgment.paused": "Paused",
     "inbox.judgment.unavailable": "Unavailable right now",
-    "inbox.judgment.no-scene-access": "You don’t have access to this feature",
     "inbox.client.could-not-refresh-inbox-list": "Couldn’t refresh the Inbox list",
     "inbox.client.draft-saved-can-keep-editing-retry": "Your draft is safe. You can keep editing or try again.",
     "inbox.client.generated": "Generated",
@@ -130,10 +128,10 @@
     "inbox.ui.stage-data-unavailable": "Inbox view data isn’t available right now",
     "inbox.permission.action.reason": "Use the matching Inbox reading and triage features",
     "inbox.permission.goals-read.reason": "Optional: show titles of pending goal decisions",
-    "inbox.permission.storage-private.reason": "Save next-step rule bindings for this project’s Inbox",
+    "inbox.permission.storage-private.reason": "Save which judgment rule Inbox uses in this project",
     "inbox.permission.attention-read.reason": "Read this project’s Inbox items",
     "inbox.permission.attention-write.reason": "Update the status of this project’s Inbox items",
-    "inbox.permission.scenes-use.reason": "Bind and run next-step judgment for Inbox",
+    "inbox.permission.judgments-use.reason": "Recommend next steps for Inbox items with the judgment rule you choose",
     "inbox.permission.judgments-read.reason": "Read Inbox next-step judgment records",
     "inbox.permission.judgments-write.reason": "Save Inbox next-step judgment results",
     "inbox.permission.journal-project.reason": "Record judgment results in item history",
@@ -160,6 +158,10 @@
     "inbox.actions.judgment-recommendations.description": "Lists a page of suggestions for the current items under the rule in use. Ones based on an earlier version say so. Older records stay in history.",
     "inbox.actions.judgment-write.title": "Set next-step rule",
     "inbox.actions.judgment-write.description": "Binds a judgment rule, or clears the binding when left empty.",
+    "inbox.actions.judgment-slots.title": "Where Inbox uses judgments",
+    "inbox.actions.judgment-slots.description": "See which judgment rule Inbox uses in this project.",
+    "inbox.actions.judgment-slots-change.title": "Which rule Inbox uses",
+    "inbox.actions.judgment-slots-change.description": "Use a rule to recommend Inbox next steps, or stop using one. Existing items aren’t judged again.",
     "inbox.actions.judgment-evaluate.title": "Evaluate next step",
     "inbox.actions.judgment-evaluate.description": "Runs the bound rule on the selected item and saves the suggestion.",
     "inbox.actions.presentation-values.title": "Inbox item display fields",
@@ -260,6 +262,6 @@
       }
     },
     "inbox.search.item-title": "Inbox item",
-    "inbox.scene.option.compose": "Compose a draft"
+    "inbox.judgment.option.compose": "Compose a draft"
   }
 }

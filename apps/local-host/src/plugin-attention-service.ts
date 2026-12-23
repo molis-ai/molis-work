@@ -318,6 +318,10 @@ export function pluginJudgmentsFor(manifest: PluginManifest, context: PluginStar
   };
   const ledger = <T>(run: Parameters<typeof withFunctionsService<T>>[1]): T => withFunctionsService(ports.home_directory, run);
   return Object.freeze<PluginJudgmentsClient>({
+    availability: () => {
+      gate.read(PLUGIN_JUDGMENTS_USE_PERMISSION);
+      return judgments?.available() ?? { available: false, code: "actions.service_unavailable", reason: "Judgment service is not ready", text_key: "common.error.unavailable" };
+    },
     rules: useId => { const use = useOf(useId); return ask(false, (client, caller) => client.rules(caller, use)); },
     describe: (useId, rule) => { const use = useOf(useId); return ask(false, (client, caller) => client.describe(caller, use, checkedReference(rule))); },
     check: (useId, rule) => { const use = useOf(useId); return ask(false, (client, caller) => client.check(caller, use, checkedReference(rule))); },

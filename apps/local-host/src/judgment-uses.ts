@@ -76,7 +76,11 @@ export function createProjectJudgments(ports: JudgmentUsePorts) {
     if (!refused.available) throw actionErrorFromAvailability(refused);
     return referenceOf(view!);
   };
+  const available = (): ActionAvailability => ports.modelAvailable?.() === false
+    ? { available: false, code: "actions.model_required", reason: "No model to judge with", text_key: "common.error.model-required" } : { available: true };
   return {
+    available,
+
     async rules(caller: ActionCallContext, declared: DeclaredJudgmentUse): Promise<PluginJudgmentRule[]> {
       const { judgments, directory } = await directoryFor(caller, declared.use), words = titles(judgments, caller);
       return judgments.map(view => {
@@ -108,12 +112,13 @@ export function createProjectJudgments(ports: JudgmentUsePorts) {
       const mismatch = isReadyToEvaluate(record) ? judgmentMismatch(declared, action, directory) : { code: "judgment_missing" } as const;
       if (mismatch) return { title: "", availability: judgmentMismatchUnavailable("actions.binding_invalid", mismatch) };
       const view: ActionView = { ...action, provider: { provider_id: rule.provider_id!, title: "", kind: "system" }, availability: { available: true } };
-      return { title: titles([view], caller)?.titles.get(view) ?? record.name, availability: ports.modelAvailable?.() === false
-        ? { available: false, code: "actions.model_required", reason: "No model to judge with", text_key: "common.error.model-required" } : { available: true } };
+      return { title: titles([view], caller)?.titles.get(view) ?? record.name, availability: available() };
     },
 
+    /** A rule may be chosen before there is a model to ask it: what comes meanwhile waits, or says what is missing. */
     async check(caller: ActionCallContext, declared: DeclaredJudgmentUse, rule: ActionReference): Promise<void> {
-      await usable(caller, declared, rule, "actions.judgment_incompatible");
+      try { await usable(caller, declared, rule, "actions.judgment_incompatible"); }
+      catch (error) { if (!(error instanceof ActionError && error.code === "actions.model_required")) throw error; }
     },
 
     /** Asks the rule as this caller. The rule is looked at again once it has answered: one withdrawn meanwhile answers nobody (C-09). */
@@ -140,7 +145,7 @@ export function createProjectJudgments(ports: JudgmentUsePorts) {
         try { await usable(caller, declared, rule, "actions.judgment_incompatible"); } catch (error) {
           if (!(error instanceof ActionError)) throw error;
           caller.signal?.throwIfAborted();
-          refused = { available: false, code: error.code, reason: error.message, ...(error.text_key ? { text_key: error.text_key } : {}), ...(error.text_args ? { text_args: error.text_args } : {}) } as ActionAvailability;
+          if (error.code !== "actions.model_required") refused = { available: false, code: error.code, reason: error.message, ...(error.text_key ? { text_key: error.text_key } : {}), ...(error.text_args ? { text_args: error.text_args } : {}) } as ActionAvailability;
         }
         return slots.map((slot): JudgmentRulePlace => ({ use_id, use_title: use.title, provider_id: source.provider.provider_id, provider_title: source.provider.title,
           slot_id: slot.slot_id, title: slot.title, ...(slot.href ? { href: slot.href } : {}),

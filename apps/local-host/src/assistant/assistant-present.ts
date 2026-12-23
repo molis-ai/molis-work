@@ -14,8 +14,8 @@ import { PROJECT_FOLDER_QUESTION, assistantMaterialVersion, type AssistantActivi
 import type { StoredRound, StoredWork } from "./assistant-store.js";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { AssistantReviewDisplay, AssistantReviewField } from "@molis-ai/molis-work-ui-host";
-import { isReviewDocumentReadable, reviewDiffFields } from "@molis-ai/molis-work-app-workbench";
-import { reviewTextChange } from "@molis-ai/molis-work-plugin-sdk";
+import { reviewDiffFields } from "@molis-ai/molis-work-app-workbench";
+import { isReviewDocumentReadable, reviewTextChange } from "@molis-ai/molis-work-plugin-sdk";
 
 /** How a work's state, rounds and activity read to the person and on the diagnostics page: pure functions, no Host. */
 export function stateOf(phase: AgentRunView["phase"] | null | undefined, recovery: boolean): AssistantWorkState {

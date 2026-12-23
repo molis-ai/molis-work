@@ -1,6 +1,6 @@
 {
   "revision": "1f3ad9277515c199a58f92672b3204be6a9dac23",
-  "generatedAt": "2026-12-23T10:15:54Z",
+  "generatedAt": "2026-12-23T10:17:52Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 1,
@@ -7130,12 +7130,15 @@
       "group": "merged",
       "prs": [
         "3734",
-        "3753"
+        "3753",
+        "3801"
       ],
-      "openPrs": [],
+      "openPrs": [
+        "3801"
+      ],
       "parts": [],
       "who": "",
-      "note": "判断选模型与 ActionScene 退役（124-3a）；工作流升级 124-3b 已由 #3734 交付。真实 TypeSafe 账号的走查留给本人验收",
+      "note": "判断选模型与 ActionScene 退役（124-3a）；工作流升级 124-3b 已由 #3734 交付。真实 TypeSafe 账号的走查留给本人验收 另有对应的开放 PR。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -10062,6 +10065,10 @@
     {
       "number": 3799,
       "title": "助理更懂 Molis Work：知道自己在哪里工作，每轮带上这个空间有什么"
+    },
+    {
+      "number": 3800,
+      "title": "用过一次能力不再改写工具说明，对话的缓存不再作废"
     }
   ]
 }

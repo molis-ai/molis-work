@@ -1081,6 +1081,25 @@ test("IM-08 a message found pages back is read on from there, then leads back to
   assert.equal(await page.evaluate(`document.querySelector('${railInput}').value`), "half a reply");
 });
 
+test("IM-03 going on to the end from a search hit reaches the end, and that reads what is there", { timeout: 90_000 }, async t => {
+  const page = await discussion(t), kim = await colleague(t, page);
+  await page.viewport(1440, 900);
+  const read = kim.say(numbered("read", 30));
+  await page.evaluate(`imRequest(roomPath + '/read', {body:{client_id:crypto.randomUUID(),message_id:'${read.at(-1)}'}})`);
+  const fresh = kim.say(numbered("line", 40));
+  await page.evaluate("molisWorkDiscussion.openInSide()");
+  await page.wait(`document.querySelectorAll('${side} > [data-message]').length >= 40`);
+  await page.click("[data-discussion-dock-topics-toggle]");
+  await page.fill("[data-discussion-dock-search]", "line 30");
+  await page.wait("document.querySelector('[data-discussion-dock-search-results] [data-discussion-result]')");
+  await page.click("[data-discussion-dock-search-results] [data-discussion-result]");
+  await page.wait(`${highlighted(side)} === '${fresh[29]}'`);
+  assert.ok(kim.position() < kim.sequence(fresh[29]!), "the hit alone does not read what is above it");
+  await wheel(page, side, 5000);
+  await readsTo(kim, fresh.at(-1)!, "the person went to the end by themselves");
+  assert.deepEqual(await page.evaluate(`(() => { const s = document.querySelector('${side}'); return [Math.round(s.scrollHeight - s.scrollTop - s.clientHeight), s.dataset.follow, document.querySelector('[data-discussion-dock-latest]').hidden]; })()`), [0, "following", true]);
+});
+
 /** What is loaded is one unbroken run of the conversation. */
 async function unbroken(page: Page, all: string[], message: string) {
   const here = await page.evaluate<string[]>(`[...document.querySelectorAll('${side} > [data-message]')].map(n => n.dataset.message)`), from = all.indexOf(here[0]!);

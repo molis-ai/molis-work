@@ -185,7 +185,9 @@ const message = {
 } as const;
 const thread = objectSchema({ id: str,
   /** The number of its first comment, which a reply names. */
-  comment_id: nullableSchema(count), path: str, line: nullableSchema(count), start_line: nullableSchema(count), side: { type: "string", enum: ["before", "after"] }, resolved: flag, outdated: flag,
+  comment_id: nullableSchema(count), path: str, line: nullableSchema(count),
+  /** Where it stood at the commit it was written on: `line` follows the change as it moves. */
+  original_line: nullableSchema(count), start_line: nullableSchema(count), side: { type: "string", enum: ["before", "after"] }, resolved: flag, outdated: flag,
   can_reply: flag, can_resolve: flag, hunk: text, comments: arraySchema(objectSchema(message)), comments_total: count });
 
 const TALK = `query PullTalk($owner:String!,$repository:String!,$number:Int!,$threads:Boolean!,$threadsAfter:String,$comments:Boolean!,$commentsAfter:String){repository(owner:$owner,name:$repository){pullRequest(number:$number){id headRefOid
@@ -211,21 +213,24 @@ function places(position: string | null): Places | undefined {
 export const pullDiscussion = serviceAction("github.pull.discussion", {
   title: "GitHub · Read a pull request's discussion", description: "Read what people wrote on a pull request: threads on code lines, conversation comments, and reviews with their verdict.",
   title_text: { key: "github.pull.discussion" }, description_text: { key: "github.pull.discussion.help" },
-  account: graphql(TALK, ["owner", "repository", "number", "threads", "threadsAfter", "comments", "commentsAfter"]), effect: "read",
+  account: { ...graphql(TALK, ["owner", "repository", "number", "threads", "threadsAfter", "comments", "commentsAfter"]), response_header: "date" }, effect: "read",
   input: objectSchema({ ...which, cursor }, ["owner", "repository", "number"]),
-  output: objectSchema({ id: str, head_sha: str, threads: arraySchema(thread), comments: arraySchema(objectSchema(message)), reviews: arraySchema(objectSchema({ ...message, verdict: str })), reviews_total: count, next_cursor: cursor }),
+  output: objectSchema({ id: str, head_sha: str,
+    /** When this was read by GitHub's own clock, as every `at` in it. */
+    read_at: optional, threads: arraySchema(thread), comments: arraySchema(objectSchema(message)), reviews: arraySchema(objectSchema({ ...message, verdict: str })), reviews_total: count, next_cursor: cursor }),
 }, async ({ owner, repository, number: pullNumber }, { request, cursor: page, refuse }) => {
   const from = places(page.read());
-  const { data } = await request("/graphql", { response: answer, parameters: { owner, repository, number: pullNumber,
+  const { data, header } = await request("/graphql", { response: answer, parameters: { owner, repository, number: pullNumber,
     threads: !from || from.threads !== null, ...(from?.threads ? { threadsAfter: from.threads } : {}), comments: !from || from.comments !== null, ...(from?.comments ? { commentsAfter: from.comments } : {}) } });
   const pull = at(data, "data", "repository", "pullRequest"), id = said(pull, "id"), head_sha = said(pull, "headRefOid");
   if (!id || !head_sha) return refuse(refusal(data));
+  const read_at = new Date(header ?? "");
   const rest = (list: string) => { if (!yes(pull, list, "pageInfo", "hasNextPage")) return null; return said(pull, list, "pageInfo", "endCursor") ?? refuse("upstream"); };
   const next: Places = { threads: rest("reviewThreads"), comments: rest("comments") };
-  return { id, head_sha,
+  return { id, head_sha, read_at: Number.isNaN(read_at.getTime()) ? null : read_at.toISOString(),
     threads: rows(pull, "reviewThreads").map(row => {
-      const comments = rows(row, "comments"), line = number(row, "line") || number(row, "originalLine"), start = number(row, "startLine");
-      return { id: said(row, "id") ?? "?", comment_id: number(comments[0], "databaseId") || null, path: said(row, "path") ?? "?", line: line || null, start_line: start || null, side: said(row, "diffSide") === "LEFT" ? "before" as const : "after" as const,
+      const comments = rows(row, "comments"), original = number(row, "originalLine"), line = number(row, "line") || original, start = number(row, "startLine");
+      return { id: said(row, "id") ?? "?", comment_id: number(comments[0], "databaseId") || null, path: said(row, "path") ?? "?", line: line || null, original_line: original || null, start_line: start || null, side: said(row, "diffSide") === "LEFT" ? "before" as const : "after" as const,
         resolved: yes(row, "isResolved"), outdated: yes(row, "isOutdated"), can_reply: yes(row, "viewerCanReply"), can_resolve: yes(row, "viewerCanResolve"), hunk: said(comments[0], "diffHunk") ?? "",
         comments: comments.map(messaged), comments_total: number(row, "comments", "totalCount") };
     }),

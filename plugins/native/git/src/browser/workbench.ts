@@ -89,7 +89,7 @@ function detail(): string {
       <div class="git-note" data-git-note hidden>${icon("alert")}<span data-git-notice role="status"></span><button type="button" class="mw-btn mw-btn--secondary mw-btn--sm" data-git-latest hidden>${uiText("git.diff.latest")}</button></div>
       <p class="git-say" data-git-reading data-git-for="diff" role="status"></p>
       <div data-git-for="diff" data-git-diff></div>
-      <div class="git-measure" data-git-for="review" data-git-signing-place>${button("data-git-signing-change", uiText("git.signing.change"), { small: true, hidden: true })}</div>
+      <div class="git-measure" data-git-for="review" data-git-signing-place>${button("data-git-signing-change", uiText("git.signing.change"), { small: true, hidden: true })}<div data-git-signing-said role="status"></div></div>
       <section class="git-measure" data-git-for="review" data-git-reviews aria-label="${uiText("git.result.reviews")}"></section>
       <div data-git-for="conflict">
         <div class="git-note" data-git-conflict-changed hidden>${icon("alert")}<span>${uiText("git.conflict.changed")}</span>${button("data-git-conflict-keep-edit", uiText("git.conflict.keep-edit"), { small: true })}${button("data-git-conflict-use-disk", uiText("git.conflict.use-disk"), { kind: "secondary", small: true })}</div>

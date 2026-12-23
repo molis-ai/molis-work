@@ -77,15 +77,23 @@ async function look(page: GitPage): Promise<void> {
 
 /** The form is there to send from, unless it is not known whether the last one arrived: GitHub is asked first. */
 function settle(page: GitPage, now: Opening, send: PullSend | undefined): void {
-  if (send?.state === "sending" || send?.state === "unknown") say(page, uiText.text("git.sends.unknown"), { label: uiText.text("git.sends.check"), go: () => void check(page, now, send.id) });
-  else { now.clear = true; say(page, send?.problem ? whyNot(send.problem) : ""); }
+  if (send && send.state !== "waiting") {
+    // GitHub keeps one pull request from a branch: said not to be there, it can be sent again and never opens a second.
+    const unsure = send.problem === "unsure";
+    say(page, unsure ? target => {
+      const look = document.createElement("a"); look.href = send.place_url; look.target = "_blank"; look.rel = "noopener noreferrer"; look.textContent = uiText.text("git.sends.look");
+      look.addEventListener("click", event => { if (!globalThis.molisWorkOpenExternalUrl) return; event.preventDefault(); void globalThis.molisWorkOpenExternalUrl(look.href); });
+      target.replaceChildren(uiText.text("git.sends.unsure"), " ", look);
+    } : uiText.text("git.sends.unknown"),
+      { label: unsure ? uiText.text("git.sends.absent") : uiText.text("git.sends.check"), go: () => void check(page, now, send.id, unsure) });
+  } else { now.clear = true; say(page, send ? whyNot(send) : ""); }
   paintPullRequest(page);
 }
 
-async function check(page: GitPage, now: Opening, id: string): Promise<void> {
+async function check(page: GitPage, now: Opening, id: string, absent = false): Promise<void> {
   say(page, uiText.text("git.sends.checking"));
-  try { arrive(page, now, (await request<{ send: PullSend }>(page, "/pulls/sends/check", "POST", { workspace_id: now.workspace, id })).send); }
-  catch (error) { if (opening.get(page) === now && !isAbort(error)) say(page, uiText.text("git.sends.check-failed"), { label: uiText.text("git.sends.check"), go: () => void check(page, now, id) }); }
+  try { arrive(page, now, (await request<{ send: PullSend }>(page, "/pulls/sends/check", "POST", { id, ...(absent ? { absent } : {}) })).send); }
+  catch (error) { if (opening.get(page) === now && !isAbort(error)) say(page, uiText.text("git.sends.check-failed"), { label: uiText.text("git.sends.check"), go: () => void check(page, now, id, absent) }); }
 }
 
 /** Opened, it is shown in its place in the list; anything else leaves the person at the form. */
@@ -118,7 +126,7 @@ async function create(page: GitPage): Promise<void> {
     card.textContent = "";
     const { status } = await page.host.sendCard(card, { action: "git.pulls.send", request_id: send.id }, { signal });
     // What became of it: opened, refused, or cut off on the way and looked for at once.
-    send = status === "decided" ? (await request<{ send: PullSend }>(page, "/pulls/sends/check", "POST", { workspace_id: now.workspace, id: send.id })).send : null;
+    send = status === "decided" ? (await request<{ send: PullSend }>(page, "/pulls/sends/check", "POST", { id: send.id })).send : null;
   } catch (error) { problem = error; }
   finally { now.asking = null; card.textContent = ""; }
   if (opening.get(page) !== now || !page.lifetime.alive) return;

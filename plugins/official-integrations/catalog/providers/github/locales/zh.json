@@ -111,6 +111,7 @@
     "github.field.comments": "代码行上的意见",
     "github.field.title": "标题",
     "github.field.head": "从",
+    "github.field.head-repo": "来自仓库",
     "github.field.base": "合进",
     "github.field.description": "说明",
     "github.field.draft": "草稿",

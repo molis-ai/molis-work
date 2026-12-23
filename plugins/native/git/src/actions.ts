@@ -84,8 +84,8 @@ async function prepareOperationReview(platform: GitPlatform, input: GitOperation
     ...(prepared.boundary_text ? { boundary_text: prepared.boundary_text } : {}), fields: prepared.fields,
   };
   const ticket = await platform.reviews().prepare({
-    kind, operation_id: input.operation_id, workspace_id: input.workspace_id, document,
-    proposal_fingerprint: proposalFingerprint([input, prepared.tool, prepared.action_text, prepared.boundary_text, prepared.fields, authorship.presets]),
+    kind, operation_id: input.operation_id, workspace_id: input.workspace_id, document, ...(authorship.commit_as ? { commit_as: authorship.commit_as } : {}),
+    proposal_fingerprint: proposalFingerprint([input, prepared.tool, prepared.action_text, prepared.boundary_text, prepared.fields]),
   }, {
     async check({ vcs }) {
       const { client } = await platform.writableFolder(input.workspace_id, vcs);
@@ -299,15 +299,12 @@ export function gitActionHandlers(context: PluginStartContext): ActionHandlerBin
       return { workspace: current, summary: value.result, draft: commitDraft(value.result) };
     }, reading),
     bindOwnerPluginAction(context, gitActions.conflict, async input => (await scope.read({ workspace_id: (await scope.workspace(input.workspace_id)).workspace_id, kind: "conflict", path: input.path })).result, reading),
-    bindOwnerPluginAction(context, gitActions.signingRead, async input => {
-      const { workspace_id } = await scope.workspace(input.workspace_id), { client } = await platform.writableFolder(workspace_id);
-      return signing.view(client, workspace_id);
-    }),
+    bindOwnerPluginAction(context, gitActions.signingRead, async input => signing.view((await scope.workspace(input.workspace_id)).workspace_id)),
     bindOwnerPluginAction(context, gitActions.signingSet, async (input, beforeWrite) => {
       const { workspace_id } = await scope.workspace(input.workspace_id), { client } = await platform.writableFolder(workspace_id);
       await beforeWrite();
-      await signing.set(client, input);
-      return signing.view(client, workspace_id);
+      await signing.set(client, workspace_id, input);
+      return signing.view(workspace_id);
     }),
     bindOwnerPluginAction(context, gitActions.signingKnown, input => pulls.knowsKey(input.public_key)),
     bindOwnerPluginAction(context, gitActions.withdrawOperation, async (input, beforeWrite) => { await beforeWrite(); return { withdrawn: await platform.reviews().withdraw({ review_id: input.review_id }) }; }),
@@ -327,7 +324,7 @@ export function gitActionHandlers(context: PluginStartContext): ActionHandlerBin
     bindOwnerPluginAction(context, gitActions.pullsSends, async input => ({ sends: await sends.list((await scope.workspace(input.workspace_id)).workspace_id, input.number ?? null) })),
     bindOwnerPluginAction(context, gitActions.pullsSendOffer, input => sends.offer(input.request_id, input.draft)),
     bindOwnerPluginAction(context, gitActions.pullsSend, async input => ({ send: await sends.send(input) })),
-    bindOwnerPluginAction(context, gitActions.pullsCheckSend, async input => ({ send: await sends.check((await scope.workspace(input.workspace_id)).workspace_id, input.id) })),
+    bindOwnerPluginAction(context, gitActions.pullsCheckSend, async input => ({ send: await sends.check(input.id, input.absent === true) })),
     bindOwnerPluginAction(context, gitActions.operations, async input => {
       const current = await scope.workspace(input.workspace_id);
       const page = await readOperations(platform, current.workspace_id, input);
@@ -351,7 +348,7 @@ export function gitActionHandlers(context: PluginStartContext): ActionHandlerBin
       if (!current) return directoryList([], limit);
       const view = await scope.readStatus(current.workspace_id);
       if (view.phase === "error") throw gitRefusal("Git status could not be read", { key: "git.error.status-unreadable" }, gitErrors.read_failed);
-      return directoryList([...await pulls.directory(current.workspace_id), ...gitDirectorySections(view)], limit);
+      return directoryList([...pulls.directory(current.workspace_id), ...gitDirectorySections(view)], limit);
     }, browsing),
     bindOwnerPluginAction(context, gitActions.state, async input => {
       const current = await scope.workspace(input.workspace_id, true), view = await scope.readStatus(current.workspace_id);

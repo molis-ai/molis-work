@@ -39,6 +39,10 @@ export function fakeGithub() {
     writes: [] as { readonly method: string; readonly path: string; readonly body: Record<string, any> }[],
     /** What becomes of the next write: GitHub refuses it with this status, or the connection drops before it arrives or after it did. */
     nextWrite: null as null | number | "lost-before" | "lost-after",
+    /** How far GitHub's clock is from this computer's, in milliseconds. */
+    clock: 0,
+    /** A discussion with more comments than are read at once. */
+    endless: false,
     /** Public keys the account registered for signing. */
     signingKeys: [] as string[],
     requests: [] as { readonly kind: string; readonly variables: Record<string, unknown> }[],
@@ -72,6 +76,7 @@ export function fakeGithub() {
   };
   const row = ({ checks: _checks, files: _files, comments: _comments, threads, commits: _commits, reviews: _reviews, reviewers: _reviewers, latestReviews: _latest, ...one }: Pull, whole: Pull) => ({ ...one, reviewThreads: { nodes: threads.map(({ isResolved }) => ({ isResolved })) }, commits: { nodes: [{ commit: { statusCheckRollup: contexts(whole) && { contexts: contexts(whole) } } }] } });
   /** GitHub takes what is written the way it would, so a later read finds it. */
+  const now = () => new Date(Date.now() + world.clock).toISOString();
   const write = (url: string, init: Parameters<OAuthNetworkAnswer>[1]): Response | undefined => {
     const path = new URL(url).pathname, body = init.body ? JSON.parse(init.body) as Record<string, any> : {}, settles = String(body.query ?? "").startsWith("mutation") ? String(body.variables.thread_id) : undefined;
     if (init.method === "GET" || path === "/graphql" && settles === undefined) return undefined;
@@ -81,14 +86,18 @@ export function fakeGithub() {
     if (typeof fate === "number") return new Response("{}", { status: fate });
     world.writes.push({ method: init.method, path, body });
     const [, number, rest = ""] = /\/(?:pulls|issues)\/(\d+)\/(.*)$/u.exec(path) ?? [], one = world.pulls.find(each => each.number === Number(number)), id = "w" + world.writes.length, html_url = "https://github.com/corner-coffee/shop-site/pull/" + number + "#" + id;
-    const words = { ...said(id, "linwan", "OWNER", String(body.body ?? ""), new Date().toISOString()), viewerDidAuthor: true, url: html_url };
+    const words = { ...said(id, "linwan", "OWNER", String(body.body ?? ""), now()), viewerDidAuthor: true, url: html_url };
+    // A comment on a line stands in a review of its own, without a word, and a review's comments are threads as any other.
+    const onLine = (at: Record<string, any>, name: string) => one!.threads.push({ ...thread(name, at.path, at.line, [{ ...words, id: name, body: at.body }]), diffSide: at.side }), silent = { ...words, body: "", state: "COMMENTED", submittedAt: words.createdAt };
     let answer: object = { node_id: id, html_url };
     if (settles !== undefined) { for (const each of world.pulls) for (const row of each.threads) if (row.id === settles) row.isResolved = body.query.includes("{result:resolve"); answer = { data: { result: { record: { id: settles } } } }; }
-    else if (rest === "merge") { if (one!.headRefOid !== body.sha) return new Response("{}", { status: 409 }); one!.state = "MERGED"; one!.mergedAt = new Date().toISOString(); answer = { sha: "m".repeat(40), merged: true }; }
-    else if (rest === "reviews") one!.reviews.push({ ...words, state: ({ APPROVE: "APPROVED", REQUEST_CHANGES: "CHANGES_REQUESTED" } as Record<string, string>)[body.event] ?? "COMMENTED", submittedAt: words.createdAt });
-    else if (rest.endsWith("/replies")) one!.threads.find(row => `comments/${row.comments.nodes[0].databaseId}/replies` === rest)!.comments.nodes.push(words);
+    else if (rest === "merge") { if (one!.headRefOid !== body.sha) return new Response("{}", { status: 409 }); one!.state = "MERGED"; one!.mergedAt = now(); answer = { sha: "m".repeat(40), merged: true }; }
+    else if (rest === "reviews") {
+      for (const [index, each] of (body.comments ?? []).entries()) onLine(each, `${id}${index}`);
+      one!.reviews.push({ ...words, state: ({ APPROVE: "APPROVED", REQUEST_CHANGES: "CHANGES_REQUESTED" } as Record<string, string>)[body.event] ?? "COMMENTED", submittedAt: words.createdAt });
+    } else if (rest.endsWith("/replies")) { one!.threads.find(row => `comments/${row.comments.nodes[0].databaseId}/replies` === rest)!.comments.nodes.push(words); one!.reviews.push(silent); }
     else if (path.endsWith("/comments") && path.includes("/issues/")) one!.comments.push(words);
-    else if (rest === "comments") one!.threads.push(thread(id, body.path, body.line, [words]));
+    else if (rest === "comments") { onLine(body, id); one!.reviews.push(silent); }
     else if (path.endsWith("/pulls")) { const made = pull(40 + world.pulls.length, body.title, { headRefName: body.head.split(":").at(-1), isCrossRepository: body.head.includes(":"), body: body.body, isDraft: body.draft }); world.pulls.push(made); answer = { node_id: made.id, number: made.number, html_url: made.url }; }
     else answer = {};
     if (fate === "lost-after") throw new Error("socket hang up");
@@ -116,7 +125,7 @@ export function fakeGithub() {
     if (kind === "PullRead") return Response.json({ data: { viewer, repository: { pullRequest: { ...row(one, one), body: one.body, headRepository: { nameWithOwner: "corner-coffee/shop-site" }, baseRepository: { viewerDefaultMergeMethod: "SQUASH", mergeCommitAllowed: true, squashMergeAllowed: true, rebaseMergeAllowed: false }, additions: one.files.reduce((sum, each) => sum + each.additions, 0), deletions: one.files.reduce((sum, each) => sum + each.deletions, 0), changedFiles: one.files.length,
       files: { nodes: one.files.map(({ patch: _patch, ...each }) => each) }, reviewRequests: { nodes: one.reviewers }, latestReviews: { nodes: one.latestReviews }, commits: { totalCount: one.commits.length, nodes: one.commits.map(each => ({ commit: each })) }, head: { nodes: [{ commit: { statusCheckRollup: contexts(one) && { contexts: contexts(one) } } }] } } } } });
     const end = { hasNextPage: false, endCursor: null };
-    return Response.json({ data: { repository: { pullRequest: { id: one.id, headRefOid: one.headRefOid, ...(variables.threads ? { reviewThreads: { pageInfo: end, nodes: one.threads } } : {}), ...(variables.comments ? { comments: { pageInfo: end, nodes: one.comments }, reviews: { nodes: one.reviews } } : {}) } } } });
+    return Response.json({ data: { repository: { pullRequest: { id: one.id, headRefOid: one.headRefOid, ...(variables.threads ? { reviewThreads: { pageInfo: end, nodes: one.threads } } : {}), ...(variables.comments ? { comments: { pageInfo: world.endless ? { hasNextPage: true, endCursor: "more" } : end, nodes: one.comments }, reviews: { nodes: one.reviews } } : {}) } } } }, { headers: { date: new Date(Date.now() + world.clock).toUTCString() } });
   };
   return { world, respond };
 }

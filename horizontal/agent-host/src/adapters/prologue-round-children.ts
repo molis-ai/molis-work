@@ -24,7 +24,7 @@ import { roundTextReader } from "./prologue-common.js";
 import { skillAutoChars } from "@molis-ai/molis-work-contracts/services/skills";
 import { roundGateway } from "./prologue-round-gateway.js";
 import { bindRoundTools } from "./prologue-action-tools.js";
-import { TASKBOARD_PROMPT, CHILD_NO_FOLDER, CHILD_SHARED, CHILD_ISOLATED, CHILD_ROLES, DUTIES, modelPersona } from "../run-prompts.js";
+import { TASKBOARD_PROMPT, CHILD_LEAD, CHILD_NO_FOLDER, CHILD_SHARED, CHILD_ISOLATED, CHILD_ROLES, DUTIES, modelPersona } from "../run-prompts.js";
 import { composePrompt, fillPrompt, instructionBudgetText, type InstructionPart } from "@molis-ai/molis-work-service-prompts";
 import type { AgentRoundSkill, AgentFrozenSkill } from "@molis-ai/molis-work-contracts/services/agent-host";
 
@@ -352,6 +352,7 @@ export async function childSetup(deps: RunDeps, input: PrologueStartInput, actio
   let childInstructions = "";
   if (childRoles.size) {
     const scope = childRoots.length ? CHILD_ISOLATED : input.root_path !== undefined ? CHILD_SHARED : CHILD_NO_FOLDER;
+    input.selectPrompt?.(CHILD_LEAD);
     input.selectPrompt?.(scope);
     input.selectPrompt?.(CHILD_ROLES);
     const roles = [...childRoles].map(([character, role]) => {
@@ -359,7 +360,7 @@ export async function childSetup(deps: RunDeps, input: PrologueStartInput, actio
       input.selectPrompt?.(duty);
       return { character, ...(role.allow_roleless ? { character_optional: true } : {}), duty: duty.body, tools: role.host_tools.map(prologueToolName) };
     });
-    childInstructions = composePrompt(scope.body, fillPrompt(CHILD_ROLES.body, {
+    childInstructions = composePrompt(CHILD_LEAD.body, scope.body, fillPrompt(CHILD_ROLES.body, {
       turns: (deps.options.budgets ?? DEFAULT_ASSISTANT_BUDGETS).childTurns,
     }), JSON.stringify({ workspaces: childRoots.map(root => root.id), roles }));
   }

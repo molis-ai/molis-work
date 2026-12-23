@@ -247,7 +247,7 @@
 |  | [`71-2` · 隔离 Home 全入口中 / 英 / 日三语 × 全部内置与自定义外观无刷新交付 E 段（PR 2，保模型工具说明稳定单语；字体分发核对在 [REL-2](#release-batch)）](reference/batches/71.md#batch-71-item-2) （**→ [`126-3`](reference/batches/126.md#batch-126-item-3)**，[决定 73](reference/decisions.md#decision-73)） |
 | [72](reference/batches/72.md) | [复杂场景设计定稿 → 并入 77](reference/batches/72.md#batch-72-item-1)（2026-11-18） |
 | [73](reference/batches/73.md) | [`73-A` · 单项分享导入导出 → 并入 `114-5`](reference/batches/73.md#batch-73-item-1)（2026-11-29，[决定 71](reference/decisions.md#decision-71)） |
-|  | [`73-B` · 整份 Home 换机导出导入 `U7`（业务全带＋大日志可选瘦身、保遗忘墓碑、非空先拍快照）与生成插件业务数据回读（本批唯一 PR，等 `114-4`、`126-2`）](reference/batches/73.md#batch-73-item-3) · [BL-knowledge-restore-partial-catalog](https://github.com/molis-ai/molis-work/blob/3a6f2289a0b526d0496481ee060807c23ed337f3/specs/backlog/BL-knowledge-restore-partial-catalog.md)（已合入）、[BL-tests-umask](https://github.com/molis-ai/molis-work/blob/d5dd1fbb6aec214c743e34fba9434f7f131ae6f1/specs/backlog/BL-tests-umask.md)（#2171 已合入） |
+|  | [`73-B` · 整份 Home 换机导出导入 `U7`（业务全带＋大日志可选瘦身、保遗忘墓碑、非空先拍快照）与生成插件业务数据回读（本批唯一 PR，等 `114-4`）](reference/batches/73.md#batch-73-item-3) · [BL-knowledge-restore-partial-catalog](https://github.com/molis-ai/molis-work/blob/3a6f2289a0b526d0496481ee060807c23ed337f3/specs/backlog/BL-knowledge-restore-partial-catalog.md)（已合入）、[BL-tests-umask](https://github.com/molis-ai/molis-work/blob/d5dd1fbb6aec214c743e34fba9434f7f131ae6f1/specs/backlog/BL-tests-umask.md)（#2171 已合入） |
 | [74](reference/batches/74.md) | [个人同步完整交付 → SRV-5](reference/batches/74.md#batch-74-item-1) |
 | [75](reference/batches/75.md) | [`75-A` · 本机使用统计与调用用量、KV-Cache 省钱及诚实费用面板（本批唯一 PR：按需懒加载只读聚合，等 `62-0`／`63-1`／`104-1`）](reference/batches/75.md#batch-75-item-1) |
 |  | [`75-B` · macOS 服务菜单、快捷指令与 App Intents 安全送入 Work（PR 2：只收素材禁自动跑命令，未启用插件保底进 `system.shelf` 零丢件）](reference/batches/75.md#batch-75-item-3) （**→ [`119-6`](reference/batches/119.md#batch-119-item-6)**，[决定 73](reference/decisions.md#decision-73)） |
@@ -429,7 +429,7 @@
 |  | [`125-4` · 全量 5 种日历重复（日／周／月／季／年）、`Schedule` 收口纯定时触发器、`Jelly` 人用日程与全仓调度器收敛](reference/batches/125.md#batch-125-item-4)（原 `55-1`＋`52-1` 日历重复规则，[决定 84](reference/decisions.md#decision-84)） |
 |  | [`125-5` · 整项验收](reference/batches/125.md#batch-125-item-5) |
 | [126](reference/batches/126.md) | [`126-1` · 体检与定样](reference/batches/126.md#batch-126-item-1)（2026-11-30 新增外观与语言专项，[决定 73](reference/decisions.md#decision-73)、[决定 76](reference/decisions.md#decision-76)） |
-|  | [`126-2` · 结构化配色自定义、可读性温和提示、中日文字距与助理做皮肤（精简掉本地字体导入）](reference/batches/126.md#batch-126-item-2)（原 `71-1`） |
+|  | [`126-2` · 结构化配色自定义、可读性温和提示、中日文字距与助理做皮肤（精简掉本地字体导入）](reference/batches/126.md#batch-126-item-2)（原 `71-1`；本期暂停，[决定 117](reference/decisions.md#decision-117)） |
 |  | [`126-3` · 全站三语与外观总验收（全局三语＋黄金 E2E 与缺键清零）](reference/batches/126.md#batch-126-item-3)（原 `71-2`、`56-2`） |
 | [127](reference/batches/127.md) | [`127-1` · 合同与新包：提示词去版本、三类、单正文与 `reply_language`，正式定名 `horizontal/prompts` 登记与双通道解析，插件声明只剩一种写法](reference/batches/127.md#batch-127-item-1)（2026-11-30 新增，等 `113` 与 `110` 合入后开工，与 `111` 并行；5 项支持批内串行小 PR，[决定 74](reference/decisions.md#decision-74)、[决定 76](reference/decisions.md#decision-76)、[决定 84](reference/decisions.md#decision-84)、[需求](../prompt-governance/spec.md)） |
 |  | [`127-2` · 英文化、补登记与去重](reference/batches/127.md#batch-127-item-2) |
@@ -456,7 +456,7 @@
 
 ## 后续独立批次
 
-独立批次按各项前置安排，不计入本期第 90 批对账。[130-1 暂缓](reference/deferred.md#later-industry-planning)，第 123 批里的 [123-5](reference/batches/123.md#batch-123-5) 同样暂缓、不计入第 90 批。131、133、134 分别单独排期，互不等待，也不等 130。
+独立批次按各项前置安排，不计入本期第 90 批对账。[130-1 暂缓](reference/deferred.md#later-industry-planning)，第 123 批里的 [123-5](reference/batches/123.md#batch-123-5) 和第 126 批里的 [126-2](reference/batches/126.md#batch-126-2) 同样暂缓、不计入第 90 批。131、133、134 分别单独排期，互不等待，也不等 130。
 
 | 批次 | 独立交付项 |
 | --- | --- |

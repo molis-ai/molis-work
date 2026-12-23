@@ -2,7 +2,9 @@ import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/acti
 import type { ImMessage, ImThread } from "@molis-ai/molis-work-contracts/services/im";
 import { createStore, type Draft, type Drafts, type TopicDraft } from "./drafts.js";
 import type { Reading } from "./reading.js";
+import { statusOf, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { accessEnded, errorText, imApi, projectId, type DiscussionState, type Room } from "./room.js";
+import { showMessages } from "./steps.js";
 import type { DiscussionView } from "./view.js";
 
 /** What is asked of the service. Someone else's words are kept by identity only. */
@@ -35,12 +37,17 @@ export interface Outgoing {
 /** The service's answer: the message it wrote, or the topic. */
 type Answer = { message?: ImMessage; thread?: ImThread };
 
-export type SendResult = { state: "sent" } | { state: "failed"; message: string };
+/** `feedback: "page"`: the discussion says why itself, so the box need not. */
+export type SendResult = { state: "sent" } | { state: "failed"; message: string; feedback?: "page" };
 
-/** The service answered that it did not take the message. Anything else, no answer included, leaves it open. */
+/**
+ * The service answered that it did not take the message. The request says itself when that is not known (`check_result`: no
+ * answer, or one that proves nothing) and when it was not done and can be asked again (`retry`). Anything else leaves it open.
+ */
 const isRefusal = (error: unknown) => {
-  const status = (error as { status?: number } | null)?.status ?? 0;
-  return status >= 400 && status < 500 && status !== 408 && status !== 429;
+  const status = statusOf(error) ?? 0,
+    step = stepOf(error);
+  return step !== "check_result" && status >= 400 && (status < 500 || step === "retry");
 };
 
 const isSubject = (value: unknown): value is ActionSubject & { label: string } =>
@@ -128,25 +135,17 @@ export function createSender(
   reading: Reading,
   room: Room,
 ) {
-  const failed = (message: string): SendResult => ({ state: "failed", message });
+  const failed = (message: string) => ({ state: "failed" as const, message });
   const settled = new Map<string, Outgoing>(),
     /** Why a message came back to the box, by the receipt its draft still carries. */
     reasons = new Map<string, unknown>();
   /** A topic belongs to the project's discussion, the others to the conversation they were written in. */
   const homeOf = (kind: Kind) => (kind === "topic" ? drafts.draftKey("") : drafts.draftKey());
   const keyOf = (kind: Kind) => outgoing.keyOf(homeOf(kind), kind);
-  /** The bottom's messages can be folded away while its box is in use: what became of a message brings them back. */
-  const bringBack = () => {
-    if (!state.dockedRight && !state.bottomActive && drafts.atBottom())
-      document.dispatchEvent(
-        new CustomEvent("molis:discussion-return-bottom", { detail: { threadId: state.target.threadId } }),
-      );
-  };
   /** The next one no longer waits for this one; the row above the box says what became of it. */
   const stopWaiting = () => {
-    const { t } = globalThis;
-    if ([t.text("workbench.discussion.wait-last"), t.text("workbench.discussion.check-first")].includes(String(state.error)))
-      view.setError("");
+    if (state.waiting && state.error === state.waiting) view.setError("");
+    state.waiting = "";
   };
   /** Says it arrived. A message is there to be seen, so that line leaves by itself; the others lead to what they made. */
   const say = (key: string, entry: Outgoing) => {
@@ -184,7 +183,7 @@ export function createSender(
       else outgoing.put(key, entry);
       if (shown()) {
         stopWaiting();
-        bringBack();
+        showMessages(state);
       }
       // The refusal may be about this message alone. Reading the room says whether access itself has ended.
       if (shown() && accessEnded(error)) void room.reread();
@@ -207,16 +206,18 @@ export function createSender(
     }
     return { state: "sent" };
   };
-  /** The last one of its kind is not settled yet: it is shown, and the next waits. */
+  /** The last one of its kind is not settled yet: it is shown, and that the next one waits is said until it is. */
   const waitFor = (last: Outgoing): SendResult => {
     last.slow = true;
     view.paintNotices();
-    bringBack();
-    return failed(
-      last.asking
-        ? globalThis.t.text("workbench.discussion.wait-last")
-        : globalThis.t.text("workbench.discussion.check-first"),
-    );
+    showMessages(state);
+    state.waiting = last.asking
+      ? globalThis.t.text("workbench.discussion.wait-last")
+      : last.state === "refused"
+        ? globalThis.t.text("workbench.discussion.refused-first")
+        : globalThis.t.text("workbench.discussion.check-first");
+    view.setError(state.waiting);
+    return { state: "failed", message: state.waiting, feedback: "page" };
   };
 
   /** What the open conversation does once its message has an answer. */
@@ -309,6 +310,18 @@ export function createSender(
     return deliver(key, entry, asker);
   };
 
+  /** A topic that was refused after its form was left goes back into that form. */
+  const takeBack = (source: string) => {
+    const key = keyOf("topic"),
+      entry = outgoing.get(key);
+    if (entry?.state !== "refused" || entry.asking || entry.ask.kind !== "topic" || entry.ask.topic.source !== source)
+      return null;
+    outgoing.drop(key, entry);
+    stopWaiting();
+    view.paintNotices();
+    return { id: entry.id, topic: entry.ask.topic, cause: entry.cause };
+  };
+
   const kinds = (): Kind[] => (state.target.threadId ? ["message", "topic", "share"] : ["message", "topic"]);
   /** What the page offers for what is not settled in the open conversation. */
   const settle = {
@@ -361,6 +374,6 @@ export function createSender(
       view.paintNotices();
     },
   };
-  return { sendMessage, submit, settle };
+  return { sendMessage, submit, takeBack, settle };
 }
 export type Sender = ReturnType<typeof createSender>;

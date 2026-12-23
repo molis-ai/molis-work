@@ -140,6 +140,9 @@ body.immersive-workbench .git-list .git-row { display: grid; grid: auto / 16px m
 .pr-find { display: flex; align-items: flex-start; gap: 4px; padding: 10px 0; font-size: 13px; line-height: 20px; }
 .pr-find > span { flex: 1; min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
 .pr-find b { margin-right: 8px; font-size: 12px; font-weight: 400; color: var(--muted); }
+.pr-find[data-moved] { flex-wrap: wrap; justify-content: flex-start; margin-top: 0; }
+.pr-find[data-moved] > span { flex-basis: 100%; }
+.pr-find[data-moved] > .mw-btn:first-of-type { margin-left: -12px; }
 .pr-find > .mw-btn { border-color: transparent; background: transparent; box-shadow: none; color: var(--muted); }
 .pr-jot { padding: 8px 0 12px; }
 :is(.pr-jot, .pr-post) > textarea { display: block; width: 100%; font-size: 13px; line-height: 20px; }
@@ -355,10 +358,13 @@ body.immersive-workbench .git-list .git-row { display: grid; grid: auto / 16px m
 .git-signing .mw-setting-row:last-of-type { border-bottom: 0; }
 .git-signing .mw-setting-row__copy { flex-basis: 160px; }
 .git-signing .mw-select-picker { max-width: 200px; }
+.git-signing .mw-setting-row__control > .mw-select-picker > .mw-select-picker__trigger { width: 100%; }
+.git-signing .mw-select-picker__trigger > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .git-seal { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 12px; color: var(--ink-soft); }
 .git-seal > svg { flex: none; width: 14px; height: 14px; color: var(--green); }
 .git-seal[data-no] > svg { color: var(--amber); }
 .git-identity { display: grid; gap: 4px; width: 200px; }
+.git-identity > .mw-btn { justify-self: end; }
 .git-signing[data-inline] { position: static; width: auto; margin: 0 0 12px; padding: 12px 16px 0; border: 1px solid var(--line); box-shadow: none; animation: none; }
 [data-git-signing-place] > .mw-btn { margin: 0 0 8px; }
 

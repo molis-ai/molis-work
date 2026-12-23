@@ -12,29 +12,30 @@ import { pluginBindingScope } from "@molis-ai/molis-work-service-connectors/test
 import type { SendAsk } from "../plugins/native/git/src/pull-send-schemas.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { fakeGithub, HEAD } from "./fixtures/github-pulls.js";
-import { oauthNetwork } from "./fixtures/oauth-network.js";
+import { oauthNetwork, type OAuthNetworkAnswer } from "./fixtures/oauth-network.js";
 import { setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
 import { openTestHome } from "./fixtures/test-home.js";
 
 // 115-9 ③: what the person sends to a pull request waits in Git, is shown and approved on the platform's card, and goes out once. GitHub is a
 // stand-in that keeps what it is sent, so a later read finds it.
-async function shop(t: TestContext) {
+async function shop(t: TestContext, through: (respond: OAuthNetworkAnswer) => OAuthNetworkAnswer = respond => respond) {
   const s = await openTestHome(t), git = builtinPluginUuid("git");
   await homeIntegrationRegistry(s.home);
   const project = await s.createProject("Shop", [git]), root = join(s.home, "shop"), { world, respond } = fakeGithub();
   await mkdir(root);
   const run = (...args: string[]) => execFileSync("git", ["-c", "user.name=F", "-c", "user.email=f@example.test", "-c", "commit.gpgsign=false", ...args], { cwd: root, encoding: "utf8" });
   run("init", "-q", "-b", "main"); run("commit", "-q", "--allow-empty", "-m", "init"); run("remote", "add", "origin", "git@github.com:corner-coffee/shop-site.git");
-  oauthNetwork(t, respond);
+  oauthNetwork(t, through(respond));
   await setProjectDefaultFolder(s.web, project.project_id, root);
   const caller = await s.host.localPersonContext(project.reference), actions = bindActionClient(s.host.actionClient(project.reference), () => caller);
   const install = (await actions.discoverOne(gitActions.pullsAsk))!.provider.plugin_install_id!;
   const [other, mine] = withConnectorConnections(s.home, store => ["Another", "linwan"].map(displayName => store.createToken({ serviceId: "github", displayName, token: "private-key-" + displayName }).connection_id));
-  withConnectorConnections(s.home, store => store.bind({ scopeId: pluginBindingScope({ install_id: install }), pluginId: git, slotId: "github", serviceId: "github", connectionId: mine! }));
   const post = async (path: string, body: object, headers: Record<string, string> = {}) => {
     const answer = await fetch(`${s.origin}/projects/${project.project_id}/api/host/${path}`, { method: "POST", body: JSON.stringify(body), headers: { origin: s.origin, "content-type": "application/json", "x-molis-work-control-token": s.controlToken, "x-molis-work-idempotency-key": randomUUID(), ...headers } });
     return await answer.json() as Record<string, any>;
   };
+  const bind = (connectionId: string) => withConnectorConnections(s.home, store => store.bind({ scopeId: pluginBindingScope({ install_id: install }), pluginId: git, slotId: "github", serviceId: "github", connectionId }));
+  bind(mine!);
   const { page_id } = await post("plugin-pages", { plugin_id: git });
   const card = (body: object) => post("plugin-page-send", body, { "x-molis-context-page": page_id });
   const ask = async (what: SendAsk) => (await actions.invoke(gitActions.pullsAsk, { what })).send;
@@ -45,7 +46,8 @@ async function shop(t: TestContext) {
     return card({ operation: "send", action: "git.pulls.send", request_id, sends: shown.sends, input: { ...change(shown.input), account: shown.accounts[0].account }, request_key: randomUUID() });
   };
   const waiting = async (number?: number) => (await actions.invoke(gitActions.pullsSends, number === undefined ? {} : { number })).sends;
-  return { world, actions, ask, read, press, waiting, mine, other, run };
+  const check = async (id: string, more: { absent?: true } = {}) => { const { send } = await actions.invoke(gitActions.pullsCheckSend, { id, ...more }); return [send.state, send.problem]; };
+  return { world, actions, ask, read, press, waiting, check, bind, mine: mine!, other: other!, run };
 }
 
 test("a reply goes out as the person wrote it on the card, once, from the account chosen for Git", { timeout: 120_000 }, async t => {
@@ -79,6 +81,8 @@ test("a refused send waits again with its reason, and one cut off is looked for 
   const [refused] = await s.waiting(18);
   assert.equal(refused!.state, "waiting");
   assert.equal(refused!.problem, "refused");
+  // As the page does it: the person presses Comment again.
+  assert.equal((await s.ask(comment)).id, id);
   assert.equal((await s.read(id)).input.body, "Thanks", "what was written is still there");
 
   // The connection drops before it arrives: GitHub has nothing of it, so it can go again.
@@ -86,12 +90,119 @@ test("a refused send waits again with its reason, and one cut off is looked for 
   await s.press(id);
   assert.equal((await s.waiting(18))[0]!.state, "unknown");
   await assert.rejects(s.ask(comment), { code: "git.changed", text_key: "git.error.sends.unsettled" });
-  assert.deepEqual(await s.actions.invoke(gitActions.pullsCheckSend, { id }).then(({ send }) => [send.state, send.problem]), ["waiting", "not-there"]);
+  assert.deepEqual(await s.check(id), ["waiting", "not-there"]);
+  await s.ask(comment);
   // It drops after it arrived: found there, it is not sent again.
   s.world.nextWrite = "lost-after";
   await s.press(id);
   assert.equal((await s.waiting(18))[0]!.state, "unknown");
-  assert.equal((await s.actions.invoke(gitActions.pullsCheckSend, { id })).send.state, "sent");
+  assert.deepEqual(await s.check(id), ["sent", null]);
+  assert.deepEqual([s.world.writes.length, (await s.waiting(18)).length], [1, 0]);
+});
+
+test("what was changed on the card stays when it is asked for again, and what the page now asks differently is taken from the page", { timeout: 120_000 }, async t => {
+  const s = await shop(t), line = { kind: "line", number: 18, head_sha: HEAD, path: "src/components/OrderPanel.tsx", line: 8, side: "after" } as const;
+  s.world.nextWrite = 422;
+  const { id } = await s.ask(line);
+  await s.press(id, input => ({ ...input, body: "Name this" }));
+  await s.ask({ ...line, head_sha: "f".repeat(40) });
+  const { input } = await s.read(id);
+  assert.deepEqual([input.body, input.commit_id], ["Name this", "f".repeat(40)], "the same words, at the commit the line was pressed on now");
+  // A summary left empty by the page and written on the card; then the page itself says something else.
+  const review = { kind: "review" as const, number: 21, head_sha: "21".padEnd(40, "0"), verdict: "changes" as const, summary: "Two things", notes: [] };
+  s.world.nextWrite = 403;
+  const asked = await s.ask(review);
+  await s.press(asked.id, given => ({ ...given, body: "Two things, and a third" }));
+  assert.deepEqual((await s.waiting(21)).map(send => [send.state, send.problem]), [["waiting", "signed-out"]], "GitHub said no for sure");
+  await s.ask(review);
+  assert.equal((await s.read(asked.id)).input.body, "Two things, and a third");
+  await s.ask({ ...review, summary: "One thing" });
+  assert.equal((await s.read(asked.id)).input.body, "One thing");
+});
+
+test("S-irreversible-callers a send that was cut off goes again only when everything was looked at and it is not there; otherwise the person looks", { timeout: 240_000 }, async t => {
+  const s = await shop(t), words = (body: string) => (input: Record<string, any>) => ({ ...input, body }), first = s.world.pulls[0]! as { comments: Record<string, any>[]; threads: Record<string, any>[] };
+  const cut = async (what: SendAsk, body: string, fate: "lost-before" | "lost-after" = "lost-after") => { const { id } = await s.ask(what); s.world.nextWrite = fate; await s.press(id, body ? words(body) : undefined); return id; };
+  const comment = { kind: "comment", number: 18 } as const, line = { kind: "line", number: 18, head_sha: HEAD, path: "src/components/OrderPanel.tsx", line: 8, side: "after" } as const;
+
+  await t.test("it left from an account that is not Git's any more", async () => {
+    const id = await cut(comment, "From one account");
+    first.comments.at(-1)!.viewerDidAuthor = false;
+    s.bind(s.other);
+    assert.deepEqual(await s.check(id), ["unknown", "unsure"]);
+    await assert.rejects(s.ask(comment), { text_key: "git.error.sends.unsettled" });
+    s.bind(s.mine); first.comments.at(-1)!.viewerDidAuthor = true;
+    assert.deepEqual(await s.check(id), ["sent", null]);
+  });
+  await t.test("the discussion is longer than is read, and the person says what they saw", async () => {
+    const id = await cut(comment, "In a long discussion", "lost-before");
+    s.world.endless = true;
+    assert.deepEqual(await s.check(id), ["unknown", "unsure"]);
+    assert.match((await s.waiting(18))[0]!.place_url, /^https:\/\/github\.com\/corner-coffee\/shop-site\/pull\/18$/u);
+    assert.deepEqual(await s.check(id, { absent: true }), ["waiting", null]);
+    s.world.endless = false;
+    await s.ask(comment);
+    assert.equal((await s.read(id)).input.body, "In a long discussion");
+    await s.press(id);
+  });
+  await t.test("the line moved with a push", async () => {
+    const id = await cut(line, "Name this");
+    Object.assign(first.threads.at(-1)!, { line: 11 });
+    assert.deepEqual(await s.check(id), ["sent", null]);
+  });
+  await t.test("the folder leads to another repository now", async () => {
+    const id = await cut(comment, "Before the move");
+    s.run("remote", "set-url", "origin", "git@github.com:someone/other.git");
+    s.world.requests.length = 0;
+    assert.deepEqual(await s.check(id), ["sent", null]);
+    assert.deepEqual(s.world.requests.map(({ variables }) => `${variables.owner}/${variables.repository}`), ["corner-coffee/shop-site"]);
+    s.run("remote", "set-url", "origin", "git@github.com:corner-coffee/shop-site.git");
+  });
+  await t.test("this computer's clock is off, either way", async () => {
+    for (const clock of [-600_000, 600_000]) {
+      s.world.clock = clock;
+      assert.deepEqual(await s.check(await cut(comment, `Clock ${clock}`)), ["sent", null]);
+      // The same words from long ago are not this send.
+      first.comments.push({ ...first.comments.at(-1)!, id: "old" + clock, body: "Bump", createdAt: "2026-12-01T00:00:00Z" });
+      const id = await cut(comment, "Bump", "lost-before");
+      assert.deepEqual(await s.check(id), ["waiting", "not-there"]);
+      await s.press(id);
+    }
+    s.world.clock = 0;
+  });
+  await t.test("a review is there with its verdict and its notes, not with any comment of the person's", async () => {
+    const pull = s.world.pulls.find(one => one.number === 21)! as { headRefOid: string; reviews: Record<string, any>[] }, note = { path: "AGENTS.md", line: 4, side: "before" as const, text: "Keep this" }, review: SendAsk & { kind: "review" } = { kind: "review", number: 21, head_sha: pull.headRefOid, verdict: "approve", summary: "", notes: [note] };
+    await s.press((await s.ask({ kind: "line", number: 21, head_sha: pull.headRefOid, path: "src/pages/MenuList.tsx", line: 4, side: "after" })).id, words("On its own"));
+    assert.deepEqual([pull.reviews.at(-1)!.state, pull.reviews.at(-1)!.body], ["COMMENTED", ""]);
+    const id = await cut(review, "", "lost-before");
+    assert.deepEqual(await s.check(id), ["waiting", "not-there"]);
+    s.world.nextWrite = "lost-after";
+    await s.press(id);
+    assert.deepEqual(await s.check(id), ["sent", null]);
+    const silent = await cut({ ...review, verdict: "comment", notes: [{ ...note, text: "Another" }] }, "", "lost-before");
+    assert.deepEqual(await s.check(silent), ["waiting", "not-there"], "nor with a review around another comment");
+  });
+  await t.test("the list of pull requests cannot be read", async () => {
+    s.run("switch", "-q", "-c", "pickup"); s.run("update-ref", "refs/remotes/origin/pickup", "HEAD"); s.run("config", "branch.pickup.remote", "origin"); s.run("config", "branch.pickup.merge", "refs/heads/pickup");
+    const id = await cut({ kind: "create", title: "Pickup", body: "", base: "main", draft: false }, "");
+    s.world.answer = () => new Response("{}", { status: 401 });
+    assert.deepEqual(await s.check(id), ["unknown", "unsure"]);
+    s.world.answer = null;
+    assert.deepEqual(await s.check(id), ["sent", null]);
+  });
+});
+
+test("while GitHub is slow to take a send, nobody looks for it yet, and the folder's other commands go on", { timeout: 120_000 }, async t => {
+  let reached = () => {}, release = () => {};
+  const there = new Promise<void>(resolve => { reached = resolve; }), held = new Promise<void>(resolve => { release = resolve; });
+  const s = await shop(t, respond => async (url, init) => { if (init.method === "POST" && url.endsWith("/issues/18/comments")) { reached(); await held; } return respond(url, init); });
+  const { id } = await s.ask({ kind: "comment", number: 18 }), pressed = s.press(id, input => ({ ...input, body: "Thanks" }));
+  await there;
+  assert.deepEqual(await s.check(id), ["sending", null], "a second window asks");
+  assert.deepEqual(await s.check(id, { absent: true }), ["sending", null]);
+  assert.deepEqual(await s.actions.invoke(gitActions.pullsHandle, { comment_id: "c2", handled: true }), { handled: true });
+  release();
+  assert.deepEqual(await pressed, { decided: true });
   assert.deepEqual([s.world.writes.length, (await s.waiting(18)).length], [1, 0]);
 });
 
@@ -138,4 +249,9 @@ test("a pull request goes out from the pushed branch the folder is on, from a fo
   await s.press(fork.id);
   assert.equal((await s.actions.invoke(gitActions.pullsCheckSend, { id: fork.id })).send.state, "sent");
   assert.equal(s.world.writes.at(-1)!.path, "/repos/corner-coffee/shop-site/pulls", "opened in the repository the fork came from");
+  assert.equal(s.world.writes.at(-1)!.body.head_repo, undefined);
+  // A fork the same owner keeps under another name: the owner alone would name the first repository.
+  s.run("remote", "set-url", "origin", "git@github.com:corner-coffee/shop-next.git"); s.run("switch", "-q", "-c", "prices"); pushed("origin", "prices");
+  const { input } = await s.read((await s.ask({ ...create, title: "Prices" })).id);
+  assert.deepEqual([input.head, input.head_repo], ["corner-coffee:prices", "shop-next"]);
 });

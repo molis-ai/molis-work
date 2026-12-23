@@ -111,6 +111,7 @@
     "github.field.comments": "行へのコメント",
     "github.field.title": "タイトル",
     "github.field.head": "元のブランチ",
+    "github.field.head-repo": "元のリポジトリ",
     "github.field.base": "マージ先",
     "github.field.description": "説明",
     "github.field.draft": "下書き",

@@ -28,6 +28,7 @@ import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
+import { memoryUses } from "./fixtures/memory-uses.js";
 
 installHostUiText();
 
@@ -444,11 +445,11 @@ test("a round with no configured model never prepares memory or sends a model re
   const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   const { storageOwner, memory, memoryPolicy, store, memoryForCall, actions } = platformMemory(host, home, t);
   const personCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...MEMORY_PERMISSIONS] };
-  const queries: Array<string | undefined> = [], preparedReceipts: string[] = [], forRun = memory.forRun.bind(memory);
+  const queries: Array<string | undefined> = [], preparedRecipes: Array<NonNullable<Awaited<ReturnType<MemoryService["forRun"]>>>> = [], forRun = memory.forRun.bind(memory);
   t.mock.method(memory, "forRun", async (...args: Parameters<MemoryService["forRun"]>) => {
     queries.push(args[1].query);
     const recipe = await forRun(...args);
-    if (recipe) preparedReceipts.push(recipe.receipt_id);
+    if (recipe) preparedRecipes.push(recipe);
     return recipe;
   });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, memory: memoryPolicy, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner, reviewQueue: queue,
@@ -468,23 +469,19 @@ test("a round with no configured model never prepares memory or sends a model re
     assert.equal(queries[0], first.work.title, "recall searches for the first request once, without repeating its temporary title");
     // forRun is only a recipe: missing model configuration fails before SDK preparation, so it neither reads nor claims use.
     flags.model = false;
-    const sentBefore = modelRequests, preparedBefore = preparedReceipts.length;
+    const sentBefore = modelRequests, usedBefore = memoryUses(home, { work_id: workId }).map(use => use.at), preparedBefore = preparedRecipes.length;
     await assert.rejects(sendAsPerson(service, { work_id: workId, text: "总结一下", request_id: "req-memory-start-2" }, {}), { code: "actions.model_required", text_key: "common.error.model-required", recovery: "open_model_settings" });
     assert.equal(modelRequests, sentBefore, "no model request was dispatched for the rejected start");
-    assert.deepEqual(memory.uses({ work_id: workId }), [], "no App pre-recall or unconfirmed usage is recorded");
-    assert.equal(preparedReceipts.length, preparedBefore + 1);
+    assert.deepEqual(memoryUses(home, { work_id: workId }).map(use => use.at), usedBefore, "a start that asked no model is not a use");
+    assert.equal(preparedRecipes.length, preparedBefore + 1);
     assert.equal(queries.at(-1), "总结一下 " + first.work.title, "a distinct title still provides context for a follow-up");
-    const rejectedReceipt = preparedReceipts.at(-1)!;
 
-    // The memory is switched off, and the next send gets a new recipe; the failed attempt's receipt is never reused.
+    // The memory is switched off, and the next send gets a new recipe; the failed attempt's is never reused.
     await actions.invoke(personCaller, memoryActions.change, { memory_id: kept!.memory_id, expected_version: kept!.version, action: "disable" });
     flags.model = true;
     await sendAsPerson(service, { work_id: workId, text: "总结一下", request_id: "req-memory-start-3" }, {});
     await until(async () => { const v = await service.read(workId); return v.rounds.length === 2 && v.work.state === "completed"; }, "second round");
-    assert.equal(preparedReceipts.length, preparedBefore + 2);
-    const nextReceipt = store.rounds(workId)[1]!.memory_receipt;
-    assert.equal(nextReceipt, preparedReceipts.at(-1), "the next round persists its own recipe receipt");
-    assert.notEqual(nextReceipt, rejectedReceipt, "the rejected start's receipt is not carried forward");
+    assert.equal(preparedRecipes.length, preparedBefore + 2);
     assert.deepEqual((await service.read(workId)).rounds[1]!.memories_used?.used ?? [], []);
   } finally { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
 });

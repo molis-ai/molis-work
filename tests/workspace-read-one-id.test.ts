@@ -203,7 +203,7 @@ test("one read action serves everyone: the whole file is for plugins, and a call
     const alsoReading = [gitActions.inspect, gitActions.reconcileIndex, gitActions.writersList, gitActions.writersRemove, gitActions.writersPrepare, gitActions.integrationRead,
       gitActions.integrationPrepare, gitActions.integrationResults,
       // Which repository a folder's pull requests are in is read from its remotes; they take an account as well.
-      gitActions.pullsList, gitActions.pullsRead, gitActions.pullsDiscussion, gitActions.pullsFile, gitActions.pullsAsk, gitActions.pullsSends, gitActions.pullsCheckSend,
+      gitActions.pullsList, gitActions.pullsRead, gitActions.pullsDiscussion, gitActions.pullsFile, gitActions.pullsAsk, gitActions.pullsSends,
       // Who a commit here will be by is read from the repository's configuration.
       gitActions.signingRead, gitActions.signingSet];
     const others = GIT_ACTIONS.filter(definition => ![...reading, ...alsoReading].includes(definition as never));

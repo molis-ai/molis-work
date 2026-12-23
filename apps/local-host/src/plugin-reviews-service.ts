@@ -5,10 +5,10 @@ import type { PluginManifest, PluginStartContext } from "@molis-ai/molis-work-co
 import { permissionScopeKey } from "@molis-ai/molis-work-contracts/platform/permissions";
 import {
   PLUGIN_REVIEW_PERMISSION_PREFIX,
-  type PluginReviewDocument, type PluginReviewExecution, type PluginReviewField, type PluginReviewHandlers, type PluginReviewKindDeclaration, type PluginReviewOutcome,
+  type PluginReviewCommitAs, type PluginReviewDocument, type PluginReviewExecution, type PluginReviewField, type PluginReviewHandlers, type PluginReviewKindDeclaration, type PluginReviewOutcome,
   type PluginReviewRecord, type PluginReviewRequest, type PluginReviewsClient, type PluginReviewTicket,
 } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
-import type { PluginVcsSourceRun, PluginVcsWriteClient } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
+import type { PluginVcsClient, PluginVcsSourceRun, PluginVcsWriteClient } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import type { OwnedTextRef, TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { directoryReadOnly, type ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
 import { isTerminalAgentPhase, type AgentPluginOperation, type AgentPluginReviewDocument, type AgentReviewReceipt, type AgentReviewRequest, type AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -17,14 +17,14 @@ import {
   type AgentReviewQueue, type ProloguePluginOperationPort, type ReviewAuthority,
 } from "@molis-ai/molis-work-service-agent-host";
 import { assertCapturedPluginActionCurrent, assertPluginReadCurrent, currentPluginInvocation, inPluginInstance, isPluginRaised, platformRefusal, pluginCallSignal, pluginInvocationReadOnly, pluginRefusalDoor } from "@molis-ai/molis-work-plugin-runtime";
-import { ownedTextRef, pluginTextOwner, type TextOwner, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { ownedTextRef, pluginTextOwner, textArgs, type TextOwner, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { reviewAuthority } from "./plugin-callers.js";
 import { readWorkbenchRef } from "@molis-ai/molis-work-host-base";
 import { readReviewNotice, type ReviewNotice } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { derivedDirectory } from "./plugin-vcs-files.js";
-import { DERIVED_NAME } from "./plugin-vcs-arguments.js";
+import { DERIVED_NAME, vcsErrors } from "./plugin-vcs-arguments.js";
+import { plainIdentity, validSshPublicKey } from "./plugin-vcs-process.js";
 import { holdFolders } from "./directory-access.js";
-import { vcsErrors } from "./plugin-vcs-arguments.js";
 import { refusedPluginWorkspacePath, workspacePathForbidden } from "./workspace-path-permission.js";
 
 /** The Agent runtime's reads a `source_run` is resolved and checked with (the same ones the Host's own writer entries used). */
@@ -70,6 +70,7 @@ export interface PluginReviewVcsExecution {
     readonly paths: readonly string[];
     readonly document: PluginReviewDocument;
     readonly remove_derived?: { readonly name: string; readonly discard_changes: boolean };
+    readonly commit_as?: PluginReviewCommitAs;
   };
   /** The frozen place of the `source_run`, resolved and checked by the platform right before this execution. */
   readonly source_run?: PluginVcsSourceRun & { readonly directory: string };
@@ -86,6 +87,8 @@ export interface PluginReviewsServiceOptions {
   readonly home: string | undefined;
   readonly assertActive: () => void;
   readonly ports: () => PluginReviewsHostPorts | undefined;
+  /** The installation's reading executor, to find what a `commit_as` names; absent when the Manifest declares no `vcs`. */
+  readonly vcs?: PluginVcsClient;
   /**
    * The writing executor for one execution. 109-2 wiring: plugin-vcs-service — the Host passes
    * `execution => createVcsWriteClient({ install: pluginVcsInstall(activation), signal, beforeEffect, check, review })` from
@@ -104,7 +107,7 @@ interface ReviewsRuntime {
   readonly declared: readonly PluginReviewKindDeclaration[];
   readonly owner: TextOwner;
   readonly refusals: ReturnType<typeof pluginRefusalDoor>;
-  /** The reviews this activation asked for that have not run, each with what takes it back. */
+  /** What takes back each operation this activation asked for that has not run, by `operationKey`: asking again for the same one shares it. */
   readonly waiting: Map<string, AbortController>;
   kindOf(kind: unknown): PluginReviewKindDeclaration;
   ports(): PluginReviewsHostPorts;
@@ -118,6 +121,7 @@ interface ParsedPrepareRequest {
   readonly quietDirectories: readonly string[];
   readonly quietDerived: readonly string[];
   readonly removal: { readonly name: string; readonly discard_changes: boolean } | undefined;
+  readonly commitAs: PluginReviewCommitAs | undefined;
   readonly sourceRun: PluginVcsSourceRun | undefined;
 }
 
@@ -143,6 +147,8 @@ function parsePrepareRequest(request: PluginReviewRequest, declaration: PluginRe
     || typeof removal.discard_changes !== "boolean" || !DERIVED_NAME.test(removal.name) || quietDerived.length !== 1 || quietDerived[0] !== removal.name)) {
     throw invalid("Removal requires a reserved worktree and a discard decision");
   }
+  const commitAs = request.commit_as === undefined ? undefined : commitAsOf(request.commit_as);
+  if (commitAs && (!declaration.writes_workspace || document.kind !== "operation")) throw invalid("Only a write operation can say who its commits are by");
   const sourceRun = request.source_run === undefined ? undefined : sourceRunOf(request.source_run);
   return {
     operation_id: request.operation_id,
@@ -152,8 +158,34 @@ function parsePrepareRequest(request: PluginReviewRequest, declaration: PluginRe
     quietDirectories: request.quiet_directories ?? [],
     quietDerived,
     removal,
+    commitAs,
     sourceRun,
   };
+}
+
+function commitAsOf(value: unknown): PluginReviewCommitAs {
+  const { signature, identity } = plain(value) ? value : {};
+  if (!plain(value) || signature === undefined && identity === undefined || Object.keys(value).some(name => name !== "signature" && name !== "identity")
+    || signature !== undefined && signature !== "none" && !(plain(signature) && Object.keys(signature).length === 1 && validSshPublicKey(signature.ssh))
+    || identity !== undefined && !plainIdentity(identity)) throw invalid("Invalid commit identity or signature");
+  return value as unknown as PluginReviewCommitAs;
+}
+
+/** What the card says of the commits, in the platform's words. What could not be carried out as said is refused before anyone is asked. */
+async function commitAsFields(vcs: PluginVcsClient | undefined, workspaceId: string, { signature, identity }: PluginReviewCommitAs): Promise<PluginReviewField[]> {
+  if (!vcs) throw invalid("Only a plugin that runs git can say who its commits are by");
+  const fields: PluginReviewField[] = [];
+  if (identity) {
+    const kept = (await vcs.commitIdentity({ directory: { workspace_id: workspaceId }, identity }))?.author;
+    if (kept?.name !== identity.name || kept.email !== identity.email) throw new ActionError("actions.input_invalid", "Git would record another commit identity than the one given", { text_key: "workbench.plugin-reviews.error.commit-identity" });
+    fields.push({ label_text: { owner: "workbench", key: "workbench.review.commit-author" }, value: `${identity.name} <${identity.email}>` });
+  }
+  if (typeof signature === "object") {
+    const key = (await vcs.signingKeys()).keys.find(one => one.public_key === signature.ssh);
+    if (!key) throw vcsErrors.signing_key_missing("The ssh-agent does not hold the signing key", { key: "workbench.plugin-vcs.error.signing-key-missing" });
+    fields.push({ label_text: { owner: "workbench", key: "workbench.review.commit-signature" }, value_text: { owner: "workbench", key: "workbench.review.signed-ssh", args: textArgs({ key: key.name || key.public_key.split(" ")[0]!, fingerprint: key.fingerprint }) } });
+  } else if (signature) fields.push({ label_text: { owner: "workbench", key: "workbench.review.commit-signature" }, value_text: { owner: "workbench", key: "workbench.review.unsigned" } });
+  return fields;
 }
 
 async function resolveReviewPlace(
@@ -199,6 +231,7 @@ function openReviewExecution(
     readonly document: AgentPluginReviewDocument;
     readonly reviewDocument: PluginReviewDocument;
     readonly removal: { readonly name: string; readonly discard_changes: boolean } | undefined;
+    readonly commitAs: PluginReviewCommitAs | undefined;
     readonly sourceRun: PluginVcsSourceRun | undefined;
     readonly calling: { readonly plugin_id: string; readonly install_id: string } | null;
     readonly reviewId: string;
@@ -234,6 +267,7 @@ function openReviewExecution(
       paths: params.document.kind === "file-changes" ? params.document.files.map(file => file.path) : [],
       document: structuredClone(params.reviewDocument),
       ...(params.removal ? { remove_derived: { ...params.removal } } : {}),
+      ...(params.commitAs ? { commit_as: structuredClone(params.commitAs) } : {}),
     },
     ...(params.sourceRun && params.now.source ? { source_run: { ...params.sourceRun, directory: params.now.source.directory } } : {}),
     calling: params.calling,
@@ -260,6 +294,7 @@ async function preparePluginReview<Result>(
   const { manifest, context, caller, project_id: projectId, home, assertActive } = runtime.options;
   // Track errors thrown by the plugin's own `check` handler so Host refusals are vouched while raw plugin callback errors are never vouched.
   let callbackFailure: { cause: unknown } | undefined;
+  let unasked = () => {};
   try {
     const scope = currentPluginInvocation();
     if (!scope || !inPluginInstance(scope, context) || !("definition" in scope) || scope.definition.operation !== "command" || pluginInvocationReadOnly(scope)) {
@@ -269,8 +304,11 @@ async function preparePluginReview<Result>(
     const request = structuredClone(given);
     const declaration = runtime.kindOf(request?.kind);
     const grant = { scopeKey: permissionScopeKey({ kind: "partition", partitionId: projectId }), capability: PLUGIN_REVIEW_PERMISSION_PREFIX + declaration.kind };
+    const parsed = parsePrepareRequest(request, declaration, runtime.owner);
     // Taking the review back ends it the way losing its authority does, and only while it still waits (`withdrawPluginReview`).
-    const takenBack = new AbortController(), held = pluginCallSignal(context, undefined, grant);
+    const waitingKey = operationKey(declaration.kind, parsed.operation_id), asked = runtime.waiting.get(waitingKey), takenBack = asked ?? new AbortController(), held = pluginCallSignal(context, undefined, grant);
+    runtime.waiting.set(waitingKey, takenBack);
+    if (!asked) unasked = () => { runtime.waiting.delete(waitingKey); };
     const authority: ReviewAuthority = reviewAuthority(caller, declaration.kind, held ? AbortSignal.any([held, takenBack.signal]) : takenBack.signal);
     // The plugin that called this action, as the Host issued its caller: whose finished run a `source_run` may be. Never from input.
     const calling = scope.caller.host_plugin ? { plugin_id: scope.caller.host_plugin.plugin_id, install_id: scope.caller.host_plugin.install_id } : null;
@@ -281,7 +319,6 @@ async function preparePluginReview<Result>(
       assertPluginReviewHeld(authority, declaration.kind);
     };
     assertCallCurrent();
-    const parsed = parsePrepareRequest(request, declaration, runtime.owner);
     let document = parsed.document;
     const place = () => resolveReviewPlace(runtime, {
       workspaceId: parsed.workspace_id, writesWorkspace: declaration.writes_workspace, quietDirectories: parsed.quietDirectories,
@@ -295,6 +332,7 @@ async function preparePluginReview<Result>(
         boundary_text: { owner: "workbench", key: parsed.removal.discard_changes ? "workbench.review.discard-worktree" : "workbench.review.clean-worktree" },
       };
     }
+    if (parsed.commitAs && document.kind === "operation") document = { ...document, fields: [...document.fields, ...await commitAsFields(runtime.options.vcs, parsed.workspace_id, parsed.commitAs)] };
     assertCallCurrent();
     const operation: AgentPluginOperation = {
       operation_id: parsed.operation_id, workspace_id: parsed.workspace_id, kind: declaration.kind, writes_workspace: declaration.writes_workspace,
@@ -303,7 +341,7 @@ async function preparePluginReview<Result>(
       ...(declaration.reconcile_action ? { reconcile_action: { capability_id: declaration.reconcile_action.capability_id, provider_id: manifest.plugin_uuid } } : {}),
       ...(parsed.sourceRun ? { source_run: parsed.sourceRun } : {}),
     };
-    const fingerprint = reviewProposalVersion({ plugin: parsed.proposal_fingerprint, kind: declaration.kind, operation, document, removal: parsed.removal });
+    const fingerprint = reviewProposalVersion({ plugin: parsed.proposal_fingerprint, kind: declaration.kind, operation, document, removal: parsed.removal, commit_as: parsed.commitAs });
     let reviewId = "";
     // At approval and right before execution: the installation still holds the kind, and the folder and the source are as they were.
     const platformCheck = async () => {
@@ -330,7 +368,7 @@ async function preparePluginReview<Result>(
     if (!port) throw new ActionError("actions.unavailable", "Review executor is unavailable", { text_key: "common.error.unavailable" });
     const reviewDocument = pluginDocumentOf(document);
     const openFor = (now: ResolvedReviewPlace, assertCurrent?: () => void) => openReviewExecution(runtime, {
-      authority, declaration, workspaceId: parsed.workspace_id, document, reviewDocument, removal: parsed.removal,
+      authority, declaration, workspaceId: parsed.workspace_id, document, reviewDocument, removal: parsed.removal, commitAs: parsed.commitAs,
       sourceRun: parsed.sourceRun, calling, reviewId, assertCallCurrent, now, ...(assertCurrent ? { assertCurrent } : {}),
     });
     const stored = await port.prepare({ project_id: projectId, proposal_fingerprint: fingerprint, operation, document }, {
@@ -345,7 +383,7 @@ async function preparePluginReview<Result>(
         try { await pluginCheck(approval.given); } finally { await approval.close(); }
       },
       async execute(assertCurrent) {
-        runtime.waiting.delete(reviewId);
+        runtime.waiting.delete(waitingKey);
         const now = await platformCheck();
         assertCurrent();
         // One executor for the whole execution: made before the plugin's last check, closed once `execute` settles.
@@ -369,9 +407,9 @@ async function preparePluginReview<Result>(
     });
     preparing = false;
     reviewId = stored.review_id;
-    runtime.waiting.set(reviewId, takenBack);
     return { review_id: stored.review_id };
   } catch (error) {
+    unasked();
     if (error instanceof ActionError && !isPluginRaised(error) && !(callbackFailure && error === callbackFailure.cause)) {
       platformRefusal(error);
     }
@@ -414,9 +452,11 @@ async function listPluginReviews(
   }
 }
 
+const operationKey = (kind: string, operationId: string) => `${kind} ${operationId}`;
+
 /** Only a review this activation asked for and nobody has decided: anything else is left as it is and answers false. */
 async function withdrawPluginReview(runtime: ReviewsRuntime, input: { readonly review_id: string }): Promise<boolean> {
-  const { context, project_id: projectId, assertActive } = runtime.options;
+  const { manifest, context, project_id: projectId, assertActive } = runtime.options;
   try {
     const scope = currentPluginInvocation();
     if (!scope || !inPluginInstance(scope, context) || !("definition" in scope) || scope.definition.operation !== "command" || pluginInvocationReadOnly(scope))
@@ -426,12 +466,14 @@ async function withdrawPluginReview(runtime: ReviewsRuntime, input: { readonly r
     await queue.refresh(projectId);
     await scope.caller.beforeEffect();
     assertActive();
-    const waiting = runtime.waiting.get(input.review_id);
+    const row = queue.get(input.review_id), operation = row && row.project_id === projectId && row.plugin_id === manifest.plugin_uuid && row.reference.owner.install_id === context.install_id ? pluginOperationOf(row) : undefined;
+    const key = operation && operationKey(operation.kind, operation.operation_id), waiting = key && runtime.waiting.get(key);
     // Nothing comes between this read and the abort: a decision made first stands.
     if (!waiting || queue.receipt(input.review_id)?.status !== "pending") return false;
-    runtime.waiting.delete(input.review_id);
+    runtime.waiting.delete(key);
     waiting.abort();
-    return true;
+    // What is answered is what the queue then says of it, not that it was asked.
+    return queue.receipt(input.review_id)?.status === "cancelled";
   } catch (error) {
     if (error instanceof ActionError && !isPluginRaised(error)) platformRefusal(error);
     throw error;

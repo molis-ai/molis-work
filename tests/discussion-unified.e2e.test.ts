@@ -3066,15 +3066,17 @@ test("IM-05 a line dragged out of a preview waits in the discussion's draft with
 
 // What follows uses the discussion the way hands do: a mouse over a message, the keyboard alone, and a finger on a phone.
 const dockLists = "document.querySelector('[data-discussion-dock-drawer]')", dockOpen = "document.querySelector('[data-discussion-dock]').checkVisibility()";
-/** The middle of what is on top there, or nothing when something else covers it. */
-const pointOf = (page: Page, selector: string) => page.wait(`(() => {
-  const node = [...document.querySelectorAll(${JSON.stringify(selector)})].find(one => one.checkVisibility()), box = node?.getBoundingClientRect();
-  const x = box && box.x + box.width / 2, y = box && box.y + box.height / 2;
-  return box && node.contains(document.elementFromPoint(x, y)) ? { x, y } : null;
-})()`).then(() => page.evaluate<{ x: number; y: number }>(`(() => {
-  const box = [...document.querySelectorAll(${JSON.stringify(selector)})].find(one => one.checkVisibility()).getBoundingClientRect();
-  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-})()`));
+/** The middle of it, once it has stood still for a moment (a panel can yet begin to move) and nothing else covers it there. */
+const pointOf = (page: Page, selector: string) => page.evaluate<{ x: number; y: number }>(`(async () => {
+  for (let was = "", still = 0, until = Date.now() + 14_000; Date.now() < until; await new Promise(resolve => setTimeout(resolve, 60))) {
+    const node = [...document.querySelectorAll(${JSON.stringify(selector)})].find(one => one.checkVisibility()), box = node?.getBoundingClientRect();
+    const x = box && box.x + box.width / 2, y = box && box.y + box.height / 2, now = x + "," + y;
+    still = box && now === was && node.contains(document.elementFromPoint(x, y)) ? still + 1 : 0;
+    if (still >= 5) return { x, y };
+    was = now;
+  }
+  throw Error("Nothing to press at " + ${JSON.stringify(selector)});
+})()`);
 /** Turns this page into a phone someone holds, with the conversation at the bottom. */
 async function onPhone(page: Page) {
   await page.command("Emulation.setDeviceMetricsOverride", { width: 390, height: 780, mobile: true, deviceScaleFactor: 2 });
@@ -3205,10 +3207,15 @@ test("IM-13 by touch on a phone a chosen topic shows its messages, what goes alo
   await tap(page, `${below} [data-discussion-step] button[type=submit]`);
   await page.wait(`document.querySelector('${below} .mw-disc-step-status.is-error')?.textContent`);
   await pointOf(page, `${below} .mw-disc-step-status`);
+});
 
-  // On the right there is as little room: the lists make way there too.
-  await page.evaluate("globalThis.molisWorkRequest = imRequest; molisWorkDiscussion.dockRight()");
-  await page.wait(dockOpen);
+test("IM-13 by touch on a phone's right side the lists make way for the topic that was chosen", { timeout: 90_000 }, async t => {
+  const page = await discussion(t);
+  const topic = await page.evaluate<string>("imRequest(roomPath + '/threads', {body:{client_id:crypto.randomUUID(),title:'Retest',body:'on a phone'}}).then(r => r.thread.id)");
+  await page.evaluate("imRequest(roomPath + '/messages', {body:{client_id:crypto.randomUUID(),body:'who has one?'}})");
+  await onPhone(page);
+  await page.evaluate(`molisWorkDiscussion.openInBottom('${topic}').then(() => molisWorkDiscussion.dockRight())`);
+  await page.wait(`${dockOpen} && document.querySelector('${side} > [data-message]')?.textContent.includes('on a phone')`);
   await tap(page, "[data-discussion-dock-topics-toggle]");
   await tap(page, "[data-discussion-dock-topics] [data-discussion-topic=main]");
   await page.wait(`!molisWorkDiscussion.target().threadId && ${dockLists}.hidden && document.querySelector('${side} > [data-message]')?.textContent.includes('who has one?')`);

@@ -116,6 +116,23 @@ test("a late handover cannot send or attach to the next draft, even on returning
   assert.deepEqual(tray.files, []);
 });
 
+test("a suggestion taken from the discussion waits for a draft that could not be read, and then joins it", async () => {
+  const notes: string[] = [], offers: Array<[{ message_id: string }, boolean]> = [], filled: string[] = [];
+  let discussing = true, reads = 0;
+  const { take } = assistantModule("page-messages", { document: listener, window: listener, crypto, TextEncoder }).createPageMessages({
+    session: { signal: new AbortController().signal }, tray: { files: [], materialRevision: 0 }, editorState: { sending: 0 }, readText: t.text,
+    display: { stepRow: { offer: (...args: typeof offers[number]) => offers.push(args) } }, host: { showToast: (text: string) => notes.push(text) },
+    composer: { toAssistant: () => { const left = discussing; discussing = false; return left; }, checkingReceipt: () => false, unsent: async () => ++reads === 1 ? null : "my own words" },
+    materials: { paintMats: noop }, setPanel: noop, input: { value: "", focus: noop },
+  });
+  const suggestion = { message_id: "suggested", text: "from the page", materials: [] };
+  await take(suggestion, (text: string) => filled.push(text), true);
+  assert.deepEqual([filled, notes], [[], [t.text("workbench.assistant-send.draft-unread")]]);
+  assert.deepEqual(offers, [[suggestion, true]], "it is offered again as it was");
+  await take(offers[0]![0], (text: string) => filled.push(text), true);
+  assert.deepEqual(filled, ["my own words\nfrom the page"]);
+});
+
 test("the viewing label is translated as one sentence for each language", () => {
   for (const [locale, title, expected] of [["zh", "需求说明", "正在看：需求说明"], ["en", "Notes", "Viewing: Notes"]] as const) {
     const read = pageText(locale);

@@ -9,7 +9,8 @@ import type { FrameDown, FrameScope, FrameUp } from "./types.js";
 /** A press and the click that ends it, or a token minted as focus arrives with the press, are one gesture within this time. */
 const SAME_GESTURE_MS = 1_000;
 
-export type FrameGestureCheck = (credential?: unknown, options?: { readonly requireFocus?: boolean }) => boolean;
+/** `requirePress`: a press or key inside the frame itself; the one that opened or focused the frame does not count (S-voice-input). */
+export type FrameGestureCheck = (credential?: unknown, options?: { readonly requireFocus?: boolean; readonly requirePress?: boolean }) => boolean;
 export type TakeInteractionCredential = () => string | undefined;
 
 export interface FrameInteractionGate {
@@ -81,6 +82,8 @@ export function createFrameInteractionGate(options: {
   let lastTrustedPointerEnterAt = 0;
   let lastMintedPointerEnterAt = 0;
   let deferredClaim: { readonly claimId: string; readonly expiresAt: number } | null = null, mintedAt = -Infinity;
+  /** The active credential is for a press inside the frame, not for the focus that entered it. */
+  let fromPress = false;
 
   const isFrameLive = () => scope.alive && scope.visible && !frame.hidden && frame.isConnected;
   const hasParentActivation = () => Boolean(navigator.userActivation?.isActive);
@@ -91,9 +94,10 @@ export function createFrameInteractionGate(options: {
     return pending && now() <= pending.expiresAt ? pending.claimId : undefined;
   };
 
-  const mint = (claimId?: string): void => {
+  const mint = (claimId?: string, press = false): void => {
     if (!isFrameLive()) return;
     deferredClaim = null;
+    fromPress = press;
     mintedAt = now();
     const issued = issuer.issue(claimId !== undefined ? { claimId } : undefined);
     port.postMessage({
@@ -119,14 +123,15 @@ export function createFrameInteractionGate(options: {
     if (!event.isTrusted || !isFrameLive()) return;
     lastTrustedPointerEnterAt = now();
     lastMintedPointerEnterAt = lastTrustedPointerEnterAt;
-    mint();
+    mint(undefined, true);
   };
   const onWindowBlur = (): void => {
     if (!isFrameLive() || document.activeElement !== frame) return;
     const freshEnter = hasFreshPointerEnter();
     if (hasParentActivation() || freshEnter) {
       if (freshEnter) lastMintedPointerEnterAt = lastTrustedPointerEnterAt;
-      mint(takeDeferredClaimId());
+      const claimId = takeDeferredClaimId();
+      mint(claimId, claimId !== undefined);
     }
   };
   const revokeIfUnfocused = (event?: Event): void => {
@@ -149,11 +154,11 @@ export function createFrameInteractionGate(options: {
 
   return {
     claimSecret,
-    consume(credential?: unknown, checkOptions?: { readonly requireFocus?: boolean }): boolean {
+    consume(credential?: unknown, checkOptions?: Parameters<FrameGestureCheck>[1]): boolean {
       if (!isFrameLive()) return false;
       if (checkOptions?.requireFocus && document.activeElement !== frame) return false;
       if (credential !== undefined) {
-        if (issuer.consume(credential)) {
+        if ((fromPress || !checkOptions?.requirePress) && issuer.consume(credential)) {
           deferredClaim = null;
           return true;
         }
@@ -182,6 +187,8 @@ export function createFrameInteractionGate(options: {
         return;
       }
       deferredClaim = null;
+      // The child's secret came with a trusted press or key: whichever credential stands for it now is a press.
+      fromPress = true;
       if (issuer.hasActive()) {
         // Parent may have preemptively minted an unbound token on pointerdown/blur before the child's
         // async reply arrived; attach the child's correlated claimId without extending TTL or stockpiling.
@@ -199,12 +206,12 @@ export function createFrameInteractionGate(options: {
             // An earlier bound claim was never consumed by a parent gate (e.g. a non-privileged link click,
             // or a `pointerdown` followed by `click` before the async reply arrived): supersede it with this
             // new authenticated claim so only one single-use credential remains active.
-            mint(claimId);
+            mint(claimId, true);
           }
         }
         return;
       }
-      mint(claimId);
+      mint(claimId, true);
     },
     revoke,
   };
@@ -306,5 +313,12 @@ export function installChildInteractionWallet(
     wallet.clear();
   });
 
-  return { take: () => wallet.take() };
+  return {
+    take: () => {
+      const credential = wallet.take();
+      // Spent: the next press claims for itself, also within the same second and also when focus brought another credential meanwhile.
+      if (credential !== undefined) claimedAt = -Infinity;
+      return credential;
+    },
+  };
 }

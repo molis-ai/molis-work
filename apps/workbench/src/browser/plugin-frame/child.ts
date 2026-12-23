@@ -10,6 +10,7 @@ import { createUiFailureView, createUiRequest } from "@molis-ai/molis-work-ui-ho
 import { mountSettingsForm } from "../settings/editor.js";
 import { frameAppearance, frameLanguage, type FrameStageWords } from "./appearance.js";
 import { childComposer } from "./composer-child.js";
+import { childVoice } from "./voice.js";
 import { childNetwork } from "./agent-network.js";
 import { childConnectionNeed, childConnectionSlot } from "./connection-need.js";
 import { pageConfirmBox, pageDialogs } from "./dialogs.js";
@@ -324,7 +325,7 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
   const bridgeCalls = installSurfaceBridge(config.bridge, scope, send);
   const bridgeEvents = new Set(config.bridge?.events ?? []);
   const updateAppearance = frameAppearance(config.origin, config.appearance, scope);
-  childComposer(port, scope, config.bar, credentials.take);
+  childComposer(port, scope, config.bar, credentials.take); childVoice(port, scope, credentials.take);
   childIntake(port, scope, credentials.take); childNew(port, scope, credentials.take); childMaterialsPicker(port, scope, credentials.take); childSkillPicks(port, scope, credentials.take);
   childContext(port, scope, root); ui.surfaceFocus({ surfaceOnly: true });
   globalThis.EventSource = pageEventSource(scope, config.origin);

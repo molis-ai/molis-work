@@ -271,7 +271,7 @@ export class AssistantService {
     // automatic title the text model writes may replace it (`titleWork`), never one the person gave.
     return this.store.create({ actor_id: this.actorId, title: text.trim(), scope: partition.project_id, origin: context && !hasExternalSessionContext(context) ? context.source : null, ...(scopeTitle ? { scope_title: scopeTitle } : {}), ...(workItemId ? { work_item_id: workItemId } : {}), ...(serves ? { serves } : {}),
       ...(executor ? { executor: { kind: "plugin" as const, plugin_id: executor.provider.plugin_id, title: executor.provider.title, session_id: null } } : {}),
-      project_ref: partition });
+      ...(caller.arrangement ? { arrangement: { id: caller.arrangement } } : {}), project_ref: partition });
   }
 
   /** The partition a new work runs in: the page's project, or for personal work the personal space (spec R15), wherever it was asked from. */
@@ -624,7 +624,7 @@ async function executeAssistantSend(deps: SendDeps, input: AssistantSendInput, c
       stillCurrent = () => (accepted || inputHold!.current()) && (!previous || previous());
     }
     work = await chooseCharacter(store, actorId, ports.characters, work, input.character, assertInput);
-    if (created && input.character === undefined && !work.delegated_by && work.executor.kind === "assistant" && ports.resolveRole) work = await defaultCharacter(store, actorId, ports.resolveRole, work, assertInput);
+    if (created && input.character === undefined && !work.delegated_by && !work.arrangement && work.executor.kind === "assistant" && ports.resolveRole) work = await defaultCharacter(store, actorId, ports.resolveRole, work, assertInput);
     if (materials.some(item => item.reference)) materials = await deps.materials.readReferences(work, materials);
     const methods = await deps.materials.chosenMethods(work, materials);
     if (input.reask !== undefined) methods.chosen.push(await reaskMaterial(work, input.reask, store.rounds(work.work_id), (await ports.host()).adapter(RUNTIME)));

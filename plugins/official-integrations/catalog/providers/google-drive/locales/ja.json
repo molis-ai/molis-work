@@ -36,6 +36,9 @@
     "google-drive.import.error.network": "文書サービスに接続できませんでした。ネットワークを確認してからもう一度お試しください。",
     "google-drive.import.error.empty": "取り込める本文がありません。文書の内容と閲覧権限を確認してください。",
     "google-drive.import.error.unsupported": "この種類の文書は直接取り込めません。Markdown、プレーンテキスト、HTML のいずれかで書き出してから取り込んでください。",
-    "google-drive.import.error.download-disabled": "所有者がダウンロードを許可していないため、本文を取り込めません。"
+    "google-drive.import.error.download-disabled": "所有者がダウンロードを許可していないため、本文を取り込めません。",
+    "google-drive.does.things": "ファイル",
+    "google-drive.does.writes": "アップロードと名前変更",
+    "google-drive.does.watches": "変更されたファイル"
   }
 }

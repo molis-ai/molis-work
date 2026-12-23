@@ -49,7 +49,7 @@ export function createAgentConnectorPorts(home: string, resolveToken: typeof res
         if (!agentMcpEndpoint(config)) throw connectorRequestErrors.native_transport("Connector requires its native transport", { key: "workbench.agent-connector.error.native" });
         const token = await resolveToken(home, id, endpoint, control);
         checkCredential();
-        return { ...(token === null ? {} : { credentialRef: `connector-mcp:${id}` }), revision: row.updated_at, identity,
+        return { ...(token === null ? {} : { credentialRef: `connector-mcp:${id}`, ...(config.signInHeader ? { credentialHeader: config.signInHeader } : {}) }), revision: row.updated_at, identity,
           assertSourceCurrent: check, assertCurrent: checkCredential };
       }
       const assertCurrent = oauthRefreshGuard(home, id);

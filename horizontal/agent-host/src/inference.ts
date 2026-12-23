@@ -131,6 +131,16 @@ interface PrologueImageInput extends PrologueCredentialInput {
   output?: PrologueImageOutputLimits;
 }
 
+/** One recording turned into text. The runtime names the protocol the way the product does (`openai-transcriptions`). */
+interface PrologueTranscriptionInput extends PrologueCredentialInput {
+  protocol: string; endpoint: string; model: string;
+  /** An audio file in memory. The runtime tells its format by its bytes, and its copies of it and of the text are revoked before this returns. */
+  recording: Uint8Array;
+  /** ISO 639-1, when known. */
+  language?: string;
+  signal?: AbortSignal;
+}
+
 interface PrologueImageOutputLimits { max_images: number; max_image_bytes: number; max_total_bytes: number }
 
 interface PrologueProbeInput extends PrologueCredentialInput {
@@ -147,6 +157,7 @@ export interface PrologueInferenceClient {
   completeText(input: PrologueTextInput): Promise<string>;
   completeTextResult(input: PrologueTextInput): Promise<PrologueTextResult>;
   generateImages(input: PrologueImageInput): Promise<readonly { bytes: Uint8Array; mime?: string }[]>;
+  transcribe(input: PrologueTranscriptionInput): Promise<string>;
   evaluateTypeSafe(input: PrologueTypeSafeInput): Promise<unknown>;
   /**
    * Whether this exact model answers now: the runtime's own fixed, minimal request (`Runtime.probeModel`), with no Session, Run or

@@ -45,7 +45,8 @@ export function fixedPagesContent(record: PagesFixedContent): PagesFixedContent 
  * and tells the 成果库. The document's own row is never written; its folder and Goal are not part of what is fixed.
  */
 export async function pinPagesDocument(stores: PagesStores, fixed: PluginFixedVersionsClient, id: string): Promise<ArtifactPinResult> {
-  const current = stores.read(store => store.get(id));
+  // A version is read where this library is not (another space, another device), so it holds its pictures whole.
+  const current = stores.read(store => store.whole(id));
   // Where this device stands in a shared room is not what the document says: kept, the same text would pin again each time someone typed.
   const { version, created } = await fixed.fix({ object_kind: PAGES_SUBJECT_KIND, object_id: id, artifact_type_id: PAGES_ARTIFACT_TYPE_ID,
     schema_version: PAGES_ARTIFACT_SCHEMA_VERSION, title: current.title, content: { json: fixedPagesContent(current) }, source_revision: String(current.version) });

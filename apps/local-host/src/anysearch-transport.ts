@@ -1,5 +1,6 @@
-import { request } from "node:https";
+import { Agent, request } from "node:https";
 import { BlockList, isIP } from "node:net";
+import type { Duplex } from "node:stream";
 import { checkServerIdentity, type TLSSocket } from "node:tls";
 import { SearchError, type SearchProviderExecutionResponse } from "@adeptify/search-evidence-layer";
 import type { SearchHostTransportCall, SearchHostTransportPort } from "@adeptify/search-evidence-layer/host/node";
@@ -33,9 +34,10 @@ function tooLarge(): SearchError {
 
 /**
  * The one way Molis Work reaches AnySearch (the built-in web search source of `connector-web-search.ts`, which a plugin's web query uses too): a public SEL Host
- * port restricted to one anonymous HTTPS endpoint. The host name is resolved by `resolveModelHostname`, so a fake-IP
- * proxy setup (system answer in 198.18.0.0/15 with a proxy variable set) is checked against the system DNS records; every address is
- * still checked to be public. Direct TLS checks the peer; a proxy tunnels to the pinned address.
+ * port restricted to one anonymous HTTPS endpoint. The host name is resolved by `resolveModelHostname`, so with a proxy variable set a
+ * fake-IP answer (198.18.0.0/15) is replaced by the system DNS records where there are real ones. Every address is checked to be public;
+ * that block stands for this one fixed name and counts, with or without the variable (user decision 2026-12-22). Direct TLS checks the
+ * peer; a proxy tunnels to the pinned address.
  */
 export function createAnySearchTransport(control?: AnySearchTransportControl): SearchHostTransportPort {
   const shutdown = new AbortController();
@@ -69,7 +71,7 @@ async function execute(call: SearchHostTransportCall, signal: AbortSignal, socke
   if (!addresses.length) throw unavailable();
   for (const address of addresses) {
     const family = isIP(address);
-    if (family === 0 || address.includes("%") || !isPublicAddress(address)) throw unavailable();
+    if (family === 0 || address.includes("%") || !isPublicAddress(address, { fakeIpProxy: true })) throw unavailable();
   }
   const pinned = addresses[0]!;
   const family = isIP(pinned) as 4 | 6;
@@ -83,12 +85,22 @@ async function execute(call: SearchHostTransportCall, signal: AbortSignal, socke
     if (error instanceof ActionError) control?.onProxyError?.(error);
     throw error;
   }
+  // Until a proxy tunnel is ready, destroying the request leaves the connection to the proxy open. Keep that connection so a cancelled search ends it.
+  let tunnel: Duplex | null | undefined;
+  if (route.agent instanceof Agent) {
+    const agent = route.agent, connect = agent.createConnection;
+    agent.createConnection = (options, callback) => {
+      tunnel = connect.call(agent, options, callback);
+      tunnel?.on("error", () => undefined); // Reported through the request; Node drops its own listener once the proxy has answered.
+      return tunnel;
+    };
+  }
   return new Promise((resolve, reject) => {
     let settled = false;
     const finish = (error?: unknown, response?: SearchProviderExecutionResponse) => {
       if (settled) return;
       settled = true; signal.removeEventListener("abort", abort);
-      if (error) { req.destroy(); reject(error); } else resolve(response!);
+      if (error) { req.destroy(); tunnel?.destroy(unavailable()); reject(error); } else resolve(response!);
     };
     const abort = () => finish(signal.reason ?? unavailable());
     const req = request({
@@ -108,6 +120,7 @@ async function execute(call: SearchHostTransportCall, signal: AbortSignal, socke
     sockets.add(closed);
     req.once("error", error => finish(error instanceof SearchError ? error : unavailable()));
     req.once("socket", socket => {
+      tunnel = undefined; // The request owns the connection from here.
       const tls = socket as TLSSocket;
       const send = () => {
         if (settled) return;

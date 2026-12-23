@@ -144,6 +144,7 @@ const API_FORMATS: ReadonlyArray<{ value: ModelApiFormat; label: string }> = [
   { value: "openai-chat-completions", label: "OpenAI Chat Completions (/chat/completions)" },
   { value: "openai-images", label: "OpenAI Images (/images/generations)" },
   { value: "gemini-images", label: "Gemini Images (:generateContent)" },
+  { value: "openai-transcriptions", label: "OpenAI Transcriptions (/audio/transcriptions)" },
   { value: "typesafe", label: "TypeSafe (/v1/systemone)" },
 ];
 
@@ -229,7 +230,7 @@ export function renderModelSettingsDocument(model: ModelSettingsModel): string {
         label: draft ? uiText.text("workbench.settings-models.continue-editing") : uiText.text("workbench.settings-models.custom-providers"),
         attrs: { "data-model-resume": "" } })}
     </div>` : ""}
-    ${first ? "" : `<div data-model-main>${selected ? renderProviderDetail(selected, model, Boolean(draft)) : renderProviderList(model) + renderFallback(model)}</div>`}
+    ${first ? "" : `<div data-model-main>${selected ? renderProviderDetail(selected, model, Boolean(draft)) : renderProviderList(model) + renderFallback(model) + renderVoiceService()}</div>`}
   </section>`;
 }
 
@@ -269,6 +270,22 @@ function renderFallback(model: ModelSettingsModel): string {
       </dl>`,
       footer: `${renderButton({ label: uiText.text("common.control.cancel"), variant: "ghost", type: "submit", attrs: { value: "cancel" } })}
         ${renderButton({ label: uiText.text("workbench.settings-models.fallback-confirm"), variant: "primary", type: "submit", key: "↵", attrs: { value: "confirm" } })}` })}` });
+}
+
+/**
+ * What turns dictation into text (120-2): this Mac, or one of the person's transcription services once they agreed, on one screen, to where
+ * their recordings go. Drawn hidden: the script reads the services and the choice, and shows the row when there is a service to choose.
+ */
+function renderVoiceService(): string {
+  return renderSettingsSection({ className: "model-voice", attrs: { "data-model-voice": "", hidden: true }, body: `
+    ${renderSettingRow({ name: uiText.text("workbench.settings-models.voice"), hint: uiText.text("workbench.settings-models.voice-effect"), label: true,
+      detail: `<span class="model-fallback-note" data-model-voice-note hidden>${uiText("workbench.settings-models.voice-reconfirm")}</span>`,
+      control: `<select class="mw-select" data-model-voice-choice disabled></select>` })}
+    <p class="settings-form-error" data-model-voice-error role="alert" hidden></p>
+    ${renderDialog({ labelledBy: "model-voice-confirm-title", title: uiText.text("common.voice.service-title"), attrs: { "data-model-voice-confirm": "" },
+      body: `<p data-model-voice-what></p>`,
+      footer: `${renderButton({ label: uiText.text("common.control.cancel"), variant: "ghost", type: "submit", attrs: { value: "cancel" } })}
+        ${renderButton({ label: uiText.text("common.voice.use-service"), variant: "primary", type: "submit", key: "↵", attrs: { value: "confirm" } })}` })}` });
 }
 
 function renderProviderStatus(health: ModelProviderHealth | undefined): string {

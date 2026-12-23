@@ -107,7 +107,7 @@ interface BlueprintPart {
 }
 
 type BlueprintProposal =
-  | { kind: "capability"; requires: PluginRequirementDeclaration }        // 要有哪种能力；平台按能力找提供方，不写插件 id
+  | { kind: "plugin"; plugin_uuid: string; name: TextRef }                // 要打开哪个插件，只认 plugin_uuid；name 用来说清缺的是哪个
   | { kind: "skill"; skill: { pack: string; skill_id: string }; state: "auto" | "manual" }  // pack 是内容包的 plugin_id
   | { kind: "role"; template: RoleTemplate }                              // 第 5 节
   | { kind: "setting"; key: string; value: SandboxJson }                  // 第 4 节，key 是主人声明的设置项
@@ -119,9 +119,9 @@ type BlueprintProposal =
 
 | 建议 | 主人 | 采用时调什么 | 回读 | 撤销或移除时 |
 | --- | --- | --- | --- | --- |
-| `capability` | Plugin Runtime；项目的插件成员 | 有提供方而没装：采用**不装**，这一步停在 `needs_install` 并给出 `plugins.install.preview` 的 `preview_id`，由本人在普通的安装确认里装，装好后续做（第 7 节；随包带上的也一样，ONB-53）；装了没进项目：`projects.plugins.set@1`（新，第 10 节 P-3a） | 安装记录、项目插件成员 | 只撤这次采用加进项目、之后没人再用的；不卸载。「有人在用」指：别的采用记录还引用它，或你在采用之后自己改过项目插件成员（`projects.plugins` 的 revision 变了） |
-| `skill` | Agent 定义登记（08） | 预览把 `pack`（内容包的 plugin_id）解析成本范围的安装（`install_id`），找不到就标依赖未满足；采用调 `skills.settings.set@1` | `skills.catalog.list@1` | 状态仍是采用写的那个时改回 `off` |
-| `role` | Characters（36） | `characters.from_template@1`（第 5.2 节） | 同一主人的 `characters.roles.read@1` 批读合同 | 解除这次采用新建且 revision 仍匹配的项目成员。个人原件保留（ONB-56） |
+| `plugin` | 统一工作分区的插件成员 | `partitions.plugins.set`，一次一个，带上它的同伴插件。电脑上没装：标「没有这个插件」，不装也不写。本人在这个空间停用过的：不替他打开 | `partitions.plugins.get` | 只关这次打开的。之前就开着的、别的场景也在用的、你后来自己关掉的都不动 |
+| `skill` | Skill 目录 | 按 `pack` 和 `skill_id` 找到这个空间里的 Skill，调 `skills.settings.set` | `skills.catalog.list` | 状态和版本仍是采用写的那个时，恢复这一层原来的选择，原来没选就恢复沿用 |
+| `role` | Characters | 空间里已有同名且内容相同的就直接用，否则 `characters.from_template` 按模板新建 | `characters.content.read` | `characters.from_template.revert`：角色主人在一个事务里判断。你改过、停用过、设为默认或带进别的项目的留下，其余删掉这次建的 |
 | `setting` | 声明这一项的主人（第 4 节） | 主人的写动作 | 主人的读动作 | 值仍是采用写的那个（revision 没变）时恢复采用前的值或沿用 |
 | `connection` | connector-host | 采用不连账号，只标「去连接」，挡受影响的步骤 | 连接状态 | 无 |
 | `content` | 声明接受这种内容的主人（第 8 节） | 主人的采用动作 | 主人的读动作 | 主人的撤回动作；主人没声明撤回的，只解除绑定 |
@@ -142,9 +142,9 @@ Manifest 只加 `blueprint?: { locales: string[] }`，不内嵌第二份 Bluepri
 | 个人助理与助理团 | `role` 部分的 `RoleTemplate`；`layer` 区分个人／项目，`works_with` 引用本包其他 role 的 `part_id` | Characters；个人助理仍沿原身份，模板不创建第二个跨项目助理 |
 | Skill、方法与流程 | `skill` 引用包和 Skill；固定流程用 `content`，其 `type` 与 `body` 由工作流程主人声明 | Skill 目录、工作流程主人；`steps` 只描述起步顺序与依赖，不是第二个流程执行器 |
 | 背景、资料、目录、规则、规划方法 | `content` 部分交给声明该内容类型的项目／资料主人；规则做法复用 `skill` 或角色 `instructions` | 不在 Blueprint 新建材料库或目录表；用户真实资料、路径及授权在预览时选，不随模板带出 |
-| 模型、用量、主动程度、周期、通知、观察范围 | `setting` 部分引用主人的稳定 `key` 和建议值；能力依赖为 `capability`，账号依赖为 `connection` | 有效值与来源由第 4 节读取；没有公开设置的标未支持，设置建议不自动形成委托 |
+| 模型、用量、主动程度、周期、通知、观察范围 | `setting` 部分引用主人的稳定 `key` 和建议值；插件依赖为 `plugin`，账号依赖为 `connection` | 有效值与来源由第 4 节读取；没有公开设置的标未支持，设置建议不自动形成委托 |
 | 首页与起步内容 | `content` 的首页类型、主人的内容类型；现有页面合同表达内容和动作绑定 | 首页服务、各内容主人；生成页面不变成插件；没有依赖不显示可用假按钮 |
-| 示范任务 | `example_task` 的标题、真实输入说明、`step_ids` 和结果 `part_id/location` | 结果部分须指向 `capability` 或 `content` 的实际主人；location 是对结果位置的说明，不是假造的对象 ID。完成后对象由主人返回 |
+| 示范任务 | `example_task` 的标题、真实输入说明、`step_ids` 和结果 `part_id/location` | 结果部分须指向 `plugin` 或 `content` 的实际主人；location 是对结果位置的说明，不是假造的对象 ID。完成后对象由主人返回 |
 
 所有场景共用这些字段，不设 `official` 或三个内置场景的分支。声明不能用文本冒充能力：缺少 owner schema、公开动作、目录绑定时只保留建议并说明未就绪。长正文仍在 `content.body`／`RoleTemplate.instructions`，不拆入界面词表；示范任务使用用户自己的输入，需要展示样例的正文须明确说明是示例。
 
@@ -170,21 +170,21 @@ Manifest 只加 `blueprint?: { locales: string[] }`，不内嵌第二份 Bluepri
 
 ### 3.5 P-3b 静态实施设计
 
-`contracts/platform/blueprints` 导出 §3 的四种类型和 `BLUEPRINT_LIMITS`（`parts`、`steps` 各 128）。`BlueprintProposal` 使用 §5.1 的 `RoleTemplate`、现有 `PluginRequirementDeclaration`、`TextRef` 和 `SandboxJson`。上文的 `BlueprintSource` 展示来源形状，实际定义与 schema 复用第 36 批提前合同的 `platform/blueprint-source.ts`，交接后从本子路径转出。校验模式和包版文字主人均由外层给出。正文不带来源、包版本、安装、操作者或项目身份，因此静态校验无需等 P-2b 或 36 的角色服务。
+`contracts/platform/blueprints` 导出 §3 的四种类型和 `BLUEPRINT_LIMITS`（`parts`、`steps` 各 128）。`BlueprintProposal` 使用 §5.1 的 `RoleTemplate`、`TextRef` 和 `SandboxJson`。上文的 `BlueprintSource` 展示来源形状，实际定义与 schema 复用第 36 批提前合同的 `platform/blueprint-source.ts`，交接后从本子路径转出。校验模式和包版文字主人均由外层给出。正文不带来源、包版本、安装、操作者或项目身份，因此静态校验无需等 P-2b 或 36 的角色服务。
 
-SDK 入口为 `inspectBlueprint(value: unknown, options: { source: "draft" } | { source: "package"; owner: string }): readonly PluginDeclarationProblem[]`。包读取调用方给已解析 Manifest 的 `plugin_id`，运行时按 §3.4 取已核对内容的包。空数组表示通过。先查对象、数组及上限，再查引用。所有有明确定义字段的对象均闭合，必填字段按 §3 的形状，包括建议分支、目的、步骤与示范任务。每个部分的 `required` 必须为布尔值，`layer` 只收 `personal`／`project`。`setting.value`、`content.body` 按现有 SDK `sandbox-schema.ts` 的 `assertJson` 核对有界 JSON，值里的字段交给主人。问题路径用 `$.parts[2].proposal.requires.optional` 这类实际字段位置，包读取附文件路径，经 `refuseDeclarations` 整包拒绝，保留 `plugin.declaration_invalid`。
+SDK 入口为 `inspectBlueprint(value: unknown, options: { source: "draft" } | { source: "package"; owner: string }): readonly PluginDeclarationProblem[]`。包读取调用方给已解析 Manifest 的 `plugin_id`，运行时按 §3.4 取已核对内容的包。空数组表示通过。先查对象、数组及上限，再查引用。所有有明确定义字段的对象均闭合，必填字段按 §3 的形状，包括建议分支、目的、步骤与示范任务。每个部分的 `required` 必须为布尔值，`layer` 只收 `personal`／`project`。`setting.value`、`content.body` 按现有 SDK `sandbox-schema.ts` 的 `assertJson` 核对有界 JSON，值里的字段交给主人。问题路径用 `$.parts[2].proposal.plugin_uuid` 这类实际字段位置，包读取附文件路径，经 `refuseDeclarations` 整包拒绝，保留 `plugin.declaration_invalid`。
 
 | 建议 | 静态检查 |
 | --- | --- |
-| `capability` | `requires` 只收 `capability_id`、正安全整数 `version`、非空 `reason` 和可选布尔 `optional`，版本用 SDK `validVersion`。`required: true` 对应省略 `optional` 或 `false`，`required: false` 对应 `optional: true`。Manifest 检查里的 `capabilities.consumes` 与包级启用规则留在原处。 |
+| `plugin` | `plugin_uuid` 必须是插件 UUID，`name` 按本包的文字规则检查，不收安装 ID、版本或其他字段。装没装由采用预览说明。 |
 | `skill`／`role` | Skill 的 `pack`、`skill_id` 沿 §5.1 的插件 ID 与 Skill token 规则，`state` 只收 `auto`／`manual`。角色复用同一份 §5.1 模板校验，把问题路径挂到 `proposal.template`。`works_with` 的指向由场景部分集合核对。第 09 批 #1993 的角色说明消费同一内容合同，本片不另加白名单键或模板字段。 |
 | `setting`／`connection`／`content` | 设置 key 沿 P-1 规则。连接类别非空并检查 `purpose` 的文字引用。内容 `type` 用 §3 的 `<主人>.<名字>.v<正整数>` 形状，与 §8 的 `adopts.type` 共用这一检查。是否存在该设置、类别、内容类型及其主人，以及值是否满足主人 schema，留给采用预览。 |
 
-用一个部分索引和一个步骤索引核对本包引用。两个 ID 集合各自唯一，标识非空。重复或悬空的 `part_ids`、`step_ids`、`works_with` 要定位到引用项，数组不超过各自可引用集合。`works_with` 只指其他 role，表示协作关系。步骤实际需要协作者时在 `part_ids` 明列。`example_task.result.part_id` 须为 `capability` 或 `content`，并被 `example_task.step_ids` 选中的至少一个步骤引用。校验保持声明顺序，跨版本稳定性在升级预览按 ID 比较。
+用一个部分索引和一个步骤索引核对本包引用。两个 ID 集合各自唯一，标识非空。重复或悬空的 `part_ids`、`step_ids`、`works_with` 要定位到引用项，数组不超过各自可引用集合。`works_with` 只指其他 role，表示协作关系。步骤实际需要协作者时在 `part_ids` 明列。`example_task.result.part_id` 须为 `plugin` 或 `content`，并被 `example_task.step_ids` 选中的至少一个步骤引用。校验保持声明顺序，跨版本稳定性在升级预览按 ID 比较。
 
 采用预览以后直接按 `steps[].part_ids` 判受影响步骤。`required` 决定整套起步路径对该部分的要求。可选部分可以跳过，选了引用它的步骤就需要它。比如一项可选订阅未连接，只挡明列它的调研步骤，独立的写作步骤仍可继续。角色协作和示范任务的描述不会隐式添加步骤依赖，依赖也不会复制到 Manifest `requires`。静态检查没有目录输入，缺安装、连接或主人时仍可读到有效 Blueprint。
 
-`inspectBlueprintLocales(defaultBlueprint: unknown, others: readonly { locale: string; blueprint: unknown }[], options: { owner: string })` 同样返回声明问题。同一 Manifest 的 `owner` 传给每份正文的 package 模式。`TextRef` 沿 SDK `textRefProblems` 和 `tryOwnedTextRef`，包只收键并检查主人（含 `common.*`），草稿只收 literal。角色校验复用相同模式，问题路径加上模板所在字段前缀。比较时仅允许声明里的 `TextRef`、role 的 `proposal.template.instructions` 和 content 的 `proposal.body` 的值变化，外层字段是否存在保持一致。对象忽略键顺序，数组保持顺序。`setting.value` 里的同名字段仍按原值比较，引用、步骤和 `requires.reason` 也须一致。问题指出译文文件和第一个不同的结构字段。读取并比较一次即可，调用方继续使用已校验的正文。
+`inspectBlueprintLocales(defaultBlueprint: unknown, others: readonly { locale: string; blueprint: unknown }[], options: { owner: string })` 同样返回声明问题。同一 Manifest 的 `owner` 传给每份正文的 package 模式。`TextRef` 沿 SDK `textRefProblems` 和 `tryOwnedTextRef`，包只收键并检查主人（含 `common.*`），草稿只收 literal。角色校验复用相同模式，问题路径加上模板所在字段前缀。比较时仅允许声明里的 `TextRef`、role 的 `proposal.template.instructions` 和 content 的 `proposal.body` 的值变化，外层字段是否存在保持一致。对象忽略键顺序，数组保持顺序。`setting.value` 里的同名字段仍按原值比较，引用和步骤也须一致。问题指出译文文件和第一个不同的结构字段。读取并比较一次即可，调用方继续使用已校验的正文。
 
 **接入现有包读取。** `parsePluginManifest` 在既有内容包检查中接 `blueprint`，验证闭合的 `{ locales }`、与 `ui.locales` 的子集关系及非默认、去重。仅 `kind: "content"` 接受 `blueprint`，至少一个 method 或一份 Blueprint。随包提供的 methods 仍逐项检查。沿 08 的 `ui.locales` 检查和 14 的 `parseLocalePack`／`inspectLocaleSet`，词表文件与声明的语言和包主人相符，保留词表回退和阻断规则。包读者用现有预期文件清单计入默认 `blueprint.json`、列明的译文与声明的语言文件，在同一份 UTF-8／文件数／字节限制下解码校验。`parseContentPackage` 的结果新增可选 `blueprint: { default: Blueprint; others: readonly { locale: string; blueprint: Blueprint }[] }`，默认语言从 Manifest 取。默认与译文的正文一次检查，文字读取按验过的包主人走 `tryOwnedTextRef`／`createTextReader`。声明 `adopts` 的实际动作及固定 schema 核对仍按 §8，在共享 Manifest 接线时做。
 
@@ -437,19 +437,14 @@ interface HomePageVersion extends HomePageRef {
 | `home.pages.diff@1` | user | query | 两版之间的差异，供再生成前对照 |
 | `home.pages.files.read@1` | user | query | 外壳取一版的文件正文，送出前逐个核摘要（第 6.4 节）；只给外壳以本人身份调 |
 
-场景包里的首页部分是一个 `content` 建议，类型 `molis.home-page.v1`：`system.home` 在登记里声明 `adopts`（第 8 节），它的采用动作就是 `home.pages.drafts.save@1`，只存一版草稿，不批准、不换首页。
-
-- 草稿写入并回读后，场景步骤记下固定 `{ page_id, version }` 和为这次批准生成的 `approval_request_id`，随 `needs_approval` 返回。续做沿用这个批准键。
-- 本人在首页自己的批准入口直接调 `home.pages.adopt@1`，把该批准键用作动作的 `request_id`。独立采用同一页同一版时使用新的请求键。批准键只关联本次操作。
-- 本人以原场景请求键续做 `apply`。场景按批准键经 `home.read` 查同一本人、同一项目的原回执，核对操作及固定页面版本。当前页面相同但缺少关联回执时仍待批准或核对，不能据此记生效或取得撤销凭据。
-- `adopt`、`restore` 只认没有上一层的本人调用：`apply`、`revert`、`remove` 嵌套调它们一律被拒（S-home-page-approval）。
+场景包里的首页部分按普通 `content` 建议采用，没有单独的批准步骤（2026-12-20 体检：两套首页引擎已合成一套；118-2 删掉 `needs_approval`）。接收它的主人像别的内容主人一样声明 `adopts`（第 8 节）。
 
 **P-4 公共合同与静态校验。** `services/home` 导出 `HomePageRef`、`HomePageVersion`、`HomePageDraft`、`HomeSelection`、`HomePageApproval` 和上述八个动作的闭合输入输出 schema。`HomePageDraft` 包含 `title`、`entry`、`actions` 和 `{ path, media_type, text }` 文件列表。`HomePageVersion` 的 `bytes` 和 `sha256` 由主人按文件原文的 UTF-8 字节生成，`sha256` 为 64 个小写十六进制字符。版本是正安全整数，`based_on` 指同页已存在的旧版本。动作复用 `ACTION_REFERENCE_SCHEMA` 并要求 `provider_id`，保留 `parseExactActionReferences` 的身份、版本、数量及去重规则。批准回读 `{ page: HomePageRef, approved_actions: ExactActionReference[], approved_at }`，操作者从可信入口取并由主人记录。项目当前选择的 `revision` 是主人比较写入的凭据，与页面 `version` 分开。
 
 | 动作 | 输入与回读 |
 | --- | --- |
 | `home.read` | `{}` → `{ selection, revision, versions }`，版本摘要含声明动作和该版 `approval`（未批准为 `null`），无文件正文。第 8 节的首页主人批读沿同一 `queries` 分支。批准回执查询为 `{ by: "approval_request", operation: "adopt" \| "restore", request_id }`，与 `by: "request"` 的内容采用／撤销查询分开，可在同一批中并列。核可信本人和项目后返回 `{ kind: "receipt", receipt, current }` 或 `{ kind: "missing", current }`。`current` 是独立的 `{ selection, revision }`，读失败仍待核对。 |
-| `home.pages.drafts.save` | 直接新建传 `{ draft }`，追加版本传 `{ draft, page_id, expected_version, based_on? }`，输出 `{ version: HomePageVersion }`。采用分支沿第 8 节固定输入与回执，`body` 共用 `HomePageDraft`。原回执的 `subject` 是 `{ kind: "home-page", id: page_id }`，`revision` 是这次保存的正整数页面版本；两项给出 `needs_approval` 的固定页面版本。 |
+| `home.pages.drafts.save` | 直接新建传 `{ draft }`，追加版本传 `{ draft, page_id, expected_version, based_on? }`，输出 `{ version: HomePageVersion }`。采用分支沿第 8 节固定输入与回执，`body` 共用 `HomePageDraft`。原回执的 `subject` 是 `{ kind: "home-page", id: page_id }`，`revision` 是这次保存的正整数页面版本。 |
 | `home.pages.preview`／`home.pages.files.read` | 均用 `HomePageRef`。试用返回 `{ page, page_session_id }`，文件读取返回 `{ version: HomePageVersion, files }`，`files` 带同版完整正文。 |
 | `home.pages.adopt`／`home.pages.restore` | `{ page_id, version, approved_actions, request_id, expected_revision }` → `HomePageApprovalReceipt`。批准动作须是该版声明且当前可批准的精确子集。恢复仍由本人再次确认，旧批准只供比较。 |
 | `home.select` | `{ kind: "basic", request_id, expected_revision }` → `{ selection, revision, approval: null }`。第 7 节退回基础首页按采用记录的 revision 比较，写回不重做业务动作。 |
@@ -485,11 +480,13 @@ SDK 根入口 `inspectHomePageDraft(value: unknown)` 返回带字段路径的声
 | `blueprints.drafts.save@1` | user、agent | command | 存或改一份草稿，带 `expected_revision`；先过静态检查。助理按目的生成草稿走它 |
 | `blueprints.drafts.read@1` | user、agent | query | 读草稿 |
 | `blueprints.adoption.preview@1` | user | command（write：存一份预览记录、发 `preview_id`，沿 `plugins.install.preview` 的预览句柄） | 输入：草稿或已装的场景包、目标（新项目、某个项目、个人）、选了哪些部分、本次改了哪些值。先做主人检查（第 3 节），再输出每个部分：会新建、复用、修改、要先安装还是跳过；当前值与来源、建议值、写到哪一层；后果标记；依赖是否就绪、缺了挡哪一步；同名冲突。主人的当前值按主人一次读齐 |
-| `blueprints.adoption.apply@1` | user | command | 输入 `preview_id`、接受的 `part_id`、`request_id`。逐步调主人的动作，幂等键是 `<adoption_id>:<part_id>`；写完回读，读到才标「已生效」。遇到要安装的部分不装，标 `needs_install` 并给出它的 `preview_id`；首页那一步只存草稿，标 `needs_approval`（第 6.5 节） |
+| `blueprints.adoption.apply@1` | user | command | 输入 `preview_id`、接受的 `part_id`、`request_id`。逐步调主人的动作，幂等键是 `<adoption_id>:<part_id>`；写完回读，读到才标「已生效」。电脑上没有的插件标「没有这个插件」，不装；还没连接账号的标 `needs_connection` |
 | `blueprints.adoption.read@1` | user | query | 一次采用的逐步状态：未执行、要先安装、要本人批准、已生效、失败（带主人的错误）、待核对、跳过 |
 | `blueprints.adoption.revert@1` | user | command | 撤销这次采用仍归它的部分：主人当前的 revision 还是采用写下的那个，才恢复；否则跳过并写「之后被你改过」 |
 | `blueprints.adoption.remove@1` | user | command | 从项目移除一个已采用的场景包（ONB-56）：同 `revert` 的规则，解除它拥有的配置与绑定；插件只在没有别的场景包和你自己用着时才撤出项目；稿件、待办、代码改动、你的角色都不动 |
 | `blueprints.packs.save@1` | user | command | 把一份草稿或一次采用另存为个人场景包：组好内容包的 Manifest 与文件，交给普通安装预览（第 6.6 节），返回 `plugins.install.preview` 的 `preview_id`，装仍由本人在安装确认里点。场景服务不碰私钥 |
+
+**一张表驱动（118-2）。** `horizontal/blueprints/src/adopt.ts` 只管顺序、检查点和记录，每种建议由 `owners.ts`／`settings-owner.ts` 里登记的一个主人负责预览、写、读回和撤销，采用流程里没有任何按种类的分支。采用顺序固定为插件、连接、Skill、角色、设置、内容，撤销倒着走：插件带来的设置、Skill 和内容，要等它打开以后才读得到，也要在它关上之前先撤。预览时，本次会打开的插件所声明的设置和内容照样列出，打开之后再按当时的状态写。设置沿用预览时看到的版本核对；其他几种在写之前重新看一次现状。
 
 **采用不转交本人的同意。**
 
@@ -522,15 +519,15 @@ SDK 根入口 `inspectHomePageDraft(value: unknown)` 返回带字段路径的声
 
 `part_ids` 与 `changes` 只收唯一且存在的部分，按 `BLUEPRINT_LIMITS.parts` 限制。apply 只接受该预览已确认的部分、目标和主人选择，层不适用时明确说明。预览由主人读回 `current`，区分 `present`（值、主人来源和可用的 revision）、`missing`（确认不存在）与 `unavailable`（有原因的读取缺口）。`upgrade.parts` 每项按 `part_id` 给旧建议、新建议（缺一方时明确新增／移除）、当前值、是否保留人工修改及依赖变化，保留原采用语言。36 的角色批读能核身份、来源与 revision，实际三方正文仍须 36 的按固定版本读取。
 
-`steps` 每项带 `part_id`，状态分 `not_started`、`needs_install`、`needs_approval`、`applied`、`failed`、`pending_verification`、`skipped`。`needs_install` 带现有安装预览的 `preview_id`，`needs_approval` 带首页的 `{ page_id, version, approval_request_id }`。`applied` 保留主人回执的 `created`／`reused`／`modified`、实际动作引用、对象及观测 revision。首页步骤用原批准回执的提交 revision，当前选择变化时保留历史并标当前已变更。纯依赖已具备时只记录复用，无写回执或撤销权。`failed` 带已公开的主人错误码与说明。`skipped.reason` 区分 `not_selected`、`dependency_unmet`、`unsupported`、`scope_mismatch`、`owner_unavailable`、`revision_changed`、`reused`、`shared`、`no_revert`。只知道 revision 已变时，不归因于用户手改。读视图标明主人暂时不可用，历史回执仍保留。
+`steps` 每项带 `part_id`，状态分 `not_started`、`needs_install`、`needs_connection`、`applied`、`failed`、`pending_verification`、`skipped`。`needs_install` 带现有安装预览的 `preview_id`，`needs_connection` 带缺的账号类别 `category`。`applied` 保留主人回执的 `created`／`reused`／`modified`、实际动作引用、对象及观测 revision。纯依赖已具备时只记录复用，无写回执或撤销权。`failed` 带已公开的主人错误码与说明。`skipped.reason` 区分 `not_selected`、`dependency_unmet`、`unsupported`、`scope_mismatch`、`owner_unavailable`、`revision_changed`、`reused`、`shared`、`no_revert`。只知道 revision 已变时，不归因于用户手改。读视图标明主人暂时不可用，历史回执仍保留。
 
-`UndoResult` 为 `{ operation: "revert" | "remove", request_id, steps: UndoStep[] }`。`UndoStep` 按 `state` 闭合，各分支带 `part_id`。`restored` 带经核实的 `{ action, subject, revision }`。`detached` 表示实际解除，只有场景解绑时省略主人写回执。`skipped` 带 `reason`，`needs_approval` 带 `{ page_id, version, approval_request_id }`，`pending_verification` 带待核对的主人 `request_id`，`failed` 带主人的 `error`。动作、对象、CAS 凭据及错误复用采用步骤的合同。`adoption.read` 用 `latest_undo` 呈现当前撤销进度与结果，已恢复或解除的部分保留原采用回执供追溯。
+`UndoResult` 为 `{ operation: "revert" | "remove", request_id, steps: UndoStep[] }`。`UndoStep` 按 `state` 闭合，各分支带 `part_id`。`restored` 带经核实的 `{ action, subject, revision }`。`detached` 表示实际解除，只有场景解绑时省略主人写回执。`skipped` 带 `reason`，`pending_verification` 带待核对的主人 `request_id`，`failed` 带主人的 `error`。动作、对象、CAS 凭据及错误复用采用步骤的合同。`adoption.read` 用 `latest_undo` 呈现当前撤销进度与结果，已恢复或解除的部分保留原采用回执供追溯。
 
 设置采用和撤销的 `pending_verification` 可随结果、读回和进度返回 `current: "owner_unavailable" | "owner_replaced"`。前者表示原主人此刻不可用，后者表示目录发现同一提供方的另一安装代际。提示由当前目录投影，采用记录仍以原 `request_id` 接续。原主人重新可用时省略 `current`。见 [ONB-28/30、SPC-07/16 的合入后复查](../onboarding-coverage/spec.md#13-第-38-批--插件配置采用)。
 
 **P-3c 回读字段。** 预览部分的 `{ part_id, proposal, layer, candidates, decision, consequences, affected_step_ids }` 中，候选是 `{ kind: "owner", action: ExactActionReference, subject?, current }` 或 `{ kind: "bundled", plugin_id, version }`。随包候选的标识直接沿已验签的 `plugins.bundled.list`／安装预览 `bundled` 输入，没有安装 ID、动作或授权。主人观测 `current` 区分 `{ state: "present", value, origin: BlueprintPartOrigin | null, revision? }`、`{ state: "missing" }` 和 `{ state: "unavailable", reason }`。后果用第 4 节的取值；预览中的选择不携带主人 revision。采用返回的实际目标为 `{ kind: "personal" }` 或 `{ kind: "project", project_id }`，后者仅是结果事实，不能再当作调用身份。
 
-升级比较 `{ adoption_id, locale, parts }`；每项为 `{ part_id, before: BlueprintProposal | null, after: BlueprintProposal | null, current, keep_user_changes, dependency_changes }`，前后不能都空。依赖变化列 `{ part_id, change: "added" | "removed" | "changed" }`。旧采用语言留在比较对象中。应用和撤销的主人回执共用 `{ action: ExactActionReference, subject: ActionSubject, revision }`，写入步骤另带实际 `outcome`，原批准的关联键随 `approval: { page_id, version, approval_request_id }` 保留。纯依赖复用只有 `outcome: "reused"`，无写回执。`applied.current` 可标 `changed`／`owner_unavailable`，旧回执不变。`pending_verification` 带待核对的主人请求键，`failed.error` 只给 `{ code, message }`。撤销的 `restored` 必须带主人 `receipt`，`detached` 可省略。
+升级比较 `{ adoption_id, locale, parts }`；每项为 `{ part_id, before: BlueprintProposal | null, after: BlueprintProposal | null, current, keep_user_changes, dependency_changes }`，前后不能都空。依赖变化列 `{ part_id, change: "added" | "removed" | "changed" }`。旧采用语言留在比较对象中。应用和撤销的主人回执共用 `{ action: ExactActionReference, subject: ActionSubject, revision }`，写入步骤另带实际 `outcome`。纯依赖复用只有 `outcome: "reused"`，无写回执。`applied.current` 可标 `changed`／`owner_unavailable`，旧回执不变。`pending_verification` 带待核对的主人请求键，`failed.error` 只给 `{ code, message }`。撤销的 `restored` 必须带主人 `receipt`，`detached` 可省略。
 
 后续处理器按同一可信范围和 owner 读动作合并查询。已知对象读当前值，写出结果未知则按 `<adoption_id>:<part_id>` 查主人回执。失败、超时、数量不符或返回不全仍待核对。确认未提交后按原键补写。主人只提供当前值读取时，只有已证明可返回原回执的动作才能在成功回读后按原键核对式重放。相同当前值不能证明这次新建或具备撤销权，P-3a 的当前成员读取也无法单独证明失联写的来源。Characters 沿 36 的批读及复用 CAS，同时核对成员 revision 和原件版本，复用与回执同事务更新成员 revision，使旧解除凭据失效。Blueprints 不另存一份角色共享计数。
 
@@ -718,7 +715,7 @@ D 轨若要在组件板补「逐步状态」「三方差异」的标本，由 44
 | SPC-11 | 生成页面加载失败、文件对不上或被撤下时显示基础首页；换版后旧版本的在途调用不生效；恢复上一版、回到基础首页都不重做已完成的业务动作；插件卡片在基础首页与生成页面里出自同一份呈现声明 | WBR-22、WBR-23、WBR-27、ONB-25 |
 | SPC-12 | 采用进度在页面上实时更新，不轮询；重进只读一次 | 第 9 节 |
 | SPC-13 | 一个官方场景包依赖还没装的插件时照样装得上；预览里那一项标依赖未满足，只挡受影响的步骤 | ONB-54 |
-| SPC-14 | `apply` 碰到要装的部分停在 `needs_install`，从不调 `plugins.install.confirm`；本人装好后同一个 `request_id` 续做；`apply` 用系统身份写主人数据被拒，嵌套调用的调用记录里有上一层；首页那一步停在 `needs_approval`，`apply`／`revert`／`remove` 嵌套调 `home.pages.adopt`／`restore` 被拒 | ONB-53、ONB-34 |
+| SPC-14 | `apply` 碰到要装的部分停在 `needs_install`，从不调 `plugins.install.confirm`；本人装好后同一个 `request_id` 续做；`apply` 用系统身份写主人数据被拒，嵌套调用的调用记录里有上一层 | ONB-53、ONB-34 |
 | SPC-15 | 个人场景包与导入的 Skill 经普通包校验与安装预览，不要求本机签名。预览无业务写入，确认安装后仍须按采用合同单独核对权限和本人决定 | SLIM-07、`tests/security-invariants-plugin-install.test.ts` |
 | SPC-16 | 删项目后指向它的采用记录被清；主人插件停用或卸载后，那一步标「主人已不在」，撤销跳过并如实写出 | ONB-56、§3.12 |
 

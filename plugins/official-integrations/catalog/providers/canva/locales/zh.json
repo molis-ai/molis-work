@@ -19,6 +19,9 @@
     "canva.design.read": "读取 Canva 设计信息",
     "canva.design.read.description": "查看 Canva 设计的标题、创建和更新时间，以及可用的页数信息。",
     "canva.comment.create": "评论 Canva 设计",
-    "canva.comment.create.help": "用纯文本在选定的 Canva 设计上发起一条评论。"
+    "canva.comment.create.help": "用纯文本在选定的 Canva 设计上发起一条评论。",
+    "canva.does.things": "设计",
+    "canva.does.writes": "评论",
+    "canva.does.watches": "设计列表"
   }
 }

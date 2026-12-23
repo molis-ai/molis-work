@@ -1,6 +1,6 @@
 /** Tests check single readers, address rules and bounds the Host never calls by themselves through this entry. */
 export { createMaterialExtractor, extractMaterialText, readMaterialDocuments, type HomeMaterialOptions } from "./material-extraction.js";
-export { ORIGINAL_FILE_MAX_BYTES, ORIGINAL_RANGE_MAX_BYTES, type MaterialOriginPorts } from "./material-origins.js";
+export { ORIGINAL_RANGE_MAX_BYTES, type MaterialOriginPorts } from "./material-origins.js";
 export { type MaterialSourceOptions } from "./material-source-providers.js";
 export {
   assertMaterialHostAllowed, fetchMaterialPublicBytes, isMaterialPublicAddress, materialRedirectTarget, readMaterialPublicBody,

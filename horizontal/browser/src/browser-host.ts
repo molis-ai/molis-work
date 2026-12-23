@@ -2,6 +2,7 @@ import { browserErrors, isBrowserError } from "./errors.js";
 import { spawn, execFile, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import type { Readable, Writable } from "node:stream";
 import { promisify } from "node:util";
 import { hostChildEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { LOOPBACK_HOSTNAMES, loopbackOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
@@ -10,9 +11,9 @@ import { BrowserSearch } from "./browser-search.js";
 import { createBrowserPage, type BrowserPage } from "./browser-page.js";
 export { browserAddress, loadFailureProblem, safeFilename, shortcutCommands } from "./browser-page.js";
 export type { BrowserListener, BrowserPage } from "./browser-page.js";
-import { CdpConnection, type CdpParams } from "./cdp.js";
+import { CdpConnection, CdpError, type CdpParams } from "./cdp.js";
 import { locateBrowser, type LocatedBrowser } from "./locate.js";
-import { hostLog, trackHostChildEndpoint } from "@molis-ai/molis-work-host-base";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 
 /**
  * The side panel's browser (specs/archive/side-panel D03/D04): one Chrome-family process per Home, started on first use with
@@ -136,7 +137,7 @@ export class BrowserHost {
     this.clearLeftoverFiles();
     const child = spawn(located.path, [
       `--user-data-dir=${this.profile}`,
-      "--remote-debugging-port=0",
+      "--remote-debugging-pipe",
       "--headless=new",
       "--no-first-run",
       "--no-default-browser-check",
@@ -152,38 +153,42 @@ export class BrowserHost {
       "--force-device-scale-factor=2",
       "about:blank",
     // A program the platform names and starts itself: the person's environment without the Host's own variables (S-103).
-    ], { stdio: ["ignore", "ignore", "pipe"], env: hostChildEnvironment(process.env) });
+    ], { stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"], env: hostChildEnvironment(process.env) });
     if (child.pid !== undefined) {
       try { fs.writeFileSync(this.pidFile, String(child.pid), { mode: 0o600 }); }
       catch (error) { await terminate(child); throw error; }
     }
-    const endpoint = await new Promise<string>((resolve, reject) => {
-      let log = "";
-      const timer = setTimeout(() => fail(browserErrors.start_failed("Browser launch timed out.", { key: "workbench.side-panel-browser.problem-start-timeout" }, { detail: "timeout" })), this.options.launchTimeoutMs ?? 20_000);
-      const fail = (error: Error) => { clearTimeout(timer); child.kill("SIGKILL"); reject(error); };
-      child.stderr!.setEncoding("utf8");
-      child.stderr!.on("data", (chunk: string) => {
-        log = (log + chunk).slice(-8000);
-        const match = /DevTools listening on (ws:\/\/\S+)/u.exec(log);
-        if (match) { clearTimeout(timer); resolve(match[1]!); }
-      });
-      child.once("error", () => fail(browserErrors.start_failed(`${located.name} failed to start.`, { key: "workbench.side-panel-browser.problem-start-engine-failed", args: { engine: located.name } }, { detail: "launch_error", engine: located.name })));
-      // 决定 90 兜底：Chromium stderr 无结构化原因，只用于选择启动失败提示。
-      child.once("exit", () => fail(/profile|SingletonLock|in use/iu.test(log)
-        ? browserErrors.profile_in_use("Browser profile is in use by another process.", { key: "workbench.side-panel-browser.problem-profile-in-use" })
-        : browserErrors.start_failed(`${located.name} exited immediately after launch.`, { key: "workbench.side-panel-browser.problem-start-engine-exited", args: { engine: located.name } }, { detail: "exited", engine: located.name })));
-    });
-    trackHostChildEndpoint(endpoint, child);
+    const cdp = new CdpConnection(child.stdio[3] as Writable, child.stdio[4] as Readable);
     // Until the browser is handed back as running, nothing else owns it: a failure here must not leave it holding the profile.
-    let cdp: CdpConnection | undefined;
     try {
-      cdp = await CdpConnection.open(endpoint);
+      await this.answered(child, cdp, located.name);
       return await this.adopt(child, cdp, located.name);
     } catch (error) {
-      cdp?.close();
+      cdp.close();
       await terminate(child);
       throw error;
     }
+  }
+
+  /** Waits for the started browser's first answer; one that fails or exits instead is refused with the reason it gave. */
+  private answered(child: ChildProcess, cdp: CdpConnection, engine: string): Promise<void> {
+    const timeoutMs = this.options.launchTimeoutMs ?? 20_000;
+    let timer: ReturnType<typeof setTimeout> | undefined, log = "";
+    return new Promise<void>((resolve, reject) => {
+      timer = setTimeout(() => reject(browserErrors.start_failed("Browser launch timed out.", { key: "workbench.side-panel-browser.problem-start-timeout" }, { detail: "timeout" })), timeoutMs);
+      child.stderr!.setEncoding("utf8");
+      child.stderr!.on("data", (chunk: string) => { log = (log + chunk).slice(-8000); });
+      child.once("error", () => reject(browserErrors.start_failed(`${engine} failed to start.`, { key: "workbench.side-panel-browser.problem-start-engine-failed", args: { engine } }, { detail: "launch_error", engine })));
+      // 决定 90 兜底：Chromium stderr 无结构化原因，只用于选择启动失败提示。
+      child.once("exit", () => reject(/profile|SingletonLock|in use/iu.test(log)
+        ? browserErrors.profile_in_use("Browser profile is in use by another process.", { key: "workbench.side-panel-browser.problem-profile-in-use" })
+        : browserErrors.start_failed(`${engine} exited immediately after launch.`, { key: "workbench.side-panel-browser.problem-start-engine-exited", args: { engine } }, { detail: "exited", engine })));
+      cdp.send("Browser.getVersion", {}, undefined, timeoutMs + 1_000).then(() => resolve(), async (error: unknown) => {
+        // A browser that exits closes its pipes first, and its exit says why.
+        if (!(error instanceof CdpError) || error.kind !== "protocol") await delay(1_000);
+        reject(error);
+      });
+    }).finally(() => clearTimeout(timer));
   }
 
   private async adopt(child: ChildProcess, cdp: CdpConnection, engine: string): Promise<Running> {
@@ -198,7 +203,8 @@ export class BrowserHost {
       this.problem = this.closed ? null : { code: "browser.crashed" };
       for (const page of this.pages.values()) page.hostChanged();
     });
-    cdp.onClose(() => { if (this.current === running) child.kill("SIGTERM"); });
+    // Until the process is gone it holds the profile, and no other browser can take its place: one that is busy is not waited for long.
+    cdp.onClose(() => { if (this.current === running) void terminate(child); });
     await cdp.send("Target.setDiscoverTargets", { discover: true });
     // A popup is held at start until its page has adopted it (`Target.attachedToTarget` below). Only when the browser cannot
     // auto-attach does `Target.targetCreated` adopt it instead; doing both races, and the held popup is then never resumed.
@@ -255,14 +261,8 @@ export class BrowserHost {
       const { stdout: command } = await run("ps", ["-o", "command=", "-p", String(pid)], { encoding: "utf8", env: hostChildEnvironment(process.env), shell: false });
       if (!command.includes(`--user-data-dir=${this.profile}`)) return;
     } catch { return; /* not running */ }
-    // It still holds the person's recent sign-ins in memory: ask it to quit through its own DevTools endpoint, so it
-    // writes them, and start the next one only once it is gone (two browsers on one profile lose data).
-    try {
-      const [port, target] = fs.readFileSync(path.join(this.profile, "DevToolsActivePort"), "utf8").split("\n");
-      const cdp = await CdpConnection.open(`${loopbackOrigin(Number(port), { scheme: "ws" })}${String(target ?? "").trim()}`);
-      await Promise.race([cdp.send("Browser.close").catch(() => undefined), delay(1_000)]);
-      cdp.close();
-    } catch { /* fall back to signals */ }
+    // Its pipes closed with the Host that held them, which tells it to quit. It still has the person's recent sign-ins in memory: give it
+    // time to write them, and start the next one only once it is gone (two browsers on one profile lose data).
     if (await exited(pid, 5_000)) return;
     try { process.kill(pid, "SIGTERM"); } catch { return; }
     if (await exited(pid, 3_000)) return;

@@ -60,6 +60,7 @@ test("PR-01 isDirectLocalPerson sites reject plugin_install_id, calling_install_
     home,
     locale: () => "en",
     access: async () => { throw new Error("unexpected access call"); },
+    packs: () => { throw new Error("unexpected packs call"); },
     projectExists: async () => false,
     ensureProject: async () => {},
     notify: () => {},

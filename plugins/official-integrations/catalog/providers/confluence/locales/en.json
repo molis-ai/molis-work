@@ -27,6 +27,9 @@
     "confluence.page.comment": "Comment on a Confluence page",
     "confluence.page.comment.description": "Post a comment below the selected Confluence page.",
     "confluence.page.update": "Update a Confluence page",
-    "confluence.page.update.help": "Set page_id and id to the same page ID. Supply the next version number, title and full body in storage format."
+    "confluence.page.update.help": "Set page_id and id to the same page ID. Supply the next version number, title and full body in storage format.",
+    "confluence.does.things": "pages",
+    "confluence.does.writes": "creating, changing or commenting",
+    "confluence.does.watches": "page updates"
   }
 }

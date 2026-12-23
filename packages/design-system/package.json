@@ -45,6 +45,10 @@
     "./browser": {
       "types": "./dist/browser-helpers.d.ts",
       "import": "./dist/browser-helpers.js"
+    },
+    "./voice-port": {
+      "types": "./dist/voice-port.d.ts",
+      "import": "./dist/voice-port.js"
     }
   },
   "files": [

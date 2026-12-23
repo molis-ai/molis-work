@@ -15,6 +15,7 @@ import { isPersonalNetworkAddress } from "@molis-ai/molis-work-contracts/platfor
 import { syncBuiltinESMExports } from "node:module";
 import { Readable } from "node:stream";
 import { gzipSync, brotliCompressSync, deflateSync } from "node:zlib";
+import { isolateProxyEnvironment } from "./fixtures/source-network.js";
 import { readMaterialSource as readSource } from "@molis-ai/molis-work-service-materials";
 import { type MaterialSourceOptions, assertMaterialHostAllowed, fetchMaterialPublicBytes, isMaterialPublicAddress, materialRedirectTarget, readMaterialPublicBody, resolveMaterialPublicAddresses, validateMaterialPublicURL, type MaterialPublicResponse } from "@molis-ai/molis-work-service-materials/testing";
 import { homeSiteReaders } from "../apps/local-host/dist/material-site-readers.js";
@@ -385,6 +386,7 @@ test("BL492-07 a URL written as an IP address is refused, 198.18.x.x included, w
 });
 
 test("BL492-08 a list read of an approved name that the proxy answers with 198.18.x.x is made, pinned to that address; the same name off the list is not looked up at all", async t => {
+  isolateProxyEnvironment(t); // The direct route is what pins the address through `lookup`.
   const looked: string[] = [], pinned: string[] = [];
   t.mock.method(dnsPromises, "lookup", async (hostname: string) => { looked.push(hostname); return [{ address: "198.18.0.77", family: 4 }]; });
   t.mock.method(https, "request", (_target: URL, options: { lookup(hostname: string, options: { all?: boolean }, callback: (error: null, address: string, family: number) => void): void }, onResponse: (response: unknown) => void) => {

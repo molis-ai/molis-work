@@ -641,7 +641,7 @@ test("activity and review read in the person's terms", () => {
   ] as never, titles).map(item => [item.call_id, item.reason ?? null, item.detail?.slice(0, 20)]), [["d", "declined", "This effect is denie"], ["c", null, "Hook \"h\" blocked \"ch"]]);
   assert.deepEqual(inputFields({ properties: { title: { title: "标题" } } }, { title: "Q4", body: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Line one" }] }, { type: "paragraph", content: [{ type: "text", text: "Line two" }] }] } }),
     [{ key: "title", label_text: ["标题"], value: "Q4", subject: true },
-      { key: "body", label_text: [{ owner: "workbench", key: "workbench.assistant-review.field.body" }], value: "Line one\nLine two" }]);
+      { key: "body", label_text: [{ owner: "workbench", key: "common.action-field.body" }], value: "Line one\nLine two" }]);
 });
 
 test("the Assistant combines its folder reads with the gateway and still checks each grant", { timeout: 30_000 }, async t => {
@@ -2185,7 +2185,7 @@ test("a referenced original can be read by kind using this round's exact readers
   const blocked = { ...reader("blocked"), availability: { available: false, reason: "not-installed" } } as ActionView;
   const hidden = { ...reader("hidden"), action: { ...definition.action, audiences: ["workflow"] } } as ActionView;
   const other = { ...reader("similar"), action: { ...count.action, subject_kinds: ["note"] } };
-  const { offered } = agentActions([blocked, hidden, other, reader("one"), reader("two"), reader("past-budget")], 3);
+  const { offered } = agentActions([blocked, hidden, other, reader("one"), reader("two")]);
   assert.deepEqual(JSON.parse(subjectReaderDirectory(offered)!), ["one", "two"].map(provider_id =>
     ({ kinds: ["note"], provider_id, capability_id: definition.capability_id })));
   assert.equal(subjectReaderDirectory([other]), undefined);
@@ -2837,8 +2837,8 @@ test("a change held for review names an object another work made by the title th
 test("a review names common fields in words even when the plugin gave them no title (seen: “markdown” on a Pages edit)", () => {
   const fields = inputFields({ type: "object", properties: { markdown: { type: "string", description: "正文的 Markdown 写法（标题、列表、表格、引用、代码块都可以），由 Pages 转换成文档" }, folder_id: { type: "string" } } },
     { markdown: "# 周报", folder_id: "f1" });
-  assert.deepEqual(fields.map(field => field.label_text), [[{ owner: "workbench", key: "workbench.assistant-review.field.markdown" }],
-    [{ owner: "workbench", key: "workbench.assistant-review.field.folder_id" }]]);
+  assert.deepEqual(fields.map(field => field.label_text), [[{ owner: "workbench", key: "common.action-field.body" }],
+    [{ owner: "workbench", key: "common.action-field.folder" }]]);
   assert.deepEqual(actionFieldLabelSource("markdown"), { label: "Body", defaultKey: "markdown" });
   assert.deepEqual(actionFieldLabelSource("markdown", { title: "正文" }), { label: "正文" }, "an author's matching wording remains the author's text");
   assert.deepEqual(actionFieldLabelSource("__proto__"), { label: "__proto__" });

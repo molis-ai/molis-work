@@ -74,6 +74,8 @@ export interface Composer {
   requirement?: HTMLElement;
   delivery: AgentSteerMode; running: boolean; phase: "" | "sending" | "failed" | "unknown"; failure: string; recovery?: ActionRecovery; check: Check | null; requestId: string;
   heldDrafts: EditorSnapshot[]; items: Item[]; note: Status; unsaved: boolean; restored: string; stopping: boolean; pausing: boolean;
+  /** The person is dictating (composer-voice.ts): nothing is sent until the words are in or let go. */
+  dictating?: true;
   /** Why the page holds the composer now (`hold`), or "". */
   held: string;
   sources: Source[] | "unavailable" | undefined; picking: { source: Source; query: string; found?: ComposerPickItem[] | string } | null;
@@ -120,7 +122,7 @@ export const attached = (c: Composer) => c.items.filter((item) => item.state ===
 export const blocked = (c: Composer) => c.items.some((item) => item.state !== "attached");
 export const busy = (c: Composer) => c.phase === "sending" || c.phase === "unknown";
 /** Words, a read attachment, or a command chip (its prompt is the task, even with nothing typed after it). */
-export const sendable = (c: Composer) => !c.held && !busy(c) && !blocked(c) && (c.field.value.trim() !== "" || attached(c).length > 0 || Boolean(c.options.chip?.()));
+export const sendable = (c: Composer) => !c.held && !c.dictating && !busy(c) && !blocked(c) && (c.field.value.trim() !== "" || attached(c).length > 0 || Boolean(c.options.chip?.()));
 
 function owner(root: HTMLElement, options: ComposerOptions) {
   const { draft } = options;
@@ -252,6 +254,8 @@ declare global {
   var molisComposerProgram: ComposerMount | undefined;
   /** The program's picture dialog (`picture.ts`), which `window.molisPicture` opens once the program is in. */
   var molisPictureProgram: ((opener: HTMLElement, picture: { src: string; title: string; close?: string }) => void) | undefined;
+  /** The program's dictation strip (`voice-strip.ts`), which `window.molisDictate` opens once the program is in. */
+  var molisVoiceStripProgram: ((field: import("../voice-port.js").VoiceStripField) => import("../voice-port.js").VoiceStrip | null) | undefined;
 }
 
 export function retainComposer(c: Composer, state: Kept) {

@@ -109,7 +109,7 @@ test("RAC-2507 pure presentations use the actual declaring integration, without 
   await assert.rejects(registry.presentSource("fixture-display", input), { code: "plugin.declaration_invalid" });
   const rival = definePlugin({ manifest: { ...manifestOf("7d6da99e-34a3-42af-a405-1772ec06afa0", [], []), source_presentations: ["fixture-display"] },
     async start() { return { presentSource: () => ({}) }; } });
-  await assert.rejects(startFixture(registry, rival), { code: "plugin.integration_declaration_conflict", text_key: "workbench.integration.error.already-registered" });
+  await assert.rejects(startFixture(registry, rival), { code: "plugin.integration_declaration_conflict", text_key: "workbench.integration.error.already-registered-by", text_args: { plugin: manifest.name }, details: { holder: manifest.name } });
   assert.equal(bound, 0); assert.equal(reads, 7);
   registry.detach(manifest.plugin_uuid);
   await assert.rejects(registry.presentSource("fixture-display", input), { code: "plugin.integration_unavailable" });

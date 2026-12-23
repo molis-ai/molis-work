@@ -5,6 +5,7 @@ import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { ResourceListChangedNotificationSchema, ToolListChangedNotificationSchema, type RequestId } from "@modelcontextprotocol/sdk/types.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
+import { MCP_DEFAULT_WAITS, type McpWaits } from "@molis-ai/molis-work-contracts/platform/mcp-connection";
 import { declaredMcpMethod, type PluginMcpMethodDeclaration, type PluginMcpStdioDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { homeKey } from "@molis-ai/molis-work-storage";
@@ -43,6 +44,10 @@ export interface McpConfiguration extends ConnectorProtocolConfiguration {
   sessionId: string;
   mode: "oauth" | "bearer" | "none";
   transport: "http" | "sse";
+  /** The header the saved sign-in is sent in as it is; without one it goes out as a bearer token. */
+  signInHeader?: string;
+  /** Set by the person for an address they typed. */
+  waits?: McpWaits;
   discovery?: OAuthDiscoveryState;
   source?: McpSourcePin;
   sourceGeneration?: string;
@@ -292,8 +297,8 @@ export function mcpWithdrawalOf(error: unknown): ActionError | undefined {
   return typeof error === "object" && error !== null && withdrawals.has(error) ? error as ActionError : undefined;
 }
 
-export interface McpPoolTarget extends McpSessionOwner { home: string; id: string; fingerprint: string }
-export type McpIdleRelease = (release: () => void) => () => void;
+export interface McpPoolTarget extends McpSessionOwner { home: string; id: string; fingerprint: string; idleMs?: number }
+export type McpIdleRelease = (release: () => void, idleMs: number) => () => void;
 
 interface PoolEntry extends McpSessionOwner {
   readonly home: string;
@@ -316,10 +321,9 @@ function closedControl(entry: { withdrawal?: ActionError }): McpOperationControl
   return Object.freeze({ beforeDispatch: refuse, assertCurrent: refuse, retired: refuse });
 }
 
-export const MCP_IDLE_RELEASE_MS = 5 * 60_000;
 export const MCP_LISTING_MAX_AGE_MS = 5 * 60_000;
-const afterQuietSpell: McpIdleRelease = release => {
-  const timer = setTimeout(release, MCP_IDLE_RELEASE_MS);
+const afterQuietSpell: McpIdleRelease = (release, idleMs) => {
+  const timer = setTimeout(release, idleMs);
   timer.unref?.();
   return () => clearTimeout(timer);
 };
@@ -426,7 +430,7 @@ export function createMcpConnectionPool(options: { idleRelease?: McpIdleRelease;
     } finally {
       current.busy--;
       if (!current.closed) current.binding.control = IDLE;
-      if (!current.closed && current.busy === 0) current.cancelIdle = idleRelease(() => { void retire(current); });
+      if (!current.closed && current.busy === 0) current.cancelIdle = idleRelease(() => { void retire(current); }, target.idleMs ?? MCP_DEFAULT_WAITS.idle_timeout_ms);
       done();
     }
   }
@@ -554,7 +558,7 @@ export function guardConnectorMcpFetch(config: McpConfiguration, { server, oauth
       ...(lookup ? { lookup } : {}),
       ...(beforeDispatch || pendingBusinessId !== undefined ? { beforeEffect: async () => { await beforeDispatch?.(); current(); markDispatched(); } } : {}),
       current,
-      redirect: oauthOrigins ? "manual" : { check: publicMcpTarget, credentials: [] },
+      redirect: oauthOrigins ? "manual" : { check: publicMcpTarget, credentials: config.signInHeader ? [config.signInHeader] : [] },
       failure: (reason, _detail, outcome) => {
         if (outcome === "unknown") return new ActionError("actions.outcome_unknown", "MCP call dispatched without a reliable result", { text_key: "common.service.unknown" });
         return reason === "private_address"

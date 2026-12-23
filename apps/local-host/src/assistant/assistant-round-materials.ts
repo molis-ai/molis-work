@@ -246,7 +246,7 @@ export class AssistantRoundMaterials {
     if (jobs) dynamic.push(...chunked({ title: "Background jobs" }, "jobs", jobs));
     dynamic.push(...handed);
     // Professional roles this work may hand a part to (choosable here now): semi-static per scope, so it sits before `situation`.
-    const rolesText = !work.delegated_by && this.ports.characters && work.executor.kind !== "plugin"
+    const rolesText = !work.delegated_by && !work.arrangement && this.ports.characters && work.executor.kind !== "plugin"
       ? (() => this.ports.characters!(workReference(work)).catch(() => null))() : Promise.resolve(null);
     // What the person selected on a page when it prepared a card here: kept for the rounds that follow.
     const selected = this.store.cards(work.work_id).filter(card => card.from && card.materials?.length);
@@ -261,7 +261,7 @@ export class AssistantRoundMaterials {
       dynamic.push(...chunked({ title: "Omitted memories" }, "memory-left",
         JSON.stringify({ budget, conflicts, preferred: "person-stated" })));
     }
-    if (!work.delegated_by && this.ports.memory?.() && !this.link.memoryTools(work)?.remember) {
+    if (!work.delegated_by && !work.arrangement && this.ports.memory?.() && !this.link.memoryTools(work)?.remember) {
       dynamic.push(planTextMaterial({ material_id: "memory-off", title: "Memory settings", text: JSON.stringify({ formation: false, suggestions: false }) }, budgets.untrustedChars));
     }
     // Changes a stopped round left running, and how each ended (the base says not to submit an unsettled one again blindly).
@@ -289,7 +289,7 @@ export class AssistantRoundMaterials {
       const readers = subjectReaderDirectory(offered);
       if (readers) semiStatic.push(roundDirectory("readers", readers));
       if (directory.text) semiStatic.push(...chunked({ title: "Knowledge directory" }, "knowledge", directory.text));
-      const methods = work.executor.kind === "plugin" ? [] : await this.link.methods(work.project_ref, "model").catch(() => [] as AssistantMethod[]);
+      const methods = work.executor.kind === "plugin" || work.arrangement ? [] : await this.link.methods(work.project_ref, "model").catch(() => [] as AssistantMethod[]);
       const { methodRows, chosenCount, skillHandles, needsBindings, methodsEntry } = buildMethodsDirectory(methods, materials, autoSkills, Boolean(bindings));
       if (methodsEntry) semiStatic.push(methodsEntry);
       const rolesCatalog = await rolesText, choosable = rolesCatalog ? choosableRoles(rolesCatalog) : [];
@@ -410,9 +410,9 @@ const UNAVAILABLE_SHOWN = 12;
  * directory with its owner's reason (handbook 13.4), so the round can tell the person what is missing and where to fix it;
  * it is never given to the round as a tool, and the action service still refuses it.
  */
-export function agentActions(views: readonly ActionView[], limit: number): { offered: ActionView[]; unavailable: ActionView[] } {
+export function agentActions(views: readonly ActionView[]): { offered: ActionView[]; unavailable: ActionView[] } {
   const agent = views.filter(view => view.action.audiences.includes("agent") && view.provider.provider_id);
-  return { offered: agent.filter(view => view.availability.available).slice(0, limit), unavailable: agent.filter(view => !view.availability.available) };
+  return { offered: agent.filter(view => view.availability.available), unavailable: agent.filter(view => !view.availability.available) };
 }
 
 /** Keep the provider identity even when two installations share a display name. Schemas stay deferred until requested. */

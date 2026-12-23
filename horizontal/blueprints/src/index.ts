@@ -1,18 +1,22 @@
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { ActionError, bindActionHandler, type ActionCallContext, type ActionExecutionContext, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import { assertDirectLocalPerson } from "@molis-ai/molis-work-plugin-sdk";
 import { BLUEPRINTS_PROVIDER_ID, blueprintActions, blueprintsErrors, type BlueprintAdoptionTarget, type BlueprintDraftResult, type BlueprintDraftSaveInput, type BlueprintLibraryInput, type BlueprintLibraryResult } from "@molis-ai/molis-work-contracts/services/blueprints";
-import { AdoptionExecution, assertCurrent, previewForReader, previewSettings, type AdoptionProgress, type SettingsAccess } from "./adopt.js";
-import { AdoptionStore } from "./store.js";
+import { AdoptionExecution, assertCurrent, previewForReader, previewScene, type AdoptionProgress } from "./adopt.js";
+import type { AdoptionAccess, ContentBinding, ContentOwner } from "./owners.js";
+import type { SettingsAccess } from "./settings-owner.js";
+import { AdoptionStore, type SceneSnapshot } from "./store.js";
 
 export { BLUEPRINTS_BASELINE, BLUEPRINTS_HOME_TABLES, BLUEPRINTS_STORE, blueprintConfigReplica, type DiscoveredSetting, type SettingBinding } from "./store.js";
-export type { AdoptionProgress, SettingsAccess };
+export { arrangementProvider, type ArrangementHostPorts, type ArrangementRecord, type ReplacedProposal } from "./arrangement.js";
+export type { AdoptionAccess, AdoptionProgress, ContentBinding, ContentOwner, SceneSnapshot, SettingsAccess };
 
 export type BlueprintDraftScope = Pick<ActionCallContext, "actor_id" | "project_id">;
 
 export interface BlueprintsService {
   saveDraft(scope: BlueprintDraftScope, input: BlueprintDraftSaveInput, locale: string): BlueprintDraftResult;
   readDraft(scope: BlueprintDraftScope, draftId: string): BlueprintDraftResult["draft"];
-  library(scope: BlueprintDraftScope, filter: BlueprintLibraryInput): BlueprintLibraryResult;
+  library(scope: BlueprintDraftScope, filter: BlueprintLibraryInput): Omit<BlueprintLibraryResult, "packs">;
 }
 
 /** Scoped blueprint draft & library service backed by the package-internal adoption store. */
@@ -28,7 +32,9 @@ export function createBlueprintsService(home: string): BlueprintsService {
 export interface BlueprintHostPorts {
   readonly home: string;
   readonly locale: () => string;
-  readonly access: (caller: ActionExecutionContext, projectId: string | null, preview?: BlueprintAdoptionTarget) => Promise<SettingsAccess>;
+  readonly access: (caller: ActionExecutionContext, projectId: string | null, preview?: BlueprintAdoptionTarget) => Promise<AdoptionAccess>;
+  /** The scenes that packages on this computer carry, in the reader's language. */
+  readonly packs: (caller: ActionExecutionContext) => readonly SceneSnapshot[];
   readonly projectExists: (projectId: string) => Promise<boolean>;
   readonly ensureProject: (caller: ActionExecutionContext, id: string, displayName: string) => Promise<void>;
   readonly notify: (actor: string, progress: AdoptionProgress) => void;
@@ -39,18 +45,18 @@ function assertAdopter(caller: ActionExecutionContext) {
   assertCurrent(caller);
 }
 
-/** Competing changes to one setting layer run in order, including scenes that only reuse the first scene's value. */
+/** Competing changes to one space run in order, including scenes that only reuse what the first scene wrote. */
 export function blueprintProvider(host: BlueprintHostPorts): ActionProviderRegistration {
   const store = new AdoptionStore(host.home), service = new AdoptionExecution(store, host.notify);
   const active = new Map<string, Promise<void>>();
   const serialized = async <T>(by: "preview_id" | "adoption_id", id: string, caller: ActionExecutionContext, run: () => Promise<T>): Promise<T> => {
     assertAdopter(caller);
-    const { row, steps } = store.load(caller, by, id);
-    const keys = new Set([row.preview_id]);
-    for (const { plan } of steps) if (plan) {
-      const project = plan.layer === "project" || plan.binding.project_scoped ? row.project_id : null;
-      keys.add(JSON.stringify([caller.actor_id, project, plan.binding.provider_id, plan.key, plan.layer]));
-    }
+    const { row, steps, preview } = store.load(caller, by, id);
+    // What a plugin, a role or a Skill step touches is only known once it runs, so scenes going into one space run in order; so do those
+    // that write what the person keeps across projects.
+    const keys = new Set([row.preview_id, JSON.stringify([caller.actor_id, row.project_id])]);
+    const layers = new Map(preview.parts.map(part => [part.part_id, part.layer]));
+    if (steps.some(({ part_id, plan }) => layers.get(part_id) === "personal" || plan?.kind === "setting" && !plan.binding.project_scoped)) keys.add(JSON.stringify([caller.actor_id, null]));
     const previous = Array.from(keys, key => active.get(key));
     let release!: () => void;
     const pending = new Promise<void>(resolve => { release = resolve; });
@@ -70,7 +76,9 @@ export function blueprintProvider(host: BlueprintHostPorts): ActionProviderRegis
   const handlers = [
     bindActionHandler(a.library, async (input, caller) => {
       assertAdopter(caller);
-      const library = store.library(caller, input), target = library.adoptions[0]?.target;
+      const one = "adoption_id" in input && input.adoption_id !== undefined || "preview_id" in input && input.preview_id !== undefined;
+      const packs = one ? [] : host.packs(caller).flatMap(({ source, blueprint }) => source.kind === "package" ? [{ source, title: blueprint.title, work: blueprint.purpose.work, first_task: blueprint.example_task.input, part_ids: blueprint.parts.map(part => part.part_id) }] : []);
+      const library: BlueprintLibraryResult = { packs, ...store.library(caller, input) }, target = library.adoptions[0]?.target;
       if (library.preview) previewForReader(library.preview);
       if (library.preview?.target.kind === "new_project" && target?.kind === "project") {
         library.target_created = await host.projectExists(target.project_id);
@@ -85,11 +93,14 @@ export function blueprintProvider(host: BlueprintHostPorts): ActionProviderRegis
     bindActionHandler(a.draftRead, (input, caller) => { assertCurrent(caller); return { draft: store.draft(caller, input.draft_id) }; }),
     bindActionHandler(a.preview, async (input, caller) => {
       assertAdopter(caller);
-      if (input.source.kind !== "draft") throw blueprintsErrors.part_unsupported("Package adoption is not available", { key: "workbench.blueprints.error.package-unavailable" });
       if (input.target.kind === "current_project" && !caller.project_id) throw new ActionError("actions.project_required", "Blueprint preview requires a project", { text_key: "workbench.blueprints.error.target-project-required" });
-      const draft = store.draft(caller, input.source.draft_id);
+      const { source } = input;
+      // What was drafted outside every project may land in the person's own space as well as in a project it makes.
+      const scene = source.kind === "draft" ? caller.project_id === PERSONAL_SPACE_PROJECT_ID && store.draftOutside(caller, source.draft_id) || store.draft(caller, source.draft_id)
+        : host.packs(caller).find(pack => pack.source.kind === "package" && pack.source.plugin_id === source.plugin_id);
+      if (!scene) throw blueprintsErrors.part_unsupported("Scene package is not on this computer", { key: "workbench.blueprints.error.package-unavailable" });
       const access = await host.access(caller, input.target.kind === "current_project" ? caller.project_id : null, input.target);
-      return previewSettings(store, access, caller, input, draft);
+      return previewScene(store, access, caller, input, scene);
     }),
     bindActionHandler(a.apply, (input, caller) => serialized("preview_id", input.preview_id, caller, () =>
       service.apply(caller, input, project => host.access(caller, project), (id, name) => host.ensureProject(caller, id, name)))),

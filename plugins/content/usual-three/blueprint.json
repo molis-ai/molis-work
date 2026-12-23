@@ -1,0 +1,90 @@
+{
+  "title": {
+    "key": "usual-three.title"
+  },
+  "purpose": {
+    "audience": {
+      "key": "usual-three.audience"
+    },
+    "work": {
+      "key": "usual-three.work"
+    },
+    "inputs": {
+      "key": "usual-three.inputs"
+    },
+    "outputs": {
+      "key": "usual-three.outputs"
+    },
+    "first_result": {
+      "key": "usual-three.first-result"
+    }
+  },
+  "parts": [
+    {
+      "part_id": "pages",
+      "required": false,
+      "layer": "project",
+      "proposal": {
+        "kind": "plugin",
+        "plugin_uuid": "94020ba8-1177-4976-a21a-f2ee58b702e2",
+        "name": {
+          "key": "usual-three.plugin.pages"
+        }
+      }
+    },
+    {
+      "part_id": "todo",
+      "required": false,
+      "layer": "project",
+      "proposal": {
+        "kind": "plugin",
+        "plugin_uuid": "e09bb1cc-e709-492a-a1f8-b27ed89514c8",
+        "name": {
+          "key": "usual-three.plugin.todo"
+        }
+      }
+    },
+    {
+      "part_id": "jelly",
+      "required": false,
+      "layer": "project",
+      "proposal": {
+        "kind": "plugin",
+        "plugin_uuid": "180d8725-84a4-4575-b313-1b2bc156db5b",
+        "name": {
+          "key": "usual-three.plugin.jelly"
+        }
+      }
+    }
+  ],
+  "steps": [
+    {
+      "step_id": "open",
+      "title": {
+        "key": "usual-three.step"
+      },
+      "part_ids": [
+        "pages",
+        "todo",
+        "jelly"
+      ]
+    }
+  ],
+  "example_task": {
+    "title": {
+      "key": "usual-three.task.title"
+    },
+    "input": {
+      "key": "usual-three.task.input"
+    },
+    "step_ids": [
+      "open"
+    ],
+    "result": {
+      "part_id": "pages",
+      "location": {
+        "key": "usual-three.task.location"
+      }
+    }
+  }
+}

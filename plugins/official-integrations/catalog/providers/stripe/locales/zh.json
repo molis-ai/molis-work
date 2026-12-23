@@ -24,6 +24,8 @@
     "stripe.setup.open-stripe-api-keys": "打开 Stripe API keys",
     "stripe.permission.network.reason": "读取 Stripe 账号信息与最新动态",
     "stripe.permission.connections.reason": "使用你选择的账号读取来源更新，并执行你请求的操作",
-    "stripe.permission.secret.reason": "使用已安全保存的 Stripe 连接凭据"
+    "stripe.permission.secret.reason": "使用已安全保存的 Stripe 连接凭据",
+    "stripe.does.things": "客户、账单和付款",
+    "stripe.does.watches": "支付事件"
   }
 }

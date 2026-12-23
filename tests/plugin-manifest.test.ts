@@ -3,7 +3,7 @@ import { ActionError, intakeMaterial } from "@molis-ai/molis-work-contracts/plat
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import test from "node:test";
-import { assertManifest, defineGoalCheckAction, inspectActionDeclarations, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
+import { assertManifest, defineGoalCheckAction, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { ONBOARDING_CODE_ROOT_TAKE_INPUT_SCHEMA, ONBOARDING_TAKE_RESULT_SCHEMA } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { agentPrompt, declarationsOf, instructionPrompt } from "./fixtures/agent-prompts.js";

@@ -2114,112 +2114,6 @@ test("P1-03 U-01 S-15 S-43: delegated and page-initiated Feed reads enforce expl
   assert.equal(ran, 3);
 });
 
-test("P1-06: same-partition enabled plugin reaches another plugin's Scene via UPS scope_default without declaring its permission string", async t => {
-  const home = hostHome(t);
-  const pluginA = "aaaaaaaa-1111-4222-8333-444444444444";
-  const pluginB = "bbbbbbbb-1111-4222-8333-444444444444";
-  let aEnabled = true;
-  const enabled: HostEnabledPlugins = {
-    partition: id => id === "p1" ? [{
-      enabledPluginIds: () => aEnabled ? [pluginA, pluginB] : [pluginB],
-      manifest: () => ({ permissions: [] }),
-      grantsOf: pid => (pid === pluginB || (pid === pluginA && aEnabled)) ? [] : undefined,
-    }] : [],
-    home: () => undefined,
-  };
-  const { service, close } = createHostPermissions(home, enabled);
-  t.after(close);
-
-  const actionService = new ActionService(undefined, { pluginPermits: actionPermission(() => service) });
-  const scene = {
-    scene_id: "b.review.slot",
-    version: 1,
-    title: "B Slot",
-    description: "Scene offered by B",
-    trigger: "on review",
-    scope: "project" as const,
-    permissions: ["b-private:read"],
-    configuration_permissions: ["b-private:configure"],
-    subject_kinds: [],
-    input_schema: { type: "object", properties: {} },
-    result_schema: { type: "object", properties: {} },
-  };
-  let targetsCalls = 0, bindingsCalls = 0;
-  const binding = {
-    binding_id: "slot-1",
-    title: "Slot 1",
-    scene_id: scene.scene_id,
-    scene_version: scene.version,
-    project_id: "p1",
-    function: { capability_id: "b.judge", provider_id: pluginB },
-    enabled: true,
-    revision: "r1",
-    updated_at: "2026-12-08T00:00:00.000Z",
-    updated_by: "person",
-  };
-  actionService.registerProvider({
-    provider: { provider_id: pluginB, plugin_id: pluginB, project_id: "p1", title: "Plugin B", kind: "plugin" },
-    definitions: [],
-    handlers: [],
-    scenes: [scene],
-    scene_handlers: [{
-      scene_id: scene.scene_id,
-      version: scene.version,
-      targets: () => { targetsCalls++; return [{ binding_id: "slot-1", title: "Slot 1", revision: "r1" }]; },
-      bindings: () => { bindingsCalls++; return [binding]; },
-      bind: () => undefined,
-      consume: () => ({ ok: true }),
-    }],
-  });
-
-  // Plugin A carries `permissions: []` (does NOT declare `b-private:read` or `b-private:configure`).
-  const callerA: ActionCallContext = {
-    actor_id: `plugin:${pluginA}`, project_id: "p1", audience: "plugin",
-    principal: { kind: "plugin", plugin_uuid: pluginA }, permissions: [],
-  };
-  const sceneRef = { scene_id: scene.scene_id, version: scene.version, provider_id: pluginB };
-  const targets = await actionService.targets(callerA);
-  assert.equal(targets.length, 1, "same-partition enabled plugin A discovers B's scene via scope_default");
-  assert.equal(targets[0]!.configuration_availability.available, true, "same-partition enabled plugin A can configure B's scene via scope_default");
-  assert.deepEqual(await actionService.sceneBindingFunction(callerA, sceneRef, "slot-1"), binding.function);
-
-  // Explicitly denying plugin A via UPS hides B's scene and never invokes scene.handler.targets/bindings (`C-09`).
-  await service.patchToggle(me("p1"), {
-    scope: { kind: "partition", partitionId: "p1" },
-    subjectKey: `plugin:${pluginA}`,
-    capability: capability.action(`scene:${scene.scene_id}`),
-    enabled: false,
-  });
-  const callsBeforeDeny = { targets: targetsCalls, bindings: bindingsCalls };
-  assert.deepEqual(await actionService.targets(callerA), [], "explicitly denied plugin A cannot see B's scene targets");
-  assert.equal(await actionService.sceneBindingFunction(callerA, sceneRef, "slot-1"), undefined, "explicitly denied plugin A cannot read B's scene bindings");
-  assert.equal(targetsCalls, callsBeforeDeny.targets, "scene.handler.targets is NOT invoked for explicitly denied plugin");
-  assert.equal(bindingsCalls, callsBeforeDeny.bindings, "scene.handler.bindings is NOT invoked for explicitly denied plugin");
-  await assert.rejects(
-    actionService.runScene(callerA, sceneRef, "slot-1", {}),
-    { code: "actions.scene_missing" },
-    "explicitly denied plugin A is refused on scene consumption",
-  );
-  const personContext: ActionCallContext = { ...me("p1"), actor_id: "person", audience: "user", permissions: [] };
-  const denyGrants = await service.listGrants(personContext, { subjectKey: `plugin:${pluginA}`, capabilityPrefix: capability.action(`scene:${scene.scene_id}`) }, { page_size: 10 });
-  assert.equal(denyGrants.items.length, 1);
-  await service.revoke(me("p1"), denyGrants.items[0]!.grantId);
-  assert.equal((await actionService.targets(callerA)).length, 1, "revoking explicit deny restores scope_default access");
-
-  // Disabling plugin A (`C-09`) immediately hides B's scene and prevents scene.handler.targets/bindings invocation.
-  aEnabled = false;
-  const callsBeforeDisable = { targets: targetsCalls, bindings: bindingsCalls };
-  assert.deepEqual(await actionService.targets(callerA), [], "disabled plugin A cannot see B's scene targets (C-09)");
-  assert.equal(await actionService.sceneBindingFunction(callerA, sceneRef, "slot-1"), undefined, "disabled plugin A cannot read B's scene bindings (C-09)");
-  assert.equal(targetsCalls, callsBeforeDisable.targets, "scene.handler.targets is NOT invoked for disabled plugin (C-09)");
-  assert.equal(bindingsCalls, callsBeforeDisable.bindings, "scene.handler.bindings is NOT invoked for disabled plugin (C-09)");
-  await assert.rejects(
-    actionService.runScene(callerA, sceneRef, "slot-1", {}),
-    { code: "actions.scene_missing" },
-    "disabled plugin A is refused on scene consumption (C-09)",
-  );
-});
-
 test("P0-01 C-09: explicit deny on service:functions:manage (partition or home) blocks UPS manage_permission, Host actionPermission, Agent Round permissions, and judgment-rule writes with zero disk writes", async t => {
   const home = hostHome(t);
   const pluginUuid = "9f8e7d6c-5b4a-4321-8fed-cba987654321";
@@ -2238,7 +2132,7 @@ test("P0-01 C-09: explicit deny on service:functions:manage (partition or home) 
   const { service, close } = createHostPermissions(home, enabled);
   t.after(close);
 
-  const functionsResource = openFunctionsService(home, { credential: () => "fixture" });
+  const functionsResource = openFunctionsService(home);
   t.after(() => functionsResource.close());
   const permits = actionPermission(() => service);
   const guardedActions = new ActionService(undefined, { pluginPermits: permits });

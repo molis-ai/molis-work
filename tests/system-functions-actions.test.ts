@@ -9,9 +9,10 @@ import { join } from "node:path";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { functionsActions, ruleFunctionAction, functionContextActions } from "@molis-ai/molis-work-module-judgment-rules";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { JudgmentRuleRecord, JudgmentProvider, JudgmentEvaluateResult } from "@molis-ai/molis-work-contracts/modules/functions";
+import type { JudgmentRuleRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 import { withFunctionsService } from "../apps/local-host/dist/judgment-rules-host.js";
 import { withFunctionsServiceAsync } from "./fixtures/functions-service.js";
+import { judgeWith } from "./fixtures/judgment-provider.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 
 const caller: ActionCallContext = { actor_id: "owner", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["functions:invoke"] };
@@ -20,21 +21,19 @@ const criteria = {
   noul: { true_description: "符合", false_description: "不符合" }, score: ["低", "高"],
 };
 
-function fixtureOptions(calls: { value: number }) {
-  const env = { TYPESAFE_API_KEY: "fixture-provider-credential" };
-  const provider: JudgmentProvider = { async evaluate(record, input): Promise<JudgmentEvaluateResult> {
+function fixtureOptions(calls: { value: number; waiting?: (signal?: AbortSignal) => Promise<never> }) {
+  const provider = judgeWith((record, input, signal) => {
+    if (input === "cancel this") return calls.waiting!(signal);
     calls.value++;
-    return { primitive: record.primitive, choice: record.primitive === "choice" ? input === "uncertain" ? null : "yes" : null,
-      noul: record.primitive === "noul" ? 0.8 : null, score: record.primitive === "score" ? 1 : null,
-      legend: record.primitive === "score" ? ["低", "高"] : null,
-      probabilities: record.primitive === "choice" ? { yes: 0.9, no: 0.1 } : {}, confidence: null, model: "jev-1.13.0" };
-  } };
-  return { env, provider };
+    if (record.primitive === "choice") return { choice: input === "uncertain" ? null : "yes" };
+    return record.primitive === "noul" ? { holds: true } : { score: 1, legend: ["低", "高"] };
+  });
+  return { provider };
 }
 
-test("saved rules are system actions without a project, preserve uncertainty and reflect credential changes", async () => {
+test("saved rules are system actions without a project, preserve uncertainty and reflect whether there is a model to judge with", async () => {
   const home = await mkdtemp(join(tmpdir(), "system-functions-"));
-  const calls = { value: 0 }, options = fixtureOptions(calls);
+  const calls: Parameters<typeof fixtureOptions>[0] = { value: 0 }, options = fixtureOptions(calls);
   let host = new MolisWorkLocalHost({ homeDirectory: home, functions: options });
   try {
     const client = host.homeActionClient();
@@ -58,18 +57,16 @@ test("saved rules are system actions without a project, preserve uncertainty and
       const result = await client.invoke(caller, definition, { content: "judge this" }) as { primitive: string; config_hash: string; data: unknown };
       assert.equal(result.primitive, primitive);
       assert.equal(result.config_hash, record.config_hash);
-      assert.deepEqual(result.data, primitive === "choice" ? { choice: "yes" } : primitive === "noul" ? { noul: 0.8 } : { score: 1, legend: ["低", "高"] });
+      assert.deepEqual(result.data, primitive === "choice" ? { choice: "yes" } : primitive === "noul" ? { holds: true } : { score: 1, legend: ["低", "高"] });
     }
     assert.deepEqual(host.status().projects, [], "system operations must not create a dummy project");
     const definition = ruleFunctionAction(records[0]!);
     const uncertain = await client.invoke(caller, definition, { content: "uncertain" }) as { status: string; data: unknown };
     assert.equal(uncertain.status, "needs_review");
     assert.deepEqual(uncertain.data, { choice: null });
-    const originalProvider = options.provider.evaluate;
     let entered!: () => void;
     const started = new Promise<void>(resolve => { entered = resolve; });
-    options.provider.evaluate = async (key, rule, input, signal) => {
-      if (input !== "cancel this") return originalProvider(key, rule, input, signal);
+    calls.waiting = signal => {
       assert.ok(signal, "system action must forward cancellation to the provider");
       entered();
       return new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }));
@@ -82,17 +79,16 @@ test("saved rules are system actions without a project, preserve uncertainty and
     controller.abort();
     await aborted;
     assert.deepEqual(withFunctionsService(home, service => service.listJudgments(), options), historyBeforeAbort);
-    options.provider.evaluate = originalProvider;
     const beforeDenied = calls.value;
     await assert.rejects(client.invoke({ ...caller, permissions: [] }, definition, { content: "no grant" }), { code: "actions.forbidden" });
     await assert.rejects(client.invoke(caller, { capability_id: "functions.rule.missing" }, { content: "missing rule" }), { code: "actions.missing" });
     await assert.rejects(client.invoke({ ...caller, project_id: "forged" }, definition, { content: "scope" }), { code: "actions.scope_mismatch" });
-    options.env.TYPESAFE_API_KEY = "";
+    options.provider.available = () => false;
     const disconnected = (await client.discover(caller)).find(action => action.capability_id === definition.capability_id)!;
     assert.equal(disconnected.availability.available, false);
-    await assert.rejects(client.invoke(caller, definition, { content: "no credential" }), { code: "actions.connection_required" });
+    await assert.rejects(client.invoke(caller, definition, { content: "no model" }), { code: "actions.model_required" });
     assert.equal(calls.value, beforeDenied);
-    options.env.TYPESAFE_API_KEY = "fixture-provider-credential";
+    options.provider.available = () => true;
     // A project named in the input is dropped before the judgment: it is not recorded under the project it names.
     await client.invoke(caller, definition, { content: "text", project_id: "forged" } as never);
     assert.equal(withFunctionsService(home, service => service.listJudgments(), options).some(row => row.subject.project_id === "forged"), false);
@@ -150,9 +146,9 @@ test("global invocation of a saved rule by the Host action client and by MCP use
     const authoringCatalog = await external.callTool({ name: "molis_work_v1_action_functions.authoring.catalog", arguments: {} });
     assert.notEqual(authoringCatalog.isError, true, JSON.stringify(authoringCatalog));
     assert.ok(Array.isArray((authoringCatalog.structuredContent as { catalog: { destinations: unknown[] } }).catalog.destinations));
-    const usages = await external.callTool({ name: "molis_work_v1_action_functions.authoring.usages", arguments: { id: record.id } });
-    assert.notEqual(usages.isError, true, JSON.stringify(usages));
-    assert.deepEqual((usages.structuredContent as { usages: unknown[] }).usages, []);
+    const places = await external.callTool({ name: "molis_work_v1_action_functions.authoring.places", arguments: { id: record.id } });
+    assert.notEqual(places.isError, true, JSON.stringify(places));
+    assert.deepEqual((places.structuredContent as { places: unknown[] }).places, []);
     const directory = await external.callTool({ name: directoryName, arguments: {} });
     assert.ok((directory.structuredContent as { functions: { function_key: string }[] }).functions.some(row => row.function_key === record.function_key));
     const result = await external.callTool({ name: "molis_work_v1_action_functions.invoke", arguments: { function_key: record.function_key, input: "external MCP" } });
@@ -165,52 +161,5 @@ test("global invocation of a saved rule by the Host action client and by MCP use
     await external.close();
     await served.close();
     await host.close(); await other.close(); await rm(root, { recursive: true, force: true });
-  }
-});
-
-test("system judgments use the selected TypeSafe account and a disconnected selection never falls back to an older key", async () => {
-  const { resetSecretStoreCache, runWithMolisWorkHome, createLazyFileSecretStore } = await import("@molis-ai/molis-work-storage");
-  const OLD_FIXED_SLOT = "plugin:77a6f516-f288-4adf-b49b-7014afa7aa99:typesafe"; // where the key lived before connections
-  const { withConnectorConnections } = await import("@molis-ai/molis-work-service-connectors");
-  const { bindTypeSafeConnection } = await import("../apps/local-host/dist/configured-models.js");
-  const home = await mkdtemp(join(tmpdir(), "functions-account-"));
-  const previousBackend = process.env.MOLIS_WORK_SECRET_BACKEND;
-  process.env.MOLIS_WORK_SECRET_BACKEND = "file";
-  resetSecretStoreCache();
-  const calls = { value: 0 }, base = fixtureOptions(calls);
-  let expected = "fixture-account-a";
-  const options = { provider: { evaluate: (key, record, input) => {
-    assert.equal(key, expected, "only the selected account credential reaches the provider");
-    return base.provider.evaluate(key, record, input);
-  } } satisfies JudgmentProvider };
-  const host = new MolisWorkLocalHost({ homeDirectory: home, functions: options });
-  try {
-    runWithMolisWorkHome(home, () => createLazyFileSecretStore(home).put(OLD_FIXED_SLOT, "fixture-old-key"));
-    const [first, second] = withConnectorConnections(home, store => [
-      store.createToken({ serviceId: "model-api", displayName: "Account A", token: "fixture-account-a" }),
-      store.createToken({ serviceId: "model-api", displayName: "Account B", token: "fixture-account-b" }),
-    ]);
-    bindTypeSafeConnection(home, first!.connection_id);
-    const record = withFunctionsService(home, service => {
-      const draft = service.createChoice({ function_key: "selected_account" });
-      return service.update(draft.id, { instructions: "选择是或否", criteria: criteria.choice });
-    }, options);
-    const action = ruleFunctionAction(record), client = host.homeActionClient();
-    await client.invoke(caller, action, { content: "account a" });
-    bindTypeSafeConnection(home, second!.connection_id);
-    expected = "fixture-account-b";
-    await client.invoke(caller, action, { content: "account b" });
-    assert.equal(calls.value, 2);
-    withConnectorConnections(home, store => store.disconnect(second!.connection_id));
-    const unavailable = (await client.discover(caller)).find(item => item.capability_id === action.capability_id)!;
-    assert.equal(unavailable.availability.available, false);
-    await assert.rejects(client.invoke(caller, action, { content: "revoked" }), { code: "actions.connection_required" });
-    assert.equal(calls.value, 2);
-  } finally {
-    await host.close();
-    resetSecretStoreCache();
-    if (previousBackend === undefined) delete process.env.MOLIS_WORK_SECRET_BACKEND;
-    else process.env.MOLIS_WORK_SECRET_BACKEND = previousBackend;
-    await rm(home, { recursive: true, force: true });
   }
 });

@@ -1,10 +1,10 @@
 import { inPluginChangeRound } from "../apps/local-host/dist/partition-plugin-scope.js";
 import { resolvePrologueInference } from "../apps/local-host/dist/prologue-inference-host.js";
 import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
-import { MATERIALS_NOTICE, sceneRulePrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { MATERIALS_NOTICE, judgmentRulePrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { SYSTEM_HOME_DOCK_FUNCTION_KEY } from "@molis-ai/molis-work-contracts/modules/functions";
 import { hashChoiceConfig, HOME_DOCK_INSTRUCTIONS, ruleFunctionReference, functionsActionProvider, functionAuthoringActions } from "@molis-ai/molis-work-module-judgment-rules";
-import { inboxManifest, inboxNextScene } from "@molis-ai/molis-work-plugin-inbox";
+import { inboxManifest, inboxNextUse } from "@molis-ai/molis-work-plugin-inbox";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { SystemFunctionsActions } from "../apps/local-host/dist/judgment-rules-actions.js";
@@ -12,6 +12,7 @@ import { openFunctionsService, seedUseRules } from "../apps/local-host/dist/judg
 import { watchPluginManifests } from "../apps/local-host/dist/effective-plugin-manifests.js";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { declaredRule, declaredUse, declaredRegistration } from "./fixtures/declared-rules.js";
+import { connectTypeSafe } from "./fixtures/judgment-provider.js";
 import { declarationManifest, DECLARATION_PLUGIN_ID } from "./fixtures/declaration-manifest.js";
 import { installedPackageHost } from "./fixtures/installed-package-host.js";
 import { promptHash } from "@molis-ai/molis-work-service-prompts";
@@ -621,6 +622,7 @@ test("Declared TypeSafe rules use the registered owner in all three locales. Per
   const noticeKey = `${MATERIALS_NOTICE.owner_id}/${MATERIALS_NOTICE.prompt_id}`;
   t.after(() => h.close());
   let failAfterDispatch = false;
+  await connectTypeSafe(h.home);
   const inference = await resolvePrologueInference(h.home);
   t.mock.method(inference, "evaluateTypeSafe", async (input: Parameters<typeof inference.evaluateTypeSafe>[0]) => {
     await input.resolveCredential(input.credential_ref);
@@ -633,14 +635,14 @@ test("Declared TypeSafe rules use the registered owner in all three locales. Per
     const choice = Object.keys(question.criteria)[0]!;
     return { answers: { [key]: { choice, probabilities: { [choice]: 1 }, confidence: 1 } } };
   });
-  const resource = openFunctionsService(h.home, { credential: () => "test-credential" });
+  const resource = openFunctionsService(h.home);
   const { service } = resource;
   try {
     await h.client.discover(h.person);
     const definitions = agentDefinitionsFor(h.home, builtinRegistrations);
-    const rule = inboxNextScene.default_rule!;
+    const rule = inboxNextUse.default_rule!;
     const owner = inboxManifest.plugin_uuid;
-    const { prompt_id } = sceneRulePrompt(rule.function_key, rule.instructions);
+    const { prompt_id } = judgmentRulePrompt(rule.function_key, rule.instructions);
     const key = `${owner}/${prompt_id}`;
     const homeKey = `${HOME_DOCK_INSTRUCTIONS.owner_id}/${HOME_DOCK_INSTRUCTIONS.prompt_id}`;
     const registered = service.getByKey(rule.function_key)!;
@@ -683,11 +685,12 @@ test("Declared TypeSafe rules use the registered owner in all three locales. Per
   } finally { resource.close(); }
 });
 
-test("a scene keeps its library row but sends the calling installation's own registered judgment and choices", { timeout: 90_000 }, async t => {
+test("a judgment use keeps its library row but sends the calling installation's own registered judgment and choices", { timeout: 90_000 }, async t => {
   const h = await installedPackageHost();
   t.after(() => h.close());
+  await connectTypeSafe(h.home);
   const inference = await resolvePrologueInference(h.home);
-  const owner = DECLARATION_PLUGIN_ID, key = "example_classify", sceneId = "example.classify";
+  const owner = DECLARATION_PLUGIN_ID, key = "example_classify", useId = "example.classify";
   const asked: Array<{ instructions: string; criteria: Record<string, string> }> = [];
   let onReady: (() => void) | undefined, onSent: (() => void) | undefined;
   t.mock.method(inference, "evaluateTypeSafe", async (input: Parameters<typeof inference.evaluateTypeSafe>[0]) => {
@@ -706,28 +709,26 @@ test("a scene keeps its library row but sends the calling installation's own reg
       instructions: "Pick the matching action for " + version + (project === "project-b" ? "\n" : ""),
       subject_kinds: [project === "project-b" ? "other_item" : "fixture_item"],
       options: [{ key: "fixture.first", description: version + " option one" }, { key: second, description: version + " option two" }] });
-    const scene = { ...declaredUse(sceneId, rule), subject_kinds: rule.subject_kinds };
-    assert.ok(scene.configuration_permissions);
-    const manifest = parsePluginManifest(declarationManifest({ action_scenes: [scene],
-      permissions: [...scene.permissions, ...scene.configuration_permissions].map(permission => ({ permission, reason: "Choose an action" })) }));
+    const use = { ...declaredUse(useId, rule), subject_kinds: rule.subject_kinds, options: rule.options.map(({ key: option }) => ({ key: option, title: option })) };
+    const manifest = parsePluginManifest(declarationManifest({ judgment_uses: [use] }));
     const registration = pluginAgentRegistration({ manifest, async start() { throw new Error("declarations only"); } })!;
     definitions.register(registration, project);
     const unwatch = watchPluginManifests({ alive: () => true, knownPluginIds: () => [owner], effectiveManifests: () => [manifest] }, project, h.home);
-    seedUseRules(h.home, declaredRegistration(owner, [scene]).provider, [scene]);
+    seedUseRules(h.home, declaredRegistration(owner, [use]).provider, [use]);
     t.after(unwatch);
     return { rule, unwatch };
   };
   const a = install("project-a", "alpha"), b = install("project-b", "beta");
-  const resource = openFunctionsService(h.home, { credential: () => "fixture" });
+  const resource = openFunctionsService(h.home);
   t.after(() => resource.close());
   const { service } = resource;
   const saved = service.getByKey(key)!;
-  const id = sceneRulePrompt(key, a.rule.instructions).prompt_id, prompt = `${owner}/${id}`;
-  const actions = new SystemFunctionsActions(new ActionService(), h.home, { credential: () => "fixture" },
-    () => { throw new Error("no unrelated scene or action lookup"); }, undefined);
+  const id = judgmentRulePrompt(key, a.rule.instructions).prompt_id, prompt = `${owner}/${id}`;
+  const actions = new SystemFunctionsActions(new ActionService(), h.home, {},
+    () => { throw new Error("no unrelated action lookup"); }, undefined);
   t.after(() => actions.dispose());
   const reference = ruleFunctionReference(saved);
-  const expected = (rule: typeof a.rule) => hashChoiceConfig({ instructions: rule.instructions, criteria: rule.options, model: saved.model });
+  const expected = (rule: typeof a.rule) => hashChoiceConfig({ instructions: rule.instructions, criteria: rule.options });
   const invoke = (project_id: string, config_hash?: string) => service.invoke(key, "保留原文", { project_id, config_hash });
   for (const [project, rule] of [["project-a", a.rule], ["project-b", b.rule]] as const) {
     const viewed = service.describe(key, project);

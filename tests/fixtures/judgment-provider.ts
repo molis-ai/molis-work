@@ -1,4 +1,6 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import type { JudgmentEvaluateResult, JudgmentProvider, JudgmentRuleRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 
 /** A Home with no model to judge with. */
@@ -12,3 +14,16 @@ export const judgmentAnswer = (record: Pick<JudgmentRuleRecord, "primitive">, gi
 /** A provider that answers every rule with what `answer` says. */
 export const judgeWith = (answer: (record: JudgmentRuleRecord, input: string, signal?: AbortSignal) => Partial<JudgmentEvaluateResult> | Promise<Partial<JudgmentEvaluateResult>>): JudgmentProvider => ({
   available: () => true, evaluate: async (record, input, signal) => judgmentAnswer(record, await answer(record, input, signal)) });
+
+/** TypeSafe as the only model this Home has, so it judges; a test answers for the service itself. */
+export async function connectTypeSafe(home: string): Promise<void> {
+  const base_url = "https://judge.example/v1/systemone";
+  const { credential_ref } = withConnectorConnections(home, store => {
+    const connection = store.createToken({ serviceId: "model-api", displayName: "TypeSafe", token: "typesafe-fixture-key" });
+    store.assertTarget(connection.connection_id, "model-api", new URL(base_url).origin);
+    return connection;
+  });
+  await withMolisWorkProjectCatalog({ homeDirectory: home }, catalog => {
+    catalog.models.upsert({ credential_ref: credential_ref!, provider_id: "typesafe", display_name: "TypeSafe", base_url, api_format: "typesafe", models: [] });
+  });
+}

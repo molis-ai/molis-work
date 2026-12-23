@@ -266,8 +266,10 @@ export function savedAgentHistoryView(json:string):AgentSavedHistoryView {
   for(const event of run.events){const row:Record<string,unknown>={...event},type=String(row.type);
    // A transcript is what was said and done. The runtime's own events and what was only for the model (system parts, the Host's notes,
    // other sessions' reports, whose sender only a live record can check) are not in it.
-   const role=type==='prompt'?'user':type==='text-delta'||type==='reasoning-delta'?'assistant':type==='tool-call'||type==='tool-result'?'tool':undefined;
-   const said=event.type==='prompt'?(event.role!=='user'||event.source==='peer'?'':event.source==='app'?shownHostInput(event).text:event.text):undefined;
+   // What the model thought has a role of its own, so nobody reads it as its answer; an empty piece of either says nothing and splits nothing.
+   const role=type==='prompt'?'user':type==='text-delta'?'assistant':type==='reasoning-delta'?'reasoning':type==='tool-call'||type==='tool-result'?'tool':undefined;
+   const said=event.type==='prompt'?(event.role!=='user'||event.source==='peer'?'':event.source==='app'?shownHostInput(event).text:event.text)
+    :event.type==='text-delta'||event.type==='reasoning-delta'?event.text:undefined;
    if(!role||said==='')continue;
    const text=said??(typeof row.text==='string'?row.text:JSON.stringify(row));
    const prior=messages.at(-1);if((type==='text-delta'||type==='reasoning-delta')&&prior?.role===role)prior.text+=text;else messages.push({role,text});

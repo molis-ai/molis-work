@@ -62,15 +62,15 @@ const LOW_LEVEL_MODEL_CALL_ALLOWLIST: Readonly<Record<string, { sites: readonly 
     sites: ["composeAgentHost -> createPrologueNodeAdapter", "inferenceClient -> .completeText", "inferenceClient -> .completeTextResult", "inferenceClient -> .generateImages", "inferenceClient -> .evaluateTypeSafe"],
     reason: "Prologue 运行时与推理的宿主装配层，转发已由 AgentHost 或调用方解析的提示词",
   },
-  "apps/local-host/src/host-complete-text.ts": {
+  "horizontal/models/src/host-complete-text.ts": {
     sites: ["hostCompleteText -> send", "hostCompleteText -> hostTextGeneration", "hostTextForCommit -> hostTextGeneration", "hostHasTextModel -> hostTextGeneration", "completeTextRequest -> .completeTextResult"],
     reason: "Host 文字模型的传输层，发送调用方已解析好的文字",
   },
-  "apps/local-host/src/model-provider-setup.ts": {
+  "horizontal/models/src/model-provider-setup.ts": {
     sites: ["verifyModelConnection -> testConfiguredModel"],
     reason: "模型向导连通性检测入口，仅调用 testConfiguredModel 验证配置",
   },
-  "apps/local-host/src/model-provider-test.ts": {
+  "horizontal/models/src/model-provider-test.ts": {
     sites: ["testConfiguredModel -> resolvePrologueInference"],
     reason: "模型连通性探针，仅发送无业务指令的最小连通测试",
   },
@@ -307,7 +307,7 @@ test("Host, Plugin, Module and Horizontal call sites reach a model only through 
 test("per-call-site AST gate rejects sibling rogue calls, comment-only mentions, and unimported fake resolvers", () => {
   const siblingRogue = `
     import { platformPrompt, promptRequest } from "./agent-definitions/instructions.js";
-    import { hostTextGeneration, hostTextForCommit } from "./host-complete-text.js";
+    import { hostTextGeneration, hostTextForCommit } from "@molis-ai/molis-work-service-models";
     export function legitimate(home: string, prompt: any) {
       const generate = hostTextGeneration({ homeDirectory: home });
       const sent = platformPrompt(home, prompt, "ok");
@@ -324,7 +324,7 @@ test("per-call-site AST gate rejects sibling rogue calls, comment-only mentions,
 
   const sameFunction = inspectModelCallSites("apps/local-host/src/synthetic-mixed.ts", `
     import { platformPrompt, promptRequest } from "./agent-definitions/instructions.js";
-    import { hostTextGeneration } from "./host-complete-text.js";
+    import { hostTextGeneration } from "@molis-ai/molis-work-service-models";
     export function run(home, definition, data, runtime, when) {
       const generate = hostTextGeneration({ homeDirectory: home });
       const sent = platformPrompt(home, definition, data);
@@ -343,7 +343,7 @@ test("per-call-site AST gate rejects sibling rogue calls, comment-only mentions,
 
   const injected = inspectModelCallSites("apps/local-host/src/writer.ts", `
     import { preparePrompt, promptRequest } from "./agent-definitions/instructions.js";
-    import type { HostTextForCommit } from "./host-complete-text.js";
+    import type { HostTextForCommit } from "@molis-ai/molis-work-service-models";
     export function ask(send: HostTextForCommit | undefined, home, input) {
       const t = preparePrompt(home, input);
       send?.(t.user, promptRequest(t));
@@ -360,7 +360,7 @@ test("per-call-site AST gate rejects sibling rogue calls, comment-only mentions,
   assert.equal(aliased.unregistered.length, 1);
 
   const fakeResolver = `
-    import { resolvePrologueInference } from "./prologue-inference-host.js";
+    import { resolvePrologueInference } from "@molis-ai/molis-work-service-models";
     function platformPrompt(raw: string) { return raw; }
     export async function bypass(home: string) {
       const inf = await resolvePrologueInference(home);
@@ -381,7 +381,7 @@ test("per-call-site AST gate rejects sibling rogue calls, comment-only mentions,
 
   const classSiblingRogue = `
     import { platformPrompt, promptRequest } from "./agent-definitions/instructions.js";
-    import { hostTextGeneration, hostTextForCommit } from "./host-complete-text.js";
+    import { hostTextGeneration, hostTextForCommit } from "@molis-ai/molis-work-service-models";
     export class MixedService {
       legitimate(home: string, prompt: any) {
         const generate = hostTextGeneration({ homeDirectory: home });

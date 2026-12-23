@@ -29,7 +29,7 @@ import { feedInformationPlanAction } from "@molis-ai/molis-work-plugin-feed";
 import { readRecords } from "@molis-ai/molis-work-service-observation";
 import { asideReply } from "./fixtures/background-calls.js";
 import { SKILLS_PERMISSIONS, skillAuthoringActions, skillWorkshopActions, type SkillAuthoredFields, type SkillTrial, type SkillTrialRunRequest } from "@molis-ai/molis-work-contracts/services/skills";
-import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { observed } from "./fixtures/observation-block.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 

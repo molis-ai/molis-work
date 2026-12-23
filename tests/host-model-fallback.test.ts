@@ -10,7 +10,7 @@ import test, { type TestContext } from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MODEL_FALLBACK_SETTING } from "@molis-ai/molis-work-contracts/services/models";
 import { keepModelSetting } from "./fixtures/model-settings.js";
-import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createPrologueNodeAdapter, reportedPromptTotal } from "@molis-ai/molis-work-service-agent-host";
 import { hostTextGeneration, type HostTextReceipt } from "@molis-ai/molis-work-service-models";
 import { sameProjectBoards } from "./fixtures/board-permission.js";

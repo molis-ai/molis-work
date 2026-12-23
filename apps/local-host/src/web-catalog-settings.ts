@@ -1,7 +1,4 @@
-import {
-  managedPreferences, managedSettingsView, withModelChecks, modelTemplatePageData, modelAddressFromTemplate, modelKeyHint,
-  modelTemplateIdForAddress, typeSafeSetup, judgmentModelOptions, judgmentModelStatus,
-} from "@molis-ai/molis-work-service-models";
+import { managedPreferences, managedSettingsView, withModelChecks, modelTemplatePageData, modelAddressFromTemplate, modelKeyHint, modelTemplateIdForAddress, typeSafeSetup, judgmentModelOptions, judgmentModelStatus, selectConfiguredTextModel } from "@molis-ai/molis-work-service-models";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { manifestSettingsViews, platformSettingsAt, type CapabilitySection, type DynamicPluginSettingsNavItem, type MolisWorkSettingsView, type PlatformSettingsPage, type WebSettingsProject } from "@molis-ai/molis-work-app-workbench";
 import { TEXT_MODEL_API_FORMATS } from "@molis-ai/molis-work-contracts/services/models";
@@ -116,7 +113,7 @@ export const PLATFORM_SETTINGS_DATA: Readonly<Partial<Record<PlatformSettingsPag
     localHost.mountEvaluation();
     const draft = url.searchParams.get("draft");
     const models = await composition.withCatalog({ homeDirectory }, catalog => {
-      const first = catalog.models.resolveConfiguration();
+      const first = homeDirectory ? selectConfiguredTextModel(homeDirectory, catalog.models) : undefined;
       return catalog.models.list()
         .filter(provider => provider.enabled && TEXT_MODEL_API_FORMATS.includes(provider.api_format) && (provider.auth_mode === "none" || Boolean(provider.credential_ref)))
         .flatMap(provider => provider.models.filter(model => model.enabled).map(model => ({

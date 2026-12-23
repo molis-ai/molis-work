@@ -1,6 +1,6 @@
 {
-  "revision": "07e0ed3afaefc6f0978b21287201d2d5a3ee946e",
-  "generatedAt": "2026-12-23T10:44:15Z",
+  "revision": "192279cfc56c646c1d93795ae066ff69e7cf1f91",
+  "generatedAt": "2026-12-23T10:53:45Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 1,
@@ -7136,12 +7136,10 @@
         "3753",
         "3801"
       ],
-      "openPrs": [
-        "3801"
-      ],
+      "openPrs": [],
       "parts": [],
       "who": "",
-      "note": "判断选模型与 ActionScene 退役（124-3a）；工作流升级 124-3b 已由 #3734 交付。真实 TypeSafe 账号的走查留给本人验收 另有对应的开放 PR。",
+      "note": "判断选模型与 ActionScene 退役（124-3a）；工作流升级 124-3b 已由 #3734 交付。真实 TypeSafe 账号的走查留给本人验收；#3801 补回收件箱逐条判断之间的让位，#3753 的跟进",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8925,7 +8923,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/07e0ed3afaefc6f0978b21287201d2d5a3ee946e/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/192279cfc56c646c1d93795ae066ff69e7cf1f91/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10056,10 +10054,6 @@
     {
       "number": 3794,
       "title": "docs(roadmap): 115-2A 实施方案，四步，一条规则"
-    },
-    {
-      "number": 3795,
-      "title": "助理后面的轮次能找到并读取之前附过的文字"
     },
     {
       "number": 3797,

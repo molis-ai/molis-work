@@ -1,6 +1,6 @@
 import { CONTEXT_TOOLBAR_CLIENT_SCRIPT } from "@molis-ai/molis-work-design-system";
 import { SIDE_PANEL_SCRIPT } from "../apps/workbench/dist/side-panel.js";
-import { browserExport } from "./fixtures/workbench-browser-module.js";
+import { browserExport, browserModule } from "./fixtures/workbench-browser-module.js";
 import { SHELF_PLUGIN_ID, builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 // S-30. Only the tool document has a window channel. Moved objects and choices
 // travel over their own page ports, including when the same plugin is open twice.
@@ -391,6 +391,20 @@ test("S-30 a page cannot make up a drag: without a press of the person's in it n
   await say("drop", 7);
   await say("cancel", 0);
   assert.deepEqual(steps.slice(2), [["start", 101, 51], ["cancel"]]);
+});
+
+test("S-30 where a pointer is stays what the browser says, whatever a plugin's scripts put in its place afterwards", () => {
+  const names = ["clientX", "clientY", "buttons"] as const, held = new WeakMap<object, Record<typeof names[number], number>>();
+  class Mouse { constructor(at: Record<typeof names[number], number>) { held.set(this, at); } }
+  for (const name of names) Object.defineProperty(Mouse.prototype, name, { configurable: true, get(this: object) { return held.get(this)![name]; } });
+  const read = browserModule("contextual/carry-source", { MouseEvent: Mouse }).pointerReader(), event = new Mouse({ clientX: 10, clientY: 20, buttons: 1 });
+  for (const name of names) Object.defineProperty(Mouse.prototype, name, { configurable: true, get: () => 900 });
+  // The page's own `call`, in its realm and in the one the getters above come from.
+  const called = [read.constructor.prototype, Function.prototype].map(owner => [owner, owner.call] as const);
+  let seen: object;
+  for (const [owner] of called) owner.call = () => 900;
+  try { seen = read(event); } finally { for (const [owner, call] of called) owner.call = call; }
+  assert.deepEqual([(event as unknown as MouseEvent).clientX, { ...seen }], [900, { x: 10, y: 20, pressed: true }]);
 });
 
 test("S-30 a sibling or a different origin cannot direct the tool to flash a landing", () => {

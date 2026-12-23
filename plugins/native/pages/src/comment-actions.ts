@@ -2,11 +2,12 @@ import { callerProject, createActionDefinition, objectSchema as object } from "@
 import { randomUUID } from "node:crypto";
 import { pagesErrors } from "./document.js";
 import { ActionError, bindActionHandler } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { ActionExecutionContext, ActionHandlerBinding, ActionSchema, InferActionInput, ItemAttachPosition } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionExecutionContext, ActionHandlerBinding, ActionSchema, AttachMaterial, InferActionInput, ItemAttachPosition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { objectLink } from "@molis-ai/molis-work-contracts/platform/object-link";
 import type { AssistantThreadContext } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { PagesCommentThread, PagesRecord } from "./contract.js";
 import type { PagesStores } from "./store.js";
-import { appendCommentInput, appendInput, commentId, id, landingInput, quoteInput, text } from "./action-schema.js";
+import { appendCommentInput, appendInput, commentId, id, landingInput, linkInput, quoteInput, text } from "./action-schema.js";
 import type { PagesLanding, PagesQuote } from "./action-schema.js";
 import { nodesToMarkdown } from "./markdown.js";
 import { nodeFromUnknown, pagesNodeJSON, pagesSchema } from "./schema.js";
@@ -84,7 +85,7 @@ export function documentEnd(body: unknown): number {
 
 /**
  * Putting what the person has in hand into a document at the place they left in it (specs/context-program §21.8 step 4):
- * at the cursor (or the end), over the selected text, or as a quote with where it came from. Plain text only, the same
+ * at the cursor (or the end), over the selected text, as a quote with where it came from, or an object as a link to it. Plain text only, the same
  * way the preview shows it; nothing here reads a model. Positions are the editor's, valid only for the version the
  * caller read, which the action compares before calling this. Refuses positions outside the document or that do not fit the mode.
  */
@@ -99,7 +100,16 @@ export function landPagesText(body: unknown, write: PagesLanding): unknown {
   if (write.mode === "quote" && !write.source.title.trim()) throw pagesErrors.invalid("Missing quote source title", { key: "pages.error.quote-source" });
   const tr = EditorState.create({ doc }).tr;
   try {
-    if (write.mode === "quote") tr.replaceRangeWith(from, to, pagesSchema.nodes.blockquote.create(null, [...paragraphs(write.text), sourceLine(write.source)]));
+    if (write.mode === "link") {
+      const { link } = pagesSchema.marks, line = pagesSchema.nodes.paragraph.create(null, pagesSchema.text(write.text, [link.create({ href: write.href })])), at = doc.resolve(from);
+      // Code keeps no links. There it stands in a line of its own after the code, which stays as it was: its name alone would pass for words.
+      if (at.parent.isTextblock && !at.parent.type.allowsMarkType(link)) {
+        let depth = at.depth;
+        while (depth > 1 && !at.node(depth - 1).canReplaceWith(at.indexAfter(depth - 1), at.indexAfter(depth - 1), line.type)) depth -= 1;
+        tr.insert(at.after(depth), line);
+      } else tr.replaceRange(from, to, new Slice(Fragment.from(line), 1, 1));
+    }
+    else if (write.mode === "quote") tr.replaceRangeWith(from, to, pagesSchema.nodes.blockquote.create(null, [...paragraphs(write.text), sourceLine(write.source)]));
     // Open on both sides, as a paste is: one line joins the paragraph at the cursor, more lines split it.
     else tr.replaceRange(from, to, new Slice(Fragment.from(paragraphs(write.text)), 1, 1));
   } catch {
@@ -109,18 +119,18 @@ export function landPagesText(body: unknown, write: PagesLanding): unknown {
 }
 
 /**
- * 「放进左边」 for Pages (specs/context-program §14, §21.8 step 4): three writes into the document open on the left, at
+ * 「放进左边」 for Pages (specs/context-program §14, §21.8 step 4): the writes into the document open on the left, at
  * the landing it reported. Each is its own action with its own `attach`, one handler between them; each is taken back by
  * `pages.revert`, the same as an agent's `update`. The person sees the preview at the landing and confirms first.
  */
 type LandingOutput = { document: PagesRecord; change_id?: string };
 
-const defineLanding = <O>() => <const S extends ActionSchema>(document: ActionSchema, mode: PagesLanding["mode"] | "append", input: S, verb: string, verbKey: string, describe: string, positions?: readonly ItemAttachPosition[]) =>
+const defineLanding = <O>() => <const S extends ActionSchema>(document: ActionSchema, mode: PagesLanding["mode"] | "append", input: S, verb: string, verbKey: string, describe: string, positions?: readonly ItemAttachPosition[], takes: AttachMaterial["kind"] = "text") =>
   createActionDefinition<InferActionInput<S>, O>(`pages.landing.${mode}`, "local_write", { title: verb, description: describe,
     audiences: ["user", "workflow", "agent", "mcp"], permissions: ["pages:write"], subject_kinds: ["pages_document"],
     input_schema: input, output_schema: object({ document, change_id: id }, ["document"]),
     invalidates: [], result_subject: { id: "document.id", revision: "document.version" },
-    attach: { attach_id: mode, item_kind: "pages_document", ...(positions ? { positions } : { find: true as const }), title: "文档", verb, verb_text: { key: verbKey }, describe, material_field: "text" },
+    attach: { attach_id: mode, item_kind: "pages_document", ...(positions ? { positions } : { find: true as const }), title: "文档", verb, verb_text: { key: verbKey }, describe, ...(takes === "object" ? { accepts: [{ kind: "object" }] as const, material_field: "object" } : { material_field: "text" }) },
     undo: { capability_id: "pages.revert", input: { change_id: "change_id" } } });
 
 /** `document` is the schema of a Pages document, the same one every Pages action returns. */
@@ -128,6 +138,7 @@ export const definePagesLandingActions = (document: ActionSchema) => ({
   insert: defineLanding<LandingOutput>()(document, "insert", landingInput, "插入到光标处", "pages.attach.insert.verb", "Insert the text as written at the cursor in the open document or at the end if there is no cursor. Preserve existing text.", ["cursor", "end"]),
   replace: defineLanding<LandingOutput>()(document, "replace", landingInput, "替换选中的文字", "pages.attach.replace.verb", "Replace the selected passage in the open document with this text.", ["selection"]),
   quote: defineLanding<LandingOutput>()(document, "quote", quoteInput, "作为引用插入", "pages.attach.quote.verb", "Insert a quote block at the cursor or at the end of the open document, with attribution below it. Use for someone else's exact words.", ["cursor", "end"]),
+  link: defineLanding<LandingOutput>()(document, "link", linkInput, "放成链接", "pages.attach.link.verb", "Put a link to this whole object at the cursor or at the end of the open document. The object stays where it is; none of its content is copied.", ["cursor", "end"], "object"),
   append: defineLanding<LandingOutput>()(document, "append", appendInput, "追加到文档", "pages.attach.append.verb", "Add the text as written at the end of a document, with attribution below it when a source is given. Existing text stays."),
 });
 
@@ -153,6 +164,7 @@ export function createPagesLandingHandlers(actions: ReturnType<typeof definePage
     bindActionHandler(actions.insert, (input, caller) => land({ ...input, mode: "insert" }, caller)),
     bindActionHandler(actions.replace, (input, caller) => land({ ...input, mode: "replace" }, caller)),
     bindActionHandler(actions.quote, (input, caller) => land({ ...input, mode: "quote" }, caller)),
+    bindActionHandler(actions.link, ({ object, ...input }, caller) => land({ ...input, mode: "link", text: object.title, href: objectLink(callerProject(caller), object) }, caller)),
     bindActionHandler(actions.append, ({ id, text, source }, caller) => {
       callerProject(caller);
       return stores.write(store => {

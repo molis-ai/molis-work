@@ -72,6 +72,16 @@ test("W1-05: an append needs the thing to be on the right or in the Assistant, a
   assert.equal(attached.key, contextualCandidates(directory(), hand(), landing({ position: "end" })).find(item => item.origin === "attach")!.key, "the same declaration is the same key at another position");
 });
 
+test("119-4: a whole object goes in by an append that takes one, as a reference; words never do, and nothing goes into itself", () => {
+  const all = directory([view(pages, "pages.refer", { attach: attach("refer", { accepts: [{ kind: "object" }], material_field: "object" }), subject_kinds: ["pages_document"] })]);
+  const taking = (focus: SurfaceFocus, at = landing()) => contextualCandidates(all, focus, at).filter(item => item.takes === "object").map(item => item.title);
+  assert.deepEqual(taking(hand({ granularity: "object" })), ["放进refer"]);
+  assert.deepEqual(taking(hand({ granularity: "object" }), landing({ position: "selection" })), [], "only at the positions it declares");
+  for (const granularity of ["word", "range", "block", "blocks", "objects", "page"] as const) assert.deepEqual(taking(hand({ granularity })), [], granularity);
+  assert.deepEqual(taking(hand({ granularity: "object", object: landing().object })), [], "not into itself, from the right either");
+  assert.deepEqual(titles(contextualCandidates(all, hand(), landing()), "attach"), ["放进insert"], "what takes words is unchanged");
+});
+
 test("W1-05: places narrow where something is offered, for destinations and for the actions on the thing itself", () => {
   const only = (places: string[]) => [view(todo, "todo.only", { intake: intake("only", { places }) })];
   assert.deepEqual(titles(contextualCandidates(only(["main"]), hand({ place: "side" })), "intake"), []);

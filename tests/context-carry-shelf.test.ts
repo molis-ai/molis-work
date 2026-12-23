@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
-import test from "node:test";
-import { putIn, putAgain, rowOf, stepIn } from "../apps/workbench/src/browser/contextual/carry-source.js";
+import test, { type TestContext } from "node:test";
+import type { SurfaceFocus } from "@molis-ai/molis-work-contracts/services/contextual";
+import type { CarryPorts } from "../apps/workbench/src/browser/contextual/carry-loader.js";
+import { MOST_ROWS, putIn, putAgain, rowOf, stepIn } from "../apps/workbench/src/browser/contextual/carry-source.js";
 import { assistantBox, messageBox } from "../apps/workbench/src/browser/contextual/carry-box.js";
 import { nameOf } from "../apps/workbench/src/browser/contextual/carry-held.js";
 import { carryBox as setup, HOSTILE, lying, type ShelfEntry } from "./fixtures/carry-box.js";
@@ -93,5 +95,86 @@ test("a row brings the others picked with it across a frame, and nothing else th
   assert.deepEqual(put, { phase: "put", item: { plugin: "system.shelf", id: "a", title: "甲", more: [{ id: "b", title: "乙" }] }, to: "page", at: { x: 103, y: 54 } });
   assert.deepEqual(putIn(putAgain(put), "system.shelf", at)!.at, { x: 203, y: 104 }, "through the document around, once more");
   assert.equal(putIn({ ...asked, to: "publish" }, "p", at)!.to, undefined, "somewhere it cannot name is asked about");
-  for (const items of [undefined, [], [{ id: "a" }], [{ id: "a", title: "甲" }, 7], Array.from({ length: 201 }, (_, index) => ({ id: String(index), title: "x" }))]) assert.equal(putIn({ items }, "p", at), null);
+  for (const items of [undefined, [], [{ id: "a" }], [{ id: "a", title: "甲" }, 7], [7]]) assert.equal(putIn({ items }, "p", at), null);
+  const many = Array.from({ length: 300 }, (_, index) => ({ id: String(index), title: "x" }));
+  assert.equal(putIn({ items: many }, "p", at)!.item.more!.length, MOST_ROWS, "one more than can be carried, which says so");
+});
+
+const rowsOf = (...ids: string[]): SurfaceFocus => ({ ...lying(...ids.map(id => ({ item_id: id, name: "待办" + id, kind: "" }))), plugin_id: "todo", object: { kind: "todo", id: ids[0]!, title: "待办" + ids[0] },
+  targets: ids.map(id => ({ kind: "object", role: "object", text: "待办" + id, ref: { kind: "todo", id, title: "待办" + id } })) });
+
+test("several rows of a plugin go to the Assistant each as itself; picked things whose page says their words go as those words", async t => {
+  const s = setup(t, {}), picked = rowsOf("a", "b");
+  await messageBox(picked, s.ports).put();
+  await messageBox({ ...picked, activity: "selecting" }, s.ports).put();
+  assert.deepEqual(s.opened.map(detail => detail.materials), [[{ title: "待办a", subject: { kind: "todo", id: "a" } }, { title: "待办b", subject: { kind: "todo", id: "b" } }],
+    [{ title: "context-actions.selection · 待办a", text: "待办a\n\n待办b" }]]);
+});
+
+test("a file that waits in the message already is not put there twice, and taking back leaves it", async t => {
+  const s = setup(t, { shelf: all, holds: ["平面图.png"] });
+  await messageBox(lying(plan), s.ports).put();
+  assert.deepEqual([s.said, s.refused], [[], ["carry.already-there"]]);
+  const page = setup(t, { receiver: "page", shelf: all }), attached: string[] = [], gone: string[] = [];
+  Object.assign(page.page.options, { attachments: {} });
+  let first: File | undefined;
+  Object.assign(page.page.box()!.handle, { files: () => first ? [first] : [], attach: (files: File[], replacing: File[] = []) => { first ??= files[0]; attached.push(...files.map(file => file.name)); gone.push(...replacing.map(file => file.name)); } });
+  await messageBox(lying(plan), page.ports).put();
+  await messageBox(lying(plan), page.ports).put();
+  await page.settled();
+  assert.deepEqual([attached, page.said.length, page.refused], [["平面图.png"], 1, ["carry.already-there"]]);
+});
+
+test("what has no words in it is no quote, and of what the project keeps the person is told", async t => {
+  const blank: ShelfEntry = { ...note, item_id: "blank", name: "空.md", holds: " \n " }, markup: ShelfEntry = { item_id: "rtf", name: "通知.rtf", kind: "file", mime: "text/rtf", holds: "{\\rtf1 x}" };
+  const s = setup(t, { receiver: "discussion", shelf: [blank, markup] });
+  assert.equal(await messageBox(lying(blank), s.ports).refuses(), "carry.no-words:空.md");
+  assert.equal(await messageBox(lying(markup), s.ports).refuses(), "carry.no-files", "markup is a document, whatever its type is called");
+  const page = setup(t, { receiver: "page", shelf: [note], read: () => ({ revision: "1" }) });
+  await messageBox(lying(note), page.ports).put();
+  await page.settled();
+  assert.deepEqual(page.said, ["carry.in-receiver-kept:修登录页"]);
+});
+
+/** What the list of places says, with a document open in the work area. */
+async function listed(t: TestContext, focus: SurfaceFocus, options: Parameters<typeof setup>[1], own?: { title: string }) {
+  const s = setup(t, options), shown: { title: string; off: boolean }[] = [], asked: SurfaceFocus[] = [], put: SurfaceFocus[] = [];
+  const target = { element: {} as Element, value: { pane_id: "main", plugin_id: "pages", object: { kind: "pages_document", id: "d1", title: "指引" }, position: "end", version: 1 } } as const;
+  const ports = { ...s.ports, put: (given: SurfaceFocus) => { put.push(given); }, api: { candidates: async ({ focus: given }: { focus: SurfaceFocus }) => { asked.push(given);
+    return { plan: { candidates: [given.granularity === "object" ? { origin: "attach", available: true, takes: "object", title: "放成链接" } : { origin: "attach", available: true, title: "插入" }] } }; } } } as unknown as CarryPorts;
+  const kept = { create: globalThis.document.createElement, all: globalThis.document.querySelectorAll, window: globalThis.window, sheet: globalThis.CSSStyleSheet, node: globalThis.HTMLElement };
+  t.after(() => { Object.assign(globalThis, { window: kept.window, CSSStyleSheet: kept.sheet, HTMLElement: kept.node }); });
+  class Node { textContent = ""; title = ""; ariaDisabled: string | null = null; style = {}; children: Node[] = []; setAttribute(name: string) { if (name === "aria-disabled") this.ariaDisabled = "true"; } addEventListener() {} append(...more: Node[]) { this.children.push(...more); } querySelectorAll() { return this.children; } showPopover() { for (const one of this.children) shown.push({ title: one.textContent, off: !!one.ariaDisabled }); } focus() {} }
+  const requirement = { checkVisibility: () => true, closest: () => requirement, dispatchEvent: (event: CustomEvent<{ what: string; answer(place: object): void }>) => { event.detail.answer({ title: "附在这里", listed: own!.title, put: () => undefined }); return true; } };
+  Object.assign(globalThis, { window: { innerWidth: 0 }, innerWidth: 0, innerHeight: 0, CSSStyleSheet: class { replaceSync() {} }, HTMLElement: Node });
+  Object.assign(globalThis.document, { createElement: () => new Node(), querySelectorAll: () => own ? [requirement] : [], adoptedStyleSheets: [] });
+  globalThis.document.body.append = () => undefined;
+  await import("../apps/workbench/src/browser/contextual/carry.js");
+  await globalThis.molisWorkCarry!.places(focus, target, ports, { x: 0, y: 0 });
+  return { ...s, shown, asked, put, ports, target };
+}
+
+test("text that cannot go into the open document says so in the list, and every other place is still there", async t => {
+  const odd: ShelfEntry = { ...note, item_id: "odd", holds: new Uint8Array([0xc4, 0xe3]) }, long: ShelfEntry = { ...note, item_id: "long", holds: "长".repeat(90_000) };
+  for (const [item, why] of [[odd, "shelf.error.convert-to-text"], [long, "carry.too-long-page"]] as const) {
+    const { shown, ports, target, put, refused } = await listed(t, lying(item), { shelf: [item] });
+    assert.deepEqual(shown.map(({ title, off }) => [title, off]), [["carry.say", false], ["mainline.hold-dialog-title", false], [`carry.way-in:carry.as-text,${why}`, true], ["carry.way-in:指引,放成链接", false]]);
+    await globalThis.molisWorkCarry!.send(lying(item), "page", target, ports);
+    assert.deepEqual([put, refused], [[], [why]], "the button for it does not put a link there instead");
+  }
+  const { shown, asked } = await listed(t, lying(note), { shelf: [note] });
+  assert.deepEqual(shown.slice(2).map(({ title }) => title), ["carry.way-in:指引,插入", "carry.way-in:指引,放成链接"]);
+  assert.deepEqual([asked[0]!.selection_text, asked[0]!.object.id], [HOSTILE, "note"]);
+});
+
+test("picked documents go into the open one as their words, as before", async t => {
+  const { shown } = await listed(t, { ...rowsOf("a", "b"), activity: "selecting" }, {});
+  assert.ok(shown.some(({ title }) => title === "carry.way-in:指引,插入"));
+});
+
+test("a requirement says beforehand that nothing of what is held can be attached", async t => {
+  for (const [items, off] of [[[folder], "carry.whole-folder:布展素材"], [[plan, folder], ""]] as const) {
+    const { shown } = await listed(t, lying(...items), { shelf: all }, { title: "附到「开门时间」" });
+    assert.deepEqual(shown.at(-1), off ? { title: `carry.way-in:附到「开门时间」,${off}`, off: true } : { title: "附到「开门时间」", off: false });
+  }
 });

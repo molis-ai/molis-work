@@ -3,9 +3,10 @@ import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/acti
 import type { ComposerReference } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import type { SurfaceFocus } from "@molis-ai/molis-work-contracts/services/contextual";
 import type { BarReceiver } from "../plugin-frame/composer-bridge.js";
+import { sameFile } from "../browser-utils.js";
 import { givenTo, type DiscussionBrings, type DiscussionGiven } from "../side-tools/discussion/given.js";
 import { inHand, selectionMaterial } from "./api.js";
-import { objectsOf, offShelf, once, reasonOf, shelfSubject, type Carried, type OnShelf } from "./carry-held.js";
+import { objectsOf, offShelf, once, reasonOf, shelfSubject, whole, type Carried, type OnShelf } from "./carry-held.js";
 import type { CarryPorts } from "./carry-loader.js";
 
 /**
@@ -48,14 +49,21 @@ export function messageBox(carried: Carried, ports: CarryPorts): MessageBox {
   return pageBox(page, box ?? null, carried, ports);
 }
 
-function said(name: string, undo: () => void, ports: CarryPorts) {
+function said(name: string, undo: () => void, ports: CarryPorts, kept = false) {
   // The box makes room for what came first: the line that says so then stands clear of it.
   const box = document.querySelector(ISLAND);
   requestAnimationFrame(() => void Promise.allSettled((box?.getAnimations({ subtree: true }) ?? []).map(one => one.finished))
-    .then(() => ports.said(globalThis.t.text("workbench.carry.in-receiver", { name }), undo, ISLAND)));
+    .then(() => ports.said(globalThis.t.text(kept ? "workbench.carry.in-receiver-kept" : "workbench.carry.in-receiver", { name }), undo, ISLAND)));
 }
 
-type Placed = { readonly added: number; readonly refused?: string; undo(): void };
+interface Left { readonly item: OnShelf; readonly why: string }
+/** `left`: what turned out not to go after all; `kept`: the project keeps a copy of something, which taking it back leaves there. */
+type Placed = { readonly added: number; readonly refused?: string; readonly left?: readonly Left[]; readonly kept?: boolean; undo(): void };
+/** Each for itself, in order: one that fails does not keep the others out. */
+async function eachOf<T>(items: readonly OnShelf[], otherwise: string, run: (item: OnShelf) => Promise<T>) {
+  const settled = await Promise.all(items.map(item => run(item).then(value => ({ value }), (error): Left => ({ item, why: reasonOf(error, otherwise) }))));
+  return { done: settled.flatMap(one => "value" in one ? [one.value] : []), left: settled.flatMap(one => "why" in one ? [one] : []) };
+}
 /** Files off the Shelf, each for itself: why one stays, whether the box takes anything at all now, and putting in those that go. */
 interface Taker { why(item: OnShelf): string | Promise<string>; ready?(): Promise<string | null>; take(items: readonly OnShelf[]): Promise<Placed> }
 function shelfBox(box: Pick<MessageBox, "assistant" | "name" | "title" | "current">, read: () => Promise<readonly OnShelf[]>, { why, ready, take }: Taker, ports: CarryPorts): MessageBox {
@@ -67,11 +75,12 @@ function shelfBox(box: Pick<MessageBox, "assistant" | "name" | "title" | "curren
     },
     async put() {
       try {
-        const all = await sorted(), go = all.filter(one => !one.why), left = all.filter(one => one.why);
+        const all = await sorted(), go = all.filter(one => !one.why), left: Left[] = all.filter(one => one.why);
         if (go.length) {
-          const { added, refused, undo } = await take(go.map(one => one.item));
-          if (added) said(box.name, undo, ports);
-          if (refused || !added) ports.refused(refused || text("workbench.carry.already-there"), "");
+          const { added, refused, left: more = [], kept, undo } = await take(go.map(one => one.item));
+          left.push(...more);
+          if (added) said(box.name, undo, ports, kept);
+          if (refused || !added && !more.length) ports.refused(refused || text("workbench.carry.already-there"), "");
         }
         if (left.length) ports.refused(text("workbench.carry.left-out", { files: left.map(one => one.item.name).join(" · ") }), left[0]!.why);
       } catch (error) { ports.refused(reasonOf(error, otherwise()), ""); }
@@ -87,7 +96,7 @@ const given = (carried: SurfaceFocus): DiscussionGiven | null => {
 /** What a message has no place for yet: it brings what the project's plugins have, by its owner's name, and no files. What is text on the Shelf goes as a quote. */
 const FILES = ["workspace_file", "workspace_folder"];
 /** Text that can be read as text. */
-const quotable = async (item: OnShelf) => item.words ? item.text().then(() => "", error => reasonOf(error, "")) : globalThis.t.text("workbench.carry.no-files");
+const quotable = async (item: OnShelf) => item.words ? item.text().then(said => said.trim() ? "" : globalThis.t.text("workbench.carry.no-words", { name: item.name }), error => reasonOf(error, globalThis.t.text("workbench.desktop-shelf.file-read-failed"))) : globalThis.t.text("workbench.carry.no-files");
 /** The box of the discussion on the right. */
 export const DOCK = "[data-discussion-dock-form]";
 
@@ -124,17 +133,17 @@ export function assistantBox(carried: Carried, ports: CarryPorts): MessageBox {
   const box = { assistant: true, name, title: name === plain ? globalThis.t.text("workbench.carry.say") : giveTo(name), current: () => !receiverNow() }, shelf = offShelf(carried);
   // Off the Shelf a file is a file, as from the desktop: a picture is then seen, and a document read.
   if (shelf) return shelfBox(box, shelf, { why: () => "", async take(items) {
-    const files = await Promise.all(items.map(item => item.file()));
-    let undo: (() => void) | null = null;
-    open({ files, placed: (back: () => void) => { undo = back; } });
-    return undo ? { added: files.length, undo } : { added: 0, refused: globalThis.t.text("workbench.desktop-shelf.no-message-box"), undo: () => undefined };
+    const { done: files, left } = await eachOf(items, globalThis.t.text("workbench.desktop-shelf.file-read-failed"), item => item.file());
+    let placed: Placed | undefined;
+    if (files.length) open({ files, placed: (undo: () => void, added: number) => { placed = { added, left, undo }; } });
+    return placed ?? { added: 0, left, ...(files.length ? { refused: globalThis.t.text("workbench.desktop-shelf.no-message-box") } : {}), undo: () => undefined };
   } }, ports);
   return { ...box, checks: false, refuses: async () => null,
     put: async (files = []) => {
       if (carried === "files") { open({ files }); return; }
-      const { new: _new, ...given } = inHand(carried), { object: { kind, id, title }, granularity } = carried;
-      // A whole object goes as itself: its owner is asked for its text when the message is sent.
-      const detail = granularity === "object" ? { source: given.source, materials: [{ title: title || id, subject: { kind, id } }] } : given;
+      const { new: _new, ...given } = inHand(carried);
+      // A whole object goes as itself, and so does each of several: its owner is asked for its text when the message is sent.
+      const detail = whole(carried) ? { source: given.source, materials: objectsOf(carried)!.map(({ kind, id, title }) => ({ title: title || id, subject: { kind, id } })) } : given;
       open({ ...detail, placed: (undo: () => void) => said(name, undo, ports) });
     } };
 }
@@ -182,17 +191,19 @@ function shelfToPage(box: ReturnType<NonNullable<BarReceiver["box"]>>, page: Bar
     async take(items) {
       const { handle, alive } = box!;
       await handle.ready();
-      const [references, pictures] = await Promise.all([
-        Promise.all(items.filter(item => !item.image).map(async item => {
+      const [texts, pictures] = await Promise.all([
+        eachOf(items.filter(item => !item.image), missing, async item => {
           const { reference } = await molisWorkRequest<{ reference: ArtifactReference }>(route(item), { body: { expected_fingerprint: (await copy(item)).fingerprint } });
           return referenceTo({ kind: ARTIFACT_SUBJECT_KIND, id: reference.version_uuid, title: item.name }, pageId!);
-        })),
-        Promise.all(items.filter(item => item.image).map(item => item.file())),
+        }),
+        eachOf(items.filter(item => item.image), missing, item => item.file()),
       ]);
       if (!alive()) return { added: 0, refused: gone(), undo: () => undefined };
-      const put = references.length ? handle.put!(references) : { added: 0, undo: () => undefined };
-      if (pictures.length) handle.attach(pictures);
-      return { ...put, added: put.added + pictures.length, undo() { put.undo(); if (pictures.length) handle.attach([], pictures); } };
+      const put = texts.done.length ? handle.put!(texts.done) : { added: 0, undo: () => undefined };
+      // One that is in this message already is not put there twice, and taking this back leaves it.
+      const fresh = pictures.done.filter(file => !handle.files().some(one => sameFile(one, file)));
+      if (fresh.length) handle.attach(fresh);
+      return { ...put, added: put.added + fresh.length, left: [...texts.left, ...pictures.left], kept: put.added > 0, undo() { put.undo(); if (fresh.length) handle.attach([], fresh); } };
     },
   };
 }

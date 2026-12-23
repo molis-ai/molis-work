@@ -10,21 +10,23 @@ export type Carried = SurfaceFocus | "files";
 /** The things themselves, one or several; null for words and for files from outside. */
 export const objectsOf = (carried: Carried): readonly Thing[] | null => carried === "files" ? null : carried.granularity === "object" ? [carried.object]
   : carried.granularity === "objects" && carried.targets.every(target => target.ref) ? carried.targets.map(target => target.ref!) : null;
+/** Several things, each as itself. */
+export const several = (focus: SurfaceFocus) => focus.granularity === "objects" && whole(focus);
 /** Tabs, rows and cards. Things picked on a page that says their words too (`selecting`) stand for those words. */
 export const whole = (focus: SurfaceFocus) => focus.granularity === "object" || focus.granularity === "objects" && focus.activity === "browsing";
 /** As it is shown beside the pointer. */
 export const nameOf = (focus: SurfaceFocus) => {
-  const several = focus.granularity === "objects" && whole(focus) ? focus.targets.length : 0, title = focus.object.title || "";
-  return several ? globalThis.t.text("workbench.carry.several", { title: title || focus.object.id, count: several }) : (focus.selection_text ?? focus.targets.map(target => target.text).join(" ")).replace(/\s+/g, " ").trim() || title;
+  const title = focus.object.title || "";
+  return several(focus) ? globalThis.t.text("workbench.carry.several", { title: title || focus.object.id, count: focus.targets.length }) : (focus.selection_text ?? focus.targets.map(target => target.text).join(" ")).replace(/\s+/g, " ").trim() || title;
 };
 
 const SHELF = "/api/platform/shelf", SHELVED = "shelf_item";
-interface Entry { readonly item_id: string; readonly kind: string; readonly name: string; readonly mime: string; readonly created_at: string; readonly relative_path: string; readonly status: string; readonly sensitive?: boolean; readonly reference_only?: boolean }
+interface Entry { readonly item_id: string; readonly kind: string; readonly name: string; readonly mime: string; readonly created_at: string; readonly relative_path: string; readonly status: string; readonly words?: boolean; readonly sensitive?: boolean; readonly reference_only?: boolean }
 export interface OnShelf {
   readonly id: string;
   readonly name: string;
   readonly image: boolean;
-  /** It is text as it lies there: that can be quoted, or go into a document. A PDF or a Word file is not. */
+  /** It is text as it lies there, which its owner says: that can be quoted, or go into a document. */
   readonly words: boolean;
   /** Why it goes nowhere: it holds nothing to hand on, or is kept from AI and plugins (C-03). Empty when it can go. */
   readonly why: string;
@@ -57,22 +59,29 @@ function shelved(entry: Entry | undefined, { id, title }: Thing): OnShelf {
     return new File([bytes], name, { type: bytes.type === "application/octet-stream" ? "" : bytes.type, lastModified: Date.parse(created_at) || 0 });
   });
   return {
-    id, name, why, named: !!entry && !entry.sensitive, image: kind === "image" || mime.startsWith("image/"), words: ["text", "markdown", "url", "website"].includes(kind) || mime.startsWith("text/") && mime !== "text/html", file,
+    id, name, why, named: !!entry && !entry.sensitive, image: kind === "image" || mime.startsWith("image/"), words: !!entry?.words, file,
     text: once(async () => {
-      try { return new TextDecoder("utf-8", { fatal: true }).decode(await (await file()).arrayBuffer()); }
-      catch (error) { throw error instanceof TypeError ? new Stays(text("workbench.shelf.error.convert-to-text")) : error; }
+      const bytes = await (await file()).arrayBuffer();
+      let said = "\0";
+      try { said = new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { /* Text of another encoding, which would come out as gibberish. */ }
+      if (said.includes("\0")) throw new Stays(text("workbench.shelf.error.convert-to-text"));
+      return said;
     }),
   };
 }
 
-const known = new WeakMap<SurfaceFocus, () => Promise<readonly OnShelf[]>>();
+const known = new WeakMap<SurfaceFocus, () => Promise<readonly OnShelf[]>>(), found = new WeakMap<SurfaceFocus, readonly OnShelf[]>();
+/** The same once it has been read; for what has to be said at once. */
+export const shelvedNow = (carried: Carried) => carried === "files" ? undefined : found.get(carried);
 /** What is held, off the Shelf: read from it once for a drag. Null for anything that is not all from there. */
 export function offShelf(carried: Carried): (() => Promise<readonly OnShelf[]>) | null {
   const objects = objectsOf(carried);
   if (carried === "files" || !objects?.length || objects.some(({ kind }) => kind !== SHELVED)) return null;
   const read = known.get(carried) ?? once(async () => {
     const { materials, results } = await molisWorkRequest<{ materials: Entry[]; results: Entry[] }>(`${SHELF}/`, { method: "GET" }), all = new Map([...materials, ...results].map(entry => [entry.item_id, entry]));
-    return objects.map(object => shelved(all.get(object.id), object));
+    const items = objects.map(object => shelved(all.get(object.id), object));
+    found.set(carried, items);
+    return items;
   });
   known.set(carried, read);
   return read;

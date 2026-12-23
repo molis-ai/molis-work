@@ -22,7 +22,7 @@ export const pageRequestKey = async (id: string) => {
 
 type Incoming = Omit<AssistantPluginMessage, "executor"> & { executor?: string };
 type OpenMaterial = PageMessage["materials"][number] & { ref?: MaterialRef; subject?: Subject };
-type Open = Pick<Incoming, "source" | "object" | "work_id"> & { new?: boolean; open?: boolean; /** The box turns to the Assistant when a page has it. */ ask?: boolean; materials?: OpenMaterial[]; files?: File[]; /** Called with the way to take what came back out, while it is still unsent. */ placed?: (undo: () => void) => void };
+type Open = Pick<Incoming, "source" | "object" | "work_id"> & { new?: boolean; open?: boolean; /** The box turns to the Assistant when a page has it. */ ask?: boolean; materials?: OpenMaterial[]; files?: File[]; /** Called with the way to take what came back out, while it is still unsent, and how much of it was new. */ placed?: (undo: () => void, added: number) => void };
 
 interface Options {
   threadReply: ReturnType<typeof createThreadReply>; display: Display; editorState: Editor;
@@ -134,13 +134,14 @@ export function createPageMessages(options: Options) {
     const put = tray.files.slice(held);
     if (count) tray.sel = null; materials.paintMats();
     // The message box reads files like any given to it; only this window itself can hand one over. Cancelling says it has what came.
-    const files = Array.isArray(detail.files) ? detail.files : [], attached = files.length > 0 && composer.addFiles(files);
+    const files = Array.isArray(detail.files) ? detail.files : [], placed = typeof detail.placed === "function" ? detail.placed : null;
+    const brought = placed && files.length ? composer.bringFiles(files) : null, attached = placed ? !!brought?.added : files.length > 0 && composer.addFiles(files);
     if (count || attached) event.preventDefault();
-    if ((count || attached) && typeof detail.placed === "function") detail.placed(() => {
+    if (count || brought) placed?.(() => {
       for (const one of put) { const at = tray.files.indexOf(one); if (at >= 0) tray.files.splice(at, 1); }
-      if (attached) composer.dropFiles(files);
+      brought?.undo();
       materials.paintMats();
-    });
+    }, count + (brought?.added ?? 0));
     if (count && source?.surface !== "knowledge") requestTransfer({ to: { kind: "assistant-composer" }, count });
     if (detail.open !== false) setPanel(true);
     if (detail.open !== false && (document.activeElement === before || document.activeElement === document.body) && (!info.detailsPane || info.detailsPane.hidden || !info.detailsPane.contains(document.activeElement))) typeableOrCap(input, session.signal);

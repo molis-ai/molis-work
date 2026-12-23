@@ -154,13 +154,21 @@ function recordRowAt(target: Element | null, spec: FrameConfig["recordRow"]) {
   return { element: row, id, title: rowTitle(row) || id, control: !!control && control !== row && row.contains(control) };
 }
 const rowTitle = (row: HTMLElement) => row.getAttribute("data-frame-asset-title") || row.querySelector("strong")?.textContent?.trim() || row.getAttribute("aria-label");
-/** One of several picked in its list (`aria-selected`) brings the others along. */
+/** One of several picked in its list (`aria-selected`, on the row or around it) brings the others along. */
 function pickedWith(row: HTMLElement, spec: NonNullable<FrameConfig["recordRow"]>) {
-  const list = row.ariaSelected === "true" ? row.closest('[aria-multiselectable="true"]') : null;
-  return [...list?.querySelectorAll<HTMLElement>(spec.selector) ?? []].flatMap(other => {
+  const list = row.closest('[aria-multiselectable="true"]'), picked = (one: Element) => { const option = one.closest("[aria-selected]"); return option?.getAttribute("aria-selected") === "true" && !!list?.contains(option); };
+  return !list || !picked(row) ? [] : [...list.querySelectorAll<HTMLElement>(spec.selector)].flatMap(other => {
     const id = other.dataset[spec.idDataset];
-    return other !== row && other.ariaSelected === "true" && id ? [{ id, title: rowTitle(other) || id }] : [];
+    return other !== row && picked(other) && id ? [{ id, title: rowTitle(other) || id }] : [];
   });
+}
+/** The row the keyboard is on: the one it declares, or the only one it holds. */
+function rowWithFocus(target: EventTarget | null, spec: FrameConfig["recordRow"]) {
+  if (!(target instanceof Element) || !spec) return null;
+  const at = recordRowAt(target, spec);
+  if (at) return at.element === target ? at : null;
+  const [inside, more] = target.matches('[role="option"], [role="row"], [role="treeitem"], li') ? target.querySelectorAll(spec.selector) : [];
+  return inside && !more ? recordRowAt(inside, spec) : null;
 }
 
 export function childNavigation(port: MessagePort, scope: FrameScope, config: FrameConfig, itemTab: () => FrameConfig["itemTab"]): void {
@@ -450,8 +458,8 @@ export function childContext(port: MessagePort, scope: FrameScope, root: HTMLEle
   scope.listen(window, "keydown", event => {
     const key = event as KeyboardEvent;
     if (key.key.toLowerCase() !== "m" || key.metaKey || key.ctrlKey || key.altKey || key.shiftKey || key.repeat || key.isComposing || key.defaultPrevented) return;
-    const row = key.target instanceof Element ? recordRowAt(key.target, rows) : null;
-    if (!row || row.element !== key.target) return;
+    const row = rowWithFocus(key.target, rows);
+    if (!row) return;
     key.preventDefault();
     put([{ id: row.id, title: row.title }, ...pickedWith(row.element, rows!)], undefined, row.element);
   });

@@ -59,8 +59,8 @@ export function createCarrying(ports: CarryPorts) {
   let waiting: { last: CarryAt } | null = null;
   const over = (at: CarryAt) => at.phase === "drop" || at.phase === "cancel";
   return {
-    /** `null`: it turned out to be nothing that can be carried, which is said when it is let go. */
-    start(focus: SurfaceFocus | Promise<SurfaceFocus | null>, from: Element | null, at: CarryAt) {
+    /** `null`: it turned out to be nothing that can be carried, which is said when it is let go (`nothing`). */
+    start(focus: SurfaceFocus | Promise<SurfaceFocus | null>, from: Element | null, at: CarryAt, nothing = "") {
       current?.step({ phase: "cancel" });
       current = null;
       const mine = waiting = { last: at };
@@ -68,7 +68,7 @@ export function createCarrying(ports: CarryPorts) {
         if (waiting !== mine) return;
         waiting = null;
         if (mine.last.phase === "cancel") return;
-        const run = held ? client.begin(held, from, ports) : { step: (at: CarryAt) => { if (at.phase === "drop") ports.refused(globalThis.t.text("workbench.carry.no-object"), ""); } };
+        const run = held ? client.begin(held, from, ports) : { step: (at: CarryAt) => { if (at.phase === "drop") ports.refused(nothing, ""); } };
         run.step(mine.last);
         current = over(mine.last) ? null : run;
       }, reason => { if (waiting === mine) { waiting = null; ports.failed(reason); } });

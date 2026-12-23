@@ -80,8 +80,8 @@ export const isCarriedItem = (value: unknown): value is CarriedItem => {
 /** What a page asks to have put somewhere, in the viewport around it: how it is named, and nothing else it may have written there. */
 export function putIn(value: unknown, plugin: string, { left, top }: { readonly left: number; readonly top: number }): CarryPut | null {
   const { items, to, x, y } = (value ?? {}) as { items?: unknown; to?: unknown; x?: unknown; y?: unknown };
-  if (!Array.isArray(items) || !items.length || items.length > MOST_ROWS || !items.every(namesRow)) return null;
-  const [first, ...more] = items.map(plainRow) as [CarriedRow, ...CarriedRow[]];
+  if (!Array.isArray(items) || !items.length || !items.slice(0, MOST_ROWS + 1).every(namesRow)) return null;
+  const [first, ...more] = items.slice(0, MOST_ROWS + 1).map(plainRow) as [CarriedRow, ...CarriedRow[]];
   return { phase: "put", item: { plugin, ...first, ...(more.length ? { more } : {}) }, ...(to === "assistant" || to === "page" ? { to } : {}),
     ...(Number.isFinite(x) && Number.isFinite(y) ? { at: { x: x as number + left, y: y as number + top } } : {}) };
 }
@@ -96,12 +96,12 @@ export function isCarryStep(value: unknown): value is CarryStep {
 /** A frame's step in the viewport around it, with the row it starts from, and nothing else it may have written there. */
 export const stepIn = (step: CarryStep, { left, top }: { readonly left: number; readonly top: number }): CarryStep => step.phase === "cancel" ? { phase: "cancel" }
   : { phase: step.phase, x: step.x + left, y: step.y + top, ...(step.phase === "start" && namesRow(step.row) ? { row: rowOf(step.row) } : {}) };
-/** A list that long is not dragged by hand. */
-const MOST_ROWS = 200;
+/** As many as are carried at once: each one is asked about. One more is kept, which says that there were too many. */
+export const MOST_ROWS = 200;
 const namesRow = (row: Partial<CarriedRow> | null | undefined): row is CarriedRow => typeof row?.id === "string" && !!row.id && typeof row.title === "string" && !!row.title;
 const plainRow = ({ id, title }: CarriedRow): CarriedRow => ({ id, title });
 export const rowOf = (row: CarriedRow): CarriedRow => {
-  const more = Array.isArray(row.more) ? row.more.slice(0, MOST_ROWS - 1).filter(namesRow).map(plainRow) : [];
+  const more = Array.isArray(row.more) ? row.more.slice(0, MOST_ROWS).filter(namesRow).map(plainRow) : [];
   return { ...plainRow(row), ...(more.length ? { more } : {}) };
 };
 /** Pressing and moving on words selects them, and that stays so: a row is lifted beside its words, or by them where they cannot be selected. */

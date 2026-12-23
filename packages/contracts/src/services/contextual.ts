@@ -176,6 +176,9 @@ export interface SurfacePut {
   readonly to?: "assistant" | "page";
 }
 
+/** The most one request about what is in hand may carry, its words with everything else (`/api/contextual/*`). */
+export const CONTEXTUAL_REQUEST_BYTES = 256 * 1024;
+
 /** Letters a tool may show as its face, besides an icon name from the design system. */
 export type ContextToolGlyph = "B" | "I" | "U" | "S" | "H1" | "H2" | "H3" | "A";
 

@@ -3,7 +3,7 @@ import { toastFailure } from "../browser-utils.js";
 import type { SurfaceFocus } from "@molis-ai/molis-work-contracts/services/contextual";
 import { createContextApi, visible, type ContextApi, type ContextHost, type InHand, type KnownSurface, type KnownSurfaces, type SelectionOnly, type ShowError, type SideFrame } from "./api.js";
 import { createBar, createBus, createLanding, tell, type Bar, type Bus, type Landing } from "./bus.js";
-import { filesFromOutside, isCarriedItem, isCarryStep, isDroppedFiles, putIn, reportCarry, rowOf, stepIn, type CarriedItem, type CarriedRow, type CarryDetail, type CarryStep, type DroppedFiles } from "./carry-source.js";
+import { filesFromOutside, isCarriedItem, isCarryStep, isDroppedFiles, MOST_ROWS, putIn, reportCarry, rowOf, stepIn, type CarriedItem, type CarriedRow, type CarryDetail, type CarryStep, type DroppedFiles } from "./carry-source.js";
 import { createCarrying, loadCarry, type CarryClient, type CarryPorts, type Carrying } from "./carry-loader.js";
 import { createCards, createChoices, focusFor, listenToIntake, listenToNew, listenToStarters, type Cards, type Choices } from "./choices.js";
 import { listenToSelection, observeObjects, type MakeToolbar } from "./view.js";
@@ -67,9 +67,10 @@ function listenToCarry(route: ContextHost["route"], bus: Bus, bar: Bar, landing:
   document.addEventListener("molis:context-carry", event => {
     const step = (event as CustomEvent<CarryDetail>).detail, current = bus.current();
     if ("item" in step && step.item) {
-      const object = objectOf(route, known, step.item), { id } = step.item;
-      if (step.phase !== "put") { from(event.target); carrying.start(object, null, step); }
-      else void Promise.all([loadCarry(), object]).then(([client, focus]) => !focus ? ports.refused(globalThis.t.text("workbench.carry.no-object"), "")
+      const { id, more = [] } = step.item, many = more.length >= MOST_ROWS;
+      const object = many ? Promise.resolve(null) : objectOf(route, known, step.item), nothing = many ? globalThis.t.text("workbench.carry.too-many", { count: MOST_ROWS }) : globalThis.t.text("workbench.carry.no-object");
+      if (step.phase !== "put") { from(event.target); carrying.start(object, null, step, nothing); }
+      else void Promise.all([loadCarry(), object]).then(([client, focus]) => !focus ? ports.refused(nothing, "")
         : step.to ? client.send(focus, step.to, landing.placeFor(focus), ports)
           : client.places(focus, landing.placeFor(focus), ports, step.at ?? document.querySelector(`.tab-item[data-item-id="${CSS.escape(id)}"]`) ?? document.body)).catch(ports.failed);
       return;

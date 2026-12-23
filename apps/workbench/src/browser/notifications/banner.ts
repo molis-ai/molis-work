@@ -2,7 +2,7 @@ import type { PersonNotification } from "@molis-ai/molis-work-contracts/services
 import { noticeFrom, renderNoticeBanner } from "../../notification-parts.js";
 import { glyphOf } from "./glyph.js";
 
-const SHOWN_MS = 6000;
+const SHOWN_MS = 6000, LOOK_MS = 300;
 type Banner = Parameters<typeof renderNoticeBanner>[0];
 
 /** The banner at the top right: one at a time, away after a few seconds unless it is being read. */
@@ -41,14 +41,18 @@ export function createBanners(page: {
   change<T>(body: object): Promise<T>; go(notice: PersonNotification): void;
 }) {
   const place = createBannerPlace(page.signal);
-  let waiting: PersonNotification[] = [];
+  let waiting: PersonNotification[] = [], looking = 0;
+  page.signal.addEventListener("abort", () => clearInterval(looking), { once: true });
+  const news = ({ notification_id }: PersonNotification) => page.items().find(one => one.notification_id === notification_id && one.unseen && !page.inFront(one));
   const next = () => {
     if (place.shown) return;
     const notice = waiting.shift();
     if (!notice) return;
-    const now = page.items().find(one => one.notification_id === notice.notification_id);
-    if (!now?.unseen || page.inFront(now)) { next(); return; }
-    place.show({ from: noticeFrom(now), text: now.text, detail: now.detail }, glyphOf(now), () => page.go(now), next);
+    const now = news(notice);
+    if (!now) { next(); return; }
+    // It may be dealt with, or come into view, while the banner is up: then it stands in the way of the very thing it is about.
+    looking = window.setInterval(() => { if (!news(now)) place.close(); }, LOOK_MS);
+    place.show({ from: noticeFrom(now), text: now.text, detail: now.detail }, glyphOf(now), () => page.go(now), () => { clearInterval(looking); next(); });
   };
   return async (due: readonly PersonNotification[]) => {
     if (document.hidden) return;

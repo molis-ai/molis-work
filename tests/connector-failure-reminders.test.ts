@@ -109,7 +109,7 @@ test("ASC-58 a service that keeps failing is told once, after three failures at 
   assert.doesNotMatch(JSON.stringify(notice), new RegExp(`${TOKEN}|upstream said|500`), "no credential and no raw error in the notice");
   // The problem has not changed: no second notice, and none after the person said "知道了".
   await r.send("/500");
-  r.dismiss(notice!.notice_id);
+  r.dismiss(notice!.notification_id);
   await r.send("/500");
   assert.deepEqual([r.notices().length, r.call()?.failures], [0, 6]);
   // A rate limit neither counts nor ends the run, and is not written at all.

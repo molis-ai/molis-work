@@ -1,5 +1,4 @@
 import { toldNow } from "./fixtures/told-now.js";
-import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
@@ -258,7 +257,7 @@ test("a sub-task someone stopped is not news enough to move its delegating work 
 // starts nothing; once the Host is back (a restart: a new service on the same store), it is taken up once.
 test("a refused hand-back tells the person why; after a restart it is taken up once", { timeout: 90_000 }, async t => {
   let refusing: string | undefined;
-  const { service, open, parentId, children, release, rounds, later, root } = await fixture(t, "refused", ["开头"], { refuse: () => refusing });
+  const { service, store, open, parentId, children, release, rounds, later, root } = await fixture(t, "refused", ["开头"], { refuse: () => refusing });
   refusing = "Project authorization revoked";
   release("开头");
   await until(async () => (await service.read(children[0]!.work_id)).work.state === "completed", "sub-task done");

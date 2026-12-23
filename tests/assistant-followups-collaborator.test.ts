@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import type { AssistantSavedText, AssistantWorkState } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { ActionError, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { testPermissionService } from "./fixtures/test-permissions.js";
@@ -29,7 +30,7 @@ function harness(start = "2026-10-15T08:00:00.000Z", options: { file?: string; t
   let now = new Date(start);
   const store = new AssistantStore(db, () => now);
   const works = new Map<string, Work>([["w1", { work_id: "w1", title: "周报", session_id: "s1", archived: false, scope: { kind: "project", project_id: PERSONAL_SPACE_PROJECT_ID } }]]);
-  const changed: string[] = [], notices: Array<{ text: AssistantSavedText; dedupe: string }> = [];
+  const changed: string[] = [], notices: Array<{ text: OwnedTextRef; dedupe: string }> = [];
   // Follow the Host boundary: a due time passes the task and label separately, and only the view binds a display key.
   type ScheduledRequest = Parameters<AssistantFollowUpPorts<Work>["send"]>[1];
   const sent: Array<{ request: ScheduledRequest; words: AssistantSavedText; requestId: string }> = [];

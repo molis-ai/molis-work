@@ -67,7 +67,11 @@ export function createNotifications({ host, session, display, panel, openWork, o
   const view = async () => ui ??= (await loadNotifications()).createNotificationsView(page);
 
   const discussionShown = () => [...document.querySelectorAll<HTMLElement>("[data-discussion-messages], [data-discussion-dock-messages]")].some(node => node.checkVisibility());
-  const inFront = ({ work_id, open: at, settings_path }: Notice): boolean => {
+  /** The approval's own card is on the page: a task's, a plugin's or the side browser's. */
+  const cardShown = (asks: readonly string[]) => [...document.querySelectorAll<HTMLElement>("[data-agent-review-item], [data-task-decision]")]
+    .some(card => asks.includes(card.dataset.agentReviewItem ?? card.dataset.taskDecision!) && card.checkVisibility());
+  const inFront = ({ work_id, open: at, settings_path, asks }: Notice): boolean => {
+    if (asks && cardShown(asks)) return true;
     if (settings_path) return document.querySelector<HTMLElement>(`[data-settings-panel="${settings_path.match(/\/settings\/([a-z-]+)/)?.[1] ?? ""}"]`)?.checkVisibility() === true;
     if (work_id) return Boolean(panel && !panel.hidden && !display.discussionMode && session.curId === work_id);
     if (!at || (at.project_id ?? PERSONAL_SPACE_PROJECT_ID) !== here()) return false;

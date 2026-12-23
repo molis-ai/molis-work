@@ -31,15 +31,15 @@ class Node_ extends EventTarget {
 
 /** The page's part of the notifications on a project page `p`, with the conversation, the plugin page in front and the Host given by the test. */
 function openPage(t: { after(run: () => void): void }, options: { front?: string; answer?: (body: Record<string, unknown>) => unknown } = {}) {
-  const you = new Node_(), count = new Node_(), tile = new Node_(), panel = new Node_(), plugins = new Node_(), discussion = new Node_(), settings = new Node_(), lifetime = new AbortController();
-  discussion.dataset = { sideTool: "discussion" };
+  const you = new Node_(), count = new Node_(), tile = new Node_(), panel = new Node_(), plugins = new Node_(), discussion = new Node_(), settings = new Node_(), card = new Node_(), lifetime = new AbortController();
+  discussion.dataset = { sideTool: "discussion" }; card.hidden = true; card.dataset = { agentReviewItem: "r1" };
   tile.dataset = { pluginId: TODO, workSurfaceOpen: TODO }; panel.hidden = true; count.hidden = true;
   const place = { front: options.front ?? "home", settings: "" }, sent: Record<string, unknown>[] = [];
   const document = Object.assign(new EventTarget(), {
     hidden: false,
     querySelector: (selector: string) => selector === "[data-bar-you]" ? you : selector === "[data-bar-notices-count]" ? count : selector === "[data-bar-menu=plugins]" ? plugins : selector.startsWith(".mw-menu__item") ? settings
       : selector.startsWith("[data-settings-panel") ? { checkVisibility: () => selector.includes(`"${place.settings}"`) } : selector.startsWith(".plugin-rail-items") ? { dataset: { workSurfaceOpen: place.front } } : null,
-    querySelectorAll: (selector: string) => selector.startsWith(".plugin-rail-item[") ? [tile] : selector === "[data-side-tool]" ? [discussion] : [],
+    querySelectorAll: (selector: string) => selector.startsWith(".plugin-rail-item[") ? [tile] : selector === "[data-side-tool]" ? [discussion] : selector.startsWith("[data-agent-review-item]") ? [card] : [],
   });
   const session = { signal: lifetime.signal, project: { id: "p" }, curId: null as string | null, urgentWorks: new Set<string>(), unreadWorks: new Set<string>() };
   let refreshes = 0;
@@ -51,7 +51,7 @@ function openPage(t: { after(run: () => void): void }, options: { front?: string
   const page = createNotifications({ host: { openItem() {} }, session, display: { discussionMode: false }, panel, openWork() {}, openDiscussion() {}, openOnItsPage() {}, changed() {}, putAway: () => undefined });
   t.after(() => lifetime.abort());
   const read = (items: PersonNotification[] | null, started = performance.now()) => document.dispatchEvent(new CustomEvent("molis-work:attention", { detail: { started, notifications: items && { items, put_off: [] } } }));
-  return { page, read, you, count, tile, plugins, discussion, settings, panel, session, sent, place, document, lifetime, settingsPathOf, get refreshes() { return refreshes; } };
+  return { page, read, you, count, tile, plugins, discussion, settings, card, panel, session, sent, place, document, lifetime, settingsPathOf, get refreshes() { return refreshes; } };
 }
 
 test("the number counts what interrupts until it is seen, and what waits until it is done; what is in front of the person is left out", t => {
@@ -66,6 +66,10 @@ test("the number counts what interrupts until it is seen, and what waits until i
   assert.deepEqual([home.count.textContent, home.count.hidden], ["", true], "the plugin's page is in front");
   home.place.front = "home"; home.panel.hidden = true; home.page.look();
   assert.equal(home.count.textContent, "2", "and it counts again once the person has moved on");
+  home.read([notice({ channel_id: "confirm", level: "strong", waits: true, unseen: false, asks: ["r0", "r1"], open: { surface: "coding", project_id: "p" } })]);
+  assert.equal(home.count.textContent, "1");
+  home.card.hidden = false; home.page.look();
+  assert.equal(home.count.textContent, "", "the approval's own card is on the page, wherever that is");
 });
 
 test("a kind turned down to its mark lights the plugin's icon only, and only in the space it is about", t => {
@@ -189,7 +193,8 @@ test("a banner shows only what this window was given, one at a time, and passes 
   }
   const parts: Part[] = [], body = new Part(), page = { hidden: true, body, createElement: () => { const node = new Part(); parts.push(node); return node; }, querySelectorAll: () => [] };
   const timers: (() => void)[] = [];
-  const { createBanners } = pageProgram("notifications/banner", { clearTimeout, document: page, window: { setTimeout: (run: () => void) => { timers.push(run); return 0; } } });
+  let look = () => {};
+  const { createBanners } = pageProgram("notifications/banner", { clearTimeout, clearInterval() { look = () => {}; }, document: page, window: { setTimeout: (run: () => void) => { timers.push(run); return 0; }, setInterval: (run: () => void) => { look = run; return 1; } } });
   const [first, taken, seen, last] = ["第一条", "别的窗口领走了", "已经看过", "最后一条"].map(literal => reminder({ text: { literal }, banner: true })) as [PersonNotification, PersonNotification, PersonNotification, PersonNotification];
   let items: PersonNotification[] = [first, taken, seen, last];
   const asked: unknown[] = [], lifetime = new AbortController();
@@ -205,4 +210,9 @@ test("a banner shows only what this window was given, one at a time, and passes 
   assert.deepEqual(shown(), ["最后一条"]);
   timers.at(-1)!();
   assert.deepEqual(shown(), []);
+
+  await show([last]); look();
+  assert.deepEqual(shown(), ["最后一条"]);
+  items = items.filter(one => one !== last); look();
+  assert.deepEqual(shown(), [], "what it was about is over: it does not stay in the way");
 });

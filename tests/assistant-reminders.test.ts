@@ -1,12 +1,11 @@
 import { toldNow } from "./fixtures/told-now.js";
-import { personalSpace } from "./fixtures/assistant-partition.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { noticeText } from "./fixtures/assistant-saved-text.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { PersonNotifications } from "@molis-ai/molis-work-contracts/services/notifications";
 import { DatabaseSync } from "node:sqlite";
-import { AssistantStore, AssistantService, onPartitionReminder, tellPartitionReminder, type PartitionReminder } from "@molis-ai/molis-work-app-local-host";
+import { AssistantStore, onPartitionReminder, tellPartitionReminder, type PartitionReminder } from "@molis-ai/molis-work-app-local-host";
 import { tellReminder } from "../apps/local-host/dist/notifications/reminders.js";
 import { createDesktopWebCore } from "@molis-ai/molis-work-app-desktop";
 import { mkdtemp, rm } from "node:fs/promises";

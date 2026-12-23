@@ -69,7 +69,7 @@ test("SAI-07/10: original SDK results outside the page window survive notice rec
   assert.equal(first.length, 2, "both original attempts are recovered, including the older parent's result");
   await subtasks().noticeResults();
   assert.equal(reads, 1, "sequential reads do not replay either already-notified attempt");
-  for (const notice of first) store.notices.settle({ notice_id: notice.notice_id }, "seen");
+  for (const notice of first) store.notices.settle({ notice_id: notice.notification_id }, "seen");
   db.close(); db = new DatabaseSync(path); store = new AssistantStore(db); service = open();
   await subtasks().noticeResults();
   assert.equal(toldNow(store.notices).length, 0, "a new service preserves durable read state for both attempts");

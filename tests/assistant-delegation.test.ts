@@ -2196,7 +2196,7 @@ test("SAI-03/04/05/07/08/10: Work child input binds the original execution; a lo
     const results = toldNow(f.store.notices).filter(one => one.work_id === parent.work.work_id && one.channel_id === "done");
     assert.equal(results.length, 1, "the closed parent entry retains the child's new result");
     assert.match(noticeText(results[0]!), /起草.*新进展/u);
-    f.service.notices.settleNotices({ notice_id: results[0]!.notice_id }, "seen");
+    f.store.notices.settle({ notice_id: results[0]!.notification_id }, "seen");
     f.restart(); await f.service.subtaskReports.idle();
     assert.equal(toldNow(f.store.notices).filter(one => one.work_id === parent.work.work_id && one.channel_id === "done").length, 0, "replaying original reports does not replay read news");
     assert.equal(f.store.rounds(parent.work.work_id).length, 2, "restoring the result notice never restarts the parent");

@@ -1,4 +1,4 @@
-import { imApi, projectId, type DiscussionState, type Quote } from "./room.js";
+import { imApi, projectId, wordsOf, type DiscussionState, type Quote } from "./room.js";
 import type { ImMessagePage } from "@molis-ai/molis-work-contracts/services/im";
 
 type Range = [start: number, end: number, direction: "forward" | "backward" | "none"];
@@ -286,7 +286,7 @@ export function createAttachedCheck(state: DiscussionState, roomPath: () => stri
       ).messages.find((message) => message.id === quote.id);
     if (state.quote !== quote) return;
     state.quote = found
-      ? { ...quote, state: "read", author: found.author?.display_name || "", body: found.body || "" }
+      ? { ...quote, state: "read", author: found.author?.display_name || "", body: wordsOf(found) }
       : { ...quote, state: "gone" };
   };
   return () => {

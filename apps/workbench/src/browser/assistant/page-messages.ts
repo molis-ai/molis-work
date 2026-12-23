@@ -91,13 +91,22 @@ export function createPageMessages(options: Options) {
   const samePlace = () => { const revision = tray.materialRevision, project = session.project?.id, page = editorState.boundPage; return () => !session.signal.aborted && project === session.project?.id && page === editorState.boundPage && tray.materialRevision === revision; };
   const listed = (id: string) => session.works.some(work => work.work_id === id);
   const findWork = async (id: string) => { const current = samePlace(); await listing.loadWorks(true); if (!current()) return false; if (listed(id)) return true; host.showToast?.(readText(listing.problem() ? "workbench.assistant-list.failed" : "workbench.assistant-stream.closed"), true); return false; };
-  const take = async (message: PageMessage, fill: (text: string) => void) => {
-    if (message.work_id) { if (!listed(message.work_id) && !await findWork(message.work_id)) return; composer.askAssistant(); const opened = switchTo(message.work_id), current = samePlace(); await opened; if (!current()) return; }
-    bring(message); if (message.text) fill(input.value ? input.value + "\n" + message.text : message.text); setPanel(true); typeableOrCap(input, session.signal);
+  /** Suggestions put back because the draft they would join could not be read: it is read again when one is taken again. */
+  const unread = new WeakSet<PageMessage>();
+  const take = async (message: PageMessage, fill: (text: string) => void, unconfirmed = false) => {
+    if (message.work_id && !listed(message.work_id) && !await findWork(message.work_id)) return;
+    const moved = composer.toAssistant();
+    // What was sent before the discussion took the box may still be settling, its words with it.
+    if (moved && (editorState.sending || composer.checkingReceipt())) { host.showToast?.(readText("workbench.assistant-send.pending-request")); showOffer(message, unconfirmed); return; }
+    if (message.work_id) { composer.askAssistant(); const opened = switchTo(message.work_id), current = samePlace(); await opened; if (!current()) return; }
+    const current = samePlace(), written = moved || message.work_id || unread.has(message) ? await composer.unsent() : input.value; if (!current()) return;
+    if (written === null) { unread.add(message); host.showToast?.(readText("workbench.assistant-send.draft-unread"), true); showOffer(message, unconfirmed); return; }
+    bring(message); if (message.text) fill(written ? written + "\n" + message.text : message.text); setPanel(true); typeableOrCap(input, session.signal);
   };
   const delegate = async (message: PageMessage) => {
     if (editorState.sending) { showOffer(message, false); return; }
     if (message.work_id && !listed(message.work_id) && !await findWork(message.work_id)) return;
+    composer.toAssistant();
     if (message.work_id) composer.askAssistant();
     let current = samePlace(); await (message.work_id ? switchTo(message.work_id) : heading.aboutObject(message.object));
     if (!current()) return;
@@ -118,8 +127,8 @@ export function createPageMessages(options: Options) {
   document.addEventListener("molis:assistant-open", async (event) => {
     const raw = (event as CustomEvent<Open>).detail, detail: Partial<Open> = raw && typeof raw === "object" ? raw : {}, before = document.activeElement;
     const named = typeof detail.work_id === "string" && detail.work_id ? detail.work_id : "";
-    if (named) { if (!listed(named) && !await findWork(named)) return; composer.askAssistant(); if (named === session.curId) void reload().then(poll); else void switchTo(named); }
-    else if (detail.new === true) void heading.startNew();
+    if (named) { if (!listed(named) && !await findWork(named)) return; composer.toAssistant(); composer.askAssistant(); if (named === session.curId) void reload().then(poll); else void switchTo(named); }
+    else { composer.toAssistant(); if (detail.new === true) void heading.startNew(); }
     const source = tidySource(detail.source);
     const count = appendOpenMaterials(tray, detail, source, tidyMessage);
     if (count) tray.sel = null; materials.paintMats();

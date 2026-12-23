@@ -1,6 +1,6 @@
 # 内容出处与引用反查（123-5）
 
-状态：方案草案，2026-12-23 按 `origin/main` `a311331b53` 核对，已按一轮代码评审的意见修改，等用户确认后开工。本文只写方案，没有产品代码。
+状态：**本期暂停**（用户 2026-12-22 定，[决定 115](../post-anticorruption-roadmap/reference/decisions.md#decision-115)）。方案按 `origin/main` `a311331b53` 核对，已按一轮代码评审的意见修改；第 9 节三处待定、样稿也还没确认。恢复时先按当时的主线重新核对，再定这三处。没有产品代码。
 
 任务来自[第 123 批 `123-5`](../post-anticorruption-roadmap/reference/batches/123.md#batch-123-item-5)，口径以[决定 76](../post-anticorruption-roadmap/reference/decisions.md#decision-76)、[决定 84](../post-anticorruption-roadmap/reference/decisions.md#decision-84)、[决定 86](../post-anticorruption-roadmap/reference/decisions.md#decision-86) 为准，界面以 2026-12-21 已确认的[出处样稿](../../docs/design/whole-product/index.html#origin)为准。
 
@@ -239,7 +239,7 @@ CREATE INDEX IF NOT EXISTS home_relations_source ON home_relations (source_owner
 
 - **标记**：SDK 出一个 `renderOriginMark`，样式进设计系统，文字用 `common.origin.*`。文稿里用编辑器装饰画，不进文档结构，复制粘贴带不走。
 - **出处栏**：工作台右栏的一个内置块，由工作台画。页面调 `host.contentOrigins.open({ kind, id, part })`。三个插件和新插件都用这一个。
-- 可点样稿（待确认）：[文稿](../../docs/design/whole-product/index.html#origin-doc)、[出处栏](../../docs/design/whole-product/index.html#origin-side)、[演示](../../docs/design/whole-product/index.html#origin-slides)、[待办](../../docs/design/whole-product/index.html#origin-todo)。比已确认的一屏多两点：相连的几段共用一个标签，左侧细线本身也能点开出处。
+- 可点样稿（未确认）：[文稿](../../docs/design/whole-product/index.html#origin-doc)、[出处栏](../../docs/design/whole-product/index.html#origin-side)、[演示](../../docs/design/whole-product/index.html#origin-slides)、[待办](../../docs/design/whole-product/index.html#origin-todo)。比已确认的一屏多两点：相连的几段共用一个标签，左侧细线本身也能点开出处。
 - 状态齐全：加载、没有记录、读失败可重试、原件已不在或打不开、别的空间。三语、深浅色、键盘可达，390 宽度下可用。
 
 ## 4. 三个插件
@@ -310,7 +310,7 @@ CREATE INDEX IF NOT EXISTS home_relations_source ON home_relations (source_owner
 **Step 0**
 
 1. 拆小：①②③按平台能力拆，④⑤⑥每个插件一张。[决定 86](../post-anticorruption-roadmap/reference/decisions.md#decision-86) 要求先落索引；索引要从出处记录汇总，所以 ① 在前，② 紧接着做。
-2. 防撞（2026-12-23 实查在途 PR）：
+2. 防撞（2026-12-22 实查在途 PR）：
    - 文稿、待办的存储和动作文件正被 [#3768](https://github.com/molis-ai/molis-work/pull/3768)、[#3777](https://github.com/molis-ai/molis-work/pull/3777) 改，待办另有 [#3773](https://github.com/molis-ai/molis-work/pull/3773)。⑤⑥等它们合入。
    - ②③ 要在 `home-stores.ts` 登记新表，[#3782](https://github.com/molis-ai/molis-work/pull/3782) 也在改这个文件。
    - ③ 开工前要重查右栏在途改动（119-4、132-4）。
@@ -318,7 +318,7 @@ CREATE INDEX IF NOT EXISTS home_relations_source ON home_relations (source_owner
 3. Wave 0：不需要，没有别的泳道等这份合同。
 4. 模式：① 改 `packages/storage` 并新增安全记录，按 Mode C，单写手、独立复验，开工要用户点头。②③ 按 Mode L 叠在 ① 上，同在 `apps/local-host`，由同一个写手依次做。④⑤⑥各按 Mode S，可以并行。都跑 T0 和 T1，浏览器和整套交给远端 CI。
 
-`124-6` 等 ①②。它还需要的 `services.materials.watchChanges` 目前不在主线，不由本项提供。
+本项暂停期间，`124-6`、`114-7A` 都不等它。恢复后，`124-6` 的跨插件反查接 ①②，`114-7A` 的统一出处接 ①③。
 
 ## 8. 验收
 
@@ -364,6 +364,6 @@ CREATE INDEX IF NOT EXISTS home_relations_source ON home_relations (source_owner
 ## 10. 不做
 
 - 不给已有内容补标记，也不猜旧内容是不是 AI 写的。
-- 工作简报、Cognia 不在本项。Cognia 由 `124-6` 接，工作简报没有安排。
+- 工作简报、Cognia 不在本项。Cognia 的跨插件反查等本项恢复后再接，工作简报没有安排。
 - 不做「资料变了自动提醒」，那是 `124-6`。
 - 不改 `context_edges` 现有的用途。

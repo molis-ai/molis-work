@@ -413,7 +413,7 @@
 |  | [`123-2` · Dataset 逐行存储、汇总、追加与问卷自动进表](reference/batches/123.md#batch-123-item-2)（原 `43-2`） |
 |  | [`123-3` · PPT 图表（草稿一键刷新＋定稿冻结）、Pages 个人模板、版本逐段差异与 Word 导出](reference/batches/123.md#batch-123-item-3)（原 `70-4`、`70-5`、`70-6`、`70-9`） |
 |  | [`123-4` · 工作流查询步骤与结果映射](reference/batches/123.md#batch-123-item-4)（原 `55-6`；并进 `124-3b` 一起做，[决定 112](reference/decisions.md#decision-112)） |
-|  | [`123-5` · 生成内容出处追溯与可编辑标记（改后退场、导出零残留）](reference/batches/123.md#batch-123-item-5)（原 `70-7`） |
+|  | [`123-5` · 生成内容出处追溯与可编辑标记（改后退场、导出零残留）](reference/batches/123.md#batch-123-item-5)（原 `70-7`；本期暂停，[决定 115](reference/decisions.md#decision-115)） |
 |  | [`123-6` · 整项验收](reference/batches/123.md#batch-123-item-6) |
 | [124](reference/batches/124.md) | [`124-1` · 体检与定样](reference/batches/124.md#batch-124-item-1)（2026-11-30 新增资料与外部连接专项，[决定 73](reference/decisions.md#decision-73)、[决定 76](reference/decisions.md#decision-76)） |
 |  | [`124-2` · 外部服务缺口收口与高频核心连接器＋通用 MCP 真实闭环验收](reference/batches/124.md#batch-124-item-2)（原 `62-1B`） |
@@ -456,7 +456,7 @@
 
 ## 后续独立批次
 
-独立批次按各项前置安排，不计入本期第 90 批对账。[130-1 暂缓](reference/deferred.md#later-industry-planning)。131、133、134 分别单独排期，互不等待，也不等 130。
+独立批次按各项前置安排，不计入本期第 90 批对账。[130-1 暂缓](reference/deferred.md#later-industry-planning)，第 123 批里的 [123-5](reference/batches/123.md#batch-123-5) 同样暂缓、不计入第 90 批。131、133、134 分别单独排期，互不等待，也不等 130。
 
 | 批次 | 独立交付项 |
 | --- | --- |

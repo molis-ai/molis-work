@@ -7392,6 +7392,7 @@
     "workbench.mcp-access.adjust-search-filters-select-another-scope": "调整搜索或筛选条件，或选择其他范围。",
     "workbench.mcp-access.all": "全部",
     "workbench.mcp-access.all-sessions-client-share-these-grants-each-project": "同一客户端的所有会话共用这项授权；每个项目和全局范围分别配置。",
+    "workbench.mcp-access.asks-each-time": "会向外发送、删除或运行程序，每次用之前都会问你",
     "workbench.mcp-access.authorize-capability": "授权此能力",
     "workbench.mcp-access.authorized": "已授权",
     "workbench.mcp-access.available-default": "默认开放",

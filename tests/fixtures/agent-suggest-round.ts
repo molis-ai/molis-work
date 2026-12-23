@@ -8,6 +8,7 @@ import type { TestContext } from "node:test";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import { ActionError, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { AgentFrozenCharacter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { sameProjectBoards } from "./board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService } from "./test-permissions.js";
@@ -76,6 +77,15 @@ export async function suggestRound(t: TestContext, budgets: Partial<typeof DEFAU
     setAvailable(views: ActionView[]) { available = views; },
     start: (task: string, execution: "read-only" | "operate" = "operate", hostTools: string[] = ["suggest-action"], action_tools = [refOf(NOTES_WRITE)]) =>
       host.start("prologue", { ...owner, session, task, role_id: "writer", action_tools }, authority(execution, hostTools)),
+    /** The same round through the capability gateway, as the Character given (none: every action). */
+    startGateway: (task: string, execution: "read-only" | "operate" = "operate", hostTools: string[] = ["suggest-action"], action_tools?: ExactActionReference[]) => {
+      const base = authority(execution, hostTools), request = { ...owner, session, task, role_id: "writer", action_gateway: true };
+      if (!action_tools) return host.start("prologue", request, base);
+      const character: AgentFrozenCharacter = { ref: { kind: "project", member_id: "c", original: { kind: "personal", character_id: "c" } }, character_id: "c", title: "Clerk",
+        instructions: "Keep notes.", host_tools: null, action_tools, project_id: owner.project_id, owner_actor_id: owner.actor_id, saved_at: "2026-09-26T00:00:00Z" };
+      return host.start("prologue", { ...request, character: { kind: "project", member_id: "c" } }, { ...base, resolveCharacter: () => structuredClone(character), readCharacter: () => structuredClone(character),
+        manifest: { ...base.manifest, characters: { selection: "optional-role", scope: "owner", role_ids: ["writer"] } } });
+    },
     finished: (ref: Parameters<typeof adapter.read>[0]) => until(async () => { const run = await adapter.read(ref); return ["completed", "failed", "cancelled"].includes(run.phase) ? run : undefined; }),
     async reopen() { await adapter.close(); adapter = await make(); },
     async close() { await adapter.close(); await rm(home, { recursive: true, force: true }); },

@@ -562,7 +562,8 @@ test("a gateway subagent's first run binds its own action session and keeps writ
       childCalls++;
       const names = body.tools?.map(one => one.name) ?? [];
       assert.ok(names.includes("change-capability"));
-      for (const forbidden of ["read", "write", "run-command", "delegate-work", "remember", "report-delivery"]) assert.ok(!names.includes(forbidden), forbidden);
+      // The parent may suggest; what its child suggested would be shown to nobody.
+      for (const forbidden of ["read", "write", "run-command", "delegate-work", "remember", "report-delivery", "suggest-action"]) assert.ok(!names.includes(forbidden), forbidden);
       if (childCalls % 3 === 1) return reply({ name: "find-capabilities", input: { query: "Save" } });
       if (childCalls % 3 === 2) return reply({ name: "change-capability", input: { capability_id: "fixture.save", provider_id: "fixture", input: { text: "saved by child" } } });
       return reply(undefined, "The requested note was saved.");
@@ -574,7 +575,7 @@ test("a gateway subagent's first run binds its own action session and keeps writ
     return reply(undefined, "The child is handling the note.");
   });
   try {
-    const manifest: AgentManifest = { roles: [{ role_id: "parent", name: "Parent", execution: "operate", host_tools: [...CONVERSATION_HOST_TOOLS, ...SUBAGENT_HOST_TOOLS], prompts: [] }], subagents: { parent_role_ids: ["parent"], roles: [{ role_id: "child", name: "Child", execution: "operate", host_tools: [...CONVERSATION_CHILD_HOST_TOOLS] }] } };
+    const manifest: AgentManifest = { roles: [{ role_id: "parent", name: "Parent", execution: "operate", host_tools: [...CONVERSATION_HOST_TOOLS, ...SUBAGENT_HOST_TOOLS, "suggest-action"], prompts: [] }], subagents: { parent_role_ids: ["parent"], roles: [{ role_id: "child", name: "Child", execution: "operate", host_tools: [...CONVERSATION_CHILD_HOST_TOOLS] }] } };
     const prompts = [agentPrompt("child", "Use the available business actions to finish the assigned task.")];
     const session = await f.adapter.createSession({ ...owner, title: "Business", role_id: "parent" });
     const parent = await f.host.start("prologue", { ...owner, session, role_id: "parent", task: "Delegate one business operation.", action_gateway: true },

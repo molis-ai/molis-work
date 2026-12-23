@@ -62,6 +62,59 @@ test("S-27 PA-16 a wait may not rest on a write, a judgment, an action the round
   assert.deepEqual([f.calls.status, f.calls.cancel, f.calls.judge], [0, 0, 0], "registering called no action");
 });
 
+// A gateway round reads every action through one tool, so its wait names that tool with the action in its input, as the model calls it.
+test("S-27 PA-16 a gateway round waits on a read it may make now, never on a write, and that form is refused to a round with its own actions", { timeout: 60_000 }, async t => {
+  const through = (ref: object) => ({ tool: "read-capability", input: { ...ref, input: { job: "j-1" } }, status: { path: ["state"], satisfied: ["done"], pending: ["running"] } });
+  let turn = 0;
+  const f = await externalChecks(t, () => [
+    openStep(),
+    boardWait("molis.action-query", through(f.refs.cancel)),
+    boardWait("molis.action-query", through({ ...f.refs.status, capability_id: "fixture.jobs.elsewhere" })),
+    { text: "没有可以等的。" },
+    openStep("again"),
+    boardWait("molis.action-query", through(f.refs.status)),
+    { text: "没有可以等的。" },
+    openStep("third"),
+    boardWait("molis.action-query", through(f.refs.status)),
+  ][turn++] ?? { text: "在等那个作业。" });
+  const waits = async (ref: AgentRunRef) => (await f.adapter.read(ref)).activity.filter(({ name }) => name === "board-wait").map(({ state, error_code }) => [state, error_code]);
+  const refused = await f.start("等作业 j-1", { action_gateway: true });
+  assert.deepEqual(await waits(refused.ref), [["failed", "EFFECT_NOT_AUTHORIZED"], ["failed", "EFFECT_NOT_AUTHORIZED"]]);
+  const own = await f.start("再等作业 j-1", { action_tools: [f.refs.status] });
+  assert.deepEqual(await waits(own.ref), [["failed", "EFFECT_NOT_AUTHORIZED"]]);
+  assert.equal(await f.wait(), undefined);
+  assert.equal(f.calls.status, 0, "registering called no action");
+  await f.start("等作业 j-1 做完", { action_gateway: true });
+  await until("the first look", async () => (await f.wait())?.conditions[0]?.last?.status === "pending");
+  f.switches.state = "done";
+  await until("the wait is over", async () => (await f.wait())?.state !== "waiting");
+  assert.equal((await f.wait())!.state, "satisfied");
+  assert.equal(f.calls.cancel, 0);
+});
+
+// S-agent-network: a look goes out like any other call of the round, so it stops with the person's switch and goes on once it is on again.
+test("S-27 S-agent-network with the network off a wait on something outside is not registered, and one already waiting sends nothing until it is on again", { timeout: 60_000 }, async t => {
+  const outside = (f: { refs: { status: object } }) => boardWait("molis.action-query", { tool: "read-capability", input: { ...f.refs.status, input: { job: "j-1" } }, status: { path: ["state"], satisfied: ["done"], pending: ["running"] } });
+  let turn = 0;
+  const f = await externalChecks(t, () => [openStep(), outside(f), { text: "没有可以等的。" }, openStep("again"), outside(f)][turn++] ?? { text: "在等那个作业。" }, undefined, { statusExternal: true });
+  const network = (state: "on" | "off") => f.adapter.conversation!.setNetwork(f.session, state);
+  await network("off");
+  await f.start("等作业 j-1", { action_gateway: true });
+  assert.match(f.requests[2]!, /turned the network off for this conversation/, "the round hears why");
+  assert.deepEqual([await f.wait(), f.calls.status], [undefined, 0]);
+  await network("on");
+  await f.start("等作业 j-1 做完", { action_gateway: true });
+  await until("the first look", async () => (await f.wait())?.conditions[0]?.last?.status === "pending");
+  await network("off");
+  const before = f.calls.status;
+  await until("a look while it is off", async () => (await f.wait())?.conditions[0]?.last?.note === "network_off");
+  assert.equal(f.calls.status, before, "that look sent nothing");
+  f.switches.state = "done";
+  await network("on");
+  await until("the wait is over", async () => (await f.wait())?.state !== "waiting");
+  assert.equal((await f.wait())!.state, "satisfied");
+});
+
 // Coordinator 2026-10-16: a checker looks again and again, so a query that asks a model would spend on every look.
 // specs/prologue-adoption §6.0o: the Host names a followed job's query by its exact reference, in a form a round's tool table never has.
 test("S-27 JOB-01 a round's wait may not name the query of a job a work follows", { timeout: 60_000 }, async t => {

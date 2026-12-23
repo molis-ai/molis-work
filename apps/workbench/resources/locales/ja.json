@@ -7262,6 +7262,7 @@
     "workbench.mcp-access.adjust-search-filters-select-another-scope": "検索語やフィルターを調整するか、別の範囲を選択してください。",
     "workbench.mcp-access.all": "すべて",
     "workbench.mcp-access.all-sessions-client-share-these-grants-each-project": "同クライアントの全セッションで共有。プロジェクト別と全体で個別に設定します。",
+    "workbench.mcp-access.asks-each-time": "外部への送信、削除、またはプログラムの実行を行うため、使うたびに確認します",
     "workbench.mcp-access.authorize-capability": "この機能を許可",
     "workbench.mcp-access.authorized": "許可済み",
     "workbench.mcp-access.available-default": "既定で利用可能",

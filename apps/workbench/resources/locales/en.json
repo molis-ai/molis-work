@@ -7875,6 +7875,7 @@
     "workbench.mcp-access.adjust-search-filters-select-another-scope": "Adjust your search or filters, or select another scope.",
     "workbench.mcp-access.all": "All",
     "workbench.mcp-access.all-sessions-client-share-these-grants-each-project": "All sessions of this client share these grants. Each project and the global scope are configured separately.",
+    "workbench.mcp-access.asks-each-time": "Sends out, deletes or runs a program, so it asks you before each use",
     "workbench.mcp-access.authorize-capability": "Authorize capability",
     "workbench.mcp-access.authorized": "Authorized",
     "workbench.mcp-access.available-default": "Available by default",

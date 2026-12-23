@@ -1,11 +1,11 @@
 {
-  "revision": "ec4652e54dfb02b5c722fb7b9949eaa2319fa9a9",
-  "generatedAt": "2026-12-23T22:22:19Z",
+  "revision": "3b91b1ad0922521129d7ab635cddc76856dacbdd",
+  "generatedAt": "2026-12-23T22:26:28Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 4,
-    "next": 3,
-    "ready": 9,
+    "active": 3,
+    "next": 2,
+    "ready": 10,
     "design": 0,
     "check": 0,
     "paused": 3
@@ -14,12 +14,10 @@
     "active": [
       "115-9",
       "119-4",
-      "119-5",
       "125-3"
     ],
     "next": [
       "122-2",
-      "124-5",
       "125-5"
     ],
     "ready": [
@@ -29,6 +27,7 @@
       "118-4",
       "120-3",
       "123-6",
+      "124-5",
       "124-6",
       "124-8",
       "134-3"
@@ -6917,10 +6916,10 @@
       "batch": "119",
       "title": "置物架暂存、材料提取和输入框接入",
       "kind": "实现",
-      "status": "待评审",
-      "progressText": "部分合入 · 待评审",
+      "status": "已合入",
+      "progressText": "已合入",
       "condition": "",
-      "group": "active",
+      "group": "merged",
       "prs": [
         "3781",
         "3786",
@@ -6931,12 +6930,10 @@
         "3859",
         "3869"
       ],
-      "openPrs": [
-        "3869"
-      ],
+      "openPrs": [],
       "parts": [],
-      "who": "yijunw0212",
-      "note": "开放 PR：#3869 lane/119-5-desktop-drag。此前已做 ① 用上哪几份（逐份记录、进度、空架子／没做成／没模型）；剩余 ②～⑧；已做 ① 用上哪几份、② 做法能改能加能试；剩余 ③～⑧；已做 ① 用上哪几份、② 做法能改能加能试、③ 更多格式转成文字；剩余 ④～⑧；已做 ① 用上哪几份、② 做法能改能加能试、④ 两份合同；③ 在 #3791；剩余 ⑤～⑧；已做 ①②③④，本 PR 是 ⑤；剩余 ⑥ 讨论收外部引文、⑦ 从架子上拖出去（网页版）、⑧ 桌面版；已做 ①②③④⑤，本 PR 是 ⑥；剩余 ⑦ 从架子上拖出去（网页版）、⑧ 桌面版；已做 ①②③④⑤⑥，本 PR 是 ⑦；剩余 ⑧ 从架子上拖出去（桌面版）",
+      "who": "",
+      "note": "①～⑧ 都已做完，本 PR 是最后一步；真机手拖待本人验，和 132-6 联验由 132-6 接",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -7214,6 +7211,25 @@
       "parts": [],
       "who": "",
       "note": "旧版 .doc/.xls/.ppt 离线读正文，输入框收 .odt/.ods/.odp/.rtf，首次整理文件夹读全部 Office；没有用微软 Office 亲自存出的文件验证",
+      "waiting": [],
+      "partial": [],
+      "externalPrereqs": []
+    },
+    "124-5": {
+      "code": "124-5",
+      "anchor": "batch-124-item-5",
+      "batch": "124",
+      "title": "Gmail 全文和附件、YouTube 字幕",
+      "kind": "实现",
+      "status": "待认领",
+      "progressText": "待认领",
+      "condition": "可开始",
+      "group": "ready",
+      "prs": [],
+      "openPrs": [],
+      "parts": [],
+      "who": "",
+      "note": "",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8187,23 +8203,24 @@
       "partial": [],
       "externalPrereqs": []
     },
-    "124-5": {
-      "code": "124-5",
-      "anchor": "batch-124-item-5",
+    "124-7": {
+      "code": "124-7",
+      "anchor": "batch-124-item-7",
       "batch": "124",
-      "title": "Gmail 全文和附件、YouTube 字幕",
-      "kind": "实现",
+      "title": "连接与资料整体验收",
+      "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 119-5",
-      "group": "next",
+      "condition": "等 124-5、124-6",
+      "group": "local",
       "prs": [],
       "openPrs": [],
       "parts": [],
       "who": "",
       "note": "",
       "waiting": [
-        "119-5"
+        "124-5",
+        "124-6"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -8376,28 +8393,6 @@
       "partial": [],
       "externalPrereqs": []
     },
-    "124-7": {
-      "code": "124-7",
-      "anchor": "batch-124-item-7",
-      "batch": "124",
-      "title": "连接与资料整体验收",
-      "kind": "验收运维",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "等 124-5、124-6",
-      "group": "local",
-      "prs": [],
-      "openPrs": [],
-      "parts": [],
-      "who": "",
-      "note": "",
-      "waiting": [
-        "124-5",
-        "124-6"
-      ],
-      "partial": [],
-      "externalPrereqs": []
-    },
     "132-6": {
       "code": "132-6",
       "anchor": "batch-132-item-6",
@@ -8406,7 +8401,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 119-5、122-2 等 3 项",
+      "condition": "等 122-2、125-3a",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -8414,7 +8409,6 @@
       "who": "",
       "note": "",
       "waiting": [
-        "119-5",
         "122-2",
         "125-3"
       ],
@@ -8890,7 +8884,7 @@
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 57、119-5 等 3 项",
+      "condition": "等 57、125-3",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -8899,7 +8893,6 @@
       "note": "",
       "waiting": [
         "57",
-        "119-5",
         "125-3"
       ],
       "partial": [],
@@ -8975,7 +8968,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/ec4652e54dfb02b5c722fb7b9949eaa2319fa9a9/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/3b91b1ad0922521129d7ab635cddc76856dacbdd/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -9052,7 +9045,7 @@
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 119-4、119-5 等 3 项",
+      "condition": "等 119-4、119-6",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -9061,7 +9054,6 @@
       "note": "",
       "waiting": [
         "119-4",
-        "119-5",
         "119-6"
       ],
       "partial": [],
@@ -9431,7 +9423,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 57、73-B 等 65 项",
+      "condition": "等 57、73-B 等 64 项",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -9480,7 +9472,6 @@
         "118-6",
         "118-7",
         "119-4",
-        "119-5",
         "119-6",
         "119-7",
         "119-8",
@@ -10098,10 +10089,6 @@
       "title": "修复平台积分托管模型的开关口径、基线表、macOS 租约路径与文档同步"
     },
     {
-      "number": 3839,
-      "title": "132-4 复审 ① · 讨论里返回条会消失，手机、键盘和没填名字时都走得通"
-    },
-    {
       "number": 3842,
       "title": "132-4 复审 ② · 没发出去的在哪儿都看得到，两个窗口说法一致"
     },
@@ -10112,10 +10099,6 @@
     {
       "number": 3848,
       "title": "分包规则写明哪些先不拆、什么时候再看"
-    },
-    {
-      "number": 3856,
-      "title": "119-5 · 置物架的错误说真实原因：词条搬回自己的词典"
     },
     {
       "number": 3860,

@@ -22,6 +22,11 @@
  * with or without text. Duplicates keep their first position. Ordinary chat
  * responses, quotes and shares carry message identity, not object references
  * or display values. The workbench uses that identity to read current objects.
+ * The same POSTs take `excerpts` (ImExcerptInput[]), words quoted from outside the
+ * chat, in the draft's order and with or without a body. They count as content, are
+ * part of what a client_id stands for, and share the request's size limit. Their
+ * sources are authorized like object references and never come back in a response.
+ * (Agreed ahead of the servers: batch 119-5 step 6 makes them read it.)
  * GET /rooms/:room/search?q=text&page_size=n&cursor=c -> ImSearchPage, matching
  * message bodies or topic titles within this room, newest first. The caller picks
  * page_size (default 50); next_cursor, passed back as cursor, reads the next page.
@@ -38,6 +43,7 @@
  * Other mutation receipts replay their original result; invitation receipts
  * cannot report an old token as current, so that route rereads the safe state.
  */
+import type { ActionSubject } from "../platform/actions.js";
 import type { Page } from "../platform/refresh.js";
 
 /** Shared group chat DTOs. Runtime Sessions are a separate product. */
@@ -57,6 +63,20 @@ export interface ImRoom {
   latest_message: string | null;
 }
 
+/**
+ * Where quoted words came from. `object` can be opened again, by whoever may read it. `assistant` is an answer from the sender's own
+ * assistant: nobody else has it, so it is named by its kind alone and there is nothing to look up.
+ */
+export type ImExcerptSource = { kind: "object"; subject: ActionSubject } | { kind: "assistant" };
+/** Words from outside the chat, whole as the person took them, on their way into a message. */
+export interface ImExcerptInput { text: string; source: ImExcerptSource }
+/**
+ * The same words in a message. The person sent them, so everyone in the room reads them, and they stay when the source changes or goes.
+ * Which object they came from is not said: the workbench asks by message identity, as it does for object references, and each reader is
+ * told only what they may read today.
+ */
+export interface ImExcerpt { text: string; source: ImExcerptSource["kind"] }
+
 export interface ImMessage {
   id: string;
   sequence: number;
@@ -65,6 +85,8 @@ export interface ImMessage {
   author: ImMember;
   body: string;
   created_at: string;
+  /** Quoted from outside the chat, in order; absent when nothing is. A message may hold these and no body. Not a reply: that is `quoted_message`. */
+  excerpts?: ImExcerpt[];
   quoted_message: null | { id: string; body: string; author: ImMember; thread_id: string | null };
   /** A group message sharing a real reply; original content is not copied. */
   shared_reply: null | {

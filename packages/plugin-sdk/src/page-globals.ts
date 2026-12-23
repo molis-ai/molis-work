@@ -376,6 +376,9 @@ export type ComposerOutcome =
   | { state: "failed"; message: string; feedback?: "page"; unreadable?: readonly { index: number; reason: string }[]; recovery?: ActionRecovery }
   | { state: "unknown"; check(): Promise<"sent" | "not-sent" | "unknown"> };
 
+/** What can be put on the strip as a reference: something picked, or named by the page's own `@`. An upload is a file, and comes in through `attach`. */
+export type ComposerReference = Exclude<ComposerMaterial, { kind: "attachment" }>;
+
 /** What the page can tell of a file on the strip; a `File` is one. Across a frame it is these, not the file. */
 export type ComposerFileFact = Pick<File, "name" | "size" | "type" | "lastModified">;
 
@@ -400,6 +403,18 @@ export interface ComposerHandle {
    * Rows for the files in `replacing` go first: a picture the page shrank takes the place of the one that was too large.
    */
   attach(files: readonly File[], replacing?: readonly ComposerFileFact[]): void;
+  /**
+   * What the person brought here from elsewhere in the workbench (let go over the box, or sent to it from the keyboard) goes onto the
+   * strip as if picked from `+`: a reference the target reads again when the person sends. It is never words in the text, which would
+   * make somebody else's words the person's own (S-13), and nothing is sent. It lands in the draft of whoever the box is for at that
+   * moment, and stays with that draft when the person turns to another receiver.
+   *
+   * The answer takes back what this call added while it is unsent, wherever that draft is by then, and nothing else: a reference that
+   * was on the strip already is not put twice and stays, and what the person typed or added since is theirs. After the send it does nothing.
+   *
+   * Absent where the box takes nothing this way. Ask before showing the place as one that takes it.
+   */
+  put?(references: readonly ComposerReference[]): () => void;
   /** Read rows in strip order; none until loaded. A framed receiver sees only its own attachments here: parent source references arrive in submit after the person sends. */
   materials(): readonly ComposerMaterial[];
   /** The files on the strip now, read or not (a row the page refused included): a note about one goes once its row is gone. */

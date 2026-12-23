@@ -1,3 +1,4 @@
+import { composing } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ImMessage } from "@molis-ai/molis-work-contracts/services/im";
@@ -306,7 +307,7 @@ export function createSteps(state: DiscussionState, drafts: Drafts, actions: Ste
     document
       .querySelector<HTMLElement>(place + " [data-discussion-step]")
       ?.addEventListener("keydown", (event) => {
-        if (event.key !== "Escape" || event.isComposing || event.keyCode === 229) return;
+        if (event.key !== "Escape" || composing(event)) return;
         event.preventDefault();
         event.stopPropagation();
         back();

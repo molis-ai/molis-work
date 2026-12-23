@@ -125,6 +125,16 @@ export const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, t
   if (text !== undefined && text !== null) node.textContent = text;
   return node;
 };
+/** Puts `next` in `host`. A node that would look the same stays, so a press or the focus on it is not lost to a refresh. */
+export function replaceChanged(host: HTMLElement, next: HTMLElement[], same = (_now: Element, _next: HTMLElement) => true): void {
+  next.forEach((node, at) => {
+    const now = host.children[at];
+    if (now === node || (now && !next.includes(now as HTMLElement) && now.isEqualNode(node) && same(now, node))) return;
+    if (now && !next.includes(now as HTMLElement)) now.replaceWith(node);
+    else host.insertBefore(node, now ?? null);
+  });
+  while (host.children.length > next.length) host.lastElementChild!.remove();
+}
 export const formatTime = (iso: string) => (iso ? globalThis.format.date(String(iso), "time") : "");
 /** What a message says: its own words, the reply it shares, or that it only carries objects. */
 export function wordsOf({ body, shared_reply: shared }: ImMessage): string {

@@ -13295,6 +13295,8 @@
     "workbench.discussion.topic-untitled": "無題のトピック",
     "workbench.discussion.topics-heading": "トピック",
     "workbench.discussion.unread-count": "未読 {count} 件",
+    "workbench.discussion.move-object-earlier": "「{name}」を前へ移動",
+    "workbench.discussion.move-object-later": "「{name}」を後ろへ移動",
     "workbench.discussion.remove-object": "「{name}」を外す",
     "workbench.discussion.write-placeholder": "プロジェクトの議論にメッセージを入力…",
     "workbench.plugins.install.personal-space-scope-warning": "個人スペースにインストールすると、このプラグインはすべてのプロジェクトで有効になります。",

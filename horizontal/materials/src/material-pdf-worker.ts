@@ -1,7 +1,7 @@
 import { closeSync, openSync, readSync } from "node:fs";
 import { parentPort, workerData } from "node:worker_threads";
 import type { MaterialExtraction, MaterialLimits } from "@molis-ai/molis-work-contracts/services/materials";
-import { boundedMaterialText } from "./material-text-core.js";
+import { boundedMaterialText, materialErrors } from "./material-text-core.js";
 
 export type PdfWorkerIssue =
   | { kind: "page-no-text"; page: number }
@@ -12,6 +12,7 @@ export type RawPdfExtraction = Omit<MaterialExtraction, "coverage"> & {
   coverage: Omit<MaterialExtraction["coverage"], "issues"> & { issues: PdfWorkerIssue[] };
 };
 
+const INVALID_PDF = { key: "workbench.material-native.error.invalid-pdf" } as const;
 /** L5: the most of a PDF its reader is given at once. */
 const MAX_PDF_RANGE_BYTES = 64 * 1024 * 1024;
 /** Every PDF ends with where its table of contents is. A file that does not say so this near its end is damaged or cut short. */
@@ -23,11 +24,11 @@ async function fileRange(path: string, size: number) {
   const file = openSync(path, "r");
   const part = (from: number, to: number) => { const bytes = new Uint8Array(to - from); return bytes.subarray(0, readSync(file, bytes, 0, bytes.length, from)); };
   // Without it the reader looks for one backwards through the whole file, starting over at every part: minutes for a large file, and all its memory.
-  if (!Buffer.from(part(Math.max(0, size - PDF_ENDING_BYTES), size)).includes("startxref")) { closeSync(file); throw new Error("PDF has no ending"); }
+  if (!Buffer.from(part(Math.max(0, size - PDF_ENDING_BYTES), size)).includes("startxref")) { closeSync(file); throw materialErrors.invalid_pdf("PDF has no ending", INVALID_PDF); }
   class FileRange extends PDFDataRangeTransport {
     // Text never needs this much in one piece. The reader asks for it only to search a damaged file from end to end, which takes minutes.
     override requestDataRange(from: number, to: number) {
-      if (to - from > MAX_PDF_RANGE_BYTES) { parentPort!.postMessage({ text: { key: "workbench.material-native.error.invalid-pdf" } }); return; }
+      if (to - from > MAX_PDF_RANGE_BYTES) { parentPort!.postMessage({ text: INVALID_PDF }); return; }
       this.onDataRange(from, part(from, Math.min(to, size)));
     }
     override abort() {}
@@ -71,5 +72,5 @@ async function extract(source: { bytes?: Uint8Array; path?: string; size?: numbe
 try { parentPort!.postMessage({ result: await extract(workerData, workerData.limits, workerData.startPage) }); }
 catch (error) {
   parentPort!.postMessage(error instanceof Error && error.name === "PasswordException"
-    ? { passwordRequired: true } : { text: { key: "workbench.material-native.error.invalid-pdf" } });
+    ? { passwordRequired: true } : { text: INVALID_PDF });
 }

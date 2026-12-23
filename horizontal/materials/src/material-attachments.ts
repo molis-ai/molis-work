@@ -285,7 +285,7 @@ export async function keepConversationFile(home: string, owner: AttachmentOwner,
 
 /** The same for a file the Host received itself (`receivingAttachment`). For the Host's own routes: no plugin, action or request reaches it. */
 export async function keepReceivedFile(home: string, owner: AttachmentOwner, file: ReceivedAttachment, options: AttachmentWrite = {}): Promise<KeptAttachment> {
-  if (path.dirname(path.resolve(file.path)) !== path.resolve(blobsOf(home)) || !path.basename(file.path).startsWith(".incoming-")) throw new Error("Only a file the Host is receiving can be kept by its place");
+  if (path.dirname(path.resolve(file.path)) !== path.resolve(blobsOf(home)) || !path.basename(file.path).startsWith(".incoming-")) throw attachmentErrors.invalid_data("Only a file the Host is receiving can be kept by its place", { key: "workbench.material.error.bad-document" });
   return keepOffered(home, owner, await received(file, options.signal), options);
 }
 

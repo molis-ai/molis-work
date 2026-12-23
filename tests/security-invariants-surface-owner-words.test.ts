@@ -12,7 +12,7 @@ import type { UiProjectedLocalePack } from "@molis-ai/molis-work-contracts/platf
 import { surfaceCompositionActions } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import type { ImMessage, ImRoom } from "@molis-ai/molis-work-contracts/services/im";
 import type { SurfaceHomeDisplay, SurfaceHomeRowDisplay, SurfaceHomeText } from "@molis-ai/molis-work-design-system";
-import { RISK_WRITE, riskActions } from "@molis-ai/molis-work-plugin-risk";
+import { RISK_WRITE, riskActions, type RiskRecord } from "@molis-ai/molis-work-plugin-risk";
 import type { renderPresentationForm } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
@@ -51,7 +51,7 @@ async function fixture(t: TestContext, ...plugins: string[]) {
   assert.ok(cookie && proof);
   const session = { cookie, "x-molis-work-page-session": proof, connection: "close" };
   const owner = person([...RISK_WRITE], project.project_id), client = f.host.actionClient(project.reference);
-  const { risk } = await client.invoke(owner, riskActions.create, { title: "Launch slips", statement: "An interface is late", impact: "high", likelihood: "high" });
+  const { risk } = await client.invoke(owner, riskActions.create, { title: "Launch slips", statement: "An interface is late", impact: "high", likelihood: "high" }) as { risk: RiskRecord };
   await client.invoke(owner, riskActions.setStatus, { risk_id: risk.risk_id, status: "mitigating" });
   const post = <T>(path: string, body: unknown, headers: Record<string, string> = session) =>
     f.request(path, { method: "POST", body, authorized: false, headers }).then(response => json<T>(response));

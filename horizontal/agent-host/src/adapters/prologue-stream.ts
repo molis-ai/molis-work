@@ -16,7 +16,6 @@ import type {
   AgentRunUsage,
   AgentRunView,
   AgentToolActivity,
-  AgentTodoItem,
   AgentTurnChanges,
   AgentTurnView,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -71,7 +70,6 @@ export type PrologueEvent =
       tokens: number; budgetTokens: number; basis: "conservative-estimate" | "provider-reported";
       references: readonly { receiptId: string; id: string; version: number }[];
       parts: readonly { index: number; tokens: number; form: "entry" | "excerpt" | "summary" }[] }
-  | { type: "todo-changed"; items?: ReadonlyArray<{ id?: unknown; text?: unknown; state?: unknown }> }
   | { type: "run-recovered"; atMs: number; transcript: "durable-prefix"; questions?: ReadonlyArray<{ ref: { id: string; revision: number }; kind: string; prompt: string }>; operations: Array<{ summary: string; outcome: "completed" | "failed" | "not-dispatched" | "unknown" }> }
   | { type: "completed" }
   | { type: "failed"; why?: string; error?: { code: string; safeMessage: string; status?: number; providerReason?: string; reason?: string; budgetKind?: "turns" | "duration" | "budget"; deniedBy?: "person" | "policy"; bodyRejected?: true; stop_category?: "model-idle" } }
@@ -132,8 +130,6 @@ export interface PrologueStreamState {
   continuing?: true;
   /** What the Run took from memory at its start (the runtime's own event: references and versions only). */
   memory_recalled?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentMemoryRecallFact;
-  /** The Run's own step list as the runtime last replaced it. */
-  todo?: AgentTodoItem[];
   /** Files each writing turn really changed, from the runtime's `turn-changes` (receipts, not the model's account). */
   turn_changes: AgentTurnChanges[];
   /** What the round suggested, each as its own suggest tool recorded it in its result (never the model's account of it). */
@@ -391,15 +387,6 @@ function applyResponseRepair(state: PrologueStreamState, frame: PrologueEvent, a
     return true;
   }
   return false;
-}
-
-// The Run replaced its own step list (update-todo): the latest list stands as a whole, as the runtime keeps it.
-function applyTodoChanged(state: PrologueStreamState, event: PrologueEvent, _at: string | null): boolean {
-  const items = (event as Extract<PrologueEvent, { type: "todo-changed" }>).items ?? [];
-  const states = new Set<AgentTodoItem["state"]>(["pending", "in-progress", "done", "abandoned"]);
-  state.todo = items.flatMap(item => typeof item.id === "string" && typeof item.text === "string" && states.has(item.state as AgentTodoItem["state"])
-    ? [{ id: item.id, text: item.text, state: item.state as AgentTodoItem["state"] }] : []);
-  return true;
 }
 
 // The person's (or the Run's own) control of the Run changed. Only sleeping says something the phase does not.
@@ -718,7 +705,6 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
   "objective-checked": state => { if (state.streaming === "") return false; closeStreaming(state); return true; },
   "memory-recalled": applyMemoryRecalled,
   "memory-context": applyMemoryContext,
-  "todo-changed": applyTodoChanged,
   "agent-control": applyAgentControl,
   "retry-waiting": applyRetryWaiting,
   "turn-changes": applyTurnChanges,
@@ -733,6 +719,8 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
   },
   // Facts about supplements: applyRunEvent projects them into the receipts; the stream itself has nothing to show.
   ...Object.fromEntries(["steer-applied", "steer-read", "steer-withdrawn"].map(type => [type, () => false])),
+  // No round is offered the runtime's own list tool (tool-catalog.ts): steps are on the conversation's board.
+  "todo-changed": () => false,
 };
 
 /** What may still arrive of a round that has ended: its late accounting, and its recovery. */
@@ -754,11 +742,11 @@ export function applyRunEvent(state: PrologueStreamState, event: PrologueEvent, 
 }
 
 /**
- * The facts a Run's view carries beside its turns, as the projection holds them now: what it took from memory, its own
- * step list, the files each turn wrote, a wait it sleeps in. A fact that no longer holds is not carried forward.
+ * The facts a Run's view carries beside its turns, as the projection holds them now: what it took from memory,
+ * the files each turn wrote, a wait it sleeps in. A fact that no longer holds is not carried forward.
  */
 export function withRunFacts(state: PrologueStreamState, ended: boolean, view: AgentRunView): AgentRunView {
-  const { submitted_result: _result, memory_recalled: _memory, todo: _todo, turn_changes: _changes, sleeping_until: _asleep, retry_wait: _retry,
+  const { submitted_result: _result, memory_recalled: _memory, turn_changes: _changes, sleeping_until: _asleep, retry_wait: _retry,
     model_switch: prevSwitch, model_failure: _failure, offers: _offers, skill_reads: _reads, tool_previews: _drafts, command_preview: _output, ...rest } = view;
   const now = state.model_now || undefined;
   const nowProvider = state.model_now_provider || undefined;
@@ -788,7 +776,6 @@ export function withRunFacts(state: PrologueStreamState, ended: boolean, view: A
     ...(view.frozen.host_tools.includes(SUBMIT_RESULT_TOOL) && state.submission?.accepted && state.submission.input
       ? { submitted_result: state.submission.input } : {}),
     ...(state.memory_recalled ? { memory_recalled: state.memory_recalled } : {}),
-    ...(state.todo?.length ? { todo: state.todo } : {}),
     ...(state.turn_changes.length ? { turn_changes: state.turn_changes } : {}),
     ...(state.offers.length ? { offers: state.offers } : {}),
     ...(state.skill_reads.length ? { skill_reads: state.skill_reads } : {}),

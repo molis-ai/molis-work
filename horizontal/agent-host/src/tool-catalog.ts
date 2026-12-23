@@ -81,13 +81,14 @@ type Listed = { activity: AgentActivityKind; writes: boolean; description: strin
 
 const CONVERSATION: Record<(typeof CONVERSATION_HOST_TOOLS)[number], Listed> = {
   "ask-user": { activity: "ask", writes: false, description: "Ask the person a question and wait for the answer." },
-  "update-todo": { activity: "todo", writes: false, description: "Keep this round's own todo list." },
   "find-tools": { activity: "tool-lookup", writes: false, description: "Look up the full schema of a tool offered by name only." },
   "context-remaining": { activity: "context", writes: false, description: "See how much context room this round has left." },
   // The conversation's own board is the AI's to keep (the user's 12-01 plan): it opens, adds and revises cells itself.
+  "board-read": { activity: "board", writes: false, description: "Read the conversation's task board, or another board the round may read.", board: true },
   "board-open": { activity: "board", writes: true, description: "Take up a ready cell of the conversation's board.", unasked: true, board: true },
   "board-plan": { activity: "board", writes: true, description: "Add cells to the conversation's board, or hand one to another conversation's board.", unasked: true, board: true },
   "board-revise": { activity: "board", writes: true, description: "Cancel or replace cells of the conversation's board.", unasked: true, board: true },
+  "board-report": { activity: "board", writes: true, description: "Report progress on the cells the round holds.", unasked: true, board: true },
   "board-wait": { activity: "board", writes: false, description: "Say what this round's step waits for, and end the run.", unasked: true, board: true },
 };
 
@@ -115,9 +116,6 @@ export const AGENT_TOOLS: readonly AgentToolEntry[] = [
   runtime("find-symbol", "file-read", false, "Find a symbol's definition and references, or list a file's top-level definitions.", { runtime_name: FIND_SYMBOL_TOOL, folder: true }),
   ...Object.entries(CONVERSATION).map(([name, { activity, writes, description, ...more }]) => runtime(name, activity, writes, description, { origin: "conversation", ...more })),
   ...Object.entries(SUBAGENT).map(([name, { activity, writes, description, ...more }]) => runtime(name, activity, writes, description, { origin: "subagent", ...more })),
-  // board-open is already in the conversation set (any round may take up a cell); a plan round needs it too, so it is listed once.
-  ...STEP_TOOLS.filter(name => !(name in CONVERSATION)).map(name => runtime(name, "plan-step", name !== "board-read", name === "board-read" ? "Read the conversation's task board, or another board the round may read." : "Report progress on the cells the round holds.",
-    { origin: "plan-step", board: true, ...(name === "board-read" ? {} : { unasked: true as const }) })),
   host(STEP_PROGRESS_TOOL, "plan-step", "plan-step", true, "Record intermediate progress on the confirmed plan step this round holds.", { board: true }),
   host(SUBMIT_RESULT_TOOL, "role-result", "result", false, "Submit this round's result using its role's schema."),
   host(GATEWAY_TOOLS.find, "gateway", "capability-lookup", false, "Search the business capabilities in this work's scope."),
@@ -156,6 +154,7 @@ export const RUNTIME_TOOLS_NOT_OFFERED: ReadonlyArray<{ runtime_name: string; wh
   ...["hand-off", "session-list", "session-create", "session-fork", "session-wait", "session-archive", "session-inject"].map(runtime_name => ({ runtime_name,
     why: "Sessions are the plugin's to open and close; a round only messages another one (session-send)." })),
   { runtime_name: "leave-plan", why: "Plan mode is a role's own round: the person confirms the plan and a new round carries it out." },
+  { runtime_name: "update-todo", why: "Steps are kept on the conversation's board (board-plan, board-revise), where the person and later rounds see them." },
   { runtime_name: "command-input", why: "A background command takes no typed input from the model." },
   { runtime_name: "sleep", why: "A round waits on something (board-wait, await-commands), never on time alone." },
   { runtime_name: "apply_patch", why: "Not offered yet: whether a round edits by patch or by write/edit is settled by the Coding comparison (115-14, decision 98)." },

@@ -280,7 +280,7 @@ export interface AgentCompactionActivity {
  */
 export const AGENT_ACTIVITY_KINDS = [
   "file-read", "file-change", "command", "command-output", "command-stop", "tool-lookup", "context", "capability-lookup", "capability-read",
-  "capability-change", "suggest", "ask", "todo", "board", "plan-step", "subagent", "message", "delegate", "memory", "result", "mcp-resource", "surface",
+  "capability-change", "suggest", "ask", "board", "plan-step", "subagent", "message", "delegate", "memory", "result", "mcp-resource", "surface",
 ] as const;
 export type AgentActivityKind = typeof AGENT_ACTIVITY_KINDS[number];
 
@@ -442,13 +442,6 @@ export interface AgentEvidenceCheck {
   }>;
 }
 
-/** One step of a Run's own list, as the runtime keeps it. */
-export interface AgentTodoItem {
-  id: string;
-  text: string;
-  state: "pending" | "in-progress" | "done" | "abandoned";
-}
-
 /**
  * A model call the runtime is about to try again: the wall-clock time it will (`until`), the attempt that failed and why —
  * the provider limited the rate, was unavailable after the request went out, or the request was never sent. The page counts
@@ -513,8 +506,6 @@ export interface AgentRunView {
   model_failure?: ModelProviderCheckReason;
   /** What the Run took from memory at its start (references only), when it was given memory. */
   memory_recalled?: AgentMemoryRecallFact;
-  /** The steps this Run keeps for itself (the runtime's todo list), the latest list as a whole; absent when it keeps none. */
-  todo?: readonly AgentTodoItem[];
   /**
    * Files this Run really wrote, turn by turn, as the runtime computed them from its write receipts (never from what
    * the model said). A turn that only read has no entry. Absent until a turn writes.

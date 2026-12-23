@@ -1,7 +1,7 @@
-import type { AssistantWorkObject, AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
 import { createProcess, createRetries } from "./process.js";
 import { el, keyed, placer, setText } from "./stage.js";
-import type { Host, Session, Store } from "./types.js";
+import type { Host, Store } from "./types.js";
 
 interface SideCard {
   icon?: string | HTMLElement; tone?: string; title: string; sub?: string; subTone?: string;
@@ -14,10 +14,9 @@ interface Options {
   host: Host;
   showObject: (object: AssistantWorkObject) => void;
   store: Store;
-  session: Session;
 }
 
-export function createSideKit({ island, host, showObject, store, session }: Options) {
+export function createSideKit({ island, host, showObject, store }: Options) {
   const sideText = globalThis.t.text;
   // Short on the card; the versions behind it are in its title.
   const objectState = (object: AssistantWorkObject) => object.state === "changed" ? sideText("workbench.assistant-side-kit.changed-since") : object.state === "missing" ? sideText("workbench.assistant-side-kit.no-longer-exists") : object.state === "unavailable" ? sideText("workbench.assistant-side-kit.cannot-be-read-now")
@@ -131,8 +130,6 @@ export function createSideKit({ island, host, showObject, store, session }: Opti
     meter.setAttribute("role", "img"); meter.setAttribute("aria-label", label + " " + done + "/" + total);
     return meter;
   };
-  /** The step list the latest round keeps as it goes (the runtime's update-todo): what it means to do, not proof of what happened. */
-  const latestSteps = (work: AssistantWork | null) => { const round = work && session.view && session.view.work.work_id === work.work_id ? [...session.view.rounds].reverse().find((one) => one.steps && one.steps.length) : null; return round ? round.steps! : []; };
   /** A small row of choices, the current one pressed; used for who carries a new work, a plugin's mode and where it lives. */
   const segmented = (label: string, options: Segment[], chosen: string, pick: (id: string) => void) => {
     const group = el("div", "assistant-segmented"); group.setAttribute("role", "group"); group.setAttribute("aria-label", label);
@@ -148,5 +145,5 @@ export function createSideKit({ island, host, showObject, store, session }: Opti
     return group;
   };
 
-  return { glyph, objectGlyph, proc, retries, activityLine, keepFocus, card, sideAct, openObject, objectTitle, objectDetail, objectState, paintBlock, stack, latestSteps, objectCard, surfaceName, spinner, progress, group, segmented, kindGlyphs, tile };
+  return { glyph, objectGlyph, proc, retries, activityLine, keepFocus, card, sideAct, openObject, objectTitle, objectDetail, objectState, paintBlock, stack, objectCard, surfaceName, spinner, progress, group, segmented, kindGlyphs, tile };
 }

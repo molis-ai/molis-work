@@ -14,7 +14,7 @@ import { connectorAssistantModel, toolField, untilSetup } from "./fixtures/conne
 async function owner(home: Awaited<ReturnType<typeof openTestHome>>) {
   const system = ensureSystemAgentService(home.host, home.home); await system.ready;
   const assistant = assistantServiceFor({ localHost: home.host, homeDirectory: home.home, projectReference: testProjectReference(home.host, home.home), agentHost: system.agentHost, agentReady: () => system.ready,
-    projectTitle: async () => null, pages: async () => ["home"] });
+    projectTitle: async () => null, });
   return { ...assistant, system, adapter: system.agentHost.adapter("prologue") };
 }
 const finished = (home: Awaited<ReturnType<typeof serveTestHost>>, id: string) => untilSetup(async () => {

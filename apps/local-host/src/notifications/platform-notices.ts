@@ -2,9 +2,11 @@ import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platfo
 import type { PluginEventRecoveryView } from "@molis-ai/molis-work-contracts/platform/plugin-events";
 import type { ConnectorCallObservation } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { hostLog } from "@molis-ai/molis-work-host-base";
+import type { ImUnread } from "@molis-ai/molis-work-module-local-collab";
+import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assistantWords } from "../assistant/assistant-errors.js";
-import { PLATFORM } from "./kinds.js";
-import { withPersonNotices } from "./person-notices.js";
+import { OWN_KINDS, type OwnKind } from "./kinds.js";
+import { type NewNotice, withPersonNotices } from "./person-notices.js";
 
 /**
  * A connection's notices (ASC-53, ASC-58): the connection code says when one of the person's connections needs them and when that is
@@ -110,18 +112,29 @@ export function raisePublishedNotices(home: string, version: { readonly version_
   });
 }
 
-/**
- * Deliveries to a plugin that wait for the person's review in a project: one notice for each plugin, told again when a newer one joins them
- * and over when none is left. The market lists them.
- */
-export function tellPluginEvents(home: string, projectId: string, waiting: readonly PluginEventRecoveryView[]): void {
-  const prefix = "plugin-events:", latest = new Map(waiting.map(({ cursor, event }) => [`${prefix}${cursor.subscriber_plugin_id}:`, { by: cursor.subscriber_plugin_id, event: event?.event_id ?? "" }]));
-  withPersonNotices(home, waiting.length > 0, notices => {
-    for (const { key, partition_id } of notices.all.current()) {
-      const mine = key.startsWith(prefix) && partition_id === projectId ? key.slice(0, key.indexOf(":", prefix.length) + 1) : undefined;
-      if (mine !== undefined && !latest.has(mine)) notices.all.close({ owner_id: PLATFORM, partition_id: projectId, key_prefix: mine }, "over");
+/** What is told for one place: its newest thing, and the notice that stands for it. */
+interface PlaceNews { readonly space: string; readonly newest: string; readonly notice: NewNotice }
+
+/** One notice for each place where something is new or waits: told again when a newer thing comes there, and over when nothing is left. */
+function tellByPlace(home: string, kind: OwnKind, prefix: string, places: ReadonlyMap<string, PlaceNews>, within: (space: string | null) => boolean = () => true): void {
+  withPersonNotices(home, places.size > 0, notices => {
+    const told = new Map([...places].map(([place, news]) => [`${prefix}:${place}:${news.newest}`, news])), { owner } = OWN_KINDS[kind];
+    for (const { notification_id, owner_id, key, partition_id } of notices.all.current()) {
+      if (owner_id === owner && key.startsWith(`${prefix}:`) && within(partition_id) && !told.has(key)) notices.settle({ notice_id: notification_id }, "over");
     }
-    for (const [key, { by, event }] of latest) notices.raise("upkeep", projectId, { by, open: { surface: "market", project_id: projectId },
-      text: { owner: "workbench", key: "workbench.notification.plugin-events" } }, `${key}${event}`);
+    for (const [key, { space, notice }] of told) notices.raise(kind, space, notice, key);
   });
+}
+
+/** Deliveries to a plugin that wait for the person's review in a project, one notice for each plugin. The market lists them. */
+export function tellPluginEvents(home: string, projectId: string, waiting: readonly PluginEventRecoveryView[]): void {
+  tellByPlace(home, "upkeep", "plugin-events", new Map(waiting.map(({ cursor: { subscriber_plugin_id: by }, event }) => [by, { space: projectId, newest: event?.event_id ?? "", notice: {
+    by, open: { surface: "market", project_id: projectId }, text: { owner: "workbench", key: "workbench.notification.plugin-events" } } }])), space => space === projectId);
+}
+
+/** What others said since the person last read, one notice for each discussion or topic. It only marks the icon until they ask for more. */
+export function tellDiscussions(home: string, unread: readonly ImUnread[]): void {
+  tellByPlace(home, "message", "discussion", new Map(unread.map(({ project_id, thread_id, message_id, title, author, body }) => [`${project_id}:${thread_id ?? ""}`, { space: project_id, newest: message_id, notice: {
+    open: { surface: "discussion", project_id, ...(thread_id === null ? {} : { id: thread_id }) },
+    text: { owner: "workbench", key: "workbench.notification.message", args: textArgs({ author, room: title }) }, ...(body ? { detail: { literal: body } } : {}) } }])));
 }

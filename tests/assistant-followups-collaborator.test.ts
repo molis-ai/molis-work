@@ -1,6 +1,6 @@
+import { toldNow } from "./fixtures/told-now.js";
 import { scheduledMessage } from "../apps/local-host/dist/assistant/assistant-errors.js";
 import { tellReminder } from "../apps/local-host/dist/notifications/reminders.js";
-import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import { noticeText, savedText } from "./fixtures/assistant-saved-text.js";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import type { AssistantRule, AssistantSavedText, AssistantWorkState } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantSavedText, AssistantWorkState } from "@molis-ai/molis-work-contracts/services/assistant";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { ActionError, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { testPermissionService } from "./fixtures/test-permissions.js";
@@ -34,14 +34,13 @@ function harness(start = "2026-10-15T08:00:00.000Z", options: { file?: string; t
   type ScheduledRequest = Parameters<AssistantFollowUpPorts<Work>["send"]>[1];
   const sent: Array<{ request: ScheduledRequest; words: AssistantSavedText; requestId: string }> = [];
   const settings = new Map<string, string>();
-  let rules: AssistantRule[] = [], workState: AssistantWorkState = "idle";
+  let workState: AssistantWorkState = "idle";
   const clock = dueClock({ now: () => now });
   const ports: AssistantFollowUpPorts<Work> = {
     actorId: "person", records: new AssistantFollowUpRecords(db, workId => changed.push(workId)), now: () => now, timeZone: options.timeZone ?? "Asia/Shanghai",
     work: id => { const work = works.get(id); if (!work) throw new Error("gone"); return work; },
-    tellMissed: (work, text, dedupe) => { if (store.notices.raise("stuck", PERSONAL_SPACE_PROJECT_ID, { kind: "failed", work_id: work.work_id, work_title: work.title, text }, dedupe)) notices.push({ text, dedupe }); },
+    tellMissed: (work, text, dedupe) => { if (store.notices.raise("stuck", PERSONAL_SPACE_PROJECT_ID, { work_id: work.work_id, text }, dedupe)) notices.push({ text, dedupe }); },
     setting: key => settings.get(key) ?? null, setSetting: (key, value) => { settings.set(key, value); },
-    rules: () => rules, setRules: next => { rules = [...next]; }, pages: async () => ["home"],
     host: async () => ({}) as never, state: async () => workState, executorGone: async () => false,
     send: async (_work, request, requestId) => { sent.push({ request, words: scheduledMessage(request), requestId }); if (options.failSend !== undefined) throw new ActionError("actions.unavailable", "Attachment unavailable", { text_key: "workbench.assistant.error.file-unreadable", text_args: { title: options.failSend } }); }, // as AssistantService.send refuses: coded
     due: clock.port,
@@ -83,15 +82,15 @@ test("FSS-38 FSS-39 nonempty follow-ups and notices retain stable keys, zoned in
     assert.equal(missed!.text, "未改写的安排");
     assert.deepEqual(missed!.last!.detail, { owner: "workbench", key: "workbench.assistant-followup.missed" });
     assert.match(savedText(missed!.last!.detail, "en")!, /Molis Work was not running/u);
-    const [notice] = restarted.store.notices.open();
+    const [notice] = toldNow(restarted.store.notices);
     assert.ok(notice && "key" in notice.text);
     assert.deepEqual(notice.text.args, [{ name: "label", kind: "text", text: "DST 原文" },
-      { name: "at", kind: "date", at: missedAt, style: "datetime", time_zone: timeZone }]);
+      { name: "at", kind: "date", at: missedAt, style: "datetime-with-seconds", time_zone: timeZone }]);
     assert.match(noticeText(notice, "en"), /DST 原文.*3:00:37\sAM/u, "the due time after the DST jump is drawn to the second in its stored zone");
     assert.match(noticeText(notice, "zh"), /错过了「DST 原文」.*03:00:37/u);
-    const { notice_id: _id, created_at: _created, ...body } = notice;
+    const { notification_id: _id, channel_id: _kind, arrived_at: _arrived, ...body } = notice;
     assert.equal(restarted.store.notices.raise("stuck", PERSONAL_SPACE_PROJECT_ID, body, `followup:${missedId}:${missedAt}:missed`), false);
-    assert.deepEqual(restarted.store.notices.open(), [notice], "a restart and replay of the same request cannot duplicate or rewrite the row");
+    assert.deepEqual(toldNow(restarted.store.notices), [notice], "a restart and replay of the same request cannot duplicate or rewrite the row");
   } finally { await restarted.close(); }
 });
 
@@ -165,16 +164,7 @@ test("W4-05-02 due reminders are told once each occurrence; the same item at a n
   assert.equal(tellReminder(h.store.notices, reminder({ due_at: "2026-10-16T07:58:00.000Z" })), true);
   assert.equal(tellReminder(h.store.notices, reminder({ partition_id: "project-a" })), true);
   assert.deepEqual(h.db.prepare("SELECT partition_id, key FROM notifications ORDER BY partition_id, key").all().map(row => [row.partition_id, row.key]),
-    [["personal", "task:r1@2026-10-15T07:58:00.000Z"], ["personal", "task:r1@2026-10-16T07:58:00.000Z"], ["project-a", "task:r1@2026-10-15T07:58:00.000Z"]]);
-});
-
-test("W4-05-02 attention rules are checked strictly and kept through the rules port", () => {
-  const h = harness();
-  assert.throws(() => h.followUps.saveRule({ kind: "pause", label: "开会" } as never), { code: "assistant.invalid", text_key: "workbench.assistant.error.pause-until" });
-  const [rule] = h.followUps.saveRule({ kind: "quiet", surfaces: [PAGES_PLUGIN_ID, "Bad Id"], label: "写作时不打扰" } as never);
-  assert.deepEqual(rule?.surfaces, [PAGES_PLUGIN_ID]);
-  assert.equal(h.followUps.rules().length, 1);
-  assert.deepEqual(h.followUps.removeRule(rule!.rule_id), []);
+    [["personal", "reminder:task:r1@2026-10-15T07:58:00.000Z"], ["personal", "reminder:task:r1@2026-10-16T07:58:00.000Z"], ["project-a", "reminder:task:r1@2026-10-15T07:58:00.000Z"]]);
 });
 
 test("RES-04 User 12-06 §5.3: missed follow-ups are never backfilled; upcoming times advance to the next slot and decideMissed returns gone", async () => {

@@ -1,3 +1,4 @@
+import { toldNow } from "./fixtures/told-now.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { roundCatalogResult, roundEvent, roundMaterial, roundPointers } from "./fixtures/round-parts.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
@@ -98,7 +99,7 @@ async function fixture(t: import("node:test").TestContext, respond?: (body: { me
   host.register(adapter);
   let editor: MemberState = "active", editorTools: string[] | null = null;
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
-  const service: AssistantService = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
+  const service: AssistantService = new AssistantService(store, { personalSpace, host: async () => host,
     authority: async work => ({ ...assistantRoundActions(local, work, () => new Set(), undefined, undefined, respond ? service.delegation(work) : undefined), ...roleAuthority(() => editor, () => editorTools) }),
     characters: async scope => roleCatalog(scope, editor), projectTitle: async () => "项目", timeZone: "Asia/Shanghai" }, "web-user");
   return { service, store, db, requests, project, set: (state: MemberState) => { editor = state; }, tools: (tools: string[] | null) => { editorTools = tools; }, async close() { service.continuations.close(); db.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); } };
@@ -206,10 +207,10 @@ test("a plugin handing a result back links it to the work as a result; a reply w
     await assert.rejects(f.service.outcomes.receiveResult(sent.work.work_id, { object: { kind: "pages_document", id: "x" } }), { code: "assistant.invalid", text_key: "common.error.invalid" });
     assert.equal((await f.service.read(sent.work.work_id)).work.state, "completed", "receiving a result does not reopen or finish the work by itself");
     // Another round is no reason to take away news the person has not seen: only the last round's own end is old.
-    const told = () => f.service.notices.notices(null).filter(notice => notice.work_id === sent.work.work_id).map(notice => notice.kind);
-    assert.ok(told().includes("result"));
+    const told = () => toldNow(f.store.notices).filter(notice => notice.work_id === sent.work.work_id).map(notice => "key" in notice.text ? notice.text.key : null);
+    assert.ok(told().includes("workbench.assistant-notice.result"));
     f.service.notices.notice(f.store.get("web-user", sent.work.work_id), "running");
-    assert.deepEqual(told(), ["result"]);
+    assert.deepEqual(told(), ["workbench.assistant-notice.result"]);
   } finally { await f.close(); }
 });
 
@@ -244,12 +245,12 @@ test("a queued role disabled before a slot opens keeps the original assignment u
       const view = await f.service.read(parent);
       return view.work.state === "completed" && view.delegated?.[0]?.state === "queued" ? view.delegated[0].work_id : undefined;
     }, "editor queued");
-    const work = f.store.get("web-user", id), notices = f.store.notices.open();
+    const work = f.store.get("web-user", id), notices = toldNow(f.store.notices);
     f.set("disabled");
     budget(1);
     await until(async () => (await f.service.read(id)).work.state === "needs-check", "disabled role withheld");
     assert.deepEqual(f.store.get("web-user", id), work);
-    assert.deepEqual(f.store.notices.open(), notices);
+    assert.deepEqual(toldNow(f.store.notices), notices);
     assert.equal(calls, 2);
     assert.equal(f.store.rounds(id).length, 0);
   } finally { await f.close(); }
@@ -399,7 +400,7 @@ test("with no role chosen, the Assistant hands a part to a professional role by 
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const service: AssistantService = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
+  const service: AssistantService = new AssistantService(store, { personalSpace, host: async () => host,
     authority: async work => ({ ...assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work)), ...roleAuthority(() => "active") }),
     characters: async scope => roleCatalog(scope, "active"),
     projectTitle: async () => "项目" }, "web-user");
@@ -439,7 +440,7 @@ test("WLN-40 PWA-158: said to a Character, a new conversation is carried by it; 
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const service: AssistantService = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
+  const service: AssistantService = new AssistantService(store, { personalSpace, host: async () => host,
     authority: async work => ({ ...assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work)), ...roleAuthority(() => "active") }),
     characters: async scope => roleCatalog(scope, "active"),
     projectTitle: async () => "项目" }, "web-user");

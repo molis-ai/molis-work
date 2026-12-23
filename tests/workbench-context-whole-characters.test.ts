@@ -277,7 +277,7 @@ async function assistantHost(t: { after(fn: () => unknown): void }) {
   local.actionRegistry(project).registerProvider({ provider: { provider_id: pagesAction.provider_id, kind: "plugin", title: "Pages" }, definitions: [pagesDefinition],
     handlers: [{ ...pagesDefinition, async handle() { return { saved: true }; } }] });
   const store = new AssistantStore(db);
-  const assistant = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
+  const assistant = new AssistantService(store, { personalSpace, host: async () => host,
     authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "Project" }, "web-user");
   return async (body: Record<string, unknown>) => {
     const placed = await assistant.offers.offerFromPage(body as never, { project_ref: project });

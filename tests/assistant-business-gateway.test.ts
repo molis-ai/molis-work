@@ -1,3 +1,4 @@
+import { toldNow } from "./fixtures/told-now.js";
 import { assistantGateway as fixture, count, until, write } from "./fixtures/assistant-gateway.js";
 import { localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
 import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
@@ -1488,8 +1489,8 @@ test("W2-18-JOB-01: background work a round or a card starts is followed on the 
     state.value = "completed";
     view = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.jobs?.[0]?.state === "completed" ? v : undefined; }, "job ended");
     assert.equal(typeof view.jobs![0]!.ended_at, "string");
-    await until(() => f.service.notices.notices(null).some(notice => notice.work_id === sent.work.work_id && /后台完成了/.test(noticeText(notice))), "the person is told");
-    assert.match(noticeText(f.service.notices.notices(null).find(notice => notice.work_id === sent.work.work_id && /后台完成了/.test(noticeText(notice)))!), /「Research · Start research」在后台完成了/);
+    await until(() => toldNow(f.store.notices).some(notice => notice.work_id === sent.work.work_id && /后台完成了/.test(noticeText(notice))), "the person is told");
+    assert.match(noticeText(toldNow(f.store.notices).find(notice => notice.work_id === sent.work.work_id && /后台完成了/.test(noticeText(notice)))!), /「Research · Start research」在后台完成了/);
     await f.service.send({ work_id: sent.work.work_id, text: "研究怎么样了", request_id: "req-00000035" }, {});
     await until(async () => { const v = await f.service.read(sent.work.work_id); return v.rounds.length === 2 && v.work.state === "completed" ? v : undefined; }, "second round");
 
@@ -1511,7 +1512,7 @@ test("W2-18-JOB-01: background work a round or a card starts is followed on the 
     const after = await until(async () => { const card = (await f.service.read(sent.work.work_id)).cards.find(one => one.card_id === ran.card_id)!; return card.status !== "running" ? card : undefined; }, "the card settles");
     assert.equal(after.status, "failed");
     assert.match(outcomeOf(after) ?? "", /」在后台没有完成$/, "the card says how the job ended, as the notice does");
-    assert.equal(f.service.notices.notices(null).filter(notice => /后台/.test(noticeText(notice))).length, 2, "one notice for each job's end");
+    assert.equal(toldNow(f.store.notices).filter(notice => /后台/.test(noticeText(notice))).length, 2, "one notice for each job's end");
   } finally { await f.close(); }
 });
 
@@ -1590,13 +1591,13 @@ test("W2-18-JOB-02: running a card whose action starts a background job follows 
     const after = await until(async () => { const card = (await f.service.read(sent.work.work_id)).cards.find(one => one.card_id === ran.card_id)!; return card.status !== "running" ? card : undefined; }, "the card settles");
     assert.equal(after.status, "done");
     assert.match(outcomeOf(after) ?? "", /」在后台完成了$/, "the card says how the job ended, as the notice does");
-    await until(() => f.service.notices.notices(null).some(notice => /后台完成了/.test(noticeText(notice))), "the person is told");
+    await until(() => toldNow(f.store.notices).some(notice => /后台完成了/.test(noticeText(notice))), "the person is told");
     // The Assistant built again on the same Home (as after a restart) hears every job that has ended at once: still one notice.
     const again = new AssistantService(f.store, f.ports, "web-user");
     try {
       assert.equal(await again.notices.attachSchedule(), true);
       await new Promise(resolve => setTimeout(resolve, 300));
-      assert.equal(f.service.notices.notices(null).filter(notice => /后台完成了/.test(noticeText(notice))).length, 1, "one completion notice");
+      assert.equal(toldNow(f.store.notices).filter(notice => /后台完成了/.test(noticeText(notice))).length, 1, "one completion notice");
     } finally { again.continuations.close(); }
   } finally { await f.close(); }
 });
@@ -1662,7 +1663,7 @@ test("W2-18-JOB-04: a work that 500 newer works have passed still answers for th
     const after = await until(async () => { const card = (await f.service.read(sent.work.work_id)).cards.find(one => one.card_id === ran.card_id)!; return card.status !== "running" ? card : undefined; }, "the card settles");
     assert.equal(after.status, "done", "looked at with the work's authority, not refused as gone");
     assert.match(outcomeOf(after) ?? "", /」在后台完成了$/);
-    await until(() => f.service.notices.notices(null).some(notice => notice.work_id === sent.work.work_id && /后台完成了/.test(noticeText(notice))), "the person is told");
+    await until(() => toldNow(f.store.notices).some(notice => notice.work_id === sent.work.work_id && /后台完成了/.test(noticeText(notice))), "the person is told");
   } finally { await f.close(); }
 });
 
@@ -3437,7 +3438,7 @@ test("P2-2d: gateway reviews emit structured value_text for oneOf/anyOf and arra
       },
       mode: {
         anyOf: [
-          { const: "pause", title: "写死中文暂停", $comment: "i18n:workbench.assistant-choice.pause" },
+          { const: "pause", title: "写死中文暂停", $comment: "i18n:workbench.notification.quiet-pause" },
           { type: "null" },
         ],
       },
@@ -3447,8 +3448,8 @@ test("P2-2d: gateway reviews emit structured value_text for oneOf/anyOf and arra
         items: {
           type: "string",
           oneOf: [
-            { const: "failed", title: "写死中文失败", $comment: "i18n:workbench.assistant-choice.failed" },
-            { const: "needs-decision", title: "写死中文待确认", $comment: "i18n:workbench.assistant-choice.needs-decision" },
+            { const: "failed", title: "写死中文失败", $comment: "i18n:workbench.notification.kind-stuck" },
+            { const: "needs-decision", title: "写死中文待确认", $comment: "i18n:workbench.notification.kind-confirm" },
           ],
         },
       },
@@ -3474,15 +3475,15 @@ test("P2-2d: gateway reviews emit structured value_text for oneOf/anyOf and arra
   assert.deepEqual(byKey.get("mode"), {
     key: "mode",
     label_text: ["mode"],
-    value_text: [{ owner: "workbench", key: "workbench.assistant-choice.pause" }],
+    value_text: [{ owner: "workbench", key: "workbench.notification.quiet-pause" }],
   });
   assert.deepEqual(byKey.get("except"), {
     key: "except",
     label_text: ["Exceptions"],
     value_text: [
-      { owner: "workbench", key: "workbench.assistant-choice.failed" },
+      { owner: "workbench", key: "workbench.notification.kind-stuck" },
       { owner: "workbench", key: "common.punctuation.clause-separator" },
-      { owner: "workbench", key: "workbench.assistant-choice.needs-decision" },
+      { owner: "workbench", key: "workbench.notification.kind-confirm" },
     ],
   });
   // Non-allowlisted $comment key is ignored (keeps plain schema title, no value_text).

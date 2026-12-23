@@ -217,7 +217,7 @@ export class AssistantFollowUps<W extends FollowUpWork> {
 
   #miss(followUp: AssistantFollowUp, work: W, due: string): void {
     const { ports } = this;
-    ports.tellMissed(work, assistantWords("workbench.assistant-notice.followup-missed", { label: followUp.label, at: dateArg(due, "datetime", { time_zone: followUp.time_zone }) }), `followup:${followUp.followup_id}:${due}:missed`);
+    ports.tellMissed(work, assistantWords("workbench.assistant-notice.followup-missed", { label: followUp.label, at: dateArg(due, "datetime-with-seconds", { time_zone: followUp.time_zone }) }), `followup:${followUp.followup_id}:${due}:missed`);
     this.#settle(followUp, due, "missed", assistantWords("workbench.assistant-followup.missed"));
   }
 

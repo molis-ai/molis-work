@@ -13,7 +13,7 @@ const REQUIRED = ["archived", "created_at", "draft", "draft_revision", "executor
 
 function fixture(t: test.TestContext) {
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
-  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => { throw new Error("no runtime in this test"); }, authority: async () => { throw new Error("no authority in this test"); } }, "web-user");
+  const service = new AssistantService(store, { personalSpace, host: async () => { throw new Error("no runtime in this test"); }, authority: async () => { throw new Error("no authority in this test"); } }, "web-user");
   t.after(() => db.close());
   /** Writes a work's body as an older version, or a key no version reads, could have left it. */
   const storeBody = (workId: string, extra: Record<string, unknown>) => {
@@ -83,7 +83,7 @@ test("decision 91 a work's own rounds are paged, never dropped, and every half-w
     },
     async read() { throw new Error("Expired run details"); },
   }), reviews: { list: () => [] } };
-  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host as never, authority: async () => { throw new Error("no authority in this test"); } }, "web-user");
+  const service = new AssistantService(store, { personalSpace, host: async () => host as never, authority: async () => { throw new Error("no authority in this test"); } }, "web-user");
   const work = store.create({ actor_id: "web-user", title: "很长的一项工作", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
   store.update("web-user", work.work_id, null, { session_id: "session-1" }, false);
   const ids = Array.from({ length: 65 }, (_, index) => `run-${index}`);

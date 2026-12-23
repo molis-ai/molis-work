@@ -61,7 +61,7 @@ function checkedQuiet(home: string, installed: readonly string[], input: Notific
   if (kind === "pause" && !until) throw refuse("actions.input_invalid", "A pause needs an end", "workbench.notification.error-pause-end");
   if (kind === "hours" && (!input.from || !input.to || input.from === input.to)) throw refuse("actions.input_invalid", "Quiet hours need a start and another end", "workbench.notification.error-quiet-hours");
   const surfaces = kind === "places" ? [...new Set(input.surfaces)] : [], missing = surfaces.filter(page => !installed.includes(page) && !existing?.surfaces?.includes(page));
-  if (missing.length) throw refuse("actions.input_invalid", `Unknown pages: ${missing.join(", ")}. Available: ${installed.join(", ")}`, "workbench.notification.error-pages-missing", { missing: listArg(missing) });
+  if (missing.length) throw refuse("actions.input_invalid", "Quiet time names pages that are not installed", "workbench.notification.error-pages-missing", { missing: listArg(missing), pages: listArg([...installed].sort()) });
   const same = (one: NotificationKindRef) => (other: NotificationKindRef) => one.owner_id === other.owner_id && one.channel_id === other.channel_id;
   const known = notificationKinds(home).flatMap(group => group.kinds.map(({ channel_id }) => ({ owner_id: group.owner_id, channel_id }))), except = input.except ?? [];
   if (except.some(one => !known.some(same(one)) && !existing?.except.some(same(one)))) throw refuse("actions.input_invalid", "Unknown notification kind in except", "workbench.notification.error-kind-missing");

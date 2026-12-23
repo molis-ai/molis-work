@@ -127,11 +127,12 @@ test("put off, it is in no list until its time or until there are other words, a
 
 test("something put off where it waits hides what its owner said about it, says how it stood, and brings both back", t => {
   const { all, clock, texts } = setup(t), of = { owner_id: OWNER, partition_id: "project-a" };
-  all.post(occurrence({ object_id: "42" })); clock.at -= HOUR; all.post(occurrence({ key: "other", object_id: "43", content: { text: "Other" } }));
+  all.post(occurrence({ object_id: "42" })); all.post(occurrence({ key: "other", object_id: "43", content: { text: "Other" } }));
   const until = new Date(clock.at + HOUR).toISOString(), id = all.putOff(of, { object_id: "42", mark: "asks:1", until });
   assert.deepEqual([texts(), all.putOffs()], [["Other"], [{ object_id: "42", mark: "asks:1", until }]]);
   assert.equal(all.putOff(of, { object_id: "42", mark: "asks:2", until: "changed" }), id, "one record for one thing");
   assert.deepEqual(all.putOffs(), [{ object_id: "42", mark: "asks:2", until: "changed" }]);
+  clock.at += HOUR;
   assert.equal(all.comeBack(id), true);
   assert.deepEqual([texts(), all.putOffs()], [["No reply yet", "Other"], []]);
 });

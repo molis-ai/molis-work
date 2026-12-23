@@ -1,3 +1,4 @@
+import { toldNow } from "./fixtures/told-now.js";
 import { compactionAnswer, toolField } from "./fixtures/connector-assistant-model.js";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
@@ -54,8 +55,7 @@ const INTERVIEW = "用户说每周要手工对账两小时。" + "补".repeat(ON
 
 test("P1FX3-02 stopping the parent as the child settles still withdraws that child round's pending reviews", async t => {
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db), host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });
-  const service = new AssistantService(store, { personalSpace, host: async () => host, pages: async () => [],
-    authority: async () => assert.fail("unexpected dispatch"), projectTitle: async () => "" }, "person");
+  const service = new AssistantService(store, { personalSpace, host: async () => host,     authority: async () => assert.fail("unexpected dispatch"), projectTitle: async () => "" }, "person");
   t.after(() => { service.continuations.close(); db.close(); });
   const base = { actor_id: "person", scope: personalPartition.project_id, project_ref: personalPartition, origin: null };
   const work = store.create({ ...base, title: "Parent" });
@@ -107,8 +107,7 @@ test("P1AH4-01 stopping the parent during a board read creates and dispatches no
     modelConfiguration: async () => assert.fail("a child reached model selection"), resolveCredential: () => assert.fail("unexpected credential request") });
   t.after(async () => { try { await adapter.close(); } finally { db.close(); await rm(root, { recursive: true, force: true }); } });
   host.register(adapter);
-  const service = new AssistantService(store, { personalSpace, host: async () => host, pages: async () => [],
-    authority: async () => assert.fail("a child reached dispatch"), projectTitle: async () => "" }, "person");
+  const service = new AssistantService(store, { personalSpace, host: async () => host,     authority: async () => assert.fail("a child reached dispatch"), projectTitle: async () => "" }, "person");
   const work = store.create({ actor_id: "person", scope: personalPartition.project_id, project_ref: personalPartition, title: "Parent", origin: null });
   const parent = store.update("person", work.work_id, null, { session_id: "parent-session", taskboard_id: "parent-board" });
   await adapter.delegations.ensureWork({ kind: "work", work: { owner_id: ASSISTANT_PLUGIN_ID, id: work.work_id }, actor_id: work.actor_id,
@@ -167,7 +166,7 @@ test("a work hands an independent part to a work of its own, waits for it, reads
   const start = host.start.bind(host);
   host.start = (async (runtime, input, authority) => { starts.push({ ...input, ...(authority?.sidePanel ? { sidePanel: authority.sidePanel } : {}) } as never); return start(runtime, input, authority); }) as typeof host.start;
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const service: AssistantService = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
+  const service: AssistantService = new AssistantService(store, { personalSpace, host: async () => host,
     authority: async work => assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work)), projectTitle: async () => "项目" }, "web-user");
   try {
     const sent = await service.send({ text: "把这次访谈整理一下，分给子任务做", request_id: "req-delegation-1" }, { project_ref: project });
@@ -193,7 +192,7 @@ test("a work hands an independent part to a work of its own, waits for it, reads
     assert.equal(starts[0]!.queued, "carry", "RC-06: the person's Send carries words kept by that session");
     assert.ok(starts.slice(1).every(input => input.queued === "leave"), "automatic assignments cannot send the person's queued words");
     await service.list();
-    assert.deepEqual(service.notices.notices(null).filter(notice => notice.work_id === child.work.work_id), [], "a delegated work reports to its parent, not to the person");
+    assert.deepEqual(toldNow(store.notices).filter(notice => notice.work_id === child.work.work_id), [], "a delegated work reports to its parent, not to the person");
 
     // WG-01: the work's own graph — its root held by its session, the part a step under it held by the part's session,
     // ended as the part's round ended; the part keeps only that step, and which work asked is read from the graph.
@@ -251,7 +250,7 @@ test("a sub-task reports to the work that handed it over: its report keeps ident
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const service: AssistantService = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
+  const service: AssistantService = new AssistantService(store, { personalSpace, host: async () => host,
     authority: async work => assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work)), projectTitle: async () => "项目" }, "web-user");
   try {
     const sent = await service.send({ text: "分给子任务查一下能用哪些能力", request_id: "req-delegation-ids" }, { project_ref: { project_id: "board", storage_key: "memory:project" } });
@@ -281,7 +280,7 @@ test("a sub-task whose session opened under the Assistant's own role carries its
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const service: AssistantService = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
+  const service: AssistantService = new AssistantService(store, { personalSpace, host: async () => host,
     authority: async work => assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work)), projectTitle: async () => "项目" }, "web-user");
   const delegatedLayer = /You are doing one part delegated by another piece of work/;
   try {
@@ -334,7 +333,7 @@ test("stopping a work also stops the sub-tasks it handed out that are still runn
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const service: AssistantService = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
+  const service: AssistantService = new AssistantService(store, { personalSpace, host: async () => host,
     authority: async work => assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work)), projectTitle: async () => "项目" }, "web-user");
   try {
     const sent = await service.send({ text: "分给子任务起草", request_id: "req-delegation-stop" }, { project_ref: project });
@@ -380,7 +379,7 @@ test("the person takes a sub-task back: it stops, the board says so, no more fol
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const service: AssistantService = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
+  const service: AssistantService = new AssistantService(store, { personalSpace, host: async () => host,
     authority: async work => assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work)), projectTitle: async () => "项目" }, "web-user");
   try {
     const sent = await service.send({ text: "分给子任务起草结论", request_id: "req-delegation-takeback" }, { project_ref: project });
@@ -457,7 +456,7 @@ async function delegationFixture(t: import("node:test").TestContext, parentScrip
   let { host, adapter } = await openHost();
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   let service: AssistantService;
-  const openService = () => new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
+  const openService = () => new AssistantService(store, { personalSpace, host: async () => host,
     authority: async work => {
       const base = assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work));
       if (!work.delegated_by) await flags.beforeAuthority?.();
@@ -1160,7 +1159,7 @@ for (const reason of ["parent", "child", "unknown", "committed"] as const) test(
       await replaceDelegation(f, reason === "parent" ? parent : child);
     }
     delegationLimit(f, 0);
-    const before = f.store.get("web-user", child), notices = f.store.notices.open();
+    const before = f.store.get("web-user", child), notices = toldNow(f.store.notices);
     await f.restartHost();
     await f.service.notices.attachSchedule();
     if (reason === "parent" || reason === "child") delegationLimit(f, 1);
@@ -1178,7 +1177,7 @@ for (const reason of ["parent", "child", "unknown", "committed"] as const) test(
       assert.equal(step.state, "ready");
       assert.ok(!step.attempted);
     }
-    assert.deepEqual(f.store.notices.open(), notices);
+    assert.deepEqual(toldNow(f.store.notices), notices);
   } finally { await f.close(); }
 });
 
@@ -1733,7 +1732,7 @@ for (const path of ["brief", "material", "choice", "open-choice", "closed-choice
     if (path === "paid" || path === "limit") {
       const pending = await until(async () => (await f.service.read(child)).rounds.at(-1)?.awaiting_input[0], "child question");
       assert.equal(Boolean(pending.information), path === "limit");
-      if (path === "limit") await until(() => f.store.notices.open().length, "budget notice");
+      if (path === "limit") await until(() => toldNow(f.store.notices).length, "budget notice");
       assert.equal(f.store.rounds(id).length, 1);
       if (path === "paid") {
         await f.service.send({ text: "这份报告怎么样了？", work_id: id, request_id: "req-paid-status" }, {});
@@ -1964,12 +1963,12 @@ for (const stage of ["authority", "before-start", "sdk-prepared-start"] as const
     finishChild.resolve(); await entered.promise;
     const returned = t.mock.method(f.store.requests, "releaseRequest");
     if (stage !== "sdk-prepared-start") await f.service.archive(sent.work.work_id, true);
-    const notices = f.store.notices.open();
+    const notices = toldNow(f.store.notices);
     release.resolve();
     if (stage === "sdk-prepared-start") await until(() => f.store.get("web-user", sent.work.work_id).archived, "archive at commit");
     else await until(() => returned.mock.calls.some(call => call.arguments[1].startsWith("hand-back-")), "cancelled hand-back released its Send");
     await new Promise<void>(resolve => setImmediate(resolve));
-    assert.deepEqual(f.store.notices.open(), notices, "no new notice after archive");
+    assert.deepEqual(toldNow(f.store.notices), notices, "no new notice after archive");
     const after = await f.adapter.readSession({ runtime_id: "prologue", session_id: before.session_id });
     assert.deepEqual(after.runs, beforeSession.runs, "the actual SDK accepted no hand-back run");
     assert.equal(f.store.rounds(sent.work.work_id).length, 1); assert.equal(f.store.get("web-user", sent.work.work_id).archived, true);
@@ -2015,11 +2014,11 @@ for (const change of ["stop", "new-round"] as const) test(`W2-18-HANDBACK-CURREN
       await f.service.send({ work_id: parent.work_id, text: "按我这次新要求继续核对", request_id: "new-parent-round" }, { project_ref: f.project });
       await until(async () => (await f.service.read(parent.work_id)).work.state === "completed");
     }
-    const notices = f.store.notices.open();
+    const notices = toldNow(f.store.notices);
     release.resolve();
     await until(() => returned.mock.calls.some(call => call.arguments[1].startsWith("hand-back-")), "superseded hand-back released its Send");
     await new Promise<void>(resolve => setImmediate(resolve));
-    assert.deepEqual(f.store.notices.open(), notices, "no stale notice after stop or supersession");
+    assert.deepEqual(toldNow(f.store.notices), notices, "no stale notice after stop or supersession");
     assert.equal((await f.adapter.readSession({ runtime_id: "prologue", session_id: parent.session_id })).runs.length, change === "stop" ? 1 : 2);
     if (change === "stop") {
       // The person's stop takes what came back off the work's next round (cancelled: the SDK's board has no hold the Host can set).
@@ -2053,7 +2052,7 @@ test("W2-18-HANDBACK-CURRENT-03: a hand-back refused after it took the continuat
     await until(async () => (await f.service.read(sent.work.work_id)).work.state === "completed", "parent finishes before child");
     f.flags.beforeStart = async () => { if (!refused && (await rootOf(f, sent.work.work_id)).continuation?.state === "claimed") { refused++; throw new Error("这一刻不能开始"); } };
     finishChild.resolve();
-    await until(() => f.service.notices.notices(null).some(notice => noticeText(notice).includes("没有自动接着做")), "the refused hand-back is told");
+    await until(() => toldNow(f.store.notices).some(notice => noticeText(notice).includes("没有自动接着做")), "the refused hand-back is told");
     await new Promise(resolve => setTimeout(resolve, 500));
     assert.equal(refused, 1);
     assert.equal(f.store.rounds(sent.work.work_id).length, 1, "not started again by itself");
@@ -2194,12 +2193,12 @@ test("SAI-03/04/05/07/08/10: Work child input binds the original execution; a lo
     await f.service.subtaskReports.idle();
     assert.equal(new Set(notices.map(one => one.notification_id)).size, 3, "original start, supplement and result each keep one envelope");
     assert.equal(f.store.rounds(parent.work.work_id).length, 2, "human continuation and stop never start the parent");
-    const results = f.service.notices.notices(null).filter(one => one.work_id === parent.work.work_id && one.kind === "result");
+    const results = toldNow(f.store.notices).filter(one => one.work_id === parent.work.work_id && one.channel_id === "done");
     assert.equal(results.length, 1, "the closed parent entry retains the child's new result");
     assert.match(noticeText(results[0]!), /起草.*新进展/u);
     f.service.notices.settleNotices({ notice_id: results[0]!.notice_id }, "seen");
     f.restart(); await f.service.subtaskReports.idle();
-    assert.equal(f.service.notices.notices(null).filter(one => one.work_id === parent.work.work_id && one.kind === "result").length, 0, "replaying original reports does not replay read news");
+    assert.equal(toldNow(f.store.notices).filter(one => one.work_id === parent.work.work_id && one.channel_id === "done").length, 0, "replaying original reports does not replay read news");
     assert.equal(f.store.rounds(parent.work.work_id).length, 2, "restoring the result notice never restarts the parent");
     const parentNext = await f.service.send({ work_id: parent.work.work_id, text: "现在核对子任务更新", request_id: "req-b59-parent-explicit" }, { project_ref: f.project });
     await until(async () => (await f.service.read(parent.work.work_id)).rounds.some(round => round.run_id === parentNext.run_id && round.phase === "completed"), "explicit parent round completed");

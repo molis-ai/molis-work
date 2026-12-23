@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { isLoopbackHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
-import { captureWebSessionAuthority, readWorkbenchText } from "@molis-ai/molis-work-host-base";
+import { captureWebSessionAuthority, hostLog, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import {
   createLocalCollabService, createServerRequestHandler, ImError,
   type ContinuityService, type Identity, type ImDomain, type ImRequest, type ImSession, type ServerOptions,
@@ -12,6 +12,7 @@ import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import type { CloudImClient } from "./cloud-im-client.js";
 import { cloudImHttp } from "./cloud-im-http.js";
 import { DISCUSSION_HOME_STORE } from "./home-plugin-store.js";
+import { tellDiscussions } from "./notifications/platform-notices.js";
 import { platformChanged } from "./platform-sync-catalog.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import type { HostHomeParts } from "./project-host-ports.js";
@@ -193,7 +194,12 @@ export function createLocalImServer(
       },
     });
     try {
-      const unlisten = collab.events.onNotify(() => platformChanged(homeDirectory, "discussion"));
+      const tell = () => {
+        try { tellDiscussions(homeDirectory, collab.im.unreadByOwners()); }
+        catch (error) { hostLog.warn("notifications", "discussion_not_told", error); }
+      };
+      const unlisten = collab.events.onNotify(() => { platformChanged(homeDirectory, "discussion"); tell(); });
+      tell();
       return { collab, unlisten, options: collab.serverOptions() };
     } catch (error) { collab.close(); throw error; }
   }

@@ -1,3 +1,4 @@
+import { toldNow } from "./fixtures/told-now.js";
 import type { AgentBoardTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { handoffFacts, openSteps, selectHandoff } from "../apps/local-host/dist/assistant/assistant-handoff.js";
 import { assistantGateway } from "./fixtures/assistant-gateway.js";
@@ -70,7 +71,7 @@ for (const path of ["question card", "chat pending receipt", "chat disconnected"
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host, authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "项目" }, "web-user");
+  const service = new AssistantService(store, { personalSpace, host: async () => host, authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "项目" }, "web-user");
   try {
     const sent = await service.send({ text: "帮我写一条笔记", request_id: "req-answers-1" }, { project_ref: project });
     const asking = await until(async () => { const view = await service.read(sent.work.work_id); return view.work.state === "waiting-input" ? view : undefined; }, "question");
@@ -370,8 +371,7 @@ test("S-partition-isolation AP-02 AssistantService rejects personal objects for 
   };
   const service = new AssistantService(store, {
     personalSpace,
-    pages: async () => ["home"],
-    host: async () => { throw new Error("unused"); },
+        host: async () => { throw new Error("unused"); },
     authority: async () => { throw new Error("unused"); },
     projectTitle: async () => null,
     scopeActions: async () => ({
@@ -489,7 +489,7 @@ test("CORE-02 AssistantService.control deferred stop settles remaining child del
 
   const service = new AssistantService(store, {
     personalSpace,
-    pages: async () => ["home"], host: async () => host,
+    host: async () => host,
     authority: async () => { throw new Error("unused"); }, projectTitle: async () => null,
   }, "web-user");
   try {
@@ -541,7 +541,7 @@ test("AssistantOutcomes.decide surfaces delivery_error instead of returning 200 
   });
   const service = new AssistantService(store, {
     personalSpace,
-    pages: async () => ["home"], host: async () => host,
+    host: async () => host,
     authority: async () => { throw new Error("unused"); }, projectTitle: async () => null,
   }, "web-user");
   try {
@@ -572,7 +572,7 @@ async function assistantJourney(t: import("node:test").TestContext, script: Arra
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host, authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "项目" }, "web-user");
+  const service = new AssistantService(store, { personalSpace, host: async () => host, authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "项目" }, "web-user");
   const completed = (id: string) => until(async () => {
     const view = await service.read(id);
     if (view.work.state === "failed") throw new Error(JSON.stringify(view.problem ?? view.rounds.at(-1)?.stop_reason));
@@ -654,7 +654,7 @@ test("a folder answer returns before completion and another question leaves the 
   const sent = await service.send({ work_id: id, text: "Keep the time", request_id: "keep-time" }, caller);
   assert.equal(sent.run_id, accepted.rounds[0]!.run_id);
   gate.resolve(reply({ name: "ask-user", input: { why: "Which day?" } }));
-  await until(() => store.notices.open().find(item => "key" in item.text && item.text.key === "workbench.assistant-notice.folder-unused"), "folder notice");
+  await until(() => toldNow(store.notices).find(item => "key" in item.text && item.text.key === "workbench.assistant-notice.folder-unused"), "folder notice");
   const view = await service.read(id);
   assert.equal(view.work.state, "waiting-input");
   assert.equal(view.rounds.length, 1);

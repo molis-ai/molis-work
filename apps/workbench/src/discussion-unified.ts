@@ -174,6 +174,7 @@ export const DISCUSSION_UNIFIED_STYLES = String.raw`
 .mw-disc-name-form>input{flex:1 1 0;min-width:0}
 .mw-disc-source-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 12px;border-bottom:1px solid var(--line);background:var(--surface);font-size:var(--type-note-size,12px);color:var(--ink-soft)}
 .mw-disc-source-bar[hidden]{display:none}
+.mw-disc-source-bar>.mw-btn{flex:none}
 .mw-disc-source-copy{min-width:0;overflow:hidden;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3}
 .mw-disc-scroll{overflow-anchor:none;flex:1 1 auto;min-height:0;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:10px}
 .mw-disc-empty{margin:auto 0;text-align:center;color:var(--muted);font-size:var(--type-note-size,12px)}

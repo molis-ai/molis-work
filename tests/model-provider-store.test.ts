@@ -145,17 +145,17 @@ test("「有没有密钥」是问密钥库的，删掉密钥后状态立刻变",
 test("配置解析宁可返回 null，也不给一个填不全的配置", async () => {
   const item = await fixture();
   try {
-    assert.equal(item.store.resolveConfiguration(), null, "什么都没配时是 null");
+    assert.equal(item.store.resolveConfiguration({ provider_id: "minimax" }), null, "什么都没配时是 null");
 
     item.store.upsert({
       provider_id: "minimax", display_name: "minimax",
       base_url: "https://api.minimaxi.com/anthropic", api_format: "anthropic-messages",
       models: [{ model_id: "MiniMax-M3", enabled: true }], credential_ref: REF,
     });
-    assert.equal(item.store.resolveConfiguration(), null, "没密钥不算可用");
+    assert.equal(item.store.resolveConfiguration({ provider_id: "minimax" }), null, "没密钥不算可用");
 
     item.secrets.entries.set(REF, "sk-1");
-    const resolved = item.store.resolveConfiguration();
+    const resolved = item.store.resolveConfiguration({ provider_id: "minimax" });
     assert.equal(resolved?.model.model_id, "MiniMax-M3");
     assert.equal(resolved?.api_key, "sk-1");
     assert.equal(resolved?.provider.api_format, "anthropic-messages");
@@ -166,7 +166,7 @@ test("配置解析宁可返回 null，也不给一个填不全的配置", async 
       enabled: false,
       models: [{ model_id: "MiniMax-M3", enabled: true }],
     });
-    assert.equal(item.store.resolveConfiguration(), null, "关掉的供应商不参与");
+    assert.equal(item.store.resolveConfiguration({ provider_id: "minimax" }), null, "关掉的供应商不参与");
   } finally {
     item.db.close();
     await rm(item.directory, { recursive: true, force: true });
@@ -275,7 +275,7 @@ test("设置里配好的模型，能变成 Runtime 的启动配置", async () =>
   const item = await fixture();
   try {
     // 什么都没配时，端口返回 null —— adapter 会据此报 needs_setup，而不是拿空密钥去撞供应商
-    const port = createModelConfigurationPort({ resolve: () => item.store.resolveConfiguration() });
+    const port = createModelConfigurationPort({ resolve: () => item.store.resolveConfiguration({ provider_id: "minimax" }) });
     assert.equal(await port(), null);
 
     item.store.upsert({

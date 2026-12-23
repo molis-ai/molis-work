@@ -13,13 +13,12 @@ import { checkPrologueLocalStructure, prologueProtocolFor, promptIncludesCache, 
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionAvailability, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { allowsEnvironmentModelCredentials } from "./active-release-profile.js";
 import { modelProviderTemplate, type ModelProviderStore } from "./model-provider-store.js";
-import { configuredTextModelSnapshot, openConfiguredModels, selectConfiguredTextModel, validateTextModelUrl, type TextModelSelection } from "./configured-models.js";
+import { configuredTextModelSnapshot, modelSendBinding, openConfiguredModels, selectConfiguredTextModel, validateTextModelUrl, type TextModelSelection } from "./configured-models.js";
 import { MANAGED_CREDENTIAL_REF, MANAGED_PROVIDER_ID, managedAccountLease, managedPreferences, isManagedRetryClient, runManagedWithRetry } from "./managed-models.js";
-import { savedModelFallback } from "./assistant/assistant-setting-records.js";
+import { savedModelFallback } from "./model-settings.js";
 import type { ModelFallbackSelection } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { currentCallId, rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
 import { hostLog } from "@molis-ai/molis-work-host-base";
-import { connectorChangeMark } from "@molis-ai/molis-work-service-connectors";
 import { liveObservation } from "./observation-live.js";
 import { dispatchParts, modelDispatch, ROLE_POINTER, TASK_POINTER, TEXT_MATERIAL_READER, rolePromptDelivery, type PrologueTextInput } from "@molis-ai/molis-work-service-agent-host";
 
@@ -250,19 +249,9 @@ function callCatalog(home: string): { read: CatalogRead; close(): void } {
   };
 }
 
-/**
- * What an answer rests on, and nothing else: the model it was sent to, the address and protocol it went by, the credential it was sent
- * with, and whether that connection was revoked since (`connectorChangeMark`: a disable, a removal, a new token or account moves it, and
- * it stays moved when the connection comes back). The model or the connection switched off is no snapshot at all. A name, a context size,
- * a cache choice or another model of the same provider edited meanwhile is the person's setting for next time, not a withdrawal: the
- * answer already paid for is kept (decision 70); a withdrawal still discards it (C-09).
- */
-function textModelBinding(home: string, snapshot: ReturnType<typeof configuredTextModelSnapshot>): string {
-  if (!snapshot) return "unavailable";
-  const { provider, model, connection_id, credential_snapshot } = snapshot;
-  return JSON.stringify([provider.provider_id, provider.base_url, provider.api_format, provider.auth_mode, provider.credential_ref, model.model_id, credential_snapshot,
-    connection_id, connection_id === null ? 0 : connectorChangeMark(home, connection_id)]);
-}
+/** What an answer rests on (`modelSendBinding`). The model or the connection switched off is no snapshot at all; an answer already paid for is kept through any other edit (decision 70). */
+const textModelBinding = (home: string, snapshot: ReturnType<typeof configuredTextModelSnapshot>): string =>
+  snapshot ? modelSendBinding(home, { ...snapshot, model_id: snapshot.model.model_id }) : "unavailable";
 
 type ModelSnapshot = NonNullable<ReturnType<typeof configuredTextModelSnapshot>>;
 type BoundTarget = { config: TextConfiguration; credentialRef: string; credential(): string; changed(): boolean };
@@ -299,7 +288,7 @@ function boundTarget(home: string, before: ModelSnapshot, current: () => ReturnT
 /** The person's backup (104-1), unless it is off, is the default itself, or the preference cannot be read (which confirms nothing). */
 function personBackup(home: string, primary: TextModelSelection): ModelFallbackSelection | undefined {
   let chosen: ModelFallbackSelection | null;
-  try { chosen = savedModelFallback(home, LOCAL_PERSON_ACTOR_ID); }
+  try { chosen = savedModelFallback(home); }
   catch { return undefined; }
   return chosen && !(chosen.provider_id === primary.provider_id && chosen.model_id === primary.model_id) ? chosen : undefined;
 }
@@ -321,7 +310,7 @@ function backupTarget(home: string, read: CatalogRead, backup: ModelFallbackSele
   if (!bound) return undefined;
   const chosen = () => {
     let now: ModelFallbackSelection | null;
-    try { now = savedModelFallback(home, LOCAL_PERSON_ACTOR_ID); } catch { return false; }
+    try { now = savedModelFallback(home); } catch { return false; }
     return now?.provider_id === backup.provider_id && now.model_id === backup.model_id && now.confirmed_origin === backup.confirmed_origin;
   };
   return { ...bound, offered: () => !bound.changed() && chosen() };

@@ -309,6 +309,8 @@ export const SYSTEM_LIBRARY_WORDS: Readonly<Record<string, { readonly title: Tex
     description: { key: "workbench.capability-library.system-memory--memory-recall.description" } },
   "system.memory/memory.write": { title: { key: "workbench.capability-library.system-memory--memory-write.title" },
     description: { key: "workbench.capability-library.system-memory--memory-write.description" } },
+  "system.models/models.preferences.read": { title: { key: "workbench.capability-library.system-models--models-preferences-read.title" },
+    description: { key: "workbench.capability-library.system-models--models-preferences-read.description" } },
   "system.observation/observation.coverage.get": { title: { key: "workbench.capability-library.system-observation--observation-coverage-get.title" },
     description: { key: "workbench.capability-library.system-observation--observation-coverage-get.description" } },
   "system.observation/observation.evidence.get": { title: { key: "workbench.capability-library.system-observation--observation-evidence-get.title" },

@@ -42,7 +42,6 @@ interface Recording { readonly row: HTMLElement; readonly root: ParentNode; read
 export interface SettingsPage {
   readonly api: string;
   readonly scope: ShelfHost["scope"];
-  readonly confirm: ShelfHost["confirm"];
   readonly tables: HotkeyTables;
   settings: Settings | null;
   readonly preferences: Map<string, EffectiveSetting>;
@@ -212,8 +211,18 @@ function startRecording(page: SettingsPage, row: HTMLElement, scope: ParentNode,
   record.focus();
 }
 
-export async function savePatch(page: SettingsPage, root: ParentNode, patch: ShelfSettingsPatch): Promise<Settings> {
+/** A change to the action bar is worked out from the bar as it is kept now: written from what this page once read, it would undo another page's. */
+export type SettingsChange = ShelfSettingsPatch | ((now: Settings) => ShelfSettingsPatch);
+
+async function readBar(page: SettingsPage): Promise<Settings> {
+  const answer = await molisWorkRequest<SettingsValues>(page.api + "/preferences/read", { method: "POST", body: { keys: ["shelf.action_bar"] }, scope: page.scope, fallback: uiText.text("shelf.settings.save-failed") });
+  for (const item of answer.values) page.preferences.set(item.key, item);
+  return page.settings = applyDeviceValues(page.settings!, answer);
+}
+
+export async function savePatch(page: SettingsPage, root: ParentNode, change: SettingsChange): Promise<Settings> {
   if (!page.settings) await refreshSettings(page, root);
+  const patch = typeof change === "function" ? change(await readBar(page)) : change;
   const [key] = (Object.keys(SHELF_PREFERENCE_FIELDS) as ShelfPreferenceKey[]).filter(name =>
     SHELF_PREFERENCE_FIELDS[name].some(field => Object.hasOwn(patch, field)));
   const before = key && page.preferences.get(key);
@@ -255,7 +264,7 @@ export async function refreshSettings(page: SettingsPage, scope: ParentNode): Pr
   return page.settings;
 }
 
-export async function save(page: SettingsPage, scope: ParentNode, patch: ShelfSettingsPatch, control: Element): Promise<Settings> {
+export async function save(page: SettingsPage, scope: ParentNode, patch: SettingsChange, control: Element): Promise<Settings> {
   const block = control.closest(".shelf-settings-block, .mw-settings-section__rows");
   let line = block?.querySelector<HTMLElement>(":scope > [data-shelf-save-error]") ?? null;
   try {

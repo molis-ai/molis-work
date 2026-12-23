@@ -144,6 +144,9 @@ export function showFailure(target: HTMLElement, failure: unknown): void {
   target.append(document.createElement("br"), line);
 }
 
+/** The order the person arranged, applied to the bar as it stands now: what came meanwhile follows, what went is left out. */
+export const arranged = (order: readonly string[], now: readonly string[]): string[] => [...order.filter(slot => now.includes(slot)), ...now.filter(slot => !order.includes(slot))];
+
 export function deviceChange(current: ShelfDeviceSettings, key: ShelfPreferenceKey, patch: ShelfSettingsPatch) {
   const next: ShelfDeviceSettings = { ...current, ...patch, hotkeys: { ...current.hotkeys, ...patch.hotkeys }, panel_keys: { ...current.panel_keys, ...patch.panel_keys } };
   const fields = SHELF_PREFERENCE_FIELDS[key];

@@ -80,8 +80,9 @@ export function renderRecipeEditor(entry: RecipeEntry, draft: RecipeDraft): stri
   return `<form class="shelf-recipe-form" data-shelf-recipe-form novalidate>
       <div class="shelf-recipe-head"><h3>${escapeHtml(recipeTitle(entry))}</h3>${tag ? `<span class="shelf-action-tag">${tag}</span>` : ""}
         <button class="shelf-paper quiet" type="button" data-shelf-recipe-close>${uiText("common.control.close")}</button></div>
-      <label class="shelf-field"><span>${uiText("shelf.settings-ui.name")}</span><input type="text" data-shelf-recipe-name value="${escapeHtml(draft.name)}" placeholder="${uiText("shelf.settings-ui.example-extract-contacts")}"></label>
-      <label class="shelf-field"><span>${uiText("shelf.settings-ui.instruction")}</span><textarea data-shelf-recipe-prompt rows="${Math.min(16, Math.max(5, draft.prompt.split("\n").length + 3))}" placeholder="${uiText("shelf.settings-ui.list-every-contact-material-table")}">${escapeHtml(draft.prompt)}</textarea></label>
+      <p class="settings-hint" data-shelf-recipe-kept hidden></p>
+      <label class="shelf-field"><span>${uiText("shelf.settings-ui.name")}</span><input type="text" name="name" data-shelf-recipe-name value="${escapeHtml(draft.name)}" placeholder="${uiText("shelf.settings-ui.example-extract-contacts")}"></label>
+      <label class="shelf-field"><span>${uiText("shelf.settings-ui.instruction")}</span><textarea name="prompt" data-shelf-recipe-prompt rows="${Math.min(16, Math.max(5, draft.prompt.split("\n").length + 3))}" placeholder="${uiText("shelf.settings-ui.list-every-contact-material-table")}">${escapeHtml(draft.prompt)}</textarea></label>
       ${method ? `<p class="settings-hint">${uiText("shelf.recipes.built-in-note")} ${uiText("shelf.recipes.choice-note", { label: choice! })}</p>` : ""}
       ${kindsField(entry, draft)}
       <div class="shelf-form-actions">

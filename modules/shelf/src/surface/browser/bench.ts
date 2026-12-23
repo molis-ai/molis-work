@@ -2,7 +2,7 @@ import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { joinClips, saveSettings, showAdmissionError } from "./admit.js";
 import { fillConfirm } from "./confirm.js";
 import { closest, post } from "./dom.js";
-import { chosenOption, hiddenActions, items, recipeForAct, renderBar, shortcutFor, wordsFor, type ShelfPage, type SnapshotAnswer } from "./model.js";
+import { chosenOption, items, recipeForAct, renderBar, shortcutFor, type ShelfPage, type SnapshotAnswer } from "./model.js";
 import { expandShelfStage, flushEdit, paintPreview, stopEdit, syncShelfStage } from "./preview.js";
 import { applySnapshot, paintLists } from "./rows.js";
 
@@ -81,10 +81,7 @@ const hiddenActionClick: Handler = async (page, event) => {
   const restore = closest(event, "[data-shelf-restore-act]")?.dataset.shelfRestoreAct;
   const slot = hide || restore;
   if (!slot) return false;
-  const next = new Set(hiddenActions(page));
-  if (hide) next.add(slot);
-  else next.delete(slot);
-  try { await saveSettings(page, { hidden_actions: [...next] }); }
+  try { await saveSettings(page, now => ({ hidden_actions: [...now.hidden_actions.filter(entry => entry !== slot), ...(hide ? [slot] : [])] })); }
   catch (error) { if (page.lifetime.alive && !isAbort(error)) page.stickyHint = { error }; }
   renderBar(page, page.lastBarKind);
   return true;
@@ -124,7 +121,7 @@ const actClick: Handler = async (page, event) => {
       try { await stopEdit(page); }
       catch { page.preview.querySelector<HTMLTextAreaElement>("[data-shelf-editor]")?.focus(); return true; }
     }
-    page.pending = recipe ? { recipe: recipe.recipe, option: chosenOption(page, recipe), shortcut: wordsFor(page, recipe.recipe) } : { recipe: "shortcut", option: null, shortcut };
+    page.pending = recipe ? { recipe: recipe.recipe, option: chosenOption(page, recipe), shortcut: null } : { recipe: "shortcut", option: null, shortcut };
     page.stage.classList.add("is-confirm");
     fillConfirm(page);
     paintLists(page);

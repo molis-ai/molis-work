@@ -50,7 +50,7 @@ const FACTS = {
 /** An extracted object is filed alone: what was left out of it is on the item (`material_use`), not in the file. */
 function finalizeShelfRecipeResult(result: Pick<PluginModelResult, "value" | "json_invalid" | "text">, coverage: readonly string[]): string {
   if (result.json_invalid) return result.text;
-  if (result.value !== undefined) return JSON.stringify(isRecord(result.value) && isRecord(result.value.facts) ? result.value.facts : result.value, null, 2);
+  if (result.value !== undefined) return JSON.stringify(isRecord(result.value) && isRecord(result.value.facts) && Object.keys(result.value).length === 1 ? result.value.facts : result.value, null, 2);
   const heading = tryUiText("shelf.ai.material-coverage-heading") ?? "Material coverage:\n";
   return coverage.length ? `${result.text}\n\n---\n${heading}${coverage.map(note => `- ${note}`).join("\n")}\n` : result.text;
 }

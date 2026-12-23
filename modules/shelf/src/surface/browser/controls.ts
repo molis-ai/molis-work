@@ -2,7 +2,7 @@ import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/a
 import { isAbort, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { admitFiles, copyFiles, saveSettings, showAdmissionError } from "./admit.js";
 import { benchClick } from "./bench.js";
-import { bindDragReorder, closest, post, read } from "./dom.js";
+import { arranged, bindDragReorder, closest, post, read } from "./dom.js";
 import { actionOrder, clipById, itemById, renderBar, type ShelfPage, type SnapshotAnswer } from "./model.js";
 import { flushEdit, focusEditor, paintPreview, saveCopy, startEdit, stopEdit, syncShelfStage } from "./preview.js";
 import { applySnapshot, paintLists, setMultiMode, updateFoot } from "./rows.js";
@@ -141,12 +141,12 @@ export function installArrange(page: ShelfPage): void {
     listen: (target, name, cb) => page.lifetime.listen(target, name, cb),
     canStart: () => page.arranging,
     initialOrder: () => [...actionOrder(page)],
-    onStart: (row) => { page.dragSlot = row.dataset.shelfActSlot || ""; page.dragRevision = page.snapshot.action_bar_revision; },
+    onStart: (row) => { page.dragSlot = row.dataset.shelfActSlot || ""; },
     reflow: (list, move) => window.molisReflow!(list, move),
     onDrop: async (order) => {
       page.dragSlot = "";
       page.dragOrder = null;
-      try { await saveSettings(page, { action_order: order }, page.dragRevision); }
+      try { await saveSettings(page, now => ({ action_order: arranged(order, now.action_order) })); }
       catch (error) { if (!page.lifetime.alive) return; if (!isAbort(error)) page.stickyHint = { error }; }
       renderBar(page, page.lastBarKind);
     },

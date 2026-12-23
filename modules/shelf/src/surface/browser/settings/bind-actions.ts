@@ -1,19 +1,12 @@
 import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
-import { bindDragReorder } from "../dom.js";
-import { fresh, invoke, refreshSettings, save, say, showSettingsLoadError, type Settings, type SettingsPage } from "./save.js";
+import { arranged, bindDragReorder } from "../dom.js";
+import { fresh, invoke, save, say, showSettingsLoadError, type Settings, type SettingsPage } from "./save.js";
 
 const uiText = globalThis.t;
+
 function bindActionRow(page: SettingsPage, scope: ParentNode, row: HTMLElement, reload: () => Promise<void>): void {
   const slot = row.dataset.shelfActionSlot ?? "";
-  const current = async (): Promise<Settings | null> => {
-    if (page.settings) return page.settings;
-    try { return await refreshSettings(page, scope); }
-    catch (error) {
-      showSettingsLoadError(scope, error, () => { refreshSettings(page, scope).catch((err) => showSettingsLoadError(scope, err)); });
-      return null;
-    }
-  };
   const change = async (patch: Parameters<typeof save>[2]) => {
     let saved: Settings;
     try { saved = await save(page, scope, patch, row); }
@@ -22,24 +15,17 @@ function bindActionRow(page: SettingsPage, scope: ParentNode, row: HTMLElement, 
     try { await reload(); }
     catch (error) { showSettingsLoadError(scope, error, reload); }
   };
-  row.querySelector("[data-shelf-action-visible]")?.addEventListener("click", async () => {
-    const settings = await current();
-    if (!settings) return;
-    const hidden = new Set(settings.hidden_actions || []);
-    if (hidden.has(slot)) hidden.delete(slot); else hidden.add(slot);
-    await change({ hidden_actions: [...hidden] });
+  row.querySelector("[data-shelf-action-visible]")?.addEventListener("click", async (event) => {
+    const hide = (event.currentTarget as HTMLElement).getAttribute("aria-pressed") === "true";
+    await change((now) => ({ hidden_actions: [...now.hidden_actions.filter((entry) => entry !== slot), ...(hide ? [slot] : [])] }));
   });
   row.querySelectorAll<HTMLElement>("[data-shelf-action-move]").forEach((button) => {
-    button.addEventListener("click", async () => {
-      const settings = await current();
-      if (!settings) return;
-      const order = [...(settings.action_order || [])];
-      const index = order.indexOf(slot);
-      const next = button.dataset.shelfActionMove === "up" ? index - 1 : index + 1;
-      if (index < 0 || next < 0 || next >= order.length) return;
-      order.splice(next, 0, ...order.splice(index, 1));
-      await change({ action_order: order });
-    });
+    button.addEventListener("click", () => change((now) => {
+      const order = [...now.action_order], index = order.indexOf(slot);
+      const next = Math.max(0, Math.min(order.length - 1, button.dataset.shelfActionMove === "up" ? index - 1 : index + 1));
+      if (index >= 0) order.splice(next, 0, ...order.splice(index, 1));
+      return { action_order: order };
+    }));
   });
 }
 
@@ -57,7 +43,7 @@ function bindActionListDrag(page: SettingsPage, scope: ParentNode, list: HTMLEle
       const initialOrder = page.settings?.action_order;
       if (initialOrder && initialOrder.length === order.length && initialOrder.every((slot, index) => slot === order[index])) return;
       let saved: Settings;
-      try { saved = await save(page, scope, { action_order: order }, list); }
+      try { saved = await save(page, scope, (now) => ({ action_order: arranged(order, now.action_order) }), list); }
       catch { restore(); return; }
       page.settings = saved;
       try { await reload(); }

@@ -201,7 +201,7 @@ export async function runJob(page: ShelfPage, tracking?: string): Promise<void> 
   const cancel = page.bench.querySelector<HTMLElement>("[data-shelf-cancel]");
   try {
     const started = tracking ? { job_id: tracking } : await post<StartedJobResponse>(page, "/jobs", {
-      recipe: pending.shortcut ? "shortcut" : recipe.recipe,
+      recipe: recipe.recipe,
       item_ids: ran,
       option_id: pending.option || "",
       shortcut_id: pending.shortcut ? pending.shortcut.id : "",

@@ -17,7 +17,8 @@ import {
   shortcutOutputName,
   shortcutSlotId,
 } from "@molis-ai/molis-work-module-shelf";
-import { openTestShelfStore, saveShelfSettings } from "./shelf-direct-actions.js";
+import { directShelfActions, openTestShelfStore, saveShelfSettings, ShelfPluginRouteTable } from "./shelf-direct-actions.js";
+import { createShelfRouteHandlers, shelfActions, shelfStorePorts } from "@molis-ai/molis-work-module-shelf/surface";
 
 async function withHome<T>(run: (home: string) => Promise<T>): Promise<T> {
   const home = await mkdtemp(join(tmpdir(), "molis-work-shelf-settings-"));
@@ -65,6 +66,22 @@ test("words for a built-in action keep its name and its kinds, and one action ta
     [{ name: "", prompt: "x", replaces: "redact" }, { name: "", prompt: "y", replaces: "redact" }],
   ]) assert.ok("error" in parseSettingsWriteBody({ shortcuts }), JSON.stringify(shortcuts));
 });
+
+test("a run started from the page follows the words kept for that recipe at that moment; the same recipe asked for as an action is the built-in one", async () => withHome(async home => {
+  const ran: (string | undefined)[] = [];
+  const store = openTestShelfStore(home, {}, shelfTestAi(async input => { ran.push(input.shortcut?.prompt); return { text: "# Done", execution: shelfTestReceipt }; }));
+  const actions = directShelfActions(shelfStorePorts(() => store, () => ({ available: true })));
+  const routes = new ShelfPluginRouteTable(createShelfRouteHandlers({ actions }));
+  const item = await store.admit({ filename: "报价.md", bytes: Buffer.from("总价 12 万元") });
+  const fromPage = async () => (await routes.handle({ method: "POST", pathname: "/api/platform/shelf/jobs", query: new URLSearchParams(), body: { recipe: "translate", item_ids: [item.item_id], option_id: "ja" } }))!;
+  assert.equal((await fromPage()).status, 200);
+  await saveShelfSettings(store, { shortcuts: [{ id: "mine", name: "", prompt: "译得口语一点。", kinds: [], replaces: "translate" }] });
+  assert.equal((await fromPage()).status, 200);
+  await actions.invoke(shelfActions.generate, { recipe: "translate", item_ids: [item.item_id], option_id: "ja" });
+  await saveShelfSettings(store, { shortcuts: [] });
+  assert.equal((await fromPage()).status, 200, "restored meanwhile, it runs the built-in one instead of looking for words that are gone");
+  assert.deepEqual(ran, [undefined, "译得口语一点。", undefined, undefined]);
+}));
 
 test("决定 91: a saved action keeps every action, its whole name and its whole instruction", () => {
   const name = "抽联系人并按公司分组".repeat(10);

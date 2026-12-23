@@ -37,7 +37,7 @@ interface ShelfLifetime extends UiRequestScope {
   frame(callback: () => void): number;
 }
 
-export interface ShelfHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement, HTMLElement>, "root" | "scope" | "pickMaterialText" | "pluginRoute" | "pluginId" | "confirm" | "nativeFiles" | "loadMedia"> {
+export interface ShelfHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement, HTMLElement>, "root" | "scope" | "pickMaterialText" | "pluginRoute" | "pluginId" | "confirm" | "drafts" | "nativeFiles" | "loadMedia"> {
   mountPluginClient(root: Element): ShelfLifetime | null;
   readonly onRefresh?: UiPluginClientHost<HTMLElement, HTMLDialogElement, HTMLElement>["onRefresh"];
 }
@@ -57,6 +57,7 @@ export interface Snapshot {
 }
 
 export type BarKind = "empty" | "none" | "result" | "clipboard" | Item["kind"];
+/** `shortcut` is an action of the person's own; their words for a built-in one are looked up where the run starts (`shelf.job`). */
 interface Pending { recipe: ShelfRecipeId; option: string | null; shortcut: Shortcut | null }
 export type ConfirmRecipe = Pick<Recipe, "recipe" | "short_title" | "label" | "blurb" | "tone" | "accepts" | "output_file" | "needs_network" | "requires_agent" | "minimum_count" | "choices" | "default_choice"> & Partial<Pick<Recipe, "available" | "reason" | "choice_label" | "choice_hint">>;
 interface ChildRef { readonly item_id: string; readonly relative: string }
@@ -115,7 +116,6 @@ export interface ShelfPage {
   findTimer: number;
   dragSlot: string;
   dragOrder: string[] | null;
-  dragRevision?: string;
 }
 
 export const hasFile = (item: Item | null | undefined): item is Item => Boolean(item && item.relative_path);
@@ -183,7 +183,7 @@ export function matchesPanelKey(page: ShelfPage, event: KeyboardEvent, slot: "hi
 export function confirmRecipe(page: ShelfPage): ConfirmRecipe | null {
   const { pending } = page;
   if (!pending) return null;
-  if (pending.shortcut && !pending.shortcut.replaces) {
+  if (pending.shortcut) {
     return {
       recipe: "shortcut", label: pending.shortcut.name, short_title: pending.shortcut.name, blurb: uiText.text("shelf.bar.run-on-a-copy-and"),
       tone: "ochre", accepts: pending.shortcut.kinds || [], output_file: "", needs_network: true, requires_agent: true, minimum_count: 1, choices: [], default_choice: "",

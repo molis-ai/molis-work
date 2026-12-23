@@ -210,7 +210,10 @@ export function isStaleJob(job: ShelfJobRecord, root: string): boolean {
   return !activeJobs.has(jobKey(root, job.job_id));
 }
 
-/** R8 one-way deletion veto: a run still reads its materials, whether it has a job row or is only a trial (`tryShelfRecipe`). */
+/** Whether a run is reading this material, with a job row or as a trial only (`tryShelfRecipe`). */
+export const itemInUse = (itemId: string, root: string): boolean => runsUnderWay(root).some(run => run.item_ids.includes(itemId));
+
+/** R8 one-way deletion veto: a run still reads its materials. */
 export function assertNotBusy(itemId: string, root: string): void {
-  if (runsUnderWay(root).some(run => run.item_ids.includes(itemId))) throw shelfErrors.busy("Running job still uses this copy", { key: "workbench.shelf.error.copy-busy" });
+  if (itemInUse(itemId, root)) throw shelfErrors.busy("Running job still uses this copy", { key: "workbench.shelf.error.copy-busy" });
 }

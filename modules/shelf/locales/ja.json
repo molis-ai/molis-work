@@ -486,6 +486,7 @@
     "shelf.recipes.words-needed": "先に、このやり方で何をするかを書いてください。",
     "shelf.ai.left-out-many-note": "{source}：{count} 個のファイルは未使用（{reason}）",
     "shelf.use.more": "ほか {count} 件",
-    "shelf.recipes.name-needed": "やり方に名前を付けてください。"
+    "shelf.recipes.name-needed": "やり方に名前を付けてください。",
+    "shelf.recipes.kinds-needed": "使える資料の種類を 1 つ以上選んでください。"
   }
 }

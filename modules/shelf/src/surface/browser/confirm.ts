@@ -1,7 +1,7 @@
 import { activeUiIntlLocale } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { shortcutOutputName } from "../../action-schema.js";
 import { escText, escapeAttr, setText } from "./dom.js";
-import { ai, aiLabel, batch, confirmRecipe, isLocalRecipe, type ConfirmRecipe, type ShelfPage } from "./model.js";
+import { ai, aiLabel, batch, confirmRecipe, isLocalRecipe, wordsFor, type ConfirmRecipe, type ShelfPage } from "./model.js";
 
 const uiText = globalThis.t;
 
@@ -17,7 +17,7 @@ function facts(recipe: ConfirmRecipe, count: number) {
 
 function actorLine(page: ShelfPage, recipe: ConfirmRecipe): string {
   if (isLocalRecipe(recipe)) return page.selected?.kind === "image" ? uiText.text("shelf.confirm.on-device-recognition-not-sent") : uiText.text("shelf.confirm.on-device-extraction-not-sent-2");
-  if (ai(page).available) return uiText.text("shelf.confirm.model-processes-the-selected-materials", { model: aiLabel(page) }) + (page.pending?.shortcut?.replaces ? " " + uiText.text("shelf.confirm.your-words") : "");
+  if (ai(page).available) return uiText.text("shelf.confirm.model-processes-the-selected-materials", { model: aiLabel(page) }) + (wordsFor(page, recipe.recipe) ? " " + uiText.text("shelf.confirm.your-words") : "");
   const reason = ai(page).reason;
   return reason || uiText.text("shelf.bar.configure-an-ai-model-first");
 }

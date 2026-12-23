@@ -486,6 +486,7 @@
     "shelf.recipes.words-needed": "先写下这个做法要做什么。",
     "shelf.ai.left-out-many-note": "{source}：有 {count} 个文件没用上，{reason}",
     "shelf.use.more": "另外 {count} 个",
-    "shelf.recipes.name-needed": "给这个做法起个名字。"
+    "shelf.recipes.name-needed": "给这个做法起个名字。",
+    "shelf.recipes.kinds-needed": "至少选一种能用的材料。"
   }
 }

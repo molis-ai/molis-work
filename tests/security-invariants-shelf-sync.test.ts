@@ -219,6 +219,8 @@ test('S-shelf-true-delete a material being tried cannot be deleted; once the try
  const trial=s.tryRecipe({...input,kinds:[...input.kinds]});await started.promise;
  await assert.rejects(s.deleteCopy(item.item_id),{code:'shelf.busy'});
  await assert.rejects(f.open().deleteCopy(item.item_id),{code:'shelf.busy'},'another opening of the same shelf sees the try too');
+ // An upload freezes the copy it reads, so it waits as it does for a job: `canUpload` asks what a delete from another device is asked.
+ assert.equal(f.open().replica().next(),null,'sync waits for the try');
  assert.equal(readFileSync(file,'utf8'),'as it was');
  release.resolve();assert.equal((await trial).text,'tried');
  started=Promise.withResolvers();release=Promise.withResolvers();

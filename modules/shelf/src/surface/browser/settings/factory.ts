@@ -24,7 +24,6 @@ export function shelfSettingsClient(host: ShelfHost): void {
   const page: SettingsPage = {
     api: host.pluginRoute(""),
     scope: host.scope,
-    confirm: message => host.confirm(message),
     tables: {
       codes: KEYBOARD_CODE_TO_CARBON,
       names: CARBON_KEY_NAME,
@@ -40,7 +39,7 @@ export function shelfSettingsClient(host: ShelfHost): void {
     recording: null,
   };
   const reload = (): Promise<void> => reloadPage(page, bind, editor.rows);
-  const editor = installRecipeEditor(page, root, reload);
+  const editor = installRecipeEditor(page, root, host, reload);
   const bind = (scope: ParentNode): void => {
     bindPanelKeys(page, scope);
     bindModel(page, scope, reload);

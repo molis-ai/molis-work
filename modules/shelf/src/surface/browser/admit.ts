@@ -2,7 +2,7 @@ import type { SettingsValues } from "@molis-ai/molis-work-contracts/platform/set
 import { MATERIAL_FILE_MAX_BYTES } from "@molis-ai/molis-work-contracts/services/conversation-attachments";
 import { isAbort, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { ShelfDeviceSettings } from "../../contract.js";
-import { applyDeviceValues, batchFailure, bufferToBase64, deviceChange, failureCode, post } from "./dom.js";
+import { applyDeviceValues, batchFailure, bufferToBase64, deviceChange, post } from "./dom.js";
 import { batch, clipById, hasFile, itemById, renderBar, type Item, type SettingsPatch, type ShelfPage, type SnapshotAnswer } from "./model.js";
 import { download, expandShelfStage, flushEdit, showProblem } from "./preview.js";
 import { applySnapshot } from "./rows.js";
@@ -176,21 +176,24 @@ export async function copySelection(page: ShelfPage): Promise<void> {
   if (picked.length) await copyFiles(page, picked);
 }
 
-/** Submit against the bar shown to the person. A conflict refreshes just that group, keeping their draft open. */
-export async function saveSettings(page: ShelfPage, patch: SettingsPatch, expected = page.snapshot.action_bar_revision): Promise<ShelfDeviceSettings> {
-  const key = "shelf.action_bar", settings = page.snapshot.settings;
-  if (!settings || !expected) throw new Error(uiText.text("shelf.settings.save-failed"));
-  const remember = (response: SettingsValues) => {
-    const item = response.values[0];
-    if (item?.state !== "ok" || item.key !== key) throw new Error(uiText.text("shelf.settings.save-failed"));
-    const current = applyDeviceValues(page.snapshot.settings ?? settings, response);
-    page.snapshot = { ...page.snapshot, settings: current, action_bar_revision: item.revision };
-    return current;
-  };
-  try {
-    return remember(await post<SettingsValues>(page, "/preferences/write", { key, layer: "personal", expected_revision: expected, request_id: crypto.randomUUID(), change: deviceChange(settings, key, patch) }));
-  } catch (error) {
-    if (failureCode(error) === "shelf.conflict") remember(await post<SettingsValues>(page, "/preferences/read", { keys: [key] }));
-    throw error;
-  }
+const BAR = "shelf.action_bar";
+const barFailed = () => uiText.text("shelf.settings.save-failed");
+
+function rememberBar(page: ShelfPage, response: SettingsValues): ShelfDeviceSettings {
+  const item = response.values[0], { settings } = page.snapshot;
+  if (!settings || item?.state !== "ok" || item.key !== BAR) throw new Error(barFailed());
+  const current = applyDeviceValues(settings, response);
+  page.snapshot = { ...page.snapshot, settings: current, action_bar_revision: item.revision };
+  return current;
+}
+
+/** The bar as it is kept now. Another page may have changed it, Settings › Shelf most of all. */
+export const readBar = async (page: ShelfPage): Promise<ShelfDeviceSettings> => rememberBar(page, await post<SettingsValues>(page, "/preferences/read", { keys: [BAR] }));
+
+/** Changes one thing on the bar as it is kept now: the last write wins, so one made from what this page once read would undo another page's. */
+export async function saveSettings(page: ShelfPage, change: (now: ShelfDeviceSettings) => SettingsPatch): Promise<ShelfDeviceSettings> {
+  const now = await readBar(page);
+  return rememberBar(page, await post<SettingsValues>(page, "/preferences/write", {
+    key: BAR, layer: "personal", expected_revision: page.snapshot.action_bar_revision, request_id: crypto.randomUUID(), change: deviceChange(now, BAR, change(now)),
+  }));
 }

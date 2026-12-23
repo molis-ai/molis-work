@@ -23,6 +23,8 @@ type PluginPlace = LightPlace & { readonly from: string; readonly plugin?: strin
 export interface Choice { readonly title: string; readonly hint?: string; readonly refused?: boolean; run(): void }
 /** The place whoever has the message box is given things at. */
 export const BOX = "box";
+/** The discussion open on the right, whose own box is a place too. */
+export const ASIDE = "discussion";
 /** Shows a list at the point; the caller's own, so a drag and the keyboard look alike. */
 export type Pick = (label: string, choices: readonly Choice[], at: Point) => void;
 
@@ -113,9 +115,9 @@ export const placesAtOnce = (focus: SurfaceFocus, ports: CarryPorts, pick: Pick)
 export const pluginPlaces = async (carried: SurfaceFocus, ports: CarryPorts, focus = asWords(carried)) => whole(focus) ? [] :
   (await molisWorkRequest<{ destinations: Destination[] }>(ports.route("/api/contextual/destinations"), { body: { pane_id: "carry", focus } })).destinations.map(one => entry(focus, one, ports));
 
-/** Places as a list to choose from. The one the message box is for is there also when it takes nothing of this, with why. */
+/** Places as a list to choose from. The one a box is for is there also when it takes nothing of this, with why. */
 export const listed = (places: readonly (LightPlace & { readonly from?: string })[], at: Point, ports: CarryPorts, given?: readonly Given[]): Choice[] =>
-  places.filter(place => !place.refused || place.id === BOX).map(place => ({ ...(place.refused ? { title: globalThis.t.text("workbench.carry.way-in", { title: place.title, way: place.refused }), refused: true } : { title: place.title }), ...(place.from ? { hint: place.from } : {}), run: () => void Promise.resolve(place.put(at, given)).catch(ports.failed) }));
+  places.filter(place => !place.refused || place.id === BOX || place.id === ASIDE).map(place => ({ ...(place.refused ? { title: globalThis.t.text("workbench.carry.way-in", { title: place.title, way: place.refused }), refused: true } : { title: place.title }), ...(place.from ? { hint: place.from } : {}), run: () => void Promise.resolve(place.put(at, given)).catch(ports.failed) }));
 
 /* ---- files from outside the window ---- */
 interface FilePlace { readonly action: { readonly capability_id: string; readonly provider_id: string }; readonly intake_id: string; readonly title: string; readonly hint: string; readonly name_only?: true }

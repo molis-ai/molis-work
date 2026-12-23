@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import test from "node:test";
-import { clean, sideBySide } from "./fixtures/carry-browser.js";
-import { openPagesStore } from "./fixtures/plugin-home-stores.js";
+import { clean, sideBySide, taken } from "./fixtures/carry-browser.js";
+import { openPagesStore, openTodoStore } from "./fixtures/plugin-home-stores.js";
 
 const cells = "[...document.querySelectorAll('.mw-carry-row [data-carry-place]')].map(cell => cell.innerText.replace(/\\s+/g, ' ').trim())";
 
@@ -74,4 +77,87 @@ test("a whole document goes into a work item and out again, and the Shelf says i
   await evaluate("[...document.querySelectorAll('.placement-toast button')].find(button => button.textContent === '撤销').click()");
   for (let turn = 0; turn < 50 && await held(); turn++) await new Promise(resolve => setTimeout(resolve, 40));
   assert.equal(await held(), 0, "taken back out");
+});
+
+test("files from another app go where the bar says, each for itself, and a page with no use for them asks where", { timeout: 180_000 }, async t => {
+  const b = await sideBySide(t, ["todo"]);
+  if (!b) return;
+  const { pages, projectId, homeDirectory, right, frameAt, evaluate, waitFor, command, sessionId } = b;
+  const from = await mkdtemp(join(tmpdir(), "molis-dropped-"));
+  t.after(() => rm(from, { recursive: true, force: true }));
+  const made = async (name: string, text: string) => { const path = join(from, name); await mkdir(dirname(path), { recursive: true }); await writeFile(path, text); return path; };
+  const route = await made("路线.md", "# 路线\n\n东门 17:30"), empty = await made("空的.md", ""), zip = await made("压缩.zip", "PK");
+  await made("资料/地图/东门.txt", "东门");
+  await made("密钥/.env", "TOKEN=1");
+  const shelf = () => evaluate<string[]>("molisWorkRequest('/api/platform/shelf/', { method: 'GET' }).then(shelf => shelf.materials.map(item => item.name))");
+  const todos = () => { const store = openTodoStore(homeDirectory, undefined, projectId!); try { return store.list({ actor: "user", actorId: "test" }).map(item => item.title); } finally { store.close(); } };
+  const documents = () => { const store = openPagesStore(homeDirectory, projectId!); try { return store.list().length; } finally { store.close(); } };
+  const said = (...words: string[]) => waitFor(`[...document.querySelectorAll('.placement-toast')].some(card => ${JSON.stringify(words)}.every(word => card.innerText.includes(word)))`);
+  const back = () => evaluate("[...document.querySelectorAll('.placement-toast button')].filter(button => button.textContent === '撤销').at(-1).click()");
+  const settled = async (what: () => Promise<unknown> | unknown, wanted: unknown) => {
+    for (let turn = 0; turn < 50 && JSON.stringify(await what()) !== JSON.stringify(wanted); turn++) await new Promise(resolve => setTimeout(resolve, 40));
+    assert.deepEqual(await what(), wanted);
+  };
+  const drag = (type: string, paths: readonly string[], at: { x: number; y: number }) => command("Input.dispatchDragEvent", { type, x: at.x, y: at.y, data: { items: [], files: paths, dragOperationsMask: 1 } }, sessionId);
+  const frame = await frameAt(pages), line = await right.evaluate<{ x: number; y: number }>("(() => { const r = document.querySelector('.ProseMirror p').getBoundingClientRect(); return { x: r.left + 20, y: r.top + r.height / 2 }; })()");
+  const page = { x: frame.left + line.x, y: frame.top + line.y };
+  // A browser says again and again that files are over the page; the row stays for as long as it does.
+  const hold = async (paths: readonly string[], at: { x: number; y: number }, until: string) => {
+    for (let turn = 0; turn < 60; turn++) {
+      await drag("dragOver", paths, at);
+      const found = await evaluate<{ x: number; y: number } | null>(`(() => { const node = ${until}, r = node?.getBoundingClientRect(); return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null; })()`);
+      if (found) return found;
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    throw new Error(`Not shown while files are over the window: ${until}; the row is ${await evaluate("document.querySelector('.mw-carry-row')?.outerHTML ?? null")}`);
+  };
+  const letGo = async (paths: readonly string[], name: string) => {
+    const cell = `[...document.querySelectorAll('.mw-carry-row:not([hidden]) [data-carry-place]')].find(cell => cell.innerText.trim() === '${name}')`;
+    await drag("dragEnter", paths, page);
+    const to = await hold(paths, page, cell);
+    await hold(paths, to, `[${cell}].find(cell => cell?.hasAttribute('data-dropping'))`);
+    await drag("drop", paths, to);
+    await waitFor(`!document.querySelector('.mw-carry-row') && ${clean}`);
+  };
+  const kept = await shelf(), had = documents();
+
+  await letGo([route], "Shelf");
+  await said("放上 Shelf 了");
+  assert.deepEqual(await shelf(), ["路线.md", ...kept]);
+  await back();
+  await settled(shelf, kept);
+
+  // One is made, one stays on the Shelf because the plugin has no use for it, and one could not be read at all.
+  await letGo([route, zip, empty], "文档");
+  await said("放进「文档」了");
+  await said("先留在 Shelf 里", "压缩.zip");
+  await said("没能放进「文档」：空的.md", "文件为空");
+  assert.deepEqual([documents(), await shelf()], [had + 1, ["压缩.zip", "路线.md", ...kept]]);
+  await back();
+  await settled(shelf, ["压缩.zip", ...kept]);
+  assert.equal(documents(), had);
+
+  // A folder comes whole; one that holds a credential is kept from plugins, by its name too (C-03).
+  await letGo([join(from, "资料")], "待办");
+  await said("放进「待办」了");
+  assert.deepEqual([todos(), await shelf()], [["资料"], ["资料", "压缩.zip", ...kept]]);
+  await letGo([join(from, "密钥")], "待办");
+  await said("先留在 Shelf 里", "密钥");
+  assert.deepEqual([todos(), await shelf()], [["资料"], ["密钥", "资料", "压缩.zip", ...kept]]);
+
+  await letGo([route], "说给助理");
+  await waitFor(`${taken} === 1`);
+
+  // Let go on the document, which has no use for it: the same places as a list, and the page keeps its words.
+  await drag("dragEnter", [zip], page);
+  await hold([zip], page, "document.querySelector('.mw-carry-row:not([hidden])')");
+  await drag("drop", [zip], page);
+  await waitFor("document.querySelectorAll('.mw-carry-ways [role=menuitem]').length === 4");
+  await evaluate("[...document.querySelectorAll('.mw-carry-ways [role=menuitem]')].find(item => item.textContent === '待办').click()");
+  await settled(() => todos().sort(), ["压缩.zip", "资料"].sort());
+  assert.equal(await right.evaluate("document.querySelector('.ProseMirror').innerText.includes('压缩')"), false);
+  await drag("dragEnter", [join(from, "资料")], page);
+  await hold([join(from, "资料")], page, "document.querySelector('.mw-carry-row:not([hidden])')");
+  await drag("drop", [join(from, "资料")], page);
+  await said("这里放不了文件夹");
 });

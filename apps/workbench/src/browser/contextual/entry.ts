@@ -3,7 +3,7 @@ import type { SurfaceFocus } from "@molis-ai/molis-work-contracts/services/conte
 import { createContextApi, type ContextApi, type ContextHost, type InHand, type KnownSurfaces, type SelectionOnly, type ShowError, type SideFrame } from "./api.js";
 import { createBar, createBus, createLanding, tell, type Bar, type Bus, type Landing } from "./bus.js";
 import { isCarryStep, reportCarry, stepIn, type CarryDetail, type CarryStep } from "./carry-source.js";
-import { createCarrying, loadCarry, type CarryPorts, type Carrying } from "./carry-loader.js";
+import { createCarrying, loadCarry, type CarryClient, type CarryPorts, type Carrying } from "./carry-loader.js";
 import { createCards, createChoices, focusFor, listenToIntake, listenToNew, listenToStarters, type Cards, type Choices } from "./choices.js";
 import { listenToSelection, observeObjects, type MakeToolbar } from "./view.js";
 
@@ -63,6 +63,13 @@ function listenToCarry(bus: Bus, bar: Bar, carrying: Carrying, known: KnownSurfa
   reportCarry((step, from) => (from ?? document).dispatchEvent(new CustomEvent<CarryStep>("molis:context-carry", { bubbles: true, detail: step })));
 }
 
+/** Files from another app: over this page, or over a plugin's, which says so and hands on what its own page has no use for. */
+function listenToFiles(ports: CarryPorts) {
+  const bring = (dropped?: Parameters<CarryClient["files"]>[1]) => void loadCarry().then(client => client.files(ports, dropped)).catch(ports.failed);
+  window.addEventListener("dragover", event => { if (event.dataTransfer?.types.includes("Files")) bring(); }, true);
+  document.addEventListener("molis:files", event => bring((event as CustomEvent).detail ?? undefined));
+}
+
 function listenToSideViews(sideFrame: SideFrame, bus: Bus, bar: Bar, choices: Choices) {
   window.addEventListener("message", (event: MessageEvent<FromPane>) => {
     // S-30 uses the side panel's one check of both origin and actual sender.
@@ -118,6 +125,7 @@ export function mount(host: ContextHost | SelectionOnly, makeToolbar: MakeToolba
   const ports = carryPorts(host.route, api, landing, cards, error);
   listenToCarry(bus, bar, createCarrying(ports), known, ports);
   listenToCarryKey(bus, bar, landing, ports);
+  listenToFiles(ports);
   listenToSideViews(sideFrame, bus, bar, choices);
   return { current: () => bus.current()?.focus ?? null, plan: () => bar.plan };
 }

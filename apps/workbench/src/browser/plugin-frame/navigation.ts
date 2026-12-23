@@ -1,5 +1,5 @@
 import { SURFACE_LANDING_AT_EVENT, type ContextActionChosen, type SurfaceLanding, type SurfaceLandingAt } from "@molis-ai/molis-work-contracts/services/contextual";
-import { isCarryStep, reportCarry, stepIn, type CarryStep } from "../contextual/carry-source.js";
+import { filesOf, isCarryStep, reportCarry, stepIn, type CarryStep } from "../contextual/carry-source.js";
 import { playToEditor } from "./editor-playback.js";
 import { createPortRpc, errorMessage, plainRecord } from "./port-rpc.js";
 import type { FrameConfig, FrameDown, FrameScope, FrameUp } from "./types.js";
@@ -205,6 +205,7 @@ export type ContextUp = { type: "context-key" } | { type: "context-report"; repo
   | { type: "context-call"; choice: string; id: number; operation: "prepare" | "run" }
   | { type: "context-landing-answer"; id: number; value: unknown; refused?: unknown }
   | { type: "context-carry"; step: CarryStep }
+  | { type: "context-files"; files?: readonly File[]; x: number; y: number }
   | { type: "context-placement-flushed"; id: number; error?: string };
 export type ContextDown = { type: "context-choice"; choice: string; value: Omit<ContextActionChosen, "prepare" | "run" | "handled">; runnable: boolean }
   | { type: "context-result"; id: number; value?: unknown; error?: string }
@@ -330,6 +331,12 @@ export function frameContext(
       root.dispatchEvent(new CustomEvent<CarryStep>("molis:context-carry", { bubbles: true, detail: stepIn(message.step, frame.getBoundingClientRect()) }));
       return;
     }
+    if (message.type === "context-files") {
+      const { files, x, y } = message, box = frame.getBoundingClientRect();
+      if (!scope.visible || !Number.isFinite(x) || !Number.isFinite(y) || files !== undefined && !(Array.isArray(files) && files.length && files.every(file => file instanceof File))) return;
+      root.dispatchEvent(new CustomEvent("molis:files", { bubbles: true, detail: files ? { files, x: x + box.left, y: y + box.top } : null }));
+      return;
+    }
     if (message.type === "context-landing-answer") {
       if (message.id !== asked || !answer) return;
       const reply = answer, value = cloneRecord(message.value);
@@ -396,6 +403,22 @@ export function childContext(port: MessagePort, scope: FrameScope, root: HTMLEle
     send({ type: "context-report", report: "tools", value: (event as CustomEvent).detail });
   });
   reportCarry(step => send({ type: "context-carry", step }), scope.signal, (start, editor) => inHand ? playToEditor(start, editor) : null);
+  // Files from another app: a page that wants them takes them. Of the rest the workbench is told, a few times a second while they are over it.
+  let told = 0;
+  scope.listen(window, "dragover", event => {
+    const { dataTransfer, clientX: x, clientY: y } = event as DragEvent;
+    if (!dataTransfer?.types.includes("Files")) return;
+    if (!event.defaultPrevented) { event.preventDefault(); dataTransfer.dropEffect = "copy"; }
+    if (event.timeStamp - told < 200) return;
+    told = event.timeStamp;
+    send({ type: "context-files", x, y });
+  });
+  scope.listen(window, "drop", event => {
+    const { dataTransfer, clientX: x, clientY: y } = event as DragEvent, files = filesOf(dataTransfer);
+    if (event.defaultPrevented || !files.length) return;
+    event.preventDefault();
+    send({ type: "context-files", files, x, y });
+  });
   const invoke = (choice: string, operation: "prepare" | "run") => rpc(id => send({ type: "context-call", id, choice, operation }));
   scope.listen(port, "message", event => {
     const message = (event as MessageEvent<ContextDown>).data;

@@ -26,6 +26,14 @@ const EDITOR = '[contenteditable=""], [contenteditable="true"]';
 /** What moves its own things: a field its text, a list its rows. Their drags stay theirs. */
 const OWN_DRAG = EDITOR + ', input, textarea, [draggable="true"], [data-surface-focus="own"]';
 
+/** The kind a folder goes by, as the Shelf writes it. A page is given it as a file with nothing in it. */
+export const FOLDER = "inode/directory";
+/** What was let go, in order. The browser says a folder is one only while the drop is being handled. */
+export const filesOf = (transfer: DataTransfer | null): File[] => [...transfer?.items ?? []].flatMap(item => {
+  const entry = item.kind === "file" ? item.webkitGetAsEntry?.() : null, file = item.getAsFile();
+  return entry?.isDirectory ? [new File([], entry.name, { type: FOLDER })] : file ? [file] : [];
+});
+
 export function isCarryStep(value: unknown): value is CarryStep {
   const step = value as { phase?: unknown; x?: unknown; y?: unknown } | null;
   if (!step || typeof step !== "object") return false;

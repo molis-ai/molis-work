@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { SurfaceLandingAt } from "@molis-ai/molis-work-contracts/services/contextual";
 import { SURFACE_LANDING_AT_EVENT } from "@molis-ai/molis-work-contracts/services/contextual";
-import { isCarryStep, type CarryStep } from "../apps/workbench/src/browser/contextual/carry-source.js";
+import { filesOf, FOLDER, isCarryStep, type CarryStep } from "../apps/workbench/src/browser/contextual/carry-source.js";
 import { createCarrying, type CarryPorts } from "../apps/workbench/src/browser/contextual/carry-loader.js";
 import { frameContext, type ContextDown, type ContextUp } from "../apps/workbench/src/browser/plugin-frame/navigation.js";
 import type { FrameScope } from "../apps/workbench/src/browser/plugin-frame/types.js";
@@ -75,6 +75,26 @@ test("a frame reports only where the pointer is: hidden frames and anything that
   assert.deepEqual(steps, [{ phase: "start", x: 110, y: 70 }, { phase: "cancel" }]);
 });
 
+test("a frame says that files are over it, and hands on only files: anything else, and a hidden frame, are dropped", async t => {
+  const { scope, root, receive } = openFrame(t), heard: unknown[] = [], file = new File(["PK"], "压缩.zip");
+  root.addEventListener("molis:files", event => { heard.push((event as CustomEvent).detail); });
+  await receive({ type: "context-files", x: 10, y: 20 });
+  await receive({ type: "context-files", files: [file], x: 10, y: 20 });
+  for (const bad of [{ files: [], x: 1, y: 1 }, { files: [{ name: "x" }], x: 1, y: 1 }, { files: "x", x: 1, y: 1 }, { files: null, x: 1, y: 1 }, { files: [file], x: "1", y: 1 }]) {
+    await receive({ type: "context-files", ...bad } as unknown as ContextUp);
+  }
+  scope.visible = false;
+  await receive({ type: "context-files", files: [file], x: 10, y: 20 });
+  assert.deepEqual(heard, [null, { files: [file], x: 110, y: 70 }]);
+});
+
+test("a folder is handed on as one: an empty file of its own kind, in its place among the others", () => {
+  const file = new File(["东门"], "路线.txt"), item = (folder: string | null, held: File) => ({ kind: "file", webkitGetAsEntry: () => ({ isDirectory: folder !== null, name: folder ?? held.name }), getAsFile: () => held });
+  const given = filesOf({ items: [item("资料", new File([""], "资料")), item(null, file), { kind: "string", getAsFile: () => null }] } as unknown as DataTransfer);
+  assert.deepEqual(given.map(one => [one.name, one.type, one.size]), [["资料", FOLDER, 0], ["路线.txt", "", file.size]]);
+  assert.deepEqual(filesOf(null), []);
+});
+
 test("a drag that ends while its program is being fetched is let go where it ended, and one that was cancelled never shows", async t => {
   const kept = globalThis.document, scripts: { onload?: () => void }[] = [];
   Object.assign(globalThis, { document: { createElement: () => ({}), head: { append: (node: { onload?: () => void }) => { scripts.push(node); } } } });
@@ -87,7 +107,7 @@ test("a drag that ends while its program is being fetched is let go where it end
   carrying.start(focus("dropped"), null, { phase: "start", x: 1, y: 1 });
   carrying.step({ phase: "move", x: 2, y: 2 });
   carrying.step({ phase: "drop", x: 3, y: 3 });
-  globalThis.molisWorkCarry = { places: async () => undefined, begin: given => ({ step: at => { seen.push(given.context_id + ":" + at.phase + ("x" in at ? at.x : "")); } }) };
+  globalThis.molisWorkCarry = { places: async () => undefined, files: () => undefined, begin: given => ({ step: at => { seen.push(given.context_id + ":" + at.phase + ("x" in at ? at.x : "")); } }) };
   assert.equal(scripts.length, 1, "the program is fetched once");
   scripts[0]!.onload!();
   await tick();

@@ -3,7 +3,8 @@ import {
 } from "@molis-ai/molis-work-contracts/services/contextual";
 import { inHand } from "./api.js";
 import type { CarryAt, CarryClient, CarryPorts } from "./carry-loader.js";
-import { glyph, placesAtOnce, placesRow, pluginPlaces, type Choice, type LightPlace } from "./carry-places.js";
+import { filesOf, FOLDER } from "./carry-source.js";
+import { closed, filePlaces, glyph, listed, placesAtOnce, placesRow, pluginFilePlaces, pluginPlaces, type Choice, type LightPlace } from "./carry-places.js";
 
 /**
  * A drag across the workbench (119-4): what follows the pointer, what lights up under it, and what letting go does. A light place takes
@@ -55,7 +56,8 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
   document.body.append(chip);
   document.documentElement.classList.add("is-carrying");
 
-  const assistant = theAssistant(focus, ports), row = placesRow(focus, ports, (label, choices, at) => pick(label, choices, at, () => focusOn(from)), assistant);
+  const assistant = theAssistant(focus, ports), choose = (label: string, choices: readonly Choice[], at: { readonly x: number; readonly y: number }) => pick(label, choices, at, () => focusOn(from));
+  const row = placesRow([assistant, ...placesAtOnce(focus, ports, choose)], focus.granularity === "object" ? null : pluginPlaces(focus, ports), ports, choose);
   const placeAt = (x: number, y: number): Place | null => {
     const hit = document.elementFromPoint(x, y), light = row.at(hit), box = hit?.closest<HTMLElement>("[data-assistant-composer]");
     if (light) return { kind: "light", ...light };
@@ -223,9 +225,48 @@ const places: CarryClient["places"] = async (focus, target, ports, bar, still = 
   if (!still()) return;
   const light = [theAssistant(focus, ports), ...placesAtOnce(focus, ports, (label, choices, where) => pick(label, choices, where, back)), ...plugins];
   pick(globalThis.t.text("workbench.carry.where"), [
-    ...light.filter(place => !place.refused).map(place => ({ title: place.title, hint: "from" in place ? String(place.from) : undefined, run: () => { left(); void Promise.resolve(place.put(point)).catch(ports.failed); } })),
+    ...listed(light, point, ports).map(choice => ({ ...choice, run: () => { left(); choice.run(); } })),
     ...ways.map(way => ({ title: globalThis.t.text("workbench.carry.way-in", { title: target!.value.object.title || way.provider_title, way: way.title }), hint: way.hint, run: () => ports.put(focus, way, target!) })),
   ], point, back);
 };
 
-globalThis.molisWorkCarry = { begin, places };
+/** Kept while the browser goes on saying that files are over the window, in this page or in a plugin's. */
+let holding: { beat(): void } | null = null;
+const files: CarryClient["files"] = (ports, dropped) => {
+  style();
+  const assistant: LightPlace = { id: "assistant", title: globalThis.t.text("workbench.carry.say"), face: glyph("message"), put: (_at, given = []) => {
+    if (closed(given.map(one => one.file))) { ports.refused(globalThis.t.text("workbench.carry.folder"), ""); return; }
+    document.dispatchEvent(new CustomEvent("molis:assistant-open", { cancelable: true, detail: { files: given.map(one => one.file), open: false } }));
+  } };
+  const choose = (label: string, choices: readonly Choice[], at: { readonly x: number; readonly y: number }) => pick(label, choices, at, () => undefined);
+  if (dropped) {
+    // Let go on a page that has no use for files: where else they can go.
+    const given = dropped.files.map(file => ({ file })), { x, y } = dropped;
+    if (closed(dropped.files)) { ports.refused(globalThis.t.text("workbench.carry.folder"), ""); return; }
+    void pluginFilePlaces(ports).then(found => choose(globalThis.t.text("workbench.carry.where"), listed([...filePlaces(ports, assistant), ...found], { x, y }, ports, given), { x, y }), ports.failed);
+    return;
+  }
+  if (holding) { holding.beat(); return; }
+  const row = placesRow(filePlaces(ports, assistant), pluginFilePlaces(ports), ports, choose), life = new AbortController();
+  let lit: HTMLElement | null = null, over = 0;
+  const light = (element: HTMLElement | null) => { if (lit === element) return; lit?.removeAttribute("data-dropping"); lit = element; lit?.setAttribute("data-dropping", ""); };
+  const end = () => { clearTimeout(over); life.abort(); light(null); row.remove(); holding = null; };
+  holding = { beat() { clearTimeout(over); over = window.setTimeout(end, 1000); } };
+  for (const type of ["dragover", "drop"] as const) window.addEventListener(type, event => {
+    const place = row.at(event.target as Element);
+    light(place?.element ?? null);
+    if (place) {
+      event.preventDefault(); event.stopImmediatePropagation();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = place.place.refused ? "none" : "copy";
+    }
+    if (type !== "drop") return;
+    const inside = new Map([...event.dataTransfer?.items ?? []].flatMap(item => { const entry = item.webkitGetAsEntry?.(); return entry?.isDirectory ? [[entry.name, entry as FileSystemDirectoryEntry]] : []; }));
+    const given = filesOf(event.dataTransfer).map(file => ({ file, inside: file.type === FOLDER ? inside.get(file.name) : undefined })), at = { x: event.clientX, y: event.clientY };
+    end();
+    if (place && given.length) void Promise.resolve(place.place.put(at, given)).catch(ports.failed);
+  }, { capture: true, signal: life.signal });
+  row.show(true);
+  holding.beat();
+};
+
+globalThis.molisWorkCarry = { begin, places, files };

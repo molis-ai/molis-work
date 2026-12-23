@@ -10,8 +10,8 @@ import { openPagesStore } from "./plugin-home-stores.js";
 const chrome = sharedGoalChrome({ chromeArgs: ["--disable-features=IsolateSandboxedIframes"] });
 
 /** A goal on the left, a document on the right, with the pointer's moves in the workbench's viewport. */
-export async function sideBySide(t: TestContext) {
-  const browser = await openGoalBrowser(t, "user", seedDemoGoals, undefined, undefined, undefined, { chrome, projectPlugins: ["goals", "pages"] });
+export async function sideBySide(t: TestContext, more: readonly string[] = []) {
+  const browser = await openGoalBrowser(t, "user", seedDemoGoals, undefined, undefined, undefined, { chrome, projectPlugins: ["goals", "pages", ...more] });
   if (!browser) return;
   const { origin, projectId, homeDirectory, navigate, command, sessionId, waitFor, evaluate } = browser;
   const goals = builtinPluginUuid("goals"), pages = builtinPluginUuid("pages"), home = `/projects/${projectId}/`;

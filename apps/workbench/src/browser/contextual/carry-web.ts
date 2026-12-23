@@ -5,17 +5,17 @@ import { WEB_PAGE_KIND, webPageAddress } from "@molis-ai/molis-work-contracts/pl
  * Something of the web in hand (119-4): a link, wherever it stands, or words of the page in the side panel's browser. Nobody here owns a
  * page of the web: it is named by its address, a document takes it as a link to there, and wherever words go it is its name and that address.
  */
-const OWNER = "browser", MAX_ID = 240;
-const inHand = (address: string, title: string, about: string, rest: Pick<SurfaceFocus, "activity" | "granularity" | "targets" | "selection_text">): SurfaceFocus =>
-  ({ context_id: ("web:" + about + ":" + address).slice(0, MAX_ID), plugin_id: OWNER, object: { kind: WEB_PAGE_KIND, id: address, title: title || address }, ...rest });
+const OWNER = "browser";
+const inHand = (address: string, title: string, rest: Pick<SurfaceFocus, "activity" | "granularity" | "targets" | "selection_text">): SurfaceFocus =>
+  ({ context_id: "web:" + crypto.randomUUID(), plugin_id: OWNER, object: { kind: WEB_PAGE_KIND, id: address, title: title || address }, ...rest });
 
 export const webLink = (address: string, title: string): SurfaceFocus =>
-  inHand(address, title, "link", { activity: "browsing", granularity: "object", targets: [{ kind: "object", role: "object", text: title || address }] });
+  inHand(address, title, { activity: "browsing", granularity: "object", targets: [{ kind: "object", role: "object", text: title || address }] });
 
 /** Words of a page, exactly as they are on it. */
 export function webWords(page: { readonly url: string; readonly title: string }, text: string): SurfaceFocus {
   const parts = text.split(/\r\n|[\r\n]/).map(part => part.trim()).filter(Boolean);
-  return inHand(page.url, page.title, "words:" + text.length, { activity: "selecting", granularity: parts.length > 1 ? "blocks" : "range",
+  return inHand(page.url, page.title, { activity: "selecting", granularity: parts.length > 1 ? "blocks" : "range",
     targets: parts.map(part => ({ kind: "text_range", role: "paragraph", text: part })), selection_text: text.trim() });
 }
 

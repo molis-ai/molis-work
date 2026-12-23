@@ -512,7 +512,8 @@ async function dispatchPageInput(page: PageState, message: Extract<BrowserClient
     if (message.event === "down" && message.button === "left") {
       await callOffDrag(page);
       page.press = top.sessionId;
-      await send("Input.setInterceptDrags", { enabled: true });
+      // Without it the page keeps its drags to itself, as before; the press is the person's all the same.
+      await page.connection.send("Input.setInterceptDrags", { enabled: true }, top.sessionId).catch((error: unknown) => hostLog.warn("browser", "drags_not_given", error));
     }
     if (await dragInput(page, message)) return;
     if (message.event === "up") await callOffDrag(page);

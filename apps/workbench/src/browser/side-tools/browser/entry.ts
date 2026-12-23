@@ -105,7 +105,8 @@ function bindCanvasPointer(
   };
   let moveFrame = 0,
     lastMove: PointerEvent | null = null,
-    down = false;
+    down = false,
+    byHand = false;
   const up = (event: MouseEvent, at: { x: number; y: number }) => {
     down = false;
     sendRaw({
@@ -128,6 +129,8 @@ function bindCanvasPointer(
     event.preventDefault();
     canvas.setPointerCapture(event.pointerId);
     down = true;
+    // A finger that moves on the page is no drag of anything out of it.
+    byHand = event.pointerType !== "touch";
     focusPage(event);
     sendRaw({
       type: "mouse",
@@ -193,7 +196,7 @@ function bindCanvasPointer(
   // Told a moment after the pointer moved: let go meanwhile, it was only a click that slipped.
   return (what) => {
     if (what.held) carried.choose(what, host.root.querySelector('[data-browser-action="give"]')!);
-    else if (down) carried.start(what);
+    else if (down && byHand) carried.start(what);
   };
 }
 

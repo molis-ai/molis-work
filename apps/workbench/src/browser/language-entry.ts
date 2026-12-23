@@ -55,11 +55,8 @@ export function installLanguageAssets(install: (asset: LanguageAsset) => void): 
 
 interface SurfaceTextAnswer { readonly texts?: readonly { ref: string; owner: string; packs: readonly UiLocalePack[] }[] }
 
-function assertSameWords(prior: UiLocalePack, pack: UiLocalePack) {
-  if (Object.entries(pack.messages).some(([key, value]) => Object.hasOwn(prior.messages, key) && prior.messages[key] !== value)) {
-    throw new Error(t.text("workbench.language.window-failed"));
-  }
-}
+const sameWords = (prior: UiLocalePack, pack: UiLocalePack) =>
+  Object.entries(pack.messages).every(([key, value]) => !Object.hasOwn(prior.messages, key) || prior.messages[key] === value);
 
 /** One language's words for each of these grants, from its own source and no other. */
 async function readGrantedPacks(request: UiRequest, route: string, locale: string, text: readonly SurfaceHomeText[], signal: AbortSignal) {
@@ -73,13 +70,15 @@ async function readGrantedPacks(request: UiRequest, route: string, locale: strin
   });
 }
 
-/** One language's words for these grants, each from its own source; one owner's sources that disagree on a key are refused, never mixed. */
+/**
+ * One language's words for these grants, each from its own source. Two sources of one owner that disagree on a key are never mixed: the later
+ * one is left out whole, and the words of everything else in the answer stay.
+ */
 export async function readSurfaceText(request: UiRequest, route: string, locale: string, text: readonly SurfaceHomeText[], signal: AbortSignal) {
-  const packs = new Map<string, UiLocalePack>();
-  for (const pack of (await readGrantedPacks(request, route, locale, text, signal)).flatMap(row => row.packs)) {
-    const id = pack.owner + "/" + pack.locale, prior = packs.get(id);
-    if (prior) assertSameWords(prior, pack);
-    packs.set(id, prior ? { ...prior, messages: { ...prior.messages, ...pack.messages } } : pack);
+  const packs = new Map<string, UiLocalePack>(), idOf = (pack: UiLocalePack) => pack.owner + "/" + pack.locale;
+  for (const row of await readGrantedPacks(request, route, locale, text, signal)) {
+    if (!row.packs.every(pack => { const prior = packs.get(idOf(pack)); return !prior || sameWords(prior, pack); })) continue;
+    for (const pack of row.packs) packs.set(idOf(pack), { ...pack, messages: { ...packs.get(idOf(pack))?.messages, ...pack.messages } });
   }
   return [...packs.values()];
 }
@@ -99,9 +98,10 @@ export function surfaceTextState(request: () => UiRequest, displayed: () => stri
     async keep(route, text, signal) {
       for (const { item, packs } of await readGrantedPacks(request(), route, displayed(), text, signal)) {
         const source = JSON.stringify([item.owner, item.partition_id ?? null]);
+        // The same source read again may run a newer release, whose words win. Another half of the plugin that says one differently is left out.
+        if (packs.some(pack => [...kept.values()].some(other => other.source !== source && other.pack.owner === pack.owner && other.pack.locale === pack.locale
+          && !sameWords(other.pack, pack)))) continue;
         for (const pack of packs) {
-          // The same source read again may run a newer release, whose words win. Another half of the plugin that says one differently is refused.
-          for (const other of kept.values()) if (other.source !== source && other.pack.owner === pack.owner && other.pack.locale === pack.locale) assertSameWords(other.pack, pack);
           const id = source + pack.locale;
           kept.set(id, { source, pack: { ...pack, messages: { ...kept.get(id)?.pack.messages, ...pack.messages } } });
         }

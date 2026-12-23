@@ -293,7 +293,7 @@ export function renderPresentationForm(object: OwnedPresentationObject, form: Fo
  */
 export function presentationFormWords(object: OwnedPresentationObject, form: FormKind, read: PresentationFormValues["read"]): ReadonlySet<string> {
   const keys = new Set<string>(), words = sentTextOwner(object.owner, object.owner_prefix), selected = presentationFormFields(object, form);
-  if (!words || !selected || read.state !== "ok" && read.state !== "stale") return keys;
+  if (!words || !selected || read.state !== "ok" && !(read.state === "stale" && isReadTime(read.read_at))) return keys;
   const add = (ref: unknown) => {
     const bound = tryOwnedTextRef(ref, words);
     if (bound && "key" in bound && bound.owner === words.owner) keys.add(bound.key);

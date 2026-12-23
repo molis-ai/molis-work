@@ -293,12 +293,14 @@ export async function handleSurfaceSlotHttp(context: ProjectRequestContext): Pro
           const control = render.binding.controls.get(input.control);
           if (!control) throw slotExpired();
           const result = await operation.activate(control);
-          operation.current();
-          if (result.preparation) {
-            const id = randomUUID();
-            render.prepared = { id, value: result.preparation };
-            deliver({ preparation: id, label: control.label, consequence: control.warning ?? [] });
-          } else deliver(result);
+          try {
+            operation.current();
+            if (result.preparation) {
+              const id = randomUUID();
+              render.prepared = { id, value: result.preparation };
+              deliver({ preparation: id, label: control.label, consequence: control.warning ?? [] });
+            } else deliver(result);
+          } catch (error) { operation.releaseText(); throw error; }
         }
         return true;
       })) throw slotExpired();

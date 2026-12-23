@@ -364,12 +364,15 @@ export function slotOperation(context: SurfaceProjectContext, binding: RetainedS
     for (const target of prepared) binding.controls.set(target.key, target);
     return prepared.map(slotLabel);
   };
+  let words: SurfaceTextGrants | undefined;
   const execute = (view: ActionView, input: unknown) => {
     current();
     return invokeObservedSurfaceAction(client, caller, view, input, `web:request:${randomUUID()}`, control, current);
   };
   return {
     current,
+    /** An answer that is not delivered leaves no word grant behind. */
+    releaseText() { words?.release(); words = undefined; },
     async activate(target: SlotTarget) {
       if (target.kind === "fallback-open") {
         const proof = await rereadSurfaceFallback(target.route.reader, target.item.subject, client, caller, control, current);
@@ -384,8 +387,8 @@ export function slotOperation(context: SurfaceProjectContext, binding: RetainedS
         if (!form) throw homeChanged();
         const value = await values(target, form.fields);
         const row: SurfaceHomeRowDisplay = surfaceRow({ ...target.route, ...form, subject: target.item.subject }, value);
-        const { text } = grantSurfaceRowText(row, { ...context.textScope, once: true });
-        return { result: { kind: "peek", row, owner: target.route.entry.display }, ...(text.length ? { surface_text: text } : {}) };
+        words = grantSurfaceRowText(row, { ...context.textScope, once: true });
+        return { result: { kind: "peek", row, owner: target.route.entry.display }, ...(words.text.length ? { surface_text: words.text } : {}) };
       }
       if (target.kind === "offers") {
         const { item, route, revision, fields } = target;

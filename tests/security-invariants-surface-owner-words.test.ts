@@ -22,7 +22,7 @@ import { buildSync } from "esbuild";
 // The words a plugin declares for its objects (its state names, field names, and the sentences among its values) come with every answer
 // that draws one, and only those the answer draws (surface-composition §14.6). Risk names its own states and answers its severity as one
 // of its own sentences. Each answer here is drawn with the workbench's words and what the answer itself lets the page read, nothing else.
-const RISK = builtinPluginUuid("risk");
+const RISK = builtinPluginUuid("risk"), INBOX = builtinPluginUuid("inbox"), TODO = builtinPluginUuid("todo");
 const STATE = "Mitigating", SEVERITY = "Severe";
 const MISSING = /cannot be shown right now|暂时显示不了/u;
 /** The page's own renderer in a realm of its own: the Host's words, installed in this one, are never what a page has. */
@@ -43,8 +43,8 @@ async function json<T>(response: Response, status = 200): Promise<T> {
   return value as T;
 }
 
-async function fixture(t: TestContext) {
-  const f = await serveHomeRuntime(t), project = await f.project("Owner words", [RISK]), prefix = "/projects/" + project.project_id;
+async function fixture(t: TestContext, ...plugins: string[]) {
+  const f = await serveHomeRuntime(t), project = await f.project("Owner words", [RISK, ...plugins]), prefix = "/projects/" + project.project_id;
   const shell = await fetch(f.origin + prefix + "/");
   const cookie = shell.headers.getSetCookie().find(value => value.startsWith("molis-work-web-"))?.split(";")[0];
   const proof = /<meta name="molis-work-page-session" content="([^"]+)"/u.exec(await shell.text())?.[1];
@@ -85,7 +85,7 @@ async function fixture(t: TestContext) {
       "the state it is in and the sentence it shows, not the plugin's other states");
     return peek;
   };
-  return { ...f, project, prefix, session, risk, post, locales, both };
+  return { ...f, project, prefix, session, risk, post, locales, both, words, draw, rowOf };
 }
 
 test("the home and its quick look say a plugin's own state and sentences", { timeout: 180_000 }, async t => {
@@ -102,26 +102,28 @@ test("a grant for one read ends with it, or unread after a minute", { timeout: 1
   assert.equal((await f.locales(unread.surface_text!)).status, 403, "an answer whose words were never read keeps no grant");
 });
 
-test("the page keeps the words of an answer beside the home's own, and refuses two halves of a plugin that disagree", async () => {
+test("the page keeps the words of an answer beside the home's own, and never mixes two halves of a plugin that disagree", async () => {
   const packs: Record<string, { owner: string; locale: string; messages: Record<string, string> }[]> = {
     state: [{ owner: RISK, locale: "en", messages: { "risk.status.mitigating": "Mitigating" } }],
     home: [{ owner: RISK, locale: "en", messages: { "risk.presentation.empty": "No open risks" } }],
+    other: [{ owner: TODO, locale: "en", messages: { "todo.status.doing": "Active" } }],
     newer: [{ owner: RISK, locale: "en", messages: { "risk.status.mitigating": "In hand" } }],
   };
-  const request = (async (address: string) => ({ texts: new URL(address, "http://page").searchParams.getAll("surface_text").map(ref => ({ ref, owner: RISK, packs: packs[ref] })) })) as never;
+  const request = (async (address: string) => ({ texts: new URL(address, "http://page").searchParams.getAll("surface_text").map(ref => ({ ref, owner: packs[ref]![0]!.owner, packs: packs[ref] })) })) as never;
   let selected = 0;
   const state = surfaceTextState(() => request, () => "en", () => { selected++; }), text = globalThis.molisWorkSurfaceText!;
   const shown = () => Object.assign({}, ...state.packs().map(pack => pack.messages)) as Record<string, string>;
-  const grant = (ref: string, partition_id: string | null) => [{ ref, owner: RISK, positions: [], partition_id }], signal = new AbortController().signal;
+  const grant = (ref: string, partition_id: string | null) => [{ ref, owner: packs[ref]![0]!.owner, positions: [], partition_id }], signal = new AbortController().signal;
   await text.keep("/words", grant("state", "project"), signal);
   await text.install("/words", grant("home", "project"), signal);
   text.release(["home"]);
   assert.deepEqual(shown(), { "risk.status.mitigating": "Mitigating" }, "the home gives back only its own words");
-  await assert.rejects(text.keep("/words", grant("newer", null), signal));
+  await text.keep("/words", [...grant("newer", null), ...grant("other", null)], signal);
   assert.equal(shown()["risk.status.mitigating"], "Mitigating");
+  assert.equal(shown()["todo.status.doing"], "Active", "a half that disagrees costs no other plugin of the same answer its words");
   await text.keep("/words", grant("newer", "project"), signal);
   assert.equal(shown()["risk.status.mitigating"], "In hand", "the same source read again runs a newer release");
-  assert.equal(selected, 4);
+  assert.equal(selected, 5);
 });
 
 test("an object in a conversation says its plugin's own words", { timeout: 180_000 }, async t => {
@@ -157,4 +159,23 @@ test("a work item's page says the words of the plugins it holds objects of", { t
     assert.match(markup, new RegExp(state, "u"));
     assert.doesNotMatch(markup, MISSING);
   }
+});
+
+test("an object another plugin's page shows in a platform slot says its plugin's own words", { timeout: 180_000 }, async t => {
+  const f = await fixture(t, INBOX);
+  const { page_id } = await f.post<{ page_id: string }>(f.prefix + "/api/host/plugin-pages",
+    { plugin_id: INBOX, mount: { contribution_id: "io.molis.work.native.inbox.ui.v1", surface: "workbench", target_slot_id: "workbench.main" } });
+  const post = <T>(body: unknown) => f.post<T>(f.prefix + "/api/contextual/surface-slot", body, { ...f.session, "x-molis-context-page": page_id });
+  const { slot } = await post<{ slot: string }>({ intent: "reserve", mount_id: 1, slot_id: "inbox.origin", subjects: [{ kind: "risk", id: f.risk.risk_id }] });
+  const view = await post<{ render: string; display: SurfaceHomeDisplay; controls: { key: string; kind: string }[] }>({ intent: "read", slot });
+  const drawn = f.draw(await f.words(view.display), f.rowOf(view.display), "card");
+  assert.match(drawn, new RegExp(STATE, "u"));
+  assert.match(drawn, new RegExp(SEVERITY, "u"));
+  assert.doesNotMatch(drawn, MISSING);
+  const control = view.controls.find(item => item.kind === "peek");
+  assert.ok(control, JSON.stringify(view.controls));
+  const look = await post<Worded & { result: { row: SurfaceHomeRowDisplay } }>({ intent: "activate", slot, render: view.render, control: control.key });
+  const looked = f.draw(await f.words(look), look.result.row, "peek");
+  assert.match(looked, new RegExp(SEVERITY, "u"));
+  assert.doesNotMatch(looked, MISSING);
 });

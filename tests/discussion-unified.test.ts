@@ -133,7 +133,7 @@ async function openDiscussion(body: string, search?: () => Promise<unknown>, bri
     molisWorkRequest: Object.assign(async (path: string, options?: { body?: unknown }) => {
       if (path === "/im/api/session") {
         if (project.projectId === "offline") throw new Error("connection lost");
-        return { member: { id: "me" } };
+        return { member: { id: "me" } as { id: string } | null };
       }
       if (path.endsWith("/room")) return { room: { id: "room-1" } };
       if (path.includes("/messages?")) return { messages: [{ id: "m-1", body }] };
@@ -393,7 +393,10 @@ async function arrive() {
   document.querySelectorAll = selector => selector.includes("name-form") ? [form] : selector.includes("name-gate") ? [gate] : all(selector);
   const service = { connect: async () => {}, member: null as { id: string } | null, named: [] as string[] };
   page.molisWorkRequest = Object.assign(async (path: string, options?: { body?: unknown }) => {
-    if (path.endsWith("/api/im/connect")) return service.connect();
+    if (path.endsWith("/api/im/connect")) {
+      await service.connect();
+      return {};
+    }
     if (path !== "/im/api/session") return request(path, options);
     if (options?.body) {
       service.named.push((options.body as { display_name: string }).display_name);

@@ -87,12 +87,14 @@ const LIFT = 6;
 export function reportCarry(say: (step: CarryStep, from?: Element) => void, signal?: AbortSignal, own?: (start: DragEvent, editor: Element) => OwnDrag | null, rowAt?: (target: Element) => (CarriedRow & { readonly element: Element }) | null) {
   let pressed: PointerEvent | null = null, moved = false;
   const always = { capture: true, signal };
-  document.addEventListener("pointerdown", event => {
-    pressed = event.isPrimary && event.button === 0 && event.pointerType !== "touch" ? event : null;
+  // A plugin's scripts share this document. Only the person's own pointer drags, and it is listened to by what was here before them.
+  const listen = window.addEventListener.bind(window) as typeof window.addEventListener;
+  listen("pointerdown", event => {
+    pressed = event.isTrusted && event.isPrimary && event.button === 0 && event.pointerType !== "touch" ? event : null;
     moved = false;
   }, always);
-  if (rowAt) window.addEventListener("pointermove", event => {
-    if (moved || !pressed || event.pointerId !== pressed.pointerId || !(event.buttons & 1) || Math.hypot(event.clientX - pressed.clientX, event.clientY - pressed.clientY) < LIFT) return;
+  if (rowAt) listen("pointermove", event => {
+    if (moved || !event.isTrusted || !pressed || event.pointerId !== pressed.pointerId || !(event.buttons & 1) || Math.hypot(event.clientX - pressed.clientX, event.clientY - pressed.clientY) < LIFT) return;
     moved = true;
     const target = pressed.target instanceof Element && !pressed.target.closest(OWN_DRAG) && !onWords(pressed.target, pressed) ? pressed.target : null, row = target && rowAt(target);
     if (row) follow(pressed.pointerId, pressed, row.element, undefined, { id: row.id, title: row.title });
@@ -100,6 +102,7 @@ export function reportCarry(say: (step: CarryStep, from?: Element) => void, sign
 
   /** Where a selection was lifted from: a page that says what it shows. */
   const lifted = (event: DragEvent) => {
+    if (!event.isTrusted) return null;
     const node = event.target as Node | null, from = node instanceof Element ? node : node?.parentElement, selection = getSelection();
     return pressed && selection && !selection.isCollapsed && selection.containsNode(node!, true) && from?.closest("[data-assistant-context]") ? from : null;
   };
@@ -156,14 +159,14 @@ export function reportCarry(say: (step: CarryStep, from?: Element) => void, sign
     try { root.setPointerCapture(pointer); } catch { return; }
     style.setProperty("-webkit-user-select", "none");
     say({ phase: "start", x: start.clientX, y: start.clientY, ...(row ? { row } : {}) }, from);
-    window.addEventListener("pointermove", event => {
-      if (event.pointerId !== pointer) return;
+    listen("pointermove", event => {
+      if (!event.isTrusted || event.pointerId !== pointer) return;
       if (!(event.buttons & 1)) { cancel(); return; }
       drag?.move(event);
       tell({ phase: "move", x: event.clientX, y: event.clientY });
     }, during);
-    window.addEventListener("pointerup", event => {
-      if (event.pointerId !== pointer) return;
+    listen("pointerup", event => {
+      if (!event.isTrusted || event.pointerId !== pointer) return;
       // The release is the drop, not a click on what it happens to be over.
       const once = new AbortController();
       window.addEventListener("click", click => { click.preventDefault(); click.stopImmediatePropagation(); once.abort(); }, { capture: true, signal: once.signal });

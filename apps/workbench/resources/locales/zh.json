@@ -6165,6 +6165,7 @@
     "workbench.carry.here": "放在这里",
     "workbench.carry.in-assistant": "放进输入框了，还没发出去",
     "workbench.carry.nowhere": "这里放不了",
+    "workbench.carry.no-object": "这里的内容还不能拖到别处",
     "workbench.carry.to-assistant": "放进输入框，先不发出",
     "workbench.carry.already-in": "已经在这些事项里了",
     "workbench.carry.more": "更多",

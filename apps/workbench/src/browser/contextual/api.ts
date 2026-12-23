@@ -47,7 +47,8 @@ export function visible(element: Element | null): element is Element {
   return Boolean(element?.isConnected && element.getClientRects().length && !element.closest("[hidden]"));
 }
 
-export type Surfaces = Record<string, { kind: string; plugin_id: string }>;
+export type KnownSurface = { kind: string; plugin_id: string };
+export type Surfaces = Record<string, KnownSurface>;
 export type KnownSurfaces = () => Promise<Surfaces>;
 
 /** One read per project address for both the toolbar and plugin frames (BL-458). */

@@ -100,6 +100,21 @@ test("119-4: a whole object goes into a document as a link back to it, once its 
   });
 });
 
+test("119-4: let go in code, which keeps no links, the link stands in a line of its own after it and the code stays as it was", async () => {
+  await fixture(async ({ client, caller, bound }) => {
+    const code = { type: "code_block", content: [{ type: "text", text: "const a = 1" }] }, object = { kind: "goal", id: "V1", title: "开放东门" };
+    const body = { type: "doc" as const, content: [code, paragraph("After"), { type: "bullet_list", content: [{ type: "list_item", content: [paragraph("Item"), code] }] }] };
+    const { document } = await bound.invoke(actions.create, { title: "Notes", body });
+    const put = async (version: number, at: number) => await client.invoke(caller, { capability_id: "pages.landing.link" }, { id: document.id, expected_version: version, anchor: at, head: at, object }) as Written;
+    const linked = (node: Block): boolean => (node as { marks?: { type: string }[] }).marks?.some(mark => mark.type === "link") === true || (node.content ?? []).some(linked);
+    const first = await put(document.version, 4), blocks = (first.document.body as Block).content!;
+    assert.deepEqual(blocks.slice(0, 3).map(node => [node.type, inline(node), linked(node)]), [["code_block", "const a = 1", false], ["paragraph", "开放东门", true], ["paragraph", "After", false]]);
+    // At the end of the document, and the end is code in a list: beside it, in the same item.
+    const nested = await put(first.document.version, JSON.stringify(first.document.body) ? 13 + 6 + 7 + 2 + 6 + 3 : 0), item = (nested.document.body as Block).content![3]!.content![0]!;
+    assert.deepEqual(item.content!.map(node => [node.type, inline(node), linked(node)]), [["paragraph", "Item", false], ["code_block", "const a = 1", false], ["paragraph", "开放东门", true]]);
+  });
+});
+
 test("a long landed text keeps every line, blank ones too, and a long source name stays whole", async () => {
   await fixture(async ({ client, caller, bound }) => {
     const { document } = await bound.invoke(actions.create, { title: "Notes", body: doc("Hello") });

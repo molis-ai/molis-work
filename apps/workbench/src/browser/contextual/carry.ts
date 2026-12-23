@@ -38,7 +38,7 @@ function style() {
 .mw-carry-row [data-refused]{background:none;box-shadow:none;outline:1.5px dashed var(--line-strong,var(--line));outline-offset:-1.5px}
 .mw-carry-row [data-dropping]:not([data-refused]){background:var(--accent-soft,var(--surface));box-shadow:inset 0 0 0 1.5px var(--accent);color:var(--ink);font-weight:500}
 :is([data-carry-own],.is-carrying :is(.tab-item,[data-side-plugin],[data-side-block]))[data-dropping]{outline:1.5px solid var(--accent);outline-offset:-1.5px}
-.mw-carry-ways{position:fixed;inset:auto;margin:0}`);
+.mw-carry-ways{position:fixed;inset:auto;margin:0;max-height:calc(100dvh - 16px);overflow-y:auto}`);
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, css];
 }
 
@@ -80,7 +80,7 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
     const surface = hit?.closest<HTMLElement>("[data-work-surface]");
     return surface && hit ? { kind: "surface", element: surface, under: hit } : null;
   };
-  let place: Place | null = null, answer: Answer | null = null, asked = 0, frame = 0, spoken = "";
+  let place: Place | null = null, answer: Answer | null = null, asked = 0, answered = 0, frame = 0, spoken = "";
   let dropped: ((answer: Answer | null) => void) | null = null;
   const takers = new Map<string, Promise<boolean>>();
 
@@ -108,13 +108,16 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
   const question = (x: number, y: number) => {
     if (place?.kind !== "surface") return;
     const mine = ++asked;
+    let heard = false;
     const settle = (next: Answer) => {
       if (mine !== asked) return;
       answer = next;
+      answered = mine;
       say();
       dropped?.(answer);
     };
     const pending = !ask(place.under, { x, y }, (landing, refused) => {
+      heard = true;
       if (!landing) { settle({ refused: refused ?? globalThis.t.text("workbench.carry.nowhere") }); return; }
       const found: Answer = { landing: { ...landing, aimed: true } };
       if (focus.granularity !== "object") { settle(found); return; }
@@ -125,7 +128,7 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
       void taken.then(yes => settle(yes ? found : { refused: globalThis.t.text("workbench.carry.nowhere") }));
     });
     // Nobody took the question: this page has nowhere to put things.
-    if (!pending && mine === asked && !answer) settle({ refused: globalThis.t.text("workbench.carry.nowhere") });
+    if (!pending && !heard) settle({ refused: globalThis.t.text("workbench.carry.nowhere") });
   };
   const over = (x: number, y: number) => {
     const next = placeAt(x, y);
@@ -165,7 +168,8 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
       }
       return;
     }
-    const last = answer ?? await new Promise<Answer | null>(resolve => { dropped = resolve; setTimeout(() => resolve(null), 1000); });
+    // What was said about a point passed on the way is no answer for where it was let go.
+    const last = answered === asked ? answer : await new Promise<Answer | null>(resolve => { dropped = resolve; setTimeout(() => resolve(null), 1000); });
     end();
     if (!last || "refused" in last) {
       // An empty reason: the page took it by itself.

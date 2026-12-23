@@ -86,8 +86,13 @@ for await (const line of createInterface({ input: process.stdin })) { const { id
   await record("end");
   const starts = () => log().filter(line => line === "start").length, before = starts();
   await waitFor(() => log().includes("left"));
-  await delay(500);
-  await record("after it ended");
+  // Its end is heard once every program it was started with has gone too, up to a second after it left (the SDK's exit grace). A call made
+  // before that has no answer to give: it is said to be unknown and never sent again by itself, and the next one starts the program again.
+  for (const deadline = Date.now() + 5000;;) {
+    try { await record("after it ended"); break; }
+    catch (error) { assert.equal((error as { code?: string }).code, "actions.outcome_unknown"); assert.ok(Date.now() < deadline, "the program that ended is started again"); await delay(100); }
+  }
+  assert.deepEqual(log().filter(line => line === "after it ended"), ["after it ended"], "it ran once");
   assert.equal(log().at(-1), "after it ended");
   assert.equal(starts(), before + 1);
 });

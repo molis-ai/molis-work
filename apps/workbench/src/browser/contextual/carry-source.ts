@@ -36,7 +36,8 @@ export interface OwnPlaceAsked { readonly what: "words" | "object" | "files"; an
 
 /** Raised on what a drag came from once it is at the edge of the window: in the desktop app its page may take it on into other apps. */
 export const CARRY_EDGE_EVENT = "molis:carry-edge";
-export const atEdge = ({ x, y }: { readonly x: number; readonly y: number }) => x <= 0 || y <= 0 || x >= innerWidth - 1 || y >= innerHeight - 1;
+/** A window that fills the screen has no outside: its edge is it. Two points, for a page drawn smaller never gets its last one. */
+export const atEdge = ({ x, y }: { readonly x: number; readonly y: number }) => x <= 1 || y <= 1 || x >= innerWidth - 2 || y >= innerHeight - 2;
 
 /** A drag an editor started with its own words, gone on with by the workbench. It keeps its own selection. */
 export interface OwnDrag {
@@ -132,9 +133,10 @@ export function pointerReader() {
 
 /**
  * `from`, with the first step: what was pressed. `own` takes over what an editor drags; without it, or when it gives nothing, that drag stays the browser's.
- * `rowAt`: the object the page lists where it was pressed. Gives back `edge`: the drag has come to the edge of the window.
+ * `rowAt`: the object the page lists where it was pressed. `rowNow`: where the page draws that one by now.
+ * Gives back `edge`: the drag has come to the edge of the window.
  */
-export function reportCarry(say: (step: CarryStep, from?: Element) => void, signal?: AbortSignal, own?: (start: DragEvent, editor: Element) => OwnDrag | null, rowAt?: (target: Element) => (CarriedRow & { readonly element: Element }) | null) {
+export function reportCarry(say: (step: CarryStep, from?: Element) => void, signal?: AbortSignal, own?: (start: DragEvent, editor: Element) => OwnDrag | null, rowAt?: (target: Element) => (CarriedRow & { readonly element: Element }) | null, rowNow?: (id: string) => Element | null) {
   let pressed: PointerEvent | null = null, moved = false, edge: (() => void) | null = null;
   const always = { capture: true, signal };
   // A plugin's scripts share this document. Only the person's own pointer drags, and it is listened to by what was here before them.
@@ -211,7 +213,8 @@ export function reportCarry(say: (step: CarryStep, from?: Element) => void, sign
     const cancel = () => finish({ phase: "cancel" });
     if (row) edge = () => {
       const items = [{ id: row.id, title: row.title }, ...row.more ?? []];
-      if (!from.dispatchEvent(new CustomEvent<SurfaceCarryOut>(SURFACE_CARRY_OUT_EVENT, { bubbles: true, cancelable: true, detail: { items } }))) cancel();
+      // A list draws its rows anew as things change: the one that was pressed may be gone from it, and the page hears nothing from there.
+      if (!(from.isConnected ? from : rowNow?.(row.id) ?? from).dispatchEvent(new CustomEvent<SurfaceCarryOut>(SURFACE_CARRY_OUT_EVENT, { bubbles: true, cancelable: true, detail: { items } }))) cancel();
     };
     try { root.setPointerCapture(pointer); } catch { return; }
     style.setProperty("-webkit-user-select", "none");

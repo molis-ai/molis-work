@@ -393,13 +393,13 @@ test("S-30 a page cannot make up a drag: without a press of the person's in it n
   assert.deepEqual(steps.slice(2), [["start", 101, 51], ["cancel"]]);
 });
 
-test("S-30 a drag at the edge of the window gives its page one press more only while a row of its own is carried, and only in the desktop app", async () => {
+test("S-30 a drag at the edge of the window may be taken on by its page once, only while a row of its own is carried, and only in the desktop app", async () => {
   const { frameContext } = bridge("navigation", { window: new EventTarget(), document: new EventTarget() });
   const root = new EventTarget(), told: string[] = [], scope = { visible: true, alive: true, assertCurrent() {}, own() {}, listen: (target: EventTarget, name: string, run: (event: Event) => void) => target.addEventListener(name, run) };
-  let held = 0, desktop = true;
+  let given = 0, desktop = true;
   const receive = frameContext({ postMessage: ({ type }: { type: string }) => { told.push(type); } }, scope, root, { getBoundingClientRect: () => ({ left: 0, top: 0 }) }, "owner", "page",
-    { consumeGesture: (credential: string) => credential === "pressed", heldPress: () => { if (desktop) held++; return desktop; } });
-  const edge = () => { root.dispatchEvent(new CustomEvent("molis:carry-edge")); return [held, told.filter(type => type === "context-edge").length]; };
+    { consumeGesture: (credential: string) => credential === "pressed", mayLeave: () => { if (desktop) given++; return desktop; } });
+  const edge = () => { root.dispatchEvent(new CustomEvent("molis:carry-edge")); return [given, told.filter(type => type === "context-edge").length]; };
   const start = (step: object, credential = "pressed") => receive({ type: "context-carry", step: { phase: "start", x: 1, y: 1, ...step }, credential });
   assert.deepEqual(edge(), [0, 0], "nothing is carried");
   await start({ row: { id: "a", title: "甲" } }, "forged");
@@ -407,7 +407,7 @@ test("S-30 a drag at the edge of the window gives its page one press more only w
   await start({});
   assert.deepEqual(edge(), [0, 0], "words are no file");
   await start({ row: { id: "a", title: "甲" } });
-  assert.deepEqual(edge(), [1, 1]);
+  assert.deepEqual([edge(), edge()], [[1, 1], [1, 1]], "once for a drag, however often it gets there");
   await receive({ type: "context-carry", step: { phase: "drop", x: 1, y: 1 } });
   assert.deepEqual(edge(), [1, 1], "it is over");
   desktop = false;

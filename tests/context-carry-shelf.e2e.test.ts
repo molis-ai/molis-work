@@ -139,7 +139,12 @@ test("in the desktop app a row goes where the workbench takes it, and at the edg
   await pick("集合说明.md");
   await pick("平面图.png");
   const ids = await side.evaluate<string[]>(`[${row("集合说明.md")}, ${row("平面图.png")}].map(item => item.dataset.shelfItem)`), edge = { x: 1439, y: 420 };
-  await carry(await press("集合说明.md"), edge);
+  await carry(await press("集合说明.md"), box);
+  await chip("等 2 件");
+  // Its list is drawn anew meanwhile, as when something being made is done: the row that was pressed is gone from it.
+  await side.evaluate(`(() => { globalThis.pressedRow = ${row("集合说明.md")}; window.dispatchEvent(new CustomEvent('molis:shelf-refresh')); return true; })()`);
+  await side.waitFor("!pressedRow.isConnected");
+  await carry(box, edge);
   await waitFor("invoked.some(([name]) => name === 'files_drag_out')");
   await waitFor(clean);
   const [[, given]] = await out() as [[string, { paths: string[]; itemIds: string[] }]];

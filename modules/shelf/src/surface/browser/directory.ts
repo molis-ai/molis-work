@@ -143,7 +143,9 @@ async function directoryDoubleClick(page: ShelfPage, event: Event): Promise<void
 
 /** Rows dragged to the edge of the window go on as a real AppKit drag, so Finder and upload fields take the files themselves. */
 function carryOut(page: ShelfPage, event: Event): void {
-  const native = page.host.nativeFiles, ids = new Set((event as CustomEvent<SurfaceCarryOut>).detail.items.map((item) => item.id));
+  const native = page.host.nativeFiles, named = (event as CustomEvent<SurfaceCarryOut>).detail.items.map((item) => item.id);
+  // All that are picked go with one of them, also more than the workbench itself would carry.
+  const ids = named.length > 1 && page.selection.has(named[0]!) ? page.selection : new Set(named);
   const takeaway = native ? items(page).filter((item) => ids.has(item.item_id) && hasFile(item)) : [];
   // A failed run has nothing to hand over: the row stays in the workbench's hand.
   if (!native || !takeaway.length) return;

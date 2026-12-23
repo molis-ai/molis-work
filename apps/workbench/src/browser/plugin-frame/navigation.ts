@@ -267,7 +267,7 @@ export function frameContext(
   frame: HTMLIFrameElement,
   pluginId: string,
   pageId: string,
-  options?: { readonly canFlushPlacement?: () => boolean; readonly consumeGesture?: FrameGestureCheck; /** The press that began the drag, which is held down still, stands for one thing more. False where nothing more can be done with it. */ readonly heldPress?: () => boolean },
+  options?: { readonly canFlushPlacement?: () => boolean; readonly consumeGesture?: FrameGestureCheck; /** A row being dragged is at the edge of the window: lets its page take it on as one system drag of its files. False where there is none. */ readonly mayLeave?: () => boolean },
 ) {
   let chosen: { id: string; value: ContextActionChosen; reply(taken: boolean): void; pending: Partial<Record<"prepare" | "run", Promise<unknown>>> } | undefined;
   let flushSequence = 0;
@@ -305,12 +305,17 @@ export function frameContext(
   scope.listen(root, "molis:context-tool-invoke", event => send({ type: "context-tool", value: (event as CustomEvent).detail }));
   scope.listen(root, "molis:surface-landing-flash", () => send({ type: "context-flash" }));
   /** A drag of the person's from this page is under way. It ends with the page. */
-  let carrying: "words" | "row" | false = false;
+  let carrying: "words" | "row" | "offered" | false = false;
   scope.own(() => {
     if (carrying) root.dispatchEvent(new CustomEvent<CarryStep>("molis:context-carry", { bubbles: true, detail: { phase: "cancel" } }));
     carrying = false;
   });
-  scope.listen(root, CARRY_EDGE_EVENT, () => { if (carrying === "row" && scope.visible && options?.heldPress?.()) send({ type: "context-edge" }); });
+  scope.listen(root, CARRY_EDGE_EVENT, () => {
+    if (carrying !== "row" || !scope.visible || !options?.mayLeave?.()) return;
+    // Once for a drag: a page that does not take it leaves it in the workbench's hand.
+    carrying = "offered";
+    send({ type: "context-edge" });
+  });
   // A drag asks as it moves: only the last question still wants its answer.
   let asked = 0, answer: SurfaceLandingAt["answer"] | undefined;
   scope.own(() => { answer = undefined; });
@@ -454,7 +459,8 @@ export function childContext(port: MessagePort, scope: FrameScope, root: HTMLEle
     send({ type: "context-report", report: "tools", value: (event as CustomEvent).detail });
   });
   const carried = reportCarry(step => { const credential = step.phase === "start" ? takeCredential?.() : undefined; send({ type: "context-carry", step, ...(credential ? { credential } : {}) }); }, scope.signal, (start, editor) => inHand ? playToEditor(start, editor) : null,
-    target => { const row = recordRowAt(target, rows); return row && !row.control ? { ...row, more: pickedWith(row.element, rows!) } : null; });
+    target => { const row = recordRowAt(target, rows); return row && !row.control ? { ...row, more: pickedWith(row.element, rows!) } : null; },
+    id => [...document.querySelectorAll<HTMLElement>(rows!.selector)].find(row => row.dataset[rows!.idDataset] === id) ?? null);
   // The keyboard's way (DESIGN: every drag has one): M on the row itself asks where it can go. A page that uses the key keeps it.
   const put = (items: SurfacePut["items"], to: SurfacePut["to"], from: Element) => {
     const { left: x, bottom: y } = from.getBoundingClientRect(), credential = takeCredential?.();

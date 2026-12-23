@@ -1,6 +1,6 @@
 {
-  "revision": "8a4bd3123bece0d478415cc8442e46ab2731a716",
-  "generatedAt": "2026-12-23T08:34:27Z",
+  "revision": "8f88406996a6e53c8a7dcd675feda4be819ffcce",
+  "generatedAt": "2026-12-23T08:39:37Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -8946,7 +8946,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/8a4bd3123bece0d478415cc8442e46ab2731a716/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/8f88406996a6e53c8a7dcd675feda4be819ffcce/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10065,10 +10065,6 @@
     {
       "number": 3698,
       "title": "fix: 合并 2026-12-20 每日审查全部 19 项修复（安全底线、工作台/助理、SDK/门禁、单插件与文档同步）"
-    },
-    {
-      "number": 3782,
-      "title": "平台收敛 · 两套 MCP 客户端合成一套，本机程序默认隔离可逐个关"
     },
     {
       "number": 3787,

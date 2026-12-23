@@ -104,6 +104,9 @@ export function installRecipeEditor(page: SettingsPage, root: HTMLElement, reloa
   const save = async (open: RecipeEntry) => {
     const { name, prompt, kinds } = readDraft(), { button, action } = open, others = page.settings!.shortcuts.filter(item => item.id !== action?.id);
     const kept = button && name.trim() === builtInTitle(button) ? "" : name.trim();
+    const ask = (selector: string, text: string) => { said("[data-shelf-recipe-said]", text); part(selector)?.focus(); };
+    if (!button && !kept) { ask("[data-shelf-recipe-name]", uiText.text("shelf.recipes.name-needed")); return; }
+    if (!prompt.trim()) { ask("[data-shelf-recipe-prompt]", uiText.text("shelf.recipes.words-needed")); return; }
     const id = action?.id ?? crypto.randomUUID();
     const next: ShelfShortcutAction = { id, name: kept, prompt: prompt.trim(), kinds: button ? [] : kinds, ...(button ? { replaces: button.recipe as ShelfMethodRecipe } : {}) };
     // The built-in words put back by hand are the built-in recipe, not a copy of it that would no longer follow it.

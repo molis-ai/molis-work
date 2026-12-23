@@ -35,7 +35,7 @@ export const SHELF_STYLES = `
     font-family: var(--da-font);
     -webkit-font-smoothing: antialiased;
   }
-  [data-shelf] :is(button, input) {
+  [data-shelf] :is(button, input:not(:where(.mw-check))) {
     appearance: none;
     -webkit-appearance: none;
   }
@@ -221,6 +221,8 @@ export const SHELF_STYLES = `
   [data-shelf] .shelf-ways dd { margin: 0; color: var(--da-faint); }
   [data-shelf] .shelf-use { margin: 0 0 16px; padding: 8px 12px; border-radius: 8px; background: var(--da-side); font-size: 12px; line-height: 1.6; color: var(--da-muted); }
   [data-shelf] .shelf-use :is(p, ul) { margin: 0; padding: 0; list-style: none; }
+  [data-shelf] .shelf-use details > ul { max-height: 240px; overflow: auto; }
+  [data-shelf] .shelf-use summary { cursor: pointer; }
   [data-shelf] .shelf-use b { font-weight: 500; color: var(--da-text); }
   [data-shelf] .shelf-now {
     flex: none; max-width: 8rem; overflow: hidden; opacity: 1;
@@ -562,7 +564,6 @@ export const SHELF_STYLES = `
   }
   [data-shelf] .shelf-kinds { display: flex; flex-wrap: wrap; gap: 8px 16px; border: 0; margin: 0; padding: 0; }
   [data-shelf] .shelf-kinds legend { padding: 0 0 8px; font-size: 12px; color: var(--da-muted); }
-  [data-shelf] .shelf-kind { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--da-text); }
   [data-shelf] .shelf-form-actions { display: flex; flex-wrap: wrap; gap: 8px; }
   [data-shelf] .shelf-guide-list { margin: 0; display: grid; gap: 12px; }
   [data-shelf] .shelf-guide-row { display: flex; gap: 12px; font-size: 12px; }

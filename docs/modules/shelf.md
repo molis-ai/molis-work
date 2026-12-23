@@ -10,7 +10,7 @@
 
 **任务：** 任务直接读架子上的副本，不另存一份，结果写成架子上的新条目。任务读的是它开始时的那一版：期间在 Molis Work 里改材料会另存新版本，任务结束前旧版本不会被清理，材料也不能删除。自动动作经 Host 读取所选材料、解析 PDF/HTML、发送原图，再调用同一 Home 的 Prologue；没有终端或文件写入工具。固定指令登记在插件 `prompts.ts`，用户覆盖生效，快捷动作与材料是本次数据。JSON 选项用 SDK 解码且必须为对象，其他结构提取选项保存 Markdown；不自动请求模型修复。执行引用、终态、实际模型与逐次用量保存在 job，未知值不转零。原材料与结果身份、历史任务仍可读取。原件 Hash 在任务开始前核对一次；异步返回后复查原调用与任务状态，再同步提交。取消、撤权和输入/选项变化不写迟到成果或失败成果；重启不自动重跑。
 
-**公开执行与模型选择：** `shelf.jobs.generate` 要求 `shelf:write` + `model:invoke`、成本 metered；`shelf.jobs.extract` 只需 `shelf:write`、成本 none。两者通过共同目录向 MCP、Workflow、Agent 暴露，仍需各自授权。原先的兼容入口 `shelf.jobs.run` 已删除（界面和内置调用方一直走这两个）；AI 分支的 `model:invoke` 现在写在 `shelf.jobs.generate` 的声明权限里，而不是处理器里临时查。设置的 `model_selection` 默认从可用模型目录选择，显式选择失效拒绝，不偷偷换模型。原图只发送到声明 vision 的模型。目录逐文件保留相对来源；不支持的二进制、输入过长或原图格式明确拒绝，不静默漏掉。
+**公开执行与模型选择：** `shelf.jobs.generate` 要求 `shelf:write` + `model:invoke`、成本 metered；`shelf.jobs.extract` 只需 `shelf:write`、成本 none。两者通过共同目录向 MCP、Workflow、Agent 暴露，仍需各自授权。原先的兼容入口 `shelf.jobs.run` 已删除（界面和内置调用方一直走这两个）；AI 分支的 `model:invoke` 现在写在 `shelf.jobs.generate` 的声明权限里，而不是处理器里临时查。设置的 `model_selection` 默认从可用模型目录选择，显式选择失效拒绝，不偷偷换模型。原图只发送到声明 vision 的模型。目录逐文件保留相对来源；读不了的二进制和图片格式记为没用上并写明原因（见「用上哪几份」），整次输入过长仍明确拒绝。
 
 **本机提取：** PDF 文字层和入库预览走公共 Host worker，图片走同一 Host 的 Vision 组件；都不调用 Agent、不上网。Shelf 保留中/英语言选择、逐行低置信度“待确认”和 32 MiB 入库，默认公共提取限制仍为 25 MiB。多选逐项处理，缺页/截断等不完整信息保留在输出，也记在结果上（见下条）。旧 `molis-work-ocr` 与 `MOLIS_WORK_OCR_BIN` 接线已移除，组件随 Local Host 安装并构建。
 

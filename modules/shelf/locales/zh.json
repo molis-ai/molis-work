@@ -483,6 +483,9 @@
     "shelf.recipe.redact.method": "保持原文的语言，用 Markdown。把所选范围里的每一处都换成 [REDACTED]，其余照原样写。\n- 联系方式：电话、邮箱、通信地址。\n- 金额证件：金额、证件号、账号和类似的编号。\n- 全套：敏感的人名、电话、邮箱、密钥和金额。",
     "shelf.recipe.to-markdown.method": "保持原文的语言，按选的版式转成 Markdown：\n- 保结构：尽量保留原来的结构。\n- 只要正文：只转正文，去掉导航、页眉和页脚。\n- 带目录：用清楚的标题组织内容，并加上目录。",
     "shelf.recipe.combine.method": "把几份材料写成一份 Markdown 文档。结论、数字、日期、人名、待办和重要的原话都保留；重复的合并；说法不一致的并排列出，写明各自出自哪份材料。直接写出文档，不要只回一句话或一个文件名。按选的篇幅：\n- 一页：大约一页。\n- 完整一份：写全，每份材料里相关的内容都保留。",
-    "shelf.recipes.words-needed": "先写下这个做法要做什么。"
+    "shelf.recipes.words-needed": "先写下这个做法要做什么。",
+    "shelf.ai.left-out-many-note": "{source}：有 {count} 个文件没用上，{reason}",
+    "shelf.use.more": "另外 {count} 个",
+    "shelf.recipes.name-needed": "给这个做法起个名字。"
   }
 }

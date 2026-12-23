@@ -71,7 +71,7 @@ function kindsField(entry: RecipeEntry, draft: RecipeDraft): string {
   const kinds = Object.keys(KIND_LABELS) as ShelfItemKind[], method = methodOf(entry);
   if (method) return `<p class="shelf-recipe-fact"><span>${uiText("shelf.settings-ui.works")}</span> ${format.list(kinds.filter(kind => method.accepts.includes(kind)).map(kind => uiText.text(KIND_LABELS[kind])))}</p>`;
   return `<fieldset class="shelf-kinds"><legend>${uiText("shelf.settings-ui.works")}</legend>${kinds.map(kind =>
-    `<label class="shelf-kind"><input type="checkbox" data-shelf-recipe-kind="${kind}"${draft.kinds.includes(kind) ? " checked" : ""}><span>${uiText(KIND_LABELS[kind])}</span></label>`).join("")}</fieldset>`;
+    `<label class="mw-check-row"><input class="mw-check" type="checkbox" data-shelf-recipe-kind="${kind}"${draft.kinds.includes(kind) ? " checked" : ""}><span>${uiText(KIND_LABELS[kind])}</span></label>`).join("")}</fieldset>`;
 }
 
 export function renderRecipeEditor(entry: RecipeEntry, draft: RecipeDraft): string {
@@ -105,7 +105,7 @@ export function renderRecipeTry(entry: RecipeEntry, usable: readonly ShelfItemRe
     `<option value="${escapeHtml(choice.id)}"${choice.id === option ? " selected" : ""}>${say({ owner: SHELF_PLUGIN_ID, ...choice.title })}</option>`).join("")}</select></label>` : "";
   return `${title}
       <div class="shelf-try-materials" role="group" aria-label="${uiText("shelf.recipes.try-title")}">${usable.map(item =>
-        `<label class="shelf-kind"><input type="checkbox" data-shelf-try-item="${escapeHtml(item.item_id)}"${ticked.has(item.item_id) ? " checked" : ""}><span translate="no">${escapeHtml(item.name)}</span></label>`).join("")}</div>
+        `<label class="mw-check-row"><input class="mw-check" type="checkbox" data-shelf-try-item="${escapeHtml(item.item_id)}"${ticked.has(item.item_id) ? " checked" : ""}><span translate="no">${escapeHtml(item.name)}</span></label>`).join("")}</div>
       ${choices}
       <p class="settings-hint">${uiText("shelf.recipes.try-note")}</p>
       <div class="shelf-form-actions">

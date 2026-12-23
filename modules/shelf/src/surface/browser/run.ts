@@ -47,17 +47,18 @@ function showRunFailure(page: ShelfPage, error: unknown, line: HTMLElement | nul
   }
   page.stage.classList.remove("is-run");
   page.stage.classList.add("is-fail");
+  const lookUp = () => { if (!page.runningJob) void runJob(page, tracking); };
   if (line) {
     line.hidden = false;
     const back = page.bench.querySelector<HTMLElement>("[data-shelf-back]");
     if (back) back.hidden = stepOf(error) === "adjust_materials";
     molisWorkRequest.show(line, error, uiText.text("shelf.panes.the-job-failed"), {
       adjust_materials: () => back?.click(),
-      check_result: tracking ? () => { if (!page.runningJob) void runJob(page, tracking); } : undefined,
+      ...(tracking ? { check_result: lookUp, retry: lookUp } : {}),
     });
   }
-  // How it ended is known, so the button may start it again; a run whose end is not known is only looked up, never paid for twice.
-  page.stage.classList.toggle("can-retry", !tracking);
+  // Only a run known to have ended may be started again: one whose answer got lost, or that is still under way, would be paid for twice.
+  page.stage.classList.toggle("can-retry", !tracking && stepOf(error) !== "check_result");
   setText(page.bench, "[data-shelf-run]", uiText.text("shelf.panes.try-again"));
   setText(page.bench, "[data-shelf-back]", uiText.text("shelf.panes.another-action"));
   paintLists(page);

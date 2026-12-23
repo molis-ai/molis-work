@@ -57,6 +57,9 @@ async function openShelfBrowser(t: TestContext, options: PageOptions = {}) {
   const requests: string[] = [];
   let delayNextRead: (() => Promise<void>) | undefined;
   let delayNextFile: (() => Promise<void>) | undefined;
+  /** The next request to this method and path is handled, and its answer never arrives. */
+  let lostAnswer: string | undefined;
+  const loseAnswer = (request: string) => { lostAnswer = request; };
   const delaySnapshot = () => {
     let ready!: () => void, release!: () => void;
     const started = new Promise<void>(resolve => { ready = resolve; });
@@ -97,6 +100,7 @@ async function openShelfBrowser(t: TestContext, options: PageOptions = {}) {
       const bytes = Buffer.concat(chunks);
       const result = await routes.handle({ method: request.method === "POST" ? "POST" : "GET", pathname: url.pathname, query: url.searchParams, body: bytes.length ? JSON.parse(bytes.toString("utf8")) : {} });
       if (!result) { response.writeHead(404); response.end(); return; }
+      if (lostAnswer && `${request.method} ${url.pathname}`.startsWith(lostAnswer)) { lostAnswer = undefined; response.destroy(); return; }
       if (request.method === "GET" && url.pathname === "/api/platform/shelf/" && delayNextRead) { const wait = delayNextRead; delayNextRead = undefined; await wait(); }
       if (request.method === "GET" && url.pathname.endsWith("/file") && delayNextFile) { const wait = delayNextFile; delayNextFile = undefined; await wait(); }
       const file = result.bytes === undefined ? undefined : Buffer.from(result.bytes);
@@ -135,7 +139,7 @@ async function openShelfBrowser(t: TestContext, options: PageOptions = {}) {
   await command("Page.navigate", { url: origin }, sessionId);
   await waitFor(`document.querySelector('[data-shelf-list=materials] ${options.empty ? ".shelf-ways" : "[data-shelf-item]"}') && document.querySelector('[data-shelf-bar]')?.textContent.length > 0`);
   refresh = () => evaluate("window.dispatchEvent(new CustomEvent('molis:shelf-refresh'))");
-  return { home, shelf, requests, evaluate, waitFor, command, sessionId, delaySnapshot, delayFile };
+  return { home, shelf, requests, evaluate, waitFor, command, sessionId, delaySnapshot, delayFile, loseAnswer };
 }
 
 test("Shelf isolated client boundaries use production UI and real file HTTP", { timeout: 90_000 }, async t => {
@@ -467,6 +471,44 @@ test("a run says where it is, then which materials went in: the one left out say
   await waitFor(`${row("空白.pdf")}?.querySelector('[data-shelf-use-note]')?.getClientRects().length > 0`);
   assert.equal(await evaluate(`${row("空白.pdf")}.querySelector('[data-shelf-use-note]').textContent`), "没用上：里面没有可读的文字");
   assert.equal(await evaluate(`Boolean(${row("说明.md")}.querySelector('[data-shelf-use-note]'))`), false);
+});
+
+test("a run whose answer is lost is never offered as a new one: a run under way is looked up, a start nobody confirmed is only told", { timeout: 60_000 }, async t => {
+  let release = Promise.withResolvers<void>(), asked = 0;
+  const materials: ShelfMaterialPorts = { extract: extractMaterial };
+  const ai = shelfAiPorts({
+    choices: () => [{ provider_id: "test", model_id: "m", label: "Test", vision: true, reasoning_effort: false }], availability: () => ({ available: true }),
+    complete: async () => { asked++; await release.promise; return { text: "# Done", validateResult: () => {} }; },
+  }, materials);
+  const page = await openShelfBrowser(t, { ports: { materials, ai } }); if (!page) return;
+  const { evaluate, waitFor, loseAnswer, requests } = page;
+  const starts = () => requests.filter(request => request === "POST /api/platform/shelf/jobs").length;
+  const start = async () => {
+    await evaluate("document.querySelector('[data-shelf-list=materials] [data-shelf-item]').click()");
+    await waitFor("document.querySelector('[data-shelf-act=summarize]:not(:disabled)')");
+    await evaluate("document.querySelector('[data-shelf-act=summarize]').click()");
+    await evaluate("document.querySelector('[data-shelf-run]').click()");
+  };
+  const failed = "document.querySelector('[data-shelf-stage]').classList.contains('is-fail')", retryable = "document.querySelector('[data-shelf-stage]').classList.contains('can-retry')";
+  await start();
+  await waitFor("document.querySelector('[data-shelf-stage]').classList.contains('is-run')");
+  for (const deadline = Date.now() + 10_000; !asked; ) { assert.ok(Date.now() < deadline, "the model was asked"); await new Promise(resolve => setTimeout(resolve, 20)); }
+  loseAnswer("GET /api/platform/shelf/jobs/");
+  await evaluate("window.dispatchEvent(new CustomEvent('molis:shelf-refresh'))");
+  await waitFor(failed);
+  assert.equal(await evaluate(retryable), false, "it is still running: no button that would start another");
+  release.resolve();
+  await evaluate("document.querySelector('[data-shelf-run-line] button').click()");
+  await waitFor("document.querySelector('[data-shelf-use]')?.textContent.includes('用上 1 份')");
+  assert.deepEqual([starts(), asked], [1, 1], "it was looked up, not run again");
+  await evaluate("document.querySelector('[data-shelf-collapse]').click()");
+  release = Promise.withResolvers();
+  t.after(() => release.resolve());
+  loseAnswer("POST /api/platform/shelf/jobs");
+  await start();
+  await waitFor(failed);
+  assert.equal(await evaluate(retryable), false, "nobody knows whether it started: no button that might pay twice");
+  assert.equal(starts(), 2);
 });
 
 test("with no model only what this machine does alone is offered, with a way to choose one; an empty shelf lists the ways in", { timeout: 60_000 }, async t => {

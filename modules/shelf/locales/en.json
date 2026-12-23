@@ -513,6 +513,21 @@
     "shelf.recipe.redact.method": "Keep the source language and use Markdown. Replace each item in the chosen scope with [REDACTED], and leave everything else as written.\n- Contact details: phone numbers, email addresses and postal addresses.\n- Amounts and IDs: amounts, identity document numbers, account numbers and similar identifiers.\n- Everything: sensitive names, phone numbers, email addresses, secrets and amounts.",
     "shelf.recipe.to-markdown.method": "Keep the source language and convert to Markdown in the chosen layout:\n- Keep structure: preserve the original structure wherever possible.\n- Body only: convert only the body. Omit navigation, headers and footers.\n- With contents: organize the content with clear headings and include a table of contents.",
     "shelf.recipe.combine.method": "Write one Markdown document drawn from the sources. Keep conclusions, figures, dates, names, action items and significant quotations. Merge duplicates. Present conflicting accounts side by side and cite their sources. Return the document itself, not an acknowledgment or a file name. At the chosen length:\n- One page: about one page.\n- Full document: complete, with the relevant content from every source.",
-    "shelf.recipes.words-needed": "First describe what this recipe should do."
+    "shelf.recipes.words-needed": "First describe what this recipe should do.",
+    "shelf.ai.left-out-many-note": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{source}: {count} file not used. {reason}",
+        "other": "{source}: {count} files not used. {reason}"
+      }
+    },
+    "shelf.use.more": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} more",
+        "other": "{count} more"
+      }
+    },
+    "shelf.recipes.name-needed": "Give this recipe a name."
   }
 }

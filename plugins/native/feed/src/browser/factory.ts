@@ -47,6 +47,16 @@ export interface FeedPage {
   error(error: unknown, element?: HTMLElement | null): void;
 }
 
+/** Redraws `root` around `kept`, which never leaves the page: at each level, what stands beside it becomes what stands beside `fresh`. */
+function replaceAround(root: HTMLElement, kept: Element, fresh: Element): void {
+  for (let at = kept, to = fresh; at !== root; at = at.parentElement!, to = to.parentElement!) {
+    const siblings = [...to.parentNode!.childNodes], place = siblings.indexOf(to);
+    for (const node of [...at.parentNode!.childNodes]) if (node !== at) node.remove();
+    at.before(...siblings.slice(0, place));
+    at.after(...siblings.slice(place + 1));
+  }
+}
+
 /** Each declared surface has its own root, requests and selection; only the Host owns pane/tab state. */
 export default function feedClient(host: FeedHost): void {
   let epoch = 0, reads = new AbortController();
@@ -181,6 +191,9 @@ export default function feedClient(host: FeedHost): void {
           if (control && field === focus) nextFocus = control;
         }
       }
+      // The column head itself stays on the page: it says the same after every read, and the workbench's Help button lives in it. A press
+      // under way there ends on the button it began on, and closing Help finds that button again.
+      const head = page.q("[data-feed-source-header]"), nextHead = page.q("[data-feed-source-header]", next);
       // Keep the disclosure, its Add control, and the inline form while rows/configuration refresh beneath them.
       const menu = page.q("[data-feed-source-menu]"), nextMenu = page.q("[data-feed-source-menu]", next);
       if (menu && nextMenu) {
@@ -193,11 +206,11 @@ export default function feedClient(host: FeedHost): void {
           const label = rail.querySelector<HTMLElement>(".feed-rail-label"), nextLabel = nextRail.querySelector<HTMLElement>(".feed-rail-label");
           if (label && nextLabel) label.hidden = nextLabel.hidden;
         }
-        nextMenu.replaceWith(menu);
+        if (!head || !nextHead) nextMenu.replaceWith(menu);
       }
       const dialog = page.q("[data-feed-sources-dialog]"), nextDialog = page.q("[data-feed-sources-dialog]", next);
       if (dialog && nextDialog) { const draft = page.q<HTMLFormElement>("[data-feed-add-form]", dialog), nextDraft = page.q<HTMLFormElement>("[data-feed-add-form]", nextDialog); if (draft && nextDraft) nextDraft.replaceWith(draft); for (const account of page.all<HTMLFormElement>("[data-feed-add-account]", dialog)) { const replacement = page.q<HTMLFormElement>('[data-feed-add-account="' + CSS.escape(account.dataset.feedAddAccount!) + '"]', nextDialog); if (replacement) replacement.replaceWith(account); } dialog.replaceChildren(...nextDialog.childNodes); nextDialog.replaceWith(dialog); }
-      const scroll = stage.scroll(), rootTop = root.scrollTop; root.replaceChildren(...next.childNodes); drawn = html;
+      const scroll = stage.scroll(), rootTop = root.scrollTop; if (head && nextHead) replaceAround(root, head, nextHead); else root.replaceChildren(...next.childNodes); drawn = html;
       for (const saved of controls) {
         const control = page.q<FeedField>("[" + saved.attr + "]");
         if (control) { control.value = saved.value; if (saved.field === focus) nextFocus = control; }

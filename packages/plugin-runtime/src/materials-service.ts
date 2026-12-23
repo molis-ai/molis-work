@@ -140,9 +140,10 @@ export function createPluginMaterialsClient(manifest: Pick<PluginManifest, "plug
       gate.assertActive(); gate.requireGrant("materials:read");
       return languages;
     } } : {}),
-    // A conversation attachment is this installation's, in this project: the owner comes from the activation, never from an argument.
+    // A conversation attachment is this installation's, in this project: the owner comes from the activation, never from an argument. Only the
+    // file's name and bytes are taken from one: nothing else a plugin writes there, a place on disk least of all, reaches the Host.
     ...(port.attach ? { attach: (upload: MaterialUpload, request: ConversationAttachmentUploadRequest = {}) =>
-      run("materials:read", { signal: request.signal }, options => port.attach!(attachmentOwner(), upload, { ...options, expected_kind: request.expected_kind }), true) } : {}),
+      run("materials:read", { signal: request.signal }, options => port.attach!(attachmentOwner(), { file_name: upload?.file_name, data_base64: upload?.data_base64 }, { ...options, expected_kind: request.expected_kind }), true) } : {}),
     ...(port.readAttachment ? { readAttachment: (ref: MaterialRef, request: ConversationAttachmentRequest) =>
       run("materials:read", { signal: request?.signal }, options => port.readAttachment!(attachmentOwner(), ref, { as: request?.as === "image" ? "image" : "text" }, options)) } : {}),
     readSource: (url: string, request: PluginMaterialRequest & Pick<PluginMaterialSourceRequest, "allowedDomains"> = {}) =>

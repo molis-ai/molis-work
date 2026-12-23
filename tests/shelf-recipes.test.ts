@@ -163,9 +163,40 @@ test("a picture is left out only for a model marked as not reading pictures; on 
     assert.deepEqual(result!.material_use!.map(({ used }) => used), [true, vision !== false], String(vision));
     assert.equal(asked[0]!.images, vision === false ? 0 : 1);
     if (vision !== false) continue;
-    await assert.rejects(store.runJob({ recipe: "summarize", item_id: image.item_id }), { code: "actions.model_required", recovery: "open_model_settings" });
+    const album = await store.admitFolder({ name: "album", entries: [{ relative: "a.png", bytes: picture }, { relative: "b.png", bytes: picture }] });
+    for (const { item_id } of [image, album]) await assert.rejects(store.runJob({ recipe: "summarize", item_id }), { code: "actions.model_required", recovery: "open_model_settings" });
     assert.equal(asked.length, 1);
   }
+}));
+
+test("a web page's file read whole is not called part-read; one cut at the limit is", async () => fixture(async home => {
+  const { client } = askedModel(), page = Buffer.from(`<html><body><h1>Venue</h1><p>${"Doors open at 18:30. ".repeat(20)}</p></body></html>`);
+  for (const [limit, reason] of [[undefined, undefined], [40, "shelf.use.partial"]] as const) {
+    const reader = { extract: (source: Parameters<typeof extractMaterial>[0], options: Parameters<typeof extractMaterial>[1]) => extractMaterial(source, { ...options, limits: { ...options?.limits, ...(limit ? { maxCharacters: limit } : {}) } }) };
+    const store = openTestShelfStore(home, materials, shelfAiPorts(client, reader));
+    const { result } = await store.runJob({ recipe: "summarize", item_id: (await store.admit({ filename: "venue.html", mime: "text/html", bytes: page })).item_id });
+    const stored = JSON.parse(readFileSync(join(home, "plugin-files", "system.shelf", "catalog.json"), "utf8")).items.find((row: { item_id: string }) => row.item_id === result!.item_id);
+    assert.deepEqual(stored.material_use.map((line: { used: boolean; reason?: { text_key: string } }) => [line.used, line.reason?.text_key]), [[true, reason]]);
+  }
+}));
+
+test("many files left out of a folder for one reason are one line to the model and in the file, and each its own line on the item", async () => fixture(async home => {
+  const { asked, client } = askedModel(false), store = openTestShelfStore(home, materials, shelfAiPorts(client, materials));
+  const picture = readFileSync(new URL("./fixtures/shelf-ocr-text.png", import.meta.url)), names = Array.from({ length: 40 }, (_, index) => `photos/${index}.png`);
+  const folder = await store.admitFolder({ name: "event", entries: [{ relative: "notes.md", bytes: Buffer.from("facts") }, { relative: "old.bin", bytes: Buffer.from([0, 1, 2]) }, ...names.map(relative => ({ relative, bytes: picture }))] });
+  const { result } = await store.runJob({ recipe: "summarize", item_id: folder.item_id });
+  const { coverage } = JSON.parse(asked[0]!.materials) as { coverage: { source: string; not_used: string; files?: number }[] };
+  assert.deepEqual(coverage.map(({ source, not_used, files }) => [source, not_used, files]).sort(), [["event", "no-vision", 40], ["event/old.bin", "unreadable", undefined]]);
+  const written = store.readFile(result!.item_id).bytes.toString("utf8");
+  assert.equal(written.split("\n").filter(line => line.startsWith("- event")).length, 2);
+  assert.equal(result!.material_use!.filter(line => line.inside).length, 41);
+}));
+
+test("a very long material name does not make its paid result disappear", async () => fixture(async home => {
+  const { client } = askedModel(), store = openTestShelfStore(home, materials, shelfAiPorts(client, materials));
+  const item = await store.admitText("facts", "长".repeat(2500), false);
+  const { result } = await store.runJob({ recipe: "summarize", item_id: item.item_id });
+  assert.ok(openTestShelfStore(home).findItem(result!.item_id), "the row is still there when the shelf is read again");
 }));
 
 test("what concerns the run and not one file still stops it", async () => fixture(async home => {

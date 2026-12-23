@@ -141,7 +141,7 @@ test("a recorded source that refused refuses again when read again, and is never
   const done = await answerInRoom(room.home, failing("forbidden"), { ...given, provider: { ...given.provider, base_url: base } });
   assert.equal(told.length, 2);
   for (const result of told) assert.match(result, /recorded_capability\.forbidden/u);
-  assert.deepEqual(done.work.records.filter(record => record.fact === "action.call").map(record => record.detail.failure_class), ["forbidden", "forbidden"]);
+  assert.deepEqual(done.work.records.filter(record => record.fact === "action.call").map(record => record.outcome), ["failed", "failed"]);
 });
 
 test("an action refused before it reached its owner is on record only as the tool call that named it", { timeout: 120_000 }, async t => {

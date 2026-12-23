@@ -129,12 +129,12 @@ test("two rounds scored by different revisions of a fixed check say so when they
   const first = await round(), second = await round();
   assert.deepEqual(await against(second, first), []);
   // The first round as an earlier release would have left it.
-  const db = new DatabaseSync(join(fx.home, "home", "home.db"));
+  const db = new DatabaseSync(join(fx.home, "observation", "observation.db"));
   db.prepare("UPDATE evaluation_runs SET run_json = json_set(run_json, '$.expectation_results[0].rule_version', '0') WHERE run_id = ?").run(first.questions[0]!.run_ids[0]!);
   db.close();
   assert.deepEqual(await against(second, first), ["rules"]);
   // One damaged run is left out of that check, and the comparison still opens.
-  const again = new DatabaseSync(join(fx.home, "home", "home.db"));
+  const again = new DatabaseSync(join(fx.home, "observation", "observation.db"));
   again.prepare("UPDATE evaluation_runs SET run_json = '{' WHERE run_id = ?").run(first.questions[0]!.run_ids[0]!);
   again.close();
   assert.deepEqual(await against(second, first), []);

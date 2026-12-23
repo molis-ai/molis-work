@@ -34,6 +34,9 @@ test("W1-03: a focus keeps where it is; the side cell only with the side; the sc
 test("W1-03: a landing keeps its content and checks its shape: the position says where, and a position inside an object carries editor positions", () => {
   const cursor = read(focusBody({ place: "side" }), { landing: landingBody() }).landing!;
   assert.deepEqual([cursor.position, cursor.version, cursor.object.id, cursor.targets?.[0]?.anchor, cursor.surroundings?.heading_path], ["cursor", 7, "d1", 42, ["核心判断"]]);
+  assert.equal("aimed" in cursor, false);
+  assert.equal(readLanding(landingBody({ aimed: true })).aimed, true);
+  assert.equal("aimed" in readLanding(landingBody({ aimed: "yes" })), false, "only a plain yes is one");
   const whole = readLanding(landingBody({ position: "object", targets: undefined, version: "v3" }));
   assert.equal(whole.position, "object"); assert.equal("targets" in whole, false); assert.equal(whole.version, "v3");
   assert.equal(readLanding(landingBody({ position: "object", targets: [{ kind: "block", text: "ignored" }] })).targets, undefined, "an object landing carries no parts");

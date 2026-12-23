@@ -1,7 +1,7 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { Node } from "prosemirror-model";
 import type { EditorView } from "prosemirror-view";
-import type { ContextActionChosen } from "@molis-ai/molis-work-contracts/services/contextual";
+import { SURFACE_LANDING_AT_EVENT, type ContextActionChosen, type SurfaceLandingAt } from "@molis-ai/molis-work-contracts/services/contextual";
 import { placeOverlay } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { headingPath } from "./focus.js";
 import { wholeEnds } from "./whole-characters.js";
@@ -19,6 +19,8 @@ import { wholeEnds } from "./whole-characters.js";
  * - When the bar asks where something would go (`molis:surface-landing-flash`: a way to put it here is hovered or focused),
  *   the landing shows itself once without covering the text: a copper line at the cursor or the end, a light background
  *   under a selection. Not again while it shows, and not at all when the person asked for less motion.
+ * - While something is dragged over the document (`molis:landing-at`), it answers where letting go would put it and draws a
+ *   line there. What is let go is previewed and confirmed like any other choice, at the place it was let go.
  */
 const PLUGIN_ID = "94020ba8-1177-4976-a21a-f2ee58b702e2";
 const AROUND = 200;
@@ -38,9 +40,17 @@ const NONE: Reported = { key: "", doc: null, from: 0, to: 0 };
 /** What a Pages landing action is prepared with (landing-actions.ts), as far as the preview shows it. */
 type Prepared = { anchor?: number; head?: number; text?: string; source?: { title?: string } } | undefined;
 
+const landingOf = (doc: Node, open: { readonly id: string; readonly version: number; readonly title: string }, position: "selection" | "cursor" | "end", from: number, to: number) => ({
+  pane_id: "", plugin_id: PLUGIN_ID, object: { kind: "pages_document", id: open.id, title: open.title }, position, version: open.version,
+  targets: [{ kind: "text_range" as const, role: "paragraph" as const, text: position === "selection" ? doc.textBetween(from, to, "\n") : "", anchor: from, head: to }],
+  surroundings: { heading_path: headingPath(doc, from), before: wholeEnds(doc.textBetween(Math.max(0, from - AROUND), from, "\n")), after: wholeEnds(doc.textBetween(to, Math.min(doc.content.size, to + AROUND), "\n")) },
+});
+
 export function mountPagesLanding(port: PagesLandingPort): { report(): void } {
   let touched = "";
   let shown = NONE;
+  /** Where the last drag over the document would have landed; the choice made by letting go names it by its position. */
+  let aimed = NONE;
   const send = (detail: unknown) => port.bench.dispatchEvent(new CustomEvent("molis:surface-landing", { bubbles: true, detail }));
   const report = (reclaim = false) => {
     const view = port.view(), open = port.open();
@@ -52,10 +62,7 @@ export function mountPagesLanding(port: PagesLandingPort): { report(): void } {
     const key = [open.id, open.version, open.title, position, from, to].join(" ");
     if (!reclaim && key === shown.key && doc.eq(shown.doc ?? doc)) { shown = { ...shown, doc }; return; }
     shown = { key, doc, from, to };
-    const text = position === "selection" ? doc.textBetween(from, to, "\n") : "";
-    send({ pane_id: "", plugin_id: PLUGIN_ID, object: { kind: "pages_document", id: open.id, title: open.title }, position, version: open.version,
-      targets: [{ kind: "text_range", role: "paragraph", text, anchor: from, head: to }],
-      surroundings: { heading_path: headingPath(doc, from), before: wholeEnds(doc.textBetween(Math.max(0, from - AROUND), from, "\n")), after: wholeEnds(doc.textBetween(to, Math.min(doc.content.size, to + AROUND), "\n")) } });
+    send(landingOf(doc, open, position, from, to));
   };
 
   // Focusing the same caret can switch the active pane without a selection transaction.
@@ -68,7 +75,7 @@ export function mountPagesLanding(port: PagesLandingPort): { report(): void } {
   const close = () => { pop?.remove(); pop = null; };
   const preview = async (chosen: ContextActionChosen, view: EditorView, id: string) => {
     close();
-    const box = pop = document.createElement("div"), base = shown;
+    const box = pop = document.createElement("div"), at = chosen.landing!.targets?.[0], base = aimed.doc && at?.anchor === aimed.from && at.head === aimed.to ? aimed : shown;
     box.className = "pages-pop";
     box.role = "dialog";
     box.ariaLabel = chosen.title;
@@ -111,6 +118,27 @@ export function mountPagesLanding(port: PagesLandingPort): { report(): void } {
     void preview(chosen, view, open.id);
   });
   document.addEventListener("keydown", (event) => { if (event.key === "Escape" && pop) close(); });
+  let line: HTMLElement | null = null;
+  const lineAt = (view: EditorView, pos: number, name: string) => {
+    const at = view.coordsAtPos(Math.min(pos, view.state.doc.content.size)), mark = document.createElement("span");
+    mark.className = name;
+    mark.style.cssText = `left:${at.left - 1}px;top:${at.top}px;height:${at.bottom - at.top}px`;
+    document.body.append(mark);
+    return mark;
+  };
+  port.bench.addEventListener(SURFACE_LANDING_AT_EVENT, (event) => {
+    const { point, answer } = (event as CustomEvent<SurfaceLandingAt>).detail, view = port.view(), open = port.open();
+    line?.remove(); line = null;
+    if (!point) return;
+    if (!view || !view.dom.contains(event.target as globalThis.Node)) return;
+    if (!open) return answer(null, uiText.text("pages.landing.unsaved"));
+    const found = view.posAtCoords({ left: point.x, top: point.y });
+    if (!found) return;
+    const { doc } = view.state, pos = found.pos;
+    aimed = { key: "", doc, from: pos, to: pos };
+    line = lineAt(view, pos, "pages-landing-aim");
+    answer(landingOf(doc, open, "cursor", pos, pos));
+  });
   let flashing = false;
   port.bench.addEventListener("molis:surface-landing-flash", () => {
     const view = port.view(), { key, from, to } = shown;
@@ -118,11 +146,8 @@ export function mountPagesLanding(port: PagesLandingPort): { report(): void } {
     flashing = true;
     let clear = () => {};
     if (from === to) {
-      const at = view.coordsAtPos(Math.min(from, view.state.doc.content.size)), line = document.createElement("span");
-      line.className = "pages-landing-flash";
-      line.style.cssText = `left:${at.left - 1}px;top:${at.top}px;height:${at.bottom - at.top}px`;
-      document.body.append(line);
-      clear = () => line.remove();
+      const mark = lineAt(view, from, "pages-landing-flash");
+      clear = () => mark.remove();
     } else if (CSS.highlights) {
       const range = document.createRange(), start = view.domAtPos(from), end = view.domAtPos(to);
       range.setStart(start.node, start.offset); range.setEnd(end.node, end.offset);

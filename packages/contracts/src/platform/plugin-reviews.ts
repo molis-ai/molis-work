@@ -1,7 +1,7 @@
 import type { ActionReference } from "./actions.js";
 import type { OwnedTextRef } from "./ui-surface-types.js";
 import type { ReviewNotice } from "./placement-review-types.js";
-import type { PluginVcsSourceRun, PluginVcsWriteClient } from "./plugin-vcs.js";
+import type { PluginVcsIdentity, PluginVcsSourceRun, PluginVcsWriteClient } from "./plugin-vcs.js";
 
 export type { ReviewNotice } from "./placement-review-types.js";
 export { readReviewNotice } from "./placement-review-types.js";
@@ -87,6 +87,16 @@ export interface PluginOperationReviewDocument {
 
 export type PluginReviewDocument = PluginFileChangesReviewDocument | PluginOperationReviewDocument;
 
+/**
+ * Who the commits of an operation are by and how they are signed, where that is not left to the person's own Git configuration. Declared with
+ * the review and nowhere else: the platform writes both on the card in its own words and applies them itself when the operation runs.
+ */
+export interface PluginReviewCommitAs {
+  /** `ssh`: sign with the private half of this public key, which the person's ssh-agent holds. `none`: unsigned, whatever is configured. */
+  readonly signature?: { readonly ssh: string } | "none";
+  readonly identity?: PluginVcsIdentity;
+}
+
 export interface PluginReviewRequest {
   /** A declared kind of this plugin's own Manifest. */
   readonly kind: string;
@@ -103,6 +113,8 @@ export interface PluginReviewRequest {
   readonly quiet_derived?: readonly string[];
   /** Exact derived worktree and data-loss choice shown by the Host and bound to this removal review. */
   readonly remove_derived?: { readonly name: string; readonly discard_changes: boolean };
+  /** For an `operation` that commits, merges or pulls; what is left out is as the person's Git is configured. */
+  readonly commit_as?: PluginReviewCommitAs;
   /**
    * A finished agent run whose frozen place is the operation's source. The platform resolves it and checks, when the review is asked, when
    * the person approves and before execution, that the run's session belongs to the calling installation, that the run and the session's
@@ -174,7 +186,7 @@ export interface PluginReviewsClient {
   list(input?: { readonly kind?: string; readonly workspace_id?: string }): Promise<readonly PluginReviewRecord[]>;
   /**
    * Takes back a review this very installation asked for, while the person has not decided it: it ends as `cancelled` and runs nothing. Answers
-   * whether it was still waiting. A proposal cannot be changed once asked, so one that is no longer right is taken back and asked again.
+   * whether it did. A proposal cannot be changed once asked, so one that is no longer right is taken back and asked again.
    */
   withdraw(input: { readonly review_id: string }): Promise<boolean>;
 }

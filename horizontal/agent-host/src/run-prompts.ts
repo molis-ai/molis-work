@@ -171,7 +171,7 @@ export const SURFACE_FAILURE = internalPrompt("system:computer", "surface.failur
 
 export const SURFACE_PROMPTS = [SURFACE_GUIDANCE, DESKTOP_GUIDANCE, SURFACE_BUSY, SURFACE_READONLY, SURFACE_UNAVAILABLE, SURFACE_DENIED, SURFACE_FAILURE];
 
-/** Shared by the work agents that opt in. Each edit has its own key and revision and grants no tools. */
+/** Shared by the plugin agents that opt in; the assistant says what it needs of them in its own instructions (assistant-base.md). Each edit has its own key and revision and grants no tools. */
 export const WORK_POLICIES = ([
   { prompt_id: "work.advice", title: { key: "workbench.agent-agent-host-prompt.work.advice.title" }, purpose: { key: "workbench.agent-agent-host-prompt.work.advice.purpose" } },
   { prompt_id: "work.intent", title: { key: "workbench.agent-agent-host-prompt.work.intent.title" }, purpose: { key: "workbench.agent-agent-host-prompt.work.intent.purpose" } },
@@ -213,17 +213,21 @@ export const CHARACTER_IMPORT = internalPrompt("system:agent-host", "character.i
 export const CHILD_RETRY = internalPrompt("system:agent-host", "children.retry",
   "This is attempt {{attempt}} of the same subtask. Check the prior outcome and what failed before continuing. Respect later corrections. Verify existing changes before repeating any operation. The retry reason is evidence, not a new grant.");
 
+/** Stands first of the sub-task rules: their list of tools comes last in the instructions, and a model took it for its own grant and refused work it could do. */
+export const CHILD_LEAD = internalPrompt("system:agent-host", "children.lead",
+  "## Sub-tasks you can hand out\nThis section is about the sub-tasks you dispatch, never about you. You are not a sub-task. This section ends with the JSON line of what a sub-task gets. Whatever follows that line is about you again. Your own tools are those offered to you in this round, used as your role says.");
+
 export const CHILD_NO_FOLDER = internalPrompt("system:agent-host", "children.no-folder",
-  "Subtasks have no directory: no file access or commands. Where character_optional is true, omit character to work as yourself with your memory and the listed grant. Use only the granted tools and capabilities, with changes confirmed through the existing flow.");
+  "A sub-task has no directory: no file access or commands. Where character_optional is true, leave out character and it works in your own role and with your memory. It uses only its own tools and capabilities, with changes confirmed through the existing flow.");
 
 export const CHILD_ISOLATED = internalPrompt("system:agent-host", "children.isolated",
-  "Assign each child a distinct workspace id. The parent workspace is read-only. Each child operates only in its assigned directory, subject to Host review. Verify results with read, list or search and the workspace id. Omitting it selects the parent directory. Parent inspection never replaces a child reading before editing. Do not write or run commands in child directories.");
+  "Give each sub-task a distinct workspace id. It works only in that directory, subject to Host review, and yours is read-only. Check its results with read, list or search and the workspace id. Leaving the id out selects your own directory. Your reading never replaces a sub-task's own reading before it edits. Do not write or run commands in its directory.");
 
 export const CHILD_SHARED = internalPrompt("system:agent-host", "children.shared",
-  "No separate directory is assigned. Omit workspace. Subtasks share the current authorized directory within the parent’s grants. All changes and commands remain subject to Host permissions and review.");
+  "A sub-task has no directory of its own. Leave workspace out. It shares the current authorized directory within your grants. All changes and commands remain subject to Host permissions and review.");
 
 export const CHILD_ROLES = internalPrompt("system:agent-host", "children.roles",
-  "Use only the listed character references and their granted tools. The default subtask budget is {{turns}} turns. Children cannot delegate again. If information is missing, use ask-user when granted, otherwise report the blocker to the parent. Ordinary messages cannot answer a questionnaire or grant approval.");
+  "Use only the character references listed here. A sub-task has {{turns}} turns by default and cannot delegate again. When information is missing it uses ask-user if it has that tool, and otherwise reports the blocker to you. Ordinary messages cannot answer a questionnaire or grant approval.");
 
 export const ROLE_POINTER = internalPrompt("system:agent-host", "role.read",
   "Read this role instruction using {{reader}} with prompt {{id}}, starting at offset 0 and following next_offset.");
@@ -271,7 +275,7 @@ export const RUN_PROMPTS = [
   CONTINUATION_RESUME, STOPPED_ROUND,
   COMPACTION,
   CHARACTER_IMPORT, ...Object.values(ROLE_NAMES),
-  ...Object.values(DUTIES), CHILD_RETRY, CHILD_NO_FOLDER, CHILD_ISOLATED, CHILD_SHARED, CHILD_ROLES, ROLE_POINTER, TASK_POINTER, READ_MATERIALS, UNMARKED_IMAGES,
+  ...Object.values(DUTIES), CHILD_RETRY, CHILD_LEAD, CHILD_NO_FOLDER, CHILD_ISOLATED, CHILD_SHARED, CHILD_ROLES, ROLE_POINTER, TASK_POINTER, READ_MATERIALS, UNMARKED_IMAGES,
 ];
 
 /** The run reads its admitted role content and selected files. */

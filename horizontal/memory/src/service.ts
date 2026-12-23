@@ -7,14 +7,14 @@ import type {
   MemoryOperationsQuery, MemoryPageRequest, MemoryPageResponse, MemoryPair, MemoryPrefs,
   MemoryPrefsChange, MemoryPrefsView, MemoryPreset, MemoryRecallRequest, MemoryRecallResponse,
   MemoryScope, MemorySignalReport, MemorySignalResult, MemoryUndoPlan, MemoryUpkeepReport,
-  MemoryUseRecord, MemoryWriteRequest, MemoryWriteResult,
+  MemoryWriteRequest, MemoryWriteResult,
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createMemoryCandidates, type MemoryCandidatesApi, type ProposalInput, type ProposalOptions } from "./candidates.js";
 import { memoryActor, memoryUses } from "./facts.js";
 import { createMemoryForgetting, createMemoryPromotion, type MemoryForgettingApi, type MemoryForgettingPhase, type MemoryPromotionApi } from "./forgetting.js";
 import { createMemoryLearning } from "./formation.js";
-import { createMemoryOperations, type MemoryOperations } from "./operations.js";
+import { createMemoryOperations, recordingBackend, type MemoryOperations } from "./operations.js";
 import { createMemoryPreferences, type AssistantMemoryPrefs, type MemoryPreferencesApi } from "./preferences.js";
 import { createMemoryResume, type MemoryResumeResult } from "./resume.js";
 import { createMemoryScopeCommands, type MemoryRunRecipe, type MemoryScopeCommandsApi } from "./scope-commands.js";
@@ -23,7 +23,7 @@ import { formatMemoryDate, memoryErrors, personOnly, projectOf, type MemoryCalle
 import { createMemoryUpkeep, type MemoryUpkeepOptions } from "./upkeep.js";
 import { createMemoryWrites } from "./writes.js";
 
-export { applies, memoryUses } from "./facts.js";
+export { applies } from "./facts.js";
 export { characterOwner, type MemoryBackendCandidate, type MemoryBackendEntry, type MemoryBackendPort, type MemoryCaller, type MemoryCandidatePort, type MemoryServicePorts } from "./support.js";
 export { type MemoryLearned, type MemoryLearningResult, type MemoryProposal } from "./formation.js";
 export { SIGNAL_THRESHOLD } from "./writes.js";
@@ -47,6 +47,8 @@ export class MemoryService {
   constructor(private readonly ports: MemoryServicePorts) {
     const now = ports.now ?? (() => new Date());
     const newId = ports.newId ?? (() => randomUUID());
+    this.operations = createMemoryOperations(ports.ledger, newId, now);
+    ports = { ...ports, backend: recordingBackend(ports.backend, this.operations.flush) };
     const date = (at?: string) => formatMemoryDate(ports.locale, ports.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone, at ?? now());
     const recordChange = (caller: MemoryCaller, input: { kind: MemoryChangeKind; scope: MemoryScope; owner: string; project_id?: string | null; memory_id: string | null; text: string;
       by: MemoryChange["by"]; rule: string | null; policy?: MemoryChange["policy"]; trigger_evidence?: MemoryEvidence[]; reason: string | null; undo: MemoryUndoPlan | null; applied_version?: number;
@@ -65,14 +67,16 @@ export class MemoryService {
       // A retry answers with the change first recorded; the words the log left out are the ones this same call applied.
       if (existing && input.kind !== "cleared") return existing.content
         ? { ...existing, text: record.text, reason: record.reason, ...(record.trigger_evidence ? { trigger_evidence: record.trigger_evidence } : {}) } : existing;
-      ports.ledger.saveChange(record);
+      ports.ledger.transaction(() => {
+        const steps = this.operations.take(caller);
+        ports.ledger.saveChange({ ...record, ...(steps ? { steps } : {}) });
+      });
       return record;
     };
     const isForgotten = (scope: MemoryScope, owner: string, kind: "memory" | "memory-candidate", id: string) =>
       this.forgetting.hidden({ scope, owner }, kind, id);
 
     this.preferences = createMemoryPreferences(ports.ledger);
-    this.operations = createMemoryOperations(ports.ledger, newId, now);
     this.promotions = createMemoryPromotion({ ledger: ports.ledger, now, prefs: this.preferences.prefsFor });
     this.forgetting = createMemoryForgetting({ ...ports, operations: this.operations });
     this.scopeCommands = createMemoryScopeCommands({
@@ -102,8 +106,9 @@ export class MemoryService {
     });
     this.maintenance = createMemoryUpkeep({
       backend: ports.backend, ledger: ports.ledger, operations: this.operations, promotions: this.promotions,
+      beforeEffect: ports.beforeEffect, assertCurrent: ports.assertCurrent,
       scopes: this.scopeCommands, preferences: this.preferences, candidates: this.candidateFacts,
-      timeZone: ports.timeZone, now, newId,
+      timeZone: ports.timeZone, startedAt: ports.startedAt, now, newId, recordChange,
       disableMemory: (caller, memoryId) => this.writes.change(caller, { memory_id: memoryId, action: "disable" }),
     });
     this.sessionClear = createMemorySessionClear({
@@ -130,7 +135,7 @@ export class MemoryService {
     });
     this.resumeUnfinished = createMemoryResume({
       ledger: ports.ledger, operations: this.operations, change: this.writes.change, replaceAgain: this.writes.replaceAgain, undo: this.writes.undo,
-      batch: this.batch.change, clearScope: this.scopeCommands.clearScope, clearSession: this.sessionClear.clear,
+      recordMissed: this.maintenance.recordMissed, batch: this.batch.change, clearScope: this.scopeCommands.clearScope, clearSession: this.sessionClear.clear,
     });
     this.learning = createMemoryLearning({
       backend: ports.backend, ledger: ports.ledger, scopes: this.scopeCommands, operations: this.operations,
@@ -158,8 +163,7 @@ export class MemoryService {
   list(caller: MemoryCaller, request: MemoryListRequest = {}): Promise<MemoryListResponse> { return this.scopeCommands.list(caller, request); }
   history(caller: MemoryCaller, memoryId: string): Promise<MemoryHistoryResponse> { return this.scopeCommands.history(caller, memoryId); }
   recall(caller: MemoryCaller, request: MemoryRecallRequest = {}, options: { beforeEffect?: () => void | Promise<void>; readMode?: "explicit" | "task" } = {}): Promise<MemoryRecallResponse> { return this.scopeCommands.recall(caller, request, options); }
-  uses(filter: { receipt_id?: string; work_id?: string }): MemoryUseRecord[] { return this.ports.ledger.uses(filter); }
-  settleUses(receipt: AgentMemoryUseReceipt): void { this.ports.ledger.recordUses(memoryUses(receipt)); }
+  settleUses(receipt: AgentMemoryUseReceipt): void { this.ports.ledger.noteUses(memoryUses(receipt)); }
   async forRun(caller: MemoryCaller, request: MemoryRecallRequest, options: { skip?: boolean; budgetTokens?: number } = {}): Promise<MemoryRunRecipe | null> { return this.scopeCommands.forRun(caller, request, options); }
 
   write(caller: MemoryCaller, request: MemoryWriteRequest, options: { originals?: readonly string[]; sources?: readonly AgentMemorySourceRef[] } = {}): Promise<MemoryWriteResult> { return this.writes.write(caller, request, options); }

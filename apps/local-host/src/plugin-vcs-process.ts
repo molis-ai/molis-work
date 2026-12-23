@@ -1,13 +1,13 @@
 import { constants as bufferConstants, isUtf8 } from "node:buffer";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { BigIntStats } from "node:fs";
 import { lstat, realpath, stat } from "node:fs/promises";
 import { devNull } from "node:os";
 import path from "node:path";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { inheritableEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
-import type { PluginReviewDocument } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
-import type { PluginVcsProgram, PluginVcsSigningKeys, PluginVcsSourceRun } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
+import type { PluginReviewCommitAs, PluginReviewDocument } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
+import type { PluginVcsIdentity, PluginVcsProgram, PluginVcsSigningKeys, PluginVcsSourceRun } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import type { ObservationBackgroundOrigin, ObservationRecorder } from "@molis-ai/molis-work-contracts/services/observation";
 import { ProgramStopped, runProgram } from "@molis-ai/molis-work-host-base";
 import { LOCAL_SEARCH_PATH_SYNTAX } from "@molis-ai/molis-work-service-runtime-host";
@@ -99,6 +99,7 @@ export interface VcsInstallOptions {
 /** The review a write client is bound to: its project directory, and the paths its approved document names. */
 export interface VcsReviewBinding {
   readonly remove_derived?: { readonly name: string; readonly discard_changes: boolean };
+  readonly commit_as?: PluginReviewCommitAs;
   readonly workspace_id: string;
   /** Paths the approved review names, beside the document's own files: the only ones `--index-info`, `publishIndex` and `writeReviewedFiles` touch. */
   readonly paths: readonly string[];
@@ -280,8 +281,8 @@ export function vcsEnvironment(base: NodeJS.ProcessEnv, input: { readonly ceilin
 /** The version-control program the platform's own probes run, and the one every run's fixed prefix and filters are for. */
 export const GIT: PluginVcsProgram = "git";
 
-/** The first git that signs with SSH keys. */
-const GIT_SSH_SIGNING = [2, 34] as const;
+/** The first git that takes a key of the agent by its public half (`key::`); signing with a key file came one version earlier. */
+const GIT_SSH_SIGNING = [2, 35] as const;
 /** A plain public key as an agent lists it, without its comment. Certificates are not offered: GitHub does not verify them. */
 const SSH_PUBLIC_KEY = /^(?:ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(?:256|384|521)|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com) [A-Za-z0-9+/]{40,16000}={0,2}$/u;
 export const validSshPublicKey = (value: unknown): value is string => typeof value === "string" && SSH_PUBLIC_KEY.test(value);
@@ -300,8 +301,25 @@ export async function agentSigningKeys(core: VcsRuntimeCore): Promise<PluginVcsS
   if (!listed || listed.exit_code !== 0 && listed.exit_code !== 1) return { keys: [], missing: "no-agent" };
   return { keys: listed.exit_code !== 0 ? [] : listed.stdout.split("\n").flatMap(line => {
     const [type, blob, ...name] = line.trim().split(" "), public_key = `${type} ${blob}`;
-    return validSshPublicKey(public_key) ? [{ public_key, name: name.join(" ") }] : [];
+    return validSshPublicKey(public_key) ? [{ public_key, name: name.join(" "), fingerprint: `SHA256:${createHash("sha256").update(Buffer.from(blob!, "base64")).digest("base64").replace(/=+$/u, "")}` }] : [];
   }) };
+}
+
+/** Git makes up a name and address from the computer when none is configured; with this it says so and stops instead. */
+export const NO_INVENTED_IDENTITY: ReadonlyArray<readonly [string, string]> = [["user.useConfigOnly", "true"]];
+/** `author.*` and `committer.*` go before `user.*`, so all three are named. */
+export const identityConfiguration = ({ name, email }: PluginVcsIdentity): Array<readonly [string, string]> =>
+  ["user", "author", "committer"].flatMap(who => [[`${who}.name`, name], [`${who}.email`, email]] as const);
+
+/** What Git itself would write, so nothing here repeats its rules for the characters it drops. */
+export async function authorIdentity(core: VcsRuntimeCore, call: VcsCall, input: unknown): Promise<PluginVcsIdentity | null> {
+  const identity = plain(input) ? input.identity : undefined;
+  if (!plain(input) || !exactKeys(input, ["directory", "identity"]) || identity !== undefined && !(plain(identity) && exactKeys(identity, ["name", "email"])
+    && typeof identity.name === "string" && typeof identity.email === "string" && !(identity.name + identity.email).includes("\0"))) throw vcsErrors.value_invalid("Invalid author identity request", { key: "common.error.invalid" });
+  const place = await resolveVcsPlace(core, call, input.directory, false);
+  const said = await probeGit(core, call, place, ["var", "GIT_AUTHOR_IDENT"], { configuration: [...NO_INVENTED_IDENTITY, ...(identity ? identityConfiguration(identity as unknown as PluginVcsIdentity) : [])] });
+  const [, name, email] = /^(.*) <(.*)> \d+ [+-]\d{4}$/u.exec(said.stdout.trim()) ?? [];
+  return said.exit_code === 0 && name && email ? { name, email } : null;
 }
 
 export const NO_HOOKS: ReadonlyArray<readonly [string, string]> = [["core.hooksPath", "/dev/null"]];

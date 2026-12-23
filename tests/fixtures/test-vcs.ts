@@ -150,6 +150,7 @@ export function testVcs(options: TestVcsOptions): TestVcs {
     run: input => { runs.push(input); return read.run(input); },
     scratch: () => read.scratch(),
     signingKeys: () => read.signingKeys(),
+    authorIdentity: input => read.authorIdentity(input),
     readFile: input => read.readFile(input),
     isCredentialFile: input => read.isCredentialFile(input),
     indexState: input => read.indexState(input),

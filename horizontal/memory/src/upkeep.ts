@@ -6,15 +6,15 @@ import type {
 } from "@molis-ai/molis-work-contracts/services/agent-host";
 import {
   MEMORY_MERGED_REASON,
-  type MemoryApplies, type MemoryChangeKind, type MemoryChangeRecord, type MemoryDisabledReason, type MemoryEvidence,
-  type MemoryFormalKind, type MemoryLedgerPort, type MemoryPair, type MemoryScope, type MemorySource, type MemoryUpkeepReport,
+  type MemoryActor, type MemoryApplies, type MemoryChangeKind, type MemoryChangeRecord, type MemoryDisabledReason, type MemoryEvidence,
+  type MemoryFormalKind, type MemoryLedgerPort, type MemoryPair, type MemoryRevision, type MemoryScope, type MemorySource, type MemoryUndoPlan, type MemoryUpkeepReport,
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { MemoryCandidatesApi } from "./candidates.js";
 import { mergedReason } from "./change-content.js";
 import { fromEntryMeta, isExpired, isMergedAway, pairKey, toEntryMeta } from "./facts.js";
 import type { MemoryPromotionApi } from "./forgetting.js";
-import type { MemoryOperations } from "./operations.js";
+import { editUndo, type MemoryOperations, type OperationRow } from "./operations.js";
 import { MEMORY_UPKEEP_POLICY, MEMORY_UPKEEP_VERSION, memoryUpkeepRuleText } from "./policy.js";
 import type { MemoryPreferencesApi } from "./preferences.js";
 import type { Located, MemoryScopeCommandsApi } from "./scope-commands.js";
@@ -32,6 +32,15 @@ const disabledReason = (step: { count: Count }): MemoryDisabledReason => {
 interface UpkeepSnapshot { version: number; text: string; kind: MemoryFormalKind; applies: MemoryApplies; snapshot: { origin: string; meta: AgentMemoryMeta } }
 // Upkeep commits each step before starting another; an actor never needs a queued batch here.
 const MAX_PENDING_STEPS = 1;
+// A request is sent again within minutes; its steps are only of use until then.
+const KEPT_DAYS = 30;
+// Longer than a request takes to write its line: an open one older than this was given up without the process ending.
+const UNDER_WAY_MS = 10 * 60_000;
+/** The steps that ask Prologue itself for a version, not what a request decided before. */
+const ASKING = /^(update|restore|renew|reclassify|facts|resume|disabled|replace|accept-target|accept|promote|policy-settle|append|move-create|erase-create)(:|$)/;
+const MISSED_VERSION: Partial<Record<string, MemoryRevision["change"]>> = { accept: "created", promote: "created", restore: "restored", replace: "replaced", "accept-target": "replaced", settleInto: "replaced" };
+/** What an edit that stopped before its line was written is called there. */
+const MISSED_CHANGE: Partial<Record<string, MemoryChangeKind>> = { update: "edited", reclassify: "edited", renew: "edited", restore: "restored", disable: "disabled", enable: "enabled" };
 // R8 product preset (memory-system §6.4, inventory A2 #42): only unused automatic memories are disabled.
 const UNUSED_AFTER_DAYS = 90;
 
@@ -49,11 +58,14 @@ export interface MemoryUpkeepOptions {
 
 /** Fixed maintenance steps, pairs and periodic upkeep across every authorized scope. */
 export function createMemoryUpkeep(ports: {
-  backend: MemoryBackendPort; ledger: MemoryLedgerPort; operations: MemoryOperations;
+  backend: MemoryBackendPort; ledger: MemoryLedgerPort; operations: MemoryOperations; beforeEffect?(): void | Promise<void>; assertCurrent?(): void;
   promotions: MemoryPromotionApi; scopes: MemoryScopeCommandsApi; preferences: MemoryPreferencesApi;
-  candidates: MemoryCandidatesApi; timeZone?: string; now(): Date; newId(): string;
+  candidates: MemoryCandidatesApi; timeZone?: string; startedAt?: string; now(): Date; newId(): string;
   disableMemory(caller: MemoryCaller, memoryId: string): Promise<unknown>;
+  recordChange(caller: MemoryCaller, input: { kind: MemoryChangeKind; scope: MemoryScope; owner: string; project_id?: string | null; memory_id: string; text: string;
+    by: MemoryActor; rule: null; reason: null; undo: MemoryUndoPlan | null; applied_version: number }): MemoryChangeRecord;
 }) {
+  const startedAt = ports.startedAt ?? ports.now().toISOString();
   const pending = (caller: MemoryCaller) => pendingUpkeepSteps(ports.ledger, caller.actor_id);
   const readStep = (caller: MemoryCaller, id: string) => readTask(ports.ledger, "upkeep-step", caller.actor_id, id);
   const saveStep = (caller: MemoryCaller, step: Step) => saveTask(ports.ledger, "upkeep-step", caller.actor_id, step.operation_id, step, step.at);
@@ -210,7 +222,51 @@ export function createMemoryUpkeep(ports: {
     return true;
   };
 
+  /**
+   * A version Prologue took just before its request stopped has no line in the log: it gets one, from the request that asked
+   * for it when that is known. Upkeep needs to know every version it builds on.
+   */
+  const recordMissed = async (caller: MemoryCaller, where: { scope: MemoryScope; owner: string }): Promise<void> => {
+    const missing = (await ports.scopes.located(caller, where.scope, where.owner, { merged: true, anySession: true }))
+      .filter(one => !ports.ledger.revisions(one.entry.memory_id).some(revision => revision.version === one.entry.version));
+    if (!missing.length) return;
+    const asked = ports.ledger.tasks("operation", caller.actor_id).map(row => ({ id: row.id, at: row.at, ...row.body as OperationRow }))
+      .map(row => ({ ...row, open: Object.entries(row.steps).filter(([key, step]) => ASKING.test(key) && step.phase === "pending" && step.scope === where.scope && step.owner === where.owner).map(([, step]) => step) }))
+      .sort((a, b) => a.at.localeCompare(b.at));
+    const idle = new Date(ports.now().getTime() - UNDER_WAY_MS).toISOString();
+    const found = missing.flatMap(one => {
+      const { memory_id, version } = one.entry;
+      const about = asked.flatMap(row => row.open.filter(step => step.kind === "append" ? version === 1
+        : (/^(accept|promote)$/.test(step.kind) ? step.candidate_id : step.memory_id) === memory_id && step.expected_version === version - 1).map(step => ({ row, step })));
+      // Its own request may still be about to write the line.
+      if (about.some(({ row }) => row.at >= startedAt && row.at >= idle)) return [];
+      // Which save made a new memory cannot be told from its steps: the save says so itself when it is sent again.
+      return [{ ...one, asked: version === 1 ? undefined : about.at(-1) }];
+    });
+    if (!found.length) return;
+    await ports.beforeEffect?.(); caller.signal?.throwIfAborted(); ports.assertCurrent?.();
+    ports.ledger.transaction(() => {
+      for (const { entry, project, asked: one } of found) {
+        const { memory_id, version } = entry, request = one?.row, decided = request?.steps[`change:${memory_id}`], kind = MISSED_CHANGE[decided?.kind ?? ""];
+        const by = !request ? "unknown" : Object.keys(request.steps).some(key => /^(promote|policy-settle):/.test(key)) ? "policy" : request.by;
+        const change = version === 1 ? "created" : MISSED_VERSION[one?.step.kind.split(":")[0] ?? ""] ?? "edited";
+        ports.ledger.addRevision(memory_id, { version, change, by, at: new Date(entry.updated_at_ms).toISOString() });
+        const undoing = request && Object.keys(request.steps).some(key => key.startsWith("undo:"));
+        if (request && kind) ports.recordChange({ ...caller, operation_id: request.id }, { ...where, kind, project_id: project ?? null, memory_id,
+          text: entry.text, by, rule: null, reason: null, applied_version: version, undo: undoing ? null : editUndo(decided!) });
+      }
+    });
+  };
+  /** Nobody can still be waiting for an answer to these: requests that recorded no change or were given up, and upkeep's own finished steps. */
+  const clearFinished = (caller: MemoryCaller, now: Date): void => {
+    const before = new Date(now.getTime() - KEPT_DAYS * 86_400_000).toISOString();
+    const needed = new Set(ports.ledger.forgetting.read().decisions.filter(one => one.memories.some(item => !ports.ledger.removed(item.memory_id))).map(one => one.operation_id));
+    for (const kind of ["operation", "upkeep-step"] as const) for (const row of ports.ledger.tasks(kind, caller.actor_id))
+      if (row.at < before && !needed.has(row.id) && (row.body as { phase?: string }).phase !== "pending") ports.ledger.dropTask(kind, caller.actor_id, row.id);
+  };
+
   return {
+    recordMissed,
     upkeep: async (caller: MemoryCaller, options: MemoryUpkeepOptions): Promise<MemoryUpkeepReport> => {
       caller = ports.operations.caller(caller);
       caller.signal?.throwIfAborted();
@@ -239,6 +295,7 @@ export function createMemoryUpkeep(ports: {
         caller.signal?.throwIfAborted();
         const holder: MemoryCaller = { ...caller, project_id: where.project ?? caller.project_id, person: true, purpose: "management" };
         await ports.candidates.expire(holder, where.scope, where.owner);
+        await recordMissed(holder, where);
         if (!ports.scopes.prefsAt(caller.actor_id, where).enabled) continue;
         const located = await ports.scopes.located(holder, where.scope, where.owner);
         if (!located.length) continue;
@@ -309,6 +366,7 @@ export function createMemoryUpkeep(ports: {
         }
       }
       caller.signal?.throwIfAborted();
+      clearFinished(caller, now);
       saveTask(ports.ledger, "upkeep", caller.actor_id, ONLY, report, at);
       return report;
     },

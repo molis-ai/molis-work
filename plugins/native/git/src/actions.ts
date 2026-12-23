@@ -84,8 +84,8 @@ async function prepareOperationReview(platform: GitPlatform, input: GitOperation
     ...(prepared.boundary_text ? { boundary_text: prepared.boundary_text } : {}), fields: prepared.fields,
   };
   const ticket = await platform.reviews().prepare({
-    kind, operation_id: input.operation_id, workspace_id: input.workspace_id, document,
-    proposal_fingerprint: proposalFingerprint([input, prepared.tool, prepared.action_text, prepared.boundary_text, prepared.fields, authorship.presets]),
+    kind, operation_id: input.operation_id, workspace_id: input.workspace_id, document, ...(authorship.commit_as ? { commit_as: authorship.commit_as } : {}),
+    proposal_fingerprint: proposalFingerprint([input, prepared.tool, prepared.action_text, prepared.boundary_text, prepared.fields]),
   }, {
     async check({ vcs }) {
       const { client } = await platform.writableFolder(input.workspace_id, vcs);
@@ -306,7 +306,7 @@ export function gitActionHandlers(context: PluginStartContext): ActionHandlerBin
     bindOwnerPluginAction(context, gitActions.signingSet, async (input, beforeWrite) => {
       const { workspace_id } = await scope.workspace(input.workspace_id), { client } = await platform.writableFolder(workspace_id);
       await beforeWrite();
-      await signing.set(client, input);
+      await signing.set(client, workspace_id, input);
       return signing.view(client, workspace_id);
     }),
     bindOwnerPluginAction(context, gitActions.signingKnown, input => pulls.knowsKey(input.public_key)),

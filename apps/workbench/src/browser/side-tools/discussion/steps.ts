@@ -1,4 +1,5 @@
-import { createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { composing, createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { keepDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ImMessage } from "@molis-ai/molis-work-contracts/services/im";
 import type { Drafts } from "./drafts.js";
@@ -6,9 +7,10 @@ import type { Sender } from "./outgoing.js";
 import {
   conversationKey,
   el,
-  errorText,
   formatTime,
   projectId,
+  showError,
+  smallButton,
   wordsOf,
   type DiscussionState,
   type Room,
@@ -23,11 +25,12 @@ interface Open {
   busy: boolean;
   /** The receipt these very words were refused under. */
   sent: string;
-  error: string;
+  error: DiscussionState["error"];
   paint(): void;
 }
 interface StepActions {
   submit: Sender["submit"];
+  takeBack: Sender["takeBack"];
   ensureReady: Room["ensureReady"];
   selectTarget: Room["selectTarget"];
   setError(message: string): void;
@@ -43,20 +46,30 @@ export function focusBox(state: DiscussionState): void {
     )
     ?.focus();
 }
+/** Opens or folds the lists of topics and results on the right, which are a drawer of its own. */
+export function setDrawer(open: boolean): void {
+  const drawer = document.querySelector<HTMLElement>("[data-discussion-dock-drawer]");
+  if (drawer) drawer.hidden = !open;
+  document.querySelector("[data-discussion-dock-topics-toggle]")?.setAttribute("aria-expanded", String(open));
+}
+/** At the bottom they are in the side of the assistant's panel, which belongs to the assistant: its own button turns it. */
+export const turnSide = (): void => document.querySelector<HTMLElement>("[data-assistant-side-toggle]")?.click();
+/** The messages can be folded away or closed, in either place: something that happened among them brings them back. */
+export function showMessages(state: DiscussionState): void {
+  if (state.dockedRight) {
+    if (!document.querySelector("[data-discussion-dock]")?.checkVisibility())
+      document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: "discussion", focus: false } }));
+  } else if (!state.bottomActive && document.querySelector("[data-assistant-island][data-receiver=discussion]"))
+    document.dispatchEvent(
+      new CustomEvent("molis:discussion-return-bottom", { detail: { threadId: state.target.threadId } }),
+    );
+}
 /** The lists stand over the messages when there is no room beside them; a step or a message opened from them needs that room. */
 export function uncover(): void {
-  const drawer = document.querySelector<HTMLElement>("[data-discussion-dock-drawer]");
-  if (drawer) drawer.hidden = true;
-  document.querySelector("[data-discussion-dock-topics-toggle]")?.setAttribute("aria-expanded", "false");
-  if (document.querySelector("[data-assistant-panel][data-layout=drawer][data-side=open]"))
-    document.querySelector<HTMLElement>("[data-assistant-side-toggle]")?.click();
+  setDrawer(false);
+  if (document.querySelector("[data-assistant-panel][data-layout=drawer][data-side=open]")) turnSide();
 }
 
-function button(label: string, type: "button" | "submit", variant: "ghost" | "secondary"): HTMLButtonElement {
-  const node = el("button", "mw-btn mw-btn--" + variant + " mw-btn--sm", label);
-  node.type = type;
-  return node;
-}
 function field<K extends "input" | "textarea">(tag: K, label: string, value: string) {
   const row = el("label", "mw-disc-step-field"),
     input = el(tag, tag === "input" ? "mw-input" : "mw-textarea");
@@ -122,9 +135,15 @@ export function createSteps(state: DiscussionState, drafts: Drafts, actions: Ste
 
   const topicForm = (mine: Open, source: ImMessage | null, form: HTMLFormElement, send: HTMLButtonElement) => {
     const id = source?.id ?? "",
-      kept = drafts.topicKey(id),
-      draft = drafts.readTopic(kept),
-      title = field("input", globalThis.t.text("workbench.discussion.topic-title-placeholder"), draft.title),
+      kept = drafts.topicKey(id);
+    let draft = drafts.readTopic(kept);
+    // Refused after the form was left: its words come back to it, and why it was refused with them.
+    const refused = draft.title || draft.text ? null : actions.takeBack(id);
+    if (refused) {
+      draft = { title: refused.topic.title, text: refused.topic.text, sent: refused.id };
+      mine.error = refused.cause ? { cause: refused.cause } : globalThis.t.text("workbench.discussion.topic-not-created");
+    }
+    const title = field("input", globalThis.t.text("workbench.discussion.topic-title-placeholder"), draft.title),
       first = source ? null : field("textarea", globalThis.t.text("workbench.discussion.topic-first"), draft.text);
     title.input.dataset.discussionTopicTitle = "";
     if (source) form.append(preview(source));
@@ -135,10 +154,16 @@ export function createSteps(state: DiscussionState, drafts: Drafts, actions: Ste
       form.append(first.row);
     }
     const now = () => ({ title: title.input.value, text: first?.input.value ?? "" }),
-      ready = () => Boolean(now().title.trim() && (source || now().text.trim()));
+      ready = () => Boolean(now().title.trim() && (source || now().text.trim())),
+      /** False when it will not outlive this window; the fields say so to whatever asks before closing it. */
+      keep = (topic: typeof draft) => {
+        const saved = drafts.writeTopic(kept, topic);
+        keepDraft(first ? [title.input, first.input] : [title.input], saved);
+        return saved;
+      };
+    keep(draft);
     form.addEventListener("input", () => {
-      const saved = drafts.writeTopic(kept, { ...now(), sent: "" });
-      mine.error = saved ? "" : globalThis.t.text("workbench.discussion.draft-only-here");
+      mine.error = keep({ ...now(), sent: "" }) ? "" : globalThis.t.text("workbench.discussion.draft-only-here");
       mine.paint();
     });
     const ime = createImeGuard();
@@ -160,7 +185,7 @@ export function createSteps(state: DiscussionState, drafts: Drafts, actions: Ste
         mine.sent = drafts.readTopic(kept).sent;
         void run(mine, { kind: "topic", topic: { ...topic, source: id } }, {
           taken: () => drafts.writeTopic(kept, { title: "", text: "", sent: "" }),
-          refused: (sent) => drafts.writeTopic(kept, { ...topic, sent }),
+          refused: (sent) => keep({ ...topic, sent }),
         });
       },
     };
@@ -192,7 +217,7 @@ export function createSteps(state: DiscussionState, drafts: Drafts, actions: Ste
         if (!here()) return false;
         mine.sent = id;
         draft.refused?.(id);
-        mine.error = errorText(error);
+        mine.error = { cause: error };
         return true;
       },
       landed: (_answer, made) => {
@@ -230,8 +255,9 @@ export function createSteps(state: DiscussionState, drafts: Drafts, actions: Ste
       head = el("div", "mw-disc-step-head"),
       status = el("p", "mw-disc-step-status"),
       acts = el("div", "mw-disc-step-acts"),
-      cancel = button(globalThis.t.text("common.control.cancel"), "button", "ghost"),
-      send = button(share ? title : globalThis.t.text("workbench.discussion.create-topic"), "submit", "secondary");
+      cancel = smallButton(globalThis.t.text("common.control.cancel"), back),
+      send = smallButton(share ? title : globalThis.t.text("workbench.discussion.create-topic"), undefined, "secondary");
+    send.type = "submit";
     head.innerHTML = renderButton({
       variant: "ghost",
       size: "sm",
@@ -241,7 +267,6 @@ export function createSteps(state: DiscussionState, drafts: Drafts, actions: Ste
     });
     head.append(el("strong", "", title));
     head.querySelector("button")?.addEventListener("click", back);
-    cancel.addEventListener("click", back);
     form.append(head);
     const body =
       step.kind === "topic"
@@ -265,11 +290,10 @@ export function createSteps(state: DiscussionState, drafts: Drafts, actions: Ste
       send.setAttribute("aria-disabled", String(mine.busy));
       form.setAttribute("aria-busy", String(mine.busy));
       status.classList.toggle("is-error", Boolean(mine.error));
-      status.textContent = mine.busy
-        ? share
-          ? globalThis.t.text("workbench.discussion.sharing")
-          : globalThis.t.text("workbench.discussion.topic-creating")
-        : mine.error;
+      const going = share
+        ? globalThis.t.text("workbench.discussion.sharing")
+        : globalThis.t.text("workbench.discussion.topic-creating");
+      showError(status, mine.busy ? going : mine.error);
     };
     mine.paint();
     host.replaceChildren(form);
@@ -306,7 +330,7 @@ export function createSteps(state: DiscussionState, drafts: Drafts, actions: Ste
     document
       .querySelector<HTMLElement>(place + " [data-discussion-step]")
       ?.addEventListener("keydown", (event) => {
-        if (event.key !== "Escape" || event.isComposing || event.keyCode === 229) return;
+        if (event.key !== "Escape" || composing(event)) return;
         event.preventDefault();
         event.stopPropagation();
         back();

@@ -6,6 +6,7 @@ import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/a
 import { MemoryService, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
 import { memoryServiceHome, observeMemoryBackend, originalMemorySources, purgeCandidate, scriptedMemoryExtraction } from "./fixtures/memory-service-home.js";
 import { inspectMemoryForgetting } from "./fixtures/memory-forgetting.js";
+import { memoryUses, noteUse } from "./fixtures/memory-uses.js";
 
 const caller = (operation_id: string): MemoryCaller => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, consumer: "ui", person: true,
   current_scene: "common", purpose: "management", operation_id });
@@ -34,9 +35,7 @@ test(`A4-M core: ${selection_mode} keeps its own candidate association semantics
     meta: { ...original.meta, classification: { scenes: ["coding"], lifecycle: "session" }, session_ref: { kind: "session", id: session.session_id, revision: 1 } } });
   assert.equal((await f.raw().candidates.list(where.scope, where.owner)).some(one => one.candidate_id === candidate.candidate_id), false);
   assert.ok(f.ledger().revisions(formal.memory_id).length);
-  const use = { memory_id: formal.memory_id, receipt_id: "observed-before-forgetting", at: new Date().toISOString(), consumer: "agent" as const,
-    title: "Original dispatch", work_id: null, state: "response-observed" as const };
-  f.ledger().recordUses([use]);
+  const use = noteUse(f.ledger(), formal.memory_id);
   const survivor = await service.write(caller("survivor"), { scope: "personal", text: "Unrelated formal survives the exact cleanup", kind: "preference" });
   const pair = { pair_id: "prior-review-pair", kind: "conflict" as const, ...where, project_id: null, state: "pending" as const,
     a: { memory_id: formal.memory_id, text: formal.text, source: "accepted" as const },
@@ -58,9 +57,9 @@ test(`A4-M core: ${selection_mode} keeps its own candidate association semantics
     assert.throws(() => f.ledger().forgetting.accept({ ...fixed, selection_mode: "related" }), { code: "memory.conflict" });
     assert.throws(() => f.ledger().forgetting.accept({ ...fixed, candidates: [{ candidate_id: candidate.candidate_id, version: candidate.version }] }), { code: "memory.conflict" });
     assert.equal(f.ledger().revisions(formal.memory_id).length, 0);
-    assert.deepEqual(f.ledger().uses({ memory_id: formal.memory_id }), []);
-    f.ledger().recordUses([use]);
-    assert.deepEqual(f.ledger().uses({ memory_id: formal.memory_id }), [], "late dispatch evidence cannot restore a selected formal's use row");
+    assert.deepEqual(memoryUses(f.home, { memory_id: formal.memory_id }), []);
+    f.ledger().noteUses([use]);
+    assert.deepEqual(memoryUses(f.home, { memory_id: formal.memory_id }), [], "late dispatch evidence cannot restore a selected formal's use row");
     assert.throws(() => f.ledger().savePair(LOCAL_PERSON_ACTOR_ID, pair), { code: "memory.conflict" });
     const persisted = new DatabaseSync(join(f.home, "home", "home.db"), { readOnly: true });
     try {

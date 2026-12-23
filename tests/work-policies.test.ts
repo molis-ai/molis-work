@@ -69,7 +69,7 @@ function completed(adapter: Awaited<ReturnType<typeof createPrologueNodeAdapter>
 }
 
 // A real SDK loopback replay verifies exactly what reached the model. It makes no claim about how a provider would answer.
-test("both work agents resolve the same independently editable policies at dispatch across languages", { timeout: 100_000 }, async t => {
+test("Coding resolves the independently editable policies at dispatch across languages, and none of them reaches the Assistant, whose own prompts say what it needs", { timeout: 100_000 }, async t => {
   const { home, register, editor, adapter, requests, host } = await policyRuntime(t, () => cogniaModelResponse("Recorded."));
   assert.deepEqual(WORK_POLICIES.map(part => part.prompt_id).sort(), [...expected].sort());
   for (const id of expected) assert.equal(register.definition("system:agent-host", id).class, "editable");
@@ -106,6 +106,10 @@ test("both work agents resolve the same independently editable policies at dispa
     assert.equal(system.split(TASKBOARD_PROMPT.body).length, 2);
     assert.ok(!system.includes(task) && JSON.stringify(wire.messages).includes(task));
     for (const part of WORK_POLICIES) {
+      if (which !== 0) {
+        assert.ok(!system.includes(part.body) && !system.includes(`Personal rule — ${key(part)}`), key(part));
+        continue;
+      }
       const edited = changed === key(part);
       const effective = edited ? `Personal rule — ${changed}` : part.body;
       assert.equal(system.split(effective).length, 2, key(part));

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { MemoryService, type MemoryBackendPort, type MemoryCaller, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
+import { memoryUses } from "./fixtures/memory-uses.js";
 
 test("MEM-14 Run recipes use live switches without reading bodies, automatically pinning kinds or recording use", async t => {
   const home = await mkdtemp(join(tmpdir(), "memory-run-recipe-"));
@@ -23,7 +24,7 @@ test("MEM-14 Run recipes use live switches without reading bodies, automatically
   assert.deepEqual(recipe!.scopes, [{ scope: "user", owner: "alice" }, { scope: "project", owner: "project-a" }]);
   assert.deepEqual(recipe!.facts, { plugins: ["4195638c-0ef3-4d89-9f95-e97baad5e8c8"], object_kinds: ["file"] });
   assert.equal(recipe!.budget_tokens, undefined); assert.equal(recipe!.budget_chars, 3000);
-  assert.deepEqual(service.uses({ receipt_id: recipe!.receipt_id }), []);
+  assert.deepEqual(memoryUses(home), []);
   service.savePrefs(person, "project", "manual");
   const manual = await service.forRun(who, { query: "Solve a coding task" });
   assert.equal(manual!.task, false); assert.equal(manual!.skip, true);

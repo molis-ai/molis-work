@@ -425,6 +425,7 @@
     "pages.landing.moved": "位置已经变了，请重新选择要放进去的位置",
     "pages.landing.preparing": "正在准备…",
     "pages.landing.put-in": "放进去",
+    "pages.landing.unsaved": "这篇还在保存，稍等再放",
     "pages.landing.replace": "替换",
     "pages.leave.stay": "留在这里",
     "pages.leave.discard": "放弃并离开",

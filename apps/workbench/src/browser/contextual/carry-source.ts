@@ -1,0 +1,148 @@
+/**
+ * The hand's side of a drag (119-4). The page and every plugin frame run it; a side tool hands on what the frame inside it says. It says only
+ * where the pointer is; what is being dragged is what that document already reported to be in hand, so nothing new crosses a frame.
+ *
+ * A pointer keeps reporting to the document it was pressed in, over other frames and outside the window too. A native drag would not:
+ * its events go to whatever document is under it, and none of them can be told what is coming.
+ */
+export type CarryStep = { readonly phase: "start" | "move" | "drop"; readonly x: number; readonly y: number } | { readonly phase: "cancel" };
+
+/** A tab or a row of the directory: an object by where it opens. Only the workbench's own page says this. */
+export interface CarriedItem { readonly plugin: string; readonly id: string; readonly title: string }
+/** `put`: straight into the message box, from a menu. */
+export type CarryDetail = (CarryStep & { readonly item?: CarriedItem }) | { readonly phase: "put"; readonly item: CarriedItem };
+
+/** A drag an editor started with its own words, gone on with by the workbench. It keeps its own selection. */
+export interface OwnDrag {
+  /** The keys held now. */
+  move(event: MouseEvent): void;
+  /** Whether the words would stay in the editor. */
+  inside(): boolean;
+  letGo(event: MouseEvent): void;
+  end(): void;
+}
+
+const EDITOR = '[contenteditable=""], [contenteditable="true"]';
+/** What moves its own things: a field its text, a list its rows. Their drags stay theirs. */
+const OWN_DRAG = EDITOR + ', input, textarea, [draggable="true"], [data-surface-focus="own"]';
+
+export function isCarryStep(value: unknown): value is CarryStep {
+  const step = value as { phase?: unknown; x?: unknown; y?: unknown } | null;
+  if (!step || typeof step !== "object") return false;
+  return step.phase === "cancel" || ["start", "move", "drop"].includes(step.phase as string) && Number.isFinite(step.x) && Number.isFinite(step.y);
+}
+
+/** A frame's step in the viewport around it, and nothing else it may have written there. */
+export const stepIn = (step: CarryStep, { left, top }: { readonly left: number; readonly top: number }): CarryStep => step.phase === "cancel" ? { phase: "cancel" }
+  : { phase: step.phase, x: step.x + left, y: step.y + top };
+
+/** Where a pointer is and what it holds down, read as the browser says it: what reads them is taken before a plugin's scripts could put their own in its place. */
+export function pointerReader() {
+  const named = (name: "clientX" | "clientY" | "buttons") => {
+    const read = typeof MouseEvent === "undefined" ? undefined : Object.getOwnPropertyDescriptor(MouseEvent.prototype, name)?.get;
+    if (!read) return (event: MouseEvent): number => event[name];
+    // `call` is held on to as well: looked up at each step, it would be the page's.
+    return Function.prototype.call.bind(read) as (event: MouseEvent) => number;
+  };
+  const [x, y, buttons] = [named("clientX"), named("clientY"), named("buttons")];
+  return (event: MouseEvent) => ({ x: x(event), y: y(event), pressed: (buttons(event) & 1) === 1 });
+}
+
+/** `from`, with the first step: what was pressed. `own` takes over what an editor drags; without it, or when it gives nothing, that drag stays the browser's. */
+export function reportCarry(say: (step: CarryStep, from?: Element) => void, signal?: AbortSignal, own?: (start: DragEvent, editor: Element) => OwnDrag | null) {
+  let pressed: PointerEvent | null = null;
+  const always = { capture: true, signal };
+  // A plugin's scripts share this document. Only the person's own pointer drags, and it is listened to by what was here before them.
+  const listen = window.addEventListener.bind(window) as typeof window.addEventListener, where = pointerReader();
+  listen("pointerdown", event => {
+    pressed = event.isTrusted && event.isPrimary && event.button === 0 && event.pointerType !== "touch" ? event : null;
+  }, always);
+
+  /** Where a selection was lifted from: a page that says what it shows. */
+  const lifted = (event: DragEvent) => {
+    if (!event.isTrusted) return null;
+    const node = event.target as Node | null, from = node instanceof Element ? node : node?.parentElement, selection = getSelection();
+    return pressed && selection && !selection.isCollapsed && selection.containsNode(node!, true) && from?.closest("[data-assistant-context]") ? from : null;
+  };
+  document.addEventListener("dragstart", event => {
+    const from = lifted(event);
+    if (!from || from.closest(OWN_DRAG)) return;
+    event.preventDefault();
+    follow(pressed!.pointerId, event, from);
+  }, always);
+  // On the way back up: the editor has by then said what it drags.
+  if (own) window.addEventListener("dragstart", event => {
+    const from = event.defaultPrevented ? null : lifted(event), editor = from?.closest(EDITOR), drag = editor && own(event, editor);
+    if (!drag) return;
+    event.preventDefault();
+    follow(pressed!.pointerId, event, from!, drag);
+  }, { signal });
+
+  function follow(pointer: number, start: MouseEvent, from: Element, drag?: OwnDrag) {
+    // One signal, which the outer one ends through `cancel`: WebKit leaves listeners of an `AbortSignal.any` in place, to take the next drag's keys.
+    const held = new AbortController(), during = { capture: true, signal: held.signal };
+    const root = document.documentElement, { style } = root, was = style.getPropertyValue("-webkit-user-select");
+    // With the native drag refused, WebKit goes on selecting under the pointer: what is in hand would change while it is carried.
+    const selection = getSelection(), chosen = selection?.rangeCount ? selection.getRangeAt(0).cloneRange() : null;
+    let told = false;
+    const tell = (step: CarryStep) => {
+      if (told) return;
+      told = step.phase === "cancel" || step.phase === "drop";
+      say(step);
+    };
+    // Out of the page, a pressed pointer scrolls it as if more were being selected. It stays where it was, or where its editor took it.
+    const places = () => {
+      const all: [Element, ScrollToOptions][] = [];
+      for (let at: Element | null = from; at; at = at.parentElement) all.push([at, { left: at.scrollLeft, top: at.scrollTop, behavior: "instant" }]);
+      return all;
+    };
+    let still = places();
+    const stay = () => { for (const [box, place] of still) box.scrollTo(place); };
+    window.addEventListener("scroll", () => { if (drag?.inside()) still = places(); else stay(); }, during);
+    const finish = (step: CarryStep, let_go?: MouseEvent) => {
+      if (held.signal.aborted) return;
+      held.abort();
+      style.setProperty("-webkit-user-select", was);
+      const now = drag ? null : getSelection();
+      if (chosen?.startContainer.isConnected && now && String(now) !== String(chosen)) { now.removeAllRanges(); now.addRange(chosen); }
+      if (root.hasPointerCapture(pointer)) root.releasePointerCapture(pointer);
+      // WebKit scrolls once more as the button comes up.
+      if (!drag) { stay(); requestAnimationFrame(stay); }
+      if (let_go && !told) drag?.letGo(let_go);
+      else drag?.end();
+      tell(step);
+    };
+    const cancel = () => finish({ phase: "cancel" });
+    try { root.setPointerCapture(pointer); } catch { return; }
+    style.setProperty("-webkit-user-select", "none");
+    const { x, y } = where(start);
+    say({ phase: "start", x, y }, from);
+    listen("pointermove", event => {
+      if (!event.isTrusted || event.pointerId !== pointer) return;
+      const { x, y, pressed } = where(event);
+      if (!pressed) { cancel(); return; }
+      drag?.move(event);
+      tell({ phase: "move", x, y });
+    }, during);
+    listen("pointerup", event => {
+      if (!event.isTrusted || event.pointerId !== pointer) return;
+      // The release is the drop, not a click on what it happens to be over.
+      const once = new AbortController();
+      window.addEventListener("click", click => { click.preventDefault(); click.stopImmediatePropagation(); once.abort(); }, { capture: true, signal: once.signal });
+      setTimeout(() => once.abort());
+      const { x, y } = where(event);
+      finish({ phase: "drop", x, y }, event);
+    }, during);
+    window.addEventListener("keydown", event => {
+      if (event.key !== "Escape") return;
+      event.preventDefault(); event.stopImmediatePropagation();
+      // Over at once, but the button is still down: the words are kept as they were until it is up.
+      drag?.end();
+      tell({ phase: "cancel" });
+    }, during);
+    for (const type of ["pointercancel", "lostpointercapture"] as const) window.addEventListener(type, event => { if (event.pointerId === pointer) cancel(); }, during);
+    window.addEventListener("blur", event => { if (event.target === window) cancel(); }, during);
+    window.addEventListener("pagehide", cancel, during);
+    signal?.addEventListener("abort", cancel, { once: true, signal: held.signal });
+  }
+}

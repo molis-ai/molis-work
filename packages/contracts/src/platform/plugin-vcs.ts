@@ -47,13 +47,7 @@ export type PluginVcsPreset =
   | "no-hooks"
   | "no-content-filters"
   /** Push through an alias the platform builds from the repository's own configuration of this remote. */
-  | { readonly pinned_push_remote: string }
-  /** For `commit`, `merge` and `pull` only: sign with the private half of this public key, which the person's ssh-agent holds now. */
-  | { readonly ssh_signature: string }
-  /** For `commit`, `merge` and `pull` only: leave the commit unsigned, whatever the configuration says. */
-  | "no-signature"
-  /** For `commit`, `merge` and `pull` only: who the commit is by, in place of the configured identity. */
-  | { readonly identity: PluginVcsIdentity };
+  | { readonly pinned_push_remote: string };
 
 export interface PluginVcsIdentity { readonly name: string; readonly email: string }
 
@@ -61,8 +55,10 @@ export interface PluginVcsIdentity { readonly name: string; readonly email: stri
 export interface PluginVcsSigningKey {
   readonly public_key: string;
   readonly name: string;
+  /** `SHA256:…`, as `ssh-keygen -l` and GitHub show it: two keys may carry one name. */
+  readonly fingerprint: string;
 }
-/** `git-too-old`: this machine's Git cannot sign with SSH keys (before 2.34). `no-agent`: no ssh-agent answered. */
+/** `git-too-old`: this machine's Git cannot sign with a key of the agent (before 2.35). `no-agent`: no ssh-agent answered. */
 export interface PluginVcsSigningKeys {
   readonly keys: readonly PluginVcsSigningKey[];
   readonly missing?: "git-too-old" | "no-agent";
@@ -129,8 +125,13 @@ export interface PluginVcsClient {
    * lock (`index.lock`) now: an index being written is no evidence of what it holds.
    */
   indexState(input: { readonly directory: PluginVcsDirectory }): Promise<{ readonly checksum: string | null; readonly locked: boolean }>;
-  /** The keys a commit can be signed with now (`ssh_signature`). */
+  /** The keys a commit can be signed with now (a review's `commit_as`). */
   signingKeys(): Promise<PluginVcsSigningKeys>;
+  /**
+   * Who Git would record here as the author of a new commit: as the person configured it, or `identity` as Git keeps it (it drops some
+   * punctuation at the edges of a name). `null` when Git has no name or address and would have to make one up.
+   */
+  authorIdentity(input: { readonly directory: PluginVcsDirectory; readonly identity?: PluginVcsIdentity }): Promise<PluginVcsIdentity | null>;
 }
 
 /** One file of an approved review the platform writes, checked against the review document and the file as it was reviewed. */

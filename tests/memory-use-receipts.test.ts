@@ -4,6 +4,7 @@ import test from "node:test";
 import type { AgentMemoryUseReceipt } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { memoryServiceHome } from "./fixtures/memory-service-home.js";
+import { memoryUses } from "./fixtures/memory-uses.js";
 
 const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project", consumer: "ui", person: true } as const;
 const at = "2026-10-23T01:00:00.000Z";
@@ -14,33 +15,34 @@ function receipt(state: AgentMemoryUseReceipt["contexts"][number]["status"], ids
       references: ids.map(memory_id => ({ memory_id, version: 1, receipt_id: "retrieval" })) }] };
 }
 
-test("MEM-16 only final dispatch facts advance recent reference; duplicates, unknown and legacy records cannot claim model use", async t => {
+test("MEM-16 only an answer that came back is a use, once for each piece of work, and it survives reopening", async t => {
   const env = await memoryServiceHome(t, { projects: ["project"] });
   const service = await env.open(), ledger = env.ledger();
   const saved = await service.write({ ...caller, operation_id: "seed" }, { scope: "project", kind: "convention", text: "Release notes go in CHANGELOG.md" });
   assert.ok(saved.memory); const id = saved.memory.memory_id;
-  service.settleUses(receipt("prepared", [id])); assert.deepEqual(service.uses({ work_id: "work" }), []);
-  service.settleUses(receipt("not-dispatched", [id])); assert.equal(ledger.lastUse(id), null);
-  service.settleUses(receipt("dispatched-or-unknown", [id])); assert.equal(ledger.lastUse(id), null);
-  assert.equal(service.uses({ work_id: "work" })[0]!.state, "dispatched-or-unknown");
+  for (const state of ["prepared", "not-dispatched", "dispatched-or-unknown"] as const) service.settleUses(receipt(state, [id]));
+  await service.recall(caller, { scopes: ["project"], query: "Release notes" });
+  assert.deepEqual([ledger.lastUse(id), memoryUses(env.home)], [null, []], "prepared, refused, unanswered or only handed out: not used");
   service.settleUses(receipt("response-observed", [id]));
-  const observed = ledger.lastUse(id); assert.equal(observed?.state, "response-observed");
-  service.settleUses(receipt("not-dispatched", [id], "call-2"));
-  service.settleUses(receipt("dispatched-or-unknown", [id], "call-3"));
-  service.settleUses(receipt("response-observed", [id], "call-4"));
-  assert.deepEqual(ledger.lastUse(id), observed, "one summary retains the original strongest call evidence, not a fabricated call count");
-  assert.equal(service.uses({ work_id: "work" }).length, 1);
-  const changed = receipt("response-observed", [id]); changed.contexts[0]!.references[0]!.version = 2;
-  assert.throws(() => service.settleUses(changed), { code: "memory.conflict" });
-  ledger.recordUses([{ memory_id: id, receipt_id: "legacy", at: "2099-01-01T00:00:00.000Z", consumer: "agent", title: "Legacy", work_id: null, state: "used" }]);
-  assert.deepEqual(ledger.lastUse(id), observed, "old used labels carry no dispatch evidence");
-  const result = await service.recall(caller, { scopes: ["project"], query: "Release notes" });
-  assert.ok(result.items.some(item => item.memory_id === id));
-  const recalled = service.uses({ receipt_id: result.receipt_id });
-  assert.equal(recalled[0]!.source, "recall"); assert.equal(recalled[0]!.state, "returned");
-  assert.deepEqual(ledger.lastUse(id), observed);
+  const observed = ledger.lastUse(id);
+  assert.deepEqual(observed, { memory_id: id, memory_version: 1, work: "work", work_id: "work", at, consumer: "agent", title: "Release preparation" });
+  service.settleUses(receipt("response-observed", [id], "call-2")); service.settleUses(receipt("not-dispatched", [id], "call-3"));
+  assert.deepEqual(memoryUses(env.home), [observed]);
+  const { usage: _usage, ...loose } = receipt("response-observed", [id]);
+  service.settleUses({ ...loose, started_at: "2026-10-24T01:00:00.000Z" });
+  assert.deepEqual(memoryUses(env.home).map(use => [use.work, use.work_id]), [["session:session", null], ["work", "work"]], "a run that belongs to no work counts by its session");
+  service.settleUses({ ...receipt("response-observed", [id]), started_at: "2026-10-20T01:00:00.000Z" });
+  assert.equal(memoryUses(env.home).length, 2); assert.equal(memoryUses(env.home)[1]!.at, at, "a receipt that arrives late does not turn the time back");
   await env.close(); await env.open();
-  assert.deepEqual(env.ledger().lastUse(id), observed, "receipt summary survives reopening the real ledger");
+  assert.equal(env.ledger().lastUse(id)!.work, "session:session");
+});
+
+test("each memory keeps the latest twenty pieces of work it was used in", async t => {
+  const env = await memoryServiceHome(t, { projects: ["project"] }), service = await env.open();
+  const ids = await Promise.all(["Release notes use markdown", "Keep review comments concise"].map(async text => (await service.write({ ...caller, operation_id: text }, { scope: "project", text })).memory!.memory_id));
+  for (let work = 1; work <= 23; work++) service.settleUses({ ...receipt("response-observed", work === 1 ? ids : [ids[0]!]), started_at: `2026-10-${String(work).padStart(2, "0")}T01:00:00.000Z`, usage: { title: `Work ${work}`, work_id: `work-${work}` } });
+  assert.deepEqual(memoryUses(env.home, { memory_id: ids[0] }).map(use => use.work_id), Array.from({ length: 20 }, (_, index) => `work-${23 - index}`));
+  assert.deepEqual(memoryUses(env.home, { memory_id: ids[1] }).map(use => use.work_id), ["work-1"]);
 });
 
 test("late multi-reference receipt skips a forgotten identity and still records the surviving reference", async t => {
@@ -50,6 +52,6 @@ test("late multi-reference receipt skips a forgotten identity and still records 
   assert.ok(first.memory && second.memory);
   env.ledger().forget(first.memory.memory_id, "related");
   service.settleUses(receipt("response-observed", [first.memory.memory_id, second.memory.memory_id]));
-  assert.deepEqual(service.uses({ work_id: "work" }).map(use => use.memory_id), [second.memory.memory_id]);
+  assert.deepEqual(memoryUses(env.home).map(use => use.memory_id), [second.memory.memory_id]);
   assert.equal(env.ledger().lastUse(first.memory.memory_id), null);
 });

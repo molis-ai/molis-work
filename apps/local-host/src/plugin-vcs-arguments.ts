@@ -272,11 +272,11 @@ const formatValue = (forEachRef: boolean) => (value: string) => {
 const CONFIG_REGEXPS = ["^filter\\..*\\.(clean|process|required)$", "^filter\\..*\\.(clean|smudge|process)$"];
 const BRANCH_KEY = /^branch\.(.+)\.(remote|merge|molisWorkOrigin)$/u;
 const REMOTE_KEY = /^remote\.(.+)\.(url|pushurl|fetch)$/u;
-const AUTHORSHIP_KEYS: ReadonlySet<string> = new Set(["user.name", "user.email", "author.name", "author.email", "user.signingkey", "commit.gpgsign", "gpg.format"]);
+const SIGNING_KEYS: ReadonlySet<string> = new Set(["user.signingkey", "commit.gpgsign", "gpg.format"]);
 function readableConfigKey(key: string): boolean {
   if (key === "core.filemode" || key === "core.autocrlf") return true;
-  // Who a commit will be by and how it will be signed, for the review page to say (115-9).
-  if (AUTHORSHIP_KEYS.has(key)) return true;
+  // How the person's Git signs a commit, for the review to say (115-9).
+  if (SIGNING_KEYS.has(key)) return true;
   const remote = REMOTE_KEY.exec(key);
   if (remote) return validRemoteName(remote[1]!);
   const branch = BRANCH_KEY.exec(key);

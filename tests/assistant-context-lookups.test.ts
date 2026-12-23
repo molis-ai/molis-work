@@ -84,16 +84,17 @@ test("the next message of a conversation larger than the window is sent after it
   } finally { await f.close(); }
 });
 
-// Both are too small for the round's own instructions, so compacting the history cannot help: the smaller is refused while the Host lays
-// the instructions out, the larger when the runtime packs the round.
-for (const window of [2_000, 3_200]) test(`a message that cannot fit a window of ${window} tokens is refused as too long, never as possibly delivered, and stays as the draft`, { timeout: 90_000 }, async t => {
+// Compacting the history cannot help in either. The first window is too small for the round's own instructions: the Host refuses it while it
+// lays them out. The second holds them but not the person's long message, and the runtime refuses it when it packs the round.
+const NOTE = "Now write it up.\n\n  Keep my spacing.";
+for (const [window, text] of [[2_000, NOTE], [3_200, NOTE + "\nOne more line.".repeat(800)]] as const) test(`a message that cannot fit a window of ${window} tokens is refused as too long, never as possibly delivered, and stays as the draft`, { timeout: 90_000 }, async t => {
   const f = await reading(t, [() => reply(undefined, "Hello.")]);
   const adapter = f.adapter as { start: (typeof f.adapter)["start"] }, start = adapter.start.bind(f.adapter);
   try {
     const first = await f.service.send({ text: "Hello", request_id: "too-long-0001" }, { project_ref: f.project });
     await until(async () => over((await f.service.read(first.work.work_id)).work.state), "the first reply");
     adapter.start = request => start({ ...request, budget: { ...request.budget, context_window_tokens: window } });
-    const sent = f.requests.length, text = "Now write it up.\n\n  Keep my spacing.";
+    const sent = f.requests.length;
     const again = () => f.service.send({ text, work_id: first.work.work_id, request_id: "too-long-0002" }, { project_ref: f.project });
     const tooLong = { code: "model_provider.context_overflow", text_key: MODEL_FAILURE_TEXT_KEYS.context_overflow, recovery: "adjust_materials" };
     await assert.rejects(again(), tooLong);

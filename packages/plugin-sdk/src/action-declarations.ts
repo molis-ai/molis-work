@@ -224,6 +224,7 @@ function referenceProblems(key: string, a: ActionBody): string[] {
   if (a.title_text !== undefined && !validActionTextRef(a.title_text)) {
     problems.push(`Action ${key} title_text must be a single-line text reference without args`);
   }
+  if (a.press_text !== undefined && !validActionTextRef(a.press_text)) problems.push(`Action ${key} press_text must be a single-line text reference without args`);
   if (a.description_text !== undefined && !validActionTextRef(a.description_text)) {
     problems.push(`Action ${key} description_text must be a single-line text reference without args`);
   }

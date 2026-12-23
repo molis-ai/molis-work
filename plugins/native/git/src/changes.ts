@@ -13,6 +13,10 @@ export const sideOf = (kind: GitListKind) => kind === "staged" ? "index" : "work
 /** A partially staged file has two rows. Its display label may also include a previous name. */
 export const changeId = (path: readonly string[], side: "index" | "worktree") => JSON.stringify([path, side]);
 
+/** A pull request among the rows of the workbench directory. */
+export const pullId = (number: number) => `pull:${number}`;
+export const readPullId = (id: string): number | undefined => { const number = /^pull:([1-9]\d*)$/u.exec(id)?.[1]; return number === undefined ? undefined : Number(number); };
+
 /** What a file is called outside its own page (the directory, a tab). Its own name first: cut off there, a path would lose the part that tells two files apart. */
 export const changeTitle = (path: readonly string[]): string => [path.at(-1), path.slice(0, -1).join("/")].filter(Boolean).join(" · ");
 

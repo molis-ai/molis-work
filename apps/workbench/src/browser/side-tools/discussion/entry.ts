@@ -1,6 +1,7 @@
 import { composerKey, createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { markNoFiles, refuseFiles } from "../../no-files.js";
 import { createReading, type Reading } from "./reading.js";
+import type { DiscussionIntake } from "./given.js";
 import { createObjectPicker, type ObjectPicker } from "./objects.js";
 import { createDrafts, type Drafts } from "./drafts.js";
 import { createConclusionList } from "./conclusions.js";
@@ -57,7 +58,7 @@ function bindDockComposer(
       target = state.target,
       key = draftKey();
     // Pressed again before the room has opened: still the same message.
-    if (taking.has(key) || (!text.trim() && !state.subjects.length)) return;
+    if (taking.has(key) || (!text.trim() && !state.subjects.length && !state.excerpts.length)) return;
     taking.add(key);
     let taken = false;
     const out = await sendMessage(text, () => {
@@ -291,7 +292,9 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
       }),
     addObject: objects.open,
     /** Something is attached that goes with the next message, with or without words. */
-    carrying: () => state.subjects.length > 0,
+    carrying: () => state.subjects.length + state.excerpts.length > 0,
+    /** For what is brought from outside the discussion into the open conversation's draft (`given.ts`). */
+    intake: { state, drafts, view, ensureReady } satisfies DiscussionIntake,
     activeTitle,
     memberCount: () => state.members.length,
     topics: () => sortTopics(state.threads, state.unread),

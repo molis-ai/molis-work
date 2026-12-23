@@ -23,7 +23,6 @@ export const unavailableInFixture: Record<string, string> = {
   // Git's repository read: the Host's projects.workspace.git.inspect, registered only with folder wiring, is the Git plugin's since 109-2.
   "git.inspect": "actions.dependency_missing",
   "git.operations": "actions.dependency_missing",
-  "git.pr-support": "actions.dependency_missing",
   "git.results": "actions.dependency_missing",
   "git.state": "actions.dependency_missing",
   "git.summary": "actions.dependency_missing",

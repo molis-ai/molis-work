@@ -33,13 +33,13 @@ test("S-plugin-send-card the person reads and changes the send on the platform's
   await command("Input.dispatchMouseEvent", { type: "mousePressed", x: early.x, y: early.y, button: "left", clickCount: 1, timestamp: early.at / 1000 }, sessionId);
   await command("Input.dispatchMouseEvent", { type: "mouseReleased", x: early.x, y: early.y, button: "left", clickCount: 1 }, sessionId);
   await until(note, text => text === "刚移动过，请再点一次", "the early press is refused");
-  const ready = () => browser.waitFor(`document.querySelector('${SEND}') && !document.querySelector('${SEND}').disabled && !document.querySelector('${CARD}').hasAttribute("data-unready")`, 30_000), words = `document.querySelector('${CARD} [data-send-field="title"]')`;
+  const ready = () => browser.waitFor(`document.querySelector('${SEND}') && !document.querySelector('${SEND}').disabled && !document.querySelector('${CARD}').hasAttribute("data-unready")`, 30_000), words = `document.querySelector('${CARD} [data-send-field]')`;
   await ready();
   assert.equal(await browser.evaluate(`${words}.value`), "<b>周六见</b>", "the words themselves, never read as markup");
   assert.equal(await page.evaluate("document.body.innerText.includes('发出前看一眼')"), false, "the page does not draw it");
   // A script's press is not the person's, whether it runs in the page or beside the card.
   await browser.evaluate(`document.querySelector('${SEND}').click()`);
-  await browser.click(`${CARD} [data-send-field="title"]`);
+  await browser.click(`${CARD} [data-send-field]`);
   await browser.evaluate(`${words}.select()`);
   await command("Input.insertText", { text: "周日见" }, sessionId);
   await ready();

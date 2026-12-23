@@ -11,8 +11,9 @@ import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { gitActions, type GitIndexInput, type GitOperation, type GitOperationInput, type GitOperationRecord, type GitOperationsInput, type GitResultsInput, type GitReviewedResult, type GitSelected, type WorkspaceGitQuery, type WorkspaceGitResult, type WorkspaceGitSummary } from "./action-definitions.js";
 import { gitErrors, gitFailureText, gitRefusal, gitSays, indexResultKey, vcsUnavailable } from "./errors.js";
 import { GIT_RESULT_SCHEMA_VERSION, GIT_RESULT_TYPE } from "./events.js";
-import { indexDocument, inspectGitIndex, prepareGitIndex, prepareGitOperation, readConflictFile, readGitSummary, readPullRequestSupport } from "./operations.js";
+import { indexDocument, inspectGitIndex, prepareGitIndex, prepareGitOperation, readConflictFile, readGitSummary } from "./operations.js";
 import { gitPulls } from "./pulls.js";
+import { gitPullSends } from "./pull-sends.js";
 import { gitSigning } from "./signing.js";
 import { gitDirectorySections, pageByKey, pageGitChanges, parsePorcelainStatus, projectGit } from "./porcelain.js";
 import { GIT_OPERATION_META_KEY, gitPlatform, notRepository, operationMetaKey, proposalFingerprint, readStatusOrDiff, type GitPlatform, type OperationMeta } from "./vcs.js";
@@ -39,9 +40,7 @@ async function inspectRepository(platform: GitPlatform, query: WorkspaceGitQuery
   const context = platform.readContext(client);
   if (query.kind === "status" || query.kind === "diff") return readStatusOrDiff(context, query);
   try {
-    return query.kind === "summary" ? await readGitSummary(context, query.workspace_id)
-      : query.kind === "conflict" ? await readConflictFile(context, query.workspace_id, query.path)
-      : await readPullRequestSupport(context, query.workspace_id);
+    return query.kind === "summary" ? await readGitSummary(context, query.workspace_id) : await readConflictFile(context, query.workspace_id, query.path);
   } catch (error) {
     if (notRepository(error)) return answerNotRepository();
     const text = gitFailureText(error, "git.error.read-failed");
@@ -72,7 +71,7 @@ async function prepareIndexReview(platform: GitPlatform, input: GitIndexInput, b
   return { ...ticket, paths: prepared.paths };
 }
 
-/** Commit, branch, push, PR, merge, pull, resolve and abort: prepared against the reviewed repository state, run only after approval. */
+/** Commit, branch, push, merge, pull, resolve and abort: prepared against the reviewed repository state, run only after approval. */
 async function prepareOperationReview(platform: GitPlatform, input: GitOperationInput, beforeWrite: () => Promise<void>) {
   const { client } = await platform.writableFolder(input.workspace_id);
   const authorship = await gitSigning(platform).authorship(client, input.workspace_id, input.operation.action);
@@ -193,7 +192,6 @@ function gitOperation(input: GitOperation): GitOperation {
     case "branch-create": return { action: "branch-create", name: limited(input.name, 200), checkout: input.checkout };
     case "branch-switch": return { action: "branch-switch", name: limited(input.name, 200) };
     case "push": return { action: "push", remote: limited(input.remote, 200), set_upstream: input.set_upstream };
-    case "pr-create": return { action: "pr-create", base: limited(input.base, 200), title: input.title, body: input.body, draft: input.draft };
     case "merge": return { action: "merge", branch: limited(input.branch, 200) };
     case "pull": return { action: "pull" };
     case "resolve": return { action: "resolve", path: limited(input.path, 1000), content: input.content };
@@ -256,7 +254,7 @@ function createActionScope(platform: GitPlatform) {
 
 export function gitActionHandlers(context: PluginStartContext): ActionHandlerBinding[] {
   const services = context.services!, platform = gitPlatform(context);
-  const scope = createActionScope(platform), pulls = gitPulls(platform), signing = gitSigning(platform);
+  const scope = createActionScope(platform), pulls = gitPulls(platform), signing = gitSigning(platform), sends = gitPullSends(platform, pulls);
   const browsing = [projectDirectoryActions.get], reading = [...browsing, workspaceReadActions.file];
   let selectionSequence = 0;
   return [
@@ -300,7 +298,6 @@ export function gitActionHandlers(context: PluginStartContext): ActionHandlerBin
       if (value.result.outcome !== "summary") return { workspace: current, summary: null, message: "message" in value.result ? value.result.message : gitSays("git.error.status-unreadable") };
       return { workspace: current, summary: value.result, draft: commitDraft(value.result) };
     }, reading),
-    bindOwnerPluginAction(context, gitActions.prSupport, async input => (await scope.read({ workspace_id: (await scope.workspace(input.workspace_id)).workspace_id, kind: "pr-support" })).result, reading),
     bindOwnerPluginAction(context, gitActions.conflict, async input => (await scope.read({ workspace_id: (await scope.workspace(input.workspace_id)).workspace_id, kind: "conflict", path: input.path })).result, reading),
     bindOwnerPluginAction(context, gitActions.signingRead, async input => signing.view((await scope.workspace(input.workspace_id)).workspace_id)),
     bindOwnerPluginAction(context, gitActions.signingSet, async (input, beforeWrite) => {
@@ -318,6 +315,16 @@ export function gitActionHandlers(context: PluginStartContext): ActionHandlerBin
     bindOwnerPluginAction(context, gitActions.pullsDiscussion, async input => pulls.talk((await scope.workspace(input.workspace_id)).workspace_id, input.number)),
     bindOwnerPluginAction(context, gitActions.pullsFile, async input => pulls.file((await scope.workspace(input.workspace_id)).workspace_id, input.number, input.path, input.position)),
     bindOwnerPluginAction(context, gitActions.pullsCheck, input => pulls.check(input.id)),
+    bindOwnerPluginAction(context, gitActions.pullsHandle, async (input, beforeWrite) => { await beforeWrite(); await pulls.handle(input.comment_id, input.handled); return { handled: input.handled }; }),
+    bindOwnerPluginAction(context, gitActions.pullsAsk, async (input, beforeWrite) => {
+      const { workspace_id } = await scope.workspace(input.workspace_id);
+      await beforeWrite();
+      return { send: await sends.ask(workspace_id, input.what) };
+    }),
+    bindOwnerPluginAction(context, gitActions.pullsSends, async input => ({ sends: await sends.list((await scope.workspace(input.workspace_id)).workspace_id, input.number ?? null), now: new Date().toISOString() })),
+    bindOwnerPluginAction(context, gitActions.pullsSendOffer, input => sends.offer(input.request_id, input.draft)),
+    bindOwnerPluginAction(context, gitActions.pullsSend, async (input, beforeWrite) => ({ send: await sends.send(input, beforeWrite) })),
+    bindOwnerPluginAction(context, gitActions.pullsCheckSend, async input => ({ send: await sends.check(input.id, input.absent === true) })),
     bindOwnerPluginAction(context, gitActions.operations, async input => {
       const current = await scope.workspace(input.workspace_id);
       const page = await readOperations(platform, current.workspace_id, input);
@@ -341,7 +348,7 @@ export function gitActionHandlers(context: PluginStartContext): ActionHandlerBin
       if (!current) return directoryList([], limit);
       const view = await scope.readStatus(current.workspace_id);
       if (view.phase === "error") throw gitRefusal("Git status could not be read", { key: "git.error.status-unreadable" }, gitErrors.read_failed);
-      return directoryList(gitDirectorySections(view), limit);
+      return directoryList([...pulls.directory(current.workspace_id), ...gitDirectorySections(view)], limit);
     }, browsing),
     bindOwnerPluginAction(context, gitActions.state, async input => {
       const current = await scope.workspace(input.workspace_id, true), view = await scope.readStatus(current.workspace_id);

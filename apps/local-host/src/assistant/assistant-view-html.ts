@@ -9,6 +9,7 @@ import { escapeHtml, renderSkillLine, say as uiSay, say as stored } from "@molis
 import { factualQuestion } from "@molis-ai/molis-work-service-agent-host";
 import { agentQuestionHtml } from "../agent-question-card.js";
 import { interactionNextSteps, type NextStep, type NextStepSay, NEXT_STEP, cardOutcomeSteps, CARD_RESULT_OPEN } from "../agent-question-card.js";
+import { drawReviewWords } from "../ui-text-provider.js";
 import { assistantReviewDisplay, shownInQueue } from "./assistant-present.js";
 import { activeLocale } from "@molis-ai/molis-work-host-base";
 import type { AgentInputQuestion, AgentQueuedInput, AgentTurnSteer } from "@molis-ai/molis-work-contracts/services/agent-inputs";
@@ -130,7 +131,10 @@ export function drawAssistantReply(body: unknown, ports: { say: (text: string, v
         if (draft) drafts[question.pending_id] = draft;
       }
       drawAssistantRounds(candidate.rounds, candidate.objects, ports.say, drafts, candidate.work.executor.kind !== "plugin");
-      for (const review of candidate.reviews) Object.assign(review, { html: assistantReviewHtml(review, ports.say, assistantReviewDisplay(review)) });
+      for (const review of candidate.reviews) {
+        const display = assistantReviewDisplay(review);
+        Object.assign(review, { html: drawReviewWords((display?.fields ?? []).map(field => field.label), () => assistantReviewHtml(review, ports.say, display)) });
+      }
       candidate.cards.forEach(drawCard);
       // The work's delivery note (receipts 3e-2a), worked out once for the row's outcome step and for the note itself: drawn here, placed after the rounds by the page; empty when there is none.
       const note = deliveryNote(candidate);

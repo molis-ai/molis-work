@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { actionSchemaForModel, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import { readReviewWords, type AgentToolReviewField } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { assistantReviewHtml } from "@molis-ai/molis-work-app-workbench";
+import { readReviewWords, type AgentReviewDecisions, type AgentReviewRequest, type AgentToolReviewField } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { drawAssistantReply, installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { readText, runWithLocale } from "@molis-ai/molis-work-host-base";
 import type { AssistantPendingReview } from "@molis-ai/molis-work-contracts/services/assistant";
 import { createTodoPlugin, TODO_ACTIONS, TODO_PLUGIN_ID } from "@molis-ai/molis-work-plugin-todo";
-import { installTextForTest, pluginTextOwner, say, t, type UiLocalePack } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { installTextForTest, pluginTextOwner, say, type UiLocalePack } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { projectAssistantReview } from "../apps/local-host/dist/assistant/assistant-present.js";
 import { actionToolReview, inputFields } from "../horizontal/agent-host/dist/adapters/prologue-gateway-review.js";
 
 type Locale = "zh" | "en" | "ja";
@@ -48,14 +50,23 @@ test("creating and changing a to-do asks for approval with field names in the pe
   }
 });
 
-test("the page re-reads only the platform's words on the card: it has no Todo dictionary and would put the English back", () => {
+test("the Host words the card from Todo's own package, outside any running plugin, and the page keeps those words", () => {
+  installHostUiText();
   const document = actionToolReview(view("todo.items.create"), "change-capability", written);
-  const review = { kind: "tool-operation", review_id: "r", version: "1", summary: "", fields: [], decisions: { approve: { available: true }, reject: { available: true } } } as unknown as AssistantPendingReview;
-  const display = { summary: document.summary_text, fields: document.fields.filter(field => !field.format).map(field => ({ label: field.label_text, value: field.value_text ?? [field.value!] })) };
-  const html = reading("zh", () => assistantReviewHtml(review, t.text, display));
-  assert.match(html, /<dt><span translate="no">提醒时间<\/span><\/dt>/u);
-  assert.match(html, /data-assistant-review-copy="[^"]*workbench\.assistant-review\./u, "the platform's own words can still be read again");
-  assert.doesNotMatch(html, /data-assistant-review-copy="[^"]*todo\./u);
+  const request = { review_id: "r", reference: { version: "1" }, requested_at: "2026-12-23T00:00:00Z", document } as unknown as AgentReviewRequest;
+  const decisions = { approve: { available: true }, reject: { available: true } } as AgentReviewDecisions;
+  for (const [locale, word] of [["zh", "提醒时间"], ["en", "Reminder time"], ["ja", "リマインダー日時"]] as const) {
+    const review = runWithLocale(locale, () => {
+      const pending = projectAssistantReview(request, () => null, decisions);
+      drawAssistantReply({ work: { work_id: "w", state: "waiting-review", executor: { kind: "assistant" } }, rounds: [], cards: [], objects: [], reviews: [pending], steps: [] }, { say: readText, drafts: () => ({}), card: () => "" });
+      return pending as AssistantPendingReview & { html: string };
+    });
+    assert.ok(review.fields.some(field => field.label === word), locale);
+    assert.ok(review.html.includes(`<dt><span translate="no">${word}</span></dt>`), locale);
+    // The page has no Todo dictionary: a word it was asked to read again would fall back to English.
+    assert.match(review.html, /data-assistant-review-copy="[^"]*workbench\.assistant-review\./u, "the platform's own words can still be read again");
+    assert.doesNotMatch(review.html, /data-assistant-review-copy="[^"]*todo\./u);
+  }
 });
 
 interface Declared { readonly properties?: Record<string, Declared>; readonly anyOf?: readonly Declared[]; readonly oneOf?: readonly Declared[] }

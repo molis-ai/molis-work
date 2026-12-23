@@ -37,12 +37,18 @@ function howHtml(state: Shown): string {
     ${view.how === "ssh" && known === false ? renderSettingRow({ name: uiText.text("git.signing.add"), hint: uiText.text("git.signing.add-hint"), control: `<button type="button" class="mw-btn mw-btn--secondary mw-btn--sm" data-git-key-copy><span>${uiText("git.signing.copy")}</span></button><a class="mw-btn mw-btn--secondary mw-btn--sm" href="https://github.com/settings/ssh/new" target="_blank" rel="noopener noreferrer">${uiText("git.signing.open-github")}</a>` }) : ""}`;
 }
 
+/** Whether what is typed is something else to save. Both or neither: half an identity waits for the other half. */
+function changed({ typed, view: { identity } }: Shown): boolean {
+  const name = typed?.name.trim(), email = typed?.email.trim();
+  return typed !== undefined && !name === !email && (name !== (identity?.name ?? "") || email !== (identity?.email ?? ""));
+}
+
 export function signingHtml(state: Shown): string {
   const { configured, identity } = state.view, by = configured.identity ? `${configured.identity.name} <${configured.identity.email}>` : null;
   const field = (name: "name" | "email", label: string) => `<input class="mw-input mw-input--sm" data-git-identity="${name}" aria-label="${label}" placeholder="${esc(configured.identity?.[name] ?? uiText.text("git.signing.not-set"))}" value="${esc((state.typed ?? identity)?.[name] ?? "")}" autocomplete="off" spellcheck="false">`;
   return `<header><h2>${uiText("git.signing.title")}</h2><small>${uiText("git.signing.scope")}</small><button type="button" class="mw-btn mw-btn--ghost mw-btn--icon-only" data-git-signing-close aria-label="${uiText("git.signing.close")}">${icon("x")}</button></header>
     <div data-git-signing-key>${howHtml(state)}</div>
-    ${renderSettingRow({ name: uiText.text("git.signing.identity"), hint: by ? uiText.text("git.signing.identity-default", { who: by }) : uiText.text("git.signing.identity-missing"), detail: identity ? `<span>${uiText("git.signing.identity-verify")}</span>` : "", control: `<span class="git-identity">${field("name", uiText("git.signing.name"))}${field("email", uiText("git.signing.email"))}</span>` })}
+    ${renderSettingRow({ name: uiText.text("git.signing.identity"), hint: by ? uiText.text("git.signing.identity-default", { who: by }) : uiText.text("git.signing.identity-missing"), detail: identity ? `<span>${uiText("git.signing.identity-verify")}</span>` : "", control: `<span class="git-identity">${field("name", uiText("git.signing.name"))}${field("email", uiText("git.signing.email"))}<button type="button" class="mw-btn mw-btn--secondary mw-btn--sm" data-git-identity-save${changed(state) ? "" : " hidden"}><span>${uiText("git.signing.save")}</span></button></span>` })}
     <p class="git-say" data-git-signing-say role="status"></p>`;
 }
 
@@ -108,6 +114,8 @@ async function save(page: GitPage, change: { how?: string; public_key?: string; 
     shown.set(page, { view: next, known: next.key?.public_key === view.key?.public_key ? state.known : undefined, ...(typed && !kept ? { typed } : {}) });
     draw(page);
     if (canResign(page)) await askAgain(page);
+    // Asked before the page was loaded again, or from elsewhere: that card cannot be asked again from here, and stays.
+    else if (page.waiting?.outcome === "pending" && COMMITS.has(page.lastPrepared?.action ?? "")) box(page).querySelector<HTMLElement>("[data-git-signing-say]")!.textContent = uiText.text("git.signing.waiting-stays");
   } catch (error) {
     if (!isAbort(error)) { draw(page); const say = box(page).querySelector<HTMLElement>("[data-git-signing-say]"); if (say) molisWorkRequest.show(say, error, uiText.text("git.error.command-failed")); }
   } finally { end(); }
@@ -144,25 +152,29 @@ export function installSigning(page: GitPage): void {
     const key = event as KeyboardEvent;
     if (ime.isActive(key)) return;
     if (key.key === "Escape") { key.preventDefault(); key.stopPropagation(); close(); }
-    else if (key.key === "Enter" && (key.target as HTMLElement).matches("[data-git-identity]")) { key.preventDefault(); (key.target as HTMLElement).blur(); }
+    else if (key.key === "Enter" && (key.target as HTMLElement).matches("[data-git-identity]")) { key.preventDefault(); saveIdentity(); }
   });
   lifetime.listen(element, "click", event => {
     const target = event.target as Element;
     if (target.closest("[data-git-signing-close]")) { close(); return; }
+    if (target.closest("[data-git-identity-save]")) { saveIdentity(); return; }
     const copy = target.closest<HTMLButtonElement>("[data-git-key-copy]"), key = shown.get(page)?.view.key;
     if (copy && key) { void navigator.clipboard.writeText(`${key.public_key} ${key.name}`.trim()).then(() => { copy.querySelector("span")!.textContent = uiText.text("git.signing.copied"); }, () => undefined); return; }
     const link = target.closest<HTMLAnchorElement>("a[href]");
     if (link && globalThis.molisWorkOpenExternalUrl) { event.preventDefault(); void globalThis.molisWorkOpenExternalUrl(link.href); }
   });
   const typed = (): Identity => { const [name, email] = ["name", "email"].map(part => element.querySelector<HTMLInputElement>(`[data-git-identity=${part}]`)!.value); return { name: name!, email: email! }; };
-  lifetime.listen(element, "input", event => { const state = shown.get(page); if (state && (event.target as Element).matches("[data-git-identity]")) state.typed = typed(); });
+  // A name and its address are one thing: they are saved together, when the person says so, and never half of each.
+  const saveIdentity = () => { const state = shown.get(page); if (state && changed(state)) { const name = state.typed!.name.trim(), email = state.typed!.email.trim(); void save(page, { identity: name ? { name, email } : null }); } };
+  lifetime.listen(element, "input", event => {
+    const state = shown.get(page);
+    if (!state || !(event.target as Element).matches("[data-git-identity]")) return;
+    state.typed = typed();
+    element.querySelector<HTMLElement>("[data-git-identity-save]")!.hidden = !changed(state);
+  });
   lifetime.listen(element, "change", event => {
-    const target = event.target as HTMLInputElement | HTMLSelectElement;
-    if (target.matches("[data-git-signing-how]")) { void save(page, target.value.startsWith("ssh:") ? { how: "ssh", public_key: target.value.slice(4) } : { how: target.value }); return; }
-    if (!target.matches("[data-git-identity]")) return;
-    const name = typed().name.trim(), email = typed().email.trim();
-    // Both or neither: half an identity waits for the other half.
-    if (name && email) void save(page, { identity: { name, email } }); else if (!name && !email) void save(page, { identity: null });
+    const target = event.target as HTMLSelectElement;
+    if (target.matches("[data-git-signing-how]")) void save(page, target.value.startsWith("ssh:") ? { how: "ssh", public_key: target.value.slice(4) } : { how: target.value });
   });
   lifetime.listen(host.root, "pointerdown", event => { const target = event.target as Element; if (!element.hidden && !inline() && !element.contains(target) && !target.closest("[data-git-signing-open], [data-git-signing-change]")) close(false); });
 }

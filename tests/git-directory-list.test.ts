@@ -30,7 +30,7 @@ async function gitDirectory(t: TestContext) {
   const unexpected = () => assert.fail("Listing Git changes needs only the folder list and repository status");
   const vcs = {
     available: async () => true,
-    scratch: unexpected, readFile: unexpected, isCredentialFile: unexpected, indexState: unexpected, signingKeys: unexpected, authorIdentity: unexpected,
+    scratch: unexpected, readFile: unexpected, isCredentialFile: unexpected, indexState: unexpected, signingKeys: unexpected, commitIdentity: unexpected,
     async run({ program, directory, args }: PluginVcsRunInput) {
       assert.equal(program, "git");
       assert.deepEqual(directory, { workspace_id: "repo" });

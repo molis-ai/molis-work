@@ -15,7 +15,8 @@ test("115-9 how a waiting commit is signed is changed beside its card, and the c
   const ctx = await gitEditor(t, false, chrome); if (!ctx) return;
   const { browser, frame, git, root } = ctx, card = "document.querySelector('[data-host-review-slot]')";
   const cardSays = (words: string) => browser.waitFor(`${card}?.innerText.includes(${JSON.stringify(words)})`, 30_000);
-  const type = async (field: "name" | "email", text: string) => frame.evaluate(`(() => { const field = document.querySelector('[data-git-identity=${field}]'); field.focus(); field.value = ${JSON.stringify(text)}; field.dispatchEvent(new Event('input', { bubbles: true })); field.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+  const type = async (field: "name" | "email", text: string) => frame.evaluate(`(() => { const field = document.querySelector('[data-git-identity=${field}]'); field.focus(); field.value = ${JSON.stringify(text)}; field.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  const saveOffered = () => frame.evaluate<boolean>("document.querySelector('[data-git-identity-save]').checkVisibility()");
   const typed = () => frame.evaluate<string[]>("[...document.querySelectorAll('[data-git-identity]')].map(field => field.value)");
 
   await writeFile(path.join(root, "one.txt"), "changed\n"); git("add", ".");
@@ -31,14 +32,25 @@ test("115-9 how a waiting commit is signed is changed beside its card, and the c
   await frame.waitFor("document.querySelector('[data-git-identity=name]')?.checkVisibility()");
   // Half an identity waits for the other half, and an answer from GitHub or a refusal leaves what was typed.
   await type("name", '"Molis Bot"');
-  assert.deepEqual(await typed(), ['"Molis Bot"', ""]);
+  assert.deepEqual([await typed(), await saveOffered()], [['"Molis Bot"', ""], false]);
   await type("email", "bot@example.test");
+  await frame.click("[data-git-identity-save]");
   await frame.waitFor("document.querySelector('[data-git-signing-say]').innerText.includes('Molis Bot <bot@example.test>')");
   assert.deepEqual(await typed(), ['"Molis Bot"', "bot@example.test"]);
   await cardSays("Fixture <fixture@example.test>");
   await type("name", "Molis Bot");
+  await frame.click("[data-git-identity-save]");
   await cardSays("Molis Bot <bot@example.test>");
   await frame.waitFor("document.querySelector('[data-git-signing-said]').checkVisibility() && document.querySelector('[data-git-signing-said]').innerText.includes('重新发起')");
+
+  // Changing both: leaving the name for the address asks nothing yet, and the box stays under the person's hands.
+  await frame.click("[data-git-signing-change]");
+  await frame.waitFor("document.querySelector('[data-git-identity=name]')?.value === 'Molis Bot'");
+  await type("name", "Second Bot"); await type("email", "second@example.test");
+  assert.deepEqual([await saveOffered(), await frame.evaluate("document.activeElement.dataset.gitIdentity")], [true, "email"]);
+  await cardSays("Molis Bot <bot@example.test>");
+  await frame.click("[data-git-identity-save]");
+  await cardSays("Second Bot <second@example.test>");
 
   await frame.click("[data-git-signing-change]");
   // The select is drawn as the SDK's own picker; the element behind it holds the choice.
@@ -58,6 +70,6 @@ test("115-9 how a waiting commit is signed is changed beside its card, and the c
   await frame.waitFor("document.querySelector('[data-git-browser]').innerText.length > 0 && !document.querySelector('[data-git-commit]:not([disabled])')");
   const deadline = Date.now() + 20_000;
   while (git("log", "-1", "--format=%s") !== "work") { assert.ok(Date.now() < deadline, "the commit was made"); await new Promise(resolve => setTimeout(resolve, 100)); }
-  assert.equal(git("log", "-1", "--format=%an <%ae>"), "Molis Bot <bot@example.test>");
+  assert.equal(git("log", "-1", "--format=%an <%ae>"), "Second Bot <second@example.test>");
   assert.match(git("cat-file", "commit", "HEAD"), /^gpgsig -----BEGIN SSH SIGNATURE-----/mu);
 });

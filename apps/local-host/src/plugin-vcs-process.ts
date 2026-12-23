@@ -311,15 +311,21 @@ export const NO_INVENTED_IDENTITY: ReadonlyArray<readonly [string, string]> = [[
 export const identityConfiguration = ({ name, email }: PluginVcsIdentity): Array<readonly [string, string]> =>
   ["user", "author", "committer"].flatMap(who => [[`${who}.name`, name], [`${who}.email`, email]] as const);
 
+/** Characters that are not seen and can make a line read as another. The two joiners stay: names are written with them. */
+const UNSEEN = /(?![\u200c\u200d])[\p{Cc}\p{Cf}]/u;
+export const plainIdentity = (value: unknown): value is PluginVcsIdentity => plain(value) && Object.keys(value).length === 2 && typeof value.name === "string" && typeof value.email === "string" && !UNSEEN.test(value.name + value.email);
 /** What Git itself would write, so nothing here repeats its rules for the characters it drops. */
-export async function authorIdentity(core: VcsRuntimeCore, call: VcsCall, input: unknown): Promise<PluginVcsIdentity | null> {
+export async function commitIdentity(core: VcsRuntimeCore, call: VcsCall, input: unknown): Promise<{ readonly author: PluginVcsIdentity; readonly committer: PluginVcsIdentity } | null> {
   const identity = plain(input) ? input.identity : undefined;
-  if (!plain(input) || !exactKeys(input, ["directory", "identity"]) || identity !== undefined && !(plain(identity) && exactKeys(identity, ["name", "email"])
-    && typeof identity.name === "string" && typeof identity.email === "string" && !(identity.name + identity.email).includes("\0"))) throw vcsErrors.value_invalid("Invalid author identity request", { key: "common.error.invalid" });
+  if (!plain(input) || !exactKeys(input, ["directory", "identity"]) || identity !== undefined && !plainIdentity(identity)) throw vcsErrors.value_invalid("Invalid commit identity request", { key: "common.error.invalid" });
   const place = await resolveVcsPlace(core, call, input.directory, false);
-  const said = await probeGit(core, call, place, ["var", "GIT_AUTHOR_IDENT"], { configuration: [...NO_INVENTED_IDENTITY, ...(identity ? identityConfiguration(identity as unknown as PluginVcsIdentity) : [])] });
-  const [, name, email] = /^(.*) <(.*)> \d+ [+-]\d{4}$/u.exec(said.stdout.trim()) ?? [];
-  return said.exit_code === 0 && name && email ? { name, email } : null;
+  const ask = async (who: "AUTHOR" | "COMMITTER"): Promise<PluginVcsIdentity | null> => {
+    const said = await probeGit(core, call, place, ["var", `GIT_${who}_IDENT`], { configuration: [...NO_INVENTED_IDENTITY, ...(identity ? identityConfiguration(identity) : [])] });
+    const [, name, email] = /^(.*) <(.*)> \d+ [+-]\d{4}$/u.exec(said.stdout.trim()) ?? [];
+    return said.exit_code === 0 && name && email ? { name, email } : null;
+  };
+  const [author, committer] = await Promise.all([ask("AUTHOR"), ask("COMMITTER")]);
+  return author && committer ? { author, committer } : null;
 }
 
 export const NO_HOOKS: ReadonlyArray<readonly [string, string]> = [["core.hooksPath", "/dev/null"]];

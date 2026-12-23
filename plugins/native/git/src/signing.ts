@@ -1,8 +1,8 @@
 import type { PluginReviewCommitAs, PluginReviewField } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import type { PluginVcsClient, PluginVcsIdentity } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
-import { gitChanged, gitRefusal, gitText } from "./errors.js";
+import { gitChanged, gitRefusal, gitText, vcsUnavailable } from "./errors.js";
 import type { SigningChoice, SigningInput, SigningView } from "./signing-schemas.js";
-import { folder, optionalGit, runGit, type GitPlatform } from "./vcs.js";
+import { folder, notRepository, optionalGit, runGit, type GitPlatform } from "./vcs.js";
 
 /** This project's choice, in the installation's own storage: an installation belongs to one project. */
 const SIGNING_KEY = "git-signing";
@@ -11,7 +11,7 @@ const DEFAULT: SigningChoice = { how: "git", identity: null };
 /** What Git would do by itself here, as the person and the repository configured it. */
 async function configuredAuthorship(vcs: PluginVcsClient, workspaceId: string) {
   const read = async (key: string) => (await optionalGit(vcs, folder(workspaceId), ["config", "--get", key], 1))?.trim() || null;
-  const [identity, signs, format, key] = await Promise.all([vcs.authorIdentity({ directory: folder(workspaceId) }),
+  const [identity, signs, format, key] = await Promise.all([vcs.commitIdentity({ directory: folder(workspaceId) }),
     optionalGit(vcs, folder(workspaceId), ["config", "--bool", "--get", "commit.gpgsign"], 1).then(value => value?.trim() === "true"), read("gpg.format"), read("user.signingkey")]);
   return { identity, signs, format: format ?? "openpgp", key };
 }
@@ -21,6 +21,7 @@ async function pickedAuthor(vcs: PluginVcsClient, workspaceId: string): Promise<
   return picked && (await runGit(vcs, folder(workspaceId), ["log", "-1", "--format=%an <%ae>", "--end-of-options", picked.trim()])).trim();
 }
 type Configured = Awaited<ReturnType<typeof configuredAuthorship>>;
+const NOTHING: Configured = { identity: null, signs: false, format: "openpgp", key: null };
 
 /** How a configured key is named to the person: a file by its name, a key in place by its kind, anything else as it is written. */
 export function configuredKeyName({ format, key }: Pick<Configured, "format" | "key">): string {
@@ -44,6 +45,8 @@ export interface Authorship {
   check(vcs: PluginVcsClient): Promise<void>;
 }
 
+/** Characters nobody sees; the platform refuses them too. The two joiners stay: names are written with them. */
+const UNSEEN = /(?![\u200c\u200d])[\p{Cc}\p{Cf}]/u;
 const written = ({ name, email }: PluginVcsIdentity): string => `${name} <${email}>`;
 
 export function gitSigning(platform: GitPlatform) {
@@ -53,17 +56,20 @@ export function gitSigning(platform: GitPlatform) {
   };
 
   return {
-    async view(vcs: PluginVcsClient, workspaceId: string): Promise<SigningView> {
-      const [configured, agent] = await Promise.all([configuredAuthorship(vcs, workspaceId), vcs.signingKeys()]);
+    /** The choice is the project's own: it is there to read before the folder is made, or holds a repository. */
+    async view(workspaceId: string): Promise<SigningView> {
+      const vcs = platform.vcs(), made = (await platform.folderOf(workspaceId))?.state === "ok";
+      if (!vcs) throw vcsUnavailable();
+      const [configured, agent] = await Promise.all([made ? configuredAuthorship(vcs, workspaceId).catch((error: unknown) => { if (notRepository(error)) return NOTHING; throw error; }) : NOTHING, vcs.signingKeys()]);
       const choice = saved();
       return { how: choice.how, identity: choice.identity, key: choice.how === "ssh" ? { ...choice.key, held: agent.keys.some(key => key.public_key === choice.key.public_key) } : null,
-        configured: { identity: configured.identity, signs_with: configured.signs ? configuredKeyName(configured) : null }, keys: [...agent.keys], missing: agent.missing ?? null };
+        configured: { identity: configured.identity?.author ?? null, signs_with: configured.signs ? configuredKeyName(configured) : null }, keys: [...agent.keys], missing: agent.missing ?? null };
     },
     /** Keeps the choice for this project. A key is taken only from what the agent holds now, so its name is the agent's and not the page's. */
     async set(vcs: PluginVcsClient, workspaceId: string, input: SigningInput): Promise<void> {
       const identity = input.identity ? { name: input.identity.name.trim(), email: input.identity.email.trim() } : null;
       if (identity) {
-        const kept = identity.name && /^[^\s@]+@[^\s@]+$/u.test(identity.email) ? await vcs.authorIdentity({ directory: folder(workspaceId), identity }) : null;
+        const kept = identity.name && !UNSEEN.test(identity.name + identity.email) && /^[^\s@]+@[^\s@]+$/u.test(identity.email) ? (await vcs.commitIdentity({ directory: folder(workspaceId), identity }))?.author : null;
         if (!kept) throw gitRefusal("Commit identity is not usable", { key: "git.error.signing.identity" });
         // Git drops some punctuation: what it would record is not what the person wrote, so they say what they want instead.
         if (written(kept) !== written(identity)) throw gitRefusal("Git would record another commit identity", { key: "git.error.signing.identity-kept", args: { kept: written(kept) } });
@@ -80,7 +86,8 @@ export function gitSigning(platform: GitPlatform) {
       // A merge or a pull may need no new commit; a commit always does, and Git would refuse it after the person approved.
       if (action === "commit" && !choice.identity && !identity) throw gitRefusal("Git has no name and email for a commit", { key: "git.error.signing.no-identity" });
       const author: PluginReviewField = { label_text: gitText("git.review.field.author"), ...(!identity ? { value_text: gitText("git.review.value.no-identity") }
-        : picked ? { value_text: gitText("git.review.value.picked-author", { author: picked, committer: written(identity) }) } : { value: written(identity) }) };
+        : picked ? { value_text: gitText("git.review.value.picked-author", { author: picked, committer: written(identity.committer) }) }
+        : written(identity.author) === written(identity.committer) ? { value: written(identity.author) } : { value_text: gitText("git.review.value.author-committer", { author: written(identity.author), committer: written(identity.committer) }) }) };
       const signature: PluginReviewField = { label_text: gitText("git.review.field.signature"), value_text: configured.signs ? gitText("git.review.value.signed-git", { key: configuredKeyName(configured) }) : gitText("git.review.value.unsigned") };
       return {
         ...(choice.identity || choice.how !== "git" ? { commit_as: { ...(choice.how === "git" ? {} : { signature: choice.how === "ssh" ? { ssh: choice.key.public_key } : "none" }), ...(choice.identity ? { identity: choice.identity } : {}) } } : {}),

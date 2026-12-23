@@ -492,7 +492,8 @@ function planGitWrite(sub: string | undefined, rest: readonly string[], args: re
     }
     case "pull": {
       requireGitWrite(mode, "pull");
-      parse(rest, 1, { "--no-rebase": SWITCH, "--no-edit": SWITCH }, {});
+      // A rebase would make other commits than the ones the review speaks of, by their first authors.
+      if (!parse(rest, 1, { "--no-rebase": SWITCH, "--no-edit": SWITCH }, {}).switches.has("--no-rebase")) throw vcsErrors.value_invalid("pull requires --no-rebase", { key: "common.error.invalid" });
       return gitPlan("pull", "write", args);
     }
     case "push": {

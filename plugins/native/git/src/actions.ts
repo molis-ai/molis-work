@@ -299,15 +299,12 @@ export function gitActionHandlers(context: PluginStartContext): ActionHandlerBin
       return { workspace: current, summary: value.result, draft: commitDraft(value.result) };
     }, reading),
     bindOwnerPluginAction(context, gitActions.conflict, async input => (await scope.read({ workspace_id: (await scope.workspace(input.workspace_id)).workspace_id, kind: "conflict", path: input.path })).result, reading),
-    bindOwnerPluginAction(context, gitActions.signingRead, async input => {
-      const { workspace_id } = await scope.workspace(input.workspace_id), { client } = await platform.writableFolder(workspace_id);
-      return signing.view(client, workspace_id);
-    }),
+    bindOwnerPluginAction(context, gitActions.signingRead, async input => signing.view((await scope.workspace(input.workspace_id)).workspace_id)),
     bindOwnerPluginAction(context, gitActions.signingSet, async (input, beforeWrite) => {
       const { workspace_id } = await scope.workspace(input.workspace_id), { client } = await platform.writableFolder(workspace_id);
       await beforeWrite();
       await signing.set(client, workspace_id, input);
-      return signing.view(client, workspace_id);
+      return signing.view(workspace_id);
     }),
     bindOwnerPluginAction(context, gitActions.signingKnown, input => pulls.knowsKey(input.public_key)),
     bindOwnerPluginAction(context, gitActions.withdrawOperation, async (input, beforeWrite) => { await beforeWrite(); return { withdrawn: await platform.reviews().withdraw({ review_id: input.review_id }) }; }),

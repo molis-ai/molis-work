@@ -9,10 +9,11 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { MolisWorkLocalHost, molisWorkHostProjectReference, partitionPluginScope, pluginPagesFor, runningPluginPlatform, seedDemoBoard, DEMO_PROJECT_ID, withFunctionsService } from "@molis-ai/molis-work-app-local-host";
 import { openHomeSqliteFile } from "@molis-ai/molis-work-storage";
-import { inboxActions, inboxContentActions, inboxManifest, inboxNextUse, INBOX_ACTION_PERMISSIONS, type InboxJudgmentState } from "@molis-ai/molis-work-plugin-inbox";
+import { createInboxJudgments, inboxActions, inboxContentActions, inboxManifest, inboxNextUse, INBOX_ACTION_PERMISSIONS, type InboxJudgmentState } from "@molis-ai/molis-work-plugin-inbox";
 import { feedContentActions, feedInboxActions, feedItemActions, type FeedJudgmentCatalog } from "@molis-ai/molis-work-plugin-feed";
 import { createFunctionsService, ruleFunctionReference } from "@molis-ai/molis-work-module-judgment-rules";
-import { ActionError, bindActionClient, JUDGMENT_RESULT_TYPE, type ActionCallContext, type ActionDefinition, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionClient, JUDGMENT_RESULT_TYPE, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PluginJudgmentsClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import type { FunctionsHostOptions } from "../apps/local-host/dist/judgment-rules-host.js";
@@ -43,7 +44,6 @@ test("QEA-91 Inbox yields between committed judgments so a pending cancellation 
   const databasePath = partitionDatabasePath(home, DEMO_PROJECT_ID); seedDemoBoard(databasePath);
   const reference = molisWorkHostProjectReference({ databasePath, projectId: DEMO_PROJECT_ID });
   const caller: ActionCallContext = { actor_id: "owner", project_id: reference.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...INBOX_ACTION_PERMISSIONS, "evidence:read"] };
-  let pending: ReturnType<typeof setImmediate> | undefined;
   try {
     const entries = await host.withProject(reference, async runtime => {
       const feed = createLocalFeedApplication(runtime.store.db);
@@ -68,40 +68,34 @@ test("QEA-91 Inbox yields between committed judgments so a pending cancellation 
       await useRule(host.actionClient(reference), caller, { rule: { capability_id: definition.capability_id, provider_id: PROVIDER }, enabled: true });
       const actions = host.actionClient(reference), history = () => withFunctionsService(home, service => service.listJudgments());
       const slices = pluginPagesFor(home).events.slices, invalidate = slices.invalidate.bind(slices);
-      let refuse = false, armCancelAfterEvent = false;
-      const prepare = DatabaseSync.prototype.prepare;
+      let refuse = false, armed = false, journal: DatabaseSync | undefined;
+      const { prepare, exec } = DatabaseSync.prototype;
       t.mock.method(DatabaseSync.prototype, "prepare", function (this: DatabaseSync, sql: string) {
-        const statement = prepare.call(this, sql);
-        if (!armCancelAfterEvent || !/INSERT\s+INTO\s+events\b/i.test(sql)) return statement;
-        const run = statement.run.bind(statement);
-        return new Proxy(statement, {
-          get(target, key, receiver) {
-            if (key !== "run") return Reflect.get(target, key, receiver);
-            return (...runArgs: Parameters<typeof run>) => {
-              const result = run(...runArgs);
-              if (armCancelAfterEvent) {
-                armCancelAfterEvent = false;
-                pending = setImmediate(() => controller.abort(cancellation));
-              }
-              return result;
-            };
-          },
-        });
+        if (armed && /INSERT\s+INTO\s+events\b/i.test(sql)) journal = this;
+        return prepare.call(this, sql);
+      });
+      // Inbox runs in a process of its own: the cancellation is there the moment entry 0's journal event is committed, not on some later turn of
+      // the Host's loop, which that process can overtake.
+      t.mock.method(DatabaseSync.prototype, "exec", function (this: DatabaseSync, sql: string) {
+        exec.call(this, sql);
+        if (this !== journal || !/^\s*COMMIT\b/i.test(sql)) return;
+        armed = false; journal = undefined;
+        controller.abort(cancellation);
       });
       const notices = t.mock.method(slices, "invalidate", (...args: Parameters<typeof invalidate>) => {
         // The Host refuses a notice once the caller's access has ended after the commit.
         if (refuse && args[0].plugin_uuid === inboxManifest.plugin_uuid) throw new Error("the caller's access has ended");
-        // Arm cancellation once entry 0's ledger + notice ran, firing right after its journal event commits (before entry 1 starts).
+        // Entry 0's ledger and notice ran; its journal event is what is written next.
         if (cancel && calls === 1 && args[0].plugin_uuid === inboxManifest.plugin_uuid) {
           cancel = false;
-          armCancelAfterEvent = true;
+          armed = true;
         }
         invalidate(...args);
       });
       const changes = () => notices.mock.calls.filter(call => call.arguments[0].plugin_uuid === inboxManifest.plugin_uuid).map(call => call.arguments[1]);
       const noticeFor = (id: string) => ({ topics: ["self", "home"], subjects: [{ kind: "inbox_entry", id }] });
       await assert.rejects(actions.invoke({ ...caller, signal: controller.signal }, inboxActions.evaluateJudgment, { entry_keys: entries.map(attentionEntryKey) }), /cancel batch between entries/);
-      assert.equal(calls, 1, "the event loop delivers cancellation before the second judgment starts");
+      assert.equal(calls, 1, "no second judgment starts once the batch is cancelled");
       assert.deepEqual(history().map(record => record.subject.id), [attentionEntryKey(entries[0]!)]);
       assert.deepEqual(changes(), [noticeFor(attentionEntryKey(entries[0]!))], "only the already committed judgment notifies the stage and Home");
       cancel = false;
@@ -115,7 +109,21 @@ test("QEA-91 Inbox yields between committed judgments so a pending cancellation 
       assert.deepEqual(records.map(record => record.subject.id).sort(), entries.map(entry => attentionEntryKey(entry)).sort(), "one record per entry, including the committed first result");
       for (const record of records) assert.equal(readInboxEvents(home, reference.project_id, "SELECT * FROM events WHERE object_id = ?", record.judgment_id).length, 1);
     } finally { stop(); }
-  } finally { if (pending) clearImmediate(pending); await host.close(); await rm(home, { recursive: true, force: true }); }
+  } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
+});
+
+test("QEA-91 Inbox lets the event loop turn between two entries judged without waiting, so a cancellation that is due is seen before the next", async () => {
+  const controller = new AbortController(), cancellation = new Error("due while the first was recorded"), recorded: string[] = [];
+  const rule = { capability_id: "fixture.inbox.at-once", provider_id: PROVIDER } as ExactActionReference;
+  const entry = (entry_key: string) => ({ entry_key, status: "open", reason: "to check", detail: null, subject_type: "note", subject_id: entry_key });
+  const judgments = { availability: () => ({ available: true }), check: async () => {}, judge: async () => ({ status: "ok", suggested_behavior_ids: [] }),
+    record: (input: { subject: { id: string } }) => ({ judgment_id: randomUUID(), subject: input.subject }) } as unknown as PluginJudgmentsClient;
+  const inbox = createInboxJudgments({ projectId: "project", judgments, slot: { get: () => ({ rule, enabled: true, revision: "1" }) as never, save: async () => {} },
+    entry, entries: () => ["first", "second"].map(entry), content: async () => assert.fail("a note has no Feed text"),
+    recordEvent: async (_caller, judgment) => { recorded.push(judgment.subject.id); if (recorded.length === 1) setImmediate(() => controller.abort(cancellation)); } });
+  const caller = { actor_id: "owner", project_id: "project", audience: "user", permissions: [], signal: controller.signal, beforeEffect: async () => {} } as unknown as ActionExecutionContext;
+  await assert.rejects(async () => inbox.evaluateJudgment(["first", "second"], caller), error => error === cancellation);
+  assert.deepEqual(recorded, ["first"], "the second is neither asked nor recorded");
 });
 
 test("BFP-05 BL-inbox-update-blocks-host mid-batch permission revocation or plugin disablement synchronously rejects later entries with zero DB writes", async () => {

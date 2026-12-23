@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { readdirSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -18,6 +20,8 @@ import { openTestHome } from "./fixtures/test-home.js";
 
 // 115-9 ③: what the person sends to a pull request waits in Git, is shown and approved on the platform's card, and goes out once. GitHub is a
 // stand-in that keeps what it is sent, so a later read finds it.
+/** Not the Home's own lock, which is held the whole time. */
+const holdsSends = (file: string): boolean => { const opened = new DatabaseSync(file, { readOnly: true }); try { return opened.prepare("SELECT 1 FROM sqlite_master WHERE name = 'git_pull_sends'").get() !== undefined; } catch { return false; } finally { opened.close(); } };
 async function shop(t: TestContext, through: (respond: OAuthNetworkAnswer) => OAuthNetworkAnswer = respond => respond) {
   const s = await openTestHome(t), git = builtinPluginUuid("git");
   await homeIntegrationRegistry(s.home);
@@ -46,7 +50,18 @@ async function shop(t: TestContext, through: (respond: OAuthNetworkAnswer) => OA
     return card({ operation: "send", action: "git.pulls.send", request_id, sends: shown.sends, input: { ...change(shown.input), account: shown.accounts[0].account }, request_key: randomUUID() });
   };
   const waiting = async (number?: number) => (await actions.invoke(gitActions.pullsSends, number === undefined ? {} : { number })).sends;
-  const check = async (id: string, more: { absent?: true } = {}) => { const { send } = await actions.invoke(gitActions.pullsCheckSend, { id, ...more }); return [send.state, send.problem]; };
+  /** Looked for once nothing can still be on its way, unless `early`. */
+  const check = async (id: string, { early, ...more }: { absent?: true; early?: true } = {}) => {
+    if (!early) {
+      const kept = new DatabaseSync(sends(), { timeout: 10_000 }), left = kept.prepare("SELECT attempted_at FROM git_pull_sends WHERE send_id = ?").get(id)!.attempted_at;
+      kept.prepare("UPDATE git_pull_sends SET attempted_at = ? WHERE send_id = ?").run(new Date(Date.parse(String(left)) - 20_000).toISOString(), id);
+      kept.close();
+    }
+    const { send } = await actions.invoke(gitActions.pullsCheckSend, { id, ...more });
+    return [send.state, send.problem];
+  };
+  /** Git's own database in this Home. */
+  const sends = (): string => readdirSync(s.home, { recursive: true, encoding: "utf8" }).map(name => join(s.home, name)).find(file => /\.(?:sqlite|db)$/u.test(file) && holdsSends(file))!;
   return { world, actions, ask, read, press, waiting, check, bind, mine: mine!, other: other!, run };
 }
 
@@ -90,6 +105,8 @@ test("a refused send waits again with its reason, and one cut off is looked for 
   await s.press(id);
   assert.equal((await s.waiting(18))[0]!.state, "unknown");
   await assert.rejects(s.ask(comment), { code: "git.changed", text_key: "git.error.sends.unsettled" });
+  assert.deepEqual(await s.check(id, { early: true }), ["unknown", "soon"], "GitHub may still be at it");
+  assert.deepEqual(await s.check(id, { early: true, absent: true }), ["unknown", "soon"], "whoever looked");
   assert.deepEqual(await s.check(id), ["waiting", "not-there"]);
   await s.ask(comment);
   // It drops after it arrived: found there, it is not sent again.
@@ -118,6 +135,16 @@ test("what was changed on the card stays when it is asked for again, and what th
   assert.equal((await s.read(asked.id)).input.body, "Two things, and a third");
   await s.ask({ ...review, summary: "One thing" });
   assert.equal((await s.read(asked.id)).input.body, "One thing");
+  // One more note leaves what was changed in the first.
+  const note = { path: "AGENTS.md", line: 4, side: "before" as const, text: "Keep this" };
+  await s.ask({ ...review, notes: [note] });
+  s.world.nextWrite = 403;
+  await s.press(asked.id, given => ({ ...given, comments: [{ ...given.comments[0], body: "Keep this, please" }] }));
+  await s.ask({ ...review, notes: [note, { ...note, line: 5, text: "And this" }] });
+  assert.deepEqual((await s.read(asked.id)).input.comments.map((one: { body: string }) => one.body), ["Keep this, please", "And this"]);
+  await s.press(asked.id);
+  const [posted] = await s.waiting(21);
+  assert.deepEqual([posted!.state, typeof posted!.attempted_at], ["sent", "string"], "the page is told, to clear a draft it still holds");
 });
 
 test("S-irreversible-callers a send that was cut off goes again only when everything was looked at and it is not there; otherwise the person looks", { timeout: 240_000 }, async t => {
@@ -198,12 +225,14 @@ test("while GitHub is slow to take a send, nobody looks for it yet, and the fold
   const s = await shop(t, respond => async (url, init) => { if (init.method === "POST" && url.endsWith("/issues/18/comments")) { reached(); await held; } return respond(url, init); });
   const { id } = await s.ask({ kind: "comment", number: 18 }), pressed = s.press(id, input => ({ ...input, body: "Thanks" }));
   await there;
-  assert.deepEqual(await s.check(id), ["sending", null], "a second window asks");
-  assert.deepEqual(await s.check(id, { absent: true }), ["sending", null]);
+  assert.deepEqual(await s.check(id, { early: true }), ["sending", null], "a second window asks");
+  assert.deepEqual(await s.check(id, { early: true, absent: true }), ["sending", null]);
   assert.deepEqual(await s.actions.invoke(gitActions.pullsHandle, { comment_id: "c2", handled: true }), { handled: true });
+  // GitHub does not answer at all: it is not there, and this computer still waits, so only the person can say so.
+  assert.deepEqual(await s.check(id), ["unknown", "unsure"]);
   release();
   assert.deepEqual(await pressed, { decided: true });
-  assert.deepEqual([s.world.writes.length, (await s.waiting(18)).length], [1, 0]);
+  assert.deepEqual([s.world.writes.length, (await s.waiting(18)).length], [1, 0], "the answer that did come settles it");
 });
 
 test("a merge names the commit that was read, and settling a thread or running a check again takes one press", { timeout: 120_000 }, async t => {

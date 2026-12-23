@@ -10,7 +10,9 @@ export interface LinePlace { readonly path: string; readonly line: number; reado
 /** A line is a line of one commit: the note keeps which. */
 export interface Note extends LinePlace { readonly text: string; readonly commit: string }
 /** A review the person is writing: it stays with the platform's drafts until it is sent. `jot` is the note being written, `was` the kept one it changes. */
-export interface ReviewDraft { readonly verdict: Verdict; readonly summary: string; readonly notes: readonly Note[]; readonly jot: Note & { readonly was?: Note } | null }
+export interface ReviewDraft { readonly verdict: Verdict; readonly summary: string; readonly notes: readonly Note[]; readonly jot: Note & { readonly was?: Note } | null;
+  /** When the person last changed it, to tell a draft that has gone out since from one written after. */
+  readonly at?: number }
 export const NO_REVIEW: ReviewDraft = { verdict: "comment", summary: "", notes: [], jot: null };
 
 /** What is on its way to GitHub from this page. */
@@ -22,6 +24,10 @@ export interface WritesState {
   checking: string | null;
   /** The card did not open, or GitHub could not be asked: said at its place until the next try. */
   trouble: { readonly place: string; readonly what: "card" | "check" } | null;
+  /** A push came in while a card was open: the page goes on from it once the card is closed. */
+  behind: boolean;
+  /** When the last review from here went out. */
+  posted: string | null;
   review: ReviewDraft;
   method: string | null;
 }
@@ -40,11 +46,14 @@ export function whyNot({ kind, problem }: Pick<PullSend, "kind" | "problem">): s
     case "busy": return uiText(act ? "git.sends.busy-act" : "git.sends.busy");
     case "not-sent": return uiText(act ? "git.sends.not-done" : "git.sends.not-sent");
     case "not-there": return uiText("git.sends.not-there");
+    case "soon": return uiText("git.sends.soon");
     case "unsure": return uiText("git.sends.unsure");
     case null: return "";
   }
 }
 
+/** What is said of one that is not known to be there. */
+export const notKnown = (send: Pick<PullSend, "kind" | "problem" | "state">): string => send.problem ? whyNot(send) : uiText(send.state === "sending" ? "git.sends.sending" : "git.sends.unknown");
 const lookAt = (send: PullSend) => `<a class="mw-btn mw-btn--secondary mw-btn--sm" href="${esc(send.place_url)}" target="_blank" rel="noopener noreferrer"><span>${uiText("git.sends.look")}</span></a>`;
 
 /** The place one thing goes out from, named by what it is and what it is about, as the send it makes is. */
@@ -66,7 +75,7 @@ export function outgoing(state: WritesState, kind: SendAsk["kind"], target = "")
   if (!send) return trouble === "card" ? note(uiText("git.sends.card-failed")) : "";
   if (send.state !== "waiting") {
     const unsure = send.problem === "unsure" && trouble !== "check", again = button("check-send", state.checking === send.id ? uiText("git.sends.checking") : unsure ? uiText("git.sends.recheck") : uiText("git.sends.check"), { value: send.id, look: unsure ? "ghost" : "secondary", disabled: state.checking !== null });
-    return unsure ? note(whyNot(send), `${lookAt(send)}${again}${button("absent-send", uiText("git.sends.absent"), { value: send.id, disabled: state.checking !== null })}`) : note(uiText(trouble === "check" ? "git.sends.check-failed" : "git.sends.unknown"), again);
+    return unsure ? note(whyNot(send), `${lookAt(send)}${again}${button("absent-send", uiText("git.sends.absent"), { value: send.id, disabled: state.checking !== null })}`) : note(trouble === "check" ? uiText("git.sends.check-failed") : notKnown(send), again);
   }
   return trouble === "card" ? note(uiText("git.sends.card-failed")) : send.problem ? note(whyNot(send)) : "";
 }
@@ -106,7 +115,7 @@ export function mergePart(state: WritesState, pull: PullDetail, said: string): s
 
 /** A note kept for the review, or the one being written, under the line it is about. */
 export const noteHtml = (note: Note) => `<div class="pr-find"><span><b>${uiText("git.pulls.your-note")}</b>${esc(note.text)}</span>${button("note-edit", uiText("git.pulls.note-edit"), { value: lineTarget(note) })}${button("note-drop", uiText("git.pulls.note-drop"), { value: lineTarget(note) })}</div>`;
-export const jotHtml = (jot: NonNullable<ReviewDraft["jot"]>) => `<div class="pr-jot" data-pull-anchor="jot"><textarea class="mw-textarea" rows="1" data-fit data-pull-jot aria-label="${uiText("git.pulls.note")}" placeholder="${uiText("git.pulls.note-hint")}">${esc(jot.text)}</textarea><div class="pr-acts">${button("jot-keep", uiText("git.pulls.note-keep"), { look: "secondary" })}${button("jot-close", uiText("git.pulls.note-close"))}</div></div>`;
+export const jotHtml = (jot: NonNullable<ReviewDraft["jot"]>) => `<div class="pr-jot" data-pull-anchor="jot"><textarea class="mw-textarea" rows="1" data-fit data-pull-jot data-pull-anchor="jot-text" aria-label="${uiText("git.pulls.note")}" placeholder="${uiText("git.pulls.note-hint")}">${esc(jot.text)}</textarea><div class="pr-acts">${button("jot-keep", uiText("git.pulls.note-keep"), { look: "secondary" })}${button("jot-close", uiText("git.pulls.note-close"))}</div></div>`;
 
 /** The review with the note being written kept with the rest, unless nothing is written in it. */
 export function folded(review: ReviewDraft): ReviewDraft {
@@ -118,14 +127,18 @@ export function folded(review: ReviewDraft): ReviewDraft {
 const moved = (review: ReviewDraft, head: string) => folded(review).notes.filter(note => note.commit !== head);
 /** GitHub takes an approval without a word; the other two need one, here or on a line. Every note is about the commit the review is of. */
 export const canPost = (review: ReviewDraft, head: string): boolean => (review.verdict === "approve" || Boolean(review.summary.trim()) || folded(review).notes.length > 0) && !moved(review, head).length;
-/** Told where the review ends, and under its line as the change is now: there the person sees whether it still fits. */
-export const movedHtml = (note: Note, inFile = false) => `<div class="pr-find" data-moved><span>${inFile ? `<b>${uiText("git.pulls.your-note")}</b>` : `<b title="${esc(note.path)}" translate="no">${esc(baseName(note.path))}:${note.line}</b>`}${esc(note.text)}</span>${inFile ? "" : button("moved-open", uiText("git.pulls.note-open"), { value: lineTarget(note) })}${button("moved-still", uiText("git.pulls.note-still"), { value: lineTarget(note) })}${button("moved-drop", uiText("git.pulls.note-drop"), { value: lineTarget(note) })}</div>`;
+/**
+ * Told where the review ends, and under its line as the change is now: there the person sees whether it still fits, and only there can they say
+ * that it does. One whose line has left the change can go into the summary instead.
+ */
+export const movedHtml = (note: Note, inFile = false) => { const act = (name: string, label: string) => button(name, label, { value: lineTarget(note) }); return `<div class="pr-find" data-moved><span>${inFile ? `<b>${uiText("git.pulls.your-note")}</b>` : `<b title="${esc(note.path)}" translate="no">${esc(baseName(note.path))}:${note.line}</b>`}${esc(note.text)}</span>${
+  inFile ? act("moved-still", uiText("git.pulls.note-still")) : act("moved-open", uiText("git.pulls.note-open")) + act("moved-sum", uiText("git.pulls.note-sum"))}${act("moved-drop", uiText("git.pulls.note-drop"))}</div>`; };
 
 /** The end of a review asked of the person: the verdict, a word on the whole, and everything goes out as one. */
 export function reviewPart(state: WritesState, head: string): string {
   const { review } = state, count = folded(review).notes.length, stale = moved(review, head), below = outgoing(state, "review"), verdicts = [["comment", uiText("git.pulls.verdict.comment-only")], ["approve", uiText("git.pulls.verdict.approve")], ["changes", uiText("git.pulls.verdict.request")]] as const;
   if (!free(state, "review")) return below;
-  return `${below}<div class="pr-post">${stale.length ? `<p class="pr-hint">${uiText("git.pulls.note-moved")}</p>${stale.map(note => movedHtml(note)).join("")}` : ""}<textarea class="mw-textarea" rows="1" data-fit data-pull-summary aria-label="${uiText("git.pulls.summary")}" placeholder="${uiText("git.pulls.summary-hint")}">${esc(review.summary)}</textarea>
+  return `${below}<div class="pr-post">${stale.length ? `<p class="pr-hint">${uiText("git.pulls.note-moved")}</p>${stale.map(note => movedHtml(note)).join("")}` : ""}<textarea class="mw-textarea" rows="1" data-fit data-pull-summary data-pull-anchor="summary" aria-label="${uiText("git.pulls.summary")}" placeholder="${uiText("git.pulls.summary-hint")}">${esc(review.summary)}</textarea>
     <div><span class="mw-toggle-group" role="group" aria-label="${uiText("git.pulls.verdict")}">${verdicts.map(([value, label]) => `<button type="button" class="mw-toggle" data-pull-do="verdict" data-value="${value}" aria-pressed="${review.verdict === value}">${label}</button>`).join("")}</span>
     ${button("review", count ? uiText("git.pulls.post-notes", { count }) : uiText("git.pulls.post"), { look: "primary", disabled: !canPost(review, head) || state.card !== null })}</div></div>`;
 }

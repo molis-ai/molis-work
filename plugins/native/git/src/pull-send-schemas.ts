@@ -27,10 +27,10 @@ export const sendCheckInput = objectSchema({ id, absent: { const: true } }, ["id
 
 /**
  * `waiting`: ready on its card, `problem` saying why it is not there: GitHub refused it, does not know the account any more or had enough for now, it did not go out, or it was looked for and not found; `sending`: under way; `unknown`: it may have gone out, and
- * nothing is sent again before that is known (`unsure`: what GitHub showed did not settle it, and the person is asked to look at `place_url`); `sent`: GitHub took it.
+ * nothing is sent again before that is known (`soon`: it is not there yet and can still arrive; `unsure`: what GitHub showed did not settle it, and the person is asked to look at `place_url`); `sent`: GitHub took it.
  */
 const send = objectSchema({ id, number: nullableSchema(number), kind: { enum: ["comment", "reply", "line", "review", "settle", "rerun", "merge", "create"] }, target: text,
-  state: { enum: ["waiting", "sending", "unknown", "sent"] }, problem: nullableSchema({ enum: ["refused", "signed-out", "busy", "not-sent", "not-there", "unsure"] }), place_url: text,
+  state: { enum: ["waiting", "sending", "unknown", "sent"] }, problem: nullableSchema({ enum: ["refused", "signed-out", "busy", "not-sent", "not-there", "soon", "unsure"] }), place_url: text, attempted_at: nullableSchema(text),
   result: nullableSchema(objectSchema({ number: nullableSchema(number), url: nullableSchema(text) })) });
 export const sendOutput = objectSchema({ send });
 export const sendsOutput = objectSchema({ sends: arraySchema(send) });

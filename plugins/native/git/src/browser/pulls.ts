@@ -4,7 +4,7 @@ import { GITHUB_SLOT } from "../github-slot.js";
 import type { PullCheck, PullDetail, PullFile, PullsAnswer, PullTalk } from "../pull-schemas.js";
 import { inFolder, inItem, request, type GitPage } from "./page.js";
 import { failing, sectionHtml, threadHtml, type PullsState } from "./pulls-view.js";
-import { loadReview, pressLine, putAway, readSends, type WritingPage, writing, written } from "./pull-writes.js";
+import { clearPosted, loadReview, pressLine, putAway, readSends, type WritingPage, writing, written } from "./pull-writes.js";
 import { folded, jotHtml, lineOf, lineTarget, movedHtml, NO_REVIEW, noteHtml, outgoing, type LinePlace } from "./pull-writes-view.js";
 
 /** GitHub is asked again on its own only this long after the last answer: the working tree changes far more often than a pull request does. */
@@ -19,7 +19,7 @@ interface Held extends PullsState { workspace: string; readAt: number; ticket: n
   readonly cardElement: { now: HTMLElement | null }; readonly asking: { now: AbortController | null } }
 const held = new WeakMap<GitPage, Held>();
 const fresh = (workspace: string): Held => ({ workspace, readAt: 0, ticket: 0, detailTicket: 0, timer: undefined, seek: null, connection: null, answer: null, failed: false, reading: false, connecting: false, rest: false, open: null, detail: null, talk: null,
-  detailFailed: false, talkFailed: false, items: new Set(), files: new Set(), patches: new Map(), checks: new Map(), more: new Set(), card: null, sends: [], checking: null, trouble: null, review: NO_REVIEW, method: null, cardElement: { now: null }, asking: { now: null } });
+  detailFailed: false, talkFailed: false, items: new Set(), files: new Set(), patches: new Map(), checks: new Map(), more: new Set(), card: null, sends: [], checking: null, trouble: null, review: NO_REVIEW, posted: null, behind: false, method: null, cardElement: { now: null }, asking: { now: null } });
 /** The state of the folder on show. Another folder starts anew. */
 function stateOf(page: GitPage): Held {
   const now = held.get(page);
@@ -46,15 +46,19 @@ const PLACES = "[data-pull-anchor], [data-pull-do], a[href]";
 const placeOf = (element: HTMLElement | null) => element && (element.dataset.pullAnchor ?? (element.dataset.pullDo ? `do:${element.dataset.pullDo}:${element.dataset.value}` : element.getAttribute("href")));
 const anchored = (page: GitPage, name: string) => [...box(page).querySelectorAll<HTMLElement>(PLACES)].find(element => placeOf(element) === name);
 
-/** Sections a pointer is down in, with what is to be drawn once it is up. */
-const pressed = new WeakMap<GitPage, { owed: boolean; at?: string }>();
+/** Sections a pointer is down in, and what is to be drawn once nothing keeps it from it. */
+const pressed = new WeakSet<GitPage>(), owed = new WeakMap<GitPage, { readonly at?: string }>();
+/** What the person is writing in the section, once there is something in it. */
+const beingWritten = (section: HTMLElement): boolean => document.activeElement instanceof HTMLTextAreaElement && section.contains(document.activeElement) && document.activeElement.value !== "";
+/** After what is happening now: a click goes to what was pressed, and the focus to where it was moved. */
+const drawOwed = (page: GitPage) => setTimeout(() => { const waits = owed.get(page); if (waits && page.lifetime.alive) { owed.delete(page); draw(page, waits.at); } });
 /**
  * Draws the section again. What the person is at stays where it is on the screen, and keeps the focus. Something read may come in between a press
- * and its release: drawn then, the button under it would be another one and the click would go nowhere, so it waits, unless the platform's card needs its place `atOnce`.
+ * and its release, or while the person writes: drawn then, the click would go nowhere, and the next words with it. So it waits for the release and for
+ * the box to be left, unless the platform's card needs its place `atOnce`.
  */
 function draw(page: GitPage, at?: string, atOnce = false): void {
-  const press = pressed.get(page);
-  if (press && !atOnce) { press.owed = true; press.at = at ?? press.at; return; }
+  if (!atOnce && (pressed.has(page) || beingWritten(box(page)))) { const before = owed.get(page)?.at, waits = at ?? before; owed.set(page, waits === undefined ? {} : { at: waits }); return; }
   const state = stateOf(page), section = box(page), focused = document.activeElement instanceof HTMLElement && section.contains(document.activeElement) ? placeOf(document.activeElement.closest<HTMLElement>(PLACES)) ?? undefined : undefined;
   const hold = at ?? focused, before = hold === undefined ? undefined : anchored(page, hold)?.getBoundingClientRect().top;
   // The connection card is the platform's, over a place in this section: drawing it again would take the place away from under it.
@@ -160,7 +164,7 @@ export async function readPulls(page: GitPage, asked = false): Promise<void> {
 
 function close(state: Held): void {
   putAway(state);
-  state.sends = []; state.checking = state.trouble = null; state.review = NO_REVIEW; state.method = null;
+  state.sends = []; state.checking = state.trouble = state.posted = null; state.behind = false; state.review = NO_REVIEW; state.method = null;
   state.open = null; state.detail = null; state.talk = null; state.detailFailed = state.talkFailed = false;
   state.items.clear(); state.files.clear(); state.patches.clear(); state.checks.clear(); state.more.clear();
 }
@@ -172,10 +176,13 @@ async function readDetail(page: GitPage, state: Held, number: number): Promise<v
   clearTimeout(state.timer);
   if (first) await Promise.all([loadReview(writes(page, state)), readSends(writes(page, state))]).catch(() => undefined);
   if (!here()) return;
+  if (first) clearPosted(writes(page, state));
   const talk = request<PullTalk>(page, query("/pulls/discussion")).then(value => { if (here()) { state.talk = value; state.talkFailed = false; } }, error => { if (here() && !isAbort(error)) state.talkFailed = true; });
   try {
     const detail = await request<PullDetail>(page, query("/pulls/detail"));
     if (!here()) return;
+    // What is on the open card is about the commit on show, and stands in it: the page goes on from a push when the card is closed.
+    if (state.detail && state.detail.head_sha !== detail.head_sha && state.card && state.card.stage !== "sent") { state.behind = true; return; }
     if (state.detail && state.detail.head_sha !== detail.head_sha) { state.patches.clear(); state.checks.clear(); for (const path of state.files) void readFile(page, state, path, detail); }
     state.detail = detail; state.detailFailed = false;
     const answer = state.answer;
@@ -319,13 +326,9 @@ function act(page: GitPage, name: string, value: string, inFile: boolean): void 
 export function installPulls(page: GitPage): void {
   const section = box(page), { lifetime } = page;
   bindDiffFolds(section, { signal: lifetime.signal });
-  lifetime.listen(section, "pointerdown", () => { pressed.set(page, pressed.get(page) ?? { owed: false }); });
-  for (const over of ["pointerup", "pointercancel", "pointerleave"]) lifetime.listen(page.host.root, over, () => {
-    const press = pressed.get(page);
-    pressed.delete(page);
-    // The click comes first, on what was pressed.
-    if (press?.owed) setTimeout(() => { if (lifetime.alive) draw(page, press.at); });
-  });
+  lifetime.listen(section, "pointerdown", event => { const press = event as PointerEvent; if (press.button === 0 && !press.ctrlKey) pressed.add(page); });
+  for (const over of ["pointerup", "pointercancel", "pointerleave", "contextmenu"]) lifetime.listen(page.host.root, over, () => { pressed.delete(page); drawOwed(page); });
+  lifetime.listen(section, "focusout", () => { drawOwed(page); });
   lifetime.listen(section, "click", event => {
     const target = event.target as Element, button = target.closest<HTMLButtonElement>("[data-pull-do]");
     // Pressed after the page moved to another folder and before that one's are drawn: it names a pull request of the folder before.

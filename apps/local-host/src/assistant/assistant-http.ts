@@ -14,7 +14,7 @@ import { assistantScheduledRegistration } from "./assistant-scheduled.js";
 import { holdRoundFolder, RUNTIME, workReference, saveRuleInput, assistantResolveRole, assistantRoleCatalog } from "./assistant-service-shared.js";
 import { pluginPageRequest } from "../plugin-page-authority.js";
 import { pluginInstallRecords } from "../plugin-install-records.js";
-import { scopedRoles } from "../plugin-local-tools-service.js";
+import { projectPluginRoles, scopedRoles } from "../plugin-local-tools-service.js";
 import { assistantLineAcceptance } from "../acceptance-review.js";
 import { ASSISTANT_LINE_ACTIONS, assistantLineRegistration, assistantLineSource, personTaskTable, assistantRelatedRegistration, type RelatedWorksSource, assistantThreadRegistration, registerAssistantRuleActions } from "./assistant-line-actions.js";
 import { AssistantTaskReports, type AssistantReportRounds } from "./assistant-task-reports.js";
@@ -34,7 +34,8 @@ import { ASSISTANT_INSTALL_ID, type AssistantControl, type AssistantTakeBack, ty
 import { homeBinding, hostLog, pageLocale, readText } from "@molis-ai/molis-work-host-base";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { WebLocale } from "../web-locale.js";
-import { lastUsedLocale, rememberUiLocale, runBackgroundWorkIn } from "../product-home.js";
+import { lastUsedLocale, rememberUiLocale, resolveConfiguredHome, runBackgroundWorkIn } from "../product-home.js";
+import { characterRefKey } from "@molis-ai/molis-work-contracts/modules/characters";
 import { existingPartitionPluginHost } from "../partition-plugin-hosts.js";
 import { bindLocalWebActions, bindLocalWebProjectAiActions, localPersonCaller, localWebActionContext } from "../local-web-actions.js";
 import { currentProjectPluginState } from "../project-plugin-state.js";
@@ -59,6 +60,7 @@ import { assistantErrors } from "./assistant-errors.js";
 import { assistantPermissionCaller } from "./assistant-work-permissions.js";
 import type { AssistantPersonDecision } from "./assistant-executor.js";
 import type { AssistantStore } from "./assistant-store.js";
+import { pluginRolesOff } from "../character-runs.js";
 import { AssistantTerminals } from "./assistant-terminal.js";
 import { readCurrentRole, resolveRoleCharacter } from "../characters-host.js";
 import { agentDefinitionsFor } from "../agent-definitions/agent-definitions.js";
@@ -235,8 +237,13 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
         // One read of each record source for every role offered (09 §3.4), never one per role.
         const projectRows = await ports.localHost.withProject(project, runtime => pluginInstallRecords(runtime.store.db));
         const homeRows = () => [...(ports.localHost.shelf?.records() ?? [])];
-        return scopedRoles(project.project_id, projectRows, homeRows, definitions().offeredRoles(view === "model" ? "en" : undefined),
-          () => assistantErrors.invalid("Selected role is no longer available", { key: "common.error.character-removed" }));
+        const gone = () => assistantErrors.invalid("Selected role is no longer available", { key: "common.error.character-removed" });
+        // One the person turned off in this project is not offered here either, and one turned off since is refused at the handover.
+        const off = () => pluginRolesOff(ports.homeDirectory, WEB_ACTOR, project.project_id), now = off();
+        const keyOf = (role: { owner_id: string; role_id: string }) => characterRefKey({ kind: "plugin", plugin_id: role.owner_id, role_id: role.role_id });
+        return scopedRoles(project.project_id, projectRows, homeRows, definitions().offeredRoles(view === "model" ? "en" : undefined), gone)
+          .filter(({ role }) => !now.has(keyOf(role)))
+          .map(scoped => ({ ...scoped, assertCurrent: () => { scoped.assertCurrent(); if (off().has(keyOf(scoped.role))) throw gone(); } }));
       },
       readRole: (install, pluginId, roleId) => definitions().roleMaterial(install, pluginId, roleId),
       recordSkillUse: use => definitions().skills.recordUse(use),
@@ -345,11 +352,12 @@ function personMaterialReader(host: HostPersonEntry): NonNullable<AssistantServi
   };
 }
 
-/** Resolve the person's originals and members of this work's partition, then check them again at dispatch. */
+/** Resolve the person's originals, the members of this work's partition and the roles its plugins bring, then check them again at dispatch. */
 async function roleResolvers(ports: AssistantHttpPorts, project: LocalHostProjectReference): Promise<Pick<AgentStartAuthority, "resolveCharacter" | "readCharacter">> {
-  const board = project.project_id;
-  return { resolveCharacter: (choice, actorId) => resolveRoleCharacter(ports.homeDirectory, actorId, board, choice),
-    readCharacter: (version, actorId) => readCurrentRole(ports.homeDirectory, actorId, board, version) };
+  const board = project.project_id, rows = await ports.localHost.withProject(project, runtime => pluginInstallRecords(runtime.store.db));
+  const pluginRoles = projectPluginRoles(resolveConfiguredHome(ports.homeDirectory), board, rows, () => ports.localHost.shelf?.records() ?? []);
+  return { resolveCharacter: (choice, actorId) => resolveRoleCharacter(ports.homeDirectory, actorId, board, choice, pluginRoles),
+    readCharacter: (version, actorId) => readCurrentRole(ports.homeDirectory, actorId, board, version, pluginRoles) };
 }
 
 /** What deserves the person's attention now, and on which surface (their rules hold some while it matches). */

@@ -220,7 +220,7 @@
     const w = w8(), was = w.on; w.undo = snap(); fn(w); if (w.run?.end) w.run = null; if (w.note === "gone" && (!w.watch || w.thing !== JSON.parse(w.undo).thing)) w.note = null; if (!auto()) return Object.assign(w, { on: 0, ask: 0, note: null, ok: null });
     if (was && extra().length) Object.assign(w, { on: 0, note: "edit" }); else if (was) w.good = snap(); else if (w.note === "edit" && w.ok && !extra().length) Object.assign(w, { on: 1, note: null, ask: 0, good: snap() });
   };
-  A.a8undo = () => { const w = w8(); if (!w.good) return; Object.assign(w, JSON.parse(w.good), { on: 1, note: null, ask: 0, run: null }); draw(); toast(L("改回来了，照旧自己跑", "Changed back. It runs by itself as before", "元に戻しました。これまでどおり自動で実行します")); };
+  A.a8undo = () => { const w = w8(); if (!w.good || busy8()) return; /* 还在跑的那次不动 */ Object.assign(w, JSON.parse(w.good), { on: 1, note: null, ask: 0, run: null }); draw(); toast(L("改回来了，照旧自己跑", "Changed back. It runs by itself as before", "元に戻しました。これまでどおり自動で実行します")); };
   A.a8tog = v => {
     const [k, i, a] = v.split("|");
     if (k === "ans") { edit(w => { const p = w.paths[+i], has = p.a.includes(a); w.paths.forEach(x => { x.a = x.a.filter(y => y !== a); }); if (!has) p.a.push(a); }); return keep(); }

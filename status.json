@@ -1,6 +1,6 @@
 {
   "revision": "dbe1aa1b4e4a63df1fd7b4b5d52754052abcb081",
-  "generatedAt": "2026-12-23T01:11:05Z",
+  "generatedAt": "2026-12-23T01:34:12Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -10177,6 +10177,10 @@
     {
       "number": 3751,
       "title": "概览刷新不再为每一行重新问一次时区名合不合法"
+    },
+    {
+      "number": 3752,
+      "title": "chore(claude): git push 不再每次确认"
     }
   ]
 }

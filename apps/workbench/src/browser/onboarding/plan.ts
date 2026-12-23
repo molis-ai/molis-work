@@ -98,7 +98,8 @@ function ticksOf(host: PlanHost, preview: BlueprintAdoptionPreviewResult): Tick[
   const groups: [string, readonly Kind[]][] = [[say("workbench.arrange.adopt.plugins"), ["plugin"]], [say("workbench.arrange.adopt.roles"), ["role"]], [say("workbench.arrange.adopt.others"), ["skill", "setting", "content"]], [say("workbench.arrange.adopt.accounts"), ["connection"]]];
   let running = state === "scene";
   const rows = groups.flatMap(([label, kinds]): Tick[] => {
-    const mine = preview.parts.filter(part => chosen.has(part.part_id) && kinds.includes(part.proposal.kind));
+    // An account that is not connected is nothing to carry out here: the plan says it can wait.
+    const mine = preview.parts.filter(part => chosen.has(part.part_id) && kinds.includes(part.proposal.kind) && part.decision !== "needs_connection");
     if (!mine.length) return [];
     const states = mine.map(part => steps.get(part.part_id)?.state), over = state !== "scene" || states.every(one => one && one !== "not_started");
     const now: Tick["state"] = over ? states.every(one => one === "applied") ? "done" : "failed" : running ? "running" : "waiting";
@@ -113,13 +114,12 @@ function ticksOf(host: PlanHost, preview: BlueprintAdoptionPreviewResult): Tick[
 }
 
 const nameOf = (host: PlanHost, part: BlueprintPreviewPart) => named(host, part, part.proposal.kind === "plugin" ? part.proposal.name : part.proposal.kind === "role" ? part.proposal.template.title : part.proposal.kind === "connection" ? part.proposal.purpose : undefined);
-/** What did not come out, in the owner's words, and what can be done about it from here. */
+/** What did not come out, in the owner's words, and what can be done about it from here. An account still to be connected did not fail. */
 function shortfalls(host: PlanHost, preview: BlueprintAdoptionPreviewResult): string[] {
   return preview.parts.flatMap(part => {
     const step = host.adopting().steps.get(part.part_id);
-    if (!step || step.state === "applied" || !possible(part) || host.choices.left.has(part.part_id)) return [];
-    const name = nameOf(host, part);
-    return [say(step.state === "needs_connection" ? "workbench.arrange.adopt.needs-account" : "workbench.arrange.adopt.part-failed", { name })];
+    if (!step || step.state === "applied" || step.state === "needs_connection" || !possible(part) || host.choices.left.has(part.part_id)) return [];
+    return [say("workbench.arrange.adopt.part-failed", { name: nameOf(host, part) })];
   }).concat(notTaken(host));
 }
 /** The plugin that was to take the folder did not: the folder is the project's all the same, so it can be handed over from inside. */
@@ -141,7 +141,7 @@ export function planView(host: PlanHost): Step {
   }
   const tidy = page.tidy, short = state === "done" ? shortfalls(host, preview) : [], busy = state === "scene" || state === "materials";
   const heading = state === "idle" ? say(tidy ? "workbench.arrange.plan.tidy" : "workbench.arrange.plan.here") : state === "failed" ? say("workbench.arrange.adopt.stopped") : state === "stopped" ? say("workbench.arrange.adopt.part-way") : busy ? say(tidy ? "workbench.arrange.adopt.changing" : "workbench.arrange.adopt.setting")
-    : tidy ? say(short.length ? "workbench.arrange.adopt.tidied-mostly" : "workbench.arrange.adopt.tidied") : say(short.length ? "workbench.arrange.adopt.mostly" : "workbench.arrange.adopt.ready");
+    : tidy ? say(short.length ? "workbench.arrange.adopt.tidied-mostly" : "workbench.arrange.adopt.tidied") : say(short.length ? "workbench.arrange.adopt.mostly" : host.firstTask().trim() ? "workbench.arrange.adopt.ready" : "workbench.arrange.adopt.ready-plain");
   const sub = state === "idle" ? say(tidy ? "workbench.arrange.plan.tidy-sub" : "workbench.arrange.plan.press") : state === "failed" ? journey.error ?? "" : state === "stopped" ? say("workbench.arrange.adopt.part-way-sub") : busy ? say(leaving ? "workbench.arrange.adopt.leaving" : "workbench.arrange.adopt.leave") : tidy ? say("workbench.arrange.adopt.tidied-sub") : "";
   const body = (tidy ? tidyText(host, preview) : planText(host, preview)) + (state === "idle" ? "" : ticks(ticksOf(host, preview))) + (short.length ? `<p class="ob-quiet">${short.map(esc).join("<br>")}</p>` : "") + failure
     + (state === "idle" ? whatLayer(host, preview) + (draftsOf(host).length ? todosLayer(host) : "") + (selection.picked().some(source => source.issues?.length) ? unreadLayer(host) : "") : "");

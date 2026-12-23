@@ -57,8 +57,10 @@ export function createFlow(host: FlowHost) {
   const personal = () => !selection.existing() && (choices.personal ?? scene()?.place === "personal");
   /** The person took this plugin out of the plan. */
   const leftOut = (plugin: string) => Boolean(preview?.parts.some(part => choices.left.has(part.part_id) && part.proposal.kind === "plugin" && part.proposal.plugin_uuid === plugin));
-  /** The scene opens a plugin that works in a code folder, and there is none yet. A project the person has keeps the folders it has. */
-  const noFolder = () => !selection.existing() && Boolean(scene()?.plugins.some(id => !leftOut(id) && selection.config.folder_takers?.some(taker => taker.plugin_id === id))) && !selection.picked().some(one => directory(one) || one.kind === "directory");
+  /** The scene opens a plugin that works in a code folder. A project the person has keeps the folders it has. */
+  const usesFolder = () => !selection.existing() && Boolean(scene()?.plugins.some(id => !leftOut(id) && selection.config.folder_takers?.some(taker => taker.plugin_id === id)));
+  /** It does, and there is none yet. */
+  const noFolder = () => usesFolder() && !selection.picked().some(one => directory(one) || one.kind === "directory");
   /** Whoever chooses a folder now does it for a scene that goes on with it: the one they picked, or the one whose plan they were looking at. */
   const planAhead = () => Boolean(journeyOf().pick) || choosing;
   /** What the picked scene asks before its plan. */
@@ -425,6 +427,12 @@ export function createFlow(host: FlowHost) {
     if (journey.phase === "selecting" && pack() && !page.error) {
       if (asking()) { page.at = "talk"; return; }
       if (!selection.picked().length) return openPlan();
+    }
+    // A proposed scene whose folder was being chosen, or was left for later: its plan is still what this is for.
+    if (journey.phase === "selecting" && !journey.pick && journey.arrangement?.work_id && usesFolder() && !page.error) {
+      talk = await api<Talk>(works());
+      choosing = saidWish();
+      if (choosing && !selection.picked().length) return openPlan();
     }
     if (journey.phase === "selecting") { page.at = journey.previewed && selection.picked().length && !page.error ? "materials" : "ask"; return; }
     if (journey.adoption) { page.at = "plan"; adopting = { state: journey.phase === "adopting" ? "materials" : "failed", steps: new Map() }; adopted = { adoption_id: "", steps: [] } as unknown as BlueprintAdoptionApplyResult; return; }

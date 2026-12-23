@@ -615,10 +615,23 @@ test("BLIND-22 P1-13: async MessagePort keyboard gesture correlates by claimId w
         gate.onClaim(data.secret, data.claimId);
       } else if (data.type === "copy") {
         consumedResults.push({ id: data.id, ok: gate.consume(data.credential) });
+      } else if ((data as { type: string }).type === "round-trip") {
+        parentPort.postMessage({ type: "round-trip" });
       }
     });
 
-    const flushPort = () => new Promise<void>((resolve) => setTimeout(resolve, 25));
+    /** A port delivers in order, so once a message sent now has come back, all sent before it, and the parent's replies to them, are in. */
+    const flushPort = () => new Promise<void>((resolve, reject) => {
+      const limit = setTimeout(() => reject(new Error("The frame port did not deliver within 10 seconds")), 10_000);
+      const back = (event: Event) => {
+        if ((event as MessageEvent<{ type: string }>).data.type !== "round-trip") return;
+        clearTimeout(limit);
+        childPort.removeEventListener("message", back);
+        resolve();
+      };
+      childPort.addEventListener("message", back);
+      childPort.postMessage({ type: "round-trip" });
+    });
 
     // 1. Keyboard Enter inside focused iframe with empty wallet + userActivation=false:
     //    Plugin calls childWallet.take() SYNCHRONOUSLY in the same event tick before parent replies.

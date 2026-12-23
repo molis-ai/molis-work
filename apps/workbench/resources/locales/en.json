@@ -123,6 +123,7 @@
     "workbench.assistant-process.failed-count": "{n} failed",
     "workbench.assistant-process.check-count": "{n} to verify",
     "workbench.assistant-process.check": "Check actions in this turn",
+    "workbench.assistant-process.choose-search-source": "Choose a search source",
     "workbench.assistant-process.waiting": "Waiting {time}",
     "workbench.assistant-process.used": "Used {skills}",
     "workbench.assistant-stream.offline": "Reconnecting. Progress may be out of date.",

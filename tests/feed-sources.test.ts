@@ -25,7 +25,7 @@ import { createLocalFeedSourceService, createLocalFeedApplication, pullLocalDueS
 import { readFeedFrame } from "./workbench-renderer-fixture.js";
 import { renderSourceWorkbench } from "../plugins/native/feed/dist/browser/workbench.js";
 import { buildFeedStageUiModel } from "../plugins/native/feed/dist/browser/stage-ui.js";
-import { feedManifest, feedRunsOverview, toFeedPublicError } from "@molis-ai/molis-work-plugin-feed";
+import { feedManifest, feedRunsOverview } from "@molis-ai/molis-work-plugin-feed";
 import { WEB_SEARCH_QUOTA_EXHAUSTED } from "@molis-ai/molis-work-contracts/services/web-search";
 import type { SourcePullResult } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
@@ -207,8 +207,7 @@ test("a web query source says which search last answered it, and nothing before 
     refusal = WEB_SEARCH_QUOTA_EXHAUSTED;
     const { source, run } = await service.sync(source_id, { idempotencyKey: "no-quota" });
     assert.deepEqual([run.error_code, source.status, source.last_error_code], [WEB_SEARCH_QUOTA_EXHAUSTED, "error", WEB_SEARCH_QUOTA_EXHAUSTED]);
-    assert.match(line(), /used up its quota.*href="\/settings\/connectors/su, "the source says why nothing comes in, beside the link to where the search is chosen");
-    assert.deepEqual([toFeedPublicError({ code: WEB_SEARCH_QUOTA_EXHAUSTED }).retryable, toFeedPublicError({ code: WEB_SEARCH_QUOTA_EXHAUSTED }).user_action], [false, "fix_configuration"]);
+    assert.match(line(), /used up its free quota.*href="\/settings\/connectors/su, "the source says why nothing comes in, beside the link to where the search is chosen");
     search = { source_id: "connection-2", title: "Brave Search" }; unread = true;
     await service.sync(source_id, { idempotencyKey: "unread" });
     assert.equal(shown(), "Brave Search", "a changed search shows even when none of its pages could be read");

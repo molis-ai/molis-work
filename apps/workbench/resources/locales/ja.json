@@ -117,6 +117,7 @@
     "workbench.assistant-process.failed-count": "{n} 件失敗",
     "workbench.assistant-process.check-count": "{n} 件要確認",
     "workbench.assistant-process.check": "今回の操作を確認",
+    "workbench.assistant-process.choose-search-source": "検索元を選ぶ",
     "workbench.assistant-process.waiting": "待機中 {time}",
     "workbench.assistant-process.used": "使用したスキル {skills}",
     "workbench.assistant-stream.offline": "進捗を更新できません。再接続中です。",

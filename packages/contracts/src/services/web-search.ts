@@ -8,7 +8,7 @@
 /** The built-in source: Molis Work's own AnySearch route, with no account. */
 export const WEB_SEARCH_BUILTIN_SOURCE = "builtin:anysearch";
 
-/** The code of a search refused because its source has no quota left; trying again does not help. */
+/** The code of a search refused because the built-in source has no free quota left; trying again does not help. */
 export const WEB_SEARCH_QUOTA_EXHAUSTED = "connector.web_search.quota_exhausted";
 
 /**

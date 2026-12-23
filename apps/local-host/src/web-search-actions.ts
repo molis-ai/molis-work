@@ -27,7 +27,7 @@ const queryInput = { type: "object", properties: { query: { type: "string", minL
 /** The platform's web search and its default source (specs/assistant-service-connections §13.7, ASC-54～55), on the connectors' provider. */
 export const webSearchActions = {
   sources: { capability_id: "connectors.web_search.sources", operation: "query", action: {
-    title: "列出网页搜索来源", description: "List built-in AnySearch and connected accounts declaring web search. Report default, current availability and last source used. quota_exhausted means the source refused its last search because its free quota is used up. Never return secrets.",
+    title: "列出网页搜索来源", description: "List built-in AnySearch and connected accounts declaring web search. Report default, current availability and last source used. quota_exhausted means the source refused its last search because its free quota is used up; it is still asked, and may answer again later. Never return secrets.",
     // The person's sources, accounts and default are their connection settings, not narrowed to a space: a plugin is refused them (统筹 12-05 ruling c).
     kind: "query", effect: "read", scope: "home", audiences: ["user", "agent"], space: "home", permissions: [WEB_SEARCH_QUERY], subject_kinds: ["connector"],
     input_schema: sourcesInput, output_schema: settings,

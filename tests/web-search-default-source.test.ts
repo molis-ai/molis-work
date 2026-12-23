@@ -146,7 +146,8 @@ test("the built-in search says its free quota is used up, and stops saying so on
     const system = { provider: { kind: "system" } } as Parameters<typeof actionClientFailure>[0];
     const forModel = modelActionFailure(actionClientFailure(system, refused, true) as ActionError);
     assert.ok(forModel.startsWith(`${WEB_SEARCH_QUOTA_EXHAUSTED}: `));
-    assert.match(forModel, /stop searching.*External connections.*own key/u);
+    assert.match(forModel, /Stop searching.*own key.*External connections/u);
+    assert.ok("HOST_RESPONSE_INVALID: ".length + forModel.indexOf("External connections") + "External connections".length <= 240, "the runtime may keep only the first 240 characters");
     const plugin = { provider: { kind: "plugin" } } as Parameters<typeof actionClientFailure>[0];
     assert.equal(modelActionFailure(actionClientFailure(plugin, refused) as ActionError), `${WEB_SEARCH_QUOTA_EXHAUSTED}: unavailable`, "a plugin's error never carries the platform's instructions");
 

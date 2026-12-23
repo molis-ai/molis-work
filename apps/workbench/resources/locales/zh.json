@@ -117,6 +117,7 @@
     "workbench.assistant-process.failed-count": "{n} 项失败",
     "workbench.assistant-process.check-count": "{n} 项待核对",
     "workbench.assistant-process.check": "核对本轮操作",
+    "workbench.assistant-process.choose-search-source": "去换搜索来源",
     "workbench.assistant-process.waiting": "已等 {time}",
     "workbench.assistant-process.used": "用到 {skills}",
     "workbench.assistant-stream.offline": "暂时无法更新进度，正在重新连接。",

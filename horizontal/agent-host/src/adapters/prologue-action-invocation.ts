@@ -227,12 +227,12 @@ const SYSTEM_REFUSAL_FEEDBACK: Readonly<Record<string, keyof typeof GATEWAY_FEED
 /** A system handler's diagnostic is for the local service, just like a blocked directory entry.
  * Keep the exact refusal code. An outside provider can supply its own reason without a UI key.
  * Never turn an unclassified failure after sending a change into permission to retry it. */
-export function actionClientFailure(view: ActionView, error: unknown, dispatched = false): unknown {
+export function actionClientFailure(view: ActionView, error: unknown, dispatched = false, say: GatewayFeedback = feedbackFor()): unknown {
   if (view.provider.kind !== "system" || error instanceof UnknownSkillHandle || isPrologueError(error)) return error;
   if (error instanceof ActionError) {
     const feedback = Object.hasOwn(SYSTEM_REFUSAL_FEEDBACK, error.code) ? SYSTEM_REFUSAL_FEEDBACK[error.code] : undefined;
     const coded = codeForModel(error);
-    return feedback ? toolFeedback(Object.assign(coded, { message: GATEWAY_FEEDBACK[feedback].body })) : coded;
+    return feedback ? toolFeedback(Object.assign(coded, { message: say(feedback) })) : coded;
   }
   const code = dispatched && !actionReads(view) ? "actions.outcome_unknown" : "actions.execution_failed";
   return new ActionError(code, code, { text_key: code === "actions.outcome_unknown" ? "common.error.outcome-unknown" : "common.error.internal" });
@@ -292,7 +292,7 @@ export async function runActionTool(call: Parameters<ToolRunner>[0], runSignal: 
         await reviews?.noteRefusedQuery(call.callId, reference, input, error);
         throw createPrologueError("HOST_RESPONSE_INVALID", feedback("accountReview", { reference: JSON.stringify(reference) }));
       }
-      throw actionClientFailure(view, error, true);
+      throw actionClientFailure(view, error, true, feedback);
     } finally {
       // Disarming the timer must not abort a stream or BlobHandle returned by the owner.
       deadline?.signal.removeEventListener("abort", expire);

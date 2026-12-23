@@ -386,7 +386,7 @@ export const webSearchErrors = defineErrorCodes("connector.web_search", {
   source_unusable: "unavailable",
   needs_auth: "unavailable",
   rate_limited: "rate_limited",
-  // Not `rate_limited`: that sort says to wait and try again, and waiting is not what brings this one back.
+  // The built-in source's free quota. Not `rate_limited`: that sort says to wait and try again, and waiting is not what brings this one back.
   quota_exhausted: "unavailable",
   provider: "upstream",
   network: "upstream",
@@ -534,10 +534,8 @@ function searchFailure(source: WebSearchSourceView, failure: Extract<WebSearchRe
   if (failure.kind === "needs_auth") {
     return webSearchErrors.needs_auth("Search provider refused the key", { key: "workbench.connectors.error.search-key", args: { source: source.title } });
   }
-  if (failure.kind === "quota_exhausted") {
-    return webSearchErrors.quota_exhausted("Search provider quota exhausted", source.kind === "builtin"
-      ? { key: "workbench.connectors.error.search-free-quota" }
-      : { key: "workbench.connectors.error.search-balance", args: { source: source.title } });
+  if (failure.kind === "quota_exhausted" && source.kind === "builtin") {
+    return webSearchErrors.quota_exhausted("Built-in search free quota exhausted", { key: "workbench.connectors.error.search-free-quota" });
   }
   if (failure.kind === "rate_limited") {
     const retry = Date.parse(failure.retryAfterAt ?? "");
@@ -545,7 +543,7 @@ function searchFailure(source: WebSearchSourceView, failure: Extract<WebSearchRe
       ? { key: "workbench.connectors.error.search-retry-at", args: { source: source.title, time: formatDate(new Date(retry).toISOString(), "datetime-with-seconds", requestDateTimeLocale()) } }
       : { key: "workbench.connectors.error.search-rate", args: { source: source.title } });
   }
-  if (failure.status === 402) return webSearchErrors.provider("Insufficient search provider balance", { key: "workbench.connectors.error.search-balance", args: { source: source.title } });
+  if (failure.status === 402 || failure.kind === "quota_exhausted") return webSearchErrors.provider("Insufficient search provider balance", { key: "workbench.connectors.error.search-balance", args: { source: source.title } });
   if (failure.kind === "network") return webSearchErrors.network("Web search provider unreachable", { key: "workbench.connectors.error.search-network", args: { source: source.title } });
   return webSearchErrors.provider("Web search failed", { key: "workbench.connectors.error.search-failed", args: { source: source.title } });
 }

@@ -147,12 +147,12 @@ export function hasMemoryLedger(homeDirectory: string): boolean {
 
 interface OperationTaskBody {
   memory_id?: string; drop?: { memory_id?: string }; result?: { memory_id?: string };
-  scope?: string; owner?: string; trigger_evidence?: unknown;
+  scope?: string; owner?: string; trigger_evidence?: unknown; work?: unknown;
 }
 
 type Steps = Record<string, OperationTaskBody>;
 const closeSteps = (steps: Steps, matches: (step: OperationTaskBody) => boolean): Steps =>
-  Object.fromEntries(Object.entries(steps).map(([key, step]) => [key, matches(step) ? { ...step, phase: "closed" } : step]));
+  Object.fromEntries(Object.entries(steps).map(([key, { work, ...step }]) => [key, matches(step) ? { ...step, phase: "closed" } : { ...step, ...(work ? { work } : {}) }]));
 
 /** A request that arrives late cannot put back what is gone: its step for it is closed for good. */
 function closeMatchingOperations(db: DatabaseSync, matches: (step: OperationTaskBody) => boolean): void {

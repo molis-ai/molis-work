@@ -273,7 +273,7 @@ export function createMemoryCandidates(ports: {
           throw memoryErrors.conflict("Accepted suggestion result changed", { key: "workbench.memory.error.check-result" });
         ports.bindEditTargets?.([current.entry.memory_id]);
         for (const twin of duplicateSuggestions(holder, record, candidate ?? current.entry, candidateScope, text, true))
-          await settle(holder, twin, "discarded");
+          await settle(holder, { ...twin, memory_id: current.entry.memory_id }, "discarded");
         if (ports.isForgotten(record.scope, record.owner, "memory", current.entry.memory_id)) throw memoryErrors.conflict("Accepted memory was deleted", { key: "workbench.memory.error.forgotten" });
         return { candidate: candidateView(record), memory: ports.scopes.item(current) };
       }
@@ -329,7 +329,8 @@ export function createMemoryCandidates(ports: {
           reason: basisReason(record.why), content: { reason: "basis" }, undo: null });
         ports.ledger.saveCandidate(kept);
       });
-      for (const twin of duplicates) await settle(holder, twin, "discarded");
+      // Not turned down: the same words became this memory, and are forgotten with it.
+      for (const twin of duplicates) await settle(holder, { ...twin, memory_id: located.entry.memory_id }, "discarded");
       if (ports.isForgotten(record.scope, record.owner, "memory", located.entry.memory_id)) throw memoryErrors.conflict("Accepted memory was deleted", { key: "workbench.memory.error.forgotten" });
       return { candidate: candidateView(kept), memory: ports.scopes.item(located) };
     },

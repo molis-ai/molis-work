@@ -388,10 +388,12 @@ const CANDIDATE_EFFECTS = ["form", "propose", "accept", "promote", "settleInto",
 
 /** The store as an operation reaches it: whatever changes something there first has its steps written down. */
 export function recordingBackend(backend: MemoryBackendPort, flush: () => void): MemoryBackendPort {
-  const recorded = <T extends object>(port: T, names: readonly (keyof T)[]): Partial<T> => Object.fromEntries(names.flatMap(name => {
-    const run = port[name] as unknown;
-    return typeof run === "function" ? [[name, async (...args: unknown[]) => { flush(); return await (Reflect.apply(run, port, args) as Promise<unknown>); }]] : [];
-  })) as Partial<T>;
-  return { ...backend, ...recorded(backend, EFFECTS), candidates: { ...backend.candidates, ...recorded(backend.candidates, CANDIDATE_EFFECTS) },
-    withCaller: caller => recordingBackend(backend.withCaller(caller), flush) };
+  const recorded = <T extends object>(port: T, names: readonly PropertyKey[], own: (key: PropertyKey) => unknown = () => undefined): T => new Proxy(port, { get(target, key) {
+    const mine = own(key);
+    if (mine !== undefined) return mine;
+    const value: unknown = Reflect.get(target, key);
+    return typeof value !== "function" || !names.includes(key) ? value : async (...args: unknown[]) => { flush(); return await (Reflect.apply(value, target, args) as Promise<unknown>); };
+  } });
+  return recorded(backend, EFFECTS, key => key === "withCaller" ? (caller: MemoryCaller) => recordingBackend(backend.withCaller(caller), flush)
+    : key === "candidates" ? recorded(backend.candidates, CANDIDATE_EFFECTS) : undefined);
 }

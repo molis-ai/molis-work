@@ -241,6 +241,8 @@ export function createMemoryForgetting(ports: {
       if (fixed.selection_mode !== (exact?.selection_mode ?? "related") || exact && !isDeepStrictEqual(fixed, selection([])))
         throw memoryErrors.conflict("Forgetting operation cannot change its selection", { key: "workbench.memory.error.selection-changed" });
       ports.operations.begin(caller, "forget-selection", { kind: "forget-selection", ...where, forgetting: fixed, ...(twins.length ? { asked } : {}) });
+      // What this request takes is settled now: sent again after something related changed, it is refused.
+      ports.operations.flush();
     }
     const { candidates, source_event_ids } = fixed;
     await ports.beforeEffect?.();
@@ -281,7 +283,6 @@ export function createMemoryForgetting(ports: {
     ports.assertCurrent?.();
     if (!fixed.memories.length && !candidates.length && !source_event_ids.length) return;
     let decision: MemoryForgettingDecision;
-    ports.operations.flush();
     try {
       decision = ports.ledger.forgetting.accept({ operation_id: caller.operation_id!, actor_id: caller.actor_id,
         ...where, selection_mode: fixed.selection_mode, memories: fixed.memories, candidates, source_event_ids });

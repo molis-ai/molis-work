@@ -358,7 +358,7 @@ for (const interrupted of ["candidate-response", "candidate-projection"] as cons
       assert.equal((await env.raw.list("personal", who.actor_id))[0]!.version, 1);
       assert.ok(env.ledger.candidates(who.actor_id).some(item => item.candidate_id === proposal.candidate_id), "the interrupted ledger projection still needs repair");
       const purgeKey = `${who.operation_id}:purge:${id}`;
-      assert.equal(operationStep(env.ledger, who.actor_id, purgeKey)?.body.expected_version, edited && interrupted === "candidate-response" ? undefined : 1);
+      assert.equal(operationStep(env.ledger, who.actor_id, purgeKey)?.body.expected_version, 1);
       assert.equal((operationStep(env.ledger, who.actor_id, `${who.operation_id}:change:${id}`)!.body as { expected_version: number }).expected_version, 1);
       if (edited) await env.service.change(caller("external-editor"), { action: "update", memory_id: id, expected_version: 1, text: "The newer human edit must survive" });
       const before = { formal: await env.raw.list("personal", who.actor_id), revisions: env.ledger.revisions(id), changes: env.ledger.changesOf(id),

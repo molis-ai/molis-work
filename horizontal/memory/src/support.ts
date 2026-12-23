@@ -8,7 +8,7 @@ import type {
   AgentMemoryBatchPreview, AgentMemoryClearResult, AgentMemorySourceRef,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type {
-  MemoryActor, MemoryApproval, MemoryConsumer, MemoryLedgerPort, MemoryScope, MemorySessionBinding,
+  MemoryActor, MemoryApproval, MemoryChangeRecord, MemoryConsumer, MemoryLedgerPort, MemoryScope, MemorySessionBinding,
   MemorySessionPurgePage, MemorySessionPurgeTarget,
 } from "@molis-ai/molis-work-contracts/services/memory";
 import type { RankTextCandidates } from "@molis-ai/molis-work-contracts/services/search";
@@ -51,6 +51,11 @@ export function freezeCaller(caller: MemoryCaller): MemoryCaller {
 export const projectOf = (scope: MemoryScope, owner: string, project?: string | null): string | null =>
   scope === "project" ? owner : scope === "character" ? (project ?? null) : null;
 
+/** A change of a forgotten memory: what happened and when, with nothing to read back or take back. */
+export function withoutContent({ content: _content, trigger_evidence: _evidence, ...change }: MemoryChangeRecord): MemoryChangeRecord {
+  return { ...change, text: "", reason: null, undoable: false, undo: null };
+}
+
 const FILE_STAT_KEYS = ["dev", "ino", "mode", "size", "mtimeMs", "ctimeMs", "nlink"] as const;
 export const sameFileStat = (left: Stats, right: Stats): boolean =>
   FILE_STAT_KEYS.every(key => Reflect.get(left, key) === Reflect.get(right, key));
@@ -62,7 +67,7 @@ export interface MemoryCaller {
   by?: MemoryActor;
   /** Set only here, when a save switches a memory off or an erase replaces one; see `AgentMemoryCaller.change`. */
   readonly change?: "disable" | "erase";
-  /** With `change: "erase"`: the one memory it replaces; see `AgentMemoryCaller.erase_target`. */
+  /** With `change: "erase"`: the one memory this call may delete; see `AgentMemoryCaller.erase_target`. */
   readonly erase_target?: string;
   /** A trusted logical invocation; retries retain it and any persisted child operation identities. */
   operation_id?: string;

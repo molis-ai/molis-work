@@ -286,13 +286,14 @@ export function notifyingWrites(stores: TodoStores, ui?: Pick<PluginUiClient, "i
   };
 }
 
-/** The index follows the item revision. An acknowledgement changes the overview and due-event projection without changing that revision. */
+/** The index and the home follow the item revision. An acknowledgement changes the overview and due-event projection without changing that revision. */
 export function itemWritten(record: RecordChange, before: TodoItem | null, after: TodoItem | null): void {
   const item = after ?? before!;
-  const topics: InvalidateTopic[] = ["self"];
-  if (before?.revision !== after?.revision) topics.push("search");
+  const topics: InvalidateTopic[] = ["self"], edited = before?.revision !== after?.revision;
+  if (edited) topics.push("search");
   const active = [before, after].filter((row): row is TodoItem => !!row && !row.archived_at && row.status !== "done" && row.status !== "cancelled");
   if (active.length) topics.push("overview");
+  if (active.length && edited) topics.push("home");
   if (active.some(row => row.due_date || row.planned_date || (row.remind_at && !row.reminder_acknowledged_at) ||
     (row.status === "waiting" && row.waiting?.follow_up_on))) topics.push("mainline");
   record({ kind: TODO_SUBJECT_KIND, id: item.id }, topics);

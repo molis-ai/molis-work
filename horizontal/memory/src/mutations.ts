@@ -49,7 +49,7 @@ export function createMemoryEdits(ports: {
       ports.ledger.addRevision(entry.memory_id, { version: entry.version, change: "edited", by: memoryActor(caller), at });
       disableEarlierContentUndo(ports.ledger, entry.memory_id, entry.version);
       return ports.record(caller, { kind: "edited", scope: located.scope, owner: located.owner, project_id: located.project ?? null, memory_id: entry.memory_id,
-        text: entry.text, by: memoryActor(caller), rule: null,
+        text: entry.text, by: memoryActor(caller), rule: null, applied_version: entry.version,
         reason: tryUiText("workbench.memory.change.renewed", { expiry }) ?? `Renewed until ${expiry}`, undo: null });
     });
     return { memory: ports.scopes.item({ ...located, entry, meta: facts }), change: changeView(change) };
@@ -157,7 +157,7 @@ export function createMemoryEdits(ports: {
         && priorRequest.memory_id === request.memory_id && classification.memory_id === request.memory_id && Number.isSafeInteger(classification.expected_version)
         && priorRequest.expected_version === classification.expected_version && priorRequest.scope === classification.scope && priorRequest.owner === classification.owner;
       if (eligible && ports.scopes.scopesFor(caller, undefined, true).some(one => one.scope === classification!.scope && one.owner === classification!.owner)) {
-        const recovered = (await ports.scopes.located(caller, classification!.scope, classification!.owner, true)).find(one => one.entry.memory_id === request.memory_id
+        const recovered = (await ports.scopes.located(caller, classification!.scope, classification!.owner, { anySession: true })).find(one => one.entry.memory_id === request.memory_id
           && one.entry.version === classification!.expected_version! + 1 && !one.entry.meta.session_ref && one.entry.meta.classification?.lifecycle !== "session");
         if (recovered) {
           const sdkHistory = await ports.backend.withCaller(caller).history({ scope: classification!.scope, owner: classification!.owner, memory_id: request.memory_id, ...optSignal(caller.signal) }).catch(() => undefined);

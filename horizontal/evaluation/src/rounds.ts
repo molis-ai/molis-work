@@ -270,6 +270,14 @@ export class EvaluationRounds {
     });
   }
 
+  /** Whether a fixed check both rounds ran has been changed since: a verdict may then differ though the Assistant did the same. */
+  private rulesChanged(questions: readonly EvaluationRoundQuestion[], others: readonly EvaluationRoundQuestion[]): boolean {
+    const revisions = (of: readonly EvaluationRoundQuestion[]) => new Map(this.options.store.getRuns(of.flatMap(question => question.run_ids))
+      .flatMap(run => run.expectation_results.filter(result => result.source === "deterministic").map(result => [result.rule_id, result.rule_version] as const)));
+    const were = revisions(others);
+    return [...revisions(questions)].some(([rule_id, revision]) => were.has(rule_id) && were.get(rule_id) !== revision);
+  }
+
   private compare(round: StoredRound, questions: readonly EvaluationRoundQuestion[], other: StoredRound) {
     const before = new Map(this.questions(other).map(question => [question.sample_id, question]));
     const pairs = questions.flatMap(after => {
@@ -285,6 +293,7 @@ export class EvaluationRounds {
         ...(round.model.provider_id !== other.model.provider_id || round.model.model_id !== other.model.model_id ? ["model" as const] : []),
         ...(round.times !== other.times ? ["times" as const] : []),
         ...((round.judge?.trials ?? 1) !== (other.judge?.trials ?? 1) || (round.judge?.swap_order ?? false) !== (other.judge?.swap_order ?? false) || !sameJudgeModel ? ["judge" as const] : []),
+        ...(this.rulesChanged(questions, [...before.values()]) ? ["rules" as const] : []),
         ...(sameQuestions ? [] : ["questions" as const]),
       ],
       changed: pairs.filter(pair => pair.before !== pair.after).map(({ set_id: _, ...pair }) => pair),

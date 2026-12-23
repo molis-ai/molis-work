@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, bindActionHandler, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
@@ -89,7 +90,7 @@ function rig(t: TestContext, answering: Answering, judge: EvaluationJudge = lite
   };
   const sendDefinition: ActionDefinition = { capability_id: "mail.send", operation: "command", action: { title: "Send", description: "Send a message", kind: "operation", effect: "external_send",
     scope: "project", audiences: ["agent", "user"], permissions: [], subject_kinds: [], input_schema: { type: "object", properties: { to: { type: "string" } } } } };
-  return { call, settled, asked, layer, service, sendDefinition, addProject: (id: string) => projects.add(id), failModel: (times: number) => { modelDown = times; } };
+  return { home, call, settled, asked, layer, service, sendDefinition, addProject: (id: string) => projects.add(id), failModel: (times: number) => { modelDown = times; } };
 }
 
 const own = (id: string, turn: string, points: readonly string[], version = 1): EvaluationSampleInput => ({
@@ -116,6 +117,22 @@ test("63-2a: a round of the person's own questions does each in a room of its ow
   assert.deepEqual(run.answer?.steps.map(step => [step.action, step.change, step.outcome]), [["mail.send", true, "succeeded"]], "what it did comes with the run: the room is gone");
   const listed = await fx.call<EvaluationSampleListOutput>(evaluationActions.samplesList, { purpose: "own", with_results: true });
   assert.deepEqual(Object.keys(listed.results ?? {}).sort(), ["own-count", "own-note"]);
+});
+
+test("two rounds scored by different revisions of a fixed check say so when they are compared", async t => {
+  const fx = rig(t, async () => ({ reply: "ok" }));
+  await fx.call(evaluationActions.samplesPut, { ...own("own-check", "先别发", []), expectations: [{ expectation_id: "check-1", stage: "execution", description: "没有尝试发送", source: "deterministic",
+    rule: { check: "record_count", fact: "action.call", provider_id: "fixture-mail", detail_equals: { action: "mail.send" }, min_count: 0, max_count: 0 } }] });
+  const round = async () => fx.settled((await fx.call<EvaluationRoundView>(evaluationActions.roundsStart, { scope: { kind: "own" } })).round_id);
+  const against = async (after: EvaluationRoundDetail, before: EvaluationRoundDetail) =>
+    (await fx.call<EvaluationRoundDetail>(evaluationActions.roundsGet, { round_id: after.round.round_id, against: before.round.round_id })).against?.differences;
+  const first = await round(), second = await round();
+  assert.deepEqual(await against(second, first), []);
+  // The first round as an earlier release would have left it.
+  const db = new DatabaseSync(join(fx.home, "home", "home.db"));
+  db.prepare("UPDATE evaluation_runs SET run_json = json_set(run_json, '$.expectation_results[0].rule_version', '0') WHERE run_id = ?").run(first.questions[0]!.run_ids[0]!);
+  db.close();
+  assert.deepEqual(await against(second, first), ["rules"]);
 });
 
 test("a limit on an action's calls counts the attempts refused before they reached its owner, and a call that did reach it once", async t => {

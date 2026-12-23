@@ -74,6 +74,12 @@ export const changePath = (steps: Steps, pathId: string, change: (list: Steps) =
     : inEveryPath(steps, list => changePath(list, pathId, change));
 };
 
+/** The list inside a step: of the path, or of the step done for each thing, that has this id. */
+export const insideOf = (steps: Steps, id: string): Steps => flatSteps(steps).flatMap(step => step.type === "each" && step.step_id === id ? [step.steps] : step.type === "judge" ? (step.paths ?? []).filter(path => path.path_id === id).map(path => path.steps) : [])[0] ?? [];
+/** The same steps with that list changed. */
+export const changeInside = (steps: Steps, id: string, change: (list: Steps) => Steps): Steps => flatSteps(steps).some(step => step.type === "each" && step.step_id === id)
+  ? changeOne(steps, id, step => step.type === "each" ? { ...step, steps: change(step.steps) } : step) : changePath(steps, id, change);
+
 export const changeOne = (steps: Steps, id: string, change: (step: WorkflowStep) => WorkflowStep): Steps =>
   changeList(steps, id, (list, index) => list.map((step, at) => at === index ? change(step) : step));
 

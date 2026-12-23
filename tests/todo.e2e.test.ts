@@ -366,7 +366,7 @@ test("113-B2 Todo continues the list and history, and an Assistant edit reaches 
   assert.equal(await evaluate("document.querySelector('[data-todo-history-fold]').open"), true);
 });
 
-test("Todo reminders and the project home: a due reminder shows once, later and got-it act on it, Recent shows Todo's declared events without an overview card", { timeout: 120_000 }, async t => {
+test("Todo reminders and the project home: a due reminder shows once, later and got-it act on it, Recent shows Todo's declared events and its own section what is to be done", { timeout: 120_000 }, async t => {
   const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome });
   if (!browser) return;
   const { command, sessionId, navigate, origin, projectId, homeDirectory } = browser;
@@ -393,22 +393,21 @@ test("Todo reminders and the project home: a due reminder shows once, later and 
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 950, deviceScaleFactor: 1, mobile: false }, sessionId);
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
 
-  // Todo declares reminder events for Recent. Its overview card still requires a presentation declaration.
+  // Todo declares reminder events for Recent, and what is to be done for a section of its own (118-3).
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/` }, sessionId));
   // Decision 88 / D8: Recent loads after the Home shell. Check the titles and their placement in the same render.
-  const home = await until(() => browser.evaluate<{ ids: string[]; recent: string; other: string; card: boolean } | null>(`(() => {
+  const home = await until(() => browser.evaluate<{ ids: string[]; recent: string; listed: string[] } | null>(`(() => {
     const surface = document.querySelector('[data-work-surface=home]')?.cloneNode(true);
     if (!surface) return null;
     const rows = [...surface.querySelectorAll('[data-home-recent]')];
     const ids = rows.map(row => row.dataset.homeRecent), recent = rows.map(row => row.textContent).join(' ');
-    rows.forEach(row => row.remove());
-    return { ids, recent, other: surface.textContent, card: !!surface.querySelector('[data-home-card="e09bb1cc-e709-492a-a1f8-b27ed89514c8"]') };
-  })()`), snapshot => [dueId, overdueId].every(id => snapshot?.ids.some(key => key.includes(id))), "Home did not show the seeded Todo reminders");
+    return { ids, recent, listed: [...surface.querySelectorAll('[data-home-subject-kind=todo_item]')].map(row => row.dataset.homeSubjectId) };
+  })()`), snapshot => [dueId, overdueId].every(id => snapshot?.ids.some(key => key.includes(id)) && snapshot.listed.includes(id)), "Home did not show the seeded Todo reminders");
   assert.ok(home);
-  assert.equal(home.card, false);
   assert.match(home.recent, /交报销单/);
   assert.match(home.recent, /逾期的方案/);
-  assert.doesNotMatch(home.other, /交报销单|逾期的方案/);
+  assert.equal(home.listed[0], overdueId, "what is late comes first");
+  assert.equal(new Set(home.listed).size, home.listed.length, "each is listed once");
   await screenshot("home");
 
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${builtinPluginUuid("todo")}` }, sessionId));

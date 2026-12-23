@@ -3150,6 +3150,7 @@
     "common.presentation.state.answer": "対応待ち",
     "common.presentation.state.archived": "アーカイブ済み",
     "common.presentation.state.blocked": "ブロック中",
+    "common.presentation.state.cancelled": "キャンセル済み",
     "common.presentation.state.connected": "準備完了",
     "common.presentation.state.disconnected": "切断済み",
     "common.presentation.state.failed": "失敗",

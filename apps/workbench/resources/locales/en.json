@@ -3210,6 +3210,7 @@
     "common.presentation.state.answer": "Needs your attention",
     "common.presentation.state.archived": "Archived",
     "common.presentation.state.blocked": "Blocked",
+    "common.presentation.state.cancelled": "Canceled",
     "common.presentation.state.connected": "Ready",
     "common.presentation.state.disconnected": "Disconnected",
     "common.presentation.state.failed": "Failed",

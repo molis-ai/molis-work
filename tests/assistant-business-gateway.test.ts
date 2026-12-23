@@ -518,6 +518,53 @@ test("a round the Assistant starts outside any request has a number of its own, 
   } finally { await f.close(); }
 });
 
+test("a round says what it made: two rounds that touch one document each say so, and what no round made names none (134-3)", { timeout: 60_000 }, async t => {
+  const provider_id = "51356ef3-5972-4da7-acd6-9636384c01f1", at = { provider_id };
+  const note = { type: "object", properties: { id: { type: "string" }, version: { type: "integer" }, title: { type: "string" } }, required: ["id", "version", "title"], additionalProperties: false } as const;
+  const define = (capability_id: string, extra: Partial<ActionDefinition["action"]>): ActionDefinition => ({ capability_id, operation: "command", action: { title: capability_id, description: capability_id, kind: "operation", effect: "local_write", scope: "project",
+    audiences: ["agent"], permissions: ["documents:write"], subject_kinds: ["fixture_document"], input_schema: { type: "object", properties: { id: { type: "string" }, title: { type: "string" } } },
+    output_schema: { type: "object", properties: { document: note }, required: ["document"], additionalProperties: false }, result_subject: { id: "document.id", revision: "document.version" }, ...extra } });
+  const create = define("fixture.documents.create", { intake: { intake_id: "document", item_kind: "fixture_document", title: "Document", verb: "Save as a document", describe: "Make a document", accepts: [{ kind: "text" }], examples: ["Write tomorrow down"] } });
+  const update = define("fixture.documents.update", {}), touch = define("fixture.documents.tidy", {});
+  const call = (action: ActionDefinition, input: Record<string, unknown>) => () => reply({ name: "change-capability", input: { capability_id: action.capability_id, ...at, input } });
+  const f = await fixture(t, [
+    () => reply({ name: "find-capabilities", input: {} }), call(create, { title: "Tomorrow" }), call(update, { id: "d1", title: "Tomorrow, first" }), () => reply(undefined, "Made it."),
+    call(update, { id: "d1", title: "Who first" }), call(touch, {}), () => reply(undefined, "Changed it."),
+    () => reply(undefined, "Nothing to change."),
+  ]);
+  const documents = new Map<string, { id: string; version: number; title: string }>();
+  const save = (id: string, title: string) => { const document = { id, version: (documents.get(id)?.version ?? 0) + 1, title }; documents.set(id, document); return { document }; };
+  f.local.actionRegistry(f.project).registerProvider({ provider: { ...at, kind: "plugin", title: "Documents" }, definitions: [create, update, touch], handlers: [
+    { ...create, handle: (_context, input) => save("d1", (input as { title: string }).title) },
+    { ...update, handle: (_context, input) => save((input as { id: string }).id, (input as { title: string }).title) },
+    { ...touch, handle: () => save("d2", "Tidied") }] });
+  const say = async (text: string, request_id: string, work_id?: string) => {
+    const sent = await f.service.send({ text, request_id, ...(work_id ? { work_id } : {}) }, { project_ref: f.project });
+    return until(async () => {
+      const view = await f.service.read(sent.work.work_id), review = view.reviews[0];
+      if (review) await f.service.outcomes.decide(sent.work.work_id, { review_id: review.review_id, version: review.version, decision: "approve" });
+      return view.work.state === "completed" ? view : undefined;
+    }, text);
+  };
+  try {
+    const first = await say("Write tomorrow down", "req-made-0001"), work_id = first.work.work_id;
+    // A result a plugin's page hands back belongs to the work. Nothing says which round, whatever it is called or when it came.
+    await f.service.outcomes.receiveResult(work_id, { object: { kind: "fixture_document", id: "d3", version: 1 }, source: { title: "Documents" } });
+    await say("Change it", "req-made-0002", work_id);
+    const view = await say("Remind me, do not change anything", "req-made-0003", work_id);
+    const steps = view.rounds.map(round => round.activity.filter(item => item.verb === "change").map(item => item.call_id));
+    assert.deepEqual(view.rounds.map(round => round.made), [
+      [{ subject: { kind: "fixture_document", id: "d1" }, title: "Tomorrow, first", revision: "2", change: "created", call_ids: steps[0] }],
+      [{ subject: { kind: "fixture_document", id: "d1" }, title: "Who first", revision: "3", change: "updated", call_ids: [steps[1]![0]!] },
+        { subject: { kind: "fixture_document", id: "d2" }, title: "Tidied", revision: "1", call_ids: [steps[1]![1]!] }],
+      undefined,
+    ], "made then edited in one round is one line, still new; a later edit is that round's own; an action that declares neither says neither");
+    assert.deepEqual(view.objects.filter(item => item.relation === "result").map(item => item.subject.id).sort(), ["d1", "d2", "d3"], "the work still lists every result");
+    await f.reopen();
+    assert.deepEqual((await f.service.read(work_id)).rounds.map(round => round.made?.length), [1, 2, undefined], "after a restart");
+  } finally { await f.close(); }
+});
+
 test("an action the person switched off for the Assistant is neither found nor run", { timeout: 60_000 }, async t => {
   const f = await fixture(t, [
     () => reply({ name: "find-capabilities", input: {} }),

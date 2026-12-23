@@ -667,6 +667,9 @@ interface AgentRoundReport {
   submit(input: unknown, signal: AbortSignal): Promise<unknown>;
 }
 
+/** Which tool call an action is made for, and the round it belongs to, as the runtime has them: a subtask's call belongs to the round that started the subtask. `run_id` is absent when the runtime names no run. */
+export interface AgentActionStep { readonly call_id: string; readonly run_id?: string }
+
 export interface AgentActionClient {
   discover(): Promise<readonly ActionView[]>;
   /** Point-lookup of one action without listing the full directory. */
@@ -694,7 +697,7 @@ export interface AgentActionClient {
   direct?(view: ActionView): boolean;
   invoke(reference: ExactActionReference, input: unknown, signal?: AbortSignal,
     memorySelection?: { assert_current(): void }, review?: AgentActionReviewControl,
-    holdRead?: ActionSkillRound["hold_read"]): Promise<unknown>;
+    holdRead?: ActionSkillRound["hold_read"], step?: AgentActionStep): Promise<unknown>;
   /**
    * Trusted Host composition only: the frozen model's text budget for the `auto` Skills this round reads of its own choice
    * (`skillAutoChars` of its context window, user decision D-15). The client writes it into the `skill_round.auto_chars` of its

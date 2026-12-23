@@ -628,7 +628,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       if (!input.subagentGateway) throw agentErrors.role_not_declared("No authorized gateway for this subagent role", { key: "common.error.invalid" });
       const gateway = await input.subagentGateway(role, { runtime_id: "prologue", session_id: ref.id });
       const effects = await bindChildGateway(deps, ref, role, gateway, request.tools, {
-        selectPrompt: dispatch?.select, assertCurrent: assertChild, stopping: stoppingChild, work, ...(windowTokens ? { windowTokens } : {}),
+        selectPrompt: dispatch?.select, assertCurrent: assertChild, stopping: stoppingChild, parentRun: started.run.ref.id, work, ...(windowTokens ? { windowTokens } : {}),
       }, reader);
       if (!request.character) deps.memoryAuthority.admitClone(request.parentSessionId, ref.id);
       labels.set(ref.id, effects);

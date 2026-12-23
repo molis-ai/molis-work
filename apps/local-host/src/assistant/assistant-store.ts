@@ -17,7 +17,7 @@ import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { CONTEXT_LEDGER_HOME_TABLES } from "@molis-ai/molis-work-module-context-ledger";
 import { AssistantRelations } from "./assistant-relations.js";
 import { AssistantUsageLedger } from "./assistant-usage-ledger.js";
-import type { AssistantCardChoice, AssistantCharacter, AssistantContextSnapshot, AssistantHandoffFact, AssistantHandoffPreview, AssistantUnsettledChange, AssistantNotice, AssistantRule, AssistantExecutor, AssistantMaterial, AssistantSurfaceRef, AssistantWork, AssistantUndoable } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantCardChoice, AssistantRoundResult, AssistantCharacter, AssistantContextSnapshot, AssistantHandoffFact, AssistantHandoffPreview, AssistantUnsettledChange, AssistantNotice, AssistantRule, AssistantExecutor, AssistantMaterial, AssistantSurfaceRef, AssistantWork, AssistantUndoable } from "@molis-ai/molis-work-contracts/services/assistant";
 import { CONVERSATION_ATTACHMENT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/services/materials";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partition-scope";
@@ -153,6 +153,8 @@ export interface StoredRound {
   started_at: string;
   /** The Host started it only to report a task no conversation started (`reportOnlyAuthority`): the work did not go on in it. Rounds stored before the mark (2026-11-19) have none and count as they did. */
   report_only?: true;
+  /** What it created or changed, as each change succeeded (`AssistantRound.made`). */
+  made?: AssistantRoundResult[];
 }
 
 /** A card as stored: the public view's facts plus the exact reference and input it runs. */
@@ -532,8 +534,8 @@ export class AssistantStore extends AssistantStoreEntries {
   addRound(workId: string, round: StoredRound, order?: "restore-first"): void {
     // Ordinary positions start at 1. A report recovered after the person spoke still precedes their words.
     const position = order === "restore-first" ? 0 : Number((this.db.prepare("SELECT COALESCE(MAX(position),0)+1 AS next FROM assistant_rounds WHERE work_id=?").get(workId) as { next: number }).next);
-    const joined = this.joining.get(round.run_id); this.joining.delete(round.run_id);
-    this.db.prepare("INSERT INTO assistant_rounds(work_id,run_id,position,body) VALUES (?,?,?,?)").run(workId, round.run_id, position, JSON.stringify(roundWithAttachmentRefs(joined ? { ...round, materials: [...round.materials, ...joined] } : round)));
+    const joined = this.joining.get(round.run_id), made = this.making.get(round.run_id); this.joining.delete(round.run_id); this.making.delete(round.run_id);
+    this.db.prepare("INSERT INTO assistant_rounds(work_id,run_id,position,body) VALUES (?,?,?,?)").run(workId, round.run_id, position, JSON.stringify(roundWithAttachmentRefs({ ...round, ...(joined ? { materials: [...round.materials, ...joined] } : {}), ...(made ? { made } : {}) })));
     this.emitChange(workId, "round");
   }
 
@@ -544,6 +546,19 @@ export class AssistantStore extends AssistantStoreEntries {
     // The run is accepted a moment before its round is recorded: the round takes the material along then.
     if (!round) { this.joining.set(runId, [...this.joining.get(runId) ?? [], material]); return; }
     this.db.prepare("UPDATE assistant_rounds SET body=? WHERE work_id=? AND run_id=?").run(JSON.stringify({ ...round, materials: [...round.materials, material] }), workId, runId);
+    this.emitChange(workId, "round");
+  }
+
+  private readonly making = new Map<string, AssistantRoundResult[]>();
+  /** An object a running round created or changed. One object is one entry of its round, at its latest revision there; another round that changes it has its own. */
+  madeInRound(workId: string, runId: string, result: AssistantRoundResult): void {
+    const round = this.round(workId, runId), made = round ? round.made ?? [] : this.making.get(runId) ?? [];
+    const same = made.find(one => one.subject.kind === result.subject.kind && one.subject.id === result.subject.id);
+    // Made and then edited in one round is still made in it: how the round came to it is its first step's to say.
+    const next = same ? made.map(one => { if (one !== same) return one; const { change: _later, ...now } = result; return { ...same, ...now, call_ids: [...same.call_ids, ...result.call_ids] }; }) : [...made, result];
+    // As with a joined material: a step can succeed a moment before its round is recorded.
+    if (!round) { this.making.set(runId, next); return; }
+    this.db.prepare("UPDATE assistant_rounds SET body=? WHERE work_id=? AND run_id=?").run(JSON.stringify({ ...round, made: next }), workId, runId);
     this.emitChange(workId, "round");
   }
 

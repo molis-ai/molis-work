@@ -113,8 +113,6 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
       const page = landing.plugin_id + " " + landing.object.id + " " + landing.position;
       const taken = takers.get(page) ?? waysAt(focus, found.landing, ports).then(ways => ways.length > 0, () => true);
       takers.set(page, taken);
-      // Meanwhile what was said of a point passed on the way is not said of this one.
-      if (answer && "refused" in answer) { answer = null; say(); }
       void taken.then(yes => settle(yes ? found : { refused: globalThis.t.text("workbench.carry.nowhere") }));
     });
     // Nobody took the question: this page has nowhere to put things.
@@ -159,6 +157,8 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
     // said where, its owner is still being asked whether it takes such a thing. The hand is free for the next drag meanwhile.
     let last = answer;
     if (answered !== asked) {
+      answer = null;
+      say();
       release();
       const waiting = putting();
       last = await new Promise<Answer | null>(resolve => { dropped = resolve; setTimeout(() => { if (reached !== asked) resolve(null); }, 1000); });

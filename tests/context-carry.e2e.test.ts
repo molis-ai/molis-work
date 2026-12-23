@@ -125,12 +125,10 @@ test("a passage dragged out of one plugin's page goes into the message box unsen
   await right.waitFor(`document.querySelectorAll('.ProseMirror p')[1].textContent === ${JSON.stringify(part + "雨天改走西门。")}`);
 });
 
-test("words out of the document being edited, and a whole document by its tab or its tab's menu, go into the message box", { timeout: 180_000 }, async t => {
+test("words out of the document being edited go into the message box, and the document keeps them", { timeout: 180_000 }, async t => {
   const b = await sideBySide(t);
   if (!b) return;
-  const { right, pages, id, evaluate, waitFor, frameAt, mouse, carry, chip, undo, box } = b;
-
-  // The browser carries an editor's words, and the workbench takes them where the editor ends.
+  const { right, pages, command, sessionId, waitFor, frameAt, mouse, chip, undo, box } = b;
   const words = await right.evaluate<{ x: number; y: number }>(`(() => {
     const editor = document.querySelector('.ProseMirror'), range = document.createRange(), selection = getSelection();
     editor.focus();
@@ -140,17 +138,28 @@ test("words out of the document being edited, and a whole document by its tab or
   })()`, undefined, "person");
   await waitFor(handy);
   const frame = await frameAt(pages), from = { x: frame.left + words.x, y: frame.top + words.y };
+
+  // The browser carries an editor's words. DevTools hands over what is lifted, and is then told where it goes.
+  await command("Input.setInterceptDrags", { enabled: true }, sessionId);
+  const lifted = new Promise<unknown>(resolve => { const stop = b.on("Input.dragIntercepted", ({ data }) => { stop(); resolve(data); }); });
   await mouse("mousePressed", from.x, from.y);
-  await carry(from, box);
-  // A browser goes on saying where its drag is while the pointer rests; DevTools says it once, which can be before the first drag's program is there.
+  const [data] = await Promise.all([lifted, mouse("mouseMoved", from.x + 40, from.y + 10)]);
+  const drag = (type: string) => command("Input.dispatchDragEvent", { type, ...box, data }, sessionId);
+  await drag("dragEnter");
   await waitFor("document.querySelector('.mw-carry')");
-  await mouse("mouseMoved", box.x - 5, box.y);
-  await mouse("mouseMoved", box.x, box.y);
+  await drag("dragOver");
   await chip("放进输入框，先不发出");
-  await mouse("mouseReleased", box.x, box.y);
+  await drag("drop");
   await waitFor(`${taken} === 1 && ${clean}`);
+  await mouse("mouseReleased", box.x, box.y);
   assert.deepEqual(await right.evaluate("[...document.querySelectorAll('.ProseMirror p')].map(p => p.textContent)"), ["东门开放。", "雨天改走西门。"], "the document keeps its words");
   await undo();
+});
+
+test("a whole document goes into the message box by its tab, or by its tab's menu", { timeout: 180_000 }, async t => {
+  const b = await sideBySide(t);
+  if (!b) return;
+  const { id, evaluate, waitFor, mouse, carry, chip, undo, box } = b;
 
   // Over a pane a tab still splits it; past the panes it is the document itself.
   const tab = `.tab-item[data-item-id="${id}"]`;

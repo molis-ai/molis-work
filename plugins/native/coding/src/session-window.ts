@@ -1,4 +1,4 @@
-import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { AgentConversationCompactions } from "@molis-ai/molis-work-contracts/services/agent-conversations";
 import type { AgentRunUsage, AgentRunView, AgentUsageCoverage } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { submittedPlan } from "./active-steps.js";
 import { codingManifest } from "./manifest.js";
@@ -100,35 +100,10 @@ export interface CodingSessionUsage {
   /** Rounds whose usage is partly unknown or estimated. */
   uncertain_rounds: number;
   /** Model calls that compacted the session between its rounds: counted in the tokens above, not as rounds. */
-  compactions?: { calls: number; tokens: { input: number; output: number } };
+  compactions?: Pick<AgentConversationCompactions, "calls" | "tokens">;
 }
 
-type CompactionUsage = NonNullable<CodingSessionUsage["compactions"]>;
-
-const compactionUsageKey = (sessionId: string) => `compaction-usage:${sessionId}`;
-
-export function savedCompactionUsage(context: PluginStartContext, sessionId: string): CompactionUsage | null {
-  const saved = context.services?.storage?.get(compactionUsageKey(sessionId));
-  return typeof saved === "string" ? JSON.parse(saved) as CompactionUsage : null;
-}
-
-export function recordCompactionUsage(context: PluginStartContext, sessionId: string, usage: { calls: number; input: number; output: number }): void {
-  const spent = savedCompactionUsage(context, sessionId) ?? { calls: 0, tokens: { input: 0, output: 0 } };
-  context.services!.storage!.set(compactionUsageKey(sessionId), JSON.stringify({
-    calls: spent.calls + usage.calls,
-    tokens: { input: spent.tokens.input + usage.input, output: spent.tokens.output + usage.output },
-  }));
-}
-
-/** The round an idle session was last compacted after: that round's own figure no longer says what the next one will send. */
-const compactedAfterKey = (sessionId: string) => `compacted-after:${sessionId}`;
-export function saveCompactedAfter(context: PluginStartContext, sessionId: string, runId: string): void {
-  context.services!.storage!.set(compactedAfterKey(sessionId), runId);
-}
-export const compactedAfter = (context: PluginStartContext, sessionId: string, runId: string | undefined): boolean =>
-  runId !== undefined && context.services?.storage?.get(compactedAfterKey(sessionId)) === runId;
-
-export function codingSessionUsage(usages: readonly AgentRunUsage[], compactions?: CodingSessionUsage["compactions"] | null): CodingSessionUsage {
+export function codingSessionUsage(usages: readonly AgentRunUsage[], compactions?: AgentConversationCompactions): CodingSessionUsage {
   const candidates = (field: keyof CodingSessionUsage["coverage"]) => {
     let sum = 0, known = false, missing = false, estimated = false;
     for (const usage of usages) {
@@ -153,7 +128,7 @@ export function codingSessionUsage(usages: readonly AgentRunUsage[], compactions
   return { rounds: usages.length, tokens: { input: input.sum, output: output.sum, ...(cached.coverage === "unknown" ? {} : { cached_input: cached.sum }) },
     coverage: { input: input.coverage, output: output.coverage, cached_input: cached.coverage },
     ...(cost === undefined ? {} : { cost_usd: cost }), uncertain_rounds: uncertain,
-    ...(compactions?.calls ? { compactions } : {}) };
+    ...(compactions?.calls ? { compactions: { calls: compactions.calls, tokens: compactions.tokens } } : {}) };
 }
 
 /**

@@ -33,7 +33,7 @@ import { forkOrigin } from "./prologue-recovery.js";
 import { readSupplementaryInput } from "./prologue-model-switch.js";
 import { inputsPort } from "./prologue-inputs.js";
 import { applyToolFailures, replaceActivity, settleProloguePending } from "./prologue-stream-helpers.js";
-import { guardedCheckpoints, guardedRecovery, guardedSubagents, prologueDescriptor, PROLOGUE_RUNTIME_ID } from "./prologue-adapter-capabilities.js";
+import { guardedCheckpoints, guardedCompaction, guardedRecovery, guardedSubagents, prologueDescriptor, PROLOGUE_RUNTIME_ID } from "./prologue-adapter-capabilities.js";
 import type { PrologueAdapterOptions, PrologueAdapterPorts, PrologueRuntimePort } from "./prologue-node-kit.js";
 import { applyUnknownCommandOutcomes } from "./prologue-plan-progress.js";
 import { clearNotifyTimer, PrologueRunStore } from "./prologue-run-store.js";
@@ -143,6 +143,7 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
   readonly #ports: PrologueAdapterPorts;
   readonly #store: PrologueRunStore;
   readonly #memoryUsage: PrologueMemoryUsage;
+  readonly #compaction: ReturnType<typeof guardedCompaction> | undefined;
   readonly #answerPending: PrologueAdapterOptions["answerPending"];
   readonly #detachApprovalAnswers: (() => void) | undefined;
 
@@ -159,7 +160,10 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
     if (runtime.collaboration) this.collaboration = { ...runtime.collaboration, revise: (run, amendment, actor) => this.#revise(run, amendment, actor) };
     if (runtime.background) this.background = runtime.background;
     if (runtime.conversationBoard) this.conversationBoard = this.#boards(runtime.conversationBoard);
-    if (runtime.conversation) this.conversation = runtime.conversation;
+    if (runtime.conversation) {
+      this.#compaction = guardedCompaction(this.#store, runtime.conversation.compact, (run, listener) => this.observe(run, listener));
+      this.conversation = { ...runtime.conversation, compact: this.#compaction.compact };
+    }
     if (runtime.schedule) this.schedule = runtime.schedule;
     if (runtime.memory) this.memory = runtime.memory;
     if (runtime.subagents) this.subagents = guardedSubagents(runtime.subagents, run => this.read(run), this.#store);
@@ -208,6 +212,7 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
       runs: record.runs.map((ref) => ({ ...ref })),
       checkpoint_busy: this.#runtime.checkpoints?.busy?.(session) ?? false,
       latest_run: view,
+      ...(record.compactions ? { compactions: structuredClone(record.compactions) } : {}), ...(this.#compaction?.running(session.session_id) ? { compacting: true as const } : {}),
       ...(record.recovery ? { recovery: { ...record.recovery } } : {}), ...(queued ? { queued_inputs: queued } : {}),
     };
   }

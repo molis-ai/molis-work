@@ -15,7 +15,6 @@ import { codingWriterAssignments } from "./writers.js";
 import { codingStoreErrors, nextUpdatedAt, tellSessionChanged, type CodingSessionRecord } from "./store.js";
 import type { CodingWaitView } from "./waits.js";
 import { stateFromStatus, type CodingSessionState, sessionState } from "./projection.js";
-import { recordCompactionUsage, saveCompactedAfter } from "./session-window.js";
 import { inspectCodingEnvironment } from "./executor.js";
 import { ActionError, defineErrorCodes, parseExactActionReferences, searchRevisionOf, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginRouteBinding, PluginRouteRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -283,13 +282,7 @@ const ROUTES: RouteMaker[] = [
     return route("coding.compact", async (request, _api, execution, beforeWrite) => {
       const record = selected(a, request, execution);
       if (!record.runtime_session_id) throw codingSessionErrors.compact_nothing("Session has no context to compact", { key: "coding.server.compact-nothing" });
-      const session = { runtime_id: record.runtime_id, session_id: record.runtime_session_id };
-      const latest = (await codingActions(context, beforeWrite).invoke(agent.readSession, [session])).runs.at(-1);
-      const { status, usage } = await codingActions(context, beforeWrite).invoke(agentConversationActions.compact, { session });
-      await beforeWrite(); beforeWrite.assert_current();
-      if (usage) recordCompactionUsage(context, record.session_id, usage);
-      if (status === "compacted" && latest) saveCompactedAfter(context, record.session_id, latest.run_id);
-      return { status };
+      return codingActions(context, beforeWrite).invoke(agentConversationActions.compact, { session: { runtime_id: record.runtime_id, session_id: record.runtime_session_id } });
     });
   },
   (a) => {

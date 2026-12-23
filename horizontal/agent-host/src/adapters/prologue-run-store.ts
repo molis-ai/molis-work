@@ -17,7 +17,7 @@ import { closeInterruptedPrologueStream, replaceActivity } from "./prologue-stre
 /** Restore only immutable observations. SDK reads and active execution stay with their existing owners. */
 function restoredSessionRecords(restored: PrologueRestoredSession, readCall?: PrologueRuntimePort["unexecutedApprovalCall"]): { session: SessionRecord; records: RunRecord[] } {
   const session: SessionRecord = { title: restored.title, owner: restored.owner, runs: [], ...(restored.continues ? { continues: restored.continues } : {}), ...(restored.forked_from ? { forked_from: restored.forked_from } : {}),
-    ...(restored.recovery ? { recovery: restored.recovery } : {}) };
+    ...(restored.recovery ? { recovery: restored.recovery } : {}), ...(restored.compactions ? { compactions: restored.compactions } : {}) };
   const records: RunRecord[] = [];
   for (const saved of restored.runs) {
     const { state, phase, endedAt } = restorePrologueRun(saved, waiting => readCall?.(saved.ref, waiting), Boolean(saved.frozen.action_gateway || saved.frozen.action_tools?.length));
@@ -107,6 +107,7 @@ export interface SessionRecord {
   runs: AgentRunRef[];
   owner: AgentSessionView["owner"];
   recovery?: AgentSessionView["recovery"];
+  compactions?: AgentSessionView["compactions"];
 }
 
 export interface RunRecord {
@@ -150,7 +151,7 @@ export class PrologueRunStore {
   /** Each followed round's way to record a model request it or a subagent it dispatched sent, by run id. */
   readonly #requests = new Map<string, RoundObserver["request"]>();
   /** Sessions starting a round, closing an interrupted one or preparing a rewind: one at a time each. */
-  readonly #startingSessions = new Set<string>();
+  readonly #startingSessions = new Map<string, Promise<void>>();
   readonly #changingInputs = new Map<string, { operation: "withdraw" | "resume"; count: number }>();
   readonly #restoring = new Map<string, Promise<SessionRecord>>();
   /** When each held session was last read or written (ms), for letting a rested one go. */
@@ -178,7 +179,12 @@ export class PrologueRunStore {
 
   get sessions(): ReadonlyMap<string, SessionRecord> { return this.#sessions; }
   get runs(): ReadonlyMap<string, RunRecord> { return this.#runs; }
-  get startingSessions(): ReadonlySet<string> { return this.#startingSessions; }
+  get startingSessions(): Pick<ReadonlySet<string>, "has"> { return this.#startingSessions; }
+
+  /** Once whatever holds the session has settled: a round on its way is then running, or was refused. */
+  async released(sessionId: string): Promise<void> {
+    for (let held; (held = this.#startingSessions.get(sessionId));) await held;
+  }
 
   rememberSession(sessionId: string, session: SessionRecord): void {
     this.#sessions.set(sessionId, session);
@@ -193,9 +199,10 @@ export class PrologueRunStore {
 
   /** The caller has just checked its original busy conditions; hold until all of its work has settled. */
   async withSessionHeld<T>(sessionId: string, work: () => Promise<T>, requiredInput?: string): Promise<T> {
-    this.#startingSessions.add(sessionId);
+    let release!: () => void;
+    this.#startingSessions.set(sessionId, new Promise(resolve => { release = resolve; }));
     try { return await (requiredInput ? this.withQueuedInput(sessionId, requiredInput, "resume", work) : work()); }
-    finally { this.#startingSessions.delete(sessionId); }
+    finally { this.#startingSessions.delete(sessionId); release(); }
   }
 
   /** The SDK drops a carry withdrawn during launch. A required answer must survive from validation to acceptance.

@@ -627,7 +627,7 @@ export function createNodePort(deps: PortDeps): PrologueRuntimePort {
     },
     projectBoard: projectBoardPort(deps),
     conversationBoard: conversationBoardPort(runtime, deps.conversationBoards, deps.index, deps.state),
-    conversation: { ...conversationPort(deps), compact: (session, compaction, signal) => compactConversation(deps, session, compaction, signal) },
+    conversation: { ...conversationPort(deps), compact: (session, compaction, execution, starting) => compactConversation(deps, session, compaction, execution, starting) },
     images: createPrologueImageIntake(runtime, deps.options.storageRoot, RUN_MATERIAL_BYTES.item),
     memory: deps.platformMemory.capability,
     schedule: deps.schedule.port(runtime, deps.index, deps.effects),

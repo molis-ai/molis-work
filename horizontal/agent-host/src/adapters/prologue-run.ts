@@ -2,7 +2,8 @@ import { markManagedCredentialRef } from "./prologue-managed-metadata.js";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { prepareToolClauses, type ActionLabels } from "./prologue-round-setup.js";
 import { modelReceipts } from "./prologue-round-setup.js";
-import { DELEGATION_TOOLS } from "../gateway-prompts.js";
+import { DELEGATION_TOOLS, feedbackFor } from "../gateway-prompts.js";
+import { earlierStepReader } from "./prologue-earlier-steps.js";
 import { ROLE_POINTER } from "../run-prompts.js";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { DEFAULT_MODEL_IDLE_MINUTES } from "@molis-ai/molis-work-contracts/modules/model-providers";
@@ -11,7 +12,7 @@ import { resultSubmissionTool } from "./prologue-round-lifecycle.js";
 import { roundTextReader } from "./prologue-common.js";
 import { bindChildGateway, attachChildTail, childSetup, limitRolelessTools } from "./prologue-round-children.js";
 import { sessionOpeningReader } from "./prologue-session-index.js";
-import { earlierStepReader, originalRunEvents, recordOriginalInput } from "./prologue-model-switch.js";
+import { originalRunEvents, recordOriginalInput } from "./prologue-model-switch.js";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { isTerminalEventType, projectInputReceipts, type DynamicTool, type ExactRef, type ResolveCheck, type Runtime } from "@prologue/sdk";
@@ -270,7 +271,7 @@ export async function startPrologueRun(deps: RunDeps, input: PrologueStartInput)
 }
 
 /** Subscribes a live run to owner-level non-delegation revocations in `UnifiedPermissionService` (`C-09`, `ai-05`). */
-function pluginRevocationSignal(
+export function pluginRevocationSignal(
   permissions: UnifiedPermissionService | undefined,
   owner: Pick<SessionIndex["owner"], "plugin_id" | "project_id">,
   done: AbortSignal,
@@ -433,7 +434,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       return true;
     });
     const hasPagedHistory = index.attempts.some(item => item.run_id && !item.refused && item.paged_task);
-    const readEarlierStep = earlierStepReader(session, runDone.signal);
+    const readEarlierStep = earlierStepReader(deps, session, input.action_gateway?.client ?? input.actions?.client, feedbackFor(input.selectPrompt), runDone.signal);
     const reader = !reach.bare || originals.size || hasPagedHistory || readObservationText ? roundTextReader(async (id, offset, length, runId) => {
       const fence = await prepareDispatch();
       runDone.signal.throwIfAborted();

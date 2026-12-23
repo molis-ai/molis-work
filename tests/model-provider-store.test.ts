@@ -65,6 +65,7 @@ test("一家服务怎么读请求，只对试过的那个地址和格式算数�
     const known = { late_instructions: true, replay_reasoning: true };
     assert.deepEqual(wireOf("https://api.deepseek.com", "openai-chat-completions"), known);
     assert.deepEqual(wireOf("https://api.deepseek.com/", "openai-chat-completions"), known);
+    assert.deepEqual(wireOf("https://api.deepseek.com/v1", "openai-chat-completions"), known);
     for (const [address, format] of [["https://api.deepseek.com/anthropic", "anthropic-messages"], ["https://api.deepseek.com.example.net", "openai-chat-completions"], ["https://gateway.example.com/v1", "openai-chat-completions"]] as const) {
       assert.equal(wireOf(address, format), undefined, address);
     }

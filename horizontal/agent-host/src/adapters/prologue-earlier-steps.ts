@@ -1,0 +1,59 @@
+import { ActionError, type ExactActionReference, exactBoundActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { SKILLS_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/skills";
+import { ROUND_TEXT_READER } from "@molis-ai/molis-work-contracts/text-range";
+import type { Session } from "@prologue/sdk";
+import type { GatewayFeedback } from "../gateway-prompts.js";
+import { toolFeedback } from "./prologue-action-invocation.js";
+import { ACTION_TOOL_PREFIX, actionToolRefs } from "./prologue-action-tools.js";
+import { CALLING_TOOLS } from "./prologue-effects.js";
+import { originalRunEvents, READ_ROLE_PROMPT } from "./prologue-model-switch.js";
+import type { RunDeps } from "./prologue-node-port.js";
+import { matchCommandReceipts, readCommandReceipt } from "./prologue-run-store.js";
+
+/**
+ * One earlier step of this conversation by its call id: what was asked and what came back, a command with the whole output its receipt
+ * kept. Compaction leaves one line for such a step; this is where the rest is read. Only this conversation's own ledger is searched, the
+ * round asking first.
+ *
+ * What an action answered is given back only while this round may still use that action. A Skill's text is never given back here, nor a page
+ * read of something else: the Skill catalog and the text's own reader each decide that now, as they did then.
+ */
+export function earlierStepReader(deps: Pick<RunDeps, "runtime" | "index" | "state">, session: Session, client: AgentActionClient | undefined,
+  feedback: GatewayFeedback, signal?: AbortSignal): (callId: string, runId?: string) => Promise<string | undefined> {
+  const refuse = (key: Parameters<GatewayFeedback>[0]) => toolFeedback(new ActionError("actions.forbidden", feedback(key), { text_key: "common.error.forbidden" }));
+  const actionOf = async (runId: string, name: string, input: Record<string, unknown> | undefined): Promise<ExactActionReference | undefined> => {
+    if (CALLING_TOOLS.has(name)) return { provider_id: String(input?.provider_id), capability_id: String(input?.capability_id) };
+    if (!name.startsWith(ACTION_TOOL_PREFIX)) return undefined;
+    const index = await deps.index.read(session.ref.id), frozen = index?.attempts.find(attempt => attempt.run_id === runId)?.frozen;
+    const ref = actionToolRefs(frozen?.action_tools ?? []).get(name);
+    if (!ref) throw refuse("stepWithdrawn");
+    return ref;
+  };
+  return async (callId, runId) => {
+    const finished = [...await session.terminalRuns()].reverse();
+    for (const run of [...(runId ? [{ kind: "run", id: runId, revision: 1 } as const] : []), ...finished.filter(one => one.id !== runId)]) {
+      signal?.throwIfAborted();
+      const events = await originalRunEvents(session, run);
+      const result = [...events].reverse().find(event => event.type === "tool-result" && event.callId === callId);
+      if (result?.type !== "tool-result") continue;
+      const asked = events.find(event => event.type === "tool-call" && event.call.id === callId);
+      const input = asked?.type === "tool-call" ? asked.call.input as Record<string, unknown> : undefined;
+      if (result.name === ROUND_TEXT_READER || result.name === READ_ROLE_PROMPT) throw refuse("stepIsPage");
+      const action = await actionOf(run.id, result.name, input);
+      if (result.skillBound || action?.provider_id === SKILLS_PROVIDER_ID) throw refuse("stepIsSkill");
+      if (action) {
+        const view = client && await exactBoundActionView(client, action);
+        if (!view?.availability.available || !view.action.audiences.includes("agent")) throw refuse("stepWithdrawn");
+      }
+      const receipt = events.some(event => event.type === "command-receipt" && event.callId === callId)
+        ? (await matchCommandReceipts(deps, session.ref.id, run.id, new Set([callId]))).get(callId) : undefined;
+      // A receipt that cannot be read leaves what the step showed at the time.
+      const output = receipt && await readCommandReceipt(deps.runtime, run.id, receipt).catch(() => undefined);
+      return JSON.stringify({ tool: result.name, ...(input && { input }), outcome: result.outcome ?? "unknown", ...(result.errorCode && { error_code: result.errorCode }),
+        ...(output ? { exit_code: output.exit_code, stdout: output.stdout, stderr: output.stderr, ...(output.stop_reason && { stop_reason: output.stop_reason }),
+          ...(output.truncated && { output_truncated: true }) } : { result: result.text }) }, null, 1);
+    }
+    return undefined;
+  };
+}

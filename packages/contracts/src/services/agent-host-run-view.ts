@@ -565,6 +565,10 @@ export interface AgentSessionView {
   forked_from?: import("./agent-conversations.js").AgentForkOrigin;
   runs: AgentRunRef[];
   latest_run: AgentRunView | null;
+  /** What compacting it between its rounds came to. Absent: it never was. */
+  compactions?: import("./agent-conversations.js").AgentConversationCompactions;
+  /** It is being compacted now, with no round running. */
+  compacting?: true;
   /**
    * Supplements waiting for the next round, read only while no round is live (ended, or stopped for checking) (specs/ai-input-receipts
    * D31). Absent: not read this time, so nothing is known; `[]`: read, and none wait.

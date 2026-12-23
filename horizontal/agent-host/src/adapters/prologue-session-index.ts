@@ -61,6 +61,8 @@ export interface SessionIndex {
   step_pause_mode?: "ask_before_next_step";
   /** The person turned the network off for this conversation (115-2). Absent: only the project's switch says. Its sub-tasks and branches follow it. */
   network_off?: true;
+  /** What compacting this session between its rounds came to (prologue-compact-session.ts). */
+  compactions?: import("@molis-ai/molis-work-contracts/services/agent-conversations").AgentConversationCompactions;
   /** Exact effect identities from this successor's SDK receipt, including any inherited from earlier sessions. */
   handoff_effects?: string[];
   /** Frozen intent and display times only; streamed output stays in the SDK ledger. */

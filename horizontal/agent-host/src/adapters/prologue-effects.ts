@@ -501,7 +501,7 @@ const text = (role: string, body: string, media_type = "text/plain"): Observatio
 const kept = (role: string): ObservationEvidenceInput => ({ role, ref: { kind: "missing", reason: "by_rule" } });
 
 /** The Assistant's fixed tools that call the action their input names; its other fixed tools look things up, offer or talk. */
-const CALLING_TOOLS: ReadonlySet<string> = new Set([GATEWAY_TOOLS.read, GATEWAY_TOOLS.change, GATEWAY_TOOLS.direct]);
+export const CALLING_TOOLS: ReadonlySet<string> = new Set([GATEWAY_TOOLS.read, GATEWAY_TOOLS.change, GATEWAY_TOOLS.direct]);
 
 const PROVIDER_ID_LIMIT = 512;
 
@@ -576,6 +576,20 @@ export function recordRecoveredRun(recorder: ObservationRecorder, ref: AgentRunR
   const work = { run_id: ref.run_id }, subjects = [{ kind: "agent_session", id: ref.session_id }];
   if (recovered) recorder.record({ ...recoveredFact(recovered), work, subjects });
   if (failure) recorder.record({ fact: "agent.run", outcome: "failed", stage: "ended", work, subjects, detail: failed(failure.error.code) });
+}
+
+/** Compacting a conversation between its rounds, as work records: what it cost and how it ended. It belongs to the conversation, not to a round. */
+export function recordIdleCompaction(recorder: ObservationRecorder | undefined, session_id: string, model: { provider: string; model_id: string },
+  outcome: "compacted" | "nothing" | "failed", receipts: readonly { callId: string; receipt: PrologueUsageReceipt }[], code?: string): void {
+  if (!recorder) return;
+  const subjects = [{ kind: "agent_session", id: session_id }];
+  for (const { callId, receipt } of receipts) {
+    const detail = usageFactDetail(receipt);
+    recorder.record({ fact: "agent.usage", outcome: "succeeded", stage: "compaction", subjects, conditions: { model },
+      detail: { ...detail, ...(detail.prompt_includes_cache === undefined ? { prompt_includes_cache: promptIncludesCache(model.provider) } : {}), model_call_id: callId } });
+  }
+  recorder.record({ fact: "agent.compaction", outcome: outcome === "compacted" ? "succeeded" : outcome === "nothing" ? "no_action" : code === "CANCELLED" ? "cancelled" : "failed",
+    stage: "ended", subjects, detail: outcome === "failed" ? failed(code) : {} });
 }
 
 type Handlers = { readonly [Type in RecordedRunEvent]: (event: ModelEvent & { readonly type: Type }) => void };

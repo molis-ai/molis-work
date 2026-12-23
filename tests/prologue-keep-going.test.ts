@@ -3,6 +3,10 @@ import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { resolvedPrompt } from "./fixtures/agent-prompts.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
+import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { AgentActionClient, AgentStartExecution } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { ObservationFactInput } from "@molis-ai/molis-work-contracts/services/observation";
+import { SKILLS_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/skills";
 import { AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import assert from "node:assert/strict";
@@ -32,28 +36,32 @@ async function lab(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), "molis-keep-going-"));
   const filler = "row of the sample table. ".repeat(110);
   for (let n = 1; n <= 8; n++) await writeFile(join(root, `part-${n}.txt`), `part ${n}\n${filler}\n${inside(n)}\n${filler}\nend of part ${n}\n`);
-  const main: string[] = [], sides: string[] = [];
+  const main: string[] = [], sides: string[] = [], facts: ObservationFactInput[] = [];
+  /** Set to hold the model's next summary, or its next answer to a round. */
+  const held: { summary?: Promise<void>; answer?: Promise<void> } = {};
   let steps: Step[] = [], ids = 0, onRequest: ((n: number) => void) | undefined;
   const endpoint = await loopbackModel(t, async (_url, init) => {
-    if (compactionAnswer(JSON.parse(init.body)) !== undefined) { sides.push(init.body); return cogniaModelResponse(`Snapshot number ${sides.length}.`); }
+    if (compactionAnswer(JSON.parse(init.body)) !== undefined) { sides.push(init.body); await held.summary; return cogniaModelResponse(`Snapshot number ${sides.length}.`); }
     main.push(init.body);
     onRequest?.(main.length);
     const step = steps.shift();
+    await held.answer;
     return step ? toolUse(`call-${++ids}`, step) : cogniaModelResponse("Done.");
   });
   const queue = new AgentReviewQueue({ permissions: testPermissionService() });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, reviewQueue: queue, boardPermission: sameProjectBoards,
     app: { appId: "io.molis.keep-going-test", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint, model: "first", credential_ref: "first", context_tokens: 64_000, max_output_tokens: 2_000 }),
-    resolveCredential: () => "test" });
+    resolveCredential: () => "test", observeRun: () => ({ record: fact => { facts.push(fact); } }) });
   t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
   const session = await adapter.createSession({ ...owner, title: "Long work" });
-  const round = async (task: string, wanted: Step[], above_tokens = compaction.above_tokens, live?: (n: number) => void, commands = false) => {
+  const round = async (task: string, wanted: Step[], above_tokens = compaction.above_tokens, live?: (n: number) => void, commands = false, more: { execution?: AgentStartExecution; actions?: { tools: ActionView[]; client: AgentActionClient } } = {}) => {
     steps = [...wanted]; onRequest = live;
     const handle = await adapter.start({ ...owner, session, directory: { canonical_path: root, realpath_verified: true }, role_id: "reader", task,
       model_selection: { provider_id: "p", model_id: "first" },
+      ...(more.actions && { action_tools: more.actions.tools.map(({ capability_id, provider }) => ({ capability_id, provider_id: provider.provider_id })) }),
       role: { role_id: "reader", ...(commands ? { execution: "operate", host_tools: ["read-file", "run-command", "edit-file"] } : { execution: "read-only", host_tools: ["read-file"] }), prompts: [],
-        compaction: { above_tokens, prompt: resolvedPrompt("compact", compaction.prompt, { layer: "base" }) } } });
+        ...(more.actions && { actions: more.actions }), compaction: { above_tokens, prompt: resolvedPrompt("compact", compaction.prompt, { layer: "base" }) } } }, more.execution);
     for (const deadline = Date.now() + 20_000; ;) {
       const view = await adapter.read(handle.ref);
       if (["completed", "failed", "stopped", "cancelled"].includes(view.phase)) { assert.equal(view.phase, "completed", view.stop_reason); return view; }
@@ -61,7 +69,7 @@ async function lab(t: TestContext) {
       await new Promise(resolve => setTimeout(resolve, 10));
     }
   };
-  return { adapter, session, main, sides, round };
+  return { adapter, session, main, sides, facts, held, round, compact: (execution?: Parameters<NonNullable<typeof adapter.conversation>["compact"]>[2]) => adapter.conversation!.compact(session, compaction, execution) };
 }
 const reads = (count: number): Step[] => Array.from({ length: count }, (_, n) => ({ name: "read", input: { path: `part-${n + 1}.txt` } }));
 
@@ -82,13 +90,16 @@ test("a later round opens from where the last one compacted to, and reads a redu
 });
 
 test("compacting now: an idle conversation at once and without a round, a running one before its next model call", { timeout: 60_000 }, async t => {
-  const { adapter, session, main, sides, round } = await lab(t);
-  assert.deepEqual(await adapter.conversation!.compact(session, compaction), { status: "nothing" });
+  const { adapter, session, main, sides, facts, round, compact } = await lab(t);
+  assert.deepEqual(await compact(), { status: "nothing" });
   await round("Read every part. 别动数据库。", reads(4), 50_000);
   assert.equal(sides.length, 0);
-  const runs = (await adapter.readSession(session)).runs.length, sent = main.length;
-  assert.deepEqual(await adapter.conversation!.compact(session, compaction), { status: "compacted", usage: { calls: 1, input: 50, output: 15 } });
-  assert.equal((await adapter.readSession(session)).runs.length, runs, "no round was started");
+  const { runs } = await adapter.readSession(session), sent = main.length, before = facts.length;
+  assert.deepEqual(await compact(), { status: "compacted" });
+  const after = await adapter.readSession(session);
+  assert.equal(after.runs.length, runs.length, "no round was started");
+  assert.deepEqual(after.compactions, { calls: 1, tokens: { input: 50, output: 15 }, after_run: runs.at(-1)!.run_id });
+  assert.deepEqual(facts.slice(before).map(fact => [fact.fact, fact.stage, fact.outcome, fact.detail?.input_tokens]), [["agent.usage", "compaction", "succeeded", 50], ["agent.compaction", "ended", "succeeded", undefined]], "what it cost is on record");
   assert.equal(main.length, sent, "nothing was asked of the round's model");
   await round("Go on.", [], 50_000);
   assert.ok(main.at(-1)!.length < main[sent - 1]!.length / 2);
@@ -96,27 +107,121 @@ test("compacting now: an idle conversation at once and without a round, a runnin
 
   const asked: unknown[] = [];
   const from = main.length;
-  await round("Read them again.", reads(4), 50_000, n => { if (n === from + 4) asked.push(adapter.conversation!.compact(session, compaction)); });
+  await round("Read them again.", reads(4), 50_000, n => { if (n === from + 4) asked.push(compact()); });
   assert.deepEqual(await Promise.all(asked), [{ status: "requested" }]);
   assert.equal(sides.length, 2, "it happened in the running round");
   assert.ok(main.at(-1)!.length < main.at(-2)!.length);
 });
 
 test("an idle compaction that cannot be written leaves the conversation as it was", { timeout: 60_000 }, async t => {
-  const { adapter, session, main, round } = await lab(t);
+  const { main, round, compact } = await lab(t);
   await round("Read every part.", reads(4), 50_000);
-  await assert.rejects(adapter.conversation!.compact(session, compaction, AbortSignal.abort()), { code: "CANCELLED" });
+  await assert.rejects(compact({ signal: AbortSignal.abort() }), { name: "AbortError" });
   await round("Go on.", [], 50_000);
   assert.ok(main.at(-1)!.includes(inside(1)));
 });
 
+test("a round on its way when the person asks keeps its tools and its instructions, and is asked once it runs", { timeout: 60_000 }, async t => {
+  // Each of the start's checks is a moment the ask can fall into; the runtime learns who carries the round out between two of them.
+  for (const moment of [1, 2, 3, 4]) {
+    const { main, round, compact } = await lab(t);
+    await round("Read every part.", reads(2), 50_000);
+    const from = main.length;
+    let checks = 0, asked: Promise<unknown> | undefined;
+    await round("Read them again.", reads(2), 50_000, undefined, false, { execution: { beforeStart: async () => { if (++checks === moment) { asked = compact(); await new Promise(resolve => setTimeout(resolve, 30)); } } } });
+    if (!asked) { assert.ok(moment > 1); break; }
+    assert.deepEqual(await asked, { status: "requested" });
+    for (const body of main.slice(from)) assert.ok((JSON.parse(body) as { tools: { name: string }[] }).tools.some(tool => tool.name === "read"), "the round still has its tools");
+  }
+});
+
+test("asked while the last answer is being written, the conversation is compacted right after the round", { timeout: 60_000 }, async t => {
+  const { adapter, session, main, sides, held, round, compact } = await lab(t);
+  await round("Read every part.", reads(4), 50_000);
+  const answer = Promise.withResolvers<void>(), summary = Promise.withResolvers<void>(), from = main.length;
+  t.after(() => { answer.resolve(); summary.resolve(); });
+  Object.assign(held, { answer: answer.promise, summary: summary.promise });
+  let asked: Promise<unknown> | undefined;
+  const view = await round("What is in part 1?", [], 50_000, () => { asked = Promise.all([compact(), compact()]).finally(answer.resolve); });
+  assert.deepEqual(await asked, [{ status: "requested" }, { status: "requested" }]);
+  assert.equal(view.activity.length, 0, "the round itself had no further call to do it before");
+  const until = async (done: (session: Awaited<ReturnType<typeof adapter.readSession>>) => boolean) => {
+    for (const deadline = Date.now() + 10_000; ; await new Promise(resolve => setTimeout(resolve, 10))) {
+      const now = await adapter.readSession(session);
+      if (done(now)) return now;
+      assert.ok(Date.now() < deadline, "the ask was taken up after the round");
+    }
+  };
+  assert.equal((await until(now => now.compacting === true)).compactions, undefined, "the conversation says it is under way");
+  summary.resolve();
+  const after = await until(now => now.compactions !== undefined && !now.compacting);
+  assert.equal(after.compactions!.after_run, view.ref.run_id);
+  assert.deepEqual([main.length, sides.length], [from + 1, 1], "once, and with no further round");
+  held.answer = undefined;
+  await round("Go on.", [], 50_000);
+  assert.ok(main.at(-1)!.includes("Snapshot number 1.") && !main.at(-1)!.includes(inside(1)));
+});
+
+test("a caller withdrawn before the summary is asked for sends nothing; one withdrawn meanwhile keeps nothing (C-09)", { timeout: 60_000 }, async t => {
+  const { adapter, session, main, sides, facts, held, round, compact } = await lab(t);
+  await round("Read every part.", reads(4), 50_000);
+  let current = true, checks = 0;
+  const gone = Object.assign(new Error("withdrawn"), { code: "test.withdrawn" });
+  // It passes the check made before the work begins and lapses while the request is prepared: only the check at the send can catch it.
+  await assert.rejects(compact({ beforeDispatch: async () => { if (++checks === 2) current = false; }, assertBeforeDispatch: () => { if (!current) throw gone; } }), { code: "EFFECT_NOT_AUTHORIZED" });
+  assert.ok(checks >= 2);
+  assert.equal(sides.length, 0, "the conversation was not sent");
+
+  const summary = Promise.withResolvers<void>(), stop = new AbortController();
+  held.summary = summary.promise;
+  const asked = compact({ revocationSignal: stop.signal });
+  while (!sides.length) await new Promise(resolve => setTimeout(resolve, 10));
+  stop.abort(gone);
+  await assert.rejects(asked, { code: "CANCELLED" }, "it does not wait for the model");
+  summary.resolve(); held.summary = undefined;
+  assert.equal((await adapter.readSession(session)).compactions, undefined);
+  assert.equal(facts.filter(fact => fact.fact === "agent.compaction" && fact.outcome === "succeeded").length, 0);
+  await round("Go on.", [], 50_000);
+  assert.ok(main.at(-1)!.includes(inside(1)), "the next round has everything as before");
+});
+
+test("an earlier step is read back whole, and an action's answer only while the round may still use that action", { timeout: 60_000 }, async t => {
+  const { main, round, compact } = await lab(t);
+  const offered = (provider_id: string, capability_id: string): ActionView => ({ capability_id, operation: "query", provider: { provider_id, kind: "system", title: provider_id }, availability: { available: true },
+    action: { title: capability_id, description: "Reads a sample.", kind: "operation", effect: "read", scope: "project", audiences: ["agent"], permissions: [], subject_kinds: [], input_schema: { type: "object" } } } as unknown as ActionView);
+  const notes = offered("system.sample-notes", "sample.notes.read"), skill = offered(SKILLS_PROVIDER_ID, "skills.body.read");
+  let tools: ActionView[] = [notes, skill];
+  const client = { discover: async () => tools, invoke: async ({ capability_id }: { capability_id: string }) => ({ text: `ANSWER of ${capability_id}` }) } as unknown as AgentActionClient;
+  const lines: Step = { name: "run-command", input: { executable: "node", argv: ["-e", `for (let n = 1; n <= 3000; n++) console.log("line " + n + " of the log")`] } };
+  // What the model calls an action is known once a request lists it.
+  const listed = (id: string) => (JSON.parse(main.at(-1)!) as { tools: { name: string }[] }).tools.find(tool => tool.name.includes(id.replaceAll(".", "_")))!.name;
+  await round("Look around.", [], 50_000, undefined, true, { actions: { tools, client } });
+  await round("Read the notes and the Skill, then the log.", [{ name: listed(notes.capability_id), input: {} }, { name: listed(skill.capability_id), input: {} }, lines], 50_000, undefined, true, { actions: { tools, client } });
+  assert.ok(main.at(-1)!.includes("ANSWER of sample.notes.read") && main.at(-1)!.includes("ANSWER of skills.body.read"));
+  assert.ok(!main.at(-1)!.includes("line 1500 of the log"), "a long output is shown by its two ends");
+  assert.equal((await compact()).status, "compacted");
+
+  const readBack = async (id: string, offset = 0) => {
+    await round("Read it back.", [{ name: "read-round-text", input: { id, offset } }], 50_000, undefined, true, { actions: { tools, client } });
+    const { content } = (JSON.parse(main.at(-1)!) as { messages: { content: { type: string; content?: unknown }[] }[] }).messages.at(-1)!;
+    return JSON.stringify(content.find(part => part.type === "tool_result")?.content);
+  };
+  assert.match(await readBack("call-1"), /ANSWER of sample\.notes\.read/);
+  assert.match(await readBack("call-3", 33_000), /line 1600 of the log/, "the middle of the output is there");
+  assert.match(await readBack("call-2"), /read a Skill/);
+  assert.doesNotMatch(await readBack("call-2"), /ANSWER of/, "the Skill catalog decides who reads a Skill, not the record of having read it");
+  tools = [skill];
+  const refused = await readBack("call-1");
+  assert.match(refused, /may not use now/); assert.doesNotMatch(refused, /ANSWER of/);
+});
+
 test("CHO-10: a check that failed, and the edit after the one that passed, are still told apart once their steps are gone", { timeout: 60_000 }, async t => {
-  const { adapter, session, main, round } = await lab(t);
+  const { main, round, compact } = await lab(t);
   const check = (name: string, code: number): Step => ({ name: "run-command", input: { executable: "node",
     argv: ["-e", `console.log("${name}"); console.log("noise ".repeat(900)); console.log("${name} ended with ${code}"); process.exit(${code})`] } });
   await round("Fix the parser. 别动数据库。", [check("unit-check", 0), { name: "read", input: { path: "part-1.txt" } },
     { name: "edit", input: { path: "part-1.txt", oldText: "part 1", newText: "part one" } }, check("type-check", 1), ...reads(2)], 50_000, undefined, true);
-  assert.equal((await adapter.conversation!.compact(session, compaction)).status, "compacted");
+  assert.equal((await compact()).status, "compacted");
   await round("Is it done?", [], 50_000, undefined, true);
   const opening = main.at(-1)!;
   const lines = [...opening.matchAll(/\[historical tool-result [^\]]*\]\\n(\{\\"kind\\":\\"tool-receipt\\".*?\})"/g)].map(match => JSON.parse(JSON.parse(`"${match[1]}"`)) as { name: string; outcome: string; input: string; text: string });

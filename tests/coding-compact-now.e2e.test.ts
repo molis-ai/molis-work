@@ -61,6 +61,8 @@ test("115-2A: the context panel tidies an idle conversation at once and says so;
     await frame.evaluate(`document.querySelector("[data-coding-meter-toggle]").click()`);
     await frame.waitFor(`${panel}.checkVisibility() && ${button}?.textContent === ${JSON.stringify(words("coding.meter.compact"))}`, 10_000);
     await shot("panel");
+    const budget = `${panel}.querySelector(".coding-meter-budget input")`;
+    await frame.evaluate(`(() => { const input = ${budget}; input.value = "12"; input.dispatchEvent(new Event("input", { bubbles: true })); })()`);
     await frame.evaluate(`${button}.click()`);
     // It waits for the model: the button says so and cannot be pressed twice.
     await frame.waitFor(`${button}?.disabled && ${button}.textContent === ${JSON.stringify(words("coding.meter.compact-doing"))}`, 10_000);
@@ -70,6 +72,7 @@ test("115-2A: the context panel tidies an idle conversation at once and says so;
     assert.equal(await frame.evaluate(`document.querySelector("[data-coding-meter-label]").textContent`), words("coding.meter.compacted-label"));
     assert.ok(await frame.evaluate(`document.body.textContent.includes(${JSON.stringify(words("coding.meter.compact-done"))})`), "the page says what came of it");
     assert.equal(await frame.evaluate(`document.querySelectorAll("[data-coding-turns] [data-kind=user]").length`), 1, "nothing was added to the conversation");
+    assert.equal(await frame.evaluate(`${budget}.value`), "12", "a budget being typed is still there");
     await shot("done");
 
     await round("Is seat 1 free?");

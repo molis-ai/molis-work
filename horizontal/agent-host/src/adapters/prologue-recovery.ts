@@ -216,7 +216,7 @@ export function createPrologueRecovery(deps: RecoveryDeps) {
           .map(event => projectHostInput(sessionIndex, id, projectPeerNotice(runtime, session.ref, event))) });
     }
     deps.state.sessions.set(id, index.ref);
-    return { title: index.title, owner: index.owner, runs, ...(index.continues ? { continues: index.continues } : {}), ...(index.forked_from ? { forked_from: index.forked_from } : {}),
+    return { title: index.title, owner: index.owner, runs, ...(index.compactions ? { compactions: index.compactions } : {}), ...(index.continues ? { continues: index.continues } : {}), ...(index.forked_from ? { forked_from: index.forked_from } : {}),
       ...(planned ? { planned: { session_id: id, run_id: planned.run_id! } } : {}),
       ...(reasons.length ? { recovery: { required: true as const, reason: [...new Set(reasons)].join(tryUiText("workbench.agent-host.recovery.joiner") ?? "; ") } } : {}) };
   };

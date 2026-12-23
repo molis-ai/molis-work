@@ -308,28 +308,6 @@ export function originalRunEvents(session: Session, run: ExactRef<"run">) {
   return readSdkRunEvents(session, run);
 }
 
-/**
- * One earlier step of this conversation by its call id: what was asked and all that came back, a command's output and exit code and an
- * answered question included. Compaction leaves one line for such a step; this is where the rest is read. Only this conversation's own
- * ledger is searched, the round asking first. A Skill's text is not given back here: the round's own catalog decides who reads it.
- */
-export function earlierStepReader(session: Session, signal?: AbortSignal): (callId: string, runId?: string) => Promise<string | undefined> {
-  return async (callId, runId) => {
-    const finished = [...await session.terminalRuns()].reverse();
-    for (const run of [...(runId ? [{ kind: "run", id: runId, revision: 1 } as const] : []), ...finished.filter(one => one.id !== runId)]) {
-      signal?.throwIfAborted();
-      const events = await originalRunEvents(session, run);
-      const result = [...events].reverse().find(event => event.type === "tool-result" && event.callId === callId);
-      if (result?.type !== "tool-result") continue;
-      if (result.skillBound) return undefined;
-      const call = events.find(event => event.type === "tool-call" && event.call.id === callId);
-      return JSON.stringify({ tool: result.name, ...(call?.type === "tool-call" && { input: call.call.input }), outcome: result.outcome ?? "unknown",
-        ...(result.errorCode && { error_code: result.errorCode }), result: result.text }, null, 1);
-    }
-    return undefined;
-  };
-}
-
 /** The Session input book owns settled keys; a live Run's durable receipt has not reached that book yet. */
 export async function originalInputIdByKey(index: SessionIndex, session: Session, key: string): Promise<string | undefined> {
   const known = (await session.knownInputKeys()).get(key)?.inputId;

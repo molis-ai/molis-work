@@ -11,6 +11,8 @@ export interface UsageData {
   readonly budget?: { readonly tokens: number } | null;
   /** The conversation was compacted after its latest round: that round's figure no longer says what the next one sends. */
   readonly compacted?: true;
+  /** It is being compacted now, with no round running. */
+  readonly compacting?: true;
 }
 
 /** The run the meter reads the context of. */
@@ -164,18 +166,20 @@ export function usageMeter(ports: UsageMeterPorts): UsageMeter {
   const root = q("[data-coding-meter]"), toggle = q("[data-coding-meter-toggle]"), panel = q("[data-coding-meter-panel]"), fill = q<SVGElement>("[data-coding-meter-fill]"), label = q("[data-coding-meter-label]");
   const summaryBox = el("div"), budgetBox = el("div");
   let view: MeterView | null = null, owner = "", warned = "", quiet = true;
-  let drawnKey = "", budgetDirty = false;
+  let drawnKey = "", budgetDirty = false, rereading = false;
   // The meter stays out of the way until the context or the budget is close to its limit, or the person opens it
   // (the palette's 「上下文与用量」); screen-polish §6.3.
   const show = () => { root.hidden = !view?.run || (quiet && panel.hidden); root.dataset.available = String(Boolean(view?.run)); };
-  const compacting = new Set<string>();
+  const asked = new Set<string>();
+  const compacting = () => asked.has(current()) || Boolean(view?.data.compacting);
   /** An idle session's compaction waits for the model, so the page says so meanwhile; a session left since hears nothing. */
   const compact = async () => {
     const id = current();
-    if (!id || compacting.has(id)) return;
+    if (!id || compacting()) return;
     const say = (...said: Parameters<typeof status>) => { if (lifetime.alive && current() === id) status(...said); };
-    const redraw = () => { if (lifetime.alive && current() === id && !panel.hidden) draw(true); };
-    compacting.add(id);
+    // The part about the context only: a budget being typed below keeps its number and its focus.
+    const redraw = () => { if (lifetime.alive && current() === id && !panel.hidden) { drawnKey = ""; draw(); } };
+    asked.add(id);
     redraw();
     say(uiText.text("coding.meter.compact-doing"));
     try {
@@ -185,14 +189,14 @@ export function usageMeter(ports: UsageMeterPorts): UsageMeter {
     } catch (error) {
       say({ error });
     } finally {
-      compacting.delete(id);
+      asked.delete(id);
       redraw();
     }
   };
   const parts: PanelParts = {
     ports,
     panel,
-    compacting: () => compacting.has(current()),
+    compacting,
     compact,
     budgetSaved: () => {
       warned = "";
@@ -203,7 +207,7 @@ export function usageMeter(ports: UsageMeterPorts): UsageMeter {
       budgetDirty = dirty;
     },
   };
-  const panelKey = (next: MeterView) => JSON.stringify([owner, next.data.run_count, next.data.usage_total, next.data.budget, next.data.compacted, next.run?.frozen?.model_context, next.run?.frozen?.compaction, next.run?.usage?.context]);
+  const panelKey = (next: MeterView) => JSON.stringify([owner, next.data.run_count, next.data.usage_total, next.data.budget, next.data.compacted, next.data.compacting, next.run?.frozen?.model_context, next.run?.frozen?.compaction, next.run?.usage?.context]);
   const draw = (force = false) => {
     if (!view) return;
     const nextKey = panelKey(view);
@@ -256,12 +260,22 @@ export function usageMeter(ports: UsageMeterPorts): UsageMeter {
   });
   return {
     render(data, run) {
+      const before = owner === current() ? view?.data : undefined;
       if (owner !== current()) {
         owner = current();
         warned = "";
         open(false);
       }
       view = { data, run };
+      // One that ran after a round had nobody waiting for its answer: what came of it is said here.
+      if (before?.compacting && !data.compacting && !asked.has(owner) && before.run_count === data.run_count) {
+        status(uiText.text(data.compacted ? "coding.meter.compact-done" : "coding.meter.compact-missed"));
+      }
+      // Nothing streams while no round runs: a conversation being compacted is read again until it is done.
+      if (data.compacting && !rereading && !asked.has(owner)) {
+        rereading = true;
+        void lifetime.delay(1_500).then(() => { rereading = false; return refresh(); }).catch(() => { rereading = false; });
+      }
       if (!run) { show(); return; }
       const context = contextOf(run), budget = data.budget, spent = spentOf(data), over = budget && spent >= budget.tokens, near = budget && spent >= budget.tokens * 0.8;
       const share = context.share === null || data.compacted ? null : Math.min(1, context.share);

@@ -11,7 +11,7 @@ import { type CodingActivation, selected, savedBudget, priorityOf } from "./rout
 import { codingInFlightCaller, isInvalidInputError, rethrowIfCancelledOrDenied } from "./errors.js";
 import { codingActions, codingActionControl, type CodingBeforeWrite, bodyOf, savedActions, savedSkills, mcpSelection, mcpSources } from "./route-entry.js";
 import { filled, nextConfiguration, text } from "./run-inputs.js";
-import { codingRunForDisplay, codingSessionUsage, compactedAfter, savedCompactionUsage, SESSION_PAGE, summariesFingerprint } from "./session-window.js";
+import { codingRunForDisplay, codingSessionUsage, SESSION_PAGE, summariesFingerprint } from "./session-window.js";
 import { codingRoundPlans, stepVerdictKey } from "./report.js";
 import type { PluginRouteBinding, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { agentHostCapabilities as agent, isTerminalAgentPhase, type AgentRunView, type AgentStepAmendment, agentOfferActions } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -204,8 +204,8 @@ const ROUTES: RouteMaker[] = [
         return { saved_history:codingSavedHistoryPage(execution,projectId,record.session_id,undefined,Number(request.query?.window??20)), session: { ...updated, queued: queuedView, queued_inputs: snapshot.queued_inputs, priority, ...submitting, checkpoint_busy: snapshot.checkpoint_busy === true, goal_title: updated.goal_id ? execution.goalTitles.known(updated.goal_id) ?? null : null }, runs: shown, subagents: await subagentGroups(a, beforeWrite, record.session_id, session, runs, execution.locale), round_plans: codingRoundPlans(context, record.session_id, runs), draft, held_drafts, question_drafts,input_revision, budget, materials, skills, configuration, action_tools, mcp_tools, mcp_sources, character, character_title, character_skill_ids: savedCharacterSkills(context, record.session_id), plan,plan_revision, checkpoint_busy: snapshot.checkpoint_busy === true,
           run_count: snapshot.runs.length, runs_offset: offset,
           ...(size === undefined ? {} : { earlier_fingerprint: earlierFingerprint, ...(request.query?.earlier === earlierFingerprint ? {} : { earlier }) }),
-          usage_total: codingSessionUsage([...earlier.map(summary => summary.usage), ...runs.map(run => run.usage)], savedCompactionUsage(a.context, record.session_id)),
-          ...(compactedAfter(a.context, record.session_id, last?.ref.run_id) ? { compacted: true as const } : {}),
+          usage_total: codingSessionUsage([...earlier.map(summary => summary.usage), ...runs.map(run => run.usage)], snapshot.compactions),
+          ...(last && snapshot.compactions?.after_run === last.ref.run_id ? { compacted: true as const } : {}), ...(snapshot.compacting ? { compacting: true as const } : {}),
           ...(snapshot.recovery ? { recovery_required: true, error: snapshot.recovery.reason } : {}) };
       } catch (error) {
         rethrowIfCancelledOrDenied(error);

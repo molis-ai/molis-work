@@ -62,16 +62,24 @@ export interface AgentConversationAskResult {
 }
 
 /**
- * What asking a conversation to compact now came to. `requested`: a round is running and compacts before its next model call.
+ * What asking a conversation to compact now came to. `requested`: a round is running and compacts before its next model call,
+ * or right after it ends when it makes none.
  * `compacted`: done and kept, with no round started. `nothing`: it holds nothing older than its latest step.
  */
 export type AgentConversationCompactStatus = "requested" | "compacted" | "nothing";
 export const AGENT_CONVERSATION_COMPACT_STATUSES: readonly AgentConversationCompactStatus[] = ["requested", "compacted", "nothing"];
-export interface AgentConversationCompactResult {
-  status: AgentConversationCompactStatus;
-  /** What the model calls of an idle compaction used. A running round counts its own. */
-  usage?: { calls: number; input: number; output: number };
+export interface AgentConversationCompactResult { status: AgentConversationCompactStatus }
+
+/** What compacting a conversation between its rounds came to so far. A round that compacts itself counts that in its own usage. */
+export interface AgentConversationCompactions {
+  calls: number;
+  tokens: { input: number; output: number };
+  /** The latest round it was compacted after. That round's own figure no longer says what the next one sends. */
+  after_run?: string;
 }
+
+/** Who asked: the plugin and its authority, checked again before each request is sent. Only `signal` belongs to the one call. */
+export type AgentCompactionExecution = Pick<import("./agent-host-start.js").AgentStartExecution, "beforeDispatch" | "assertBeforeDispatch" | "revocationSignal"> & { signal?: AbortSignal };
 
 /** How the owner has its conversations compacted, as its Manifest declares it for its rounds. */
 export interface AgentCompactionChoice { prompt: string; above_tokens: number; window_ratio?: number }
@@ -96,9 +104,10 @@ export interface AgentConversationCapability {
   fork(session: AgentSessionRef, run_id?: string): Promise<AgentSessionRef>;
   /**
    * Compact now, the way a full window would: the person's words, one line for every finished write and command and the latest step
-   * stay, the rest becomes a summary. An idle conversation is compacted at once and starts no round; `signal` gives it up.
+   * stay, the rest becomes a summary. An idle conversation is compacted at once and starts no round; `signal` gives it up. A running
+   * round that ends without another model call is followed by the same thing.
    */
-  compact(session: AgentSessionRef, compaction: AgentCompactionChoice, signal?: AbortSignal): Promise<AgentConversationCompactResult>;
+  compact(session: AgentSessionRef, compaction: AgentCompactionChoice, execution?: AgentCompactionExecution): Promise<AgentConversationCompactResult>;
 }
 
 /** A lasting allow of a command in a project, as the person reads and takes it back beside a conversation. `file`: the one argument that may change. */
@@ -183,10 +192,9 @@ export const agentConversationActions = {
   } as ActionDefinition<OfSession & { run_id?: string }, AgentSessionRef>,
   compact: {
     capability_id: "agent.conversation.compact", operation: "command",
-    action: { title: "Compact a conversation now", description: "Compact one of the caller's own conversations without waiting for its window to fill. A running round does it before its next model call. An idle one is compacted at once with its own model and starts no round. The person's words and one line for every finished write and command stay.",
+    action: { title: "Compact a conversation now", description: "Compact one of the caller's own conversations without waiting for its window to fill. A running round does it before its next model call, or right after it ends when it makes none. An idle one is compacted at once with its own model and starts no round. The person's words and one line for every finished write and command stay.",
       ...write, scheduling: "concurrent", execution: { cost: "metered" }, input_schema: inputSchemaFor<OfSession>()({ type: "object", required: ["session"], properties: { session } }),
-      output_schema: { type: "object", required: ["status"], properties: { status: { enum: [...AGENT_CONVERSATION_COMPACT_STATUSES] },
-        usage: { type: "object", required: ["calls", "input", "output"], properties: { calls: { type: "integer" }, input: { type: "integer" }, output: { type: "integer" } } } } } },
+      output_schema: { type: "object", required: ["status"], properties: { status: { enum: [...AGENT_CONVERSATION_COMPACT_STATUSES] } } } },
   } as ActionDefinition<OfSession, AgentConversationCompactResult>,
   ask: {
     capability_id: "agent.conversation.ask", operation: "query",

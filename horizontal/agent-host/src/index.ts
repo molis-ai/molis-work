@@ -402,7 +402,11 @@ export class AgentHost implements AgentHostApi {
     if (!compaction || !adapter.conversation) throw agentErrors.capability_unavailable("Agent or runtime does not compact conversations", { key: "common.error.invalid" });
     await authority.beforeStart?.();
     requireSynchronous(authority.assertBeforeStart?.(), "Final authorization check must be synchronous");
-    return adapter.conversation.compact(session, { ...compaction, prompt: compaction.prompt.body }, signal);
+    const dispatch = promptDispatch(this.#prompts, pluginId, authority.call_id);
+    dispatch.add(prompt.use);
+    return adapter.conversation.compact(session, { ...compaction, prompt: compaction.prompt.body }, { ...(signal && { signal }),
+      ...(authority.revocationSignal && { revocationSignal: authority.revocationSignal }), assertBeforeDispatch: () => authority.assertBeforeDispatch?.(),
+      beforeDispatch: modelDispatch(async () => (await authority.beforeDispatch?.()) ?? (() => undefined), dispatch.sent, dispatch.select) });
   }
 
   mcpLibrary(runtimeId: string, authority: AgentStartAuthority) {

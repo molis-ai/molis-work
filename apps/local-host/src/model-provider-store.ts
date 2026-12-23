@@ -389,9 +389,9 @@ interface ModelProviderTemplate {
   wire?: ModelWireTraits;
 }
 
-/** A saved provider is one of the known services when it is reached at the same address in the same format. */
+/** A saved provider is one of the known services when it is reached at the same address in the same format. The `/v1` at its end is optional. */
 function knownWireTraits(provider: Pick<ModelProviderRecord, "base_url" | "api_format">): ModelWireTraits | undefined {
-  const address = (url: string) => url.replace(/\/+$/, "");
+  const address = (url: string) => url.replace(/\/+$/, "").replace(/\/v1$/, "");
   return MODEL_PROVIDER_TEMPLATES.find(known => known.wire && known.api_format === provider.api_format && address(known.base_url) === address(provider.base_url))?.wire;
 }
 

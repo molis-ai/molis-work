@@ -1,6 +1,6 @@
 {
-  "revision": "36080233b7c01683549f505a95d902e04a921ed1",
-  "generatedAt": "2026-12-23T13:54:45Z",
+  "revision": "28a5455e22032a18dbfd56b0af478f328762c4a2",
+  "generatedAt": "2026-12-23T14:05:29Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 1,
@@ -6850,19 +6850,20 @@
       "batch": "119",
       "title": "跨窗格拖放与撤销",
       "kind": "实现",
-      "status": "待评审",
-      "progressText": "待评审",
+      "status": "实施中",
+      "progressText": "部分合入 · 实施中",
       "condition": "",
       "group": "active",
       "prs": [
-        "3748"
+        "3748",
+        "3778"
       ],
       "openPrs": [
-        "3748"
+        "3778"
       ],
       "parts": [],
       "who": "yijunw0212",
-      "note": "开放 PR：#3748 lane/119-4-drag",
+      "note": "开放 PR：#3778 lane/119-4-light。此前已做跨窗格拖放底座、键盘与取消、拖进助理输入框和打开着的文稿，来源含编辑中的文稿、整个对象和右栏；剩余：Shelf、事项、intake 插件、页签等轻落点，验收依据与个人空间到项目等重落点",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8926,7 +8927,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/36080233b7c01683549f505a95d902e04a921ed1/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/28a5455e22032a18dbfd56b0af478f328762c4a2/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },

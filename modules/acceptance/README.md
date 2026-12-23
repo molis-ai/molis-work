@@ -2,7 +2,7 @@
 
 Attaches the requirements a piece of work must meet to an object of any plugin (an assistant's background task, a to-do, a Goal, ...). It records the exact version of each delivery, the check report and objective evidence references for each requirement, and the person's own acceptance or return. From these records it computes the current state of each item. This package is a platform-neutral capability and does not know Goals; a project without Goals is still fully usable ([proactive assistant](../../specs/proactive-assistant/spec.md) §7.3.1; [authorization requirements](../../specs/agent-approval/spec.md) §3.5).
 
-Package name: `@molis-ai/molis-work-module-acceptance`. The Host assembles it into the six actions of `system.acceptance`: `acceptance.requirements.set`, `acceptance.deliveries.record`, `acceptance.reports.submit`, `acceptance.read`, `acceptance.review`, `acceptance.decide`. `acceptance.read` reads the `subjects` the caller names in one call and returns `views` in the original order. `acceptance.decide` declares `requires_trusted_decision: true`. A protected trusted-decision entry point (Web, CLI, admin MCP) freezes the review snapshot through `acceptance.review`, then writes the per-item decisions and an immutable `ProjectTrustedDecision` in the same transaction of the project database.
+Package name: `@molis-ai/molis-work-module-acceptance`. The Host assembles it into the eight actions of `system.acceptance`: `acceptance.requirements.set`, `acceptance.deliveries.record`, `acceptance.reports.submit`, `acceptance.evidence.attach`, `acceptance.evidence.withdraw`, `acceptance.read`, `acceptance.review`, `acceptance.decide`. `acceptance.read` reads the `subjects` the caller names in one call and returns `views` in the original order. `acceptance.decide` declares `requires_trusted_decision: true`. A protected trusted-decision entry point (Web, CLI, admin MCP) freezes the review snapshot through `acceptance.review`, then writes the per-item decisions and an immutable `ProjectTrustedDecision` in the same transaction of the project database.
 
 ## Acceptance evidence has no grades
 
@@ -14,6 +14,8 @@ Package name: `@molis-ai/molis-work-module-acceptance`. The Host assembles it in
 
 Every validly submitted report is kept and shown to the person according to these objective facts. The final say on accepting or returning always belongs to the person.
 
+The person can also attach evidence of their own to a requirement (user decision, 2026-12-23): one exact version from the Artifacts library, or an object whose owner fixes the version it is at now. It is there to look at when they decide. It is not a check and not a decision, so the requirement still waits for them; it belongs to that version of the requirement, and taking it off leaves both steps in the record.
+
 ## A typical call
 
 When the assistant hands a task to background execution, it attaches the item-by-item requirements through `acceptance.requirements.set` (items that need the person's acceptance can be marked). When the task comes back as version 3, `acceptance.deliveries.record` records the delivered version and the source turn. Then `acceptance.reports.submit` records, as they are, each requirement's check report, the checks that were run and the evidence references.
@@ -24,7 +26,7 @@ The person accepts or returns each item in the requirements column (a reason may
 
 - **A plugin attaches requirements to its own objects**: declare `acceptance:report` in the Manifest permissions (add `acceptance:read` to read the state back), then call `acceptance.requirements.set`, `acceptance.deliveries.record` and `acceptance.reports.submit` through the action service, with `subject` set to `{ provider_id, subject: { kind, id } }`. Accepting and returning are for the person only; `acceptance.decide` is not open to plugins.
 - **The assistant's background tasks**: when the assistant delegates, it writes the requirements along with `delegate-work`, and the task hands in through `report-delivery`. The Host fixes the object to the task itself (`assistant_work` in `system.assistant.rules`), so the model cannot point at anyone else's object (`S-assistant-delivery-own-object`). The implementation is in `apps/local-host/src/assistant/assistant-delegation.ts` and the verification in `tests/assistant-delegation-acceptance.test.ts`.
-- **Workbench pages**: the event card overview and the requirements column go through the protected person-only entry `/api/acceptance/{read,decide,requirements}` (`apps/local-host/src/acceptance-http.ts`). Drawing is in `apps/workbench/src/work-acceptance-parts.ts`, and behavior is in the [work line requirements](../../specs/work-line/spec.md) §6.5.
+- **Workbench pages**: the event card overview and the requirements column go through the protected person-only entry `/api/acceptance/{read,decide,requirements,attach,withdraw}` (`apps/local-host/src/acceptance-http.ts`). Drawing is in `apps/workbench/src/work-acceptance-parts.ts`, and behavior is in the [work line requirements](../../specs/work-line/spec.md) §6.5.
 
 ## Where to read the code
 
@@ -32,7 +34,7 @@ The person accepts or returns each item in the requirements column (a reason may
 | --- | --- |
 | [src/index.ts](src/index.ts) | Public entry, operation rules, evidence fact records, and `openAcceptance` (`AcceptanceCaller` is injected by the Host) |
 | [src/store.ts](src/store.ts) | Append and read implementation (not exported) and `acceptanceView`, which computes each requirement's state, turn facts and progress (a pure function) |
-| [src/replica.ts](src/replica.ts) | The five append-only platform acceptance tables in the project database and cross-device sync (requirements and deliveries move forward; reports and decisions take the union) |
+| [src/replica.ts](src/replica.ts) | The six platform acceptance tables in the project database, append-only except the object table, and cross-device sync (requirements and deliveries move forward; reports, decisions and the person's evidence take the union) |
 
 The contract is in `@molis-ai/molis-work-contracts/modules/acceptance`; the Host assembly is in `apps/local-host/src/acceptance-review.ts`. In the same transaction of the project database, the Host writes the per-item decisions first and then the `ProjectTrustedDecision` (`apps/local-host/src/acceptance-review.ts`). The view counts only a decision that has a trusted decision record in this database as the person's acceptance.
 

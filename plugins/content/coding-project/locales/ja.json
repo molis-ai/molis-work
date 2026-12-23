@@ -18,7 +18,7 @@
     "coding-project.step.change": "変更して差分を確かめる",
     "coding-project.step.share": "プッシュして PR を開く",
     "coding-project.task.title": "このコードを理解する",
-    "coding-project.task.input": "コードをひととおり読んで、最初にできることを 3 つ挙げてください。",
+    "coding-project.task.input": "コードをひととおり読んで、最初にできることを 3 つ挙げてください。フォルダーがまだ空なら、何を作りたいか聞いてください。",
     "coding-project.task.location": "Coding のセッション"
   }
 }

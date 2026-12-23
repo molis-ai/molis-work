@@ -746,7 +746,7 @@ export function memoryAppliesText(scope: MemoryScope, applies: MemoryApplies, pr
     : where;
 }
 
-/* ---- Technical ledger port: implemented by packages/storage, used only by horizontal/memory. No business meaning. ---- */
+/* ---- Technical ledger port: implemented and used only by horizontal/memory. No business meaning. ---- */
 
 /**
  * Structured facts about one Prologue memory entry, joined by its ref id (spec §5.1, transitional until the SDK keeps

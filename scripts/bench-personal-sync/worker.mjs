@@ -71,13 +71,14 @@ export async function openWorker(auth, origin, application, { signed = false, su
   await module.evaluate();
   const teamBindings = teamAuth && {
     AuthInternal: new Fetcher(teamAuth.policy),
-    BillingInternal: new Fetcher(teamAuth.billing),
     AUTH_INTERNAL_SECRET: 'fixture-secret',
-    BILLING_ORIGIN: 'https://billing.example.test',
     SYNC_PERMANENT_CLEANUP: 'enabled',
   };
   const worker = new module.namespace.default({ DB: db, FILES: new R2Bucket(), SYNC_RATE_LIMIT: new Ratelimit(), ...teamBindings,
-    DEPLOYMENT_MODE: 'local', AUTH_ORIGIN: origin, APPLICATION_ID: application, SYNC_READ_AUTH: signed ? 'signed' : 'live', SYNC_QUOTA_BYTES: '100000000' });
+    DEPLOYMENT_MODE: 'local', AUTH_ORIGIN: origin, APPLICATION_ID: application, SYNC_READ_AUTH: signed ? 'signed' : 'live', BILLING_ORIGIN: 'https://billing.example.test',
+    BillingInternal: new Fetcher((request,Response) => new URL(request.url).searchParams.get('ownerKind') === 'TENANT'
+      ? teamAuth.billing(request,Response)
+      : Response.json({data:{active:true,seatAssigned:true,entitlements:{syncEnabled:true,storageLimitBytes:5*2**30}}})) });
   const request = async (url, init) => {
     const headers = new Headers(init.headers);
     if (init.body instanceof Uint8Array) headers.set('content-length', String(init.body.byteLength));

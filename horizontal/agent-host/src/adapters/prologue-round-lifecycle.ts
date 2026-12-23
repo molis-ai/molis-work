@@ -1,3 +1,4 @@
+import { markManagedCredentialRef } from "./prologue-managed-metadata.js";
 import { roundOver } from "./prologue-round-over.js";
 import type { OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { composePrompt } from "@molis-ai/molis-work-service-prompts";
@@ -393,6 +394,7 @@ export function roundHandle(deps: RunDeps, input: PrologueStartInput, at: {
       beforeModelSwitch: deps.effects.beforeEffect,
       switchModel: async (target, beforeAccept) => {
         const credentialRef = await deps.credentials.modelRefFor(target.credential_ref);
+        if (target.managed_response_metadata === true) markManagedCredentialRef(credentialRef);
         await deps.effects.beforeEffect();
         const connection = { protocol: target.protocol, endpoint: target.endpoint, model: target.model, credentialRef };
         return control.switchModel(connection, { beforeAccept: () => {

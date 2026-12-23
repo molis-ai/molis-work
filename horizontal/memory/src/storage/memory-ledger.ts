@@ -34,7 +34,6 @@ CREATE TABLE IF NOT EXISTS memory_log (
 CREATE INDEX IF NOT EXISTS memory_log_memory ON memory_log(entry, memory_id, at);
 CREATE INDEX IF NOT EXISTS memory_log_changes ON memory_log(actor_id, at) WHERE entry = 'change';
 CREATE INDEX IF NOT EXISTS memory_log_change_work ON memory_log(actor_id, work_id, at) WHERE entry = 'change';
-CREATE INDEX IF NOT EXISTS memory_log_change_scope ON memory_log(actor_id, json_extract(body, '$.scope'), json_extract(body, '$.owner'), at) WHERE entry = 'change';
 CREATE INDEX IF NOT EXISTS memory_log_change_operation ON memory_log(actor_id, json_extract(body, '$.operation_id')) WHERE entry = 'change';
 CREATE INDEX IF NOT EXISTS memory_log_merged ON memory_log(json_extract(body, '$.merged.memory_id')) WHERE entry = 'change';
 CREATE INDEX IF NOT EXISTS memory_log_signal ON memory_log(actor_id, signal) WHERE entry = 'signal';

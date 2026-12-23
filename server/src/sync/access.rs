@@ -1,4 +1,4 @@
-use super::{identity, maintenance, quota, schema, team::Team};
+use super::{identity, maintenance, round, schema, team::Team};
 use crate::auth::{Credentials, space_id};
 use crate::error::{ApiResult, require};
 use crate::http::Trace;
@@ -10,6 +10,7 @@ pub(super) struct Access {
     pub space: String,
     pub cleanup: bool,
     pub quota: i64,
+    pub include_round_quota: bool,
     pub team: Option<Team>,
     pub writable: bool,
 }
@@ -24,39 +25,29 @@ pub(super) async fn authorize(
     admission::ip(req, env, "unknown").await?;
     trace.enter("schema");
     let tenant = req.headers().get("X-Molis-Team-Id")?;
-    let personal_quota = if tenant.is_none() {
-        quota::limit(env)?
-    } else {
-        0
-    };
     let db = env.d1("DB")?;
     schema::check(&db).await?;
     trace.enter("auth");
-    // Signed personal polling never substitutes for live tenant admission.
-    let (space, quota, team) = if let Some(id) = tenant {
-        let credentials = Credentials::from_request(req, env)?;
-        let user = credentials
+    let credentials = Credentials::from_request(req, env)?;
+    // Team membership always requires live Auth, even for a signed read.
+    let subject = if tenant.is_some() {
+        credentials
             .user("/api/v1/users/me", "TEAM_AUTH_UNAVAILABLE")
-            .await?;
-        trace.enter("account");
-        admission::account(
-            env,
-            &space_id(&credentials.origin, &credentials.application, &user.id)?,
-        )
-        .await?;
-        trace.enter("team");
-        let team = Team::load(env, &credentials, &user.id, id, req.method(), url.path()).await?;
-        team.authorize(req.method(), url.path())?;
-        (
-            team.access.space.clone(),
-            team.entitlement.limit,
-            Some(team),
-        )
+            .await?
+            .id
     } else {
-        let personal_space = identity::identity(req, env).await?;
-        trace.enter("account");
-        admission::account(env, &personal_space).await?;
-        (personal_space, personal_quota, None)
+        identity::identity(req, env, &credentials).await?
+    };
+    let personal_space = space_id(&credentials.origin, &credentials.application, &subject)?;
+    trace.enter("account");
+    admission::account(env, &personal_space).await?;
+    let (space, team) = if let Some(id) = tenant {
+        trace.enter("team");
+        let team = Team::load(env, &credentials, &subject, id, req.method(), url.path()).await?;
+        team.authorize(req.method(), url.path())?;
+        (team.access.space.clone(), Some(team))
+    } else {
+        (personal_space, None)
     };
     trace.enter("write_mode");
     let writable = write_mode::writable(env)?;
@@ -74,7 +65,32 @@ pub(super) async fn authorize(
         trace.enter("maintenance.admission");
         maintenance::admit_maintenance(&db, &format!("maintenance:{space}")).await?;
     }
+    // Fetch once per admission, including a whole batch. No cached entitlement survives a downgrade.
+    let include_round_quota =
+        req.method() == Method::Get && url.path() == "/v1/round" && round::wants_quota(url)?;
+    let needs_limit = include_round_quota
+        || matches!(
+            (req.method(), url.path()),
+            (Method::Get, "/v1/quota")
+                | (
+                    Method::Post,
+                    "/v1/changes"
+                        | "/v1/history/archive"
+                        | "/v1/history/restore"
+                        | "/v1/trash/restore"
+                        | "/v1/blobs/reserve",
+                )
+        );
+    let quota = if let Some(team) = &team {
+        team.entitlement.limit
+    } else if needs_limit {
+        trace.enter("billing");
+        super::billing::limit(env, credentials.bearer(), &subject).await?
+    } else {
+        0
+    };
     Ok(Access {
+        include_round_quota,
         db,
         space,
         cleanup: writable && permanent_cleanup,

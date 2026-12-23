@@ -45,8 +45,11 @@ test('desktop entry with the same browser session skips the attachment but still
 test('anonymous desktop entry opens login; ordinary browser entry never requests native attachment',async()=>{
   for(const desktop of [true,false]){
     const result=await openEntry(desktop,{identity:null});
-    assert.deepEqual(result.calls,desktop?['/api/personal/status','/api/personal/login']:['/api/personal/login']);
-    assert.match(result.destinations[0],/accountLogin=test/);
+    assert.deepEqual(result.calls,desktop?['/api/personal/status']:[]);
+    const form=new URL(result.destinations[0]);
+    assert.equal(form.searchParams.get('accountEntry'),'1');
+    assert.equal(form.searchParams.has('accountLogin'),false);
+    assert.equal(form.searchParams.has('desktop'),desktop);
   }
 });
 test('failed native attachment stays retryable and never starts another account operation',async()=>{

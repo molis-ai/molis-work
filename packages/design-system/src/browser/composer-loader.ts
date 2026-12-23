@@ -147,6 +147,8 @@ function molisComposer(root: HTMLElement, options: ComposerOptions): ComposerHan
       }
       later("hold")(reason);
     },
+    // Called after `ready()`, so the program is in.
+    ...(options.sources ?? options.kind === "ai" ? { put: (references) => handle!.put!(references) } satisfies Pick<ComposerHandle, "put"> : {}),
     materials: () => handle ? handle.materials() : [],
     files: () => handle ? handle.files() : state.waitingFiles ?? [],
     focus: () => { if (handle) handle.focus(); else root.querySelector<HTMLElement>(".mw-composer__input")?.focus(); },

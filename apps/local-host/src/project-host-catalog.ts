@@ -110,13 +110,29 @@ export class HostHomeCatalog {
     };
   }
 
-  /** The project's default folder, when the Assistant may read it now. */
+  /** The default folder of a project or of the personal space, when the Assistant may read it now. */
   assistantDefaultFolder(projectId: string): string | undefined {
     const id = this.web?.access.read(current => current.projectDirectories(projectId).directories.find(folder => folder.default)?.workspace_id);
     return id !== undefined && this.assistantFolders(projectId, id)[0]?.access ? id : undefined;
   }
 
-  /** The person can see their folder names. Only the selected project's live, UPS-readable roots are usable. */
+  /**
+   * The project's own default location, let go because the person made another folder the default: a round already there goes on, while the
+   * project is available and the Assistant may still read that place.
+   */
+  assistantFolderReplaced(projectId: string, { workspace_id, canonical_path }: { workspace_id: string; canonical_path: string }): boolean {
+    const catalog = this.web;
+    if (!catalog?.access.read(current => current.defaultOutputDirectoryId(projectId) === workspace_id
+      && !current.projectDirectories(projectId).directories.some(folder => folder.workspace_id === workspace_id))) return false;
+    assertPassiveProjectAvailable(catalog.home, projectId);
+    return this.ports.checkWorkspacePath({ projectId, workspaceId: workspace_id, folders: [{ workspace_id, canonical_path, realpath_verified: true, display_name: "" }], resourcePath: canonical_path,
+      caller: { project_id: projectId, principal: { kind: "assistant" } } })?.verdict === "allow";
+  }
+
+  /**
+   * The person can see their folder names. Only the selected project's live, UPS-readable roots are usable. A default location not made
+   * yet is one of them, as for every other caller (SSC-17): it is made when a round starts in it (SSC-24), by `prepareFolder`.
+   */
   assistantFolders(projectId: string, selected?: string) {
     const catalog = this.web;
     if (!catalog) throw new ActionError("actions.forbidden", "Project catalog unavailable", { text_key: "common.error.forbidden" });
@@ -125,12 +141,13 @@ export class HostHomeCatalog {
       const { directories: folders, revision } = current.projectDirectories(projectId);
       const base = folders.find(folder => folder.default);
       const available = folders.filter(folder => !selected || folder.workspace_id === selected).map(folder => {
-        const allowed = folder.state === "ok" && folder.realpath_verified && this.ports.checkWorkspacePath({
+        const allowed = folder.state !== "missing" && folder.realpath_verified && this.ports.checkWorkspacePath({
           projectId, workspaceId: folder.workspace_id, folders, resourcePath: folder.canonical_path,
           caller: { project_id: projectId, principal: { kind: "assistant" } },
         })?.verdict === "allow";
         return { workspace_id: folder.workspace_id, name: folder.display_name, access: allowed ? folder.access : null,
-          ...(selected && allowed && base ? { canonical_path: folder.canonical_path, directories: {
+          ...(selected && allowed && base ? { canonical_path: folder.canonical_path,
+            ...(folder.state === "not_created" ? { prepareFolder: async () => { await catalog.access.withCatalog({ homeDirectory: catalog.home }, now => now.prepareWorkspaceDirectory(projectId, folder.workspace_id, "write")); } } : {}), directories: {
             revision, default: { workspace_id: base.workspace_id, canonical_path: base.canonical_path },
             folders: folders.map(({ workspace_id, canonical_path, access }) => ({ workspace_id, canonical_path, access })),
             instructions_trusted: false, review_each_change: true as const,

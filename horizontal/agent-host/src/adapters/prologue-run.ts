@@ -1,3 +1,4 @@
+import { markManagedCredentialRef } from "./prologue-managed-metadata.js";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { prepareToolClauses, type ActionLabels } from "./prologue-round-setup.js";
 import { modelReceipts } from "./prologue-round-setup.js";
@@ -519,6 +520,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     const referenceKinds = await roundReferenceKinds(deps.options, index.owner);
     // Exchange our reference for one Prologue can resolve, before the Run is started rather than when it first calls out.
     const credentialRef = await deps.credentials.modelRefFor(input.model.credential_ref);
+    if (input.model.managed_response_metadata === true) markManagedCredentialRef(credentialRef);
     // A reminder an earlier round never got the answer to may wait in the session's queue: it is not carried into this round. Taken
     // out under the start's own check, before its intent is recorded, so a failure here leaves no attempt behind.
     if (input.queued || Object.values(index.supplements ?? {}).some(item => item.reminder)) {

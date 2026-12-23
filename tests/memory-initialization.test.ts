@@ -33,11 +33,11 @@ function scratch(t: TestContext) {
 }
 
 test("an installer cannot admit stores, files or links as its program directories", t => {
-  for (const name of ["home", "observation", "security", "notes.json", "run"]) {
+  for (const name of ["home", "observation", "security", "notes.json", "storage-space.json", "run"]) {
     const home = scratch(t);
     acquireStorageOwner(join(home, "agent-runtime")).release();
     if (name === "run") symlinkSync(join(home, "agent-runtime"), join(home, name));
-    else if (name === "notes.json") writeFileSync(join(home, name), "preserve");
+    else if (name.endsWith(".json")) writeFileSync(join(home, name), "preserve");
     else mkdirSync(join(home, name));
     assert.throws(() => prepareMemoryForInstall(home, () => true), { code: "memory.unavailable" }, name);
     assert.equal(existsSync(homeSqlitePath(home, MEMORY_LEDGER_STORE)), false, name);

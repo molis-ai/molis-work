@@ -14,6 +14,7 @@ import {
   nullableSchema,
   objectSchema,
   parsePluginManifest,
+  withResultItems,
 } from "@molis-ai/molis-work-plugin-sdk";
 
 const PLUGIN_UUID = "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9";
@@ -95,7 +96,7 @@ const actions = localizeManifestActions([
       description: "Show one saved version of a sample result as readable text; changes nothing.",
     },
   },
-  createActionDefinition(id("notes.list"), "query", {
+  withResultItems(createActionDefinition(id("notes.list"), "query", {
     title: "List sample notes",
     description: "Read the IDs and titles of sample notes in this project.",
     audiences: ["user"],
@@ -103,7 +104,7 @@ const actions = localizeManifestActions([
     subject_kinds: [],
     input_schema: noteListInput,
     output_schema: noteListOutput,
-  }),
+  }), { list: "items", id: "id", title: "title" }),
   defineDirectoryListAction(id("directory.list"), ["storage:private"]),
   {
     ...notesReadAction,

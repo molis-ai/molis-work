@@ -77,6 +77,20 @@ export interface AcceptanceCheck {
   reported_at: string;
 }
 
+/**
+ * Something the person put beside a requirement to look at when they decide (user, 2026-12-23): always one exact version. It checks
+ * nothing and accepts nothing, so a requirement stands as it did before.
+ */
+export interface AcceptanceAttachment {
+  evidence_id: string;
+  version_uuid: string;
+  /** What it was called when it was put there. */
+  title: string;
+  attached_at: string;
+  /** Put there before the delivery the requirement stands on now. */
+  earlier: boolean;
+}
+
 /** Where a decision's standing comes from: always the platform's trusted-decision entry. */
 export type AcceptanceDecisionOrigin = "trusted_decision";
 
@@ -97,6 +111,7 @@ export type AcceptanceHistoryEntry =
   | { type: "requirement"; at: string; requirement_version: number; statement: string; by_person: boolean }
   | { type: "delivery"; at: string; version: string; round: number; touched: boolean }
   | ({ type: "check"; at: string } & AcceptanceCheck)
+  | { type: "evidence"; at: string; evidence_id: string; version_uuid: string; title: string; withdrawn: boolean }
   | ({ type: "decision"; at: string } & AcceptancePersonDecision);
 
 export interface AcceptanceRequirementState {
@@ -114,6 +129,8 @@ export interface AcceptanceRequirementState {
   recheck: "returned" | "requirement_changed" | null;
   check: AcceptanceCheck | null;
   hands_on: AcceptanceCheck | null;
+  /** What the person put beside this version of the requirement, oldest first. No part of `verified`, `person` or `satisfied`. */
+  attached: AcceptanceAttachment[];
   verified: boolean;
   /** Why it is not verified. */
   gap: AcceptanceGap | "contradicted" | null;
@@ -152,6 +169,13 @@ export interface AcceptanceDeliverRequest {
   made_in?: { run_id: string };
 }
 export interface AcceptanceReportRequest { subject: AcceptanceSubject; reports: AcceptanceReportInput[] }
+/**
+ * The person's own evidence for one requirement, as shown to them. `object` is a fixed version, or an object whose owner can fix the version
+ * it is at now; `evidence_id` is the page's own, so a retry adds nothing.
+ */
+export interface AcceptanceAttachRequest { subject: AcceptanceSubject; requirement: { id: string; version: number }; evidence_id: string; object: ActionSubject }
+/** Taken off again; that it was there stays in the record. */
+export interface AcceptanceWithdrawRequest { subject: AcceptanceSubject; evidence_id: string }
 /** Several objects at once; the views come back in the order asked, an object with nothing hung on it as an empty view. */
 export interface AcceptanceReadRequest { subjects: AcceptanceSubject[] }
 export interface AcceptanceReadResult { views: AcceptanceView[] }
@@ -178,6 +202,9 @@ export const acceptanceErrors = /* @__PURE__ */ defineErrorCodes("acceptance", {
   requirements_fixed: "forbidden",
   /** The version reported, or decided on, is not one that was delivered. */
   version_unknown: "conflict",
+  /** Only the person puts evidence beside a requirement or takes it off. */
+  person_only: "forbidden",
+  evidence_unknown: "not_found",
   /** What the person selected is no longer what stands: a requirement or the delivered version moved since it was shown. */
   selection_changed: "conflict",
 });
@@ -217,6 +244,16 @@ export const acceptanceActions = {
     kind: "operation", effect: "local_write", audiences: ["agent", "workflow"], permissions: [ACCEPTANCE_REPORT_PERMISSION],
     input_schema: inputSchemaFor<AcceptanceReportRequest>()({ type: "object", properties: { subject: SUBJECT, reports: { type: "array", minItems: 1, items: REPORT } },
       required: ["subject", "reports"] } as const), output_schema: VIEW } } as ActionDefinition<AcceptanceReportRequest, AcceptanceView>,
+  attach: { capability_id: "acceptance.evidence.attach", operation: "command", action: { ...metadata,
+    title: "Attach evidence to a requirement", description: "Only the person may put an exact version beside one requirement, to look at when deciding. It verifies and accepts nothing.",
+    kind: "operation", effect: "local_write", audiences: ["user"], permissions: [ACCEPTANCE_REPORT_PERMISSION],
+    input_schema: inputSchemaFor<AcceptanceAttachRequest>()({ type: "object", properties: { subject: SUBJECT, requirement: ITEM, evidence_id: ARTIFACT_REFERENCE_SCHEMA.properties.version_uuid, object: ACTION_SUBJECT_SCHEMA },
+      required: ["subject", "requirement", "evidence_id", "object"] } as const), output_schema: VIEW } } as ActionDefinition<AcceptanceAttachRequest, AcceptanceView>,
+  withdraw: { capability_id: "acceptance.evidence.withdraw", operation: "command", action: { ...metadata,
+    title: "Take evidence off a requirement", description: "Only the person may take off evidence they attached. The record keeps that it was there.",
+    kind: "operation", effect: "local_write", audiences: ["user"], permissions: [ACCEPTANCE_REPORT_PERMISSION],
+    input_schema: inputSchemaFor<AcceptanceWithdrawRequest>()({ type: "object", properties: { subject: SUBJECT, evidence_id: ARTIFACT_REFERENCE_SCHEMA.properties.version_uuid },
+      required: ["subject", "evidence_id"] } as const), output_schema: VIEW } } as ActionDefinition<AcceptanceWithdrawRequest, AcceptanceView>,
   read: { capability_id: "acceptance.read", operation: "query", action: { ...metadata,
     title: "View delivery progress", description: "Read requirements for subjects in request order. Include checked revisions, reporters, methods, evidence, results, gaps, personal acceptance or rejection, history and separate execution, verification and acceptance progress. A subject without requirements returns an empty view.",
     kind: "query", effect: "read", audiences: ["user", "agent", "workflow", "plugin"], permissions: [ACCEPTANCE_READ_PERMISSION],

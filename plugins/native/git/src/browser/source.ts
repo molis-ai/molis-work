@@ -1,3 +1,4 @@
+import { paintResigning } from "./signing.js";
 import { createImeGuard, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { postChunkedJson } from "@molis-ai/molis-work-plugin-sdk/chunked-json";
 import { escapeHtml, icon } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -200,6 +201,7 @@ export function paintSource(page: GitPage): void {
   paintBranches(page);
   paintPullRequest(page);
   paintResolve(page);
+  paintResigning(page);
 }
 
 export function paintFoot(page: GitPage): void {
@@ -258,6 +260,7 @@ export function remember(page: GitPage, prepared: Prepared, workspace: string): 
 
 export async function openReview(page: GitPage, source?: HTMLElement | null, back: Place = placeOf(page)): Promise<void> {
   const selection = selectResult(page, { kind: "review", back }, { source });
+  page.q("[data-git-signing-said]").replaceChildren();
   page.q("[data-git-title]").textContent = page.waiting?.title ?? uiText.text("git.result.reviews");
   paintSource(page);
   paint(page);
@@ -269,8 +272,11 @@ export async function openReview(page: GitPage, source?: HTMLElement | null, bac
   }
 }
 
-export async function prepare(page: GitPage, operation: { action: string } & Record<string, unknown>, title: string, source?: HTMLElement | null, revision = page.summary?.revision): Promise<void> {
-  if (!page.summary || page.busy || page.waiting || !page.lifetime.visible) return;
+type Asked = [page: GitPage, operation: { action: string } & Record<string, unknown>, title: string, source?: HTMLElement | null, revision?: string];
+export async function prepare(...asked: Asked): Promise<void> { await ask(...asked); }
+/** Answers what refused it, which is on the page by then. */
+export async function ask(...[page, operation, title, source, revision = page.summary?.revision]: Asked): Promise<{ readonly error: unknown } | null> {
+  if (!page.summary || page.busy || page.waiting || !page.lifetime.visible) return null;
   const workspace = page.workspace, operationId = crypto.randomUUID(), form = page.formDraft, signal = page.viewSignal, back = placeOf(page);
   let selection = page.resultSelection;
   const stillShowing = () => page.lifetime.alive && page.lifetime.visible && !signal?.aborted
@@ -288,10 +294,13 @@ export async function prepare(page: GitPage, operation: { action: string } & Rec
     const answer = await postChunkedJson({ workspace_id: workspace, operation_id: operationId, revision, operation },
       body => request<{ review_id: string }>(page, "/operations", "POST", body));
     shown = remember(page, asked(answer.review_id), workspace) && stillShowing();
+    page.asked = { reviewId: answer.review_id, operation, title };
   } catch (error) {
     const none = !dispatched || wasRefused(error), made = none ? null : await reviewAsked(page, operationId);
-    if (made) shown = remember(page, asked(made.review_id), workspace) && stillShowing();
-    else {
+    if (made) {
+      shown = remember(page, asked(made.review_id), workspace) && stillShowing();
+      page.asked = { reviewId: made.review_id, operation, title };
+    } else {
       if (none) forgetUnsentOperation(page, form, operationId);
       refused = { error };
     }
@@ -300,13 +309,13 @@ export async function prepare(page: GitPage, operation: { action: string } & Rec
     paintSource(page);
     end();
   }
-  if (shown) { await openReview(page, source, back); return; }
-  if (!refused) return;
-  if (!stillShowing()) { if (page.workspace === workspace && page.lifetime.alive && !isAbort(refused.error)) refusedElsewhere(page, title, refused.error); return; }
+  if (shown) await openReview(page, source, back);
+  if (shown || !refused) return null;
+  if (!stillShowing()) { if (page.workspace === workspace && page.lifetime.alive && !isAbort(refused.error)) refusedElsewhere(page, title, refused.error); return refused; }
   await loadSource(page, page.generation);
-  if (!stillShowing()) return;
+  if (!stillShowing()) return refused;
   if (operation.action === "resolve" && typeof operation.path === "string") selection = await openConflict(page, operation.path, { quiet: true });
-  if (!stillShowing()) return;
+  if (!stillShowing()) return refused;
   const again = () => {
     if (!stillShowing()) return;
     if (operation.action === "resolve" && typeof operation.path === "string") void openConflict(page, operation.path);
@@ -315,6 +324,7 @@ export async function prepare(page: GitPage, operation: { action: string } & Rec
   const { error } = refused;
   if (selection.kind === "conflict" || selection.kind === "pr") noteFailure(page, target => sayRefusal(page, target, error, workspace, again));
   else sayRefusal(page, page.scStatus, error, workspace, again);
+  return refused;
 }
 
 export async function refreshPrepared(page: GitPage): Promise<void> {

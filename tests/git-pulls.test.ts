@@ -71,6 +71,7 @@ test("Git reads its folder's pull requests as itself, with the account the perso
     { scope: { kind: "partition", partitionId: PERSONAL_SPACE_PROJECT_ID }, subjectKey: `space:${PERSONAL_SPACE_PROJECT_ID}`, capability: shared, enabled: true });
   assert.deepEqual(await list(), { state: "connect", repository });
   await assert.rejects(git.invoke(gitActions.pullsRead, { number: 18 }), { code: "git.account_required", text_key: "git.pulls.connect" });
+  assert.deepEqual(await git.invoke(gitActions.signingKnown, { public_key: "ssh-ed25519 AAAA" }), { known: null });
   assert.equal(sent.length, 0);
   const install = (await git.discoverOne(gitActions.pullsList))!.provider.plugin_install_id!;
   withConnectorConnections(f.home, store => store.bind({ scopeId: pluginBindingScope({ install_id: install }), pluginId: builtinPluginUuid("git"), slotId: "github", serviceId: "github", connectionId: chosen! }));
@@ -127,6 +128,15 @@ test("Git reads its folder's pull requests as itself, with the account the perso
     assert.deepEqual(await git.invoke(gitActions.pullsFile, { number: 18, path: "src/order.ts", position: 1 }), { path: "src/order.ts", change: "modified", additions: 1, deletions: 1, patch: "@@ -1 +1 @@\n-a\n+b", previous_path: null });
     assert.equal(sent.at(-1)!.url, "https://api.github.com/repos/corner/shop/pulls/18/files?per_page=1&page=1");
     await assert.rejects(git.invoke(gitActions.pullsFile, { number: 18, path: "src/other.ts", position: 1 }), { code: "git.changed", text_key: "git.error.pulls.moved" });
+  });
+
+  await t.test("whether the account lists a signing key, and that not being able to ask is not a no", async () => {
+    sent.length = 0;
+    answer = ({ url }) => Response.json(url.endsWith("/user") ? { login: "linwan" } : [{ id: 1, key: "ssh-ed25519 AAAAmine work laptop" }]);
+    const known = async (public_key: string) => (await git.invoke(gitActions.signingKnown, { public_key })).known;
+    assert.deepEqual([await known("ssh-ed25519 AAAAmine"), await known("ssh-ed25519 AAAAother")], [true, false]);
+    assert.deepEqual(sent.slice(0, 2).map(call => call.url), ["https://api.github.com/user", "https://api.github.com/users/linwan/ssh_signing_keys?per_page=100"]);
+    for (const status of [401, 403, 502]) { answer = () => new Response("", { status }); assert.equal(await known("ssh-ed25519 AAAAmine"), null, String(status)); }
   });
 
   await t.test("why nothing can be read is told apart from an empty list and from a failure", async () => {

@@ -1,5 +1,5 @@
 import { actionErrorFromAvailability, defineErrorCodes, DOCUMENT_GENERATION_MODE, DOCUMENT_GENERATION_PROTOCOL, DOCUMENT_GENERATION_REQUIREMENTS, modelReadsAction, retainActionAuthority, ActionError, defineJudgmentSlotActions, defineSubjectOffersAction, type JudgmentSlotChange, type JudgmentSlots, type ActionCallContext, type ActionAvailability, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionReference, type ActionSchema, type BoundActionClient, type DocumentGenerationMode,  type InferActionInput, type SubjectOffersInput, type SubjectActionOffer } from "@molis-ai/molis-work-contracts/platform/actions";
-import { actionErrorKind, bindActionHandler, collectPagesSync, compareCodeUnits, createActionDefinition, sha256Json, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorKind, bindActionHandler, collectPagesSync, compareCodeUnits, createActionDefinition, sha256Json, type ActionShape, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
 import { ATTENTION_NAME_PATTERN, type AttentionEntryRecord, type AttentionStatus } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import { type JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 import { PAGE_REQUEST_PROPERTIES, pageSize, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -370,12 +370,12 @@ export const inboxActions = {
     { offer_id: "inbox.dismiss", title: "Dismiss", action: { capability_id: "inbox.entry.status" } },
     { offer_id: "inbox.pages", title: "Compose a document", action: { capability_id: "inbox.pages.generate" } },
   ]),
-  list: define<Page<InboxActionEntry> & { partial?: boolean }>()("inbox.list", "待处理事项", "List a page of Inbox items and their current versions in this project. A partial result does not cover all sources.", "query",
-    { type: "object", properties: pageFields }, { ...pageSchema(entrySchema), properties: { ...pageSchema(entrySchema).properties, partial: { type: "boolean" } } }, ["inbox:read"]),
+  list: withResultItems(define<Page<InboxActionEntry> & { partial?: boolean }>()("inbox.list", "待处理事项", "List a page of Inbox items and their current versions in this project. A partial result does not cover all sources.", "query",
+    { type: "object", properties: pageFields }, { ...pageSchema(entrySchema), properties: { ...pageSchema(entrySchema).properties, partial: { type: "boolean" } } }, ["inbox:read"]), { list: "items", id: "entry_key" }),
   setStatus: entryRefresh(define<{ entry: InboxActionEntry }>()("inbox.entry.status", "更新事项状态", "Record the status for seen_revision or, if omitted, the current revision. The latest local action wins. Later source revisions can resurface the item.", "local_write", statusInput, { type: "object", properties: { entry: entrySchema }, required: ["entry"] }, ["inbox:write", "attention:write"])),
-  pagesResults: define<Page<InboxPagesResult>>()("inbox.pages.results", "生成的文稿", "Lists a page of Inbox drafts and their progress. Filter by source item to see its drafts.", "query",
+  pagesResults: withResultItems(define<Page<InboxPagesResult>>()("inbox.pages.results", "生成的文稿", "Lists a page of Inbox drafts and their progress. Filter by source item to see its drafts.", "query",
     { type: "object", properties: { ...pageFields, entry_keys: strings } }, pageSchema(generationSchema), ["inbox:read", "pages:read"], undefined, undefined,
-    [DOCUMENT_GENERATION_PROTOCOL["generations.list"]]),
+    [DOCUMENT_GENERATION_PROTOCOL["generations.list"]]), { list: "items", id: "request_id", title: "title" }),
   generatePages: invalidateAfterCommit(define<InboxGeneratedPages>()("inbox.pages.generate", "整理成文稿", "Generate and save a document from the selected items. Reuse request_id when retrying the same task. This does not mark the items done.", "local_write", pagesInput, { type: "object", properties: { document: documentSchema, replayed: { type: "boolean" }, request_id: text, entry_keys: strings },
     required: ["document", "replayed", "request_id", "entry_keys"] }, ["inbox:read", "pages:read", "pages:write", "model:invoke"],
     // The material is Feed's, read again before the document is written: a client granted the generation must be granted Feed's material read with it.

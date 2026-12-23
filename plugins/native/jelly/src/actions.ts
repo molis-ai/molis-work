@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { ActionError, bindActionHandler, bindWorkflowContentHandlers, defineSearchEntriesAction, defineSubjectContextAction, defineWorkflowContentActions, searchRevisionOf, searchText, type ActionDefinition, type ActionHandlerBinding, type ActionMetadata, type ActionSchema, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pageSize, type Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
-import { arraySchema as array, bindDirectoryListHandler, canonicalJsonText, compareCodeUnits, createActionDefinition, liveMarks, mergeLine, mergeLines, nullableSchema as nullable, objectSchema as object, pageCaller, pageCursor, recurrenceRuleSchema as rule, subjectContextPage, workflowListCursor, type ActionShape, type InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
+import { arraySchema as array, bindDirectoryListHandler, canonicalJsonText, compareCodeUnits, createActionDefinition, liveMarks, mergeLine, mergeLines, nullableSchema as nullable, objectSchema as object, pageCaller, pageCursor, recurrenceRuleSchema as rule, subjectContextPage, workflowListCursor, type ActionShape, type InferActionInput, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
 import { t, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assertJellyDateRange, changeJellySeries, isJellyFailure, JELLY_UNCATEGORIZED_ID, jellyAddDays, jellyAssert, jellyDaysBetween, jellyErrors, pickOccurrence } from "./calendar.js";
 import { JELLY_PLUGIN_ID, type JellyCategory, type JellyItem, type JellyNote, type JellyOccurrence, type JellyRestoreReceipt, type JellyRestoreRows, type JellySeries } from "./contract.js";
@@ -176,18 +176,19 @@ const rowDigest = (row: JellyRows[JellyRowKind]) => createHash("sha256").update(
 const undoGuard = (rowKind: "item" | "series", row: JellyItem | JellySeries) => ({ kind: rowKind, id: row.id, digest: rowDigest(row) });
 
 export const jellyActions = {
-  calendar: define<Page<JellyOccurrence> & { categories: JellyCategory[] }>()("calendar.list", "读取日历",
+  // An occurrence is `series_id@original_date`. Changing "this and later ones" starts a new series, and moving the whole series moves its dates, so those get new ids.
+  calendar: withResultItems(define<Page<JellyOccurrence> & { categories: JellyCategory[] }>()("calendar.list", "读取日历",
     "Page through one-off events and recurring occurrences from start to end, inclusive. Dates may be at most 400 days apart. The first page includes all categories. Occurrence IDs use series_id@original_date.", "query", JELLY_ITEM_SUBJECT_KIND,
-    object({ start: date, end: date, ...pageRequest }, ["start", "end"]), object({ ...pageFields(occurrenceSchema), categories: array(categorySchema) })),
+    object({ start: date, end: date, ...pageRequest }, ["start", "end"]), object({ ...pageFields(occurrenceSchema), categories: array(categorySchema) })), { list: "items", id: "id", title: "title" }),
   item: define<{ item?: JellyItem; series?: JellySeries }>()("item.get", "读取一条日程",
     "Read an item or a recurring series with its rule by ID. An occurrence ID returns the series it belongs to.", "query", JELLY_ITEM_SUBJECT_KIND,
     object({ id }), object({ item: itemSchema, series: seriesSchema }, [])),
   noteDays: define<Page<string>>()("note.days", "查看有随手记的日期",
     "Page through dates that have notes within the selected range.", "query", JELLY_NOTE_SUBJECT_KIND,
     object({ start: date, end: date, ...pageRequest }, ["start", "end"]), object(pageFields(date))),
-  notes: define<Page<Pick<JellyNote, "id" | "title" | "day" | "revision" | "updated_at"> & { name: string; excerpt: string }>>()("note.list", "列出随手记",
+  notes: withResultItems(define<Page<Pick<JellyNote, "id" | "title" | "day" | "revision" | "updated_at"> & { name: string; excerpt: string }>>()("note.list", "列出随手记",
     "List note previews by most recent edit. Filter by day, use day=null for undated notes or query for text. Read full notes with jelly.note.get.", "query", JELLY_NOTE_SUBJECT_KIND,
-    notesInput, object(pageFields(noteSummary))),
+    notesInput, object(pageFields(noteSummary))), { list: "items", id: "id", title: "name" }),
   note: define<{ note: JellyNote }>()("note.get", "读取一篇随手记", "Read a note's complete plain text or Markdown and its revision by ID.", "query", JELLY_NOTE_SUBJECT_KIND,
     object({ id }), object({ note: noteSchema })),
   // A new entry can be taken back while unchanged using the one-time creation_token this call issues (Decision 88 / Ruling 28 D1, C-08).

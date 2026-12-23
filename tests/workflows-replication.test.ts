@@ -116,6 +116,19 @@ test("workflow data is scoped to personal space and malformed payloads cannot re
     project: () => ({ title: "x" }), hasArtifact: () => true }), /空间/);
 });
 
+test("paths travel with their steps, and a run with one state for each step inside them; one whose ids were made up on the way is refused", t => {
+  const f = fixture(t), [a, b] = f.stores, steps = parseSteps([STEPS[0], { step_id: "step-judge", type: "judge", uses: [{ step: "step-write", path: "text" }], test: { operator: "not_empty" }, otherwise: "show",
+    paths: [{ path_id: "path-yes-1", when: ["yes"], steps: [STEPS[1]] }, { path_id: "path-no-01", when: ["no"], steps: [] }] }]);
+  const flow = a!.create({ title: "分路", steps }), run = a!.beginRun(flow), definition = f.take(), history = f.take();
+  f.deliver(definition); f.deliver(history);
+  assert.deepEqual([b!.get(flow.workflow_id).steps, b!.run(run.run_id).steps.map(step => step.step_id)], [steps, ["step-write", "step-judge", "step-look1"]]);
+  const record = structuredClone(definition.value) as { record: Record<string, unknown> };
+  record.record.steps_json = JSON.stringify(steps).replace("path-yes-1", "?");
+  f.deliver({ ...definition, operationId: "made-up", value: record, revision: 9 });
+  assert.equal(f.replicas[1]!.counts().conflicts, 1);
+  assert.deepEqual(b!.get(flow.workflow_id).steps, steps);
+});
+
 test("a run synced from another computer can be read here, but nothing here carries it on or answers for it", async t => {
   const f = fixture(t), a = f.stores[0]!, b = f.stores[1]!;
   const flow = a.create({ title: "仅供查看", steps: STEPS }), run = a.beginRun(flow);

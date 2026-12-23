@@ -1,7 +1,7 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { arraySchema as array, bindDirectoryListHandler, bindPresentationOverviewHandler, bindSearchEntriesHandler, createActionDefinition,
-  isActionError, nullableSchema, objectSchema as object, pageCaller, subjectContextPage, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+  isActionError, nullableSchema, objectSchema as object, pageCaller, subjectContextPage, type ActionShape, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
 import { ACTION_SUBJECT_SCHEMA, bindActionHandler, defineSearchEntriesAction, defineSubjectContextAction, searchText,
   type ActionCallContext, type ActionHandlerBinding, type ActionMetadata, type ActionReference, type ActionSchema,
   type ActionSubject, type ActionSubjectContext, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -76,9 +76,9 @@ const define = <O>() => <const S extends ActionSchema>(capabilityId: string, tit
 
 export const riskActions = {
   directoryList: defineDirectoryListAction("risk.directory.list", RISK_READ),
-  list: define<Page<RiskRow> & { owners: string[] }>()("risk.list", "风险列表",
+  list: withResultItems(define<Page<RiskRow> & { owners: string[] }>()("risk.list", "风险列表",
     `List project risks. The default open filter includes mitigating and accepted risks. Filter by keyword in title, statement or treatment, by impact, owner, linked object (kind and id) or link presence (unlinked). Results include owner choices. Default page_size is ${RISK_PAGE_SIZE}. Use next_cursor for the next page.`,
-    "query", listInput, object({ items: array(row), owners: array(text), next_cursor: nullableSchema(text) })),
+    "query", listInput, object({ items: array(row), owners: array(text), next_cursor: nullableSchema(text) })), { list: "items", id: "risk_id", title: "title" }),
   get: define<{ risk: RiskRecord; links: RiskLink[]; events: RiskEvent[] }>()("risk.get", "读取风险",
     "Reads a risk’s details, linked items, and progress timeline with newest entries first.", "query", object({ risk_id: id }), object({ risk, links: array(link), events: array(event) })),
   create: define<{ risk: RiskRecord }>()("risk.create", "记一条风险",

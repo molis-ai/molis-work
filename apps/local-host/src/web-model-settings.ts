@@ -1,3 +1,5 @@
+import { managedPreferences, managedSettingsView, saveManagedPreferences, isManagedModelId, type ManagedTrack, type ManagedModelId, MANAGED_PROVIDER_ID } from "./managed-models.js";
+import { resolveConfiguredHome } from "./product-home.js";
 import type { HostProjects } from "./project-host-ports.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ALL_MODEL_API_FORMATS, MODEL_FAILURE_TEXT_KEYS, isModelPrice, isModelThinkingMode, type ModelApiFormat, type ModelAuthMode, type ModelPromptCacheMode, type ModelRecord, type ModelThinkingMode } from "@molis-ai/molis-work-contracts/modules/model-providers";
@@ -56,7 +58,7 @@ async function handleModelListGet(
   response: ServerResponse, url: URL, withCatalog: LocalWebCatalogRunner, homeDirectory: string | undefined,
 ): Promise<void> {
   const read = await withCatalog({ homeDirectory }, (catalog) => ({
-    providers: catalog.models.list(), health: catalog.models.health(),
+    providers: catalog.models.list(), health: catalog.models.health(), preferences: managedPreferences(catalog.models),
   }));
   const connectionRevisions = connectionUpdatedAtByRef(homeDirectory);
   const providers = read.providers.map((provider) => {
@@ -64,7 +66,8 @@ async function handleModelListGet(
     return updatedAt ? { ...provider, connection_updated_at: updatedAt } : provider;
   });
   // Each provider's last real check comes with it, so the page can tell "never verified" from "verified" (PF-A04).
-  const listed = { providers, health: withModelChecks(homeDirectory, read.providers, read.health) };
+  const managed = await managedSettingsView(homeDirectory ?? resolveConfiguredHome(), { preferences: read.preferences });
+  const listed = { providers, health: withModelChecks(homeDirectory, read.providers, read.health), managed };
   if (url.searchParams.get("setup") !== "1") {
     sendLocalWebJson(response, 200, listed);
     return;
@@ -139,6 +142,7 @@ async function handleModelProviderSave(
   control.assertCurrent();
   const body = await readLocalWebBody(request);
   control.assertCurrent();
+  if (providerId === MANAGED_PROVIDER_ID) throw modelSettingsErrors.settings_invalid("Managed provider settings are read-only", { key: "workbench.model-settings-http.provider-form-invalid" });
   const save = parseModelProviderSave(providerId, body);
   // Refused before a key becomes a connection, and checked before anything is written: a rejected form or a
   // failed check leaves nothing behind. The check waits on the network outside the catalog.
@@ -156,7 +160,9 @@ async function handleModelProviderSave(
   const commitSave = selection ? { ...save, ...revisions } : save;
   const result = await withCatalog({ homeDirectory }, (catalog) => {
     control.assertCurrent();
-    return commitModelProvider(catalog, homeDirectory, commitSave);
+    const committed = commitModelProvider(catalog, homeDirectory, commitSave);
+    catalog.models.setPreference("model.active_track", "byok");
+    return committed;
   });
   // The check passed for exactly what was just written: remember it against that version of the provider and its key.
   // The commit has just written the key's connection; its version is read right after, with nothing awaited in between.
@@ -205,6 +211,24 @@ export async function handleModelSettingsHttp(
       await handleModelPricePost(request, response, providerId, withCatalog, homeDirectory, control);
     } else if (request.method === "GET" && !providerId) {
       await handleModelListGet(response, url, withCatalog, homeDirectory);
+    } else if (request.method === "POST" && providerId === "managed" && !match[2]) {
+      control.assertCurrent();
+      const body = await readLocalWebBody(request);
+      if ((body.active_track !== "managed" && body.active_track !== "byok")
+        || (body.model_id !== undefined && !isManagedModelId(body.model_id))
+        || Object.keys(body).some(key => !["active_track", "model_id"].includes(key))) {
+        throw modelSettingsErrors.settings_invalid("Invalid managed model selection", { key: "workbench.model-settings-http.provider-form-invalid" });
+      }
+      const home = homeDirectory ?? resolveConfiguredHome();
+      const preferences = await withCatalog({ homeDirectory }, catalog => {
+        control.assertCurrent();
+        return saveManagedPreferences(home, {
+          active_track: body.active_track as ManagedTrack,
+          ...(body.model_id === undefined ? {} : { model_id: body.model_id as ManagedModelId }),
+        }, catalog.models);
+      });
+      control.assertCurrent();
+      sendLocalWebJson(response, 200, { managed: await managedSettingsView(home, { preferences }) });
     } else if (request.method === "POST" && providerId && match[2] === "/models") {
       control.assertCurrent();
       // The models the service offers, to pick from (§13.2). Nothing is stored; the key is resolved inside the catalog,

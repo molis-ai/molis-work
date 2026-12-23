@@ -3,7 +3,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { DEFAULT_HOST_PORT, loopbackOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
 import {
   controlTokenMatches, hostErrors, localizeActionErrorResponse, readErrorWord, receiveUpgrades, renewOnWebSessionUse,
-  revokeWebSession, runWithLocale, trackHostListener, webPageToken, webRequestAuthenticated,
+  revokeWebSession, runWithLocale, trackHostListener, webPageToken, webRequestAuthenticated, webBrowserReadAuthenticated,
   WebSessions, webSurfaceSession, withWebSessionRequest,
 } from "@molis-ai/molis-work-host-base";
 import { newCallId, withCallId } from "@molis-ai/molis-work-kernel";
@@ -38,7 +38,7 @@ import { serviceProcessId } from "./web-runtime-settings.js";
 export type { SpaceWebSurface } from "./space-web-context.js";
 
 interface AccountEntryRenderer {
-  render(token: string, request: IncomingMessage, url: URL, message?: string): string;
+  render(token: string, request: IncomingMessage, url: URL, message?: string, methods?: readonly string[]): string;
   renderSameOriginEntry(): string;
   asset(request: IncomingMessage, response: ServerResponse, url: URL): boolean | Promise<true>;
 }
@@ -127,6 +127,7 @@ async function handleSpaceGateway(ctx: SpaceContext, options: WebServerOptions, 
 }
 
 async function handleSpaceSyncRoute(ctx: SpaceContext, selected: SelectedSpace, token: string, request: IncomingMessage, response: ServerResponse, url: URL): Promise<void> {
+  if (!selected.session && ctx.account.current()) { refuseLocalWebRequest(response); return; }
   const expectedSpace = request.headers["x-molis-sync-space"];
   if (expectedSpace && expectedSpace !== selected.space.spaceId) { sendLocalWebRefusal(response, spaceChangedError()); return; }
   if (!webRequestAuthenticated(request, token)) { sendLocalWebRefusal(response, new ActionError("actions.forbidden", "Account changed", { text_key: "common.error.account-changed" })); return; }
@@ -134,11 +135,11 @@ async function handleSpaceSyncRoute(ctx: SpaceContext, selected: SelectedSpace, 
   if (url.pathname.startsWith("/api/sync/copy/") && ctx.account.preparing()) { respondAccountPreparation(response); return; }
   await serveSpaceSync({
     request, response, url, spaceId: selected.space.spaceId,
-    local: selected.space.kind === "local", team: selected.space.kind === "team",
+    local: selected.space.kind === "local", signedIn: !!selected.session, team: selected.space.kind === "team",
     teamHome: selected.space.kind === "team" ? selected.directory : undefined,
     readOnly: () => ctx.surfaces.get(selected.space.spaceId)?.readOnly() === true,
     expired: () => Boolean(selected.session?.auth.expired()),
-    service: () => ctx.syncFor(selected, request),
+    service: () => { if (!selected.current?.()) throw spaceChangedError(); return ctx.syncFor(selected, request); },
     copy: () => ctx.copyContextFor(selected, request, response),
   });
   if (request.method === "POST" && url.pathname === "/api/sync/copy/execute" && response.statusCode === 200 && selected.space.kind === "personal") {
@@ -178,7 +179,7 @@ async function handleSpaceTeamAndSpacesRoute(ctx: SpaceContext, selected: Select
     return;
   }
   const personal = selected.session ? accountSpace(selected.session.auth.accountLease()) : null;
-  sendLocalWebJson(response, 200, { current: selected.space, spaces: personal ? [personal] : [] });
+  sendLocalWebJson(response, 200, { current: selected.space, spaces: personal ? [ctx.local, personal] : [selected.space] });
 }
 
 /**
@@ -223,27 +224,35 @@ async function handleSpaceWebRequest(
   }
   if (url.pathname === "/health") { handleSpaceHealth(ctx, request, response, url, rootMaintenance); return; }
   if (url.pathname === ACTION_GATEWAY_PATH) { await handleSpaceGateway(ctx, options, rootMaintenance, request, response, url); return; }
+  if (ctx.surfaces.get(ctx.local.spaceId)?.owner?.aborted && !ctx.account.current()) await ctx.settleAccount();
   const selected = ctx.selection(request);
   renewOnWebSessionUse(request, connection => ctx.account.renew(request, connection));
   let token = selected.space.kind === "local" ? ctx.rootToken : ctx.tokenFor(selected);
   const callback = url.pathname === "/account/callback";
   const unifiedCallback = callback && (url.searchParams.has("transactionId") || url.searchParams.has("result"));
   const installationProtocol = ctx.account.protocol.owns(request, url) || (url.pathname.startsWith("/api/account/") && request.headers["x-molis-account-login"] !== undefined);
-  const installationEntry = request.method === "GET" && !!accountEntry && ctx.account.protocol.entry(url);
+  const idleEntry = selected.space.kind === "local" && url.pathname === "/" && url.searchParams.get("accountEntry") === "1" && !url.searchParams.has("accountLogin");
+  const installationEntry = request.method === "GET" && !!accountEntry && (idleEntry || ctx.account.protocol.entry(url));
+  const entryRequest = url.pathname === "/api/personal/login" && url.searchParams.get("entry") === "1" ||
+    selected.space.kind === "local" && url.pathname === "/api/personal/login-cancel";
   const protocolToken = installationProtocol && request.headers["x-molis-work-page-session"] !== undefined ? ctx.rootToken : token;
   const accountPath = installationProtocol || url.pathname.startsWith("/api/personal/") || url.pathname === "/account" || (callback && !unifiedCallback);
   if (!accountPath) admitDesktopShell(ctx, selected, token, request);
-  (installationEntry || installationProtocol ? loginSessions : sessions).bind(request, installationEntry ? ctx.rootToken : protocolToken, response);
+  const proofScope = installationEntry || entryRequest ? ctx.rootToken : protocolToken;
+  if ((entryRequest || installationProtocol) && request.headers["x-molis-work-page-session"] !== undefined) {
+    sessions.bind(request, ctx.rootToken);
+    if (!webRequestAuthenticated(request, ctx.rootToken)) loginSessions.bind(request, ctx.rootToken, response);
+  } else (installationEntry || installationProtocol || entryRequest ? loginSessions : sessions).bind(request, proofScope, response);
   const address = server.address();
   const origin = loopbackOrigin(address && typeof address === "object" ? address.port : DEFAULT_HOST_PORT);
   if (accountEntry?.asset(request, response, url)) return;
   if (installationEntry && accountEntry) {
     response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-frame-options": "DENY", "content-security-policy": ACCOUNT_PAGE_CSP, "x-content-type-options": "nosniff" });
-    response.end(accountEntry.render(webPageToken(request), request, url)); return;
+    response.end(accountEntry.render(webPageToken(request), request, url, undefined, ctx.account.cachedCapabilities()?.methods)); return;
   }
   if (url.pathname.startsWith("/api/sync")) { await handleSpaceSyncRoute(ctx, selected, token, request, response, url); return; }
   if (accountPath) {
-    const authToken = ctx.native(request) || controlTokenMatches(ctx.rootToken, request.headers["x-molis-work-control-token"]) ? ctx.rootToken : protocolToken;
+    const authToken = entryRequest || ctx.native(request) || controlTokenMatches(ctx.rootToken, request.headers["x-molis-work-control-token"]) ? ctx.rootToken : protocolToken;
     if (!authorizeLocalWebRequest(request, response, url, authToken, ctx.mutations)) return;
     if (!await (installationProtocol ? ctx.account.protocol.handle(request, response, url) : ctx.account(request, response, url, origin, webPageToken(request), ""))) {
       sendLocalWebRefusal(response, new ActionError("actions.missing", "Unknown account route", { text_key: "common.error.endpoint-not-found" }));
@@ -251,24 +260,36 @@ async function handleSpaceWebRequest(
     if (url.pathname === "/api/personal/logout" && response.statusCode === 200) revokeWebSession(request);
     ctx.sweep(); await ctx.resume(request); return;
   }
-  if (selected.space.kind === "local") {
+  if (!selected.session) {
     if (unifiedCallback) {
       const entry = ctx.activeSurface();
       if (entry && !ctx.account.preparing() && dispatchNativeAccountCallback(request, response, url, entry, () => ctx.isAccountReady(entry.space.spaceId))) return;
       refuseLocalWebRequest(response); return;
     }
-    if (request.method === "GET" && !url.pathname.startsWith("/api/") && accountEntry) {
-      url.searchParams.delete("accountLogin");
-      response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-frame-options": "DENY", "content-security-policy": ACCOUNT_PAGE_CSP, "x-content-type-options": "nosniff" });
-      response.end(accountEntry.render(webPageToken(request), request, url));
-    } else writeLocalJson(response, 401, localizeActionErrorResponse(new ActionError("actions.forbidden", "Account session expired", { text_key: "common.error.account-session-expired" })).body);
-    return;
+    const documentRequest = request.method === "GET" && !url.pathname.startsWith("/api/");
+    const needsOwner = ctx.account.current() || (documentRequest && ctx.account.hasStoredOwner());
+    if (needsOwner || url.searchParams.has("accountLogin")) {
+      if (documentRequest && accountEntry) {
+        url.searchParams.delete("accountLogin");
+        response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-frame-options": "DENY", "content-security-policy": ACCOUNT_PAGE_CSP, "x-content-type-options": "nosniff" });
+        response.end(accountEntry.render(webPageToken(request), request, url, undefined, ctx.account.cachedCapabilities()?.methods));
+      } else writeLocalJson(response, 401, localizeActionErrorResponse(new ActionError("actions.forbidden", "Account session expired", { text_key: "common.error.account-session-expired" })).body);
+      return;
+    }
+    if (url.pathname.startsWith("/api/account/") || (url.pathname.startsWith("/api/") &&
+        !webRequestAuthenticated(request, ctx.rootToken) && !webBrowserReadAuthenticated(request, ctx.rootToken))) {
+      writeLocalJson(response, 401, localizeActionErrorResponse(new ActionError("actions.forbidden", "Account session expired", { text_key: "common.error.account-session-expired" })).body);
+      return;
+    }
   }
   if (ctx.account.preparing()) {
     respondAccountPreparation(response, request.method === "GET" && !url.pathname.startsWith("/api/") && accountEntry ? () => accountEntry.render(webPageToken(request), request, url, readErrorWord("common.error.account-switching")) : undefined);
     return;
   }
-  if (!ctx.isAccountReady(selected.space.spaceId)) await ctx.settleAccount();
+  if (selected.session && !ctx.isAccountReady(selected.space.spaceId)) {
+    await ctx.settleAccount();
+    if (!ctx.isAccountReady(selected.space.spaceId) || ctx.account.context(request) !== selected.session) throw spaceChangedError();
+  }
   token = ctx.tokenFor(selected);
   if (isTeamOrSpacesRoute(url.pathname)) { await handleSpaceTeamAndSpacesRoute(ctx, selected, token, request, response, url); return; }
   const supplied = request.headers["x-molis-work-control-token"];

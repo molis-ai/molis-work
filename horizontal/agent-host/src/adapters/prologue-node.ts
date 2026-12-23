@@ -22,6 +22,7 @@ import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/acti
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { isAbsolute } from "node:path";
 import { createNodeHost } from "@prologue/sdk/node";
+import { withManagedResponseMetadataHost } from "./prologue-managed-metadata.js";
 import { commandBoundary } from "./command-boundary.js";
 import { createRoundNetwork, followNetworkCommands, type RoundNetwork } from "./prologue-network.js";
 import { createPrologueWriteCheckers } from "./prologue-write-checks.js";
@@ -433,7 +434,10 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
       }
     },
   };
-  const receiptBridge = actionDispatchReceipts(dispatchedHost, state, () => runtime);
+  const receiptBridge = actionDispatchReceipts(withManagedResponseMetadataHost(dispatchedHost, {
+    ...(options.managedModelRetry === undefined ? {} : { retry: options.managedModelRetry }),
+    ...(options.observeManagedModelResponse === undefined ? {} : { observer: options.observeManagedModelResponse }),
+  }), state, () => runtime);
   const host = receiptBridge.host;
   onFailureClose(() => host.closeStorage(), true);
   const closeReceipts = onFailureClose(receiptBridge.close);

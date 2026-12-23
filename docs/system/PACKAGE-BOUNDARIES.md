@@ -248,7 +248,7 @@ This table carries on the records generated on 2026-10-26 from the #1295 closing
 | `apps/mcp` | app | 6 | 1,020 | `runtime-context-tools.ts` 269 | 1 | 2 | 1 | in use | medium | reviewed |
 | `apps/workbench` | app | 411 | 118,478 | `browser/shell/tab-workspace-menus.ts` 798 | 4 | 7 | 1 | in use | deep | reviewed |
 | `horizontal/account` | horizontal | 9 | 3,491 | `client.ts` 750 | 1 | 2 | 1 | in use | medium | pending |
-| `horizontal/agent-host` | horizontal | 83 | 30,696 | `adapters/prologue-stream.ts` 785 | 2 | 5 | 2 | in use | deep | pending |
+| `horizontal/agent-host` | horizontal | 91 | 32,917 | `adapters/prologue-work-graphs.ts` 827 | 2 | 5 | 4 | in use | deep | pending |
 | `horizontal/appearance` | horizontal | 3 | 572 | `index.ts` 244 | 1 | 5 | 1 | in use | shallow | pending |
 | `horizontal/blueprints` | horizontal | 3 | 946 | `adopt.ts` 501 | 1 | 4 | 1 | in use | shallow | pending |
 | `horizontal/browser` | horizontal | 15 | 2,204 | `browser-page.ts` 683 | 1 | 5 | 1 | in use | medium | pending |
@@ -260,7 +260,7 @@ This table carries on the records generated on 2026-10-26 from the #1295 closing
 | `horizontal/knowledge` | horizontal | 6 | 1,868 | `index.ts` 636 | 1 | 3 | 1 | in use | shallow | pending |
 | `horizontal/installer` | horizontal | 19 | 4,526 | `runtime-config-adapters.ts` 538 | 2 | 7 | 1 | in use | medium | pending |
 | `horizontal/mainline` | horizontal | 2 | 1,095 | `items.ts` 639 | 1 | 3 | 1 | in use | shallow | pending |
-| `horizontal/models` | horizontal | 11 | 3,280 | `managed-models.ts` 808 | 1 | 8 | 1 | in use | medium | pending |
+| `horizontal/models` | horizontal | 11 | 3,281 | `managed-models.ts` 808 | 1 | 8 | 1 | in use | medium | pending |
 | `horizontal/materials` | horizontal | 21 | 4,017 | `ooxml-archive.ts` 542 | 2 | 6 | 1 | in use | medium | pending |
 | `horizontal/memory` | horizontal | 19 | 6,154 | `scope-commands.ts` 542 | 1 | 3 | 1 | in use | medium | reviewed |
 | `horizontal/observation` | horizontal | 13 | 3,957 | `management-actions.ts` 632 | 1 | 3 | 1 | in use | medium | pending |
@@ -283,13 +283,13 @@ This table carries on the records generated on 2026-10-26 from the #1295 closing
 | `modules/projects` | module | 11 | 2,869 | `project-guidance.ts` 524 | 1 | 3 | 1 | in use | medium | reviewed |
 | `modules/shelf` | module | 50 | 9,902 | `surface/styles.ts` 598 | 4 | 2 | 3 | in use | medium | reviewed |
 | `modules/sync-replication` | module | 17 | 3,750 | `sync-cycle.ts` 640 | 2 | 5 | 1 | in use | deep | pending |
-| `packages/contracts` | foundation | 145 | 39,267 | `platform/actions.ts` 1,026 | 117 | 0 | 67 | in use | deep | pending |
+| `packages/contracts` | foundation | 155 | 41,069 | `platform/ui.ts` 980 | 125 | 0 | 73 | in use | deep | pending |
 | `packages/design-system` | foundation | 64 | 16,261 | `styles/craft-finish.ts` 1,074 | 9 | 2 | 4 | in use | deep | reviewed |
 | `packages/host-base` | foundation | 21 | 3,012 | `ui-error-words.ts` 521 | 2 | 6 | 9 | in use | medium | pending |
-| `packages/kernel` | foundation | 15 | 4,365 | `action-service-scenes.ts` 665 | 2 | 2 | 2 | in use | deep | reviewed |
+| `packages/kernel` | foundation | 12 | 2,840 | `action-execution-context.ts` 435 | 1 | 2 | 4 | in use | deep | pending |
 | `packages/plugin-runtime` | foundation | 27 | 10,005 | `runtime-rules.ts` 702 | 2 | 2 | 4 | in use | deep | pending |
-| `packages/plugin-sdk` | foundation | 92 | 26,119 | `browser.ts` 792 | 22 | 1 | 62 | in use | medium | pending |
-| `packages/storage` | foundation | 19 | 5,874 | `adapters/file-secret-store.ts` 676 | 1 | 2 | 26 | in use | medium | reviewed |
+| `packages/plugin-sdk` | foundation | 102 | 27,807 | `browser.ts` 794 | 25 | 1 | 67 | in use | deep | pending |
+| `packages/storage` | foundation | 19 | 5,878 | `adapters/file-secret-store.ts` 676 | 1 | 2 | 31 | in use | deep | pending |
 | `packages/sync-journal` | foundation | 4 | 1,064 | `replica.ts` 666 | 1 | 3 | 10 | in use | medium | pending |
 | `packages/test-kit` | foundation | 8 | 2,453 | `boundaries.ts` 762 | 4 | 2 | 0 | non-product | medium | reviewed |
 | `packages/ui-host` | foundation | 7 | 1,440 | `request-client.ts` 423 | 3 | 2 | 3 | in use | shallow | reviewed |

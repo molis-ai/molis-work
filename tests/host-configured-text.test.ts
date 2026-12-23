@@ -541,6 +541,15 @@ test("an Agent's round is sent by the model a single call would use, by default 
   f.catalog.models.upsert({ ...f.catalog.models.get("a")!, enabled: false });
   assert.deepEqual(pick(), ["b", "b-fixture-key"]);
   assert.equal(pick({ provider_id: "a", model_id: "a-model" }), null, "a named model that is switched off is not replaced by another");
+  f.catalog.models.upsert({ ...f.catalog.models.get("a")!, enabled: true });
+  assert.deepEqual(pick(), ["a", "a-fixture-key"]);
+  runWithMolisWorkHome(f.home, () => createFileSecretStore()).delete(f.catalog.models.get("a")!.credential_ref);
+  assert.deepEqual(pick(), ["b", "b-fixture-key"], "a key that is gone is passed over");
+  const other = f.catalog.models.get("b")!;
+  f.catalog.models.upsert({ ...other, base_url: "https://moved.example/v1" });
+  assert.equal(pick(), null, "a key bound to another address is not used");
+  f.catalog.models.upsert({ provider_id: "c", display_name: "c", base_url: "http://127.0.0.1:9/v1", api_format: "openai-chat-completions", auth_mode: "none", enabled: true, models: [{ model_id: "c-model", enabled: true }] });
+  assert.deepEqual(pick(), ["c", ""], "a service without a key is used without one");
 }));
 
 test("discovery never decrypts; an explicit selection stays invalid rather than changing account", async t => fixture(async f => {

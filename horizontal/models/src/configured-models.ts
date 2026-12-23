@@ -4,7 +4,7 @@ import { TEXT_MODEL_API_FORMATS, isTranscriptionModelApiFormat, inspectPromptCac
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
 import type { ConnectorConnectionRecord } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { LocalSqliteStorage, createFileSecretStore, peekSealedEntry, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { LocalSqliteStorage, createLazyFileSecretStore, peekSealedEntry, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { type ConnectorConnectionStore, connectorChangeMark, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { modelHost } from "./model-host.js";
 import { ModelProviderStore, modelProvidersChanged, type ModelSecretPort } from "./model-provider-store.js";
@@ -25,7 +25,8 @@ export function createModelSecretPort(home: string): ModelSecretPort {
         return currentModelConnection(store, connection, provider);
       }, true) === true;
       if (!allowed) return null;
-      return runWithMolisWorkHome(home, () => createFileSecretStore().get(authRef));
+      // An entry that is gone is skipped before the Keychain is asked, as the choice of a single call skips it.
+      return createLazyFileSecretStore(home).get(authRef);
     },
   };
 }

@@ -4,13 +4,13 @@ The models the person set up: the providers and their keys, which model a call u
 
 ## Integration and boundaries
 
-The Host hands itself over once, when its entry loads (`provideModelHost` in `apps/local-host/src/model-host.ts`, `ModelHost` in `src/model-host.ts`): the project catalog's file that holds the provider tables, whether this release may take a key from the environment, where the platform's own models are served, a platform instruction with the person's own wording, and the running observation layer. Until then `modelHost()` throws. The package imports nothing of the Host, and nothing of the Assistant: whoever keeps something made from the providers hears of a change (`onModelProvidersChanged`).
+The Host hands itself over once, when its entry loads (`provideModelHost` in `apps/local-host/src/model-host.ts`, `ModelHost` in `src/model-host.ts`): the project catalog's file that holds the provider tables, whether this release may take a key from the environment, where the platform's own models are served, a platform instruction with the person's own wording, and the running observation layer. Until then `modelHost()` throws; a process that does not load the Host's entry imports `model-host.js` itself, as an evaluation's question does (`evaluation/bench-process.ts`). The package imports nothing of the Host, and nothing of the Assistant: whoever keeps something made from the providers hears of a change (`onModelProvidersChanged`).
 
 **Providers** (`model-provider-store.ts`, `model-provider-setup.ts`, `model-provider-test.ts`). The saved providers and templates, saving with a check first, the key that follows an address only by the person's hand, prices, and which connection a provider uses.
 
 **The platform's own models** (`managed-models.ts`). The models paid for with the person's account: the choice between them and the person's own keys, the account they are billed to, and their retries.
 
-**The choice** (`configured-models.ts`, `model-settings.ts`, `judgment-choice.ts`). One rule picks a model when none is named (`selectConfiguredTextModel`), for an Agent's round and a single call alike. One comparison says whether a send still rests on what it started with (`modelSendBinding`), for text, dictation and judgments alike.
+**The choice** (`configured-models.ts`, `model-settings.ts`, `judgment-choice.ts`). One order says which model is used when none is named (`textModelCandidates`), for an Agent's round (`configuredRunModel`) and a single call (`selectConfiguredTextModel`) alike: the first whose connection can be used. One comparison says whether a send still rests on what it started with (`modelSendBinding`), for text, dictation and judgments alike.
 
 **The single text call** (`host-complete-text.ts`, `prologue-inference-host.ts`). `hostTextGeneration` and what is built on it, over the inference service bound to the Home.
 

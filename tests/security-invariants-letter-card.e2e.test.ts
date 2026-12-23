@@ -17,12 +17,11 @@ function sender(browser: NonNullable<Awaited<ReturnType<typeof openGoalBrowser>>
   // The place takes the card's height a moment after the card shows, and the steady time starts again from there.
   const steady = async () => { await new Promise(resolve => setTimeout(resolve, STEADY_MS + 150)); await browser.waitFor(`document.querySelector('${CARD}') && !document.querySelector('${CARD}').hasAttribute("data-unready")`); };
   // On a slow machine the card may still move after it looked still. It then asks for another press and gets one, as from a person; that it
-  // refuses the first is held by the framed areas' own tests.
+  // refuses the first is held by the framed areas' own tests. The card answers within the press itself; once the letter is sent it has no note.
   const press = async (pressed?: () => void) => {
     for (let tries = 0; tries < 4; tries++) {
       await steady();
       await browser.click(SEND);
-      await browser.waitFor(`Boolean(document.querySelector('${CARD} [data-letter-note]')?.textContent)`);
       pressed?.();
       if (await note() !== "刚移动过，请再点一次") return;
     }

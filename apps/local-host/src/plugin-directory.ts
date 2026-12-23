@@ -77,6 +77,27 @@ export function effectivePageDirectory(projectId: string | undefined, home?: str
   });
 }
 
+/** A space's plugins for a round: the ones on here, and the others this Home has installed that the person could turn on. */
+export interface SpacePlugins {
+  readonly in_use: readonly SpacePlugin[];
+  readonly can_be_added: readonly SpacePlugin[];
+}
+export interface SpacePlugin { readonly plugin_id: string; readonly name: string; readonly summary: string }
+
+/**
+ * What a model is told about the plugins of a space, in each plugin's own words from its Manifest (its author's name and one-line summary; no
+ * plugin is named here). Only plugins with a page of their own: a connector or a Skill package is found through what it offers. A plugin
+ * that is on but not running yet is still listed, because it is part of the space.
+ */
+export function spacePlugins(projectId: string, home: string): SpacePlugins {
+  const words = (manifests: readonly PluginManifest[]) => manifests.flatMap(manifest =>
+    !hostedPart(manifest) && manifest.ui.views?.length && manifest.summary ? [{ plugin_id: manifest.plugin_uuid, name: manifest.name, summary: manifest.summary }] : []);
+  const here = effectivePluginManifests(projectId, home), on = new Set(here.map(manifest => manifest.plugin_uuid));
+  const others = installedPluginDeclarations(home).flatMap(({ source, manifest, record }) =>
+    source === "installed" && manifest && record?.state !== "uninstalled" && !on.has(manifest.plugin_uuid) ? [manifest] : []);
+  return { in_use: words(here), can_be_added: words(others) };
+}
+
 /**
  * The directory a Home's pages read (the project list's as well as each project's) and the market lists: every plugin the Home has
  * installed, preinstalled or installed by a person alike, with the same marks, and words from its installation's package. The release's

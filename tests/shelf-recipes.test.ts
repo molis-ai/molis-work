@@ -199,6 +199,16 @@ test("a very long material name does not make its paid result disappear", async 
   assert.ok(openTestShelfStore(home).findItem(result!.item_id), "the row is still there when the shelf is read again");
 }));
 
+test("however many files a folder had to leave out, the paid result stays on the shelf", async () => fixture(async home => {
+  const store = openTestShelfStore(home, materials, shelfTestAi(async input => {
+    input.used?.([{ item_id: input.sources[0]!.item_id, source: "folder", used: true }, ...Array.from({ length: 12_000 }, (_, index) => ({ item_id: input.sources[0]!.item_id, source: `folder/${index}.bin`, inside: true as const, used: false, reason: { text_key: "shelf.use.unreadable" } }))]);
+    return { text: "# Done", execution: shelfTestReceipt };
+  }));
+  const item = await store.admit({ filename: "notes.md", bytes: Buffer.from("facts") });
+  const { result } = await store.runJob({ recipe: "summarize", item_id: item.item_id });
+  assert.equal(openTestShelfStore(home).findItem(result!.item_id)?.material_use?.length, 12_001);
+}));
+
 test("what concerns the run and not one file still stops it", async () => fixture(async home => {
   const { asked, client } = askedModel();
   const unavailable = { extract: async () => { throw Object.assign(new Error("no extractor"), { code: "material.native_unavailable" }); } };

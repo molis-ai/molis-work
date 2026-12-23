@@ -79,7 +79,7 @@ export function wordedUse(lines: readonly StoredMaterialUse[]): ShelfMaterialUse
 
 /** From the catalog on disk or another device: the shape only, so one bad line refuses its row and not what a newer version says. */
 export function validMaterialUse(value: unknown): value is StoredMaterialUse[] | undefined {
-  return value === undefined || (Array.isArray(value) && value.length <= 10000 && value.every(line => isRecord(line)
+  return value === undefined || (Array.isArray(value) && value.every(line => isRecord(line)
     && typeof line.item_id === "string" && /^[A-Za-z0-9_-]{1,120}$/u.test(line.item_id)
     && typeof line.source === "string" && typeof line.used === "boolean"
     && (line.inside === undefined || line.inside === true)

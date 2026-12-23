@@ -1,6 +1,6 @@
 {
   "revision": "ccbbb5a88fee5f413aca05a43dd2b8a58a7f295a",
-  "generatedAt": "2026-12-23T16:27:47Z",
+  "generatedAt": "2026-12-23T16:34:07Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -10097,6 +10097,10 @@
     {
       "number": 3831,
       "title": "124-8 · ② 先定共享合同：列表里每一项靠什么认"
+    },
+    {
+      "number": 3832,
+      "title": "修复平台积分托管模型的开关口径、基线表、macOS 租约路径与文档同步"
     }
   ]
 }

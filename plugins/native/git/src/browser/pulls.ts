@@ -23,6 +23,11 @@ function stateOf(page: GitPage): Held {
   if (now) clearTimeout(now.timer);
   const next = fresh(page.workspace);
   held.set(page, next);
+  // The other folder's pull requests go at once: a press on one of them would open that number in this folder's repository.
+  const section = box(page);
+  section.innerHTML = "";
+  section.hidden = true;
+  page.home.toggleAttribute("data-pull-open", false);
   return next;
 }
 const current = (page: GitPage, state: Held) => page.lifetime.alive && held.get(page) === state && page.workspace === state.workspace;
@@ -30,11 +35,14 @@ const current = (page: GitPage, state: Held) => page.lifetime.alive && held.get(
 // --- Drawing ---
 
 const box = (page: GitPage) => page.q("[data-git-pulls]");
-const anchored = (page: GitPage, name: string) => [...box(page).querySelectorAll<HTMLElement>("[data-pull-anchor]")].find(element => element.dataset.pullAnchor === name);
+const PLACES = "[data-pull-anchor], [data-pull-do], a[href]";
+/** What an element is found again by once the section is drawn anew. */
+const placeOf = (element: HTMLElement | null) => element && (element.dataset.pullAnchor ?? (element.dataset.pullDo ? `do:${element.dataset.pullDo}:${element.dataset.value}` : element.getAttribute("href")));
+const anchored = (page: GitPage, name: string) => [...box(page).querySelectorAll<HTMLElement>(PLACES)].find(element => placeOf(element) === name);
 
 /** Draws the section again. What the person is at stays where it is on the screen, and keeps the focus. */
 function draw(page: GitPage, at?: string): void {
-  const state = stateOf(page), section = box(page), focused = document.activeElement instanceof HTMLElement && section.contains(document.activeElement) ? document.activeElement.closest<HTMLElement>("[data-pull-anchor]")?.dataset.pullAnchor : undefined;
+  const state = stateOf(page), section = box(page), focused = document.activeElement instanceof HTMLElement && section.contains(document.activeElement) ? placeOf(document.activeElement.closest<HTMLElement>(PLACES)) ?? undefined : undefined;
   const hold = at ?? focused, before = hold === undefined ? undefined : anchored(page, hold)?.getBoundingClientRect().top;
   // The connection card is the platform's, over a place in this section: drawing it again would take the place away from under it.
   if (state.connecting) return;
@@ -43,7 +51,8 @@ function draw(page: GitPage, at?: string): void {
   page.home.toggleAttribute("data-pull-open", state.open !== null || state.connecting);
   hang(section, state);
   if (state.seek !== null && soughtLine(page, state)) return;
-  if (focused !== undefined) anchored(page, focused)?.focus({ preventScroll: true });
+  // What had the focus may be gone, as "try again" is once it worked: the open pull request takes it.
+  if (focused !== undefined) (anchored(page, focused) ?? anchored(page, `row:${state.open}`))?.focus({ preventScroll: true });
   if (before === undefined) return;
   const now = anchored(page, hold!)?.getBoundingClientRect().top;
   if (now !== undefined) page.home.scrollTop += now - before;
@@ -102,7 +111,10 @@ export async function readPulls(page: GitPage, asked = false): Promise<void> {
     const answer = await request<PullsAnswer>(page, inFolder("/pulls", state.workspace));
     if (!current(page, state) || ticket !== state.ticket) return;
     state.answer = answer; state.failed = false; state.readAt = Date.now();
-    if (answer.state !== "ready" || state.open !== null && ![...answer.open, ...answer.merged].some(pull => pull.number === state.open)) close(state);
+    const opened = answer.state === "ready" ? [...answer.open, ...answer.merged].find(pull => pull.number === state.open) : undefined;
+    if (!opened) close(state);
+    // The list is newer than what is on show of the open one: a push, a comment or a check since.
+    else if (!asked && state.detail && (opened.head_sha !== state.detail.head_sha || opened.updated_at > state.detail.updated_at)) void readDetail(page, state, opened.number);
   } catch (error) {
     if (!current(page, state) || ticket !== state.ticket || isAbort(error)) return;
     state.failed = true;
@@ -146,11 +158,14 @@ async function readDetail(page: GitPage, state: Held, number: number): Promise<v
   if (!here()) return;
   if (first && !state.items.size && !state.files.size && state.talk?.threads.some(thread => !thread.resolved)) state.items.add("talk");
   draw(page);
-  if (state.detail?.checks?.running) state.timer = setTimeout(() => { if (here() && page.lifetime.visible && !inItem(page)) void readDetail(page, state, number); }, RUNNING_MS);
+  const again = () => { if (!here()) return; if (page.lifetime.visible && !inItem(page)) void readDetail(page, state, number); else wait(); };
+  // While a file is open over the list it only waits on: what is on show then is not this.
+  const wait = () => { state.timer = setTimeout(again, RUNNING_MS); };
+  if (state.detail?.checks?.running) wait();
 }
 /** The fields a line of the list shows, from the newer read of the same pull request. */
-const summaryOf = ({ title, state, draft, head, head_sha, base, checks, checks_unreadable, open_threads, review, mergeable, merge_state, standing, here }: PullDetail) =>
-  ({ title, state, draft, head, head_sha, base, checks, checks_unreadable, open_threads, review, mergeable, merge_state, standing, here });
+const summaryOf = ({ title, state, draft, head, head_sha, base, checks, checks_unreadable, open_threads, review, mergeable, merge_state, can_merge, standing, here }: PullDetail) =>
+  ({ title, state, draft, head, head_sha, base, checks, checks_unreadable, open_threads, review, mergeable, merge_state, can_merge, standing, here });
 
 async function readFile(page: GitPage, state: Held, path: string, detail = state.detail): Promise<void> {
   const position = (detail?.files.findIndex(file => file.path === path) ?? -1) + 1;
@@ -243,6 +258,8 @@ export function installPulls(page: GitPage): void {
   bindDiffFolds(section, { signal: lifetime.signal });
   lifetime.listen(section, "click", event => {
     const target = event.target as Element, button = target.closest<HTMLButtonElement>("[data-pull-do]");
+    // Pressed after the page moved to another folder and before that one's are drawn: it names a pull request of the folder before.
+    if (button && held.get(page)?.workspace !== page.workspace) return;
     if (button) { act(page, button.dataset.pullDo!, button.dataset.value ?? ""); return; }
     const link = target.closest<HTMLAnchorElement>("a[href]");
     if (!link || !globalThis.molisWorkOpenExternalUrl) return;

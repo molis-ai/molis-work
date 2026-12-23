@@ -1,17 +1,21 @@
 import { micromark, parse, postprocess, preprocess } from "micromark";
 import { gfm } from "micromark-extension-gfm";
 import { NON_TEXT_TAGS } from "./browser.js";
+import { boundedMarks, TangledMarkdownError } from "./rich-text/marks.js";
 
 /**
  * Text someone else wrote, as a reader of the page would see it, and what it carried that they would not. A model is given `text`; the person
  * can be shown `hidden`. It goes by the structure of Markdown and HTML, never by words. Taken out: comments, elements that are not shown,
- * attributes that say something, characters without a shape, picture descriptions, link titles and definitions nothing refers to. Code is what
- * it says, so nothing inside it is markup.
+ * attributes that say something, characters without a shape, picture descriptions, link titles, definitions nothing refers to, and what a table
+ * or a code block's opening line has no place for. Code is what it says, so nothing inside it is markup. The time it takes grows with the
+ * length of the text, whatever the text is.
  */
 export interface VisibleText { readonly text: string; readonly hidden: readonly HiddenText[] }
 export interface HiddenText {
   readonly kind: "comment" | "element" | "attribute" | "characters" | "picture" | "title" | "definition";
   readonly text: string;
+  /** Only on `characters`: a few of them that spell nothing, the kind that comes along with a paste. All of a text's characters are one part. */
+  readonly stray?: true;
 }
 
 /** Attributes that only place or address an element. Any other one is something said where it is not seen. */
@@ -36,8 +40,8 @@ const decoded = (text: string): string => text.replace(REFERENCE, characterOf);
 
 interface Tag { readonly name: string; readonly closing: boolean; readonly end: number; readonly attributes: readonly (readonly [name: string, value: string])[] }
 
-/** The tag that starts at `from`, or null when it is not one. It reads each character once. */
-function tagAt(html: string, from: number): Tag | null {
+/** The tag that starts at `from`; null when it is not one, and "open" when it runs to the end without closing. It reads each character once. */
+function tagAt(html: string, from: number): Tag | "open" | null {
   const space = (at: number) => /\s/u.test(html[at] ?? "");
   let at = from + 1;
   const closing = html[at] === "/";
@@ -48,7 +52,7 @@ function tagAt(html: string, from: number): Tag | null {
   const name = html.slice(start, at).toLowerCase(), attributes: [string, string][] = [];
   for (;;) {
     while (space(at) || html[at] === "/") at += 1;
-    if (at >= html.length) return null;
+    if (at >= html.length) return "open";
     if (html[at] === ">") return { name, closing, end: at + 1, attributes };
     const begins = at;
     do at += 1; while (at < html.length && !space(at) && html[at] !== "=" && html[at] !== ">" && html[at] !== "/");
@@ -59,7 +63,7 @@ function tagAt(html: string, from: number): Tag | null {
     const quote = html[at] === "\"" || html[at] === "'" ? html[at]! : null;
     if (quote) {
       const close = html.indexOf(quote, at + 1);
-      if (close < 0) return null;
+      if (close < 0) return "open";
       attributes.push([attribute, decoded(html.slice(at + 1, close))]);
       at = close + 1;
     } else {
@@ -89,7 +93,8 @@ class HtmlReader {
       const next = html.indexOf("<", at);
       if (next < 0) { say(decoded(html.slice(at))); break; }
       say(decoded(html.slice(at, next)));
-      if (html[next + 1] === "!" || html[next + 1] === "?") {
+      // `</` before anything but a letter is a comment to a page as well.
+      if (html[next + 1] === "!" || html[next + 1] === "?" || html[next + 1] === "/" && /[^a-z]/iu.test(html[next + 2] ?? "a")) {
         const comment = html.startsWith("<!--", next), end = html.indexOf(comment ? "-->" : ">", next + (comment ? 4 : 2));
         this.#note("comment", html.slice(next + (comment ? 4 : 2), end < 0 ? html.length : end));
         at = end < 0 ? html.length : end + (comment ? 3 : 1);
@@ -97,6 +102,8 @@ class HtmlReader {
       }
       const tag = tagAt(html, next);
       if (!tag) { say("<"); at = next + 1; continue; }
+      // A tag nobody closes takes the rest of the piece with it: a page draws none of it.
+      if (tag === "open") { this.#note("element", html.slice(next)); break; }
       at = tag.end;
       this.#tag(tag, say);
     }
@@ -135,25 +142,29 @@ const SHAPELESS = /[\p{Default_Ignorable_Code_Point}\p{Cc}]+/gu;
 const JOINS = /^[\u200C\u200D]$/u, SELECTS = /^[\uFE0E\uFE0F]\u200D?$/u;
 const EMOJI_BEFORE = /[\p{Emoji}\p{Emoji_Modifier}]$/u, EMOJI_AFTER = /^\p{Extended_Pictographic}/u, LETTER_BEFORE = /[^\p{ASCII}\p{Script=Latin}\P{L}]\p{M}*$/u, LETTER_AFTER = /^[^\p{ASCII}\p{Script=Latin}\P{L}]/u;
 
+/** As many as come along with a paste. More than this, wherever they stand, can carry something: two kinds of them are enough to write in. */
+const STRAY = 3;
 /** Tag characters spell ASCII unseen; anything else is named by its code point. */
-const spelled = (run: string): string => {
-  const points = [...run].map(character => character.codePointAt(0)!), tags = points.filter(point => point >= 0xE0020 && point <= 0xE007E);
-  if (tags.length) return tags.map(point => String.fromCharCode(point - 0xE0000)).join("");
-  const counts = new Map<number, number>();
-  for (const point of points) counts.set(point, (counts.get(point) ?? 0) + 1);
-  return [...counts].map(([point, many]) => `U+${point.toString(16).toUpperCase().padStart(4, "0")}${many > 1 ? ` ×${many}` : ""}`).join(" ");
-};
+function shapeless(taken: string): HiddenText {
+  const points = [...taken].map(character => character.codePointAt(0)!), tags: string[] = [], counts = new Map<number, number>();
+  for (const point of points) if (point >= 0xE0020 && point <= 0xE007E) tags.push(String.fromCharCode(point - 0xE0000)); else counts.set(point, (counts.get(point) ?? 0) + 1);
+  const named = [...counts].map(([point, many]) => `U+${point.toString(16).toUpperCase().padStart(4, "0")}${many > 1 ? ` ×${many}` : ""}`).join(" ");
+  return { kind: "characters", text: [tags.join(""), named].filter(Boolean).join("\n"), ...(!tags.length && points.length <= STRAY ? { stray: true } : {}) };
+}
 
 function withoutShapeless(text: string, hidden: HiddenText[]): string {
-  return text.replace(SHAPELESS, (run, at: number) => {
+  let taken = "";
+  const left = text.replace(SHAPELESS, (run, at: number) => {
     const kept = run.replace(/[^\t\n\r]/gu, "");
     if (kept.length === run.length) return run;
     const before = text.slice(Math.max(0, at - 8), at), after = text.slice(at + run.length, at + run.length + 2);
     if (SELECTS.test(run) && EMOJI_BEFORE.test(before) && (run.length === 1 || EMOJI_AFTER.test(after))) return run;
     if (JOINS.test(run) && (EMOJI_BEFORE.test(before) && EMOJI_AFTER.test(after) || LETTER_BEFORE.test(before) && LETTER_AFTER.test(after))) return run;
-    hidden.push({ kind: "characters", text: spelled(run) });
+    taken += run.replace(/[\t\n\r]/gu, "");
     return kept;
   });
+  if (taken) hidden.push(shapeless(taken));
+  return left;
 }
 
 const labelled = (label: string): string => label.replace(/\s+/gu, " ").trim().toLowerCase().toUpperCase();
@@ -161,31 +172,44 @@ const labelled = (label: string): string => label.replace(/\s+/gu, " ").trim().t
 /** `source` as a reader sees it once drawn as GitHub-flavoured Markdown, still in Markdown. */
 export function visibleText(source: string): VisibleText {
   const hidden: HiddenText[] = [], marked = source.replace(/^\uFEFF/u, "");
-  const events = postprocess(parse({ extensions: [gfm()] }).document().write(preprocess()(marked, undefined, true)));
-  const used = new Set<string>();
-  for (const [kind, token, context] of events) if (kind === "enter" && (token.type === "referenceString" || token.type === "labelText")) used.add(labelled(context.sliceSerialize(token)));
+  let events: ReturnType<typeof postprocess>;
+  // Not read is not shown: what it says cannot be told apart from what it hides.
+  try { events = postprocess(parse({ extensions: [gfm(), boundedMarks()] }).document().write(preprocess()(marked, undefined, true))); }
+  catch (error) { if (error instanceof TangledMarkdownError) return { text: "", hidden: [{ kind: "element", text: marked.trim() }] }; throw error; }
+  // A footnote's label and a link's are two sets of names: `^` marks the first here, and no link's label can start with it.
+  const used = new Set<string>(), defined = new Set<string>();
+  for (const [kind, token, context] of events) if (kind === "enter") {
+    if (token.type === "referenceString" || token.type === "labelText") used.add(labelled(context.sliceSerialize(token)));
+    else if (token.type === "gfmFootnoteCall") used.add(labelled(context.sliceSerialize(token).slice(1, -1)));
+  }
 
   const html = new HtmlReader(hidden);
   let text = "", at = 0, picture = 0;
   const upTo = (offset: number) => { const between = marked.slice(at, offset); if (html.unseen) html.between(between); else text += between; at = offset; };
   const replace = (token: { start: { offset: number }; end: { offset: number } }, words: string) => { upTo(token.start.offset); if (html.unseen) html.between(words); else text += words; at = token.end.offset; };
-  let definition: { unused: boolean } | null = null;
+  /** Takes a token out whole, and says what it held. */
+  const take = (token: { start: { offset: number }; end: { offset: number } }, kind: HiddenText["kind"], words: string) => { const unseen = html.unseen; replace(token, unseen ? words : ""); if (!unseen && words.trim()) hidden.push({ kind, text: words.trim() }); };
+  let columns = 0, cell = 0;
   for (const [kind, token, context] of events) {
     if (token.type === "image") { picture += kind === "enter" ? 1 : -1; continue; }
-    if (token.type === "definition") {
-      if (kind === "exit") { definition = null; continue; }
-      const own = /^\[((?:\\.|[^\]\\])*)\]/u.exec(context.sliceSerialize(token))?.[1] ?? "";
-      definition = { unused: !used.has(labelled(own)) };
-      if (!definition.unused || html.unseen) continue;
-      const words = context.sliceSerialize(token);
-      replace(token, "");
-      hidden.push({ kind: "definition", text: words });
-      continue;
-    }
-    // What was replaced as a whole has nothing more to say.
-    if (kind !== "enter" || token.start.offset < at || definition?.unused) continue;
+    // What was taken out as a whole has nothing more to say.
+    if (kind !== "enter" || token.start.offset < at) continue;
     const words = context.sliceSerialize(token);
-    switch (token.type) {
+    // The table extension's token names are not among the types this package sees.
+    switch (token.type as string) {
+      case "definition": case "gfmFootnoteDefinition": {
+        const whole = marked.slice(token.start.offset, token.end.offset), own = labelled(/^\[((?:\\.|[^\]\\])*)\]/u.exec(whole)?.[1] ?? "");
+        // The first of a name counts; a page drops the others, and any nothing refers to.
+        if (!used.has(own) || defined.has(own)) take(token, "definition", whole);
+        defined.add(own);
+        break;
+      }
+      case "table": columns = 0; break;
+      case "tableRow": cell = 0; break;
+      case "tableHeader": columns += 1; break;
+      // A row's cells past the last column are not drawn.
+      case "tableData": if (++cell > columns) take(token, "element", words.replace(/^\||\|$/gu, "")); break;
+      case "codeFencedFenceMeta": take(token, "attribute", decoded(words)); break;
       case "htmlFlow": case "htmlText": {
         upTo(token.start.offset);
         text += html.read(words);
@@ -208,5 +232,6 @@ export function visibleText(source: string): VisibleText {
   }
   upTo(marked.length);
   html.end();
-  return { text: withoutShapeless(text, hidden).replace(/[^\S\n]+$/gmu, "").replace(/\n{3,}/gu, "\n\n").trim(), hidden };
+  // Line by line: a pattern for the space before a line's end starts over at every space of a long run.
+  return { text: withoutShapeless(text, hidden).split("\n").map(line => line.trimEnd()).join("\n").replace(/\n{3,}/gu, "\n\n").trim(), hidden };
 }

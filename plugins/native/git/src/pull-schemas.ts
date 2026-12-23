@@ -21,7 +21,9 @@ const summary = {
   id: text, number, title: text, url: text, state: text, draft: flag, updated_at: text, merged_at: optional, author: optional, mine: flag, head: text, head_sha: text, base: text, from_fork: flag,
   mergeable: text, merge_state: text, review: text, review_requested: flag, reviewed_sha: optional, open_threads: count, checks: nullableSchema(checks), checks_unreadable: flag,
   /** The branch checked out in the folder is this pull request's. */
-  here: flag, standing,
+  here: flag,
+  /** GitHub would merge it now: a review or a check that is still out is not required. */
+  can_merge: flag, standing,
 } as const;
 const pull = objectSchema(summary);
 const repository = objectSchema({ owner: text, name: text });
@@ -32,7 +34,7 @@ const pullsOutput = { anyOf: [
   objectSchema({ state: { const: "connect" }, repository }),
   objectSchema({ state: { const: "reconnect" }, repository, account: optional }),
   objectSchema({ state: { const: "denied" }, repository, account: optional }),
-  objectSchema({ state: { const: "elsewhere" }, host: text }),
+  objectSchema({ state: { const: "elsewhere" }, host: text, alias: flag }),
   objectSchema({ state: { const: "none" } }),
 ] } as const;
 

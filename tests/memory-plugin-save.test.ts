@@ -7,7 +7,7 @@ import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/a
 import { memoryActions } from "@molis-ai/molis-work-contracts/services/memory";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { MemoryService, defaultPrefs, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, type MemoryBackendPort, type MemoryCaller,
-  initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
+  openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
 import { memoryRuntimePolicy, prologueMemoryBackend, type MemoryRuntimePolicyOwner } from "@molis-ai/molis-work-app-local-host";
 import { observeMemoryBackend } from "./fixtures/memory-service-home.ts";
@@ -26,7 +26,6 @@ async function fixture(t: TestContext) {
   t.mock.timers.enable({ apis: ["Date"], now: START });
   const home = await mkdtemp(join(tmpdir(), "molis-memory-plugin-save-"));
   const storageOwner = acquireStorageOwner(join(home, "agent-runtime"));
-  initializeMemoryForgetting({ homeDirectory: home, storageOwner, assertCurrent() {} });
   let ledger = openMemoryLedger({ homeDirectory: home, storageOwner }), service!: MemoryService;
   const prefs = defaultPrefs("project", "reviewed");
   prefs.plugins = { [PLUGIN]: { allowed: true, kinds: ["preference", "convention"] }, [OTHER]: { allowed: true, kinds: ["convention"] } };

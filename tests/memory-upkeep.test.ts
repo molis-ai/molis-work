@@ -190,7 +190,7 @@ test("export has a version and no secrets or absolute paths; importing twice add
   const importedDisabled = (await memory.list(person(), { scope: "project" })).items.find(item => item.text === "文档评审先看结构")!;
   assert.deepEqual([importedDisabled.state, importedDisabled.state_reason], ["disabled", "person"]);
   assert.deepEqual(importedDisabled.applies.objects, [{ plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", kind: "doc", id: "doc-42" }]);
-  const disableOpMarker = env.ledger().marker(LOCAL_PERSON_ACTOR_ID, `memory-operation:import-disabled-op:import:0:disabled:${importedDisabled.memory_id}`);
+  const disableOpMarker = env.ledger().task("operation", LOCAL_PERSON_ACTOR_ID, `import-disabled-op:import:0:disabled:${importedDisabled.memory_id}`);
   assert.partialDeepStrictEqual(disableOpMarker?.body, { phase: "committed", kind: "disabled" });
 });
 
@@ -288,8 +288,8 @@ test("upkeep retains short child operations for a long parent when a merge is re
   assert.equal(afterMerge.version, keep.version + 1, "the real SDK committed the merge before the duplicate was switched off");
   assert.deepEqual(afterMerge.evidence, [...keep.evidence, ...drop.evidence]);
   assert.ok((await memory.list(person())).items.some(item => item.memory_id === drop.memory_id));
-  const linked = env.ledger().marker(LOCAL_PERSON_ACTOR_ID, `memory-source-links:${keep.memory_id}`)!.body;
-  assert.deepEqual(linked, { sources: ["merge-keep:input-1", "merge-keep:input-2", "merge-drop:input-1", "merge-drop:input-2"].map(event_id => ({ event_id, version: "1" })) });
+  const linked = env.ledger().sources(LOCAL_PERSON_ACTOR_ID, keep.memory_id);
+  assert.deepEqual(linked, ["merge-keep:input-1", "merge-keep:input-2", "merge-drop:input-1", "merge-drop:input-2"].map(event_id => ({ event_id, version: "1" })));
 
   await env.close();
   await env.open();
@@ -320,7 +320,7 @@ test("upkeep retains short child operations for a long parent when a merge is re
   assert.deepEqual([retry.merged, retry.unused], [0, 0]);
   assert.equal(calls.length, completedCalls, "completed steps are not dispatched again");
   assert.deepEqual((await memory.changes(person(), { limit: 50 })), changes);
-  assert.deepEqual(env.ledger().marker(LOCAL_PERSON_ACTOR_ID, `memory-source-links:${keep.memory_id}`)!.body, linked);
+  assert.deepEqual(env.ledger().sources(LOCAL_PERSON_ACTOR_ID, keep.memory_id), linked);
 });
 
 test("a model-selected paraphrase waits for review when the person turns off automatic merging during selection", async t => {
@@ -364,7 +364,7 @@ for (const deletion of ["remove", "clear"] as const) test(`upkeep merge keeps or
   assert.equal(report.merged, 1);
   assert.equal(memory.sourceAllowed(LOCAL_PERSON_ACTOR_ID, "project", "project-a", refs), true, "maintenance did not forget any contributing original");
   assert.deepEqual(await env.raw().candidates.list("project", "project-a"), candidates, "maintenance adds no candidate");
-  assert.deepEqual(env.ledger().marker(LOCAL_PERSON_ACTOR_ID, `memory-source-links:${keep.memory_id}`)!.body, { sources: refs });
+  assert.deepEqual(env.ledger().sources(LOCAL_PERSON_ACTOR_ID, keep.memory_id), refs);
   const merged = (await memory.changes(person())).find(change => change.kind === "merged")!;
   assert.equal(merged.undoable, true, "the existing merge undo remains available");
   await env.close(); memory = await env.open();
@@ -516,12 +516,12 @@ for (const failure of ["before-disable", "after-disable", "ledger-transaction"] 
       if (armed && failure === "after-disable") { armed = false; throw new Error("after-disable"); }
       return result;
     } }));
-    const saveMarker = env.ledger().setMarker.bind(env.ledger());
-    t.mock.method(env.ledger(), "setMarker", (...args: Parameters<typeof saveMarker>) => {
-      if (armed && failure === "ledger-transaction" && args[1] === "memory-operation:upkeep-pending" && (args[2] as { plans?: string[] }).plans?.length === 0) {
+    const saveTask = env.ledger().saveTask.bind(env.ledger());
+    t.mock.method(env.ledger(), "saveTask", (...args: Parameters<typeof saveTask>) => {
+      if (armed && failure === "ledger-transaction" && args[0] === "upkeep-step" && (args[3] as { phase?: string }).phase === "committed") {
         armed = false; throw new Error("ledger-transaction");
       }
-      return saveMarker(...args);
+      return saveTask(...args);
     });
     memory = new MemoryService({ backend, ledger: env.ledger(), now: () => clock.now });
     const options = { projects: ["project-a"], tidy: async () => ({ duplicates: [[kept.memory_id, dropped.memory_id] as [string, string]], conflicts: [] }) };
@@ -566,7 +566,7 @@ test("upkeep object-restored undo restores the original pause reason and rejects
   await assert.rejects(memory.undo(person(), next.change_id), { code: "memory.conflict", text_key: "workbench.memory.error.undo-newer" });
 });
 
-for (const later of ["edit", "forget"] as const) test(`pending upkeep refuses ${later} rather than inventing a ledger receipt`, { timeout: 60_000 }, async t => {
+for (const later of ["edit", "forget"] as const) test(`an upkeep step cut short is given up after a later ${later}, without inventing a receipt, and upkeep goes on`, { timeout: 60_000 }, async t => {
   const clock = { now: new Date("2026-09-30T08:00:00.000Z") };
   const env = await memoryHome(t, clock);
   let memory = await env.open();
@@ -581,15 +581,17 @@ for (const later of ["edit", "forget"] as const) test(`pending upkeep refuses ${
   await memory.change(person(), { memory_id: original.memory_id, action: later === "forget" ? "remove" : "update", ...(later === "edit" ? { text: "人工后继决定" } : {}) });
   const before = env.ledger().revisions(original.memory_id);
   await env.close(); memory = await env.open();
-  await assert.rejects(memory.upkeep(person(), { projects: ["project-a"], objectState: async () => "missing" }), { code: later === "edit" ? "STORAGE_CONFLICT" : "memory.conflict" });
+  if (later === "edit") await assert.rejects(memory.upkeep(person(), { projects: ["project-a"], objectState: async () => "missing" }), { code: "STORAGE_CONFLICT" });
+  else assert.equal((await memory.upkeep(person(), { projects: ["project-a"], objectState: async () => "missing" })).basis_gone, 0);
   assert.equal((await memory.changes(person())).filter(change => change.kind === "auto_disabled").length, 0);
   assert.deepEqual(env.ledger().revisions(original.memory_id), before);
   const entries = (await memory.list(person())).items;
   if (later === "forget") assert.deepEqual(entries, []);
   else assert.equal(entries[0]!.text, "人工后继决定");
+  assert.equal((await memory.upkeep(person(), { projects: ["project-a"], objectState: async () => "missing" })).basis_gone, 0, "the run after it completes; what the interrupted step had already paused stays paused");
 });
 
-test("forgetting a partially merged survivor suppresses every original and blocks pending maintenance", { timeout: 60_000 }, async t => {
+test("forgetting a partially merged survivor suppresses every original, and upkeep goes on", { timeout: 60_000 }, async t => {
   const clock = { now: new Date("2026-09-30T08:00:00.000Z") };
   const env = await memoryHome(t, clock);
   let memory = await env.open();
@@ -602,7 +604,7 @@ test("forgetting a partially merged survivor suppresses every original and block
   const sources = ["partial-a:input-1", "partial-a:input-2", "partial-b:input-1", "partial-b:input-2"].map(event_id => ({ event_id, version: "1" }));
   assert.ok(sources.every(source => !memory.sourceAllowed(LOCAL_PERSON_ACTOR_ID, "project", "project-a", [source])));
   await env.close(); memory = await env.open();
-  await assert.rejects(memory.upkeep(person(), { projects: ["project-a"] }), { code: "memory.conflict", text_key: "workbench.memory.error.operation-closed" });
+  assert.deepEqual([(await memory.upkeep(person(), { projects: ["project-a"] })).merged, env.ledger().tasks("upkeep-step", LOCAL_PERSON_ACTOR_ID, { state: "pending" })], [0, []]);
   assert.ok(!(await memory.list(person())).items.some(item => item.memory_id === keep.memory_id));
   assert.equal((await memory.changes(person())).filter(change => change.kind === "merged").length, 0);
 });
@@ -631,8 +633,8 @@ test("merge undo only switches the merged item back on and leaves a later human 
   const keep = await env.automatic(memory, "undo-a", "project", "发布前先跑全量回归", "convention");
   const drop = await env.automatic(memory, "undo-b", "project", "发布之前先跑全量回归", "convention");
   await memory.upkeep(person(), { projects: ["project-a"], tidy: async () => ({ duplicates: [[keep.memory_id, drop.memory_id]], conflicts: [] }) });
-  // MEM-19: committed upkeep markers never retain merge plaintext in memory_markers.
-  for (const row of env.ledger().listMarkers(LOCAL_PERSON_ACTOR_ID, { prefix: "memory-operation:upkeep:", limit: 50 })) {
+  // MEM-19: a finished upkeep step never keeps the words it merged.
+  for (const row of env.ledger().tasks("upkeep-step", LOCAL_PERSON_ACTOR_ID)) {
     const serialized = JSON.stringify(row.body);
     assert.doesNotMatch(serialized, /发布前先跑全量回归|发布之前先跑全量回归/);
   }
@@ -681,10 +683,10 @@ for (const failure of ["final-receipt", "resume-history"] as const) test(`merge 
   let memory = await env.open();
   const keep = await env.automatic(memory, "receipt-keep", "project", "发布前先跑全量回归", "convention");
   const drop = await env.automatic(memory, "receipt-drop", "project", "发布之前先跑全量回归", "convention");
-  const sources = env.ledger().marker(LOCAL_PERSON_ACTOR_ID, `memory-source-links:${drop.memory_id}`)!.body;
+  const sources = env.ledger().sources(LOCAL_PERSON_ACTOR_ID, drop.memory_id);
   await memory.upkeep(person(), { projects: ["project-a"], tidy: async () => ({ duplicates: [[keep.memory_id, drop.memory_id]], conflicts: [] }) });
-  // MEM-19: committed upkeep markers never retain merge plaintext in memory_markers.
-  for (const row of env.ledger().listMarkers(LOCAL_PERSON_ACTOR_ID, { prefix: "memory-operation:upkeep:", limit: 50 })) {
+  // MEM-19: a finished upkeep step never keeps the words it merged.
+  for (const row of env.ledger().tasks("upkeep-step", LOCAL_PERSON_ACTOR_ID)) {
     const serialized = JSON.stringify(row.body);
     assert.doesNotMatch(serialized, /发布前先跑全量回归|发布之前先跑全量回归/);
   }
@@ -716,7 +718,7 @@ for (const failure of ["final-receipt", "resume-history"] as const) test(`merge 
   const after = (await memory.changes(person(), { limit: 50 })).filter(change => change.memory_id === restored.memory_id && change.kind === "enabled");
   assert.deepEqual(after.map(change => [change.text, change.undoable]), [[drop.text, false]]);
   assert.deepEqual(env.ledger().revisions(restored.memory_id).map(one => one.version), [drop.version, drop.version + 1, drop.version + 2]);
-  assert.deepEqual(env.ledger().marker(LOCAL_PERSON_ACTOR_ID, `memory-source-links:${restored.memory_id}`)?.body, sources);
+  assert.deepEqual(env.ledger().sources(LOCAL_PERSON_ACTOR_ID, restored.memory_id), sources);
 });
 
 test("a full pending upkeep slot refuses another scope without ledger or SDK writes", { timeout: 60_000 }, async t => {
@@ -731,12 +733,13 @@ test("a full pending upkeep slot refuses another scope without ledger or SDK wri
   });
   await assert.rejects(memory.upkeep(person(), { projects: ["project-a"], objectState: async ref => ref.id === "project-release" ? "missing" : "ok" }), /pending project receipt/);
   fault.mock.restore();
-  const pending = env.ledger().marker(LOCAL_PERSON_ACTOR_ID, "memory-operation:upkeep-pending");
-  const writes = [t.mock.method(env.ledger(), "setMarker"), t.mock.method(env.ledger(), "addRevision"), t.mock.method(env.ledger(), "saveChange")];
+  const pending = env.ledger().tasks("upkeep-step", LOCAL_PERSON_ACTOR_ID, { state: "pending" });
+  assert.equal(pending.length, 1);
+  const writes = [t.mock.method(env.ledger(), "saveTask"), t.mock.method(env.ledger(), "addRevision"), t.mock.method(env.ledger(), "saveChange")];
   const before = await env.raw().list("personal", LOCAL_PERSON_ACTOR_ID);
   await assert.rejects(memory.upkeep(person(null), { projects: [], objectState: async () => "missing" }), { code: "memory.conflict", text_key: "workbench.memory.error.upkeep-pending" });
   assert.ok(writes.every(mock => mock.mock.callCount() === 0), "capacity refusal does not prepare a new identity, history or change");
-  assert.deepEqual(env.ledger().marker(LOCAL_PERSON_ACTOR_ID, "memory-operation:upkeep-pending"), pending);
+  assert.deepEqual(env.ledger().tasks("upkeep-step", LOCAL_PERSON_ACTOR_ID, { state: "pending" }), pending);
   assert.deepEqual(await env.raw().list("personal", LOCAL_PERSON_ACTOR_ID), before);
   assert.equal((await memory.list(person(null))).items.find(item => item.memory_id === personal.memory_id)!.state, "active");
 });
@@ -748,8 +751,8 @@ for (const later of ["edit", "forget"] as const) test(`merge undo after an inter
   const keep = await env.automatic(memory, "later-keep", "project", "发布前先跑全量回归", "convention");
   const drop = await env.automatic(memory, "later-drop", "project", "发布之前先跑全量回归", "convention");
   await memory.upkeep(person(), { projects: ["project-a"], tidy: async () => ({ duplicates: [[keep.memory_id, drop.memory_id]], conflicts: [] }) });
-  // MEM-19: committed upkeep markers never retain merge plaintext in memory_markers.
-  for (const row of env.ledger().listMarkers(LOCAL_PERSON_ACTOR_ID, { prefix: "memory-operation:upkeep:", limit: 50 })) {
+  // MEM-19: a finished upkeep step never keeps the words it merged.
+  for (const row of env.ledger().tasks("upkeep-step", LOCAL_PERSON_ACTOR_ID)) {
     const serialized = JSON.stringify(row.body);
     assert.doesNotMatch(serialized, /发布前先跑全量回归|发布之前先跑全量回归/);
   }
@@ -890,7 +893,7 @@ test("F-horiz-runtime-18: upkeep recovers pending steps across all enabled scope
   const report = await memory.upkeep(person(null), { projects: ["project-a"], objectState: async ref => ref.id === "project-release" ? "missing" : "ok" });
   assert.equal(report.basis_gone, 1);
   assert.equal(report.expired, 1);
-  assert.deepEqual(env.ledger().marker(LOCAL_PERSON_ACTOR_ID, "memory-operation:upkeep-pending")?.body, { plans: [] });
+  assert.deepEqual(env.ledger().tasks("upkeep-step", LOCAL_PERSON_ACTOR_ID, { state: "pending" }), []);
 });
 
 test("F-horiz-runtime-18: purging a deleted project clears its upkeep-pending steps so remaining scopes keep running", { timeout: 60_000 }, async t => {
@@ -918,7 +921,7 @@ test("F-horiz-runtime-18: purging a deleted project clears its upkeep-pending st
     { backend: env.raw(), ledger: env.ledger(), caller: { ...person("project-a"), operation_id: "delete-project-a-upkeep" } },
     "project-a",
   );
-  assert.deepEqual(env.ledger().marker(LOCAL_PERSON_ACTOR_ID, "memory-operation:upkeep-pending")?.body, { plans: [] });
+  assert.deepEqual(env.ledger().tasks("upkeep-step", LOCAL_PERSON_ACTOR_ID, { state: "pending" }), []);
 
   const report = await memory.upkeep(person(null), { projects: [] });
   assert.equal(report.expired, 1);

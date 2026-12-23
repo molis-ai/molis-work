@@ -4,6 +4,7 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { AgentMemoryExtractionRequest, AgentMemoryExtractor } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { MemoryUpkeepReport } from "@molis-ai/molis-work-contracts/services/memory";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import { compileActionSchema } from "@molis-ai/molis-work-kernel";
 import {
   reportedPromptTotal, reportedTokenTotal,
@@ -162,6 +163,7 @@ export async function runUpkeep(service: MemoryService, input: { homeDirectory: 
   const contextFor = upkeepContexts(input.localHost);
   return service.upkeep(caller, {
     projects: input.projects,
+    onUnfinished: error => hostLog.warn("memory", "deletion_unfinished", error),
     ...(generate ? { tidy: async (entries, project_id) => {
       signal?.throwIfAborted();
       await input.beforeDispatch?.();

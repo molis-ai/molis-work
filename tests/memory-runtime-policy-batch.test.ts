@@ -121,9 +121,9 @@ test("MEM-38 BL-1072 the real forgetting phase answers from its own read; the po
   const recall = { ...operation("read"), scopes: [{ scope: "user", owner: LOCAL_PERSON_ACTOR_ID }] } as Request;
   assert.equal((await policy.authorize(self, recall)).allowed, false, "accepted, not yet tombstoned: a recall could still meet it");
   const at = new Date().toISOString();
-  f.ledger().setMarker(LOCAL_PERSON_ACTOR_ID, `memory-operation:forget-after-answer:tombstone:${other.memory_id}`, { phase: "pending" }, at);
+  f.ledger().saveTask("operation", LOCAL_PERSON_ACTOR_ID, `forget-after-answer:tombstone:${other.memory_id}`, { phase: "pending" }, at);
   assert.equal((await policy.authorize(self, recall)).allowed, false, "a tombstone still in flight is not yet in effect");
-  f.ledger().setMarker(LOCAL_PERSON_ACTOR_ID, `memory-operation:forget-after-answer:tombstone:${other.memory_id}`, { phase: "committed" }, at);
+  f.ledger().saveTask("operation", LOCAL_PERSON_ACTOR_ID, `forget-after-answer:tombstone:${other.memory_id}`, { phase: "committed" }, at);
   assert.equal((await policy.authorize(self, named)).allowed, true, "tombstoned: no read returns it any more, so a read naming it goes on for the rest");
   assert.equal(service.forgettingPhase().cleanupPending(mine.scope, mine.owner), true, "the earlier forgetting's entry is still neither");
   f.ledger().transaction(() => f.ledger().forget(kept.memory_id, "related"));

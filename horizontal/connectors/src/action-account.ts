@@ -168,7 +168,9 @@ export function listActionAccounts(home: string, caller: ActionCallContext, use:
 
 function selectActionCandidate(home: string, caller: ActionCallContext, use: ActionAccount, provider: ActionProvider, permissions: Permissions, account: string | undefined) {
   const id = use.service_id;
-  const { service, rows, profile } = candidates(home, caller, use, permissions, account);
+  const { service, rows: reachable, profile } = candidates(home, caller, use, permissions, account);
+  // The account the person chose for the calling plugin comes before the others it may reach, and also when it cannot be used now.
+  const chosen = account === undefined ? reachable.filter(item => item.uses.length) : [], rows = chosen.length ? chosen : reachable;
   if (service.owner !== provider.plugin_id) refuse("forbidden", id);
   if (!rows.length) refuse(account === undefined ? "account_required" : "account_unavailable", id);
   const usable = rows.filter(item => !item.problem);

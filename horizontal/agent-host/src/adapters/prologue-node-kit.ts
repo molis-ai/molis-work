@@ -378,6 +378,7 @@ export interface PrologueStartInput {
   onModelDispatch?: import("../model-dispatch.js").Sent;
   assertBeforeDispatch?: AgentStartExecution["assertBeforeDispatch"];
   revocationSignal?: AgentStartExecution["revocationSignal"];
+  readHeldText?: AgentStartExecution["readHeldText"];
   delegation?: AgentStartExecution["delegation"];
   disposeDispatch?: AgentStartExecution["disposeDispatch"];
   subagentGateway?: AgentStartExecution["subagentGateway"];

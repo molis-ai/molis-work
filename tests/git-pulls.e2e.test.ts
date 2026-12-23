@@ -63,7 +63,12 @@ test("115-9 pull requests open in their place on Git's page and keep what was re
   world.offline = true;
   await refresh("document.querySelector('.pr-group > .git-note')?.innerText.includes('连不上 GitHub')");
   assert.match(await said(), /加上外带窗口[\s\S]*店里打烊前半小时/u, "what was read stays on show");
+  // Pressed from the keyboard, "try again" goes once it worked, and the focus stays with the pull request that is open.
+  await frame.evaluate("document.querySelector('[data-pull-do=list]').focus()");
   world.offline = false;
+  await frame.evaluate("document.activeElement.click()");
+  await frame.waitFor("!document.querySelector('.pr-group > .git-note')");
+  assert.equal(await frame.evaluate("document.activeElement.dataset.pullAnchor"), "row:18");
   world.answer = () => Response.json({ data: { viewer: { login: "linwan" }, repository: null }, errors: [{ type: "NOT_FOUND", path: ["repository"] }] });
   await refresh("document.querySelector('.pr-none')?.innerText.includes('linwan 看不到 corner-coffee/shop-site')");
   world.answer = () => new Response("", { status: 401 });

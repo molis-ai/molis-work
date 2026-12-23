@@ -14,11 +14,12 @@ import {
 import { isDeepStrictEqual } from "node:util";
 import { readChangeContent } from "./change-content.js";
 import { applies, changeView, EXPLICIT_SOURCES, fromEntryMeta, isExpired, isMergedAway, MEMORY_PACKAGE_VERSION, mergedInto, packageFingerprint, readPackage, revisionView, useTitle, visibleTo } from "./facts.js";
-import { learnedInSession, linkedSources, type MemoryForgettingApi } from "./forgetting.js";
-import { isMemoryClearPlan, type MemoryClearPlan, type MemoryOperations } from "./operations.js";
+import { learnedInSession, type MemoryForgettingApi } from "./forgetting.js";
+import type { MemoryOperations } from "./operations.js";
 import { belongsToMemorySession, callerClassAllowed, memoryClassReadPossible } from "./policy.js";
 import { consumerAccess, consumerLabel, type MemoryPreferencesApi } from "./preferences.js";
 import { formatMemoryDate, freezeCaller, memoryErrors, optSignal, personOnly, placeOf, projectOf, refusedAsNothing, sdkScope, type MemoryBackendEntry, type MemoryBackendPort, type MemoryCaller, type MemoryPageLimits, type MemorySourceSession } from "./support.js";
+import { isMemoryClearPlan, saveTask, type MemoryClearPlan } from "./tasks.js";
 
 export type { MemoryPageLimits } from "./support.js";
 
@@ -400,7 +401,7 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
       for (const entry of result.items) {
         if (isMergedAway(entry)) { merged += 1; continue; }
         if (!belongsToMemorySession(caller, entry.meta)
-          && !learnedInSession(caller, entry.meta, linkedSources(ports.ledger, caller.actor_id, entry.memory_id), ports.sourceSession)) { omitted = true; continue; }
+          && !learnedInSession(caller, entry.meta, ports.ledger.sources(caller.actor_id, entry.memory_id), ports.sourceSession)) { omitted = true; continue; }
         if (ports.forgetting.hidden(where, "memory", entry.memory_id)) { omitted = true; continue; }
         const meta = fromEntryMeta({ ...entry, scope: where.scope, owner: where.owner }), kind = entry.meta.kind;
         if (!meta || !visibleTo(caller, meta) || !kind || ![...MEMORY_KINDS, "habit", "project-decision"].includes(kind) || !MEMORY_SOURCES.includes(meta.source)) { omitted = true; continue; }
@@ -421,20 +422,20 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
     clearScope: async (caller, scope) => {
       caller = ports.operations.caller(caller);
       personOnly(caller, "Only the person can clear memories");
-      const where = placeOf(caller, scope), key = `memory-clear:${caller.operation_id}`;
-      let marker = ports.ledger.marker(caller.actor_id, key);
-      if (!marker) {
+      const where = placeOf(caller, scope), operationId = caller.operation_id!;
+      let task = ports.ledger.task("scope-clear", caller.actor_id, operationId);
+      if (!task) {
         const parts = await clearPreviews(caller, scope);
         await ports.beforeEffect?.(); caller.signal?.throwIfAborted(); ports.assertCurrent?.();
-        marker = ports.ledger.transaction(() => {
-          const existing = ports.ledger.marker(caller.actor_id, key);
+        task = ports.ledger.transaction(() => {
+          const existing = ports.ledger.task("scope-clear", caller.actor_id, operationId);
           if (existing) return existing;
           const at = ports.now().toISOString(), body: MemoryClearPlan = { scope, owner: where.owner, parts, started: true };
-          ports.ledger.setMarker(caller.actor_id, key, body, at);
-          return { at, body };
+          saveTask(ports.ledger, "scope-clear", caller.actor_id, operationId, body, at);
+          return { id: operationId, at, body };
         });
       }
-      const preview = marker.body, scopes = scopesFor(caller, scope === "project" ? ["project", "character"] : [scope]);
+      const preview = task.body, scopes = scopesFor(caller, scope === "project" ? ["project", "character"] : [scope]);
       if (!isMemoryClearPlan(preview, scopes) || preview.scope !== scope || preview.owner !== where.owner)
         throw memoryErrors.conflict("Clear request does not match the original scope", { key: "workbench.memory.error.operation-scope" });
       const backend = ports.backend.withCaller(caller), items: MemoryClearResult["items"] = [];
@@ -467,7 +468,7 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
       await ports.beforeEffect?.(); caller.signal?.throwIfAborted(); ports.assertCurrent?.();
       ports.ledger.transaction(() => {
         ports.recordClear(caller, scope, where.owner, removed, complete);
-        if (complete) ports.ledger.setMarker(caller.actor_id, key, { ...preview, started: true, complete: true }, marker.at);
+        if (complete) saveTask(ports.ledger, "scope-clear", caller.actor_id, operationId, { ...preview, started: true, complete: true }, task.at);
       });
       return { removed, complete, items: items.filter(entry => !twins.has(entry.memory_id) || !done.includes(entry)) };
     },

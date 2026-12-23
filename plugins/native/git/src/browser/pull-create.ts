@@ -6,7 +6,7 @@ import { rememberForm } from "./form-drafts.js";
 import { home } from "./list.js";
 import { currentResult, inFolder, request, selectResult, tell, type GitPage } from "./page.js";
 import { askAccount, showPull } from "./pulls.js";
-import { whyNot } from "./pull-writes-view.js";
+import { notKnown, whyNot } from "./pull-writes-view.js";
 import { branchesOf, clearOutcome, finish, paintSource } from "./source.js";
 import { setOptions } from "./workbench.js";
 
@@ -84,7 +84,7 @@ function settle(page: GitPage, now: Opening, send: PullSend | undefined): void {
       const look = document.createElement("a"); look.href = send.place_url; look.target = "_blank"; look.rel = "noopener noreferrer"; look.textContent = uiText.text("git.sends.look");
       look.addEventListener("click", event => { if (!globalThis.molisWorkOpenExternalUrl) return; event.preventDefault(); void globalThis.molisWorkOpenExternalUrl(look.href); });
       target.replaceChildren(uiText.text("git.sends.unsure"), " ", look);
-    } : uiText.text("git.sends.unknown"),
+    } : notKnown(send),
       { label: unsure ? uiText.text("git.sends.absent") : uiText.text("git.sends.check"), go: () => void check(page, now, send.id, unsure) });
   } else { now.clear = true; say(page, send ? whyNot(send) : ""); }
   paintPullRequest(page);

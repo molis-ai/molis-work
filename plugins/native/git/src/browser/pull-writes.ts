@@ -2,7 +2,7 @@ import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { PullDetail, PullTalk } from "../pull-schemas.js";
 import type { PullSend, SendAsk } from "../pull-send-schemas.js";
 import { inFolder, request, type GitPage } from "./page.js";
-import { canPost, folded, lineTarget, NO_REVIEW, placeOf, type LinePlace, type ReviewDraft, type Verdict, type WritesState } from "./pull-writes-view.js";
+import { canPost, folded, lineTarget, NO_REVIEW, notKnown, placeOf, type LinePlace, type ReviewDraft, type Verdict, type WritesState } from "./pull-writes-view.js";
 
 /** What the writing needs of the page that reads: the open pull request, and drawing or reading it again. */
 export interface WritingPage {
@@ -23,17 +23,28 @@ export async function loadReview({ page, state, current }: WritingPage): Promise
   if (current() && state.open === open && kept) state.review = kept;
 }
 function keepReview({ page, state }: WritingPage, change: Partial<ReviewDraft>): void {
-  state.review = { ...state.review, ...change };
+  state.review = { ...state.review, ...change, at: Date.now() };
   if (state.open === null || !page.drafts) return;
   const { summary, notes, jot, verdict } = state.review, empty = !summary && !notes.length && !jot && verdict === NO_REVIEW.verdict;
   page.drafts.edit(draftKey(state.workspace, state.open), empty ? null : state.review);
 }
 
-export async function readSends({ page, state, current }: WritingPage): Promise<void> {
-  const { open } = state;
-  if (open === null) return;
-  try { const { sends } = await request<{ sends: PullSend[] }>(page, inFolder(`/pulls/sends?number=${open}`, state.workspace)); if (current() && state.open === open) state.sends = sends; }
-  catch (error) { if (!isAbort(error)) return; }
+/** Reads what is not known to be there yet. Answers whether it could be read: that it could not is not the same as nothing being left. */
+export async function readSends(on: WritingPage): Promise<boolean> {
+  const { page, state } = on, { open } = state;
+  if (open === null) return false;
+  try {
+    const { sends } = await request<{ sends: PullSend[] }>(page, inFolder(`/pulls/sends?number=${open}`, state.workspace));
+    if (!on.current() || state.open !== open) return false;
+    state.sends = sends.filter(one => one.state !== "sent");
+    state.posted = sends.find(one => one.kind === "review" && one.state === "sent")?.attempted_at ?? null;
+    return true;
+  } catch { return false; }
+}
+/** A review that went out while the person was elsewhere is not a draft any more. One they wrote since is. */
+export function clearPosted(on: WritingPage): void {
+  const { posted, review } = on.state;
+  if (posted !== null && review.at !== undefined && review.at <= Date.parse(posted)) keepReview(on, NO_REVIEW);
 }
 
 /** Puts what is about to go out on the platform's card at its place, and reads GitHub again once the person has decided. */
@@ -41,14 +52,16 @@ async function put(on: WritingPage, what: SendAsk, target = "", inFile = false):
   const { page, state } = on, place = placeOf(what.kind, target);
   if (state.card) return;
   const asking = new AbortController();
+  state.behind = false;
   state.asking.now = asking; state.card = { place, stage: "asked", inFile }; state.trouble = null;
   on.draw();
-  let decided = false;
+  let decided = false, sending: PullSend | null = null;
   // The platform gives the place its height once the card is drawn, and more as more is written: it takes no press before it shows whole.
   const whole = new ResizeObserver(() => on.reveal("card"));
   try {
     const { send } = await request<{ send: PullSend }>(page, "/pulls/sends", "POST", { workspace_id: state.workspace, what });
     if (!on.current() || asking.signal.aborted) return;
+    sending = send;
     state.sends = state.sends.filter(one => one.id !== send.id);
     state.card = { place, stage: "shown", inFile };
     on.draw(true);
@@ -67,9 +80,13 @@ async function put(on: WritingPage, what: SendAsk, target = "", inFile = false):
     if (state.asking.now === asking) { state.asking.now = null; state.card = null; state.cardElement.now = null; }
   }
   if (!on.current()) return;
-  if (!decided) { on.draw(); return; }
-  await readSends(on);
-  if (!on.current()) return;
+  const behind = state.behind;
+  state.behind = false;
+  if (!decided) { on.draw(); if (behind) await on.again(); return; }
+  const { open } = state, read = await readSends(on);
+  if (!on.current() || state.open !== open) return;
+  // Not knowing what became of it is not having sent it: it is looked for before anything is said or cleared.
+  if (!read && sending) state.sends = [...state.sends.filter(one => one.id !== sending!.id), { ...sending, state: "unknown", problem: null }];
   // Not known to be there, it can still have to be sent again: the review stays as it was written.
   const held = state.sends.some(one => one.kind === what.kind && one.target === target);
   if (!held && what.kind === "review") keepReview(on, NO_REVIEW);
@@ -84,6 +101,7 @@ async function put(on: WritingPage, what: SendAsk, target = "", inFile = false):
 /** The person went on to something else: what they wrote on the card is kept by the platform for the next time it is opened. */
 export function putAway(state: WritingPage["state"]): void { state.asking.now?.abort(); state.asking.now = null; state.card = null; state.cardElement.now = null; }
 
+const heardOf = (send: PullSend) => { const said = document.createElement("p"); said.innerHTML = notKnown(send); return said.textContent; };
 async function check(on: WritingPage, id: string, absent = false): Promise<void> {
   const { page, state } = on;
   if (state.checking) return;
@@ -93,7 +111,7 @@ async function check(on: WritingPage, id: string, absent = false): Promise<void>
     const { send } = await request<{ send: PullSend }>(page, "/pulls/sends/check", "POST", { id, ...(absent ? { absent } : {}) });
     if (!on.current()) return;
     state.sends = [...state.sends.filter(one => one.id !== id), ...(send.state === "sent" ? [] : [send])];
-    page.heard.textContent = send.state === "sent" ? globalThis.t.text("git.sends.arrived") : send.problem === "unsure" ? globalThis.t.text("git.sends.unsure") : absent ? "" : globalThis.t.text("git.sends.not-there");
+    page.heard.textContent = send.state === "sent" ? globalThis.t.text("git.sends.arrived") : send.state === "waiting" ? send.problem ? globalThis.t.text("git.sends.not-there") : "" : heardOf(send);
     if (send.state === "sent" && send.kind === "review") keepReview(on, NO_REVIEW);
     if (send.state === "sent") await on.again();
   } catch (error) {
@@ -163,9 +181,9 @@ export function writing(on: WritingPage, name: string, value: string, inFile: bo
       on.draw();
       return true;
     }
-    case "moved-still": case "moved-drop": {
+    case "moved-still": case "moved-drop": case "moved-sum": {
       const review = folded(state.review), note = review.notes.find(one => lineTarget(one) === value && one.commit !== head_sha), rest = review.notes.filter(one => one !== note);
-      if (note) keepReview(on, { notes: name === "moved-drop" ? rest : [...rest, { ...note, commit: head_sha }], jot: null });
+      if (note) keepReview(on, { notes: name === "moved-still" ? [...rest, { ...note, commit: head_sha }] : rest, jot: null, ...(name === "moved-sum" ? { summary: [review.summary.trimEnd(), `\`${note.path}:${note.line}\` ${note.text}`].filter(Boolean).join("\n\n") } : {}) });
       on.draw();
       return true;
     }

@@ -8,7 +8,7 @@ const UNAVAILABLE = "Unavailable";
 type Read = SendCardContent & { readonly sends: unknown };
 interface Entry {
   /** What it would send as the page asked, before the person changed anything. */
-  from?: string;
+  from?: SendCardContent["input"];
   readonly id: number; readonly target: UiSendCardTarget; readonly area: FramedArea; readonly heights: { narrow: number; wide: number };
   box: FrameBox | null; stage: SendCardStage; note: string; failure?: unknown; content?: Read; key?: string; arrives?: boolean;
 }
@@ -20,10 +20,16 @@ function sendTarget(value: unknown): UiSendCardTarget | null {
 const written = (value: unknown): string => typeof value === "string" ? value : Array.isArray(value) && value.every(item => typeof item === "string" || typeof item === "number") ? value.join("\n") : JSON.stringify(value, null, 1);
 
 /**
- * What the person wrote on a card they put off, by the send it was for: opened again over the same content, the card goes on from it. Only this
- * document keeps it, and the page is told nothing of it.
+ * What the person wrote on a card they put off, by the send it was for: opened again, the card goes on from it, field by field where what the page
+ * asks for is still the same. Only this document keeps it, and the page is told nothing of it.
  */
-const putOff = new Map<string, { readonly from: string; readonly input: SendCardContent["input"] }>();
+const putOff = new Map<string, { readonly from: SendCardContent["input"]; readonly input: SendCardContent["input"] }>();
+const same = (one: unknown, other: unknown) => JSON.stringify(one) === JSON.stringify(other);
+function goingOn(given: SendCardContent["input"], kept: { readonly from: SendCardContent["input"]; readonly input: SendCardContent["input"] } | undefined): SendCardContent["input"] {
+  if (!kept) return given;
+  const names = new Set([...Object.keys(given), ...Object.keys(kept.input)]);
+  return Object.fromEntries([...names].map(name => [name, same(kept.from[name], given[name]) ? kept.input[name] : given[name]]).filter(([, value]) => value !== undefined));
+}
 const MOST_PUT_OFF = 50;
 
 /** The shell's half: one send at a time on a page. The page names what waits; everything the card says is the Host's, read from the command itself. */
@@ -83,7 +89,7 @@ export function pageSendCard(port: MessagePort, scope: FrameScope, areas: PageFr
   const keep = (own: Entry) => {
     const { content, from } = own, key = keyOf(own);
     putOff.delete(key);
-    if (!content || from === undefined || JSON.stringify(content.input) === from) return;
+    if (!content || from === undefined || same(content.input, from)) return;
     putOff.set(key, { from, input: content.input });
     if (putOff.size > MOST_PUT_OFF) putOff.delete(putOff.keys().next().value!);
   };
@@ -96,8 +102,8 @@ export function pageSendCard(port: MessagePort, scope: FrameScope, areas: PageFr
       if (entry !== own) return;
       // The account it leaves from is named in what is approved: the one the step says, else the first the person has.
       const { accounts } = content, account = accounts?.some(row => row.account === content.input.account) ? content.input.account : accounts?.[0]?.account;
-      const given = account === undefined ? content.input : { ...content.input, account }, from = JSON.stringify(given), kept = putOff.get(keyOf(own));
-      Object.assign(own, { from, content: { ...content, rows: content.rows.filter(row => !(accounts && row.at[0] === "account")), input: kept?.from === from ? kept.input : given }, stage: "ready", note: "", failure: undefined, key: undefined });
+      const given = account === undefined ? content.input : { ...content.input, account };
+      Object.assign(own, { from: given, content: { ...content, rows: content.rows.filter(row => !(accounts && row.at[0] === "account")), input: goingOn(given, putOff.get(keyOf(own))) }, stage: "ready", note: "", failure: undefined, key: undefined });
       draw(own);
       own.area.unread();
     } catch (error) { if (entry === own && (error as { name?: string }).name !== "AbortError") say(own, "gone", t("workbench.send-card.unread"), error); }

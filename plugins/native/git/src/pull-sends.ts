@@ -12,7 +12,7 @@ import type { GitPlatform } from "./vcs.js";
 
 type Pulls = ReturnType<typeof gitPulls>;
 type Fields = Record<string, unknown>;
-interface Row extends Omit<PullSend, "place_url"> { readonly version: number; readonly repository: string; readonly action: string; readonly asked: Fields; readonly input: Fields; readonly attempted_at: string | null }
+interface Row extends Omit<PullSend, "place_url"> { readonly version: number; readonly repository: string; readonly action: string; readonly asked: Fields; readonly input: Fields }
 type Moved = Partial<Pick<Row, "version" | "state" | "problem" | "result" | "input" | "attempted_at">>;
 
 class SendStore {
@@ -29,9 +29,9 @@ class SendStore {
     if (!row) throw gitRefusal("Nothing waits to be sent here", { key: "git.error.sends.gone" }, gitErrors.changed);
     return row;
   }
-  /** What the page still has to show: everything GitHub has not confirmed. */
+  /** What the page still has to show: everything GitHub has not confirmed. And the last review that went out: a page that was left meanwhile still holds its draft. */
   open(repository: string, number: number | null): Row[] {
-    return this.#db.all("SELECT * FROM git_pull_sends WHERE repository = ? AND number IS ? AND state != 'sent' ORDER BY moved_at", [repository, number]).map(row => this.#row(row));
+    return this.#db.all("SELECT * FROM git_pull_sends WHERE repository = ? AND number IS ? AND (state != 'sent' OR kind = 'review') ORDER BY moved_at", [repository, number]).map(row => this.#row(row));
   }
   save(row: Row): Row {
     this.#db.run(`INSERT INTO git_pull_sends (send_id, version, repository, number, kind, target, action, asked, input, state, problem, result, attempted_at, moved_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -62,12 +62,18 @@ function made(what: SendAsk, where: Where, from: PushedHead | null): { readonly 
 const same = (one: unknown, other: unknown): boolean => JSON.stringify(one) === JSON.stringify(other);
 /** What the page asks for now, with the person's own changes to what it asked for before: a field the page still asks for as it did keeps them. */
 function goingOn(row: Pick<Row, "asked" | "input">, asked: Fields): Fields {
-  return Object.fromEntries([...new Set([...Object.keys(asked), ...Object.keys(row.input)])].map(name => [name, same(row.asked[name], asked[name]) ? row.input[name] : asked[name]]).filter(([, value]) => value !== undefined));
+  const kept = (name: string): unknown => {
+    const before = row.asked[name], now = asked[name], edited = row.input[name];
+    if (same(before, now)) return edited;
+    // The notes of a review, each on its own: one more, or one less, leaves what was changed in the others.
+    return Array.isArray(before) && Array.isArray(now) && Array.isArray(edited) && before.length === edited.length ? now.map(one => { const at = before.findIndex(each => same(each, one)); return at < 0 ? one as unknown : edited[at] as unknown; }) : now;
+  };
+  return Object.fromEntries([...new Set([...Object.keys(asked), ...Object.keys(row.input)])].map(name => [name, kept(name)]).filter(([, value]) => value !== undefined));
 }
-/** What this process is sending at this moment: nobody looks for it on GitHub before it is answered. */
+/** What this process is sending at this moment. */
 const underway = new Set<string>();
-/** A send nobody here is waiting for any more, after a restart, can still be on its way for this long. */
-const SETTLING_MS = 60_000;
+/** A send whose answer was lost can still arrive for this long: GitHub gives up on a request after ten seconds. Until then, not being there says nothing. */
+const SETTLING_MS = 15_000;
 
 /** The refusals in which GitHub, or the platform before it, says for sure that nothing happened. */
 const surelyNotSent = (error: unknown): boolean => {
@@ -84,11 +90,11 @@ export function gitPullSends(platform: GitPlatform, pulls: Pulls) {
     if (!found) throw new ActionError("actions.unavailable", "Git cannot reach the action directory", { text_key: "common.error.unavailable" });
     return found;
   };
-  const shown = ({ version: _version, repository, action: _action, asked: _asked, input: _input, attempted_at: _attempted, ...send }: Row): PullSend => ({ ...send, place_url: `https://github.com/${repository}/${send.number === null ? "pulls" : `pull/${send.number}`}` });
-  /** Settles the row that was read, and leaves one that has moved on since as it is. */
+  const shown = ({ version: _version, repository, action: _action, asked: _asked, input: _input, ...send }: Row): PullSend => ({ ...send, place_url: `https://github.com/${repository}/${send.number === null ? "pulls" : `pull/${send.number}`}` });
+  /** Settles the attempt that was read, and leaves a row that is settled since then as it is: every one that goes back to wait counts up. */
   const move = (row: Row, more: Moved) => stores.write(store => {
     const now = store.must(row.id);
-    return now.version === row.version && now.state === row.state && now.attempted_at === row.attempted_at ? store.save({ ...now, ...more }) : now;
+    return now.version === row.version && (now.state === "sending" || now.state === "unknown") ? store.save({ ...now, ...more }) : now;
   });
 
   type Found = { readonly state: "there"; readonly result: Row["result"] } | { readonly state: "absent" | "unsure" };
@@ -202,11 +208,14 @@ export function gitPullSends(platform: GitPlatform, pulls: Pulls) {
     },
     /** Looks for what may have gone out. `absent`: the person looked themselves, and what they say of it stands. */
     async check(id: string, absent: boolean): Promise<PullSend> {
-      const row = stores.read(store => store.must(id));
-      if (row.state !== "unknown" && row.state !== "sending" || underway.has(id) || row.state === "sending" && Date.now() - Date.parse(row.attempted_at!) < SETTLING_MS) return shown(row);
-      if (absent) return shown(await move(row, { state: "waiting", version: row.version + 1, problem: null }));
+      const row = stores.read(store => store.must(id)), early = Date.now() - Date.parse(row.attempted_at ?? "") < SETTLING_MS;
+      if (row.state !== "unknown" && row.state !== "sending" || row.state === "sending" && early) return shown(row);
+      if (absent && !early) return shown(await move(row, { state: "waiting", version: row.version + 1, problem: null }));
       const found = await arrived(row);
-      return shown(await move(row, found.state === "there" ? { state: "sent", problem: null, result: found.result } : found.state === "absent" ? { state: "waiting", version: row.version + 1, problem: "not-there" } : { state: "unknown", problem: "unsure" }));
+      if (found.state === "there") return shown(await move(row, { state: "sent", problem: null, result: found.result }));
+      // Not there: that settles it once nothing can arrive any more, and nobody here still waits for GitHub's answer.
+      if (found.state === "absent" && !early && !underway.has(id)) return shown(await move(row, { state: "waiting", version: row.version + 1, problem: "not-there" }));
+      return shown(await move(row, { state: "unknown", problem: found.state === "absent" && early ? "soon" : "unsure" }));
     },
   };
 }

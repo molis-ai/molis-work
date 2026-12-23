@@ -56,7 +56,7 @@ async function recordActionableFault(service: PullService, source: FeedSourceRec
       error_code: publicError.code, category: publicError.category, retryable: publicError.retryable, user_action: publicError.user_action,
     }, at.toISOString());
   });
-  await service.feed.flushPendingJudgments();
+  await service.feed.flushPendingJudgments(service.ports.caller);
 }
 
 function ownRateLimitBackoff(feed: FeedSourceService["feed"], projectId: string, source: FeedSourceRecord, key: string, error: unknown): FeedSourceRecord {

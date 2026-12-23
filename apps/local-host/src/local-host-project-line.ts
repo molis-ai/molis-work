@@ -1,8 +1,8 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import type { HostCapabilityDescriptor, HostCapabilityInvocation, LocalHostProjectReference, LocalHostStatus } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { CapabilityRegistry, type ActionSelection, type CallContext, type CallDescription, type CallObservation, type CallOutcome, type SubjectOfferChoiceView } from "@molis-ai/molis-work-kernel";
-import { ActionError, type ActionAvailability, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionExecutionContext, type ActionInputAuthority, type ActionProvider, type ActionReference, type ActionSceneClient, type ActionSceneDefinition, type ActionSceneUsage, type ActionSceneView, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { CapabilityRegistry, type ActionSelection, type CallContext, type CallDescription, type CallObservation, type CallOutcome } from "@molis-ai/molis-work-kernel";
+import { ActionError, type ActionAvailability, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionExecutionContext, type ActionInputAuthority, type ActionProvider, type ActionReference, type ActionView, type JudgmentUse } from "@molis-ai/molis-work-contracts/platform/actions";
 import { hostErrors, hostLog, inLanguagePreview, languagePreviewUnavailable } from "@molis-ai/molis-work-host-base";
 
 /** Host composition can project a subset of its directory without changing the caller's authority. */
@@ -10,15 +10,6 @@ export interface HostActionClient extends ActionClient {
   discoverMatching?(caller: ActionCallContext, select: ActionSelection): ReturnType<ActionClient["discover"]>;
   /** Resolve an explicit target for a Host-bound call, including its current refusal. */
   resolveForCall?: ActionClient["discoverOne"];
-}
-
-/** Host-internal scene client supporting narrow single-scene lookup without changing public contracts. */
-export interface HostSceneClient extends ActionSceneClient {
-  discoverScenes(
-    context: ActionCallContext,
-    judgment?: ActionReference,
-    reference?: { readonly scene_id: string; readonly version: number; readonly provider_id?: string },
-  ): readonly ActionSceneView[] | Promise<readonly ActionSceneView[]>;
 }
 
 /** Host adapters that pin an owner before calling must use invocation resolution. */
@@ -53,15 +44,10 @@ export type ActionAvailabilityCheck = (context: ActionCallContext, action: Actio
 /** What an action the Host registers runs: its project's runtime, the input, and the call's own fences. */
 export type HostCapabilityHandler<Runtime, Input, Output> = (runtime: Runtime, input: Input, invocation: HostCapabilityInvocation) => Output | Promise<Output>;
 /** What one discovery reads once and shares across its actions' dependency checks. */
-type SceneReference = Pick<ActionSceneDefinition, "scene_id" | "version"> & { readonly provider_id?: string };
 export interface DiscoveryPass {
   actions(): (reference: ActionReference) => ActionView | undefined | Promise<ActionView | undefined>;
   /** The visible rows whose input and output types some role names, in directory order. */
   withRoles(roles: readonly NonNullable<ActionView["action"]["required_roles"]>[number][]): readonly ActionView[] | Promise<readonly ActionView[]>;
-  /** The one scene a reference means, or none; a reference several providers answer throws `actions.provider_ambiguous`. */
-  scene(reference: SceneReference): ActionSceneView | undefined | Promise<ActionSceneView | undefined>;
-  bindings(reference: SceneReference): Promise<readonly ActionSceneUsage[]>;
-  choices(): readonly SubjectOfferChoiceView[] | Promise<readonly SubjectOfferChoiceView[]>;
 }
 export type ActionAvailabilityPolicy = ActionAvailabilityCheck & {
   /** One directory read may share a snapshot; invocation and effect checks always use the live function. */
@@ -75,9 +61,8 @@ export interface LocalHostOptions<Runtime> {
   instanceId?: string;
   /** Identities the platform's own providers register later (a project's platform, when it opens): plugins are refused them from the start (`CapabilityRegistry.reserve`). */
   reservedSystemActions?: Iterable<{ readonly capability_id: string }>;
-  /** Scene identities the platform's own providers register later: a plugin is refused a scene of one of them from the start (`ActionService.reserveScenes`). */
-  reservedSystemScenes?: Iterable<{ readonly scene_id: string; readonly version: number }>;
-  sceneAvailability?(context: ActionCallContext, scene: ActionSceneView): ActionAvailability | Promise<ActionAvailability>;
+  /** Judgment uses the platform's own providers declare: a plugin is refused one of them from the start (`ActionService.reserveJudgmentUses`). */
+  reservedJudgmentUses?: Iterable<string>;
   actionAvailability?: ActionAvailabilityPolicy;
   /**
    * Whether a plugin calling as itself may use another provider's action: the Host's permission service (`actionPermission`), asked on
@@ -87,14 +72,14 @@ export interface LocalHostOptions<Runtime> {
   /** Additional input-specific authority; receives the verified caller and registered definition, never a plugin-supplied contract. */
   inputAuthority?(caller: ActionCallContext, definition: ActionDefinition, provider: ActionProvider, input: unknown): ActionInputAuthority | undefined;
   /** Throws to refuse a provider before it is registered: nothing is registered or written for a refused one. */
-  admitActionProvider?(provider: ActionProvider, scenes?: readonly ActionSceneDefinition[]): void;
+  admitActionProvider?(provider: ActionProvider, uses?: readonly JudgmentUse[]): void;
   /**
    * An evaluation room's alone (`evaluation/room.ts`): a platform action whose answers the question holds returns those. Its declaration, the
    * checks and reviews on its calls and their records stay the platform's; only what it gives back is the question's. Undefined: its own handler.
    */
   recordedAnswer?(provider: ActionProvider, definition: ActionDefinition): ((input: unknown, caller: ActionExecutionContext) => unknown) | undefined;
-  /** Registration and withdrawal both change a provider's offers. Only registration supplies its scenes. */
-  actionProvidersChanged?(provider: ActionProvider, scenes: readonly ActionSceneDefinition[] | undefined, offersChanged: boolean): void;
+  /** Registration and withdrawal both change a provider's offers. Only registration supplies its judgment uses. */
+  actionProvidersChanged?(provider: ActionProvider, uses: readonly JudgmentUse[] | undefined, offersChanged: boolean): void;
   /** Every call, once, as it ended (a handler's result or failure, or a refusal before any handler), with its caller and the operation's call id; never its input or result. */
   actionSettled?(caller: CallContext, action: CallDescription, outcome: CallOutcome): void;
   /** The collection exit: every call, once, with its input, result and timing (specs/observation-collection/contract-design.md §4). Must not throw. */

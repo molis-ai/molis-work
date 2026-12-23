@@ -127,7 +127,7 @@ export function createFeedInboxHandlers(feed: FeedApplication, board: string, po
       const { entry, created } = admitToInbox(feed, board, item_id, caller.delegated_audience ?? caller.audience);
       // Admission starts the Inbox next-step judgment with the handing-in caller's authority, and judges only the entry it admitted: the
       // action runs beside the project's queue while the model answers.
-      return feed.flushPendingInboxJudgments(retainActionAuthority(caller, feedInboxActions.admit), [entry.entry_id])
+      return feed.flushPendingInboxJudgments([entry.entry_id], retainActionAuthority(caller, feedInboxActions.admit))
         .then(() => ({ owner_plugin_uuid: entry.owner_plugin_uuid, entry_id: entry.entry_id, status: entry.status, revision: entry.revision, created }));
     }),
   ];

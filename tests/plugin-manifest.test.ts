@@ -1,10 +1,9 @@
-import { declaredRule, declaredScene } from "./fixtures/declared-rules.js";
+import { declaredRule, declaredUse } from "./fixtures/declared-rules.js";
 import { ActionError, intakeMaterial } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import test from "node:test";
-import { assertManifest, defineGoalCheckAction, inspectActionDeclarations, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
-import type { ActionSceneDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { assertManifest, defineGoalCheckAction, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { ONBOARDING_CODE_ROOT_TAKE_INPUT_SCHEMA, ONBOARDING_TAKE_RESULT_SCHEMA } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { agentPrompt, declarationsOf, instructionPrompt } from "./fixtures/agent-prompts.js";
@@ -18,21 +17,6 @@ test("ARCV-08 plugin action and sync handlers load before their manifest is impo
   ]) {
     execFileSync(process.execPath, ["--input-type=module", "--eval", "await import(process.argv[1])", new URL(file, import.meta.url).href]);
   }
-});
-
-test("scene result labels belong to a finite recommendation contract", () => {
-  const scene: ActionSceneDefinition = { scene_id: "example.review", version: 1, title: "Review", description: "Review the original note", trigger: "Note submitted",
-    scope: "project", subject_kinds: ["note"], permissions: [], input_schema: { type: "object" },
-    result_type: "molis.behavior-recommendation.v1", recommendation_labels: { ack: "Accept" },
-    result_schema: { type: "object", properties: { suggested_behavior_ids: { type: "array", items: { enum: ["ack", "later"] } } } } };
-  assert.deepEqual(inspectActionDeclarations([], [scene]), []);
-  for (const invalid of [
-    { ...scene, recommendation_labels: { absent: "Not in contract" } },
-    { ...scene, recommendation_labels: { ack: " " } },
-    { ...scene, recommendation_source: "subject-offers" },
-    { ...scene, result_type: "molis.judgment.v1" },
-    { ...scene, result_schema: { type: "object" } },
-  ]) assert.ok(inspectActionDeclarations([], [invalid]).some(problem => problem.includes("recommendation_labels")));
 });
 
 const PLUGIN_ID = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
@@ -125,9 +109,9 @@ test("a Manifest keeps author declarations for ports, events, views, routes and 
   assert.deepEqual(parsePluginManifest(input), input);
 });
 
-test("malformed action permissions fail as manifest errors instead of escaping validation", () => {
+test("malformed action permissions and judgment uses fail as manifest errors instead of escaping validation", () => {
   rejects(m => { m.actions = [{ capability_id: "test.read", action: { effect: "read", permissions: 42 } }]; }, "incomplete");
-  rejects(m => { m.action_scenes = [{ scene_id: "test.received", version: 1, permissions: 42 }]; }, "incomplete");
+  rejects(m => { m.judgment_uses = [{ use_id: "test.received", subject_kinds: 42 }]; }, "lacks a title");
 });
 
 test("port declarations reject duplicates and groups that name an undeclared port", () => {
@@ -345,11 +329,11 @@ test("A1 S-105 parsePluginManifest rejects unknown top-level fields and unknown 
   }
 });
 
-test("a scene's default rule cannot share its instruction identity with a second declaration", () => {
-  const scene = declaredScene("fixture.route", declaredRule("example_next"));
+test("a judgment use's default rule cannot share its instruction identity with a second declaration", () => {
+  const use = declaredUse("fixture.route", declaredRule("example_next"));
   const input = declarationManifest({
     permissions: ["fixture:read", "fixture:write"].map(permission => ({ permission, reason: "Route the selected item" })),
-    action_scenes: [scene],
+    judgment_uses: [use],
   });
   const withPrompt = (id: string) => ({ ...input, prompts: declarationsOf([instructionPrompt(id, "")]) });
   assert.doesNotThrow(() => parsePluginManifest(withPrompt("judgment.unrelated")));

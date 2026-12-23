@@ -1,23 +1,23 @@
 import type { ActionExecutionContext } from "./actions.js";
 
 /**
- * Where each field of a call may go. `plugin`: plugin code sees it on the context its handler, scene or availability check is given.
- * `nested`: it stays on a call the Host makes for a plugin as that call's original caller. `scene`: it stays on the caller a plugin's
- * scene runs under, which is still the same running action.
+ * Where each field of a call may go. `plugin`: plugin code sees it on the context its handler or availability check is given.
+ * `nested`: it stays on a call the Host makes for a plugin as that call's original caller. `judgment`: it stays on the caller a judgment
+ * the running action asks for is made as, which is still the same running action.
  */
-interface CallFieldRule { readonly plugin: boolean; readonly nested: boolean; readonly scene: boolean }
+interface CallFieldRule { readonly plugin: boolean; readonly nested: boolean; readonly judgment: boolean }
 /** About the call and its caller: everyone it passes through may know it. */
-const CALL: CallFieldRule = { plugin: true, nested: true, scene: true };
+const CALL: CallFieldRule = { plugin: true, nested: true, judgment: true };
 /** The Host's own, true for everything the call causes: it follows the call and no plugin code sees it. */
-const HOST: CallFieldRule = { plugin: false, nested: true, scene: true };
+const HOST: CallFieldRule = { plugin: false, nested: true, judgment: true };
 /** Given to the one handler the Host called; its further calls carry none of it. */
-const HANDLER: CallFieldRule = { plugin: true, nested: false, scene: false };
-/** The running handler's own controls: its scene still runs inside it, a call it makes gets its own from the dispatcher. */
-const RUNNING: CallFieldRule = { plugin: true, nested: false, scene: true };
-/** Narrows what the running action may read: kept for its scene, which must stay as narrow. */
-const NARROWING: CallFieldRule = { plugin: false, nested: false, scene: true };
+const HANDLER: CallFieldRule = { plugin: true, nested: false, judgment: false };
+/** The running handler's own controls: a judgment it asks for still runs inside it, a call it makes gets its own from the dispatcher. */
+const RUNNING: CallFieldRule = { plugin: true, nested: false, judgment: true };
+/** Narrows what the running action may read: kept for the judgments it asks for, which must stay as narrow. */
+const NARROWING: CallFieldRule = { plugin: false, nested: false, judgment: true };
 /** The Host's word about this one call. It goes nowhere else. */
-const ONE_CALL: CallFieldRule = { plugin: false, nested: false, scene: false };
+const ONE_CALL: CallFieldRule = { plugin: false, nested: false, judgment: false };
 
 /**
  * The one table of what a call hands on (62-4B-2c). Every field of the call context is here or this file does not compile, and a field that
@@ -35,10 +35,10 @@ const ACTION_CALL_FIELDS = {
 
   assistant_reply: HANDLER, original_file: HANDLER, original_input: HANDLER, delegated_action: HANDLER,
 
-  scene_binding: RUNNING, on_progress: RUNNING, retain_background_authority: RUNNING, execution_signal: RUNNING, provideSubjectState: RUNNING,
+  judgment_use: RUNNING, on_progress: RUNNING, retain_background_authority: RUNNING, execution_signal: RUNNING, provideSubjectState: RUNNING,
   beforeEffect: RUNNING, current_action: RUNNING, parent_action: RUNNING, retainAuthority: RUNNING, retainBackgroundAuthority: RUNNING,
 
-  stage_scene_metadata: NARROWING, runtime_memory: NARROWING, memory_context_selection: NARROWING, assert_memory_sources_current: NARROWING,
+  runtime_memory: NARROWING, memory_context_selection: NARROWING, assert_memory_sources_current: NARROWING,
 
   acting_for: ONE_CALL, agent_session: ONE_CALL, subject_state_capture: ONE_CALL, memory_read_mode: ONE_CALL, memory_operation_id: ONE_CALL, memory_session: ONE_CALL,
   named_skills: ONE_CALL, skill_round: ONE_CALL, calling_plugin_uuid: ONE_CALL, calling_install_id: ONE_CALL, direct_person_entry: ONE_CALL,

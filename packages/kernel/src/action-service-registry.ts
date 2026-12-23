@@ -1,21 +1,17 @@
 import {
   ActionError, actionErrorFromAvailability, platformActionUnavailable as unavailable,
   type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionHandlerBinding,
-  type ActionProvider, type ActionProviderRegistration, type ActionSceneDefinition, type ActionSceneHandlerBinding,
+  type ActionProvider, type ActionProviderRegistration,
   type ActionSchema, type EffectClass,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { inspectActionCrossReferences, inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk/execution";
 import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { assertSceneHandler, callerSees, pluginPrincipalCall, protectSceneReads, registerActionExecution, visibleAction } from "./action-execution-context.js";
+import { callerSees, pluginPrincipalCall, registerActionExecution, visibleAction } from "./action-execution-context.js";
 import { actionKey, outsideDirectoryPass, providerReplaced, rememberInDirectoryPass, resolutionAvailability } from "./action-resolution.js";
 import { createActionSchemaCompiler, freezeActionDeclaration, isActionSnapshot, snapshotActionDeclaration, type ActionValidator } from "./action-schema.js";
-import { attachNonBlockingCall, hasNonBlockingCall, tryNonBlockingCall } from "./call-scope.js";
+import { hasNonBlockingCall, tryNonBlockingCall } from "./call-scope.js";
 import type { CapabilityRegistry } from "./capability-registry.js";
-import {
-  allScenes, metadataVisible, pluginPermits, projectRequired, removeScene, resolveActionForCaller, sceneCurrent, sceneKey,
-  scenePermitted, scopedSceneKey, SYSTEM_SCENE_REASON, UNRESERVED_SYSTEM_SCENE_REASON,
-  type ActionServiceState, type RegisteredScene,
-} from "./action-service-access.js";
+import { pluginPermits, projectRequired, resolveActionForCaller, SYSTEM_JUDGMENT_USE_REASON, type ActionServiceState } from "./action-service-access.js";
 
 const checkedDefinitions = new WeakSet<object>();
 
@@ -61,15 +57,15 @@ function validateProviderRegistration(
   registry: CapabilityRegistry<ActionCallContext>,
   registration: ActionProviderRegistration,
 ) {
-  if (registration.home_only && (registration.provider.kind !== "system" || registration.provider.project_id || registration.scenes?.length)) {
+  if (registration.home_only && (registration.provider.kind !== "system" || registration.provider.project_id || registration.judgment_uses?.length)) {
     throw new ActionError("actions.provider_invalid", "Only system actions outside a project can be Home-only", { text_key: "common.error.invalid" });
   }
-  const { definitions, scenes } = registration;
+  const { definitions, judgment_uses } = registration;
   if (registration.provider.kind !== "system" && definitions.some(definition => definition.action.agent_session !== undefined)) {
     throw new ActionError("actions.definition_invalid", "Only system actions belong to one kind of conversation", { text_key: "common.error.invalid" });
   }
   const checked = checkedDefinitions.has(definitions);
-  const problems = inspectActionDeclarations(checked ? undefined : definitions, scenes);
+  const problems = inspectActionDeclarations(checked ? undefined : definitions, judgment_uses);
   // A command may be replaced independently of its unchanged status or review query.
   // Only an actual registered query of this provider and scope supplies either reference.
   const readers = checked || problems.length ? [] : definitions.flatMap(definition => [
@@ -82,14 +78,13 @@ function validateProviderRegistration(
     return target?.action ? [{ ...target, action: target.action }] : [];
   }));
   if (!checked) problems.push(...inspectActionCrossReferences(readers.length ? [...definitions, ...readers] : definitions));
-  if (problems.length) throw new ActionError("actions.definition_invalid", "Invalid action or scene declarations", { text_key: "common.error.invalid", cause: problems });
+  if (problems.length) throw new ActionError("actions.definition_invalid", "Invalid action or judgment use declarations", { text_key: "common.error.invalid", cause: problems });
   // References resolved against other registrations have to be looked up again at each registration.
   if (!readers.length && isActionSnapshot(definitions)) checkedDefinitions.add(definitions);
   const { adopts, ...provider } = structuredClone(registration.provider);
   if (!provider.provider_id || !provider.title) throw new ActionError("actions.provider_invalid", "Action provider lacks an ID or title", { text_key: "common.error.invalid" });
   const handlers = exactBindings(registration.definitions, registration.handlers, actionKey, "Action");
-  const sceneHandlers = exactBindings(registration.scenes ?? [], registration.scene_handlers ?? [], sceneKey, "Scene");
-  return { provider, adopts, handlers, sceneHandlers };
+  return { provider, adopts, handlers };
 }
 
 function createSourceAvailability(
@@ -137,13 +132,13 @@ function registerActionDefinition(
     return state.registry.register(registeredDefinition, () => { throw actionErrorFromAvailability(refusal); },
       { availability: sourceAvailability, homeOnly: registration.home_only, synchronous: handler.execution === "sync" });
   }
-  const precheck = (context: ActionCallContext, metadata: boolean): ActionAvailability | null => {
+  const precheck = (context: ActionCallContext): ActionAvailability | null => {
     const source = sourceAvailability(context);
     if (!source.available) return source;
-    if (!(metadata ? metadataVisible(definition, provider, context) : visibleAction(definition, provider, context))) return unavailable("actions.forbidden", "Action not visible to caller");
+    if (!visibleAction(definition, provider, context)) return unavailable("actions.forbidden", "Action not visible to caller");
     // The originating plugin still answers for an Agent-audience call. The Host also checks every plugin in a delegated chain (C-11).
     const asks = context.principal?.kind === "plugin" || context.delegated_by !== undefined || (context.enclosing_plugins?.length ?? 0) > 0;
-    if (!metadata && asks && !pluginPermits(state.effects, context, definition, provider)) {
+    if (asks && !pluginPermits(state.effects, context, definition, provider)) {
       // A kernel given no port at all (one built without a Host: tests, a bare dispatcher) cannot ask the plugins a person's, Agent's or
       // workflow's call passed through, so it refuses that call outright, as forbidden: no plugin's grant was asked (S-home-page-approval:
       // such a call is refused either way). Where the Host gave the port, every refusal is the port's answer, `actions.plugin_permission`,
@@ -157,25 +152,25 @@ function registerActionDefinition(
     if (definition.action.scope === "project" && !context.project_id) return projectRequired();
     return null;
   };
-  const availability = (context: ActionCallContext, metadata = false): ActionAvailability => {
-    const refused = precheck(context, metadata);
+  const availability = (context: ActionCallContext): ActionAvailability => {
+    const refused = precheck(context);
     if (refused) return refused;
     const own = handler.availability?.(context) ?? { available: true };
-    return own.available ? dependencyAvailability(state, context, definition, metadata) : own;
+    return own.available ? dependencyAvailability(state, context, definition) : own;
   };
   const needsAsyncAvailability = hasNonBlockingCall(handler.availability)
     || (definition.action.required_actions?.length ?? 0) > 0
     || (definition.action.required_roles?.length ?? 0) > 0;
   const availabilityAsync = needsAsyncAvailability
-    ? (context: ActionCallContext, metadata = false, ancestors?: ReadonlySet<string>): ActionAvailability | Promise<ActionAvailability> => {
-      const refused = precheck(context, metadata);
+    ? (context: ActionCallContext, ancestors?: ReadonlySet<string>): ActionAvailability | Promise<ActionAvailability> => {
+      const refused = precheck(context);
       if (refused) return refused;
       const pending = handler.availability ? tryNonBlockingCall(handler.availability, [context], { requireSynchronous: true }) : undefined;
       if (pending) {
-        return pending.then(own => own.available ? dependencyAvailabilityAsync(state, context, definition, metadata, ancestors) : own);
+        return pending.then(own => own.available ? dependencyAvailabilityAsync(state, context, definition, ancestors) : own);
       }
       const own = handler.availability?.(context) ?? { available: true };
-      return own.available ? dependencyAvailabilityAsync(state, context, definition, metadata, ancestors) : own;
+      return own.available ? dependencyAvailabilityAsync(state, context, definition, ancestors) : own;
     }
     : undefined;
   const execute = registerActionExecution({
@@ -191,89 +186,13 @@ function registerActionDefinition(
   });
   return state.registry.register(registeredDefinition, execute, {
     availability,
-    metadataAvailability: context => availability(context, true),
     ...(availabilityAsync ? {
-      availabilityAsync: (context, ancestors) => availabilityAsync(context, false, ancestors),
-      metadataAvailabilityAsync: (context, ancestors) => availabilityAsync(context, true, ancestors),
-      recheckSync: context => outsideDirectoryPass(() => precheck(context, false)),
+      availabilityAsync,
+      recheckSync: context => outsideDirectoryPass(() => precheck(context)),
     } : {}),
     homeOnly: registration.home_only,
     synchronous: handler.execution === "sync",
   });
-}
-
-function registerSceneDefinition(
-  state: ActionServiceState,
-  provider: Omit<ActionProvider, "adopts">,
-  frozenProvider: ActionProvider,
-  original: ActionSceneDefinition,
-  rawHandler: ActionSceneHandlerBinding,
-  compile: (original: ActionSchema, snapshot: ActionSchema) => ActionValidator,
-  sourceAvailability: (context: ActionCallContext) => ActionAvailability,
-): () => void {
-  const definition = freezeActionDeclaration(structuredClone(original));
-  const key = scopedSceneKey(definition, provider.project_id), identity = sceneKey(definition), system = provider.kind === "system";
-  const handler = protectSceneReads(rawHandler, () => {
-    if (!sceneCurrent(state, scene)) throw new ActionError("actions.provider_changed", "Scene stopped or reloaded", { text_key: "workbench.kernel.error.scene-changed" });
-  });
-  // Plugins may register the same scene id, each under its own provider (decision 94). The same provider twice, or two system
-  // providers, in scopes that meet are refused; a Home registration covers every project, so it meets each of them.
-  const meeting = allScenes(state).filter(s => sceneKey(s.definition) === identity
-    && (!s.provider.project_id || !provider.project_id || s.provider.project_id === provider.project_id));
-  if (meeting.some(s => s.provider.provider_id === provider.provider_id || (system && s.provider.kind === "system"))) {
-    throw new ActionError("actions.scene_duplicate", `Duplicate scene: ${identity}`, { text_key: "common.error.conflict" });
-  }
-  if (!system && state.systemScenes.has(identity)) throw new ActionError("actions.scene_duplicate", `${SYSTEM_SCENE_REASON}: ${identity}`, { text_key: "common.error.conflict" });
-  // A platform scene the Host did not reserve, arriving after a plugin's of its identity: a Host fault, refused rather than taken over.
-  if (system && meeting.length) throw new ActionError("actions.scene_duplicate", `${UNRESERVED_SYSTEM_SCENE_REASON}: ${identity}`, { text_key: "common.error.conflict" });
-  assertSceneHandler(definition, rawHandler);
-  const sceneConfigPrecheck = (context: ActionCallContext): ActionAvailability | null => {
-    const source = sourceAvailability(context);
-    if (!source.available) return source;
-    if (!handler.targets || !definition.configuration_permissions) return { available: false, code: "actions.configuration_unavailable", reason: "Scene configuration unavailable", text_key: "workbench.scene.undeclared" };
-    if (!scenePermitted(state.effects, context, definition, frozenProvider, definition.configuration_permissions, "local_write")) return unavailable("actions.forbidden", "Scene configuration permission required");
-    if (definition.scope === "project" && !context.project_id) return projectRequired();
-    return null;
-  };
-  const sceneAvailabilityPrecheck = (context: ActionCallContext): ActionAvailability | null => {
-    const source = sourceAvailability(context);
-    if (!source.available) return source;
-    if (!scenePermitted(state.effects, context, definition, frozenProvider, definition.permissions, "read")) return unavailable("actions.forbidden", "Scene read permission required");
-    if (definition.scope === "project" && !context.project_id) return projectRequired();
-    return null;
-  };
-  const configurationAvailability = (context: ActionCallContext): ActionAvailability =>
-    sceneConfigPrecheck(context) ?? handler.configuration_availability?.(context) ?? { available: true };
-  if (hasNonBlockingCall(handler.configuration_availability)) {
-    attachNonBlockingCall(configurationAvailability, async ([context], options) => {
-      const refused = sceneConfigPrecheck(context);
-      if (refused) return refused;
-      return await (tryNonBlockingCall(handler.configuration_availability!, [context], options) ?? handler.configuration_availability!(context));
-    });
-  }
-  const sceneAvailability = (context: ActionCallContext): ActionAvailability =>
-    sceneAvailabilityPrecheck(context) ?? handler.availability?.(context) ?? { available: true };
-  if (hasNonBlockingCall(handler.availability)) {
-    attachNonBlockingCall(sceneAvailability, async ([context], options) => {
-      const refused = sceneAvailabilityPrecheck(context);
-      if (refused) return refused;
-      return await (tryNonBlockingCall(handler.availability!, [context], options) ?? handler.availability!(context));
-    });
-  }
-  const scene: RegisteredScene = {
-    definition,
-    provider: frozenProvider,
-    handler,
-    ...(definition.event_schema ? { validateEvent: compile(original.event_schema!, definition.event_schema) } : {}),
-    validateInput: compile(original.input_schema, definition.input_schema),
-    validateResult: compile(original.result_schema, definition.result_schema),
-    configurationAvailability,
-    availability: sceneAvailability,
-  };
-  if (system) state.systemScenes.add(identity);
-  state.scenes.set(key, [...state.scenes.get(key) ?? [], scene]);
-  state.sceneGeneration += 1;
-  return () => { if (sceneCurrent(state, scene)) removeScene(state, scene); };
 }
 
 export function registerActionProvider(
@@ -281,7 +200,7 @@ export function registerActionProvider(
   registration: ActionProviderRegistration,
   workflowRefusal: WorkflowIrreversiblePolicy,
 ): () => void {
-  const { provider, adopts, handlers, sceneHandlers } = validateProviderRegistration(state.registry, registration);
+  const { provider, adopts, handlers } = validateProviderRegistration(state.registry, registration);
   const compile = providerSchemaCompiler();
   const disposers: Array<() => void> = [];
   let active = true;
@@ -294,11 +213,6 @@ export function registerActionProvider(
     for (let i = disposers.length - 1; i >= 0; i--) disposers[i]!();
   };
   try {
-    if (registration.deleted) {
-      const owner = { provider: freezeActionDeclaration(structuredClone(provider)), deleted: registration.deleted.bind(registration) };
-      state.deletionOwners.add(owner);
-      disposers.push(() => { state.deletionOwners.delete(owner); });
-    }
     const frozenProvider = freezeActionDeclaration(provider);
     for (const original of registration.definitions) {
       disposers.push(registerActionDefinition(
@@ -306,17 +220,19 @@ export function registerActionProvider(
         compile, sourceAvailability, providerLifetime.signal, workflowRefusal,
       ));
     }
-    for (const original of registration.scenes ?? []) {
-      disposers.push(registerSceneDefinition(
-        state, provider, frozenProvider, original, sceneHandlers.get(sceneKey(original))!,
-        compile, sourceAvailability,
-      ));
+    const declared = registration.judgment_uses;
+    if (declared?.length) {
+      const taken = provider.kind === "system" ? undefined : declared.find(use => state.systemJudgmentUses.has(use.use_id));
+      if (taken) throw new ActionError("actions.judgment_use_reserved", `${SYSTEM_JUDGMENT_USE_REASON}: ${taken.use_id}`, { text_key: "common.error.conflict" });
+      const uses = { provider: frozenProvider, uses: freezeActionDeclaration(structuredClone(declared)) };
+      state.judgmentUses.add(uses);
+      disposers.push(() => { state.judgmentUses.delete(uses); });
     }
   } catch (error) { dispose(); throw error; }
   return dispose;
 }
 
-function dependencyAvailability(state: ActionServiceState, context: ActionCallContext, definition: ActionDefinition, metadata = false): ActionAvailability {
+function dependencyAvailability(state: ActionServiceState, context: ActionCallContext, definition: ActionDefinition): ActionAvailability {
   const key = JSON.stringify([context.project_id, (definition as HostCapabilityDescriptor).action_provider?.provider_id ?? null, definition.capability_id]);
   const checking = state.checkingDependencies.get(context) ?? state.checkingDependencies.set(context, new Set<string>()).get(context)!;
   if (checking.has(key)) return unavailable("actions.dependency_cycle", "Action dependency cycle"); checking.add(key);
@@ -329,10 +245,10 @@ function dependencyAvailability(state: ActionServiceState, context: ActionCallCo
         return resolution.code === "actions.missing" ? unavailable("actions.dependency_missing", "Required action not registered") : resolutionAvailability(resolution);
       }
       const dependency = resolution.descriptor;
-      const status = metadata ? state.registry.metadataAvailability(context, dependency) : state.registry.availability(context, dependency);
+      const status = state.registry.availability(context, dependency);
       if (!status.available) return status;
     }
-    return definition.action.required_roles?.length ? roleDependencyAvailability(state.registry, context, definition.action.required_roles, metadata) : { available: true };
+    return definition.action.required_roles?.length ? roleDependencyAvailability(state.registry, context, definition.action.required_roles) : { available: true };
   } finally { checking.delete(key); }
 }
 
@@ -340,7 +256,6 @@ async function dependencyAvailabilityAsync(
   state: ActionServiceState,
   context: ActionCallContext,
   definition: ActionDefinition,
-  metadata = false,
   ancestors: ReadonlySet<string> = new Set(),
 ): Promise<ActionAvailability> {
   if (!definition.action.required_actions?.length && !definition.action.required_roles?.length) return { available: true };
@@ -355,13 +270,11 @@ async function dependencyAvailabilityAsync(
       return resolution.code === "actions.missing" ? unavailable("actions.dependency_missing", "Required action not registered") : resolutionAvailability(resolution);
     }
     const dependency = resolution.descriptor;
-    const status = await (metadata
-      ? state.registry.metadataAvailabilityAsync(context, dependency, nextAncestors)
-      : state.registry.availabilityAsync(context, dependency, nextAncestors));
+    const status = await state.registry.availabilityAsync(context, dependency, nextAncestors);
     if (!status.available) return status;
   }
   return definition.action.required_roles?.length
-    ? roleDependencyAvailabilityAsync(state.registry, context, definition.action.required_roles, metadata, nextAncestors)
+    ? roleDependencyAvailabilityAsync(state.registry, context, definition.action.required_roles, nextAncestors)
     : { available: true };
 }
 
@@ -391,7 +304,6 @@ function roleDependencyAvailability(
   registry: CapabilityRegistry<ActionCallContext>,
   context: ActionCallContext,
   roles: readonly { readonly input_type: string; readonly output_type: string }[],
-  metadata: boolean,
 ): ActionAvailability {
   const byProvider = groupRoleCandidates(registry, context, roles);
   let firstFailure: ActionAvailability | null = null;
@@ -401,7 +313,7 @@ function roleDependencyAvailability(
     for (const candidates of group.values()) {
       let roleFailure: ActionAvailability | null = null;
       const filled = candidates.some(dep => {
-        const status = metadata ? registry.metadataAvailability(context, dep) : registry.availability(context, dep);
+        const status = registry.availability(context, dep);
         roleFailure ??= status.available ? null : status;
         return status.available;
       });
@@ -417,7 +329,6 @@ async function roleDependencyAvailabilityAsync(
   registry: CapabilityRegistry<ActionCallContext>,
   context: ActionCallContext,
   roles: readonly { readonly input_type: string; readonly output_type: string }[],
-  metadata: boolean,
   ancestors: ReadonlySet<string>,
 ): Promise<ActionAvailability> {
   const byProvider = groupRoleCandidates(registry, context, roles);
@@ -429,9 +340,7 @@ async function roleDependencyAvailabilityAsync(
       let roleFailure: ActionAvailability | null = null;
       let filled = false;
       for (const dep of candidates) {
-        const status = await (metadata
-          ? registry.metadataAvailabilityAsync(context, dep, ancestors)
-          : registry.availabilityAsync(context, dep, ancestors));
+        const status = await registry.availabilityAsync(context, dep, ancestors);
         if (status.available) { filled = true; break; }
         roleFailure ??= status;
       }

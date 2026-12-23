@@ -2,7 +2,7 @@ import type {} from "@molis-ai/molis-work-plugin-sdk";
 import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { DraftStore, formDraft, type FormDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { SHORTCUT_PREFIX } from "../../../action-schema.js";
-import type { ShelfItemKind, ShelfItemRecord, ShelfMethodRecipe, ShelfRecipeTrial, ShelfShortcutAction } from "../../../contract.js";
+import type { ShelfItemKind, ShelfMethodRecipe, ShelfRecipeTrial, ShelfShortcutAction, ShelfSnapshotItem } from "../../../contract.js";
 import {
   builtInTitle, methodOf, NEW_RECIPE, recipeEntry, recipeTitle, renderRecipeEditor, renderRecipeRows, renderRecipeTry, savedDraft, triable,
   type RecipeDraft, type RecipeEntry,
@@ -21,7 +21,7 @@ interface Editing {
   /** Keeps what is typed and ticked and not saved, for the recipe that is open. Each opening has a store of its own, so its baseline is what was just drawn. */
   form: FormDraft | null;
   drafts: DraftStore;
-  materials: readonly ShelfItemRecord[];
+  materials: readonly ShelfSnapshotItem[];
   ticked: Set<string>;
   readonly options: Map<string, string>;
   trial: AbortController | null;

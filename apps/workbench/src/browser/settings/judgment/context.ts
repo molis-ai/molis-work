@@ -5,38 +5,35 @@ import type {
   JudgmentRuleAuthoringDestination,
   JudgmentRuleAuthoringOption as Option,
   JudgmentRuleDefinition,
+  JudgmentRulePlace,
   JudgmentRuleRecord as Rule,
-  JudgmentRuleSceneMap,
+  JudgmentRuleOptionMap,
   ScoreCriteria,
 } from "@molis-ai/molis-work-contracts/modules/functions";
-import type { ActionSceneTarget } from "@molis-ai/molis-work-contracts/platform/actions";
 import { element as el, type SettingsPage } from "../elements.js";
 
-type Scene = Pick<Rule, "scene_id" | "scene_version" | "scene_provider_id">;
+type Use = Pick<Rule, "use_id" | "use_owner">;
 export type Destination = Pick<JudgmentRuleAuthoringDestination, "destination_id" | "title" | "when" | "plugin_title"> & {
   availability?: JudgmentRuleAuthoringDestination["availability"] | { available: false; reason: string };
   kind: JudgmentRuleAuthoringDestination["kind"] | "none";
-  scene_version?: number | null;
+  owner?: string | null;
   provider_id?: string | null;
   option_ids?: readonly string[];
   subject_kinds?: readonly string[];
 };
 
-export function createCatalog(editor: { sel: Scene | null; cat: Catalog }, destKey: () => string, say: typeof globalThis.t.text) {
-  const matchesScene = (row: JudgmentRuleAuthoringDestination, rec: Scene) =>
-    row.destination_id === rec?.scene_id &&
-    (!rec.scene_version || row.scene_version === rec.scene_version) &&
-    (!rec.scene_provider_id || row.provider_id === rec.scene_provider_id);
-  const destOf = (id: string | null, rec: Scene | null = editor.sel): Destination | null => {
-    const ref = rec && rec.scene_id === id ? rec : { scene_id: id };
-    const matches = editor.cat.destinations.filter((row) => matchesScene(row, ref));
+export function createCatalog(editor: { sel: Use | null; cat: Catalog }, destKey: () => string, say: typeof globalThis.t.text) {
+  const matchesUse = (row: JudgmentRuleAuthoringDestination, rec: Use) =>
+    row.destination_id === rec?.use_id && (!rec.use_owner || row.owner === rec.use_owner);
+  const destOf = (id: string | null, rec: Use | null = editor.sel): Destination | null => {
+    const ref = rec && rec.use_id === id ? rec : { use_id: id, use_owner: null };
+    const matches = editor.cat.destinations.filter((row) => matchesUse(row, ref));
     return matches.length === 1
       ? matches[0]
       : id
         ? {
             destination_id: id,
-            scene_version: ref.scene_version,
-            provider_id: ref.scene_provider_id,
+            owner: ref.use_owner,
             kind: "event",
             title: say("workbench.judgment-rules-client.original-purpose-unavailable"),
             when: "",
@@ -53,11 +50,10 @@ export function createCatalog(editor: { sel: Scene | null; cat: Catalog }, destK
           }
         : null;
   };
-  const optionMatches = (row: Option, dst: string | null, rec: Scene | null = editor.sel) => {
+  const optionMatches = (row: Option, dst: string | null, rec: Use | null = editor.sel) => {
     const dest = destOf(dst, rec);
     return (
       row.destination_id === dst &&
-      (!row.scene_version || row.scene_version === dest?.scene_version) &&
       (!row.provider_id || row.provider_id === dest?.provider_id)
     );
   };
@@ -76,13 +72,13 @@ export function createCatalog(editor: { sel: Scene | null; cat: Catalog }, destK
   const optionTitle = (beh: Option) => (beh.source === "mcp" && beh.hint ? beh.hint.split(/[。.\n]/)[0] : beh.title);
   const outputLabel = (rec: Rule, key: string) => {
     const beh = editor.cat.options.find(
-      (row) => row.option_id === key && (!row.destination_id || optionMatches(row, rec.scene_id, rec)),
+      (row) => row.option_id === key && (!row.destination_id || optionMatches(row, rec.use_id, rec)),
     );
     if (beh) return optionTitle(beh);
     const criterion = Array.isArray(rec.criteria) && rec.criteria.find((row) => row.key === key);
     return criterion?.description || key;
   };
-  const destName = (dest: Destination) => dest.title + (dest.scene_version ? " · v" + dest.scene_version : "");
+  const destName = (dest: Destination) => dest.title;
   const destFrom = (dest: Destination) =>
     dest?.plugin_title &&
     editor.cat.destinations.some(
@@ -93,8 +89,8 @@ export function createCatalog(editor: { sel: Scene | null; cat: Catalog }, destK
     )
       ? say("workbench.scene-choice.from-plugin", { plugin: dest.plugin_title })
       : "";
-  const destTitle = (recOrId: Scene | string | null) => {
-    const id = recOrId !== null && typeof recOrId === "object" ? recOrId.scene_id : recOrId;
+  const destTitle = (recOrId: Use | string | null) => {
+    const id = recOrId !== null && typeof recOrId === "object" ? recOrId.use_id : recOrId;
     const dest = destOf(id, typeof recOrId === "object" ? recOrId : editor.sel);
     if (dest?.title)
       return destFrom(dest)
@@ -138,10 +134,7 @@ interface EditorState {
   listSeq: number;
   usagesSeq: number;
   cat: Catalog;
-  configReads: WeakMap<
-    Element,
-    Pick<ActionSceneTarget, "scene_id" | "scene_version" | "provider_id" | "binding_id"> & { id: string; enabled: boolean }
-  >;
+  configReads: WeakMap<Element, Pick<JudgmentRulePlace, "use_id" | "provider_id" | "slot_id"> & { id: string; enabled: boolean }>;
 }
 
 export type Context = ReturnType<typeof createContext>;
@@ -159,7 +152,7 @@ export function createContext(bench: HTMLElement, { page, api }: Host) {
     cat: { subjects: [], destinations: [], options: [] },
   };
   const q = <T extends HTMLElement = HTMLElement>(selector: string) => bench.querySelector<T>(selector)!;
-  const destKey = () => q("[data-functions-destination].is-current")?.dataset.functionsDestination || editor.sel?.scene_id || "";
+  const destKey = () => q("[data-functions-destination].is-current")?.dataset.functionsDestination || editor.sel?.use_id || "";
   const req = <T = { function: Rule }>(method: "GET" | "POST", path: string, body?: unknown) =>
     molisWorkRequest<T>(path, { method, body, fallback: globalThis.t.text("workbench.judgment-rules-client.request-failed") });
   const write = <T = { function: Rule }>(method: "GET" | "POST", path: string, body?: unknown) =>
@@ -301,15 +294,14 @@ export function createFields(context: Context) {
   const defaultChoiceRows = () => [{ key: "yes", description: "" }, { key: "no", description: "" }];
   const prim = (rec: Rule | null) => rec?.primitive || "choice";
   const destRef = (node: HTMLElement) => ({
-    scene_id: node?.dataset.functionsDestination || null,
-    scene_version: Number(node?.dataset.sceneVersion) || null,
-    scene_provider_id: node?.dataset.sceneProvider || null,
+    use_id: node?.dataset.functionsDestination || null,
+    use_owner: node?.dataset.useOwner || null,
   });
-  const sceneRef = () => {
+  const useRef = () => {
     const current = bench.querySelector<HTMLElement>("[data-functions-destination].is-current")!;
     return current
       ? destRef(current)
-      : { scene_id: editor.sel?.scene_id || null, scene_version: editor.sel?.scene_version || null, scene_provider_id: editor.sel?.scene_provider_id || null };
+      : { use_id: editor.sel?.use_id || null, use_owner: editor.sel?.use_owner || null };
   };
   const readKinds = () =>
     [...bench.querySelectorAll<HTMLElement>("[data-functions-source]:checked")]
@@ -339,7 +331,7 @@ export function createFields(context: Context) {
     critEl.replaceChildren();
     rows.forEach((row) => addChoice(row.key, prev.has(row.key) ? prev.get(row.key)! : row.description || ""));
   };
-  const pruneSceneMap = (map: JudgmentRuleSceneMap, dst: string) => {
+  const pruneOptionMap = (map: JudgmentRuleOptionMap, dst: string) => {
     const dest = destOf(dst);
     if (!dst || dst === "agent.mcp" || dest?.kind !== "event") return {};
     const keys = new Set(readKeys());
@@ -360,7 +352,7 @@ export function createFields(context: Context) {
               : globalThis.t.text("workbench.judgment-rules-client.no-recommended-actions-available-check-subject-type-plugin")
           : globalThis.t.text("workbench.judgment-rules-client.keep-least-two-results-explain-when-each-should");
   };
-  const sceneMap = () => {
+  const optionMap = () => {
     const dst = destKey();
     if (!dst || dst === "agent.mcp" || destOf(dst)?.kind !== "event") return {};
     const mapped: Record<string, string> = {};
@@ -387,7 +379,7 @@ export function createFields(context: Context) {
     return "option_" + n;
   };
   return {
-    defaultChoiceRows, followContext, applyChoiceRows, pruneSceneMap, syncHint, prim, destRef, readKinds, readKeys,
-    sceneMap, actionMap, sceneRef, actionRef, readDefinition, scoreLabel: scoreText, addScoreRow, nextOptionKey, addChoice,
+    defaultChoiceRows, followContext, applyChoiceRows, pruneOptionMap, syncHint, prim, destRef, readKinds, readKeys,
+    optionMap, actionMap, useRef, actionRef, readDefinition, scoreLabel: scoreText, addScoreRow, nextOptionKey, addChoice,
   };
 }

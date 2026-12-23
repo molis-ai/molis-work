@@ -17,7 +17,7 @@ import { adopt, hostWithProject, plugin, role, scene, states } from "./fixtures/
 // 118-2: every kind of part goes to its own owner. Plugins, Skills and roles run through a real Host; content runs against a stand-in owner,
 // since no shipped plugin takes scene content yet.
 
-const USUAL_THREE = "0703d68c-0142-494e-aff9-f44cd9b7cb65", INDUSTRY_WATCH = "2b7e4c91-5d38-4f0a-9c6e-71a4d0b85f23", PLANNING = "475194e3-663f-4855-87af-a64ff4b4b3d0";
+const USUAL_THREE = "0703d68c-0142-494e-aff9-f44cd9b7cb65", INDUSTRY_WATCH = "2b7e4c91-5d38-4f0a-9c6e-71a4d0b85f23", CODING_PROJECT = "4c8f1a27-93be-4d65-8a10-6e2b7f50c9d4", PLANNING = "475194e3-663f-4855-87af-a64ff4b4b3d0";
 const pages = builtinPluginUuid("pages"), risk = builtinPluginUuid("risk"), dataset = builtinPluginUuid("dataset");
 test("118-2 plugins: a scene opens what is closed, uses what is open, says what is missing, and undo closes only what it opened", async t => {
   const { user, open } = await hostWithProject(t);
@@ -70,21 +70,30 @@ test("118-2 plugins: undoing a scene leaves open each plugin another scene uses,
 });
 
 test("118-2 the usual three come with the application as one scene and open in a new project", async t => {
-  const { user, host, home, withCatalog } = await hostWithProject(t);
-  const { packs } = await user.invoke(a.library, {});
-  const usual = packs.find(pack => pack.source.kind === "package" && pack.source.plugin_id === USUAL_THREE);
-  assert.ok(usual && "literal" in usual.title && usual.title.literal.length > 0 && !usual.title.literal.includes("usual-three"), "its words are said, not its keys");
-  const preview = await user.invoke(a.preview, { source: usual.source, target: { kind: "new_project", display_name: "新项目" }, part_ids: ["pages", "todo", "jelly"] });
-  assert.ok(preview.parts.every(part => part.decision === "create"));
-  const request = { preview_id: preview.preview_id, part_ids: ["pages", "todo", "jelly"], request_id: "usual" };
-  const made = await user.invoke(a.apply, request);
-  assert.ok(made.target.kind === "project");
-  const inside = await inSpace({ host, home, withCatalog }, made.target.project_id);
-  const done = await inside.invoke(a.apply, request);
-  assert.ok(done.steps.every(step => step.state === "applied"));
-  const now = (await inside.invoke(partitionPluginActions.get, {})).plugins;
-  for (const id of ["pages", "todo", "jelly"]) assert.ok(now.includes(builtinPluginUuid(id)), id);
+  const { pack, decisions, steps, open } = await inNewProject(await hostWithProject(t), USUAL_THREE);
+  assert.ok("literal" in pack.title && pack.title.literal.length > 0 && !pack.title.literal.includes("usual-three"), "its words are said, not its keys");
+  assert.deepEqual(decisions, { pages: "create", todo: "create", jelly: "create" });
+  assert.deepEqual(states(steps), { pages: "modified", todo: "modified", jelly: "modified" });
+  for (const id of ["pages", "todo", "jelly"]) assert.ok(open.includes(builtinPluginUuid(id)), id);
 });
+
+test("118-3 writing code opens its plugins in a new project without an account, and the setup page knows to ask for the folder", async t => {
+  const served = await hostWithProject(t), { pack, steps, open } = await inNewProject(served, CODING_PROJECT);
+  assert.deepEqual(states(steps), { coding: "modified", git: "modified", diff: "modified", todo: "modified", "source-control": "needs_connection" });
+  assert.ok(pack.plugins.length === 4 && pack.plugins.every(id => open.includes(id)));
+  const { folder_takers } = await served.web.get<{ folder_takers: { plugin_id: string }[] }>("/api/onboarding/context");
+  assert.ok(folder_takers.some(taker => pack.plugins.includes(taker.plugin_id)));
+});
+
+/** One of the scenes that come with the application, taken whole into a new project the way the setup page does: the project first, then its parts from inside it. */
+async function inNewProject(served: Awaited<ReturnType<typeof hostWithProject>>, pluginId: string) {
+  const { user } = served, pack = (await user.invoke(a.library, {})).packs.find(one => one.source.plugin_id === pluginId)!, { part_ids } = pack;
+  const preview = await user.invoke(a.preview, { source: pack.source, target: { kind: "new_project", display_name: "新项目" }, part_ids });
+  const request = { preview_id: preview.preview_id, part_ids, request_id: "ready-made" }, made = await user.invoke(a.apply, request);
+  assert.ok(made.target.kind === "project");
+  const inside = await inSpace(served, made.target.project_id), { steps } = await inside.invoke(a.apply, request);
+  return { pack, steps, decisions: Object.fromEntries(preview.parts.map(part => [part.part_id, part.decision])), open: (await inside.invoke(partitionPluginActions.get, {})).plugins };
+}
 
 /** The person's calls in one space of this Home, the way its own pages make them. */
 async function inSpace({ host, home, withCatalog }: Pick<Awaited<ReturnType<typeof hostWithProject>>, "host" | "home" | "withCatalog">, projectId: string) {

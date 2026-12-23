@@ -1,3 +1,4 @@
+import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { feedErrors } from "./contract/feed.js";
 import type { SignalCommands } from "./contract/signals.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
@@ -26,6 +27,7 @@ interface RuntimeConnectorServices {
 
 interface RuntimeConnectorSyncPorts {
   readonly feed: FeedApplication;
+  readonly caller: ActionCallContext;
   readonly projectId: string;
   readonly sql: FeedSql;
   readonly signals: SignalCommands;
@@ -59,7 +61,7 @@ export function createRuntimeConnectorSync(ports: RuntimeConnectorSyncPorts): Fe
   // The name the person gave the account, read when a sync starts and written to the source with the sync's result.
   const labels = new Map<string, string>();
   return new FeedConnectorSync({
-    feed: ports.feed, acquireSync: ports.acquireSync, commit: ports.commit, appendEvent: ports.appendEvent, transaction: operation => operation(),
+    feed: ports.feed, caller: ports.caller, acquireSync: ports.acquireSync, commit: ports.commit, appendEvent: ports.appendEvent, transaction: operation => operation(),
     connectionAuthority(source) {
       const slot = connectorSlotOf(source);
       let original: string | undefined;

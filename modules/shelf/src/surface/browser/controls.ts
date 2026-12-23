@@ -24,6 +24,8 @@ function openSelection(page: ShelfPage): void {
   page.pending = null;
   page.compare = false;
   page.compareSourceId = null;
+  // A document that could not be read answers with the reason as its text: opening it again asks again.
+  page.documents.clear();
   repaintSelection(page);
 }
 

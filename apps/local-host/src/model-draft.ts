@@ -31,11 +31,11 @@ export function draftMaterials() {
 /**
  * The Host's short structured judgment (62-4B-1c): agent-host's `AgentJudgment` on the person's default text model. It is one
  * `hostTextGeneration` call, the path every Host model call takes, and adds nothing of its own: no retry, no other model, no clock.
- * A material too long for the window goes there whole, read on demand (decision 91). A judgment service the person connected
- * stays its callers' own optional route.
+ * A material too long for the window goes there whole, read on demand (decision 91). Which model judges is `askJudgment`'s (judgment-model.ts);
+ * this asks the text model it is given.
  */
 export function hostJudgment(homeDirectory: string, generation: () => HostTextGeneration | undefined = () => hostTextGeneration({ homeDirectory })): AgentJudgment {
-  return async ({ questions, material, signal, beforeDispatch, onReceipt }) => {
+  return async ({ questions, material, signal, beforeDispatch, assertDispatchCurrent, onReceipt }) => {
     const generate = generation();
     if (!generate) throw textModelRequired();
     const input = judgmentInput({ questions, material });
@@ -43,7 +43,7 @@ export function hostJudgment(homeDirectory: string, generation: () => HostTextGe
     const observe = observeHostTextUsage(homeDirectory, hostTextOrigin(), JUDGMENT_ANSWER.prompt_id);
     const mergedReceipt = mergeHostTextReceipts(observe, onReceipt);
     const reply = await generate(prompt.user, promptRequest(prompt, { structured: judgmentStructure(questions),
-      ...(signal ? { signal } : {}), ...(beforeDispatch ? { beforeDispatch } : {}), ...(mergedReceipt ? { onReceipt: mergedReceipt } : {}) }));
+      ...(signal ? { signal } : {}), ...(beforeDispatch ? { beforeDispatch } : {}), ...(assertDispatchCurrent ? { assertDispatchCurrent } : {}), ...(mergedReceipt ? { onReceipt: mergedReceipt } : {}) }));
     // A withdrawn model or connection, or the caller's cancel, drops the answer (C-09).
     reply.validateResult();
     return judgmentResult(questions, reply);

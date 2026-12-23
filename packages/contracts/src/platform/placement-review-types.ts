@@ -2,9 +2,12 @@ import type { TextRef, OwnedTextRef } from "./ui-surface-types.js";
 import { ARTIFACT_REFERENCE_SCHEMA } from "../modules/artifacts.js";
 import { NEXT_CURSOR_SCHEMA, PAGE_REQUEST_PROPERTIES, type Page, type PageRequest } from "./refresh.js";
 import { ActionError } from "./action-errors-and-client.js";
-import type { ActionCallContext, ActionDefinition, ActionExecutionContext, ActionHandlerBinding, ActionSchema, ActionProvider, ActionUserAction, StageSceneMetadataAuthority } from "./actions.js";
+import type { ActionCallContext, ActionDefinition, ActionExecutionContext, ActionHandlerBinding, ActionSchema, ActionProvider, ActionUserAction } from "./actions.js";
 import { ACTION_SUBJECT_SCHEMA, bindActionHandler, inputSchemaFor, type ActionSubject } from "./action-types-meta.js";
 import type { MaterialRef } from "./project-materials.js";
+
+/** The exact running installation that keeps a decision, and where it runs. */
+interface InstalledDecisionOwner { readonly plugin_id: string; readonly install_id: string; readonly installation_generation: string; readonly scope: "home" | "project" }
 
 // ── placement-relation.ts ──
 
@@ -403,7 +406,7 @@ export type ReviewOwner = AgentReviewOwner | ({
   readonly kind: "trusted-decision";
   readonly project_id: string;
 } & (
-  | StageSceneMetadataAuthority["owner"]
+  | InstalledDecisionOwner
   | { readonly scope: "project"; readonly provider_id: string }
 ));
 
@@ -478,7 +481,7 @@ type ReviewTargetPartition = { readonly scope: "project"; readonly project_id: s
 
 type ReviewTargetOwner = Pick<ActionProvider, "provider_id"> & ReviewTargetPartition & (
   | { readonly kind: "system" }
-  | { readonly kind: "plugin" } & Omit<StageSceneMetadataAuthority["owner"], "scope">
+  | { readonly kind: "plugin" } & Omit<InstalledDecisionOwner, "scope">
 );
 
 /** Objective identity and visibility are independently established by the object's owner. */

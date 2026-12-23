@@ -495,7 +495,7 @@ type ActionAsked = Pick<ActionDefinition, "capability_id"> & { readonly action: 
  * every plugin whose call it is made inside (the whole outer chain). A person's act in the Host's trusted UI that a plugin only hands on (its
  * action directory), proven by the Host as a direct entry (`delegated_from_person`), is the person's own: each plugin it passed through is
  * refused only if the person turned the service off for it or it is not enabled any more (统筹 12-05 option 1: no plugin re-declares what
- * the target names, AGENTS.md); without that proof the plugins must hold the service themselves. A scene's run, or a call a plugin's own page
+ * the target names, AGENTS.md); without that proof the plugins must hold the service themselves. A judgment's own call, or a call a plugin's own page
  * set off (`setOffByPluginPage`: the Host cannot prove the person clicked there) is no such act: the plugins it passes through are asked
  * as for a plugin's own call, each needing a held service's stored allow (统筹 12-05 security review).
  */
@@ -515,7 +515,7 @@ export function actionPermission(service: () => ActionPermissionService | undefi
       // workflow's own, even one that names outer plugins, which the Host never builds) is not one it answers for, so it is refused (PW-7).
       if (caller.delegated_by === undefined) return false;
       // Handed on: the original caller's to hold, asked here only of the plugins it passes through. Handed back into the delegating plugin's
-      // own actions (its scene, its page through its directory) there is no other plugin to ask: the caller's own permissions decide (C-11).
+      // own actions (its page through its directory) there is no other plugin to ask: the caller's own permissions decide (C-11).
       if (through.length === 0 && pageOutsideProvider === undefined) return true;
     }
     const own = plugin !== undefined && provider.plugin_id === plugin;
@@ -526,7 +526,7 @@ export function actionPermission(service: () => ActionPermissionService | undefi
     // Every platform service the action names is asked of each plugin the call passes through (C-09, C-11; 统筹 12-05 security review).
     // The person's act in a trusted Host entry uses their authority. Any other call needs each intermediary's own live service grants.
     const askedOf = [...new Set([...(plugin !== undefined && !own ? [plugin] : []), ...(pageOutsideProvider ? [pageOutsideProvider] : []), ...through])];
-    const personsOwnAct = principal?.kind === "human" && pagePlugin === undefined && caller.scene_binding === undefined
+    const personsOwnAct = principal?.kind === "human" && pagePlugin === undefined && caller.judgment_use === undefined
       && caller.delegated_from_person === true;
     for (const permission of definition.action.permissions) {
       const effect = hostServiceEffect(permission);

@@ -9,24 +9,25 @@ import test from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost, molisWorkHostProjectReference, openHomePluginStore, pluginInstallRecords } from "@molis-ai/molis-work-app-local-host";
 import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base";
-import { type ActionDefinition, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { defineJudgmentSlotActions, type ActionDefinition, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { inDirectoryPass } from "@molis-ai/molis-work-kernel";
 import { currentReadCheckGeneration, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { watchSelfRefresh, homeProbe, partitionInstallation, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { declaredUse } from "./fixtures/declared-rules.js";
 import { PENDING, within } from "./fixtures/stopped-calls.js";
 
 // Batch 109-3: a test fixture is a partition plugin. It runs as its own instance in each project it is reached in, with the grants its install
 // gave it (install means grant); the Home's runtime runs only the Host's own surfaces and takes no fixture. The Home-only cases (a Home caller
 // with no project, Home actions and scenes, a fixture's Home library and Home store names) went with that runtime.
 
-test("W3-06-F-01 W3-06-F-02 concurrent discovery, scenes and HTTP share one start in a project, and a route runs in the project its path names", { timeout: 60_000 }, async t => {
+test("W3-06-F-01 W3-06-F-02 concurrent discovery, judgment places and HTTP share one start in a project, and a route runs in the project its path names", { timeout: 60_000 }, async t => {
   const probe = homeProbe("homeprobe", "1.0.0", "project");
   const { host, origin, request, project } = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.definition] } });
   const one = await project("First"), two = await project("Second");
   const caller = person([...probe.permissions], one.project_id), prefix = (space: { project_id: string }) => `/projects/${space.project_id}`;
-  await Promise.all([host.actionClient(one.reference).discover(caller), host.sceneClient(one.reference).discoverScenes(caller), request(`${prefix(one)}/api/plugins/${probe.id}/state`)]);
+  await Promise.all([host.actionClient(one.reference).discover(caller), request(`${prefix(one)}/api/functions/catalog`), request(`${prefix(one)}/api/plugins/${probe.id}/state`)]);
   assert.equal(probe.contexts.length, 1, "all entrypoints share one start of the project's instance");
   const { install } = await partitionInstallation(host, one, probe.id);
   assert.deepEqual([...install.grants].sort(), [...probe.permissions].sort(), "installing granted what the fixture declares");
@@ -36,8 +37,6 @@ test("W3-06-F-01 W3-06-F-02 concurrent discovery, scenes and HTTP share one star
   assert.equal(await host.actionClient(one.reference).invoke(caller, probe.project, {}), one.project_id);
   assert.equal(await host.actionClient(two.reference).invoke(person(probe.permissions, two.project_id), probe.project, {}), two.project_id);
   assert.equal(probe.contexts.length, 2, "the second project runs its own instance; the first is not started again");
-  const scenes = await host.sceneClient(one.reference).discoverScenes(caller);
-  assert.ok(scenes.some(view => view.provider.plugin_id === probe.id && view.availability.available), "its scenes are offered in the project");
   const saved = await request(`${prefix(one)}/api/plugins/${probe.id}/save`, { method: "POST", body: { text: "first only" } });
   assert.equal(saved.status, 200, await saved.clone().text());
   for (const [space, value] of [[one, "first only"], [two, null]] as const) {
@@ -102,26 +101,26 @@ test("W3-06-F-01 a fixture marked as an installed code package and one that take
   }
 });
 
-test("W3-06-F-02 local web discovers a scene-only installation in its project by actual scope and current grants", { timeout: 60_000 }, async t => {
-  const probe = homeProbe("home-scene", "1.0.0", "project"), original = probe.definition.start;
-  for (const scene of probe.scenes) Object.assign(scene, { result_type: "molis.behavior-recommendation.v1",
-    result_schema: { type: "object", properties: { suggested_behavior_ids: { type: "array", items: { type: "string", enum: ["keep"] } } } } });
-  probe.definition.manifest = { ...probe.definition.manifest, actions: [], routes: [] };
-  probe.definition.start = async context => { const contribution = await original(context); return { action_scenes: contribution.action_scenes }; };
+test("W3-06-F-02 a plugin that declares a judgment use and where it asks is offered to rule authors in its own project, while it runs", { timeout: 60_000 }, async t => {
+  const probe = homeProbe("home-use", "1.0.0", "project"), use = declaredUse("home-use.pick");
+  const words = { title: "Places", description: "Places", permissions: ["storage:private"] };
+  const { slots, change } = defineJudgmentSlotActions(use, { ...words, capability_id: "home-use.slots" }, { ...words, capability_id: "home-use.slots.change" });
+  probe.definition.manifest = { ...probe.definition.manifest, actions: [slots, change], routes: [], judgment_uses: [use] };
+  const list = () => ({ use_id: use.use_id, slots: [] });
+  probe.definition.start = async () => ({ actions: [{ ...slots, handle: list }, { ...change, handle: list }] });
   const { host, request, project } = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.definition] } });
-  const one = await project("Scene scope");
-  const catalog = async () => {
-    const reply = await request(`/projects/${one.project_id}/api/functions/catalog`);
+  const one = await project("Judgment use");
+  const offered = async (space: typeof one) => {
+    const reply = await request(`/projects/${space.project_id}/api/functions/catalog`);
     assert.equal(reply.status, 200, await reply.clone().text());
-    return (await reply.json()).catalog.destinations as Array<{ destination_id: string; provider_id?: string; availability?: { available: boolean } }>;
+    const { destinations } = (await reply.json()).catalog as { destinations: Array<{ destination_id: string; owner?: string }> };
+    return destinations.some(row => row.destination_id === use.use_id && row.owner === probe.id);
   };
-  await catalog();
-  const { install, regrant } = await partitionInstallation(host, one, probe.id);
-  const offered = await catalog();
-  assert.ok(probe.scenes.every(scene => offered.some(row => row.destination_id === scene.scene_id && row.provider_id === install.plugin_id && row.availability?.available !== false)));
-  await regrant(["storage:private"]);
-  assert.ok(!(await catalog()).some(row => probe.scenes.some(scene => scene.scene_id === row.destination_id) && row.availability?.available !== false),
-    "no scene can borrow a grant the installation no longer holds");
+  await offered(one);
+  const { platform, install } = await partitionInstallation(host, one, probe.id);
+  assert.equal(await offered(one), true);
+  await platform.runtime.stop(install.install_id);
+  assert.equal(await offered(one), false, "a plugin that does not run judges nowhere");
 });
 
 test("W3-06-F-07 a project instance's operations keep POST protection, revision and their route's upload limit, and an uninstalled one answers none", { timeout: 60_000 }, async t => {

@@ -181,7 +181,7 @@ test("SKL-41-2 a new Home lists system Skills without installation, localizes th
           const prompt = manifest.prompts!.find(entry => entry.prompt_id === selected[0]!.prompt_id);
           assert.ok(prompt && prompt_bodies![prompt.prompt_id]?.trim());
           assert.deepEqual(prompt.skills, [button.skill]);
-          assert.equal(prompt.class, "editable");
+          assert.equal(prompt.class, "internal", "what a recipe does is edited as a whole in Settings > Shelf");
         }
       }
       const named = { ...agent, skill_round: { ...agent.skill_round, named: refs } };

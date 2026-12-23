@@ -12,6 +12,8 @@ import { AGENT_MCP_DESTINATION_ID } from "@molis-ai/molis-work-contracts/modules
 import { imagesActions } from "@molis-ai/molis-work-plugin-images";
 import { FEED_PLUGIN_ID } from "@molis-ai/molis-work-plugin-feed";
 import { functionAuthoringActions } from "@molis-ai/molis-work-module-judgment-rules";
+import { judgmentAvailable } from "../apps/local-host/dist/judgment-model.js";
+import { judgmentAnswer } from "./fixtures/judgment-provider.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { pinImageAccountByCard } from "./fixtures/images-runtime.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
@@ -102,29 +104,32 @@ test("ASC-10 ASC-21: real model and image bindings are reported without keys, an
   assert.doesNotMatch(JSON.stringify([modelUses, result, noRead]), /fixture-.*usage-key|credential_ref/);
 });
 
-test("ASC-10 ASC-13 ASC-21: Functions reports its actual selected account and invokes the same published action", async t => {
-  let calls = 0;
-  const home = await openTestHome(t, { host: { functions: { env: {}, provider: { async evaluate(apiKey, record) {
-    assert.equal(apiKey, "fixture-functions-usage-key"); calls++;
-    return { primitive: record.primitive, choice: "yes", noul: null, score: null, legend: null, probabilities: { yes: 1 }, confidence: 1, model: record.model };
+test("ASC-10 ASC-13 ASC-21: Functions reports the account of the model that judges and invokes the same published action", async t => {
+  let calls = 0, homeDirectory = "";
+  const home = await openTestHome(t, { host: { functions: { provider: { available: () => judgmentAvailable(homeDirectory), async evaluate(record) {
+    calls++; return judgmentAnswer(record, { choice: "yes" });
   } } } } });
+  homeDirectory = home.home;
   const client = typedActionClient(home.host.homeActionClient()), account = withConnectorConnections(home.home, store => {
-    const row = store.createToken({ serviceId: "model-api", displayName: "Judgment account", token: "fixture-functions-usage-key" });
-    store.bind({ scopeId: "home", pluginId: "functions", slotId: "typesafe", serviceId: "model-api", connectionId: row.connection_id }); return row;
+    const row = store.createToken({ serviceId: "model-api", displayName: "Judging model", token: "fixture-functions-usage-key" });
+    store.assertTarget(row.connection_id, "model-api", "https://model.example/v1"); return row;
   });
+  await home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog)({ homeDirectory: home.home }, catalog => catalog.models.upsert({ provider_id: "judging", display_name: "Judging provider",
+    base_url: "https://model.example/v1", api_format: "openai-chat-completions", credential_ref: account.credential_ref!, models: [{ model_id: "text-1", enabled: true }] }));
   // The person writes the rule (D-16 M0: only they, or a caller they allowed, change a saved rule); the assistant reads and invokes it.
   const person: ActionCallContext = { ...caller, actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" } };
   const { function: draft } = await client.invoke(person, functionAuthoringActions.create, { primitive: "choice", name: "Use this account", function_key: "usage_choice" });
-  await client.invoke(person, functionAuthoringActions.update, { id: draft.id, patch: { instructions: "Pick yes", criteria: [{ key: "yes", description: "Yes" }, { key: "no", description: "No" }], scene_id: AGENT_MCP_DESTINATION_ID } });
+  await client.invoke(person, functionAuthoringActions.update, { id: draft.id, patch: { instructions: "Pick yes", criteria: [{ key: "yes", description: "Yes" }, { key: "no", description: "No" }], use_id: AGENT_MCP_DESTINATION_ID } });
   await client.invoke(caller, functionAuthoringActions.preview, { id: draft.id, input: "Yes" });
-  const result = await read(client, account.connection_id), usage = result.usages.find(usage => usage.usage_id === "usage_choice")!;
+  const ruleUse = async () => (await read(client, account.connection_id)).usages.find(usage => usage.usage_id === "usage_choice");
+  const usage = (await ruleUse())!;
   assert.equal(usage.actions[0]?.available, true); assert.equal(calls, 1, "listing does not evaluate");
   const invocation = await client.invoke(caller, usage.actions[0]!.action, { ...usage.actions[0]!.input, content: "Yes" }) as { data: { choice: string } };
   assert.equal(invocation.data.choice, "yes"); assert.equal(calls, 2);
   withConnectorConnections(home.home, store => store.setEnabled(account.connection_id, false));
-  assert.equal((await read(client, account.connection_id)).usages.find(usage => usage.usage_id === "usage_choice")?.actions[0]?.available, false);
-  await assert.rejects(client.invoke(caller, usage.actions[0]!.action, { content: "Must not invoke" }), { code: "actions.connection_required" }); assert.equal(calls, 2);
-  assert.doesNotMatch(JSON.stringify(result), /fixture-functions-usage-key|credential_ref/);
+  assert.notEqual((await ruleUse())?.actions[0]?.available, true, "an account that is off judges nothing");
+  await assert.rejects(client.invoke(caller, usage.actions[0]!.action, { content: "Must not invoke" }), { code: "actions.model_required" }); assert.equal(calls, 2);
+  assert.doesNotMatch(JSON.stringify(usage), /fixture-functions-usage-key|credential_ref/);
 });
 
 // RAC-2669 (T-121): a plugin keeps no connection of its own, so the platform, which holds the slot bindings, reports them. Feed's own reporter

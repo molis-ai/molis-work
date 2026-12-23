@@ -12,7 +12,8 @@ import { feedQueryActions } from "./query-actions.js";
 import { feedSync } from "./replication.js";
 import { FEED_ACTIONS } from "./runtime-actions.js";
 import { feedReconcileJob } from "./runtime-reconcile.js";
-import { feedRuntimeCaptureScene } from "./scenes.js";
+import { feedCaptureUse } from "./judgments.js";
+import { FEED_JUDGMENTS_WAITING_SCHEMA_SQL } from "./waiting-judgments.js";
 import { FEED_ITEMS_SCHEMA_SQL } from "./store/items-model.js";
 import { LISTENER_SCHEMA_SQL } from "./store/listener.js";
 import { SIGNALS_SCHEMA_SQL } from "./store/signals.js";
@@ -37,6 +38,7 @@ export const FEED_DATABASE: PartitionPluginDatabaseDeclaration = {
   version: 1,
   schema: [
     FEED_OUT_RULES_SCHEMA_SQL,
+    FEED_JUDGMENTS_WAITING_SCHEMA_SQL,
     FEED_ITEMS_SCHEMA_SQL,
     SOURCES_SCHEMA_SQL,
     SIGNALS_SCHEMA_SQL,
@@ -69,7 +71,7 @@ const FEED_PERMISSIONS: PluginPermissionDeclaration[] = [
   { permission: "sources:pull_public_feed", reason: "按公开订阅目录识别来源并拉取公开订阅源", reason_text: { key: "feed.permission.sources-pull-feed.reason" } },
   { permission: "sources:pull_query", reason: "拉取你设定的网页查询来源", reason_text: { key: "feed.permission.sources-pull-query.reason" } },
   { permission: "sources:read_repository", reason: "读取 GitHub 研究库里发布的内容", reason_text: { key: "feed.permission.sources-read-repository.reason" } },
-  { permission: "scenes:use", reason: "绑定并运行捕捉规则的判断场景", reason_text: { key: "feed.permission.scenes-use.reason" } },
+  { permission: "judgments:use", reason: "用你选的判断规则筛选命中捕捉规则的消息", reason_text: { key: "feed.permission.judgments-use.reason" } },
   { permission: "judgments:read", reason: "读取捕捉规则的判断记录", reason_text: { key: "feed.permission.judgments-read.reason" } },
   { permission: "judgments:write", reason: "保存捕捉规则的判断结果", reason_text: { key: "feed.permission.judgments-write.reason" } },
   { permission: "functions:manage", reason: "可选：新建、修改、试跑判断规则，包括你在别处建的；改动保存后立即生效；不想让它改，可以停用这个插件", reason_text: { key: "feed.permission.functions-manage.reason" } },
@@ -109,7 +111,7 @@ export const feedManifest: PluginManifest = {
     waiting: ["feed_item", "source_fault"],
   },
   connections: { slots: [{ binding: "per_record", service_kind: "source", reason: "Read the account you selected for this source", reason_text: { key: "feed.connection.slot-reason" } }] },
-  action_scenes: [feedRuntimeCaptureScene],
+  judgment_uses: [feedCaptureUse],
   routes: [
     { route_id: "feed.snapshot", method: "GET", path: "/snapshot", permission: "feed:read" },
     { route_id: "feed.out-rules.judgments", method: "GET", path: "/out-rules/judgments", permission: "feed:read" },

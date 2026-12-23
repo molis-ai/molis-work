@@ -3,9 +3,10 @@ import { actionButton, element as el } from "../elements.js";
 import { createContext, createFields, type Context, type Fields, type Host } from "./context.js";
 import { createView, type View } from "./view.js";
 
-const SCENE_FIELDS = ["scene_id", "scene_version", "scene_provider_id"];
+const USE_FIELDS = ["use_id", "use_owner"];
 
-const ruleTitle = (rec: Rule) => rec.name || globalThis.t.text("workbench.index.untitled");
+/** A plugin's rule also comes with its name in the page's language. */
+const ruleTitle = (rec: Rule & { readonly title?: string }) => rec.title || rec.name || globalThis.t.text("workbench.index.untitled");
 const functionMeta = (rec: Rule) => {
   const bits = [];
   const line = String(rec.instructions || "").trim().split("\n")[0].trim();
@@ -24,14 +25,12 @@ const recreateBody = (rec: Rule) => ({
     name: rec.name,
     function_key: rec.function_key,
     primitive: rec.primitive || "choice",
-    model: rec.model,
     instructions: rec.instructions,
     criteria: rec.criteria,
-    scene_id: rec.scene_id ?? null,
-    scene_version: rec.scene_version ?? null,
-    scene_provider_id: rec.scene_provider_id ?? null,
+    use_id: rec.use_id ?? null,
+    use_owner: rec.use_owner ?? null,
     subject_kinds: rec.subject_kinds || [],
-    scene_map: rec.scene_map || {},
+    option_map: rec.option_map || {},
     action_map: rec.action_map || {},
   },
   samples: (rec.samples || []).map((sample) => ({ id: sample.id, label: sample.label, input: sample.input })),
@@ -144,7 +143,7 @@ function fillRecordEditor(
   bench.setAttribute("data-expanded", "true");
   workspace.hidden = false;
   titleEl.textContent = ruleTitle(rec);
-  nameInput.value = rec.name;
+  nameInput.value = fixed ? ruleTitle(rec) : rec.name;
   nameInput.placeholder = globalThis.t.text("workbench.index.untitled");
   keyInput.value = rec.function_key;
   promptInput.value = rec.instructions;
@@ -251,7 +250,7 @@ function closeRecordEditor(context: Context) {
 type Records = ReturnType<typeof createRecords>;
 function createRecords(context: Context, fields: Fields, view: View) {
   const { editor, bench, page, list, titleEl, critEl, nameInput, keyInput, promptInput, saveStatus, req, write } = context;
-  const { prim, readKinds, sceneMap, actionMap, sceneRef, readDefinition } = fields;
+  const { prim, readKinds, optionMap, actionMap, useRef, readDefinition } = fields;
   const { renderSamples, saysWhatItDecides } = view;
   const neededInputs = () => [promptInput, ...critEl.querySelectorAll<HTMLInputElement>("[data-choice-description], [data-score-level]")];
   const clearUnfilled = () => neededInputs().forEach((input) => input.removeAttribute("aria-invalid"));
@@ -299,7 +298,7 @@ function createRecords(context: Context, fields: Fields, view: View) {
   };
   const draftBody = () => ({
     name: nameInput.value, function_key: keyInput.value, instructions: promptInput.value,
-    criteria: readDefinition().criteria, ...sceneRef(), subject_kinds: readKinds(), scene_map: sceneMap(), action_map: actionMap(),
+    criteria: readDefinition().criteria, ...useRef(), subject_kinds: readKinds(), option_map: optionMap(), action_map: actionMap(),
   });
   const hooks: DraftHooks = {
     savedBody: null,
@@ -321,8 +320,8 @@ function createRecords(context: Context, fields: Fields, view: View) {
     usageShape: (rec) =>
       JSON.stringify(
         rec && [
-          saysWhatItDecides(rec), rec.function_key, rec.scene_id, rec.scene_version, rec.scene_provider_id,
-          rec.primitive, rec.subject_kinds, rec.scene_map, rec.action_map,
+          saysWhatItDecides(rec), rec.function_key, rec.use_id, rec.use_owner,
+          rec.primitive, rec.subject_kinds, rec.option_map, rec.action_map,
           rec.primitive === "choice" ? rec.criteria.map(({ description: _said, ...option }) => option) : rec.criteria,
         ],
       ),
@@ -362,8 +361,8 @@ function createRecords(context: Context, fields: Fields, view: View) {
       const prior = prev && (await prev.catch(() => null));
       const baseline = editor.sel?.id === savingId ? hooks.savedBody : prior || base;
       const changed = (field: string) => JSON.stringify(form[field as keyof typeof form]) !== JSON.stringify(baseline?.[field as keyof typeof form]);
-      const sceneChanged = SCENE_FIELDS.some(changed);
-      const body = Object.fromEntries(Object.entries(form).filter(([field]) => changed(field) || (sceneChanged && SCENE_FIELDS.includes(field))));
+      const useChanged = USE_FIELDS.some(changed);
+      const body = Object.fromEntries(Object.entries(form).filter(([field]) => changed(field) || (useChanged && USE_FIELDS.includes(field))));
       if (editor.sel?.id === savingId) hooks.sayStatus("workbench.client-records.saving");
       const previous = hooks.savedBody ? { ...hooks.savedBody } : null;
       try {
@@ -409,7 +408,7 @@ function createRecords(context: Context, fields: Fields, view: View) {
 
 function bindFormActions(context: Context, fields: Fields, view: View, records: Records) {
   const { editor, form, critEl, addCrit, paletteFind, destKey, optionOf, optionTitle } = context;
-  const { prim, readKinds, readKeys, sceneMap, actionMap, readDefinition, addChoice } = fields;
+  const { prim, readKinds, readKeys, optionMap, actionMap, readDefinition, addChoice } = fields;
   const { paintPalette, renderMap, renderRoute, paintUses, syncPanel } = view;
   const { showNote, queueSave } = records;
   form.addEventListener("submit", (event) => event.preventDefault());
@@ -417,19 +416,19 @@ function bindFormActions(context: Context, fields: Fields, view: View, records: 
     const target = event.target as Element;
     if (target.matches("[data-functions-palette-search], [data-functions-preview-input]")) return;
     if (target.matches("[data-choice-key], [data-choice-description]") && editor.sel)
-      renderMap({ ...editor.sel, ...readDefinition(), scene_map: sceneMap(), action_map: actionMap() });
+      renderMap({ ...editor.sel, ...readDefinition(), option_map: optionMap(), action_map: actionMap() });
     queueSave();
   });
   form.addEventListener("change", (event) => {
     if ((event.target as Element).matches("[data-functions-source]")) {
       if (editor.sel) {
-        editor.sel = { ...editor.sel, subject_kinds: readKinds(), scene_map: sceneMap(), action_map: actionMap() };
+        editor.sel = { ...editor.sel, subject_kinds: readKinds(), option_map: optionMap(), action_map: actionMap() };
         renderRoute(editor.sel);
         syncPanel();
       }
     }
     if ((event.target as Element).matches("[data-map-key]") && editor.sel) {
-      editor.sel = { ...editor.sel, scene_map: sceneMap(), action_map: actionMap(), ...readDefinition() };
+      editor.sel = { ...editor.sel, option_map: optionMap(), action_map: actionMap(), ...readDefinition() };
       void paintUses(editor.sel);
     }
     queueSave();
@@ -442,7 +441,7 @@ function bindFormActions(context: Context, fields: Fields, view: View, records: 
       const atIndex = [...form.querySelectorAll<HTMLButtonElement>("[data-palette-add]")].indexOf(paletteAdd as HTMLButtonElement);
       const beh = optionOf(paletteAdd.dataset.paletteAdd!);
       const actions = actionMap();
-      editor.sel = { ...editor.sel, scene_map: sceneMap(), action_map: actions };
+      editor.sel = { ...editor.sel, option_map: optionMap(), action_map: actions };
       if (beh.action_ref && destKey() === "agent.mcp") actions[beh.option_id] = beh.action_ref;
       if (!readKeys().includes(beh.option_id)) addChoice(beh.option_id, optionTitle(beh));
       paintPalette(editor.sel);
@@ -479,7 +478,7 @@ function bindFormActions(context: Context, fields: Fields, view: View, records: 
 }
 
 function bindSamplesAndPreview(context: Context, view: View, records: Records) {
-  const { editor, bench, page, promptInput, samplesEl, sampleText, note, write } = context;
+  const { editor, bench, promptInput, samplesEl, sampleText, note, write } = context;
   const { setStep } = view;
   const { showNote, offerUndoAction, saveDraft, remember } = records;
   samplesEl.addEventListener("click", async (event) => {
@@ -536,11 +535,8 @@ function bindSamplesAndPreview(context: Context, view: View, records: Records) {
         const { code } = error as { code?: string };
         if (code === "functions.would_become_incomplete" || (code === "functions.invalid" && !promptInput.value.trim())) setStep("fn", true);
         showNote(error, true);
-        if (code === "functions.provider_not_configured" || code === "actions.connection_required") {
-          const connection = new URL("/settings/connections", location.origin);
-          connection.searchParams.set("connector", "model-api");
-          if (page.address().searchParams.has("project")) connection.searchParams.set("project", page.address().searchParams.get("project")!);
-          note.append(" ", el("a", "", globalThis.t.text("workbench.client-events.connect-judgment-service"), { href: connection.pathname + connection.search }));
+        if (code === "actions.model_required") {
+          note.append(" ", el("a", "", globalThis.t.text("workbench.connection-lines.judgment-choose-model"), { href: "/settings/models" }));
         }
       }
     } finally {
@@ -574,22 +570,32 @@ function bindRuleSelectionAndDest(context: Context, fields: Fields, view: View, 
       .finally(() => { if (seq === editor.selectSeq) editor.openingId = null; });
   });
   usagesEl?.addEventListener("click", async (event) => {
-    const btnEl = (event.target as Element).closest<HTMLButtonElement>("[data-functions-scene-bind]")!;
+    const btnEl = (event.target as Element).closest<HTMLButtonElement>("[data-functions-place]")!;
     const args = btnEl && editor.configReads.get(btnEl);
+    const twin = (event.target as Element).closest<HTMLButtonElement>("[data-functions-namesake]");
+    if (twin && editor.sel) {
+      const rec = editor.sel;
+      twin.disabled = true;
+      try {
+        await req("POST", "/api/functions/namesakes", { function_key: twin.dataset.functionsNamesake, own_id: twin.dataset.own, use_own: twin.dataset.useOwn === "true" });
+        if (editor.sel?.id === rec.id) await paintUses(editor.sel);
+      } catch (error) { twin.disabled = false; showNote(error, true); }
+      return;
+    }
     if (!args || btnEl.disabled || editor.sel?.id !== args.id) return;
     const rec = editor.sel, hadFocus = document.activeElement === btnEl;
-    const atIndex = [...usagesEl.querySelectorAll<HTMLButtonElement>("[data-functions-scene-bind]")].indexOf(btnEl);
+    const atIndex = [...usagesEl.querySelectorAll<HTMLButtonElement>("[data-functions-place]")].indexOf(btnEl);
     btnEl.disabled = true;
     try {
       await ruleRequest(rec, "configure", "POST", args);
       if (editor.sel?.id !== rec.id) return;
       await paintUses(editor.sel);
-      if (hadFocus) restoreFocusAt(usagesEl, "[data-functions-scene-bind]", atIndex);
+      if (hadFocus) restoreFocusAt(usagesEl, "[data-functions-place]", atIndex);
     } catch (error) {
       if (editor.sel?.id !== rec.id) return;
       await paintUses(editor.sel);
       if (editor.sel?.id !== rec.id) return;
-      if (hadFocus) restoreFocusAt(usagesEl, "[data-functions-scene-bind]", atIndex);
+      if (hadFocus) restoreFocusAt(usagesEl, "[data-functions-place]", atIndex);
       const status = el("p", "", null, { role: "alert" });
       molisWorkRequest.show(status, error, globalThis.t.text("workbench.client-events.settings-weren-t-saved-please-retry"));
       usagesEl.append(status);
@@ -602,14 +608,14 @@ function bindRuleSelectionAndDest(context: Context, fields: Fields, view: View, 
     if (prim(editor.sel) === "score" && dst && dst !== "agent.mcp")
       return showNote(globalThis.t.text("workbench.client-events.score-only-for-agent"), true);
     const ref = destRef(btnEl);
-    if (dst === (editor.sel.scene_id || "") && ref.scene_version === (editor.sel.scene_version || null) && ref.scene_provider_id === (editor.sel.scene_provider_id || null)) return;
+    if (dst === (editor.sel.use_id || "") && ref.use_owner === (editor.sel.use_owner || null)) return;
     const nextDest = destOf(dst, { ...editor.sel, ...ref });
-    let nextSceneMap = dst && dst !== "agent.mcp" ? editor.sel.scene_map || {} : {};
-    if (prim(editor.sel) === "noul" && nextDest?.kind === "event" && (nextDest.option_ids || []).length >= 2 && !nextSceneMap.true && !nextSceneMap.false) {
+    let nextOptionMap = dst && dst !== "agent.mcp" ? editor.sel.option_map || {} : {};
+    if (prim(editor.sel) === "noul" && nextDest?.kind === "event" && (nextDest.option_ids || []).length >= 2 && !nextOptionMap.true && !nextOptionMap.false) {
       const availableOpts = (nextDest.option_ids || []).filter((id) => optionOf(id, dst).availability?.available !== false);
-      if (availableOpts.length >= 2) nextSceneMap = { true: availableOpts[0], false: availableOpts[1] };
+      if (availableOpts.length >= 2) nextOptionMap = { true: availableOpts[0], false: availableOpts[1] };
     }
-    editor.sel = { ...editor.sel, ...ref, scene_map: nextSceneMap, action_map: dst === "agent.mcp" ? editor.sel.action_map || {} : {} };
+    editor.sel = { ...editor.sel, ...ref, option_map: nextOptionMap, action_map: dst === "agent.mcp" ? editor.sel.action_map || {} : {} };
     renderRoute(editor.sel); syncPanel(); renderReleaseFacts(editor.sel); void paintUses(editor.sel); queueSave();
   });
   paletteFind.addEventListener("input", () => { if (editor.sel) paintPalette(editor.sel); });
@@ -680,8 +686,9 @@ function bindEvents(context: Context, fields: Fields, view: View, records: Recor
     let key = rec.function_key + "_mine";
     for (let n = 2; taken.has(key); n += 1) key = rec.function_key + "_mine_" + n;
     const body = recreateBody(rec);
-    body.definition.name = globalThis.t.text("workbench.client-events.own-copy-name", { name: rec.name });
+    // It keeps the name: a rule of one's own under the same name is what may stand in for this one.
     body.definition.function_key = key;
+    body.definition.name = ruleTitle(rec);
     copyBtn.disabled = true;
     try {
       const payload = await write("POST", "/api/functions", body);

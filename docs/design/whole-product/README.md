@@ -94,6 +94,7 @@
 | 121-1 智能呈现（**已确认**，2026-12-21，[体检](../../../specs/post-anticorruption-roadmap/reference/batches/121.md#batch-121-review)） | 全宽和分屏都在输入框内推荐下一步。首页首次记录后可移动、隐藏、找回和撤销，智能整理先预览。项目只投影有工作在进行的对话。 | `next-in` `next-split` `choose` `choose-one` `workcard` `workcard-text` `home-empty` `home-personal` `home` `home-split` `home-first-split` `tidy` `tidy-error` `home-error` `home-off` `confirm` `worklist` `accept` |
 | 122-1 主线与事项整理（**已确认**，2026-12-21，[体检](../../../specs/post-anticorruption-roadmap/reference/batches/122.md#batch-122-review)） | 表格、时间线和在办对话用同一批事项。拖动或 Alt 加上下键排序，类型菜单移组、置顶或转回轻事项。个人空间逐项选择项目，撤权同时撤下相关建议。 | `lines` `lines-group` `lines-time` `lines-conv` `lines-all` `finds` `switch-matter` `lines-empty` `lines-load` `lines-error` `lines-off` |
 | [123-1 文稿与数据](../../../specs/post-anticorruption-roadmap/reference/batches/123.md#batch-123-review)（**已确认**，2026-12-21） | 用[报名表](index.html#data)并入加映，再刷新、定稿。问卷可断开后补齐。文稿用原工具栏比较固定版本，选一版预览 Word，评论与出处各自留在右栏。模拟项在页末，切换场景重置样例 | `data` `data-rows` `data-save` `data-retry` `data-form` `chart-old` `chart-frozen` `template` `versions` `word` `origin` `doc-split` `flow` |
+| [123-5 出处与反查](../../../specs/content-origins/spec.md)（**本期暂停，未确认**，2026-12-22） | 接着 123-1 的「出处」一屏细化，那一屏不改。改动：相连的几段共用一个标签；点左侧细线也能打开出处；出处栏分「依据」「起草前读过」「数据来自」「引自」。可以试改字、拆段、让助理改写再撤销、引用原话、刷新图表、删页再撤销。后三屏各有一处待定，两种做法可以来回切 | `origin-doc` `origin-side` `origin-slides` `origin-todo` `origin-appendix` `origin-excerpt` `origin-rewrite` |
 | 124-1 资料与连接 | 资料与连接只有一页：每个服务两行字，看、找、写、盯着写成一句话；判断与搜索两句话；一个框连新的；要你做什么的只在那一行亮橙点。附件读了哪个、没读哪个、为什么写在旁边；没字幕就直说；资料变了逐条列出照旧版写的地方。细节见 [124-1 怎么做](#sources-124) | `links` `links-empty` `links-load` `service-off` `service-rate` `service-menu` `remove` `judge-key` `judge-clash` `judge-nomodel` `search-key` `nolink` `mcp` `mcp-try` `mcp-bad` `mcp-ok` `flow-unknown` `attach` `captions` `no-captions` `recheck` `recheck-none` |
 | 125-1 日程、待办与提醒（**已确认**，用户 2026-12-21；[做法](#time-125)，[体检结论](../../../specs/post-anticorruption-roadmap/reference/batches/125.md#batch-125-review)） | 重复只有一个编辑器：人话一句、接下来三次、没有那天时放哪，能说一句定；等别人回的按人放、写清等了几天，同一个人一封信催；日历勾几件一起办，重复的先问哪几次；「定时」一张表，每次一段普通对话；通知四档按平台和插件分，推荐档画圈、能试一条；通知在「你」的圆里，点一条直达，能以后再说、这类少来点；卡叠「稍后」写清几点回来；角标只算「当场叫我」里还要你处理的 | `repeat` `repeat-say` `repeat-miss` `repeat-edge` `repeat-edit` `todos` `nudge` `nudge-wait` `nudge-nomodel` `nudge-fail` `replied` `waiting-none` `cal-many` `timers` `timer-nomodel` `notify` `notify-try` `notify-new` `notify-os` `notify-quiet` `bell` `bell-row` `bell-gone` `bell-empty` `bell-off` `later` `later-list` `banner` `banner-wake` `dock-badge` `banner-dnd` |
 | 126-1 外观与语言（**已确认**，用户 2026-12-21；[做法](#look-126)，[源码](b-look-126.js)） | 四套内置和你自己的排在一起，点一下就换、能撤销；复制一份改六个颜色，整个工作台跟着变，存了才算数；看不清只提醒不拦，能帮你调；导入导出只收名字和颜色；跟助理说感觉，给三种试；恢复默认那一行总用默认的样子画；换语言整页重新载入，存不下的先问 | `look` `look-mine` `palette` `palette-dark` `palette-faint` `palette-leave` `import` `import-bad` `palette-ask` `ask-wait` `ask-nomodel` `ask-fail` `ask-chat` `lang` `restore` `look-load` `look-bad` `look-save` `look-off` |
@@ -335,7 +336,7 @@
 
 - 现行「服务连接」按服务分组，另有「按用途」矩阵；这里每个服务两行字，看、找、写、盯着写成一句话。合同里动作只分只读和对外发，「找」要靠动作声明里新加的结构化标记，不从动作名猜（124-2）。
 - 现行没有「停在哪」的汇总：信息流来源各自标断开，助理发一条提醒。这里由「谁在用」（`connectors.usages.read`）加来源状态拼出来，不另建一份记录（124-2）。
-- 判断现在没连 TypeSafe 就停；这里回落到默认模型（124-3a）。规则同名现在只能另存一份；这里一下用自己的（124-3a）。
+- 判断以前没连 TypeSafe 就停，规则同名以前只能另存一份；`124-3a` 已照这里做：没选时用默认模型，同名的一下就用自己的。
 - MCP 现在没有连接超时和自定义登录头，空闲 5 分钟写死；这里三样都能填，两处入口（设置里的服务连接、Coding 的项目 MCP）用同一套（124-2，HP-15/16）。
 - 工作流现在直接拒绝对外发和删除的步骤；这里对外发可用：每次先点头，结果不明先核对，不自己再发；删除类仍不让放（用户 2026-12-21 定）。
 - 信息流里的 Gmail 现在只取摘要，附件全部丢掉；这里每个附件都写读了没有（124-5）。老格式 `.doc`、`.xls`、`.ppt` 输入框直接读，不用另存（124-4 已做）。
@@ -366,7 +367,7 @@
 **和现行产品不一样、实现时照这里改的**
 
 - 现在内容站只有几种插件，动作站只能取标题、正文、来源、链接、日期，动作的结果不往下传，每一站都要点。
-- 现在判断规则里写死 TypeSafe 的型号，没连就停。问「成立的可能性」的规则，用普通模型判断时只说成立或不成立，不写百分比；换成能算概率的模型才显示（用户 2026-12-22 定）。
+- 判断规则以前写死 TypeSafe 的型号，没连就停；`124-3a` 已改成可以选模型。问「成立的可能性」的规则，用普通模型判断时只说成立或不成立，不写百分比；换成能算概率的模型才显示（用户 2026-12-22 定）。
 - 步骤的存法会换，现在存着的工作流要重新搭，不做转换。
 - 「带着工具去做」要开一段对话，能不能直接选用户自己的角色，开工时核对平台能力。
 

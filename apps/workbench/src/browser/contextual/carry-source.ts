@@ -82,7 +82,8 @@ export function reportCarry(say: (step: CarryStep, from?: Element) => void, sign
       return all;
     };
     let still = places();
-    window.addEventListener("scroll", () => { if (drag?.inside()) still = places(); else for (const [box, place] of still) box.scrollTo(place); }, during);
+    const stay = () => { for (const [box, place] of still) box.scrollTo(place); };
+    window.addEventListener("scroll", () => { if (drag?.inside()) still = places(); else stay(); }, during);
     const finish = (step: CarryStep, let_go?: MouseEvent) => {
       if (held.signal.aborted) return;
       held.abort();
@@ -90,6 +91,8 @@ export function reportCarry(say: (step: CarryStep, from?: Element) => void, sign
       const now = drag ? null : getSelection();
       if (chosen?.startContainer.isConnected && now && String(now) !== String(chosen)) { now.removeAllRanges(); now.addRange(chosen); }
       if (root.hasPointerCapture(pointer)) root.releasePointerCapture(pointer);
+      // WebKit scrolls once more as the button comes up.
+      if (!drag) { stay(); requestAnimationFrame(stay); }
       if (let_go && !told) drag?.letGo(let_go);
       else drag?.end();
       tell(step);

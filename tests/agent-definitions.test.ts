@@ -122,7 +122,8 @@ test("ADH-12 ADH-13 the base decides where 「记一下」 goes by one judgment,
   once("Do not redo a change the person undid unless requested again.", "base");
   // CUI-16: the real skill is named by the process (assistant-skill-invocations).
   // The answer explains it only when it matters or the person asks.
-  once("If an available method fits, read its steps before applying it. The process names skills automatically. Explain a method in the answer only when it affects the conclusion or the person asks.", "base");
+  once("look for a fitting method and read its steps before starting", "base");
+  once("Explain a method only when it affects the conclusion or the person asks.", "base");
   once("If the work's object was deleted or moved, report its state first; do not recreate it or write back old content unless explicitly asked.", "base");
   // "Do not hand it out again" is said once for every round on the board, in the task-board prompt (horizontal/agent-host/prompts/taskboard.md).
   once("Finish work the person withdrew from delegation yourself, using outputs already produced when appropriate, and send former delegates no further instructions.", "work");

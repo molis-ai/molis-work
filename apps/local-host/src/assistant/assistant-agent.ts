@@ -65,7 +65,7 @@ export const ASSISTANT_AGENT: AgentManifest = {
     skills: [assistantMethod("project-materials"), assistantMethod("connecting-services"), assistantMethod("skill-authoring")],
   }, {
     // A report of a task no conversation started (specs/work-line contract-design §9): read-only execution (queries only,
-    // a browser only looked at), no host tools, and only the base prompt (no delegate/memory tool hints).
+    // a browser only looked at), no host tools, and no delegate or memory hints.
     role_id: ASSISTANT_REPORT_ROLE_ID, name: "后台任务的汇报", execution: "read-only",
     prompts: ["assistant-base", "assistant-round"], host_tools: [], skills: [assistantMethod("project-materials")],
   }, {

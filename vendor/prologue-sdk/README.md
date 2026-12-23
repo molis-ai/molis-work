@@ -1,12 +1,13 @@
 # Prologue SDK 构建来源
 
-## 当前包 · 官方 main `ac6da11727`（2026-12-22，App 替人起的 MCP 程序）
+## 当前包 · 官方 main `893c5f120f`（2026-12-22，App 替人起的 MCP 程序）
 
-`prologue-sdk-0.1.0-rc.4.tgz` 共 **2,020,324 字节**，SHA-256 为 `d743e9853e4aa8b5d8d2678cabb02bf69ead98015e5b46bebb83b7f786844cd6`。官方提交为 `ac6da11727ca1205f74f6c9235bbf9e737daec20`，树为 `0fff88f26a335a97ef30c5ffeaf0dc15c323f9df`。用户于 2026-12-22 弹窗同意合并两套 MCP 客户端时换这一次包。相对 `31344d61c8` 多一个首父提交：
+`prologue-sdk-0.1.0-rc.4.tgz` 共 **2,021,288 字节**，SHA-256 为 `83a441d50552718f41bc4acfb4f95d228ca60a75b136838e08301913ea00eeca`。官方提交为 `893c5f120f303ac4ef37ae24688e8e31c9e9fab6`，树为 `bd08cde7dc0f9298fd284df11e401ef4c9dbb291`。用户于 2026-12-22 弹窗同意合并两套 MCP 客户端时换这一次包。相对 `31344d61c8` 多两个首父提交：
 
+- [#276](https://github.com/molis-ai/molis-prologue/pull/276)：两笔请求之间也一直读本机 MCP 程序的输出，它说清单变了或自己退了，当场就知道；对方发 `ping` 时照协议回应。
 - [#275](https://github.com/molis-ai/molis-prologue/pull/275)：App 替人起的 MCP 程序可以带变量（值或 Host 填的凭据）、放开的网络和自己的目录；人可以对某一个程序关掉隔离。Host 没了，它起的程序跟着结束。MCP 会话的单条消息大小可以调，听得到服务器自己发的通知，没答成时说得出 HTTP 状态码或 JSON-RPC 的错误码。
 
-两份独立的官方 `git archive` 使用 Node 24.15.0 和 pnpm 11.9.0 离线构建，两份逐字节一致。来源表累计记录 207 个 Prologue 提交。上一份 `31344d61c8` 包（2,012,120 字节）可按 Git blob `3a29e76bf72e31e667dae240a8b9f6e5b518f763` 取回。[构建记录](prologue-sdk-0.1.0-rc.4.tgz.provenance.json) · [来源历史](patch-history.json)
+两份独立的官方 `git archive` 使用 Node 24.15.0 和 pnpm 11.9.0 离线构建，两份逐字节一致。来源表累计记录 208 个 Prologue 提交。上一份 `31344d61c8` 包（2,012,120 字节）可按 Git blob `3a29e76bf72e31e667dae240a8b9f6e5b518f763` 取回。[构建记录](prologue-sdk-0.1.0-rc.4.tgz.provenance.json) · [来源历史](patch-history.json)
 
 ## 上一份 · 官方 main `31344d61c8`（2026-12-22，单次 Run 可以自己定旧查询结果留多久）
 

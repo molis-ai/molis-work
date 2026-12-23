@@ -1,6 +1,24 @@
+import { isCanonicalUnsignedString, parseUnsignedDecimal } from './amounts.mjs';
 import { GatewayError } from './errors.mjs';
 
 const BILLING_ORIGIN = 'https://billing.internal';
+const HOLD_AMOUNT_FIELDS = ['amount', 'settled', 'released', 'expired'];
+const BALANCE_AMOUNT_FIELDS = ['granted', 'reserved', 'consumed'];
+
+function isDecimalAmount(value) {
+  if (!isCanonicalUnsignedString(value)) return false;
+  try {
+    parseUnsignedDecimal(value, 'amount');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function requireAmountString(value) {
+  if (!isDecimalAmount(value)) throw new GatewayError(503, 'BILLING_UNAVAILABLE');
+  return value;
+}
 
 function transport(env, path, init) {
   if (env.BillingInternal?.fetch) {
@@ -27,9 +45,10 @@ function preserved403(json) {
 }
 
 function validHold(hold, expectedId) {
-  return Boolean(hold) && typeof hold.id === 'string' && Boolean(hold.id)
-    && (expectedId === undefined || hold.id === expectedId)
-    && Number.isSafeInteger(hold.reserved) && hold.reserved >= 0;
+  if (!hold || typeof hold.id !== 'string' || !hold.id
+    || (expectedId !== undefined && hold.id !== expectedId)) return false;
+  if (!isDecimalAmount(hold.reserved)) return false;
+  return HOLD_AMOUNT_FIELDS.every((field) => hold[field] === undefined || isDecimalAmount(hold[field]));
 }
 
 async function writeRequest(env, path, { referenceId, idempotencyKey, body }) {
@@ -49,7 +68,7 @@ async function writeRequest(env, path, { referenceId, idempotencyKey, body }) {
 export async function createHold(env, { actorUserId, owner, referenceId, occurredAt, amount, expiresAt }) {
   const body = {
     callingService: 'molis-work', actorUserId, product: 'WORK', owner,
-    referenceId, occurredAt, amount, expiresAt,
+    referenceId, occurredAt, amount: requireAmountString(amount), expiresAt,
   };
   const { response, json } = await writeRequest(env, '/internal/v1/credits/holds', {
     referenceId, idempotencyKey: `${referenceId}.holds`, body,
@@ -67,7 +86,7 @@ export async function createHold(env, { actorUserId, owner, referenceId, occurre
 export async function settleHold(env, { holdId, actorUserId, owner, referenceId, occurredAt, amount }) {
   const body = {
     callingService: 'molis-work', actorUserId, product: 'WORK', owner, referenceId, occurredAt,
-    segments: [{ occurredAt, amount }],
+    segments: [{ occurredAt, amount: requireAmountString(amount) }],
   };
   const { response, json } = await writeRequest(env, `/internal/v1/credits/holds/${encodeURIComponent(holdId)}/settle`, {
     referenceId, idempotencyKey: `${referenceId}.settle`, body,
@@ -101,7 +120,8 @@ export async function releaseHold(env, { holdId, actorUserId, owner, referenceId
 
 export async function consumeExcess(env, { actorUserId, owner, referenceId, occurredAt, amount }) {
   const body = {
-    callingService: 'molis-work', actorUserId, product: 'WORK', owner, referenceId, occurredAt, amount,
+    callingService: 'molis-work', actorUserId, product: 'WORK', owner, referenceId, occurredAt,
+    amount: requireAmountString(amount),
   };
   const { response, json } = await writeRequest(env, '/internal/v1/credits/consume', {
     referenceId, idempotencyKey: `${referenceId}.consume`, body,
@@ -147,8 +167,13 @@ async function publicGet(env, bearer, path, ownerKind, ownerId) {
 /** Balance read uses the public Billing route with the caller's Bearer and no internal secret. */
 export async function readBalance(env, bearer, ownerKind, ownerId) {
   const data = await publicGet(env, bearer, '/api/v1/credits/balance', ownerKind, ownerId);
-  if (!Number.isSafeInteger(data.available) || data.available < 0) {
+  if (!isDecimalAmount(data.available)) {
     throw new GatewayError(503, 'BILLING_UNAVAILABLE');
+  }
+  for (const field of BALANCE_AMOUNT_FIELDS) {
+    if (data[field] !== undefined && !isDecimalAmount(data[field])) {
+      throw new GatewayError(503, 'BILLING_UNAVAILABLE');
+    }
   }
   return data;
 }

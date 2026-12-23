@@ -1,6 +1,6 @@
 import {deleteResult, manifest, readResult, saveResult} from './results.mjs';
 import {aiAccessRequest, reply, sameAccess} from './gateway.mjs';
-import {billing, GatewayError, inference, meteredResult, unavailable} from './bindings.mjs';
+import {billing, GatewayError, inference, meteredResult, unavailable, validAmountString} from './bindings.mjs';
 
 const RESULT_TTL_MS = 24 * 60 * 60 * 1000;
 
@@ -114,7 +114,7 @@ export class TeamAIInvocation {
       if (signal.aborted) throw cancelled();
       const referenceId = crypto.randomUUID();
       const quote = await inference(this.env, 'quote', modelInput, referenceId, signal);
-      if (!Number.isSafeInteger(quote?.amount) || quote.amount <= 0) throw unavailable();
+      if (!validAmountString(quote?.amount, {positive:true})) throw unavailable();
       const occurredAt = Date.now();
       state = {phase:'reserve', digest, proof:actor.proof, usage:{callingService:'molis-work', actorUserId:actor.userId,
         product:'WORK', owner:{kind:'TENANT', id:actor.teamId}, referenceId, occurredAt},
@@ -176,7 +176,7 @@ export class TeamAIInvocation {
     if (state.phase === 'settle') {
       try {
         const hold = await billing(this.env, state, 'settle', {segments:state.segments});
-        if (!hold.reserved) return this.complete(state);
+        if (hold.reserved === '0') return this.complete(state);
       } catch (error) {
         // A cross-period 402 can include already-settled segments. Billing's
         // release affects only outstanding reserve. Never consume those segments again.
@@ -188,7 +188,7 @@ export class TeamAIInvocation {
     }
     if (state.phase === 'release') {
       const hold = await billing(this.env, state, 'release');
-      if (hold.reserved !== 0) throw unavailable();
+      if (hold.reserved !== '0') throw unavailable();
       await this.complete(state);
     }
   }

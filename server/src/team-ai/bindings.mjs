@@ -1,3 +1,4 @@
+import {isCanonicalUnsignedString, parseUnsignedDecimal} from '../ai-gateway/amounts.mjs';
 import {internalQuote, internalRun} from '../ai-gateway/router.mjs';
 
 export class GatewayError extends Error {
@@ -9,6 +10,24 @@ export class GatewayError extends Error {
 
 export function unavailable() {
   return new GatewayError(503, 'TEAM_AI_SERVICE_UNAVAILABLE');
+}
+
+/** Cross-service credit amounts are canonical decimal strings; numeric values are refused. */
+export function validAmountString(value, {positive = false} = {}) {
+  if (!isCanonicalUnsignedString(value)) return false;
+  try {
+    const amount = parseUnsignedDecimal(value, 'amount');
+    return positive ? amount > 0n : true;
+  } catch {
+    return false;
+  }
+}
+
+const HOLD_AMOUNT_FIELDS = ['amount', 'settled', 'released', 'expired'];
+
+function validHold(hold) {
+  if (!validAmountString(hold.reserved)) return false;
+  return HOLD_AMOUNT_FIELDS.every(field => hold[field] === undefined || validAmountString(hold[field]));
 }
 
 // Private bindings only. Neither binding receives the member's session or local provider credentials.
@@ -25,7 +44,7 @@ export async function billing(env, state, action, extra = {}) {
   if (response.status !== (action === 'holds' ? 201 : 200)) throw unavailable();
   const hold = (await response.json()).data?.hold;
   if (typeof hold?.id !== 'string' || !hold.id || hold.referenceId !== state.usage.referenceId ||
-      (action !== 'holds' && hold.id !== state.holdId) || !Number.isSafeInteger(hold.reserved) || hold.reserved < 0) {
+      (action !== 'holds' && hold.id !== state.holdId) || !validHold(hold)) {
     throw unavailable();
   }
   return hold;
@@ -56,7 +75,7 @@ export function meteredResult(value) {
   return {text:value.text, configuredModel:typeof value.configuredModel === 'string' ? value.configuredModel : null,
     segments:value.segments.map(segment => {
     if (!Number.isSafeInteger(segment?.occurredAt) || segment.occurredAt < 0 || segment.occurredAt > Date.now()
-        || !Number.isSafeInteger(segment.amount) || segment.amount <= 0) throw unavailable();
+        || !validAmountString(segment.amount, {positive:true})) throw unavailable();
     return {occurredAt:segment.occurredAt, amount:segment.amount};
   })};
 }

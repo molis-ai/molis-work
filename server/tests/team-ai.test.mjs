@@ -6,13 +6,18 @@ import {teamAI} from '../src/team-ai/gateway.mjs';
 
 const actor = {teamId:'t',userId:'alice',displayName:'Alice Chen'};
 const ok = value => Response.json(value);
-function fixture() {
+const assertDecimalAmount = value => {
+  assert.equal(typeof value,'string');
+  assert.match(value,/^(?:0|[1-9][0-9]*)$/u);
+  return BigInt(value);
+};
+function fixture(t = null, {managed = true} = {}) {
   const {db,sql}=openD1();
   const proof={space:'s',userId:'alice',versions:{membership:0,write:0}};
   const kv = new Map(), requests = [], receipts = new Map();
   let wake, alarmTime;
   const entered = new Promise(resolve => { wake = resolve; });
-  const state = {runs:0, accesses:0, reserve:8, actual:3, denied:false};
+  const state = {runs:0, accesses:0, reserve:'8', actual:'3', denied:false, captureAmounts:false};
   const storage = {get:async key => structuredClone(kv.get(key)),put:async (key,value) => kv.set(key,structuredClone(value)),
     delete:async key => kv.delete(key),setAlarm:async time => { alarmTime = time; }};
   const authority = async request => {
@@ -51,30 +56,42 @@ function fixture() {
         assert.deepEqual(previous.body,body);
         return Response.json(previous.value,{status:previous.status});
       }
-      if (state.insufficient === action) return Response.json({settledSegments:[{amount:1}],failedSegment:1},{status:402});
-      if (action === 'holds') assert.equal(body.amount,state.reserve);
-      if (action === 'settle') assert.equal(body.segments[0].amount,state.actual);
-      const reserved = action === 'holds' ? state.reserve : action === 'settle' ? state.reserve - state.actual : 0;
+      if (state.insufficient === action) return Response.json({settledSegments:[{amount:'1'}],failedSegment:1},{status:402});
+      if (action === 'holds') {
+        assertDecimalAmount(body.amount);
+        if (state.captureAmounts) state.reserve = body.amount;
+        else assert.equal(body.amount,state.reserve);
+      }
+      if (action === 'settle') {
+        assertDecimalAmount(body.segments[0].amount);
+        if (state.captureAmounts) state.actual = body.segments[0].amount;
+        else assert.equal(body.segments[0].amount,state.actual);
+      }
+      const reserved = action === 'holds' ? state.reserve
+        : action === 'settle' ? (BigInt(state.reserve) - BigInt(state.actual)).toString()
+          : '0';
       const value = {data:{hold:{id:'hold',referenceId:body.referenceId,reserved}}}, status = action === 'holds' ? 201 : 200;
       receipts.set(key,{value,status,body});
       if (state.lose === action) { state.lose = null; throw Error('simulated lost response'); }
       return Response.json(value,{status});
     }},
-    ManagedInference:{async fetch(req) {
-      assert.equal(req.headers.get('Authorization'),null);
-      assert.equal(req.headers.get('X-Molis-Internal-Secret'),null);
-      if (new URL(req.url).pathname === '/quote') { state.quoteInput = await req.json(); return ok({amount:state.reserve}); }
-      state.runs++;
-      state.runInput = await req.json();
-      wake();
-      if (state.pause) {
-        if (req.signal.aborted) throw Error('aborted');
-        await new Promise(resolve => req.signal.addEventListener('abort',resolve,{once:true}));
-        throw Error('aborted');
-      }
-      if (state.modelFailure) return new Response(null,{status:503});
-      return ok({text:state.text ?? 'answer',configuredModel:'test-model',segments:[{occurredAt:Date.now(),amount:state.actual}]});
-    }},
+    ...(managed ? {
+      ManagedInference:{async fetch(req) {
+        assert.equal(req.headers.get('Authorization'),null);
+        assert.equal(req.headers.get('X-Molis-Internal-Secret'),null);
+        if (new URL(req.url).pathname === '/quote') { state.quoteInput = await req.json(); return ok({amount:state.reserve}); }
+        state.runs++;
+        state.runInput = await req.json();
+        wake();
+        if (state.pause) {
+          if (req.signal.aborted) throw Error('aborted');
+          await new Promise(resolve => req.signal.addEventListener('abort',resolve,{once:true}));
+          throw Error('aborted');
+        }
+        if (state.modelFailure) return new Response(null,{status:503});
+        return ok({text:state.text ?? 'answer',configuredModel:'test-model',segments:[{occurredAt:Date.now(),amount:state.actual}]});
+      }},
+    } : {DEEPSEEK_API_KEY:'sk-test'}),
   };
   let object = new TeamAIInvocation(ctx,env);
   env.TEAM_AI_INVOCATIONS = {idFromName:key => key, get:() => object};
@@ -233,4 +250,56 @@ test('a revocation at the result transaction rolls back every chunk and leaves o
   assert.equal((await f.send()).status,403);
   assert.equal(f.state.runs,1);
   assert.deepEqual(f.requests.map(r=>r.action),['holds','release']);
+});
+
+test('T7 non-ManagedInference team path consumes decimal string quote and segment amounts', async t => {
+  const f = fixture(t, {managed:false});
+  f.state.captureAmounts = true;
+  const realFetch = globalThis.fetch;
+  const deepseekCalls = [];
+  globalThis.fetch = async (input, init) => {
+    const url = typeof input === 'string' ? input : input.url;
+    if (url.startsWith('https://api.deepseek.com')) {
+      const headers = new Headers(init?.headers);
+      const body = init?.body ? JSON.parse(String(init.body)) : null;
+      deepseekCalls.push({url, headers, body});
+      return Response.json({
+        id: 'ds-team-local-1',
+        choices: [{message:{role:'assistant', content:'answer'}}],
+        usage: {prompt_tokens:1000, prompt_cache_hit_tokens:0, prompt_cache_miss_tokens:1000, completion_tokens:100},
+      });
+    }
+    return realFetch(input, init);
+  };
+  t.after(() => { globalThis.fetch = realFetch; });
+  const response = await f.send();
+  assert.equal(response.status, 200, await response.clone().text());
+  const payload = await response.json();
+  assert.equal(payload.text, 'answer');
+  assert.equal(payload.configuredModel, 'molis/deepseek-flash');
+  assert.equal(deepseekCalls.length, 1);
+  assert.equal(deepseekCalls[0].headers.get('Authorization'), 'Bearer sk-test');
+  assert.equal(deepseekCalls[0].body.model, 'deepseek-flash');
+  assert.equal(deepseekCalls[0].body.max_tokens, 16384);
+  assert.deepEqual(f.requests.map(request => request.action), ['holds','settle','release']);
+  const holdAmount = f.requests.find(request => request.action === 'holds').body.amount;
+  const segmentAmount = f.requests.find(request => request.action === 'settle').body.segments[0].amount;
+  assertDecimalAmount(holdAmount);
+  assert.ok(BigInt(holdAmount) > 0n);
+  assert.equal(segmentAmount, '3220000');
+  assert.equal(f.state.reserve, holdAmount);
+  assert.equal(f.state.actual, segmentAmount);
+  assert.equal((await f.send()).status, 200);
+  assert.equal(deepseekCalls.length, 1);
+});
+
+test('T7 team AI rejects numeric ManagedInference amounts instead of treating them as credits', async () => {
+  const quote = fixture();
+  quote.state.reserve = 8;
+  assert.equal((await quote.send()).status, 503);
+  assert.equal(quote.requests.length, 0);
+  const segment = fixture();
+  segment.state.actual = 3;
+  assert.equal((await segment.send()).status, 503);
+  assert.deepEqual(segment.requests.map(request => request.action), ['holds','release']);
 });

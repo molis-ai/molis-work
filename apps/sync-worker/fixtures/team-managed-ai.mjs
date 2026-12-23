@@ -13,15 +13,15 @@ export function localManagedAI() {
       assert.equal(request.headers.get('X-Molis-Internal-Secret'),'fixture-billing-secret');
       assert.equal(request.headers.get('Authorization'),null);
       charged.push([action,body.actorUserId]);
-      return Response.json({data:{hold:{id:body.referenceId,referenceId:body.referenceId,reserved:action === 'holds' ? 2 : 0}}},
+      return Response.json({data:{hold:{id:body.referenceId,referenceId:body.referenceId,reserved:action === 'holds' ? '2' : '0'}}},
         {status:action === 'holds' ? 201 : 200});
     },
     async inference(request, Response) {
-      if (new URL(request.url).pathname === '/quote') return Response.json({amount:2});
+      if (new URL(request.url).pathname === '/quote') return Response.json({amount:'2'});
       const body = await request.json();
       executions.push(body.prompt);
       if (body.prompt === 'unavailable') return Response.json({}, {status:503});
-      return Response.json({text:'answer '+body.prompt,segments:[{amount:2,occurredAt:Date.now()}]});
+      return Response.json({text:'answer '+body.prompt,segments:[{amount:'2',occurredAt:Date.now()}]});
     },
   };
   return {charged, executions, managedAI};

@@ -1,14 +1,32 @@
 import { verifySubject } from './auth-client.mjs';
 import {
-  consumeExcess, createHold, readBalance, readSubscription, releaseHold, settleHold,
+  canonicalUnsignedString,
+  formatUnsignedDecimal,
+  parseUnsignedDecimal,
+  roundDiv,
+} from './amounts.mjs';
+import {
+  createHold, readBalance, readSubscription, releaseHold, settleHold,
 } from './billing-client.mjs';
 import {
-  buildUpstreamBody, callDeepSeek, hasImageInput, normalizeUsage,
+  buildUpstreamBody, callDeepSeek, hasImageInput,
 } from './deepseek.mjs';
 import { GATEWAY_HEADERS, GatewayError, errorResponse, jsonResponse } from './errors.mjs';
 import { gatewayEnvName, writeLedger } from './ledger.mjs';
 import {
-  creditsForCostMicro, estimateFallbackOutputTokens, quoteHoldCredits, settleAmounts,
+  createOutputMeter,
+  DEFAULT_PROMPT_ID,
+  measureInputBytes,
+  measureMessageBytes,
+  mergeOfficialUsage,
+  meterUsage,
+  parseOfficialUsage,
+} from './metering.mjs';
+import {
+  grossProfitMicroCny as computeGrossProfitMicroCny,
+  quoteHoldCredits,
+  requestedUnitsForCostMicro,
+  revenueMicroCnyFromUnits,
 } from './pricing.mjs';
 
 const DEFAULT_MANAGED_MODEL = 'molis/deepseek-flash';
@@ -24,6 +42,16 @@ function requestIdOf(request) {
   return `req_${crypto.randomUUID()}`;
 }
 
+const PRICING_SELECT = `SELECT
+  pricing_version, logical_model, display_name, upstream_provider, upstream_model,
+  upstream_base_url, supports_vision, context_tokens,
+  CAST(input_hit_micro_per_1m AS TEXT) AS input_hit_micro_per_1m,
+  CAST(input_miss_micro_per_1m AS TEXT) AS input_miss_micro_per_1m,
+  CAST(output_micro_per_1m AS TEXT) AS output_micro_per_1m,
+  target_margin_bps, markup_bps, default_max_output, hard_max_output, status,
+  effective_from, created_at
+FROM ai_pricing_versions`;
+
 function normalizePricing(row) {
   return {
     pricing_version: String(row.pricing_version),
@@ -34,11 +62,11 @@ function normalizePricing(row) {
     upstream_base_url: String(row.upstream_base_url ?? 'https://api.deepseek.com'),
     supports_vision: Number(row.supports_vision) === 1,
     context_tokens: Number(row.context_tokens),
-    input_hit_micro_per_1m: Number(row.input_hit_micro_per_1m),
-    input_miss_micro_per_1m: Number(row.input_miss_micro_per_1m),
-    output_micro_per_1m: Number(row.output_micro_per_1m),
+    input_hit_micro_per_1m: canonicalUnsignedString(row.input_hit_micro_per_1m, 'input_hit_micro_per_1m'),
+    input_miss_micro_per_1m: canonicalUnsignedString(row.input_miss_micro_per_1m, 'input_miss_micro_per_1m'),
+    output_micro_per_1m: canonicalUnsignedString(row.output_micro_per_1m, 'output_micro_per_1m'),
     target_margin_bps: Number(row.target_margin_bps),
-    credit_yield_micro_cny: Number(row.credit_yield_micro_cny),
+    markup_bps: Number(row.markup_bps),
     default_max_output: Number(row.default_max_output),
     hard_max_output: Number(row.hard_max_output),
     status: String(row.status),
@@ -50,7 +78,7 @@ function normalizePricing(row) {
 async function loadPricing(db, logicalModel) {
   if (!db?.prepare) throw new GatewayError(503, 'STORAGE_UNAVAILABLE');
   const row = await db.prepare(
-    `SELECT * FROM ai_pricing_versions
+    `${PRICING_SELECT}
      WHERE logical_model = ?1 AND status = 'ACTIVE'
      ORDER BY effective_from DESC, pricing_version DESC LIMIT 1`,
   ).bind(logicalModel).first();
@@ -60,7 +88,7 @@ async function loadPricing(db, logicalModel) {
 async function loadActivePricing(db) {
   if (!db?.prepare) throw new GatewayError(503, 'STORAGE_UNAVAILABLE');
   const { results = [] } = await db.prepare(
-    `SELECT * FROM ai_pricing_versions
+    `${PRICING_SELECT}
      WHERE status = 'ACTIVE'
      ORDER BY logical_model ASC, effective_from DESC, pricing_version DESC`,
   ).all();
@@ -84,9 +112,9 @@ function publicModel(pricing) {
     context_tokens: pricing.context_tokens,
     default_max_output: pricing.default_max_output,
     hard_max_output: pricing.hard_max_output,
-    input_hit_credits_per_1m: creditsForCostMicro(pricing.input_hit_micro_per_1m, pricing),
-    input_miss_credits_per_1m: creditsForCostMicro(pricing.input_miss_micro_per_1m, pricing),
-    output_credits_per_1m: creditsForCostMicro(pricing.output_micro_per_1m, pricing),
+    input_hit_credits_per_1m: requestedUnitsForCostMicro(pricing.input_hit_micro_per_1m, pricing),
+    input_miss_credits_per_1m: requestedUnitsForCostMicro(pricing.input_miss_micro_per_1m, pricing),
+    output_credits_per_1m: requestedUnitsForCostMicro(pricing.output_micro_per_1m, pricing),
     supports_tools: true,
     supports_thinking: true,
     supports_cache: true,
@@ -125,9 +153,10 @@ function matchChatRoute(pathname) {
 }
 
 function baseLedger(context, env) {
-  const { subject, owner, pricing, startedAt } = context;
+  const { subject, owner, pricing, startedAt, quoted } = context;
   return {
     request_id: context.requestId,
+    attempt_id: context.attemptId ?? null,
     billing_hold_id: context.holdId ?? null,
     upstream_request_id: null,
     env: context.envName,
@@ -135,23 +164,31 @@ function baseLedger(context, env) {
     owner_id: owner.id,
     actor_user_id: subject.userId,
     space_kind: context.spaceKind,
+    task_id: context.taskId ?? null,
+    prompt_id: context.promptId ?? DEFAULT_PROMPT_ID,
     logical_model: pricing.logical_model,
     upstream_model: pricing.upstream_model,
     pricing_version: pricing.pricing_version,
-    prompt_tokens: 0,
-    cache_hit_tokens: 0,
-    cache_miss_tokens: 0,
-    completion_tokens: 0,
-    usage_source: 'none',
-    held_credits: 0,
-    settled_credits: 0,
-    released_credits: 0,
-    upstream_cost_micro_cny: 0,
-    recognized_rev_micro_cny: 0,
-    gross_profit_micro_cny: 0,
-    leakage_micro_cny: 0,
+    prompt_tokens: '0',
+    cache_hit_tokens: '0',
+    cache_miss_tokens: '0',
+    completion_tokens: '0',
+    estimated_input_tokens: quoted?.estimatedInputTokens ?? '0',
+    estimated_output_tokens: quoted ? String(quoted.cappedMaxOutput) : '0',
+    usage_source: 'ZERO',
+    attribution: 'ZERO_COST',
+    held_credits: '0',
+    settled_credits: '0',
+    released_credits: '0',
+    upstream_cost_micro_cny: '0',
+    recognized_rev_micro_cny: '0',
+    gross_profit_micro_cny: '0',
+    leakage_micro_cny: '0',
+    hold_overrun_micro_cny: '0',
+    abort_risk_micro_cny: '0',
     status: 'succeeded',
     error_code: null,
+    fault_reason: null,
     ttft_ms: null,
     duration_ms: Math.max(0, Date.now() - startedAt),
     created_at: startedAt,
@@ -160,29 +197,25 @@ function baseLedger(context, env) {
 
 async function finalize(context, env, summary) {
   const { pricing, quoted, startedAt } = context;
-  const tokens = { promptTokens: 0, cacheHitTokens: 0, cacheMissTokens: 0, completionTokens: 0 };
-  let usageSource = 'none';
-  let amounts = { upstreamCostMicro: 0, settledCredits: 0, recognizedRevMicro: 0, grossProfitMicro: 0 };
-  if (!summary.upstreamError && summary.usage) {
-    usageSource = 'upstream_exact';
-    tokens.promptTokens = summary.usage.promptTokens;
-    tokens.cacheHitTokens = summary.usage.cacheHitTokens;
-    tokens.cacheMissTokens = summary.usage.cacheMissTokens;
-    tokens.completionTokens = summary.usage.completionTokens;
-    amounts = settleAmounts(tokens, pricing);
-  } else if (!summary.upstreamError && summary.emittedBytes > 0) {
-    usageSource = 'fallback_estimated';
-    tokens.cacheMissTokens = quoted.estimatedInputTokens;
-    tokens.promptTokens = quoted.estimatedInputTokens;
-    tokens.completionTokens = estimateFallbackOutputTokens(summary.emittedBytes);
-    amounts = settleAmounts(tokens, pricing);
-  }
+  const holdAmount = context.holdAmount ?? quoted.holdCredits;
+  const metering = meterUsage({
+    pricing,
+    officialUsage: summary.officialUsage ?? null,
+    ttftMs: summary.ttftMs ?? null,
+    inputUtf8Bytes: context.inputUtf8Bytes ?? 0,
+    outputUtf8Bytes: summary.emittedBytes ?? 0,
+    platformFault: Boolean(summary.upstreamError),
+    faultReason: summary.errorCode ?? null,
+    cancelledByUser: Boolean(summary.cancelled) && !summary.upstreamError,
+    reservedUnits: context.holdId ? holdAmount : null,
+    estimatedInputTokens: quoted.estimatedInputTokens,
+    estimatedOutputTokens: String(quoted.cappedMaxOutput),
+  });
   let status = summary.upstreamError ? 'upstream_error' : summary.cancelled ? 'cancelled' : 'succeeded';
   let errorCode = summary.upstreamError ? (summary.errorCode ?? 'UPSTREAM_ERROR') : null;
-  const holdAmount = Number.isSafeInteger(context.holdAmount) ? context.holdAmount : quoted.holdCredits;
-  let settledCredits = 0;
-  let releasedCredits = 0;
-  let leakageMicroCny = 0;
+  let settledCredits = '0';
+  let releasedCredits = '0';
+  let leakageMicroCny = '0';
   if (context.holdId) {
     const billingInput = () => ({
       holdId: context.holdId,
@@ -192,63 +225,51 @@ async function finalize(context, env, summary) {
       occurredAt: Date.now(),
     });
     try {
-      if (amounts.settledCredits === 0) {
+      const billed = metering.billedUnits;
+      if (billed === '0') {
         await releaseHold(env, billingInput());
-        releasedCredits = holdAmount;
-      } else if (amounts.settledCredits <= holdAmount) {
-        const settled = await settleHold(env, { ...billingInput(), amount: amounts.settledCredits });
-        if (settled.reserved > 0) {
-          await releaseHold(env, billingInput());
-        }
-        settledCredits = amounts.settledCredits;
-        releasedCredits = Math.max(0, holdAmount - amounts.settledCredits);
+        releasedCredits = metering.releasedUnits;
       } else {
-        await settleHold(env, { ...billingInput(), amount: holdAmount });
-        settledCredits = holdAmount;
-        const excess = amounts.settledCredits - holdAmount;
-        try {
-          await consumeExcess(env, { ...billingInput(), amount: excess });
-          settledCredits = amounts.settledCredits;
-        } catch (error) {
-          if (error instanceof GatewayError && error.status === 402) {
-            status = 'settle_failed';
-            errorCode = 'INSUFFICIENT_CREDITS';
-            leakageMicroCny = Math.min(
-              amounts.upstreamCostMicro,
-              Math.ceil((amounts.upstreamCostMicro * excess) / amounts.settledCredits),
-            );
-          } else {
-            throw error;
-          }
+        await settleHold(env, { ...billingInput(), amount: billed });
+        settledCredits = billed;
+        if (metering.releasedUnits !== '0') {
+          await releaseHold(env, billingInput());
+          releasedCredits = metering.releasedUnits;
         }
       }
     } catch (error) {
       status = 'settle_failed';
       errorCode = error instanceof GatewayError ? error.code : 'BILLING_UNAVAILABLE';
-      leakageMicroCny = amounts.upstreamCostMicro;
+      leakageMicroCny = metering.costMicroCny;
       try { await releaseHold(env, billingInput()); } catch { /* Billing timeout and the guard alarm cover a stuck hold */ }
     }
   }
-  const recognizedRevMicroCny = settledCredits * pricing.credit_yield_micro_cny;
-  const grossProfitMicroCny = recognizedRevMicroCny - amounts.upstreamCostMicro;
+  const recognizedRevMicroCny = revenueMicroCnyFromUnits(settledCredits);
+  const grossProfitMicroCny = computeGrossProfitMicroCny(recognizedRevMicroCny, metering.costMicroCny);
   const row = {
     ...baseLedger(context, env),
     billing_hold_id: context.holdId ?? null,
     upstream_request_id: summary.upstreamRequestId ?? null,
-    prompt_tokens: tokens.promptTokens,
-    cache_hit_tokens: tokens.cacheHitTokens,
-    cache_miss_tokens: tokens.cacheMissTokens,
-    completion_tokens: tokens.completionTokens,
-    usage_source: usageSource,
+    prompt_tokens: metering.promptTokens,
+    cache_hit_tokens: metering.inputHitTokens,
+    cache_miss_tokens: metering.inputMissTokens,
+    completion_tokens: metering.outputTokens,
+    estimated_input_tokens: metering.estimatedInputTokens,
+    estimated_output_tokens: metering.estimatedOutputTokens,
+    usage_source: metering.usageSource,
+    attribution: metering.attribution,
     held_credits: holdAmount,
     settled_credits: settledCredits,
     released_credits: releasedCredits,
-    upstream_cost_micro_cny: amounts.upstreamCostMicro,
+    upstream_cost_micro_cny: metering.costMicroCny,
     recognized_rev_micro_cny: recognizedRevMicroCny,
     gross_profit_micro_cny: grossProfitMicroCny,
     leakage_micro_cny: leakageMicroCny,
+    hold_overrun_micro_cny: metering.holdOverrunMicroCny,
+    abort_risk_micro_cny: metering.abortRiskMicroCny,
     status,
     error_code: errorCode,
+    fault_reason: metering.faultReason,
     ttft_ms: Number.isSafeInteger(summary.ttftMs) ? summary.ttftMs : null,
     duration_ms: Math.max(0, (summary.endedAt ?? Date.now()) - startedAt),
   };
@@ -264,10 +285,9 @@ async function finalize(context, env, summary) {
 function streamResponse(request, env, ctx, context, upstream) {
   const { readable, writable } = new TransformStream();
   const writer = writable.getWriter();
-  const encoder = new TextEncoder();
   const decoder = new TextDecoder();
   const summary = {
-    usage: null,
+    officialUsage: null,
     upstreamRequestId: null,
     emittedBytes: 0,
     ttftMs: null,
@@ -276,6 +296,7 @@ function streamResponse(request, env, ctx, context, upstream) {
     errorCode: null,
     endedAt: null,
   };
+  const outputMeter = createOutputMeter(context.startedAt);
   let buffer = '';
   const processLine = (line) => {
     const trimmed = line.replace(/\r$/u, '');
@@ -292,28 +313,16 @@ function streamResponse(request, env, ctx, context, upstream) {
     if (typeof chunk.id === 'string' && chunk.id && summary.upstreamRequestId === null) {
       summary.upstreamRequestId = chunk.id;
     }
-    if (chunk.usage) {
-      const normalized = normalizeUsage(chunk.usage);
-      if (normalized) summary.usage = normalized;
+    if (Object.hasOwn(chunk, 'usage')) {
+      const parsed = parseOfficialUsage(chunk.usage);
+      if (parsed.status !== 'MISSING') {
+        summary.officialUsage = mergeOfficialUsage(summary.officialUsage, parsed);
+      }
     }
     const delta = chunk.choices?.[0]?.delta;
-    if (delta && typeof delta === 'object') {
-      let touched = false;
-      if (typeof delta.content === 'string' && delta.content.length > 0) {
-        summary.emittedBytes += encoder.encode(delta.content).byteLength;
-        touched = true;
-      }
-      if (typeof delta.reasoning_content === 'string' && delta.reasoning_content.length > 0) {
-        summary.emittedBytes += encoder.encode(delta.reasoning_content).byteLength;
-        touched = true;
-      }
-      if (Array.isArray(delta.tool_calls) && delta.tool_calls.length > 0) {
-        summary.emittedBytes += encoder.encode(JSON.stringify(delta.tool_calls)).byteLength;
-        touched = true;
-      }
-      if (touched && summary.ttftMs === null) {
-        summary.ttftMs = Math.max(0, Date.now() - context.startedAt);
-      }
+    if (delta && typeof delta === 'object' && outputMeter.observeDelta(delta)) {
+      summary.emittedBytes = outputMeter.emittedBytes;
+      summary.ttftMs = outputMeter.ttftMs;
     }
   };
   const pump = async () => {
@@ -369,9 +378,6 @@ function streamResponse(request, env, ctx, context, upstream) {
       request.signal.removeEventListener('abort', onAbort);
       summary.endedAt = Date.now();
     }
-    if (summary.upstreamError && summary.usage === null && summary.emittedBytes === 0) {
-      // upstream_error is handled by finalize via the flag.
-    }
     await finalize(context, env, summary);
     if (clientGone) {
       try { await writer.abort(); } catch { /* client already gone */ }
@@ -398,20 +404,19 @@ async function nonStreamResponse(env, context, upstream) {
     json = JSON.parse(text);
   } catch {
     await finalize(context, env, {
-      usage: null, upstreamRequestId: null, emittedBytes: 0, ttftMs: null,
+      officialUsage: null, upstreamRequestId: null, emittedBytes: 0, ttftMs: null,
       cancelled: false, upstreamError: true, errorCode: 'UPSTREAM_RESPONSE_INVALID', endedAt: Date.now(),
     });
     throw new GatewayError(502, 'UPSTREAM_ERROR');
   }
-  const usage = normalizeUsage(json?.usage);
-  const content = json?.choices?.[0]?.message?.content;
-  const emittedBytes = typeof content === 'string' && content.length > 0
-    ? new TextEncoder().encode(content).byteLength : 0;
+  const parsedUsage = parseOfficialUsage(json?.usage);
+  const emittedBytes = measureMessageBytes(json?.choices?.[0]?.message);
+  const ttftMs = Math.max(0, Date.now() - context.startedAt);
   await finalize(context, env, {
-    usage,
+    officialUsage: parsedUsage.status === 'MISSING' ? null : parsedUsage,
     upstreamRequestId: typeof json?.id === 'string' ? json.id : null,
     emittedBytes,
-    ttftMs: null,
+    ttftMs,
     cancelled: false,
     upstreamError: false,
     errorCode: null,
@@ -455,31 +460,44 @@ async function handleStatus(request, env, url, requestId) {
   const now = Date.now();
   const date = new Date(now);
   const monthStart = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1);
-  const stats = env.DB?.prepare
-    ? await env.DB.prepare(`SELECT COUNT(*) AS request_count,
-        COALESCE(SUM(settled_credits), 0) AS used_credits,
-        COALESCE(SUM(cache_hit_tokens), 0) AS cache_hit_tokens,
-        COALESCE(SUM(prompt_tokens), 0) AS prompt_tokens
+  let monthlyUsedCreditsBig = 0n;
+  let cacheHitTokensBig = 0n;
+  let promptTokensBig = 0n;
+  let monthlyRequestCount = 0;
+  if (env.DB?.prepare) {
+    const { results = [] } = await env.DB.prepare(`SELECT
+        CAST(settled_credits AS TEXT) AS settled_credits,
+        CAST(cache_hit_tokens AS TEXT) AS cache_hit_tokens,
+        CAST(prompt_tokens AS TEXT) AS prompt_tokens
       FROM ai_usage_ledger
       WHERE owner_kind = ?1 AND owner_id = ?2 AND space_kind = ?3 AND created_at >= ?4`)
-      .bind(owner.kind, owner.id, spaceKind, monthStart).first()
-    : null;
-  const promptTokens = Number(stats?.prompt_tokens ?? 0);
-  const cacheHitTokens = Number(stats?.cache_hit_tokens ?? 0);
-  const cacheHitRatio = promptTokens > 0 ? Number((cacheHitTokens / promptTokens).toFixed(4)) : 0;
+      .bind(owner.kind, owner.id, spaceKind, monthStart).all();
+    for (const row of results) {
+      monthlyRequestCount += 1;
+      monthlyUsedCreditsBig += parseUnsignedDecimal(row.settled_credits, 'settled_credits');
+      cacheHitTokensBig += parseUnsignedDecimal(row.cache_hit_tokens, 'cache_hit_tokens');
+      promptTokensBig += parseUnsignedDecimal(row.prompt_tokens, 'prompt_tokens');
+    }
+  }
+  const cacheHitRatio = promptTokensBig > 0n
+    ? Number(roundDiv(cacheHitTokensBig * 10_000n, promptTokensBig, 'cache_hit_ratio')) / 10_000
+    : 0;
   const models = (await loadActivePricing(env.DB)).map(publicModel);
   const authOrigin = typeof env.AUTH_ORIGIN === 'string' ? env.AUTH_ORIGIN.replace(/\/+$/u, '') : '';
   const billingConsoleUrl = authOrigin ? `${authOrigin}/console` : null;
   const planName = subscription?.currentPeriod?.planName ?? null;
   const periodEndsAt = subscription?.currentPeriod?.endsAt ?? null;
-  const monthlyUsedCredits = Number(stats?.used_credits ?? 0);
-  const monthlyRequestCount = Number(stats?.request_count ?? 0);
+  const availableCredits = canonicalUnsignedString(balance.available, 'availableCredits');
+  const reservedCredits = balance.reserved === null || balance.reserved === undefined
+    ? null
+    : canonicalUnsignedString(balance.reserved, 'reservedCredits');
+  const monthlyUsedCredits = formatUnsignedDecimal(monthlyUsedCreditsBig, 'monthlyUsedCredits');
   return jsonResponse({
     spaceKind,
     ownerKind: owner.kind,
     ownerId: owner.id,
-    availableCredits: balance.available,
-    reservedCredits: Number.isSafeInteger(balance.reserved) ? balance.reserved : null,
+    availableCredits,
+    reservedCredits,
     monthlyUsedCredits,
     monthlyRequestCount,
     cacheHitRatio,
@@ -489,7 +507,8 @@ async function handleStatus(request, env, url, requestId) {
     planName,
     periodEndsAt,
     // snake_case aliases for the local-host settings contract.
-    available_credits: balance.available,
+    available_credits: availableCredits,
+    reserved_credits: reservedCredits,
     monthly_used_credits: monthlyUsedCredits,
     monthly_request_count: monthlyRequestCount,
     cache_hit_ratio: cacheHitRatio,
@@ -544,8 +563,12 @@ async function handleChat(request, env, ctx, route, requestId) {
     subject,
     owner,
     spaceKind: route.spaceKind,
+    taskId: null,
+    promptId: DEFAULT_PROMPT_ID,
+    attemptId: null,
     pricing,
     quoted,
+    inputUtf8Bytes: measureInputBytes(body),
     startedAt,
     streaming,
     envName,
@@ -584,6 +607,7 @@ async function handleChat(request, env, ctx, route, requestId) {
     const ledgerStatus = status === 402 ? 'insufficient_credits' : status === 403 ? 'forbidden' : 'upstream_error';
     const row = {
       ...baseLedger(context, env),
+      attribution: ledgerStatus === 'upstream_error' ? 'PLATFORM_FAULT' : 'ZERO_COST',
       status: ledgerStatus,
       error_code: code,
       duration_ms: Math.max(0, Date.now() - startedAt),
@@ -594,8 +618,10 @@ async function handleChat(request, env, ctx, route, requestId) {
     throw new GatewayError(503, 'BILLING_UNAVAILABLE');
   }
   context.holdId = hold.id;
-  context.holdAmount = Number.isSafeInteger(hold.reserved) ? hold.reserved : quoted.holdCredits;
-  await guardCall(env, requestId, '/held', { holdId: hold.id, reserved: hold.reserved });
+  context.holdAmount = hold.reserved === undefined || hold.reserved === null
+    ? quoted.holdCredits
+    : canonicalUnsignedString(hold.reserved, 'hold.reserved');
+  await guardCall(env, requestId, '/held', { holdId: hold.id, reserved: context.holdAmount });
   const upstreamBody = buildUpstreamBody(body, pricing, quoted.cappedMaxOutput);
   let upstream;
   try {
@@ -603,7 +629,7 @@ async function handleChat(request, env, ctx, route, requestId) {
   } catch (error) {
     const cancelled = error instanceof GatewayError && error.code === 'CLIENT_CANCELLED';
     await finalize(context, env, {
-      usage: null,
+      officialUsage: null,
       upstreamRequestId: null,
       emittedBytes: 0,
       ttftMs: null,
@@ -679,29 +705,28 @@ export async function internalRun(env, payload, _referenceId, signal) {
   }
   messages.push({ role: 'user', content: payload.prompt });
   const upstreamBody = buildUpstreamBody({ messages, stream: false }, pricing, quoted.cappedMaxOutput);
+  const startedAt = Date.now();
   const response = await callDeepSeek(env, { pricing, upstreamBody, signal });
   let json;
   try { json = JSON.parse(await response.text()); } catch { throw new GatewayError(502, 'TEAM_AI_SERVICE_UNAVAILABLE'); }
   const text = typeof json?.choices?.[0]?.message?.content === 'string' ? json.choices[0].message.content : '';
-  const usage = normalizeUsage(json?.usage);
-  let amount = 0;
-  if (usage) {
-    amount = settleAmounts({
-      cacheHitTokens: usage.cacheHitTokens,
-      cacheMissTokens: usage.cacheMissTokens,
-      completionTokens: usage.completionTokens,
-    }, pricing).settledCredits;
-  } else if (text) {
-    const bytes = new TextEncoder().encode(text).byteLength;
-    amount = settleAmounts({
-      cacheHitTokens: 0,
-      cacheMissTokens: quoted.estimatedInputTokens,
-      completionTokens: estimateFallbackOutputTokens(bytes),
-    }, pricing).settledCredits;
-  }
+  const parsedUsage = parseOfficialUsage(json?.usage);
+  const metering = meterUsage({
+    pricing,
+    officialUsage: parsedUsage.status === 'MISSING' ? null : parsedUsage,
+    ttftMs: Math.max(0, Date.now() - startedAt),
+    inputUtf8Bytes: measureInputBytes({ messages }),
+    outputUtf8Bytes: measureMessageBytes(json?.choices?.[0]?.message),
+    platformFault: false,
+    cancelledByUser: false,
+    reservedUnits: quoted.holdCredits,
+    estimatedInputTokens: quoted.estimatedInputTokens,
+    estimatedOutputTokens: String(quoted.cappedMaxOutput),
+  });
+  const amount = metering.billedUnits;
   return {
     text,
     configuredModel: pricing.logical_model,
-    segments: amount > 0 ? [{ occurredAt: Date.now(), amount }] : [],
+    segments: amount !== '0' ? [{ occurredAt: Date.now(), amount }] : [],
   };
 }

@@ -12,25 +12,28 @@ import {
   quoteHoldCredits,
   settleAmounts,
 } from '../src/ai-gateway/pricing.mjs';
+import { measureInputBytes } from '../src/ai-gateway/metering.mjs';
 import { reconcileDay } from '../src/ai-gateway/reconciliation.mjs';
-import { gatewayEnvName } from '../src/ai-gateway/ledger.mjs';
+import { gatewayEnvName, writeLedger } from '../src/ai-gateway/ledger.mjs';
 
 const FLASH = {
-  pricing_version: 'deepseek-flash@2026-12-15.v1',
-  input_hit_micro_per_1m: 40000,
-  input_miss_micro_per_1m: 2000000,
-  output_micro_per_1m: 8000000,
-  target_margin_bps: 500,
-  credit_yield_micro_cny: 970,
-  default_max_output: 8192,
+  pricing_version: 'v2026.12',
+  input_hit_micro_per_1m: '40000',
+  input_miss_micro_per_1m: '2000000',
+  output_micro_per_1m: '8000000',
+  target_margin_bps: 1000,
+  markup_bps: 11500,
+  default_max_output: 16384,
   hard_max_output: 32768,
 };
 const PRO = {
   ...FLASH,
-  pricing_version: 'deepseek-v4-pro@2026-12-15.v1',
-  input_hit_micro_per_1m: 300000,
-  input_miss_micro_per_1m: 9000000,
-  output_micro_per_1m: 27000000,
+  pricing_version: 'v2026.12',
+  input_hit_micro_per_1m: '300000',
+  input_miss_micro_per_1m: '9000000',
+  output_micro_per_1m: '27000000',
+  default_max_output: 32768,
+  hard_max_output: 32768,
 };
 
 function makeAuth(state) {
@@ -76,6 +79,22 @@ function makeBilling(state) {
   const calls = [];
   const holds = new Map();
   let sequence = 0;
+  const toBig = value => {
+    assert.equal(typeof value, 'string');
+    assert.match(value, /^(?:0|[1-9][0-9]*)$/u);
+    return BigInt(value);
+  };
+  const holdView = hold => ({
+    id: hold.id,
+    referenceId: hold.referenceId,
+    status: hold.status ?? 'HELD',
+    amount: hold.amount,
+    reserved: hold.reserved,
+    settled: hold.settled,
+    released: hold.released,
+    expired: hold.expired ?? '0',
+    expiresAt: hold.expiresAt,
+  });
   const handle = async request => {
     const url = new URL(request.url);
     if (request.method === 'GET') {
@@ -90,10 +109,10 @@ function makeBilling(state) {
             product: 'WORK',
             ownerKind: url.searchParams.get('ownerKind'),
             ownerId: url.searchParams.get('ownerId'),
-            available: state.balance,
-            granted: state.balance,
-            reserved: 0,
-            consumed: 0,
+            available: state.numericBalance ? 50000 : state.balance,
+            granted: state.numericBalance ? 50000 : state.balance,
+            reserved: state.numericBalance ? 0 : '0',
+            consumed: state.numericBalance ? 0 : '0',
             currentCreditPeriod: null,
           },
         });
@@ -132,46 +151,60 @@ function makeBilling(state) {
         ? 'settle'
         : url.pathname.endsWith('/release')
           ? 'release'
-          : url.pathname.endsWith('/consume') ? 'consume' : 'unknown';
+          : 'unknown';
     calls.push({ action, key, body, path: url.pathname });
     if (action === 'holds') {
       if (state.holdError) {
         return Response.json({ error: { code: state.holdError.code } }, { status: state.holdError.status });
       }
+      assert.equal(typeof body.amount, 'string');
+      assert.match(body.amount, /^(?:0|[1-9][0-9]*)$/u);
       const id = `hold_${++sequence}`;
+      if (state.numericHold) {
+        return Response.json({
+          data: {
+            hold: {
+              id, referenceId: body.referenceId, status: 'HELD',
+              amount: body.amount, reserved: 12345, settled: 0, released: 0, expired: 0,
+              expiresAt: body.expiresAt,
+            },
+          },
+        }, { status: 201 });
+      }
       const hold = {
         id, referenceId: body.referenceId, status: 'HELD',
-        amount: body.amount, reserved: body.amount, settled: 0, released: 0, expired: 0,
-        expiresAt: body.expiresAt,
+        amount: body.amount, reserved: state.holdReserved ?? body.amount,
+        settled: '0', released: '0', expired: '0', expiresAt: body.expiresAt,
       };
       holds.set(id, hold);
-      return Response.json({ data: { hold } }, { status: 201 });
-    }
-    if (action === 'consume') {
-      if (state.consumeError) {
-        return Response.json({ error: { code: 'INSUFFICIENT_CREDITS' } }, { status: 402 });
-      }
-      return Response.json({
-        data: { hold: null, settledSegments: [{ occurredAt: body.occurredAt, amount: body.amount }] },
-      });
+      return Response.json({ data: { hold: holdView(hold) } }, { status: 201 });
     }
     const holdId = decodeURIComponent(url.pathname.split('/').at(-2));
     const hold = holds.get(holdId);
     if (!hold) return Response.json({ error: { code: 'NOT_FOUND' } }, { status: 404 });
     if (action === 'settle') {
-      const amount = body.segments?.[0]?.amount ?? 0;
-      if (amount > hold.reserved) {
+      const rawAmount = body.segments?.[0]?.amount;
+      assert.equal(typeof rawAmount, 'string');
+      assert.match(rawAmount, /^[1-9][0-9]*$/u);
+      const amount = BigInt(rawAmount);
+      const reserved = toBig(hold.reserved);
+      if (amount > reserved) {
         return Response.json({ error: { code: 'INSUFFICIENT_CREDITS' } }, { status: 402 });
       }
-      hold.reserved -= amount;
-      hold.settled += amount;
-      return Response.json({ data: { hold } });
+      hold.reserved = (reserved - amount).toString();
+      hold.settled = (toBig(hold.settled) + amount).toString();
+      return Response.json({
+        data: {
+          hold: holdView(hold),
+          settledSegments: [{ occurredAt: body.segments[0].occurredAt, amount: rawAmount }],
+        },
+      });
     }
     if (action === 'release') {
-      const reserved = hold.reserved;
-      hold.reserved = 0;
-      hold.released += reserved;
-      return Response.json({ data: { hold } });
+      const reserved = toBig(hold.reserved);
+      hold.reserved = '0';
+      hold.released = (toBig(hold.released) + reserved).toString();
+      return Response.json({ data: { hold: holdView(hold), settledSegments: [] } });
     }
     return Response.json({ error: { code: 'NOT_FOUND' } }, { status: 404 });
   };
@@ -191,13 +224,16 @@ function sseResponse(lines) {
 function fixture(t) {
   const { db, sql } = openD1();
   const state = {
-    balance: 50000,
+    balance: '50000',
     holdError: null,
     consumeError: false,
     tenantStatus: 'ACTIVE',
     balanceError: null,
     balanceStatus: 403,
     authError: null,
+    numericBalance: false,
+    numericHold: false,
+    holdReserved: null,
   };
   const auth = makeAuth(state);
   const billing = makeBilling(state);
@@ -257,7 +293,27 @@ function fixture(t) {
       ...(opts.signal ? { signal: opts.signal } : {}),
     }), env, ctx);
   };
-  const ledgerRows = () => sql.prepare('SELECT * FROM ai_usage_ledger ORDER BY created_at, request_id').all();
+  const ledgerRows = () => sql.prepare(`SELECT
+    request_id, attempt_id, billing_hold_id, upstream_request_id, env, owner_kind, owner_id,
+    actor_user_id, space_kind, task_id, prompt_id, logical_model, upstream_model, pricing_version,
+    CAST(prompt_tokens AS TEXT) AS prompt_tokens,
+    CAST(cache_hit_tokens AS TEXT) AS cache_hit_tokens,
+    CAST(cache_miss_tokens AS TEXT) AS cache_miss_tokens,
+    CAST(completion_tokens AS TEXT) AS completion_tokens,
+    CAST(estimated_input_tokens AS TEXT) AS estimated_input_tokens,
+    CAST(estimated_output_tokens AS TEXT) AS estimated_output_tokens,
+    usage_source, attribution,
+    CAST(held_credits AS TEXT) AS held_credits,
+    CAST(settled_credits AS TEXT) AS settled_credits,
+    CAST(released_credits AS TEXT) AS released_credits,
+    CAST(upstream_cost_micro_cny AS TEXT) AS upstream_cost_micro_cny,
+    CAST(recognized_rev_micro_cny AS TEXT) AS recognized_rev_micro_cny,
+    CAST(gross_profit_micro_cny AS TEXT) AS gross_profit_micro_cny,
+    CAST(leakage_micro_cny AS TEXT) AS leakage_micro_cny,
+    CAST(hold_overrun_micro_cny AS TEXT) AS hold_overrun_micro_cny,
+    CAST(abort_risk_micro_cny AS TEXT) AS abort_risk_micro_cny,
+    status, error_code, fault_reason, ttft_ms, duration_ms, created_at
+    FROM ai_usage_ledger ORDER BY created_at, request_id`).all();
   const reset = () => {
     sql.exec('DELETE FROM ai_usage_ledger');
     auth.calls.length = 0;
@@ -268,6 +324,9 @@ function fixture(t) {
     state.tenantStatus = 'ACTIVE';
     state.balanceError = null;
     state.authError = null;
+    state.numericBalance = false;
+    state.numericHold = false;
+    state.holdReserved = null;
     billing.holds.clear();
   };
   return { db, sql, env, ctx, waits, call, auth, billing, deepseek, state, ledgerRows, reset };
@@ -277,33 +336,89 @@ async function flushWaits(f) {
   await Promise.allSettled(f.waits);
 }
 
-test('1. pricing formulas use exact integer micro-CNY and keep net margin >= 5%', () => {
+test('1. pricing formulas use exact v2026.12 micro-CNY, one ceiling and 1150x units', () => {
   const cases = [
-    { pricing: FLASH, usage: { cacheHitTokens: 15000, cacheMissTokens: 5000, completionTokens: 1500 }, cost: 22600, credits: 25 },
-    { pricing: FLASH, usage: { cacheHitTokens: 10000, cacheMissTokens: 80000, completionTokens: 3000 }, cost: 184400, credits: 201 },
-    { pricing: PRO, usage: { cacheHitTokens: 20000, cacheMissTokens: 8000, completionTokens: 4000 }, cost: 186000, credits: 202 },
-    { pricing: FLASH, usage: { cacheHitTokens: 500, cacheMissTokens: 200, completionTokens: 50 }, cost: 820, credits: 1 },
+    {
+      pricing: FLASH,
+      usage: { cacheHitTokens: '15000', cacheMissTokens: '5000', completionTokens: '1500' },
+      cost: '22600',
+      units: '25990000',
+    },
+    {
+      pricing: FLASH,
+      usage: { cacheHitTokens: '10000', cacheMissTokens: '80000', completionTokens: '3000' },
+      cost: '184400',
+      units: '212060000',
+    },
+    {
+      pricing: PRO,
+      usage: { cacheHitTokens: '20000', cacheMissTokens: '8000', completionTokens: '4000' },
+      cost: '186000',
+      units: '213900000',
+    },
+    {
+      pricing: FLASH,
+      usage: { cacheHitTokens: '500', cacheMissTokens: '200', completionTokens: '50' },
+      cost: '820',
+      units: '943000',
+    },
   ];
   for (const item of cases) {
     const cost = computeUpstreamCostMicro(item.usage, item.pricing);
     assert.equal(cost, item.cost);
-    assert.equal(creditsForCostMicro(cost, item.pricing), item.credits);
+    assert.equal(creditsForCostMicro(cost, item.pricing), item.units);
     const settled = settleAmounts(item.usage, item.pricing);
-    assert.equal(settled.upstreamCostMicro, cost);
-    assert.equal(settled.settledCredits, item.credits);
-    assert.equal(settled.recognizedRevMicro, item.credits * 970);
-    const margin = (settled.recognizedRevMicro - cost) / settled.recognizedRevMicro;
-    assert.ok(margin >= 0.05, `margin ${margin} below 5%`);
+    assert.equal(settled.costMicroCny, cost);
+    assert.equal(settled.requestedUnits, item.units);
+    assert.equal(settled.recognizedRevMicroCny, (BigInt(item.units) / 1000n).toString());
+    assert.equal(
+      settled.grossProfitMicroCny,
+      (BigInt(settled.recognizedRevMicroCny) - BigInt(cost)).toString(),
+    );
+    const revenue = BigInt(settled.recognizedRevMicroCny);
+    const margin = (revenue - BigInt(cost)) * 10000n;
+    assert.ok(margin >= revenue * 1000n, 'net margin must stay >= 10%');
   }
-  assert.equal(creditsForCostMicro(0, FLASH), 1);
-  assert.equal(estimateInputTokens(0), 256);
-  assert.equal(estimateFallbackOutputTokens(0), 0);
-  assert.equal(estimateFallbackOutputTokens(3), 2);
-  assert.equal(clampMaxOutput(undefined, FLASH), 8192);
+  // The combined numerator is rounded once, not per bucket.
+  assert.equal(
+    computeUpstreamCostMicro({ cacheHitTokens: '1', cacheMissTokens: '1', completionTokens: '1' }, FLASH),
+    '11',
+  );
+  assert.equal(creditsForCostMicro('0', FLASH), '0');
+  assert.deepEqual(settleAmounts({ cacheHitTokens: '0', cacheMissTokens: '0', completionTokens: '0' }, FLASH), {
+    costMicroCny: '0',
+    requestedUnits: '0',
+    recognizedRevMicroCny: '0',
+    grossProfitMicroCny: '0',
+  });
+  assert.deepEqual(
+    computeUpstreamCostMicro({ cacheHitTokens: '80000', cacheMissTokens: '20000', completionTokens: '10000' }, FLASH),
+    '123200',
+  );
+  assert.deepEqual(
+    creditsForCostMicro('123200', FLASH),
+    '141680000',
+  );
+  assert.deepEqual(
+    computeUpstreamCostMicro({ cacheHitTokens: '80000', cacheMissTokens: '20000', completionTokens: '10000' }, PRO),
+    '474000',
+  );
+  assert.deepEqual(creditsForCostMicro('474000', PRO), '545100000');
+  assert.equal(estimateInputTokens(0), '256');
+  assert.equal(estimateInputTokens(100), '296');
+  assert.equal(estimateFallbackOutputTokens(0), '0');
+  assert.equal(estimateFallbackOutputTokens(3), '0');
+  assert.equal(estimateFallbackOutputTokens(7), '1');
+  assert.equal(estimateFallbackOutputTokens(8), '2');
+  assert.equal(clampMaxOutput(undefined, FLASH), 16384);
   assert.equal(clampMaxOutput(999999, FLASH), 32768);
-  const quoted = quoteHoldCredits({ rawByteLength: 100, maxOutputTokens: 8192, pricing: FLASH });
-  assert.ok(quoted.holdCredits > 0);
-  assert.equal(quoted.cappedMaxOutput, 8192);
+  assert.equal(clampMaxOutput(undefined, PRO), 32768);
+  assert.equal(clampMaxOutput(4096, PRO), 4096);
+  const quoted = quoteHoldCredits({ rawByteLength: 100, maxOutputTokens: 16384, pricing: FLASH });
+  assert.equal(quoted.holdCredits, '151413600');
+  assert.equal(quoted.costMicroCny, '131664');
+  assert.equal(quoted.estimatedInputTokens, '296');
+  assert.equal(quoted.cappedMaxOutput, 16384);
 });
 
 test('2. GET /v1/ai/models returns active models and ignores DEPRECATED rows', async t => {
@@ -311,18 +426,18 @@ test('2. GET /v1/ai/models returns active models and ignores DEPRECATED rows', a
   f.sql.prepare(`INSERT INTO ai_pricing_versions (
     pricing_version, logical_model, display_name, upstream_provider, upstream_model, upstream_base_url,
     supports_vision, context_tokens, input_hit_micro_per_1m, input_miss_micro_per_1m, output_micro_per_1m,
-    target_margin_bps, credit_yield_micro_cny, default_max_output, hard_max_output, status, effective_from, created_at
+    target_margin_bps, markup_bps, default_max_output, hard_max_output, status, effective_from, created_at
   ) VALUES (
     'deepseek-flash@old', 'molis/deepseek-flash', 'Old Flash', 'deepseek', 'deepseek-flash', 'https://api.deepseek.com',
-    0, 1000000, 1, 1, 1, 500, 970, 8192, 32768, 'DEPRECATED', 1, 1
+    0, 1000000, 1, 1, 1, 1000, 11500, 16384, 32768, 'DEPRECATED', 1, 1
   )`).run();
   f.sql.prepare(`INSERT INTO ai_pricing_versions (
     pricing_version, logical_model, display_name, upstream_provider, upstream_model, upstream_base_url,
     supports_vision, context_tokens, input_hit_micro_per_1m, input_miss_micro_per_1m, output_micro_per_1m,
-    target_margin_bps, credit_yield_micro_cny, default_max_output, hard_max_output, status, effective_from, created_at
+    target_margin_bps, markup_bps, default_max_output, hard_max_output, status, effective_from, created_at
   ) VALUES (
     'old-model@v1', 'molis/old-model', 'Old Model', 'deepseek', 'old-model', 'https://api.deepseek.com',
-    0, 1000000, 1, 1, 1, 500, 970, 8192, 32768, 'DEPRECATED', 1, 1
+    0, 1000000, 1, 1, 1, 1000, 11500, 16384, 32768, 'DEPRECATED', 1, 1
   )`).run();
   const response = await f.call('/v1/ai/models');
   assert.equal(response.status, 200);
@@ -334,11 +449,17 @@ test('2. GET /v1/ai/models returns active models and ignores DEPRECATED rows', a
   const flash = models.find(model => model.id === 'molis/deepseek-flash');
   const pro = models.find(model => model.id === 'molis/deepseek-v4-pro');
   assert.equal(flash.display_name, 'DeepSeek V4.1 Flash');
+  assert.equal(flash.pricing_version, 'v2026.12');
   assert.equal(flash.supports_vision, true);
   assert.equal(pro.display_name, 'DeepSeek V4 Pro');
+  assert.equal(pro.pricing_version, 'v2026.12');
   assert.equal(pro.supports_vision, false);
   for (const model of models) {
-    for (const field of ['context_tokens', 'default_max_output', 'hard_max_output', 'input_hit_credits_per_1m', 'input_miss_credits_per_1m', 'output_credits_per_1m']) {
+    for (const field of ['input_hit_credits_per_1m', 'input_miss_credits_per_1m', 'output_credits_per_1m']) {
+      assert.equal(typeof model[field], 'string', field);
+      assert.ok(BigInt(model[field]) > 0n, field);
+    }
+    for (const field of ['context_tokens', 'default_max_output', 'hard_max_output']) {
       assert.ok(Number.isSafeInteger(model[field]) && model[field] > 0, field);
     }
   }
@@ -368,21 +489,32 @@ test('3. local space verifies USER and bills USER credits with space_kind local'
   assert.equal(f.deepseek.requests.length, 1);
   assert.equal(f.deepseek.requests[0].headers.get('Authorization'), 'Bearer sk-test');
   assert.equal(f.deepseek.requests[0].body.model, 'deepseek-flash');
-  assert.equal(f.deepseek.requests[0].body.max_tokens, 8192);
+  assert.equal(f.deepseek.requests[0].body.max_tokens, 16384);
+  assert.equal(typeof f.billing.calls[0].body.amount, 'string');
   const rows = f.ledgerRows();
   assert.equal(rows.length, 1);
   assert.equal(rows[0].space_kind, 'local');
   assert.equal(rows[0].owner_kind, 'USER');
   assert.equal(rows[0].owner_id, 'alice');
   assert.equal(rows[0].actor_user_id, 'alice');
+  assert.equal(rows[0].task_id, null);
+  assert.equal(rows[0].prompt_id, 'general.chat');
   assert.equal(rows[0].status, 'succeeded');
-  assert.equal(rows[0].usage_source, 'upstream_exact');
-  assert.equal(rows[0].settled_credits, 25);
-  assert.equal(rows[0].upstream_cost_micro_cny, 22600);
-  assert.equal(rows[0].recognized_rev_micro_cny, 24250);
-  assert.equal(rows[0].gross_profit_micro_cny, 1650);
+  assert.equal(rows[0].usage_source, 'OFFICIAL');
+  assert.equal(rows[0].attribution, 'USER');
+  assert.equal(rows[0].prompt_tokens, '20000');
+  assert.equal(rows[0].cache_hit_tokens, '15000');
+  assert.equal(rows[0].cache_miss_tokens, '5000');
+  assert.equal(rows[0].completion_tokens, '1500');
+  assert.equal(rows[0].settled_credits, '25990000');
+  assert.equal(rows[0].upstream_cost_micro_cny, '22600');
+  assert.equal(rows[0].recognized_rev_micro_cny, '25990');
+  assert.equal(rows[0].gross_profit_micro_cny, '3390');
+  assert.equal(rows[0].hold_overrun_micro_cny, '0');
+  assert.equal(rows[0].abort_risk_micro_cny, '0');
   assert.equal(rows[0].upstream_request_id, 'ds-local-1');
   assert.deepEqual(f.billing.calls.map(call => call.action), ['holds', 'settle', 'release']);
+  assert.equal(f.billing.calls[1].body.segments[0].amount, '25990000');
 });
 
 test('4. personal space verifies USER and bills USER credits with space_kind personal', async t => {
@@ -401,7 +533,7 @@ test('4. personal space verifies USER and bills USER credits with space_kind per
   assert.equal(rows.length, 1);
   assert.equal(rows[0].space_kind, 'personal');
   assert.equal(rows[0].owner_kind, 'USER');
-  assert.equal(rows[0].settled_credits, 25);
+  assert.equal(rows[0].settled_credits, '25990000');
 });
 
 test('5. team space verifies TENANT, bills TENANT, and enforces seat requirement before DeepSeek', async t => {
@@ -433,7 +565,7 @@ test('5. team space verifies TENANT, bills TENANT, and enforces seat requirement
   assert.equal(rows.length, 1);
   assert.equal(rows[0].status, 'forbidden');
   assert.equal(rows[0].error_code, 'SEAT_REQUIRED');
-  assert.equal(rows[0].settled_credits, 0);
+  assert.equal(rows[0].settled_credits, '0');
 });
 
 test('6. insufficient credits returns 402 without calling DeepSeek and records ledger', async t => {
@@ -452,8 +584,10 @@ test('6. insufficient credits returns 402 without calling DeepSeek and records l
   assert.equal(rows.length, 1);
   assert.equal(rows[0].status, 'insufficient_credits');
   assert.equal(rows[0].error_code, 'INSUFFICIENT_CREDITS');
-  assert.equal(rows[0].held_credits, 0);
-  assert.equal(rows[0].settled_credits, 0);
+  assert.equal(rows[0].usage_source, 'ZERO');
+  assert.equal(rows[0].attribution, 'ZERO_COST');
+  assert.equal(rows[0].held_credits, '0');
+  assert.equal(rows[0].settled_credits, '0');
 });
 
 test('7. vision request to deepseek-v4-pro is rejected before createHold', async t => {
@@ -525,27 +659,33 @@ test('8. SSE stream passes chunks through, settles exact usage and matches struc
   const calls = f.billing.calls;
   assert.deepEqual(calls.map(call => call.action), ['holds', 'settle', 'release']);
   const held = calls[0].body.amount;
-  assert.equal(calls[1].body.segments[0].amount, 25);
+  assert.equal(typeof held, 'string');
+  assert.equal(calls[1].body.segments[0].amount, '25990000');
   assert.equal(calls[1].body.segments[0].occurredAt <= Date.now(), true);
   const rows = f.ledgerRows();
   assert.equal(rows.length, 1);
   const row = rows[0];
   assert.equal(row.request_id, 'req_sse_1');
   assert.equal(row.status, 'succeeded');
-  assert.equal(row.usage_source, 'upstream_exact');
-  assert.equal(row.prompt_tokens, 20000);
-  assert.equal(row.cache_hit_tokens, 15000);
-  assert.equal(row.cache_miss_tokens, 5000);
-  assert.equal(row.completion_tokens, 1500);
+  assert.equal(row.usage_source, 'OFFICIAL');
+  assert.equal(row.attribution, 'USER');
+  assert.equal(row.prompt_tokens, '20000');
+  assert.equal(row.cache_hit_tokens, '15000');
+  assert.equal(row.cache_miss_tokens, '5000');
+  assert.equal(row.completion_tokens, '1500');
   assert.equal(row.held_credits, held);
-  assert.equal(row.settled_credits, 25);
-  assert.equal(row.released_credits, held - 25);
-  assert.equal(row.upstream_cost_micro_cny, 22600);
-  assert.equal(row.recognized_rev_micro_cny, 24250);
-  assert.equal(row.gross_profit_micro_cny, 1650);
-  assert.equal(row.leakage_micro_cny, 0);
+  assert.equal(row.settled_credits, '25990000');
+  assert.equal(row.released_credits, (BigInt(held) - 25990000n).toString());
+  assert.equal(row.upstream_cost_micro_cny, '22600');
+  assert.equal(row.recognized_rev_micro_cny, '25990');
+  assert.equal(row.gross_profit_micro_cny, '3390');
+  assert.equal(row.leakage_micro_cny, '0');
+  assert.equal(row.hold_overrun_micro_cny, '0');
+  assert.equal(row.abort_risk_micro_cny, '0');
   assert.equal(row.billing_hold_id, 'hold_1');
   assert.equal(row.upstream_request_id, 'ds-sse-1');
+  assert.equal(row.task_id, null);
+  assert.equal(row.prompt_id, 'general.chat');
   assert.ok(Number.isSafeInteger(row.ttft_ms) && row.ttft_ms >= 0);
   assert.equal(logs.length, 1);
   const log = logs[0];
@@ -556,6 +696,9 @@ test('8. SSE stream passes chunks through, settles exact usage and matches struc
   assert.equal(log.request_id, row.request_id);
   assert.equal(log.billing_hold_id, row.billing_hold_id);
   assert.equal(log.status, row.status);
+  assert.equal(log.usage_source, 'OFFICIAL');
+  assert.equal(log.attribution, 'USER');
+  assert.equal(log.prompt_id, 'general.chat');
   assert.equal(log.settled_credits, row.settled_credits);
   assert.equal(log.released_credits, row.released_credits);
   assert.equal(log.upstream_cost_micro_cny, row.upstream_cost_micro_cny);
@@ -565,7 +708,7 @@ test('8. SSE stream passes chunks through, settles exact usage and matches struc
   assert.equal(JSON.stringify(log).includes('PROMPT_MARKER_XYZ'), false);
 });
 
-test('9. client abort mid-stream settles fallback_estimated and releases the rest', async t => {
+test('9. client abort mid-stream settles fallback_estimate and releases the rest', async t => {
   const f = fixture(t);
   const encoder = new TextEncoder();
   let upstreamCancelled = false;
@@ -577,7 +720,6 @@ test('9. client abort mid-stream settles fallback_estimated and releases the res
   }), { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
   const controller = new AbortController();
   const requestBody = { model: 'molis/deepseek-flash', messages: [{ role: 'user', content: 'abort me' }], stream: true };
-  const rawByteLength = encoder.encode(JSON.stringify(requestBody)).byteLength;
   const response = await f.call('/v1/ai/local/chat/completions', { body: requestBody, signal: controller.signal });
   assert.equal(response.status, 200);
   const reader = response.body.getReader();
@@ -593,18 +735,28 @@ test('9. client abort mid-stream settles fallback_estimated and releases the res
   assert.ok(settle, 'expected settle call');
   assert.ok(release, 'expected release call');
   const held = calls[0].body.amount;
+  const inputTokens = BigInt(measureInputBytes(requestBody)) / 4n;
+  const outputTokens = BigInt(encoder.encode('partial answer').byteLength) / 4n;
+  const costMicro = (inputTokens * 40000n + outputTokens * 8000000n + 999999n) / 1000000n;
+  const requested = costMicro * 1150n;
+  const abortRisk = (inputTokens * (2000000n - 40000n) + 999999n) / 1000000n;
   const rows = f.ledgerRows();
   assert.equal(rows.length, 1);
   const row = rows[0];
   assert.equal(row.status, 'cancelled');
-  assert.equal(row.usage_source, 'fallback_estimated');
-  assert.equal(row.prompt_tokens, estimateInputTokens(rawByteLength));
-  assert.equal(row.cache_miss_tokens, estimateInputTokens(rawByteLength));
-  assert.ok(row.completion_tokens >= 1);
-  assert.ok(row.settled_credits >= 1);
+  assert.equal(row.usage_source, 'FALLBACK_ESTIMATE');
+  assert.equal(row.attribution, 'USER');
+  assert.equal(row.prompt_tokens, inputTokens.toString());
+  assert.equal(row.cache_hit_tokens, inputTokens.toString());
+  assert.equal(row.cache_miss_tokens, '0');
+  assert.equal(row.completion_tokens, outputTokens.toString());
+  assert.equal(row.settled_credits, requested.toString());
   assert.equal(settle.body.segments[0].amount, row.settled_credits);
-  assert.equal(row.released_credits, held - row.settled_credits);
-  assert.ok(row.upstream_cost_micro_cny > 0);
+  assert.equal(row.released_credits, (BigInt(held) - requested).toString());
+  assert.equal(row.upstream_cost_micro_cny, costMicro.toString());
+  assert.equal(row.abort_risk_micro_cny, abortRisk.toString());
+  assert.equal(row.hold_overrun_micro_cny, '0');
+  assert.ok(row.ttft_ms === 0 || (Number.isSafeInteger(row.ttft_ms) && row.ttft_ms >= 0));
 });
 
 test('10. DeepSeek 503 before first byte retries once; success bills, failure releases all', async t => {
@@ -624,7 +776,7 @@ test('10. DeepSeek 503 before first byte retries once; success bills, failure re
   assert.equal(ok.status, 200);
   assert.equal(attempts, 2);
   assert.equal(f.ledgerRows()[0].status, 'succeeded');
-  assert.equal(f.ledgerRows()[0].settled_credits, 25);
+  assert.equal(f.ledgerRows()[0].settled_credits, '25990000');
   assert.deepEqual(f.billing.calls.map(call => call.action), ['holds', 'settle', 'release']);
 
   f.reset();
@@ -637,15 +789,17 @@ test('10. DeepSeek 503 before first byte retries once; success bills, failure re
   assert.deepEqual(f.billing.calls.map(call => call.action), ['holds', 'release']);
   const row = f.ledgerRows()[0];
   assert.equal(row.status, 'upstream_error');
-  assert.equal(row.usage_source, 'none');
+  assert.equal(row.usage_source, 'ZERO');
+  assert.equal(row.attribution, 'PLATFORM_FAULT');
   assert.equal(row.held_credits, f.billing.calls[0].body.amount);
-  assert.equal(row.settled_credits, 0);
+  assert.equal(row.settled_credits, '0');
   assert.equal(row.released_credits, f.billing.calls[0].body.amount);
-  assert.equal(row.upstream_cost_micro_cny, 0);
-  assert.equal(row.recognized_rev_micro_cny, 0);
+  assert.equal(row.upstream_cost_micro_cny, '0');
+  assert.equal(row.recognized_rev_micro_cny, '0');
+  assert.equal(row.abort_risk_micro_cny, '0');
 });
 
-test('11. excess usage settles the hold then consumes the difference; consume 402 records leakage', async t => {
+test('11. usage beyond the hold is capped and recorded as HOLD_OVERRUN without extra consumption', async t => {
   const f = fixture(t);
   const bigUsage = {
     prompt_tokens: 1000000,
@@ -662,36 +816,47 @@ test('11. excess usage settles the hold then consumes the difference; consume 40
   const excessResponse = await f.call('/v1/ai/local/chat/completions', { body });
   assert.equal(excessResponse.status, 200);
   const calls = f.billing.calls;
-  assert.deepEqual(calls.map(call => call.action), ['holds', 'settle', 'consume']);
+  assert.deepEqual(calls.map(call => call.action), ['holds', 'settle']);
   const held = calls[0].body.amount;
-  assert.equal(held, 1);
   assert.equal(calls[1].body.segments[0].amount, held);
-  assert.equal(calls[2].body.amount, 2171 - held);
+  const requested = 2300000000n;
+  const overrun = (2000000n * (requested - BigInt(held)) + requested - 1n) / requested;
   const row = f.ledgerRows()[0];
   assert.equal(row.status, 'succeeded');
-  assert.equal(row.settled_credits, 2171);
-  assert.equal(row.released_credits, 0);
-  assert.equal(row.leakage_micro_cny, 0);
-  assert.equal(row.upstream_cost_micro_cny, 2000000);
-  assert.equal(row.recognized_rev_micro_cny, 2171 * 970);
+  assert.equal(row.usage_source, 'OFFICIAL');
+  assert.equal(row.attribution, 'HOLD_OVERRUN');
+  assert.equal(row.settled_credits, held);
+  assert.equal(row.released_credits, '0');
+  assert.equal(row.leakage_micro_cny, '0');
+  assert.equal(row.upstream_cost_micro_cny, '2000000');
+  assert.equal(row.hold_overrun_micro_cny, overrun.toString());
+  assert.equal(row.recognized_rev_micro_cny, (BigInt(held) / 1000n).toString());
+  assert.equal(
+    row.gross_profit_micro_cny,
+    (BigInt(held) / 1000n - 2000000n).toString(),
+  );
+  assert.equal(row.abort_risk_micro_cny, '0');
 
   f.reset();
-  f.state.consumeError = true;
   f.deepseek.handler = async () => Response.json({
-    id: 'ds-excess-402',
-    choices: [{ message: { content: 'excess' } }],
-    usage: bigUsage,
+    id: 'ds-zero',
+    choices: [{ message: { content: 'ok' } }],
+    usage: { prompt_tokens: 0, prompt_cache_hit_tokens: 0, prompt_cache_miss_tokens: 0, completion_tokens: 0 },
   });
-  const failedExcess = await f.call('/v1/ai/local/chat/completions', { body });
-  assert.equal(failedExcess.status, 200);
-  const calls2 = f.billing.calls;
-  assert.deepEqual(calls2.map(call => call.action), ['holds', 'settle', 'consume']);
-  const row2 = f.ledgerRows()[0];
-  assert.equal(row2.status, 'settle_failed');
-  assert.equal(row2.error_code, 'INSUFFICIENT_CREDITS');
-  assert.equal(row2.settled_credits, 1);
-  assert.ok(row2.leakage_micro_cny > 0);
-  assert.equal(row2.leakage_micro_cny, Math.min(2000000, Math.ceil(2000000 * (2171 - 1) / 2171)));
+  const zeroResponse = await f.call('/v1/ai/local/chat/completions', { body });
+  assert.equal(zeroResponse.status, 200);
+  const zeroCalls = f.billing.calls;
+  assert.deepEqual(zeroCalls.map(call => call.action), ['holds', 'release']);
+  const zeroRow = f.ledgerRows()[0];
+  assert.equal(zeroRow.status, 'succeeded');
+  assert.equal(zeroRow.usage_source, 'OFFICIAL');
+  assert.equal(zeroRow.attribution, 'ZERO_COST');
+  assert.equal(zeroRow.settled_credits, '0');
+  assert.equal(zeroRow.released_credits, zeroCalls[0].body.amount);
+  assert.equal(zeroRow.upstream_cost_micro_cny, '0');
+  assert.equal(zeroRow.recognized_rev_micro_cny, '0');
+  assert.equal(zeroRow.gross_profit_micro_cny, '0');
+  assert.equal(zeroRow.hold_overrun_micro_cny, '0');
 });
 
 test('12. AIBillingGuard alarm releases an orphaned hold and writes GATEWAY_INTERRUPTED ledger', async t => {
@@ -699,7 +864,8 @@ test('12. AIBillingGuard alarm releases an orphaned hold and writes GATEWAY_INTE
   const holdId = 'hold_do_1';
   f.billing.holds.set(holdId, {
     id: holdId, referenceId: 'ref_guard', status: 'HELD',
-    amount: 120, reserved: 120, settled: 0, released: 0, expired: 0, expiresAt: Date.now() + 300000,
+    amount: '120', reserved: '120', settled: '0', released: '0', expired: '0',
+    expiresAt: Date.now() + 300000,
   });
   const store = new Map();
   let alarmAt = null;
@@ -717,14 +883,14 @@ test('12. AIBillingGuard alarm releases an orphaned hold and writes GATEWAY_INTE
   }));
   const register = {
     requestId: 'req_guard_1', actorUserId: 'alice', owner: { kind: 'USER', id: 'alice' },
-    referenceId: 'ref_guard', occurredAt: Date.now(), holdAmount: 120, expiresAt: Date.now() + 300000,
+    referenceId: 'ref_guard', occurredAt: Date.now(), holdAmount: '120', expiresAt: Date.now() + 300000,
     spaceKind: 'local', logicalModel: 'molis/deepseek-flash', upstreamModel: 'deepseek-flash',
-    pricingVersion: 'deepseek-flash@2026-12-15.v1', envName: 'test', startedAt: Date.now(),
+    pricingVersion: 'v2026.12', envName: 'test', startedAt: Date.now(),
   };
   assert.equal((await guardRequest('/register', register)).status, 200);
   assert.equal(store.get('guard').phase, 'reserving');
   assert.ok(alarmAt > Date.now());
-  assert.equal((await guardRequest('/held', { holdId, reserved: 120 })).status, 200);
+  assert.equal((await guardRequest('/held', { holdId, reserved: '120' })).status, 200);
   assert.equal(store.get('guard').phase, 'held');
   assert.ok(store.get('guard').holdId === holdId);
   assert.ok(alarmAt >= Date.now() + 200_000, 'initial held alarm leaves headroom for long reasoning streams');
@@ -748,10 +914,12 @@ test('12. AIBillingGuard alarm releases an orphaned hold and writes GATEWAY_INTE
   assert.equal(rows[0].billing_hold_id, holdId);
   assert.equal(rows[0].status, 'upstream_error');
   assert.equal(rows[0].error_code, 'GATEWAY_INTERRUPTED');
-  assert.equal(rows[0].usage_source, 'none');
-  assert.equal(rows[0].held_credits, 120);
-  assert.equal(rows[0].released_credits, 120);
-  assert.equal(rows[0].settled_credits, 0);
+  assert.equal(rows[0].usage_source, 'ZERO');
+  assert.equal(rows[0].attribution, 'PLATFORM_FAULT');
+  assert.equal(rows[0].prompt_id, 'general.chat');
+  assert.equal(rows[0].held_credits, '120');
+  assert.equal(rows[0].released_credits, '120');
+  assert.equal(rows[0].settled_credits, '0');
   assert.equal(store.get('guard').phase, 'done');
   assert.equal(alarmAt, null);
 
@@ -774,16 +942,45 @@ test('status endpoint reports ledger balance, monthly usage, cache hit ratio and
     body: { model: 'molis/deepseek-flash', messages: [{ role: 'user', content: 'hi' }], stream: false },
   });
   assert.equal(chat.status, 200);
+  await writeLedger(f.env.DB, {
+    request_id: 'big_status_row',
+    env: 'test',
+    owner_kind: 'USER',
+    owner_id: 'alice',
+    actor_user_id: 'alice',
+    space_kind: 'personal',
+    logical_model: 'molis/deepseek-flash',
+    upstream_model: 'deepseek-flash',
+    pricing_version: 'v2026.12',
+    prompt_tokens: '0',
+    cache_hit_tokens: '0',
+    cache_miss_tokens: '0',
+    completion_tokens: '0',
+    usage_source: 'OFFICIAL',
+    attribution: 'USER',
+    held_credits: '10000000000000001',
+    settled_credits: '10000000000000001',
+    released_credits: '0',
+    upstream_cost_micro_cny: '0',
+    recognized_rev_micro_cny: '0',
+    gross_profit_micro_cny: '0',
+    leakage_micro_cny: '0',
+    status: 'succeeded',
+    duration_ms: 0,
+    created_at: Date.now(),
+  });
   const status = await f.call('/v1/ai/status?spaceKind=personal');
   assert.equal(status.status, 200);
   const body = await status.json();
   assert.equal(body.spaceKind, 'personal');
-  assert.equal(body.availableCredits, 50000);
-  assert.equal(body.available_credits, 50000);
-  assert.equal(body.monthlyUsedCredits, 25);
-  assert.equal(body.monthly_used_credits, 25);
-  assert.equal(body.monthlyRequestCount, 1);
-  assert.equal(body.monthly_request_count, 1);
+  assert.equal(body.availableCredits, '50000');
+  assert.equal(body.available_credits, '50000');
+  assert.equal(body.reservedCredits, '0');
+  assert.equal(body.reserved_credits, '0');
+  assert.equal(body.monthlyUsedCredits, '10000000025990001');
+  assert.equal(body.monthly_used_credits, '10000000025990001');
+  assert.equal(body.monthlyRequestCount, 2);
+  assert.equal(body.monthly_request_count, 2);
   assert.equal(body.cacheHitRatio, 0.75);
   assert.equal(body.cache_hit_ratio, 0.75);
   assert.equal(body.billingConsoleUrl, 'https://auth.test.molis.ai/console');
@@ -794,6 +991,7 @@ test('status endpoint reports ledger balance, monthly usage, cache hit ratio and
   assert.deepEqual(body.activeModels, ['molis/deepseek-flash', 'molis/deepseek-v4-pro']);
   assert.equal(body.models.length, 2);
   assert.equal(body.models[0].supports_vision, true);
+  assert.equal(typeof body.models[0].input_hit_credits_per_1m, 'string');
 });
 
 test('reconciliation aggregates daily ledger rows with conservative margin', async t => {
@@ -808,18 +1006,25 @@ test('reconciliation aggregates daily ledger rows with conservative margin', asy
   });
   assert.equal(response.status, 200);
   const day = new Date().toISOString().slice(0, 10);
-  const rows = await reconcileDay(f.env, day, { billingLedgerCreditsByModel: { 'molis/deepseek-flash': 25 }, now: 1 });
+  const rows = await reconcileDay(f.env, day, {
+    billingLedgerCreditsByModel: { 'molis/deepseek-flash': '25990000' },
+    now: 1,
+  });
   assert.equal(rows.length, 1);
   assert.equal(rows[0].request_count, 1);
-  assert.equal(rows[0].total_settled_credits, 25);
-  assert.equal(rows[0].billing_ledger_credits, 25);
-  assert.equal(rows[0].credits_diff, 0);
-  assert.equal(rows[0].total_upstream_cost_micro, 22600);
-  assert.equal(rows[0].total_revenue_micro, 24250);
-  assert.equal(rows[0].conservative_margin_bps, 680);
-  const stored = f.sql.prepare('SELECT * FROM ai_daily_reconciliation').all();
+  assert.equal(rows[0].total_settled_credits, '25990000');
+  assert.equal(rows[0].billing_ledger_credits, '25990000');
+  assert.equal(rows[0].credits_diff, '0');
+  assert.equal(rows[0].total_upstream_cost_micro, '22600');
+  assert.equal(rows[0].total_revenue_micro, '25990');
+  assert.equal(rows[0].conservative_margin_bps, 1304);
+  const stored = f.sql.prepare(`SELECT logical_model, CAST(total_settled_credits AS TEXT) AS total_settled_credits,
+    CAST(total_upstream_cost_micro AS TEXT) AS total_upstream_cost_micro
+    FROM ai_daily_reconciliation`).all();
   assert.equal(stored.length, 1);
   assert.equal(stored[0].logical_model, 'molis/deepseek-flash');
+  assert.equal(stored[0].total_settled_credits, '25990000');
+  assert.equal(stored[0].total_upstream_cost_micro, '22600');
 });
 
 test('review regressions: referenceId reuses requestId, full settle skips release, entitlements fallback & prod env', async t => {
@@ -830,19 +1035,29 @@ test('review regressions: referenceId reuses requestId, full settle skips releas
   assert.equal(gatewayEnvName({ AUTH_ORIGIN: 'http://127.0.0.1:8787', DEPLOYMENT_MODE: 'local' }), 'local');
 
   // 2. referenceId equals requestId, and exact full settlement skips redundant releaseHold.
+  const body = { model: 'molis/deepseek-flash', messages: [{ role: 'user', content: 'x' }], max_tokens: 16, stream: false };
+  const estimatedInput = Number(estimateInputTokens(new TextEncoder().encode(JSON.stringify(body)).byteLength));
   f.deepseek.handler = async () => Response.json({
     id: 'ds-exact',
     choices: [{ message: { content: 'exact' } }],
-    usage: { prompt_tokens: 100, prompt_cache_hit_tokens: 0, prompt_cache_miss_tokens: 100, completion_tokens: 10 },
+    usage: {
+      prompt_tokens: estimatedInput,
+      prompt_cache_hit_tokens: 0,
+      prompt_cache_miss_tokens: estimatedInput,
+      completion_tokens: 16,
+    },
   });
-  const body = { model: 'molis/deepseek-flash', messages: [{ role: 'user', content: 'x' }], max_tokens: 16, stream: false };
   const exact = await f.call('/v1/ai/local/chat/completions', { body, requestId: 'req_idempotent_1' });
   assert.equal(exact.status, 200);
-  // hold = 1 credit, settled = 1 credit -> reserved becomes 0 -> no release call needed.
+  // Official usage equals the quote inputs exactly, so the full hold is settled and no release is needed.
   assert.deepEqual(f.billing.calls.map(call => call.action), ['holds', 'settle']);
   assert.equal(f.billing.calls[0].body.referenceId, 'req_idempotent_1');
   assert.equal(f.billing.calls[0].key, 'req_idempotent_1.holds');
   assert.equal(f.billing.calls[1].key, 'req_idempotent_1.settle');
+  const exactRow = f.ledgerRows()[0];
+  assert.equal(exactRow.attribution, 'USER');
+  assert.equal(exactRow.settled_credits, exactRow.held_credits);
+  assert.equal(exactRow.released_credits, '0');
 
   // 3. When public BILLING_ORIGIN /subscriptions is unavailable, status falls back to BillingInternal /entitlements/check.
   f.state.publicSubscriptionError = true;
@@ -851,4 +1066,54 @@ test('review regressions: referenceId reuses requestId, full settle skips releas
   const statusBody = await status.json();
   assert.equal(statusBody.planName, 'work-personal-pro');
   assert.equal(statusBody.periodEndsAt, 1830000000000);
+});
+
+test('billing string contract accepts large decimal strings and rejects numeric responses', async t => {
+  const f = fixture(t);
+  f.state.balance = '10000000000000001';
+  f.state.holdReserved = '10000000000000001';
+  f.deepseek.handler = async () => Response.json({
+    id: 'ds-string-contract',
+    choices: [{ message: { content: 'ok' } }],
+    usage: { prompt_tokens: 20000, prompt_cache_hit_tokens: 15000, prompt_cache_miss_tokens: 5000, completion_tokens: 1500 },
+  });
+  const status = await f.call('/v1/ai/status?spaceKind=personal');
+  assert.equal(status.status, 200);
+  const statusBody = await status.json();
+  assert.equal(statusBody.availableCredits, '10000000000000001');
+  assert.equal(statusBody.available_credits, '10000000000000001');
+  assert.equal(statusBody.reservedCredits, '0');
+  const chat = await f.call('/v1/ai/local/chat/completions', {
+    body: { model: 'molis/deepseek-flash', messages: [{ role: 'user', content: 'hi' }], stream: false },
+  });
+  assert.equal(chat.status, 200, await chat.clone().text());
+  const calls = f.billing.calls;
+  assert.deepEqual(calls.map(call => call.action), ['holds', 'settle', 'release']);
+  assert.match(calls[0].body.amount, /^(?:0|[1-9][0-9]*)$/u);
+  assert.equal(calls[1].body.segments[0].amount, '25990000');
+  const row = f.ledgerRows()[0];
+  assert.equal(row.held_credits, '10000000000000001');
+  assert.equal(row.settled_credits, '25990000');
+  assert.equal(row.released_credits, (10000000000000001n - 25990000n).toString());
+
+  f.reset();
+  f.state.numericBalance = true;
+  const numericStatus = await f.call('/v1/ai/status?spaceKind=personal');
+  assert.equal(numericStatus.status, 503);
+  assert.equal((await numericStatus.json()).error.code, 'BILLING_UNAVAILABLE');
+
+  f.reset();
+  f.state.numericHold = true;
+  f.deepseek.handler = async () => { throw new Error('DeepSeek must not be called after invalid numeric hold'); };
+  const numericHold = await f.call('/v1/ai/local/chat/completions', {
+    body: { model: 'molis/deepseek-flash', messages: [{ role: 'user', content: 'hi' }], stream: false },
+  });
+  assert.equal(numericHold.status, 503);
+  assert.equal((await numericHold.json()).error.code, 'BILLING_UNAVAILABLE');
+  assert.equal(f.deepseek.requests.length, 0);
+  assert.equal(f.billing.calls.map(call => call.action).includes('settle'), false);
+  const errorRow = f.ledgerRows()[0];
+  assert.equal(errorRow.status, 'upstream_error');
+  assert.equal(errorRow.attribution, 'PLATFORM_FAULT');
+  assert.equal(errorRow.held_credits, '0');
 });

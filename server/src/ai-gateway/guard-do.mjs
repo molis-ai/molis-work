@@ -1,3 +1,4 @@
+import { isCanonicalUnsignedString } from './amounts.mjs';
 import { releaseHold } from './billing-client.mjs';
 import { jsonResponse } from './errors.mjs';
 import { writeLedger, gatewayEnvName } from './ledger.mjs';
@@ -20,19 +21,24 @@ function baseLedger(state, env) {
     space_kind: state.spaceKind ?? 'local',
     logical_model: state.logicalModel ?? 'molis/deepseek-flash',
     upstream_model: state.upstreamModel ?? 'deepseek-flash',
-    pricing_version: state.pricingVersion ?? 'deepseek-flash@2026-12-15.v1',
-    prompt_tokens: 0,
-    cache_hit_tokens: 0,
-    cache_miss_tokens: 0,
-    completion_tokens: 0,
-    usage_source: 'none',
-    held_credits: state.holdAmount ?? 0,
-    settled_credits: 0,
-    released_credits: 0,
-    upstream_cost_micro_cny: 0,
-    recognized_rev_micro_cny: 0,
-    gross_profit_micro_cny: 0,
-    leakage_micro_cny: 0,
+    pricing_version: state.pricingVersion ?? 'v2026.12',
+    prompt_tokens: '0',
+    cache_hit_tokens: '0',
+    cache_miss_tokens: '0',
+    completion_tokens: '0',
+    estimated_input_tokens: '0',
+    estimated_output_tokens: '0',
+    usage_source: 'ZERO',
+    attribution: 'PLATFORM_FAULT',
+    held_credits: state.holdAmount ?? '0',
+    settled_credits: '0',
+    released_credits: '0',
+    upstream_cost_micro_cny: '0',
+    recognized_rev_micro_cny: '0',
+    gross_profit_micro_cny: '0',
+    leakage_micro_cny: '0',
+    hold_overrun_micro_cny: '0',
+    abort_risk_micro_cny: '0',
     status: 'upstream_error',
     error_code: 'GATEWAY_INTERRUPTED',
     ttft_ms: null,
@@ -78,7 +84,7 @@ export class AIBillingGuard {
       await this.store.put(STATE_KEY, {
         ...state,
         holdId: body.holdId,
-        heldReserved: Number.isSafeInteger(body.reserved) ? body.reserved : state.holdAmount,
+        heldReserved: isCanonicalUnsignedString(body.reserved) ? body.reserved : state.holdAmount,
         lastActivityAt: now,
         phase: 'held',
       });
@@ -145,9 +151,13 @@ export class AIBillingGuard {
         occurredAt: state.occurredAt,
       });
       ledger.billing_hold_id = state.holdId;
-      ledger.released_credits = Number.isSafeInteger(hold?.released) && hold.released > 0
+      const reportedRelease = isCanonicalUnsignedString(hold?.released) && hold.released !== '0'
         ? hold.released
-        : Number.isSafeInteger(state.heldReserved) ? state.heldReserved : (state.holdAmount ?? 0);
+        : null;
+      ledger.released_credits = reportedRelease
+        ?? (isCanonicalUnsignedString(state.heldReserved)
+          ? state.heldReserved
+          : (isCanonicalUnsignedString(state.holdAmount) ? state.holdAmount : '0'));
       await this.writeLedger(ledger);
       await this.markDone();
     } catch {

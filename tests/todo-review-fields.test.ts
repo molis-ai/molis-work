@@ -6,8 +6,9 @@ import { readReviewWords, type AgentReviewDecisions, type AgentReviewRequest, ty
 import { drawAssistantReply, installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { readText, runWithLocale } from "@molis-ai/molis-work-host-base";
 import type { AssistantPendingReview } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { UiLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
 import { createTodoPlugin, TODO_ACTIONS, TODO_PLUGIN_ID } from "@molis-ai/molis-work-plugin-todo";
-import { installTextForTest, pluginTextOwner, say, type UiLocalePack } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { installTextForTest, pluginTextOwner, say } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { projectAssistantReview } from "../apps/local-host/dist/assistant/assistant-present.js";
 import { actionToolReview, inputFields } from "../horizontal/agent-host/dist/adapters/prologue-gateway-review.js";
 

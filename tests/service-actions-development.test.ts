@@ -153,7 +153,7 @@ test("development and task actions reach the provider through the selected accou
         return Response.json({ account_id: "bb-1", display_name: "Ada", username: "ada" });
       }
       if (target.pathname === "/2.0/repositories/a/docs/pullrequests") {
-        return Response.json({ values: [{ id: 7, title: "Open", state: "OPEN" }] });
+        return Response.json({ values: [{ id: 7, title: "Open", state: "OPEN", links: { html: { href: "https://bitbucket.org/a/docs/pull-requests/7" } } }] });
       }
       throw new Error("unexpected URL: " + url);
     });
@@ -171,7 +171,7 @@ test("development and task actions reach the provider through the selected accou
     const bbId = activateConnectorConnection(home, { kind: "token", input: { serviceId: "bitbucket", displayName: "BB", token: "ada@example.org:secret" } }).connection_id;
     rememberCandidateCheck(home, bbId, bbCheck);
     assert.deepEqual(await client.invoke(person, { capability_id: "bitbucket.pull.list", provider_id: action("bitbucket.pull.list").provider.provider_id }, { account: bbId, workspace: "a", repository: "docs" }),
-      { items: [{ id: 7, title: "Open", state: "OPEN" }], next_cursor: null });
+      { items: [{ id: 7, title: "Open", state: "OPEN", url: "https://bitbucket.org/a/docs/pull-requests/7" }], next_cursor: null });
 
     // All 7 previously inverted services allow "token" on reads; Intercom writes disallow "oauth".
     for (const readId of [
@@ -199,8 +199,9 @@ test("development and task actions reach the provider through the selected accou
     const repo = { workspace: "a", repository: "docs" };
     const path = "/2.0/repositories/a/docs/pullrequests";
     const pull = { id: 3, title: "Ship", state: "OPEN" };
-    await bitbucket.read("bitbucket.pull.list", repo, ["pullrequest"], [[path + "?page=1", { values: [pull] }]],
-      { items: [pull], next_cursor: null });
+    const url = "https://bitbucket.org/a/docs/pull-requests/3";
+    await bitbucket.read("bitbucket.pull.list", repo, ["pullrequest"], [[path + "?page=1", { values: [{ ...pull, links: { html: { href: url } } }] }]],
+      { items: [{ ...pull, url }], next_cursor: null });
     await bitbucket.read("bitbucket.pull.read", { ...repo, id: 3 }, ["pullrequest"], [
       [path + "/3", { ...pull, description: "Ready" }],
       [path + "/3/activity?page=1", { values: [{ approval: {} }, { comment: { id: 5, content: { raw: "Good" } } }] }],
@@ -311,8 +312,8 @@ test("development and task actions reach the provider through the selected accou
     const jira = connect(context, "jira", "https://work.atlassian.net", "work.atlassian.net|user@example.org|private-test-jira-key");
     await jira.read("jira.task.search", { jql: "project = DEMO" }, ["read:jira-work"], [
       ["/rest/api/3/search/jql?jql=project+%3D+DEMO&fields=summary%2Cstatus",
-        { issues: [{ key: "DEMO-1", fields: { summary: "Ship", status: { name: "Ready" } } }] }],
-    ], { items: [{ key: "DEMO-1", summary: "Ship", status: "Ready" }], next_cursor: null });
+        { issues: [{ id: "10007", key: "DEMO-1", fields: { summary: "Ship", status: { name: "Ready" } } }] }],
+    ], { items: [{ id: "10007", key: "DEMO-1", summary: "Ship", status: "Ready" }], next_cursor: null });
     await jira.send("jira.task.create", "/rest/api/3/issue", "write:jira-work",
       { fields: { project: { id: "10001" }, issuetype: { id: "5" }, summary: "Review" } },
       { id: "6", key: "DEMO-2", self: "private" }, { id: "6", key: "DEMO-2" });

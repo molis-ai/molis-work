@@ -21,7 +21,7 @@ const searchScopes = ["search:read"];
 const search = serviceAction("slack.message.search", {
   title: "Search Slack messages", description: "Search Slack messages using a user token with search access.",
   title_text: { key: "slack.message.search" }, description_text: { key: "slack.message.search.description" },
-  account: { service_id: "slack", methods: ["token"], scopes: searchScopes }, effect: "read", finds: true,
+  account: { service_id: "slack", methods: ["token"], scopes: searchScopes }, effect: "read", finds: true, result_items: { list: "items", id: "permalink" },
   input: objectSchema({ query: str, cursor }, ["query"]),
   output: objectSchema({ items: arraySchema(match), next_cursor: cursor, omitted: { type: "integer" } }),
 }, async ({ query }, { request, cursor, refuse }) => {
@@ -40,7 +40,7 @@ const search = serviceAction("slack.message.search", {
 const channels = serviceAction("slack.channel.list", {
   title: "List Slack channels", description: "List visible public and private Slack channels.",
   title_text: { key: "slack.channel.list" }, description_text: { key: "slack.channel.list.description" },
-  account: { ...account, scopes: channelReadScopes }, effect: "read",
+  account: { ...account, scopes: channelReadScopes }, effect: "read", result_items: { list: "items", id: "id", title: "name" },
   input: objectSchema({ cursor }, []), output: objectSchema({ items: arraySchema(channel), next_cursor: cursor }),
 }, async (_, { request, cursor, refuse }) => {
   const params = new URLSearchParams({ types: "public_channel,private_channel" });

@@ -123,11 +123,13 @@ test("Slack HTTP throttling is a definite refusal without a second send", async 
 
 test("Teams worker reads a chat with an opaque cursor and ignores the origin and path of nextLink", async t => {
   const { call, oauth } = await setup(t);
-  await oauth("teams", { id: "U1", userPrincipalName: "editor@example.org" });
+  const identity = { id: "U1", userPrincipalName: "editor@example.org" };
+  const connectionId = await oauth("teams", identity);
   const post = { id: "123", createdDateTime: "2026-10-01T12:00:00Z", body: { contentType: "text", content: "Working on it" } };
   const path = "https://graph.microsoft.com/v1.0/chats/19%3Atest%40thread.v2/messages";
+  const posted = { ...post, webUrl: "https://teams.microsoft.com/l/message/channel/123" };
   const sent = oauthNetwork(t, url => Response.json(url === path
-    ? { value: [post], "@odata.nextLink": "https://another.example.org/other?$skiptoken=next%2Bpage" } : { value: [] }));
+    ? { value: [post], "@odata.nextLink": "https://another.example.org/other?$skiptoken=next%2Bpage" } : { value: url.includes("/channels/") ? [posted] : [] }));
   await assert.rejects(call("teams.channel.messages", { team_id: "team", channel_id: "channel" }), { code: "service.scope_required" });
   const chat = { chat_id: "19:test@thread.v2" };
   const page = await call("teams.chat.messages", chat) as { items: unknown[]; next_cursor: string };
@@ -135,6 +137,8 @@ test("Teams worker reads a chat with an opaque cursor and ignores the origin and
   assert.ok(page.next_cursor);
   assert.deepEqual(await call("teams.chat.messages", { ...chat, cursor: page.next_cursor }), { items: [], next_cursor: null });
   assert.deepEqual(sent, [path, path + "?%24skiptoken=next%2Bpage"]);
+  await oauth("teams", identity, { connectionId, additionalScopes: ["ChannelMessage.Read.All"] });
+  assert.deepEqual(await call("teams.channel.messages", { team_id: "team", channel_id: "channel" }), { items: [posted], next_cursor: null });
 });
 
 test("Discord worker only uses the bot for guild channels and keeps messages with unavailable content", async t => {

@@ -77,7 +77,7 @@ fragment Pull on PullRequest{${SUMMARY} commits(last:1){nodes{commit{statusCheck
 export const pullList = serviceAction("github.pull.list", {
   title: "GitHub · List pull requests", description: "List a repository's open pull requests, and the ones merged last, with their checks and review state.",
   title_text: { key: "github.pull.list" }, description_text: { key: "github.pull.list.help" },
-  account: graphql(LIST, ["owner", "repository"]), effect: "read",
+  account: graphql(LIST, ["owner", "repository"]), effect: "read", result_items: { list: "open", id: "id", title: "title" },
   input: objectSchema(repo), output: objectSchema({ viewer: str, open: arraySchema(objectSchema(summary)), open_total: count, merged: arraySchema(objectSchema(summary)) }),
 }, async (variables, { request, refuse }) => {
   const { data } = await request("/graphql", { parameters: variables, response: answer });

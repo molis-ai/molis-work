@@ -7,7 +7,7 @@ import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions
 import type { AgentActionClient, AgentStartExecution } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { ObservationFactInput } from "@molis-ai/molis-work-contracts/services/observation";
 import { SKILLS_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/skills";
-import { AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { AgentReviewQueue, createPrologueNodeAdapter, modelDispatch } from "@molis-ai/molis-work-service-agent-host";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import assert from "node:assert/strict";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -32,7 +32,7 @@ const toolUse = (id: string, { name, input }: Step): Response => new Response([
   { type: "content_block_stop", index: 0 }, { type: "message_delta", delta: { stop_reason: "tool_use" }, usage: { output_tokens: 8 } }, { type: "message_stop" },
 ].map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""), { headers: { "content-type": "text/event-stream" } });
 
-async function lab(t: TestContext) {
+async function lab(t: TestContext, { asks = false }: { /** The person is asked about every command. */ asks?: boolean } = {}) {
   const root = await mkdtemp(join(tmpdir(), "molis-keep-going-"));
   const filler = "row of the sample table. ".repeat(110);
   for (let n = 1; n <= 8; n++) await writeFile(join(root, `part-${n}.txt`), `part ${n}\n${filler}\n${inside(n)}\n${filler}\nend of part ${n}\n`);
@@ -48,7 +48,7 @@ async function lab(t: TestContext) {
     await held.answer;
     return step ? toolUse(`call-${++ids}`, step) : cogniaModelResponse("Done.");
   });
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService(asks ? { cautious: ["test"] } : {}) });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, reviewQueue: queue, boardPermission: sameProjectBoards,
     app: { appId: "io.molis.keep-going-test", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint, model: "first", credential_ref: "first", context_tokens: 64_000, max_output_tokens: 2_000 }),
@@ -72,8 +72,9 @@ async function lab(t: TestContext) {
       await new Promise(resolve => setTimeout(resolve, 10));
     }
   };
-  return { adapter, session, main, sides, facts, held, begin, round, compact: (execution?: Parameters<NonNullable<typeof adapter.conversation>["compact"]>[2]) => adapter.conversation!.compact(session, compaction, execution) };
+  return { adapter, session, queue, main, sides, facts, held, begin, round, compact: (execution?: Parameters<NonNullable<typeof adapter.conversation>["compact"]>[2]) => adapter.conversation!.compact(session, compaction, execution) };
 }
+const until = async (done: () => unknown) => { for (const deadline = Date.now() + 20_000; !await done();) { if (Date.now() > deadline) throw new Error("timed out"); await new Promise(resolve => setTimeout(resolve, 10)); } };
 const reads = (count: number): Step[] => Array.from({ length: count }, (_, n) => ({ name: "read", input: { path: `part-${n + 1}.txt` } }));
 
 test("a later round opens from where the last one compacted to, and reads a reduced step back by its call id", { timeout: 60_000 }, async t => {
@@ -264,7 +265,6 @@ test("an earlier step is read back whole, and an action's answer only while the 
 test("a supplement is read back by its id once a round has read it, never while it waits or after it is taken back", { timeout: 60_000 }, async t => {
   const { adapter, session, main, held, begin, round } = await lab(t), answer = Promise.withResolvers<void>(), text = "LEAVE THE DATABASE ALONE";
   const ref = await begin("Read a part.", reads(1), 50_000, n => { if (n === 1) held.answer = answer.promise; }).then(handle => handle.ref);
-  const until = async (done: () => unknown) => { for (const deadline = Date.now() + 20_000; !await done();) { if (Date.now() > deadline) throw new Error("timed out"); await new Promise(resolve => setTimeout(resolve, 10)); } };
   await until(() => main.length === 1);
   const say = (key: string) => adapter.inputs!.send(ref, { source: "host", text, key, original: { text, source: "person" } });
   const sent = await say("send.unread");
@@ -282,6 +282,37 @@ test("a supplement is read back by its id once a round has read it, never while 
   assert.doesNotMatch(await readBack("send.unread"), /LEAVE THE DATABASE/, "still waiting");
   await adapter.inputs!.withdraw!(ref, sent.input_id);
   assert.doesNotMatch(await readBack("send.unread"), /LEAVE THE DATABASE/, "taken back");
+});
+
+test("what the person says while a command runs stays in their own words in the next round, once the conversation was compacted", { timeout: 60_000 }, async t => {
+  const { adapter, main, begin, round, compact } = await lab(t), words = "别动数据库，只改前端";
+  const { ref } = await begin("Check the build.", [{ name: "run-command", input: { executable: "node", argv: ["-e", "setTimeout(() => console.log('built'), 1500)"] } }, ...reads(4)], 50_000, undefined, true);
+  await until(async () => (await adapter.read(ref)).activity.some(step => step.name === "run-command" && step.state === "started"));
+  await adapter.inputs!.send(ref, { text: words, key: "send.during" });
+  await until(async () => (await adapter.read(ref)).phase === "completed");
+  const said = (request: string) => request.split(words).length - 1;
+  assert.equal(said(main.at(-1)!), 1, "this round read it");
+  assert.equal((await compact()).status, "compacted");
+  await round("Go on.", [], 50_000, undefined, true);
+  assert.equal(said(main.at(-1)!), 1, "the next round has it too");
+});
+
+test("why the person declined stays in their own words, in the round that is compacted and in the next one after an idle compaction", { timeout: 60_000 }, async t => {
+  const { queue, main, sides, round, compact } = await lab(t, { asks: true }), reason = "先别跑构建，磁盘快满了。\n等我清完再说";
+  const work = round("Check the build.", [{ name: "run-command", input: { executable: "node", argv: ["-e", "0"] } }, ...reads(6)], undefined, undefined, true,
+    // As the Host dispatches a round: it knows the registered note a refusal is told with.
+    { execution: { beforeDispatch: modelDispatch(() => undefined, () => undefined, () => undefined) } });
+  await until(() => queue.list("test", "pending").length);
+  const review = queue.list("test", "pending")[0]!;
+  await queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "reject", note: reason, actor_id: "test" });
+  await work;
+  // The note is data inside the app's own message inside the request: written as JSON three times over.
+  const quoted = (text: string) => JSON.stringify(text).slice(1, -1), kept = (request: string) => request.split(quoted(quoted(quoted(reason)))).length - 1;
+  assert.ok(sides.length >= 1 && !main.at(-1)!.includes(inside(1)), "the round was compacted after the refusal");
+  assert.equal(kept(main.at(-1)!), 1, "the same round");
+  assert.equal((await compact()).status, "compacted");
+  await round("Go on.", [], 50_000, undefined, true);
+  assert.equal(kept(main.at(-1)!), 1, "the next round");
 });
 
 test("CHO-10: a check that failed, and the edit after the one that passed, are still told apart once their steps are gone", { timeout: 60_000 }, async t => {

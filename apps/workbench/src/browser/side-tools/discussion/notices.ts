@@ -108,13 +108,18 @@ function outgoingRow(entry: Outgoing, settle: Sender["settle"], state: Discussio
   );
 }
 
-/** A conclusion put away before it was saved, with the way back to it. */
-function noteRow({ text, sources, revises }: NoteDraft, go: () => void): HTMLElement {
+/** A conclusion put away before it was saved, or refused after that, with the way back to it. */
+function noteRow({ text, sources, revises, sent }: NoteDraft, why: unknown, go: () => void): HTMLElement {
   const { t } = globalThis;
   return noticeRow(
-    revises ? t.text("workbench.discussion.revision-unfinished") : t.text("workbench.discussion.conclusion-unfinished"),
+    sent
+      ? t.text("workbench.discussion.conclusion-not-saved")
+      : revises
+        ? t.text("workbench.discussion.revision-unfinished")
+        : t.text("workbench.discussion.conclusion-unfinished"),
     text.trim() ? text : t.text("workbench.discussion.conclusion-sources", { count: sources.length }),
     [[t.text("workbench.discussion.conclusion-continue"), go]],
+    why,
   );
 }
 
@@ -140,7 +145,7 @@ export function paintNotices(state: DiscussionState, drafts: Drafts, settle: Sen
     const rows = [
       returned ? lineOf(noticeRow(t.text("workbench.discussion.not-sent"), "", [], returned.cause), RETURNED) : null,
       ...entries.map((entry) => lineOf(outgoingRow(entry, settle, state), entry)),
-      ...notes.map(([name, note]) => lineOf(noteRow(note, () => resume(name)), aboutNote(name))),
+      ...notes.map(([name, note]) => lineOf(noteRow(note, note.sent && drafts.noteReasons.get(note.sent), () => resume(name)), aboutNote(name))),
       drafts.onlyHere() || settle.onlyHere()
         ? lineOf(
             noticeRow(t.text("workbench.discussion.draft-only-here"), "", [

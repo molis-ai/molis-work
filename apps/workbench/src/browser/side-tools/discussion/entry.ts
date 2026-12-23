@@ -218,6 +218,10 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
     setError: view.setError,
     paintNotices: () => view.paintNotices(),
     yieldPrimary: () => view.syncPrimaryYield(),
+    hold: ({ id, sequence }, offset) => {
+      reading.resume({ id, sequence, offset, passed: 0 }, true);
+      view.paintAll();
+    },
     saved: ({ conclusion, id, thread_id }) => {
       if (conclusion && (state.conclusions?.get(conclusion.conclusion_id)?.version ?? 0) < conclusion.version)
         state.conclusions?.set(conclusion.conclusion_id, {

@@ -96,13 +96,18 @@ export function createConclusionList(state: DiscussionState, rooms: Pick<Room, "
       }
       if (group.checkVisibility() && listed?.heads !== heads()) void read(null);
       if (!listed || drawn.get(list) === listed) continue;
+      const before = drawn.get(list)?.items.length ?? 0;
       drawn.set(list, listed);
-      const held = list.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.discussionAct : undefined,
+      const held = list.contains(document.activeElement) ? ((document.activeElement as HTMLElement).dataset.discussionAct ?? "") : null,
         rows: HTMLElement[] = listed.items.map(rowFor);
       if (listed.failed) rows.push(searchFailure(t.text("workbench.discussion.read-failed"), more(t.text("common.control.retry"), listed.next)));
       else if (listed.next) rows.push(more(t.text("workbench.discussion.search-more"), listed.next));
       list.replaceChildren(...rows);
-      if (held) list.querySelector<HTMLElement>(`[data-discussion-act="${CSS.escape(held)}"]`)?.focus({ preventScroll: true });
+      if (held === null) continue;
+      // The row that had the focus keeps it. The button for more gives it to the first of what it brought, or to the one to try again.
+      const buttons = [...list.querySelectorAll<HTMLElement>("button")],
+        at = held ? buttons.findIndex((button) => button.dataset.discussionAct === held) : before;
+      (buttons[at] ?? buttons[0])?.focus({ preventScroll: true });
     }
   }
   return { paint };

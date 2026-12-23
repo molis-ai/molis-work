@@ -217,6 +217,8 @@ export function createDrafts(state: DiscussionState, changed: () => void) {
 
   /** The conclusions begun in a conversation and not saved to it yet, by name: "new", or the version one revises. */
   const notesKey = () => draftKey() + ":notes";
+  /** Why one was refused, by the receipt its draft still carries. */
+  const noteReasons = new Map<string, unknown>();
   const readNotes = (key = notesKey()): Record<string, NoteDraft> => {
     let kept: unknown = null;
     try {
@@ -283,6 +285,7 @@ export function createDrafts(state: DiscussionState, changed: () => void) {
     readTopic,
     writeTopic,
     notesKey,
+    noteReasons,
     readNotes,
     writeNote,
     draftKey,

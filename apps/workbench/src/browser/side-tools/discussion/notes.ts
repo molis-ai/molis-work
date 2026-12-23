@@ -11,6 +11,8 @@ export interface NoteActions {
   follow(threadId: string, messageId: string, from: { message: string; act: string }): void;
   setError(message: string): void;
   paintNotices(): void;
+  /** Keeps a message this far below the top edge of the messages, wherever they were going. */
+  hold(message: ImMessage, offset: number): void;
   /** While something waits for this person's approval, the page's one main button is that one. */
   yieldPrimary(): void;
   /** A conclusion was saved here: it is the newest version before the room says so. */

@@ -67,14 +67,15 @@ test("a passage dragged out of one plugin's page goes into the message box unsen
 
   // Let go while still moving, past the point that was last answered: it goes where it was let go.
   const [passed, last] = await right.evaluate<{ x: number; y: number }[]>("[1, 4].map(at => { const text = document.createTreeWalker(document.querySelectorAll('.ProseMirror p')[0], NodeFilter.SHOW_TEXT).nextNode(), range = document.createRange(); range.setStart(text, at); range.setEnd(text, at + 1); const box = range.getBoundingClientRect(); return { x: box.left + 1, y: box.top + box.height / 2 }; })");
-  await carry(await take(part), { x: frame.left + passed!.x, y: frame.top + passed!.y });
+  const less = part.slice(0, -1);
+  await carry(await take(less), { x: frame.left + passed!.x, y: frame.top + passed!.y });
   await chip("放在这里");
   await mouse("mouseReleased", frame.left + last!.x, frame.top + last!.y);
   await waitFor("document.querySelectorAll('.mw-carry-ways button').length === 2");
   await evaluate("document.querySelector('.mw-carry-ways button').click()");
   await right.waitFor(confirm);
   await right.evaluate(`${confirm}.click()`);
-  await right.waitFor(`document.querySelectorAll('.ProseMirror p')[0].textContent === ${JSON.stringify("东门开放" + part + "。")}`);
+  await right.waitFor(`document.querySelectorAll('.ProseMirror p')[0].textContent === ${JSON.stringify("东门开放" + less + "。")}`);
 
   // Its page is put away while something is dragged from it: nothing of the drag stays over the workbench.
   await carry(await take(title), box);

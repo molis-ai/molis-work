@@ -498,7 +498,7 @@ test("an action takes what the platform can read: Word shows its text and runs h
   await shelf.admitFile({ filename: "报价.docx", bytes: wordDocument("椅子 120 把，周五前送到") });
   await shelf.admitFile({ filename: "彩排.mp4", bytes: Buffer.from("not a film") });
   await shelf.admitFile({ filename: "报价.xlsx", bytes: Buffer.from(xlsx([["价格|元", "A&amp;B"], ["8", "2 * 3 * 4"]])) });
-  await shelf.admitFile({ filename: "长文.docx", bytes: Buffer.from(wordDocument("长".repeat(21_000))) });
+  await shelf.admitFile({ filename: "长文.docx", bytes: Buffer.from(wordDocument(Array.from({ length: 4_000 }, (_, n) => `第 ${n} 条。`).join(""))) });
   await shelf.admitFile({ filename: "录屏.mov", reference_only: true, size_bytes: 900_000_000 });
   await shelf.admitFile({ filename: "IMG_0042.HEIC", bytes: Buffer.from("not a photo") });
   await shelf.admitFolder({ name: "资料", entries: [{ relative: "录音.m4a", bytes: Buffer.from([0, 1, 2]) }] });

@@ -7,9 +7,9 @@ import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from 
 import { MEMORY_PERMISSIONS, MEMORY_PROVIDER_ID, memoryActions, type MemoryRecallResponse } from "@molis-ai/molis-work-contracts/services/memory";
 import { MolisWorkLocalHost, molisWorkHostProjectReference, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
 import { MolisWorkServer, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { allowClientActions } from "./fixtures/mcp-client-grants.js";
+import { memoryUses } from "./fixtures/memory-uses.js";
 
 /** What the server answers to tools/list and tools/call, as far as this test reads it. */
 interface McpResult { tools: Array<{ name: string }>; isError?: boolean; content: Array<{ text: string }> }
@@ -107,13 +107,7 @@ test("an external MCP client reads memory only through the person's grant for me
   assert.equal(returned.items.length, 2);
   assert.deepEqual((await asPerson.invoke(memoryActions.list, {})).items.map(item => item.last_used), [null, null],
     "MEM-30: returning a tool result does not prove an external client sent it to a model");
-  const ledger = openMemoryLedger({ homeDirectory: home });
-  try {
-    const uses = ledger.uses({ receipt_id: returned.receipt_id });
-    assert.deepEqual(uses.map(use => ({ consumer: use.consumer, source: use.source, state: use.state })),
-      [{ consumer: "mcp", source: "recall", state: "returned" }, { consumer: "mcp", source: "recall", state: "returned" }]);
-    assert.deepEqual(uses.map(use => use.memory_id).sort(), returned.items.map(item => item.memory_id).sort());
-  } finally { ledger.close(); }
+  assert.deepEqual(memoryUses(home), []);
 
   // Turning the client off takes the tool away at once and the next call is refused; turning it on again restores it (C-09).
   const takenAway = async (why: string) => {

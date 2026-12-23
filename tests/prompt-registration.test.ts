@@ -621,7 +621,8 @@ test("unregistered agent tasks, handoff prompts and invented declarations must a
 const RETIRING_BODIES = [
   ["115-2A", "plugins/native/coding", "coding.history-summary"],
 ] as const;
-const RETIRING_GUARDS = [["116-2", "horizontal/memory/src/text.ts", "INSTRUCTION_SHAPES"]] as const;
+/** Word lists that stay (decision 90): each can only make a floor stricter, never read what the person means. */
+const STANDING_GUARDS = [["horizontal/memory/src/text.ts", "INSTRUCTION_SHAPES"]] as const;
 
 test("remove a retirement entry when the named source is no longer in service", () => {
   const registered = registeredPrompts();
@@ -632,7 +633,6 @@ test("remove a retirement entry when the named source is no longer in service", 
     assert.ok(owner && existsSync(join(ROOT, path)), message);
     assert.equal(registered.get(`${owner}/${id}`)?.body.trim(), read(path).trim(), message);
   }
-  for (const [batch, path, name] of RETIRING_GUARDS) {
-    assert.ok(existsSync(join(ROOT, path)) && hasPatternSet(path, read(path), name), `${batch}: remove stale ${name} entry`);
-  }
+  for (const [path, name] of STANDING_GUARDS)
+    assert.ok(existsSync(join(ROOT, path)) && hasPatternSet(path, read(path), name), `${name} is gone from ${path}: remove its entry`);
 });

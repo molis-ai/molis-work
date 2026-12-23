@@ -93,7 +93,7 @@ export async function reportTurn(adapter: ReportTurnAdapter, ref: AgentSessionRe
  * collaborators come through `link`.
  */
 export class AssistantDispatch {
-  constructor(private readonly store: Pick<AssistantStore, "addRound" | "preferences" | "get" | "permissionTransitions" | "markTold" | "relations" | "rounds" | "saveUnsettled" | "update" | "workChanged">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly starting: Map<string, string>, private readonly titles: Map<string, CapabilityTitles>, private readonly recalled: Map<string, string>, private readonly chosenMemory: Map<string, Awaited<ReturnType<MemoryService["forRun"]>>>, private readonly link: AssistantDispatchLinks) {}
+  constructor(private readonly store: Pick<AssistantStore, "addRound" | "preferences" | "get" | "permissionTransitions" | "markTold" | "relations" | "rounds" | "saveUnsettled" | "update" | "workChanged">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly starting: Map<string, string>, private readonly titles: Map<string, CapabilityTitles>, private readonly chosenMemory: Map<string, Awaited<ReturnType<MemoryService["forRun"]>>>, private readonly link: AssistantDispatchLinks) {}
 
   /** Where the person's words to a round under way go: its open question, or a supplement. */
   private readonly inputs = new AssistantInputs();
@@ -334,7 +334,7 @@ export class AssistantDispatch {
     }
     return startFreshAssistantRound({
       store: this.store, ports: this.ports, actorId: this.actorId, now: this.now,
-      starting: this.starting, titles: this.titles, recalled: this.recalled, chosenMemory: this.chosenMemory,
+      starting: this.starting, titles: this.titles, chosenMemory: this.chosenMemory,
       prepared: ready => { prepared = ready; }, accepted: () => assignment?.accepted(),
       link: this.link, host, adapter, role, autoSkills, original_input, inputEffect, handoff,
       refreshAuthority: async () => { base = await roundAuthority(); authority = startAuthority(); return authority; },
@@ -518,7 +518,6 @@ async function dispatchToExecutor(deps: DispatchBaseDeps & {
 async function startFreshAssistantRound(deps: DispatchBaseDeps & {
   starting: Map<string, string>;
   titles: Map<string, CapabilityTitles>;
-  recalled: Map<string, string>;
   chosenMemory: Map<string, Awaited<ReturnType<MemoryService["forRun"]>>>;
   link: AssistantDispatchLinks;
   host: AgentHost;
@@ -535,11 +534,11 @@ async function startFreshAssistantRound(deps: DispatchBaseDeps & {
   /** The runtime took the round: an explicit new Send to a delegated work adopts its fresh grant. */
   accepted(): void;
 }, work: StoredWork, text: string, materials: AssistantMaterial[], context: AssistantContextSnapshot | null, writtenBy?: StoredRound["written_by"], stillCurrent?: () => boolean, intent?: SendIntent): Promise<AssistantSendResult> {
-  const { store, ports, actorId, now, starting, titles, recalled, chosenMemory, link, host, adapter, role, autoSkills, original_input, inputEffect, handoff } = deps;
-  const clearPending = () => { recalled.delete(work.work_id); chosenMemory.delete(work.work_id); starting.delete(work.work_id); };
+  const { store, ports, actorId, now, starting, titles, chosenMemory, link, host, adapter, role, autoSkills, original_input, inputEffect, handoff } = deps;
+  const clearPending = () => { chosenMemory.delete(work.work_id); starting.delete(work.work_id); };
   const previousWaitWithdrawn = !intent?.byHost && await link.continuations.withdraw(work, "用户更新了任务，接下来按最新要求处理", inputEffect);
   if (writtenBy) starting.delete(work.work_id); else starting.set(work.work_id, text);
-  chosenMemory.delete(work.work_id); recalled.delete(work.work_id);
+  chosenMemory.delete(work.work_id);
   let prepared: RoundMaterials | undefined, dispatchHanded = false, handle: Awaited<ReturnType<AgentHost["start"]>>;
   const startedAt = now().toISOString();
   try {
@@ -609,7 +608,7 @@ async function startFreshAssistantRound(deps: DispatchBaseDeps & {
   const persisted = stripExternalSessionPersistence(materials, context);
   store.markTold(actorId, prepared.told);
   store.addRound(work.work_id, { ...(intent?.submission_id ? { submission_id: intent.submission_id } : {}), run_id: handle.ref.run_id, ...(intent?.folder ? { folder: intent.folder.folder } : {}), ...(prepared.deliveredJobs?.length ? { delivered_jobs: prepared.deliveredJobs } : {}),
-    ...(prepared.delegations?.delivered.length ? { delivered_delegations: prepared.delegations.delivered } : {}), ...(prepared.delegations?.unread.length ? { unread_delegations: prepared.delegations.unread } : {}), text, materials: persisted.materials, context: persisted.context, started_at: startedAt, ...(writtenBy ? { written_by: writtenBy } : {}), opening: opening(intent, work.title), ...(intent?.report_only ? { report_only: true as const } : {}), ...(work.character ? { character: { ...work.character } } : {}), ...(recalled.get(work.work_id) ? { memory_receipt: recalled.get(work.work_id)! } : {}) });
+    ...(prepared.delegations?.delivered.length ? { delivered_delegations: prepared.delegations.delivered } : {}), ...(prepared.delegations?.unread.length ? { unread_delegations: prepared.delegations.unread } : {}), text, materials: persisted.materials, context: persisted.context, started_at: startedAt, ...(writtenBy ? { written_by: writtenBy } : {}), opening: opening(intent, work.title), ...(intent?.report_only ? { report_only: true as const } : {}), ...(work.character ? { character: { ...work.character } } : {}) });
   clearPending();
   link.continuations.watch(work, handle.ref);
   return deps.result(work, "started", handle.ref.run_id, stillCurrent, intent?.draftCurrent, intent?.event?.source === "report");

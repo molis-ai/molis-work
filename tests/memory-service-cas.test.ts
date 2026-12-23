@@ -14,6 +14,7 @@ import { currentMemoryOptions } from "./fixtures/current-memory.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 import { operationStep, operationSteps, saveOperationStep } from "./fixtures/memory-operation-steps.js";
+import { noteUse } from "./fixtures/memory-uses.js";
 
 const caller = (operation_id: string): MemoryCaller => ({ actor_id: "memory-owner", project_id: "project-a", consumer: "ui",
   current_scene: "coding", purpose: "management", person: true, operation_id });
@@ -302,7 +303,7 @@ test("cancellation creates no marker, and a purged operation cannot reintroduce 
     fail.mock.restore();
     assert.deepEqual(await env.raw.list("personal", "memory-owner"), []);
     assert.deepEqual(env.ledger.revisions(saved.memory!.memory_id), [], "accepted forgetting hides history before ledger cleanup completes");
-    assert.deepEqual(env.ledger.uses({ memory_id: saved.memory!.memory_id }), []);
+    assert.equal(env.ledger.lastUse(saved.memory!.memory_id), null);
     const decisions = env.ledger.forgetting.read().decisions;
     assert.equal(decisions[0]!.operation_id, "delete");
     assert.notEqual((operationStep(env.ledger, "memory-owner", `delete:purge:${saved.memory!.memory_id}`)!.body as { phase: string }).phase, "closed");
@@ -464,14 +465,14 @@ for (const kind of ["undo", "move"] as const) for (const originalTargetReceipt o
     const seed = kind === "undo" ? { ...caller("seed-plugin"), consumer: "plugin" as const, plugin_id: plugin, person: false } : caller("seed-move");
     const saved = await env.service.write(seed, { scope: "personal", text: "Keep release conventions concise", kind: "convention" });
     const id = saved.memory!.memory_id, who = caller(`${kind}-cleanup`);
-    await env.service.recall(seed, { scopes: ["personal"], query: "release conventions" }, { readMode: "explicit" });
-    assert.equal(env.ledger.revisions(id).length, 1); assert.equal(env.ledger.uses({ memory_id: id }).length, 1);
+    noteUse(env.ledger, id);
+    assert.equal(env.ledger.revisions(id).length, 1); assert.ok(env.ledger.lastUse(id));
     const request = { action: "move" as const, memory_id: id, expected_version: 1, to: "project" as const };
     const invoke = (actor = who) => kind === "undo" ? env.service.undo(actor, saved.change_id!) : env.service.change(actor, request);
     const failure = t.mock.method(env.ledger, "forget", () => { throw new Error("ledger forget interrupted"); });
     await assert.rejects(invoke(), acceptedPending(who)); assert.equal(failure.mock.callCount(), 1); failure.mock.restore();
     assert.deepEqual(await env.raw.list("personal", who.actor_id), []);
-    assert.deepEqual(env.ledger.revisions(id), []); assert.deepEqual(env.ledger.uses({ memory_id: id }), []);
+    assert.deepEqual(env.ledger.revisions(id), []); assert.equal(env.ledger.lastUse(id), null);
     const decisions = env.ledger.forgetting.read().decisions;
     assert.partialDeepStrictEqual(decisions, [{ actor_id: who.actor_id, operation_id: who.operation_id, scope: "personal", owner: who.actor_id,
       memories: [{ memory_id: id, version: 1 }] }]);
@@ -486,7 +487,7 @@ for (const kind of ["undo", "move"] as const) for (const originalTargetReceipt o
       saveOperationStep(env.ledger, who.actor_id, who.operation_id!, "move-create", { ...body, phase: "pending" });
     }
     await env.close(); env = await setup.open();
-    const sourceHistory = env.ledger.revisions(id), sourceUses = env.ledger.uses({ memory_id: id }), sourceChanges = env.ledger.changesOf(id);
+    const sourceHistory = env.ledger.revisions(id), sourceUses = env.ledger.lastUse(id), sourceChanges = env.ledger.changesOf(id);
     const forget = t.mock.method(env.ledger, "forget"), readsBefore = setup.manageReadDenials(), appDenialsBefore = setup.appDenials(), removalsBefore = setup.removeCalls();
     if (kind === "move" && !originalTargetReceipt) {
       let writes = 0; setup.afterWrite(async () => { writes++; });
@@ -496,7 +497,7 @@ for (const kind of ["undo", "move"] as const) for (const originalTargetReceipt o
       assert.deepEqual(env.ledger.forgetting.read().decisions, decisions);
       assert.deepEqual(operationSteps(env.ledger, who.actor_id, who.operation_id!), markers);
       assert.deepEqual(await env.raw.list("personal", who.actor_id), []); assert.deepEqual(await env.raw.list("project", "project-a"), [target]);
-      assert.deepEqual(env.ledger.revisions(id), sourceHistory); assert.deepEqual(env.ledger.uses({ memory_id: id }), sourceUses);
+      assert.deepEqual(env.ledger.revisions(id), sourceHistory); assert.deepEqual(env.ledger.lastUse(id), sourceUses);
       assert.deepEqual(env.ledger.changesOf(id), sourceChanges); assert.deepEqual(env.ledger.revisions(target!.memory_id), targetHistory);
       return;
     }
@@ -511,7 +512,7 @@ for (const kind of ["undo", "move"] as const) for (const originalTargetReceipt o
     }
     assert.equal(setup.removeCalls(), removalsBefore); assert.equal(forget.mock.callCount(), 0);
     assert.deepEqual(env.ledger.forgetting.read().decisions, decisions);
-    assert.deepEqual(env.ledger.revisions(id), sourceHistory); assert.deepEqual(env.ledger.uses({ memory_id: id }), sourceUses);
+    assert.deepEqual(env.ledger.revisions(id), sourceHistory); assert.deepEqual(env.ledger.lastUse(id), sourceUses);
     assert.deepEqual(env.ledger.changesOf(id), sourceChanges);
     setup.authorize(true);
     const cancelled = new AbortController(); let cancellations = 0;
@@ -520,11 +521,11 @@ for (const kind of ["undo", "move"] as const) for (const originalTargetReceipt o
     assert.equal(cancellations, 1, "the cancellation follows the actual original remove, not an earlier rejection");
     assert.equal(forget.mock.callCount(), 0, "cancellation does not commit ledger cleanup");
     assert.deepEqual(env.ledger.forgetting.read().decisions, decisions);
-    assert.deepEqual(env.ledger.revisions(id), sourceHistory); assert.deepEqual(env.ledger.uses({ memory_id: id }), sourceUses);
+    assert.deepEqual(env.ledger.revisions(id), sourceHistory); assert.deepEqual(env.ledger.lastUse(id), sourceUses);
     assert.deepEqual(env.ledger.changesOf(id), sourceChanges);
     const result = await invoke();
     assert.deepEqual(env.ledger.forgetting.read().decisions, decisions);
-    assert.deepEqual(env.ledger.revisions(id), []); assert.deepEqual(env.ledger.uses({ memory_id: id }), []);
+    assert.deepEqual(env.ledger.revisions(id), []); assert.equal(env.ledger.lastUse(id), null);
     assert.ok(env.ledger.changesOf(id).every(change => change.content === undefined));
     assert.deepEqual(await invoke(), result, "the original completed operation remains repeatable after markers close");
     if (kind === "undo") assert.equal(env.ledger.change(saved.change_id!)!.state, "undone");
@@ -608,9 +609,9 @@ test("undo commits source cleanup and its undone receipt together, then recovers
   const seed = { ...caller("atomic-undo-seed"), consumer: "plugin" as const, plugin_id: plugin, person: false };
   const saved = await env.service.write(seed, { scope: "personal", text: "Keep atomic release conventions", kind: "convention" });
   const id = saved.memory!.memory_id, who = caller("atomic-undo");
-  await env.service.recall(seed, { scopes: ["personal"], query: "release conventions" }, { readMode: "explicit" });
-  const before = { revisions: env.ledger.revisions(id), uses: env.ledger.uses({ memory_id: id }), changes: env.ledger.changesOf(id) };
-  assert.ok(before.revisions.length); assert.ok(before.uses.length);
+  noteUse(env.ledger, id);
+  const before = { revisions: env.ledger.revisions(id), uses: env.ledger.lastUse(id), changes: env.ledger.changesOf(id) };
+  assert.ok(before.revisions.length); assert.ok(before.uses);
   const forgotten = env.ledger.removed(id), seedKey = "atomic-undo-seed:append";
   const seedMarker = operationStep(env.ledger, who.actor_id, seedKey); assert.ok(seedMarker);
   let faults = 0;
@@ -623,7 +624,7 @@ test("undo commits source cleanup and its undone receipt together, then recovers
   assert.deepEqual(await env.raw.list("personal", who.actor_id), [], "SDK purge committed outside the ledger transaction");
   const decisions = env.ledger.forgetting.read().decisions;
   assert.partialDeepStrictEqual(decisions, [{ operation_id: who.operation_id, memories: [{ memory_id: id, version: 1 }] }]);
-  assert.deepEqual(env.ledger.revisions(id), []); assert.deepEqual(env.ledger.uses({ memory_id: id }), []);
+  assert.deepEqual(env.ledger.revisions(id), []); assert.equal(env.ledger.lastUse(id), null);
   assert.deepEqual(env.ledger.changesOf(id), before.changes.map(({ content: _content, ...change }) => ({ ...change, text: "", reason: null, undoable: false, undo: null })),
     "nothing is left to read back");
   assert.equal(env.ledger.change(saved.change_id!)!.state, before.changes.find(change => change.change_id === saved.change_id)!.state);
@@ -638,7 +639,7 @@ test("undo commits source cleanup and its undone receipt together, then recovers
   assert.deepEqual(env.ledger.forgetting.read().decisions, decisions);
   for (const key of [seedKey, `${who.operation_id}:undo:${saved.change_id}`, `${who.operation_id}:purge:${id}`])
     assert.equal((operationStep(env.ledger, who.actor_id, key)!.body as { phase: string }).phase, "closed");
-  assert.deepEqual(env.ledger.revisions(id), []); assert.deepEqual(env.ledger.uses({ memory_id: id }), []);
+  assert.deepEqual(env.ledger.revisions(id), []); assert.equal(env.ledger.lastUse(id), null);
   assert.ok(env.ledger.changesOf(id).every(change => change.content === undefined));
   assert.deepEqual(await env.service.undo(who, saved.change_id!), result);
 });

@@ -13,6 +13,7 @@ import { memoryRuntimePolicy, type MemoryRuntimePolicyOwner } from "@molis-ai/mo
 import { prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
+import { memoryUses } from "./fixtures/memory-uses.js";
 
 const project = "run-facts", coding = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project, consumer: "agent", plugin_id: coding, current_scene: "coding" } as const;
@@ -123,7 +124,7 @@ for (const strategy of ["keyword", "vector-fallback"] as const) test(`${strategy
     };
     verifyReceipt(first, entries[0]!);
     assert.equal(first.memory_recalled?.recording_error, "memory.receipt_unrecorded");
-    assert.deepEqual(service.uses({ work_id: "work-context" }), [], "a failed projection does not fabricate saved usage or repeat the model call");
+    assert.deepEqual(memoryUses(home, { work_id: "work-context" }), [], "a failed projection does not fabricate saved usage or repeat the model call");
     await adapter.close(); adapter = await open();
     failUsage = false;
     const recovered = await adapter.read(first.ref);
@@ -138,20 +139,15 @@ for (const strategy of ["keyword", "vector-fallback"] as const) test(`${strategy
     assert.deepEqual(recovered.memory_recalled?.retrievals, unmeasured, "Run replay preserves the exact attempts and cost without rerunning retrieval");
     assert.equal(requests.length, 1, "restoring the original receipt does not dispatch another model request");
     assert.equal(recovered.memory_recalled?.recording_error, undefined);
-    const firstUse = service.uses({ work_id: "work-context" });
+    const firstUse = memoryUses(home, { work_id: "work-context" });
     assert.equal(firstUse.length, 1);
-    assert.equal(firstUse[0]!.state, "response-observed"); assert.equal(firstUse[0]!.source, "run-context");
-    assert.equal(firstUse[0]!.at, first.started_at); assert.equal(firstUse[0]!.time_basis, "run-start");
-    assert.equal(firstUse[0]!.memory_version, entries[0]!.version);
-    assert.equal(firstUse[0]!.receipt_id, recovered.memory_recalled!.contexts![0]!.references[0]!.receipt_id);
-    assert.equal(firstUse[0]!.evidence_call_id, recovered.memory_recalled!.contexts![0]!.call_id);
-    assert.deepEqual(firstUse[0]!.run, first.ref);
+    assert.deepEqual([firstUse[0]!.memory_id, firstUse[0]!.memory_version, firstUse[0]!.at], [entries[0]!.memory_id, entries[0]!.version, first.started_at]);
     await adapter.read(first.ref);
-    assert.deepEqual(service.uses({ work_id: "work-context" }), firstUse, "repeat read preserves the original receipt and round time");
+    assert.deepEqual(memoryUses(home, { work_id: "work-context" }), firstUse, "repeat read preserves the original receipt and round time");
     const second = await run("goal-b", "document");
     assert.equal(requests.length, 2); assert.match(requests[1]!, /BETA_ONLY/); assert.doesNotMatch(requests[1]!, /ALPHA_ONLY/);
     verifyReceipt(second, entries[1]!);
-    assert.equal(service.uses({ work_id: "work-context" }).length, 2);
+    assert.equal(memoryUses(home, { work_id: "work-context" }).length, 2);
     assert.notEqual(second.ref.run_id, first.ref.run_id);
     const recipe = await service.forRun({ ...caller, work: { work_id: "refused-work", title: "Refused release" } },
       { query: "Release checklist", situation: { objects: [{ plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", kind: "goal", id: "goal-a" }], object_kind: "file" } });
@@ -166,8 +162,8 @@ for (const strategy of ["keyword", "vector-fallback"] as const) test(`${strategy
     assert.ok(refused.memory_recalled?.retrievals?.some(one => one.outcome === "ready" && one.attempts?.some(attempt => attempt.algorithm === "keyword" && attempt.outcome === "ready")),
       "ready retrieval remains distinct from the final dispatch refusal");
     assert.deepEqual(refused.memory_recalled?.injected, [], "retrieval ready alone is never projected as delivered memory");
-    assert.deepEqual(service.uses({ work_id: "refused-work" }).map(use => [use.memory_id, use.state]), [[entries[0]!.memory_id, "not-dispatched"]]);
-    assert.equal(ledger.lastUse(entries[0]!.memory_id)?.run?.run_id, first.ref.run_id, "a refused round cannot replace confirmed recent reference");
+    assert.deepEqual(memoryUses(home, { work_id: "refused-work" }), []);
+    assert.equal(ledger.lastUse(entries[0]!.memory_id)?.work, "work-context", "a refused round is not a use");
     assert.deepEqual((await backend.withCaller(person).list("project", project)).map(row => row.memory_id).sort(), entries.map(row => row.memory_id).sort());
   } finally {
     alive = false; await adapter.close(); ledger.close();
@@ -268,7 +264,7 @@ test("MEM-32 skip Runs carry no memory in the final HTTP Context, explicit recal
     assert.deepEqual(quiet.memory_recalled?.selected, []);
     assert.deepEqual(quiet.memory_recalled?.contexts?.map(context => [context.status, context.tokens, context.references.length]), [["response-observed", 0, 0]],
       "the final Context the model saw holds no memory");
-    assert.deepEqual(rig.service.uses({ work_id: "skip" }), []);
+    assert.deepEqual(memoryUses(rig.home, { work_id: "skip" }), []);
     const explicit = await rig.service.recall(person, { query: "Release checklist" });
     assert.ok(explicit.items.some(item => item.memory_id === coded.memory_id), "explicit recall is still readable while the Run skipped");
     const automatic = await rig.service.forRun({ ...caller, work: { work_id: "auto", title: "Release" } }, { query: "Release checklist" });

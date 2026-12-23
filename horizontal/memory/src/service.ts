@@ -7,7 +7,7 @@ import type {
   MemoryOperationsQuery, MemoryPageRequest, MemoryPageResponse, MemoryPair, MemoryPrefs,
   MemoryPrefsChange, MemoryPrefsView, MemoryPreset, MemoryRecallRequest, MemoryRecallResponse,
   MemoryScope, MemorySignalReport, MemorySignalResult, MemoryUndoPlan, MemoryUpkeepReport,
-  MemoryUseRecord, MemoryWriteRequest, MemoryWriteResult,
+  MemoryWriteRequest, MemoryWriteResult,
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createMemoryCandidates, type MemoryCandidatesApi, type ProposalInput, type ProposalOptions } from "./candidates.js";
@@ -23,7 +23,7 @@ import { formatMemoryDate, memoryErrors, personOnly, projectOf, type MemoryCalle
 import { createMemoryUpkeep, type MemoryUpkeepOptions } from "./upkeep.js";
 import { createMemoryWrites } from "./writes.js";
 
-export { applies, memoryUses } from "./facts.js";
+export { applies } from "./facts.js";
 export { characterOwner, type MemoryBackendCandidate, type MemoryBackendEntry, type MemoryBackendPort, type MemoryCaller, type MemoryCandidatePort, type MemoryServicePorts } from "./support.js";
 export { type MemoryLearned, type MemoryLearningResult, type MemoryProposal } from "./formation.js";
 export { SIGNAL_THRESHOLD } from "./writes.js";
@@ -163,8 +163,7 @@ export class MemoryService {
   list(caller: MemoryCaller, request: MemoryListRequest = {}): Promise<MemoryListResponse> { return this.scopeCommands.list(caller, request); }
   history(caller: MemoryCaller, memoryId: string): Promise<MemoryHistoryResponse> { return this.scopeCommands.history(caller, memoryId); }
   recall(caller: MemoryCaller, request: MemoryRecallRequest = {}, options: { beforeEffect?: () => void | Promise<void>; readMode?: "explicit" | "task" } = {}): Promise<MemoryRecallResponse> { return this.scopeCommands.recall(caller, request, options); }
-  uses(filter: { receipt_id?: string; work_id?: string }): MemoryUseRecord[] { return this.ports.ledger.uses(filter); }
-  settleUses(receipt: AgentMemoryUseReceipt): void { this.ports.ledger.recordUses(memoryUses(receipt)); }
+  settleUses(receipt: AgentMemoryUseReceipt): void { this.ports.ledger.noteUses(memoryUses(receipt)); }
   async forRun(caller: MemoryCaller, request: MemoryRecallRequest, options: { skip?: boolean; budgetTokens?: number } = {}): Promise<MemoryRunRecipe | null> { return this.scopeCommands.forRun(caller, request, options); }
 
   write(caller: MemoryCaller, request: MemoryWriteRequest, options: { originals?: readonly string[]; sources?: readonly AgentMemorySourceRef[] } = {}): Promise<MemoryWriteResult> { return this.writes.write(caller, request, options); }

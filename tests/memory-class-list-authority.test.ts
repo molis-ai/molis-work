@@ -4,6 +4,7 @@ import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/a
 import { MemoryService } from "@molis-ai/molis-work-service-memory";
 import { prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
 import { memoryServiceHome, observeMemoryBackend } from "./fixtures/memory-service-home.js";
+import { memoryUses } from "./fixtures/memory-uses.js";
 
 const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, consumer: "ui" as const, person: true };
 const worker = { ...person, consumer: "agent" as const, person: false, current_scene: "common", purpose: "task" as const };
@@ -94,7 +95,7 @@ test("recall rereads the current profile at each synchronous phase boundary afte
   assert.equal(prefs.mock.callCount(), 2, "all final consumer and per-entry class checks share this phase's profile, followed by its currentness check");
   assert.equal(preparationReads, 3, "scope access reads before the wait; the entry filter reads and rechecks after it");
   t.diagnostic(`recall: ${rows.length} persisted entries, ${preparationReads} preparation + ${prefs.mock.callCount()} final ledger.prefs reads`);
-  assert.equal(service.uses({ receipt_id: result.receipt_id }).length, rows.length);
+  assert.deepEqual(memoryUses(f.home), []);
 });
 
 for (const boundary of ["backend", "beforeEffect"] as const) {
@@ -117,7 +118,7 @@ for (const boundary of ["backend", "beforeEffect"] as const) {
     await reached.promise; original.savePrefs(person, "personal", { class_restrictions: closed }); release.resolve();
     if (boundary === "backend") assert.deepEqual((await pending).items, []);
     else await assert.rejects(pending, { code: "memory.off" });
-    assert.deepEqual(f.ledger().uses({ memory_id: saved.memory.memory_id }), [], "neither returned nor omitted usage is recorded");
+    assert.deepEqual(memoryUses(f.home), []);
     assert.equal((await original.page(person, { scope: "personal" })).items[0]?.memory_id, saved.memory.memory_id);
   });
 }
@@ -146,7 +147,7 @@ test(`synchronous ${phase} reentry changing ${mutation} refuses every collected 
     code: mutation === "preferences" ? "memory.off" : "memory.conflict",
   });
   assert.equal(changed, true, "the mutation occurred inside the actual synchronous filter or delivery checks");
-  for (const entry of persisted) assert.deepEqual(f.ledger().uses({ memory_id: entry.memory_id }), []);
+  assert.deepEqual(memoryUses(f.home), []);
   assert.equal((await f.raw().list("personal", person.actor_id)).length, 2, "the refusal did not modify canonical entries");
   if (mutation === "preferences") assert.deepEqual((await original.recall(worker, { scopes: ["personal"] })).items, []);
   else assert.equal((await original.recall(worker, { scopes: ["personal"] })).items.some(item => item.memory_id === persisted[0]!.memory_id), false);

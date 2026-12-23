@@ -1,6 +1,6 @@
 {
-  "revision": "1f3ad9277515c199a58f92672b3204be6a9dac23",
-  "generatedAt": "2026-12-23T10:17:52Z",
+  "revision": "c0640282233e24782ca396d0e98601726fe00f3b",
+  "generatedAt": "2026-12-23T10:28:11Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 1,
@@ -8922,7 +8922,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/1f3ad9277515c199a58f92672b3204be6a9dac23/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/c0640282233e24782ca396d0e98601726fe00f3b/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10057,10 +10057,6 @@
     {
       "number": 3795,
       "title": "助理后面的轮次能找到并读取之前附过的文字"
-    },
-    {
-      "number": 3798,
-      "title": "115-9 · Git 的 PR 定样与方案（决定 116）"
     },
     {
       "number": 3799,

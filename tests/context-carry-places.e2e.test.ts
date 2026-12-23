@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
-import { clean, sideBySide } from "./fixtures/carry-browser.js";
+import { clean, sideBySide, taken } from "./fixtures/carry-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { openPagesStore, openTodoStore } from "./fixtures/plugin-home-stores.js";
 
@@ -114,6 +114,24 @@ test("a goal let go in a document beside the work goes in as a link that leads b
     assert.deepEqual((store.get(id).body as unknown as { content: { content: unknown }[] }).content[0]!.content, [{ type: "text", text: "东门" },
       { type: "text", marks: [{ type: "link", attrs: { href: `/projects/${projectId}/?openObject=goal&openItem=${encodeURIComponent(goal.id)}` } }], text: goal.title }, { type: "text", text: "开放。" }]);
   } finally { store.close(); }
+});
+
+test("a card in a plugin's page is the object it lists", { timeout: 180_000 }, async t => {
+  const b = await sideBySide(t);
+  if (!b) return;
+  const { id, pages, origin, projectId, evaluate, waitFor, navigate, command, sessionId, mouse, carry, box } = b, frame = `[data-tab-pane="left"] iframe[data-plugin-frame="${pages}"]`;
+  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${pages}` }, sessionId));
+  const list = await pluginFrameBrowser(t, b, pages, undefined, frame), row = `document.querySelector('button[data-page-id="${id}"]')`;
+  await list.waitFor(`${row}?.getClientRects().length`);
+  const at = await list.evaluate<{ x: number; y: number }>(`(() => { const r = ${row}.querySelector('strong').getBoundingClientRect(); return { x: r.left + 10, y: r.top + r.height / 2 }; })()`);
+  const edge = await evaluate<{ left: number; top: number }>(`(() => { const { left, top } = document.querySelector('${frame}').getBoundingClientRect(); return { left, top }; })()`), from = { x: edge.left + at.x, y: edge.top + at.y };
+  await mouse("mousePressed", from.x, from.y);
+  await carry(from, box);
+  await b.chip("入场指引");
+  await b.chip("放进输入框，先不发出");
+  await mouse("mouseReleased", box.x, box.y);
+  await waitFor(`${taken} === 1 && ${clean}`);
+  assert.equal(await list.evaluate(`Boolean(${row}?.getClientRects().length)`), true, "letting go is not a press on the card");
 });
 
 test("files from another app go where the bar says, each for itself, and a page with no use for them asks where", { timeout: 180_000 }, async t => {

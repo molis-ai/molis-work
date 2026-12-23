@@ -243,7 +243,9 @@ test("SKL-41-2 a new Home lists system Skills without installation, localizes th
           assert.deepEqual([skill.name, skill.description, skill.when_to_use, skill.when_not_to_use, skill.argument_hint],
             ["name", "description", "when-to-use", "when-not-to-use", "argument-hint"].map(field => messages[`${words}.${field}`]));
           assert.deepEqual([skill.state, skill.applies_to, skill.availability.available], ["auto", "assistant", true], "in use from the first start, with nothing to install");
-          assert.deepEqual(skill.tools, ["find-capabilities", "read-capability", "change-capability", "suggest-action"]);
+          const { tools } = skillDeclarationFromFrontmatter(readFileSync(join(directory, "skills", skill.ref.skill_id, "SKILL.md"), "utf8"));
+          assert.ok(tools.length);
+          assert.deepEqual(skill.tools, tools, "the person sees every tool the Skill says it uses");
         }
       }
       // An Agent nobody named a Skill to reads both, whole.

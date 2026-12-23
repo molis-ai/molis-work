@@ -2443,7 +2443,7 @@
     "workbench.settings-evaluation.set-board": "Splitting work",
     "workbench.settings-evaluation.set-board-about": "Leaves small talk alone, splits real work",
     "workbench.settings-evaluation.set-report": "Reports and picking up work",
-    "workbench.settings-evaluation.set-report-about": "Keeps two projects apart, reports real changes, says why to continue something",
+    "workbench.settings-evaluation.set-report-about": "Keeps two projects apart, reports real changes, explains what to pick up first",
     "workbench.settings-evaluation.set-tool": "Finding the right tool",
     "workbench.settings-evaluation.set-tool-about": "Uses the right one and gets a receipt",
     "workbench.settings-evaluation.set-proof": "Results with evidence",

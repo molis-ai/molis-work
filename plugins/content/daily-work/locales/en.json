@@ -13,7 +13,7 @@
     "daily-work.skill.resume-work.name": "Pick up where you left off",
     "daily-work.skill.resume-work.description": "See where each unfinished matter really stands, which one is most worth continuing first, and why. When you say to continue, it carries on from the latest version.",
     "daily-work.skill.resume-work.when-to-use": "When you ask where you were or what to do first, want to continue yesterday’s work, come back after a break, or have several open matters competing for attention.",
-    "daily-work.skill.resume-work.when-not-to-use": "When you want a report on a period, need a new goal broken down, or have already said exactly what to do.",
+    "daily-work.skill.resume-work.when-not-to-use": "When you want a report on a period, need a new goal broken down, or have said exactly what to do and it does not continue earlier work.",
     "daily-work.skill.resume-work.argument-hint": "The matter to continue or the time you have, optional"
   }
 }

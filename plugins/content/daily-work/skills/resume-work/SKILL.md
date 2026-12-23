@@ -3,10 +3,10 @@ name: resume-work
 summary: "Work out where open work stands and what to continue first, then carry on from the current version when asked."
 description: "Rebuild where unfinished work stands from its current state, choose what is worth continuing first and say why, and carry on from there when asked. Use it when the person comes back to work, asks what to do next, or wants to continue something started earlier."
 when_to_use: "“Where was I”, “what should I do first”, “continue yesterday's work”, returning after a break, or several open matters competing for attention."
-when_not_to_use: "A report on what happened over a period, breaking a new goal into work, or a request that already says exactly what to do."
+when_not_to_use: "A report on what happened over a period, breaking a new goal into work, or a request that says exactly what to do and does not continue earlier work."
 applies_to: assistant
 argument_hint: "the matter to continue or the time available, optional"
-tools: [find-capabilities, read-capability, change-capability, suggest-action]
+tools: [find-capabilities, read-capability, change-capability]
 ---
 
 # Pick up open work

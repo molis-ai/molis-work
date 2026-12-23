@@ -6,7 +6,7 @@ when_to_use: "A daily or weekly report, a brief, a recap of the last hours or da
 when_not_to_use: "The status of one known item, meeting minutes, a plan for new work, or choosing what to work on now."
 applies_to: assistant
 argument_hint: "period, scope or reader, all optional"
-tools: [find-capabilities, read-capability, change-capability, suggest-action]
+tools: [find-capabilities, read-capability, change-capability, suggest-action, ask-user]
 ---
 
 # Report on a period
@@ -14,7 +14,7 @@ tools: [find-capabilities, read-capability, change-capability, suggest-action]
 ## Find out first
 
 1. **Period, scope and reader.** Take them from the request, then from a convention the person confirmed for this kind of report. Otherwise report on today for a daily report and on the current week for a weekly one, for this project, written for the person. Use the person's time zone and first day of the week. Ask only when two readings would give materially different reports.
-2. **Starting point.** If an earlier report covers the same scope and purpose, changes are what happened since its cutoff. Otherwise they start with the period.
+2. **Starting point.** If the last report with this scope and purpose covers an earlier period, start from its cutoff. If it covers this same period, report the whole period again and say what is new since then. Without one, start with the period.
 
 ## Gather
 
@@ -29,21 +29,22 @@ tools: [find-capabilities, read-capability, change-capability, suggest-action]
 - Give a daily report to the day's changes and what carries on, a weekly one to results and trade-offs across days, and a monthly or stage one to trends and progress toward goals. The person's own emphasis replaces these.
 - Compare with a plan or an earlier period only when that baseline exists. If the periods differ in length or this one is still running, say so beside the comparison.
 - For open matters, say what is blocked or awaited, from whom and since when. Keep what the person promised apart from what you suggest.
+- In a weekly or longer report, name what repeated facts show about a method that worked or work that was redone. Suggest changing a Skill only when they support it.
 - Keep what the sources show apart from why you think it happened.
 
 ## Write
 
-1. Give the period covered in the title or beside the opening, and up to when if it is still running.
+1. Give the period and scope in the title or beside the opening, with when the sources were read. Say so if the period is still running.
 2. Follow the format and length requested. By default the account in a daily report is about three sentences, not counting sources, gaps and next steps, and a weekly report stays within a page. Drop headings that would have nothing under them.
 3. Put the source beside each statement that matters.
 4. Where a source could not be read, leave its part empty and say what is missing there. Do not fill it from memory or an earlier report, and draw no conclusion that depends on it.
-5. When every source was read and nothing of substance changed, write one sentence that says so and since when. When a source could not be read, say that you cannot tell for that part.
+5. When every source was read and nothing of substance changed, write one sentence that says so and since when. Add what is still awaited only if it now needs the person or its date is near. When a source could not be read, say that you cannot tell for that part.
 6. Raise a decision only when the person's choice changes what happens next, with its basis and the options.
-7. End with up to three next steps, or none. Each names the object, the result and why now.
+7. End with up to three next steps, or none. Each names the object, the result and why now. A step that an available capability can carry out may be offered with suggest-action instead of being written out.
 
 ## Deliver
 
-- The reply is the report. Save it only when the request or the schedule names a place for it. Update the report already kept for the same period and scope, and keep the person's edits.
+- The reply is the report. Save it only when the request or the schedule names a place for it. While the period is still running, update the report already kept for the same period, scope and purpose, and keep the person's edits. Once the period has ended or the report has been shared, save a revision beside it and say what changed.
 - Writing a report does not send it. Sending or sharing needs a request that names the recipient.
 
 ## Done when

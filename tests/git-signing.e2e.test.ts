@@ -72,4 +72,23 @@ test("115-9 how a waiting commit is signed is changed beside its card, and the c
   while (git("log", "-1", "--format=%s") !== "work") { assert.ok(Date.now() < deadline, "the commit was made"); await new Promise(resolve => setTimeout(resolve, 100)); }
   assert.equal(git("log", "-1", "--format=%an <%ae>"), "Second Bot <second@example.test>");
   assert.match(git("cat-file", "commit", "HEAD"), /^gpgsig -----BEGIN SSH SIGNATURE-----/mu);
+
+  // After a reload the page no longer has what was asked, so the waiting card cannot be asked again: it says that card stays.
+  await writeFile(path.join(root, "two.txt"), "changed\n"); git("add", ".");
+  await frame.click("[data-git-refresh]");
+  await frame.waitFor("document.querySelector('[data-git-group=staged] [data-git-count]').textContent === '1'", 30_000);
+  await edit(ctx, "commit-message", "more");
+  await frame.waitFor("!document.querySelector('[data-git-commit]').disabled", 30_000);
+  await frame.click("[data-git-commit]");
+  await cardSays("Second Bot <second@example.test>");
+  await browser.reloadPage();
+  await ctx.show();
+  await frame.waitFor("document.querySelector('[data-git-waiting]').checkVisibility()", 30_000);
+  await frame.click(".git-more > summary");
+  await frame.click("[data-git-signing-open]");
+  await frame.waitFor("document.querySelector('[data-git-identity=name]')?.value === 'Second Bot'", 30_000);
+  await type("name", "Third Bot");
+  await frame.click("[data-git-identity-save]");
+  await frame.waitFor("document.querySelector('[data-git-signing-say]').innerText.includes('还是原来的')", 30_000);
+  assert.equal(await frame.evaluate("document.activeElement.dataset.gitIdentity"), "email");
 });

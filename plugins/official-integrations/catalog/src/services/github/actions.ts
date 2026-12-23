@@ -2,6 +2,7 @@ import { arraySchema, objectSchema, serviceAction, type ServiceCall } from "@mol
 import type { ServiceActions } from "../../service-actions.js";
 import { authAndRateFailures, cursor, deliverMutation, idReceiptSchema as receipt, nonNegativeIntSchema as count, segment, str } from "../action-helpers.js";
 import { pullReads } from "./pull-actions.js";
+import { pullWrites } from "./pull-writes.js";
 
 const issue = objectSchema({ number: count, title: str, html_url: str, state: str });
 const results = objectSchema({ items: arraySchema(issue), total_count: count, incomplete_results: { type: "boolean" } });
@@ -81,16 +82,6 @@ const create = serviceAction("github.issue.create", {
   }), output: receipt,
 }, deliver);
 
-const postComment = serviceAction("github.issue.comment", {
-  title: "GitHub · Add a comment", description: "Comment on the specified GitHub issue or pull request.",
-  title_text: { key: "github.issue.comment" }, description_text: { key: "github.issue.comment.help" },
-  account: { service_id: "github", methods: ["oauth", "token"], scopes: ["repo"], send }, effect: "external_send",
-  input: objectSchema({
-    query: { type: "string", const: "mutation($subjectId:ID!,$body:String!){result:addComment(input:{subjectId:$subjectId,body:$body}){record:subject{id}}}" },
-    variables: { ...objectSchema({ subjectId: str, body: str }), additionalProperties: false },
-  }), output: receipt,
-}, deliver);
-
 const close = { method: "PATCH", path: "/repos/{owner}/{repository}/issues/{number}",
   definite_failures: { ...authAndRateFailures, 404: "not_found", 422: "invalid" } } as const;
 const closeIssue = serviceAction("github.issue.close", {
@@ -134,4 +125,4 @@ const reopenPullRequest = serviceAction("github.pull.reopen", {
   }), output: receipt,
 }, deliver);
 
-export default { actions: [search, pulls, ...pullReads, read, readFile, create, postComment, closeIssue, reopenIssue, closePullRequest, reopenPullRequest], additional_scopes: ["repo"], scope_upgrade: "incremental" } satisfies ServiceActions;
+export default { actions: [search, pulls, ...pullReads, ...pullWrites, read, readFile, create, closeIssue, reopenIssue, closePullRequest, reopenPullRequest], additional_scopes: ["repo"], scope_upgrade: "incremental" } satisfies ServiceActions;

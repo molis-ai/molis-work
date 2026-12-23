@@ -190,7 +190,6 @@ export async function executeVcsRun(core: VcsRuntimeCore, call: VcsCall, input: 
     if (!(await core.available(plan.program))) throw vcsErrors.unavailable("VCS program is unavailable or too old", { key: "workbench.plugin-vcs.error.program-unavailable", args: { program: plan.program } });
     const writing = plan.mode === "write";
     const place = await resolveVcsPlace(core, call, input.directory, writing);
-    if (plan.program === "gh" && place.kind !== "workspace") throw vcsErrors.directory_denied("gh requires a project workspace", { key: "common.error.forbidden" });
     const indexFile = core.scratchIndexPath(call, input.scratch_index);
     const argv = [...plan.argv];
     const configuration: Array<readonly [string, string]> = [];
@@ -204,7 +203,7 @@ export async function executeVcsRun(core: VcsRuntimeCore, call: VcsCall, input: 
     await substituteRunPlan(core, call, plan, place, argv, presets.pinned, configuration);
     await applyAuthorship(core, call, place, plan, argv, configuration);
     if (plan.stdin === "index-info") checkIndexInfo(stdin as string, await gitObjectFormat(core, call, place), call.review?.reviewed ?? new Set());
-    // The two S-53 checks (real top level, configured filters), once per call and place; a run that turns no filter off (gh, a write
+    // The two S-53 checks (real top level, configured filters), once per call and place; a run that turns no filter off (a write
     // without the preset) checks only the top level when nothing is vetted yet, as it always did.
     const vet = (fresh: boolean) => filtersOff ? vetPlace(core, call, place, fresh)
       : (fresh ? Promise.resolve(undefined) : reusableVetting(core, call, place)).then(known => known ?? topLevelOnlyVetting(core, call, place));

@@ -1,6 +1,6 @@
 {
-  "revision": "6c302aa9685a73fd1851197bf5e3f413ce60967f",
-  "generatedAt": "2026-12-23T22:18:40Z",
+  "revision": "ec4652e54dfb02b5c722fb7b9949eaa2319fa9a9",
+  "generatedAt": "2026-12-23T22:19:47Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -7935,12 +7935,13 @@
       "condition": "可继续",
       "group": "ready",
       "prs": [
-        "3864"
+        "3864",
+        "3861"
       ],
       "openPrs": [],
       "parts": [],
       "who": "",
-      "note": "第二张：过程行、产出行、待核对条、资料列表四件共用画法和组件板标本。剩下两端共用部件的行为与同一组数据，CUI-26～29 在第三张验。",
+      "note": "第二张：过程行、产出行、待核对条、资料列表四件共用画法和组件板标本。剩下两端共用部件的行为与同一组数据，CUI-26～29 在第三张验。；第一张：每一轮记下自己做出来的东西，运行时给出步骤和轮次，认不准的只留在整段对话的资料里。剩下组件板标本（过程行、产出行、资料列表、待核对条）和两端共用部件，CUI-26～29 在后面验。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8974,7 +8975,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/6c302aa9685a73fd1851197bf5e3f413ce60967f/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/ec4652e54dfb02b5c722fb7b9949eaa2319fa9a9/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10119,10 +10120,6 @@
     {
       "number": 3860,
       "title": "两条在慢机器上偶尔失败的测试，改成等到事情真的发生"
-    },
-    {
-      "number": 3861,
-      "title": "134-3 ① · 每一轮记下自己做出来的东西"
     },
     {
       "number": 3862,

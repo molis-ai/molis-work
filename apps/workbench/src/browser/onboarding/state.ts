@@ -151,7 +151,8 @@ export type Scan = {
 export type Grant = { id: SourceKind; path?: string; state: string };
 interface DirectoryCommands {
   context_directory_status: Grant[];
-  context_directory_authorize: Grant;
+  /** Null when the person closed the chooser. */
+  context_directory_authorize: Grant | null;
   context_directory_forget: Grant;
   context_directory_preview: FileMetadata;
   context_directory_stage: { path: string; staged?: string; reason?: string };

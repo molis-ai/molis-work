@@ -4,7 +4,9 @@ import { directories, directory, sourceIcons, sourceName, type Sources } from ".
 import { failureText, native, type Page, type Progress, type Selection, type Source, type Space } from "./state.js";
 
 export type Pack = BlueprintLibraryResult["packs"][number];
-export interface AskHost { selection: Selection; page: Page; progress: Progress; sources: Sources; packs(): readonly Pack[]; space(): Space | null; words(ref: Pack["title"]): string }
+export interface AskHost { selection: Selection; page: Page; progress: Progress; sources: Sources; packs(): readonly Pack[]; space(): Space | null; words(ref: Pack["title"]): string;
+  /** A folder chosen now is for a scene that goes on with it. */
+  planAhead(): boolean }
 
 /** A row that only chooses files opens the system chooser itself: the inputs stay in the page, out of sight. */
 export const picker = (kind: "directory" | "files" | "chat") =>

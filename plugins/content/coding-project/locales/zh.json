@@ -5,7 +5,7 @@
   "messages": {
     "coding-project.title": "写代码",
     "coding-project.audience": "在这台电脑上写代码的人",
-    "coding-project.work": "带着代码文件夹开始：改代码、看改动、提交，还没做的记成待办。",
+    "coding-project.work": "新写的、已有的代码都行：改代码、看改动、提交，还没做的记成待办。",
     "coding-project.inputs": "一个代码文件夹",
     "coding-project.outputs": "看过、能提交的改动，和记下来的待办",
     "coding-project.first-result": "读懂这份代码，列出能先做的事",

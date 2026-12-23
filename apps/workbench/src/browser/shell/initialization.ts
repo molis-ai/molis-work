@@ -221,6 +221,8 @@ function mountHomeAndDeferred(
     refs.projectPositions?.invalidate();
     document.dispatchEvent(new CustomEvent("molis-work:attention-refresh"));
   };
+  const keepWords: Parameters<typeof globalThis.molisWorkHomeView.createPositionViews>[0]["words"] = (text, signal) =>
+    globalThis.molisWorkSurfaceText?.keep(route("/api/ui/locales"), text, signal) ?? Promise.resolve();
   refs.projectHome = globalThis.molisWorkHomeView?.mountHome({
     shown: () => refs.pageLifetime!.visible,
     read: (suffix, body, signal) =>
@@ -241,12 +243,14 @@ function mountHomeAndDeferred(
     headers: () => molisWorkControlHeaders(),
     words: (text, signal) =>
       globalThis.molisWorkSurfaceText?.install(route("/api/ui/locales"), text, signal) ?? Promise.resolve(),
+    keepWords,
   });
   const positions = (refs.projectPositions = globalThis.molisWorkHomeView?.createPositionViews({
     shown: () => refs.pageLifetime!.visible,
     navigationFrom: (source) => tw?.positionNavigationFrom!(source) ?? (() => false),
     changed: positionChanged,
     receipt: showToast,
+    words: keepWords,
   }));
   document.addEventListener("molis-work:plugins-changed", () => positions?.invalidate());
   window.addEventListener("molis:assistant-effect", () => positions?.invalidate());

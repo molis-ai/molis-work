@@ -19,8 +19,9 @@ import { surfaceHomeDirectory, withSurfaceSample, type SurfaceHomeCatalogReader 
 import {
   assertHomeDisplayReader, displayedFallback, displayedRoute, homeChanged, homeObjectClick, homeOwnsView,
   homeReference as reference, invokeObservedSurfaceAction, openHomeObject, openProvedHomeObject, ownerReader,
-  projectHomePeek, projectPositionDisplay, rereadSurfaceFallback, surfaceRow, type HomeReadSample,
+  grantSurfaceHomeText, grantSurfaceRowText, projectHomePeek, projectPositionDisplay, rereadSurfaceFallback, surfaceRow, type HomeReadSample, type SurfaceTextGrants, type SurfaceTextScope,
 } from "./surface-home-display.js";
+import { pluginInstallRecords } from "./plugin-install-records.js";
 import type { SurfaceSlotRecord } from "./surface-installation.js";
 import {
   attentionPositionGuard, bindSurfacePlacement, canRestoreSurfaceObject, correctSurfacePosition, isPlacementKind,
@@ -35,6 +36,8 @@ type Retention = SurfaceSlotRecord | OfferWindow;
 type PeekOffers = { window: OfferWindow; source?: CaptureOfferSource };
 export type SurfaceProjectContext = ReturnType<typeof openProjectPersonContext> & {
   client: ActionClient; runtime: MolisWorkProjectRuntime; catalog: ReturnType<typeof surfaceHomeDirectory>; transport: Transport; homeDirectory: string;
+  /** What a word grant for an answer of this context is bound to. */
+  textScope: SurfaceTextScope;
   retained?: true;
 };
 
@@ -63,7 +66,9 @@ export function projectSurfaceContext(host: LocalHost<MolisWorkProjectRuntime>, 
       const caller = retained ? { ...authority.caller, assert_authority_current: (...args: Parameters<NonNullable<ActionCallContext["assert_authority_current"]>>) => {
         retained.assertCurrent(); requireSynchronous(authority.caller.assert_authority_current?.(...args));
       } } : authority.caller;
-      return use({ ...authority, caller, runtime, catalog, transport, homeDirectory, client: host.actionClient(reference), ...(retained ? { retained: true } : {}) });
+      const textScope: SurfaceTextScope = { home: homeDirectory, project_id: reference.project_id, actor_id: caller.actor_id,
+        record: installation => installation.scope === "home" ? owner.shelf?.installation(installation.install_id) : pluginInstallRecords(runtime.store.db).get(installation.install_id) };
+      return use({ ...authority, caller, runtime, catalog, transport, homeDirectory, textScope, client: host.actionClient(reference), ...(retained ? { retained: true } : {}) });
     }));
   };
 }
@@ -124,8 +129,15 @@ function positionAccess(sample: HomeReadSample, context: SurfaceProjectContext, 
   const current = () => { requireSynchronous(transport.assert_authority_current?.()); sample.assertCurrent(); };
   const groups = sample.discussionGroups ?? sample.description.groups;
   const values = displayValues(sample, client, caller, transport);
+  const issued: SurfaceTextGrants[] = [];
+  const worded = <Answer extends object>(answer: Answer, grants: SurfaceTextGrants) => {
+    issued.push(grants);
+    return grants.text.length ? { ...answer, surface_text: grants.text } : answer;
+  };
   return {
     current,
+    /** An answer that is not delivered leaves no word grant behind. */
+    releaseText() { for (const grants of issued.splice(0)) grants.release(); },
     captureSlot: (display: Awaited<ReturnType<typeof projectPositionDisplay>>) => captureSurfaceSlot(display, sample, context.runtime.project_id, context.metadata),
     correct(input: NonNullable<ReturnType<typeof positionCorrection>>, index = 0) {
       const group = groups[index];
@@ -142,7 +154,7 @@ function positionAccess(sample: HomeReadSample, context: SurfaceProjectContext, 
       const restorable = recovery && !groups[0]?.items.some(item => subjectKey(item.subject) === subjectKey(recovery))
         && await canRestoreSurfaceObject(sample, context, request.slot, recovery, values, discussion?.[0]?.subjects ?? request.subjects ?? []);
       current();
-      return restorable ? { ...display, object_restore_available: true as const } : display;
+      return worded(restorable ? { ...display, object_restore_available: true as const } : display, grantSurfaceHomeText(sample, display, { ...context.textScope, once: true }));
     },
     assertReadable(subjects: readonly ActionSubject[]) {
       current();
@@ -171,7 +183,7 @@ function positionAccess(sample: HomeReadSample, context: SurfaceProjectContext, 
         const row = await projectHomePeek(sample, selected.item, signal, values);
         current();
         const prepared = offers && await preparePeekOffers(sample, context, selected.item, row, offers, current);
-        return { kind: "peek" as const, row, display: selected.entry.display, ...(prepared ? { offers: prepared } : {}) };
+        return worded({ kind: "peek" as const, row, display: selected.entry.display, ...(prepared ? { offers: prepared } : {}) }, grantSurfaceRowText(row, { ...context.textScope, once: true }));
       }
       const reader = ownerReader(sample, selected.entry, selected.subject);
       if (!reader) throw homeChanged();
@@ -197,7 +209,8 @@ export function projectSurfacePosition(context: ReturnType<typeof projectSurface
         const sample = await composeSurface(context, request, deadline, discussion);
         const position = positionAccess(sample, context, prefix, signal, request, discussion);
         position.current();
-        return await use(position);
+        try { return await use(position); }
+        catch (error) { position.releaseText(); throw error; }
       } finally { deadline.dispose(); }
     }, retained);
 }
@@ -357,7 +370,8 @@ export function slotOperation(context: SurfaceProjectContext, binding: RetainedS
         if (!form) throw homeChanged();
         const value = await values(target, form.fields);
         const row: SurfaceHomeRowDisplay = surfaceRow({ ...target.route, ...form, subject: target.item.subject }, value);
-        return { result: { kind: "peek", row, owner: target.route.entry.display } };
+        const { text } = grantSurfaceRowText(row, { ...context.textScope, once: true });
+        return { result: { kind: "peek", row, owner: target.route.entry.display }, ...(text.length ? { surface_text: text } : {}) };
       }
       if (target.kind === "offers") {
         const { item, route, revision, fields } = target;

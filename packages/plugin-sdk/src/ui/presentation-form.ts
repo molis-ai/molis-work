@@ -284,6 +284,37 @@ export function renderPresentationForm(object: OwnedPresentationObject, form: Fo
   return `${start}<header class="mw-presentation__band">${ownerTile(owner, false)}<span>${escapeHtml(owner.name)}</span>${bandTime}${status}</header>${stale}${renderPreviewCard({ title, body: summary })}<div class="mw-presentation__fields">${body}</div>${controls}${notices}</div>`;
 }
 
+/**
+ * The keys of the owner's own words `renderPresentationForm` asks for when it draws this form from this read: the labels of the fields that
+ * have a value, the word of the state it is in, and the sentences among the values. The Host grants a page these and no others, so a
+ * branch added to the renderer that reads an owner's word belongs here too.
+ */
+export function presentationFormWords(object: OwnedPresentationObject, form: FormKind, read: PresentationFormValues["read"]): ReadonlySet<string> {
+  const keys = new Set<string>(), words = sentTextOwner(object.owner, object.owner_prefix), selected = presentationFormFields(object, form);
+  if (!words || !selected || read.state !== "ok" && read.state !== "stale") return keys;
+  const add = (ref: unknown) => {
+    const bound = tryOwnedTextRef(ref, words);
+    if (bound && "key" in bound && bound.owner === words.owner) keys.add(bound.key);
+  };
+  const shown = read.values ?? {}, value = (key: string) => Object.hasOwn(shown, key) ? shown[key] ?? undefined : undefined;
+  const fields = selected.fields.flatMap(key => object.fields.find(field => field.key === key) ?? []);
+  const status = object.status?.field ?? fields.find(field => field.role === "status")?.key;
+  const raw = status === undefined ? undefined : value(status);
+  if (typeof raw === "string" && object.status && Object.hasOwn(object.status.map, raw)) add(object.status.map[raw]?.label);
+  else if (isRecord(raw)) add(raw);
+  const expanded = selected.form === "card" || selected.form === "peek";
+  for (const field of fields) {
+    const current = value(field.key);
+    if (current === undefined || field.role === "title" || field.role === "status") continue;
+    if (field.role === "summary" && expanded) { add(current); continue; }
+    // Outside these two roles a value that is a reference draws nothing, and its label with it.
+    if (field.label && (field.role === "activity" || field.role === "judgment" || !isRecord(current))) add(field.label);
+    if (field.role === "activity") add(current);
+    if (field.role === "judgment" && isRecord(current)) { add(current.label); add(current.reason); }
+  }
+  return keys;
+}
+
 /** Column header row shared by plugin lists; pairs with `.mw-list-columns` in presentation styles. */
 export function renderListColumns(
   labels: readonly string[],

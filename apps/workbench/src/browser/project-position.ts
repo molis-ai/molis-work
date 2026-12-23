@@ -472,14 +472,25 @@ export interface PositionHost {
   navigationFrom(source: HTMLElement): (result: unknown) => boolean;
   changed(): void;
   receipt(message: string): void;
+  /** Reads and keeps the plugins' words an answer draws. */
+  words(text: NonNullable<SurfaceHomeDisplay["surface_text"]>, signal: AbortSignal): Promise<void>;
+}
+
+/** An answer is handed on once its plugins' words are here; one whose words cannot be read is still drawn, each such word saying so itself. */
+export async function withAnswerWords<Answer>(answer: Answer, words: PositionHost["words"], signal: AbortSignal): Promise<Answer> {
+  const text = (answer as { surface_text?: SurfaceHomeDisplay["surface_text"] } | null | undefined)?.surface_text;
+  if (text?.length) await words(text, signal).catch(() => undefined);
+  return answer;
 }
 
 /** `shown`: whether the page holding the positions is shown, as its own lifetime says, so nothing here reads the page around it. */
 export function createPositionViews(host: PositionHost & { shown(): boolean }) {
   const visible = (root: HTMLElement) => root.isConnected && !root.closest("[hidden]") && host.shown();
-  const mounts = new Set<ReturnType<typeof mount>>();
+  const mounts = new Set<ReturnType<typeof mountRead>>();
   const discussionObjects = new Map<HTMLElement, ReturnType<typeof mountDiscussionObjects>>();
-  function mount(root: HTMLElement, read: ReadPosition, options: PositionOptions) {
+  const mount = (root: HTMLElement, read: ReadPosition, options: PositionOptions) => mountRead(root, async <Result>(body: Record<string, unknown>, signal: AbortSignal) =>
+    withAnswerWords(await read<Result>(body, signal), host.words, signal), options);
+  function mountRead(root: HTMLElement, read: ReadPosition, options: PositionOptions) {
     const { source, group = 0 } = options, doc = root.ownerDocument;
     const onShow = () => root.isConnected && visible(options.visibilityRoot ?? root);
     const markup = new WeakMap<Element, string>(), controls = new Map<string, HomeControl>();
@@ -566,7 +577,10 @@ export function createPositionViews(host: PositionHost & { shown(): boolean }) {
   }
   function discussion(container: HTMLElement, api: DiscussionApi) {
     discussionObjects.get(container)?.clear();
-    const mounted = mountDiscussionObjects(container, api, mount, visible);
+    // A batch is read once for several messages, so its words are read here and not by each of the views it is drawn in.
+    const worded: DiscussionApi = async <Result>(path: string, body: unknown, signal?: AbortSignal) =>
+      withAnswerWords(await api<Result>(path, body, signal), host.words, signal ?? new AbortController().signal);
+    const mounted = mountDiscussionObjects(container, worded, mountRead, visible);
     discussionObjects.set(container, mounted);
     return mounted.bridge;
   }

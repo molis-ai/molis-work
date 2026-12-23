@@ -409,6 +409,8 @@ function mountEditingWorkspace(
           headers: () => molisWorkControlHeaders(),
           words: (text, signal) =>
             globalThis.molisWorkSurfaceText?.install(page.route("/api/ui/locales"), text, signal) ?? Promise.resolve(),
+          keepWords: (text, signal) =>
+            globalThis.molisWorkSurfaceText?.keep(page.route("/api/ui/locales"), text, signal) ?? Promise.resolve(),
         }),
       returned: () => page.workRecords?.returned(),
       discussionObjects: (container) =>

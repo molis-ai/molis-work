@@ -49,6 +49,21 @@ export type PluginVcsPreset =
   /** Push through an alias the platform builds from the repository's own configuration of this remote. */
   | { readonly pinned_push_remote: string };
 
+export interface PluginVcsIdentity { readonly name: string; readonly email: string }
+
+/** A key the person's ssh-agent holds, as `ssh-add -L` lists it: the public half and the name it was added under. No key file is read. */
+export interface PluginVcsSigningKey {
+  readonly public_key: string;
+  readonly name: string;
+  /** `SHA256:…`, as `ssh-keygen -l` and GitHub show it: two keys may carry one name. */
+  readonly fingerprint: string;
+}
+/** `git-too-old`: this machine's Git cannot sign with a key of the agent (before 2.35). `no-agent`: no ssh-agent answered. */
+export interface PluginVcsSigningKeys {
+  readonly keys: readonly PluginVcsSigningKey[];
+  readonly missing?: "git-too-old" | "no-agent";
+}
+
 /** An index file in this call's scratch area, the only place `GIT_INDEX_FILE` may point. */
 export interface PluginVcsScratchIndex {
   readonly scratch_id: string;
@@ -110,6 +125,13 @@ export interface PluginVcsClient {
    * lock (`index.lock`) now: an index being written is no evidence of what it holds.
    */
   indexState(input: { readonly directory: PluginVcsDirectory }): Promise<{ readonly checksum: string | null; readonly locked: boolean }>;
+  /** The keys a commit can be signed with now (a review's `commit_as`). */
+  signingKeys(): Promise<PluginVcsSigningKeys>;
+  /**
+   * Who Git would record here as the author and the committer of a new commit: as the person configured them, or `identity` as Git keeps it
+   * (it drops some punctuation at the edges of a name). `null` when Git has no name or address for either and would have to make one up.
+   */
+  commitIdentity(input: { readonly directory: PluginVcsDirectory; readonly identity?: PluginVcsIdentity }): Promise<{ readonly author: PluginVcsIdentity; readonly committer: PluginVcsIdentity } | null>;
 }
 
 /** One file of an approved review the platform writes, checked against the review document and the file as it was reviewed. */

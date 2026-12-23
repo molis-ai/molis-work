@@ -13,6 +13,7 @@ import { gitErrors, gitFailureText, gitRefusal, gitSays, indexResultKey, vcsUnav
 import { GIT_RESULT_SCHEMA_VERSION, GIT_RESULT_TYPE } from "./events.js";
 import { indexDocument, inspectGitIndex, prepareGitIndex, prepareGitOperation, readConflictFile, readGitSummary, readPullRequestSupport } from "./operations.js";
 import { gitPulls } from "./pulls.js";
+import { gitSigning } from "./signing.js";
 import { gitDirectorySections, pageByKey, pageGitChanges, parsePorcelainStatus, projectGit } from "./porcelain.js";
 import { GIT_OPERATION_META_KEY, gitPlatform, notRepository, operationMetaKey, proposalFingerprint, readStatusOrDiff, type GitPlatform, type OperationMeta } from "./vcs.js";
 import { listWriters, prepareIntegration, prepareWriter, prepareWriterRemoval, readIntegration, readIntegrationResults, removedWriters } from "./writers.js";
@@ -74,7 +75,8 @@ async function prepareIndexReview(platform: GitPlatform, input: GitIndexInput, b
 /** Commit, branch, push, PR, merge, pull, resolve and abort: prepared against the reviewed repository state, run only after approval. */
 async function prepareOperationReview(platform: GitPlatform, input: GitOperationInput, beforeWrite: () => Promise<void>) {
   const { client } = await platform.writableFolder(input.workspace_id);
-  const prepared = await prepareGitOperation(platform.readContext(client), input.workspace_id, input.revision, input.operation);
+  const authorship = await gitSigning(platform).authorship(client, input.workspace_id, input.operation.action);
+  const prepared = await prepareGitOperation(platform.readContext(client), input.workspace_id, input.revision, input.operation, authorship);
   await beforeWrite();
   const kind = prepared.document ? "git-index" : "git-operation";
   const metaKey = operationMetaKey(kind, input.operation_id);
@@ -83,7 +85,7 @@ async function prepareOperationReview(platform: GitPlatform, input: GitOperation
     ...(prepared.boundary_text ? { boundary_text: prepared.boundary_text } : {}), fields: prepared.fields,
   };
   const ticket = await platform.reviews().prepare({
-    kind, operation_id: input.operation_id, workspace_id: input.workspace_id, document,
+    kind, operation_id: input.operation_id, workspace_id: input.workspace_id, document, ...(authorship.commit_as ? { commit_as: authorship.commit_as } : {}),
     proposal_fingerprint: proposalFingerprint([input, prepared.tool, prepared.action_text, prepared.boundary_text, prepared.fields]),
   }, {
     async check({ vcs }) {
@@ -254,7 +256,7 @@ function createActionScope(platform: GitPlatform) {
 
 export function gitActionHandlers(context: PluginStartContext): ActionHandlerBinding[] {
   const services = context.services!, platform = gitPlatform(context);
-  const scope = createActionScope(platform), pulls = gitPulls(platform);
+  const scope = createActionScope(platform), pulls = gitPulls(platform), signing = gitSigning(platform);
   const browsing = [projectDirectoryActions.get], reading = [...browsing, workspaceReadActions.file];
   let selectionSequence = 0;
   return [
@@ -300,6 +302,15 @@ export function gitActionHandlers(context: PluginStartContext): ActionHandlerBin
     }, reading),
     bindOwnerPluginAction(context, gitActions.prSupport, async input => (await scope.read({ workspace_id: (await scope.workspace(input.workspace_id)).workspace_id, kind: "pr-support" })).result, reading),
     bindOwnerPluginAction(context, gitActions.conflict, async input => (await scope.read({ workspace_id: (await scope.workspace(input.workspace_id)).workspace_id, kind: "conflict", path: input.path })).result, reading),
+    bindOwnerPluginAction(context, gitActions.signingRead, async input => signing.view((await scope.workspace(input.workspace_id)).workspace_id)),
+    bindOwnerPluginAction(context, gitActions.signingSet, async (input, beforeWrite) => {
+      const { workspace_id } = await scope.workspace(input.workspace_id), { client } = await platform.writableFolder(workspace_id);
+      await beforeWrite();
+      await signing.set(client, workspace_id, input);
+      return signing.view(workspace_id);
+    }),
+    bindOwnerPluginAction(context, gitActions.signingKnown, input => pulls.knowsKey(input.public_key)),
+    bindOwnerPluginAction(context, gitActions.withdrawOperation, async (input, beforeWrite) => { await beforeWrite(); return { withdrawn: await platform.reviews().withdraw({ review_id: input.review_id }) }; }),
     // These wait on GitHub, and what they call is checked as it is called. An availability of their own would be asked of this plugin again at every
     // step of that wait, for half a second a read.
     bindOwnerPluginAction(context, gitActions.pullsList, async input => pulls.list((await scope.workspace(input.workspace_id)).workspace_id)),

@@ -15,6 +15,8 @@ import { pluginHomeFor } from "../../apps/local-host/dist/home-side.js";
 export interface ProvidedActions {
   readonly definitions: readonly ActionDefinition[];
   handlers(context: PluginStartContext): readonly ActionHandlerBinding[];
+  /** The programs it runs itself (`services.vcs`); it needs `vcs:run` and a Home. */
+  readonly vcs?: PluginManifest["vcs"];
 }
 
 /*
@@ -61,7 +63,7 @@ export function reviewPlugins(host: MolisWorkLocalHost, reference: LocalHostProj
         manifest: { plugin_uuid: plugin_id, name,
           publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
           permissions, capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, ...declaredReviews(name, permissions),
-          ...(provided ? { actions: [...provided.definitions] } : {}) },
+          ...(provided ? { actions: [...provided.definitions] } : {}), ...(provided?.vcs ? { vcs: provided.vcs } : {}) },
         async start(context) { started.set(plugin_id, context); return provided ? { actions: [...provided.handlers(context)] } : {}; } } });
       installs.push(install.install_id);
       // What it was granted that a platform service gives only on a stored allow (`vcs:run` for driving Git's reads) is the person's agreement.

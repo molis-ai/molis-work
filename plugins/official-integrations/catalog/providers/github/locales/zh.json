@@ -15,6 +15,8 @@
     "github.pull.discussion.help": "读取拉取请求上大家写的话：代码行上的讨论、对话里的评论，以及评审结论。",
     "github.check.read": "GitHub · 读取一项检查",
     "github.check.read.help": "读取一项检查为什么是这个结果：摘要、没过的步骤，以及它指出的代码位置。完整日志在 GitHub 上看。",
+    "github.signing-key.list": "GitHub · 列出签名公钥",
+    "github.signing-key.list.help": "列出连接的账号用来给提交签名的 SSH 公钥。",
     "github.error.notifications": "无法读取通知。请重新授权，或使用有权读取通知的经典个人访问令牌。",
     "github.error.auto-retry": "请求过于频繁，稍后会自动重试。",
     "github.error.auto-retry-at": "请求过于频繁，{at} 后会自动重试。",

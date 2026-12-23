@@ -1,3 +1,4 @@
+import { setImmediate } from "node:timers/promises";
 import { randomUUID } from "node:crypto";
 import { ActionError, bindActionClient, modelReadsAction, objectLink, sameSlotRule, type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionReference, type ExactActionReference, type JudgmentSlot, type JudgmentSlotChange, type JudgmentSlots, type JudgmentUse } from "@molis-ai/molis-work-contracts/platform/actions";
 import { HOME_DOCK_USE_ID, ruleFunctionKey, type JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
@@ -235,6 +236,9 @@ export function createInboxJudgments(options: InboxJudgmentOptions): InboxJudgme
       const contents = await Promise.all(entries.map(contentOf));
       const results: JudgmentRecord[] = [];
       for (const [index, entry] of entries.entries()) {
+        // A judgment can answer without ever waiting: a turn of the event loop between two entries lets a cancellation, and the Host's
+        // other work, in before the next one is asked and written.
+        await setImmediate();
         caller.signal?.throwIfAborted();
         results.push(await judge(entry, contents[index]!, caller));
       }

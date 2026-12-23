@@ -26,6 +26,7 @@ import type { HostPersonEntry } from "./project-host-ports.js";
 import { readCatalogAccess } from "./team-spaces.js";
 import { typeSafeSetup } from "./configured-models.js";
 import { judgmentModelOptions, judgmentModelStatus } from "./judgment-model.js";
+import { withFunctionsService } from "./judgment-rules-host.js";
 import type { CatalogRequestContext } from "./web-catalog.js";
 import { responseAbortSignal } from "./web-entry-actions.js";
 import { readLocalWebBody, sendLocalWebJson as sendJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
@@ -136,7 +137,8 @@ export const PLATFORM_SETTINGS_DATA: Readonly<Partial<Record<PlatformSettingsPag
     ...await connectorSettingsView(localHost, homeDirectory, url, contextProject
       ? molisWorkHostProjectReference({ databasePath: contextProject.database_path, projectId: contextProject.project_id }) : undefined),
     ...(homeDirectory ? {
-      judgment: { status: judgmentModelStatus(homeDirectory), options: judgmentModelOptions(homeDirectory), typesafe: typeSafeSetup(homeDirectory) },
+      judgment: { status: judgmentModelStatus(homeDirectory), options: judgmentModelOptions(homeDirectory), typesafe: typeSafeSetup(homeDirectory),
+        namesakes: withFunctionsService(homeDirectory, service => service.namesakes()) },
     } : {}),
     ...homeDirectory ? { web_search: await webSearchSettingsView(localHost) } : {},
   }),

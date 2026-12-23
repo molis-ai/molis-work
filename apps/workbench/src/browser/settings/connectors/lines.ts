@@ -129,5 +129,4 @@ export function bindLines(context: ConnectionPage) {
     });
   };
   box.addEventListener("connection-checked", (event) => void reread('[data-connection-line="' + CSS.escape((event as CustomEvent<string>).detail) + '"]'));
-  box.querySelector('[data-source-dialog="judgment"]')?.addEventListener("close", () => void reread("[data-judgment-sentence]"));
 }

@@ -3,7 +3,6 @@ import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT } from "@molis-ai/molis-work-ui-host";
 import { settingsEntries, settingsPath, type SettingsEntry } from "../browser/settings/assets.js";
 import { CHARACTERS_SETTINGS_LOADER_SCRIPT } from "../characters/ui.js";
-import { FUNCTIONS_SETTINGS_CLIENT_SCRIPT } from "../judgment-rules/client.js";
 import { pluginSurfaceClients } from "../plugin-workbench.js";
 import { HOME_SETTINGS_QUERY_EXTRAS, SETTINGS_ADDRESS_DEFAULTS } from "../platform-settings-registry.js";
 import { EVALUATION_SETTINGS_LOADER_SCRIPT } from "../settings-capability-tabs.js";
@@ -42,7 +41,6 @@ export const SETTINGS_CLIENT_SCRIPT =
   CONNECTORS_SETTINGS_CLIENT_SCRIPT +
   MEMORY_SETTINGS_CLIENT_SCRIPT +
   SETTINGS_UPDATE_CLIENT_SCRIPT +
-  FUNCTIONS_SETTINGS_CLIENT_SCRIPT +
   MCP_ACCESS_CLIENT_SCRIPT +
   SYNC_SETTINGS_CLIENT_SCRIPT +
   WORK_RECORDS_SETTINGS_LOADER_SCRIPT +

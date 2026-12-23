@@ -351,7 +351,6 @@ export const CAPABILITIES_STYLES = `
   .capabilities-system-editor .mw-stage-entry strong { font-size: 15px; font-weight: 500; }
   .capabilities-system-editor .mw-empty { padding: 32px; }
   .capability-rules-link { display: inline-block; margin: 12px 0 4px; color: var(--ink); text-underline-offset: 4px; }
-  :is(.settings-page, .settings-stage) .capabilities-settings-document { padding-bottom: 24px; margin-bottom: 32px; border-bottom: 1px solid var(--line); }
 
   .capability-library { height: 100%; min-height: 0; display: flex; flex-direction: column; }
   .capability-heading { padding: 32px 32px 16px; border-bottom: 1px solid var(--line); }

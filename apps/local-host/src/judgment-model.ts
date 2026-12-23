@@ -42,31 +42,25 @@ function readTargets(home: string): JudgmentTargets {
   const opened = openConfiguredModels(home);
   let gone: string | undefined;
   try {
+    const first = opened && selectConfiguredTextModel(home, opened.store);
+    // Development and tests: a text model named by the environment, when no service is configured.
+    const environment = first || opened?.store.list().length ? undefined : environmentTextModelId();
+    const fallback: JudgmentTarget | null = first ? { option: { provider_id: first.provider.provider_id, model_id: first.model.model_id, label: first.model.display_name ?? first.model.model_id, probabilities: false }, connection_id: first.connection_id }
+      : environment ? { option: { provider_id: "environment", model_id: environment, label: environment, probabilities: false }, connection_id: null } : null;
+    const default_label = fallback?.option.label ?? null;
     if (pick) {
       const judging = typesafe.find(row => optionKey({ provider_id: row.provider.provider_id, model_id: row.model_id }) === optionKey(pick));
       const text = judging ? undefined : opened && selectConfiguredTextModel(home, opened.store, pick);
       const target: JudgmentTarget | undefined = judging ? typeSafeTarget(judging)
         : text && { option: { ...pick, label: text.model.display_name ?? text.model.model_id, probabilities: false }, connection_id: text.connection_id, selection: pick };
-      if (target) return { target, status: { current: target.option, follows_default: false } };
+      if (target) return { target, status: { current: target.option, follows_default: false, default_label } };
       const provider = opened?.store.get(pick.provider_id);
       gone = provider?.models.find(model => model.model_id === pick.model_id)?.display_name ?? (provider?.api_format === "typesafe" ? provider.display_name : pick.model_id);
     }
     const unavailable = gone === undefined ? {} : { unavailable: { label: gone } };
-    const first = opened && selectConfiguredTextModel(home, opened.store);
-    if (first) {
-      const option = { provider_id: first.provider.provider_id, model_id: first.model.model_id, label: first.model.display_name ?? first.model.model_id, probabilities: false };
-      return { target: { option, connection_id: first.connection_id }, status: { current: option, follows_default: true, ...unavailable } };
-    }
-    // Development and tests: a text model named by the environment, when no service is configured.
-    const environment = opened?.store.list().length ? undefined : environmentTextModelId();
-    if (environment) {
-      const option = { provider_id: "environment", model_id: environment, label: environment, probabilities: false };
-      return { target: { option, connection_id: null }, status: { current: option, follows_default: true, ...unavailable } };
-    }
     // No text model at all, but a judging service is connected: it is the only one there is.
-    const only = typesafe[0];
-    return only ? { target: typeSafeTarget(only), status: { current: typeSafeOption(only), follows_default: false, ...unavailable } }
-      : { target: null, status: { current: null, follows_default: true, ...unavailable } };
+    const only = typesafe[0], target = fallback ?? (only ? typeSafeTarget(only) : null);
+    return { target, status: { current: target?.option ?? null, follows_default: target === fallback, default_label, ...unavailable } };
   } finally { opened?.storage.close(); }
 }
 

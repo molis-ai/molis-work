@@ -208,6 +208,8 @@ export interface JudgmentModelStatus {
   readonly current: JudgmentModelOption | null;
   /** It is the person's default model, not one picked for judgments. */
   readonly follows_default: boolean;
+  /** Their default text model, to name the choice that follows it; null when there is none. */
+  readonly default_label: string | null;
   /** The model picked for judgments that cannot be used now; `current` stands in for it. */
   readonly unavailable?: { readonly label: string };
 }

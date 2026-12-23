@@ -1,11 +1,11 @@
 {
   "revision": "a0fdd1693cf4d66c7987369be981852fc87ea0eb",
-  "generatedAt": "2026-12-23T21:52:34Z",
+  "generatedAt": "2026-12-23T22:04:05Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 4,
-    "next": 2,
-    "ready": 9,
+    "active": 5,
+    "next": 4,
+    "ready": 8,
     "design": 0,
     "check": 0,
     "paused": 3
@@ -15,11 +15,14 @@
       "115-2A",
       "115-9",
       "119-4",
-      "119-5"
+      "119-5",
+      "125-3"
     ],
     "next": [
       "115-3",
-      "124-5"
+      "122-2",
+      "124-5",
+      "125-5"
     ],
     "ready": [
       "114-1",
@@ -29,7 +32,6 @@
       "123-6",
       "124-6",
       "124-8",
-      "125-3",
       "134-3"
     ],
     "design": [],
@@ -7308,18 +7310,21 @@
       "batch": "125",
       "title": "应用内提醒、角标与系统通知",
       "kind": "实现",
-      "status": "部分合入",
-      "progressText": "部分合入",
-      "condition": "可继续",
-      "group": "ready",
+      "status": "实施中",
+      "progressText": "部分合入 · 实施中",
+      "condition": "",
+      "group": "active",
       "prs": [
         "3821",
-        "3825"
+        "3825",
+        "3871"
       ],
-      "openPrs": [],
+      "openPrs": [
+        "3871"
+      ],
       "parts": [],
-      "who": "",
-      "note": "125-3a ① 通知合同与 Manifest 校验；剩余底座和搬迁、界面、插件入口，角标做不做待本人定，以及 125-3b；125-3a ② 通知底座与现有来源搬迁；剩余界面、插件入口，以及 125-3b",
+      "who": "yijunw0212",
+      "note": "开放 PR：#3871 lane/125-3a-ui。此前125-3a ① 通知合同与 Manifest 校验；剩余底座和搬迁、界面、插件入口，角标做不做待本人定，以及 125-3b；125-3a ② 通知底座与现有来源搬迁；剩余界面、插件入口，以及 125-3b",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8172,7 +8177,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 125-3a",
-      "group": "personal",
+      "group": "next",
       "prs": [],
       "openPrs": [],
       "parts": [],
@@ -8214,7 +8219,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 125-3",
-      "group": "local",
+      "group": "next",
       "prs": [],
       "openPrs": [],
       "parts": [],

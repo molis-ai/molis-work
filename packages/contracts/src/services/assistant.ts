@@ -905,7 +905,6 @@ export interface AssistantRoundDiagnostics {
     execution: string;
     character: { ref: CharacterRoleRef; title: string } | null;
     prompts: Array<{ prompt_id: string; hash: string; layer: string; user_revision?: number }>;
-    history?: "digest";
     thinking?: ModelThinking;
   } | null;
   /** What the round was given, and whether the person added it or it came from the page. */

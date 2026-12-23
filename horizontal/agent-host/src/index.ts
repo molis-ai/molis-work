@@ -86,7 +86,7 @@ export { WORK_POLICIES };
 export { TASKBOARD_PROMPT } from "./run-prompts.js";
 export { ROLE_SKILLS_PROMPT } from "./run-prompts.js";
 export { AGENT_RUNTIME, AGENT_TOOLS } from "./tool-catalog.js";
-export { prologueModelConfiguration, prologueProtocolFor, type ResolvedModelSelection } from "./model-dispatch.js";
+export { prologueModelConfiguration, prologueProtocolFor, type ModelWireTraits, type ResolvedModelSelection } from "./model-dispatch.js";
 export { listProviderModels, type ListedModel, type ModelListSend } from "./model-list.js";
 export { registerAgentHostCapabilities } from "./capability-registration.js";
 export type { AsideMaterial } from "./capability-registration.js";
@@ -390,6 +390,19 @@ export class AgentHost implements AgentHostApi {
     await authority.beforeStart?.();
     requireSynchronous(authority.assertBeforeStart?.(), "Final authorization check must be synchronous");
     return adapter.createSession(input, { beforeStart: authority.beforeStart, assertBeforeStart: authority.assertBeforeStart });
+  }
+
+  /** Compact one of the caller's conversations now, with the compaction its Manifest declares and the prompt in force for it. */
+  async compactConversation(session: import("@molis-ai/molis-work-contracts/services/agent-host").AgentSessionRef, pluginId: string, authority: AgentStartAuthority, signal?: AbortSignal) {
+    const adapter = this.adapter(session.runtime_id), wanted = authority.manifest.compaction?.prompt_id;
+    const definition = authority.prompts?.find(prompt => prompt.kind === "agent" && prompt.prompt_id === wanted);
+    const prompt = definition && this.#prompts?.inForce(pluginId, definition.prompt_id, definition);
+    const compaction = definition && prompt && frozenCompaction(adapter, { manifest: authority.manifest,
+      prompts: [{ prompt_id: definition.prompt_id, body: prompt.body, hash: prompt.use.hash }] });
+    if (!compaction || !adapter.conversation) throw agentErrors.capability_unavailable("Agent or runtime does not compact conversations", { key: "common.error.invalid" });
+    await authority.beforeStart?.();
+    requireSynchronous(authority.assertBeforeStart?.(), "Final authorization check must be synchronous");
+    return adapter.conversation.compact(session, { ...compaction, prompt: compaction.prompt.body }, signal);
   }
 
   mcpLibrary(runtimeId: string, authority: AgentStartAuthority) {

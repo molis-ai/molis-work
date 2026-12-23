@@ -99,28 +99,36 @@ export interface CodingSessionUsage {
   cost_usd?: number;
   /** Rounds whose usage is partly unknown or estimated. */
   uncertain_rounds: number;
-  /** Model calls that wrote the session's digests: counted in the tokens above, not as rounds. */
-  digests?: { calls: number; tokens: { input: number; output: number } };
+  /** Model calls that compacted the session between its rounds: counted in the tokens above, not as rounds. */
+  compactions?: { calls: number; tokens: { input: number; output: number } };
 }
 
-type DigestUsage = NonNullable<CodingSessionUsage["digests"]>;
+type CompactionUsage = NonNullable<CodingSessionUsage["compactions"]>;
 
-const digestUsageKey = (sessionId: string) => `digest-usage:${sessionId}`;
+const compactionUsageKey = (sessionId: string) => `compaction-usage:${sessionId}`;
 
-export function savedDigestUsage(context: PluginStartContext, sessionId: string): DigestUsage | null {
-  const saved = context.services?.storage?.get(digestUsageKey(sessionId));
-  return typeof saved === "string" ? JSON.parse(saved) as DigestUsage : null;
+export function savedCompactionUsage(context: PluginStartContext, sessionId: string): CompactionUsage | null {
+  const saved = context.services?.storage?.get(compactionUsageKey(sessionId));
+  return typeof saved === "string" ? JSON.parse(saved) as CompactionUsage : null;
 }
 
-export function recordDigestUsage(context: PluginStartContext, sessionId: string, usage: DigestUsage["tokens"]): void {
-  const spent = savedDigestUsage(context, sessionId) ?? { calls: 0, tokens: { input: 0, output: 0 } };
-  context.services!.storage!.set(digestUsageKey(sessionId), JSON.stringify({
-    calls: spent.calls + 1,
+export function recordCompactionUsage(context: PluginStartContext, sessionId: string, usage: { calls: number; input: number; output: number }): void {
+  const spent = savedCompactionUsage(context, sessionId) ?? { calls: 0, tokens: { input: 0, output: 0 } };
+  context.services!.storage!.set(compactionUsageKey(sessionId), JSON.stringify({
+    calls: spent.calls + usage.calls,
     tokens: { input: spent.tokens.input + usage.input, output: spent.tokens.output + usage.output },
   }));
 }
 
-export function codingSessionUsage(usages: readonly AgentRunUsage[], digests?: CodingSessionUsage["digests"] | null): CodingSessionUsage {
+/** The round an idle session was last compacted after: that round's own figure no longer says what the next one will send. */
+const compactedAfterKey = (sessionId: string) => `compacted-after:${sessionId}`;
+export function saveCompactedAfter(context: PluginStartContext, sessionId: string, runId: string): void {
+  context.services!.storage!.set(compactedAfterKey(sessionId), runId);
+}
+export const compactedAfter = (context: PluginStartContext, sessionId: string, runId: string | undefined): boolean =>
+  runId !== undefined && context.services?.storage?.get(compactedAfterKey(sessionId)) === runId;
+
+export function codingSessionUsage(usages: readonly AgentRunUsage[], compactions?: CodingSessionUsage["compactions"] | null): CodingSessionUsage {
   const candidates = (field: keyof CodingSessionUsage["coverage"]) => {
     let sum = 0, known = false, missing = false, estimated = false;
     for (const usage of usages) {
@@ -132,7 +140,7 @@ export function codingSessionUsage(usages: readonly AgentRunUsage[], digests?: C
       if (source === "partial" || source === "partial-estimated") missing = true;
       if (source === "estimated" || source === "partial-estimated") estimated = true;
     }
-    if (digests?.calls && field !== "cached_input") { sum += digests.tokens[field]; known = true; }
+    if (compactions?.calls && field !== "cached_input") { sum += compactions.tokens[field]; known = true; }
     const coverage: AgentUsageCoverage = !known ? "unknown" : missing ? estimated ? "partial-estimated" : "partial" : estimated ? "estimated" : "reported";
     return { sum, coverage };
   };
@@ -145,7 +153,7 @@ export function codingSessionUsage(usages: readonly AgentRunUsage[], digests?: C
   return { rounds: usages.length, tokens: { input: input.sum, output: output.sum, ...(cached.coverage === "unknown" ? {} : { cached_input: cached.sum }) },
     coverage: { input: input.coverage, output: output.coverage, cached_input: cached.coverage },
     ...(cost === undefined ? {} : { cost_usd: cost }), uncertain_rounds: uncertain,
-    ...(digests?.calls ? { digests } : {}) };
+    ...(compactions?.calls ? { compactions } : {}) };
 }
 
 /**

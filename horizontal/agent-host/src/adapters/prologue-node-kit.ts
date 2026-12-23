@@ -158,7 +158,7 @@ export interface RoundState {
     /** The Host's own note at the conversation's tail, as an app input, with what people see of it instead. Answers the id the round took it under. */
     steer(text: string, prompt: import("@molis-ai/molis-work-contracts/platform/model-prompts").OwnedPrompt, facts: import("../material-instructions.js").NoteFacts): Promise<string>;
     usePolicy?(id: string, assertCurrent: () => void): void; useExact?(id: string, control: ReviewDecisionControl): void;
-    stop?(): Promise<void>; readonly policy?: PolicySnapshot; readonly work?: PrologueWorkDelegation; readonly workSelection?: boolean; readonly mcp?: RoundMcp;
+    stop?(): Promise<void>; /** Compact before the round's next model call. */ compact?(): void; readonly policy?: PolicySnapshot; readonly work?: PrologueWorkDelegation; readonly workSelection?: boolean; readonly mcp?: RoundMcp;
     readonly checkGoal?: import("./prologue-board-view.js").GoalCheck;
     /** A conversation's own round only: aborted once it is stopped, revoked or over. */
     readonly signal?: AbortSignal }>;
@@ -323,6 +323,8 @@ export interface PrologueModelConfiguration {
   vision?: boolean;
   /** Managed gateway response metadata is enabled only for the selected managed model. */
   managed_response_metadata?: true;
+  /** What the catalog knows of how this service reads a request. Absent: nothing beyond the protocol. */
+  wire?: import("../model-dispatch.js").ModelWireTraits;
 }
 
 /** Runs a tool attempt inside the Host's record of it; it adds nothing to what the attempt does, waits for or returns. */
@@ -433,8 +435,6 @@ export interface PrologueStartInput {
   mcp_sources?: readonly AgentMcpSourceRef[];
   /** Read-only work never asks to write; the Host decides this, not the model. */
   mode: "plan" | "build";
-  /** `digest`: the task carries earlier rounds; do not replay the session's verbatim history. */
-  history?: "digest";
   /** The wait this round was queued behind; it takes that wait's cell over. */
   queued_wait_id?: string;
   background_wait_id?: string;

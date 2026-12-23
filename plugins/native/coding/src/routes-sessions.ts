@@ -15,10 +15,12 @@ import { codingWriterAssignments } from "./writers.js";
 import { codingStoreErrors, nextUpdatedAt, tellSessionChanged, type CodingSessionRecord } from "./store.js";
 import type { CodingWaitView } from "./waits.js";
 import { stateFromStatus, type CodingSessionState, sessionState } from "./projection.js";
+import { recordCompactionUsage, saveCompactedAfter } from "./session-window.js";
 import { inspectCodingEnvironment } from "./executor.js";
 import { ActionError, defineErrorCodes, parseExactActionReferences, searchRevisionOf, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginRouteBinding, PluginRouteRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { agentHostCapabilities as agent, isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentConversationActions } from "@molis-ai/molis-work-contracts/services/agent-conversations";
 import { agentInputActions } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { joinMaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { readRound, roundRequest, withRound } from "./rounds.js";
@@ -43,7 +45,6 @@ const codingSessionErrors = defineErrorCodes("coding", {
   never_run: "conflict",
   wait_target_gone: "not_found",
   choose_workspace: "invalid",
-  compact_unclear: "invalid",
   compact_nothing: "invalid",
   materials_busy: "conflict",
   wait_choose: "invalid",
@@ -276,18 +277,19 @@ const ROUTES: RouteMaker[] = [
     });
   },
   (a) => a.route("coding.subject", (request, _api, execution, beforeWrite, control) => codingSessionSubject(a, request, execution, beforeWrite, control.reader)),
-  // Like /compact: the next round starts from the digest of earlier rounds instead of replaying them verbatim.
+  // The runtime compacts at once: a running round before its next model call, an idle conversation without starting one.
   (a) => {
     const { context, route } = a;
-    return route("coding.compact-next", async (request, _api, execution, beforeWrite) => {
+    return route("coding.compact", async (request, _api, execution, beforeWrite) => {
       const record = selected(a, request, execution);
-      const on = bodyOf(request).on;
-      if (typeof on !== "boolean") throw codingSessionErrors.compact_unclear("Expected a boolean compaction flag", { key: "common.error.invalid" });
-      if (on && !record.runtime_session_id) throw codingSessionErrors.compact_nothing("Session has no context to compact", { key: "coding.server.compact-nothing" });
+      if (!record.runtime_session_id) throw codingSessionErrors.compact_nothing("Session has no context to compact", { key: "coding.server.compact-nothing" });
+      const session = { runtime_id: record.runtime_id, session_id: record.runtime_session_id };
+      const latest = (await codingActions(context, beforeWrite).invoke(agent.readSession, [session])).runs.at(-1);
+      const { status, usage } = await codingActions(context, beforeWrite).invoke(agentConversationActions.compact, { session });
       await beforeWrite(); beforeWrite.assert_current();
-      if (on) context.services!.storage!.set(`compact-next:${record.session_id}`, "1");
-      else context.services!.storage!.delete(`compact-next:${record.session_id}`);
-      return { compact_requested: on };
+      if (usage) recordCompactionUsage(context, record.session_id, usage);
+      if (status === "compacted" && latest) saveCompactedAfter(context, record.session_id, latest.run_id);
+      return { status };
     });
   },
   (a) => {

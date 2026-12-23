@@ -37,6 +37,7 @@ import { GATEWAY_TOOLS } from "../gateway-prompts.js";
 import { HOST_GOVERNED_TOOLS } from "./prologue-action-gateway.js";
 import { createPrologueImageIntake } from "./prologue-images.js";
 import { createProloguePluginOperations, PLUGIN_OPERATION_REVIEW_RULE } from "./prologue-plugin-operations.js";
+import { compactConversation } from "./prologue-compact-session.js";
 import { startPrologueRun } from "./prologue-run.js";
 import { agentExecutionRules } from "./prologue-action-tools.js";
 import { PROLOGUE_RUNTIME_ID } from "./prologue-adapter-capabilities.js";
@@ -626,7 +627,7 @@ export function createNodePort(deps: PortDeps): PrologueRuntimePort {
     },
     projectBoard: projectBoardPort(deps),
     conversationBoard: conversationBoardPort(runtime, deps.conversationBoards, deps.index, deps.state),
-    conversation: conversationPort(deps),
+    conversation: { ...conversationPort(deps), compact: (session, compaction, signal) => compactConversation(deps, session, compaction, signal) },
     images: createPrologueImageIntake(runtime, deps.options.storageRoot, RUN_MATERIAL_BYTES.item),
     memory: deps.platformMemory.capability,
     schedule: deps.schedule.port(runtime, deps.index, deps.effects),

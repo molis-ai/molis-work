@@ -1,4 +1,5 @@
 import type { ModelTemplateChoice } from "@molis-ai/molis-work-app-workbench";
+import type { ModelWireTraits } from "@molis-ai/molis-work-service-agent-host";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -329,6 +330,7 @@ export class ModelProviderStore {
     provider: ModelProviderRecord;
     model: ModelRecord;
     api_key: string;
+    wire?: ModelWireTraits;
   } | null {
     const candidates = input?.provider_id === undefined
       ? this.list()
@@ -347,7 +349,8 @@ export class ModelProviderStore {
       if (!provider.credential_ref) continue;
       const apiKey = this.#secrets.get(provider.credential_ref, provider);
       if (typeof apiKey !== "string" || apiKey.trim() === "") continue;
-      return { provider, model, api_key: apiKey };
+      const wire = knownWireTraits(provider);
+      return { provider, model, api_key: apiKey, ...(wire ? { wire } : {}) };
     }
     return null;
   }
@@ -382,6 +385,14 @@ interface ModelProviderTemplate {
   image?: Pick<ImageModelTemplate, "model" | "sizes" | "api_format"> & { base_url?: string };
   /** `none`: a model served on this machine, reached without a key (D-30). Absent: the provider needs a key. */
   auth_mode?: "none";
+  /** How this service reads a request, as tried against it. */
+  wire?: ModelWireTraits;
+}
+
+/** A saved provider is one of the known services when it is reached at the same address in the same format. */
+function knownWireTraits(provider: Pick<ModelProviderRecord, "base_url" | "api_format">): ModelWireTraits | undefined {
+  const address = (url: string) => url.replace(/\/+$/, "");
+  return MODEL_PROVIDER_TEMPLATES.find(known => known.wire && known.api_format === provider.api_format && address(known.base_url) === address(provider.base_url))?.wire;
 }
 
 /**
@@ -430,6 +441,9 @@ export const MODEL_PROVIDER_TEMPLATES: readonly ModelProviderTemplate[] = [
     // It thinks unless told not to: https://api-docs.deepseek.com/guides/thinking_mode (2026-12-22).
     thinking_off: true,
     price: { currency: "CNY", input: 1, output: 4, cache_read: 0.02 } }],
+    // Its cache goes by exact prefix (https://api-docs.deepseek.com/guides/kv_cache). Tried 2026-12-23: a changed system message ahead of the
+    // conversation leaves nothing after it cached, one behind it does not; reasoning left out changes how the earlier steps are read.
+    wire: { late_instructions: true, replay_reasoning: true },
   key_hint: TEMPLATE_KEY_HINT.deepseek! },
   // R8 (provider catalog): the settings form and the dev/test environment share MiniMax’s endpoint, protocol and model.
   // MiniMax states up to 1M for M3 and guarantees 512K (minimax.io/models/text/m3, 2026-12-12).

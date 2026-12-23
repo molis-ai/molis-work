@@ -445,8 +445,6 @@ interface AgentFrozenStartFields {
    * `compact_at_percent` is the person's compaction rate for this model, when they set one; it wins over the Agent's own line.
    */
   model_context?: { window_tokens: number; prompt_includes_cache: boolean; stated_window_tokens?: number; window_unknown?: true; compact_at_percent?: number };
-  /** Present when this Run started from the Host's digest of earlier rounds instead of their verbatim history. */
-  history?: "digest";
   /** Present when the model was asked to think before answering (the provider's setting when the Run started): adaptive, or a budget. */
   thinking?: ModelThinking;
   /** The reasoning effort every model call of this Run was sent with; absent when none was chosen. */
@@ -786,12 +784,6 @@ interface AgentStartInputFields extends MaterialNotices {
   /** The supplements waiting in this session that the round takes (agent-inputs); none when absent, unless the session says `auto`. */ queued?: import("./agent-inputs.js").AgentQueuedInputs;
   /** The session's name as the person sees it, for the project's list of work under way. */
   session_title?: string;
-  /**
-   * How earlier rounds of the session reach this one. Absent or `session` carries every earlier round verbatim, tool
-   * output included. `digest` starts without that raw history: the task itself carries the caller's digest of earlier
-   * rounds, which is how a long session keeps working once its history no longer fits the model's window.
-   */
-  history?: "session" | "digest";
   /** Selected child roots; the Host must independently verify every directory grant. */
   subagent_workspaces?: AgentSubagentWorkspace[];
   /**

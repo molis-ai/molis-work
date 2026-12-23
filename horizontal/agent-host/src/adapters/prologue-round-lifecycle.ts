@@ -130,7 +130,7 @@ export async function attachStartedRound(deps: RunDeps, input: PrologueStartInpu
     requireSynchronous(input.assertBeforeDispatch?.(), "Final authorization check must be synchronous");
   };
   state.activeRuns.set(started.run.ref.id, { selectPrompt: input.selectPrompt, live: () => ["prepared", "running"].includes(started.run.state), policy: started.policy,
-    stop: () => stopSdkRun(started.run), usePolicy: (id, assert) => { at.appliedPolicies.set(id, assert); },
+    stop: () => stopSdkRun(started.run), compact: () => { assertAuthority(); started.control.compact(); }, usePolicy: (id, assert) => { at.appliedPolicies.set(id, assert); },
     ...(at.work ? { work: at.work, workSelection: at.work.permission.mode !== "original",
       useExact: (id: string, control: ReviewDecisionControl) => {
         const ref = state.reviewEffects.get(`prologue:${id}`);

@@ -4,7 +4,7 @@ import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { MATERIAL_FILE_MAX_BYTES } from "@molis-ai/molis-work-contracts/services/conversation-attachments";
 import { readBase64 } from "../browser-utils.js";
 import { newRequestId, type Destination } from "./api.js";
-import { objectsOf, offShelf, whole, type OnShelf } from "./carry-held.js";
+import { objectsOf, offShelf, several, whole, type OnShelf } from "./carry-held.js";
 import type { CarryPorts } from "./carry-loader.js";
 import { FOLDER } from "./carry-source.js";
 
@@ -68,16 +68,22 @@ function workItem(focus: SurfaceFocus, ports: CarryPorts, pick: Pick): LightPlac
     }
     return all;
   };
-  const each = async (path: string, those: typeof subjects, id: string) => { for (const subject of those) await post(path, { subject, target: { kind: "work_item", id } }); changed(); };
+  const release = async (those: typeof subjects, id: string) => { for (const subject of those) await post("/api/mainline/holds/release", { subject, target: { kind: "work_item", id } }); changed(); };
   return { id: "work-item", title: text("workbench.mainline.hold-dialog-title"), face: glyph("flag"), async put(at) {
     const [found, view] = await Promise.all([Promise.all(subjects.map(candidates)), post<Mainline>("/api/mainline/items/view", {})]), items = found[0]!;
     // One it is already in is not offered, and of several only what is new to one goes in: putting it back out again would undo what the person did before.
     const news = (id: string) => subjects.filter((_, index) => !found[index]!.some(item => item.current && item.subject.id === id));
     const hold = async (id: string) => {
-      const those = news(id);
-      await each("/api/mainline/holds/bind", those, id);
-      fly("work-item");
-      ports.said(text("workbench.mainline.put-in-toast"), () => void each("/api/mainline/holds/release", those, id).catch(ports.failed), "[data-assistant-island]");
+      const held: typeof subjects = [];
+      let failure: { readonly reason: unknown } | undefined;
+      try { for (const subject of news(id)) { await post("/api/mainline/holds/bind", { subject, target: { kind: "work_item", id } }); held.push(subject); } } catch (reason) { failure = { reason }; }
+      // What went in before one failed is there, and can be taken out again.
+      if (held.length) {
+        fly("work-item");
+        changed();
+        ports.said(text("workbench.mainline.put-in-toast"), () => void release(held, id).catch(ports.failed), "[data-assistant-island]");
+      }
+      if (failure) ports.failed(failure.reason);
     };
     const open = items.map(item => item.subject.id).filter(id => news(id).length);
     if (!open.length) { ports.refused(text(items.length ? "workbench.carry.already-in" : "workbench.mainline.empty-title"), ""); return; }
@@ -109,7 +115,7 @@ function toPublish({ object: { kind, id, title } }: SurfaceFocus, ports: CarryPo
   return send ? [{ id: "publish", title: globalThis.t.text("workbench.publishing.put"), face: glyph("upload"), put: send }] : [];
 }
 
-export const placesAtOnce = (focus: SurfaceFocus, ports: CarryPorts, pick: Pick): LightPlace[] => [...(offShelf(focus) ? [] : shelf(focus, ports)), ...(whole(focus) ? [workItem(focus, ports, pick), ...(focus.granularity === "object" ? toPublish(focus, ports) : [])] : [])];
+export const placesAtOnce = (focus: SurfaceFocus, ports: CarryPorts, pick: Pick): LightPlace[] => [...(offShelf(focus) ? [] : shelf(focus, ports)), ...(whole(focus) ? [workItem(focus, ports, pick), ...(several(focus) ? [] : toPublish(focus, ports))] : [])];
 /** The plugins' own, best fitting first: the bar's order. A file off the Shelf goes where one from the desktop goes. */
 export const pluginPlaces = async (focus: SurfaceFocus, ports: CarryPorts) => offShelf(focus) ? pluginFilePlaces(ports, await offShelf(focus)!()) : whole(focus) ? [] :
   (await molisWorkRequest<{ destinations: Destination[] }>(ports.route("/api/contextual/destinations"), { body: { pane_id: "carry", focus } })).destinations.map(one => entry(focus, one, ports));

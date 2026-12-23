@@ -18,7 +18,7 @@ export interface CarryBoxSetup { front?: false; receiver?: "page" | "discussion"
   /** A conclusion is being written, and whether it stands in the place of the box. */
   note?: "covers" | "aside";
   /** What lies on the Shelf, with what each file holds; whether the Assistant's box is there to take one. */
-  shelf?: readonly ShelfEntry[]; box?: false }
+  shelf?: readonly ShelfEntry[]; box?: false; /** Files that wait in the Assistant's message already, by name. */ holds?: readonly string[] }
 export interface ShelfEntry { item_id: string; name: string; kind: string; mime?: string; holds?: string | Uint8Array<ArrayBuffer>; sensitive?: true; reference_only?: true; status?: string }
 /** Rows of the Shelf, one or several picked together. */
 export const lying = (...items: readonly ShelfEntry[]): SurfaceFocus => {
@@ -32,7 +32,7 @@ export function carryBox(t: TestContext, options: CarryBoxSetup) {
   const given: ComposerReference[][] = [], opened: Record<string, unknown>[] = [], kept_passages: ComposerExcerpt[] = [], asked: { url: string; body: unknown; headers: Record<string, string> }[] = [], said: string[] = [], refused: string[] = [];
   const undone: (() => void)[] = [], draft: Pick<Draft, "text" | "quote" | "subjects" | "excerpts"> = { text: "", quote: null, subjects: [], excerpts: [] };
   const island: { dataset: { receiver?: string }; getAnimations(): [] } = { dataset: options.receiver ? { receiver: options.receiver } : {}, getAnimations: () => [] };
-  const handle = { ready: async () => undefined, ...(options.takes === false ? {} : { put: options.put ?? ((references: readonly ComposerReference[]) => { given.push([...references]); return { added: references.length, undo: () => { given.pop(); } }; }) }) };
+  const handle = { ready: async () => undefined, files: (): readonly File[] => [], ...(options.takes === false ? {} : { put: options.put ?? ((references: readonly ComposerReference[]) => { given.push([...references]); return { added: references.length, undo: () => { given.pop(); } }; }) }) };
   /** What the workbench has now: who the box says it is for, the page in front, whether the box is mounted on it, and who is named on it. */
   const now: { page: object | null; bound: boolean; named?: string; /** The conversation open in the discussion. */ room: string } = { page: null, bound: true, room: "main" };
   const page = { key: "coding:1:1", root: { dataset: { pluginPage: "page-7" } }, box: () => now.bound ? { handle, alive: options.alive ?? (() => true) } : null,
@@ -44,7 +44,8 @@ export function carryBox(t: TestContext, options: CarryBoxSetup) {
     document: { querySelector: (selector: string) => selector.includes("mw-composer__to") ? now.named ? { textContent: now.named } : null : selector === "[data-assistant-island]" ? island : ["[data-assistant-composer]", "[data-discussion-dock-input]"].includes(selector) ? field : options.dock && selector === "[data-discussion-dock-form]" ? { checkVisibility: () => true, getAnimations: () => [] } : null, body: { dataset: { routePrefix: "/projects/p1" } }, dispatchEvent: (event: CustomEvent) => {
       const detail = event.detail as Record<string, unknown>;
       opened.push(detail);
-      if (detail.files && options.box !== false) (detail.placed as ((undo: () => void) => void) | undefined)?.(() => { opened.splice(opened.indexOf(detail), 1); });
+      const files = detail.files as File[] | undefined, fresh = files?.filter(file => !options.holds?.includes(file.name)) ?? [];
+      if (files && options.box !== false) (detail.placed as ((undo: () => void, added: number) => void) | undefined)?.(() => { opened.splice(opened.indexOf(detail), 1); }, fresh.length);
       return true;
     } },
     t: { text: (key: string, args?: Record<string, string>) => key.replace("workbench.", "") + (args ? ":" + Object.values(args).join(",") : "") },
@@ -54,9 +55,9 @@ export function carryBox(t: TestContext, options: CarryBoxSetup) {
         sources: async (_room: string, subjects: object[]) => ({ sources: subjects.map(subject => options.source ? { state: options.source } : { state: "read", subject, title: "入场指引" }) }),
         named: async (_room: string, objects: object[]) => ({ items: objects.map(object => ({ ...object, label: "名单" })) }) }) } } as unknown as DiscussionIntake },
     molisBarReceivers: { front: () => now.page }, requestAnimationFrame: (run: () => void) => { run(); return 0; },
-    molisWorkRequest: Object.assign(async (url: string, init: { body: unknown; headers: Record<string, string> }) => { if (url === "/api/contextual/destinations") return { destinations: [], places: [] }; asked.push({ url, ...init });
+    molisWorkRequest: Object.assign(async (url: string, init: { body: unknown; headers: Record<string, string> }) => { if (url === "/api/contextual/destinations" || url === "/api/contextual/places") return { destinations: [], places: [] }; asked.push({ url, ...init });
       const [, id, part] = /\/api\/platform\/shelf\/(?:items\/([^/]+)\/(.+))?$/u.exec(url) ?? [], entry = options.shelf?.find(one => one.item_id === id);
-      if (url.endsWith("/api/platform/shelf/")) return { materials: (options.shelf ?? []).map(one => ({ mime: "", created_at: "2026-12-23T08:00:00.000Z", relative_path: "a/" + one.name, status: "done", ...one })), results: [] };
+      if (url.endsWith("/api/platform/shelf/")) return { materials: (options.shelf ?? []).map(one => ({ mime: "", created_at: "2026-12-23T08:00:00.000Z", relative_path: "a/" + one.name, status: "done", words: ["text", "markdown"].includes(one.kind) || one.mime === "text/csv", ...one })), results: [] };
       if (part === "file") return new Response(entry!.holds ?? "", { headers: { "content-type": entry!.mime ?? "application/octet-stream" } });
       if (part === "project-material") { if (typeof entry!.holds !== "string") throw { code: "shelf.not_text", shown: "不对" }; return init.body ? { reference: { version_uuid: "v-" + id } } : { fingerprint: "f-" + id }; }
       return (options.read ?? (() => ({ revision: "9", title: "嘉宾名单" })))(init.body); },

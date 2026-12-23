@@ -96,7 +96,7 @@ test("what a sub-task waits for opens the conversation the person started, howev
   const parents: Record<string, string> = { grandchild: "child", child: "session-1" }, queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store });
   t.after(() => queue.close());
   tellReviews(home, queue, session => parents[session]);
-  queue.request(asked("r1", { run: { runtime_id: "prologue", session_id: "grandchild", run_id: "run-1" } }));
+  queue.request(asked("r1", { run: { session_id: "grandchild", run_id: "run-1" } }));
   assert.deepEqual(listed(queue).map(one => [one.work_id, one.open, one.asks]), [[work.work_id, undefined, ["r1"]]]);
 });
 

@@ -128,10 +128,10 @@ export interface PluginVcsClient {
   /** The keys a commit can be signed with now (a review's `commit_as`). */
   signingKeys(): Promise<PluginVcsSigningKeys>;
   /**
-   * Who Git would record here as the author of a new commit: as the person configured it, or `identity` as Git keeps it (it drops some
-   * punctuation at the edges of a name). `null` when Git has no name or address and would have to make one up.
+   * Who Git would record here as the author and the committer of a new commit: as the person configured them, or `identity` as Git keeps it
+   * (it drops some punctuation at the edges of a name). `null` when Git has no name or address for either and would have to make one up.
    */
-  authorIdentity(input: { readonly directory: PluginVcsDirectory; readonly identity?: PluginVcsIdentity }): Promise<PluginVcsIdentity | null>;
+  commitIdentity(input: { readonly directory: PluginVcsDirectory; readonly identity?: PluginVcsIdentity }): Promise<{ readonly author: PluginVcsIdentity; readonly committer: PluginVcsIdentity } | null>;
 }
 
 /** One file of an approved review the platform writes, checked against the review document and the file as it was reviewed. */

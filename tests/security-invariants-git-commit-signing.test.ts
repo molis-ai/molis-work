@@ -127,12 +127,18 @@ test("S-53 S-git-plugin-command-scope ⑧ a key the agent does not hold, an iden
   assert.equal((await f.run(["switch", "--create=other"], { signature: { ssh: f.held }, identity: BOT })).exit_code, 0);
   assert.deepEqual(f.requests.filter(request => request.purpose === "run").map(request => request.argv.filter(part => /sign|author/u.test(part))), [[]]);
 
-  const who = (identity?: { name: string; email: string }) => f.reader().authorIdentity({ directory: { workspace_id: "out" }, ...(identity ? { identity } : {}) });
-  assert.deepEqual(await who(), { name: "Author by config", email: "configured@example.test" });
-  assert.deepEqual(await who({ name: '"Lin" Wan,', email: "'lin@example.test;" }), { name: 'Lin" Wan', email: "lin@example.test" }, "as Git keeps it");
+  const who = (identity?: { name: string; email: string }) => f.reader().commitIdentity({ directory: { workspace_id: "out" }, ...(identity ? { identity } : {}) });
+  assert.deepEqual(await who(), { author: { name: "Author by config", email: "configured@example.test" }, committer: { name: "Configured", email: "configured@example.test" } });
+  assert.deepEqual((await who({ name: '"Lin" Wan,', email: "'lin@example.test;" }))?.author, { name: 'Lin" Wan', email: "lin@example.test" }, "as Git keeps it");
+  for (const unseen of ["\u001b[2J", "\u202e", "\u200b", "\t"]) await assert.rejects(who({ name: `Lin${unseen}Wan`, email: "lin@example.test" }), { code: "vcs.value_invalid" });
+  assert.equal((await who({ name: "علی\u200cرضا", email: "a@b.c" }))?.author.name, "علی\u200cرضا", "a joiner is part of a name");
   assert.equal(await who({ name: "<>", email: "a@b.c" }), null);
-  for (const key of ["user.name", "user.email", "author.name"]) await f.git("config", "--local", "--unset", key);
+  for (const key of ["user.name", "user.email"]) await f.git("config", "--local", "--unset", key);
+  await f.git("config", "--local", "author.email", "author@example.test");
+  assert.equal(await who(), null, "an author and nobody to commit it");
+  for (const key of ["author.name", "author.email"]) await f.git("config", "--local", "--unset", key);
   assert.equal(await who(), null, "no name from the computer's account");
+  await assert.rejects(f.run(["pull", "--no-edit"], { identity: BOT }), { code: "vcs.value_invalid" }, "a rebase would keep the first authors");
   const made = await f.commit();
   assert.notEqual(made.exit_code, 0); assert.match(made.stderr, /useConfigOnly|auto-detection/u);
   assert.equal(await f.git("rev-parse", "HEAD"), head);
@@ -175,7 +181,7 @@ test("S-50 any plugin's review says in the platform's words who its commits are 
 
   // Not one key in the agent's plain form, not one line Git would keep as written: refused before anyone is asked.
   for (const commit_as of [{}, { signature: "off" }, { signature: { ssh: agent.held + " a comment" } }, { signature: { ssh: "/Users/x/.ssh/id_ed25519" } }, { signature: { ssh: agent.held, program: "x" } }, { identity: { name: "A" } }, { identity: BOT, note: "x" },
-    { identity: { name: "A <b>", email: "a@b.c" } }, { identity: { name: "A\nB", email: "a@b.c" } }, { identity: { name: "", email: "a@b.c" } }, { identity: { name: "Lin,", email: "a@b.c" } }]) await assert.rejects(prepare("operation-refused", commit_as), fail, JSON.stringify(commit_as));
+    { identity: { name: "A <b>", email: "a@b.c" } }, { identity: { name: "A\nB", email: "a@b.c" } }, { identity: { name: "A\u202eB", email: "a@b.c" } }, { identity: { name: "", email: "a@b.c" } }, { identity: { name: "Lin,", email: "a@b.c" } }]) await assert.rejects(prepare("operation-refused", commit_as), fail, JSON.stringify(commit_as));
   await assert.rejects(prepare("operation-refused", { signature: { ssh: agent.other } }), { code: "vcs.signing_key_missing" });
   assert.deepEqual(reviews.list(f.projectId), []);
 
@@ -267,6 +273,13 @@ test("a project's choice is what the review says and what the approved commit ca
   assert.ok(JSON.stringify(said).includes(JSON.stringify(textArgs({ author: "Molis Bot <bot@example.test>", committer: "Lin Wan <lin@example.test>" }))));
   assert.equal((await approve(picked.review_id)).effect_error, null);
   assert.equal(f.git("log", "-1", "--format=%an|%cn").trim(), "Molis Bot|Lin Wan");
+
+  // Who commits is not always who wrote it.
+  await writeFile(path.join(agent.root, "gitconfig"), "[user]\n\tname = Lin Wan\n[author]\n\temail = writes@example.test\n[committer]\n\temail = commits@example.test\n");
+  const two = await ask("operation-two-people");
+  assert.deepEqual(two.said, ["git.review.value.author-committer", "git.review.value.unsigned"]);
+  assert.ok(JSON.stringify(reviews.get(two.review_id)!.document).includes(JSON.stringify(textArgs({ author: "Lin Wan <writes@example.test>", committer: "Lin Wan <commits@example.test>" }))));
+  await reject(two.review_id);
 
   // Git would make up a name from the computer's account: said before anyone is asked, with where to fill it in.
   await writeFile(path.join(agent.root, "gitconfig"), "");

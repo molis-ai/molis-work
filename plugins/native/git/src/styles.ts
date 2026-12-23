@@ -344,6 +344,7 @@ body.immersive-workbench .git-list .git-row { display: grid; grid: auto / 16px m
 .git-seal > svg { flex: none; width: 14px; height: 14px; color: var(--green); }
 .git-seal[data-no] > svg { color: var(--amber); }
 .git-identity { display: grid; gap: 4px; width: 200px; }
+.git-identity > .mw-btn { justify-self: end; }
 .git-signing[data-inline] { position: static; width: auto; margin: 0 0 12px; padding: 12px 16px 0; border: 1px solid var(--line); box-shadow: none; animation: none; }
 [data-git-signing-place] > .mw-btn { margin: 0 0 8px; }
 

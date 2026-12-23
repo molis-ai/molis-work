@@ -23,7 +23,7 @@ import { readWorkbenchRef } from "@molis-ai/molis-work-host-base";
 import { readReviewNotice, type ReviewNotice } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { derivedDirectory } from "./plugin-vcs-files.js";
 import { DERIVED_NAME, vcsErrors } from "./plugin-vcs-arguments.js";
-import { validSshPublicKey } from "./plugin-vcs-process.js";
+import { plainIdentity, validSshPublicKey } from "./plugin-vcs-process.js";
 import { holdFolders } from "./directory-access.js";
 import { refusedPluginWorkspacePath, workspacePathForbidden } from "./workspace-path-permission.js";
 
@@ -167,7 +167,7 @@ function commitAsOf(value: unknown): PluginReviewCommitAs {
   const { signature, identity } = plain(value) ? value : {};
   if (!plain(value) || signature === undefined && identity === undefined || Object.keys(value).some(name => name !== "signature" && name !== "identity")
     || signature !== undefined && signature !== "none" && !(plain(signature) && Object.keys(signature).length === 1 && validSshPublicKey(signature.ssh))
-    || identity !== undefined && !(plain(identity) && Object.keys(identity).length === 2 && typeof identity.name === "string" && typeof identity.email === "string")) throw invalid("Invalid commit identity or signature");
+    || identity !== undefined && !plainIdentity(identity)) throw invalid("Invalid commit identity or signature");
   return value as unknown as PluginReviewCommitAs;
 }
 
@@ -176,7 +176,7 @@ async function commitAsFields(vcs: PluginVcsClient | undefined, workspaceId: str
   if (!vcs) throw invalid("Only a plugin that runs git can say who its commits are by");
   const fields: PluginReviewField[] = [];
   if (identity) {
-    const kept = await vcs.authorIdentity({ directory: { workspace_id: workspaceId }, identity });
+    const kept = (await vcs.commitIdentity({ directory: { workspace_id: workspaceId }, identity }))?.author;
     if (kept?.name !== identity.name || kept.email !== identity.email) throw new ActionError("actions.input_invalid", "Git would record another commit identity than the one given", { text_key: "workbench.plugin-reviews.error.commit-identity" });
     fields.push({ label_text: { owner: "workbench", key: "workbench.review.commit-author" }, value: `${identity.name} <${identity.email}>` });
   }
@@ -294,6 +294,7 @@ async function preparePluginReview<Result>(
   const { manifest, context, caller, project_id: projectId, home, assertActive } = runtime.options;
   // Track errors thrown by the plugin's own `check` handler so Host refusals are vouched while raw plugin callback errors are never vouched.
   let callbackFailure: { cause: unknown } | undefined;
+  let unasked = () => {};
   try {
     const scope = currentPluginInvocation();
     if (!scope || !inPluginInstance(scope, context) || !("definition" in scope) || scope.definition.operation !== "command" || pluginInvocationReadOnly(scope)) {
@@ -305,8 +306,9 @@ async function preparePluginReview<Result>(
     const grant = { scopeKey: permissionScopeKey({ kind: "partition", partitionId: projectId }), capability: PLUGIN_REVIEW_PERMISSION_PREFIX + declaration.kind };
     const parsed = parsePrepareRequest(request, declaration, runtime.owner);
     // Taking the review back ends it the way losing its authority does, and only while it still waits (`withdrawPluginReview`).
-    const waitingKey = operationKey(declaration.kind, parsed.operation_id), takenBack = runtime.waiting.get(waitingKey) ?? new AbortController(), held = pluginCallSignal(context, undefined, grant);
+    const waitingKey = operationKey(declaration.kind, parsed.operation_id), asked = runtime.waiting.get(waitingKey), takenBack = asked ?? new AbortController(), held = pluginCallSignal(context, undefined, grant);
     runtime.waiting.set(waitingKey, takenBack);
+    if (!asked) unasked = () => { runtime.waiting.delete(waitingKey); };
     const authority: ReviewAuthority = reviewAuthority(caller, declaration.kind, held ? AbortSignal.any([held, takenBack.signal]) : takenBack.signal);
     // The plugin that called this action, as the Host issued its caller: whose finished run a `source_run` may be. Never from input.
     const calling = scope.caller.host_plugin ? { plugin_id: scope.caller.host_plugin.plugin_id, install_id: scope.caller.host_plugin.install_id } : null;
@@ -407,6 +409,7 @@ async function preparePluginReview<Result>(
     reviewId = stored.review_id;
     return { review_id: stored.review_id };
   } catch (error) {
+    unasked();
     if (error instanceof ActionError && !isPluginRaised(error) && !(callbackFailure && error === callbackFailure.cause)) {
       platformRefusal(error);
     }

@@ -297,8 +297,10 @@ export async function ask(...[page, operation, title, source, revision = page.su
     page.asked = { reviewId: answer.review_id, operation, title };
   } catch (error) {
     const none = !dispatched || wasRefused(error), made = none ? null : await reviewAsked(page, operationId);
-    if (made) shown = remember(page, asked(made.review_id), workspace) && stillShowing();
-    else {
+    if (made) {
+      shown = remember(page, asked(made.review_id), workspace) && stillShowing();
+      page.asked = { reviewId: made.review_id, operation, title };
+    } else {
       if (none) forgetUnsentOperation(page, form, operationId);
       refused = { error };
     }

@@ -13,12 +13,12 @@ import { forgetHomeProject } from "@molis-ai/molis-work-storage";
 type Said = { text: string };
 const HOUR = 3_600_000, DAY = 24 * HOUR, OWNER = "1f390ec9-90d4-40dc-9d14-6a9f4f341144";
 const occurrence = (over: Partial<NotificationOccurrence<Said>> = {}): NotificationOccurrence<Said> =>
-  ({ owner_id: OWNER, partition_id: "project-a", channel_id: "nudge", key: "nudge:42:1", content: { text: "No reply yet" }, ...over });
+  ({ owner_id: OWNER, partition_id: "project-a", channel_id: "nudge", recommended: "gentle", key: "nudge:42:1", content: { text: "No reply yet" }, ...over });
 
 function setup(t: TestContext) {
   const home = mkdtempSync(join(tmpdir(), "notifications-"));
   const clock = { at: Date.parse("2026-12-23T10:00:00.000Z") }, levels = new Map<string, NotificationLevel>(), heard = { times: 0 };
-  const open = () => openNotifications<Said>(home, { now: () => new Date(clock.at), level: (_owner, channel) => levels.get(channel) ?? "gentle", changed: () => { heard.times += 1; } });
+  const open = () => openNotifications<Said>(home, { now: () => new Date(clock.at), chosen: (_owner, channel) => levels.get(channel), changed: () => { heard.times += 1; } });
   const all = open();
   t.after(() => { all.dispose(); rmSync(home, { recursive: true, force: true }); });
   return { home, clock, levels, heard, all, open, texts: () => all.unseen().map(row => row.content.text) };
@@ -59,8 +59,11 @@ test("a key is the owner's in one space: another owner, another space and none a
   assert.equal(all.told(OWNER, null, "nudge:42:2"), false);
 });
 
-test("it is shown at the lower of the level it arrived at and the level now, and is remembered at every level", t => {
+test("it is shown at the lower of the level it arrived at and the one chosen since, and is remembered at every level", t => {
   const { all, levels } = setup(t);
+  all.post(occurrence({ key: "unchosen" }));
+  assert.deepEqual(all.unseen().map(row => row.level), ["gentle"], "what its owner recommends, until the person chooses");
+  all.close({ owner_id: OWNER, key_prefix: "unchosen" }, "over");
   levels.set("nudge", "strong");
   all.post(occurrence());
   levels.set("nudge", "silent");
@@ -132,6 +135,9 @@ test("a deleted project and a removed installation take their notifications with
   all.post(occurrence({ partition_id: null, owner_id: "system.connections", content: { text: "Connection" } }));
   forgetHomeProject(home, NOTIFICATION_HOME_TABLES, "project-a");
   assert.deepEqual(texts(), ["Connection", "B"]);
+  all.post(occurrence({ partition_id: "project-c", content: { text: "C" }, install_id: "i2" }));
+  all.forgetInstallation("i2", "project-b");
+  assert.deepEqual(texts(), ["C", "Connection"], "its data went in one space only");
   all.forgetInstallation("i2");
   assert.deepEqual(texts(), ["Connection"]);
 });

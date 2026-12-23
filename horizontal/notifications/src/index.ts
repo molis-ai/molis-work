@@ -48,8 +48,8 @@ type Row = Record<string, unknown>;
 
 export interface NotificationsOptions {
   readonly now?: () => Date;
-  /** The level a kind has now: the person's choice, else what its owner recommends. */
-  readonly level: (ownerId: string, channelId: string) => NotificationLevel;
+  /** The level the person chose for a kind; nothing when they never did. */
+  readonly chosen?: (ownerId: string, channelId: string) => NotificationLevel | undefined;
   /** Something a page shows may have changed. */
   readonly changed?: () => void;
 }
@@ -57,18 +57,18 @@ export interface NotificationsOptions {
 const lower = (one: NotificationLevel, other: NotificationLevel): NotificationLevel =>
   NOTIFICATION_LEVELS[Math.max(NOTIFICATION_LEVELS.indexOf(one), NOTIFICATION_LEVELS.indexOf(other))]!;
 
-export function openNotifications<Content extends object>(home: string, options: NotificationsOptions): Notifications<Content> {
+export function openNotifications<Content extends object>(home: string, options?: NotificationsOptions): Notifications<Content> {
   return new Notifications(openHomeBlockDatabase(home, NOTIFICATION_HOME_TABLES), options);
 }
 
 /**
  * What the person is told, whoever says it. An owner says what happened and when it is over; this keeps one record for each occurrence
- * at every level, `off` too, because owners ask it whether something was told before. It knows no owner: levels come from the caller.
+ * at every level, `off` too, because owners ask it whether something was told before. It knows no owner: kinds and levels come from the caller.
  */
 export class Notifications<Content extends object> {
   readonly #now: () => Date;
 
-  constructor(private readonly db: Database, private readonly options: NotificationsOptions) {
+  constructor(private readonly db: Database, private readonly options: NotificationsOptions = {}) {
     this.#now = options.now ?? (() => new Date());
   }
 
@@ -86,7 +86,7 @@ export class Notifications<Content extends object> {
         words = excluded.words, arrived_at = excluded.arrived_at
       WHERE notifications.words <> excluded.words
       RETURNING notification_id`)
-      .get(id, input.owner_id, input.install_id ?? null, partition, input.channel_id, input.key, this.options.level(input.owner_id, input.channel_id),
+      .get(id, input.owner_id, input.install_id ?? null, partition, input.channel_id, input.key, this.options.chosen?.(input.owner_id, input.channel_id) ?? input.recommended,
         input.waits ? 1 : 0, input.work_id ?? null, input.object_id ?? null, JSON.stringify(input.content), sha256Json(input.content), this.#now().toISOString());
     if (written) {
       this.options.changed?.();
@@ -117,9 +117,10 @@ export class Notifications<Content extends object> {
     return changed;
   }
 
-  /** An installation's data is gone: so is what it said. */
-  forgetInstallation(installId: string): void {
-    if (this.db.prepare("DELETE FROM notifications WHERE install_id = ?").run(installId).changes) this.options.changed?.();
+  /** An installation's data is gone, in one space or in all: so is what it said there. */
+  forgetInstallation(installId: string, partitionId: string | null = null): void {
+    const { changes } = this.db.prepare("DELETE FROM notifications WHERE install_id = ? AND (? IS NULL OR partition_id = ?)").run(installId, partitionId, partitionId);
+    if (changes) this.options.changed?.();
   }
 
   /** Drops the content of what is long past. What still waits for the person keeps it. */
@@ -133,11 +134,12 @@ export class Notifications<Content extends object> {
 
   #record(row: Row): NotificationRecord<Content> {
     const owner = String(row.owner_id), channel = String(row.channel_id), text = (name: string) => row[name] === null ? undefined : String(row[name]);
+    const arrived = row.level as NotificationLevel, chosen = this.options.chosen?.(owner, channel);
     const install = text("install_id"), work = text("work_id"), object = text("object_id");
     return {
       notification_id: String(row.notification_id), owner_id: owner, partition_id: row.partition_id === NOWHERE ? null : String(row.partition_id), channel_id: channel,
       key: String(row.key), content: JSON.parse(String(row.content_json)) as Content, state: row.state as NotificationState, arrived_at: String(row.arrived_at),
-      level: lower(row.level as NotificationLevel, this.options.level(owner, channel)), ...(row.waits ? { waits: true } : {}),
+      level: chosen === undefined ? arrived : lower(arrived, chosen), ...(row.waits ? { waits: true } : {}),
       ...(install === undefined ? {} : { install_id: install }), ...(work === undefined ? {} : { work_id: work }), ...(object === undefined ? {} : { object_id: object }),
     };
   }

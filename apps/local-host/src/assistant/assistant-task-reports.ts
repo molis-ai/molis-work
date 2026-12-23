@@ -10,6 +10,7 @@ import type { AgentStartAuthority } from "@molis-ai/molis-work-service-agent-hos
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { assistantErrors, reportedTask } from "./assistant-errors.js";
+import { workPartition } from "./assistant-service-shared.js";
 import { followedJobKey } from "./assistant-jobs.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
@@ -220,7 +221,7 @@ export interface ReportFact {
 export type ReportNotice = Pick<ReportFact, "title" | "origin" | "outcome" | "detail"> & { key: string };
 
 interface ReportRoundPorts {
-  store: Pick<AssistantStore, "noticeReceipts" | "raiseNotice" | "pendingReports" | "get" | "addRound" | "update">;
+  store: Pick<AssistantStore, "notices" | "pendingReports" | "get" | "addRound" | "update">;
   actorId: string;
   /** A new conversation the system opens for the person in the project, titled by what ended. */
   open(project: LocalHostProjectReference, title: string, pending: ReportNotice[]): Promise<StoredWork>;
@@ -249,7 +250,7 @@ export class AssistantReportRounds {
   #finish(work: StoredWork, tasks: ReportNotice[]): void {
     const { actorId, store } = this.ports;
     for (const { key, ...task } of tasks) {
-      store.raiseNotice(actorId, { kind: task.outcome === "failed" ? "failed" : "completed",
+      store.notices.raise(task.outcome === "failed" ? "stuck" : "done", workPartition(work), { kind: task.outcome === "failed" ? "failed" : "completed",
         work_id: work.work_id, work_title: work.title, text: reportedTask(task) }, key);
     }
     store.update(actorId, work.work_id, null, { report: {} }, false);
@@ -290,7 +291,7 @@ export class AssistantReportRounds {
     const keyOf = ({ row, end }: EndedTask) => `task-report-${createHash("sha256").update(JSON.stringify([report.project_id, row.id, end, row.updated_at])).digest("base64url").slice(0, 32)}`;
     const { waiting, noticed } = await this.#reconcile(report.project_id);
     const unseen = report.tasks.map(task => ({ ...task, key: keyOf(task) }))
-      .filter(task => !this.ports.store.noticeReceipts.has(this.ports.actorId, task.key));
+      .filter(task => !this.ports.store.notices.told("done", report.project_id, task.key));
     if (!unseen.length) return noticed ? "noticed" : "none";
     // A job a conversation started and follows returns to it (assistant-jobs.ts): its provider may not know who started it.
     const followed = await this.ports.followed(report.project_id);
@@ -316,10 +317,10 @@ export class AssistantReportRounds {
       // The round could not start yet: the report waits for the next change.
       if (BUSY_REPORT_CODES.has(code)) return "later";
       // Permanent refusals (no model, unavailable character/executor) cannot start a round: still tell the person once.
-      // Any other error is transient: propagate so neither noticeReceipts nor #told silently swallows the report.
+      // Any other error is transient: propagate so neither the notice nor #told silently swallows the report.
       if (!NOTICE_ONLY_REPORT_CODES.has(code)) throw error;
       for (const { row, end, key } of news) {
-        store.raiseNotice(actorId, {
+        store.notices.raise(end === "failed" ? "stuck" : "done", report.project_id, {
           kind: end === "failed" ? "failed" : "completed", work_title: row.title,
           ...(row.open?.id ? { open: { surface: row.open.surface, id: row.open.id, title: row.open.title, project_id: report.project_id } } : {}),
           text: reportedTask({ title: row.title, outcome: end, origin: row.origin.title }),

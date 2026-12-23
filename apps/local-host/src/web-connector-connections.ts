@@ -8,7 +8,7 @@ import { connectorErrors, type McpTrustDetails } from "@molis-ai/molis-work-cont
 import { captureWebSessionAuthority } from "@molis-ai/molis-work-host-base";
 import { currentCallId } from "@molis-ai/molis-work-kernel";
 import { mcpToolTarget } from "@molis-ai/molis-work-service-agent-host";
-import { settleConnectionNotices } from "./assistant/assistant-connection-notices.js";
+import { settleConnectionNotices } from "./notifications/platform-notices.js";
 import {
   activateConnectorConnection, ApiOAuthError, cancelConnectorAuthorization, type CandidateCheck, captureMcpOperationSource, checkCandidateKey, checkCli,
   checkConnectorSetupSubmission, cliAvailability, cliLoginJob, completeApiOAuth, completeMcpAuthorization, connectCli, type ConnectorActivation,

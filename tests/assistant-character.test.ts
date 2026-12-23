@@ -239,12 +239,12 @@ test("a queued role disabled before a slot opens keeps the original assignment u
       const view = await f.service.read(parent);
       return view.work.state === "completed" && view.delegated?.[0]?.state === "queued" ? view.delegated[0].work_id : undefined;
     }, "editor queued");
-    const work = f.store.get("web-user", id), notices = f.store.openNotices("web-user");
+    const work = f.store.get("web-user", id), notices = f.store.notices.open();
     f.set("disabled");
     budget(1);
     await until(async () => (await f.service.read(id)).work.state === "needs-check", "disabled role withheld");
     assert.deepEqual(f.store.get("web-user", id), work);
-    assert.deepEqual(f.store.openNotices("web-user"), notices);
+    assert.deepEqual(f.store.notices.open(), notices);
     assert.equal(calls, 2);
     assert.equal(f.store.rounds(id).length, 0);
   } finally { await f.close(); }

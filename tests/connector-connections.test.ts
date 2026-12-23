@@ -292,7 +292,7 @@ for (const service of ["gmail", "notion"] as const) test(`S-37 ASC-19 ASC-35 ${s
     assert.equal(secret(fresh.connection_id, "access"), null);
     const openConnectionNotices = () => {
       const db = openHomeSqliteDatabase(home, ASSISTANT_STORE_NAME);
-      try { return new AssistantStore(db).openNotices(LOCAL_PERSON_ACTOR_ID).filter(notice => notice.kind === "connection"); }
+      try { return new AssistantStore(db).notices.open().filter(notice => notice.kind === "connection"); }
       finally { db.close(); }
     };
     for (const phase of ["consent", "exchange"]) {

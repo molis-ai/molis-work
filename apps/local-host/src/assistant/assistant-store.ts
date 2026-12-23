@@ -17,12 +17,14 @@ import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { CONTEXT_LEDGER_HOME_TABLES } from "@molis-ai/molis-work-module-context-ledger";
 import { AssistantRelations } from "./assistant-relations.js";
 import { AssistantUsageLedger } from "./assistant-usage-ledger.js";
-import type { AssistantCardChoice, AssistantCharacter, AssistantContextSnapshot, AssistantHandoffFact, AssistantHandoffPreview, AssistantUnsettledChange, AssistantNotice, AssistantRule, AssistantExecutor, AssistantMaterial, AssistantSurfaceRef, AssistantWork, AssistantUndoable } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantCardChoice, AssistantCharacter, AssistantContextSnapshot, AssistantHandoffFact, AssistantHandoffPreview, AssistantUnsettledChange, AssistantRule, AssistantExecutor, AssistantMaterial, AssistantSurfaceRef, AssistantWork, AssistantUndoable } from "@molis-ai/molis-work-contracts/services/assistant";
 import { CONVERSATION_ATTACHMENT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/services/materials";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { eachListener } from "@molis-ai/molis-work-host-base";
 import { attentionChanged } from "../attention-reader.js";
+import { NOTIFICATION_HOME_TABLES } from "@molis-ai/molis-work-service-notifications";
+import { PersonNotices } from "../notifications/person-notices.js";
 import { ASSISTANT_HOME_TABLES, ASSISTANT_STORE_BASELINE } from "../home-plugin-store.js";
 import type { InteractionValues } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { isDeepStrictEqual } from "node:util";
@@ -104,24 +106,6 @@ interface StoredUndo extends AssistantUndoable {
   input: Record<string, unknown>;
   /** Told to the next round once undone. */
   told?: boolean;
-}
-
-/** A notice as stored: the public facts plus whether the person still has to see it. */
-export interface StoredNotice extends Omit<AssistantNotice, "held"> {
-  text: AssistantNotice["text"] & { failure?: SavedFailure };
-  state: "new" | "seen" | "dismissed" | "resolved";
-}
-
-/** Reads original notice receipts regardless of whether the person has already handled them. */
-function assistantNoticeReceipts(db: DatabaseSync) {
-  return {
-    has(actorId: string, dedupe: string): boolean {
-      return db.prepare("SELECT 1 FROM assistant_notices WHERE actor_id=? AND dedupe=?").get(actorId, dedupe) !== undefined;
-    },
-    keysOfKind(actorId: string, kind: StoredNotice["kind"]): ReadonlySet<string> {
-      return new Set(db.prepare("SELECT dedupe FROM assistant_notices WHERE actor_id=? AND kind=?").all(actorId, kind).map(row => String(row.dedupe)));
-    },
-  };
 }
 
 export interface StoredRound {
@@ -312,44 +296,6 @@ class AssistantStoreEntries {
 
   setConfirmAlways(_actorId: string, key: string, on: boolean): void { this.policies.setConfirmAlways(key, on); }
 
-  /** Raise a notice once: the same dedupe key never raises a second (a repeated or retried event stays one notice). */
-  raiseNotice(actorId: string, notice: Omit<StoredNotice, "notice_id" | "state" | "created_at">, dedupe: string): StoredNotice | null {
-    const stored: StoredNotice = { ...notice, notice_id: randomUUID(), state: "new", created_at: this.now().toISOString() };
-    const changed = this.db.prepare("INSERT OR IGNORE INTO assistant_notices(notice_id,actor_id,work_id,kind,state,dedupe,created_at,body) VALUES (?,?,?,?,?,?,?,?)")
-      .run(stored.notice_id, actorId, stored.work_id ?? null, stored.kind, stored.state, dedupe, stored.created_at, JSON.stringify(stored)).changes;
-    if (changed) attentionChanged(null);
-    return changed ? stored : null;
-  }
-
-  /** Every open notice, newest first: the set stays small because notices that waited too long are settled when read. */
-  openNotices(actorId: string): StoredNotice[] {
-    return this.db.prepare("SELECT body, state FROM assistant_notices WHERE actor_id=? AND state='new' ORDER BY created_at DESC").all(actorId)
-      .map(row => ({ ...JSON.parse(String(row.body)) as StoredNotice, state: String(row.state) as StoredNotice["state"] }));
-  }
-
-  /** Mark notices seen, dismissed or resolved: one, or every open one of a work (optionally only of some kinds). */
-  settleNotices(actorId: string, target: { notice_id?: string; work_id?: string; kinds?: readonly string[] }, state: Exclude<StoredNotice["state"], "new">): number {
-    const kinds = target.kinds?.length ? target.kinds : null;
-    const settled = target.notice_id ? Number(this.db.prepare("UPDATE assistant_notices SET state=? WHERE actor_id=? AND notice_id=? AND state='new'").run(state, actorId, target.notice_id).changes)
-      : !target.work_id ? 0
-      : Number(this.db.prepare(`UPDATE assistant_notices SET state=? WHERE actor_id=? AND work_id=? AND state='new'${kinds ? ` AND kind IN (${kinds.map(() => "?").join(",")})` : ""}`)
-        .run(state, actorId, target.work_id, ...(kinds ?? [])).changes);
-    if (settled) attentionChanged(null);
-    return settled;
-  }
-
-  /**
-   * Settle the open notices raised under a dedupe key that starts with `prefix` (a notice that belongs to no work, such as a connection's:
-   * `connection:<id>:`), leaving those that start with `keep` when it is given. The keys stay, so a key already used never raises again.
-   */
-  settleNoticesByDedupe(actorId: string, prefix: string, state: Exclude<StoredNotice["state"], "new">, keep?: string): number {
-    const like = (value: string) => `${value.replace(/[\\%_]/g, character => `\\${character}`)}%`;
-    const settled = Number(this.db.prepare(`UPDATE assistant_notices SET state=? WHERE actor_id=? AND state='new' AND dedupe LIKE ? ESCAPE '\\'${keep ? " AND dedupe NOT LIKE ? ESCAPE '\\'" : ""}`)
-      .run(state, actorId, like(prefix), ...(keep ? [like(keep)] : [])).changes);
-    if (settled) attentionChanged(null);
-    return settled;
-  }
-
   /** Changes left running when a round ended, newest last; `untold` only those the next round has not been told of. */
   unsettled(actorId: string, workId: string, untold = false): StoredUnsettled[] {
     return this.db.prepare(`SELECT body FROM assistant_unsettled WHERE actor_id=? AND work_id=?${untold ? " AND told=0" : ""} ORDER BY rowid`).all(actorId, workId)
@@ -416,7 +362,8 @@ export class AssistantStore extends AssistantStoreEntries {
   readonly followUps: AssistantFollowUpRecords;
   /** The state the Host last saw each work in. */
   readonly observed: AssistantObservedStates;
-  readonly noticeReceipts: ReturnType<typeof assistantNoticeReceipts>;
+  /** What the person is told of these works: their notifications, over this same connection. */
+  readonly notices: PersonNotices;
   readonly permissionTransitions = new AssistantPermissionTransitions();
 
   constructor(db: DatabaseSync, now = () => new Date(), permissions?: () => LocalPermissionService | undefined) {
@@ -426,7 +373,7 @@ export class AssistantStore extends AssistantStoreEntries {
     this.usage = new AssistantUsageLedger(db);
     this.followUps = new AssistantFollowUpRecords(db, workId => this.emitChange(workId));
     this.observed = new AssistantObservedStates(db);
-    this.noticeReceipts = assistantNoticeReceipts(db);
+    this.notices = new PersonNotices(db, now);
   }
 
   onChange(listener: WorkListener): () => void {
@@ -568,10 +515,11 @@ export class AssistantStore extends AssistantStoreEntries {
   discard(actorId: string, workId: string): void {
     if (this.rounds(workId).length) return;
     let gone = 0;
-    for (const table of ["works", "observed", "notices", "followups", "undos", "unsettled"]) {
+    for (const table of ["works", "observed", "followups", "undos", "unsettled"]) {
       const { changes } = this.db.prepare(`DELETE FROM assistant_${table} WHERE actor_id=? AND work_id=?`).run(actorId, workId);
       if (table === "works") gone = Number(changes);
     }
+    this.notices.settle({ work_id: workId }, "over");
     // The pages listing works hear it as they heard its creation (they no longer poll the list).
     if (gone) this.removing(workId);
   }
@@ -625,7 +573,7 @@ export function assistantStoreFor(home: string): SharedAssistantStore {
   let closed = false;
   const open = (() => {
     if (closed) throw new Error("Assistant store is closed");
-    return store ??= (registerHomeTables(CONTEXT_LEDGER_HOME_TABLES), new AssistantStore(openHomeBlockDatabase(home, ASSISTANT_HOME_TABLES), undefined, () => activePermissionService(home) ?? homePermissionServiceFor(home)));
+    return store ??= (registerHomeTables(CONTEXT_LEDGER_HOME_TABLES), registerHomeTables(NOTIFICATION_HOME_TABLES), new AssistantStore(openHomeBlockDatabase(home, ASSISTANT_HOME_TABLES), undefined, () => activePermissionService(home) ?? homePermissionServiceFor(home)));
   }) as SharedAssistantStore;
   open.close = () => {
     closed = true;

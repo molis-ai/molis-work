@@ -325,7 +325,7 @@ export { homePrompts, platformPrompt, preparePrompt, promptEditor } from "./agen
 export { PLACEMENT_BASELINE } from "./placement-actions.js";
 export { placementCallPorts } from "./placement-actions.js";
 export { ASSISTANT_STORE_BASELINE, ASSISTANT_STORE_NAME, AssistantStore } from "./assistant/assistant-store.js";
-export { raiseConnectionNotice } from "./assistant/assistant-connection-notices.js";
+export { raiseConnectionNotice } from "./notifications/platform-notices.js";
 export { assistantConnectionCard } from "./assistant/assistant-work-connections.js";
 export { AssistantService } from "./assistant/assistant-service.js";
 export { hostWorkTitler, renameWork, titleWork, type AssistantWorkTitler, type DraftedWorkTitle } from "./assistant/assistant-service.js";

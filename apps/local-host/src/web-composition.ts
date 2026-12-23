@@ -22,6 +22,8 @@ import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import { createLocalImServer } from "./im-server.js";
 import { LOCAL_OWNER_PERMISSIONS, localWebActionContext } from "./local-web-actions.js";
 import { onPartitionReminder } from "./partition-plugin-scope.js";
+import { withPersonNotices } from "./notifications/person-notices.js";
+import { tellReminder } from "./notifications/reminders.js";
 import { createPeriodicTasks, type PeriodicTasks } from "./periodic-tasks.js";
 import type { PersonalAccountLease } from "./personal-auth.js";
 import type { MolisWorkProjectCatalog, MolisWorkProjectCatalogOptions } from "./project-catalog.js";
@@ -250,8 +252,10 @@ export function attachWebAssistant(closed: AbortSignal, home: string, assistant:
   const off = onAttentionChangeOf(project => { if (project !== null) void changed(project); });
   closed.addEventListener("abort", off, { once: true });
   void agents.started.then(() => changed()).catch(error => { if (!closed.aborted) hostLog.warn("assistant", "background_failed", error); });
-  const stopReminders = onPartitionReminder(home, reminder => look(async () => { assistant().followUps.tellReminder(reminder); }));
+  const stopReminders = onPartitionReminder(home, reminder => look(async () => { withPersonNotices(home, true, notices => tellReminder(notices, reminder)); }));
   closed.addEventListener("abort", stopReminders, { once: true });
+  try { withPersonNotices(home, false, notices => notices.prune()); }
+  catch (error) { hostLog.warn("notifications", "old_not_pruned", error); }
 }
 
 /** Deletions other processes left pending wait for owners only a Host has: the Agent runtime's memory and the search index. */

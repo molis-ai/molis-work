@@ -1,7 +1,7 @@
 import { readPluginRuntimeRecord } from "@molis-ai/molis-work-plugin-runtime";
 import { createMcpClient } from "@molis-ai/molis-work-service-agent-host";
 import { onConnectorResourcesClose, provideConnectorHost } from "@molis-ai/molis-work-service-connectors";
-import { raiseConnectionNotice, settleConnectionNotices } from "./assistant/assistant-connection-notices.js";
+import { raiseConnectionNotice, settleConnectionNotices } from "./notifications/platform-notices.js";
 import { activeReleaseProfile } from "./active-release-profile.js";
 import { withReadOnlyHomePluginStore } from "./home-plugin-store.js";
 import { builtinIntegrationDeclarations, homeIntegrationRegistry, integrationRegistryFor, syncIntegrationRegistry } from "./integration-registry.js";

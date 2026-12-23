@@ -11,6 +11,8 @@ export interface NotificationOccurrence<Content extends object> {
   /** The space it happened in; null when it belongs to none, such as a connection. */
   readonly partition_id: string | null;
   readonly channel_id: string;
+  /** The level its kind starts at, as the owner declares it; what the person chose for the kind comes before it. */
+  readonly recommended: NotificationLevel;
   /** This one occurrence, unique for the owner in the space. */
   readonly key: string;
   readonly content: Content;
@@ -25,10 +27,10 @@ export interface NotificationOccurrence<Content extends object> {
 /** `new`: not seen yet; `seen`: opened, or looked at where it happened; `removed`: put away by the person; `over`: no longer stands. */
 export type NotificationState = "new" | "seen" | "removed" | "over";
 
-export interface NotificationRecord<Content extends object> extends NotificationOccurrence<Content> {
+export interface NotificationRecord<Content extends object> extends Omit<NotificationOccurrence<Content>, "recommended"> {
   readonly notification_id: string;
   readonly state: NotificationState;
-  /** How it is shown: the lower of the level it arrived at and the level the person has now. */
+  /** How it is shown: the lower of the level it arrived at and the one the person has chosen since. */
   readonly level: NotificationLevel;
   /** When it last arrived: first said, or said again in other words. */
   readonly arrived_at: string;

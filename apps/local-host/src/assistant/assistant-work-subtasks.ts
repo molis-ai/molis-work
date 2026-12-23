@@ -10,7 +10,7 @@ import { type AssistantControl, type AssistantSendResult, type AssistantSubtaskA
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import type { AssistantOutcomes } from "./assistant-outcomes.js";
 import type { AssistantDispatch } from "./assistant-dispatch.js";
-import { RUNTIME, sessionRef, type AssistantCaller, type AssistantRoundControl, type AssistantServicePorts, ownerOf } from "./assistant-service-shared.js";
+import { RUNTIME, sessionRef, type AssistantCaller, type AssistantRoundControl, type AssistantServicePorts, ownerOf, workPartition } from "./assistant-service-shared.js";
 import { stateOf } from "./assistant-present.js";
 import { assistantFailureWords, assistantErrors, controlRefused, pendingSubtaskReceipt, delegationError } from "./assistant-errors.js";
 import { readWorkbenchText, hostLog } from "@molis-ai/molis-work-host-base";
@@ -664,12 +664,11 @@ export class AssistantSdkSubtasks {
     const { subagents } = (await this.ports.host()).adapter("prologue");
     const candidates = subagents?.resultCandidates?.(new Set(bySession.keys()));
     if (!candidates?.length) return;
-    const raised = this.store.noticeReceipts.keysOfKind(this.actorId, "result");
     const pending = new Map<string, { work: StoredWork; run: AgentRunRef; keys: Set<string> }>();
     for (const candidate of candidates) {
       const run = candidate.parent_run, work = bySession.get(run.session_id);
       const key = resultNoticeKey(run, candidate.subagent_id, candidate.attempt_run_id);
-      if (!work || raised.has(key)) continue;
+      if (!work || this.store.notices.told("done", workPartition(work), key)) continue;
       const parent = JSON.stringify([run.session_id, run.run_id]);
       const group = pending.get(parent) ?? { work, run, keys: new Set<string>() };
       group.keys.add(key);

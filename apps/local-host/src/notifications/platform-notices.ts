@@ -1,7 +1,9 @@
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PluginEventRecoveryView } from "@molis-ai/molis-work-contracts/platform/plugin-events";
 import type { ConnectorCallObservation } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { hostLog } from "@molis-ai/molis-work-host-base";
 import { assistantWords } from "../assistant/assistant-errors.js";
+import { PLATFORM } from "./kinds.js";
 import { withPersonNotices } from "./person-notices.js";
 
 /**
@@ -50,8 +52,7 @@ export function raiseConnectionNotice(home: string, input: ConnectionNoticeInput
     const version = `${dedupePrefix(input.connection_id)}${input.revision}:`;
     return withPersonNotices(home, true, notices => {
       notices.over("upkeep", dedupePrefix(input.connection_id), version);
-      return notices.raise("upkeep", null, { kind: "connection", work_title: input.name,
-        text: assistantWords(FAILURE_KEYS[input.failure_class], { name: input.name }), ...(path ? { settings_path: path } : {}) },
+      return notices.raise("upkeep", null, { text: assistantWords(FAILURE_KEYS[input.failure_class], { name: input.name }), ...(path ? { settings_path: path } : {}) },
       `${version}${input.failure_class}:${input.failing_since}`);
     }) ?? false;
   } catch (error) {
@@ -87,7 +88,7 @@ export function raisePluginWithdrawnNotices(home: string, release: string, plugi
   try {
     withPersonNotices(home, true, notices => {
       for (const { plugin_id, plugin } of plugins) {
-        notices.raise("upkeep", null, { kind: "plugin", work_title: plugin, text: assistantWords("workbench.assistant-plugin.withdrawn", { plugin }),
+        notices.raise("upkeep", null, { text: assistantWords("workbench.assistant-plugin.withdrawn", { plugin }),
           settings_path: PLUGIN_SETTINGS }, `plugin-withdrawn:${release}:${plugin_id}`);
       }
     });
@@ -103,8 +104,24 @@ export function raisePluginWithdrawnNotices(home: string, release: string, plugi
 export function raisePublishedNotices(home: string, version: { readonly version_uuid: string; readonly title: string }, projects: readonly { readonly project_id: string; readonly title: string; readonly finished: boolean }[]): void {
   withPersonNotices(home, true, notices => {
     for (const project of projects) {
-      notices.raise(project.finished ? "done" : "stuck", project.project_id, { kind: "result", work_title: version.title, text: assistantWords(project.finished ? "workbench.assistant-notice.published" : "workbench.assistant-notice.publish-unfinished", { title: version.title, project: project.title }) },
+      notices.raise(project.finished ? "done" : "stuck", project.project_id, { text: assistantWords(project.finished ? "workbench.assistant-notice.published" : "workbench.assistant-notice.publish-unfinished", { title: version.title, project: project.title }) },
         `published:${version.version_uuid}:${project.project_id}:${project.finished}`);
     }
+  });
+}
+
+/**
+ * Deliveries to a plugin that wait for the person's review in a project: one notice for each plugin, told again when a newer one joins them
+ * and over when none is left. The market lists them.
+ */
+export function tellPluginEvents(home: string, projectId: string, waiting: readonly PluginEventRecoveryView[]): void {
+  const prefix = "plugin-events:", latest = new Map(waiting.map(({ cursor, event }) => [`${prefix}${cursor.subscriber_plugin_id}:`, { by: cursor.subscriber_plugin_id, event: event?.event_id ?? "" }]));
+  withPersonNotices(home, waiting.length > 0, notices => {
+    for (const { key, partition_id } of notices.all.current()) {
+      const mine = key.startsWith(prefix) && partition_id === projectId ? key.slice(0, key.indexOf(":", prefix.length) + 1) : undefined;
+      if (mine !== undefined && !latest.has(mine)) notices.all.close({ owner_id: PLATFORM, partition_id: projectId, key_prefix: mine }, "over");
+    }
+    for (const [key, { by, event }] of latest) notices.raise("upkeep", projectId, { by, open: { surface: "market", project_id: projectId },
+      text: { owner: "workbench", key: "workbench.notification.plugin-events" } }, `${key}${event}`);
   });
 }

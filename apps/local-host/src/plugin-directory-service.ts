@@ -22,15 +22,15 @@ import { hasHomePermissionStore, homePermissionServiceFor } from "./permission-h
 import { projectDeletedRegistrar } from "./project-deleted-hooks.js";
 
 /**
- * Tells the person a plugin read a directory they granted (PG-049, user 2026-10-25): once for each call that read, whoever started it
- * (a kept background job once for each hour it reads in), as a notification. It belongs to no work; Settings › 本机目录 keeps the full record.
+ * Tells the person a plugin read a directory they granted (PG-049, user 2026-10-25): once a day for each plugin, folder, whoever started it
+ * and outcome. It belongs to no work; Settings › 本机目录 keeps the full record.
  */
 export function tellDirectoryRead(home: string, read: { plugin_name: string; folder: string; origin: DirectoryReadOrigin; outcome: PluginDirectoryReadResult["outcome"] }): void {
   withPersonNotices(home, true, notices => {
     const outcome = read.outcome === "denied" ? "denied"
       : ["directory", "text", "bytes"].includes(read.outcome) ? "read" : "incomplete";
-    notices.raise("directory-read", null, { kind: "directory-read", work_title: read.plugin_name,
-      text: assistantWords(DIRECTORY_NOTICE_KEYS[outcome][read.origin], { plugin: read.plugin_name, folder: read.folder }), directory_origin: read.origin }, `directory-read:${randomUUID()}`);
+    notices.raise("directory-read", null, { text: assistantWords(DIRECTORY_NOTICE_KEYS[outcome][read.origin], { plugin: read.plugin_name, folder: read.folder }), settings_path: "/settings/authorizations" },
+      `directory-read:${JSON.stringify([read.plugin_name, read.folder, read.origin, outcome])}:${new Date().toLocaleDateString("sv")}`);
   });
 }
 

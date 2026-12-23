@@ -5,8 +5,9 @@ import type { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentActionReviewControl, AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { RUN_MISSED_GRACE_MS, assertRunsWindow, withinRunsWindow, type RunDecided, type RunDecision, type RunsOverview, type RunsWindow, type ScheduledRun } from "@molis-ai/molis-work-contracts/platform/actions";
-import { assistantRoundOpen, assistantStateUnknown, type AssistantFollowUp, type AssistantNotice, type AssistantNoticeKind, type AssistantRule, type AssistantRuleInput, type AssistantSavedText, type AssistantWorkState } from "@molis-ai/molis-work-contracts/services/assistant";
-import { dateArg, t as uiText, listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { assistantRoundOpen, assistantStateUnknown, type AssistantFollowUp, type AssistantSavedText, type AssistantWorkState } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
+import { dateArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AddFollowUpInput } from "./assistant-service-shared.js";
 import { assistantErrors, whenThere, assistantWords, savedFailure } from "./assistant-errors.js";
 import { repeatingFailure } from "@molis-ai/molis-work-host-base";
@@ -20,8 +21,8 @@ async function inFollowUpWorkEffect<T>(adapter: AgentRuntimeAdapter, control: Ag
 
 /**
  * The Assistant's reminders and follow-ups (W4-05, the first collaborator split out of `AssistantService` along a
- * package-shaped boundary): the reminders the person set in Plugins, told once each as they come due; the timed rounds
- * the person asked for on a work (kept in the platform's one due registry, which also works out when each comes next); and the person's attention rules. It reaches the rest
+ * package-shaped boundary): the reminders the person set in Plugins, told once each as they come due; and the timed rounds
+ * the person asked for on a work (kept in the platform's one due registry, which also works out when each comes next). It reaches the rest
  * of the Assistant only through `AssistantFollowUpPorts` and owns its own table (`AssistantFollowUpRecords`), so moving the
  * Assistant into its own package moves this file as it is.
  */
@@ -83,13 +84,9 @@ export interface AssistantFollowUpPorts<W extends FollowUpWork> {
   work(workId: string): W;
   holdWork?(work: W): Promise<{ assertCurrent(): void; release(): void } | undefined>;
   /** Tells the person one time was missed, once. */
-  tellMissed(work: W, text: AssistantNotice["text"], key: string): void;
+  tellMissed(work: W, text: OwnedTextRef, key: string): void;
   setting(key: string): string | null;
   setSetting(key: string, value: string): void;
-  rules(): AssistantRule[];
-  setRules(rules: readonly AssistantRule[]): void;
-  /** The page ids a rule may name now, read from the catalog when a rule is written (PG-036). */
-  pages(): Promise<readonly string[]>;
   host(): Promise<AgentHost>;
   state(host: AgentHost, work: W): Promise<AssistantWorkState>;
   /** The state could not be read because the work's executor plugin is no longer there: the round goes ahead and is refused as such (S-51). */
@@ -310,55 +307,6 @@ export class AssistantFollowUps<W extends FollowUpWork> {
     return { state: "gone" };
   }
 
-  rules(): AssistantRule[] { return this.ports.rules(); }
-
-  /**
-   * Add or change a rule on the person's word (PG-036). A page it names has to be one that is installed, read from the
-   * catalog now, so the Host keeps no list of plugin names; one that is not is refused with the pages there are. Pages the
-   * rule being changed already names stay, so turning it on or off still works after a plugin was taken out.
-   * Reading the pages waits, so the original call is checked again after it, right before the rule is written (C-09).
-   */
-  async addRule(input: AssistantRuleInput, control: AgentActionReviewControl, ruleId?: string): Promise<AssistantRule[]> {
-    const installed = new Set(await this.ports.pages());
-    await control.beforeEffect(); control.assertCurrent();
-    if (input && input.kind !== "pause" && Array.isArray(input.surfaces)) {
-      const named = new Set(ruleId ? this.ports.rules().find(rule => rule.rule_id === ruleId)?.surfaces : []);
-      const missing = [...new Set(input.surfaces)].filter((page): page is string => typeof page === "string" && !installed.has(page) && !named.has(page));
-      if (missing.length) throw assistantErrors.invalid("Rule refers to unavailable pages", { key: "workbench.assistant.error.pages-missing", args: { missing: listArg(missing), pages: listArg([...installed].sort()) } });
-    }
-    return this.saveRule(input, ruleId);
-  }
-
-  /**
-   * Add or change one of the person's attention rules; checked strictly, since the Host applies them exactly as written.
-   * It does not check that a page the rule names is installed (that needs the catalog, so `addRule` does it): a new entry
-   * point calls `addRule`, and only the tests and `addRule` itself call this.
-   */
-  saveRule(input: AssistantRuleInput, ruleId?: string): AssistantRule[] {
-    const kinds: readonly AssistantNoticeKind[] = ["failed", "needs-decision", "completed", "result", "material", "reminder", "connection", "plugin"];
-    if (!input || !["quiet", "pause"].includes(input.kind)) throw assistantErrors.invalid("Unknown reminder rule", { key: "workbench.assistant.error.rule-kind" });
-    const surfaces = Array.isArray(input.surfaces) ? [...new Set(input.surfaces.filter(value => typeof value === "string" && /^(?:[a-z0-9][a-z0-9-]{0,80}|system\.[a-z][a-z0-9-]{0,73})$/.test(value)))] : [];
-    const except = Array.isArray(input.except) ? [...new Set(input.except.filter(kind => kinds.includes(kind)))] : [];
-    // How the person put it, kept as they wrote it (only the outer blanks go); a rule without one is named from its kind.
-    const label = typeof input.label === "string" ? input.label.trim() : "";
-    const until = input.until === undefined || input.until === null || input.until === "" ? undefined : new Date(String(input.until));
-    if (until && (Number.isNaN(until.getTime()) || until.getTime() <= this.ports.now().getTime())) throw assistantErrors.invalid("Reminder pause must end in the future", { key: "workbench.assistant.error.pause-future" });
-    if (input.kind === "pause" && !until) throw assistantErrors.invalid("Missing reminder pause end time", { key: "workbench.assistant.error.pause-until" });
-    const rules = this.ports.rules();
-    const existing = ruleId ? rules.find(rule => rule.rule_id === ruleId) : undefined;
-    if (ruleId && !existing) throw assistantErrors.not_found("Reminder rule missing", { key: "workbench.assistant.error.rule-gone" });
-    const rule: AssistantRule = { rule_id: existing?.rule_id ?? randomUUID(), kind: input.kind, surfaces: input.kind === "pause" ? [] : surfaces, except, ...(label ? { label } : {}),
-      ...(until ? { until: until.toISOString() } : {}), enabled: input.enabled ?? true, created_at: existing?.created_at ?? this.ports.now().toISOString() };
-    const next = existing ? rules.map(item => item.rule_id === rule.rule_id ? rule : item) : [...rules, rule];
-    this.ports.setRules(next);
-    return next;
-  }
-
-  removeRule(ruleId: string): AssistantRule[] {
-    const next = this.ports.rules().filter(rule => rule.rule_id !== ruleId);
-    this.ports.setRules(next);
-    return next;
-  }
 }
 
 /** The follow-ups' runs in a window: queued upcoming times only (missed follow-ups are never backfilled, User 2026-12-06 §5.3). */

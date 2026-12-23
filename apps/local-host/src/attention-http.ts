@@ -3,6 +3,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError, READ_ONLY_EFFECTS, narrowAllowedEffects, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { automationRecommendationActions } from "@molis-ai/molis-work-contracts/services/automation-recommender";
 import type { HomeBackgroundTasksReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
+import type { PersonNotifications } from "@molis-ai/molis-work-contracts/services/notifications";
 import { captureWebSessionAuthority, repeatingFailure, webManagementAuthenticated, webSurfaceSession } from "@molis-ai/molis-work-host-base";
 import { resolveActionSubject } from "@molis-ai/molis-work-plugin-sdk";
 import { withObservationSource } from "@molis-ai/molis-work-service-observation";
@@ -22,8 +23,7 @@ const attentionPartFailures = repeatingFailure("attention", "part_failed");
 export interface AttentionSources {
   backgroundTasks?(): HomeBackgroundTasksReadResult | Promise<HomeBackgroundTasksReadResult>;
   currentBackgroundTasks?(result: HomeBackgroundTasksReadResult): HomeBackgroundTasksReadResult;
-  notices(surface: string | null): Promise<unknown[]>;
-  pluginEventsPending?(): Promise<number>;
+  notifications(surface: string | null): Promise<PersonNotifications>;
   boardCursor?(): number;
   mainline?: {
     line(item?: string | null, slice?: { plugin: string; partition: string | null; now: string }): Promise<{ table: unknown }>;
@@ -56,13 +56,13 @@ export async function handleAttentionHttp(request: IncomingMessage, response: Se
   if (plugin && now && partition !== null && Number.isFinite(Date.parse(now)) && mainline) {
     sendLocalWebJson(response, 200, { line: await part("line", () => mainline.line(item, { plugin, now, partition: partition || null })) }); return true;
   }
-  const [background_tasks, notices, plugin_events_pending, board_cursor, line, mainline_summary] = await Promise.all([
-    sources.backgroundTasks ? part("background_tasks", () => sources.backgroundTasks!()) : absent, part("notices", () => sources.notices(surface)),
-    sources.pluginEventsPending ? part("plugin_events_pending", () => sources.pluginEventsPending!()) : Promise.resolve(0), sources.boardCursor ? part("board_cursor", () => sources.boardCursor!()) : absent,
+  const [background_tasks, notifications, board_cursor, line, mainline_summary] = await Promise.all([
+    sources.backgroundTasks ? part("background_tasks", () => sources.backgroundTasks!()) : absent, part("notifications", () => sources.notifications(surface)),
+    sources.boardCursor ? part("board_cursor", () => sources.boardCursor!()) : absent,
     mainline ? part("line", () => mainline.line(item)) : absent,
     mainline?.summary ? part("mainline_summary", () => mainline.summary!()) : absent]);
   const personal_access = sources.personalAccess && !pluginPageRequest(request) ? await part("personal_access", () => sources.personalAccess!()) : null;
-  sendLocalWebJson(response, 200, { background_tasks: background_tasks && sources.currentBackgroundTasks ? sources.currentBackgroundTasks(background_tasks) : background_tasks, notices, plugin_events_pending, board_cursor, line, tasks: line ? line.table : null,
+  sendLocalWebJson(response, 200, { background_tasks: background_tasks && sources.currentBackgroundTasks ? sources.currentBackgroundTasks(background_tasks) : background_tasks, notifications, board_cursor, line, tasks: line ? line.table : null,
     ...(mainline_summary ? { mainline_summary } : {}), ...(personal_access ? { personal_access } : {}) });
   return true;
 }

@@ -162,6 +162,14 @@ export class Notifications<Content extends object> {
     return String(row.notification_id);
   }
 
+  /** The person takes back what they put off where it waits, as it was. Answers the id its time was kept under. */
+  takeBack(of: { readonly owner_id: string; readonly partition_id: string | null }, objectId: string): string | undefined {
+    const where = [of.owner_id, of.partition_id ?? NOWHERE, objectId];
+    const row = this.db.prepare("DELETE FROM notifications WHERE owner_id = ? AND partition_id = ? AND object_id = ? AND channel_id = ? RETURNING notification_id").get(...where, PUT_OFF);
+    this.#write("UPDATE notifications SET later_until = NULL WHERE owner_id = ? AND partition_id = ? AND object_id = ? AND later_until IS NOT NULL", ...where);
+    return row && String(row.notification_id);
+  }
+
   /** What is put off where it waits. */
   putOffs(): NotificationPutOff[] {
     return this.db.prepare("SELECT object_id, content_json, later_until FROM notifications WHERE channel_id = ? AND state = 'new' AND content_json IS NOT NULL").all(PUT_OFF)

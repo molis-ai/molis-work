@@ -241,7 +241,7 @@ export async function answerInRoom(home: string, sample: EvaluationSampleView, m
     }
 
     const { service } = assistantServiceFor({ localHost: host, homeDirectory: home, agentHost: system.agentHost, agentReady: () => system.ready, projectReference: referenceOf,
-      projectTitle: async () => PROJECT_NAME, pages: async () => ["home"] });
+      projectTitle: async () => PROJECT_NAME });
     const deciding = new Set<string>();
     const settle = async (work_id: string, reviews: readonly AssistantPendingReview[]) => {
       for (const review of reviews) {

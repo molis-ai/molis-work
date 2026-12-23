@@ -1,0 +1,37 @@
+import type { AgentReviewRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { hostLog } from "@molis-ai/molis-work-host-base";
+import { type AgentReviewQueue, waitingPlace } from "@molis-ai/molis-work-service-agent-host";
+import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { openHomeBlockDatabase } from "@molis-ai/molis-work-storage";
+import { ASSISTANT_HOME_TABLES, assistantWorkForSession } from "../assistant/assistant-store.js";
+import { attentionChanged } from "../attention-reader.js";
+import { type NewNotice, withPersonNotices } from "./person-notices.js";
+
+/**
+ * Tells the person when something waits for their approval, whichever plugin or AI asked (125-3a): one notice for a conversation, however
+ * many approvals its round asks for, and one for an operation that no round asked for. It is over when nothing there waits any more.
+ * Whether it still waits is the queue's answer alone, asked again each time the list is read.
+ */
+export function tellReviews(home: string, reviews: AgentReviewQueue): () => void {
+  return reviews.observeWaiting((request, waiting) => {
+    try {
+      const key = `review:${waitingPlace(request)}:`;
+      withPersonNotices(home, waiting, notices => waiting ? notices.raise("confirm", request.project_id, reviewNotice(home, request), `${key}${request.review_id}`) : notices.over("confirm", key));
+      // After a restart the same one waits again under the notice it already has: the page only has to look again.
+      attentionChanged(request.project_id);
+    } catch (error) { hostLog.warn("notifications", "review_not_told", error, { review_id: request.review_id }); }
+  });
+}
+
+function reviewNotice(home: string, request: AgentReviewRequest): NewNotice {
+  const place = waitingPlace(request), { document, plugin_id, project_id } = request;
+  const work = request.run && workOf(home, request.run.session_id);
+  if (work) return { work_id: work.work_id, place, text: { owner: "workbench", key: "workbench.assistant-notice.waiting-review", args: [{ name: "title", kind: "text", text: work.title }] } };
+  return { place, by: plugin_id, open: { surface: plugin_id, project_id },
+    text: "title_text" in document ? document.title_text : { owner: "workbench", key: "workbench.notification.step-waits" } };
+}
+
+function workOf(home: string, sessionId: string) {
+  const db = openHomeBlockDatabase(home, ASSISTANT_HOME_TABLES);
+  try { return assistantWorkForSession(db, LOCAL_PERSON_ACTOR_ID, sessionId); } finally { db.close(); }
+}

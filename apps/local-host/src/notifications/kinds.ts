@@ -1,0 +1,63 @@
+import { type NotificationLevel, REMINDER_CHANNEL_ID } from "@molis-ai/molis-work-contracts/platform/notifications";
+import type { OverviewKind } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { NotificationKindGroup } from "@molis-ai/molis-work-contracts/services/notifications";
+import { pluginTextOwner, resolveManifestText, t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { pluginNameWords } from "@molis-ai/molis-work-ui-host";
+import { installedPluginDeclarations } from "../effective-plugin-manifests.js";
+import { isAvailableInstallState } from "../installed-release.js";
+import { declarationText, directoryWordResolver } from "../ui-text-provider.js";
+
+type WordKey = `workbench.notification.${string}`;
+interface KindWords { readonly name: WordKey; readonly about: WordKey }
+
+export const PLATFORM = "system.platform", ASSISTANT = "system.assistant", DISCUSSIONS = "system.discussions";
+
+const words = (id: string): KindWords => ({ name: `workbench.notification.kind-${id}`, about: `workbench.notification.kind-${id}-about` });
+
+/** The kinds the platform has of its own, each with its owner and the level it starts at (125.md, plan-125-3a). */
+export const OWN_KINDS = {
+  /** Work that goes on only once the person has answered. */
+  confirm: { owner: PLATFORM, recommended: "strong", waits: true, words: words("confirm") },
+  done: { owner: PLATFORM, recommended: "gentle", words: words("done") },
+  stuck: { owner: PLATFORM, recommended: "gentle", words: words("stuck") },
+  /** A connection or a plugin that needs a hand. */
+  upkeep: { owner: PLATFORM, recommended: "gentle", words: words("upkeep") },
+  "directory-read": { owner: PLATFORM, recommended: "gentle", words: words("directory-read") },
+  /** Something new elsewhere that touches what the person is doing. */
+  related: { owner: ASSISTANT, recommended: "gentle", words: words("related") },
+  /** What others say in a discussion. */
+  message: { owner: DISCUSSIONS, recommended: "silent", words: words("message") },
+} as const satisfies Record<string, { owner: string; recommended: NotificationLevel; waits?: true; words: KindWords }>;
+export type OwnKind = keyof typeof OWN_KINDS;
+
+const OWN_GROUPS: readonly [owner: string, name: WordKey][] = [
+  [PLATFORM, "workbench.notification.owner-platform"], [ASSISTANT, "workbench.notification.owner-assistant"], [DISCUSSIONS, "workbench.notification.owner-discussions"],
+];
+
+/** The kinds of overview rows that carry a reminder time: a plugin that keeps one has the reminder kind without declaring it. */
+const REMINDED: ReadonlySet<OverviewKind> = new Set(["task", "event"]);
+const REMINDER_WORDS = words("reminder");
+const DAY_MS = 86_400_000;
+
+/**
+ * Every kind that can reach the person, by owner, in the reader's language: the platform's own first, then each installed plugin's. A plugin
+ * with none is listed too, since the platform may say something for it.
+ */
+export function notificationKinds(home: string, now = Date.now()): NotificationKindGroup[] {
+  const own = OWN_GROUPS.map(([owner_id, name]) => ({ owner_id, name: t.text(name), kinds: Object.entries(OWN_KINDS).filter(([, kind]) => kind.owner === owner_id)
+    .map(([channel_id, kind]) => ({ channel_id, name: t.text(kind.words.name), description: t.text(kind.words.about), recommended: kind.recommended })) }));
+  const plugins = installedPluginDeclarations(home).flatMap((entry): NotificationKindGroup[] => {
+    const { manifest, record } = entry;
+    if (!manifest || !record || record.state === "uninstalled") return [];
+    const reminded = manifest.overview_projection?.kinds.some(kind => REMINDED.has(kind)), channels = manifest.notifications?.channels ?? [];
+    const word = directoryWordResolver(declarationText(entry, home)), owner = pluginTextOwner(manifest);
+    return [{ owner_id: manifest.plugin_uuid, name: pluginNameWords(manifest, word).name, plugin: isAvailableInstallState(record) ? "on" : "off",
+      ...(record.package_source !== "release" && Date.parse(record.installed_at) > now - DAY_MS ? { added: true as const } : {}),
+      kinds: [
+        ...(reminded ? [{ channel_id: REMINDER_CHANNEL_ID, name: t.text(REMINDER_WORDS.name), description: t.text(REMINDER_WORDS.about), recommended: "strong" as const }] : []),
+        ...channels.map(kind => ({ channel_id: kind.channel_id, name: resolveManifestText(owner, kind.name, kind.name_text, word),
+          description: resolveManifestText(owner, kind.description, kind.description_text, word), recommended: kind.recommended })),
+      ] }];
+  });
+  return [...own, ...plugins];
+}

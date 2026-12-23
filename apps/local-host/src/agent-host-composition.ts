@@ -2,6 +2,7 @@ import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, H
 import { executorDelivery } from "./assistant/assistant-action-policy.js";
 import { pluginPrompts } from "./plugin-instructions.js";
 import { attentionChanged } from "./attention-reader.js";
+import { tellReviews } from "./notifications/reviews.js";
 import { PROLOGUE_APP_ID, PRODUCT_VERSION } from "./product-version.js";
 import { codeIntelligenceConfig } from "./directory-picker.js";
 export { codeIntelligenceConfig } from "./directory-picker.js";
@@ -177,6 +178,7 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
   };
   agentHost.reviews.observe(reviewChanged);
   agentHost.reviews.observeSettlement(reviewChanged);
+  if (options.homeDirectory) tellReviews(options.homeDirectory, agentHost.reviews);
 
   let prologue: Awaited<ReturnType<typeof createPrologueNodeAdapter>> | undefined;
   let initialization: ReturnType<typeof createPrologueNodeAdapter> | undefined;

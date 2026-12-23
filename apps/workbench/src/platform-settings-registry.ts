@@ -33,6 +33,7 @@ const PAGE_TITLE = {
   diagnostics: "workbench.settings-renderer.diagnostics",
   history: "workbench.settings-sections.call-history",
   storage: "workbench.settings-storage.title",
+  notifications: "workbench.account-bar.notices",
   sync: "workbench.settings-renderer.sync",
   memory: "workbench.settings-renderer.memory",
   "work-records": "workbench.settings-renderer.work-records",
@@ -53,6 +54,7 @@ const ROW_LABEL = {
   update: "workbench.settings-sections.running-and-updates",
   diagnostics: "workbench.settings-sections.diagnostics",
   storage: "workbench.settings-storage.title",
+  notifications: "workbench.account-bar.notices",
   sync: "workbench.settings-sections.sync",
   memory: "workbench.settings-sections.memory",
   "work-records": "workbench.settings-sections.work-records",
@@ -72,6 +74,7 @@ const ROW_GROUP = {
   update: "workbench.settings-sections.this-device",
   diagnostics: "workbench.settings-sections.this-device",
   storage: "workbench.settings-sections.this-device",
+  notifications: "workbench.settings-sections.personal",
   sync: "workbench.settings-sections.personal",
   memory: "workbench.settings-sections.personal",
   "work-records": "workbench.settings-sections.personal",
@@ -98,6 +101,8 @@ const SECTIONS = /* @__PURE__ */ (() => [
   { id: "storage", title: PAGE_TITLE.storage, row: { label: ROW_LABEL.storage, icon: "save", group: ROW_GROUP.storage, order: 13 } },
   // 调用记录 has no row: diagnostics links to it. web-mcp-action-settings.ts reads project/q/kind for it.
   { id: "history", title: PAGE_TITLE.history, help: "call-history", query: "q kind", under: "diagnostics" },
+  // notifications (125-3a): how each kind reaches the person, and their quiet times. The Host's notifications/http.ts gives its data and takes its changes.
+  { id: "notifications", title: PAGE_TITLE.notifications, row: { label: ROW_LABEL.notifications, icon: "bell", group: ROW_GROUP.notifications, order: 14 } },
   { id: "sync", title: PAGE_TITLE.sync, row: { label: ROW_LABEL.sync, icon: "network", group: ROW_GROUP.sync, order: 15 } },
   { id: "memory", title: PAGE_TITLE.memory, query: "memory_session_kind memory_session_id memory_session_plugin memory_session_provider",
     row: { label: ROW_LABEL.memory, icon: "bookmark", group: ROW_GROUP.memory, order: 16 } },

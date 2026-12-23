@@ -19,9 +19,11 @@ import { handleSkillSettingsHttp } from "./agent-definitions/skill-settings-http
 import { handleAgentReviewHttp, handleUnscopedAgentReviews } from "./agent-review-http.js";
 import { AGENT_NETWORK_PATH, handleAgentNetworkHttp } from "./agent-network.js";
 import { assistantWords } from "./assistant/assistant-errors.js";
-import { assistantNotices, assistantServiceFor, handleAssistantHttp, type AssistantHttpPorts } from "./assistant/assistant-http.js";
-import { installedPagesPort } from "./assistant/assistant-http-routes.js";
+import { assistantNotifications, assistantServiceFor, handleAssistantHttp, type AssistantHttpPorts } from "./assistant/assistant-http.js";
 import { handleAttentionHttp } from "./attention-http.js";
+import { tellPluginEvents } from "./notifications/platform-notices.js";
+import { handleNotificationsHttp } from "./notifications/http.js";
+import { installedPagesPort } from "./notifications/quiet-pages.js";
 import { handleAuthorizationManagementHttp } from "./agent-review-http.js";
 import { handleAutomationRecommendationsHttp } from "./attention-http.js";
 import { handleBlueprintHttp } from "./blueprint-http.js";
@@ -64,7 +66,7 @@ import type { MolisWorkProjectCatalog } from "./project-catalog.js";
 import { webProjectDeletionPorts } from "./project-deletion-service.js";
 import { handleProjectGuidanceHttp } from "./project-arrival.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
-import { handleInstalledPluginHttp, handleProjectPluginHttp, pluginEventsPending } from "./project-plugin-http.js";
+import { handleInstalledPluginHttp, handleProjectPluginHttp, waitingPluginEvents } from "./project-plugin-http.js";
 import { runtimePanelView } from "./project-plugin-stages.js";
 import { projectPluginPlatform } from "./project-plugin-state.js";
 import { PROJECT_RUNTIME_KEY, runtimeSettingsActions } from "./project-guidance-actions.js";
@@ -212,7 +214,10 @@ export const CATALOG_INDEX_ROUTES: readonly WebRoute<CatalogIndexContext>[] = [
   { id: "assistant", handle: async ({ request, response, url, assistant, serverOptions }) =>
     Boolean(assistant) && url.pathname.startsWith("/api/assistant/") && await handleAssistantHttp(request, response, url, assistant!, serverOptions.assertAccountCurrent) },
   { id: "attention", handle: async ({ request, response, url, assistant, localHost, runtimeIntegrations }) => Boolean(assistant) && await handleAttentionHttp(request, response, url,
-    { ...backgroundTaskAttention(localHost), notices: surface => assistantNotices(assistant!, surface), personalAccess: personalAccessAttention(localHost, runtimeIntegrations) }) },
+    { ...backgroundTaskAttention(localHost), notifications: surface => assistantNotifications(assistant!, surface), personalAccess: personalAccessAttention(localHost, runtimeIntegrations) }) },
+  // The person's own, whichever project the page is in (125-3a).
+  { id: "notifications", handle: async ({ request, response, url, serverOptions, localHost, composition }) => Boolean(serverOptions.homeDirectory)
+    && await handleNotificationsHttp(request, response, url, { host: localHost, home: serverOptions.homeDirectory!, pages: installedPagesPort(composition.withCatalog, serverOptions.homeDirectory!), assertAccountCurrent: serverOptions.assertAccountCurrent }) },
   { id: "side-files", handle: async ({ request, response, url, serverOptions, localHost }) => Boolean(serverOptions.homeDirectory)
     && url.pathname.startsWith("/api/side/files/") && await handleUnscopedComputerFiles(request, response, url, bindLocalWebActions(localHost, undefined, LOCAL_OWNER_PERMISSIONS)) },
   { id: "agent-reviews", handle: ({ request, response, url, serverOptions, agentHost, localHost, agentReady }) => handleUnscopedAgentReviews(request, response, url,
@@ -241,7 +246,6 @@ export function assistantPortsFor(
       const project = catalog.getProject(projectId); return molisWorkHostProjectReference({ databasePath: project.database_path, projectId }); }),
     projectTitle: async projectId => projectId === page?.reference.project_id && page.title !== undefined ? page.title
       : composition.withCatalog(home, catalog => projectOrNull(catalog, projectId)?.display_name ?? null),
-    pages: installedPagesPort(composition.withCatalog, homeDirectory),
   };
 }
 
@@ -540,7 +544,7 @@ export const projectAssistantRoutes: readonly WebRoute<ProjectRuntimeContext>[] 
     const ports = assistant;
     return await handleAutomationRecommendationsHttp(context, {
       place: (input, assertBeforeStart) => assistantServiceFor(ports).service.offers.placeForPerson(input, { project_ref: context.hostReference, assertBeforeStart }),
-      notify: (work, count, dedupe) => { assistantServiceFor(ports).store.notices.raise("related", context.hostReference.project_id, { kind: "result", work_id: work.work_id, work_title: work.title,
+      notify: (work, count, dedupe) => { assistantServiceFor(ports).store.notices.raise("related", context.hostReference.project_id, { work_id: work.work_id,
         text: assistantWords("workbench.assistant-notice.automation-found", { count }) }, dedupe); },
     });
   } },
@@ -549,10 +553,15 @@ export const projectAssistantRoutes: readonly WebRoute<ProjectRuntimeContext>[] 
     const { request, response, url, store, options, pluginPorts, localHost, hostReference, serverOptions } = context;
     const home = url.searchParams.get("view") === "home" && !pluginPageRequest(request);
     return Boolean(assistant) && await handleAttentionHttp(request, response, url, {
-      notices: surface => assistantNotices(assistant!, surface), personalAccess: personalAccessAttention(localHost, context.runtimeIntegrations),
+      notifications: async surface => {
+        // Reading is what notices deliveries that wait here, as it notices a conversation's change of state.
+        if (options.project) await waitingPluginEvents(pluginPorts).then(waiting => tellPluginEvents(assistant!.homeDirectory, options.projectId, waiting))
+          .catch(error => hostLog.warn("notifications", "plugin_events_unread", error, { project_id: options.projectId }));
+        return assistantNotifications(assistant!, surface);
+      }, personalAccess: personalAccessAttention(localHost, context.runtimeIntegrations),
       ...(home ? backgroundTaskAttention(localHost)
         : { boardCursor: () => projectBoardCursor(store, options.projectId, serverOptions.homeDirectory), mainline: mainlineAttention(request, localHost, hostReference, true) }),
-      ...(options.project ? { pluginEventsPending: () => pluginEventsPending(pluginPorts) } : {}) });
+    });
   } },
 ];
 

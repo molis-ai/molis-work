@@ -1,4 +1,5 @@
-import { el, type DiscussionState, type Room } from "./room.js";
+import { composing } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { el, searchFailure, smallButton, type DiscussionState, type Room } from "./room.js";
 import { focusBox } from "./steps.js";
 import type { DiscussionView } from "./view.js";
 
@@ -16,7 +17,6 @@ export function createObjectPicker(
     // It is drawn in the right side, which can be folded away while the bottom is in use.
     if (dialog.parentElement !== document.body) document.body.append(dialog);
     query.value = "";
-    document.querySelector("[data-im-object-choices]")?.replaceChildren();
     if (!dialog.open) dialog.showModal();
     query.focus();
   };
@@ -31,22 +31,29 @@ function bindPicker(state: DiscussionState, saveAttached: () => void, view: Disc
   if (!objectDialog || !objectQuery || !objectChoices || objectDialog.dataset.bound) return;
   objectDialog.dataset.bound = "1";
   let searchAbort: AbortController | null = null,
-    searchTimer: ReturnType<typeof setTimeout> | undefined;
+    searchTimer: ReturnType<typeof setTimeout> | undefined,
+    looking = false, // what is typed now has no answer yet
+    onward = false; // Enter was pressed before it had one
+  /** Puts in what was found. Whoever was among the last ones, or asked to go on, is at the first of these. */
+  const show = (...found: HTMLElement[]) => {
+    const at = document.activeElement,
+      go = (onward && at === objectQuery) || objectChoices.contains(at);
+    looking = onward = false;
+    objectChoices.replaceChildren(...found);
+    if (go) (objectChoices.querySelector("button") ?? objectQuery).focus();
+  };
   const runObjectSearch = async () => {
     const q = objectQuery.value.trim();
     searchAbort?.abort();
-    if (!q || !state.room) {
-      objectChoices.replaceChildren();
-      return;
-    }
+    if (!q || !state.room) return show();
     const bridge = view.anyBridge();
-    if (!bridge) return;
+    if (!bridge) return show();
     const controller = (searchAbort = new AbortController());
     try {
       const res = await bridge.search(state.room.id, q, controller.signal);
       if (controller.signal.aborted) return;
       const items = res?.items || [];
-      objectChoices.replaceChildren(
+      show(
         ...(items.length
           ? items.map((item) => {
               const btn = el("button", "mw-disc-topic-item", item.label || item.id);
@@ -68,20 +75,34 @@ function bindPicker(state: DiscussionState, saveAttached: () => void, view: Disc
       );
     } catch {
       if (controller.signal.aborted) return;
-      const row = el("div", "mw-disc-search-error");
-      row.setAttribute("role", "alert");
+      const retry = smallButton(globalThis.t.text("common.control.retry"), () => void runObjectSearch()),
+        row = searchFailure(globalThis.t.text("workbench.discussion.object-search-failed"), retry);
       row.dataset.imObjectSearchError = "";
-      const retry = el("button", "mw-btn mw-btn--ghost mw-btn--sm", globalThis.t.text("common.control.retry"));
-      retry.type = "button";
       retry.dataset.imObjectSearchRetry = "";
-      retry.addEventListener("click", () => void runObjectSearch());
-      row.append(el("span", "", globalThis.t.text("workbench.discussion.object-search-failed")), retry);
-      objectChoices.replaceChildren(row);
+      show(row);
     }
   };
   objectQuery.addEventListener("input", () => {
     clearTimeout(searchTimer);
+    // An answer to the words before these is no answer to these.
+    searchAbort?.abort();
+    looking = true;
+    onward = false;
     searchTimer = setTimeout(() => void runObjectSearch(), 80);
+  });
+  // Its form closes the dialog, which is what the button beside it is for. Enter goes on to what was found.
+  objectQuery.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || composing(event)) return;
+    event.preventDefault();
+    if (looking) onward = true;
+    else objectChoices.querySelector("button")?.focus();
+  });
+  // However it closes, nothing found before is there the next time, or once access has ended.
+  objectDialog.addEventListener("close", () => {
+    clearTimeout(searchTimer);
+    searchAbort?.abort();
+    looking = onward = false;
+    objectChoices.replaceChildren();
   });
   for (const addBtn of document.querySelectorAll<HTMLElement>("[data-im-add-object]")) {
     if (addBtn.dataset.bound) continue;

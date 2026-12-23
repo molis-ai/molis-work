@@ -126,6 +126,12 @@ export const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, t
   return node;
 };
 export const formatTime = (iso: string) => (iso ? globalThis.format.date(String(iso), "time") : "");
+/** What a message says: its own words, the reply it shares, or that it only carries objects. */
+export function wordsOf({ body, shared_reply: shared }: ImMessage): string {
+  if (body) return body;
+  if (shared?.body) return shared.thread_title + " · " + (shared.author?.display_name || "") + ": " + shared.body;
+  return globalThis.t.text("workbench.discussion.objects-only");
+}
 export const errorText = (error: unknown) =>
   molisWorkRequest.text(error, globalThis.t.text("workbench.discussion.request-failed"));
 export const imApi = <T>(path: string, body?: unknown) =>

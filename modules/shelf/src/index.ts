@@ -53,6 +53,8 @@ export {
 } from "./hotkeys.js";
 export type { HotKeyKeyboardEvent } from "./hotkeys.js";
 export {
+  ITEM_KINDS,
+  METHOD_RECIPES,
   SHORTCUT_PREFIX,
   SHELF_PANEL_KEY_SLOTS,
   defaultActionOrder,

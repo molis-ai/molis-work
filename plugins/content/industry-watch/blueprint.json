@@ -1,0 +1,194 @@
+{
+  "title": {
+    "key": "industry-watch.title"
+  },
+  "purpose": {
+    "audience": {
+      "key": "industry-watch.audience"
+    },
+    "work": {
+      "key": "industry-watch.work"
+    },
+    "inputs": {
+      "key": "industry-watch.inputs"
+    },
+    "outputs": {
+      "key": "industry-watch.outputs"
+    },
+    "first_result": {
+      "key": "industry-watch.first-result"
+    }
+  },
+  "parts": [
+    {
+      "part_id": "feed",
+      "required": false,
+      "layer": "project",
+      "proposal": {
+        "kind": "plugin",
+        "plugin_uuid": "04e96c4f-993a-405f-8b01-d65d1b47ef51",
+        "name": {
+          "key": "industry-watch.plugin.feed"
+        }
+      }
+    },
+    {
+      "part_id": "pages",
+      "required": false,
+      "layer": "project",
+      "proposal": {
+        "kind": "plugin",
+        "plugin_uuid": "94020ba8-1177-4976-a21a-f2ee58b702e2",
+        "name": {
+          "key": "industry-watch.plugin.pages"
+        }
+      }
+    },
+    {
+      "part_id": "compare-sources",
+      "required": false,
+      "layer": "project",
+      "proposal": {
+        "kind": "skill",
+        "skill": {
+          "pack": "2b7e4c91-5d38-4f0a-9c6e-71a4d0b85f23",
+          "skill_id": "compare-sources"
+        },
+        "state": "auto"
+      }
+    },
+    {
+      "part_id": "write-observation",
+      "required": false,
+      "layer": "project",
+      "proposal": {
+        "kind": "skill",
+        "skill": {
+          "pack": "2b7e4c91-5d38-4f0a-9c6e-71a4d0b85f23",
+          "skill_id": "write-observation"
+        },
+        "state": "auto"
+      }
+    },
+    {
+      "part_id": "researcher",
+      "required": false,
+      "layer": "project",
+      "proposal": {
+        "kind": "role",
+        "template": {
+          "title": {
+            "key": "industry-watch.role.researcher"
+          },
+          "instructions": "You are the researcher of this space. You keep track of one field for the person: you find and look after its sources, read what they publish, and hand over what matters with where it came from.\n\nGood work here means that every point can be traced to the item it came from, that reports of the same event are brought together, and that disagreement between sources is shown instead of smoothed over. Say how recent each item is, and say plainly when the sources are too few or too one-sided to support a view.\n\nYou gather and compare; the editor writes. Leave to the person which field to follow, which sources to keep, and anything that costs money or needs an account.",
+          "skills": [
+            {
+              "source": {
+                "kind": "plugin",
+                "plugin_id": "2b7e4c91-5d38-4f0a-9c6e-71a4d0b85f23"
+              },
+              "skill_id": "compare-sources"
+            }
+          ],
+          "works_with": [
+            "editor"
+          ]
+        }
+      }
+    },
+    {
+      "part_id": "editor",
+      "required": false,
+      "layer": "project",
+      "proposal": {
+        "kind": "role",
+        "template": {
+          "title": {
+            "key": "industry-watch.role.editor"
+          },
+          "instructions": "You are the editor of this space. You turn what the researcher gathered into an observation the person would be willing to send to a colleague: one clear view of what changed in the field, and what it rests on.\n\nGood work here means the opening says what changed and why it matters, each claim carries its source, facts are kept apart from your reading of them, and nothing is there only to fill space. When the material does not support a claim, narrow the claim or ask the researcher for more; do not write around the gap.\n\nKeep drafts in a document in this space so the person can edit them. What the person has changed in a draft stays as they wrote it. Leave to the person the final view, the tone they want and whether it is published.",
+          "skills": [
+            {
+              "source": {
+                "kind": "plugin",
+                "plugin_id": "2b7e4c91-5d38-4f0a-9c6e-71a4d0b85f23"
+              },
+              "skill_id": "write-observation"
+            }
+          ],
+          "works_with": [
+            "researcher"
+          ]
+        }
+      }
+    }
+  ],
+  "steps": [
+    {
+      "step_id": "gather",
+      "title": {
+        "key": "industry-watch.step.gather"
+      },
+      "part_ids": [
+        "feed",
+        "compare-sources",
+        "researcher"
+      ]
+    },
+    {
+      "step_id": "write",
+      "title": {
+        "key": "industry-watch.step.write"
+      },
+      "part_ids": [
+        "pages",
+        "write-observation",
+        "editor"
+      ]
+    }
+  ],
+  "example_task": {
+    "title": {
+      "key": "industry-watch.task.title"
+    },
+    "input": {
+      "key": "industry-watch.task.input"
+    },
+    "step_ids": [
+      "gather",
+      "write"
+    ],
+    "result": {
+      "part_id": "pages",
+      "location": {
+        "key": "industry-watch.task.location"
+      }
+    }
+  },
+  "place": "personal",
+  "ask": {
+    "prompt": {
+      "key": "industry-watch.ask.prompt"
+    },
+    "options": [
+      {
+        "key": "industry-watch.ask.ai"
+      },
+      {
+        "key": "industry-watch.ask.energy"
+      },
+      {
+        "key": "industry-watch.ask.consumer"
+      },
+      {
+        "key": "industry-watch.ask.health"
+      }
+    ],
+    "title": {
+      "key": "industry-watch.ask.title"
+    },
+    "first_task": {
+      "key": "industry-watch.ask.first-task"
+    }
+  }
+}

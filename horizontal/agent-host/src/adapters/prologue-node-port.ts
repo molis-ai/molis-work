@@ -469,6 +469,7 @@ function sessionsPort(deps: PortDeps): PrologueRuntimePort["sessions"] {
         }
         for (const id of await purgeConversations(deps, owned)) deps.state.sessions.delete(id);
         await deps.conversationBoards.removeProject(projectId);
+        await deps.mcpLibrary.removeProject(projectId);
       },
     },
     create: (input, execution) => deps.effects.start(execution, async () => {

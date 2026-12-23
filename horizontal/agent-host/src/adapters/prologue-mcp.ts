@@ -17,6 +17,7 @@ import type { ReviewDecisionControl } from "../review-decisions.js";
 import type { DispatchControl } from "./prologue-node-kit.js";
 import { type HeldMcpTool, type McpTransport, cancelledFromSignal, canonicalEndpoint, configurations, type HostMcpConnection, type McpControl, type McpFailure, mcpConnectionId, mcpFailure, mcpText, mcpToolVersion, operationControl, sameOwner, saveConfiguration, type SaveMcpConnection, type Saved, sdkDispatchControl } from "./prologue-mcp-dispatch.js";
 import { agentErrors } from "../errors.js";
+import { type McpProgramFolders, runnerCaches } from "./mcp-client.js";
 
 
 async function prepareMcpAuthentication(input: AgentMcpServerInput, previous: Saved | undefined, address: string,
@@ -82,9 +83,12 @@ interface McpLibraryOptions {
   saveConnection?: SaveMcpConnection;
   directoryAuthorized?: (projectId: string, directory: string) => Promise<boolean>;
   holdDirectory?: (projectId: string, directory: string) => Promise<(ReviewDecisionControl & { identity: string }) | undefined>;
+  /** Each server's program has a folder of its own, where a runner such as `npx` puts what it downloads. */
+  programFolders?: McpProgramFolders;
   credentialRefFor?: (ref: string, control?: McpControl) => Promise<ExactRef<"credential">>;
 }
 type Held = { saved: Saved; version: number };
+const programFolderName = (serverId: string) => `project-${serverId}`;
 const findConnection = (runtime: Runtime, id: string) => runtime.mcp.list().find(item => item.id === id);
 
 async function heldConfiguration(runtime: Runtime, owner: AgentSkillOwner, id: string): Promise<Held> {
@@ -173,6 +177,7 @@ interface McpState {
   held(owner: AgentSkillOwner, id: string): Promise<Held>;
   assertDirectory(saved: Saved): Promise<void>;
   holdDirectory(saved: Saved): Promise<ReviewDecisionControl & { identity?: string }>;
+  programFolders: McpLibraryOptions["programFolders"];
   resolveHost(saved: Saved, control?: McpControl): ReturnType<typeof resolveHostCredential>;
   withDispatchGuard: McpLibraryOptions["withDispatchGuard"];
   requestGuard: McpLibraryOptions["requestGuard"];
@@ -210,11 +215,13 @@ async function connectConfiguration(state: McpState, { saved }: Held, connection
     await dispatch.beforeEffect();
     dispatch.assertCurrent();
     const root = await runtime.workspace.authorize({ path: saved.directory!.canonical_path });
-    const identity = projectIdentity(saved, control.identity);
+    const identity = projectIdentity(saved, control.identity), folder = await state.programFolders?.folder(programFolderName(id));
     const transport: Extract<McpTransport, { kind: "stdio" }> = { source: id, connection: connectionId, kind: "stdio", control, identity };
     await connectTransport(state, saved, transport, abort.signal, dispatch,
       ({ signal, guard }) => runtime.connectMcp({ ref: conn.ref, signal, transport: { kind: "stdio", rootRef: root.ref,
         executable: saved.executable!, argv: saved.argv!, cwd: ".", requestTimeoutMs: saved.idle_timeout_ms, guard,
+        // Isolated to its project like a command, with the network a server needs. Its tools still follow the conversation's own network switch.
+        program: { network: "open", ...(folder ? { directory: folder, env: runnerCaches(folder) } : {}) },
       } }));
   } else {
     if (saved.credential_ref) throw agentErrors.mcp_refused("MCP credentials were not persisted", { key: "workbench.agent-host.error.service-auth-missing" });
@@ -366,6 +373,11 @@ export function createPrologueMcpLibrary(runtime: Runtime, options: McpLibraryOp
   const held = (owner: AgentSkillOwner, id: string) => heldConfiguration(runtime, owner, id);
   const view = (saved: Saved, version: number) => serverView(runtime, saved, version, transports, busy, serverFailures);
   const close = (id: string, control?: ReviewDecisionControl) => closeConnections({ runtime, transports, withDispatchGuard: options.withDispatchGuard }, id, control);
+  /** What its program kept goes first, then the configuration: a folder that would not go leaves the server listed, to be removed again. */
+  const discard = async ({ saved, version }: Held) => {
+    await options.programFolders?.forget(programFolderName(saved.id));
+    await saveConfiguration(runtime, saved.id, version, { ...saved, enabled: false, removed: true });
+  };
   const unsubscribe = options.subscribeConnections?.(account => {
     for (const [id, link] of linked) if (link.account === account) {
       if (link.assertSourceCurrent) {
@@ -455,7 +467,7 @@ export function createPrologueMcpLibrary(runtime: Runtime, options: McpLibraryOp
     assertCurrent();
     return { assertCurrent, beforeEffect: async () => { await assertDirectory(saved); assertCurrent(); } };
   };
-  const state: McpState = { permissions: options.permissions, runtime, transports, linked, invalidated, held, assertDirectory, holdDirectory, resolveHost, withDispatchGuard: options.withDispatchGuard,
+  const state: McpState = { permissions: options.permissions, runtime, transports, linked, invalidated, held, assertDirectory, holdDirectory, resolveHost, withDispatchGuard: options.withDispatchGuard, programFolders: options.programFolders,
     requestGuard: options.requestGuard, refreshSelected };
   type ReconnectParticipant = {
     readonly signal?: AbortSignal;
@@ -665,7 +677,7 @@ export function createPrologueMcpLibrary(runtime: Runtime, options: McpLibraryOp
           } else if (action === "disconnect") await close(id, dispatch);
           else if (action === "remove") {
             await close(id, dispatch);
-            await options.withStorageGuard(sdkDispatchControl(dispatch), () => saveConfiguration(runtime, id, record.version, { ...record.saved, enabled: false, removed: true }));
+            await options.withStorageGuard(sdkDispatchControl(dispatch), () => discard(record));
           } else throw agentErrors.mcp_refused("Unsupported MCP control action", { key: "common.error.invalid" });
         } finally { callOptions?.signal?.removeEventListener("abort", cancelled); }
       });
@@ -683,6 +695,13 @@ export function createPrologueMcpLibrary(runtime: Runtime, options: McpLibraryOp
   return Object.assign(library, {
     holdTransport: (owner: AgentSkillOwner, ref: AgentMcpSourceRef) => holdMcpTransport(state, owner, ref),
     holdTool: (owner: AgentSkillOwner, ref: AgentMcpToolRef, args: Readonly<Record<string, unknown>>) => holdMcpTool(state, owner, ref, args),
+    async removeProject(projectId: string) {
+      for (const { owner, server } of await listMcpConfigurations(runtime, view)) {
+        if (owner.project_id !== projectId) continue;
+        await close(server.id);
+        await discard(await held(owner, server.id));
+      }
+    },
     async dispose() {
       unsubscribe?.();
       await Promise.all([...new Set([...transports.values()].map(transport => transport.source))].map(id => close(id)));

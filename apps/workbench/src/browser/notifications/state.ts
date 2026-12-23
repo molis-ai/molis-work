@@ -104,8 +104,8 @@ export function createNotifications({ host, session, display, panel, openWork, o
 
   /** Where an approval waits: the task that asks for it. Without one the plugin's page is opened. */
   const waitingAt = ({ asks, open: at }: Notice): Open | undefined => {
-    const task = [...detail.tasks?.tasks ?? [], ...detail.background_tasks?.tasks ?? []].find(one => one.open?.id && one.decisions.some(decision => asks?.includes(decision.id)));
-    return at && task && { ...task.open!, project_id: at.project_id };
+    const to = [...detail.tasks?.tasks ?? [], ...detail.background_tasks?.tasks ?? []].find(one => one.open?.id && one.decisions.some(decision => asks?.includes(decision.id)))?.open;
+    return at && to?.id ? { surface: to.surface, id: to.id, title: to.title, project_id: at.project_id } : undefined;
   };
   /** On a page of that project's workbench it opens in place; from anywhere else that page is gone to. */
   const isHere = ({ project_id }: Open) => host.openItem !== undefined && (project_id ?? PERSONAL_SPACE_PROJECT_ID) === here();

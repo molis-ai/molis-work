@@ -28,9 +28,9 @@ export const OWN_KINDS = {
 } as const satisfies Record<string, { owner: string; recommended: NotificationLevel; waits?: true; words: KindWords }>;
 export type OwnKind = keyof typeof OWN_KINDS;
 
-const OWN_GROUPS: readonly [owner: string, name: WordKey][] = [
-  [PLATFORM, "workbench.notification.owner-platform"], [ASSISTANT, "workbench.notification.owner-assistant"], [DISCUSSIONS, "workbench.notification.owner-discussions"],
-];
+const OWNER_NAME = {
+  [PLATFORM]: "workbench.notification.owner-platform", [ASSISTANT]: "workbench.notification.owner-assistant", [DISCUSSIONS]: "workbench.notification.owner-discussions",
+} as const;
 
 /** The kinds of overview rows that carry a reminder time: a plugin that keeps one has the reminder kind without declaring it. */
 const REMINDED: ReadonlySet<OverviewKind> = new Set(["task", "event"]);
@@ -42,8 +42,9 @@ const DAY_MS = 86_400_000;
  * with none is listed too, since the platform may say something for it.
  */
 export function notificationKinds(home: string, now = Date.now()): NotificationKindGroup[] {
-  const own = OWN_GROUPS.map(([owner_id, name]) => ({ owner_id, name: t.text(name), kinds: Object.entries(OWN_KINDS).filter(([, kind]) => kind.owner === owner_id)
-    .map(([channel_id, kind]) => ({ channel_id, name: t.text(kind.words.name), description: t.text(kind.words.about), recommended: kind.recommended })) }));
+  const own = (Object.keys(OWNER_NAME) as (keyof typeof OWNER_NAME)[]).map(owner_id => ({ owner_id, name: t.text(OWNER_NAME[owner_id]),
+    kinds: (Object.keys(OWN_KINDS) as OwnKind[]).filter(kind => OWN_KINDS[kind].owner === owner_id).map(kind =>
+      ({ channel_id: kind, name: t.text(OWN_KINDS[kind].words.name), description: t.text(OWN_KINDS[kind].words.about), recommended: OWN_KINDS[kind].recommended })) }));
   const plugins = installedPluginDeclarations(home).flatMap((entry): NotificationKindGroup[] => {
     const { manifest, record } = entry;
     if (!manifest || !record || record.state === "uninstalled") return [];

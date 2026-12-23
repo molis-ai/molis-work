@@ -77,7 +77,7 @@ function carryFromPage({ view, picture }: Pick<InputHost, "view" | "picture">, p
     /** With no pointer: where what is in hand on the page can go. */
     choose(what: Lifted, under: Element) {
       const { left, bottom } = under.getBoundingClientRect();
-      say({ phase: "put", x: left, y: bottom + 4, held: here(what).held });
+      say({ phase: "put", at: { x: left, y: bottom }, held: here(what).held });
     },
   };
 }

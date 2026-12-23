@@ -94,7 +94,10 @@ export function createLayout({ wide, conversation, signal, changed, paintStrip, 
   };
   sideToggle?.addEventListener("click", () => {
     setSide(!sideOpen());
-    if (sideOpen()) side?.querySelector<HTMLElement>("[role=tab][aria-selected=true], button")?.focus();
+    if (!sideOpen()) return;
+    // The discussion's lists take the focus themselves, so the next Tab is in their search rather than behind them.
+    const lists = side?.querySelector<HTMLElement>("[data-discussion-side]");
+    (lists?.checkVisibility() ? lists : side?.querySelector<HTMLElement>("[role=tab][aria-selected=true], button"))?.focus();
   }, { signal });
   const refresh = () => { if (panel && !panel.hidden) paintLayout(); };
   window.addEventListener("resize", refresh, { passive: true, signal });

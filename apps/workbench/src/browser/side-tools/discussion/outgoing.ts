@@ -4,7 +4,7 @@ import { createStore, isExcerpt, isNote, type Draft, type Drafts, type NoteDraft
 import type { Reading } from "./reading.js";
 import { statusOf, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { accessEnded, errorText, imApi, projectId, type DiscussionState, type Room } from "./room.js";
-import { showMessages } from "./steps.js";
+import { askName, showMessages } from "./steps.js";
 import type { DiscussionView } from "./view.js";
 
 /** What is asked of the service. A message of someone else is kept by identity only; words quoted from outside, and where from, are what is sent. */
@@ -282,12 +282,14 @@ export function createSender(
       { excerpts } = state,
       subjects = state.subjects.slice();
     if (!text.trim() && !subjects.length && !excerpts.length) return failed(globalThis.t.text("workbench.discussion.write-placeholder"));
-    if (!(await opening) || !state.room)
+    if (!(await opening) || !state.room) {
+      if (await askName(state, view.setError)) return { ...failed(globalThis.t.text("workbench.discussion.name-first")), feedback: "page" };
       return failed(
         typeof state.error === "object"
           ? errorText(state.error.cause)
           : state.error || globalThis.t.text("workbench.discussion.request-failed"),
       );
+    }
     if (project !== projectId() || target.threadId !== state.target.threadId)
       return failed(globalThis.t.text("workbench.discussion.request-failed"));
     const draftKey = drafts.draftKey(),

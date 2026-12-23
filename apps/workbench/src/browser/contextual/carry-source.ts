@@ -1,4 +1,4 @@
-import type { SurfaceFocus } from "@molis-ai/molis-work-contracts/services/contextual";
+import { SURFACE_CARRY_OUT_EVENT, type SurfaceCarryOut, type SurfaceFocus, type SurfacePut } from "@molis-ai/molis-work-contracts/services/contextual";
 
 /**
  * The hand's side of a drag (119-4). The page and every plugin frame run it; a side tool hands on what the frame inside it says. It says only
@@ -8,20 +8,21 @@ import type { SurfaceFocus } from "@molis-ai/molis-work-contracts/services/conte
  * its events go to whatever document is under it, and none of them can be told what is coming.
  */
 export type CarryStep = { readonly phase: "start" | "move" | "drop"; readonly x: number; readonly y: number; readonly row?: CarriedRow; readonly link?: CarriedLink } | { readonly phase: "cancel" };
-/** With no pointer: where this link can go is asked under it. */
-export interface CarryPut { readonly phase: "put"; readonly x: number; readonly y: number; readonly link: CarriedLink }
-/** With the first step: a row or a card a page lists one of its own objects in (`record_row`, `search_row`). Whose page it is, the workbench knows. */
-export interface CarriedRow { readonly id: string; readonly title: string }
+/**
+ * With the first step: a row or a card a page lists one of its own objects in (`record_row`, `search_row`). Whose page it is, the workbench knows.
+ * `more`: the other rows picked with it, where it is one of several in its list.
+ */
+export interface CarriedRow { readonly id: string; readonly title: string; readonly more?: readonly { readonly id: string; readonly title: string }[] }
 /** With the first step: a link, by its whole address and what it is called where it stands. It is carried in place of the words in hand. */
 export interface CarriedLink { readonly href: string; readonly title: string }
 
 /** A tab or a row of the directory: an object by where it opens. Only the workbench's own page says this. */
-export interface CarriedItem { readonly plugin: string; readonly id: string; readonly title: string }
+export interface CarriedItem extends CarriedRow { readonly plugin: string }
 /** What a part of the workbench's own page says is dragged from it: the side panel's browser. A picture goes where files go as itself, and into a page as `held`. */
 export interface CarriedHere { readonly held: SurfaceFocus; readonly picture?: Promise<File> }
-/** `put`: from a menu or a key, to choose where it goes from a list. */
-export type CarryDetail = (CarryStep & { readonly item?: CarriedItem } & Partial<CarriedHere>) | CarryPut | { readonly phase: "put"; readonly item: CarriedItem }
-  | { readonly phase: "put"; readonly x: number; readonly y: number; readonly held: SurfaceFocus };
+/** The same without a pointer, from a menu, a key or a page's own button: to one receiver at once (`to`), or it is asked where, `at` a point. */
+export interface CarryPut { readonly phase: "put"; readonly item?: CarriedItem; readonly link?: CarriedLink; readonly held?: SurfaceFocus; readonly to?: SurfacePut["to"]; readonly at?: { readonly x: number; readonly y: number } }
+export type CarryDetail = (CarryStep & { readonly item?: CarriedItem } & Partial<CarriedHere>) | CarryPut;
 
 /**
  * A part of the workbench's own page that takes what is dragged and shows first what that means (a requirement takes evidence). It is asked
@@ -36,6 +37,11 @@ export interface OwnPlace {
   put(given: { readonly object: { readonly kind: string; readonly id: string; readonly title?: string } } | { readonly files: readonly File[] }): void;
 }
 export interface OwnPlaceAsked { readonly what: "words" | "object" | "files"; answer(place: OwnPlace): void }
+
+/** Raised on what a drag came from once it is at the edge of the window: in the desktop app its page may take it on into other apps. */
+export const CARRY_EDGE_EVENT = "molis:carry-edge";
+/** A window that fills the screen has no outside: its edge is it. Two points, for a page drawn smaller never gets its last one. */
+export const atEdge = ({ x, y }: { readonly x: number; readonly y: number }) => x <= 1 || y <= 1 || x >= innerWidth - 2 || y >= innerHeight - 2;
 
 /** A drag an editor started with its own words, gone on with by the workbench. It keeps its own selection. */
 export interface OwnDrag {
@@ -80,20 +86,40 @@ export const isCarriedItem = (value: unknown): value is CarriedItem => {
   const item = value as Partial<CarriedItem> | null | undefined;
   return namesRow(item) && typeof (item as Partial<CarriedItem>).plugin === "string" && !!(item as Partial<CarriedItem>).plugin;
 };
-export function isCarryStep(value: unknown): value is CarryStep | CarryPut {
+/** What a page asks to have put somewhere, in the viewport around it: rows of its own plugin's or a link, how they are named, and nothing else it may have written there. */
+export function putIn(value: unknown, plugin: unknown, { left, top }: { readonly left: number; readonly top: number }): CarryPut | null {
+  const { items, link, to, x, y } = (value ?? {}) as { items?: unknown; link?: Partial<CarriedLink>; to?: unknown; x?: unknown; y?: unknown };
+  const where = { phase: "put" as const, ...(to === "assistant" || to === "page" ? { to } as const : {}), ...(Number.isFinite(x) && Number.isFinite(y) ? { at: { x: x as number + left, y: y as number + top } } : {}) };
+  if (isCarriedLink(link)) return { ...where, link: plainLink(link) };
+  if (typeof plugin !== "string" || !plugin || !Array.isArray(items) || !items.length || !items.slice(0, MOST_ROWS + 1).every(namesRow)) return null;
+  const [first, ...more] = items.slice(0, MOST_ROWS + 1).map(plainRow) as [CarriedRow, ...CarriedRow[]];
+  return { ...where, item: { plugin, ...first, ...(more.length ? { more } : {}) } };
+}
+/** As a row or a link, for a frame around that frame, which reads it again. */
+export const putAgain = ({ item, link, to, at }: CarryPut) => {
+  const { plugin: _plugin, more = [], ...first } = item ?? {};
+  return { ...(link ? { link } : { items: [first, ...more] }), to, ...at };
+};
+export function isCarryStep(value: unknown): value is CarryStep {
   const step = value as { phase?: unknown; x?: unknown; y?: unknown } | null;
   if (!step || typeof step !== "object") return false;
-  return step.phase === "cancel" || (["start", "move", "drop"].includes(step.phase as string) || step.phase === "put" && isCarriedLink((value as { link?: CarriedLink }).link)) && Number.isFinite(step.x) && Number.isFinite(step.y);
+  return step.phase === "cancel" || ["start", "move", "drop"].includes(step.phase as string) && Number.isFinite(step.x) && Number.isFinite(step.y);
 }
 
 /** A frame's step in the viewport around it, with the row or the link it starts from, and nothing else it may have written there. */
 export const stepIn = (step: CarryStep, { left, top }: { readonly left: number; readonly top: number }): CarryStep => step.phase === "cancel" ? { phase: "cancel" }
-  : { phase: step.phase, x: step.x + left, y: step.y + top, ...(step.phase !== "start" ? {} : namesRow(step.row) ? { row: { id: step.row.id, title: step.row.title } }
-    : isCarriedLink(step.link) ? { link: { href: step.link.href, title: step.link.title } } : {}) };
-export const putIn = ({ x, y, link: { href, title } }: CarryPut, { left, top }: { readonly left: number; readonly top: number }): CarryPut => ({ phase: "put", x: x + left, y: y + top, link: { href, title } });
+  : { phase: step.phase, x: step.x + left, y: step.y + top, ...(step.phase !== "start" ? {} : namesRow(step.row) ? { row: rowOf(step.row) } : isCarriedLink(step.link) ? { link: plainLink(step.link) } : {}) };
 /** An address of the web or of the workbench, with a name. */
 const isCarriedLink = (link: Partial<CarriedLink> | null | undefined): link is CarriedLink => typeof link?.href === "string" && /^https?:\/\/[^/]/i.test(link.href) && typeof link.title === "string" && !!link.title;
+const plainLink = ({ href, title }: CarriedLink): CarriedLink => ({ href, title });
+/** As many as are carried at once: each one is asked about. One more is kept, which says that there were too many. */
+export const MOST_ROWS = 200;
 const namesRow = (row: Partial<CarriedRow> | null | undefined): row is CarriedRow => typeof row?.id === "string" && !!row.id && typeof row.title === "string" && !!row.title;
+const plainRow = ({ id, title }: CarriedRow): CarriedRow => ({ id, title });
+export const rowOf = (row: CarriedRow): CarriedRow => {
+  const more = Array.isArray(row.more) ? row.more.slice(0, MOST_ROWS).filter(namesRow).map(plainRow) : [];
+  return { ...plainRow(row), ...(more.length ? { more } : {}) };
+};
 /** Pressing and moving on words selects them, and that stays so: a row is lifted beside its words, or by them where they cannot be selected. */
 const onWords = (target: Element, { clientX: x, clientY: y }: MouseEvent) => !target.closest("button, [role=button]") && getComputedStyle(target).getPropertyValue("-webkit-user-select") !== "none"
   && [...target.childNodes].some(node => {
@@ -138,11 +164,13 @@ export function pointerReader() {
 
 /**
  * `from`, with the first step: what was pressed. `own` takes over what an editor drags; without it, or when it gives nothing, that drag stays the browser's.
- * `rowAt`: the object the page lists where it was pressed. `origin`: the workbench's, which addresses written without one are at; this page's own when it is not said.
+ * `rowAt`: the object the page lists where it was pressed. `rowNow`: where the page draws that one by now.
+ * `origin`: the workbench's, which addresses written without one are at; this page's own when it is not said.
+ * Gives back `edge`: the drag has come to the edge of the window.
  */
-export function reportCarry(say: (step: CarryStep | CarryPut, from?: Element) => void, signal?: AbortSignal, own?: (start: DragEvent, editor: Element) => OwnDrag | null, rowAt?: (target: Element) => (CarriedRow & { readonly element: Element }) | null, origin?: string) {
+export function reportCarry(say: (step: CarryStep | CarryPut, from?: Element) => void, signal?: AbortSignal, own?: (start: DragEvent, editor: Element) => OwnDrag | null, rowAt?: (target: Element) => (CarriedRow & { readonly element: Element }) | null, rowNow?: (id: string) => Element | null, origin?: string) {
   /** `moved`: this press has been looked at for a row; `followed`: something of it is carried. */
-  let pressed: PointerEvent | null = null, moved = false, followed = false;
+  let pressed: PointerEvent | null = null, moved = false, followed = false, edge: (() => void) | null = null;
   const always = { capture: true, signal };
   // A plugin's scripts share this document. Only the person's own pointer drags, and it is listened to by what was here before them.
   const listen = window.addEventListener.bind(window) as typeof window.addEventListener, where = pointerReader();
@@ -156,7 +184,7 @@ export function reportCarry(say: (step: CarryStep | CarryPut, from?: Element) =>
     if (!now.pressed || Math.hypot(now.x - then.x, now.y - then.y) < LIFT) return;
     moved = true;
     const target = pressed.target instanceof Element && !pressed.target.closest(OWN_DRAG) && !onWords(pressed.target, pressed) ? pressed.target : null, row = target && rowAt(target);
-    if (row) follow(pressed.pointerId, pressed, row.element, undefined, { row: { id: row.id, title: row.title } });
+    if (row) follow(pressed.pointerId, pressed, row.element, undefined, { row: rowOf(row) });
   }, always);
 
   /** Where a selection was lifted from: a page that says what it shows. */
@@ -196,11 +224,12 @@ export function reportCarry(say: (step: CarryStep | CarryPut, from?: Element) =>
     if (!link) return;
     event.preventDefault(); event.stopImmediatePropagation();
     const { left, bottom } = at!.getBoundingClientRect();
-    say({ phase: "put", x: left, y: bottom + 4, link });
+    say({ phase: "put", at: { x: left, y: bottom }, link });
   }, always);
 
   /** `named`: what is carried when it is not what the page has said is in hand. */
-  function follow(pointer: number, start: MouseEvent, from: Element, drag?: OwnDrag, named?: Pick<CarryStep & { readonly phase: "start" }, "row" | "link">) {
+  function follow(pointer: number, start: MouseEvent, from: Element, drag?: OwnDrag, named: Pick<CarryStep & { readonly phase: "start" }, "row" | "link"> = {}) {
+    const { row } = named;
     moved = followed = true;
     // One signal, which the outer one ends through `cancel`: WebKit leaves listeners of an `AbortSignal.any` in place, to take the next drag's keys.
     const held = new AbortController(), during = { capture: true, signal: held.signal };
@@ -225,6 +254,7 @@ export function reportCarry(say: (step: CarryStep | CarryPut, from?: Element) =>
     const finish = (step: CarryStep, let_go?: MouseEvent) => {
       if (held.signal.aborted) return;
       held.abort();
+      edge = null;
       style.setProperty("-webkit-user-select", was);
       const now = drag ? null : getSelection();
       if (chosen?.startContainer.isConnected && now && String(now) !== String(chosen)) { now.removeAllRanges(); now.addRange(chosen); }
@@ -236,6 +266,11 @@ export function reportCarry(say: (step: CarryStep | CarryPut, from?: Element) =>
       tell(step);
     };
     const cancel = () => finish({ phase: "cancel" });
+    if (row) edge = () => {
+      const items = [{ id: row.id, title: row.title }, ...row.more ?? []];
+      // A list draws its rows anew as things change: the one that was pressed may be gone from it, and the page hears nothing from there.
+      if (!(from.isConnected ? from : rowNow?.(row.id) ?? from).dispatchEvent(new CustomEvent<SurfaceCarryOut>(SURFACE_CARRY_OUT_EVENT, { bubbles: true, cancelable: true, detail: { items } }))) cancel();
+    };
     try { root.setPointerCapture(pointer); } catch { return; }
     style.setProperty("-webkit-user-select", "none");
     const { x, y } = where(start);
@@ -268,4 +303,5 @@ export function reportCarry(say: (step: CarryStep | CarryPut, from?: Element) =>
     window.addEventListener("pagehide", cancel, during);
     signal?.addEventListener("abort", cancel, { once: true, signal: held.signal });
   }
+  return { edge: () => edge?.() };
 }

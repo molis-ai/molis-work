@@ -2,7 +2,7 @@ import { ActionError, isArtifactDocumentAction, isArtifactPreviewAction, type Ac
 import { ARTIFACT_REFERENCE_SCHEMA as reference, type ArtifactReference, type FixedVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
-import { actionReferenceOf, objectSchema as object, createActionDefinition, bindOwnerPluginAction, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import { actionReferenceOf, objectSchema as object, createActionDefinition, bindOwnerPluginAction, withResultItems, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import type { ShelfArtifactPreview, ShelfItemRecord, ShelfSnapshot } from "../contract.js";
 import { sha256 } from "../copy-tree.js";
 import { shelfErrors, type ShelfService } from "../index.js";
@@ -67,9 +67,9 @@ const define = <O>() => <const S extends ActionSchema>(name: keyof typeof ACTION
 
 /** Results of the caller's project offered to Shelf (those their producers mark `copy_out`): read for the project each call is for (44B). */
 export const shelfRuntimeActions = {
-  results: define<{ results: { reference: ArtifactReference; version: number; title: string }[] }>()("results.list", "可接收的项目成果",
+  results: withResultItems(define<{ results: { reference: ArtifactReference; version: number; title: string }[] }>()("results.list", "可接收的项目成果",
     "List project artifacts and intermediate results that can be added to the Shelf.", "query", object({}),
-    object({ results: { type: "array", items: object({ reference, version: { type: "integer", minimum: 1 }, title: text }) } }), ["artifact:read"]),
+    object({ results: { type: "array", items: object({ reference, version: { type: "integer", minimum: 1 }, title: text }) } }), ["artifact:read"]), { list: "results", id: "reference.version_uuid", title: "title" }),
   preview: define<ShelfArtifactPreview>()("results.preview", "预览项目成果", "Preview the text and fingerprint of a pinned artifact version before copying it to the Shelf.",
     "query", object({ reference }), preview, ["artifact:read"]),
   // The answer repaints the personal panel, clipboard history included, so only that panel receives.
@@ -101,7 +101,7 @@ export function shelfRuntimeActionHandlers(
     control.assert_authority_current?.();
     const record = await refused(() => services?.artifacts?.read(ref));
     if (!record || record.version_uuid !== ref.version_uuid || record.lifecycle_state !== "active" || record.availability !== "available") {
-      throw shelfErrors.unavailable("Artifact is archived, unavailable or missing", { key: "workbench.shelf.error.artifact-unavailable" });
+      throw shelfErrors.unavailable("Artifact is archived, unavailable or missing", { key: "shelf.error.artifact-unavailable" });
     }
     if (!dependencies || !projectId) throw shelfErrors.unavailable("Artifact intake needs a project and an action directory", { key: "common.error.invalid" });
     const views = await refused(() => dependencies.discover());
@@ -119,7 +119,7 @@ export function shelfRuntimeActionHandlers(
       const previewResult = await refused(() => dependencies.invoke<FileContent>(actionReferenceOf(previewAction), { artifact: record }, control));
       return shelfCopyOf(record, documentFromPreview(record, previewResult), project);
     }
-    throw shelfErrors.unavailable("Artifact producer has no document reader", { key: "workbench.shelf.error.artifact-unreadable" });
+    throw shelfErrors.unavailable("Artifact producer has no document reader", { key: "shelf.error.artifact-unreadable" });
   };
   return [
     bindOwnerPluginAction(context, shelfRuntimeActions.results, async (_input, _beforeWrite, caller) => {
@@ -134,7 +134,7 @@ export function shelfRuntimeActionHandlers(
     bindOwnerPluginAction(context, shelfRuntimeActions.preview, (input, _beforeWrite, caller) => read(input.reference, caller.project_id, caller)),
     bindOwnerPluginAction(context, shelfRuntimeActions.receive, async (input, beforeWrite, caller) => {
       const value = await read(input.reference, caller.project_id, { ...caller, beforeEffect: beforeWrite });
-      if (input.expected_fingerprint !== value.fingerprint) throw shelfErrors.conflict("Artifact changed since preview", { key: "workbench.shelf.error.artifact-changed" });
+      if (input.expected_fingerprint !== value.fingerprint) throw shelfErrors.conflict("Artifact changed since preview", { key: "shelf.error.artifact-changed" });
       await beforeWrite();
       const shelf = store(), item = await shelf.admit({ filename: `${value.title}.md`, bytes: Buffer.from(value.text), mime: "text/markdown", artifact_source: value.source });
       return { item, snapshot: await shelf.snapshot() };

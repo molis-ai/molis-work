@@ -29,6 +29,9 @@ export function itemReadable(item: Named & Pick<ShelfItemRecord, "sensitive" | "
   }
 }
 
+/** Whether the bytes of this item are its words: what can be quoted, or go into a document as text. */
+export const itemWords = ({ kind, name }: Named): boolean => kind === "url" || kind === "website" || editableFile(kind, name);
+
 /**
  * Why an action cannot take this item: it is not one the action is for (`kind`), or nothing here can read it. Null when it can. What is
  * text already has nothing for this device to turn into text.

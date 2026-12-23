@@ -4,7 +4,7 @@ import type { SurfaceLandingAt } from "@molis-ai/molis-work-contracts/services/c
 import { SURFACE_LANDING_AT_EVENT } from "@molis-ai/molis-work-contracts/services/contextual";
 import { filesFromOutside, filesOf, FOLDER, isCarryStep, type CarryDetail, type CarryStep } from "../apps/workbench/src/browser/contextual/carry-source.js";
 import { createCarrying, type CarryPorts } from "../apps/workbench/src/browser/contextual/carry-loader.js";
-import { frameContext, type ContextDown, type ContextUp } from "../apps/workbench/src/browser/plugin-frame/navigation.js";
+import { frameContext, pickedWith, rowWithFocus, type ContextDown, type ContextUp } from "../apps/workbench/src/browser/plugin-frame/navigation.js";
 import type { FrameScope } from "../apps/workbench/src/browser/plugin-frame/types.js";
 
 const PAGES = "94020ba8-1177-4976-a21a-f2ee58b702e2";
@@ -98,14 +98,15 @@ test("a frame names a link by its address and its words, and asks where one goes
   for (const bad of [{ href: "javascript:alert(1)", title: "x" }, { href: "file:///etc/hosts", title: "x" }, { href: "https://example.com/a", title: "" }, { title: "x" }, "https://example.com/a", null]) {
     press();
     await receive({ type: "context-carry", credential: "pressed", step: { phase: "start", x: 1, y: 2, link: bad } as unknown as CarryStep });
-    assert.equal(isCarryStep({ phase: "put", x: 1, y: 2, link: bad }), false);
+    press();
+    await receive({ type: "context-put", credential: "pressed", x: 1, y: 2, link: bad } as unknown as ContextUp);
   }
   await receive({ type: "context-carry", step: { phase: "cancel" } });
-  await receive({ type: "context-carry", step: { phase: "put", x: 1, y: 2, link } });
-  await receive({ type: "context-carry", credential: "forged", step: { phase: "put", x: 1, y: 2, link } });
+  await receive({ type: "context-put", x: 1, y: 2, link });
+  await receive({ type: "context-put", credential: "forged", x: 1, y: 2, link });
   press();
-  await receive({ type: "context-carry", credential: "pressed", step: { phase: "put", x: 1, y: 2, link } });
-  assert.deepEqual(steps, [{ phase: "start", x: 101, y: 52, link }, { phase: "cancel" }, ...Array.from({ length: 6 }, () => ({ phase: "start", x: 101, y: 52 })), { phase: "cancel" }, { phase: "put", x: 101, y: 52, link }]);
+  await receive({ type: "context-put", credential: "pressed", x: 1, y: 2, link });
+  assert.deepEqual(steps, [{ phase: "start", x: 101, y: 52, link }, { phase: "cancel" }, ...Array.from({ length: 6 }, () => ({ phase: "start", x: 101, y: 52 })), { phase: "cancel" }, { phase: "put", at: { x: 101, y: 52 }, link }]);
 });
 
 test("a frame says that files are over it, and hands on only files: anything else, and a hidden frame, are dropped", async t => {
@@ -161,7 +162,7 @@ test("a drag that ends while its program is being fetched is let go where it end
   carrying.start(focus("dropped"), null, { phase: "start", x: 1, y: 1 });
   carrying.step({ phase: "move", x: 2, y: 2 });
   carrying.step({ phase: "drop", x: 3, y: 3 });
-  globalThis.molisWorkCarry = { linked: async () => null, places: async () => undefined, files: () => undefined, begin: given => ({ step: at => { seen.push(given.context_id + ":" + at.phase + ("x" in at ? at.x : "")); } }) };
+  globalThis.molisWorkCarry = { linked: async () => null, places: async () => undefined, send: async () => undefined, files: () => undefined, begin: given => ({ step: at => { seen.push(given.context_id + ":" + at.phase + ("x" in at ? at.x : "")); } }) };
   assert.equal(scripts.length, 1, "the program is fetched once");
   scripts[0]!.onload!();
   await tick();
@@ -193,4 +194,46 @@ test("a drag that ends while its program is being fetched is let go where it end
   await tick();
   carrying.step({ phase: "cancel" });
   assert.equal(refused.length, 1);
+});
+
+/** The least of an element that a list of rows needs: what it is called, what it says of itself, and what is in it. */
+class Part {
+  parent: Part | null = null;
+  readonly dataset: Record<string, string>;
+  readonly children: Part[];
+  constructor(readonly attributes: Record<string, string>, ...children: Part[]) {
+    this.children = children;
+    for (const child of children) child.parent = this;
+    this.dataset = Object.fromEntries(Object.entries(attributes).flatMap(([name, value]) => name.startsWith("data-") ? [[name.slice(5).replace(/-(.)/g, (_, letter: string) => letter.toUpperCase()), value]] : []));
+  }
+  getAttribute(name: string) { return this.attributes[name] ?? null; }
+  /** `[name]` and `[name="value"]`, several of them for any one. */
+  matches(selector: string) { return selector.split(",").some(one => { const [, name, value] = /\[([\w-]+)(?:="(\w+)")?\]/u.exec(one) ?? []; return !!name && name in this.attributes && (value === undefined || this.attributes[name] === value); }); }
+  closest(selector: string): Part | null { return this.matches(selector) ? this : this.parent?.closest(selector) ?? null; }
+  contains(other: Part | null): boolean { return !!other && (other === this || this.contains(other.parent)); }
+  querySelectorAll(selector: string): Part[] { return this.children.flatMap(child => [...child.matches(selector) ? [child] : [], ...child.querySelectorAll(selector)]); }
+  querySelector(selector: string) { return this.querySelectorAll(selector)[0] ?? null; }
+}
+const spec = { selector: "[data-doc]", idDataset: "doc" };
+const option = (picked: boolean, ...children: Part[]) => new Part({ role: "option", "aria-selected": String(picked) }, ...children);
+const row = (id: string) => new Part({ "data-doc": id, "aria-label": "第 " + id });
+
+test("a row brings the others that are picked in its list, each once, also where a list draws one thing twice", t => {
+  const kept = globalThis.Element;
+  t.after(() => { globalThis.Element = kept; });
+  Object.assign(globalThis, { Element: Part });
+  const pick = (row: Part) => pickedWith(row as unknown as HTMLElement, spec).map(({ id, title }) => [id, title]);
+  // A starred document stands in its group and in its place: open, both say they are chosen.
+  const starred = row("a"), place = row("a");
+  new Part({ "aria-multiselectable": "true" }, option(true, starred), option(true, place), option(false, row("b")));
+  assert.deepEqual([pick(starred), pick(place)], [[], []]);
+  const [a, c] = [row("a"), row("c")];
+  new Part({ "aria-multiselectable": "true" }, option(true, a), option(true, row("b")), option(true, row("b")), option(false, c));
+  assert.deepEqual([pick(a), pick(c)], [[["b", "第 b"]], []], "one that is not picked goes alone");
+  const alone = row("a");
+  new Part({}, option(true, alone), option(true, row("b")));
+  assert.deepEqual(pick(alone), [], "a list where only one can be picked");
+  // The keyboard is on the option, whose row is inside it, or on the row itself.
+  const focus = (target: Part) => rowWithFocus(target as unknown as EventTarget, spec)?.id ?? null, inside = row("d"), button = new Part({ type: "button" });
+  assert.deepEqual([focus(option(false, inside)), focus(inside), focus(option(false, row("e"), row("f"))), focus(button)], ["d", "d", null, null]);
 });

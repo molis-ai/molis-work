@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { createServer } from "node:http";
 import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, pluginPackageText, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
 import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
-import { HISTORY_DIGEST_MARKER, codingManifest, codingRouteActions } from "@molis-ai/molis-work-plugin-coding";
+import { codingManifest, codingRouteActions } from "@molis-ai/molis-work-plugin-coding";
 import { renderRichText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
 import { agentHostCapabilities as agent, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { turnHtml, reportHtml } from "../plugins/native/coding/dist/browser/rich-text.js";
@@ -34,14 +34,12 @@ test("PG062-05, PG062-06: Coding sends the original words over HTTP and draws sa
   const store = new LocalProjectDatabase(dbPath), sessions = codingSessions(home, DEMO_PROJECT_ID), actions = pluginActions(store, DEMO_PROJECT_ID);
   await sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "app", title: "富文本", runtime_id: "prologue", at: "2026-10-23T00:00:00Z" });
   await sessions.setRuntimeSession(noEffect, DEMO_PROJECT_ID, "app", "sdk", "2026-10-23T00:00:00Z");
-  const digest = `${HISTORY_DIGEST_MARKER}前 3 轮的 **摘要**`;
   const answer = "[retained current assistant run:4-1ab] [historical assistant run:2-9cd]\n[retained tool-result call:7]\n**完成**：见 [附注] 与 `cart.js`。<script>bad()</script>";
   const runs = [
-    run("talk", "builder", [{ kind: "user", text: digest }, { kind: "user", text: "请看 **这里**" }, { kind: "assistant", text: answer }]),
+    run("talk", "builder", [{ kind: "user", text: "请看 **这里**" }, { kind: "assistant", text: answer }]),
     run("writers", "writers", [{ kind: "user", text: "分给两个子任务" }, { kind: "assistant", text: "正文里的 [retained assistant] 不算开头。" }]),
   ];
-  // The talk round started from a digest: Coding's record of it, as Coding's read of the run carries it (rounds.ts).
-  Object.assign(runs[0]!, { round: { request: "请看 **这里**", origin_task: "请看 **这里**", digest: { account: "前 3 轮的 **摘要**", by: "records", truncated: false, rounds: 3 } } });
+  Object.assign(runs[0]!, { round: { request: "请看 **这里**", origin_task: "请看 **这里**" } });
   runs[0]!.turns.push({ turn_id: "peer", kind: "notice", text: "", notice: "peer-update", at: null },
     { turn_id: "input", kind: "notice", text: "", notice: "subagent-input", at: null });
   const children = [{ subagent_id: "done", role_id: "writer", role_name: "子任务", state: "completed", task: "写测试", result: "子任务 **写好了**<img src=x onerror=bad()>", workspace_path: home },
@@ -71,25 +69,23 @@ test("PG062-05, PG062-06: Coding sends the original words over HTTP and draws sa
     return await response.json() as Body;
   };
   try {
-    // PG062-05: a digest opening is already shown on its own.
     const wordsForPage = pluginPackageText(codingManifest)!;
     const page = await read<ReadBody>("");
-    const [opening, asked, answered] = page.runs.find(entry => entry.ref.run_id === "talk")!.turns!;
+    const [asked, answered] = page.runs.find(entry => entry.ref.run_id === "talk")!.turns!;
     assert.ok(page.runs.every(run => run.turns?.every(turn => turn.html === undefined)));
-    assert.equal(turnHtml(opening!, true), "", "a digest round's opening is not rendered twice");
-    assert.equal(turnHtml(asked!, false), renderRichText("请看 **这里**"));
+    assert.equal(turnHtml(asked!), renderRichText("请看 **这里**"));
     // Compaction labels the model copied at the very start are dropped; the answer as the model wrote it is kept.
     assert.equal(answered!.text, answer);
-    assert.equal(turnHtml(answered!, false), renderRichText("**完成**：见 [附注] 与 `cart.js`。<script>bad()</script>"));
-    assert.doesNotMatch(turnHtml(answered!, false), /retained|historical|<script>/u);
+    assert.equal(turnHtml(answered!), renderRichText("**完成**：见 [附注] 与 `cart.js`。<script>bad()</script>"));
+    assert.doesNotMatch(turnHtml(answered!), /retained|historical|<script>/u);
     const kept = page.runs.find(entry => entry.ref.run_id === "writers")!.turns!.at(-1)!;
-    assert.equal(turnHtml(kept, false), renderRichText("正文里的 [retained assistant] 不算开头。"), "a label inside the answer stays");
+    assert.equal(turnHtml(kept), renderRichText("正文里的 [retained assistant] 不算开头。"), "a label inside the answer stays");
 
     // SAI-07: empty notices become readable in the page locale; action facts keep their machine-readable type.
     for (const [locale, words] of [["zh", ["收到一条会话更新", "有人向这项子任务补充了输入"]], ["en", ["Conversation update received", "A person added input to this sub-task"]]] as const) {
       const notices = (await read<ReadBody>("", locale)).runs.find(entry => entry.ref.run_id === "talk")!.turns!.slice(-2);
       assert.deepEqual(notices.map(turn => turn.text), ["", ""]);
-      assert.deepEqual(runWithLocale(locale, () => runWithRegisteredText(wordsForPage, () => notices.map(turn => turnHtml(turn, false)))), words.map(renderRichText));
+      assert.deepEqual(runWithLocale(locale, () => runWithRegisteredText(wordsForPage, () => notices.map(turn => turnHtml(turn)))), words.map(renderRichText));
     }
 
     // PG062-06: a subagent's result and a round's report are drawn by Coding too.

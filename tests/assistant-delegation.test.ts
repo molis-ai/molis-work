@@ -160,7 +160,8 @@ test("a work hands an independent part to a work of its own, waits for it, reads
   }));
   const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-delegation-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
+    // A window the hand-off's own text fills.
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture", context_tokens: 80_000 }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   // What each round asked the Host for: a delegated work never gets the person's side panel browser.
   const starts: Array<{ task: string; queued?: unknown; sidePanel?: true }> = [];
@@ -185,8 +186,8 @@ test("a work hands an independent part to a work of its own, waits for it, reads
     assert.equal(handed.text, INTERVIEW, "a long text goes whole, nothing dropped");
     assert.ok(parentTools[0]!.includes("delegate-work"), "the parent may delegate");
     assert.ok(!childTools[0]!.includes("delegate-work") && !childTools[0]!.includes("check-delegated-work"), "a delegated work does not delegate further");
-    // The hand-off fills the context. The SDK compacts before the parent asks for its child's result.
-    assert.deepEqual(done.rounds[0]!.activity.map(item => item.verb), ["delegate", "compact", "delegate-check"]);
+    // The hand-off fills the context. The SDK compacts it once the parent has been sent it, and leaves the child's result, which it has not, whole.
+    assert.deepEqual(done.rounds[0]!.activity.map(item => item.verb), ["delegate", "delegate-check", "compact"]);
     // The side panel is a grant the Assistant gives its own conversation's round; a delegated work's round is not given it.
     assert.equal(starts[0]!.sidePanel, true, "the person's own work may use the side panel browser");
     assert.ok(starts.length > 1 && starts.slice(1).every(input => input.sidePanel === undefined), "the delegated work starts without it");
@@ -1160,7 +1161,7 @@ for (const reason of ["parent", "child", "unknown", "committed"] as const) test(
       await replaceDelegation(f, reason === "parent" ? parent : child);
     }
     delegationLimit(f, 0);
-    const before = f.store.get("web-user", child), notices = f.store.openNotices("web-user");
+    const before = f.store.get("web-user", child), notices = f.store.notices.open();
     await f.restartHost();
     await f.service.notices.attachSchedule();
     if (reason === "parent" || reason === "child") delegationLimit(f, 1);
@@ -1178,7 +1179,7 @@ for (const reason of ["parent", "child", "unknown", "committed"] as const) test(
       assert.equal(step.state, "ready");
       assert.ok(!step.attempted);
     }
-    assert.deepEqual(f.store.openNotices("web-user"), notices);
+    assert.deepEqual(f.store.notices.open(), notices);
   } finally { await f.close(); }
 });
 
@@ -1733,7 +1734,7 @@ for (const path of ["brief", "material", "choice", "open-choice", "closed-choice
     if (path === "paid" || path === "limit") {
       const pending = await until(async () => (await f.service.read(child)).rounds.at(-1)?.awaiting_input[0], "child question");
       assert.equal(Boolean(pending.information), path === "limit");
-      if (path === "limit") await until(() => f.store.openNotices("web-user").length, "budget notice");
+      if (path === "limit") await until(() => f.store.notices.open().length, "budget notice");
       assert.equal(f.store.rounds(id).length, 1);
       if (path === "paid") {
         await f.service.send({ text: "这份报告怎么样了？", work_id: id, request_id: "req-paid-status" }, {});
@@ -1964,12 +1965,12 @@ for (const stage of ["authority", "before-start", "sdk-prepared-start"] as const
     finishChild.resolve(); await entered.promise;
     const returned = t.mock.method(f.store.requests, "releaseRequest");
     if (stage !== "sdk-prepared-start") await f.service.archive(sent.work.work_id, true);
-    const notices = f.store.openNotices("web-user");
+    const notices = f.store.notices.open();
     release.resolve();
     if (stage === "sdk-prepared-start") await until(() => f.store.get("web-user", sent.work.work_id).archived, "archive at commit");
     else await until(() => returned.mock.calls.some(call => call.arguments[1].startsWith("hand-back-")), "cancelled hand-back released its Send");
     await new Promise<void>(resolve => setImmediate(resolve));
-    assert.deepEqual(f.store.openNotices("web-user"), notices, "no new notice after archive");
+    assert.deepEqual(f.store.notices.open(), notices, "no new notice after archive");
     const after = await f.adapter.readSession({ runtime_id: "prologue", session_id: before.session_id });
     assert.deepEqual(after.runs, beforeSession.runs, "the actual SDK accepted no hand-back run");
     assert.equal(f.store.rounds(sent.work.work_id).length, 1); assert.equal(f.store.get("web-user", sent.work.work_id).archived, true);
@@ -2015,11 +2016,11 @@ for (const change of ["stop", "new-round"] as const) test(`W2-18-HANDBACK-CURREN
       await f.service.send({ work_id: parent.work_id, text: "按我这次新要求继续核对", request_id: "new-parent-round" }, { project_ref: f.project });
       await until(async () => (await f.service.read(parent.work_id)).work.state === "completed");
     }
-    const notices = f.store.openNotices("web-user");
+    const notices = f.store.notices.open();
     release.resolve();
     await until(() => returned.mock.calls.some(call => call.arguments[1].startsWith("hand-back-")), "superseded hand-back released its Send");
     await new Promise<void>(resolve => setImmediate(resolve));
-    assert.deepEqual(f.store.openNotices("web-user"), notices, "no stale notice after stop or supersession");
+    assert.deepEqual(f.store.notices.open(), notices, "no stale notice after stop or supersession");
     assert.equal((await f.adapter.readSession({ runtime_id: "prologue", session_id: parent.session_id })).runs.length, change === "stop" ? 1 : 2);
     if (change === "stop") {
       // The person's stop takes what came back off the work's next round (cancelled: the SDK's board has no hold the Host can set).

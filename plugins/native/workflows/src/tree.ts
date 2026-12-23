@@ -1,27 +1,26 @@
 import type { WorkflowStep } from "./shape.js";
 
 /**
- * Steps inside steps: a judge step can hold a list of steps for each way on (`JudgePath`), and those can judge again. Here is how to walk, find and
- * change them. Nothing here needs a runtime, so the page uses it too.
+ * Steps inside steps: a judge step can hold a list of steps for each way on (`JudgePath`), and those can judge again; a step done for each thing holds
+ * the steps it does (`EachStep`). Here is how to walk, find and change them. Nothing here needs a runtime, so the page uses it too.
  */
 
 type Steps = readonly WorkflowStep[];
-const flat = new WeakMap<Steps, Steps>();
+const remembered = (walk: (steps: Steps) => Steps) => {
+  const known = new WeakMap<Steps, Steps>();
+  return (steps: Steps): Steps => { const found = known.get(steps) ?? walk(steps); known.set(steps, found); return found; };
+};
 
-/** The lists of steps a step holds, one for each of its paths. */
-export const listsIn = (step: WorkflowStep): readonly Steps[] => step.type === "judge" ? (step.paths ?? []).map(path => path.steps) : [];
+/** The lists of steps a step holds: one for each of its paths, or what it does for each thing. */
+export const listsIn = (step: WorkflowStep): readonly Steps[] => step.type === "judge" ? (step.paths ?? []).map(path => path.steps) : step.type === "each" ? [step.steps] : [];
 
-/** Every step in the order they stand on the page, those of a path right after the judge step it belongs to. A run keeps one state for each, in this order. */
-export function flatSteps(steps: Steps): Steps {
-  const known = flat.get(steps);
-  if (known) return known;
-  const all = steps.flatMap(step => [step, ...listsIn(step).flatMap(flatSteps)]);
-  flat.set(steps, all);
-  return all;
-}
+/** Every step in the order they stand on the page, those inside a step right after it. */
+export const flatSteps: (steps: Steps) => Steps = remembered(steps => steps.flatMap(step => [step, ...listsIn(step).flatMap(flatSteps)]));
+/** The steps one run goes through, those of a path right after the judge step it belongs to. It keeps one state for each, in this order. What is done for each thing is that thing's own small run. */
+export const laneSteps: (steps: Steps) => Steps = remembered(steps => steps.flatMap(step => [step, ...(step.type === "each" ? [] : listsIn(step).flatMap(laneSteps))]));
 
 /** What the step at this place in a run's `steps` does. */
-export const definitionAt = (run: { readonly definition: Steps }, index: number): WorkflowStep => flatSteps(run.definition)[index]!;
+export const definitionAt = (run: { readonly definition: Steps }, index: number): WorkflowStep => laneSteps(run.definition)[index]!;
 
 /**
  * The steps that have surely run when this one is reached, in order: those before it in its own list, then outwards the judge step it is on a path
@@ -75,12 +74,20 @@ export const changePath = (steps: Steps, pathId: string, change: (list: Steps) =
     : inEveryPath(steps, list => changePath(list, pathId, change));
 };
 
+/** The list inside a step: of the path, or of the step done for each thing, that has this id. */
+export const insideOf = (steps: Steps, id: string): Steps => flatSteps(steps).flatMap(step => step.type === "each" && step.step_id === id ? [step.steps] : step.type === "judge" ? (step.paths ?? []).filter(path => path.path_id === id).map(path => path.steps) : [])[0] ?? [];
+/** The same steps with that list changed. */
+export const changeInside = (steps: Steps, id: string, change: (list: Steps) => Steps): Steps => flatSteps(steps).some(step => step.type === "each" && step.step_id === id)
+  ? changeOne(steps, id, step => step.type === "each" ? { ...step, steps: change(step.steps) } : step) : changePath(steps, id, change);
+
 export const changeOne = (steps: Steps, id: string, change: (step: WorkflowStep) => WorkflowStep): Steps =>
   changeList(steps, id, (list, index) => list.map((step, at) => at === index ? change(step) : step));
 
+/** The same change in every list a step holds. */
 function inEveryPath(steps: Steps, change: (list: Steps) => Steps): Steps {
   let changed = false;
   const next = steps.map(step => {
+    if (step.type === "each") { const list = change(step.steps); if (list === step.steps) return step; changed = true; return { ...step, steps: list }; }
     if (step.type !== "judge" || !step.paths) return step;
     const paths = step.paths.map(path => { const list = change(path.steps); return list === path.steps ? path : { ...path, steps: list }; });
     if (paths.every((path, index) => path === step.paths![index])) return step;

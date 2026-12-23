@@ -7,21 +7,23 @@ const reader = { ...account, scopes: ["read:jira-work"] };
 const fields = objectSchema({ summary: str, status: objectSchema({ name: str }) });
 const issue = objectSchema({ key: str, fields });
 const task = objectSchema({ key: str, summary: str, status: str });
+// Moving an issue to another project changes its key and keeps its id.
+const found = objectSchema({ id: str, ...task.properties });
 const comment = objectSchema({ id: str, body: { type: "string" } });
 
 const search = serviceAction("jira.task.search", {
   title: "Jira · Search tasks", description: "Search Jira issues using JQL.",
   title_text: { key: "jira.task.search" }, description_text: { key: "jira.task.search.help" },
-  account: reader, effect: "read", finds: true, input: objectSchema({ jql: str, cursor }, ["jql"]),
-  output: objectSchema({ items: arraySchema(task), next_cursor: cursor }),
+  account: reader, effect: "read", finds: true, result_items: { list: "items", id: "id", title: "summary" }, input: objectSchema({ jql: str, cursor }, ["jql"]),
+  output: objectSchema({ items: arraySchema(found), next_cursor: cursor }),
 }, async ({ jql }, { request, cursor }) => {
   const params = new URLSearchParams({ jql, fields: "summary,status" });
   const token = cursor.read();
   if (token) params.set("nextPageToken", token);
   const { data } = await request("/rest/api/3/search/jql?" + params, {
-    response: objectSchema({ issues: arraySchema(issue), nextPageToken: str }, ["issues"]),
+    response: objectSchema({ issues: arraySchema(objectSchema({ id: str, ...issue.properties })), nextPageToken: str }, ["issues"]),
   });
-  return { items: data.issues.map(({ key, fields }) => ({ key, summary: fields.summary, status: fields.status.name })),
+  return { items: data.issues.map(({ id, key, fields }) => ({ id, key, summary: fields.summary, status: fields.status.name })),
     next_cursor: data.nextPageToken ? cursor.next(data.nextPageToken) : null };
 });
 

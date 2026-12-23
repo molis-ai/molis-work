@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { gitEditor } from "./fixtures/git-edit-drafts.js";
-import { sharedGoalChrome } from "./fixtures/goal-browser.js";
-import { pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
+import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
 
 const chrome = sharedGoalChrome();
 const APPROVE = "[data-host-review-slot] [data-agent-review-approve]", ASKED = "[data-page-dialog=confirm][open]";
@@ -111,4 +112,31 @@ test("S-47 one press approves only a card that has been whole, uncovered and sti
   await focus(); await page("visibility", "hidden"); await wait(700); await page("visibility", ""); await wait(100); await focus();
   assert.equal(await pressed(enter), "asked", "the focus stayed on a card nobody could see");
   assert.equal(git("diff", "--cached", "--name-only"), "", "nothing was staged on the way");
+});
+
+// A side view is a document of its own: a toast of the same plugin's main page lies over it, in the window outside, and nothing in here can tell.
+test("S-47 a card in a side view is always asked about", { timeout: 300_000 }, async t => {
+  const id = builtinPluginUuid("risk"), browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, projectPlugins: ["risk"] }); if (!browser) return;
+  const { command, sessionId } = browser, wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+  await pluginFrameInitScript(t, browser, `(() => { const send = MessagePort.prototype.postMessage; MessagePort.prototype.postMessage = function (...given) { if (typeof given[0]?.type === "string" && !window.toHost) window.toHost = message => send.call(this, message); return send.apply(this, given); }; })();`);
+  const frame = `[data-side-body="plugin:${id}/record"] iframe[data-side-frame]`, stage = await pluginFrameBrowser(t, browser, id), side = await pluginFrameBrowser(t, browser, id, frame), url = `${browser.origin}/projects/${browser.projectId}/?openPlugin=${id}`;
+  const open = (to: string) => browser.navigate(() => command("Page.navigate", { url: to }, sessionId));
+  await browser.setViewport(1440, 900); await open(url);
+  await stage.waitFor("document.querySelector('[data-rk-act=new]')?.checkVisibility()", 60_000); await stage.click("[data-rk-act=new]");
+  await stage.waitFor("document.querySelector('[data-rk-form=new] input[name=title]') === document.activeElement", 30_000); await stage.frameCommand("Input.insertText", { text: "One" });
+  await stage.click("[data-rk-form=new] [name=statement]"); await stage.frameCommand("Input.insertText", { text: "Two" }); await stage.click("[data-rk-form=new] button[type=submit]");
+  await stage.waitFor("document.querySelector('[data-rk-act=edit]')?.checkVisibility()", 30_000); await stage.click("[data-rk-act=back]"); await stage.waitFor("!!document.querySelector('[data-risk-id]')", 30_000);
+  await open(url + "&openItem=" + encodeURIComponent(await stage.evaluate<string>("document.querySelector('[data-risk-id]').dataset.riskId")));
+  await side.waitFor("document.querySelector('[data-risk-side] .rk-compact')?.checkVisibility()", 60_000);
+  // The Host's own card script draws a card here; the review and what becomes of it are the test's.
+  const card = `<section class="agent-review" data-agent-review><article class="agent-review-row" data-agent-review-item="r:one" data-agent-review-version="v1" data-agent-review-phase="pending"><div class="agent-review-doc"><p>Remove the folder</p></div><footer class="agent-review-actions"><button type="button" class="mw-btn mw-btn--primary" data-agent-review-approve="r:one">Approve</button></footer></article></section>`;
+  const inside = `document.querySelector(${JSON.stringify(frame)})`, asked = `${inside}.contentDocument.querySelector('[data-page-dialog=confirm][open]')`;
+  await browser.evaluate(`void (() => { const view = ${inside}.contentWindow, real = view.fetch, answer = (body, status) => Promise.resolve(new view.Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } })); window.decided = 0;
+    view.fetch = function (input) { const at = String(input?.url ?? input); return at.includes("/api/agent/reviews/decide") ? (window.decided++, answer({ error: "not now", code: "stub" }, 409)) : at.includes("/api/agent/reviews?") ? answer({ reviews: [{}], html: ${JSON.stringify(card)}, total: 1, omitted: 0 }, 200) : real.apply(view, arguments); }; })()`);
+  await side.evaluate("window.toHost({ type: 'review-show', id: 9001, nonce: 1, query: { runIds: ['r'] } }); window.toHost({ type: 'review-layout', id: 9001, box: { x: 6, y: 330, width: Math.min(innerWidth - 12, 400), height: 400 } })");
+  await browser.waitFor(`${inside}.contentDocument.querySelector('[data-host-review-slot] [data-agent-review-approve]')?.checkVisibility({ visibilityProperty: true })`, 20_000); await wait(1200);
+  const at = await browser.evaluate<{ x: number; y: number }>(`(() => { const outer = ${inside}.getBoundingClientRect(), box = ${inside}.contentDocument.querySelector('[data-agent-review-approve]').getBoundingClientRect(); return { x: outer.x + box.x + box.width / 2, y: outer.y + box.y + box.height / 2 }; })()`);
+  for (const type of ["mousePressed", "mouseReleased"]) await command("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1 }, sessionId);
+  await browser.waitFor(`window.decided > 0 || ${asked}`, 10_000);
+  assert.deepEqual(await browser.evaluate(`[window.decided, ${asked} !== null]`), [0, true]);
 });

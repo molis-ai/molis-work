@@ -47,7 +47,7 @@ export class MemoryService {
   constructor(private readonly ports: MemoryServicePorts) {
     const now = ports.now ?? (() => new Date());
     const newId = ports.newId ?? (() => randomUUID());
-    this.operations = createMemoryOperations(ports.ledger, newId, now);
+    this.operations = createMemoryOperations(ports.ledger, newId, now, ports.startedAt);
     ports = { ...ports, backend: recordingBackend(ports.backend, this.operations.flush) };
     const date = (at?: string) => formatMemoryDate(ports.locale, ports.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone, at ?? now());
     const recordChange = (caller: MemoryCaller, input: { kind: MemoryChangeKind; scope: MemoryScope; owner: string; project_id?: string | null; memory_id: string | null; text: string;
@@ -108,7 +108,7 @@ export class MemoryService {
       backend: ports.backend, ledger: ports.ledger, operations: this.operations, promotions: this.promotions,
       beforeEffect: ports.beforeEffect, assertCurrent: ports.assertCurrent,
       scopes: this.scopeCommands, preferences: this.preferences, candidates: this.candidateFacts,
-      timeZone: ports.timeZone, startedAt: ports.startedAt, now, newId, recordChange,
+      timeZone: ports.timeZone, now, newId, recordChange,
       disableMemory: (caller, memoryId) => this.writes.change(caller, { memory_id: memoryId, action: "disable" }),
     });
     this.sessionClear = createMemorySessionClear({
@@ -134,7 +134,7 @@ export class MemoryService {
       },
     });
     this.resumeUnfinished = createMemoryResume({
-      ledger: ports.ledger, operations: this.operations, change: this.writes.change, replaceAgain: this.writes.replaceAgain, undo: this.writes.undo,
+      ledger: ports.ledger, operations: this.operations, change: this.writes.change, replaceAgain: this.writes.replaceAgain, replaceHalfDone: this.writes.replaceHalfDone, undo: this.writes.undo,
       recordMissed: this.maintenance.recordMissed, batch: this.batch.change, clearScope: this.scopeCommands.clearScope, clearSession: this.sessionClear.clear,
     });
     this.learning = createMemoryLearning({

@@ -34,8 +34,6 @@ interface UpkeepSnapshot { version: number; text: string; kind: MemoryFormalKind
 const MAX_PENDING_STEPS = 1;
 // A request is sent again within minutes; its steps are only of use until then.
 const KEPT_DAYS = 30;
-// No request takes longer to write its line: an open one older than this was given up without the process ending.
-const UNDER_WAY_MS = 10 * 60_000;
 /** The steps that ask Prologue itself for a version, not what a request decided before. */
 const ASKING = /^(update|restore|renew|reclassify|facts|resume|disabled|replace|accept-target|accept|promote|policy-settle|append|move-create|erase-create)(:|$)/;
 const MISSED_VERSION: Partial<Record<string, MemoryRevision["change"]>> = { accept: "created", promote: "created", restore: "restored", replace: "replaced", "accept-target": "replaced", settleInto: "replaced" };
@@ -60,12 +58,11 @@ export interface MemoryUpkeepOptions {
 export function createMemoryUpkeep(ports: {
   backend: MemoryBackendPort; ledger: MemoryLedgerPort; operations: MemoryOperations; beforeEffect?(): void | Promise<void>; assertCurrent?(): void;
   promotions: MemoryPromotionApi; scopes: MemoryScopeCommandsApi; preferences: MemoryPreferencesApi;
-  candidates: MemoryCandidatesApi; timeZone?: string; startedAt?: string; now(): Date; newId(): string;
+  candidates: MemoryCandidatesApi; timeZone?: string; now(): Date; newId(): string;
   disableMemory(caller: MemoryCaller, memoryId: string): Promise<unknown>;
   recordChange(caller: MemoryCaller, input: { kind: MemoryChangeKind; scope: MemoryScope; owner: string; project_id?: string | null; memory_id: string; text: string;
     by: MemoryActor; rule: null; reason: null; undo: MemoryUndoPlan | null; applied_version: number }): MemoryChangeRecord;
 }) {
-  const startedAt = ports.startedAt ?? ports.now().toISOString();
   const pending = (caller: MemoryCaller) => pendingUpkeepSteps(ports.ledger, caller.actor_id);
   const readStep = (caller: MemoryCaller, id: string) => readTask(ports.ledger, "upkeep-step", caller.actor_id, id);
   const saveStep = (caller: MemoryCaller, step: Step) => saveTask(ports.ledger, "upkeep-step", caller.actor_id, step.operation_id, step, step.at);
@@ -233,13 +230,12 @@ export function createMemoryUpkeep(ports: {
     const asked = ports.ledger.tasks("operation", caller.actor_id).map(row => ({ id: row.id, at: row.at, ...row.body as OperationRow }))
       .map(row => ({ ...row, open: Object.entries(row.steps).filter(([key, step]) => ASKING.test(key) && step.phase === "pending" && step.scope === where.scope && step.owner === where.owner).map(([, step]) => step) }))
       .sort((a, b) => a.at.localeCompare(b.at));
-    const idle = new Date(ports.now().getTime() - UNDER_WAY_MS).toISOString();
     const found = missing.flatMap(one => {
       const { memory_id, version } = one.entry;
       const about = asked.flatMap(row => row.open.filter(step => step.kind === "append" ? version === 1
         : (/^(accept|promote)$/.test(step.kind) ? step.candidate_id : step.memory_id) === memory_id && step.expected_version === version - 1).map(step => ({ row, step })));
       // Its own request may still be about to write the line.
-      if (about.some(({ row }) => row.at >= startedAt && row.at >= idle)) return [];
+      if (about.some(({ row }) => ports.operations.underWay(row.at))) return [];
       // Which save made a new memory cannot be told from its steps: the save says so itself when it is sent again.
       return [{ ...one, asked: version === 1 ? undefined : about.at(-1) }];
     });

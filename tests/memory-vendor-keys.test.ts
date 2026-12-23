@@ -14,7 +14,7 @@ const person = (operation_id: string): MemoryCaller => ({ actor_id: LOCAL_PERSON
 test("a provider's key is refused in a memory, an edit, a suggestion and its reason, and nothing of it is stored", async t => {
   const f = await memoryServiceHome(t, { projects: ["project-a"] }), service = await f.open(), project = { scope: "project", kind: "convention" } as const;
   const kept = (await service.write(person("kept"), { ...project, text: "Deploys wait for the smoke test" })).memory!;
-  const waiting = await service.propose(person("waiting"), { ...project, text: "Releases need two reviews", basis: "explicit", why: "Said twice this week", from: "agent" });
+  const waiting = await service.propose(person("waiting"), { ...project, text: "Releases need two reviews", basis: "explicit", why: "Said twice this week", from: "work" });
   const stored = async () => ({ memories: await f.raw().list("project", "project-a"), suggestions: await f.raw().candidates.list("project", "project-a"),
     notes: f.ledger().candidates(LOCAL_PERSON_ACTOR_ID), changes: f.ledger().changes(LOCAL_PERSON_ACTOR_ID, 100) }), before = await stored();
 
@@ -24,8 +24,8 @@ test("a provider's key is refused in a memory, an edit, a suggestion and its rea
   assert.equal((await service.write(assistant, { ...project, text: "Use the key", said: `Use the key ${KEY}` }, { originals: [`Use the key ${KEY}`] })).outcome, "refused");
   const refused = { code: "MEMORY_NOT_ACCEPTED" };
   await assert.rejects(service.change(person("edit"), { action: "update", memory_id: kept.memory_id, text: `Deploys use ${KEY}` }), refused);
-  await assert.rejects(service.propose(person("suggest"), { ...project, text: `Deploys use ${KEY}`, basis: "explicit", why: "Said today", from: "agent" }), refused);
-  await assert.rejects(service.propose(person("reason"), { ...project, text: "Deploys use the shared key", basis: "explicit", why: `They pasted ${KEY}`, from: "agent" }), refused);
+  await assert.rejects(service.propose(person("suggest"), { ...project, text: `Deploys use ${KEY}`, basis: "explicit", why: "Said today", from: "work" }), refused);
+  await assert.rejects(service.propose(person("reason"), { ...project, text: "Deploys use the shared key", basis: "explicit", why: `They pasted ${KEY}`, from: "work" }), refused);
   await assert.rejects(service.accept(person("accept"), waiting.candidate_id, { text: `Releases use ${KEY}` }), refused);
 
   assert.deepEqual(await stored(), before);

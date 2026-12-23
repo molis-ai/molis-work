@@ -12,7 +12,8 @@ type Place =
   | { readonly kind: "box"; readonly element: HTMLElement }
   /** `under`: what the pointer is on, a page's frame or a part of a page of the workbench's own; the question rises from there. */
   | { readonly kind: "surface"; readonly element: HTMLElement; under: Element };
-interface Choice { readonly title: string; readonly hint?: string; run(): void }
+/** `later`: what is to be said on it instead, once that is known. */
+interface Choice { readonly title: string; readonly hint?: string; readonly later?: Promise<string | null>; run(): void }
 type Answer = { readonly landing: SurfaceLanding } | { readonly refused: string };
 
 let styled = false;
@@ -54,7 +55,7 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
 
   let place: Place | null = null, answer: Answer | null = null, asked = 0, answered = 0, frame = 0, spoken = "";
   // Who the message box is for as the drag comes over it, and why it takes nothing of this, once that is known.
-  let box: MessageBox | null = null, no = "";
+  let box: MessageBox | null = null, no = "", checking = false;
   let dropped: ((answer: Answer | null) => void) | null = null;
 
   const ask = (element: Element, point: SurfaceLandingAt["point"], reply: SurfaceLandingAt["answer"]) =>
@@ -63,10 +64,22 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
     if (!place) return;
     place.element.removeAttribute("data-dropping");
     if (place.kind === "surface") { asked++; ask(place.under, null, () => undefined); }
-    place = null; answer = null;
+    place = null; answer = null; box = null;
+  };
+  /** Taken again when the box turns to somebody else under the drag. */
+  const aim = (element: HTMLElement) => {
+    const now = box = messageBox(focus, ports);
+    no = ""; checking = now.checks;
+    element.toggleAttribute("data-dropping", !checking);
+    void now.refuses().then(why => {
+      if (box !== now) return;
+      no = why ?? ""; checking = false;
+      element.toggleAttribute("data-dropping", !no);
+      say();
+    });
   };
   const say = () => {
-    const refused = place?.kind === "box" ? !!no : !!answer && "refused" in answer, words = !place ? "" : place.kind === "box" ? no || globalThis.t.text("workbench.carry.to-receiver", { name: box!.name })
+    const refused = place?.kind === "box" ? !!no : !!answer && "refused" in answer, words = !place ? "" : place.kind === "box" ? checking ? globalThis.t.text("workbench.carry.checking") : no || globalThis.t.text("workbench.carry.to-receiver", { name: box!.name })
       : !answer ? "" : "refused" in answer ? answer.refused : globalThis.t.text("workbench.carry.here");
     hint.textContent = words;
     hint.hidden = !words;
@@ -97,22 +110,16 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
     if (next?.element !== place?.element) {
       leave();
       place = next;
-      if (place?.kind === "box") {
-        const now = box = messageBox(focus, ports);
-        no = "";
-        place.element.setAttribute("data-dropping", "");
-        void now.refuses().then(why => {
-          if (box !== now || place?.kind !== "box" || !why) return;
-          no = why;
-          place.element.removeAttribute("data-dropping");
-          say();
-        });
-      }
+      if (place?.kind === "box") aim(place.element);
     } else if (place?.kind === "surface" && next?.kind === "surface") place.under = next.under;
+    else if (place?.kind === "box" && !box!.current()) aim(place.element);
     question(x, y);
     say();
   };
+  // A pointer held still says nothing, and the box can turn to somebody else meanwhile.
+  const watch = setInterval(() => { if (place?.kind === "box" && !box!.current()) { aim(place.element); say(); } }, 250);
   const end = () => {
+    clearInterval(watch);
     cancelAnimationFrame(frame);
     leave();
     chip.remove();
@@ -125,8 +132,9 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
     const at = place;
     if (!at) { end(); return; }
     if (at.kind === "box") {
+      const to = box!;
       end();
-      await box!.put();
+      await to.put();
       return;
     }
     // What was said about a point passed on the way is no answer for where it was let go.
@@ -170,6 +178,7 @@ function pick(label: string, choices: readonly Choice[], at: { readonly x: numbe
     const item = document.createElement("button");
     item.type = "button"; item.className = "mw-menu__item"; item.textContent = choice.title; item.title = choice.hint ?? "";
     item.setAttribute("role", "menuitem");
+    void choice.later?.then(words => { if (words) item.textContent = words; });
     item.addEventListener("click", () => { chosen = true; menu.hidePopover(); choice.run(); });
     menu.append(item);
   }
@@ -196,12 +205,11 @@ function pick(label: string, choices: readonly Choice[], at: { readonly x: numbe
 const toBox: CarryClient["toBox"] = (focus, ports) => messageBox(focus, ports).put();
 
 const places: CarryClient["places"] = async (focus, target, ports, bar, still, left) => {
-  const held = document.activeElement, box = messageBox(focus, ports);
-  const [ways, why] = await Promise.all([target ? waysAt(focus, target.value, ports) : [], box.refuses()]);
+  const held = document.activeElement, ways = target ? await waysAt(focus, target.value, ports) : [];
   if (!still()) return;
-  const at = bar.getBoundingClientRect(), name = globalThis.t.text("workbench.carry.box-of", { name: box.name });
+  const at = bar.getBoundingClientRect(), box = messageBox(focus, ports), title = globalThis.t.text("workbench.carry.box-of", { name: box.name });
   pick(globalThis.t.text("workbench.carry.where"), [
-    { title: why ? globalThis.t.text("workbench.carry.way-in", { title: name, way: why }) : name, run: () => { left(); void box.put(); } },
+    { title, later: box.refuses().then(way => way && globalThis.t.text("workbench.carry.way-in", { title, way })), run: () => { left(); void box.put(); } },
     ...ways.map(way => ({ title: globalThis.t.text("workbench.carry.way-in", { title: target!.value.object.title || way.provider_title, way: way.title }), hint: way.hint, run: () => ports.put(focus, way, target!) })),
   ], { x: at.left, y: at.bottom + 4 }, () => focusOn(held));
 };

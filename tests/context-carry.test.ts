@@ -109,7 +109,7 @@ test("a drag that ends while its program is being fetched is let go where it end
   carrying.start(focus("dropped"), null, { phase: "start", x: 1, y: 1 });
   carrying.step({ phase: "move", x: 2, y: 2 });
   carrying.step({ phase: "drop", x: 3, y: 3 });
-  globalThis.molisWorkCarry = { places: async () => undefined, toAssistant: () => undefined, begin: given => ({ step: at => { seen.push(given.context_id + ":" + at.phase + ("x" in at ? at.x : "")); } }) };
+  globalThis.molisWorkCarry = { places: async () => undefined, toBox: async () => undefined, begin: given => ({ step: at => { seen.push(given.context_id + ":" + at.phase + ("x" in at ? at.x : "")); } }) };
   assert.equal(scripts.length, 1, "the program is fetched once");
   scripts[0]!.onload!();
   await tick();

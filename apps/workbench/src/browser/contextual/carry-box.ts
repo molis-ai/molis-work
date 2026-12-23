@@ -1,8 +1,5 @@
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ComposerReference } from "@molis-ai/molis-work-plugin-sdk/page-globals";
-import { WORKSPACE_FILE_SUBJECT_KIND, WORKSPACE_FOLDER_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-import { MATERIALS_PROVIDER_ID } from "@molis-ai/molis-work-contracts/platform/project-materials";
-import { KNOWLEDGE_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/knowledge";
 import type { SurfaceFocus } from "@molis-ai/molis-work-contracts/services/contextual";
 import type { BarReceiver } from "../plugin-frame/composer-bridge.js";
 import { inHand, selectionMaterial } from "./api.js";
@@ -14,38 +11,47 @@ import type { CarryPorts } from "./carry-loader.js";
  * send. Somebody else's words never go into the text (S-13), and nothing is sent.
  */
 export interface MessageBox {
+  /** As the box itself names who it is for. */
   readonly name: string;
+  /** Whether `refuses` has to ask first: until it answers, nothing says that it can go there. */
+  readonly checks: boolean;
+  /** Whether the box is still for this one: a page can take it over, or let it go, while the thing is held over it. */
+  current(): boolean;
   /** Why it takes nothing of this, or null. Asked while the thing is still over it. */
   refuses(): Promise<string | null>;
   put(): Promise<void>;
 }
 
-const text = (key: string, args?: Record<string, string>) => globalThis.t.text("workbench.carry." + key, args);
+const ISLAND = "[data-assistant-island]", receiverNow = () => document.querySelector<HTMLElement>(ISLAND)?.dataset.receiver;
 
 const objectsOf = (focus: SurfaceFocus): readonly SurfaceFocus["object"][] | null => focus.granularity === "object" ? [focus.object]
   : focus.granularity === "objects" && focus.targets.every(target => target.ref) ? focus.targets.map(target => target.ref!) : null;
 
-const refusing = (name: string, why: string, ports: CarryPorts): MessageBox => ({ name, refuses: async () => why, put: async () => ports.refused(why, "") });
+const refusing = (name: string, why: string, current: () => boolean, ports: CarryPorts): MessageBox =>
+  ({ name, checks: false, current, refuses: async () => why, put: async () => ports.refused(why, "") });
 
 export function messageBox(focus: SurfaceFocus, ports: CarryPorts): MessageBox {
-  const receiver = document.querySelector<HTMLElement>("[data-assistant-island]")?.dataset.receiver;
-  if (receiver === "discussion") return refusing(globalThis.t.text("workbench.discussion.main-title"), text("not-discussion"), ports);
+  const receiver = receiverNow();
+  if (receiver === "discussion") return refusing(globalThis.t.text("workbench.discussion.main-title"), globalThis.t.text("workbench.carry.not-discussion"), () => receiverNow() === "discussion", ports);
   if (receiver !== "page") return assistantBox(focus, ports);
-  // The box still says a page's while the workbench turns from it: what is let go then is nobody else's.
-  const page = globalThis.molisBarReceivers?.front();
-  return page ? pageBox(page, focus, ports) : refusing("", text("nowhere"), ports);
+  const page = globalThis.molisBarReceivers?.front(), box = page?.box?.();
+  // The box still says a page's while the workbench turns to another one: what is let go then is nobody else's.
+  if (!page || page.box && !box) return refusing("", globalThis.t.text("workbench.carry.nowhere"), () => false, ports);
+  return pageBox(page, box ?? null, focus, ports);
 }
 
 function said(name: string, undo: () => void, ports: CarryPorts) {
   // The box makes room for what came first: the line that says so then stands clear of it.
-  const box = document.querySelector("[data-assistant-island]");
+  const box = document.querySelector(ISLAND);
   requestAnimationFrame(() => void Promise.allSettled((box?.getAnimations({ subtree: true }) ?? []).map(one => one.finished))
-    .then(() => ports.said(text("in-receiver", { name }), undo, "[data-assistant-island]")));
+    .then(() => ports.said(globalThis.t.text("workbench.carry.in-receiver", { name }), undo, ISLAND)));
 }
 
 function assistantBox(focus: SurfaceFocus, ports: CarryPorts): MessageBox {
-  const name = globalThis.t.text("workbench.common.assistant");
-  return { name, refuses: async () => null, put: async () => {
+  // A work of another executor's, or with a role of its own, is named on the box; plain, it is the Assistant's.
+  const shown = document.querySelector("[data-assistant-composer] .mw-composer__to .mw-tag > :is(button, span)")?.textContent?.trim();
+  const name = shown || globalThis.t.text("workbench.common.assistant");
+  return { name, checks: false, current: () => !receiverNow(), refuses: async () => null, put: async () => {
     const { new: _new, ...given } = inHand(focus), { object: { kind, id, title }, granularity } = focus;
     // A whole object goes as itself: its owner is asked for its text when the message is sent.
     const detail = granularity === "object" ? { source: given.source, materials: [{ title: title || id, subject: { kind, id } }] } : given;
@@ -54,14 +60,15 @@ function assistantBox(focus: SurfaceFocus, ports: CarryPorts): MessageBox {
 }
 
 /** The page in front, whose own box this one is. What it may read is asked with its authority, so a refusal comes before it is let go. */
-function pageBox(page: BarReceiver, focus: SurfaceFocus, ports: CarryPorts): MessageBox {
-  const name = (page.options.kind === "ai" && page.options.receiver?.()?.label) || "", objects = objectsOf(focus), box = page.box?.();
-  const missing = text("not-taken", { name }), why = (error: unknown) => molisWorkRequest.text(error, missing);
-  const takes = Boolean(box?.handle.put && (objects ? page.root.dataset.pluginPage : page.options.excerpts));
+function pageBox(page: BarReceiver, box: ReturnType<NonNullable<BarReceiver["box"]>>, focus: SurfaceFocus, ports: CarryPorts): MessageBox {
+  const name = (page.options.kind === "ai" && page.options.receiver?.()?.label) || "", objects = objectsOf(focus), pageId = page.root.dataset.pluginPage;
+  const missing = globalThis.t.text("workbench.carry.not-taken", { name }), why = (error: unknown) => molisWorkRequest.text(error, missing) || missing;
+  const takes = Boolean(box?.handle.put && (objects ? pageId : page.options.excerpts));
   let asked: Promise<ComposerReference[]> | undefined;
-  const references = () => asked ??= Promise.all(objects!.map(object => referenceTo(object, page.root.dataset.pluginPage!)));
+  const references = () => asked ??= Promise.all(objects!.map(object => referenceTo(object, pageId!)));
   return {
-    name,
+    name, checks: takes && Boolean(objects),
+    current: () => receiverNow() === "page" && globalThis.molisBarReceivers?.front() === page && page.box?.()?.handle === box?.handle,
     async refuses() {
       if (!takes) return missing;
       if (objects) try { await references(); } catch (error) { asked = undefined; return why(error); }
@@ -70,14 +77,14 @@ function pageBox(page: BarReceiver, focus: SurfaceFocus, ports: CarryPorts): Mes
     async put() {
       if (!takes) { ports.refused(missing, ""); return; }
       // The handle is the one of the draft it was let go on: what takes a while to keep lands there, whoever the box is for by then.
-      const { handle, alive } = box!;
+      const { handle, alive } = box!, gone = () => globalThis.t.text("workbench.carry.receiver-gone", { name });
       let given: ComposerReference[];
       try {
         await handle.ready();
         given = objects ? await references() : [await excerptOf(page, focus)];
-      } catch (error) { ports.refused(alive() ? why(error) : text("receiver-gone", { name }), ""); return; }
-      const { added, refused, undo } = alive() ? handle.put!(given) : { added: 0, refused: text("receiver-gone", { name }), undo: () => undefined };
-      if (added) said(name, undo, ports); else ports.refused(refused || text("already-there"), "");
+      } catch (error) { ports.refused(alive() ? why(error) : gone(), ""); return; }
+      const { added, refused, undo } = alive() ? handle.put!(given) : { added: 0, refused: gone(), undo: () => undefined };
+      if (added) said(name, undo, ports); else ports.refused(refused || globalThis.t.text("workbench.carry.already-there"), "");
     },
   };
 }
@@ -88,13 +95,16 @@ async function excerptOf(page: BarReceiver, focus: SurfaceFocus): Promise<Compos
   return { kind: "material", ref: kept.ref, title: kept.title, from: globalThis.t.text("workbench.context-actions.selection"), source: { capability_id: "composer.excerpt", provider_id: page.key.split(":")[0]! } };
 }
 
-/** The object as it is now, read by its owner for the plugin whose page this is; the answer stays in the workbench. */
+/**
+ * The object as it is now, read by its owner for the plugin whose page this is; the answer stays in the workbench. Its outline is asked,
+ * not its text: a drag that only passes over the box has given nobody anything to read, and leaves no record of a reading.
+ */
 async function referenceTo({ kind, id, title }: SurfaceFocus["object"], pageId: string): Promise<ComposerReference> {
-  const subject: ActionSubject = { kind, id }, file = kind === WORKSPACE_FILE_SUBJECT_KIND || kind === WORKSPACE_FOLDER_SUBJECT_KIND;
-  const reference = file ? { capability_id: "materials.read", provider_id: MATERIALS_PROVIDER_ID } : { capability_id: "knowledge.read", provider_id: KNOWLEDGE_PROVIDER_ID };
+  const subject: ActionSubject = { kind, id }, file = kind === "workspace_file" || kind === "workspace_folder";
+  const reference = file ? { capability_id: "materials.read", provider_id: "system.materials" } : { capability_id: "knowledge.outline", provider_id: "system.knowledge" };
   const read = await molisWorkRequest<{ title?: string; read_revision?: string; revision?: string }>((document.body.dataset.routePrefix || "") + "/api/host/plugin-page-actions", {
-    body: { reference, input: file ? { ref: { subject, pin: { mode: "current", read_revision: "size:0" } }, mode: "head" } : { subject, max_lines: 1 } },
+    body: { reference, input: file ? { ref: { subject, pin: { mode: "current", read_revision: "size:0" } }, mode: "head" } : { subject } },
     headers: { "x-molis-plugin-page": pageId },
   });
-  return { kind: "material", title: title || read.title || id, ref: { subject, pin: { mode: "current", read_revision: (file ? read.read_revision : read.revision)! } }, source: reference };
+  return { kind: "material", title: read.title || title || id, ref: { subject, pin: { mode: "current", read_revision: (file ? read.read_revision : read.revision)! } }, source: reference };
 }

@@ -192,13 +192,22 @@ export function createMemoryMoves(ports: {
     const evidence = kind === "move" && scope === "personal" ? original.meta.evidence.filter(item => item.kind === "said") : original.meta.evidence;
     return { origin, moved: { ...original.meta, evidence: evidence.map(item => item.text === undefined ? item : { ...item, text: rewrite(item.text) }) } };
   };
+  /** A copy of something switched off is switched off too. */
+  const switchOff = (caller: MemoryCaller, original: Located, copy: { scope: MemoryScope; owner: string; entry: MemoryBackendEntry }, kind: "move" | "erase") =>
+    ports.backend.withCaller(caller).disable({ scope: copy.scope, owner: copy.owner, memory_id: copy.entry.memory_id,
+      ...ports.operations.formal(caller, copy, `${kind}-${original.meta.state}`), reason: original.meta.state_reason ?? "person" });
   /** The copy an earlier move or erase of this memory saved before it stopped: asked for anew, it is taken instead of a second one. */
-  const savedBefore = async (caller: MemoryCaller, original: Located, target: { scope: MemoryScope; owner: string }, kind: "move" | "erase", rewrite: (text: string) => string): Promise<Located | undefined> =>
-    (await ports.scopes.located(caller, target.scope, target.owner)).find(item => {
+  const savedBefore = async (caller: MemoryCaller, original: Located, target: { scope: MemoryScope; owner: string }, kind: "move" | "erase", rewrite: (text: string) => string): Promise<Located | undefined> => {
+    const copy = (await ports.scopes.located(caller, target.scope, target.owner)).find(item => {
       if (item.entry.memory_id === original.entry.memory_id || item.entry.text !== rewrite(original.entry.text)) return false;
       const { origin, moved } = successorOf(original, target.scope, new Date(item.entry.created_at_ms).toISOString(), kind, rewrite);
-      return item.entry.origin === origin && (kind === "erase" || item.meta.state === moved.state && isDeepStrictEqual(item.entry.meta, toEntryMeta(moved, original.entry.meta)));
+      return item.entry.origin === origin && (kind === "erase" || [moved.state, "active"].includes(item.meta.state) && isDeepStrictEqual(item.entry.meta, toEntryMeta(moved, original.entry.meta)));
     });
+    if (!copy || original.meta.state === "active" || copy.meta.state !== "active") return copy;
+    // It had stopped before the copy was switched off as the original is.
+    const entry = await switchOff(caller, original, copy, kind);
+    return { ...copy, entry, meta: { ...copy.meta, state: original.meta.state, state_reason: original.meta.state_reason } };
+  };
   const createSuccessor = async (caller: MemoryCaller, original: Located, target: { scope: MemoryScope; owner: string; project: string | null },
     at: string, operation_id: string, kind: "move" | "erase", rewrite: (text: string) => string): Promise<Located> => {
     const { scope, owner } = target, backend = ports.backend.withCaller(caller), { origin, moved } = successorOf(original, scope, at, kind, rewrite);
@@ -206,10 +215,7 @@ export function createMemoryMoves(ports: {
       meta: toEntryMeta(moved, original.entry.meta), operation_id, ...optSignal(caller.signal) });
     if (entry.version !== 1 && !ports.operations.find(caller, `${kind}-${moved.state}:${entry.memory_id}`))
       throw memoryErrors.conflict("New memory has a later revision", { key: "workbench.memory.error.memory-changed" });
-    if (moved.state !== "active") {
-      entry = await backend.disable({ scope, owner, memory_id: entry.memory_id,
-        ...ports.operations.formal(caller, { scope, owner, entry }, `${kind}-${moved.state}`), reason: moved.state_reason ?? "person" });
-    }
+    if (moved.state !== "active") entry = await switchOff(caller, original, { scope, owner, entry }, kind);
     const meta = fromEntryMeta({ ...entry, scope, owner });
     if (!meta || meta.state !== moved.state) throw memoryErrors.conflict("New memory state differs from the original decision", { key: "workbench.memory.error.check-result" });
     return { scope, owner, entry, meta, project: target.project };

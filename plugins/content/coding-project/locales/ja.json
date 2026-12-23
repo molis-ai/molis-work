@@ -5,7 +5,7 @@
   "messages": {
     "coding-project.title": "コードを書く",
     "coding-project.audience": "このパソコンでコードを書く人",
-    "coding-project.work": "新しいコードでも既存のコードでも。変更し、差分を確かめ、コミットし、残りは ToDo に記録します。",
+    "coding-project.work": "新しいコードでも既存のコードでも使えます。変更し、差分を確かめ、コミットし、残りは ToDo に記録します。",
     "coding-project.inputs": "コードのフォルダー",
     "coding-project.outputs": "確認済みでコミットできる変更と、記録した ToDo",
     "coding-project.first-result": "このコードの理解と、最初にできること",

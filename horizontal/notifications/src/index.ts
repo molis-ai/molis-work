@@ -5,7 +5,7 @@ import {
   type NotificationQuietRule, type NotificationReceipt, type NotificationRecord, type NotificationState, type NotificationTarget,
 } from "@molis-ai/molis-work-contracts/services/notifications";
 import { pageCursor, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
-import { openHomeBlockDatabase, type HomeTables } from "@molis-ai/molis-work-storage";
+import type { HomeTables, openHomeBlockDatabase } from "@molis-ai/molis-work-storage";
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS notifications (
@@ -47,7 +47,7 @@ export const NOTIFICATION_HOME_TABLES: HomeTables = {
 };
 
 /** Something not looked at for this long is no longer news: it stops counting and is only kept to be found again. */
-export const NOTIFICATION_FRESH_MS = 48 * 60 * 60 * 1000;
+const NOTIFICATION_FRESH_MS = 48 * 60 * 60 * 1000;
 /** After this long only the key and the mark of its words stay, so the same thing is never told twice. */
 const CONTENT_KEPT_MS = 30 * 86_400_000;
 /** A banner says something is happening now: what arrived longer ago than this is only in the list. */
@@ -60,7 +60,6 @@ const LISTED = "content_json IS NOT NULL AND later_until IS NULL";
 /** No space of its own. A space's id is never empty. */
 const NOWHERE = "";
 
-type Database = ReturnType<typeof openHomeBlockDatabase>;
 type Row = Record<string, unknown>;
 
 export interface NotificationsOptions {
@@ -72,10 +71,6 @@ export interface NotificationsOptions {
 const lower = (one: NotificationLevel, other: NotificationLevel): NotificationLevel =>
   NOTIFICATION_LEVELS[Math.max(NOTIFICATION_LEVELS.indexOf(one), NOTIFICATION_LEVELS.indexOf(other))]!;
 
-export function openNotifications<Content extends object>(home: string, options?: NotificationsOptions): Notifications<Content> {
-  return new Notifications(openHomeBlockDatabase(home, NOTIFICATION_HOME_TABLES), options);
-}
-
 /**
  * What the person is told, whoever says it. An owner says what happened and when it is over; this keeps one record for each occurrence
  * at every level, `off` too, because owners ask it whether something was told before. It knows no owner: kinds and levels come from the caller.
@@ -83,7 +78,8 @@ export function openNotifications<Content extends object>(home: string, options?
 export class Notifications<Content extends object> {
   readonly #now: () => Date;
 
-  constructor(private readonly db: Database, private readonly options: NotificationsOptions = {}) {
+  /** `db` is the Home block `home`, opened with `NOTIFICATION_HOME_TABLES`; whoever opened it closes it. */
+  constructor(private readonly db: ReturnType<typeof openHomeBlockDatabase>, private readonly options: NotificationsOptions = {}) {
     this.#now = options.now ?? (() => new Date());
   }
 
@@ -222,9 +218,6 @@ export class Notifications<Content extends object> {
     return Number(this.db.prepare(`UPDATE notifications SET content_json = NULL WHERE content_json IS NOT NULL AND arrived_at < ? AND NOT (waits = 1 AND state IN ('new', 'seen'))
       AND (later_until IS NULL OR later_until = ?)`).run(this.#ago(CONTENT_KEPT_MS), NOTIFICATION_LATER_CHANGED).changes);
   }
-
-  /** Lets go of the connection. */
-  dispose(): void { this.db.close(); }
 
   #ago(milliseconds: number): string { return new Date(this.#now().getTime() - milliseconds).toISOString(); }
 

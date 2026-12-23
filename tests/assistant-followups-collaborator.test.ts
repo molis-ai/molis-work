@@ -89,7 +89,7 @@ test("FSS-38 FSS-39 nonempty follow-ups and notices retain stable keys, zoned in
       { name: "at", kind: "date", at: missedAt, style: "datetime", time_zone: timeZone }]);
     assert.match(noticeText(notice, "en"), /DST 原文.*3:00:37\sAM/u, "the due time after the DST jump is drawn to the second in its stored zone");
     assert.match(noticeText(notice, "zh"), /错过了「DST 原文」.*03:00:37/u);
-    const { notice_id: _id, created_at: _created, state: _state, ...body } = notice;
+    const { notice_id: _id, created_at: _created, ...body } = notice;
     assert.equal(restarted.store.notices.raise("stuck", PERSONAL_SPACE_PROJECT_ID, body, `followup:${missedId}:${missedAt}:missed`), false);
     assert.deepEqual(restarted.store.notices.open(), [notice], "a restart and replay of the same request cannot duplicate or rewrite the row");
   } finally { await restarted.close(); }

@@ -291,7 +291,7 @@ export class AssistantReportRounds {
     const keyOf = ({ row, end }: EndedTask) => `task-report-${createHash("sha256").update(JSON.stringify([report.project_id, row.id, end, row.updated_at])).digest("base64url").slice(0, 32)}`;
     const { waiting, noticed } = await this.#reconcile(report.project_id);
     const unseen = report.tasks.map(task => ({ ...task, key: keyOf(task) }))
-      .filter(task => !this.ports.store.notices.told("done", report.project_id, task.key));
+      .filter(task => !this.ports.store.notices.told(report.project_id, task.key));
     if (!unseen.length) return noticed ? "noticed" : "none";
     // A job a conversation started and follows returns to it (assistant-jobs.ts): its provider may not know who started it.
     const followed = await this.ports.followed(report.project_id);

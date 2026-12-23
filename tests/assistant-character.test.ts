@@ -205,6 +205,11 @@ test("a plugin handing a result back links it to the work as a result; a reply w
     await assert.rejects(f.service.outcomes.receiveResult(sent.work.work_id, { object: { kind: "pages_document" }, source: { surface: builtinPluginUuid("pages") } }), { code: "assistant.invalid", text_key: "common.error.invalid" });
     await assert.rejects(f.service.outcomes.receiveResult(sent.work.work_id, { object: { kind: "pages_document", id: "x" } }), { code: "assistant.invalid", text_key: "common.error.invalid" });
     assert.equal((await f.service.read(sent.work.work_id)).work.state, "completed", "receiving a result does not reopen or finish the work by itself");
+    // Another round is no reason to take away news the person has not seen: only the last round's own end is old.
+    const told = () => f.service.notices.notices(null).filter(notice => notice.work_id === sent.work.work_id).map(notice => notice.kind);
+    assert.ok(told().includes("result"));
+    f.service.notices.notice(f.store.get("web-user", sent.work.work_id), "running");
+    assert.deepEqual(told(), ["result"]);
   } finally { await f.close(); }
 });
 

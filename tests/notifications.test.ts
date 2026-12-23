@@ -5,10 +5,9 @@ import test, { type TestContext } from "node:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { NotificationLevel } from "@molis-ai/molis-work-contracts/platform/notifications";
-import type { NotificationOccurrence } from "@molis-ai/molis-work-contracts/services/notifications";
-import { NOTIFICATION_HOME_TABLES, openNotifications } from "@molis-ai/molis-work-service-notifications";
-import { forgetHomeProject } from "@molis-ai/molis-work-storage";
+import type { NotificationOccurrence, NotificationQuietRule } from "@molis-ai/molis-work-contracts/services/notifications";
+import { NOTIFICATION_HOME_TABLES, Notifications } from "@molis-ai/molis-work-service-notifications";
+import { forgetHomeProject, openHomeBlockDatabase } from "@molis-ai/molis-work-storage";
 
 type Said = { text: string };
 const HOUR = 3_600_000, DAY = 24 * HOUR, OWNER = "1f390ec9-90d4-40dc-9d14-6a9f4f341144";
@@ -17,11 +16,13 @@ const occurrence = (over: Partial<NotificationOccurrence<Said>> = {}): Notificat
 
 function setup(t: TestContext) {
   const home = mkdtempSync(join(tmpdir(), "notifications-"));
-  const clock = { at: Date.parse("2026-12-23T10:00:00.000Z") }, levels = new Map<string, NotificationLevel>(), heard = { times: 0 };
-  const open = () => openNotifications<Said>(home, { now: () => new Date(clock.at), chosen: (_owner, channel) => levels.get(channel), changed: () => { heard.times += 1; } });
+  const clock = { at: Date.parse("2026-12-23T10:00:00.000Z") }, heard = { times: 0 };
+  const opened: ReturnType<typeof openHomeBlockDatabase>[] = [];
+  const connect = () => { const db = openHomeBlockDatabase(home, NOTIFICATION_HOME_TABLES); opened.push(db); return db; };
+  const open = () => new Notifications<Said>(connect(), { now: () => new Date(clock.at), changed: () => { heard.times += 1; } });
   const all = open();
-  t.after(() => { all.dispose(); rmSync(home, { recursive: true, force: true }); });
-  return { home, clock, levels, heard, all, open, texts: () => all.unseen().map(row => row.content.text) };
+  t.after(() => { for (const db of opened) db.close(); rmSync(home, { recursive: true, force: true }); });
+  return { home, clock, heard, all, open, texts: () => all.current().map(row => row.content.text) };
 }
 
 test("one occurrence is told once: saying it again, even after a restart or after it was put away, changes nothing", t => {
@@ -31,9 +32,8 @@ test("one occurrence is told once: saying it again, even after a restart or afte
   assert.deepEqual(all.post(occurrence()), { notification_id: first.notification_id, outcome: "same" });
   assert.equal(all.close({ notification_id: first.notification_id }, "removed"), 1);
   const again = open();
-  t.after(() => again.dispose());
   assert.equal(again.post(occurrence()).outcome, "same");
-  assert.deepEqual(again.unseen(), []);
+  assert.deepEqual(again.current(), []);
   assert.equal(heard.times, 2, "only the first telling and putting it away are news to a page");
 });
 
@@ -44,7 +44,7 @@ test("the same occurrence in other words arrives again, though it was seen or pu
     all.close({ notification_id }, state);
     clock.at += HOUR;
     assert.deepEqual(all.post(occurrence({ key, content: { text: `Three more, ${state}` } })), { notification_id, outcome: "changed" });
-    const back = all.unseen().find(row => row.notification_id === notification_id);
+    const back = all.current().find(row => row.notification_id === notification_id);
     assert.equal(back?.content.text, `Three more, ${state}`);
     assert.equal(back?.arrived_at, new Date(clock.at).toISOString());
   }
@@ -54,27 +54,122 @@ test("a key is the owner's in one space: another owner, another space and none a
   const { all } = setup(t);
   const kinds = [occurrence(), occurrence({ owner_id: "system.connections" }), occurrence({ partition_id: "project-b" }), occurrence({ partition_id: null })];
   assert.deepEqual(kinds.map(one => all.post(one).outcome), ["new", "new", "new", "new"]);
-  assert.deepEqual(all.unseen().map(row => row.partition_id).sort(), ["project-a", "project-a", "project-b", null].sort());
+  assert.deepEqual(all.current().map(row => row.partition_id).sort(), ["project-a", "project-a", "project-b", null].sort());
   assert.equal(all.told(OWNER, null, "nudge:42:1"), true);
   assert.equal(all.told(OWNER, null, "nudge:42:2"), false);
 });
 
 test("it is shown at the lower of the level it arrived at and the one chosen since, and is remembered at every level", t => {
-  const { all, levels } = setup(t);
+  const { all, open } = setup(t), nudge = { owner_id: OWNER, channel_id: "nudge" };
   all.post(occurrence({ key: "unchosen" }));
-  assert.deepEqual(all.unseen().map(row => row.level), ["gentle"], "what its owner recommends, until the person chooses");
+  assert.deepEqual(all.current().map(row => row.level), ["gentle"], "what its owner recommends, until the person chooses");
   all.close({ owner_id: OWNER, key_prefix: "unchosen" }, "over");
-  levels.set("nudge", "strong");
+  all.choose(nudge, "strong");
   all.post(occurrence());
-  levels.set("nudge", "silent");
-  assert.deepEqual(all.unseen().map(row => row.level), ["silent"], "turned down: at once");
+  all.choose(nudge, "silent");
+  assert.deepEqual(all.current().map(row => row.level), ["silent"], "turned down: at once");
   all.post(occurrence({ key: "nudge:43:1" }));
-  levels.set("nudge", "strong");
-  assert.deepEqual(all.unseen().map(row => [row.key, row.level]), [["nudge:43:1", "silent"], ["nudge:42:1", "strong"]], "turned up: only what arrives from now on");
-  levels.set("nudge", "off");
+  all.choose(nudge, "strong");
+  assert.deepEqual(all.current().map(row => [row.key, row.level]), [["nudge:43:1", "silent"], ["nudge:42:1", "strong"]], "turned up: only what arrives from now on");
+  all.choose(nudge, "off");
   all.post(occurrence({ key: "nudge:44:1" }));
   assert.equal(all.told(OWNER, "project-a", "nudge:44:1"), true);
   assert.equal(all.post(occurrence({ key: "nudge:44:1" })).outcome, "same");
+  assert.deepEqual(open().choices(), [{ ...nudge, level: "off" }], "kept for the next start");
+  all.choose(nudge, null);
+  assert.deepEqual(all.choices(), []);
+  all.post(occurrence({ key: "nudge:45:1" }));
+  assert.equal(all.current()[0]?.level, "gentle", "back to what its owner recommends");
+});
+
+test("what waits for the person counts until it is over, though they have seen it; news counts until it is seen", t => {
+  const { all, texts } = setup(t);
+  const ask = all.post(occurrence({ key: "ask", waits: true, content: { text: "Approve?" } })), news = all.post(occurrence());
+  for (const { notification_id } of [ask, news]) all.close({ notification_id }, "seen");
+  assert.deepEqual(texts(), ["Approve?"]);
+  assert.deepEqual(all.earlier(null, 10).items.map(row => row.content.text), ["No reply yet"]);
+  all.close({ notification_id: ask.notification_id }, "over");
+  assert.deepEqual(texts(), []);
+});
+
+test("the earlier ones come newest first, a page at a time, without what was put away, and one put away can be put back", t => {
+  const { all, clock } = setup(t), ids: string[] = [];
+  for (const text of ["1", "2", "3", "4"]) { clock.at += HOUR; ids.push(all.post(occurrence({ key: text, content: { text } })).notification_id); }
+  clock.at += 49 * HOUR;
+  all.close({ notification_id: ids[2]! }, "removed");
+  const first = all.earlier(null, 2);
+  assert.deepEqual(first.items.map(row => row.content.text), ["4", "2"]);
+  const second = all.earlier(first.next_cursor, 2);
+  assert.deepEqual([second.items.map(row => row.content.text), second.next_cursor], [["1"], null]);
+  all.putBack(ids[2]!);
+  assert.deepEqual(all.earlier(null, 2).items.map(row => row.content.text), ["4", "3"]);
+});
+
+test("put off, it is in no list until its time or until there are other words, and then it is news again", t => {
+  const { all, clock, texts } = setup(t), { notification_id } = all.post(occurrence());
+  assert.equal(all.later(notification_id, new Date(clock.at + HOUR).toISOString()), true);
+  assert.deepEqual([texts(), all.earlier(null, 10).items], [[], []]);
+  assert.equal(all.post(occurrence()).outcome, "same", "said again in the same words, it stays put off");
+  assert.deepEqual(texts(), []);
+  clock.at += HOUR;
+  assert.equal(all.comeBack(notification_id), true);
+  assert.deepEqual(all.current().map(row => [row.state, row.arrived_at]), [["new", new Date(clock.at).toISOString()]]);
+  assert.equal(all.comeBack(notification_id), false, "once");
+  all.later(notification_id, "changed");
+  all.post(occurrence({ content: { text: "They wrote back" } }));
+  assert.deepEqual(texts(), ["They wrote back"]);
+  all.later(notification_id, "changed");
+  all.later(notification_id, null);
+  assert.deepEqual(texts(), ["They wrote back"], "taken back at once");
+  all.close({ notification_id }, "over");
+  assert.equal(all.later(notification_id, "changed"), false, "over is over");
+});
+
+test("something put off where it waits hides what its owner said about it, says how it stood, and brings both back", t => {
+  const { all, clock, texts } = setup(t), of = { owner_id: OWNER, partition_id: "project-a" };
+  all.post(occurrence({ object_id: "42" })); all.post(occurrence({ key: "other", object_id: "43", content: { text: "Other" } }));
+  const until = new Date(clock.at + HOUR).toISOString(), id = all.putOff(of, { object_id: "42", mark: "asks:1", until });
+  assert.deepEqual([texts(), all.putOffs()], [["Other"], [{ object_id: "42", mark: "asks:1", until }]]);
+  assert.equal(all.putOff(of, { object_id: "42", mark: "asks:2", until: "changed" }), id, "one record for one thing");
+  assert.deepEqual(all.putOffs(), [{ object_id: "42", mark: "asks:2", until: "changed" }]);
+  assert.equal(all.comeBack(id), true);
+  assert.deepEqual([texts(), all.putOffs()], [["No reply yet", "Other"], []]);
+});
+
+test("a banner goes to the first window that asks, within a minute, and never twice", t => {
+  const { all, clock } = setup(t), strong = (key: string, text = key) => occurrence({ key, recommended: "strong", content: { text } });
+  const due = () => all.current().filter(row => row.banner_due).map(row => row.key);
+  const { notification_id } = all.post(strong("a"));
+  all.post(occurrence({ key: "quietly" }));
+  assert.deepEqual(due(), ["a"]);
+  assert.deepEqual([all.claimBanners([notification_id]), all.claimBanners([notification_id])], [[notification_id], []]);
+  assert.deepEqual(due(), []);
+  all.post(strong("a", "other words"));
+  assert.deepEqual(due(), [], "said again in other words, it comes back to the list only");
+  const late = all.post(strong("b"));
+  clock.at += 60_001;
+  assert.deepEqual([due(), all.claimBanners([late.notification_id])], [[], []]);
+  all.later(late.notification_id, "changed"); all.comeBack(late.notification_id);
+  assert.deepEqual(due(), ["b"]);
+  all.later(late.notification_id, "changed"); all.comeBack(late.notification_id, true);
+  assert.deepEqual(due(), [], "its time passed while nothing ran");
+});
+
+test("a quiet time applies as written: on its pages, until its end, between its hours, and not to its exceptions", t => {
+  const { all, clock } = setup(t), nudge = { owner_id: OWNER, channel_id: "nudge" }, other = { owner_id: OWNER, channel_id: "failed" };
+  const rule = (over: Partial<NotificationQuietRule>): NotificationQuietRule => ({ rule_id: "r", kind: "pause", except: [], enabled: true, created_at: "2026-12-23T00:00:00.000Z", ...over });
+  const quiet = (over: Partial<NotificationQuietRule>, surface: string | null = null) => { all.saveQuietRule(rule(over)); return all.quiet(nudge, surface) !== undefined; };
+  assert.deepEqual([quiet({ kind: "places", surfaces: ["pages"] }, "pages"), quiet({ kind: "places", surfaces: ["pages"] }, "git"), quiet({ kind: "places", surfaces: ["pages"] }), quiet({ kind: "places" })], [true, false, false, true]);
+  assert.deepEqual([quiet({ until: new Date(clock.at + 1).toISOString() }), quiet({ until: new Date(clock.at).toISOString() }), quiet({ enabled: false })], [true, false, false]);
+  const at = (hour: number, minute = 0) => { clock.at = new Date(2026, 11, 23, hour, minute).getTime(); };
+  for (const [hour, minute, night, day] of [[21, 59, false, false], [22, 0, true, false], [3, 0, true, false], [8, 0, false, false], [9, 0, false, true], [18, 0, false, false]] as const) {
+    at(hour, minute);
+    assert.deepEqual([quiet({ kind: "hours", from: "22:00", to: "08:00" }), quiet({ kind: "hours", from: "09:00", to: "18:00" })], [night, day], `${hour}:${minute}`);
+  }
+  all.saveQuietRule(rule({ except: [nudge] }));
+  assert.deepEqual([all.quiet(nudge, null), all.quiet(other, null)?.rule_id], [undefined, "r"]);
+  all.removeQuietRule("r");
+  assert.deepEqual([all.quiet(other, null), all.quietRules()], [undefined, []]);
 });
 
 test("after 48 hours it is no longer news, unless the person is being waited for", t => {

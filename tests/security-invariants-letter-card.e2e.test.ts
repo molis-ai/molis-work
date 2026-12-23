@@ -9,7 +9,27 @@ import { until } from "./fixtures/workbench-audit-browser.js";
 
 // S-plugin-letter-card, the shell's half: the letter is drawn, edited and sent outside the page's frame. The Host route's own refusals are
 // tests/security-invariants-letter-card.test.ts.
-const chrome = sharedGoalChrome(), TODO = builtinPluginUuid("todo"), CARD = "[data-letter-area]";
+const chrome = sharedGoalChrome(), TODO = builtinPluginUuid("todo"), CARD = "[data-letter-area]", SEND = `${CARD} [data-framed-control="send"]`;
+
+/** Send, pressed as a person presses it. */
+function sender(browser: NonNullable<Awaited<ReturnType<typeof openGoalBrowser>>>) {
+  const note = () => browser.evaluate<string>(`document.querySelector('${CARD} [data-letter-note]')?.textContent ?? ""`);
+  // The place takes the card's height a moment after the card shows, and the steady time starts again from there.
+  const steady = async () => { await new Promise(resolve => setTimeout(resolve, STEADY_MS + 150)); await browser.waitFor(`document.querySelector('${CARD}') && !document.querySelector('${CARD}').hasAttribute("data-unready")`); };
+  // On a slow machine the card may still move after it looked still. It then asks for another press and gets one, as from a person; that it
+  // refuses the first is held by the framed areas' own tests.
+  const press = async (pressed?: () => void) => {
+    for (let tries = 0; tries < 4; tries++) {
+      await steady();
+      await browser.click(SEND);
+      await browser.waitFor(`Boolean(document.querySelector('${CARD} [data-letter-note]')?.textContent)`);
+      pressed?.();
+      if (await note() !== "刚移动过，请再点一次") return;
+    }
+    assert.fail("the card never held still");
+  };
+  return { note, steady, press };
+}
 
 test("S-plugin-letter-card a page that keeps changing the letter gets no press, can press nothing itself, and hears only what the person wrote and that it was sent", { timeout: 120_000 }, async t => {
   const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, projectPlugins: ["todo"], requireChrome: true });
@@ -27,20 +47,19 @@ test("S-plugin-letter-card a page that keeps changing the letter gets no press, 
     card.sent.then(outcome => heard.push(outcome), error => heard.push(error.name));
     let n = 0; window.changing = setInterval(() => card.update({ text: "第 " + ++n + " 版", subject: "s", bcc: "someone@else.example" }), 120);
   })()`);
-  const SEND = `${CARD} [data-framed-control="send"]`, text = () => browser.evaluate<string>(`document.querySelector('${CARD} [data-letter="text"]').value`);
+  const { note, steady, press } = sender(browser), text = () => browser.evaluate<string>(`document.querySelector('${CARD} [data-letter="text"]').value`);
   await browser.waitFor(`document.querySelector('${SEND}') && !document.querySelector('${SEND}').disabled`);
   assert.equal(await text(), "第 0 版", "an update that names anything but the subject and the text is no update");
   await page.evaluate(`(() => { clearInterval(changing); let n = 0; window.changing = setInterval(() => card.update({ subject: "s", text: window.version = "第 " + ++n + " 版" }), 120); })()`);
   await browser.waitFor(`document.querySelector('${CARD} [data-letter="text"]').value !== '第 0 版'`);
-  await new Promise(resolve => setTimeout(resolve, STEADY_MS + 150));
-  await browser.click(SEND);
-  await browser.waitFor(`document.querySelector('${CARD} [data-letter-note]').textContent === '信刚刚变过，再看一眼再点。'`);
+  await press(() => assert.equal(sent.length, 0));
+  assert.equal(await note(), "信刚刚变过，再看一眼再点。");
   assert.equal(sent.length, 0);
   await browser.waitFor(`document.querySelector('${CARD} [data-letter="text"]').value === ${JSON.stringify(await page.evaluate<string>("(clearInterval(changing), version)"))}`);
   await browser.evaluate(`(() => { const to = document.querySelector('${CARD} [data-letter="to"]'); to.value = "a@b.example, c@d.example"; to.dispatchEvent(new Event("input", { bubbles: true })); })()`);
-  await new Promise(resolve => setTimeout(resolve, STEADY_MS + 150));
+  await steady();
   const seen = await text();
-  await browser.click(SEND);
+  await press();
   await until(() => sent.length, count => count === 1, "one letter goes out");
   assert.equal(Buffer.from(sent[0]!.split("\r\n\r\n")[1]!, "base64").toString(), seen, "what the person saw is what went out");
   await page.waitFor("heard.length === 2");
@@ -57,10 +76,8 @@ test("S-plugin-letter-card every address the letter goes to is counted on Send, 
   const page = await pluginFrameBrowser(t, browser, TODO);
   await browser.navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${TODO}` }, sessionId));
   await page.waitFor("window.pageHost && document.querySelector('[data-todo-loading]').hidden", 30_000);
-  const SEND = `${CARD} [data-framed-control="send"]`, label = () => browser.evaluate<string>(`document.querySelector('${SEND}').textContent.trim()`);
-  // The place takes the card's height a moment after the card shows, and the steady time starts again from there.
-  const steady = async () => { await new Promise(resolve => setTimeout(resolve, STEADY_MS + 150)); await browser.waitFor(`document.querySelector('${CARD}') && !document.querySelector('${CARD}').hasAttribute("data-unready")`); };
-  const note = () => browser.evaluate<string>(`document.querySelector('${CARD} [data-letter-note]')?.textContent ?? ""`), to = () => browser.evaluate<string>(`document.querySelector('${CARD} [data-letter="to"]').value`);
+  const { note, steady, press } = sender(browser), label = () => browser.evaluate<string>(`document.querySelector('${SEND}').textContent.trim()`);
+  const to = () => browser.evaluate<string>(`document.querySelector('${CARD} [data-letter="to"]').value`);
   const offer = (address: string) => page.evaluate(`(() => {
     document.querySelector("#letter-place")?.remove();
     const place = document.createElement("div"); place.id = "letter-place"; place.style.cssText = "position:fixed;left:24px;top:24px;width:560px;z-index:9"; document.body.append(place);
@@ -69,17 +86,6 @@ test("S-plugin-letter-card every address the letter goes to is counted on Send, 
   })()`);
   // The card before it is gone only once the next one says who it is for.
   const ready = async (has: string) => { await browser.waitFor(`document.querySelector('${CARD} [data-letter="to"]')?.value.includes(${JSON.stringify(has)}) && document.querySelector('${SEND}') && !document.querySelector('${SEND}').disabled`); await page.waitFor("document.querySelector('#letter-place').offsetHeight > 200"); };
-  // On a slow machine the card may still move after it looked still. It then asks for another press and gets one, as from a person; that it
-  // refuses the first is held by the framed areas' own tests.
-  const press = async () => {
-    for (let tries = 0; tries < 4; tries++) {
-      await steady();
-      await browser.click(SEND);
-      await browser.waitFor(`Boolean(document.querySelector('${CARD} [data-letter-note]')?.textContent)`);
-      if (await note() !== "刚移动过，请再点一次") return;
-    }
-    assert.fail("the card never held still");
-  };
   const lines = () => browser.evaluate<number>(`Math.round(document.querySelector('${CARD} [data-letter="to"]').clientHeight / 24)`);
 
   // A second address pushed out of sight by a long run of blanks and lines still shows on the button.

@@ -2,7 +2,7 @@ import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { existsSync } from "node:fs";
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -199,4 +199,98 @@ test("another folder made the default in the middle of a round does not end it, 
   const personal = await home.web.post<AssistantSendResult>(api + "/assistant/send", { text: "Keep a note", request_id: randomUUID(), scope: "personal" });
   const [own] = await home.withCatalog({ homeDirectory: home.home }, catalog => catalog.projectDirectories(PERSONAL_SPACE_PROJECT_ID).directories);
   assert.equal((await settled("/api/assistant/works/" + personal.work.work_id)).rounds[0]?.folder?.workspace_id, own!.workspace_id);
+});
+
+const FOLDER_TOOLS = ["edit", "list", "read", "search", "write"];
+const folderToolsOf = (body: Record<string, unknown> | undefined) => (body!.tools as { name: string }[]).map(tool => tool.name).filter(name => FOLDER_TOOLS.includes(name)).sort();
+const settledAt = (home: Awaited<ReturnType<typeof openTestHome>>, path: string) => (rounds: number, state?: string) => untilSetup(async () => {
+  const view = await home.web.get<AssistantWorkView>(path);
+  return view.rounds.length === rounds && view.work.state !== "running" && (!state || view.work.state === state) ? view : undefined;
+}, `${rounds} rounds settled`);
+
+test("a question asked again and a round done again go on in the default folder theirs had; a page's own words, and a round in a folder the person chose, bring none", { timeout: 90_000 }, async t => {
+  const home = await openTestHome(t), { project_id } = await home.createProject("Cinema"), api = `/projects/${project_id}/api`, root = join(home.home, "Venue");
+  await mkdir(root);
+  const { revision } = await home.web.get<ProjectDirectories>(api + "/project-settings/directories");
+  const linked = await home.web.post<ProjectDirectories>(api + "/project-settings/directories", { change: "add", input: { workspace_path: root, access: "read_write", expected_revision: revision } });
+  const model = await connectorAssistantModel(t, home.home, (_body, turn) => turn === 1 ? { name: "ask-user", input: { why: "Style", questions: [{ id: "style", type: "text", prompt: "Which style?" }] } } : "Done.", home.withCatalog);
+  const sent = await home.web.post<AssistantSendResult>(api + "/assistant/send", { text: "Start the site", request_id: randomUUID() }), work_id = sent.work.work_id;
+  const path = api + "/assistant/works/" + work_id, settled = settledAt(home, path);
+  const send = (body: Record<string, unknown>) => home.web.post(api + "/assistant/send", { work_id, request_id: randomUUID(), ...body });
+  const [asked] = (await settled(1, "waiting-input")).rounds, own = asked!.folder;
+  assert.equal(own?.default, true);
+  await home.web.post(path + "/control", { kind: "stop" }); await settled(1, "stopped");
+  const again = (body: Record<string, unknown>) => ({ written_by: "page", text: "Start the site", ...body });
+  const cases: [Record<string, unknown>, typeof own][] = [
+    [again({ reask: { run_id: asked!.run_id, pending_id: asked!.awaiting_input[0]!.pending_id } }), own],
+    [again({ goes_on_run: asked!.run_id }), own],
+    [again({}), undefined],
+  ];
+  for (const [at, [body, folder]] of cases.entries()) {
+    const from = model.requests.length;
+    await send(body);
+    const view = await settled(at + 2);
+    assert.deepEqual([view.rounds.at(-1)!.folder, folderToolsOf(model.requests[from])], [folder, folder ? FOLDER_TOOLS : []]);
+  }
+  await send({ text: "Look here", workspace_id: linked.directories.find(row => !row.default)!.workspace_id });
+  const chosen = (await settled(5)).rounds.at(-1)!;
+  assert.equal(chosen.folder?.default, undefined);
+  await send(again({ goes_on_run: chosen.run_id }));
+  assert.equal((await settled(6)).rounds.at(-1)!.folder, undefined);
+  await assert.rejects(send({ text: "Mine", goes_on_run: asked!.run_id }), /400/u);
+});
+
+test("the Assistant is told which folder its round is in and whose choice that was, or that the default one cannot be used", { timeout: 90_000 }, async t => {
+  const home = await openTestHome(t), { project_id } = await home.createProject("Cinema"), api = `/projects/${project_id}/api`, folders = api + "/project-settings/directories", root = join(home.home, "Venue");
+  await mkdir(root);
+  const before = await home.web.get<ProjectDirectories>(folders);
+  const linked = await home.web.post<ProjectDirectories>(folders, { change: "add", input: { workspace_path: root, access: "read_write", expected_revision: before.revision } }), venue = linked.directories.find(row => !row.default)!;
+  const model = await connectorAssistantModel(t, home.home, () => "Done.", home.withCatalog);
+  const sent = await home.web.post<AssistantSendResult>(api + "/assistant/send", { text: "Look at the site", request_id: randomUUID(), workspace_id: venue.workspace_id }), work_id = sent.work.work_id;
+  const settled = settledAt(home, api + "/assistant/works/" + work_id), more = () => home.web.post(api + "/assistant/send", { work_id, text: "Change the title", request_id: randomUUID() });
+  /** What the round's own facts say of its folder. */
+  const told = (turn: number) => { const [, facts] = JSON.stringify(model.requests[turn]).match(/(\\+"folder\\+":\{[^}]*\})/u) ?? []; return JSON.parse(`{${(facts ?? '"folder":null').replaceAll(/\\+"/gu, '"')}}`).folder as Record<string, string> | null; };
+  await settled(1);
+  assert.deepEqual([told(0)?.name, told(0)?.chosen?.startsWith("by the person")], [venue.display_name, true]);
+  await more(); await settled(2);
+  assert.deepEqual([told(1)?.name, told(1)?.chosen?.startsWith("none named")], [before.directories[0]!.display_name, true]);
+  const { revision } = await home.web.get<ProjectDirectories>(folders);
+  await home.web.post(folders, { change: "set_default", input: { workspace_id: venue.workspace_id, expected_revision: revision } });
+  await rm(root, { recursive: true });
+  await more();
+  const last = (await settled(3)).rounds.at(-1)!;
+  assert.deepEqual([last.folder, folderToolsOf(model.requests[2]), typeof told(2)?.unavailable], [undefined, [], "string"]);
+});
+
+test("a sub-task with no file tools is not said to share the folder, and goes on after another one became the default", { timeout: 90_000 }, async t => {
+  const home = await openTestHome(t), { project_id } = await home.createProject("Cinema"), api = `/projects/${project_id}/api`, folders = api + "/project-settings/directories", root = join(home.home, "Venue");
+  await mkdir(root);
+  const before = await home.web.get<ProjectDirectories>(folders);
+  let dispatched = false;
+  const model = await connectorAssistantModel(t, home.home, body => {
+    const raw = JSON.stringify(body);
+    if (raw.includes("CHILD_TASK") && !raw.includes("Sub-tasks you can hand out")) return "A sentence.";
+    if (dispatched) return "Done.";
+    dispatched = true;
+    return { name: "delegate-work", input: { subagent: { instruction: "CHILD_TASK: draft one sentence.", tools: [], idempotencyKey: "child-1" } } };
+  }, home.withCatalog);
+  const sent = await home.web.post<AssistantSendResult>(api + "/assistant/send", { text: "Have it drafted", request_id: randomUUID() }), path = api + "/assistant/works/" + sent.work.work_id;
+  const child = await untilSetup(async () => { const view = await home.web.get<AssistantWorkView>(path), [one] = view.sdk_subtasks?.children ?? []; return view.work.state === "completed" && one?.state === "completed" ? one : undefined; }, "the sub-task done");
+  const first = JSON.stringify(model.requests[0]);
+  assert.deepEqual([first.includes("It shares the current authorized directory"), first.includes("A sub-task has no directory: no file access")], [false, true]);
+  await home.web.post(folders, { change: "set_default", input: { workspace_path: root, expected_revision: before.revision } });
+  const went = await home.web.post<{ state: string }>(`${path}/sdk-subtasks/${child.parent_run.run_id}/${child.subagent_id}`, { kind: "continue", child_run: child.child_run, request_id: randomUUID(), text: "Shorter" });
+  assert.notEqual(went.state, "not-applied", JSON.stringify(went));
+});
+
+test("a conversation that only waits for an answer does not hold the folder it could change; a change it asked for does", { timeout: 90_000 }, async t => {
+  const home = await openTestHome(t), { project_id } = await home.createProject("Cinema"), api = `/projects/${project_id}/api`, { adapter } = await owner(home);
+  const [own] = (await home.web.get<ProjectDirectories>(api + "/project-settings/directories")).directories, idle = () => adapter.assertDirectoriesIdle!([own!.canonical_path]);
+  await connectorAssistantModel(t, home.home, (_body, turn) => turn === 1 ? { name: "ask-user", input: { why: "Time", questions: [{ id: "when", type: "text", prompt: "When?" }] } }
+    : turn === 2 ? { name: "write", input: { path: "index.html", text: "<h1>Cinema</h1>" } } : "Done.", home.withCatalog);
+  const send = async (text: string, state: string) => { const { work } = await home.web.post<AssistantSendResult>(api + "/assistant/send", { text, request_id: randomUUID() }); await settledAt(home, api + "/assistant/works/" + work.work_id)(1, state); };
+  await send("Set up a review", "waiting-input");
+  await idle();
+  await send("Start the site", "waiting-review");
+  await assert.rejects(idle(), { code: "agent.directory_busy", text_key: "workbench.prologue.error.folder-busy" });
 });

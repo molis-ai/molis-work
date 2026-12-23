@@ -653,7 +653,11 @@ export function createNodePort(deps: PortDeps): PrologueRuntimePort {
   };
 }
 
-/** Before a workspace is merged: no unfinished run may still write to, wait on, or hold an unknown outcome in those directories. */
+/**
+ * Before a workspace is merged: no unfinished run may still write to, wait on, or hold an unknown outcome in those directories. A round whose
+ * every file change waits for the person holds a directory only by a change it asked for or one whose outcome is unknown, not by being open
+ * or by asking the person something.
+ */
 export function directoriesIdle(runtime: Runtime, index: SessionIndexStore) {
   // The SDK lists live runs before it finishes reading waits and effects. Keep the exact starts overlapping
   // each scan, including a text call that both starts and ends during it. Never wait for the model's reply.
@@ -688,6 +692,9 @@ export function directoriesIdle(runtime: Runtime, index: SessionIndexStore) {
       }
       if (!saved) throw agentErrors.directory_busy("Open run lacks a directory owner", { key: "workbench.prologue.error.folder-unknown" });
       const attempts = saved.attempts.filter(attempt => !item.origin.run || attempt.run_id === item.origin.run || saved!.ref.id !== session);
+      const changesNothing = item.kind === "run" || item.kind === "pending" && session !== undefined
+        && runtime.effects.pendings.openOf(session).some(pending => pending.ref.id === item.id && (pending.kind === "text" || pending.kind === "questionnaire"));
+      if (changesNothing && attempts.length && attempts.every(attempt => attempt.frozen.directories?.review_each_change)) continue;
       if (!attempts.length || attempts.some(attempt => attempt.frozen.execution !== "read-only" && attempt.frozen.directory && paths.includes(attempt.frozen.directory.canonical_path)
         || attempt.subagent_roots?.some(root => paths.includes(root.path)))) throw agentErrors.directory_busy("Directory still has pending writes or unverified effects", { key: "workbench.prologue.error.folder-busy", args: { title: saved.title } });
     }

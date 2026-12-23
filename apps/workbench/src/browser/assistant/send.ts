@@ -251,7 +251,7 @@ export function createSend(options: Options) {
   }
   return {
     reaskQuestion: (work: AssistantWork, round: Round, question: Question) => api("/send", "POST", { work_id: work.work_id, request_id: crypto.randomUUID(), written_by: "page", reask: { run_id: round.run_id, pending_id: question.pending_id } }).then(reload).then(poll, showError),
-    redoWithSkills: (work: AssistantWork, round: Round, named: NonNullable<Round["skills"]>) => api("/send", "POST", { work_id: work.work_id, request_id: crypto.randomUUID(), text: round.text, written_by: "page", auto_skills: false,
+    redoWithSkills: (work: AssistantWork, round: Round, named: NonNullable<Round["skills"]>) => api("/send", "POST", { work_id: work.work_id, request_id: crypto.randomUUID(), text: round.text, written_by: "page", goes_on_run: round.run_id, auto_skills: false,
       materials: named.map((skill, index) => ({ material_id: "redo-skill-" + index, kind: "method", title: readText("workbench.assistant-composer.method-title", { name: skill.name }), explicit: true, method: { kind: "skill", ref: skill.ref } })) }).then(reload).then(poll, showError),
     post, sendContext: receipts.sendContext, previousReceipt: receipts.previousReceipt(recoveredWork),
     release: (id: string) => { for (const [key, entry] of receipts.retryable) if (entry.work === id) receipts.retryable.delete(key); receipts.clearLanded(id); conversation.pending.clear(id); },

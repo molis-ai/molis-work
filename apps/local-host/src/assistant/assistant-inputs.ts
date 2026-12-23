@@ -25,6 +25,8 @@ export function checkDelivery(input: AssistantSendInput) {
   if (input.delivery !== undefined && (!(AGENT_STEER_MODES as readonly unknown[]).includes(input.delivery) || !input.work_id)) {
     throw assistantErrors.invalid("Invalid delivery mode for this input", { key: "workbench.assistant-composer-labels.this-work-does-not-take-that-way-of" });
   }
+  if (input.goes_on_run !== undefined && (typeof input.goes_on_run !== "string" || !input.work_id || input.written_by !== "page"))
+    throw assistantErrors.invalid("Only page-authored input goes on with a round of its work", { key: "common.error.invalid" });
   if (input.steer_run_id !== undefined && (typeof input.steer_run_id !== "string" || !input.steer_run_id || !input.work_id ||
     input.subtask || input.about !== undefined)) {
     throw assistantErrors.invalid("Invalid run target for a supplement", { key: "workbench.assistant-send.run-changed" });
@@ -54,6 +56,10 @@ export interface SendIntent { submission_id?: string; schedule_label?: string; r
   folder?: ReturnType<typeof import("./assistant-service-shared.js").holdRoundFolder>;
   /** The person sent this in the workbench and named no folder: the round works in the default one. */
   default_folder?: true;
+  /** It should have worked in the default folder, which cannot be used now: gone from the disk, or no longer open to the Assistant. */
+  no_folder?: true;
+  /** The round this one goes on with, when its words are not the person's: it works in the default folder when that one did. */
+  goes_on_run?: string;
   folderAnswerRun?: string;
   /** Host-only, from the same scoped read as the supplied role bodies. */
   roles?: readonly PromptMaterial[];

@@ -589,8 +589,8 @@ export const assistantPanelActions = {
   redoCard: panel("works.cards.redo", "local_write", "重新准备一张操作卡", ofItem, async (entry, input, caller) => {
     // A stale card is prepared again only when asked: the request goes in as the page's words, nothing runs in its place.
     const control = assistantPermissionCaller(caller, entry.page);
-    const card = of(entry).service.offers.card(input.work_id, input.item);
-    return of(entry).service.send({ work_id: input.work_id, request_id: randomUUID(), text: uiText.text("workbench.assistant-http.suggestion-title-did-not-run-why-read-latest",
+    const { service, store } = of(entry), card = service.offers.card(input.work_id, input.item), last = store.rounds(input.work_id, 1)[0]?.run_id;
+    return service.send({ work_id: input.work_id, request_id: randomUUID(), ...(last ? { written_by: "page" as const, goes_on_run: last } : {}), text: uiText.text("workbench.assistant-http.suggestion-title-did-not-run-why-read-latest",
       { title: card.title, why: card.outcome ? say.text(card.outcome) : uiText.text("workbench.assistant-http.data-changed-after-was-suggested") }) },
       { ...entry.language(), project_ref: await pagePartition(entry), beforeStart: async () => { await control.beforeEffect(); }, assertBeforeStart: control.assertCurrent }, "page",
       () => { caller.signal?.throwIfAborted(); return true; });

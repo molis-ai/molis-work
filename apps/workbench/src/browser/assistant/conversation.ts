@@ -321,7 +321,9 @@ function renderRoundHeader(
   if (round.executor === "plugin") { const tag = keyed(node, "data-entry", "executor", () => el("p", "assistant-round-executor")); const carrier = getWork(); setText(tag, carrier && carrier.executor.kind === "plugin" ? globalThis.t.text("workbench.assistant-conversation.carried-name", { name: carrier.executor.title }) : globalThis.t.text("workbench.assistant-conversation.carried-executor-plugin")); put(tag); }
   else if (round.character) { const tag = keyed(node, "data-entry", "executor", () => el("p", "assistant-round-executor")); setText(tag, globalThis.t.text("workbench.assistant-conversation.carried-named", { title: round.character.title })); put(tag); }
   let carried: HTMLElement | null = null, sourcesChanged = false;
-  const chosen = round.folder?.default ? undefined : round.folder;
+  // The default folder goes without saying, except where the round before worked in one the person had chosen.
+  const before = round.folder?.default ? view?.rounds.slice(0, view.rounds.indexOf(round)).findLast(one => one.folder)?.folder : undefined;
+  const chosen = round.folder?.default && !(before && !before.default) ? undefined : round.folder;
   if (chosen || round.materials?.length) {
     carried = keyed(node, "data-entry", "materials", () => el("div", "assistant-attachments"));
     const compositionHere = host.positions && work.scope.project_id === session.project?.id;

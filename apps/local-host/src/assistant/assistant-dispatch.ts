@@ -356,15 +356,17 @@ export class AssistantDispatch {
 
   /**
    * A round the person starts in the workbench without naming a folder works in the default one (user decision 2026-12-23), and so does what
-   * the Host goes on with of a round that did. It is held and checked like one they chose. A page's words take none, and a folder the person
-   * chose stays with its own round (S-assistant-round-folder).
+   * the Host goes on with of a round that did, by itself or because the person had it asked or done again. It is held and checked like one they
+   * chose. A plugin page's words take none, and a folder the person chose stays with its own round (S-assistant-round-folder).
    */
   private inDefaultFolder(work: StoredWork, intent: SendIntent | undefined, writtenBy: StoredRound["written_by"]): SendIntent | undefined {
     if (intent?.folder || intent?.report_only || assistantRoleOf(work) !== ASSISTANT_ROLE_ID) return intent;
-    const [last] = intent?.default_folder || writtenBy !== "host" ? [] : this.store.rounds(work.work_id, 1);
-    if (!intent?.default_folder && !(last?.folder?.default && !last.report_only)) return intent;
-    const folder = this.ports.defaultFolder?.(ownerOf(work));
-    return folder ? { ...intent, folder } : intent;
+    const from = intent?.default_folder ? undefined : intent?.goes_on_run ? this.store.rounds(work.work_id).find(round => round.run_id === intent.goes_on_run)
+      : writtenBy === "host" ? this.store.rounds(work.work_id, 1)[0] : undefined;
+    if (!intent?.default_folder && !(from?.folder?.default && !from.report_only)) return intent;
+    if (!this.ports.defaultFolder) return intent;
+    const folder = this.ports.defaultFolder(ownerOf(work));
+    return { ...intent, ...(folder ? { folder } : { no_folder: true as const }) };
   }
 
   /** Every action this scope offers to agents, by whether it can run now. The Host re-checks each one at start and at dispatch. */
@@ -563,7 +565,7 @@ async function startFreshAssistantRound(deps: DispatchBaseDeps & {
     const { offered, unavailable } = await deps.actionTools(authority);
     if (!work.thread_round) materials = sourceMaterials(materials);
     const [ready, activityTitleMap]: [RoundMaterials, CapabilityTitles] = await Promise.all([
-      work.thread_round ? threadReplyMaterials(work.thread_round) : link.roundMaterials(work, materials, context, offered, unavailable, previousWaitWithdrawn, autoSkills, intent?.bindings),
+      work.thread_round ? threadReplyMaterials(work.thread_round) : link.roundMaterials(work, materials, context, offered, unavailable, previousWaitWithdrawn, autoSkills, intent?.bindings, intent?.folder?.folder ?? (intent?.no_folder ? "unavailable" : undefined)),
       activityTitles(ports, work, offered),
     ]);
     prepared = ready;

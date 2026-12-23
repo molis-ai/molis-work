@@ -608,6 +608,11 @@ export interface AssistantSendInput extends Pick<AgentInputSend, "about"> {
    * rounds the Host writes (a timed one) and the Assistant writes (a sub-task's brief) are marked by Host code, never claimed from outside.
    */
   written_by?: "page";
+  /**
+   * With `written_by: "page"`: the round of this work the person had the workbench go on with (done again with other Skills, looked at again
+   * once they handed the browser back). It works in the default folder when that round did, as a re-ask does.
+   */
+  goes_on_run?: string;
   /** The running or queued turn the user addressed. Never retarget an in-flight input at a different turn. */
   steer_run_id?: string;
   /**

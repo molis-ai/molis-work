@@ -4,7 +4,7 @@ import { pluginErrors, type PluginDeclarationProblem } from "@molis-ai/molis-wor
 import { quoted, validToken, isPluginUuid } from "./declaration-problems.js";
 import { assertJson, isJsonObject } from "./json-schema.js";
 import { textRefProblems, tryOwnedTextRef, type TextOwner } from "./ui/text-lookup.js";
-import type { Blueprint, BlueprintProposal } from "@molis-ai/molis-work-contracts/platform/blueprints";
+import { BLUEPRINT_ANSWER, type Blueprint, type BlueprintProposal } from "@molis-ai/molis-work-contracts/platform/blueprints";
 import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { SETTINGS_LAYERS } from "@molis-ai/molis-work-contracts/platform/settings";
 import { isText } from "./action-declarations.js";
@@ -154,7 +154,9 @@ export function inspectBlueprintLocales(
 /** A packaged scene in one language's own words, so what is previewed, adopted and kept no longer needs the package's dictionary. */
 export function blueprintInWords(blueprint: Blueprint, say: (ref: TextRef) => string): Blueprint {
   const words = (ref: TextRef): TextRef => ({ literal: say(ref) });
-  const { title, purpose, example_task: example } = blueprint;
+  const { title, purpose, example_task: example, ask } = blueprint;
+  // Said with its slot still open: the page fills it with what the person answers.
+  const open = (ref: TextRef) => words("key" in ref ? { ...ref, args: [...ref.args ?? [], { name: BLUEPRINT_ANSWER.slice(1, -1), kind: "text", text: BLUEPRINT_ANSWER }] } : ref);
   const proposalInWords = (proposal: BlueprintProposal): BlueprintProposal => {
     if (proposal.kind === "plugin") return { ...proposal, name: words(proposal.name) };
     if (proposal.kind === "connection") return { ...proposal, purpose: words(proposal.purpose) };
@@ -168,6 +170,8 @@ export function blueprintInWords(blueprint: Blueprint, say: (ref: TextRef) => st
     purpose: { audience: words(purpose.audience), work: words(purpose.work), inputs: words(purpose.inputs), outputs: words(purpose.outputs), first_result: words(purpose.first_result) },
     steps: blueprint.steps.map(step => ({ ...step, title: words(step.title) })),
     example_task: { ...example, title: words(example.title), input: words(example.input), result: { ...example.result, location: words(example.result.location) } },
+    ...(blueprint.place && { place: blueprint.place }),
+    ...(ask && { ask: { prompt: words(ask.prompt), options: ask.options.map(words), title: open(ask.title), first_task: open(ask.first_task) } }),
   };
 }
 
@@ -177,7 +181,7 @@ function inspect(value: unknown, options: RoleTemplateInspectionOptions, transla
   }
   const problems: PluginDeclarationProblem[] = [];
   const inspection = { options, problems, translatable };
-  const blueprint = objectAt(value, "$", ["title", "parts", "purpose", "steps", "example_task"], problems);
+  const blueprint = objectAt(value, "$", ["title", "parts", "purpose", "steps", "example_task", "place", "ask"], problems);
   if (!blueprint) return problems;
 
   inspectText(blueprint.title, "$.title", inspection);
@@ -198,6 +202,8 @@ function inspect(value: unknown, options: RoleTemplateInspectionOptions, transla
     inspectIds(step.part_ids, `${path}.part_ids`, problems);
   }
   inspectExample(blueprint.example_task, inspection);
+  if (blueprint.place !== undefined && blueprint.place !== "personal") problems.push({ path: "$.place", reason: "place 只能是 personal；放新项目时不写" });
+  if (blueprint.ask !== undefined) inspectAsk(blueprint.ask, inspection);
   if (problems.length === 0) inspectReferences(value as Blueprint, inspection);
   return problems;
 }
@@ -284,6 +290,20 @@ function inspectExample(value: unknown, inspection: Inspection): void {
   if (!result) return;
   if (!isText(result.part_id)) problems.push({ path: `${path}.result.part_id`, reason: "结果部分标识必须是非空字符串" });
   inspectText(result.location, `${path}.result.location`, inspection);
+}
+
+function inspectAsk(value: unknown, inspection: Inspection): void {
+  const path = "$.ask", { problems } = inspection;
+  const ask = objectAt(value, path, ["prompt", "options", "title", "first_task"], problems);
+  if (!ask) return;
+  inspectText(ask.prompt, `${path}.prompt`, inspection);
+  for (const [index, option] of listAt(ask.options, `${path}.options`, problems)?.entries() ?? []) inspectText(option, `${path}.options[${index}]`, inspection);
+  for (const field of ["title", "first_task"] as const) {
+    inspectText(ask[field], `${path}.${field}`, inspection);
+    // A package's sentence is in its dictionary; one written here has to say where the answer goes.
+    const { literal } = isJsonObject(ask[field]) ? ask[field] : {};
+    if (typeof literal === "string" && !literal.includes(BLUEPRINT_ANSWER)) problems.push({ path: `${path}.${field}`, reason: `要用 ${BLUEPRINT_ANSWER} 写明回答放在哪里` });
+  }
 }
 
 function inspectText(value: unknown, path: string, inspection: Inspection): void {

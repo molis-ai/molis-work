@@ -8,6 +8,8 @@ import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platfo
 import { ARRANGEMENT_PROVIDER_ID, arrangementActions as tools } from "@molis-ai/molis-work-contracts/services/arrangement";
 import { withContextJourneys, type ContextJourney } from "../apps/local-host/dist/context-onboarding-store.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { packageAuthor } from "./fixtures/code-package.js";
+import { contentBundle } from "./fixtures/content-package.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { assertLayoutClean, layoutFindings, type LayoutFinding } from "./fixtures/layout-audit.js";
 import { startModelStandIn } from "./fixtures/model-stand-in.js";
@@ -253,6 +255,106 @@ test("118-2 a ready-made scene needs no model; a sentence does, and goes on wher
   await click("[data-where]"); await waitFor("document.querySelector('[data-where]').textContent === '一个新项目'");
   await press("Enter"); await enter(page);
   assert.ok((await page.projects()).some(project => project.name === "常用的三样"));
+});
+
+/** A ready-made scene someone else made, installed the way a person installs one. */
+async function installScene({ web }: JourneyPage, scene: { uuid: string; name: string; plugins: string[]; first: string; place?: "personal"; ask?: { prompt: string; options: string[]; title: string; first_task: string } }) {
+  const messages: Record<string, string> = {}, word = (name: string, text: string) => { messages[`scene.${name}`] = text; return { key: `scene.${name}` }; };
+  const title = word("title", scene.name), first = word("first", scene.first), { ask } = scene;
+  const bundle = contentBundle(packageAuthor(), { pluginId: scene.uuid, skills: [] }, (files, manifest) => {
+    delete manifest.methods;
+    Object.assign(manifest, { name: scene.name, blueprint: { locales: [] } });
+    manifest.ui.locales = { default: "zh", available: ["zh"], text_prefix: "scene" };
+    files["blueprint.json"] = JSON.stringify({ title, purpose: { audience: title, work: title, inputs: title, outputs: title, first_result: title },
+      parts: scene.plugins.map(id => ({ part_id: id, required: false, layer: "project", proposal: { kind: "plugin", plugin_uuid: id, name: title } })),
+      steps: [{ step_id: "start", title, part_ids: scene.plugins }], example_task: { title, input: first, step_ids: ["start"], result: { part_id: scene.plugins[0], location: title } },
+      ...(scene.place ? { place: scene.place } : {}),
+      ...(ask ? { ask: { prompt: word("ask.prompt", ask.prompt), options: ask.options.map((option, at) => word(`ask.option-${at}`, option)), title: word("ask.title", ask.title), first_task: word("ask.first", ask.first_task) } } : {}) });
+    files["locales/zh.json"] = JSON.stringify({ format_version: 1, owner: scene.uuid, locale: "zh", messages });
+  });
+  const trust = `/projects/${PERSONAL_SPACE_PROJECT_ID}/api/plugin-trust/install`, { preview_id } = await web.post<{ preview_id: string }>(`${trust}/preview`, { bundle });
+  await web.post(`${trust}/confirm`, { preview_id, consent: true });
+}
+const PICKED = (uuid: string) => `[data-pack="${uuid}"]`;
+
+test("118-3 a ready-made scene asks its one thing without a model, keeps the answer as it was given, and goes where it says", { timeout: 180_000 }, async t => {
+  const page = await openPage(t, { model: false });
+  if (!page) return;
+  const { go, waitFor, evaluate, click, press, write, navigate, command, sessionId, everyWidth } = page, uuid = "5d0c2f3a-6f1b-4a55-9a0e-2f8f5a4b7c10";
+  await installScene(page, { uuid, name: "看一个行业", plugins: [pages], first: "先选一个行业", place: "personal", ask: { prompt: "盯哪个行业？", options: ["人工智能", "新能源"], title: "{answer}观察", first_task: "给{answer}找三个来源" } });
+  const answer = "半导体$&设备 <b>与</b>材料，" + "以及它们的上下游".repeat(40);
+  /** What a new project of it would be called; the person's own space has its name already. */
+  const named = async () => {
+    assert.equal(await evaluate("Boolean(document.querySelector('#ob-title-word'))"), false);
+    await click("[data-where]"); await waitFor("document.querySelector('[data-where]').textContent === '一个新项目'");
+    const name = await evaluate(text("#ob-title-word"));
+    await click("[data-where]"); await waitFor("document.querySelector('[data-where]').textContent === '个人空间'");
+    return name;
+  };
+  await go(NEW); await waitFor(on("ask"));
+  await click(PICKED(uuid)); await waitFor(on("asking"));
+  assert.deepEqual(await evaluate(`[document.querySelector('.ob-questions h2').textContent, [...document.querySelectorAll('[data-option]')].map(node => node.textContent.trim()), ${text(".ob-continue [data-slot=button-label]")}, document.querySelectorAll('.mw-steps li').length]`),
+    ["盯哪个行业？", ["人工智能", "新能源"], "你看着办", 5]);
+  await everyWidth("scene-asking");
+  await click("[data-option='2']");
+  await waitFor(`${text(".ob-continue [data-slot=button-label]")} === '好了'`);
+  await press("Enter"); await waitFor(on("plan"));
+  assert.deepEqual(await evaluate(`[${text("#ob-first-word")}, ${text("[data-where]")}, [...document.querySelectorAll('.ob-said p')].map(node => node.textContent.trim())]`),
+    ["给新能源找三个来源", "个人空间", ["就用「看一个行业」", "新能源"]]);
+  // The answer is the round's: it is there after a reload, and going back to the scenes asks again.
+  await navigate(() => command("Page.reload", {}, sessionId)); await waitFor(on("plan"));
+  assert.deepEqual([await evaluate(text("#ob-first-word")), await named()], ["给新能源找三个来源", "新能源观察"]);
+  await click("[data-action=back]"); await waitFor(on("ask"));
+  await click(PICKED(uuid)); await waitFor(on("asking"));
+  await click("[data-own-open]"); await waitFor("!!document.querySelector('.ob-own')");
+  await write(".ob-own", answer); await press("Enter"); await waitFor(on("plan"));
+  assert.deepEqual([await named(), await evaluate(text("#ob-first-word"))], [answer + "观察", `给${answer}找三个来源`], "not a character of it is changed");
+  // Left alone, the scene keeps its own words.
+  await click("[data-action=back]"); await waitFor(on("ask"));
+  await click(PICKED(uuid)); await waitFor(on("asking")); await press("Enter"); await waitFor(on("plan"));
+  assert.deepEqual([await named(), await evaluate(text("#ob-first-word"))], ["看一个行业", "先选一个行业"]);
+  assert.equal(page.model.requests.length, 0);
+
+  // It goes into the person's own space, and is not offered there again; a new project can still have it.
+  await press("Enter"); await enter(page);
+  assert.equal(await evaluate("location.pathname"), `/projects/${PERSONAL_SPACE_PROJECT_ID}/`);
+  const offered = "[...document.querySelectorAll('[data-pack]')].map(node => node.dataset.pack)";
+  await go(`${NEW}&project=${PERSONAL_SPACE_PROJECT_ID}`); await waitFor(on("ask"));
+  const here = await evaluate<string[]>(offered);
+  assert.ok(here.length > 0 && !here.includes(uuid));
+  await go(NEW); await waitFor(on("ask"));
+  assert.ok((await evaluate<string[]>(offered)).includes(uuid));
+});
+
+test("118-3 a scene that opens a plugin working in a code folder asks for one, and starts nothing without it", { timeout: 180_000 }, async t => {
+  const page = await openPage(t, { model: false });
+  if (!page) return;
+  const { go, waitFor, evaluate, click, press, setFiles, everyWidth } = page, uuid = "6e1d3f4b-7a2c-4b66-8b1f-3a9a6b5c8d21";
+  await installScene(page, { uuid, name: "写程序", plugins: [builtinPluginUuid("coding"), todo], first: "读一遍代码" });
+  await go(NEW); await waitFor(on("ask"));
+  await click(PICKED(uuid)); await waitFor(on("asking"));
+  assert.deepEqual(await evaluate(`[${text("#ob-title")}, ${text(".ob-continue [data-slot=button-label]")}]`), ["代码在哪个文件夹？", "先不选"]);
+  await everyWidth("scene-folder");
+  await press("Enter"); await waitFor(on("plan"));
+  assert.deepEqual(await evaluate("[!!document.querySelector('#ob-first-word'), document.querySelector('.ob-plan').textContent.includes('还差一个代码文件夹'), document.querySelector('[data-where]').textContent]"), [false, true, "一个新项目"]);
+  await everyWidth("scene-no-folder");
+
+  const dir = await mkdtemp(join(tmpdir(), "molis-scene-code-")), folder = join(dir, "放映站"); t.after(() => rm(dir, { recursive: true, force: true }));
+  await mkdir(folder); await writeFile(join(folder, "README.md"), "# 放映站\n"); await writeFile(join(folder, "index.ts"), "export const seats = 48;\n");
+  await click("[data-action=back]"); await waitFor(on("ask"));
+  await click(PICKED(uuid)); await waitFor(on("asking"));
+  await setFiles("#ob-pick-directory", [folder]);
+  await waitFor(on("materials"));
+  // Taken off again, the scene starts without it, and its plan has a way to choose one.
+  await click("[data-action=back]"); await waitFor(on("ask"));
+  await click("[data-remove=directory]"); await waitFor("!document.querySelector('[data-remove=directory]')");
+  await click(PICKED(uuid)); await waitFor(on("asking")); await press("Enter"); await waitFor(on("plan"));
+  assert.equal(await evaluate("Boolean(document.querySelector('.ob-plan [data-choose=directory]'))"), true);
+  await setFiles("#ob-pick-directory", [folder]);
+  await waitFor(on("materials"));
+  await click("[data-action=read]");
+  await waitFor(on("plan"), 20_000);
+  assert.equal(await evaluate(text("#ob-first-word")), "读一遍代码", "with a folder chosen there is a first task, and nothing is asked twice");
 });
 
 test("118-2 every step can be passed over: a new project starts empty, one the person has is left as it is, and the first run is kept for later", { timeout: 120_000 }, async t => {

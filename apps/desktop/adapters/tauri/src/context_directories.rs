@@ -306,23 +306,25 @@ pub async fn context_directory_status(
     .await
 }
 
+/// Asks the person for the folder. Nothing comes back when they close the chooser: what they allowed before stands, and is not an answer now.
 #[tauri::command]
 pub async fn context_directory_authorize(
     app: AppHandle,
     window: WebviewWindow,
     id: String,
-) -> Result<DirectoryStatus, String> {
+) -> Result<Option<DirectoryStatus>, String> {
     valid_id(&id)?;
     operation(app, window, move |app, window, path| {
         let mut records = load_records(path)?;
         #[cfg(target_os = "macos")]
         {
-            if let Some(record) = crate::context_directories_macos::choose(app, window, &id)? {
-                validate_caller(window)?;
-                records.insert(id.clone(), record);
-                save_records(path, &records)?;
-            }
-            Ok(status_for(&id, records.get(&id)))
+            let Some(record) = crate::context_directories_macos::choose(app, window, &id)? else {
+                return Ok(None);
+            };
+            validate_caller(window)?;
+            records.insert(id.clone(), record);
+            save_records(path, &records)?;
+            Ok(Some(status_for(&id, records.get(&id))))
         }
         #[cfg(not(target_os = "macos"))]
         {

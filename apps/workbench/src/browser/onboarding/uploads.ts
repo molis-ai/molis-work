@@ -48,8 +48,8 @@ function mergeDirMetadata(prev: FileMetadata, next: FileMetadata): FileMetadata 
   };
 }
 
-export function createDirectories(selection: Selection, progress: Progress, render: Render, save: () => Promise<unknown>) {
-  const { picked, grants, source } = selection;
+export function createDirectories(selection: Selection, progress: Progress, render: Render) {
+  const { picked, grants } = selection;
   let scanningDirId = "",
     scanResumeBase = { kept: 0, bytes: 0 };
   if (native && desktop?.event?.listen) {
@@ -98,24 +98,27 @@ export function createDirectories(selection: Selection, progress: Progress, rend
   async function refreshGrants() {
     if (native) for (const grant of await invoke("context_directory_status")) grants[grant.id] = grant;
   }
-  async function authorize(kind: SourceKind) {
-    const s = source(kind)!,
-      old = grants[kind]?.path;
-    grants[kind] = await invoke("context_directory_authorize", { id: kind });
-    if (grants[kind]!.state === "ready") {
-      if (old !== grants[kind]!.path) {
-        invalidateSource(s);
-        delete s.metadata;
-        s.excluded = [];
-      }
-      s.path = grants[kind]!.path;
+  /** Asks the system for the folder: always for one of the person's own choosing, once for the others. False leaves everything as it was. */
+  async function authorize(kind: SourceKind): Promise<boolean> {
+    if (grants[kind]?.state === "ready" && kind !== "custom") return true;
+    const answer = await invoke("context_directory_authorize", { id: kind });
+    if (answer) grants[kind] = answer;
+    return answer?.state === "ready";
+  }
+  /** The source reads the folder that was allowed. Another one than before is read anew. */
+  function point(s: Source) {
+    const path = grants[s.kind]!.path;
+    if (s.path !== path) {
+      invalidateSource(s);
+      delete s.metadata;
+      s.excluded = [];
     }
-    await save();
+    s.path = path;
   }
   function stopDirectoryScan() {
     if (scanningDirId && native) void invoke("context_directory_preview", { id: scanningDirId, days: 0, cancel: true }).catch(() => {});
   }
-  return { metadata, authorize, refreshGrants, pausedNativeDir, stopDirectoryScan };
+  return { metadata, authorize, point, refreshGrants, pausedNativeDir, stopDirectoryScan };
 }
 export type Directories = ReturnType<typeof createDirectories>;
 

@@ -258,7 +258,7 @@ function paintChanges(page: MemoryPage, data: MemoryData) {
     const row = el("li", "memory-change" + (change.state === "undone" ? " is-undone" : ""));
     const copy = el("div", "memory-change-copy");
     const head =
-      change.state === "undone"
+      change.state === "undone" && !change.text && !change.text_expired
         ? readText("workbench.settings-memory.undone-deleted-memory")
         : change.text
           ? readText("workbench.settings-memory.change-named", { change: readText(CHANGE[change.kind] ? CHANGE[change.kind] : "common.text.unavailable"), text: change.text })
@@ -266,7 +266,7 @@ function paintChanges(page: MemoryPage, data: MemoryData) {
             (change.moved_to
               ? " · " + readText(change.moved_to === "personal" ? "workbench.settings-memory.moved-to-personal" : "workbench.settings-memory.moved-to-project")
               : change.memory_id && change.kind !== "removed"
-                ? " · " + readText("workbench.settings-memory.since-deleted-its-text-not-kept")
+                ? " · " + readText(change.text_expired ? "workbench.settings-memory.changed-since-its-text-not-kept" : "workbench.settings-memory.since-deleted-its-text-not-kept")
                 : "");
     copy.append(el("strong", "", head));
     const meta = [

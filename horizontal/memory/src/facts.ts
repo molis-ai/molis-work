@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from "node:util";
 import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import type { AgentMemoryMeta, AgentMemoryUseReceipt } from "@molis-ai/molis-work-contracts/services/agent-host";
 import {
-  MEMORY_CONSUMERS, MEMORY_FORMAL_KINDS, isMemoryDisabledReason,
+  MEMORY_CONSUMERS, MEMORY_FORMAL_KINDS, MEMORY_MERGED_REASON, isMemoryDisabledReason,
   type MemoryActor, type MemoryApplies, type MemoryCandidate, type MemoryCandidateRecord,
   type MemoryChange, type MemoryChangeRecord, type MemoryDisabledReason, type MemoryEvidence,
   type MemoryExportPackage, type MemoryFormalKind, type MemoryLedgerPort, type MemoryMetaRecord,
@@ -12,6 +12,7 @@ import {
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { isIsoTimestamp, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { UPKEEP_PENDING_INDEX, upkeepStepKey } from "./operations.js";
 import { completeRevisionSnapshot, memoryGateRuleText } from "./policy.js";
 import { consumerLabel } from "./preferences.js";
 import { memoryErrors, type MemoryCaller } from "./support.js";
@@ -45,15 +46,6 @@ function evidenceOf(item: NonNullable<AgentMemoryMeta["evidence"]>[number]): Mem
 
 function provenance(meta: AgentMemoryMeta): Pick<MemoryMetaRecord, "basis" | "evidence" | "approved_by"> {
   return { basis: meta.basis ?? null, evidence: (meta.evidence ?? []).map(evidenceOf), approved_by: meta.approved_by ?? null };
-}
-
-/** Undo reconstructs only the classified, authorized snapshot; absent provenance remains absent. */
-export function restoredEntryFacts(snapshot: { origin: string; meta: AgentMemoryMeta } | undefined) {
-  if (!snapshot?.meta.classification) throw memoryErrors.invalid("Missing classification snapshot for restoration", { key: "workbench.memory.error.restore-classification" });
-  if (typeof snapshot.meta.source !== "string" || typeof snapshot.meta.kind !== "string")
-    throw memoryErrors.invalid("Missing memory facts for restoration", { key: "workbench.memory.error.restore-incomplete" });
-  return { ...provenance(snapshot.meta), retainedMeta: snapshot.meta, origin: snapshot.origin,
-    expires_at: snapshot.meta.expires_at_ms === undefined ? null : new Date(snapshot.meta.expires_at_ms).toISOString() };
 }
 
 /** A reason outside the closed set (one the runtime carried without Work writing it) reads as switched off with no reason, so it never resumes by itself. */
@@ -142,6 +134,27 @@ export function disableEarlierContentUndo(ledger: MemoryLedgerPort, memoryId: st
   }
 }
 
+/* ---- Merged duplicates ---- */
+
+/** A duplicate upkeep merged into another memory: kept, but out of every view until the merge is undone. */
+export const isMergedAway = (entry: { disabled?: { reason?: string } }): boolean => entry.disabled?.reason === MEMORY_MERGED_REASON;
+
+/**
+ * The duplicates these memories took in, and the ones those had taken in before, from the log and from a merge upkeep has
+ * not finished recording. Identities only: whether each is still merged away is its own entry's state.
+ */
+export function mergedInto(ledger: MemoryLedgerPort, actorId: string, memoryIds: Iterable<string>): Set<string> {
+  const plans = (ledger.marker(actorId, UPKEEP_PENDING_INDEX)?.body as { plans: string[] } | undefined)?.plans ?? [];
+  const unfinished = plans.flatMap(id => (ledger.marker(actorId, upkeepStepKey(id))?.body as { memory_id: string; drop?: { memory_id: string } } | undefined) ?? []);
+  const found = new Set<string>(), open = [...memoryIds];
+  for (let id = open.pop(); id !== undefined; id = open.pop()) {
+    const twins = [...ledger.changesOf(id).flatMap(change => change.merged && change.state === "active" ? [change.merged.memory_id] : []),
+      ...unfinished.flatMap(step => step.memory_id === id && step.drop ? [step.drop.memory_id] : [])];
+    for (const twin of twins) if (!found.has(twin)) { found.add(twin); open.push(twin); }
+  }
+  return found;
+}
+
 /* ---- Views, actors, provenance & usage ---- */
 
 /** The Host signs action callers. Direct service entries carry their trusted consumer and plugin identity. */
@@ -193,7 +206,7 @@ export function candidateView(record: MemoryCandidateRecord): MemoryCandidate {
 }
 
 export function changeView(record: MemoryChangeRecord): MemoryChange {
-  const { actor_id: _actor, owner: _owner, undo: _undo, operation_id: _operation, applied_version: _version, ...view } = record;
+  const { actor_id: _actor, owner: _owner, undo: _undo, operation_id: _operation, applied_version: _version, merged: _merged, content: _content, ...view } = record;
   return view;
 }
 

@@ -1,3 +1,4 @@
+import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { roundMaterial } from "./fixtures/round-parts.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -322,7 +323,7 @@ test("a picture the person brings is kept by the platform's attachments and show
     assert.ok(first.includes(bytes), "the model call carries the picture itself");
     assert.match(first, /"type":"image"/);
     const register = homePrompts(home);
-    const round = register.inForce("system:assistant", "round.context");
+    const round = register.inForce(ASSISTANT_PLUGIN_ID, "assistant-round");
     const { system } = JSON.parse(first);
     assert.equal(typeof system, "string");
     assert.ok(system.includes(round.body), "the round's registered rules about image access reach the model");
@@ -695,12 +696,10 @@ test("text the person attached earlier can be found and read in a later round; a
     for (const number of ["555-0177", "555-0188", "555-0142"]) assert.ok(second.sent.at(-1)!.includes(number), `${number} was read back`);
     for (const raw of second.sent) assert.doesNotMatch(raw, /SESSION_ONLY_TEXT|OWNER_ONLY_TEXT|DRAFT_ONLY_TEXT/);
     // What is listed changes from round to round, so it never reaches the stable part of the system prompt.
-    // The round's own instructions follow the fixed part, which stays byte for byte the same from the first round on.
-    const prompt = (id: string) => homePrompts(home).inForce("system:assistant", id).body;
-    const fixed = (raw: string) => { const { system } = JSON.parse(raw) as { system: string }, end = system.indexOf(prompt("round.context")); assert.ok(end > 0); return system.slice(0, end); };
-    assert.equal(fixed(second.sent[0]!), fixed(first.sent[0]!));
-    assert.ok(!fixed(second.sent[0]!).includes(prompt("round.earlier-attachments")));
-    assert.ok((JSON.parse(second.sent[0]!) as { system: string }).system.includes(prompt("round.earlier-attachments")));
+    // How to read it stands with the role, so a round with earlier attachments has the same instructions as one without.
+    const system = (raw: string) => (JSON.parse(raw) as { system: string }).system;
+    assert.equal(system(second.sent[0]!), system(first.sent[0]!));
+    assert.match(system(first.sent[0]!), /Earlier attachments, when supplied/);
 
     // Numbering holds as the conversation goes on, and each round is listed under its own number.
     const third = await round("earlier-3", { work_id: first.work_id, materials: [{ material_id: "pasted", kind: "text", title: "Second letter", explicit: true, text: "The baker answers on 555-0199." }] });

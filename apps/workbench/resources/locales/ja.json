@@ -1427,7 +1427,7 @@
     "workbench.capability-library.system-plugin-studio--plugin_builder-settings-get.description": "選択した役割に適用される開発基準と指示を確認します。",
     "workbench.capability-library.system-project-runtime--projects-settings-read.title": "プロジェクトの設定を確認",
     "workbench.capability-library.system-project-runtime--projects-settings-read.description": "実行環境の設定、適用元、版を確認します。",
-    "workbench.agent-agent-host-prompt.work.used-by": "作業中の会話と委任されたサブタスク",
+    "workbench.agent-agent-host-prompt.work.used-by": "採用しているプラグインの AI とそのサブタスク。アシスタントは使いません",
     "workbench.agent-agent-host-prompt.work.advice.title": "提案と異論の伝え方",
     "workbench.agent-agent-host-prompt.work.advice.purpose": "提案の根拠と代償、判断を変える条件を伝えます。",
     "workbench.agent-agent-host-prompt.work.intent.title": "依頼の意図をくみ取る",

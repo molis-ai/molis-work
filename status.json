@@ -1,6 +1,6 @@
 {
   "revision": "ec4652e54dfb02b5c722fb7b9949eaa2319fa9a9",
-  "generatedAt": "2026-12-23T22:19:47Z",
+  "generatedAt": "2026-12-23T22:22:19Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -10152,6 +10152,10 @@
     {
       "number": 3873,
       "title": "115-2A · 2A-2 ①：插件的 AI 走能力网关和助理一样，要问人的动作改成问人"
+    },
+    {
+      "number": 3874,
+      "title": "模型从宿主搬成独立的包 horizontal/models"
     }
   ]
 }

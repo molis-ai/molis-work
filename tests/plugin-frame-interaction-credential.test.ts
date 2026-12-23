@@ -67,7 +67,7 @@ function makePortPair(): [MessagePort & FakePort, MessagePort & FakePort] {
 }
 
 /**
- * Until everything posted on this channel so far, and what each side posted in answer, has been delivered. Ports deliver in order, so a mark sent
+ * Until everything posted on this channel so far, and what the parent posted in answer, has been delivered. Ports deliver in order, so a mark sent
  * up and another sent back down pass only behind all of it: what a listener has seen by then is all there is. No time is waited for, since a busy
  * machine may let any timer run out before the first message is delivered.
  */

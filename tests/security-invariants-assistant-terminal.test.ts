@@ -15,9 +15,9 @@ import { plainShell } from "./fixtures/plain-shell.js";
 
 const PAGES = "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891";
 const SECRET = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8";
-async function until<T>(read: () => T | Promise<T>, what: string): Promise<NonNullable<T>> {
+async function until<T>(read: () => T | Promise<T>, what: string | (() => string)): Promise<NonNullable<T>> {
   for (let i = 0; i < 500; i++) { const value = await read(); if (value) return value as NonNullable<T>; await new Promise(resolve => setTimeout(resolve, 20)); }
-  throw new Error(`Expected ${what} not reached`);
+  throw new Error(`Expected ${typeof what === "string" ? what : what()} not reached`);
 }
 
 async function open(t: TestContext, plugins: readonly string[] = []) {
@@ -50,7 +50,7 @@ async function open(t: TestContext, plugins: readonly string[] = []) {
       });
     });
     let count = 0;
-    const enter = async (line: string, mark: string) => { socket.send(JSON.stringify({ type: "write", panelId, data: `${line}\r` })); await until(() => printed.includes(mark), `${mark} in ${JSON.stringify(printed)}`); };
+    const enter = async (line: string, mark: string) => { socket.send(JSON.stringify({ type: "write", panelId, data: `${line}\r` })); await until(() => printed.includes(mark), () => `${mark} in ${JSON.stringify(printed)}`); };
     /** One command, until the shell says it is done with it; with `prints`, one that stays running, until it has printed that itself. */
     return (line: string, prints?: string) => prints ? enter(line, prints) : enter(`${line}; echo d''one-${++count}`, `done-${count}`);
   };

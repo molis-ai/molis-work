@@ -260,8 +260,8 @@ export function createMemoryCandidates(ports: {
       const candidate = candidateScope.get(candidateId);
       if (!candidate && !original) throw memoryErrors.conflict("Suggestion no longer available", { key: "workbench.memory.error.suggestion-missing" });
       const backend = ports.backend.withCaller(holder), entries = await ports.scopes.located(holder, record.scope, record.owner);
-      // An earlier attempt settled it into the memory it replaces: the suggestion's words are that memory's now.
-      const settled = !candidate && original?.memory_id ? entries.find(located => located.entry.memory_id === original.memory_id) : undefined;
+      // An earlier attempt settled it, on its own or into the memory it replaces: the suggestion's words are that memory's now.
+      const settled = candidate ? undefined : entries.find(located => located.entry.memory_id === (original?.memory_id ?? record.memory_id));
       if (settled) record = suggestionFromMemory(record, settled.entry);
       const text = typeof input.text === "string" && input.text.trim() ? input.text.trim() : record.text;
       ports.preferences.assertEnabled(caller.actor_id, { ...record, project: record.project_id });

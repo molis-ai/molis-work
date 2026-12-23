@@ -4,7 +4,7 @@ import { isDirectLocalPerson } from "@molis-ai/molis-work-contracts/platform/per
 import type { SettingLayer, SettingsDeclaration } from "@molis-ai/molis-work-contracts/platform/settings";
 import {
   MEMORY_CONFIGURE_PERMISSION, MEMORY_CONSUMERS, MEMORY_FORMAL_KINDS, MEMORY_KINDS, MEMORY_LIFECYCLES,
-  MEMORY_PROVIDER_ID, isCompleteMemoryPrefs, isMemoryClassRestrictions, 
+  MEMORY_PROVIDER_ID, isCompleteMemoryPrefs, isMemoryClassRestrictions,
   type MemoryCandidate, type MemoryConsumer, type MemoryKind, type MemoryLedgerPort, type MemoryPrefs,
   type MemoryPrefsChange, type MemoryPrefsView, type MemoryPreset, type MemoryScope,
 } from "@molis-ai/molis-work-contracts/services/memory";

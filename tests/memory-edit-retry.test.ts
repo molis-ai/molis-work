@@ -23,13 +23,13 @@ for (const action of ["update", "restore"] as const) test(`${action} retry refus
       applies: { task: "旧确认场景" }, expires_at: new Date(START + DAY).toISOString() }
     : { action, memory_id: observed.memory_id, expected_version: observed.version, version: first.version };
   const ledger = f.ledger(), prefix = `${who.operation_id}:`, childKey = `${prefix}${action}:${observed.memory_id}`;
-  const setMarker = ledger.setMarker.bind(ledger);
+  const saveTask = ledger.saveTask.bind(ledger);
   let interrupted = 0;
-  const fault = t.mock.method(ledger, "setMarker", (...args: Parameters<MemoryLedgerPort["setMarker"]>) => {
-    if (args[0] === who.actor_id && args[1] === childKey && interrupted === 0) {
+  const fault = t.mock.method(ledger, "saveTask", (...args: Parameters<MemoryLedgerPort["saveTask"]>) => {
+    if (args[1] === who.actor_id && args[2] === childKey && interrupted === 0) {
       interrupted++; throw new Error("Original edit child marker interrupted before save");
     }
-    return setMarker(...args);
+    return saveTask(...args);
   });
   await assert.rejects(service.change(who, request), /Original edit child marker interrupted before save/);
   fault.mock.restore();
@@ -74,12 +74,12 @@ for (const action of ["update", "restore"] as const) test(`${action} retries its
   const who = caller(`retryable-${action}`), request: MemoryChangeRequest = action === "restore"
     ? { action, memory_id: first.memory_id, expected_version: current.version, version: first.version }
     : { action, memory_id: first.memory_id, expected_version: current.version, text: "原更新已完成", kind: "convention" };
-  const setMarker = f.ledger().setMarker.bind(f.ledger()); let failed = false;
-  const fault = t.mock.method(f.ledger(), "setMarker", (...args: Parameters<MemoryLedgerPort["setMarker"]>) => {
-    if (!failed && args[1] === `${who.operation_id}:${action}:${first.memory_id}`) {
+  const saveTask = f.ledger().saveTask.bind(f.ledger()); let failed = false;
+  const fault = t.mock.method(f.ledger(), "saveTask", (...args: Parameters<MemoryLedgerPort["saveTask"]>) => {
+    if (!failed && args[2] === `${who.operation_id}:${action}:${first.memory_id}`) {
       failed = true; throw new Error("Retryable child marker interrupted");
     }
-    return setMarker(...args);
+    return saveTask(...args);
   });
   await assert.rejects(service.change(who, request), /Retryable child marker interrupted/); fault.mock.restore(); assert.ok(failed);
   await f.close(); service = await f.open();

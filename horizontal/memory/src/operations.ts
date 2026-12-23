@@ -79,6 +79,8 @@ export interface MemoryOperations {
   caller(caller: MemoryCaller): MemoryCaller;
   child(caller: MemoryCaller, step: string): MemoryCaller;
   find(caller: MemoryCaller, key: string): OperationMark | undefined;
+  /** The change this operation takes back, when it is an undo. */
+  undoing(caller: MemoryCaller): string | undefined;
   list(caller: MemoryCaller, query: MemoryOperationsQuery, scopes: readonly { scope: MemoryScope; owner: string }[]): MemoryOperationsPage;
   changeRequest(caller: MemoryCaller, request: MemoryChangeRequest, located?: { scope: MemoryScope; owner: string; version: number }): void;
   begin(caller: MemoryCaller, key: string, identity: OperationIdentity): OperationMark;
@@ -164,6 +166,10 @@ export function createMemoryOperations(ledger: MemoryLedgerPort, newId: () => st
     caller: ensureCaller,
     child,
     find,
+    undoing: caller => {
+      const prefix = `${caller.operation_id}:undo:`, [row] = ledger.tasks("operation", caller.actor_id, { after: prefix, limit: 1 });
+      return row?.id.startsWith(prefix) ? row.id.slice(prefix.length) : undefined;
+    },
     list: (caller, query, scopes) => {
       const limit = query.limit ?? 40;
       if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw memoryErrors.invalid("Invalid memory operation page size", { key: "common.error.invalid" });

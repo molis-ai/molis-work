@@ -275,6 +275,16 @@ export function createMemoryMoves(ports: {
   };
 
   return {
+    /** Completes a move or an erase the person already gave the original up for: its copy is saved and stays as it is. */
+    again: (caller: MemoryCaller, memory_id: string) => {
+      const kind = ports.operations.find(caller, `change:${memory_id}`)?.kind;
+      if (kind !== "move" && kind !== "erase") throw memoryErrors.conflict("No matching deletion decision for cleanup", { key: "workbench.memory.error.forget-unknown" });
+      return replace(caller, { action: kind, memory_id }, kind, () => {
+        const copy = ports.operations.find(caller, `${kind}-create`);
+        if (!copy) throw memoryErrors.conflict("Missing creation identity for the destination memory", { key: "common.error.conflict" });
+        return { scope: copy.scope, owner: copy.owner, project: projectOf(copy.scope, copy.owner, caller.project_id), moved: kind === "move" };
+      });
+    },
     change: (caller: MemoryCaller, request: MemoryChangeRequest) => {
       const to = request.to;
       if (to !== "personal" && to !== "project") throw memoryErrors.invalid("Invalid destination for memory move", { key: "workbench.memory.error.move-scope" });

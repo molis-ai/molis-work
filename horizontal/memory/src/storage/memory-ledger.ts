@@ -80,7 +80,7 @@ const placeId = (place: { scope?: string; owner?: string }) => JSON.stringify([p
 export const suggestionFingerprint = (text: string): string => createHash("sha256").update(text.trim()).digest("hex");
 const suggestionNote = (record: MemoryCandidateRecord): MemoryCandidateRecord => {
   const fingerprint = record.fingerprint ?? (record.text ? suggestionFingerprint(record.text) : undefined);
-  return { ...record, text: "", applies: {}, ...(fingerprint ? { fingerprint } : {}) };
+  return { ...record, text: "", applies: {}, ...(record.why_in_origin ? { why: "" } : {}), ...(fingerprint ? { fingerprint } : {}) };
 };
 
 function parseRevisionBody(body: string): MemoryRevision {
@@ -508,6 +508,7 @@ export function openMemoryLedger(options: { homeDirectory: string; storageOwner?
         return homeTransaction(db, () => {
           const result = work();
           if (receiptFailure) throw receiptFailure.error;
+          if (receiptPhase) assertOwner();
           return result as HomeDatabaseResult<T>;
         }, "Memory");
       }

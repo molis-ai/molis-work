@@ -79,8 +79,8 @@ test("PR-01 isDirectLocalPerson sites reject plugin_install_id, calling_install_
   const stubLedger = {
     transaction: <T>(run: () => T) => run(),
     prefs: () => null,
-    marker: () => null,
-    setMarker: () => {},
+    prefsNote: () => null,
+    savePrefsNote: () => {},
   } as unknown as MemoryLedgerPort;
   const [readPrefs] = memorySettingHandlers(stubLedger, () => {});
   assert.equal(readPrefs!.availability!(baseCaller()).available, true);

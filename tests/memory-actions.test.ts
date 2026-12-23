@@ -13,7 +13,7 @@ import type { AgentMemoryCapability } from "@molis-ai/molis-work-contracts/servi
 import { ASSISTANT_STORE_NAME, AssistantStore, MolisWorkLocalHost, memoryRuntimePolicy, memorySources, prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
 import { ASSISTANT_PLUGIN_ID, ASSISTANT_INSTALL_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { acquireStorageOwner, openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
-import { MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, inspectMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
+import { MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { memoryHostFor, registerMemoryHost } from "../apps/local-host/dist/memory/memory-host.js";
 import { LOCAL_OWNER_PERMISSIONS } from "../apps/local-host/dist/local-web-actions.js";
@@ -22,12 +22,10 @@ import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService } from "./fixtures/test-permissions.js";
+import { inspectMemoryForgetting } from "./fixtures/memory-forgetting.js";
 
 function freshMemoryOwner(home: string) {
-  const storageOwner = acquireStorageOwner(join(home, "agent-runtime"));
-  try { initializeMemoryForgetting({ homeDirectory: home, storageOwner, assertCurrent() {} }); }
-  catch (error) { storageOwner.release(); throw error; }
-  return storageOwner;
+  return acquireStorageOwner(join(home, "agent-runtime"));
 }
 
 const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...MEMORY_PERMISSIONS] };

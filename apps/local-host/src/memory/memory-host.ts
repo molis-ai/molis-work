@@ -197,7 +197,15 @@ function memoryBackgroundWork(input: {
   const pluginLearning = pluginMemoryLearning({ home: ports.homeDirectory, localHost: ports.localHost, service, ports: servicePorts,
     adapter: () => ports.agentHost.adapter(RUNTIME), store, ready: ports.ready, alive: businessAlive, attachQueue,
     projectReference: ports.projectReference, projectExists: ports.projectExists });
-  void ports.started?.().then(attachQueue).catch(() => undefined);
+  /** What the person decided to forget and a stop cut short is finished as soon as the store is there: until then its space is closed to reads. */
+  const resumeUnfinished = async () => {
+    const { failures } = await service.resumeUnfinished({ ...person, signal: shutdownSignal }, await ports.projects?.() ?? []);
+    for (const error of failures) hostLog.warn("memory", "deletion_unfinished", error);
+  };
+  void ports.started?.().then(() => {
+    attachQueue();
+    void resumeUnfinished().catch(error => { if (businessAlive()) hostLog.warn("memory", "deletion_unfinished", error); });
+  }).catch(() => undefined);
   return { upkeepNow, pluginLearning,
     learnLater: async (request: AssistantMemoryLearningRequest) => {
       assertBusiness();

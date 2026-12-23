@@ -215,6 +215,9 @@ test("a Host whose runtime has already started clears the memory step itself, wh
   } finally { await host.close(); }
 });
 
+/** What the last upkeep saw in a project's own space. */
+const tidyId = (project: string) => JSON.stringify(["project", project]);
+
 for (const adopted of [false, true]) test(`RAC-105-A-07: a Host clears ledger-only project notes without starting an SDK (${adopted ? "adopted Agent" : "no Agent service"})`, { timeout: 60_000 }, async t => {
   const { home } = await scratchHome(t);
   let withCatalog = withMolisWorkProjectCatalog;
@@ -225,13 +228,13 @@ for (const adopted of [false, true]) test(`RAC-105-A-07: a Host clears ledger-on
   const gone = ((await withCatalog({ homeDirectory: home }, catalog => catalog.createProject({ display_name: "要删除的项目", actor_id: "test-user" })))).project_id;
   const ledger = openMemoryLedger({ homeDirectory: home });
   t.after(() => ledger.close());
-  ledger.setMarker("web-user", `tidy:project:${gone}`, { seen: true }, new Date().toISOString());
-  assert.ok(ledger.marker("web-user", `tidy:project:${gone}`));
+  ledger.saveTask("tidy", "web-user", tidyId(gone), { fingerprint: "seen" }, new Date().toISOString());
+  assert.ok(ledger.task("tidy", "web-user", tidyId(gone)));
 
   const result = (await withCatalog({ homeDirectory: home }, catalog => catalog.deleteProject(deletion(gone))));
 
   assert.equal(result.deletion.cleanup_state, "complete");
-  assert.equal(ledger.marker("web-user", `tidy:project:${gone}`), null, "the ledger forgot the project");
+  assert.equal(ledger.task("tidy", "web-user", tidyId(gone)), null, "the ledger forgot the project");
   assert.deepEqual(readdirSync(join(home, "agent-runtime")).filter(name => ![
     ".molis-runtime-owner.db", ".molis-runtime-owner.db-journal", ".molis-runtime-owner.db-wal", ".molis-runtime-owner.db-shm",
   ].includes(name)), [], "the early owner exists, but no SDK data was initialized to clear the ledger");
@@ -243,10 +246,10 @@ for (const entry of ["unknown", "technical-link"] as const) test(`RAC-105-A-07: 
   const host = new MolisWorkLocalHost({ homeDirectory: home });
   withCatalog = host.configurePersonalPlanning(home, host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog);
   const project = (await withCatalog({ homeDirectory: home }, catalog => catalog.createProject({ display_name: "保留的记忆", actor_id: "test-user" })));
-  const ledger = openMemoryLedger({ homeDirectory: home }), marker = `tidy:project:${project.project_id}`;
+  const ledger = openMemoryLedger({ homeDirectory: home }), marker = tidyId(project.project_id);
   const file = join(home, "agent-runtime", entry === "unknown" ? "unknown-sdk-entry" : ".molis-runtime-owner.db-wal");
   try {
-    ledger.setMarker("web-user", marker, { original: true }, new Date().toISOString());
+    ledger.saveTask("tidy", "web-user", marker, { fingerprint: "original" }, new Date().toISOString());
     if (entry === "unknown") writeFileSync(file, "original unknown runtime bytes");
     else symlinkSync(join(home, "missing-target"), file);
     const before = homeBusinessTree(home);
@@ -256,7 +259,7 @@ for (const entry of ["unknown", "technical-link"] as const) test(`RAC-105-A-07: 
     }
     else await assert.rejects(projectDeletedHooksFor(home).ready(), { code: "storage.owner.invalid" });
     assertUnchanged(home, before, "checking runtime ownership leaves every business file unchanged");
-    assert.ok(ledger.marker("web-user", marker), "an unresolved runtime never clears ledger history");
+    assert.ok(ledger.task("tidy", "web-user", marker), "an unresolved runtime never clears ledger history");
     assert.equal((await withCatalog({ homeDirectory: home }, catalog => catalog.getProject(project.project_id))).project_id, project.project_id);
   } finally { rmSync(file, { force: true }); ledger.close(); await host.close(); }
 });

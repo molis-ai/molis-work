@@ -22,7 +22,7 @@ async function fixture(t: TestContext) {
   const home = await mkdtemp(join(tmpdir(), "molis-memory-new-classification-"));
   // A current Home has its forgetting file before its ledger.
   const storageOwner = acquireStorageOwner(join(home, "agent-runtime"));
-  try { initializeMemoryForgetting({ homeDirectory: home, storageOwner, assertCurrent() {} }); } finally { storageOwner.release(); }
+  storageOwner.release();
   let ledger = openMemoryLedger({ homeDirectory: home });
   for (const key of ["personal", "project-default"]) ledger.savePrefs(LOCAL_PERSON_ACTOR_ID, key, defaultPrefs(key === "personal" ? "personal" : "project", "reviewed"));
   let service!: MemoryService, projectCheck: (() => Promise<boolean>) | undefined;

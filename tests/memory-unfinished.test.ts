@@ -1,0 +1,141 @@
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import { join } from "node:path";
+import test, { type TestContext } from "node:test";
+import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { defaultPrefs, MemoryService, openMemoryLedger, type MemoryBackendPort, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
+import { ensureSystemAgentService, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { memoryServiceHome, observeMemoryBackend, originalMemorySources, scriptedMemoryExtraction } from "./fixtures/memory-service-home.js";
+import { untilSetup } from "./fixtures/connector-assistant-model.js";
+
+// What the person decided and a stop cut short is finished without them (specs/memory-redesign §4.3), and what they turned
+// down does not come back by itself (MR-06).
+const person = (operation_id?: string, project_id: string | null = "project-a"): MemoryCaller => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id, consumer: "ui", person: true,
+  purpose: "management", ...(operation_id ? { operation_id } : {}) });
+const project = { scope: "project", owner: "project-a" } as const;
+const TEXT = "Deploys wait for the full smoke test";
+
+async function fixture(t: TestContext) {
+  const f = await memoryServiceHome(t, { projects: ["project-a"] });
+  let service = await f.open();
+  return { ...f, service: () => service, reopen: async () => { await f.close(); service = await f.open(); return service; },
+    write: async (text: string, id: string) => (await service.write(person(id), { scope: "project", text, kind: "convention" })),
+    left: async () => (await f.raw().list(project.scope, project.owner)).map(entry => entry.text),
+    waiting: async () => (await service.listOperations(person(), { scope: "project" })).items,
+    stopping: (part: (bound: MemoryBackendPort) => Partial<MemoryBackendPort>) => new MemoryService({ ledger: f.ledger(), backend: observeMemoryBackend(f.raw(), bound => ({ ...bound, ...part(bound) })) }) };
+}
+const stop = async (): Promise<never> => { throw new Error("stopped"); };
+/** Every way Prologue is asked to take something away for good, after the decision. */
+const cutShort = { tombstone: stop, remove: stop, applyBatch: stop, clearScope: stop, purgeSessionTarget: stop };
+
+for (const how of ["remove", "erase", "move", "undo", "batch", "clear"] as const) test(`${how} cut short after the decision is finished at the next start, once`, async t => {
+  const f = await fixture(t), saved = await f.write(TEXT, "write"), memory = saved.memory!, stopped = f.stopping(() => cutShort), target = { memory_id: memory.memory_id, expected_version: memory.version };
+  const request = {
+    remove: () => stopped.change(person("decided"), { action: "remove", ...target }),
+    erase: () => stopped.change(person("decided"), { action: "erase", passage: "full smoke test", ...target }),
+    move: () => stopped.change(person("decided"), { action: "move", to: "personal", ...target }),
+    undo: () => stopped.undo(person("decided"), saved.change_id!),
+    batch: () => stopped.changeBatch(person("decided"), { scope: "project", action: "remove", items: [target] }),
+    clear: () => stopped.clearScope(person("decided"), "project"),
+  }[how];
+  await assert.rejects(request());
+  assert.equal(f.ledger().forgetting.read().decisions.length, 1, "decided");
+  assert.ok((await f.left()).includes(TEXT), "and nothing taken away yet");
+
+  const service = await f.reopen();
+  assert.deepEqual(await service.resumeUnfinished(person(), ["project-a"]), { finished: 1, waiting: 0, failures: [] });
+  assert.deepEqual(await f.left(), how === "erase" ? ["Deploys wait for the ••••"] : []);
+  if (how === "move") assert.deepEqual((await service.list(person(), { scope: "personal" })).items.map(item => item.text), [TEXT]);
+  assert.deepEqual(await f.waiting(), [], "the person has nothing left to finish");
+  const changes = await service.changes(person(), { scope: "all", limit: 50 });
+  const row = { remove: "removed", erase: "edited", move: "moved", undo: "kept", batch: "removed", clear: "cleared" }[how];
+  assert.ok(changes.some(change => change.kind === row), `recent changes says what happened: ${changes.map(change => change.kind)}`);
+  assert.ok(changes.filter(change => change.memory_id === memory.memory_id).every(change => change.text === "" && !change.undoable));
+  if (how === "undo") assert.equal(changes.find(change => change.change_id === saved.change_id)!.state, "undone");
+  assert.deepEqual(await service.resumeUnfinished(person(), ["project-a"]), { finished: 0, waiting: 0, failures: [] });
+  assert.deepEqual(await service.changes(person(), { scope: "all", limit: 50 }), changes);
+  assert.deepEqual(await f.storedBodies(memory.memory_id), [], "no readable record of it remains in the encrypted store");
+});
+
+test("clearing a session cut short after the decision is finished at the next start", async t => {
+  const f = await fixture(t), plugin_id = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
+  const session = await f.adapter().createSession({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", plugin_id, install_id: "coding", role_id: "coding", title: "Business" });
+  const who: MemoryCaller = { ...person("decided"), session_id: session.session_id, current_scene: "coding",
+    memory_session: { session, current_scene: "coding", target: { kind: "coding", id: "business", project_id: "project-a", plugin_id, provider_id: plugin_id } } };
+  await f.service().write({ ...who, operation_id: "write" }, { scope: "project", text: TEXT, kind: "convention", classification: { scenes: ["coding"], lifecycle: "session" } });
+  assert.equal((await f.stopping(() => cutShort).sessionClear.clear(who)).complete, false);
+  const service = await f.reopen();
+  assert.deepEqual(await service.resumeUnfinished(person(), ["project-a"]), { finished: 1, waiting: 0, failures: [] });
+  assert.deepEqual([await f.left(), (await service.sessionClear.clear(who)).complete], [[], true]);
+});
+
+test("a clear the person confirmed but nothing accepted is left for them; a started pause is finished", async t => {
+  const f = await fixture(t), memory = (await f.write(TEXT, "write")).memory!, items = [{ memory_id: memory.memory_id, expected_version: memory.version }];
+  const accept = t.mock.method(f.ledger().forgetting, "accept", () => { throw new Error("disk full"); });
+  await assert.rejects(f.service().clearScope(person("clear"), "project"));
+  accept.mock.restore();
+  await assert.rejects(f.stopping(() => cutShort).changeBatch(person("pause"), { scope: "project", action: "disable", items }));
+  const service = await f.reopen();
+  assert.deepEqual(await service.resumeUnfinished(person(), ["project-a"]), { finished: 1, waiting: 0, failures: [] });
+  assert.deepEqual((await service.list(person(), { scope: "project" })).items.map(item => [item.text, item.state]), [[TEXT, "disabled"]]);
+  assert.deepEqual((await f.waiting()).map(item => [item.kind, item.operation_id, item.forgetting]), [["scope-clear", "clear", "not-accepted"]]);
+});
+
+test("what still cannot be finished says why and waits for the next upkeep, which finishes it before it tidies", async t => {
+  const f = await fixture(t), memory = (await f.write(TEXT, "write")).memory!;
+  await assert.rejects(f.stopping(() => cutShort).change(person("decided"), { action: "remove", memory_id: memory.memory_id, expected_version: memory.version }));
+  const { failures, ...counts } = await f.stopping(() => cutShort).resumeUnfinished(person(), ["project-a"]);
+  assert.deepEqual([counts, failures.length], [{ finished: 0, waiting: 1 }, 1]);
+  assert.deepEqual((await f.waiting()).map(item => [item.operation_id, item.cleanup]), [["decided", "pending"]]);
+  assert.deepEqual((await f.service().recall({ ...person(), person: false, consumer: "agent", purpose: "task", current_scene: "common" }, { scopes: ["project"] })).items, [], "never read meanwhile");
+  await f.service().upkeep(person("tonight"), { projects: ["project-a"] });
+  assert.deepEqual([await f.left(), await f.waiting()], [[], []]);
+});
+
+test("a Host finishes an interrupted deletion as soon as its memory store is there", { timeout: 60_000 }, async t => {
+  const f = await fixture(t), memory = (await f.service().write(person("write", null), { scope: "personal", text: TEXT, kind: "preference" })).memory!;
+  await assert.rejects(f.stopping(() => cutShort).change(person("decided", null), { action: "remove", memory_id: memory.memory_id, expected_version: memory.version }));
+  f.ledger().savePrefs(LOCAL_PERSON_ACTOR_ID, "personal", defaultPrefs("personal", "reviewed"));
+  f.ledger().savePrefs(LOCAL_PERSON_ACTOR_ID, "project-default", defaultPrefs("project", "reviewed"));
+  await f.close();
+  const host = new MolisWorkLocalHost({ homeDirectory: f.home, completeText: null }), ledger = openMemoryLedger({ homeDirectory: f.home });
+  try {
+    const agents = ensureSystemAgentService(host, f.home);
+    assert.equal(ledger.removed(memory.memory_id), false);
+    await agents.ready;
+    await untilSetup(async () => ledger.removed(memory.memory_id) || undefined, "the deletion decided before the restart is finished");
+    assert.deepEqual(ledger.changesOf(memory.memory_id).map(change => change.kind).sort(), ["kept", "removed"]);
+  } finally { ledger.close(); await host.close(); }
+});
+
+test("a suggestion the person turned down comes back neither from the assistant nor from learning, and saying it themselves still saves it", async t => {
+  const sources = originalMemorySources(["project-a"]), model = scriptedMemoryExtraction();
+  const f = await memoryServiceHome(t, { projects: ["project-a"], sources: sources.port, generate: model.generate });
+  let service = await f.open();
+  const assistant = (operation_id: string): MemoryCaller => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "assistant", current_scene: "assistant", operation_id });
+  const suggestion = { scope: "project" as const, text: TEXT, kind: "convention" as const, basis: "inferred" as const, why: "Seen in the release work", from: "assistant" as const };
+  const first = await service.propose(assistant("propose"), suggestion);
+  await service.discard(person("no"), first.candidate_id);
+  await f.close(); service = await f.open();
+  await assert.rejects(service.propose(assistant("propose-again"), { ...suggestion, text: ` ${TEXT} ` }), { code: "memory.invalid", text_key: "workbench.memory.error.already-suggested" });
+  const said = sources.add("said", TEXT);
+  model.set([{ scope: "project", text: TEXT, kind: "convention", basis: "explicit", quote: TEXT }]);
+  const learned = await service.learnFromWork({ ...assistant("learn"), work: { work_id: "work", title: "Release" } }, { said: [said.text], sources: [said] });
+  assert.deepEqual(learned.learned.map(item => [item.outcome, item.candidate_id]), [["skipped", first.candidate_id]]);
+  assert.deepEqual(await service.candidates(person()), []);
+  assert.equal((await service.write(person("say"), { scope: "project", text: TEXT, kind: "convention" })).outcome, "written");
+});
+
+test("the Home's database keeps no words of a suggestion or of a pair, and both still show them", async t => {
+  const f = await fixture(t), other = "Nobody deploys on a Friday", why = "You said it twice while releasing";
+  const candidate = await f.service().propose(person("propose"), { scope: "project", text: TEXT, kind: "convention", basis: "inferred", why, from: "assistant", applies: { task: "shipping a hotfix" } });
+  const a = (await f.write(other, "a")).memory!, b = (await f.write("Friday is the day to deploy", "b")).memory!;
+  await f.service().upkeep(person("tidy"), { projects: ["project-a"], tidy: async () => ({ duplicates: [], conflicts: [{ a: a.memory_id, b: b.memory_id, why: "They disagree" }] }) });
+  const service = await f.reopen(), db = new DatabaseSync(join(f.home, "home", "home.db"), { readOnly: true });
+  try {
+    const stored = JSON.stringify(["memory_tasks", "memory_log"].map(table => db.prepare(`SELECT * FROM ${table}`).all()));
+    for (const words of [TEXT, why, "shipping a hotfix", other, "Friday is the day to deploy"]) assert.ok(!stored.includes(words), words);
+  } finally { db.close(); }
+  assert.deepEqual((await service.candidates(person())).map(item => [item.candidate_id, item.text, item.why, item.applies]), [[candidate.candidate_id, TEXT, why, { task: "shipping a hotfix" }]]);
+  assert.deepEqual((await service.pairs(person())).map(pair => [pair.a.text, pair.b.text, pair.why]), [[other, "Friday is the day to deploy", "They disagree"]]);
+});

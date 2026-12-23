@@ -192,8 +192,7 @@ async function runRig(options: { read?: (read: Record<string, unknown>) => Recor
   const address = server.address(); assert.ok(address && typeof address !== "string");
   if (ownHome) {
     const initialOwner = acquireStorageOwner(join(home, "agent-runtime"));
-    try { initializeMemoryForgetting({ homeDirectory: home, storageOwner: initialOwner, assertCurrent() {} }); }
-    finally { initialOwner.release(); }
+  initialOwner.release();
   }
   const ledger = openMemoryLedger({ homeDirectory: home });
   if (ownHome) for (const key of ["personal", "project-default"]) ledger.savePrefs(caller.actor_id, key, defaultPrefs(key === "personal" ? "personal" : "project", "reviewed"));
@@ -293,7 +292,7 @@ test("MEM-25 two scenes share one reference without copies, and Molis's authorit
   const home = await mkdtemp(join(tmpdir(), "molis-memory-two-apps-"));
   try {
     const owner = acquireStorageOwner(join(home, "agent-runtime"));
-    try { initializeMemoryForgetting({ homeDirectory: home, storageOwner: owner, assertCurrent() {} }); } finally { owner.release(); }
+  owner.release();
     const seed = openMemoryLedger({ homeDirectory: home });
     for (const key of ["personal", "project-default"]) seed.savePrefs(caller.actor_id, key, defaultPrefs(key === "personal" ? "personal" : "project", "reviewed"));
     seed.close();

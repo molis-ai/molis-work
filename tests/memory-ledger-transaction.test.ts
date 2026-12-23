@@ -23,21 +23,21 @@ test("W1-18-MEMORY-TX-01: a failed BEGIN leaves the ledger able to roll back and
       other.exec("ROLLBACK");
     }
 
-    other.exec(`CREATE TRIGGER reject_second_marker BEFORE INSERT ON memory_markers
-      WHEN NEW.key = 'second' BEGIN SELECT RAISE(ABORT, 'second write failed'); END;`);
+    other.exec(`CREATE TRIGGER reject_second_marker BEFORE INSERT ON memory_tasks
+      WHEN NEW.id = 'second' BEGIN SELECT RAISE(ABORT, 'second write failed'); END;`);
     assert.throws(() => ledger.transaction(() => {
-      ledger.setMarker("actor", "first", { value: "one" }, "2026-10-12T00:00:00Z");
-      ledger.setMarker("actor", "second", { value: "two" }, "2026-10-12T00:00:01Z");
+      ledger.saveTask("tidy", "actor", "first", { value: "one" }, "2026-10-12T00:00:00Z");
+      ledger.saveTask("tidy", "actor", "second", { value: "two" }, "2026-10-12T00:00:01Z");
     }), /second write failed/);
-    assert.equal(ledger.marker("actor", "first"), null);
-    assert.equal(ledger.marker("actor", "second"), null);
-    assert.equal(other.prepare("SELECT COUNT(*) AS count FROM memory_markers").get()?.count, 0);
+    assert.equal(ledger.task("tidy", "actor", "first"), null);
+    assert.equal(ledger.task("tidy", "actor", "second"), null);
+    assert.equal(other.prepare("SELECT COUNT(*) AS count FROM memory_tasks").get()?.count, 0);
 
     other.exec("DROP TRIGGER reject_second_marker");
     assert.equal(ledger.transaction(() => {
-      ledger.setMarker("actor", "first", { value: "one" }, "2026-10-12T00:00:00Z");
+      ledger.saveTask("tidy", "actor", "first", { value: "one" }, "2026-10-12T00:00:00Z");
       return ledger.transaction(() => {
-        ledger.setMarker("actor", "second", { value: "two" }, "2026-10-12T00:00:01Z");
+        ledger.saveTask("tidy", "actor", "second", { value: "two" }, "2026-10-12T00:00:01Z");
         return "committed";
       });
     }), "committed");
@@ -46,8 +46,8 @@ test("W1-18-MEMORY-TX-01: a failed BEGIN leaves the ledger able to roll back and
 
     const reopened = openMemoryLedger({ homeDirectory });
     try {
-      assert.deepEqual(reopened.marker("actor", "first"), { at: "2026-10-12T00:00:00Z", body: { value: "one" } });
-      assert.deepEqual(reopened.marker("actor", "second"), { at: "2026-10-12T00:00:01Z", body: { value: "two" } });
+      assert.deepEqual(reopened.task("tidy", "actor", "first"), { id: "first", at: "2026-10-12T00:00:00Z", body: { value: "one" } });
+      assert.deepEqual(reopened.task("tidy", "actor", "second"), { id: "second", at: "2026-10-12T00:00:01Z", body: { value: "two" } });
     } finally {
       reopened.close();
     }
@@ -96,10 +96,10 @@ test("receipt batches query and write sets while preserving all rows and atomic 
   // A caller cannot commit surrounding work after catching the receipt phase's conflict.
   assert.throws(() => ledger.transaction(() => {
     assert.throws(() => ledger.recordUses([{ ...uses[1]!, receipt_id: "nested-rolled-back" }, { ...strong, memory_version: 2 }]), { code: "memory.conflict" });
-    ledger.setMarker("actor", "nested-receipt-marker", { must: "rollback" }, strong.at);
+    ledger.saveTask("tidy", "actor", "nested-receipt-marker", { must: "rollback" }, strong.at);
   }), { code: "memory.conflict" });
   assert.deepEqual(ledger.uses({ receipt_id: "nested-rolled-back" }), []);
-  assert.equal(ledger.marker("actor", "nested-receipt-marker"), null);
+  assert.equal(ledger.task("tidy", "actor", "nested-receipt-marker"), null);
   assert.deepEqual(ledger.uses({ receipt_id: "context" }), [strong], "the original stronger receipt remains unchanged");
   const persisted = new DatabaseSync(homeSqlitePath(homeDirectory, "home"), { readOnly: true });
   try {
@@ -160,15 +160,15 @@ test("a failed later receipt SQL batch poisons an outer transaction even when it
   const uses: MemoryUseRecord[] = Array.from({ length: 260 }, (_, index) => ({ memory_id: `failure-${index}`, receipt_id: "failed",
     at: "2026-11-07T00:00:00Z", consumer: "ui", title: "Atomic", work_id: null, state: "omitted" }));
   assert.throws(() => ledger.transaction(() => {
-    ledger.setMarker("actor", "before-failed-batch", {}, uses[0]!.at);
+    ledger.saveTask("tidy", "actor", "before-failed-batch", {}, uses[0]!.at);
     assert.throws(() => ledger.recordUses(uses), /late receipt failed/);
-    ledger.setMarker("actor", "after-failed-batch", {}, uses[0]!.at);
+    ledger.saveTask("tidy", "actor", "after-failed-batch", {}, uses[0]!.at);
   }), /late receipt failed/);
   observe.mock.restore();
   assert.ok(completedWrites > 0, "the failure occurred after an earlier multi-row INSERT actually succeeded");
   assert.equal(persisted.prepare("SELECT COUNT(*) AS count FROM memory_log WHERE entry='use'").get()!.count, 0);
-  assert.equal(ledger.marker("actor", "before-failed-batch"), null);
-  assert.equal(ledger.marker("actor", "after-failed-batch"), null);
+  assert.equal(ledger.task("tidy", "actor", "before-failed-batch"), null);
+  assert.equal(ledger.task("tidy", "actor", "after-failed-batch"), null);
   ledger.recordUses([{ ...uses[0]!, receipt_id: "after-failure" }]);
   assert.equal(persisted.prepare("SELECT COUNT(*) AS count FROM memory_log WHERE entry='use' AND receipt_id='after-failure'").get()!.count, 1);
 });
@@ -205,13 +205,13 @@ test(`prefetched receipt rows reject reentrant ${mutation} during ${phase} witho
   const first = phase === "serialization" ? { ...fillers[0]!, toJSON() { inject(); return fillers[0]!; } } : fillers[0]!;
   assert.throws(() => ledger.transaction(() => {
     assert.throws(() => ledger.recordUses([first, ...fillers.slice(1), target]), { code: "memory.conflict" });
-    ledger.setMarker("actor", "caught-reentrant-receipt", {}, original.at);
+    ledger.saveTask("tidy", "actor", "caught-reentrant-receipt", {}, original.at);
   }), { code: "memory.conflict" });
   observe.mock.restore();
   assert.equal(injected, true);
   assert.equal(persisted.prepare("SELECT COUNT(*) AS count FROM memory_log WHERE entry='use' AND receipt_id='outer-batch'").get()!.count, 0);
   assert.deepEqual(ledger.uses({ receipt_id: original.receipt_id }), [original], "the nested stronger row and all stale outer writes roll back together");
-  assert.equal(ledger.marker("actor", "caught-reentrant-receipt"), null);
+  assert.equal(ledger.task("tidy", "actor", "caught-reentrant-receipt"), null);
   ledger.recordUses([strong]);
   assert.deepEqual(ledger.uses({ receipt_id: original.receipt_id }), [strong], "an independent retry obtains current rows and may safely advance evidence");
 });

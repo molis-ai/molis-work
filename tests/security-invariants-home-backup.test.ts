@@ -23,6 +23,7 @@ import { person } from "./fixtures/home-runtime.js";
 import { snapshotBusinessFingerprint } from "./fixtures/home-snapshot-small.js";
 import { createSingleHomeTestWebServer } from "./fixtures/local-web-core.js";
 import { appStore } from "./fixtures/sdk-app-store.js";
+import { inspectMemoryForgetting } from "./fixtures/memory-forgetting.js";
 
 const refused = { code: "host.home_restore.invalid" };
 const sha256 = (bytes: Buffer | string) => createHash("sha256").update(bytes).digest("hex");
@@ -436,7 +437,7 @@ test("HB-08 a restore takes memories, candidates and grants back to the snapshot
   await mkdir(join(home, "directory-access"), { recursive: true, mode: 0o700 });
   writeFileSync(join(home, "directory-access", "bookmarks.json"), "{\"bookmarks\":[\"granted before the snapshot\"]}", { mode: 0o600 });
   assert.equal((await createHomeSnapshot({ homeDirectory: home, destination: snapshot })).status, "created");
-  const forgettingThen = readFileSync(join(home, "memory-forgetting.json"));
+  const forgettingThen = inspectMemoryForgetting(home);
   let added: MemoryItem;
   { // After the snapshot: remove one, switch one off, clear the candidate, add a memory; revoke the folder grant.
     const s = await serve(home);
@@ -451,12 +452,12 @@ test("HB-08 a restore takes memories, candidates and grants back to the snapshot
     } finally { await s.close(); }
   }
   writeFileSync(join(home, "directory-access", "bookmarks.json"), "{\"bookmarks\":[]}", { mode: 0o600 });
-  assert.notDeepEqual(readFileSync(join(home, "memory-forgetting.json")), forgettingThen, "the removal was decided after the snapshot");
+  assert.notDeepEqual(inspectMemoryForgetting(home), forgettingThen, "the removal was decided after the snapshot");
 
   const restored = await restoreHomeSnapshot({ homeDirectory: home, source: snapshot });
   assert.ok(restored.status === "restored");
   // Exactly the snapshot: the forgetting decisions (and the learner's blocked sources they carry) and the folder grant are as they were then.
-  assert.deepEqual(readFileSync(join(home, "memory-forgetting.json")), forgettingThen);
+  assert.deepEqual(inspectMemoryForgetting(home), forgettingThen);
   assert.match(readFileSync(join(home, "directory-access", "bookmarks.json"), "utf8"), /granted before the snapshot/u);
   const s = await serve(home);
   try {

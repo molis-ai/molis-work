@@ -373,13 +373,13 @@ test("demo cleanup keeps its operation after a failed dispatch and starts a new 
     alive: f.owner.alive, executes: () => true, ready: async () => undefined, projectExists: f.owner.projectExists });
   f.owner.deletingProject = deletion.deletingProject;
   await assert.rejects(projectDeletedHooksFor(f.home).clear("memory", "a"), { message: "controlled cleanup failure" });
-  const first = f.ledger.marker(person.actor_id, "memory-project-delete:a")?.body;
+  const first = f.ledger.task("project-delete", person.actor_id, "a")?.body;
   assert.ok(first && typeof first === "object" && "operation_id" in first && "complete" in first && first.complete === false);
   refuse = false; await projectDeletedHooksFor(f.home).clear("memory", "a");
-  assert.deepEqual(f.ledger.marker(person.actor_id, "memory-project-delete:a")?.body, { operation_id: first.operation_id, complete: true });
+  assert.deepEqual(f.ledger.task("project-delete", person.actor_id, "a")?.body, { operation_id: first.operation_id, complete: true });
   assert.deepEqual(await f.bound().list("project", "a"), []);
   await f.save("new-demo"); await projectDeletedHooksFor(f.home).clear("memory", "a");
-  assert.notDeepEqual(f.ledger.marker(person.actor_id, "memory-project-delete:a")?.body, { operation_id: first.operation_id, complete: true });
+  assert.notDeepEqual(f.ledger.task("project-delete", person.actor_id, "a")?.body, { operation_id: first.operation_id, complete: true });
   assert.deepEqual(await f.bound().list("project", "a"), []);
 });
 

@@ -16,7 +16,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import {createProjectsSchema,ProjectsModule,projectReplicationOwner,validatePortableProject,installProjectReplicationJournal} from '@molis-ai/molis-work-module-projects';
-import { sqliteErrorName, ensureStorageSpace, personalStorageSpace, inspectCatalogFile, acquireStorageOwner } from '@molis-ai/molis-work-storage';
+import { sqliteErrorName, ensureStorageSpace, personalStorageSpace, inspectCatalogFile } from '@molis-ai/molis-work-storage';
 import { replicaSchemaSql, replicaMarkSql, initializeReplica, createSqliteReplica } from '@molis-ai/molis-work-sync-journal';
 import { borrowedReplicaDatabase } from '@molis-ai/molis-work-module-sync-replication';
 import {createSyncConflictState} from '@molis-ai/molis-work-plugin-sdk';
@@ -268,7 +268,7 @@ test("a synced project's required external port provider is installed independen
 
 for(const mode of ['DELETE','WAL'])test(`PCSYNC-20 frozen v22 ${mode} catalog is rejected byte-for-byte before writable PRAGMAs or new sidecars`,async t=>{
   const f=homes(t),home=f.make('old'),directory=join(home,'projects');
-  const owner=acquireStorageOwner(join(home,'agent-runtime'));try{initializeMemoryForgetting({homeDirectory:home,storageOwner:owner,assertCurrent(){}});}finally{owner.release();}
+  
   const memory=openMemoryLedger({homeDirectory:home});
   try{memory.transaction(()=>{
     memory.savePrefs(LOCAL_PERSON_ACTOR_ID,'personal',defaultPrefs('personal','reviewed'));

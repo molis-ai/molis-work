@@ -8,12 +8,11 @@ import { constants, promises as fs } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { readGitSummary as summaryOf, prepareGitOperation as prepareOf, readConflictFile as conflictOf, readStatusOrDiff } from "@molis-ai/molis-work-plugin-git";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginVcsWriteClient } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import { gatedWriter, workspaceContext } from "./fixtures/test-vcs.js";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { PluginReviewField } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
-import { installTextForTest, say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { installTextForTest, say } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 // Git words its cards and records as keys of its own language files; the assertions read them as a Chinese viewer would.
 const gitZh = new URL("../plugins/native/git/locales/zh.json", import.meta.url);

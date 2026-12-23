@@ -3,9 +3,7 @@ import test from "node:test";
 import { CONVERSATION_READING_STYLES } from "@molis-ai/molis-work-design-system";
 import { renderPrimitiveCatalog } from "@molis-ai/molis-work-design-board";
 import { renderMadeList, renderMaterialList, renderProcessLine, renderUnsettled } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { withPageText } from "./fixtures/page-text.js";
-// The board's words (`resources/locales/catalog/`) are registered by the board's own entry, as when the Host loads it in developer mode.
-import "@molis-ai/molis-work-app-workbench/board";
+import { UNAVAILABLE_WORDS, withBoardText } from "./fixtures/board-text.js";
 
 // 134-3: the parts one turn of a conversation is read with (docs/design/conversation-reading/README.md, decision 120).
 
@@ -59,9 +57,10 @@ test("C-05 names, words and notes that come from people and services are text in
 
 test("the board shows the four parts in every language, on the product's tokens only", () => {
   for (const locale of ["zh", "en", "ja"] as const) {
-    const board = withPageText(locale, [], () => renderPrimitiveCatalog({ page: "platform" }));
+    const board = withBoardText(locale, () => renderPrimitiveCatalog({ page: "platform" }));
     for (const id of ["process-line", "made-list", "unsettled", "material-list"]) assert.equal(board.split(`data-primitive="${id}"`).length, 2, `${locale}: ${id} once`);
-    assert.doesNotMatch(board, /workbench\.catalog-conversation-reading\./, `${locale}: a missing word`);
+    const section = board.slice(board.indexOf('id="conversation-reading"'), board.indexOf('id="generated-connection"'));
+    assert.ok(section.length > 8_000 && !/workbench\.catalog-/.test(section) && !UNAVAILABLE_WORDS.some(words => section.includes(words)), `${locale}: a missing word`);
   }
   assert.doesNotMatch(CONVERSATION_READING_STYLES, /#[0-9a-f]{3,8}\b|rgba?\(/i);
 });

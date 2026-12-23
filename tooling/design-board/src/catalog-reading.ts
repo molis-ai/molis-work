@@ -12,48 +12,46 @@ export const READING_BOARD_STYLES = CONVERSATION_READING_STYLES + `
 `;
 
 export function conversationReadingSection(say: CatalogSay): string {
-  const word = (key: string, values?: Record<string, string | number>) => say(`workbench.catalog-conversation-reading.${key}`, values);
-  const caption = (key: string) => escapeHtml(word(key));
   const process = [
-    renderProcessLine({ state: "live", text: word("live"), tail: ["✔ " + word("tail-1"), "✔ " + word("tail-2")], steps: [{ icon: "file", text: word("step-files") }, { icon: "terminal", text: word("live"), state: "running" }] }),
-    renderProcessLine({ state: "waiting", text: word("waiting"), steps: [{ icon: "calendar", text: word("step-schedule") }] }),
-    renderProcessLine({ state: "ended", text: word("ended"), declined: word("declined"), time: word("seconds", { n: 5 }), open: true, steps: [
-      { icon: "calendar", text: word("step-schedule") }, { icon: "bell", text: word("step-remind"), note: word("step-declined") }] }),
-    renderProcessLine({ state: "ended", text: word("ended-checks"), time: word("minutes", { m: 4, s: 12 }), open: true, steps: [
-      { icon: "terminal", text: word("step-check"), state: "failed", note: word("step-check-failed"), detail: renderProcessTail(["Error: listen EADDRINUSE: address already in use :::4173"]) },
-      { icon: "mail", text: word("step-mail"), state: "verify", note: word("step-unconfirmed") }] }),
+    renderProcessLine({ state: "live", text: say("workbench.catalog-reading.live"), tail: ["✔ " + say("workbench.catalog-reading.tail-1"), "✔ " + say("workbench.catalog-reading.tail-2")], steps: [{ icon: "file", text: say("workbench.catalog-reading.step-files") }, { icon: "terminal", text: say("workbench.catalog-reading.live"), state: "running" }] }),
+    renderProcessLine({ state: "waiting", text: say("workbench.catalog-reading.waiting"), steps: [{ icon: "calendar", text: say("workbench.catalog-reading.step-schedule") }] }),
+    renderProcessLine({ state: "ended", text: say("workbench.catalog-reading.ended"), declined: say("workbench.catalog-reading.declined"), time: say("workbench.catalog-reading.seconds", { n: 5 }), open: true, steps: [
+      { icon: "calendar", text: say("workbench.catalog-reading.step-schedule") }, { icon: "bell", text: say("workbench.catalog-reading.step-remind"), note: say("workbench.catalog-reading.step-declined") }] }),
+    renderProcessLine({ state: "ended", text: say("workbench.catalog-reading.ended-checks"), time: say("workbench.catalog-reading.minutes", { m: 4, s: 12 }), open: true, steps: [
+      { icon: "terminal", text: say("workbench.catalog-reading.step-check"), state: "failed", note: say("workbench.catalog-reading.step-check-failed"), detail: renderProcessTail(["Error: listen EADDRINUSE: address already in use :::4173"]) },
+      { icon: "mail", text: say("workbench.catalog-reading.step-mail"), state: "verify", note: say("workbench.catalog-reading.step-unconfirmed") }] }),
   ].join("");
-  const more = { label: word("more") }, open = { "data-specimen": true };
+  const more = { label: say("workbench.catalog-reading.more") }, open = { "data-specimen": true };
   const made = [
-    renderMadeList({ label: word("made"), rows: [
-      { verb: word("created"), icon: "note", name: word("doc"), meta: "Pages", open, more },
-      { verb: word("updated"), icon: "note", name: word("doc"), meta: word("one-edit"), open, more,
-        changes: { id: "reading-specimen-changes", label: word("see-changes"), closeLabel: word("hide-changes"), open: true, html: sampleDiff(say, "unified") } },
-      { verb: word("updated"), icon: "note", name: word("doc-long"), meta: word("gone"), attention: true }] }),
-    renderMadeList({ label: word("made"), rows: [{ verb: word("changed"), icon: "code", name: word("files", { n: 2 }), counts: { added: 12, removed: 4 }, meta: "draft-store.ts, composer.ts", more }] }),
-    renderMadeList({ label: word("checks"), rows: [
-      { mark: "done", name: word("unit-tests"), meta: word("unit-passed", { n: 6 }) },
-      { mark: "failed", name: word("browser-check"), meta: word("step-check-failed"), attention: true, actions: [{ variant: "secondary", label: word("other-port") }] }] }),
+    renderMadeList({ label: say("workbench.catalog-reading.made"), rows: [
+      { verb: say("workbench.catalog-reading.created"), icon: "note", name: say("workbench.catalog-reading.doc"), meta: say("workbench.catalog-reading.kind-document"), open, more },
+      { verb: say("workbench.catalog-reading.updated"), icon: "note", name: say("workbench.catalog-reading.doc"), meta: say("workbench.catalog-reading.one-edit"), open, more,
+        changes: { id: "reading-specimen-changes", label: say("workbench.catalog-reading.see-changes"), closeLabel: say("workbench.catalog-reading.hide-changes"), open: true, html: sampleDiff(say, "unified") } },
+      { verb: say("workbench.catalog-reading.updated"), icon: "note", name: say("workbench.catalog-reading.doc-long"), meta: say("workbench.catalog-reading.gone"), attention: true }] }),
+    renderMadeList({ label: say("workbench.catalog-reading.made"), rows: [{ verb: say("workbench.catalog-reading.changed"), icon: "code", name: say("workbench.catalog-reading.files", { n: 2 }), counts: { added: 12, removed: 4 }, meta: "draft-store.ts, composer.ts", more }] }),
+    renderMadeList({ label: say("workbench.catalog-reading.checks"), rows: [
+      { mark: "done", name: say("workbench.catalog-reading.unit-tests"), meta: say("workbench.catalog-reading.unit-passed", { n: 6 }) },
+      { mark: "failed", name: say("workbench.catalog-reading.browser-check"), meta: say("workbench.catalog-reading.step-check-failed"), attention: true, actions: [{ variant: "secondary", label: say("workbench.catalog-reading.other-port") }] }] }),
   ].join("");
   const unsettled = [
-    renderUnsettled({ state: "open", text: word("mail-unknown"), action: { label: word("check") } }),
-    renderUnsettled({ state: "checking", text: word("checking") }),
-    renderUnsettled({ state: "settled", happened: true, text: word("mail-sent") }),
-    renderUnsettled({ state: "settled", happened: false, text: word("push-missed"), action: { label: word("push-again") } }),
+    renderUnsettled({ state: "open", text: say("workbench.catalog-reading.mail-unknown"), action: { label: say("workbench.catalog-reading.check") } }),
+    renderUnsettled({ state: "checking", text: say("workbench.catalog-reading.checking") }),
+    renderUnsettled({ state: "settled", happened: true, text: say("workbench.catalog-reading.mail-sent") }),
+    renderUnsettled({ state: "settled", happened: false, text: say("workbench.catalog-reading.push-missed"), action: { label: say("workbench.catalog-reading.push-again") } }),
   ].join("");
-  const turn = (n: number) => ({ label: word("turn", { n }), title: word("turn-title") });
-  const materials = renderMaterialList({ label: word("materials"), groups: [
-    { title: word("group-made"), rows: [{ icon: "note", name: word("doc"), meta: word("updated-at"), open, turn: turn(2) }] },
-    { title: word("group-attached"), rows: [
-      { icon: "text", name: word("messages"), meta: word("messages-count", { n: 3 }), open, turn: turn(1) },
-      { icon: "database", name: word("list"), meta: word("list-today"), open, turn: turn(1) },
-      { icon: "database", name: word("list"), meta: word("list-yesterday"), open, turn: turn(1) }] },
-    { title: word("group-linked"), rows: [{ icon: "note", name: word("guide"), meta: word("guide-unused"), open }, { icon: "note", name: word("doc-long"), meta: word("turn-unknown") }] },
-  ], foot: renderButton({ variant: "ghost", icon: "tune", label: word("display-settings") }) });
+  const turn = (n: number) => ({ label: say("workbench.catalog-reading.turn", { n }), title: say("workbench.catalog-reading.turn-title") });
+  const materials = renderMaterialList({ label: say("workbench.catalog-reading.materials"), groups: [
+    { title: say("workbench.catalog-reading.group-made"), rows: [{ icon: "note", name: say("workbench.catalog-reading.doc"), meta: say("workbench.catalog-reading.updated-at"), open, turn: turn(2) }] },
+    { title: say("workbench.catalog-reading.group-attached"), rows: [
+      { icon: "text", name: say("workbench.catalog-reading.messages"), meta: say("workbench.catalog-reading.messages-count", { n: 3 }), open, turn: turn(1) },
+      { icon: "database", name: say("workbench.catalog-reading.list"), meta: say("workbench.catalog-reading.list-today"), open, turn: turn(1) },
+      { icon: "database", name: say("workbench.catalog-reading.list"), meta: say("workbench.catalog-reading.list-yesterday"), open, turn: turn(1) }] },
+    { title: say("workbench.catalog-reading.group-linked"), rows: [{ icon: "note", name: say("workbench.catalog-reading.guide"), meta: say("workbench.catalog-reading.guide-unused"), open }, { icon: "note", name: say("workbench.catalog-reading.doc-long"), meta: say("workbench.catalog-reading.turn-unknown") }] },
+  ], foot: renderButton({ variant: "ghost", icon: "tune", label: say("workbench.catalog-reading.display-settings") }) });
   return section("conversation-reading", say, `<div class="mw-catalog__specimens">
-    ${mark("process-line", specimen(caption("specimen-process"), process))}
-    ${mark("made-list", specimen(caption("specimen-made"), made))}
-    ${mark("unsettled", specimen(caption("specimen-unsettled"), unsettled))}
-    ${mark("material-list", specimen(caption("specimen-materials"), materials))}
+    ${mark("process-line", specimen(escapeHtml(say("workbench.catalog-reading.specimen-process")), process))}
+    ${mark("made-list", specimen(escapeHtml(say("workbench.catalog-reading.specimen-made")), made))}
+    ${mark("unsettled", specimen(escapeHtml(say("workbench.catalog-reading.specimen-unsettled")), unsettled))}
+    ${mark("material-list", specimen(escapeHtml(say("workbench.catalog-reading.specimen-materials")), materials))}
   </div>`);
 }

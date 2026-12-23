@@ -9,7 +9,7 @@ import { MEMORY_PERMISSIONS, MEMORY_PROVIDER_ID, memoryActions, type MemoryItem 
 import { ensureSystemAgentService, MolisWorkLocalHost, molisWorkHostProjectReference, prologueMemoryBackend, workspaceRefFor } from "@molis-ai/molis-work-app-local-host";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { PrologueAgentAdapter, type PrologueRuntimePort } from "@molis-ai/molis-work-service-agent-host/testing";
-import { MemoryService, inspectMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
+import { MemoryService, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding-product-host.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
@@ -18,6 +18,7 @@ import { CODING_SESSION_TITLE_ANSWER, isCodingSessionTitle } from "./fixtures/co
 import { untilSetup } from "./fixtures/connector-assistant-model.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
+import { inspectMemoryForgetting } from "./fixtures/memory-forgetting.js";
 
 type Request = CodingProviderRequest & { tools?: Array<{ name: string; description?: string }> };
 /** Selection and session naming run alongside the scripted conversation. */

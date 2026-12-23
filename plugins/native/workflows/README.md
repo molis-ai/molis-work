@@ -6,7 +6,7 @@ A workflow is an ordered list of steps. The person starts it once and it goes on
 | --- | --- | --- |
 | `ability` | Runs one catalog action, its input filled from fixed values and earlier results | The action's output |
 | `ai`, `how: "write"` | Has the text model write from chosen results (`prompts/workflows.write.md`), in the way of the role it names | `title`, `text`, and each further part the person named |
-| `ai`, `how: "work"` | Hands the request to the Assistant or a role of the person's: a conversation that works with its own tools | `text`, its answer |
+| `ai`, `how: "work"` | Hands the request to the Assistant or a role chosen for it (the person's, or one a plugin brings): a conversation that works with its own tools | `text`, its answer |
 | `judge` | Goes on or ends the run, by a published judgment rule or a plain comparison | `choice`, `passed` |
 | `review` | Waits for the person to read, and change, a text | `text` as they left it |
 

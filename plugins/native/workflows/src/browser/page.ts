@@ -115,12 +115,13 @@ export async function loadAbilities(page: WorkflowsPage, again = false): Promise
   ui.abilities = items; ui.sources = last.objects; ui.rules = rules.items; ui.roles = rolesOf(last.roles);
 }
 
-/** The roles of this project first, then the person's own that are not in it. */
+/** The roles of this project first, those its plugins bring with their plugin's name, then the person's own that are not in it. */
 function rolesOf(catalog: CharacterRoleCatalog | null): PickedRole[] {
   if (!catalog) return [];
   const members = catalog.members.map((entry): PickedRole => ({ ref: { kind: "project", member_id: entry.role.current.member_id }, title: entry.title, note: t.text("workflows.ai.in-project"), ...(entry.availability.available ? {} : { off: true }) }));
   const here = new Set(catalog.members.map(entry => entry.role.current.original.character_id));
-  return [...members, ...catalog.originals.filter(entry => !here.has(entry.ref.character_id)).map((entry): PickedRole => ({ ref: { kind: "personal", character_id: entry.ref.character_id }, title: entry.title, note: "", ...(entry.availability.available ? {} : { off: true }) }))];
+  const brought = catalog.plugin_roles.map((entry): PickedRole => ({ ref: entry.ref, title: entry.title, note: entry.plugin_title, ...(entry.availability.available ? {} : { off: true }) }));
+  return [...members, ...brought, ...catalog.originals.filter(entry => !here.has(entry.ref.character_id)).map((entry): PickedRole => ({ ref: { kind: "personal", character_id: entry.ref.character_id }, title: entry.title, note: "", ...(entry.availability.available ? {} : { off: true }) }))];
 }
 
 /** The things of this project that can be picked. A plugin that cannot list its own just now leaves the others there. */

@@ -330,7 +330,7 @@ export async function automationCandidates(home: string, source: ProjectPluginHo
       settingsRevisions.set(settingsKey(skill.ref.install_id, skill.ref.skill_id), skill.settings_revision);
       rows.push(skillCandidate(skill, loc));
     }
-    const roles = projectAgentDefinitionEntries(home, definitions, scope.installations, caller.locale);
+    const roles = projectAgentDefinitionEntries(home, definitions, scope.installations, caller.locale, project.project_id);
     for (const row of roles.entries) {
       if (row.kind !== "role" || row.ref.kind !== "plugin" || !row.role.subagent || !row.availability.available
         || row.source?.kind !== "plugin" || !track(row.source.install_id)) continue;

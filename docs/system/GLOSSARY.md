@@ -246,7 +246,7 @@ This glossary answers "what is the same thing called in this repository". It res
 **Agent role (角色声明)**
 
 - Definition: a way of working for an Agent, declared by a plugin or the system: `role_id`, name, execution tier (`read-only`, `text-edit`, `workspace-write`, `operate`), workspace mode, and the prompt layers (`base`, `role`, `project`, `task`) that make it up. Before the run starts, the Host freezes it from the declaration, and it cannot widen while running (`AgentRoleDeclaration`, `packages/contracts/src/platform/plugin-agent.ts`; `docs/horizontal/agent-host.md`).
-- Sources: a plugin Manifest's `agent.roles`, or built into the system (`apps/local-host/src/agent-definitions/builtin-agents.ts`). The Settings "Characters" (角色) page lists them under "Characters from Molis Work and plugins" (系统与插件带来的角色).
+- Sources: a plugin Manifest's `agent.roles`, or built into the system (`apps/local-host/src/agent-definitions/builtin-agents.ts`). The Settings "Characters" (角色) page lists them under "Characters from Molis Work and plugins" (系统与插件带来的角色). A plugin's role can also be chosen like a Character in every project where the plugin is on, unless the person turned it off there ("Characters from plugins" (插件带来的角色) on the role page).
 
 **Character**
 

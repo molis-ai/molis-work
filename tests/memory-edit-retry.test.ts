@@ -5,12 +5,16 @@ import type { MemoryChangeRequest, MemoryLedgerPort } from "@molis-ai/molis-work
 import type { MemoryCaller } from "@molis-ai/molis-work-service-memory";
 import { MemoryService } from "@molis-ai/molis-work-service-memory";
 import { memoryServiceHome, observeMemoryBackend } from "./fixtures/memory-service-home.js";
+import { operationStep, saveOperationStep } from "./fixtures/memory-operation-steps.js";
 
 const START = Date.parse("2026-11-05T08:00:00.000Z"), DAY = 86_400_000;
 const caller = (operation_id: string): MemoryCaller => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a",
   consumer: "ui", person: true, purpose: "management", current_scene: "common", operation_id });
 
 // MEM-04/08/28: original edit identity survives a ledger fault before its first SDK child, never rebasing onto a later person's edit.
+/** One step in the row an operation is about to save. */
+const stepOf = (args: Parameters<MemoryLedgerPort["saveTask"]>, key: string) => args[0] === "operation" ? (args[3] as { steps: Record<string, unknown> }).steps[key] : undefined;
+
 for (const action of ["update", "restore"] as const) test(`${action} retry refuses a successor after the original child marker could not be saved`, { timeout: 60_000 }, async t => {
   const f = await memoryServiceHome(t, { projects: ["project-a"], now: () => new Date(START) }); let service = await f.open();
   const first = (await service.write(caller("seed"), { scope: "project", text: "第一版原始偏好", kind: "preference", applies: { task: "初次说明" } })).memory!;
@@ -26,7 +30,7 @@ for (const action of ["update", "restore"] as const) test(`${action} retry refus
   const saveTask = ledger.saveTask.bind(ledger);
   let interrupted = 0;
   const fault = t.mock.method(ledger, "saveTask", (...args: Parameters<MemoryLedgerPort["saveTask"]>) => {
-    if (args[1] === who.actor_id && args[2] === childKey && interrupted === 0) {
+    if (args[1] === who.actor_id && stepOf(args, `${action}:${observed.memory_id}`) && interrupted === 0) {
       interrupted++; throw new Error("Original edit child marker interrupted before save");
     }
     return saveTask(...args);
@@ -35,10 +39,10 @@ for (const action of ["update", "restore"] as const) test(`${action} retry refus
   fault.mock.restore();
   assert.equal(interrupted, 1);
   for (const key of ["change-request", `change:${observed.memory_id}`]) {
-    const parent = ledger.task("operation", who.actor_id, prefix + key); assert.ok(parent, `${key} was durably saved before the fault`);
+    const parent = operationStep(ledger, who.actor_id, prefix + key); assert.ok(parent, `${key} was durably saved before the fault`);
     assert.partialDeepStrictEqual(parent.body, { kind: action, memory_id: observed.memory_id, expected_version: observed.version, phase: "pending" });
   }
-  assert.equal(ledger.task("operation", who.actor_id, childKey), null, "the interrupted child was not saved");
+  assert.equal(operationStep(ledger, who.actor_id, childKey), null, "the interrupted child was not saved");
   const unmodified = (await f.raw().list("project", "project-a")).find(one => one.memory_id === observed.memory_id)!;
   assert.equal(unmodified.version, observed.version); assert.equal(unmodified.text, observed.text);
   const successor = (await service.change(caller("later-person-decision"), { action: "reclassify", memory_id: observed.memory_id,
@@ -76,7 +80,7 @@ for (const action of ["update", "restore"] as const) test(`${action} retries its
     : { action, memory_id: first.memory_id, expected_version: current.version, text: "原更新已完成", kind: "convention" };
   const saveTask = f.ledger().saveTask.bind(f.ledger()); let failed = false;
   const fault = t.mock.method(f.ledger(), "saveTask", (...args: Parameters<MemoryLedgerPort["saveTask"]>) => {
-    if (!failed && args[2] === `${who.operation_id}:${action}:${first.memory_id}`) {
+    if (!failed && stepOf(args, `${action}:${first.memory_id}`)) {
       failed = true; throw new Error("Retryable child marker interrupted");
     }
     return saveTask(...args);
@@ -121,7 +125,7 @@ test("restore binds the selected revision even when history text and metadata ma
   assert.deepEqual(committed.meta, revisions[0]!.meta); assert.equal(committed.origin, revisions[0]!.origin);
   assert.deepEqual(committed.disabled, before.disabled, "full restore preserves the SDK's current disabled state");
   const partialHistory = f.ledger().revisions(first.memory_id), partialChanges = await service.changes(caller("changes"), { scope: "project" });
-  const marker = f.ledger().task("operation", who.actor_id, `${who.operation_id}:change-request`); assert.ok(marker);
+  const marker = operationStep(f.ledger(), who.actor_id, `${who.operation_id}:change-request`); assert.ok(marker);
   assert.partialDeepStrictEqual(marker.body, { restore_version: first.version, expected_version: disabled.version });
   await assert.rejects(service.change(who, { ...request, version: second.version }), { code: "memory.conflict" });
   assert.deepEqual((await f.raw().list("project", "project-a"))[0], committed);
@@ -168,12 +172,12 @@ test("missing original edit facts and incomplete history snapshots refuse writes
     action: "restore", memory_id: saved.memory_id, expected_version: saved.version, version,
   }), { code: "memory.invalid" });
   const old = caller("missing-history-selection"), at = new Date(START).toISOString();
-  f.ledger().saveTask("operation", old.actor_id, `${old.operation_id}:change-request`, { kind: "restore", scope: "project", owner: "project-a",
-    memory_id: saved.memory_id, expected_version: saved.version, phase: "pending", operation_id: `${old.operation_id}:change-request`, at }, at);
+  saveOperationStep(f.ledger(), old.actor_id, old.operation_id!, "change-request", { kind: "restore", scope: "project", owner: "project-a",
+    memory_id: saved.memory_id, expected_version: saved.version, phase: "pending", at });
   await assert.rejects(service.change(old, { action: "restore", memory_id: saved.memory_id, expected_version: saved.version, version: revision.version }), { code: "memory.conflict" });
   const missing = caller("missing-original-version");
-  f.ledger().saveTask("operation", missing.actor_id, `${missing.operation_id}:change:${saved.memory_id}`, { kind: "update", scope: "project", owner: "project-a",
-    memory_id: saved.memory_id, phase: "pending", operation_id: `${missing.operation_id}:change:${saved.memory_id}`, at }, at);
+  saveOperationStep(f.ledger(), missing.actor_id, missing.operation_id!, `change:${saved.memory_id}`, { kind: "update", scope: "project", owner: "project-a",
+    memory_id: saved.memory_id, phase: "pending", at });
   await assert.rejects(service.change(missing, { action: "update", memory_id: saved.memory_id, text: "不得凭当前版本补猜" }), { code: "memory.conflict" });
   assert.deepEqual(await f.raw().list("project", "project-a"), original);
   assert.deepEqual(f.ledger().revisions(saved.memory_id), history);

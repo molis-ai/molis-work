@@ -1,0 +1,20 @@
+* { box-sizing: border-box; min-width: 0; }
+body { margin: 0; min-height: 100vh; background: var(--hb, #19171f); color: var(--hf, #faf6ea); font: 16px/1.7 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; }
+main { max-width: 1180px; margin: auto; padding: 32px 16px 48px; }
+h1 { margin: 0 0 8px; font-size: 30px; line-height: 1.3; }
+.say, .more { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 0; }
+.more { margin: 8px 0 16px; } .more span { flex: 1; }
+button { font: inherit; font-size: 15px; min-height: 44px; padding: 6px 14px; border: 1.5px solid currentColor; border-radius: 3px; background: none; color: inherit; cursor: pointer; text-align: start; }
+button[aria-pressed="true"] { background: var(--hf); color: var(--hb); }
+button:focus-visible { outline: 3px solid var(--hf); outline-offset: 3px; }
+#info { max-width: 52em; margin-top: 16px; }
+
+.wb{position:relative;isolation:isolate;display:grid;grid-template-columns:150px minmax(0,1fr);overflow:hidden;font-size:14.5px;line-height:1.55;text-align:start}
+.wb [data-p]{position:relative;isolation:isolate}.tex{position:absolute;inset:0;z-index:-1;pointer-events:none;border-radius:inherit}
+.wb nav{padding:18px 10px;display:grid;align-content:start;gap:3px}.wb nav b{padding:0 10px 10px}.wb nav i{font-style:normal;padding:6px 10px}
+.wb .m{padding:24px clamp(16px,3vw,30px) 26px;display:grid;gap:16px;align-content:start}
+.wb h4{font-size:27px;line-height:1.35;margin:0;justify-self:start}.wb .band{height:104px;overflow:hidden}
+.wb .two{display:grid;grid-template-columns:1.25fr 1fr;gap:20px}.wb .card{padding:15px 18px;display:grid;gap:7px;align-content:start}.wb .card p{margin:0}
+.wb .row{display:flex;flex-wrap:wrap;gap:12px;padding-top:4px}.wb .b{padding:6px 14px;font-weight:600}.wb .in{padding:10px 16px}
+.wb .st{display:flex;align-items:center;gap:8px;font-weight:600}.wb .st::before{content:"";width:9px;height:9px;border-radius:50%;background:currentColor;flex:none}
+@media (max-width: 760px) { .wb { grid-template-columns: minmax(0, 1fr); } .wb nav { display: none; } .wb .two { grid-template-columns: minmax(0, 1fr); } }

@@ -300,7 +300,7 @@ test("a sub-task whose session opened under the Assistant's own role carries its
     assert.equal(store.get("web-user", child.work_id).session_id, session.session_id, "it keeps the session it had");
     const run = (await host.adapter("prologue").readSession({ runtime_id: "prologue", session_id: session.session_id })).latest_run!;
     assert.equal(run.frozen.role_id, "assistant-delegated");
-    assert.deepEqual(run.frozen.prompts.map(prompt => prompt.prompt_id).filter(id => id.startsWith("assistant-") && id !== "assistant-compaction"), ["assistant-base", "assistant-delegated"]);
+    assert.deepEqual(run.frozen.prompts.map(prompt => prompt.prompt_id).filter(id => id.startsWith("assistant-") && id !== "assistant-compaction"), ["assistant-base", "assistant-round", "assistant-delegated"]);
     // The sub-task's own round (the delegating work then goes on by itself once it is handed back, as the Assistant).
     const own = requests.filter(request => roundEvent(request.messages)?.brief === "接着把这一部分做完");
     assert.ok(own.length > 0 && own.every(request => delegatedLayer.test(request.system)), "the sub-task's round carries the delegated layer");

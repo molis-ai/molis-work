@@ -225,6 +225,7 @@ export function createMemoryMoves(ports: {
     const stamp = located ? operations.begin(caller, `change:${request.memory_id}`, { kind, scope: source.scope, owner: source.owner,
       memory_id: request.memory_id, expected_version: located.entry.version, original_state: located.meta.state, by: memoryActor(caller), ...(caller.work ? { work: caller.work } : {}) })
       : operations.find(caller, `change:${request.memory_id}`)!;
+    operations.flush();
     if (located && located.entry.version !== stamp.expected_version)
       throw memoryErrors.conflict("Retry does not match the confirmed memory version", { key: "workbench.memory.error.retry-version" });
     const previous = operations.find(caller, `${kind}-create`);
@@ -351,6 +352,7 @@ export function createMemoryDuplicates(ports: {
     const mark = operations.begin(caller, key, { kind: previous?.kind ?? (adopting ? adoptKind : skipKind),
       scope: same.scope, owner: same.owner, memory_id: same.entry.memory_id, expected_version: previous?.expected_version ?? same.entry.version,
       ...(!importing ? { evidence_count: input.evidence.length } : {}) });
+    operations.flush();
     if (![skipKind, ...(!unsaid ? [adoptKind] : [])].includes(mark.kind) || !Number.isSafeInteger(mark.expected_version) || mark.expected_version! < 1)
       throw memoryErrors.conflict("Duplicate decision is incomplete or its source changed", { key: "common.error.conflict" });
     if (adopting) assertAdoption(input, same, mark.expected_version!);
@@ -422,6 +424,7 @@ export function createMemoryDuplicates(ports: {
       await ports.beforeEffect?.(); caller.signal?.throwIfAborted();
       const mark = ports.operations.begin(caller, "restatement", { kind: "restatement", scope: target.scope, owner: target.owner,
         memory_id: target.entry.memory_id, expected_version: target.entry.version });
+      ports.operations.flush();
       return { target, expectedVersion: mark.expected_version! };
     },
   };

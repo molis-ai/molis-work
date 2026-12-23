@@ -1,9 +1,10 @@
+import { randomUUID } from "node:crypto";
 import type {
   MemoryBatchRequest, MemoryChangeRequest, MemoryForgettingDecision, MemoryLedgerPort, MemoryScope,
 } from "@molis-ai/molis-work-contracts/services/memory";
-import type { MemoryOperations } from "./operations.js";
+import type { MemoryOperations, OperationRow } from "./operations.js";
 import { optSignal, type MemoryCaller } from "./support.js";
-import { isMemorySessionClearPlan, type BatchPlan, type MemoryClearPlan } from "./tasks.js";
+import { isMemorySessionClearPlan, placeTaskId, type BatchPlan, type MemoryClearPlan } from "./tasks.js";
 
 /** What still could not be finished stays for the next start, the next upkeep or the person's own retry; `failures` says why, for the log. */
 export interface MemoryResumeResult { finished: number; waiting: number; failures: unknown[] }
@@ -21,6 +22,7 @@ export function createMemoryResume(ports: {
   batch(caller: MemoryCaller, request: MemoryBatchRequest): Promise<{ complete: boolean }>;
   clearScope(caller: MemoryCaller, scope: MemoryScope): Promise<{ complete: boolean }>;
   clearSession(caller: MemoryCaller): Promise<{ complete: boolean }>;
+  recordMissed(caller: MemoryCaller, where: { scope: MemoryScope; owner: string }): Promise<void>;
 }) {
   const { ledger, operations } = ports;
   return async (caller: MemoryCaller, projects: readonly string[]): Promise<MemoryResumeResult> => {
@@ -72,6 +74,10 @@ export function createMemoryResume(ports: {
         return true;
       });
     }
+    // An edit Prologue took just before the stop has no line in the log yet.
+    const places = new Map(ledger.tasks("operation", actor).flatMap(row => Object.values((row.body as OperationRow).steps))
+      .filter(step => step.phase === "pending" && step.memory_id).map(step => [placeTaskId(step), { scope: step.scope, owner: step.owner }]));
+    for (const where of places.values()) await attempt(async () => { await ports.recordMissed(person(randomUUID(), projectOf(where)), where); return null; });
     return result;
   };
 }

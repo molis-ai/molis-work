@@ -81,6 +81,7 @@ class FakeNode {
   prepend(...items: FakeNode[]) { this.children.unshift(...items); }
   get firstElementChild() { return this.children[0] ?? null; }
   focus() {}
+  contains(node: unknown): boolean { return this === node || this.children.some(child => child instanceof FakeNode && child.contains(node)); }
   replaceChildren(...items: FakeNode[]) { this.children = items; }
   toggleAttribute() {} remove() {}
   add(option: FakeNode) { this.options.push(option); }

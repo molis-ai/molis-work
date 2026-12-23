@@ -429,7 +429,7 @@
     "feed.ui.view-retained-full-content": "View retained full content",
     "feed.ui.view-source": "View source",
     "feed.ui.web-search-follows-settings": "Every pull follows the web search chosen in Settings › External connections.",
-    "feed.ui.web-search-last-used": "The last pull used {source}. Every pull follows the web search chosen in Settings › External connections.",
+    "feed.ui.web-search-last-used": "The last search used {source}. Every pull follows the web search chosen in Settings › External connections.",
     "feed.ui.what-do-want-follow": "What do you want to follow?",
     "feed.ui.which-messages-deserve-attention": "Which messages deserve attention?",
     "feed.presentation.empty": "No materials yet",

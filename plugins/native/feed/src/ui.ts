@@ -61,7 +61,7 @@ export interface FeedUiSource extends SourceRecord {
   readonly configured_endpoint: string;
   readonly protocol_status: string | null;
   readonly home_url: string | null;
-  /** The web search the last successful pull of a web query went through; `null` before one, or when that pull is not on this page of runs. */
+  /** The web search that last answered a web query source, whether or not its pages could be read; `null` when none of the runs shown has one. */
   readonly searched_with: string | null;
   readonly fields?: readonly { key: string; label: string; value: string; editable: boolean }[];
   readonly messages: readonly string[];

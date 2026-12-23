@@ -169,17 +169,18 @@ test("public Feed interruption preserves current owner failures and an uncoded r
   } finally { store.close(); rmSync(directory, { recursive: true, force: true }); }
 });
 
-test("a web query source says which search its last successful pull used, and nothing before one", async () => {
+test("a web query source says which search last answered it, and nothing before one did", async () => {
   const directory = mkdtempSync(join(tmpdir(), "feed-web-search-used-")), databasePath = join(directory, "project.sqlite");
   seedDemoBoard(databasePath);
   const store = new LocalProjectDatabase(databasePath);
   try {
-    let search: SourcePullResult["search"] = { source_id: "builtin:anysearch", title: "AnySearch" };
+    let search: SourcePullResult["search"] = { source_id: "builtin:anysearch", title: "AnySearch" }, unread = false;
     const service = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, () => {
       const client = createTestSourcePull();
       return withMaterials(client, async (request, options) => {
         const result = await completedSourcePull(client, request, options);
-        return search ? { ...result, search } : { ...result, outcome: "failed", requirement_met: false, receipts: [{ step: "search", errorCode: "connector.web_search.source_unusable" }] };
+        const failed = (step: string, errorCode: string) => ({ ...result, outcome: "failed", requirement_met: false, receipts: [{ step, errorCode }] });
+        return !search ? failed("search", "connector.web_search.source_unusable") : unread ? { ...failed("page", "material.source.unavailable"), search } : { ...result, search };
       });
     });
     const { source_id } = (await service.register({ kind: "web_query", query: "tides" })).source;
@@ -202,6 +203,9 @@ test("a web query source says which search its last successful pull used, and no
     search = undefined;
     await service.sync(source_id, { idempotencyKey: "stopped" });
     assert.equal(shown(), "Tavily", "a pull no search answered leaves the last one that did");
+    search = { source_id: "connection-2", title: "Brave Search" }; unread = true;
+    await service.sync(source_id, { idempotencyKey: "unread" });
+    assert.equal(shown(), "Brave Search", "a changed search shows even when none of its pages could be read");
   } finally { store.close(); rmSync(directory, { recursive: true, force: true }); }
 });
 

@@ -130,9 +130,9 @@ const CONDITIONAL_REQUEST_KEYS = {
   "not-fetched": "feed.stage-ui.validate-the-feed-and-record-conditional-requests",
 } as const;
 
-/** The search as Settings names it: the built-in one has no service name of its own. */
-function searchedWith(source: FeedSourceRecord, runs: readonly FeedSourceRunRecord[]): string | null {
-  const search = runs.find(run => run.completed_at !== null && run.completed_at === source.last_sync_at)?.receipt?.search as SourcePullResult["search"] | null;
+/** The search as Settings names it: the built-in one has no service name of its own. Runs come newest first. */
+function searchedWith(runs: readonly FeedSourceRunRecord[]): string | null {
+  const search = runs.find(run => run.receipt?.search)?.receipt?.search as SourcePullResult["search"];
   return search ? search.source_id === WEB_SEARCH_BUILTIN_SOURCE ? uiText.text("feed.stage-ui.builtin-search") : search.title : null;
 }
 
@@ -196,7 +196,7 @@ function sourceModel(source: FeedSourceRecord, view: FeedStageView, ui: FeedUiPr
       ? ui.text(CONDITIONAL_REQUEST_KEYS[presentation.conditional_request])
       : null,
     home_url: presentation?.home_url ?? null,
-    searched_with: source.kind === "web_query" ? searchedWith(source, runs) : null,
+    searched_with: source.kind === "web_query" ? searchedWith(runs) : null,
     fields: entry?.setup?.fields.map(field => ({ ...field, value: values?.[field.key] ?? "", editable: Boolean(field.editable && !source.config.preset_id) })),
     messages: [...(view.data.source_messages[source.source_id] ?? [])],
     runs_next_cursor: view.data.snapshot.run_cursors[source.source_id] ?? null,

@@ -168,20 +168,14 @@ test("an English reader sees where each prompt is used and each platform source'
   assert.ok(prompts.some(row => row.where.includes("Coding commit message")), "a plugin's place, in its own words");
   assert.ok(prompts.some(row => row.source.kind === "system" && row.source.title === "External sessions" && row.where.includes("Adding external sessions to a project")),
     "a platform source's name and place");
-  assert.ok(prompts.some(row => row.ref.owner_id === "system.shelf" && row.ref.prompt_id === "shelf.summarize" && row.where.includes("Shelf · Summarize")),
-    "Shelf recipe prompt place translates key and recipe arg in English");
-  assert.ok(prompts.some(row => row.ref.owner_id === "system.shelf" && row.ref.prompt_id === "shelf.shortcut" && row.where.includes("Shelf · Quick actions")),
-    "Shelf shortcut prompt place translates in English");
+  assert.equal(prompts.some(row => row.ref.owner_id === "system.shelf"), false, "what a Shelf recipe does is changed in Settings > Shelf, not here");
   assert.ok(prompts.filter(row => row.reporter.provider_id === "system.agent-definitions").every(row => row.reporter.title === "Prompts and roles"),
     "system reporter title translates via provider.title_text in English");
   assert.equal(prompts.some(row => row.where.some(place => /[一-鿿]/u.test(place))), false, "no place left in Chinese");
 
   const jaKit = await h.kit({ ...h.person, locale: "ja" });
   const jaPrompts = jaKit.entries.filter(row => row.kind === "prompt");
-  assert.ok(jaPrompts.some(row => row.ref.owner_id === "system.shelf" && row.ref.prompt_id === "shelf.summarize" && row.where.includes("Shelf · ファイルを要約")),
-    "Shelf recipe prompt place translates key and recipe arg in Japanese");
-  assert.ok(jaPrompts.some(row => row.ref.owner_id === "system.shelf" && row.ref.prompt_id === "shelf.shortcut" && row.where.includes("Shelf · クイックアクション")),
-    "Shelf shortcut prompt place translates in Japanese");
+  assert.ok(jaPrompts.some(row => row.where.includes("Coding のコミットメッセージ")), "a plugin's place, in its own words, in Japanese");
   assert.ok(jaPrompts.filter(row => row.reporter.provider_id === "system.agent-definitions").every(row => row.reporter.title === "プロンプトとロール"),
     "system reporter title translates via provider.title_text in Japanese");
 });

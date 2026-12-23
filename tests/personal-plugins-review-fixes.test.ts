@@ -119,7 +119,7 @@ test("Home 存储登记列出全部个人库、讨论库 server/ 和 Home 里的
     "home", "observation", "search", "sync",
     "projects", "outputs", "logs", "backups", "plugin-packages",
     "blobs", "context-onboarding", "conversation-attachments", "memory-forgetting.json", "security", "server",
-    "agent-runtime", "runtime-config-backups", "runtime-integrations", "runtime-integration-attempts",
+    "agent-runtime", "mcp-programs", "runtime-config-backups", "runtime-integrations", "runtime-integration-attempts",
     "browser", "plugin-files", "cache",
     "config/automation-recommendations.json", "config/automation-offers.json", "config/onboarding.json",
     "config/project-arrival.json", "config/ui-locale.json",

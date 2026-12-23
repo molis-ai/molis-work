@@ -1,5 +1,6 @@
 import { createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { createReading, type Reading } from "./reading.js";
+import { createObjectPicker, type ObjectPicker } from "./objects.js";
 import { createDrafts, type Drafts } from "./drafts.js";
 import { createOutgoing, createSender, type Sender } from "./outgoing.js";
 import {
@@ -14,7 +15,6 @@ import { createSteps, type Steps } from "./steps.js";
 import { sortDiscussionTopics as sortTopics } from "./topics.js";
 import { createTrail, type Trail } from "./trail.js";
 import {
-  bindObjectDialog,
   createView,
   type DiscussionObjects,
   type DiscussionView,
@@ -74,6 +74,7 @@ function createBindings(
   { sendMessage }: Sender,
   steps: Steps,
   trail: Trail,
+  objects: ObjectPicker,
 ) {
   const { paintAll, setError, emitState } = view;
   const { ensureReady } = room;
@@ -160,7 +161,7 @@ function createBindings(
       });
     }
     bindDockComposer(state, drafts, setError, sendMessage);
-    bindObjectDialog(state, drafts.saveAttached, view, ensureReady);
+    objects.bind();
   };
 }
 
@@ -202,7 +203,8 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
     setError: view.setError,
     paintNotices: () => view.paintNotices(),
   });
-  const bindDom = createBindings(state, drafts, view, room, reading, sender, steps, trail);
+  const objects = createObjectPicker(state, drafts.saveAttached, view, room.ensureReady);
+  const bindDom = createBindings(state, drafts, view, room, reading, sender, steps, trail, objects);
   const { draftKey, draftAdapter } = drafts;
   const { ensureReady, selectTarget, refreshMessages, closeEvents } = room;
   const { syncPrimaryYield, emitState, paintAll, activeTitle, totalUnreadCount } = view;
@@ -256,6 +258,9 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
         steps.leave();
         taken?.();
       }),
+    addObject: objects.open,
+    /** Something is attached that goes with the next message, with or without words. */
+    carrying: () => state.subjects.length > 0,
     activeTitle,
     memberCount: () => state.members.length,
     topics: () => sortTopics(state.threads, state.unread),

@@ -81,7 +81,7 @@ test("a page handover sends directly with stable keys without touching the perso
   const sent: Array<[string, { named: string; written_by: string }]> = [];
   const { delegate } = assistantModule("page-messages", { document: listener, window: listener, crypto, TextEncoder }).createPageMessages({
     session: { signal: new AbortController().signal }, tray: { files: [], materialRevision: 0 }, editorState: { sending: 0 }, choices: { ensureExecutors: async () => {} }, heading: { aboutObject: async () => {} },
-    composer: { checkingReceipt: () => false, say: (...args: typeof sent[number]) => sent.push(args) }, materials: { paintMats: noop }, targeting: {},
+    composer: { toAssistant: noop, checkingReceipt: () => false, say: (...args: typeof sent[number]) => sent.push(args) }, materials: { paintMats: noop }, targeting: {},
   });
   const text = "from the page", long = "page-message-".repeat(8);
   for (const message_id of ["handover", long + "a", long + "a", long + "b"]) {
@@ -106,7 +106,7 @@ test("a late handover cannot send or attach to the next draft, even on returning
   const { delegate } = assistantModule("page-messages", { document: listener, window: listener, crypto, TextEncoder }).createPageMessages({
     session: { signal: new AbortController().signal }, tray, editorState: { sending: 0 },
     choices: { ensureExecutors: async () => {} }, heading: { aboutObject: () => { tray.materialRevision++; return opened.promise; } },
-    composer: { checkingReceipt: () => false, say: (text: string) => sent.push(text) }, materials: { paintMats: noop }, targeting: {},
+    composer: { toAssistant: noop, checkingReceipt: () => false, say: (text: string) => sent.push(text) }, materials: { paintMats: noop }, targeting: {},
   });
   const first = delegate({ message_id:"handover", text:"from the page", materials:[{ title:"first", text:"original" }] });
   tray.materialRevision += 2; // Leave and reopen the original conversation.
@@ -114,6 +114,23 @@ test("a late handover cannot send or attach to the next draft, even on returning
   await first;
   assert.deepEqual(sent, []);
   assert.deepEqual(tray.files, []);
+});
+
+test("a suggestion taken from the discussion waits for a draft that could not be read, and then joins it", async () => {
+  const notes: string[] = [], offers: Array<[{ message_id: string }, boolean]> = [], filled: string[] = [];
+  let discussing = true, reads = 0;
+  const { take } = assistantModule("page-messages", { document: listener, window: listener, crypto, TextEncoder }).createPageMessages({
+    session: { signal: new AbortController().signal }, tray: { files: [], materialRevision: 0 }, editorState: { sending: 0 }, readText: t.text,
+    display: { stepRow: { offer: (...args: typeof offers[number]) => offers.push(args) } }, host: { showToast: (text: string) => notes.push(text) },
+    composer: { toAssistant: () => { const left = discussing; discussing = false; return left; }, checkingReceipt: () => false, unsent: async () => ++reads === 1 ? null : "my own words" },
+    materials: { paintMats: noop }, setPanel: noop, input: { value: "", focus: noop },
+  });
+  const suggestion = { message_id: "suggested", text: "from the page", materials: [] };
+  await take(suggestion, (text: string) => filled.push(text), true);
+  assert.deepEqual([filled, notes], [[], [t.text("workbench.assistant-send.draft-unread")]]);
+  assert.deepEqual(offers, [[suggestion, true]], "it is offered again as it was");
+  await take(offers[0]![0], (text: string) => filled.push(text), true);
+  assert.deepEqual(filled, ["my own words\nfrom the page"]);
 });
 
 test("the viewing label is translated as one sentence for each language", () => {
@@ -305,7 +322,7 @@ test("the recipient uses a clone of the named page glyph from its own sprite", (
 test("files from the side pane explain why a page receiver cannot accept them", () => {
   const notes: string[] = [];
   const composer = assistantModule("composer", { document: listener, navigator: { platform: "Mac" } }).createComposer({
-    session: { signal: new AbortController().signal }, readText: t.text, island: listener, input: listener, compose: listener, sender: { checkingReceipt: () => false }, editorState: { boundPage: {} }, host: { showToast: (text: string) => notes.push(text) },
+    session: { signal: new AbortController().signal }, readText: t.text, island: { ...listener, dataset: {} }, input: listener, compose: listener, sender: { checkingReceipt: () => false }, display: {}, editorState: { boundPage: {} }, host: { showToast: (text: string) => notes.push(text) },
   });
   composer.addFiles([new File(["draft"], "draft.txt")]);
   assert.deepEqual(notes, [t.text("workbench.side-panel-browser.files-were-not-given-page")]);

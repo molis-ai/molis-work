@@ -561,6 +561,17 @@ export class ConnectorConnectionStore extends ConnectorConnectionReadStore {
     return this.require(connectionId);
   }
 
+  /** How its program runs is part of what the connection is now: a new revision, so that whatever still runs the old way stops. */
+  saveProgram(connectionId: string, protocol: ConnectorProtocolConfiguration): ConnectorConnectionRecord {
+    this.require(connectionId);
+    inConnectorTransaction(this.db, () => {
+      this.db.prepare("UPDATE connector_connections SET updated_at = ? WHERE connection_id = ?").run(nextChange(this.db, connectionId, this.now()), connectionId);
+      new ConnectorProtocolStore(this.db).save(protocol);
+    });
+    this.onChange?.(connectionId);
+    return this.require(connectionId);
+  }
+
   replaceToken(connectionId: string, token: string): ConnectorConnectionRecord {
     const connection = this.require(connectionId);
     if (!(["token", "oauth"] as string[]).includes(connection.auth_method) || !connection.credential_ref) throw connectorErrors["connector.connection.invalid"]("Connection does not support token updates", { key: "workbench.connectors.error.key-unsupported" });

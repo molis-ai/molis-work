@@ -572,7 +572,6 @@ function makeShelfFixture() {
     materialTicket: 0,
     editWrites: Promise.resolve(),
     multiMode: false,
-    composingAction: false,
     loadVersion: 0,
     wantedId: null,
     findTimer: 0,
@@ -736,7 +735,7 @@ test("P1-39 settings passes host.scope to requests, surfaces initial load failur
   const sampleBtn = doc.createElement("button");
   sampleBtn.setAttribute("data-shelf-try-sample", "");
   const sampleErr = doc.createElement("p");
-  sampleErr.setAttribute("data-shelf-shortcut-error", "");
+  sampleErr.setAttribute("data-shelf-sample-error", "");
   sampleErr.hidden = true;
   block.append(sampleBtn, sampleErr);
   body.append(block);
@@ -851,11 +850,15 @@ test("P1-40 settings action list supports drag reorder, cancel rollback, and fai
     hidden_actions: [],
     model_selection: null,
   };
+  let kept = { shortcuts: [] as unknown[], action_order: [...settings.action_order], hidden_actions: [] as string[] };
   const { realm, shown } = makeRealm(doc, async (url, options) => {
+    // A change is worked out from the bar as it is kept now, so it is read first.
+    if (url.endsWith("/preferences/read")) return { values: [{ key: "shelf.action_bar", state: "ok", revision: "rev-1", source: "personal", value: kept }] };
     if (url.endsWith("/preferences/write")) {
       writes.push({ body: options?.body as Record<string, unknown>, scope: options?.scope });
       if (failWrite) throw new Error("write refused");
-      const change = (options?.body as { change: { set: { action_order: string[] } } }).change;
+      const change = (options?.body as { change: { set: typeof kept } }).change;
+      kept = change.set;
       return { values: [{ key: "shelf.action_bar", state: "ok", revision: "rev-2", source: "personal", value: change.set }] };
     }
     throw new Error(`unexpected ${url}`);

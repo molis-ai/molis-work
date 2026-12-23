@@ -17,7 +17,7 @@ export const functionsErrors = defineErrorCodes("functions", {
   key_conflict: "invalid",
   /** A plugin declared a default rule under a key another plugin already declared; its registration is refused. */
   rule_key_taken: "conflict",
-  /** A rule a plugin declared for its scene is kept as declared: it is not changed or deleted; a person saves a rule of their own instead. */
+  /** A rule a plugin declared for its use is kept as declared: it is not changed or deleted; a person saves a rule of their own instead. */
   declared_fixed: "invalid",
   /** The rule can evaluate now and this save would leave it unable to; the last saved content stays in effect. */
   would_become_incomplete: "invalid",

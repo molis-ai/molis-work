@@ -1,14 +1,14 @@
 /** The provider every saved rule is registered under (D-16: a rule is live once saved), and the prefix of its capability id: the one place a rule's key is read from a reference. */
 export const FUNCTIONS_PROVIDER_ID = "system.functions";
 export const RULE_FUNCTION_PREFIX = "functions.rule.";
-/** The Functions rule a judgment reference names, if it names one; scene judgments are filed under that rule's key. */
+/** The Functions rule a judgment reference names, if it names one; judgments of a use are filed under that rule's key. */
 export function ruleFunctionKey(reference: { readonly provider_id?: string; readonly capability_id: string }): string | null {
   return reference.provider_id === FUNCTIONS_PROVIDER_ID && reference.capability_id.startsWith(RULE_FUNCTION_PREFIX)
     ? reference.capability_id.slice(RULE_FUNCTION_PREFIX.length) : null;
 }
-// A plugin's own scenes and options (Feed's capture, Inbox's next step) are declared and exported by that plugin (M9); this contract
-// keeps the platform's scene (Home) and the general shapes.
-export const HOME_DOCK_SCENE_ID = "home.dock";
+// A plugin's own uses and options (Feed's capture, Inbox's next step) are declared and exported by that plugin (M9); this contract
+// keeps the platform's use (Home) and the general shapes.
+export const HOME_DOCK_USE_ID = "home.dock";
 export const HOME_CONTINUE_OPTION_ID = "home.continue";
 export const HOME_ASK_OPTION_ID = "home.ask";
 export const SYSTEM_HOME_DOCK_FUNCTION_KEY = "system_pick_home_dock";
@@ -39,7 +39,7 @@ export function isScoreEndpoint(value: unknown): value is ScoreEndpoint {
 
 export type JudgmentRuleCriteria = readonly ChoiceCriterion[] | NoulCriteria | ScoreCriteria;
 
-export type JudgmentRuleSceneMap = Readonly<Record<string, string>>;
+export type JudgmentRuleOptionMap = Readonly<Record<string, string>>;
 
 export interface JudgmentRuleSample {
   readonly id: string;
@@ -69,17 +69,17 @@ interface JudgmentRuleRecordBase {
   readonly name: string;
   readonly function_key: string;
   readonly instructions: string;
-  readonly scene_id: string | null;
-  readonly scene_version?: number | null;
-  readonly scene_provider_id?: string | null;
+  /** The declared use this rule was written for (or `agent.mcp`), and whose it is; a rule for any use names none. */
+  readonly use_id: string | null;
+  readonly use_owner: string | null;
   readonly subject_kinds: readonly string[];
-  readonly scene_map: JudgmentRuleSceneMap;
+  readonly option_map: JudgmentRuleOptionMap;
   readonly action_map?: JudgmentRuleActionMap;
   readonly config_hash: string;
   readonly last_preview: JudgmentRulePreviewRecord | null;
   readonly samples: readonly JudgmentRuleSample[];
   /**
-   * The plugin (or the Host's own provider) that declared this rule for its scene; null for a rule someone wrote. A declared rule is kept
+   * The plugin (or the Host's own provider) that declared this rule for its use; null for a rule someone wrote. A declared rule is kept
    * as declared: it is neither changed nor deleted (`functions.declared_fixed`), and a person who wants it different saves a rule of their own.
    */
   readonly declared_by: string | null;
@@ -112,9 +112,8 @@ export interface JudgmentRuleAuthoringDestination {
   readonly effect: string;
   readonly subject_kinds: readonly string[];
   readonly option_ids: readonly string[];
-  readonly scene_version?: number;
   readonly provider_id?: string;
-  /** The title of the plugin that registered the scene, shown beside a destination another plugin offers under the same name. */
+  /** The title of the plugin that declared the use, shown beside a destination another plugin offers under the same name. */
   readonly plugin_title?: string;
   readonly availability?: import("../platform/actions.js").ActionAvailability;
 }
@@ -132,9 +131,8 @@ export interface JudgmentRuleAuthoringOption {
   readonly subject_kinds: readonly string[];
   readonly clickable: boolean;
   readonly availability?: import("../platform/actions.js").ActionAvailability;
-  /** Consumer output symbols are scoped to their scene, not global action names. */
+  /** Consumer output symbols are scoped to their use, not global action names. */
   readonly destination_id?: string;
-  readonly scene_version?: number;
   readonly provider_id?: string;
   readonly action_ref?: import("../platform/actions.js").ActionReference & { readonly provider_id: string };
 }
@@ -143,6 +141,22 @@ export interface JudgmentRuleAuthoringCatalog {
   readonly subjects: readonly JudgmentRuleAuthoringSubject[];
   readonly destinations: readonly JudgmentRuleAuthoringDestination[];
   readonly options: readonly JudgmentRuleAuthoringOption[];
+}
+
+/** One place a rule can be used, as the owner of the use lists it, and what is used there now. */
+export interface JudgmentRulePlace {
+  readonly use_id: string;
+  readonly use_title: string;
+  /** The provider whose use it is, and its name: uses of different plugins may read alike. */
+  readonly provider_id: string;
+  readonly provider_title: string;
+  readonly slot_id: string;
+  readonly title: string;
+  readonly href?: string;
+  /** Whether this rule is used there: on, on but paused, another rule is, or none is. */
+  readonly state: "on" | "off" | "other" | "none";
+  /** Whether this rule can be turned on there now. One that is on can always be turned off. */
+  readonly availability: import("../platform/actions.js").ActionAvailability;
 }
 
 export interface JudgmentRuleSummary {
@@ -212,15 +226,15 @@ export interface JudgmentRecord {
   /** The judging rule's `config_hash` when it judged, so a later look can tell which content it used; null for a judgment action that is not a rule. */
   readonly function_config_hash: string | null;
   readonly subject: JudgmentSubject;
-  readonly scene_id: string | null;
+  readonly use_id: string | null;
   readonly outcome: JudgmentRuleOutcome;
   readonly suggested_behavior_ids: readonly string[];
   readonly error_code: string | null;
   readonly created_at: string;
-  /** Present on shared-scene results; a judgment made without a scene has none. */
-  readonly scene_provenance?: {
-    readonly binding_id: string;
-    readonly binding_revision: string;
+  /** Present when a declared use asked; a rule called by itself has none. */
+  readonly provenance?: {
+    readonly slot_id: string;
+    readonly slot_revision: string;
     readonly function: import("../platform/actions.js").ActionReference;
     readonly subject_revision: string;
     /** Preparation identity and digest let Home recheck original offer parameters without storing their content. */
@@ -266,7 +280,7 @@ export function filterSuggestedOptionIds(
 }
 
 export function isJudgmentRuleDestinationId(value: string): boolean {
-  // Registration and live compatibility belong to the scene service. Drafts
+  // Registration and live compatibility belong to the Host. Drafts
   // retain valid identities even if their original provider is currently absent.
   return /^[a-zA-Z0-9][a-zA-Z0-9_.:-]*$/u.test(value);
 }
@@ -305,11 +319,11 @@ export function mapJudgmentChoice(
   record: {
     readonly primitive: JudgmentRulePrimitive;
     readonly criteria: JudgmentRuleCriteria;
-    readonly scene_map?: JudgmentRuleSceneMap | null;
+    readonly option_map?: JudgmentRuleOptionMap | null;
   },
   result: { readonly choice?: string | null; readonly holds?: boolean | null },
 ): string | null {
-  const map = record.scene_map ?? {};
+  const map = record.option_map ?? {};
   if (record.primitive === "noul") {
     const key = result.holds ? NOUL_TRUE_MAP_KEY : NOUL_FALSE_MAP_KEY;
     return map[key] ?? null;

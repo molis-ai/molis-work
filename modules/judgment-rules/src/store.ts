@@ -2,47 +2,47 @@ import { existsSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
 import { internalPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import type { ActionSceneBinding, ActionSceneDefaultRule } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { JudgmentUseDefaultRule } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
-  FUNCTIONS_DEFAULT_MODEL, ruleFunctionKey, type JudgmentRulePreviewRecord,
-  type JudgmentRuleRecord, type JudgmentRuleSample, type JudgmentRuleSceneMap,
+  ruleFunctionKey, type JudgmentRulePreviewRecord,
+  type JudgmentRuleRecord, type JudgmentRuleSample, type JudgmentRuleOptionMap,
 } from "@molis-ai/molis-work-contracts/modules/functions";
 import { homeSqlitePath, openExistingHomeBlockDatabase, openHomeBlockDatabase, rollbackPreservingError } from "@molis-ai/molis-work-storage";
 import { assertFunctionKey, declaredRuleId, declaredRuleIdPrefix, declarerOf, functionsErrors, hashFunctionConfig, suggestFunctionKey } from "./keys.js";
 import {
-  assertAvailableKey, assertSceneReference, buildRecord, defaultCriteria, fromRow, insertRuleRow,
-  normalizeActionMap, normalizeCriteria, normalizeSampleInput, normalizeSampleLabel, normalizeSceneId,
-  normalizeSceneMap, normalizeSubjectKinds, pruneSceneMap, readRuleDefinitionWithExtras, uniqueKey,
+  assertAvailableKey, assertUseReference, buildRecord, defaultCriteria, fromRow, insertRuleRow,
+  normalizeActionMap, normalizeCriteria, normalizeSampleInput, normalizeSampleLabel, normalizeUseId,
+  normalizeOptionMap, normalizeSubjectKinds, pruneOptionMap, readRuleDefinitionWithExtras, uniqueKey,
   updateRuleRow, type FreshRule, type FunctionRow, type JudgmentRuleDraftPatch, type RuleContent, type SampleInput,
 } from "./records.js";
 import { FUNCTIONS_HOME_TABLES } from "./store-schema.js";
 
-/** A scene's declared rule with the scene it is for: what the Host passes when a scene is registered. */
-export interface DeclaredSceneRule {
-  /** Who declared the scene: the plugin's id, or the Host provider's own id for a scene the Host declares. The rule row records it. */
+/** A use's declared rule with the use it is for: what the Host passes when a use is registered. */
+export interface DeclaredUseRule {
+  /** Who declared the use: the plugin's id, or the Host provider's own id for a use the Host declares. The rule row records it. */
   readonly declarer: string;
-  readonly scene_id: string;
-  /** Set when the scene's recommendations are the offers other plugins declare, whose targets only the composition root can name. */
-  readonly recommendation_source?: "subject-offers";
-  /** The owner assembles this rule's options and kinds from the currently effective scene declarations. */
+  readonly use_id: string;
+  /** Set when the use's answers are the offers other plugins declare, whose targets only the composition root can name. */
+  readonly option_source?: "subject-offers";
+  /** The owner assembles this rule's options and kinds from the currently effective declarations. */
   readonly joined?: boolean;
-  readonly rule: ActionSceneDefaultRule;
+  readonly rule: JudgmentUseDefaultRule;
 }
 
 /** What a declared rule is about, for the composition root to resolve its option targets from. */
 export interface DeclaredRuleSubject {
   readonly function_key: string;
-  readonly scene_id: string;
-  readonly recommendation_source?: "subject-offers";
+  readonly use_id: string;
+  readonly option_source?: "subject-offers";
   readonly subject_kinds: readonly string[];
   readonly option_keys: readonly string[];
 }
 
-/** What leaving a declarer behind removed: the rules it declared, those kept because another installation or project's binding still uses them, and the bindings removed. */
+/** What leaving a declarer behind removed: the rules it declared, those kept because another installation or project's slot still uses them, and the slots emptied. */
 export interface ForgottenDeclaredRules {
   readonly removed: readonly string[];
   readonly kept: readonly string[];
-  readonly bindings: number;
+  readonly slots: number;
 }
 
 export const HOME_DOCK_INSTRUCTIONS = internalPrompt("system:judgment-rules", "home.dock",
@@ -50,7 +50,7 @@ export const HOME_DOCK_INSTRUCTIONS = internalPrompt("system:judgment-rules", "h
 
 /** The next `updated_at`: always later, even within one millisecond. It moves only when the definition changes. */
 const laterThan = (previous: string) => new Date(Math.max(Date.now(), Date.parse(previous) + 1)).toISOString();
-const hasFunctionsTable = (db: DatabaseSync) => Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'functions'").get());
+const hasFunctionsTable = (db: DatabaseSync) => Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'judgment_rules'").get());
 const savepointDepth = new WeakMap<DatabaseSync, number>();
 
 function runImmediate<T>(db: DatabaseSync, operation: () => T): T {
@@ -80,17 +80,17 @@ function withExistingFunctions<T>(homeDirectory: string, run: (db: DatabaseSync)
 }
 
 export function listRules(db: DatabaseSync): JudgmentRuleRecord[] {
-  const rows = db.prepare("SELECT * FROM functions ORDER BY datetime(updated_at) DESC, name COLLATE NOCASE").all() as unknown as FunctionRow[];
+  const rows = db.prepare("SELECT * FROM judgment_rules ORDER BY datetime(updated_at) DESC, name COLLATE NOCASE").all() as unknown as FunctionRow[];
   return rows.map(fromRow);
 }
 
 export function getRule(db: DatabaseSync, id: string): JudgmentRuleRecord | null {
-  const row = db.prepare("SELECT * FROM functions WHERE id = ?").get(id) as FunctionRow | undefined;
+  const row = db.prepare("SELECT * FROM judgment_rules WHERE id = ?").get(id) as FunctionRow | undefined;
   return row ? fromRow(row) : null;
 }
 
 export function getRuleByKey(db: DatabaseSync, functionKey: string): JudgmentRuleRecord | null {
-  const row = db.prepare("SELECT * FROM functions WHERE function_key = ?").get(functionKey) as FunctionRow | undefined;
+  const row = db.prepare("SELECT * FROM judgment_rules WHERE function_key = ?").get(functionKey) as FunctionRow | undefined;
   return row ? fromRow(row) : null;
 }
 
@@ -100,7 +100,7 @@ export function requireRule(db: DatabaseSync, id: string): JudgmentRuleRecord {
   return record;
 }
 
-/** A rule someone wrote, which can be changed or deleted; a rule a plugin declared for its scene stays as declared. */
+/** A rule someone wrote, which can be changed or deleted; a rule a plugin declared for its use stays as declared. */
 export function requireOwnRule(db: DatabaseSync, id: string): JudgmentRuleRecord {
   const record = requireRule(db, id);
   if (record.declared_by !== null) throw functionsErrors.declared_fixed("Plugin-declared rules are read-only", { key: "common.error.invalid" });
@@ -113,8 +113,8 @@ export function createRule(db: DatabaseSync, input: FreshRule = {}): JudgmentRul
   const name = (input.name ?? "").trim();
   const function_key = uniqueKey(key => getRuleByKey(db, key),
     input.function_key ? assertFunctionKey(input.function_key) : suggestFunctionKey(name, primitive));
-  const record = buildRecord({ id: crypto.randomUUID(), name, function_key, primitive, model: FUNCTIONS_DEFAULT_MODEL,
-    instructions: "", criteria: defaultCriteria(primitive), scene_id: null, subject_kinds: [], scene_map: {},
+  const record = buildRecord({ id: crypto.randomUUID(), name, function_key, primitive,
+    instructions: "", criteria: defaultCriteria(primitive), use_id: null, subject_kinds: [], option_map: {},
     last_preview: null, samples: [], created_at: now, updated_at: now });
   insertRuleRow(db, record);
   return record;
@@ -133,7 +133,7 @@ export function planCreateRuleFrom(db: DatabaseSync, input: RuleContent): Judgme
 
 /**
  * Creates a rule from its full content under exactly the key it names (a new id; no trial yet). A key in use is refused as on any save,
- * never given a suffix: the bindings that name that key are what this reconnects.
+ * never given a suffix: the slots that name that key are what this reconnects.
  */
 export function createRuleFrom(db: DatabaseSync, input: RuleContent): JudgmentRuleRecord {
   return runImmediate(db, () => {
@@ -144,7 +144,7 @@ export function createRuleFrom(db: DatabaseSync, input: RuleContent): JudgmentRu
 }
 
 /**
- * The rule as a save of `patch` would leave it, without writing: what a caller checks before saving (the scene it names, whether a rule
+ * The rule as a save of `patch` would leave it, without writing: what a caller checks before saving (the use it names, whether a rule
  * that evaluates now still does). `next` is `current` itself when the save changes nothing.
  */
 export function planUpdateRule(db: DatabaseSync, id: string, patch: JudgmentRuleDraftPatch): { current: JudgmentRuleRecord; next: JudgmentRuleRecord } {
@@ -155,27 +155,25 @@ export function planUpdateRule(db: DatabaseSync, id: string, patch: JudgmentRule
     : assertAvailableKey(key => getRuleByKey(db, key), assertFunctionKey(patch.function_key), current.id);
   const instructions = patch.instructions === undefined ? current.instructions : patch.instructions.trim();
   const criteria = patch.criteria === undefined ? current.criteria : normalizeCriteria(current.primitive, patch.criteria, false);
-  const config_hash = hashFunctionConfig({ primitive: current.primitive, instructions, criteria, model: current.model });
+  const config_hash = hashFunctionConfig({ primitive: current.primitive, instructions, criteria });
   const last_preview = current.last_preview?.config_hash === config_hash ? current.last_preview : null;
-  const scene_id = patch.scene_id === undefined ? current.scene_id : normalizeSceneId(patch.scene_id, current.primitive);
-  const changedScene = scene_id !== current.scene_id;
-  const scene_version = patch.scene_version === undefined ? changedScene ? null : current.scene_version ?? null : patch.scene_version;
-  const scene_provider_id = patch.scene_provider_id === undefined ? changedScene ? null : current.scene_provider_id ?? null : patch.scene_provider_id;
-  assertSceneReference(scene_id, scene_version, scene_provider_id);
+  const use_id = patch.use_id === undefined ? current.use_id : normalizeUseId(patch.use_id, current.primitive);
+  const use_owner = patch.use_owner === undefined ? use_id === current.use_id ? current.use_owner : null : patch.use_owner;
+  assertUseReference(use_id, use_owner);
   const subject_kinds = patch.subject_kinds === undefined ? current.subject_kinds : normalizeSubjectKinds(patch.subject_kinds);
-  const scene_map = patch.scene_map === undefined
-    ? pruneSceneMap(current.scene_map, current.primitive, criteria, scene_id)
-    : normalizeSceneMap(patch.scene_map, current.primitive, criteria, scene_id);
-  const action_map = normalizeActionMap(patch.action_map === undefined ? current.action_map ?? {} : patch.action_map, scene_id, current.primitive, criteria);
+  const option_map = patch.option_map === undefined
+    ? pruneOptionMap(current.option_map, current.primitive, criteria, use_id)
+    : normalizeOptionMap(patch.option_map, current.primitive, criteria, use_id);
+  const action_map = normalizeActionMap(patch.action_map === undefined ? current.action_map ?? {} : patch.action_map, use_id, current.primitive, criteria);
   // Saved as it already is: nothing to write, and `updated_at` stays.
   if (isDeepStrictEqual(
-    { name, function_key, instructions, criteria, scene_id, scene_version, scene_provider_id, subject_kinds, scene_map, action_map },
-    { name: current.name, function_key: current.function_key, instructions: current.instructions, criteria: current.criteria, scene_id: current.scene_id,
-      scene_version: current.scene_version ?? null, scene_provider_id: current.scene_provider_id ?? null, subject_kinds: current.subject_kinds, scene_map: current.scene_map, action_map: current.action_map ?? {} },
+    { name, function_key, instructions, criteria, use_id, use_owner, subject_kinds, option_map, action_map },
+    { name: current.name, function_key: current.function_key, instructions: current.instructions, criteria: current.criteria, use_id: current.use_id,
+      use_owner: current.use_owner, subject_kinds: current.subject_kinds, option_map: current.option_map, action_map: current.action_map ?? {} },
   )) return { current, next: current };
   // `criteria` was normalized for `current.primitive`, so the record keeps its primitive's criteria shape.
-  const next = { ...current, name, function_key, instructions, criteria, scene_id, scene_version, scene_provider_id,
-    subject_kinds, scene_map, action_map, config_hash, last_preview, updated_at: laterThan(current.updated_at) } as JudgmentRuleRecord;
+  const next = { ...current, name, function_key, instructions, criteria, use_id, use_owner,
+    subject_kinds, option_map, action_map, config_hash, last_preview, updated_at: laterThan(current.updated_at) } as JudgmentRuleRecord;
   return { current, next };
 }
 
@@ -200,13 +198,13 @@ export function updateRule(db: DatabaseSync, id: string, patch: JudgmentRuleDraf
 export function saveRulePreview(db: DatabaseSync, id: string, preview: JudgmentRulePreviewRecord, storedHash: string): JudgmentRuleRecord {
   // The effective hash in the result can belong to a different installation of this declaration.
   // Compare and swap against the library row we actually read, never overwrite an intervening edit.
-  db.prepare("UPDATE functions SET last_preview_json = ? WHERE id = ? AND config_hash = ?").run(JSON.stringify(preview), id, storedHash);
+  db.prepare("UPDATE judgment_rules SET last_preview_json = ? WHERE id = ? AND config_hash = ?").run(JSON.stringify(preview), id, storedHash);
   return requireRule(db, id);
 }
 
 function writeSamples(db: DatabaseSync, current: JudgmentRuleRecord, samples: readonly JudgmentRuleSample[]): JudgmentRuleRecord {
   // Inside the caller's IMMEDIATE transaction: a sample edit never moves `updated_at`, which tracks the definition only.
-  db.prepare("UPDATE functions SET samples_json = ? WHERE id = ?").run(JSON.stringify(samples), current.id);
+  db.prepare("UPDATE judgment_rules SET samples_json = ? WHERE id = ?").run(JSON.stringify(samples), current.id);
   return { ...current, samples };
 }
 
@@ -228,13 +226,13 @@ export function removeRuleSample(db: DatabaseSync, id: string, sampleId: string,
 }
 
 /**
- * Deletes a rule and returns it whole, so the page can offer to save it again under the same key (`createRuleFrom`). Scene bindings and
+ * Deletes a rule and returns it whole, so the page can offer to save it again under the same key (`createRuleFrom`). Slots and
  * actions find a rule by its key, so they say it was deleted until a rule under that key is saved again.
  */
 export function deleteRule(db: DatabaseSync, id: string): JudgmentRuleRecord {
   return runImmediate(db, () => {
     const current = requireOwnRule(db, id);
-    db.prepare("DELETE FROM functions WHERE id = ?").run(id);
+    db.prepare("DELETE FROM judgment_rules WHERE id = ?").run(id);
     return current;
   });
 }
@@ -243,67 +241,67 @@ export function deleteRule(db: DatabaseSync, id: string): JudgmentRuleRecord {
  * Refuses rules whose key another declarer already holds, before anything is written: a key belongs to the first plugin that declared it.
  * A key held by a rule nobody declared (the person's own, or an older built-in row) is not another declarer's, so it is left as it is.
  */
-function admitDeclaredRules(db: DatabaseSync, rules: readonly DeclaredSceneRule[]): void {
+function admitDeclaredRules(db: DatabaseSync, rules: readonly DeclaredUseRule[]): void {
   for (const { declarer, rule } of rules) {
-    const row = db.prepare("SELECT id FROM functions WHERE function_key = ?").get(rule.function_key) as { id: string } | undefined;
+    const row = db.prepare("SELECT id FROM judgment_rules WHERE function_key = ?").get(rule.function_key) as { id: string } | undefined;
     const holder = row ? declarerOf(row.id, rule.function_key) : null;
     if (holder !== null && holder !== declarer) throw functionsErrors.rule_key_taken("Another plugin already declared this default rule key", { key: "common.error.conflict" });
   }
 }
 
 /**
- * Writes the rules scenes declare for themselves, each once: a function key that is already in the library keeps what it has, so
- * the first declaration of a key wins and a user's edit to a rule is never written over. `sceneMap` gives a rule's option targets that
+ * Writes the rules uses declare for themselves, each once: a function key that is already in the library keeps what it has, so
+ * the first declaration of a key wins and a user's edit to a rule is never written over. `optionMap` gives a rule's option targets that
  * only the composition root can name, asked for a rule only when it is first written.
  */
-export function seedDeclaredRules(db: DatabaseSync, rules: readonly DeclaredSceneRule[], sceneMap: (rule: DeclaredRuleSubject) => JudgmentRuleSceneMap = () => ({})): void {
+export function seedDeclaredRules(db: DatabaseSync, rules: readonly DeclaredUseRule[], optionMap: (rule: DeclaredRuleSubject) => JudgmentRuleOptionMap = () => ({})): void {
   admitDeclaredRules(db, rules);
-  for (const { declarer, scene_id, recommendation_source, rule } of rules) {
-    if (db.prepare("SELECT id FROM functions WHERE function_key = ?").get(rule.function_key)) continue;
+  for (const { declarer, use_id, option_source, rule } of rules) {
+    if (db.prepare("SELECT id FROM judgment_rules WHERE function_key = ?").get(rule.function_key)) continue;
     const criteria = rule.options.map(option => ({ key: option.key, description: option.description }));
     const now = new Date().toISOString();
-    const subject: DeclaredRuleSubject = { function_key: rule.function_key, scene_id, subject_kinds: rule.subject_kinds,
-      option_keys: criteria.map(criterion => criterion.key), ...(recommendation_source ? { recommendation_source } : {}) };
+    const subject: DeclaredRuleSubject = { function_key: rule.function_key, use_id, subject_kinds: rule.subject_kinds,
+      option_keys: criteria.map(criterion => criterion.key), ...(option_source ? { option_source } : {}) };
     insertRuleRow(db, buildRecord({ id: declaredRuleId(declarer, rule.function_key), name: rule.name, function_key: rule.function_key,
-      primitive: "choice", model: FUNCTIONS_DEFAULT_MODEL, instructions: rule.instructions, criteria, scene_id,
-      subject_kinds: rule.subject_kinds, scene_map: sceneMap(subject), last_preview: null, samples: [], created_at: now, updated_at: now }));
+      primitive: "choice", instructions: rule.instructions, criteria, use_id, use_owner: declarer,
+      subject_kinds: rule.subject_kinds, option_map: optionMap(subject), last_preview: null, samples: [], created_at: now, updated_at: now }));
   }
 }
 
 /** Throws `functions.rule_key_taken` when another declarer already holds one of the rules' keys; nothing is written. */
-export function admitDeclaredRulesIn(homeDirectory: string, rules: readonly DeclaredSceneRule[]): void {
+export function admitDeclaredRulesIn(homeDirectory: string, rules: readonly DeclaredUseRule[]): void {
   const db = openExistingHomeBlockDatabase(homeDirectory, FUNCTIONS_HOME_TABLES);
   if (!db) return;
   try { if (hasFunctionsTable(db)) admitDeclaredRules(db, rules); } finally { db.close(); }
 }
 
 /** Adds the targets the declared rules still lack; the keys of the rules that changed, none when there is no library. */
-export function completeDeclaredRuleTargetsIn(homeDirectory: string, rules: readonly DeclaredSceneRule[], sceneMap: (rule: DeclaredRuleSubject) => JudgmentRuleSceneMap): string[] {
+export function completeDeclaredRuleTargetsIn(homeDirectory: string, rules: readonly DeclaredUseRule[], optionMap: (rule: DeclaredRuleSubject) => JudgmentRuleOptionMap): string[] {
   return withExistingFunctions(homeDirectory, (db) => {
     if (!hasFunctionsTable(db)) return [];
     const changed: string[] = [];
-    for (const { declarer, scene_id, recommendation_source, joined, rule } of rules) {
+    for (const { declarer, use_id, option_source, joined, rule } of rules) {
       const id = declaredRuleId(declarer, rule.function_key);
-      const row = db.prepare("SELECT criteria_json, subject_kinds_json, scene_map_json, model, instructions FROM functions WHERE id = ? AND function_key = ?").get(id, rule.function_key) as
-        { criteria_json: string; subject_kinds_json: string; scene_map_json: string | null; model: string; instructions: string } | undefined;
+      const row = db.prepare("SELECT criteria_json, subject_kinds_json, option_map_json, instructions FROM judgment_rules WHERE id = ? AND function_key = ?").get(id, rule.function_key) as
+        { criteria_json: string; subject_kinds_json: string; option_map_json: string | null; instructions: string } | undefined;
       if (!row) continue;
-      const criteria = joined ? rule.options : JSON.parse(row.criteria_json) as ActionSceneDefaultRule["options"];
+      const criteria = joined ? rule.options : JSON.parse(row.criteria_json) as JudgmentUseDefaultRule["options"];
       const subject_kinds = joined ? rule.subject_kinds : JSON.parse(row.subject_kinds_json) as string[];
       const option_keys = criteria.map(criterion => criterion.key);
-      const current = (row.scene_map_json ? JSON.parse(row.scene_map_json) : {}) as Record<string, string>;
-      const subject: DeclaredRuleSubject = { function_key: rule.function_key, scene_id, subject_kinds, option_keys, ...(recommendation_source ? { recommendation_source } : {}) };
-      const added = Object.entries(sceneMap(subject)).filter(([key]) => option_keys.includes(key) && !Object.hasOwn(current, key));
+      const current = (row.option_map_json ? JSON.parse(row.option_map_json) : {}) as Record<string, string>;
+      const subject: DeclaredRuleSubject = { function_key: rule.function_key, use_id, subject_kinds, option_keys, ...(option_source ? { option_source } : {}) };
+      const added = Object.entries(optionMap(subject)).filter(([key]) => option_keys.includes(key) && !Object.hasOwn(current, key));
       const definitionChanged = joined && (JSON.stringify(criteria) !== row.criteria_json || JSON.stringify(subject_kinds) !== row.subject_kinds_json);
       if (!definitionChanged && !added.length) continue;
       const now = new Date().toISOString();
       if (definitionChanged) {
         const retained = Object.entries(current).filter(([key]) => option_keys.includes(key));
-        const hash = hashFunctionConfig({ primitive: "choice", criteria, model: row.model, instructions: row.instructions });
-        db.prepare(`UPDATE functions SET criteria_json = ?, subject_kinds_json = ?, scene_map_json = ?,
+        const hash = hashFunctionConfig({ primitive: "choice", criteria, instructions: row.instructions });
+        db.prepare(`UPDATE judgment_rules SET criteria_json = ?, subject_kinds_json = ?, option_map_json = ?,
           last_preview_json = CASE WHEN config_hash = ? THEN last_preview_json END, config_hash = ?, updated_at = ? WHERE id = ?`)
           .run(JSON.stringify(criteria), JSON.stringify(subject_kinds), JSON.stringify(Object.fromEntries([...retained, ...added])), hash, hash, now, id);
       } else {
-        db.prepare("UPDATE functions SET scene_map_json = ?, updated_at = ? WHERE id = ?").run(JSON.stringify({ ...current, ...Object.fromEntries(added) }), now, id);
+        db.prepare("UPDATE judgment_rules SET option_map_json = ?, updated_at = ? WHERE id = ?").run(JSON.stringify({ ...current, ...Object.fromEntries(added) }), now, id);
       }
       changed.push(rule.function_key);
     }
@@ -312,23 +310,26 @@ export function completeDeclaredRuleTargetsIn(homeDirectory: string, rules: read
 }
 
 /**
- * A plugin is uninstalled without keeping its data, or reinstalled discarding it: the bindings that name the rules it declared go, and the
- * rules with them unless `keepRules` (another installation still holds the plugin). Undefined when there is no library.
+ * A plugin is uninstalled without keeping its data, or reinstalled discarding it: the platform slots that name the rules it declared go, and
+ * the rules with them unless `keepRules` (another installation still holds the plugin). Undefined when there is no library.
  */
 export function forgetDeclaredRulesIn(homeDirectory: string, declarer: string, projectId: string | null, keepRules = false): ForgottenDeclaredRules | undefined {
   return withExistingFunctions(homeDirectory, (db) => {
-    const keys = new Set((db.prepare("SELECT id, function_key FROM functions WHERE substr(id, 1, ?) = ?").all(declaredRuleIdPrefix.length, declaredRuleIdPrefix) as Array<{ id: string; function_key: string }>)
+    const keys = new Set((db.prepare("SELECT id, function_key FROM judgment_rules WHERE substr(id, 1, ?) = ?").all(declaredRuleIdPrefix.length, declaredRuleIdPrefix) as Array<{ id: string; function_key: string }>)
       .filter(row => declarerOf(row.id, row.function_key) === declarer).map(row => row.function_key));
-    if (!keys.size) return { removed: [], kept: [], bindings: 0 };
-    const bindings = (db.prepare("SELECT scene_id, project_id, action_binding_json FROM function_scene_bindings").all() as Array<{ scene_id: string; project_id: string; action_binding_json: string }>)
-      .flatMap(row => { const key = ruleFunctionKey((JSON.parse(row.action_binding_json) as ActionSceneBinding).function); return key && keys.has(key) ? [{ ...row, key }] : []; });
-    const mine = bindings.filter(row => projectId === null || row.project_id === projectId);
-    for (const row of mine) db.prepare("DELETE FROM function_scene_bindings WHERE scene_id = ? AND project_id = ?").run(row.scene_id, row.project_id);
-    const stillUsed = new Set(bindings.filter(row => !mine.includes(row)).map(row => row.key));
+    if (!keys.size) return { removed: [], kept: [], slots: 0 };
+    const slots = (db.prepare("SELECT use_id, project_id, capability_id, provider_id FROM judgment_slots").all() as Array<{ use_id: string; project_id: string; capability_id: string; provider_id: string }>)
+      .flatMap(row => { const key = ruleFunctionKey(row); return key && keys.has(key) ? [{ ...row, key }] : []; });
+    const mine = slots.filter(row => projectId === null || row.project_id === projectId);
+    for (const row of mine) db.prepare("DELETE FROM judgment_slots WHERE use_id = ? AND project_id = ?").run(row.use_id, row.project_id);
+    const stillUsed = new Set(slots.filter(row => !mine.includes(row)).map(row => row.key));
     const kept = [...keys].filter(key => keepRules || stillUsed.has(key));
     const removed = [...keys].filter(key => !kept.includes(key));
-    for (const key of removed) db.prepare("DELETE FROM functions WHERE function_key = ?").run(key);
-    return { removed, kept, bindings: mine.length };
+    for (const key of removed) {
+      db.prepare("DELETE FROM judgment_rules WHERE function_key = ?").run(key);
+      db.prepare("DELETE FROM judgment_rule_replacements WHERE function_key = ?").run(key);
+    }
+    return { removed, kept, slots: mine.length };
   });
 }
 
@@ -338,7 +339,42 @@ export function forgetDeclaredRulesIn(homeDirectory: string, declarer: string, p
  */
 export function forgetInstallJudgmentsIn(homeDirectory: string, installId: string, projectId: string): number | undefined {
   return withExistingFunctions(homeDirectory, (db) => {
-    const removed = db.prepare("DELETE FROM function_judgments WHERE install_id = ? AND project_id = ?").run(installId, projectId);
+    const removed = db.prepare("DELETE FROM judgment_records WHERE install_id = ? AND project_id = ?").run(installId, projectId);
     return Number(removed.changes);
   });
+}
+
+// ---- the person's own rule in place of a declared one ----
+
+/** What the person decided about a declared rule and one of their own that has its name: theirs is used instead, or it is left as it is. */
+export interface RuleReplacement { readonly function_key: string; readonly own_id: string; readonly in_use: boolean }
+
+export function listReplacements(db: DatabaseSync): RuleReplacement[] {
+  return (db.prepare("SELECT function_key, own_id, in_use FROM judgment_rule_replacements").all() as Array<{ function_key: string; own_id: string; in_use: number }>)
+    .map(row => ({ function_key: row.function_key, own_id: row.own_id, in_use: row.in_use === 1 }));
+}
+
+export function setReplacement(db: DatabaseSync, { function_key, own_id, in_use }: RuleReplacement): void {
+  db.prepare(`INSERT INTO judgment_rule_replacements (function_key, own_id, in_use, updated_at) VALUES (?, ?, ?, ?)
+    ON CONFLICT(function_key) DO UPDATE SET own_id = excluded.own_id, in_use = excluded.in_use, updated_at = excluded.updated_at`)
+    .run(function_key, own_id, in_use ? 1 : 0, new Date().toISOString());
+}
+
+/** The answers a rule gives, by what they stand for where the rule is used: its option keys are its own, their targets are shared. */
+const answersOf = (rule: JudgmentRuleRecord) => rule.primitive === "choice" ? rule.criteria.map(({ key, description }) => ({ key, description, target: rule.option_map[key] ?? key })) : [];
+
+/**
+ * A declared rule asked in the person's own words: their instructions and options under the declared rule's key, so every place that uses
+ * it is served without being pointed elsewhere. Null when theirs cannot stand in, because it answers something the declared one never does
+ * or judges other kinds of things; the declared rule is then asked as it is.
+ */
+export function inOwnWords(declared: JudgmentRuleRecord, own: JudgmentRuleRecord): JudgmentRuleRecord | null {
+  if (declared.primitive !== "choice" || own.primitive !== "choice" || own.declared_by !== null) return null;
+  if (own.subject_kinds.length && declared.subject_kinds.some(kind => !own.subject_kinds.includes(kind))) return null;
+  const allowed = new Set(answersOf(declared).map(answer => answer.target)), answers = answersOf(own);
+  if (answers.length < 2 || !own.instructions.trim() || answers.some(answer => !answer.description.trim() || !allowed.has(answer.target))) return null;
+  const criteria = answers.map(({ key, description }) => ({ key, description }));
+  // Theirs now: the declaring plugin's text is not looked up for it, and it serves every use the declared one does.
+  return { ...declared, declared_by: null, use_owner: null, instructions: own.instructions, criteria, option_map: Object.fromEntries(answers.map(({ key, target }) => [key, target])),
+    config_hash: hashFunctionConfig({ primitive: "choice", instructions: own.instructions, criteria }) };
 }

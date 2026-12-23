@@ -55,7 +55,7 @@ export function createJudgmentProvider(ports: {
     async evaluate(record, state, signal, projectId) {
       signal?.throwIfAborted();
       const declared = record.declared_by ? ports.resolve?.(record, state, projectId) : undefined;
-      if (record.declared_by && !declared) throw functionsErrors.provider_failed("Declared rule instructions not found", { key: "common.error.upstream" });
+      if (record.declared_by && declared?.system !== record.instructions) throw functionsErrors.provider_failed("Declared rule instructions not found", { key: "common.error.upstream" });
       const question = questionOf(record, declared?.system);
       let answered: Awaited<ReturnType<JudgmentAsk>>;
       try {

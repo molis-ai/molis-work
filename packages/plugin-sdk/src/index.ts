@@ -77,7 +77,7 @@ export { cardInputValues, instantIn, isTimeZone, wallClockIn, OFFSET_TIMESTAMP_F
 /** The rules of a question set and its answer, for a plugin that asks without an Agent run; the same verdicts as the Agent runtime's. */
 export { decimalSum, isDecimal } from "./decimal.js";
 export { questionProblems, questionSetFlaw } from "./question-rules.js";
-export { sceneConfigurationActions } from "@molis-ai/molis-work-contracts/platform/actions";
+export { defineJudgmentSlotActions, sameSlotRule } from "@molis-ai/molis-work-contracts/platform/actions";
 export { definePublishedKind, publishedCopyId } from "./published-kind.js";
 export { localizeManifestActions, localizeManifestPermissions } from "./manifest-text.js";
 export { serviceAction, type ServiceCall } from "./actions.js";
@@ -129,8 +129,8 @@ export type { WorkEventWindow, WorkEvent, WorkEventCollection, OpenTarget, Objec
 export { objectLink, objectLinkAt, objectLinkTemplate } from "@molis-ai/molis-work-contracts/platform/object-link";
 export type { BackgroundTask, BackgroundTaskCollection, BackgroundTaskCommand, BackgroundTaskExecutor, BackgroundTaskPhrase, TaskServesBindInput, TaskServesInput, TaskServesResult, TaskServesRole } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { ActionSubject, ActionSubjectContext } from "@molis-ai/molis-work-contracts/platform/actions";
-export type { ActionExecutionContext, ActionExecutionPolicy, ActionResultView, ActionResultPresentation, ActionDefinition, ActionCallContext, ActionHandlerBinding, ActionSceneDefinition, ActionSceneHandlerBinding,
-  ActionSceneReference, ActionSceneBinding, ActionSceneTargetDefinition, ActionSceneTarget, ActionSceneConfigureOptions, ActionSceneClient } from "@molis-ai/molis-work-contracts/platform/actions";
+export type { ActionExecutionContext, ActionExecutionPolicy, ActionResultView, ActionResultPresentation, ActionDefinition, ActionCallContext, ActionHandlerBinding,
+  JudgmentUse, JudgmentUseOption, JudgmentUseDefaultRule, JudgmentSlot, JudgmentSlots, JudgmentSlotChange, JudgmentUseResult } from "@molis-ai/molis-work-contracts/platform/actions";
 export type {
   PluginManifest, PluginContribution, PluginAccountReader, AccountIdentity, PluginSource, PluginLimitsDeclaration, PluginFileHandlerDeclaration, PluginDefinition, PluginStartContext, PluginArtifactClient, PluginConsumableFilter, PluginConsumableVersion, PluginPrivateStorage,
   PluginUiClient, PluginHostServices, PluginActionClient, PluginActionDirectory,

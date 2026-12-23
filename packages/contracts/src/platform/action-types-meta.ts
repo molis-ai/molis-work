@@ -1,6 +1,6 @@
 import type { TextRef } from "./ui-surface-types.js";
 import { MAX_TIMER_MS } from "./timer.js";
-import type { ActionDefinition, ActionExecutionContext, ActionHandlerBinding, ExactActionReference, ActionReference, ActionSceneDefinition, ActionSceneTarget, ActionCallContext, ActionView } from "./actions.js";
+import type { ActionDefinition, ActionExecutionContext, ActionHandlerBinding, ExactActionReference, ActionReference, ActionCallContext, ActionView } from "./actions.js";
 import type { JsonSchema } from "./json.js";
 import type { SkillRef, SkillSelection } from "../services/agent-definitions.js";
 import type { SurfacePlace } from "../services/contextual.js";
@@ -378,42 +378,6 @@ function pendingConnection(view: ActionResultView, result: unknown): Pick<Action
   return typeof id === "string" && /^[A-Za-z0-9-]{1,100}$/u.test(id) ? { pending_connection: { authorization_id: id } } : {};
 }
 
-// ── action-scene-configuration.ts ──
-
-export type SceneConfigurationInput = { binding_id: string; expected_revision?: string | null; judgment: ActionReference & { provider_id: string } };
-const sceneConfigId = { type: "string", minLength: 1 } as const;
-const pinnedReference = /* @__PURE__ */ (() => ({ ...ACTION_REFERENCE_SCHEMA, required: ["capability_id", "provider_id"] } as const))();
-const availability = { type: "object", properties: { available: { type: "boolean" }, code: sceneConfigId, reason: { type: "string" } }, required: ["available"] };
-export const ACTION_SCENE_TARGETS_SCHEMA = { type: "object", properties: { targets: { type: "array", items: {
-  type: "object", properties: { binding_id: sceneConfigId, title: { type: "string" }, href: { type: "string" }, revision: { type: ["string", "null"] },
-    scene_id: sceneConfigId, scene_version: { type: "integer", minimum: 1 }, provider_id: sceneConfigId, project_id: { type: ["string", "null"] },
-    binding: { type: ["object", "null"] }, availability, configuration_availability: availability },
-  required: ["binding_id", "title", "revision", "scene_id", "scene_version", "provider_id", "project_id", "binding", "availability", "configuration_availability"],
-} } }, required: ["targets"] } as const;
-
-/** Canonical callable adapters, derived from the scene's own declaration; no separate capability/grant catalog. */
-/** One of the actions a scene gets from its declaration (`sceneConfigurationActions`): they set the scene up and do nothing else. */
-export const isSceneConfigurationAction = (action: { readonly capability_id: string }): boolean => /^scenes\.(?:targets|enable|disable):/u.test(action.capability_id);
-export function sceneConfigurationActions(scene: ActionSceneDefinition) {
-  const define = <I, O>(name: string, title: string, description: string, permissions: readonly string[], input_schema: Record<string, unknown>, output_schema: Record<string, unknown>, write = false): ActionDefinition<I, O> => ({
-    capability_id: `scenes.${name}:${scene.scene_id}:${scene.version}`, operation: write ? "command" : "query", action: {
-      // The scene title belongs to its author. It can be in any language and is only a display label.
-      title: `${title} · ${scene.scene_id}`, title_text: { literal: `${title} · ${scene.title}` }, description,
-      kind: write ? "operation" : "query", effect: write ? "local_write" : "read", scope: scene.scope, audiences: ["user", "mcp", "agent", "workflow", "plugin"],
-      permissions: [...new Set(permissions)], subject_kinds: [], input_schema, output_schema,
-    },
-  });
-  const input = inputSchemaFor<SceneConfigurationInput>()({ type: "object", properties: { binding_id: sceneConfigId, expected_revision: { type: ["string", "null"] }, judgment: pinnedReference },
-    required: ["binding_id", "judgment"] });
-  const result = { type: "object", properties: { ok: { const: true } }, required: ["ok"] };
-  return {
-    targets: define<{ judgment?: ActionReference & { provider_id: string } }, { targets: readonly ActionSceneTarget[] }>("targets", "List rule targets", "Read configuration targets and current revisions from the consumer before changing a rule.", scene.configuration_permissions ?? [],
-      inputSchemaFor<{ judgment?: ActionReference & { provider_id: string } }>()({ type: "object", properties: { judgment: pinnedReference } }), ACTION_SCENE_TARGETS_SCHEMA),
-    enable: define<SceneConfigurationInput, { ok: true }>("enable", "Enable rule", "Enable the selected rule at its current target using the consumer's configuration and revision.", [...scene.configuration_permissions ?? [], ...scene.permissions], input, result, true),
-    disable: define<SceneConfigurationInput, { ok: true }>("disable", "Disable rule", "Disable the existing rule at its current target using the consumer's configuration and revision.", scene.configuration_permissions ?? [], input, result, true),
-  };
-}
-
 // ── action-schema.ts ──
 
 /** JSON Schema is preserved at the boundary; providers must not invent output guarantees. */
@@ -458,15 +422,15 @@ export interface ActionDelegationSource {
 
 /** Carries an entry proven by the dispatcher or by the running plugin's scope through later delegations. */
 export function delegationPersonEntry(caller: ActionCallContext, directEntry: boolean): true | undefined {
-  return caller.principal?.kind === "human" && caller.scene_binding === undefined
+  return caller.principal?.kind === "human" && caller.judgment_use === undefined
     && (directEntry || (caller.delegated_by !== undefined && caller.delegated_from_person === true)) ? true : undefined;
 }
 
 /** Whether a plugin handler's call entered it as the person's own (BL-803); part of `ActionExecutionContext`. */
 export interface ActionPersonEntry {
   /**
-   * Set by the Plugin Runtime on the context a plugin handler is given: audience `user`, not delegated, not a scene's run, and no plugin
-   * action, job or scene of any plugin running around it. The person's request a plugin's route forwards to its own action counts; a
+   * Set by the Plugin Runtime on the context a plugin handler is given: audience `user`, not delegated, not a judgment's own call, and no plugin
+   * action or job of any plugin running around it. The person's request a plugin's route forwards to its own action counts; a
    * plugin's action calling its own other action does not. Absent when not proven. Never business input, and copying it onto another
    * caller proves nothing: only the Runtime's scope is read.
    *

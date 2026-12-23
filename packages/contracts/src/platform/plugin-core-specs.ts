@@ -53,7 +53,7 @@ export const pluginErrors = /* @__PURE__ */ defineErrorCodes("plugin", {
   preview_unknown: "not_found",
   quarantined: "invalid",
   rule_key_reserved: "invalid",
-  scene_not_declared: "forbidden",
+  judgment_use_not_declared: "forbidden",
   state_invalid: "invalid",
   /** An in-process stop hook still pending when the Host stopped waiting (BL-367); a local diagnostic, never a lifecycle failure. */
   stop_timeout: "timeout",
@@ -435,7 +435,7 @@ export interface PluginManifest {
   /** Complete, callable capabilities registered with the system action service. */
   actions?: readonly import("./actions.js").ActionDefinition[];
   /** Actual judgment consumption points, automatically discovered by configuration UIs. */
-  action_scenes?: readonly import("./actions.js").ActionSceneDefinition[];
+  judgment_uses?: readonly import("./actions.js").JudgmentUse[];
   /** What a background task of another plugin may be allowed to read, one switch per group (`plugin-read-groups.ts`). */
   read_groups?: readonly import("./plugin-capability-specs.js").PluginReadGroupDeclaration[];
   /**

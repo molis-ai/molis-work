@@ -1,8 +1,9 @@
 export { CapabilityRegistry, registeredActionMetadata, registeredOneActionMetadata, sampleRetainedActionDirectoryAsync, type ActionSelection, type CapabilityHandler, type RegisteredActionMetadata, type RetainedActionDirectory } from "./capability-registry.js";
 export { SYSTEM_IDENTITY_REASON, actionDirectoryLookup, inCheckPass, inCheckPassAsync, inDirectoryPass, inDirectoryPassAsync, outsideDirectoryPass, providerReplaced, referenceError, rememberInDirectoryPass, requireResolvedAction, resolutionAvailability, resolutionError, resolveAction, type ActionCandidate, type ActionResolution, type ActionResolutionReference, type ActionResolutionSource } from "./action-resolution.js";
 export { callerSees, markTrustedDecisionRolledBack, markTrustedDecisionSubmitted, pluginPrincipalCall, withTrustedDecision } from "./action-execution-context.js";
-export { subjectOfferChoices, subjectOfferChoiceKey, judgmentRecommendationKeys, subjectOfferMismatch, sceneMismatchUnavailable, type SubjectOfferChoiceView } from "./subject-offer-choices.js";
-export { ActionService, SYSTEM_SCENE_REASON, actionSceneMismatch } from "./action-service.js";
+export { subjectOfferChoices, subjectOfferChoiceKey, judgmentRecommendationKeys, subjectOfferMismatch, judgmentMismatchUnavailable, type SubjectOfferChoiceView } from "./subject-offer-choices.js";
+export { ActionService } from "./action-service.js";
+export { SYSTEM_JUDGMENT_USE_REASON, type RegisteredJudgmentUses } from "./action-service-access.js";
 export { assertActionInput, checkCatalogActionSchemas, compileActionSchema, freezeCatalogActions, precompileActionSchemas } from "./action-schema.js";
 export { attachNonBlockingCall, currentCallId, expectingRefusal, hasNonBlockingCall, markCallRecorded, newCallId, notifyCallEnded, onCallEnded, recordedCallId, refusalExpected, tryNonBlockingCall, withCallId, withCallIdSync, type NonBlockingCallOptions } from "./call-scope.js";
 export { bindCall, refuseCall, type CallContext, type CallDescription, type CallObservation, type CallObserved, type CallOutcome, type CallReports, type CallSettled, type CallWords } from "./action-settlement.js";

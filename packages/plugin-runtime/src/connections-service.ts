@@ -78,13 +78,13 @@ export interface PluginConnectionsGate extends PluginInstance {
 /**
  * The client a plugin's `services.connections` is. Authority comes from the call the plugin's code is running in, never from an
  * argument: this instance's own action declaring `connections:use` (with `scheduling: "concurrent"` to send a request), or one of its
- * kept jobs declaring it. A route, `start`, `stop`, a timer outside every call, a scene and another installation's call are all refused,
+ * kept jobs declaring it. A route, `start`, `stop`, a timer outside every call and another installation's call are all refused,
  * and so is any method but GET and HEAD, and `release`, inside a read-only call. A `per_record` slot's record is the call's project's.
  */
 export function createPluginConnectionsClient(manifest: PluginManifest, port: PluginConnectionsPort, gate: PluginConnectionsGate): PluginConnectionsClient {
   const enter = (slot_id: unknown, record_key: unknown, sends: boolean, releases = false) => {
     const scope = currentPluginInvocation();
-    if (!scope || !inPluginInstance(scope, gate) || "scene" in scope) throw errors.connections_call_required("Connections require an action or job of this plugin", { key: "common.error.forbidden" });
+    if (!scope || !inPluginInstance(scope, gate)) throw errors.connections_call_required("Connections require an action or job of this plugin", { key: "common.error.forbidden" });
     if ("definition" in scope) {
       if (!scope.definition.action.permissions.includes(PLUGIN_CONNECTIONS_PERMISSION)) throw errors.connections_permission_undeclared(`Action ${scope.definition.capability_id} does not declare ${PLUGIN_CONNECTIONS_PERMISSION}`, { key: "common.error.forbidden" });
       if (sends && scope.definition.action.scheduling !== "concurrent") throw errors.connections_action_not_concurrent("A connection request requires a concurrent action", { key: "common.error.forbidden" });

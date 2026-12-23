@@ -300,6 +300,7 @@ test("a clear the person confirmed but nothing accepted, and a pause that stoppe
   const paused = async () => (await service.changes(person(), { scope: "project" })).filter(change => change.kind === "disabled").map(change => [change.text, change.by, change.undoable]).sort();
   assert.deepEqual(await paused(), [["One", "person", true]]);
   assert.equal((await service.changeBatch(person("pause"), pause)).complete, true);
+  assert.ok((await service.list(person(), { scope: "project" })).items.every(item => item.state_reason === "person"), "paused by the person, one by one or together");
   assert.deepEqual([await states(service), await paused()], [["One disabled", "Three disabled", "Two disabled"], [["One", "person", true], ["Three", "person", true], ["Two", "person", true]]]);
 });
 

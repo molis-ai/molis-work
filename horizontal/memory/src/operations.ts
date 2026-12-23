@@ -393,8 +393,8 @@ export function createMemoryOperations(ledger: MemoryLedgerPort, newId: () => st
   };
 }
 
-const EFFECTS = ["write", "update", "restore", "renew", "setMeta", "disable", "resume", "tombstone", "remove", "applyBatch", "clearScope", "purgeSessionTarget"] as const;
-const CANDIDATE_EFFECTS = ["form", "propose", "accept", "promote", "settleInto", "close"] as const;
+const EFFECTS = ["write", "update", "restore", "renew", "setMeta", "disable", "resume", "tombstone", "remove", "applyBatch", "clearScope", "purgeSessionTarget"] as const satisfies readonly (keyof MemoryBackendPort)[];
+const CANDIDATE_EFFECTS = ["form", "propose", "accept", "promote", "settleInto", "close"] as const satisfies readonly (keyof MemoryBackendPort["candidates"])[];
 
 /** The store as an operation reaches it: whatever changes something there first has its steps written down. */
 export function recordingBackend(backend: MemoryBackendPort, flush: () => void): MemoryBackendPort {

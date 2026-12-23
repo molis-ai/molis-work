@@ -14087,7 +14087,6 @@
     "workbench.agent-host.board.wait-note": "你决定等「{title}」办完后再开始",
     "workbench.agent-host.board.wait-title": "等「{title}」办完后再开始",
     "workbench.agent-host.health.configured": "已配置 {model}",
-    "workbench.agent-host.memory.disabled-by-person": "你停用了",
     "workbench.agent-host.plan.acceptance": "完成条件：{acceptance}",
     "workbench.agent-host.plan.assigned-to-me": "用户改派给自己处理",
     "workbench.agent-host.plan.bypassed-failed": "用户决定越过失败的「{title}」",

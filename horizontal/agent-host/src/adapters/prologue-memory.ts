@@ -106,7 +106,7 @@ function historyAndPortabilityCapability(call: <T>(work: (bound: Bound) => Promi
       const items = [];
       for (const item of input.items) items.push({ ref: await formal(bound, { ...input, memory_id: item.memory_id }),
         expectedVersion: item.version, operationId: `${input.operation_id}:${item.memory_id}`,
-        mutation: input.action === "remove" ? { kind: "purge" as const } : { kind: "disable" as const, reason: tryUiText("workbench.agent-host.memory.disabled-by-person") ?? "Paused by you" } });
+        mutation: input.action === "remove" ? { kind: "purge" as const } : { kind: "disable" as const, reason: "person" } });
       const decision = await bound.memory.preview({ scope: input.scope, owner: input.owner, items, ...(input.signal ? { signal: input.signal } : {}) });
       return { operation_id: input.operation_id, items: input.items.map(item => ({ ...item })),
         decision: { ...decision, scope: input.scope, items: items.map(item => ({ ...item, ref: { ...item.ref, revision: 1 as const } })) } };

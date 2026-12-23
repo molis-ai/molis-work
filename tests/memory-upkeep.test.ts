@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import {
   MemoryService, memoryObjectKey, memoryUpkeepSlots, parseMemoryTidyPairs, prepareMemoryExtraction,
@@ -15,6 +17,7 @@ import { objectTitles, runUpkeep } from "../apps/local-host/dist/memory/memory-u
 import { person as runtimePerson, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { operationStep } from "./fixtures/memory-operation-steps.js";
+import { noteUse } from "./fixtures/memory-uses.js";
 
 async function memoryHome(t: Parameters<typeof memoryServiceHome>[0], clock: { now: Date }) {
   const extraction = scriptedMemoryExtraction();
@@ -743,6 +746,34 @@ test("a full pending upkeep slot refuses another scope without ledger or SDK wri
   assert.deepEqual(env.ledger().tasks("upkeep-step", LOCAL_PERSON_ACTOR_ID, { state: "pending" }), pending);
   assert.deepEqual(await env.raw().list("personal", LOCAL_PERSON_ACTOR_ID), before);
   assert.equal((await memory.list(person(null))).items.find(item => item.memory_id === personal.memory_id)!.state, "active");
+});
+
+test("a memory in use is not switched off as unused: its own uses count, and those of a duplicate merged into it", { timeout: 60_000 }, async t => {
+  const clock = { now: new Date("2026-06-01T08:00:00.000Z") }, start = clock.now.getTime(), on = (day: number) => { clock.now = new Date(start + day * 86_400_000); };
+  const env = await memoryHome(t, clock), memory = await env.open(), used = (id: string) => noteUse(env.ledger(), id);
+  const own = await env.automatic(memory, "own", "project", "发布说明先写破坏性变更", "convention"), idle = await env.automatic(memory, "idle", "project", "评审至少两个人", "convention");
+  const keep = await env.automatic(memory, "keep", "project", "发布前先跑全量回归", "convention"); on(1);
+  const twin = await env.automatic(memory, "twin", "project", "发布之前先跑全量回归", "convention");
+  on(80); used(own.memory_id); used(twin.memory_id);
+  on(85); assert.equal((await memory.upkeep(person(), { projects: ["project-a"], tidy: async () => ({ duplicates: [[keep.memory_id, twin.memory_id]], conflicts: [] }) })).merged, 1);
+  const states = async () => Object.fromEntries((await memory.list(person(), { scope: "project" })).items.map(item => [item.memory_id, item.state]));
+  on(95); assert.equal((await memory.upkeep(person(), { projects: ["project-a"] })).unused, 1);
+  assert.deepEqual(await states(), { [own.memory_id]: "active", [idle.memory_id]: "disabled", [keep.memory_id]: "active" });
+  on(171); assert.equal((await memory.upkeep(person(), { projects: ["project-a"] })).unused, 2);
+});
+
+test("a Home whose old memory tables were cleared switches nothing off at its first upkeep, and counts from there (MR-08)", { timeout: 60_000 }, async t => {
+  const clock = { now: new Date("2026-06-01T08:00:00.000Z") }, start = clock.now.getTime(), on = (day: number) => { clock.now = new Date(start + day * 86_400_000); };
+  const env = await memoryHome(t, clock); let memory = await env.open();
+  const old = await env.automatic(memory, "old", "project", "评审至少两个人", "convention");
+  await env.close();
+  const db = new DatabaseSync(join(env.home, "home/home.db")); db.exec("DELETE FROM memory_log; DELETE FROM memory_tasks"); db.close();
+  memory = await env.open();
+  const nightly = async (day: number) => { on(day); return (await memory.upkeep(person(), { projects: ["project-a"] })).unused; };
+  assert.deepEqual([await nightly(120), await nightly(121), await nightly(209)], [0, 0, 0]);
+  assert.equal("since" in memory.lastUpkeep(LOCAL_PERSON_ACTOR_ID)!, false, "a note of its own, not part of the report");
+  assert.equal(await nightly(211), 1);
+  assert.equal(env.ledger().changesOf(old.memory_id)[0]!.kind, "auto_disabled");
 });
 
 test("a step cut short where memory is switched off since holds up no other space, and is finished once it is on again", { timeout: 60_000 }, async t => {

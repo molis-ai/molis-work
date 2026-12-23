@@ -12,7 +12,7 @@ import {
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { MemoryCandidatesApi } from "./candidates.js";
 import { mergedReason } from "./change-content.js";
-import { disableEarlierContentUndo, fromEntryMeta, isExpired, isMergedAway, pairKey, toEntryMeta } from "./facts.js";
+import { disableEarlierContentUndo, fromEntryMeta, isExpired, isMergedAway, mergedInto, pairKey, toEntryMeta } from "./facts.js";
 import type { MemoryPromotionApi } from "./forgetting.js";
 import { editUndo, type MemoryOperations, type OperationRow } from "./operations.js";
 import { MEMORY_UPKEEP_POLICY, MEMORY_UPKEEP_VERSION, memoryUpkeepRuleText } from "./policy.js";
@@ -274,6 +274,8 @@ export function createMemoryUpkeep(ports: {
       caller = ports.operations.caller(caller);
       caller.signal?.throwIfAborted();
       const now = ports.now(), at = now.toISOString(), day = 86_400_000;
+      // What was used before this Home began its log is not known: nothing counts as unused from before then.
+      const since = readTask(ports.ledger, "upkeep", caller.actor_id, ONLY)?.since ?? ports.ledger.changes(caller.actor_id, -1).reduce((first, change) => change.at < first ? change.at : first, at);
       const report: MemoryUpkeepReport = { at, expired: 0, unused: 0, merged: 0, basis_gone: 0, resumed: 0, pairs: 0, tidied: false };
       const scopes: Array<{ scope: MemoryScope; owner: string; project: string | null }> = [{ scope: "personal", owner: caller.actor_id, project: null },
         ...[...new Set(options.projects)].flatMap(id => [{ scope: "project" as const, owner: id, project: id },
@@ -362,7 +364,9 @@ export function createMemoryUpkeep(ports: {
           }
         }
         for (const one of located.filter(item => !mergedAway.has(item.entry.memory_id) && item.meta.state === "active" && item.meta.source === "auto")) {
-          const used = ports.ledger.lastUse(one.entry.memory_id)?.at ?? one.meta.created_at;
+          // A use of a duplicate merged into it was a use of what it says.
+          const uses = [one.entry.memory_id, ...mergedInto(ports.ledger, caller.actor_id, [one.entry.memory_id])].flatMap(id => ports.ledger.lastUse(id)?.at ?? []);
+          const used = uses.length ? uses.sort().at(-1)! : one.meta.created_at && one.meta.created_at < since ? since : one.meta.created_at;
           if (used !== null && now.getTime() - Date.parse(used) > UNUSED_AFTER_DAYS * day
             && await setState(holder, one, "unused", "disable", tryUiText("workbench.memory.upkeep.unused", { days: UNUSED_AFTER_DAYS }) ?? `Unused for ${UNUSED_AFTER_DAYS} days`,
               "auto_disabled", { action: "enable" }, used)) report.unused += 1;
@@ -370,11 +374,15 @@ export function createMemoryUpkeep(ports: {
       }
       caller.signal?.throwIfAborted();
       clearFinished(caller, now);
-      saveTask(ports.ledger, "upkeep", caller.actor_id, ONLY, report, at);
+      saveTask(ports.ledger, "upkeep", caller.actor_id, ONLY, { ...report, since }, at);
       return report;
     },
-    lastUpkeep: (actorId: string): MemoryUpkeepReport | null =>
-      readTask(ports.ledger, "upkeep", actorId, ONLY) ?? null,
+    lastUpkeep: (actorId: string): MemoryUpkeepReport | null => {
+      const last = readTask(ports.ledger, "upkeep", actorId, ONLY);
+      if (!last) return null;
+      const { since: _since, ...report } = last;
+      return report;
+    },
     pairs: async (caller: MemoryCaller, filter: { scope?: MemoryScope | "all" } = {}): Promise<MemoryPair[]> => {
       const owners = new Set(ports.scopes.scopesFor(caller, filter.scope && filter.scope !== "all" ? [filter.scope] : undefined, true).map(where => `${where.scope}:${where.owner}`));
       const out: MemoryPair[] = [];

@@ -224,6 +224,7 @@ export function createMemoryMoves(ports: {
     const stamp = located ? operations.begin(caller, `change:${request.memory_id}`, { kind, scope: source.scope, owner: source.owner,
       memory_id: request.memory_id, expected_version: located.entry.version, original_state: located.meta.state })
       : operations.find(caller, `change:${request.memory_id}`)!;
+    operations.flush();
     if (located && located.entry.version !== stamp.expected_version)
       throw memoryErrors.conflict("Retry does not match the confirmed memory version", { key: "workbench.memory.error.retry-version" });
     const previous = operations.find(caller, `${kind}-create`);

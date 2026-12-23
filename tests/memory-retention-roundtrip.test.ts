@@ -12,6 +12,7 @@ import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
 import { prologueMemoryBackend, memoryRuntimePolicy, type MemoryRuntimePolicyOwner } from "@molis-ai/molis-work-app-local-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
+import { operationStep } from "./fixtures/memory-operation-steps.js";
 
 const DAY = 86_400_000, START = Date.parse("2026-10-23T08:00:00Z");
 const caller = (operation_id: string, extra: Partial<MemoryCaller> = {}): MemoryCaller => ({ actor_id: LOCAL_PERSON_ACTOR_ID,
@@ -262,7 +263,7 @@ test("a proposal's original formal deadline survives ledger failure without acce
   const repaired = await f.service.propose(who, input, { formal_expires_at: thirty });
   assert.equal(repaired.candidate_id, held[0]!.candidate_id);
   assert.equal(f.ledger.candidates(who.actor_id)[0]!.formal_expires_at, thirty);
-  const marker = f.ledger.task("operation", who.actor_id, "proposal:propose")!;
+  const marker = operationStep(f.ledger, who.actor_id, "proposal:propose")!;
   assert.deepEqual(Object.keys(marker.body as object).sort(), ["at", "expected_version", "formal_expires_at", "kind", "operation_id", "owner", "phase", "result", "scope"]);
   assert.equal(JSON.stringify(marker).includes(input.text), false, "the operation marker has no proposed body");
   assert.equal((await f.raw().candidates.list("project", "project-a")).length, 1);

@@ -1,9 +1,10 @@
+import { randomUUID } from "node:crypto";
 import type {
   MemoryBatchRequest, MemoryChangeRequest, MemoryForgettingDecision, MemoryLedgerPort, MemoryScope,
 } from "@molis-ai/molis-work-contracts/services/memory";
-import type { MemoryOperations } from "./operations.js";
+import type { MemoryOperations, OperationRow } from "./operations.js";
 import { optSignal, type MemoryCaller } from "./support.js";
-import { isMemorySessionClearPlan, type BatchPlan, type MemoryClearPlan } from "./tasks.js";
+import { isMemorySessionClearPlan, placeTaskId, type BatchPlan, type MemoryClearPlan } from "./tasks.js";
 
 /** What still could not be finished stays for the next start, the next upkeep or the person's own retry; `failures` says why, for the log. */
 export interface MemoryResumeResult { finished: number; waiting: number; failures: unknown[] }
@@ -21,6 +22,7 @@ export function createMemoryResume(ports: {
   batch(caller: MemoryCaller, request: MemoryBatchRequest): Promise<{ complete: boolean }>;
   clearScope(caller: MemoryCaller, scope: MemoryScope): Promise<{ complete: boolean }>;
   clearSession(caller: MemoryCaller): Promise<{ complete: boolean }>;
+  recordMissed(caller: MemoryCaller, where: { scope: MemoryScope; owner: string }): Promise<void>;
 }) {
   const { ledger, operations } = ports;
   return async (caller: MemoryCaller, projects: readonly string[]): Promise<MemoryResumeResult> => {
@@ -28,10 +30,10 @@ export function createMemoryResume(ports: {
     const decisions = ledger.forgetting.read().decisions.filter(one => one.actor_id === actor), planned = new Set<string>();
     const accepted = (ids: readonly string[]) => { for (const id of ids) planned.add(id); return ids.some(id => decisions.some(one => one.operation_id === id)); };
     const person = (operation_id: string, project_id: string | null): MemoryCaller => ({ actor_id: actor, project_id, consumer: "ui", person: true, purpose: "management", operation_id, ...optSignal(caller.signal) });
-    const attempt = async (work: () => Promise<boolean>) => {
+    const attempt = async (work: () => Promise<boolean>, counted = true) => {
       caller.signal?.throwIfAborted();
       const done = await work().catch(error => { caller.signal?.throwIfAborted(); result.failures.push(error); return false; });
-      if (done) result.finished += 1; else result.waiting += 1;
+      if (done && counted) result.finished += 1; else if (!done) result.waiting += 1;
     };
     for (const row of ledger.tasks("batch", actor)) {
       const plan = row.body as BatchPlan, begun = accepted(plan.groups.map(group => group.preview.operation_id));
@@ -71,6 +73,10 @@ export function createMemoryResume(ports: {
         return true;
       });
     }
+    // An edit Prologue took just before the stop has no line in the log yet.
+    const places = new Map(ledger.tasks("operation", actor).flatMap(row => Object.values((row.body as OperationRow).steps))
+      .filter(step => step.phase === "pending" && step.memory_id).map(step => [placeTaskId(step), { scope: step.scope, owner: step.owner }]));
+    for (const where of places.values()) await attempt(async () => { await ports.recordMissed(person(randomUUID(), projectOf(where)), where); return true; }, false);
     return result;
   };
 }

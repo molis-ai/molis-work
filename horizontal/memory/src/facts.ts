@@ -215,7 +215,7 @@ export function suggestionFromMemory(note: MemoryCandidateRecord, entry: { text:
 }
 
 export function changeView(record: MemoryChangeRecord): MemoryChange {
-  const { actor_id: _actor, owner: _owner, undo: _undo, operation_id: _operation, applied_version: _version, merged: _merged, content: _content, ...view } = record;
+  const { actor_id: _actor, owner: _owner, undo: _undo, operation_id: _operation, applied_version: _version, merged: _merged, content: _content, steps: _steps, ...view } = record;
   return view;
 }
 

@@ -1,10 +1,12 @@
+import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { pageCursor } from "@molis-ai/molis-work-plugin-sdk";
 import type {
-  MemoryCandidateRecord, MemoryChangeRequest, MemoryDisabledReason, MemoryForgettingDecision, MemoryForgettingSelection,
+  MemoryActor, MemoryCandidateRecord, MemoryChangeRequest, MemoryDisabledReason, MemoryForgettingDecision, MemoryForgettingSelection,
   MemoryLedgerPort, MemoryOperationsPage, MemoryOperationsQuery, MemoryPendingOperation, MemoryScope, MemorySource,
 } from "@molis-ai/molis-work-contracts/services/memory";
-import { isErrorCode, memoryErrors, optSignal, type MemoryCaller } from "./support.js";
+import { memoryActor } from "./facts.js";
+import { isErrorCode, memoryErrors, optSignal, type MemoryBackendPort, type MemoryCaller } from "./support.js";
 import { isMemoryClearPlan, isMemorySessionClearPlan, readTask, saveTask, type BatchPlan, type MemorySessionClearPlan, type SessionClearGroup } from "./tasks.js";
 
 /* ---- Operation identities and marks ---- */
@@ -30,6 +32,8 @@ export interface OperationMark extends OperationIdentity {
   operation_id: string; at: string; phase: "pending" | "committed" | "closed";
   result?: { memory_id?: string; candidate_id?: string; version?: number; memory_version?: number; outcome?: "duplicate" | "candidate" };
 }
+/** An operation under way: who asked, and its steps by key. */
+export interface OperationRow { by: MemoryActor; steps: Record<string, OperationMark> }
 export interface MemoryPurgeTarget {
   scope: MemoryScope; owner: string; entry: { memory_id: string; version: number };
   condition?: { expected_version: number; operation_id: string; signal?: AbortSignal };
@@ -78,7 +82,11 @@ function collectCoveredDecisions(ledger: MemoryLedgerPort, caller: MemoryCaller,
 export interface MemoryOperations {
   caller(caller: MemoryCaller): MemoryCaller;
   child(caller: MemoryCaller, step: string): MemoryCaller;
-  find(caller: MemoryCaller, key: string): OperationMark | undefined;
+  find(caller: Pick<MemoryCaller, "actor_id" | "operation_id">, key: string): OperationMark | undefined;
+  /** Writes down what was begun: before Prologue is asked to change anything, and before a decision to forget. */
+  flush(): void;
+  /** The steps of an operation that is about to have its line in the log, which keeps them from now on. */
+  take(caller: MemoryCaller): Record<string, OperationMark> | undefined;
   /** The change this operation takes back, when it is an undo. */
   undoing(caller: MemoryCaller): string | undefined;
   list(caller: MemoryCaller, query: MemoryOperationsQuery, scopes: readonly { scope: MemoryScope; owner: string }[]): MemoryOperationsPage;
@@ -96,43 +104,69 @@ export interface MemoryOperations {
   committed(caller: MemoryCaller, mark: OperationMark, result: OperationMark["result"]): void;
 }
 
-/** The existing ledger keeps operation identity and receipts, never a proposed body or encoded command. */
+/** What has to stay the same when the same step is asked again. */
+const FIXED = ["kind", "scope", "owner", "memory_id", "candidate_id", "formal_expires_at", "restore_version", "evidence_count", "input_digest"] as const;
+function assertSameStep(existing: OperationMark, identity: OperationIdentity): void {
+  if (existing.phase === "closed") throw memoryErrors.conflict("Memory operation closed by deletion", { key: "workbench.memory.error.operation-closed" });
+  for (const name of FIXED)
+    if (existing[name] !== identity[name]) throw memoryErrors.conflict("Memory operation ID reused for another target or action", { key: "workbench.memory.error.operation-changed" });
+  if (!isDeepStrictEqual(existing.session_binding, identity.session_binding)) throw memoryErrors.conflict("Memory operation cannot change its session binding", { key: "workbench.memory.error.session-changed" });
+  if (!isDeepStrictEqual(existing.forgetting, identity.forgetting)) throw memoryErrors.conflict("Forgetting operation cannot change its selection", { key: "workbench.memory.error.selection-changed" });
+}
+
+/**
+ * Prologue answers a repeated operation only when it is asked exactly what it was asked before, so what each step asks is
+ * fixed here: one row for an operation, never a proposed body. A step is written down just before Prologue is first asked to
+ * change something (`flush`), all of an operation's steps together; an attempt that never got there leaves nothing. Once the
+ * operation has a line in the log its steps move there (`take`), and one that records no change is cleared by upkeep later.
+ */
 export function createMemoryOperations(ledger: MemoryLedgerPort, newId: () => string, now: () => Date): MemoryOperations {
+  type Begun = { actor: string; id: string; by: MemoryActor; steps: Record<string, OperationMark> };
+  const begun = new Map<string, Begun>(), slot = (actor: string, id: string) => JSON.stringify([actor, id]);
   const ensureCaller = (caller: MemoryCaller): MemoryCaller => {
     caller.signal?.throwIfAborted();
     return caller.operation_id ? caller : { ...caller, operation_id: newId() };
   };
-  const find = (caller: MemoryCaller, key: string): OperationMark | undefined =>
-    caller.operation_id ? readTask(ledger, "operation", caller.actor_id, `${caller.operation_id}:${key}`) as OperationMark | undefined : undefined;
+  const written = (actor: string, id: string): Record<string, OperationMark> =>
+    ({ ...ledger.recordedSteps(actor, id) as Record<string, OperationMark>, ...readTask(ledger, "operation", actor, id)?.steps });
+  const find = (caller: Pick<MemoryCaller, "actor_id" | "operation_id">, key: string): OperationMark | undefined => caller.operation_id
+    ? written(caller.actor_id, caller.operation_id)[key] ?? begun.get(slot(caller.actor_id, caller.operation_id))?.steps[key] : undefined;
+  const note = (caller: MemoryCaller, key: string, mark: OperationMark): void => {
+    const actor = caller.actor_id, id = caller.operation_id!, at = slot(actor, id), one = begun.get(at) ?? { actor, id, by: memoryActor(caller), steps: {} };
+    one.steps[key] = mark;
+    begun.set(at, one);
+  };
+  const flush = (): void => {
+    if (!begun.size) return;
+    ledger.transaction(() => {
+      for (const [at, one] of begun) {
+        const before = written(one.actor, one.id), row = readTask(ledger, "operation", one.actor, one.id);
+        for (const [key, mark] of Object.entries(one.steps)) {
+          const existing = before[key];
+          if (!existing) continue;
+          // Another delivery of the same request got here first; both go on only when they ask for the same thing.
+          try {
+            assertSameStep(existing, mark);
+            if (existing.expected_version !== mark.expected_version) throw memoryErrors.conflict("Retry does not match the confirmed memory version", { key: "workbench.memory.error.retry-version" });
+          } catch (error) { begun.delete(at); throw error; }
+        }
+        saveTask(ledger, "operation", one.actor, one.id, { by: row?.by ?? one.by, steps: { ...row?.steps, ...one.steps } }, Object.values({ ...row?.steps, ...one.steps })[0]!.at);
+      }
+    });
+    begun.clear();
+  };
   const begin = (caller: MemoryCaller, key: string, identity: OperationIdentity): OperationMark => {
     if (!caller.operation_id) throw memoryErrors.invalid("Missing memory operation ID", { key: "common.error.invalid" });
-    const operation_id = `${caller.operation_id}:${key}`;
-    return ledger.transaction(() => {
-      const existing = find(caller, key);
-      if (existing) {
-        if (existing.phase === "closed") throw memoryErrors.conflict("Memory operation closed by deletion", { key: "workbench.memory.error.operation-closed" });
-        for (const name of ["kind", "scope", "owner", "memory_id", "candidate_id", "formal_expires_at", "restore_version", "evidence_count", "input_digest"] as const)
-          if (existing[name] !== identity[name]) throw memoryErrors.conflict("Memory operation ID reused for another target or action", { key: "workbench.memory.error.operation-changed" });
-        if (!isDeepStrictEqual(existing.session_binding, identity.session_binding)) throw memoryErrors.conflict("Memory operation cannot change its session binding", { key: "workbench.memory.error.session-changed" });
-        if (!isDeepStrictEqual(existing.forgetting, identity.forgetting)) throw memoryErrors.conflict("Forgetting operation cannot change its selection", { key: "workbench.memory.error.selection-changed" });
-        return existing;
-      }
-      const mark: OperationMark = { ...identity, operation_id, at: now().toISOString(), phase: "pending" };
-      saveTask(ledger, "operation", caller.actor_id, operation_id, mark, mark.at);
-      return mark;
-    });
+    const existing = find(caller, key);
+    if (existing) { assertSameStep(existing, identity); return existing; }
+    const mark: OperationMark = { ...identity, operation_id: `${caller.operation_id}:${key}`, at: now().toISOString(), phase: "pending" };
+    note(caller, key, mark);
+    return mark;
   };
+  /** The same step of the same operation is always the same child. */
   const child = (caller: MemoryCaller, step: string): MemoryCaller => {
     const parent = ensureCaller(caller);
-    const key = `${parent.operation_id}:step:${step}`;
-    const operation_id = ledger.transaction(() => {
-      const saved = readTask(ledger, "operation", parent.actor_id, key);
-      if (saved) return saved.operation_id;
-      const id = newId();
-      saveTask(ledger, "operation", parent.actor_id, key, { parent_operation_id: parent.operation_id!, step, operation_id: id }, now().toISOString());
-      return id;
-    });
-    return { ...parent, operation_id };
+    return { ...parent, operation_id: createHash("sha256").update(JSON.stringify([parent.operation_id, step])).digest("hex").slice(0, 40) };
   };
   const condition = (caller: MemoryCaller, key: string, identity: OperationIdentity & { expected_version: number }) => {
     const mark = begin(caller, key, identity);
@@ -140,9 +174,18 @@ export function createMemoryOperations(ledger: MemoryLedgerPort, newId: () => st
     return { expected_version: mark.expected_version!, operation_id: mark.operation_id, ...optSignal(caller.signal) };
   };
   const committed = (caller: MemoryCaller, mark: OperationMark, result: OperationMark["result"]): void => {
-    const current = readTask(ledger, "operation", caller.actor_id, mark.operation_id);
-    if (current && "phase" in current && current.phase === "closed") throw memoryErrors.conflict("Memory operation closed by deletion", { key: "workbench.memory.error.operation-closed" });
-    saveTask(ledger, "operation", caller.actor_id, mark.operation_id, { ...mark, phase: "committed", result }, mark.at);
+    const key = mark.operation_id.slice(caller.operation_id!.length + 1);
+    if (find(caller, key)?.phase === "closed") throw memoryErrors.conflict("Memory operation closed by deletion", { key: "workbench.memory.error.operation-closed" });
+    note(caller, key, { ...mark, phase: "committed", result });
+    flush();
+  };
+  const take = (caller: MemoryCaller): Record<string, OperationMark> | undefined => {
+    if (!caller.operation_id) return undefined;
+    flush();
+    if (!ledger.task("operation", caller.actor_id, caller.operation_id)) return undefined;
+    const steps = written(caller.actor_id, caller.operation_id);
+    ledger.dropTask("operation", caller.actor_id, caller.operation_id);
+    return steps;
   };
   const purgeRecovery = (caller: MemoryCaller, memoryId: string, decisionKey: string, kind: string,
     scopes: readonly { scope: MemoryScope; owner: string }[], expectedVersion?: number): MemoryPurgeTarget => {
@@ -166,10 +209,9 @@ export function createMemoryOperations(ledger: MemoryLedgerPort, newId: () => st
     caller: ensureCaller,
     child,
     find,
-    undoing: caller => {
-      const prefix = `${caller.operation_id}:undo:`, [row] = ledger.tasks("operation", caller.actor_id, { after: prefix, limit: 1 });
-      return row?.id.startsWith(prefix) ? row.id.slice(prefix.length) : undefined;
-    },
+    flush,
+    take,
+    undoing: caller => Object.keys(written(caller.actor_id, caller.operation_id!)).find(key => key.startsWith("undo:"))?.slice("undo:".length),
     list: (caller, query, scopes) => {
       const limit = query.limit ?? 40;
       if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw memoryErrors.invalid("Invalid memory operation page size", { key: "common.error.invalid" });
@@ -276,11 +318,9 @@ export function createMemoryOperations(ledger: MemoryLedgerPort, newId: () => st
     },
     begin,
     importPackage: (caller, scope, owner, input_digest) => {
-      ledger.transaction(() => {
-        if (!find(caller, "import-package") && find({ ...caller, operation_id: `${caller.operation_id}:import:0` }, "import"))
-          throw memoryErrors.conflict("Original import lacks a package fingerprint", { key: "workbench.memory.error.import-unconfirmed" });
-        begin(caller, "import-package", { kind: "import-package", scope, owner, input_digest });
-      });
+      if (!find(caller, "import-package") && find({ ...caller, operation_id: `${caller.operation_id}:import:0` }, "import"))
+        throw memoryErrors.conflict("Original import lacks a package fingerprint", { key: "workbench.memory.error.import-unconfirmed" });
+      begin(caller, "import-package", { kind: "import-package", scope, owner, input_digest });
     },
     condition,
     formal: (caller, located, kind, expectedVersion) => {
@@ -336,8 +376,20 @@ export function createMemoryOperations(ledger: MemoryLedgerPort, newId: () => st
       committed(caller, mark, { memory_id: id, version: done.version });
       return { ...cond, expected_version: done.version };
     },
-    tombstoned: (actorId, operationId, id) =>
-      (readTask(ledger, "operation", actorId, `${operationId}:tombstone:${id}`) as OperationMark | undefined)?.phase === "committed",
+    tombstoned: (actor_id, operation_id, id) => find({ actor_id, operation_id }, `tombstone:${id}`)?.phase === "committed",
     committed,
   };
+}
+
+const EFFECTS = ["write", "update", "restore", "renew", "setMeta", "disable", "resume", "tombstone", "remove", "applyBatch", "clearScope", "purgeSessionTarget"] as const;
+const CANDIDATE_EFFECTS = ["form", "propose", "accept", "promote", "settleInto", "close"] as const;
+
+/** The store as an operation reaches it: whatever changes something there first has its steps written down. */
+export function recordingBackend(backend: MemoryBackendPort, flush: () => void): MemoryBackendPort {
+  const recorded = <T extends object>(port: T, names: readonly (keyof T)[]): Partial<T> => Object.fromEntries(names.flatMap(name => {
+    const run = port[name] as unknown;
+    return typeof run === "function" ? [[name, async (...args: unknown[]) => { flush(); return await (Reflect.apply(run, port, args) as Promise<unknown>); }]] : [];
+  })) as Partial<T>;
+  return { ...backend, ...recorded(backend, EFFECTS), candidates: { ...backend.candidates, ...recorded(backend.candidates, CANDIDATE_EFFECTS) },
+    withCaller: caller => recordingBackend(backend.withCaller(caller), flush) };
 }

@@ -359,6 +359,8 @@ export function createMemoryWrites(ports: MemoryWritesPorts) {
       throw memoryErrors.conflict("Memory changed since it was read", { key: "workbench.memory.error.memory-changed" });
     const stamp = ports.operations.begin(caller, `change:${request.memory_id}`, { kind: request.action, scope, owner, memory_id: located.entry.memory_id, expected_version: located.entry.version, original_state: located.meta.state,
       ...(request.action === "enable" && located.meta.state_reason ? { original_reason: located.meta.state_reason } : {}) });
+    // From here on this request is about this version: sent again after the memory changed, it is refused.
+    ports.operations.flush();
     const at = stamp.at, by = memoryActor(caller);
     switch (request.action) {
       case "renew": case "reclassify": case "update": case "restore": return edits.apply(caller, located, request, at, undoing);

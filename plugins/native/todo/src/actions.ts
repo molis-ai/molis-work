@@ -4,7 +4,7 @@ import type { PluginUiClient } from "@molis-ai/molis-work-contracts/platform/plu
 import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
-import { arraySchema as array, bindDirectoryListHandler, bindSearchEntriesHandler, createActionDefinition, definePublishedKind, nullableSchema as nullable, objectSchema as object, subjectContextPage, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import { arraySchema as array, bindDirectoryListHandler, bindSearchEntriesHandler, createActionDefinition, definePublishedKind, nullableSchema as nullable, objectSchema as object, subjectContextPage, type ActionShape, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
 import { format, listArg, recurrenceText, tryUiText, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { batchChange, choices, createInput, date, id, instant, isTodoDate, itemFields, itemSchema, linkChangeInput, localDate, pageFields, pageOutput, relation, revertInput, revision, status, text, todoErrors, todoModelRequired, updateInput, waiting } from "./action-schema.js";
 import { TODO_PLUGIN_ID, TODO_SUBJECT_KIND, todoSourceRef, type TodoChange, type TodoEditableField, type TodoItem, type TodoView, type TodoWaitingPerson } from "./contract.js";
@@ -186,10 +186,10 @@ const onCommit = <I, O>(def: ActionDefinition<I, O>): ActionDefinition<I, O> => 
 const described = <I, O>(def: ActionDefinition<I, O>, description: string): ActionDefinition<I, O> => ({ ...def, action: { ...def.action, description } });
 
 export const todoActions = {
-  list: define<TodoListResult>()("items.list", "列出待办", "List to-dos in this personal space or project. Use today for today’s work, waiting for work pending others, unscheduled for unplanned items, upcoming for deadlines within seven days, all for active items, closed for done or cancelled items, and search across active and closed items. Continue with next_cursor.", "query",
+  list: withResultItems(define<TodoListResult>()("items.list", "列出待办", "List to-dos in this personal space or project. Use today for today’s work, waiting for work pending others, unscheduled for unplanned items, upcoming for deadlines within seven days, all for active items, closed for done or cancelled items, and search across active and closed items. Continue with next_cursor.", "query",
     object({ ...pageFields, view: viewSchema, query: text, archived: { type: "boolean" }, today: date,
       person: { ...text, description: "Only what this person is waited on for: a key from people. Lists the waiting view when no view is given." } }, []),
-    object({ today: date, ...pageOutput(listedSchema).properties, total: { type: "integer" }, people: array(personSchema), counts: object(Object.fromEntries(["today", "waiting", "unscheduled", "upcoming", "all", "closed"].map(key => [key, { type: "integer", minimum: 0 }]))) })),
+    object({ today: date, ...pageOutput(listedSchema).properties, total: { type: "integer" }, people: array(personSchema), counts: object(Object.fromEntries(["today", "waiting", "unscheduled", "upcoming", "all", "closed"].map(key => [key, { type: "integer", minimum: 0 }]))) })), { list: "items", id: "id", title: "title" }),
   get: define<{ item: TodoItem; flags: TodoFlag[]; history: Page<TodoChange>; related: Pick<TodoItem, "id" | "status">[]; backlinks: { item_id: string; title: string; relation: string | null }[] }>()("items.get", "读取待办", "Read a to-do with its reminder markers, linked items and their status, backlinks, and a page of its change history.", "query",
     object({ id, ...pageFields }, ["id"]), object({ item: itemSchema, flags: array(flagSchema), history: object({ ...pageOutput(changeSchema).properties, total: { type: "integer" } }), related: array(object({ id, status })), backlinks: array(object({ item_id: id, title: text, relation: nullable(relation) })) })),
   create: define<{ item: TodoItem; change_id: string; replayed: boolean }>()("items.create", "新建待办", "Create a to-do. Set dates only when explicitly given in the source or by the person. Reuse request_id when retrying the same request to avoid duplicates.", "local_write",

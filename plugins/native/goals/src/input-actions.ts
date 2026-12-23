@@ -4,7 +4,7 @@ import { ActionError, bindActionHandler, type ActionDefinition, type ActionExecu
 import type { ProjectTrustedDecision } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { finishPage, orderedCursor, pageFields, pageSchema, pageSize } from "./pagination.js";
-import { isRecord, nullableSchema as nullable, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
+import { isRecord, nullableSchema as nullable, sha256Json, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
 import type { GoalPageRequest } from "./action-schema.js";
 import type { GoalEventApplication } from "./goal-event-application.js";
 import type { GoalSourceReviewOffer } from "./contract/goal-actions.js";
@@ -76,8 +76,8 @@ export const goalsInputActions = {
     object({ goal_id: identifier, binding_id: identifier }), object({ binding: confirmed, replayed: boolean }))),
   release: goalAction<{ released: boolean }>()("goals.inputs.release", "移除目标的输入", "End an input link without modifying the source or deleting its history. Only the person can remove a confirmed source input. Other callers may withdraw a pending proposal.", "local_write",
     object({ goal_id: identifier, binding_id: identifier }), object({ released: boolean })),
-  list: usingServices(goalAction<Page<GoalBoundObject>>()("goals.inputs.list", "目标的绑定资料", "Lists active materials bound to a goal, or goals bound to a material, resolving details within your access.", "query",
-    object({ goal_id: nullable(identifier), subject: nullable(subject), ...pageFields }, []), pageSchema(bound)), []),
+  list: withResultItems(usingServices(goalAction<Page<GoalBoundObject>>()("goals.inputs.list", "目标的绑定资料", "Lists active materials bound to a goal, or goals bound to a material, resolving details within your access.", "query",
+    object({ goal_id: nullable(identifier), subject: nullable(subject), ...pageFields }, []), pageSchema(bound)), []), { list: "items", id: "binding_id", title: "title" }),
 } as const;
 
 /** Read through nonmatching bindings until there is a full page and one known successor. References are restored outside the read window. */

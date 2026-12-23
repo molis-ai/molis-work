@@ -201,8 +201,8 @@ test("the person's words take a built-in action's place where they run it from t
     assert.ok(!system.includes(method), "the built-in method does not argue with the person's words");
     assert.equal(system.includes(reply), follows, "only an answer that follows the interface language is told it");
     assert.equal(asked.user_instruction, `MY WORDS FOR ${replaces}`);
-    assert.deepEqual([asked.option, asked.option_name], [option_id, name]);
-    assert.match(asked.option_meaning!, meaning);
+    assert.deepEqual([asked.option, asked.choice_name], [option_id, name]);
+    assert.match(asked.choice_requirement!, meaning);
     // The same action asked for by name, as an Agent, a Workflow or an MCP client does, is the built-in one.
     const theirs = await run({ recipe: replaces, item_ids, option_id });
     assert.ok(systemText(theirs.request).includes(method), replaces);

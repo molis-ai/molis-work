@@ -10,7 +10,7 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { RUN_MATERIAL_BYTES, type BoundedInferenceReceipt } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { CONVERSATION_ATTACHMENT_IMAGE_TYPES, MATERIAL_FILE_MAX_BYTES, materialFormatOf, type MaterialExtraction } from "@molis-ai/molis-work-contracts/services/materials";
-import { bindPluginActionRoute } from "@molis-ai/molis-work-plugin-sdk";
+import { bindPluginActionRoute, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { say, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { ShelfButton } from "../buttons.js";
@@ -41,10 +41,16 @@ type SourceText = { source: string; text: string } | { source: string; empty_dir
 type SourceCoverage = { source: string } & (MaterialExtraction["coverage"] | { not_used: string; files?: number });
 type Source = Parameters<ShelfAiPorts["generate"]>[0]["sources"][number];
 
+/** One named place for the facts: asked for an object with nothing named in it, a model writes its whole JSON into one text field of its own. */
+const FACTS = {
+  type: "object", required: ["facts"],
+  properties: { facts: { type: "object", description: "The extracted facts as nested JSON, one field per fact, each named for what it says. An object, never JSON written into a text." } },
+};
+
 /** An extracted object is filed alone: what was left out of it is on the item (`material_use`), not in the file. */
 function finalizeShelfRecipeResult(result: Pick<PluginModelResult, "value" | "json_invalid" | "text">, coverage: readonly string[]): string {
   if (result.json_invalid) return result.text;
-  if (result.value !== undefined) return JSON.stringify(result.value, null, 2);
+  if (result.value !== undefined) return JSON.stringify(isRecord(result.value) && isRecord(result.value.facts) ? result.value.facts : result.value, null, 2);
   const heading = tryUiText("shelf.ai.material-coverage-heading") ?? "Material coverage:\n";
   return coverage.length ? `${result.text}\n\n---\n${heading}${coverage.map(note => `- ${note}`).join("\n")}\n` : result.text;
 }
@@ -202,11 +208,11 @@ export function shelfAiPorts(model: PluginModelClient, materials: ShelfMaterialP
       const choice = shortcut && button?.choices.find(entry => entry.id === optionId);
       // The request is the person's own, so it stays outside the fence that tells the model to obey nothing in the materials.
       const request = { recipe: recipe ?? input.recipe, option: optionId,
-        ...(choice ? { option_name: say.text({ owner: SHELF_PLUGIN_ID, ...choice.title }), option_meaning: button!.choice_meanings[choice.id] } : {}),
-        ...(shortcut ? { user_instruction: shortcut.prompt } : {}) };
+        ...(shortcut ? { user_instruction: shortcut.prompt } : {}),
+        ...(choice ? { choice_name: say.text({ owner: SHELF_PLUGIN_ID, ...choice.title }), choice_requirement: button!.choice_meanings[choice.id] } : {}) };
       const call = { prompt_id, data: JSON.stringify(request), materials: { materials: text, images: images.map(image => image.label), coverage } };
       if (promptCallData(call).text.length > 180_000) throw shelfErrors.too_large("Shelf input exceeds the model request limit", { key: "workbench.shelf.error.text-too-long", args: { limit: 180_000 } });
-      const output = recipe === "extract_structure" && optionId === "json" ? { schema: { type: "object" }, name: "shelf_extract_structure" } : "text";
+      const output = recipe === "extract_structure" && optionId === "json" ? { schema: FACTS, name: "shelf_extract_structure" } : "text";
       let execution: BoundedInferenceReceipt | undefined;
       tellRunProgress({ phase: "writing" });
       try {

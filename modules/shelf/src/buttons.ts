@@ -148,9 +148,9 @@ export const SHELF_BUTTONS: readonly ShelfButton[] = [
     ],
     method: { key: "shelf.recipe.redact.method" },
     choice_meanings: {
-      contact: "Redact contact details only: phone numbers, email addresses and postal addresses.",
-      ids: "Redact only amounts, identity document numbers, account numbers and similar identifiers.",
-      all: "Redact sensitive names, phone numbers, email addresses, secrets and amounts.",
+      contact: "Redact contact details only: phone numbers, email addresses and postal addresses. What was redacted appears nowhere in the answer, a closing note included.",
+      ids: "Redact only sums of money, identity document numbers, account numbers and similar identifiers. Times, dates, headcounts and numbers of things are not in the scope. What was redacted appears nowhere in the answer, a closing note included.",
+      all: "Redact sensitive names, phone numbers, email addresses, secrets and sums of money. Times, dates, headcounts and numbers of things are not in the scope. What was redacted appears nowhere in the answer, a closing note included.",
     },
     label: { key: "shelf.recipe.redact.title" },
     short_title: { key: "shelf.recipe.redact.short-title" },

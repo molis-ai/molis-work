@@ -525,13 +525,13 @@ export const SHELF_STYLES = `
     margin: 8px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px;
   }
   [data-shelf] .shelf-action-row {
-    display: flex; align-items: center; gap: 12px; min-height: 31px; padding: 0 8px;
+    display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; min-height: 31px; padding: 0 8px;
     border-radius: 8px; font-size: 12px;
   }
   [data-shelf] .shelf-action-row:hover { background: var(--da-hover); }
-  [data-shelf] .shelf-action-name { color: var(--da-text); }
+  [data-shelf] .shelf-action-name { color: var(--da-text); overflow-wrap: anywhere; }
   [data-shelf] .shelf-action-tag { color: var(--ochre); }
-  [data-shelf] .shelf-action-ops { margin-left: auto; display: flex; gap: 4px; }
+  [data-shelf] .shelf-action-ops { margin-left: auto; display: flex; gap: 4px; white-space: nowrap; }
   [data-shelf] .shelf-action-row[draggable="true"] .shelf-act-grip { cursor: grab; }
   [data-shelf] .shelf-action-row[data-dragging="1"] { background: var(--da-press); opacity: .5; }
   [data-shelf] .shelf-action-row[data-dragging="1"] .shelf-act-grip { cursor: grabbing; }
@@ -544,7 +544,7 @@ export const SHELF_STYLES = `
   [data-shelf] .shelf-recipe-head { display: flex; align-items: center; gap: 8px; font-size: 12px; }
   [data-shelf] .shelf-recipe-head h3 { font-size: 15px; color: var(--da-text); overflow-wrap: anywhere; }
   [data-shelf] .shelf-recipe-head [data-shelf-recipe-close] { margin-left: auto; }
-  [data-shelf] .shelf-recipe-form textarea { font-size: 13px; line-height: 1.7; resize: vertical; }
+  [data-shelf] .shelf-recipe-form textarea { font-size: 13px; line-height: 1.7; resize: vertical; field-sizing: content; min-height: 120px; max-height: 480px; }
   [data-shelf] .shelf-recipe-fact { margin: 0; font-size: 12px; color: var(--da-text); }
   [data-shelf] .shelf-recipe-fact span { margin-right: 8px; color: var(--da-muted); }
   [data-shelf] .shelf-recipe-said { align-self: center; font-size: 12px; color: var(--da-muted); }

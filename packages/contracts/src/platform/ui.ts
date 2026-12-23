@@ -4,9 +4,10 @@ import type { ActionAvailability, ActionRecovery, ActionReference, ActionSubject
 import type { AgentRuntimeDescriptor, AgentStepBoard } from "../services/agent-host.js";
 import type { AgentInputQuestion, AgentTurnSteer } from "../services/agent-inputs.js";
 import type { UiConnectionNeedOutcome, UiConnectionNeedTarget, UiConnectionSlotChoice, UiConnectionSlotRequest, UiPackageInstallOutcome, UiPackageInstallTarget, UiSlotDescriptor } from "./ui-core-types.js";
-import type { UiPageDrafts, UiPageReturns, UiSendCardOutcome, UiSendCardTarget } from "./ui-surface-types.js";
+import type { UiLetterCard, UiLetterDraft, UiLetterOptions, UiPageDrafts, UiPageReturns, UiSendCardOutcome, UiSendCardTarget } from "./ui-surface-types.js";
 import type { UiPageTransfer } from "./ui-transfer.js";
 
+export type { UiLetterCard, UiLetterDraft, UiLetterOptions, UiLetterOutcome } from "./ui-surface-types.js";
 export type { UiConnectionNeedOutcome, UiConnectionNeedTarget, UiConnectionSlotChoice, UiConnectionSlotRequest } from "./ui-core-types.js";
 export type { UiPackageInstallOutcome, UiPackageInstallTarget } from "./ui-core-types.js";
 export { UI_RETURN_CARRY_LIMITS, type UiDraftFlushDetail, type UiPageDrafts, type UiPageReturns, type UiReturnCarry, type UiReturnNeed, type UiReturnOutcome } from "./ui-surface-types.js";
@@ -740,6 +741,12 @@ export interface UiPluginClientHost<Element = unknown, Dialog = Element, Media =
    * aborts, the view changes or the page closes, and with one fixed message when unavailable, whatever the reason.
    */
   connectionNeed(place: Element, target: UiConnectionNeedTarget, options?: { signal?: AbortSignal }): Promise<UiConnectionNeedOutcome>;
+  /**
+   * A letter the person may send from here, in the platform's own card over `place` (S-plugin-letter-card). The platform draws it, the person
+   * edits it there and presses Send there: the page can only hand words in. It says which mailbox it goes out from, offers to connect one when
+   * there is none, and to copy the letter instead. Give `place` its own room in the page; the card sets its height.
+   */
+  letter(place: Element, draft: UiLetterDraft, options?: UiLetterOptions): UiLetterCard;
   /**
    * The platform's card for one send of this plugin that waits for the person, at `place`, an empty element the page leaves for it
    * (S-plugin-send-card). The platform reads what would go out from the command itself, draws every word of it with the account it leaves

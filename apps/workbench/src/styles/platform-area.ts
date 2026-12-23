@@ -92,6 +92,30 @@ export const CONNECTION_NEED_AREA_STYLES = `
 `;
 
 /**
+ * The letter card (src/browser/plugin-frame/letter.ts, S-plugin-letter-card): whom it goes to, then one soft well with the subject and the words,
+ * then where it goes out from and what can be pressed. The words scroll inside the well; the head and the foot stay in view.
+ */
+export const LETTER_AREA_STYLES = `
+.letter-area{gap:8px;padding:12px 14px}
+body .letter-area.mw-platform-area .letter-area__field:is(input,textarea){box-sizing:border-box;display:block;width:100%;min-width:0;margin:0;padding:0;border:0;outline:0;border-radius:0;background:transparent;box-shadow:none;color:var(--ink);font:inherit;font-size:15px;line-height:24px}
+.letter-area .letter-area__field::placeholder{color:var(--muted);font-weight:400}
+.letter-area__head{display:flex;align-items:flex-start;gap:8px;min-width:0;min-height:28px;line-height:24px;color:var(--muted);font-size:13px}.letter-area__head>label{flex:none}
+.letter-area__head:focus-within{box-shadow:0 1px 0 var(--accent)}
+.letter-area__body{display:grid;grid-template-rows:auto minmax(72px,1fr);gap:2px;min-height:0;overflow:auto;overscroll-behavior:contain;padding:8px 12px;border-radius:var(--r-card);background:var(--paper);box-shadow:inset 0 0 0 1px var(--line)}
+.letter-area__body:focus-within{box-shadow:inset 0 0 0 1px var(--accent)}
+.letter-area .letter-area__subject{font-weight:500}
+body .letter-area.mw-platform-area .letter-area__text:is(textarea){height:100%;min-height:72px;resize:none;line-height:1.75}
+.letter-area__foot{display:grid;gap:6px;min-width:0}
+body .letter-area.mw-platform-area .letter-area__to:is(textarea){min-height:24px;max-height:72px;overflow-wrap:anywhere}
+.letter-area__from{display:flex;align-items:center;gap:8px;min-width:0;overflow:hidden;color:var(--ink-soft);font-size:12px;text-overflow:ellipsis;white-space:nowrap}.letter-area__from>.mw-select{flex:1;min-width:0}
+.letter-area__note{margin:0;color:var(--muted);font-size:12px;line-height:18px;overflow-wrap:anywhere}
+.letter-area__note.is-error{color:color-mix(in srgb,var(--red) 78%,var(--ink))}
+.letter-area__acts{display:flex;flex-wrap:wrap;gap:8px}
+.letter-area__line{display:flex;align-items:center;margin:0;overflow:hidden;font-size:13px;text-overflow:ellipsis;white-space:nowrap}
+@media (pointer:coarse){.letter-area__acts .mw-btn{min-height:44px}body .letter-area.mw-platform-area .letter-area__field:is(input,textarea){font-size:16px}}
+`;
+
+/**
  * The install sheet on a plugin page (src/browser/plugin-frame/package-install.ts; specs/plugin-builder-upgrade/spec.md §7.0; design in
  * docs/design/studio-package-install): a platform area (`mw-platform-area`, styles/platform-area.ts) whose height is the shell's. Four
  * parts of the component board are new here: the sheet (`install-sheet`: the band that says who draws it, the head, its one list of

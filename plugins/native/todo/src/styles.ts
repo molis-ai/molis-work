@@ -3,7 +3,12 @@ export const TODO_STYLES = `
   [data-todo=workbench] .todo-list { display: flex; flex-direction: column; gap: 10px; padding-bottom: 12px; }
   /* The header is in the flow (several rows), so the space the shell keeps for its single-row chrome is not needed. */
   body.immersive-workbench .plugin-stage-shell[data-todo=workbench] > .todo-list.plugin-stage-list { padding-top: 16px; }
-  .todo-chrome { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; min-width: 0; }
+  /* The page: its name and how much is in it, the views under them, then the parts (docs/design/whole-product, 125-1 \`todos\`). */
+  body.immersive-workbench .plugin-stage-shell[data-todo=workbench] > .todo-list.plugin-stage-list { --todo-pad: max(24px, calc((100% - 874px) / 2)); padding-inline: var(--todo-pad); }
+  .todo-chrome { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; min-width: 0; }
+  .todo-heading { display: flex; align-items: baseline; gap: 10px; margin: 0; font-size: 24px; font-weight: var(--weight-title, 600); line-height: 1.3; }
+  .todo-heading > span { color: var(--muted); font-size: 13px; font-weight: 400; font-variant-numeric: tabular-nums; }
+  .todo-chrome > .todo-views { grid-column: 1 / -1; grid-row: 2; justify-self: start; }
   .todo-chrome .todo-views { display: flex; flex-wrap: wrap; gap: 2px; max-width: 100%; }
   .todo-chrome .todo-views .mw-toggle { flex: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
   @container plugin-stage (max-width: 520px) {
@@ -66,11 +71,79 @@ export const TODO_STYLES = `
   .todo-group-head { display: flex; align-items: baseline; gap: 8px; min-height: 28px; margin-top: 10px; padding: 0 8px; color: var(--muted); font-size: 12px; }
   .todo-group-head > strong { font-weight: 500; color: var(--ink-soft); }
   .todo-group:first-child > .todo-group-head { margin-top: 0; }
+  /* A person being waited on: who, from how many things and how long, and the one letter about all of them at the row's end. */
+  .todo-group-head.todo-person { align-items: center; gap: 4px 10px; min-height: 40px; margin-top: 20px; padding: 0; font-size: 13px; }
+  .todo-group:first-child > .todo-group-head.todo-person { margin-top: 4px; }
+  .todo-person > :is(.mw-avatar, .mw-btn) { flex: none; }
+  .todo-person-who { display: flex; flex: 1; flex-wrap: wrap; align-items: baseline; gap: 0 10px; min-width: 0; }
+  .todo-person-who > strong { font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+  .todo-person-nudged { text-align: right; text-wrap: balance; }
+  .todo-person-facts { display: flex; flex-wrap: wrap; min-width: 0; font-variant-numeric: tabular-nums; }
+  .todo-person-facts > span { white-space: nowrap; }
+  .todo-person-facts > span:not(:last-child)::after { content: "·"; margin: 0 5px; }
+  .todo-days { grid-column: 4; min-width: 5em; color: var(--ink-soft); font-size: 13px; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+  .todo-repeat { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; max-width: 24em; padding: 0 6px; border: 0; border-radius: var(--r-control); background: transparent; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; }
+  .todo-repeat > svg { width: 12px; height: 12px; flex: none; }
+  .todo-repeat > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .todo-repeat:is(:hover, :focus-visible) { background: var(--nav-hover); color: var(--ink); }
+  .todo-repeat:focus-visible { outline: var(--focus-stroke); outline-offset: -2px; }
+
+  /* The column at the right: beside the list or the open todo, which make room for it; alone on a narrow page. */
+  .todo-side { position: absolute; inset: 12px 12px auto auto; z-index: 4; box-sizing: border-box; display: flex; flex-direction: column; width: var(--todo-side-w); max-height: calc(100% - 24px); margin: 0; border-radius: var(--r-card); background: var(--paper); box-shadow: var(--lift-3); animation: craft-rise var(--dur-arrive) var(--ease-quint) both; }
+  .todo-side[hidden] { display: none; }
+  [data-todo=workbench] { --todo-side-w: min(360px, 44cqi); }
+  [data-todo=workbench][data-todo-side-open] { --todo-side-room: calc(var(--todo-side-w) + 16px); }
+  body.immersive-workbench .plugin-stage-shell[data-todo=workbench][data-todo-side-open] { > .plugin-stage-list { margin-right: var(--todo-side-room); padding-right: 24px; } > .plugin-stage-workspace { right: var(--todo-side-room); } }
+  .todo-side-head { display: flex; flex: none; align-items: center; gap: 8px; padding: 14px 12px 6px 20px; }
+  .todo-side-head > h2 { flex: 1; min-width: 0; margin: 0; font-size: 17px; font-weight: var(--weight-title, 600); line-height: 1.4; }
+  .todo-side-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 12px; padding: 4px 20px 20px; }
+  .todo-side-body > * { flex: none; }
+  .todo-side-body > :is(p, [data-nudge-note]:empty) { margin: 0; }
+  .todo-side-body > [data-nudge-note]:empty { display: none; }
+  .todo-side-of { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+  .todo-side-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  /* What the letter asks about: a ticked thing is in it. */
+  .todo-nudge-items { display: flex; flex-wrap: wrap; gap: 6px; }
+  .todo-nudge-item { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; max-width: 100%; padding: 0 11px 0 8px; border: 0; border-radius: 15px; background: transparent; box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--ink); font: inherit; font-size: 13px; cursor: pointer; }
+  .todo-nudge-item > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .todo-nudge-item > svg { width: 13px; height: 13px; flex: none; }
+  .todo-nudge-item[aria-pressed="true"] { background: var(--nav-active); }
+  .todo-nudge-item[aria-pressed="false"] { color: var(--muted); box-shadow: inset 0 0 0 1px var(--line); }
+  .todo-nudge-item[aria-pressed="false"] > svg { visibility: hidden; }
+  .todo-nudge-item:hover { background: var(--nav-hover); }
+  .todo-nudge-item:focus-visible { outline: var(--focus-stroke); outline-offset: 1px; }
+  /* The platform draws the letter over this place and sets its height (the page host's letter card). */
+  .todo-nudge-letter { min-height: 1px; }
+  .todo-nudge-after { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: 12px; line-height: 1.65; color: var(--muted); }
+  .todo-side .todo-nudge-after > :is(.mw-select, .mw-select-picker) { flex: none; width: auto; min-width: 0; max-width: 100%; }
+  @container plugin-stage (max-width: 860px) {
+    [data-todo=workbench][data-todo-side-open] { --todo-side-room: 0px; }
+    body.immersive-workbench .plugin-stage-shell[data-todo=workbench][data-todo-side-open] { > .plugin-stage-list { margin-right: 0; visibility: hidden; } > .plugin-stage-workspace { right: 0; visibility: hidden; } > .todo-side { inset: 0; width: auto; max-height: none; border-radius: 0; box-shadow: none; } }
+  }
+
+  .todo-section-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; min-height: 28px; margin-top: 26px; color: var(--muted); font-size: 13px; }
+  .todo-section-head:first-child { margin-top: 6px; }
+  .todo-section-head > strong { font-weight: 400; color: var(--ink-soft); white-space: nowrap; }
+  .todo-section-hint { margin-left: auto; font-size: 12px; }
+  .todo-closed-fold { align-items: center; width: fit-content; min-height: 32px; padding: 0 8px 0 4px; border: 0; border-radius: var(--r-control); background: transparent; font: inherit; font-size: 13px; cursor: pointer; }
+  .todo-closed-fold > svg { width: 12px; height: 12px; transition: transform var(--dur-move) var(--ease-quint); }
+  .todo-closed-fold[aria-expanded="true"] > svg { transform: rotate(90deg); }
+  .todo-closed-fold:hover { background: var(--nav-hover); }
+  .todo-closed-fold:focus-visible { outline: var(--focus-stroke); outline-offset: -2px; }
+  .todo-closed-more { align-self: flex-start; margin: 4px 0; }
+  .todo-entry:not(:has(> .todo-days)) > .todo-meta { grid-column: 3 / -1; }
+  /* Where there is room at the left, the pick box and the tick hang outside the column, so every name starts where the headings do. */
+  @container plugin-stage (min-width: 1040px) {
+    .todo-row { width: auto; margin-inline: -66px -8px; }
+    .todo-closed-fold { margin-left: -20px; }
+  }
   .todo-row { display: grid; grid-template-columns: 22px 28px minmax(0, 1fr); align-items: center; column-gap: 2px; min-width: 0; border-radius: var(--r-row, 8px); cursor: pointer; }
+  .todo-row { position: relative; box-sizing: border-box; padding: 0; }
+  .todo-row + .todo-row::before { content: ""; position: absolute; top: 0; left: 62px; right: 8px; height: 1px; background: var(--line); }
   .todo-row:hover { background: var(--nav-hover); }
   .todo-row:focus-visible { outline: var(--focus-stroke); outline-offset: -2px; }
   .todo-row.is-current { background: var(--nav-active); }
-  .todo-pick { justify-self: center; opacity: .35; transition: opacity var(--dur-hover) var(--ease-swift); }
+  .todo-pick { justify-self: center; opacity: 0; transition: opacity var(--dur-hover) var(--ease-swift); }
   .todo-row:is(:hover, :focus-visible) .todo-pick, .todo-pick:checked, [data-todo-picking=true] .todo-pick { opacity: 1; }
   .todo-done { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--faint); cursor: pointer; }
   .todo-done:hover, .todo-done:focus-visible { color: var(--ink); background: var(--nav-hover); }
@@ -78,12 +151,14 @@ export const TODO_STYLES = `
   .todo-done.is-done { color: var(--tone-done, var(--ink)); }
   .todo-done:focus-visible { outline: var(--focus-stroke); outline-offset: -2px; }
   /* The tick answers the press once; a redrawn done row does not play it again. */
-  body.immersive-workbench .plugin-stage-list .todo-row > .todo-entry.mw-stage-entry { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "title trail" "meta trail"; align-items: center; gap: 2px 10px; width: auto; min-width: 0; height: auto; min-height: 44px; padding: 7px 8px; text-align: left; }
-  .todo-title { grid-area: title; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 400; color: var(--ink); }
-  .todo-meta { grid-area: meta; display: flex; flex-wrap: wrap; gap: 2px 10px; min-width: 0; font-size: 12px; color: var(--muted); }
+  body.immersive-workbench .plugin-stage-list .todo-row > .todo-entry.mw-stage-entry { display: grid; grid-template-columns: minmax(8em, 1fr) auto fit-content(46%) auto; align-items: center; gap: 2px 16px; width: auto; min-width: 0; height: auto; min-height: 44px; padding: 7px 8px; text-align: left; }
+  .todo-title { grid-column: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 500; color: var(--ink); }
+  .todo-trail:empty { display: none; }
+  .todo-meta { grid-column: 3; display: flex; justify-content: flex-end; gap: 2px 12px; min-width: 0; font-size: 13px; color: var(--muted); white-space: nowrap; }
+  .todo-meta-part { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .todo-meta:empty { display: none; }
   .todo-meta-part--due { color: var(--ink-soft); }
-  .todo-trail { grid-area: trail; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
+  .todo-trail { grid-column: 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px; }
   .todo-row[data-todo-status="done"] .todo-title { text-decoration: line-through; text-decoration-color: var(--faint); }
 
   .todo-review { display: flex; flex-direction: column; gap: 14px; }
@@ -200,9 +275,10 @@ export const TODO_STYLES = `
   .todo-now[data-kind="you"] { background: var(--amber-soft); }
   .todo-now-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 24px; }
   .todo-now-head > .todo-fact { white-space: normal; }
-  .todo-wait { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto; gap: 8px; }
+  .todo-wait { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 8px; }
+  .todo-wait-days { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
   .todo-wait > .mw-input { box-sizing: border-box; min-width: 0; background-color: var(--paper); border-color: var(--control-input); }
-  .todo-wait > .mw-btn { white-space: nowrap; }
+  .todo-wait-days > .mw-btn { white-space: nowrap; }
   .todo-work { display: flex; align-items: center; gap: 10px; min-width: 0; font-size: 13px; }
   .todo-work > strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; color: var(--ink); }
   .todo-work > .mw-btn { flex: none; }
@@ -346,7 +422,7 @@ export const TODO_STYLES = `
     .todo-rail-group + .todo-rail-group { margin-top: 4px; padding: 8px 0 0; border-left: 0; border-top: 1px solid var(--line); }
     .todo-prop, .todo-link, .todo-pop .mw-menu__item, .todo-more-menu .mw-menu__item { min-height: 44px; }
     .todo-wait { grid-template-columns: minmax(0, 1fr); }
-    .todo-wait > :is(.mw-input, .mw-btn) { min-height: 44px; font-size: 16px; }
+    .todo-wait > .mw-input, .todo-wait-days > .mw-btn { min-height: 44px; font-size: 16px; }
     .todo-history li { grid-template-columns: minmax(0, 1fr) auto; }
     .todo-history li time { grid-column: 1 / -1; margin-bottom: -4px; }
     .todo-hist > summary { white-space: normal; }
@@ -356,22 +432,27 @@ export const TODO_STYLES = `
 
   /* A narrow pane: views over the search, and the marks go under the name so the name keeps its width. */
   @container plugin-stage (max-width: 720px) {
-    .todo-chrome { flex-direction: column; align-items: stretch; }
+    .todo-chrome { grid-template-columns: minmax(0, 1fr); }
+    .todo-chrome > .todo-views { grid-row: auto; justify-self: stretch; }
     .todo-search { width: auto; flex: 1; }
-    body.immersive-workbench .plugin-stage-list .todo-row > .todo-entry.mw-stage-entry { grid-template-columns: minmax(0, 1fr); grid-template-areas: "title" "meta" "trail"; }
+    body.immersive-workbench .plugin-stage-list .todo-row > .todo-entry.mw-stage-entry { display: flex; flex-wrap: wrap; gap: 2px 12px; }
+    .todo-title { flex: 1 0 100%; }
+    .todo-meta { flex-wrap: wrap; justify-content: flex-start; }
     .todo-trail { justify-content: flex-start; }
+    .todo-days { min-width: 0; }
   }
   /* A touch screen: the pick box always shows and the done button is a 44px target (DESIGN.md「Touch windows」). */
   @media (pointer: coarse) {
     .todo-row { grid-template-columns: 44px 44px minmax(0, 1fr); }
     .todo-pick { position: relative; opacity: 1; }
     .todo-pick::before { content: ""; position: absolute; inset: -15px; }
-    .todo-chip { height: auto; min-height: 44px; }
+    .todo-chip, .todo-nudge-item { height: auto; min-height: 44px; }
+    .todo-repeat { min-height: 44px; }
     .todo-chip-remove { width: 44px; height: 44px; flex: none; }
     .todo-done { width: 44px; height: 44px; }
   }
   @media (prefers-reduced-motion: reduce) {
     .todo-pick, .todo-name, .todo-notes, .todo-state, .todo-prop, .todo-unlink, .todo-hist > summary > svg { transition: none; }
-    .todo-pop, .todo-more-menu, .todo-now, .todo-pop-scrim, .todo-more[open]::before { animation: none; }
+    .todo-pop, .todo-more-menu, .todo-now, .todo-pop-scrim, .todo-more[open]::before, .todo-side { animation: none; }
   }
 `;

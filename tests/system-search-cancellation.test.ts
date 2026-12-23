@@ -7,7 +7,11 @@ import { defineSearchEntriesAction, defineSubjectContextAction, subjectContext,
   type ActionCallContext, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { SearchQueryResponse } from "@molis-ai/molis-work-contracts/services/search";
 import { SearchService, type SearchAccess } from "@molis-ai/molis-work-service-search";
+import { until } from "./fixtures/external-checks.js";
 import { openTestHome } from "./fixtures/test-home.js";
+
+/** What the Search service still has to do on its own: a scheduled refresh, a running one, a source's running or queued pass. */
+const BACKGROUND_WORK = ["refreshTimers", "refreshingScopes", "inflight", "queuedSync"] as const;
 
 async function fixture(t: TestContext, scope: "project" | "home") {
   const home = await openTestHome(t, { host: { completeText: null } });
@@ -17,6 +21,12 @@ async function fixture(t: TestContext, scope: "project" | "home") {
   const entries = defineSearchEntriesAction("fixture.cancel.entries", [{ kind: "cancel_note", title: "Note", surface: "fixture" }], "Notes", [], scope);
   const reader = defineSubjectContextAction("fixture.cancel.reader", "cancel_note", "Read note", [], scope);
   const state = { lists: 0, listInvocations: 0, reads: 0, hold: false, caller: undefined as ActionExecutionContext | undefined };
+  let service: SearchService | undefined;
+  const query = SearchService.prototype.query;
+  t.mock.method(SearchService.prototype, "query", function (this: SearchService, ...args: Parameters<typeof query>) {
+    service = this;
+    return query.apply(this, args);
+  });
   const open = SearchService.prototype.open;
   t.mock.method(SearchService.prototype, "open", function (this: SearchService, access: SearchAccess, input: Parameters<typeof open>[1]) {
     const client = new Proxy(access.client, {
@@ -64,7 +74,13 @@ async function fixture(t: TestContext, scope: "project" | "home") {
   assert.equal(first.status, 200, await first.clone().text());
   const hit = (await first.json() as SearchQueryResponse).hits.find(hit => hit.subject.kind === "cancel_note");
   assert.ok(hit, "the real owner's content reached the index");
-  return { ...home, state, entered, released, cancelled, request, hit };
+  // Registering a provider also schedules a background refresh, which lists its entries once more whenever the timer fires.
+  const settled = () => until("the Search service has no background work left", () => BACKGROUND_WORK.every(name => {
+    const work: unknown = Reflect.get(service!, name);
+    assert.ok(work instanceof Map, `the Search service still keeps its background work in ${name}`);
+    return work.size === 0;
+  }));
+  return { ...home, state, entered, released, cancelled, request, hit, settled };
 }
 
 for (const scope of ["home", "project"] as const) {
@@ -95,6 +111,7 @@ for (const scope of ["home", "project"] as const) {
 
   test(`QEA-11/13 · ${scope} HTTP abandonment cancels the owner read and the next open succeeds once`, { timeout: 60_000 }, async t => {
     const home = await fixture(t, scope);
+    await home.settled();
     const before = { lists: home.state.lists, listInvocations: home.state.listInvocations, reads: home.state.reads };
     home.state.hold = true;
     const abort = new AbortController();
@@ -113,6 +130,7 @@ for (const scope of ["home", "project"] as const) {
     const response = await home.request("open", { hit_id: home.hit.hit_id });
     assert.equal(response.status, 200, await response.clone().text());
     assert.equal((await response.json() as { state: string }).state, "ok");
+    await home.settled(); // an invalidation would list again from a refresh of its own
     assert.equal(home.state.reads - before.reads, 2, "one cancelled read, one successful new read");
     assert.equal(home.state.lists, before.lists, "cancellation is not an unavailable-object fallback or index invalidation");
     assert.equal(home.state.listInvocations, before.listInvocations, "no fallback invocation reaches the client, even one Host preparation would reject");

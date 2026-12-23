@@ -39,6 +39,23 @@ test("BSH-09 zoned calendar parts keep midnight, seconds and short offsets acros
   });
 });
 
+test("a time zone already accepted is not asked of Intl again, a refused one stays refused, and the names remembered are bounded", t => {
+  const Original = Intl.DateTimeFormat;
+  let built = 0;
+  t.after(() => { Intl.DateTimeFormat = Original; });
+  Intl.DateTimeFormat = new Proxy(Original, { construct(target, args) { built++; return Reflect.construct(target, args); } });
+  const builds = (zone: string, accepted: boolean) => { const before = built; assert.equal(isTimeZone(zone), accepted, zone); return built - before; };
+  builds("Europe/Paris", true);
+  assert.equal(builds("Europe/Paris", true), 0);
+  builds("Not/AZone", false);
+  assert.equal(builds("Not/AZone", false), 1);
+  // Every offset of a day is a name of its own: more of them than are kept, so the first zone has to be asked again, with the same answer.
+  for (let minute = 0; minute < 1_440; minute++) {
+    builds(`+${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`, true);
+  }
+  assert.equal(builds("Europe/Paris", true), 1);
+});
+
 test("W5-01-CODING-60: /highlight imports nothing and each function runs alone from its source, as a page script carries it", () => {
   assert.doesNotMatch(built("./highlight"), IMPORT);
   assert.doesNotMatch(built("./whole-units"), IMPORT);

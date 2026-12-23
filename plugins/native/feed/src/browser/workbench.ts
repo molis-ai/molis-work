@@ -209,11 +209,19 @@ function renderSourceRuns(source: FeedUiSource, p: FeedUiModel["primitives"]): s
   }).join("")}</ol>${source.runs_next_cursor === null ? "" : `<button class="mw-btn mw-btn--secondary" type="button" data-feed-run-page="${p.escape(source.runs_next_cursor)}" data-feed-run-source="${p.escape(source.source_id)}">${uiText("feed.ui.show-more")}</button>`}` : `<div class="source-panel-empty">${p.icon("waiting")}<strong>${uiText("feed.ui.no-run-history-yet")}</strong></div>`;
 }
 
-function connectorSettingsHref(model: FeedUiModel, connectorId: string): string {
-  const params = new URLSearchParams({ connector: connectorId });
+function connectorSettingsHref(model: FeedUiModel, connectorId?: string): string {
+  const params = new URLSearchParams(connectorId ? { connector: connectorId } : {});
   const project = /^\/projects\/([^/]+)$/u.exec(model.route_prefix)?.[1];
   if (project) params.set("project", decodeURIComponent(project));
-  return `/settings/connectors?${params.toString()}`;
+  return `/settings/connectors${params.size ? `?${params.toString()}` : ""}`;
+}
+
+/** Which search a web query goes through: the person's one choice in Settings, never a setting of this source. */
+function renderSourceSearch(model: FeedUiModel, source: FeedUiSource): string {
+  if (source.kind !== "web_query") return "";
+  const p = model.primitives;
+  const words = source.searched_with ? uiText.text("feed.ui.web-search-last-used", { source: source.searched_with }) : uiText.text("feed.ui.web-search-follows-settings");
+  return `<div class="feed-source-search" data-feed-source-search><span>${uiText("feed.add-source.web-search")}</span><p>${p.escape(words)}</p><a class="mw-btn mw-btn--link" href="${p.escape(connectorSettingsHref(model))}">${uiText("feed.ui.change-web-search")}</a></div>`;
 }
 
 function renderSourceConnection(model: FeedUiModel, source: FeedUiSource): string {
@@ -259,6 +267,7 @@ function renderSourceSettings(source: FeedUiSource, model: FeedUiModel): string 
   const details = renderSettingsSection({ title: uiText.text("feed.ui.source-profile"), body: `<div class="mw-settings-section__block feed-source-form">
     <label class="mw-field"><span>${uiText("feed.ui.source-name")}</span><input class="mw-input" data-source-config-field="name" required value="${p.escape(source.name)}"></label>
     ${renderSourceConnection(model, source)}
+    ${renderSourceSearch(model, source)}
     ${configurationFields(source, p)}
     <label class="mw-field"><span>${uiText("feed.ui.description")}</span><textarea class="mw-textarea" data-source-config-field="description" rows="2">${p.escape(source.description)}</textarea></label>
     ${scopeField}

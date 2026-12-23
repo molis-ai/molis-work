@@ -14,6 +14,7 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionAvailability, type Actio
 import { allowsEnvironmentModelCredentials } from "./active-release-profile.js";
 import { modelProviderTemplate, type ModelProviderStore } from "./model-provider-store.js";
 import { configuredTextModelSnapshot, openConfiguredModels, selectConfiguredTextModel, validateTextModelUrl, type TextModelSelection } from "./configured-models.js";
+import { MANAGED_CREDENTIAL_REF, MANAGED_PROVIDER_ID, managedAccountLease, managedPreferences, isManagedRetryClient, runManagedWithRetry } from "./managed-models.js";
 import { savedModelFallback } from "./assistant/assistant-setting-records.js";
 import type { ModelFallbackSelection } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { currentCallId, rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
@@ -154,10 +155,20 @@ function readHostTextGeneration(options: HostTextOptions): HostTextGeneration | 
           if (!before) throw unavailable();
           assertVisionInput(request, before.model.vision);
           const sent = withUnmarkedImagesNote(home, request, before.model.vision);
-          const primary = boundTarget(home, before, current);
+          const managed = before.provider.auth_mode === "molis_account";
+          const lease = managed ? managedAccountLease(home) : undefined;
+          if (managed && !lease) throw unavailable();
+          let token = "";
+          if (lease) {
+            lease.assertCurrent();
+            token = await lease.accessToken();
+            request?.signal?.throwIfAborted();
+            lease.assertCurrent();
+          }
+          const primary = boundTarget(home, before, current, lease, token);
           if (!primary) throw unavailable();
           // A call that names its model keeps it; one that does not may go on to the person's confirmed backup (104-1), read as it is now.
-          const backup = options.selection ? undefined : personBackup(home, selection);
+          const backup = options.selection || managed ? undefined : personBackup(home, selection);
           const fallback = backup && backupTarget(home, catalog.read, backup, request);
           // A tool call and its follow-up may have different recipients. Keep the final dispatch's
           // snapshot with the answer, including through a later retry of a failed save.
@@ -177,10 +188,13 @@ function readHostTextGeneration(options: HostTextOptions): HostTextGeneration | 
             (sent?.onReceipt ?? autoObserve)?.(receipt);
           };
           return await withModelPriceCatalog(home, () => catalog.read(store => store?.list() ?? []), () => guardedGeneration(() => completeTextRequest(primary.config, primary.credentialRef, primary.credential,
-            prompt, home, { ...sent, onReceipt }, options.resolveInference, validateTarget, fallback), validateTarget));
+            prompt, home, { ...sent, onReceipt }, options.resolveInference, validateTarget, fallback, lease), validateTarget));
         } finally { catalog.close(); }
       };
     }
+    // A managed track that cannot run never falls back to saved BYOK providers or an environment credential.
+    if (managedPreferences(opened.store).active_track === "managed"
+      || options.selection?.provider_id === MANAGED_PROVIDER_ID) return undefined;
     // A disabled/invalid saved provider must not silently activate an environment credential.
     if (opened.store.list().length) return undefined;
   } finally { opened.storage.close(); }
@@ -257,18 +271,26 @@ type BoundTarget = { config: TextConfiguration; credentialRef: string; credentia
  * One configured model as a call sends to it: its settings, its key read once, and whether it is still the model and connection
  * the call started with. None when its key is missing. A model reached without a key (D-30) is sent none.
  */
-function boundTarget(home: string, before: ModelSnapshot, current: () => ReturnType<typeof configuredTextModelSnapshot>): BoundTarget | undefined {
+function boundTarget(home: string, before: ModelSnapshot, current: () => ReturnType<typeof configuredTextModelSnapshot>, lease?: ReturnType<typeof managedAccountLease>, token = ""): BoundTarget | undefined {
   const keyless = before.provider.auth_mode === "none";
-  const apiKey = keyless ? "" : runWithMolisWorkHome(home, () => createFileSecretStore().get(before.provider.credential_ref))?.trim() ?? "";
+  const managed = before.provider.auth_mode === "molis_account";
+  if (managed && !lease) return undefined;
+  const apiKey = managed ? token : keyless ? "" : runWithMolisWorkHome(home, () => createFileSecretStore().get(before.provider.credential_ref))?.trim() ?? "";
   if (!keyless && !apiKey) return undefined;
   const bound = textModelBinding(home, before);
-  const changed = () => textModelBinding(home, current()) !== bound;
+  const changed = () => {
+    if (lease) {
+      try { lease.assertCurrent(); } catch { return true; }
+      if (managedAccountLease(home)?.signal !== lease.signal) return true;
+    }
+    return textModelBinding(home, current()) !== bound;
+  };
   return {
     config: { ...before.provider, model_id: before.model.model_id,
       ...(before.model.context_tokens === undefined ? {} : { context_tokens: before.model.context_tokens }),
       ...(before.model.max_output_tokens === undefined ? {} : { max_output_tokens: before.model.max_output_tokens }),
       ...((before.provider.thinking ?? "off") === "off" && before.model.thinking_off === true ? { thinking_off: true as const } : {}) },
-    credentialRef: keyless ? "" : before.provider.credential_ref,
+    credentialRef: managed ? MANAGED_CREDENTIAL_REF : keyless ? "" : before.provider.credential_ref,
     credential: () => { if (changed()) throw unavailable(); return apiKey; },
     changed,
   };
@@ -321,6 +343,67 @@ async function guardedGeneration(run: () => Promise<PrologueTextResult>, changed
     if (error instanceof Error) Object.defineProperty(error, "validateResult", { value: validateResult, configurable: true });
     throw error;
   }
+}
+
+/** Maps a managed gateway refusal (402/403/400/401) to the person's structured model_provider error with locale text_key. */
+function mapManagedGatewayError(error: unknown, context: { requestedMaxOutputTokens?: number } = {}): ActionError | null {
+  if (error instanceof ActionError && !(error instanceof PrologueInferenceError)) return null;
+  const record = typeof error === "object" && error !== null ? error as Record<string, unknown> : {};
+  const details = typeof record.details === "object" && record.details !== null ? record.details as Record<string, unknown> : {};
+  const status = typeof record.status === "number" ? record.status : undefined;
+  const gateway = typeof record.gateway === "object" && record.gateway !== null ? record.gateway as Record<string, unknown> : {};
+  const text = [
+    typeof record.message === "string" ? record.message : "",
+    typeof record.code === "string" ? record.code : "",
+    typeof gateway.code === "string" ? gateway.code : "",
+    typeof record.providerReason === "string" ? record.providerReason : "",
+  ].join(" ");
+  if (status === 402 || /INSUFFICIENT_CREDITS|insufficient_quota|quota-exceeded/i.test(text)) {
+    const available = typeof record.available === "string" ? record.available : typeof details.available === "string" ? details.available : undefined;
+    return new ActionError("model_provider.credits_insufficient", "Molis platform credits are insufficient for this space", {
+      kind: "invalid", text_key: "workbench.model-provider.credits-insufficient", details: { status: 402, ...(available ? { available } : {}) },
+    });
+  }
+  if (status === 401) {
+    return new ActionError("model_provider.not_signed_in", "Sign in to use Molis platform credits", {
+      kind: "unavailable", text_key: "workbench.model-provider.not-signed-in", details: { status: 401 },
+    });
+  }
+  if (status === 403) {
+    if (/TENANT_DISABLED|tenant_disabled|tenant disabled/i.test(text)) {
+      return new ActionError("model_provider.tenant_disabled", "This team is disabled", {
+        kind: "forbidden", text_key: "workbench.model-provider.tenant-disabled", details: { status: 403 },
+      });
+    }
+    return new ActionError("model_provider.team_seat_required", "An active team seat is required for team credits", {
+      kind: "forbidden", text_key: "workbench.model-provider.team-seat-required", details: { status: 403 },
+    });
+  }
+  if (status === 400) {
+    return new ActionError("model_provider.vision_unsupported", "This model cannot accept image input", {
+      kind: "invalid", text_key: "workbench.model-provider.vision-unsupported", details: { status: 400 },
+    });
+  }
+  const effectiveMaxOutput = typeof details.effectiveMaxOutput === "number" ? details.effectiveMaxOutput
+    : typeof record.effectiveMaxOutput === "number" ? record.effectiveMaxOutput : undefined;
+  const downgraded = details.downgraded === true || record.downgraded === true
+    || (effectiveMaxOutput !== undefined && context.requestedMaxOutputTokens !== undefined && effectiveMaxOutput < context.requestedMaxOutputTokens);
+  if (downgraded) {
+    return new ActionError("model_provider.output_downgraded", "The managed output ceiling was lowered for this low-balance space", {
+      kind: "unavailable", text_key: "workbench.model-provider.output-downgraded",
+      details: { ...(status === undefined ? {} : { status }), ...(effectiveMaxOutput === undefined ? {} : { effective_max_output_tokens: effectiveMaxOutput }) },
+    });
+  }
+  return null;
+}
+
+function interruptedAfterSpendError(error: unknown): ActionError {
+  const status = typeof error === "object" && error !== null && "status" in error && typeof error.status === "number" ? error.status : undefined;
+  return new ActionError("model_provider.interrupted_after_spend", "The managed reply was interrupted after usage was incurred; retry manually", {
+    kind: "unavailable", text_key: "workbench.model-provider.interrupted-after-spend",
+    ...(status === undefined ? {} : { details: { status } }),
+    cause: error,
+  });
 }
 
 /** Names the environment key to the model runtime; it is not a stored credential. */
@@ -398,11 +481,11 @@ function validatePrompt(prompt: string): void {
 
 async function completeTextRequest(config: TextConfiguration, credentialRef: string, credential: () => string, prompt: string,
   home: string, request: HostTextRequestOptions = {}, resolveInference: typeof resolvePrologueInference = resolvePrologueInference,
-  changed?: () => boolean, backup?: BackupTarget): Promise<PrologueTextResult & { prompt_includes_cache: boolean }> {
+  changed?: () => boolean, backup?: BackupTarget, managedLease?: ReturnType<typeof managedAccountLease>): Promise<PrologueTextResult & { prompt_includes_cache: boolean }> {
   const { signal } = request, { check: beforeDispatch, sent, select } = dispatchParts(request.beforeDispatch);
   const protocol = prologueProtocolFor(config.api_format);
   // Isolate credential resolution by role so primary and fallback sharing a credential_ref (same provider) or empty ref never collide.
-  const primaryRef = credentialRef ? `primary:${credentialRef}` : "";
+  const primaryRef = managedLease ? credentialRef : credentialRef ? `primary:${credentialRef}` : "";
   const backupRef = backup?.credentialRef ? `fallback:${backup.credentialRef}` : "";
   // Decision 88 / Ruling 28 D8: default to `"until-cancelled"` (no Host wall-clock timer). Prologue's text inference takes a positive
   // `timeout_ms`, so `"until-cancelled"` / omitted passes the 32-bit clamp (~24.8 days): only cancellation, revocation, or completion ends the wait.
@@ -445,11 +528,11 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
       credential();
       dispatched = true;
       const recheck = () => checkAuthority(Boolean(request.keepPartialOnCancel && answered && signal?.aborted));
-      const infer = (input: TextInput, defer = false) => {
+      const infer = async (input: TextInput, defer = false) => {
         const delivery = deliverInstructions(request, input, config.context_tokens, maxOutputTokens, defer);
         const pageSelection = delivery.instruction_pages || input.text_materials?.length
           ? request.prepared?.deferPages(delivery.instruction_pages?.keys() ?? [], input.task_material_id, input.text_materials) : undefined;
-        return inference.completeTextResult({
+        const prepared: PrologueTextInput = {
           beforeDispatch: sent ? modelDispatch(recheck, sent, select) : recheck,
           ...(request.assertDispatchCurrent ? { assertDispatchCurrent: request.assertDispatchCurrent } : {}),
           ...(request.readText ? { readText: request.readText } : {}),
@@ -465,6 +548,7 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
           prompt: input.prompt, ...(signal ? { signal } : {}), ...(maxOutputTokens !== undefined ? { max_output_tokens: maxOutputTokens } : {}), timeout_ms: timeoutMs,
           ...(config.thinking_off ? { thinking_off: true as const } : {}),
           ...(request.keepPartialOnCancel ? { keep_partial_on_cancel: true } : {}),
+          ...(managedLease ? { managed_response_metadata: true } : {}),
           ...delivery, ...(pageSelection ? { pageSelection } : {}),
           ...(config.context_tokens ? { window_tokens: config.context_tokens } : {}),
           ...(input.text_materials?.length ? { text_materials: input.text_materials } : {}),
@@ -477,7 +561,18 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
           },
           ...(request.onReceipt === undefined ? {} : { onReceipt: execution => reportTextReceipt(request.onReceipt, execution, protocol) }),
           ...((config.prompt_cache ?? DEFAULT_PROMPT_CACHE_MODE) === "off" ? {} : { prompt_cache: config.prompt_cache ?? DEFAULT_PROMPT_CACHE_MODE }),
-        });
+        };
+        const dispatch = (attempt: PrologueTextInput) => inference.completeTextResult(attempt);
+        if (!managedLease) return dispatch(prepared);
+        try {
+          return await runManagedWithRetry(prepared, dispatch, isManagedRetryClient(inference) ? undefined : { lease: () => managedLease });
+        } catch (error) {
+          try { managedLease.assertCurrent(); } catch { throw error; }
+          const mapped = mapManagedGatewayError(error, { requestedMaxOutputTokens: maxOutputTokens });
+          if (mapped) throw mapped;
+          if ((!(error instanceof ActionError) || error instanceof PrologueInferenceError) && answered && !signal?.aborted) throw interruptedAfterSpendError(error);
+          throw error;
+        }
       };
       const overflow = request.onContextOverflow;
       const fits = (parts: string[]) => fitsModelInput(config.context_tokens, maxOutputTokens, parts);

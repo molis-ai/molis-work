@@ -1,13 +1,13 @@
 import { constants as bufferConstants, isUtf8 } from "node:buffer";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { BigIntStats } from "node:fs";
 import { lstat, realpath, stat } from "node:fs/promises";
 import { devNull } from "node:os";
 import path from "node:path";
-import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { inheritableEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
-import type { PluginReviewDocument } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
-import type { PluginVcsProgram, PluginVcsSourceRun } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
+import type { PluginReviewCommitAs, PluginReviewDocument } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
+import type { PluginVcsIdentity, PluginVcsProgram, PluginVcsSigningKeys, PluginVcsSourceRun } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import type { ObservationBackgroundOrigin, ObservationRecorder } from "@molis-ai/molis-work-contracts/services/observation";
 import { ProgramStopped, runProgram } from "@molis-ai/molis-work-host-base";
 import { LOCAL_SEARCH_PATH_SYNTAX } from "@molis-ai/molis-work-service-runtime-host";
@@ -24,7 +24,8 @@ export const VCS_GIT_MINIMUM = Object.freeze([2, 31] as const);
 // ── Ports ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 export interface VcsProcessRequest {
-  readonly program: PluginVcsProgram;
+  /** What a plugin asked for, or `ssh-add`, which only the platform runs, to list the agent's public keys. */
+  readonly program: PluginVcsProgram | "ssh-add";
   readonly argv: readonly string[];
   readonly cwd: string;
   readonly env: Readonly<Record<string, string>>;
@@ -98,6 +99,7 @@ export interface VcsInstallOptions {
 /** The review a write client is bound to: its project directory, and the paths its approved document names. */
 export interface VcsReviewBinding {
   readonly remove_derived?: { readonly name: string; readonly discard_changes: boolean };
+  readonly commit_as?: PluginReviewCommitAs;
   readonly workspace_id: string;
   /** Paths the approved review names, beside the document's own files: the only ones `--index-info`, `publishIndex` and `writeReviewedFiles` touch. */
   readonly paths: readonly string[];
@@ -225,7 +227,7 @@ export const exactKeys = (value: Record<string, unknown>, allowed: readonly stri
 
 // ── Process and environment ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-/** One run of `git` or `gh` (`runProgram`: no shell, a group of its own), its stops said in this service's words. */
+/** One run of `git` (`runProgram`: no shell, a group of its own), its stops said in this service's words. */
 export const spawnVcsProcess: VcsProcessPort = async request => {
   const limit = request.output_limit ?? VCS_OUTPUT_LIMIT;
   try {
@@ -279,6 +281,53 @@ export function vcsEnvironment(base: NodeJS.ProcessEnv, input: { readonly ceilin
 /** The version-control program the platform's own probes run, and the one every run's fixed prefix and filters are for. */
 export const GIT: PluginVcsProgram = "git";
 
+/** The first git that takes a key of the agent by its public half (`key::`); signing with a key file came one version earlier. */
+const GIT_SSH_SIGNING = [2, 35] as const;
+/** A plain public key as an agent lists it, without its comment. Certificates are not offered: GitHub does not verify them. */
+const SSH_PUBLIC_KEY = /^(?:ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(?:256|384|521)|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com) [A-Za-z0-9+/]{40,16000}={0,2}$/u;
+export const validSshPublicKey = (value: unknown): value is string => typeof value === "string" && SSH_PUBLIC_KEY.test(value);
+
+/** What the person's ssh-agent holds, asked through `ssh-add -L`. The platform reads no key file, and the agent never gives a private key. */
+export async function agentSigningKeys(core: VcsRuntimeCore): Promise<PluginVcsSigningKeys> {
+  const cwd = await core.tempRoot(), env = vcsEnvironment(core.environment(), { ceiling: cwd, configuration: [] });
+  const ask = async (program: "git" | "ssh-add", argv: readonly string[]) => {
+    try { return await core.process({ program, argv, cwd, env, purpose: "probe" }); }
+    catch (error) { if (error instanceof ActionError && error.code === "vcs.unavailable") return null; throw error; }
+  };
+  const version = /git version (\d+)\.(\d+)/u.exec((await ask("git", ["--version"]))?.stdout ?? ""), [major, minor] = [Number(version?.[1] ?? 0), Number(version?.[2] ?? 0)];
+  if (major < GIT_SSH_SIGNING[0] || major === GIT_SSH_SIGNING[0] && minor < GIT_SSH_SIGNING[1]) return { keys: [], missing: "git-too-old" };
+  // 0: keys; 1: an agent with none; 2: no agent.
+  const listed = await ask("ssh-add", ["-L"]);
+  if (!listed || listed.exit_code !== 0 && listed.exit_code !== 1) return { keys: [], missing: "no-agent" };
+  return { keys: listed.exit_code !== 0 ? [] : listed.stdout.split("\n").flatMap(line => {
+    const [type, blob, ...name] = line.trim().split(" "), public_key = `${type} ${blob}`;
+    return validSshPublicKey(public_key) ? [{ public_key, name: name.join(" "), fingerprint: `SHA256:${createHash("sha256").update(Buffer.from(blob!, "base64")).digest("base64").replace(/=+$/u, "")}` }] : [];
+  }) };
+}
+
+/** Git makes up a name and address from the computer when none is configured; with this it says so and stops instead. */
+export const NO_INVENTED_IDENTITY: ReadonlyArray<readonly [string, string]> = [["user.useConfigOnly", "true"]];
+/** `author.*` and `committer.*` go before `user.*`, so all three are named. */
+export const identityConfiguration = ({ name, email }: PluginVcsIdentity): Array<readonly [string, string]> =>
+  ["user", "author", "committer"].flatMap(who => [[`${who}.name`, name], [`${who}.email`, email]] as const);
+
+/** Characters that are not seen and can make a line read as another. The two joiners stay: names are written with them. */
+const UNSEEN = /(?![\u200c\u200d])[\p{Cc}\p{Cf}]/u;
+export const plainIdentity = (value: unknown): value is PluginVcsIdentity => plain(value) && Object.keys(value).length === 2 && typeof value.name === "string" && typeof value.email === "string" && !UNSEEN.test(value.name + value.email);
+/** What Git itself would write, so nothing here repeats its rules for the characters it drops. */
+export async function commitIdentity(core: VcsRuntimeCore, call: VcsCall, input: unknown): Promise<{ readonly author: PluginVcsIdentity; readonly committer: PluginVcsIdentity } | null> {
+  const identity = plain(input) ? input.identity : undefined;
+  if (!plain(input) || !exactKeys(input, ["directory", "identity"]) || identity !== undefined && !plainIdentity(identity)) throw vcsErrors.value_invalid("Invalid commit identity request", { key: "common.error.invalid" });
+  const place = await resolveVcsPlace(core, call, input.directory, false);
+  const ask = async (who: "AUTHOR" | "COMMITTER"): Promise<PluginVcsIdentity | null> => {
+    const said = await probeGit(core, call, place, ["var", `GIT_${who}_IDENT`], { configuration: [...NO_INVENTED_IDENTITY, ...(identity ? identityConfiguration(identity) : [])] });
+    const [, name, email] = /^(.*) <(.*)> \d+ [+-]\d{4}$/u.exec(said.stdout.trim()) ?? [];
+    return said.exit_code === 0 && name && email ? { name, email } : null;
+  };
+  const [author, committer] = await Promise.all([ask("AUTHOR"), ask("COMMITTER")]);
+  return author && committer ? { author, committer } : null;
+}
+
 export const NO_HOOKS: ReadonlyArray<readonly [string, string]> = [["core.hooksPath", "/dev/null"]];
 export const NO_SIGNATURES: ReadonlyArray<readonly [string, string]> = [["gpg.program", "false"], ["gpg.ssh.program", "false"], ["gpg.x509.program", "false"]];
 
@@ -293,7 +342,6 @@ export async function probeVcsVersion(core: VcsRuntimeCore, program: PluginVcsPr
       purpose: "probe",
     });
     if (result.exit_code !== 0) return false;
-    if (program === "gh") return true;
     const match = /git version (\d+)\.(\d+)/u.exec(result.stdout);
     if (!match) return false;
     const [major, minor] = [Number(match[1]), Number(match[2])];

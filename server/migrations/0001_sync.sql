@@ -246,8 +246,9 @@ CREATE TABLE team_room_ops (
 ) WITHOUT ROWID;
 
 -- Only a completed manifest and all its parts together form a readable result.
+-- Financial recovery lives in the body-free ai_billing_receipts voucher, never here.
 -- Cancelling competes for the same reference, never a second billable operation.
 CREATE TABLE team_ai_results (
   reference TEXT PRIMARY KEY, parts INTEGER, model TEXT,
-  segments TEXT, cancelled INTEGER NOT NULL DEFAULT 0
+  cancelled INTEGER NOT NULL DEFAULT 0
 );

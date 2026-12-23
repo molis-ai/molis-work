@@ -148,6 +148,7 @@ test("P0-08 S-50 colliding operation_id from another plugin cannot hijack Git in
   const storage = new Map<string, string>();
   const storedReviews = new Map<string, { fingerprint: string; record: PluginReviewRecord }>();
   const reviews: PluginReviewsClient = {
+    withdraw: async () => assert.fail("Nothing is taken back here"),
     async prepare(request: PluginReviewRequest) {
       const key = `${request.kind}:${request.operation_id}`;
       const existing = storedReviews.get(key);

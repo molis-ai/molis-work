@@ -248,7 +248,7 @@ function createMolisWorkWebCore(platform: LocalWebPlatform, options: WebServerOp
     const webService = serverOptions.webServiceManager ?? hostInstaller.webService({ homeDirectory: storageHome });
     const agents = ensureSystemAgentService(localHost, storageHome, withCatalog);
     const composition = createLocalWebComposition({ ...platform, withCatalog }, storageHome, serverOptions.accountRegistration ?? false,
-      serverOptions.installationDiagnostics, createWorkbenchAppearancePorts(appearance));
+      serverOptions.installationDiagnostics, createWorkbenchAppearancePorts(appearance), serverOptions.localWorkbench);
     const controlToken = resolveWebControlToken(serverOptions);
     const appearanceHttp = createAppearanceHttp(appearance, localHost, controlToken, storageHome, serverOptions.assertAccountCurrent);
     resources.push(["appearance-changes", () => appearanceHttp.close()]);
@@ -341,7 +341,7 @@ export function createLocalWebServerFactory(platform: LocalWebPlatform) {
     };
     return createSpaceWebServer(installation, createMolisWorkWebServer, platform.withCatalog, {
       renderSameOriginEntry: renderAccountSameOriginEntry,
-      render: (token, request, url, message) => runWithLocale(resolveWebLocale(request.headers.cookie, request.headers["accept-language"]), () => renderPersonalAccountEntry(token, message, { htmlLang }, platform.nativeDesktopBootstrapScript, url.searchParams.has("accountLogin"), localEnvironmentName())),
+      render: (token, request, url, message, methods) => runWithLocale(resolveWebLocale(request.headers.cookie, request.headers["accept-language"]), () => renderPersonalAccountEntry(token, message, { htmlLang }, platform.nativeDesktopBootstrapScript, url.searchParams.has("accountLogin") || url.searchParams.get("accountEntry") === "1", localEnvironmentName(), undefined, methods)),
       asset: (request, response, url) => runWithLocale(resolveWebLocale(request.headers.cookie, request.headers["accept-language"]), () => entryAssets.serveWorkbenchAsset(request, response, url.pathname)),
     });
   };

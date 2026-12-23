@@ -284,6 +284,26 @@ function refused(...definitions: Array<Part | object>) {
   return error.cause;
 }
 
+// ---- the items of a list ------------------------------------------------------------------------------------------------------
+
+test("a query that lists things says where the list is and what tells one item from another, all in its own output", () => {
+  const item = { type: "object", properties: { id: ID, note: { type: "object", properties: { title: ID } } } }, output = (items: unknown) => ({ type: "object", properties: { found: { type: "object", properties: { items } }, total: ID } });
+  const list = (over: Part = {}, items: unknown = { type: "array", items: item }) => defined("notes.list", "query", { output_schema: output(items), result_items: { list: "found.items", id: "id", title: "note.title", ...over } });
+  assert.deepEqual(problems(list()), []);
+  assert.deepEqual(problems(list({}, { type: "array", items: { anyOf: [{ type: "null" }, item] } })), [], "the item is read through its branches");
+  assert.deepEqual(problems(list({ list: "items" })), ["能力 notes.list 的列表位置 items 不在本次输出的合同里"]);
+  assert.deepEqual(problems(list({ id: "key", title: "title" })), ["能力 notes.list 的列表 found.items 里，每一项没有写明 key", "能力 notes.list 的列表 found.items 里，每一项没有写明 title"]);
+  assert.deepEqual(problems(list({}, item)), ["能力 notes.list 的列表 found.items 里，每一项没有写明 id", "能力 notes.list 的列表 found.items 里，每一项没有写明 note.title"], "one thing is not a list of them");
+  for (const kind of [{ type: "object" }, { properties: { a: ID } }, { type: "boolean" }, {}]) assert.deepEqual(problems(list({ id: "key", title: undefined }, { type: "array", items: { properties: { key: kind } } })), ["能力 notes.list 的列表 found.items 里，每一项没有写明 key"], "only a text or a number tells one from another");
+  assert.deepEqual(problems(list({ id: "key", title: undefined }, { type: "array", items: { properties: { key: { anyOf: [{ type: "null" }, { type: "integer" }] } } } })), []);
+  const paged = (input: Part, answer: Part = { next_cursor: ID }) => defined("notes.list", "query", { input_schema: { type: "object", properties: input }, output_schema: { type: "object", properties: { items: { type: "array", items: item }, ...answer } }, result_items: { list: "items", id: "id", next: "after" } });
+  assert.deepEqual(problems(paged({ after: ID })), []);
+  for (const wrong of [paged({ cursor: ID }), paged({ after: ID }, {})]) assert.deepEqual(problems(wrong), ["能力 notes.list 翻页要用的输入 after 或输出 next_cursor 没有写明"]);
+  const shape = ["Action notes.list result_items must be on a query and give the dot path of a list in its output, and of the id (and title) inside one item; next names an input"];
+  for (const wrong of ["items", { list: "found.items" }, { list: "found.items[]", id: "id" }, { list: "found.items", id: "id", next: "" }]) assert.deepEqual(inspectActionDeclarations([defined("notes.list", "query", { output_schema: output({ type: "array", items: item }), result_items: wrong })], undefined), shape);
+  assert.deepEqual(inspectActionDeclarations([defined("notes.list", "command", { output_schema: output({ type: "array", items: item }), result_items: { list: "found.items", id: "id" } })], undefined), shape);
+});
+
 test("the Kernel refuses a registration whose references do not hold, with the problems found", () => {
   assert.equal(registered(add(), remove()), undefined);
   assert.equal(registered(start(), status()), undefined);
@@ -337,6 +357,7 @@ test("every bundled Manifest's references hold, and the sweep sees each kind of 
     fragment_offer_choices: actions.flatMap(action => action.fragment_offer_choices ?? []).length,
     subject_offer_choices: actions.flatMap(action => action.subject_offer_choices ?? []).length,
     result_subject: actions.filter(action => action.result_subject).length,
+    result_items: actions.filter(action => action.result_items).length,
   };
   for (const [kind, count] of Object.entries(seen)) assert.ok(count > 0, `no bundled Manifest declares ${kind}`);
 });

@@ -667,7 +667,7 @@ test("113 P3 C-06 C-11 S-15 a plugin reaches Git's actions that run git or gh on
   assert.ok(inspect, "git.inspect is in the person's directory");
   const provider_id = inspect.provider.provider_id;
   const calls: readonly [string, Record<string, unknown>][] = [
-    ["git.inspect", { workspace_id: "out", kind: "status" }], ["git.pr-support", {}], ["git.writers.list", { workspace_id: "out" }],
+    ["git.inspect", { workspace_id: "out", kind: "status" }], ["git.summary", {}], ["git.writers.list", { workspace_id: "out" }],
   ];
   const claimed = [...reads, "vcs:run"];
   const usable = async (plugin: CallerPlugin) => new Set((await client.discover(callAs(await issuedCaller(probe, plugin, space.project_id), claimed)))

@@ -34,12 +34,24 @@ export function schemaFields(schema: unknown): { properties: string[]; required:
   };
 }
 
-function reaches(root: Schema, schema: Schema, segments: readonly string[]): boolean {
+/** Whether `path` leads to a text or a number (or nothing) in one item of the list at `list`. */
+export function listItemValueExists(schema: unknown, list: string, path: string): boolean {
+  const levels = (found: unknown) => isSchema(schema) && isSchema(found) ? [...levelsOf(schema, found, new Map(), true)].map(level => level.schema) : [];
+  const types = (level: Schema) => level.type !== undefined ? [level.type].flat() : Array.isArray(level.enum) ? level.enum.map(value => value === null ? "null" : typeof value) : "const" in level ? [typeof level.const] : level.properties ? ["object"] : [];
+  const single = (found: unknown) => {
+    const all = levels(found).flatMap(types);
+    return all.some(type => type !== "null") && all.every(type => ["string", "number", "integer", "null"].includes(String(type)));
+  };
+  return isSchema(schema) && reaches(schema, schema, list.split("."), found => levels(found).some(level => isSchema(level.items) && reaches(schema, level.items, path.split("."), single)));
+}
+
+/** `holds` asks something of what the path leads to. */
+function reaches(root: Schema, schema: Schema, segments: readonly string[], holds: (found: unknown) => boolean = () => true): boolean {
   const [name, ...rest] = segments;
   return [...levelsOf(root, schema, new Map(), true)].some(({ schema: level }) => {
     if (!isSchema(level.properties) || !Object.hasOwn(level.properties, name!)) return false;
     const next = level.properties[name!];
-    return rest.length === 0 || (isSchema(next) && reaches(root, next, rest));
+    return rest.length === 0 ? holds(next) : isSchema(next) && reaches(root, next, rest, holds);
   });
 }
 
@@ -93,7 +105,7 @@ function isSchema(value: unknown): value is Schema {
 //
 // This is a separate pass from `inspectActionDeclarations`, which reads one definition at a time. A definition or a reference that
 // is incomplete (`inspectActionDeclarations` reports that) is skipped, never reported twice. Problems come in the order of the
-// definitions, then undo, background job, fragment options, subject options, result object, composer source kinds; the work
+// definitions, then undo, background job, fragment options, subject options, result object, composer source kinds, job report, list items; the work
 // executor's set of roles comes last, once for the group. The one thing read here that the shape
 // check does not read at all is `result_subject`, so a value of it that is not an object is reported here.
 
@@ -125,6 +137,7 @@ export function inspectActionCrossReferences(definitions: unknown): string[] {
     ...composerKindProblems(source, readable),
     ...trustedReviewReaderProblems(source, group),
     ...jobReportPathProblems(source),
+    ...resultItemsPathProblems(source),
   ]), ...workExecutorSetProblems([...group.values()])];
 }
 
@@ -213,6 +226,16 @@ function jobReportPathProblems(source: Declared): string[] {
   if (!isRecord(report)) return [];
   const paths = [report.state, report.title, report.steps, isRecord(report.open) ? report.open.id : undefined].filter(isOutputPath) as string[];
   return paths.filter(path => !schemaPathExists(source.action.output_schema, path)).map(path => `能力 ${source.key} 的任务说明位置 ${path} 不在本次输出的合同里`);
+}
+
+/** The list a query answers with (`result_items`) is in its output, and the id and title are in the items of that list. */
+function resultItemsPathProblems(source: Declared): string[] {
+  const items = source.action.result_items;
+  if (!isRecord(items) || !isOutputPath(items.list) || !isOutputPath(items.id)) return [];
+  if (!schemaPathExists(source.action.output_schema, items.list as string)) return [`能力 ${source.key} 的列表位置 ${items.list} 不在本次输出的合同里`];
+  return [items.id, items.title].filter(path => isOutputPath(path) && !listItemValueExists(source.action.output_schema, items.list as string, path as string))
+    .map(path => `能力 ${source.key} 的列表 ${items.list} 里，每一项没有写明 ${path}`)
+    .concat(items.next === undefined || schemaPathExists(source.action.input_schema, String(items.next)) && schemaPathExists(source.action.output_schema, "next_cursor") ? [] : [`能力 ${source.key} 翻页要用的输入 ${items.next} 或输出 next_cursor 没有写明`]);
 }
 
 // ---- the actions fragment and subject options point at ----------------------------------------------------------------------

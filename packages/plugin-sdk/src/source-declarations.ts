@@ -212,8 +212,15 @@ function attachProblems(key: string, operation: unknown, action: Record<string, 
   const valid = isRecord(attach) && destinationValid(value) && ownId(value.attach_id) && words(value.item_kind, 80) && positionsValid;
   const findable = !isRecord(attach) || attach.find === undefined || (attach.find === true && "id" in inputFields(action) && typeof value.material_field === "string"
     && !(isRecord(action.input_schema) && Array.isArray(action.input_schema.required) && action.input_schema.required.some(field => field !== "id" && field !== value.material_field)));
+  const accepts = value.accepts, material = Array.isArray(accepts) && accepts.length === 1 && isRecord(accepts[0]) && Object.keys(accepts[0]).length === 1 ? accepts[0].kind : undefined;
   const problems = valid ? [] : [`Action ${key} attach declaration is invalid: requires stable id, item_kind, title, verb, and describe; positions must be cursor, selection, or end`];
   if (!findable) problems.push(`Action ${key} attach.find must be true, with a material_field, and an input_schema that requires at most id and that field`);
+  if (accepts !== undefined && material !== "text" && material !== "object") problems.push(`Action ${key} attach.accepts must name one material: [{ kind: "text" }] or [{ kind: "object" }]`);
+  if (material === "object") {
+    const field = typeof value.material_field === "string" ? inputFields(action)[value.material_field] : undefined, parts = isRecord(field) && isRecord(field.properties) ? field.properties : {};
+    if (!["kind", "id", "title"].every(part => part in parts)) problems.push(`Action ${key} attach accepting an object requires a material_field whose schema has kind, id and title`);
+    if (value.find !== undefined) problems.push(`Action ${key} attach.find puts words into a found object; an attach accepting an object must not declare it`);
+  }
   if (!writes(operation, action)) problems.push(`Action ${key} attach must be declared on a reversible command (not query or destructive)`);
   if (isRecord(attach) && typeof value.material_field === "string" && !(value.material_field in inputFields(action))) problems.push(`Action ${key} attach.material_field must be a top-level field of input_schema`);
   // A cursor or a selection is a position in the document the person was looking at: the write names that version, so a document

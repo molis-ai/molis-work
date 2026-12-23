@@ -5,13 +5,11 @@ import type {
   AgentReviewRow,
   AgentReviewStatus,
   AgentReviewWords,
-  AgentToolReviewField,
   ReviewNotice,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { readReviewNotice, readReviewWords } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { PluginReviewField } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
-import { compareTexts, reviewTextChange, type ReviewTextChange } from "@molis-ai/molis-work-plugin-sdk";
+import { compareTexts, isOwnedTextRef, isReviewDocumentReadable, isReviewWords, reviewTextChange, type ReviewTextChange } from "@molis-ai/molis-work-plugin-sdk";
 import { renderTextDiff, reviewChecks } from "./agent-review-diff.js";
 
 /**
@@ -22,26 +20,12 @@ import { renderTextDiff, reviewChecks } from "./agent-review-diff.js";
  * Host's protected person entries can submit a decision to the review queue.
  */
 
-/** A plugin's own words on its card: a key it owns, or its literal text (`OwnedTextRef`). */
-const ownedText = (value: unknown): value is OwnedTextRef => typeof value === "object" && value !== null
-  && (typeof (value as { literal?: unknown }).literal === "string" || typeof (value as { owner?: unknown }).owner === "string" && typeof (value as { key?: unknown }).key === "string");
-const fileMode = (value: unknown) => value === "100644" || value === "100755";
-/** The Host's words on its own card: pieces of data shown as they are, or its words read in the viewer's language. */
-const reviewWords = (value: unknown): value is AgentReviewWords => Array.isArray(value) && value.every(word => typeof word === "string" || ownedText(word));
 const wordsHtml = (words: AgentReviewWords, escape: (text: string) => string) => words.map(word => typeof word === "string" ? escape(word) : say(word)).join("");
 const wordsText = (words: AgentReviewWords) => readReviewWords(words, text => say.text(text));
-const toolField = (field: unknown): field is AgentToolReviewField => typeof field === "object" && field !== null
-  && typeof (field as { key?: unknown }).key === "string" && reviewWords((field as { label_text?: unknown }).label_text)
-  && (typeof (field as { value?: unknown }).value === "string" ? (field as { value_text?: unknown }).value_text === undefined || reviewWords((field as { value_text?: unknown }).value_text)
-    : (field as { value?: unknown }).value === undefined && reviewWords((field as { value_text?: unknown }).value_text));
 /** A queue notice in the viewer's language; a person's own note stays as they wrote it. */
 const noticeText = (notice: ReviewNotice | string) => typeof notice === "string" ? notice : readReviewNotice(notice, text => say.text(text));
 /** Other conversations under way on the same file, each in the Host's words, in one sentence. */
 const concurrentText = (sessions: readonly AgentReviewWords[]) => uiText.text("workbench.agent-review.concurrent", { sessions: listArg(sessions.map(wordsText)) });
-/** A card field: the plugin's label with either data shown as it is (`value`) or the plugin's own words for it (`value_text`). */
-const reviewField = (field: unknown): field is PluginReviewField => typeof field === "object" && field !== null && ownedText((field as { label_text?: unknown }).label_text)
-  && (typeof (field as { value?: unknown }).value === "string" ? (field as { value_text?: unknown }).value_text === undefined
-    : (field as { value?: unknown }).value === undefined && ownedText((field as { value_text?: unknown }).value_text));
 
 /** The plugin operation a row is (batch 109-2), or null for a round's own review or a checkpoint rewind. */
 function pluginOperation(row: Pick<AgentReviewRow, "request">): AgentPluginOperation | null {
@@ -284,45 +268,6 @@ export function isDecidable(row: AgentReviewRow, readable = isReviewDocumentRead
     || (readable || row.request.document.kind === "text-edit") && row.decisions.reject.available);
 }
 
-export function isReviewDocumentReadable(document: AgentReviewDocument, change?: ReviewTextChange | null): boolean {
-  switch (document.kind) {
-    // A plugin's card, in one of the two shapes the platform draws (batch 109-2); its words are the plugin's own.
-    case "file-changes": return ownedText(document.title_text) && ownedText(document.action_text)
-      && [document.boundary_text, document.before_label_text, document.after_label_text].every(text => text === undefined || ownedText(text))
-      && (document.fields === undefined || Array.isArray(document.fields) && document.fields.every(reviewField))
-      && Array.isArray(document.files) && document.files.length > 0 && document.files.every(file => typeof file.path === "string"
-        && (file.before_text === null ? file.before_mode === null : typeof file.before_text === "string" && fileMode(file.before_mode))
-        && (file.after_text === null ? file.after_mode === null : typeof file.after_text === "string" && fileMode(file.after_mode)));
-    case "operation": return ownedText(document.title_text) && ownedText(document.action_text) && (document.boundary_text === undefined || ownedText(document.boundary_text))
-      && Array.isArray(document.fields) && document.fields.every(reviewField);
-    case "text-edit": return (change === undefined ? reviewTextChange(document) : change) !== null
-      && (document.concurrent_text === undefined || Array.isArray(document.concurrent_text) && document.concurrent_text.every(reviewWords));
-    case "command": return typeof document.command === "string" && Array.isArray(document.args)
-      && (document.workspace_path === undefined || typeof document.workspace_path === "string")
-      && document.args.every(arg => typeof arg === "string") && typeof document.cwd === "string" && Number.isFinite(document.timeout_ms)
-      && (document.env_allowlist === undefined || Array.isArray(document.env_allowlist) && document.env_allowlist.every(name => typeof name === "string"))
-      && (document.escalate === undefined || typeof document.escalate === "boolean")
-      && (document.same_files === undefined || Number.isSafeInteger(document.same_files?.argument) && typeof document.same_files.directory === "string" && typeof document.same_files.suffix === "string")
-      && (document.after_write_check === undefined || typeof document.after_write_check?.display_name === "string" && Number.isSafeInteger(document.after_write_check.version))
-      && (document.grants === undefined || typeof document.grants.network === "boolean" && Array.isArray(document.grants.paths)
-        && document.grants.paths.every(grant => typeof grant.path === "string" && (grant.access === "read" || grant.access === "write")));
-    case "tool-operation": return reviewWords(document.summary_text) && Array.isArray(document.fields) && document.fields.every(toolField)
-      && (document.plugin_review === undefined || Boolean(document.plugin_review && typeof document.plugin_review.kind === "string"
-        && typeof document.plugin_review.title === "string" && Array.isArray(document.plugin_review.fields)
-        && document.plugin_review.fields.every(field => field && typeof field.label === "string" && typeof field.value === "string")));
-    case "mcp": return typeof document.server === "string" && typeof document.tool === "string" && typeof document.arguments_json === "string";
-    case "step-continuation": return typeof document.next?.title === "string" && typeof document.next.cell_id === "string"
-      && (document.finished === undefined || typeof document.finished.title === "string");
-    case "rewind": return typeof document.checkpoint_id === "string" && Array.isArray(document.files) && document.files.length > 0
-      && document.files.every(file => typeof file.path === "string" && (file.before_text === null || typeof file.before_text === "string")
-        && (file.after_text === null || typeof file.after_text === "string")
-        && (file.change === "create" ? file.before_text === null && typeof file.after_text === "string"
-          : file.change === "delete" ? typeof file.before_text === "string" && file.after_text === null
-          : file.change === "restore" && typeof file.before_text === "string" && typeof file.after_text === "string"));
-    default: return false;
-  }
-}
-
 const SOURCE_WORD = {
   ai: "workbench.agent-review.source-ai",
   policy: "workbench.agent-review.source-policy",
@@ -518,7 +463,7 @@ function renderDeckCard(row: AgentReviewRow, question: string, hidden: boolean, 
   const word = (name: string, values?: Record<string, string | number>) => p.escape(uiText.text(name, values));
   // A4-2: the check before review stays under the file's name; the full change it was run on folds away with the rest.
   const checks = document.kind === "text-edit" && readable ? reviewChecks(document).html : "";
-  const blocked = !row.decisions.approve.available && (readable || document.kind !== "text-edit") ? `<p class="agent-review-error">${say(row.decisions.approve.reason)}</p>` : "";
+  const blocked = approvalBlocked(row, readable);
   const notes = [
     !readable ? `<p class="agent-review-error" role="alert">${word(document.kind === "text-edit" ? "workbench.agent-review.change-unavailable" : "workbench.agent-review.unreadable")}</p>` : "",
     document.kind === "text-edit" && document.concurrent_text?.length ? `<p class="agent-review-concurrent" role="note">${p.escape(concurrentText(document.concurrent_text))}</p>` : "",
@@ -545,6 +490,14 @@ function renderDeckCard(row: AgentReviewRow, question: string, hidden: boolean, 
     <div class="agent-review-card__returned" data-deck-returned role="note" hidden><p data-deck-returned-text></p><dl data-deck-returned-diff hidden><dt>${word("workbench.agent-review.deck-was")}</dt><dd translate="no" data-deck-was></dd><dt>${word("workbench.agent-review.deck-now")}</dt><dd translate="no" data-deck-now></dd></dl></div>
     <div class="agent-review-card__answers" role="group" aria-label="${p.escape(uiText.text("workbench.agent-review.deck-group", { target: reviewLabel(row) }))}">${answers}${other}</div>
   </article>`;
+}
+
+/** Why the approval owner refuses an approval, unless the card's body already says that the content cannot be read. */
+function approvalBlocked(row: AgentReviewRow, readable: boolean): string {
+  const { approve } = row.decisions;
+  if (approve.available || !readable && (row.request.document.kind === "text-edit"
+    || "key" in approve.reason && approve.reason.key === "workbench.agent-review.unreadable")) return "";
+  return `<p class="agent-review-error">${say(approve.reason)}</p>`;
 }
 
 function reviewPriority(row: AgentReviewRow): number {
@@ -579,7 +532,7 @@ export function reviewSourceSummary(row: Pick<AgentReviewRow, "request" | "recei
   const detail = receipt?.decision_save_error ?? receipt?.delivery_error ?? receipt?.effect_uncertain ?? receipt?.effect_error;
   return {
     id: row.request.review_id, project_id: row.request.project_id,
-    title: row.request.document.kind === "tool-operation" && reviewWords(row.request.document.summary_text) && row.request.document.summary_text.length
+    title: row.request.document.kind === "tool-operation" && isReviewWords(row.request.document.summary_text) && row.request.document.summary_text.length
       ? wordsText(row.request.document.summary_text) : reviewLabel(row),
     phase: reviewMark(row, phase).label,
     decision: decided ? uiText.text(receipt.status === "approved" ? "workbench.authorization.review-approved" : "workbench.authorization.review-rejected") : null,
@@ -631,14 +584,12 @@ function renderFields(fields: readonly PluginReviewField[], p: Pick<AgentReviewP
  */
 function renderOrigin(row: Pick<AgentReviewRow, "request">, p: Pick<AgentReviewPrimitives, "escape">): string {
   const operation = pluginOperation(row);
-  if (!operation || !ownedText(operation.plugin_text)) return "";
+  if (!operation || !isOwnedTextRef(operation.plugin_text)) return "";
   return `<span class="agent-review-plugin" data-agent-review-origin="${p.escape(row.request.plugin_id)}">${p.escape(uiText.text("workbench.agent-review.origin", { plugin: say.text(operation.plugin_text) }))}</span>`;
 }
 
 function renderFooter(row: AgentReviewRow, decidable: boolean, readable: boolean, p: AgentReviewPrimitives): string {
-  const blocked = reviewPhase(row) === "pending" && !row.decisions.approve.available
-    && (readable || row.request.document.kind !== "text-edit")
-    ? `<p class="agent-review-error">${say(row.decisions.approve.reason)}</p>` : "";
+  const blocked = reviewPhase(row) === "pending" ? approvalBlocked(row, readable) : "";
   if (decidable) {
     const reviewId = p.escape(row.request.review_id);
     const canApprove = row.decisions.approve.available && readable;

@@ -1,11 +1,13 @@
 import type { ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { parseCharacterChoiceRef } from "@molis-ai/molis-work-contracts/modules/character-refs";
 import { workflowsErrors } from "./errors.js";
-import { asText, isStepValue, record, TEST_OPERATORS, type AbilityStep, type AiStep, type JsonValue, type JudgeStep, type StepValue, type TestOperator, type ValueSource, type WorkflowStep } from "./shape.js";
+import { asText, isStepValue, record, TEST_ANSWERS, TEST_OPERATORS, type AbilityStep, type AiStep, type EachStep, type JsonValue, type JudgePath, type JudgeStep, type StepValue, type TestOperator, type ValueSource, type WorkflowStep } from "./shape.js";
+import { flatSteps, listsAround, stepsBefore } from "./tree.js";
 
 /** The rules of a workflow's steps: reading a value, comparing it, and reading a saved or received workflow. No storage, network or other plugin. */
 
 export * from "./shape.js";
+export * from "./tree.js";
 
 /** Every earlier result a step reads, in the order it names them. */
 export function valuesOf(step: WorkflowStep): readonly StepValue[] {
@@ -14,14 +16,18 @@ export function valuesOf(step: WorkflowStep): readonly StepValue[] {
 }
 
 /**
- * What stands behind a result a step reads: the step that hands it on is gone, or now comes after it. The editor says so under the step, and
- * a run does not start on it.
+ * What stands behind a result a step reads: the step that hands it on is gone, now comes after it, or stands apart on a path that may not be
+ * taken. The editor says so under the step, and a run does not start on it.
  */
-export function brokenValue(steps: readonly WorkflowStep[], index: number): { readonly value: StepValue; readonly why: "gone" | "later" } | undefined {
-  for (const value of valuesOf(steps[index]!)) {
-    const at = steps.findIndex(step => step.step_id === value.step);
-    if (at < 0) return { value, why: "gone" };
-    if (at >= index) return { value, why: "later" };
+export function brokenValue(steps: readonly WorkflowStep[], step: WorkflowStep): { readonly value: StepValue; readonly why: "gone" | "later" | "apart" } | undefined {
+  const before = stepsBefore(steps, step.step_id) ?? [], around = listsAround(steps, step.step_id);
+  for (const value of valuesOf(step)) {
+    const from = before.find(one => one.step_id === value.step);
+    // The thing at hand is only there inside, and how many went which way only after.
+    if (from?.type === "each" && around.includes(from.steps) !== /^item(?:\.|$)/u.test(value.path)) return { value, why: "apart" };
+    if (from) continue;
+    // Moving it up helps only where both stand in one list, or the reader stands inside a later part of that list.
+    return { value, why: !flatSteps(steps).some(one => one.step_id === value.step) ? "gone" : around.some(list => list.some(one => one.step_id === value.step)) ? "later" : "apart" };
   }
   return undefined;
 }
@@ -131,26 +137,54 @@ export function parseStep(value: unknown): WorkflowStep {
     if (new Set(parts.map(part => part.id)).size !== parts.length) return refuse("Parts of a step repeat");
     return { step_id, type: "ai", how: value.how === "work" ? "work" : "write", instructions: words(value.instructions), uses, ...(role ? { role } : {}), ...(parts.length ? { parts } : {}) };
   }
+  if (value.type === "each") return parseEach(step_id, uses, value);
   if (value.type === "review") return { step_id, type: "review", uses };
   if (value.type !== "judge") return refuse("Unknown step type");
   const rule = record(value.rule) ? { ...parseReference(value.rule), title: words(value.rule.title) } : undefined, test = parseTest(value.test);
   if (rule && test) return refuse("A judge step decides by a rule or by a comparison");
-  const pass = Array.isArray(value.pass) ? [...new Set(value.pass.filter((choice): choice is string => typeof choice === "string" && !!choice))] : [];
-  return { step_id, type: "judge", uses, ...(rule ? { rule, pass } : {}), ...(test ? { test } : {}) };
+  const pass = answersIn(value.pass), paths = value.paths === undefined || value.paths === null ? undefined : parsePaths(value.paths, !!test);
+  if (paths && pass.length) return refuse("A judge step lets answers through or gives each its path, not both");
+  if (!paths && value.otherwise === "show") return refuse("Only a judge step with paths can stop to show an answer");
+  return { step_id, type: "judge", uses, ...(rule ? { rule, ...(paths ? {} : { pass }) } : {}), ...(test ? { test } : {}), ...(paths ? { paths } : {}), ...(value.otherwise === "show" ? { otherwise: "show" as const } : {}) };
+}
+
+function parseEach(step_id: string, uses: readonly StepValue[], value: Record<string, unknown>): EachStep {
+  if (uses.length > 1) return refuse("A step done for each thing goes through one list");
+  if (value.steps !== undefined && !Array.isArray(value.steps)) return refuse("Malformed step done for each thing");
+  return { step_id, type: "each", uses, ...(value.all === true ? { all: true as const } : {}), steps: ((value.steps ?? []) as unknown[]).map(parseStep) };
+}
+
+const answersIn = (value: unknown): string[] => Array.isArray(value) ? [...new Set(value.filter((answer): answer is string => typeof answer === "string" && !!answer))] : [];
+/** The ways on from a judge step. An answer takes one of them; one whose answers are not chosen yet is kept, and only running asks for them. */
+function parsePaths(value: unknown, compares: boolean): JudgePath[] {
+  if (!Array.isArray(value) || !value.length) return refuse("The paths of a judge step must be a list with at least one path");
+  const paths = value.map((raw): JudgePath => record(raw) && (raw.steps === undefined || Array.isArray(raw.steps))
+    ? { path_id: STEP_ID.test(words(raw.path_id)) ? raw.path_id as string : crypto.randomUUID(), when: answersIn(raw.when), steps: (raw.steps ?? []).map(parseStep) } : refuse("Malformed path of a judge step"));
+  const answers = paths.flatMap(path => path.when);
+  if (new Set(answers).size !== answers.length) return refuse("An answer takes one path");
+  if (compares && answers.some(answer => !(TEST_ANSWERS as readonly string[]).includes(answer))) return refuse("A comparison answers yes or no");
+  return paths;
 }
 
 export function parseSteps(value: unknown): WorkflowStep[] {
   const steps = Array.isArray(value) ? value.map(parseStep) : refuse("Workflow steps must be a list");
-  if (new Set(steps.map(step => step.step_id)).size !== steps.length) refuse("Step identities repeat");
+  const all = flatSteps(steps), ids = [...all.map(step => step.step_id), ...all.flatMap(step => step.type === "judge" ? (step.paths ?? []).map(path => path.path_id) : [])];
+  if (new Set(ids).size !== ids.length) refuse("Step identities repeat");
+  if (all.some(step => step.type === "each" && !steps.includes(step))) refuse("A step done for each thing stands in the workflow's own list, not inside another step");
   return steps;
 }
 
 /** The steps under ids of their own (a copy, a published version opened again), every result still read from the step it was read from. */
 export function withFreshIds(steps: readonly WorkflowStep[]): WorkflowStep[] {
-  const ids = new Map(steps.map(step => [step.step_id, crypto.randomUUID() as string]));
+  const ids = new Map(flatSteps(steps).map(step => [step.step_id, crypto.randomUUID() as string]));
   const value = (one: StepValue): StepValue => ({ ...one, step: ids.get(one.step) ?? one.step });
   const source = (one: ValueSource): ValueSource => isStepValue(one) ? value(one) : "text" in one ? { text: one.text.map(part => typeof part === "string" ? part : value(part)) } : one;
-  return steps.map(step => step.type === "ability"
-    ? { ...step, step_id: ids.get(step.step_id)!, input: Object.fromEntries(Object.entries(step.input).map(([name, one]) => [name, source(one)])) }
-    : { ...step, step_id: ids.get(step.step_id)!, uses: step.uses.map(value) });
+  const fresh = (list: readonly WorkflowStep[]): WorkflowStep[] => list.map(step => {
+    const step_id = ids.get(step.step_id)!;
+    if (step.type === "ability") return { ...step, step_id, input: Object.fromEntries(Object.entries(step.input).map(([name, one]) => [name, source(one)])) };
+    const uses = step.uses.map(value);
+    if (step.type === "each") return { ...step, step_id, uses, steps: fresh(step.steps) };
+    return step.type === "judge" && step.paths ? { ...step, step_id, uses, paths: step.paths.map(path => ({ ...path, path_id: crypto.randomUUID() as string, steps: fresh(path.steps) })) } : { ...step, step_id, uses };
+  });
+  return fresh(steps);
 }

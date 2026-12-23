@@ -256,9 +256,9 @@ interface ContextToolItem {
 | 灵光 / Pages / Inbox / Feed / Jelly / Dataset / Form / PPT | 这 8 个插件已经实现了工作流的「接收内容」（`receive`，收标题、正文、网址、来源） | ◐ 把它的幂等键从工作流实例泛化为请求号 |
 | 炼金术士 | 作为新的方向或想法（`directions.create` 等） | ◐ 个人空间列举有问题 |
 | Goals | 拆成目标步骤（已有）；记为备注（`goals.note`）、提出问题（`goals.concerns.apply`）、请求决定（走平台决定入口，39-2；原 `goals.decisions.request`，落地后重核）、记进展（`goals.progress.record`）；关联到别的 Goal（`goals.relations.add`，只许人在界面里点；关联类型由 Goals 自己声明） | ● 能力名已核对（2026-10-09）；「风险」已移出 Goals，由待做的风险插件声明创建入口 |
-| Coding | 放进某个会话的下一轮材料（带出处，不开跑）；没有会话就先新建（`coding.sessions.create`） | ◐ 2026-10-09 核对：确实没有通用的文字摘录材料（现有的是 Shelf 文字材料、Files 快照与选区、Diff 与 Git 的变更、Coding 自己的报告、变更集与计划）。按成果库定位，新增 Coding 自己名下的过程项（暂名 `coding.text-excerpt.v1`）；手上是 Shelf 材料时仍走现有的 `materials` 端口（总纲 8.5） |
+| Coding | 放进某个会话的下一轮材料（带出处，不开跑）；没有会话就先新建（`coding.sessions.create`） | ◐ 2026-10-09 核对：确实没有通用的文字摘录材料（现有的是 Shelf 文字材料、Files 快照与选区、Diff 与 Git 的变更、Coding 自己的报告、变更集与计划）。按成果库定位，新增 Coding 自己名下的过程项 `coding.text-excerpt.v1`；手上是 Shelf 材料时仍走现有的 `materials` 端口（总纲 8.5）。2026-12-23：拖进底部输入框这条路已通（[119-5](../post-anticorruption-roadmap/reference/batches/119.md#batch-119-5-plan) ⑤），浮条上还没有这一项 |
 | Coding | 补充给正在运行的这一轮（`coding.runs.control` 的 `steer`，`plugins/native/coding/src/routes.ts:1548`） | ◐ 写入类，只许本机本人，必须出卡片确认；仅当有一轮在运行时出现 |
-| 项目讨论（侧栏） | 带着这段话打开「讨论」，放进输入框，由你发送 | ○ 按总纲 §7：讨论格的输入框作为落点；im-ui 要让输入框报告落点、接收带出处的外部引文（`quote_id` 只能引用已有消息） |
+| 项目讨论（侧栏） | 带着这段话打开「讨论」，放进输入框，由你发送 | ◐ 2026-12-23：底部和右栏的讨论输入框都能收拖来的文字和对象，带出处，只进草稿（[119-5](../post-anticorruption-roadmap/reference/batches/119.md#batch-119-5-plan) ⑥）。讨论没打开时，浮条上还没有「带去讨论」这一项 |
 | Schedule / Jelly | 选中文字含时间 → 建日程或提醒 | ◐ 时间解析放在提供方准备里，规则优先 |
 | Shelf | 收进置物架（同时就是 F8 的「加入材料」与左→右，总纲 §7） | ● 注意仅本人可见的规则 |
 | Text stats | 统计这段文字（字数、行数），`apply: "result"`，不调模型 | ● 一个「纯计算动作也走同一目录」的样板 |

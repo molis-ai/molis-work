@@ -1,7 +1,7 @@
 import { treeSubmitInputSchema, treeSubmitResultSchema, treeReadInputSchema, treeReadResultSchema, treeCheckInputSchema, treeCheckResultSchema, treeDecideInputSchema, treeDecisionResultSchema } from "./goal-action-schemas.js";
 export * from "./goal-action-schemas.js";
 import type { InvalidateTopic } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { createActionDefinition, type ActionShape, nullableSchema as nullable } from "@molis-ai/molis-work-plugin-sdk";
+import { createActionDefinition, type ActionShape, nullableSchema as nullable, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
 import { type ActionAudience, type ActionDefinition, type ActionIntake, type ActionSchema, type InferActionInput, WORK_ITEM_PROMOTION_PROTOCOL, type ActionResultView, type WorkItemPromotionRole, WORK_PROGRESS_CONTINUITY_PROTOCOL, type WorkProgressContinuityRole } from "@molis-ai/molis-work-contracts/platform/actions";
 import { GOAL_INPUT_REVIEW_CHANGE } from "./goal-action-schemas.js";
 import { GOALS_PLUGIN_ID } from "../identity.js";
@@ -191,11 +191,11 @@ export type { GoalReadActionInput } from "../action-schema.js";
 
 /** Goals' complete shared contracts consumed by Coding and installed plugin clients. The action gateway checks who calls and what it holds; Goals keeps no list of plugins. */
 export const goalPluginActions = {
-  list: goalAction<GoalEventDirectoryPage>()("goals.list", "目标目录", "List goals outside archive and trash in this project. Continue with the cursor from the previous page.", "query",
+  list: withResultItems(goalAction<GoalEventDirectoryPage>()("goals.list", "目标目录", "List goals outside archive and trash in this project. Continue with the cursor from the previous page.", "query",
     listInput,
     object({ goals: { type: "array", items: goalDirectoryItemSchema },
       // Installed plugins may read the directory and leave notes; nothing else in Goals is open to them.
-      next_cursor: { type: ["string", "null"] }, observed_event_cursor: count }), true),
+      next_cursor: { type: ["string", "null"] }, observed_event_cursor: count }), true), { list: "goals", id: "goal_id", title: "title", next: "after_cursor" }),
   /** Version 2 (S8): the output no longer carries the board's name. */
   contract: goalAction<GoalContractView>()("goals.contract.read", "读取目标约定与历史资料",
     "Read the original agreement, parent coverage, links, effective policy, project guidance and related proposals, including archived and trashed goals. Use goals.state.read for current work status.", "query", goalInput, goalContractSchema, true),

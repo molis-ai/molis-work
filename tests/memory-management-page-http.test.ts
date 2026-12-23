@@ -48,6 +48,13 @@ test("overview and filtered HTTP pages share the real bounded Action and never f
   assert.ok(fullLists > 0, "only the explicit pair query retains its existing full-read behavior");
 });
 
+test("the overview counts every memory only when asked to", { timeout: 20_000 }, async t => {
+  const env = await serveHomeRuntime(t), client = bindActionClient(env.host.homeActionClient(), () => person(MEMORY_PERMISSIONS));
+  for (const text of ["Answer in short sentences", "Keep a formal tone in letters"]) await client.invoke(memoryActions.write, { scope: "personal", text, kind: "preference" });
+  const counts = async (query: string) => (await (await env.request(`/api/memory/overview?scope=personal${query}`)).json() as { counts?: { personal: number; project: number } }).counts;
+  assert.deepEqual([(await counts("&counts=1"))?.personal, await counts("")], [2, undefined]);
+});
+
 test("page Action denies a non-person before the Service, drops an injected owner and rejects invalid cursor changes", { timeout: 20_000 }, async t => {
   const env = await serveHomeRuntime(t); let calls = 0; const page = MemoryService.prototype.page;
   t.mock.method(MemoryService.prototype, "page", function(this: MemoryService, ...args: Parameters<MemoryService["page"]>) { calls++; return page.apply(this, args); });

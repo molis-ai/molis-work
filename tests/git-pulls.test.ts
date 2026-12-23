@@ -71,6 +71,7 @@ test("Git reads its folder's pull requests as itself, with the account the perso
     { scope: { kind: "partition", partitionId: PERSONAL_SPACE_PROJECT_ID }, subjectKey: `space:${PERSONAL_SPACE_PROJECT_ID}`, capability: shared, enabled: true });
   assert.deepEqual(await list(), { state: "connect", repository });
   await assert.rejects(git.invoke(gitActions.pullsRead, { number: 18 }), { code: "git.account_required", text_key: "git.pulls.connect" });
+  assert.deepEqual(await git.invoke(gitActions.signingKnown, { public_key: "ssh-ed25519 AAAA" }), { known: null });
   assert.equal(sent.length, 0);
   const install = (await git.discoverOne(gitActions.pullsList))!.provider.plugin_install_id!;
   withConnectorConnections(f.home, store => store.bind({ scopeId: pluginBindingScope({ install_id: install }), pluginId: builtinPluginUuid("git"), slotId: "github", serviceId: "github", connectionId: chosen! }));
@@ -82,6 +83,9 @@ test("Git reads its folder's pull requests as itself, with the account the perso
   assert.deepEqual([read.viewer, read.open_total, sent[0]!.authorization, sent[0]!.variables], ["linwan", 1, "Bearer private-key-Work", { owner: "corner", repository: "shop" }]);
   assert.deepEqual(read.open.map(pull => [pull.number, pull.here, pull.open_threads, pull.checks, pull.standing]), [[18, true, 1, { total: 11, passed: 6, failed: 1, running: 2, skipped: 2 }, { turn: "you", state: "failed" }]]);
   assert.deepEqual(read.merged.map(pull => [pull.number, pull.here, pull.checks, pull.standing.state]), [[14, false, null, "merged"]]);
+  sent.length = 0;
+  const { sections } = await git.invoke(gitActions.directoryList, { limit: 9 });
+  assert.deepEqual([sections[0], sent.length], [{ title_text: { key: "git.pulls.your-turn" }, rows: [{ id: "pull:18", title: "Pickup window" }] }, 0], "the directory shows what was read, and asks GitHub nothing");
 
   await t.test("a pull request, with what only its source shows named separately", async () => {
     sent.length = 0;
@@ -114,6 +118,14 @@ test("Git reads its folder's pull requests as itself, with the account the perso
     assert.deepEqual(talk.threads.map(row => [row.id, row.line, row.comments[0]!.outside]), [["T_1", 10, false], ["T_2", 10, false]]);
     assert.deepEqual(talk.comments.map(row => [row.author, row.outside, row.hidden]), [["fan88", true, [{ kind: "comment", text: "x" }]]], "one invisible character that came with a paste is not worth telling");
     assert.deepEqual([talk.reviews.map(row => row.verdict), talk.more], [["approved"], false]);
+    // GitHub has no such state for a plain comment: it is kept here, and GitHub is asked for nothing but the discussion.
+    const { id } = talk.comments[0]!, asked = sent.length;
+    for (const handled of [true, false]) {
+      await git.invoke(gitActions.pullsHandle, { comment_id: id, handled });
+      assert.equal((await git.invoke(gitActions.pullsDiscussion, { number: 18 })).comments[0]!.handled, handled);
+    }
+    assert.equal(sent.length, asked * 3);
+    sent.length = asked;
     assert.deepEqual(sent.map(call => call.variables), [{ owner: "corner", repository: "shop", number: 18, threads: true, comments: true }, { owner: "corner", repository: "shop", number: 18, threads: true, threadsAfter: "T1", comments: false }]);
   });
 
@@ -127,6 +139,15 @@ test("Git reads its folder's pull requests as itself, with the account the perso
     assert.deepEqual(await git.invoke(gitActions.pullsFile, { number: 18, path: "src/order.ts", position: 1 }), { path: "src/order.ts", change: "modified", additions: 1, deletions: 1, patch: "@@ -1 +1 @@\n-a\n+b", previous_path: null });
     assert.equal(sent.at(-1)!.url, "https://api.github.com/repos/corner/shop/pulls/18/files?per_page=1&page=1");
     await assert.rejects(git.invoke(gitActions.pullsFile, { number: 18, path: "src/other.ts", position: 1 }), { code: "git.changed", text_key: "git.error.pulls.moved" });
+  });
+
+  await t.test("whether the account lists a signing key, and that not being able to ask is not a no", async () => {
+    sent.length = 0;
+    answer = ({ url }) => Response.json(url.endsWith("/user") ? { login: "linwan" } : [{ id: 1, key: "ssh-ed25519 AAAAmine work laptop" }]);
+    const known = async (public_key: string) => (await git.invoke(gitActions.signingKnown, { public_key })).known;
+    assert.deepEqual([await known("ssh-ed25519 AAAAmine"), await known("ssh-ed25519 AAAAother")], [true, false]);
+    assert.deepEqual(sent.slice(0, 2).map(call => call.url), ["https://api.github.com/user", "https://api.github.com/users/linwan/ssh_signing_keys?per_page=100"]);
+    for (const status of [401, 403, 502]) { answer = () => new Response("", { status }); assert.equal(await known("ssh-ed25519 AAAAmine"), null, String(status)); }
   });
 
   await t.test("why nothing can be read is told apart from an empty list and from a failure", async () => {

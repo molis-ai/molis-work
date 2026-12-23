@@ -369,7 +369,7 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
     host.openEvent(event, quiet);
     if (found) openEventPage(host, found);
   } };
-  const acceptance = installAcceptance(host.route, request, open => host.dialog?.(open));
+  const acceptance = installAcceptance(host.route, request, open => host.dialog?.(open), subject => void host.openObject?.(subject));
   const tasks = installTasks(withPage, {
     events: () => events.values(), press: ev => pressOf(ev, focused), keyOf, hue, again, request,
     repaint: () => { cards.paint(); list.draw(); cardStack.paint(); },

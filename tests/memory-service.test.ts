@@ -6,7 +6,7 @@ import { memoryCaller, prologueMemoryBackend } from "@molis-ai/molis-work-app-lo
 import { memoryServiceHome, observeMemoryBackend, scriptedMemoryExtraction, originalMemorySources, purgeCandidate } from "./fixtures/memory-service-home.js";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { NOT_THEIRS, THEIRS } from "./fixtures/memory-said-cases.js";
-import { memoryUses } from "./fixtures/memory-uses.js";
+import { memoryUses, noteUse } from "./fixtures/memory-uses.js";
 
 async function memoryHome(t: Parameters<typeof memoryServiceHome>[0], clock?: () => Date) {
   const extraction = scriptedMemoryExtraction();
@@ -416,7 +416,7 @@ test("repeated experience waits across restart, then a person's acceptance repla
 
 // MEM-05: scope, consumer switches, plugin and object conditions, state and expiry filter recall; the natural-language task does not.
 // (`exclude` is an SDK recall option Molis never passes; the SDK proves it.)
-test("MEM-05 recall is scoped, filtered and bounded, honours each consumer's switch, and records where each memory was used", { timeout: 60_000 }, async t => {
+test("MEM-05 recall is scoped, filtered and bounded, honours each consumer's switch, and counts only what a model answered with as a use", { timeout: 60_000 }, async t => {
   let now = new Date("2025-12-31T00:00:00.000Z");
   const env = await memoryHome(t, () => now);
   const memory = await env.open();
@@ -482,7 +482,7 @@ test("deleting a memory leaves nothing behind: not in the store, the ledger, rec
   const env = await memoryHome(t);
   let memory = await env.open();
   const kept = (await keep(memory, assistant(), { scope: "personal", text: "周会在周三下午两点", said: "周会在周三下午两点" })).memory!;
-  await memory.recall(assistant(), { query: "周会" });
+  noteUse(env.ledger(), kept.memory_id);
   await memory.change(person(), { memory_id: kept.memory_id, action: "update", text: "周会在周四下午两点" });
   await memory.change(person(), { memory_id: kept.memory_id, action: "remove" });
   assert.equal((await memory.list(person())).items.length, 0);
@@ -501,7 +501,7 @@ test("decision 61: erasing a passage keeps the memory without it, and leaves the
   const passage = ["Tr0ub4dor", "3", "horse"].join("-"); // made-up test words, not a credential
   const kept = (await memory.write(person(), { scope: "personal", text: `路由器后台账号 admin，密码 ${passage}` })).memory!;
   const edited = (await memory.change(person(), { memory_id: kept.memory_id, action: "update", text: `路由器后台账号 admin，密码 ${passage}，地址 192.168.1.1` })).memory!;
-  await memory.recall(assistant(), { query: "路由器" });
+  noteUse(env.ledger(), kept.memory_id);
   // A passage the memory does not hold erases nothing (nothing was written, so its own code). The Assistant erases only through the directory's
   // memory.erase, where the permission service lets it on the person's asking (tests/memory-actions.test.ts); this service called directly,
   // without that edit check, refuses it and any other agent.

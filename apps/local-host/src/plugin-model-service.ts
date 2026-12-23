@@ -21,6 +21,7 @@ import { observeHostTextUsage } from "./host-complete-text.js";
 import { pluginModelStructure, pluginModelValue } from "./plugin-callers.js";
 import { pluginPrompts } from "./plugin-instructions.js";
 import { resolvePrologueInference } from "./prologue-inference-host.js";
+import { readManagedPreferences } from "./managed-models.js";
 import { readTeamAiAccess, teamPluginModelHome } from "./team-ai.js";
 
 /** Only copied bytes enter this Host-owned source directory; the SDK owns its separate intake resources. */
@@ -67,7 +68,7 @@ export function pluginModelFor(home: PluginPlatformHome | null | undefined, defi
 
 
 function configuredTextModel(home: PluginPlatformHome, selection: PluginModelSelection | undefined, team: ReturnType<typeof teamPluginModelHome>) {
-  if (!team) return hostTextGeneration({ homeDirectory: home.directory, selection });
+  if (!team || readManagedPreferences(home.directory).active_track === "managed") return hostTextGeneration({ homeDirectory: home.directory, selection });
   const selected = selection ?? configuredModelChoices(team.directory)[0];
   if (!selected) return undefined;
   return hostTextGeneration({ homeDirectory: team.directory, selection: selected, resolveInference: () => resolvePrologueInference(home.directory) });
@@ -220,7 +221,10 @@ export function createPluginModelPort(
 ): PluginModelPort {
   return {
     choices: () => {
-      try { return configuredModelChoices(teamPluginModelHome(home.directory)?.directory ?? home.directory); }
+      try {
+        const team = teamPluginModelHome(home.directory);
+        return configuredModelChoices(team && readManagedPreferences(home.directory).active_track !== "managed" ? team.directory : home.directory);
+      }
       catch (error) { throw error instanceof ActionError && !isPluginRaised(error) ? platformRefusal(error) : error; }
     },
     availability(selection) {
@@ -233,7 +237,7 @@ export function createPluginModelPort(
         let label: string | undefined, vision: boolean | undefined;
         const state = textModelAvailability(() => {
           if (!configuredTextModel(home, selection, team)) return false;
-          const modelHome = team?.directory ?? home.directory;
+          const modelHome = team && readManagedPreferences(home.directory).active_track !== "managed" ? team.directory : home.directory;
           const catalog = openConfiguredModels(modelHome);
           try {
             const selected = catalog && selectConfiguredTextModel(modelHome, catalog.store, selection);

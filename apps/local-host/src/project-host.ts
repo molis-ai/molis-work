@@ -76,7 +76,8 @@ import { ShelfPart } from "./shelf-part.js";
 import type { SurfaceHomeCatalogReader } from "./surface-home-directory.js";
 import { projectSurfaceHome } from "./surface-home-http.js";
 import type { SurfaceInstallRegistry } from "./surface-installation.js";
-import { projectSurfaceContext, projectSurfacePosition, projectSurfaceSearch } from "./surface-project-read.js";
+import { projectSurfaceContext, projectSurfaceNames, projectSurfacePosition, projectSurfaceSearch } from "./surface-project-read.js";
+import { projectSurfaceSources } from "./surface-sources.js";
 import { ensureSystemAgentService, releaseSystemAgentService } from "./system-agent-service.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import type { createWebCatalogAccess } from "./web-routing.js";
@@ -92,6 +93,8 @@ export class MolisWorkLocalHost implements HostActionClients, HostActionDirector
   readonly surfaceHome: ReturnType<typeof projectSurfaceHome>;
   readonly surfacePosition: ReturnType<typeof projectSurfacePosition>;
   readonly surfaceSearch: ReturnType<typeof projectSurfaceSearch>;
+  readonly surfaceNames: ReturnType<typeof projectSurfaceNames>;
+  readonly surfaceSources: ReturnType<typeof projectSurfaceSources>;
   readonly surfaceOperation: ReturnType<typeof projectSurfaceContext>;
   readonly projectCatalogActions: ReturnType<typeof registerHostPlatformProviders>;
   private stopShellEvents?: () => void;
@@ -156,6 +159,7 @@ export class MolisWorkLocalHost implements HostActionClients, HostActionDirector
   readonly holdAuthorizationProject: (reference: LocalHostProjectReference) => () => void = reference => this.catalog.holdAuthorizationProject(reference);
   readonly assistantFolders: HostHomeCatalog["assistantFolders"] = (projectId, selected) => this.catalog.assistantFolders(projectId, selected);
   readonly assistantDefaultFolder: HostHomeCatalog["assistantDefaultFolder"] = projectId => this.catalog.assistantDefaultFolder(projectId);
+  readonly assistantFolderReplaced: HostHomeCatalog["assistantFolderReplaced"] = (projectId, folder) => this.catalog.assistantFolderReplaced(projectId, folder);
   readonly readAuthorizationFolder: HostHomeCatalog["readAuthorizationFolder"] = (projectId, workspaceId) => this.catalog.readAuthorizationFolder(projectId, workspaceId);
   readonly recordPersonEnabledConsent: (projectId: string, enabled: readonly string[]) => Promise<void> = (projectId, enabled) => this.authorization.recordPersonEnabledConsent(projectId, enabled);
   readonly recordEnabledConsent: (caller: PermissionCaller, enabled: readonly string[]) => void = (caller, enabled) => this.authorization.recordEnabledConsent(caller, enabled);
@@ -229,7 +233,7 @@ export class MolisWorkLocalHost implements HostActionClients, HostActionDirector
       this.synchronization = projectSyncAccess(this.host);
       this.surfaceHome = projectSurfaceHome(this.host, this, home, readCatalog);
       const position = projectSurfaceContext(this.host, this, home, readCatalog);
-      this.surfaceOperation = position; this.surfacePosition = projectSurfacePosition(position); this.surfaceSearch = projectSurfaceSearch(position);
+      this.surfaceOperation = position; this.surfacePosition = projectSurfacePosition(position); this.surfaceSearch = projectSurfaceSearch(position); this.surfaceNames = projectSurfaceNames(position); this.surfaceSources = projectSurfaceSources(position);
       if (home) {
         const { pages, release } = retainHostPluginPages(home);
         const unbind = pages.events.bindSubjectReader(shellSubjectReader(this));

@@ -14,7 +14,7 @@ export const vcsErrors = defineErrorCodes("vcs", {
   subcommand_not_allowed: "invalid",
   /** An option outside the allow-list of this subcommand and mode, including an abbreviation of an allowed one. */
   option_not_allowed: "invalid",
-  /** An option no subcommand may take (`--output`, `--upload-pack`, `--show-token`, …). */
+  /** An option no subcommand may take (`--output`, `--upload-pack`, `--template`, …). */
   option_refused: "forbidden",
   value_invalid: "invalid",
   ref_invalid: "invalid",
@@ -31,6 +31,8 @@ export const vcsErrors = defineErrorCodes("vcs", {
   parent_repository: "forbidden",
   not_a_repository: "unavailable",
   unavailable: "unavailable",
+  /** The reviewed signing key is not one the person's ssh-agent holds now. */
+  signing_key_missing: "conflict",
   scratch_invalid: "invalid",
   index_changed: "conflict",
   index_locked: "conflict",
@@ -64,13 +66,11 @@ export const vcsErrors = defineErrorCodes("vcs", {
 
 export const VCS_GIT_PREFIX: readonly string[] = Object.freeze(["--no-optional-locks", "--literal-pathspecs", "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false"]);
 export const VCS_LIMITS = Object.freeze({ args: 512, arg: 4096, total: 256 * 1024, stdin: 8 * 1024 * 1024, indexRecords: 2048, indexRecordsPerPath: 4 });
-// S-git-plugin-command-scope ②: an attached PR description has its own argument bound.
-const GH_PR_BODY_BYTES = 64 * 1024;
 export type VcsMode = "read" | "write";
 
-/** Options no subcommand takes, whatever the table says elsewhere: writing files, running programs, reading paths from a file, showing secrets. */
+/** Options no subcommand takes, whatever the table says elsewhere: writing files, running programs, reading paths or words from a file. */
 const GLOBAL_REFUSED = ["--output", "-o", "--no-index", "--upload-pack", "--receive-pack", "--exec", "--ext-diff", "--textconv", "--show-signature",
-  "--pathspec-from-file", "--stdin", "--source", "--show-token", "-t", "--body-file", "-F", "-R", "--repo", "--template", "-T", "--recover", "--web",
+  "--pathspec-from-file", "--stdin", "--source", "-t", "-F", "--template",
   "-c", "--config-env", "--git-dir", "--work-tree", "--namespace", "-C"];
 
 // ── Names and paths ────────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -128,7 +128,7 @@ export const validScratchName = (name: unknown): name is string => typeof name =
 /** What the arguments ask of the executor beyond the argv itself, checked against the repository before the program starts. */
 export interface VcsPlan {
   readonly program: PluginVcsProgram;
-  /** The subcommand as the table names it (`config --local`, `pr create`, `--version`), for records: never an argument's content. */
+  /** The subcommand as the table names it (`config --local`, `--version`), for records: never an argument's content. */
   readonly subcommand: string;
   readonly mode: VcsMode;
   /** The arguments after the program and its fixed prefix: the subcommand first. Positions named below are replaced by the executor. */
@@ -154,8 +154,6 @@ interface Opt {
   readonly repeat?: number;
   /** The one value that may start with `-` (`commit -F -`). */
   readonly dashValue?: string;
-  /** The person's own words attached with `=` (`gh pr create --title=- fix`): may start with `-`, its own check still applies. */
-  readonly words?: true;
 }
 type Options = Readonly<Record<string, Opt>>;
 
@@ -172,7 +170,6 @@ interface Parsed {
 
 const SWITCH: Opt = { arity: 0 };
 const eq = (value: (v: string) => boolean): Opt => ({ arity: 1, form: "=", value });
-const eqWords = (value: (v: string) => boolean): Opt => ({ arity: 1, form: "=", value, words: true });
 const space = (value: (v: string) => boolean, repeat?: number): Opt => ({ arity: 1, form: "space", value, ...(repeat ? { repeat } : {}) });
 const oneOf = (...allowed: string[]) => (value: string) => allowed.includes(value);
 const plainValue = (limit: number = VCS_LIMITS.arg) => (value: string) => value.length > 0 && value.length <= limit && !value.startsWith("-") && !value.includes("\0");
@@ -248,7 +245,7 @@ function parse(args: readonly string[], offset: number, options: Options, allow:
       if (name !== token || i + 1 >= args.length) refuseOption(token, false);
       value = args[++i]!;
     }
-    if (option!.dashValue !== undefined ? value !== option!.dashValue : ((value.startsWith("-") && !option!.words) || !option!.value?.(value))) {
+    if (option!.dashValue !== undefined ? value !== option!.dashValue : (value.startsWith("-") || !option!.value?.(value))) {
       throw vcsErrors.value_invalid("Invalid VCS option value", { key: "common.error.invalid" }, { option: name });
     }
     const list = parsed.values.get(name) ?? [];
@@ -275,15 +272,17 @@ const formatValue = (forEachRef: boolean) => (value: string) => {
 const CONFIG_REGEXPS = ["^filter\\..*\\.(clean|process|required)$", "^filter\\..*\\.(clean|smudge|process)$"];
 const BRANCH_KEY = /^branch\.(.+)\.(remote|merge|molisWorkOrigin)$/u;
 const REMOTE_KEY = /^remote\.(.+)\.(url|pushurl|fetch)$/u;
+const SIGNING_KEYS: ReadonlySet<string> = new Set(["user.signingkey", "commit.gpgsign", "gpg.format"]);
 function readableConfigKey(key: string): boolean {
   if (key === "core.filemode" || key === "core.autocrlf") return true;
+  // How the person's Git signs a commit, for the review to say (115-9).
+  if (SIGNING_KEYS.has(key)) return true;
   const remote = REMOTE_KEY.exec(key);
   if (remote) return validRemoteName(remote[1]!);
   const branch = BRANCH_KEY.exec(key);
   return !!branch && validBranchName(branch[1]!);
 }
 
-const HOSTNAME = /^[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?(?::\d{1,5})?$/u;
 const PUSH_REFSPEC = /^(?:[0-9a-f]{40}|[0-9a-f]{64}):refs\/heads\/(.+)$/u;
 const ATTRIBUTES = ["filter", "text", "eol", "working-tree-encoding"];
 
@@ -493,7 +492,8 @@ function planGitWrite(sub: string | undefined, rest: readonly string[], args: re
     }
     case "pull": {
       requireGitWrite(mode, "pull");
-      parse(rest, 1, { "--no-rebase": SWITCH, "--no-edit": SWITCH }, {});
+      // A rebase would make other commits than the ones the review speaks of, by their first authors.
+      if (!parse(rest, 1, { "--no-rebase": SWITCH, "--no-edit": SWITCH }, {}).switches.has("--no-rebase")) throw vcsErrors.value_invalid("pull requires --no-rebase", { key: "common.error.invalid" });
       return gitPlan("pull", "write", args);
     }
     case "push": {
@@ -527,31 +527,6 @@ function git(args: readonly string[], mode: VcsMode, hasScratchIndex: boolean): 
   throw vcsErrors.subcommand_not_allowed("Unsupported git subcommand", { key: "common.error.invalid" });
 }
 
-function gh(args: readonly string[], mode: VcsMode): VcsPlan {
-  const plan = (subcommand: string, planMode: VcsMode): VcsPlan => ({ program: "gh", subcommand, mode: planMode, argv: [...args], stdin: "none", scratchIndex: "forbidden" });
-  if (args.length === 1 && args[0] === "--version") return plan("--version", "read");
-  if (args[0] === "auth" && args[1] === "status") {
-    parse(args.slice(2), 2, { "--hostname": eq(value => HOSTNAME.test(value)) }, {});
-    return plan("auth status", "read");
-  }
-  if (args[0] === "pr" && args[1] === "create") {
-    if (mode !== "write") throw vcsErrors.call_unbound("gh pr create requires a review execution", { key: "workbench.agent-review.error.approval-required" });
-    // The title and the description are the person's words, attached with `=`: gh reads `--title=- fix` as the title, never as an option,
-    // so they may start with `-` (a description often opens with a list item). A pull request may have no description: `--body=` is how gh
-    // is told so without prompting (GH_PROMPT_DISABLED).
-    const words = (limit: number) => (value: string) => value.length <= limit && !value.includes("\0");
-    parse(args.slice(2), 2, { "--base": eq(plainValue(256)), "--head": eq(plainValue(256)), "--title": eqWords(value => value.length > 0 && words(1024)(value)),
-      "--body": eqWords(value => {
-        if (Buffer.byteLength(value) > GH_PR_BODY_BYTES) throw vcsErrors.args_too_large("Pull request body exceeds the argument byte limit", { key: "workbench.plugin-vcs.error.pr-body-too-large", args: { limit: GH_PR_BODY_BYTES / 1024 } }, { option: "--body", max_bytes: GH_PR_BODY_BYTES });
-        return true;
-      }),
-      "--draft": SWITCH }, {});
-    return plan("pr create", "write");
-  }
-  if (typeof args[0] === "string" && args[0].startsWith("-")) throw vcsErrors.option_refused("Global options before a gh subcommand are forbidden", { key: "common.error.forbidden" }, { option: optionName(args[0]) });
-  throw vcsErrors.subcommand_not_allowed("Unsupported gh subcommand", { key: "common.error.invalid" });
-}
-
 /**
  * The plan for one run, or a refusal. `mode` is what the client allows: a read client only reads; a review's execution may also write.
  * Nothing in the input is used after this returns except through the plan, and the plan holds copies.
@@ -559,11 +534,11 @@ function gh(args: readonly string[], mode: VcsMode): VcsPlan {
 export function planVcsRun(input: { readonly program: unknown; readonly args: unknown; readonly stdin?: unknown; readonly hasScratchIndex: boolean; readonly reviewedBlob?: boolean }, mode: VcsMode,
   programs: ReadonlySet<PluginVcsProgram>): VcsPlan {
   const { program } = input;
-  if (program !== "git" && program !== "gh") throw vcsErrors.program_not_allowed("VCS program must be git or gh", { key: "common.error.invalid" });
+  if (program !== "git") throw vcsErrors.program_not_allowed("VCS program must be git", { key: "common.error.invalid" });
   if (!programs.has(program)) throw vcsErrors.program_not_allowed("VCS program was not declared by the plugin", { key: "common.error.invalid" });
-  const args = argvCopy(program, input.args);
+  const args = argvCopy(input.args);
   if (args.length === 0) throw vcsErrors.subcommand_not_allowed("Missing VCS subcommand", { key: "common.error.invalid" });
-  const plan = program === "git" ? git(args, mode, input.hasScratchIndex) : gh(args, mode);
+  const plan = git(args, mode, input.hasScratchIndex);
   if (input.stdin !== undefined) {
     if (plan.stdin === "none") throw vcsErrors.stdin_invalid("VCS subcommand does not accept stdin", { key: "common.error.invalid" });
     if (typeof input.stdin !== "string") throw vcsErrors.stdin_invalid("VCS stdin must be a string", { key: "common.error.invalid" });
@@ -576,7 +551,7 @@ export function planVcsRun(input: { readonly program: unknown; readonly args: un
 }
 
 /** Read once, by index, into a plain array of bounded strings: that copy is what is checked and what runs. */
-function argvCopy(program: PluginVcsProgram, value: unknown): string[] {
+function argvCopy(value: unknown): string[] {
   if (!Array.isArray(value)) throw vcsErrors.value_invalid("VCS arguments must be an array", { key: "common.error.invalid" });
   const length: unknown = value.length;
   if (typeof length !== "number" || !Number.isInteger(length) || length < 0 || length > VCS_LIMITS.args) throw vcsErrors.args_too_large("Invalid or excessive VCS argument count", { key: "common.error.too-large" });
@@ -585,10 +560,8 @@ function argvCopy(program: PluginVcsProgram, value: unknown): string[] {
   for (let index = 0; index < length; index++) {
     const item: unknown = value[index];
     if (typeof item !== "string" || item.includes("\0")) throw vcsErrors.value_invalid("VCS argument must be a string without NUL", { key: "common.error.invalid" }, { position: index });
-    // The reviewed PR description has its own bound in gh(); every argument still counts toward the total.
-    const prBody = program === "gh" && list[0] === "pr" && list[1] === "create" && item.startsWith("--body=");
-    if (!prBody && item.length > VCS_LIMITS.arg) throw vcsErrors.args_too_large("VCS argument exceeds the length limit", { key: "common.error.too-large" }, { position: index });
-    total += prBody ? Buffer.byteLength(item) : item.length;
+    if (item.length > VCS_LIMITS.arg) throw vcsErrors.args_too_large("VCS argument exceeds the length limit", { key: "common.error.too-large" }, { position: index });
+    total += item.length;
     if (total > VCS_LIMITS.total) throw vcsErrors.args_too_large("Combined VCS arguments exceed the size limit", { key: "common.error.too-large" });
     list.push(item);
   }

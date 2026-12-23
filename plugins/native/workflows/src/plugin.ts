@@ -10,6 +10,7 @@ import type { ActionReach } from "./execute.js";
 import { workflowsManifest } from "./manifest.js";
 import { promptBodies } from "./native-markdown.js";
 import type { WorkflowRun } from "./run.js";
+import { definitionAt } from "./tree.js";
 import { WorkflowsStore, type WorkflowsStores } from "./store.js";
 import { workflowsUiContribution } from "./ui.js";
 
@@ -51,7 +52,7 @@ function reachThrough(directory: PluginActionDirectory, control: PluginExecution
 /** Reports a step as this installation (`observation.report@1`); it never decides the step: a refused or failed report leaves it as it was. */
 function stepReport(actions: BoundActionClient): WorkflowsActionPorts["report"] {
   return async (run: WorkflowRun, index, outcome) => {
-    const step = run.definition[index]!, stands = run.steps[index]!;
+    const step = definitionAt(run, index), stands = run.steps[index]!;
     const fact = { fact: "738c293f-f4f6-4752-9526-2580d65c2ae4.step", outcome, stage: step.type, work: { work_ref: run.run_id },
       subjects: [{ kind: "workflow_run", id: run.run_id }, { kind: "workflow", id: run.workflow_id }],
       detail: { step: index + 1, kind: step.type, title: stepTitle(step), ...(step.type === "ability" ? { action: step.action.capability_id, action_provider: step.action.provider_id } : {}),
@@ -76,9 +77,10 @@ function workflowsRoutes(context: PluginStartContext) {
     route(workflowsActions.objects, "workflows.objects", (_request, body) => from(own(["source", "cursor"], body))),
     route(workflowsActions.judgments, "workflows.judgments", request => page(request)),
     route(workflowsActions.run, "workflows.run_get", request => ({ id: id(request) })),
-    route(workflowsActions.answer, "workflows.run_answer", (request, body) => from({ id: id(request), ...own(["step", "answer", "text"], body) })),
+    route(workflowsActions.answer, "workflows.run_answer", (request, body) => from({ id: id(request), ...own(["step", "item", "answer", "text"], body) })),
+    route(workflowsActions.item, "workflows.run_item", (request, body) => from({ id: id(request), ...own(["step", "item"], body) })),
     route(workflowsActions.stop, "workflows.run_stop", request => ({ id: id(request) })),
-    route(workflowsActions.undoStep, "workflows.run_undo_step", (request, body) => from({ id: id(request), ...own(["step", "again"], body) })),
+    route(workflowsActions.undoStep, "workflows.run_undo_step", (request, body) => from({ id: id(request), ...own(["step", "item", "again"], body) })),
     route(workflowsActions.get, "workflows.get", request => ({ id: id(request) })),
     route(workflowsActions.runs, "workflows.runs", request => ({ id: id(request), ...page(request) })),
     route(workflowsActions.update, "workflows.update", (request, body) => from({ id: id(request), ...own(["revision", "title", "steps"], body) })),

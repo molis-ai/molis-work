@@ -37,7 +37,7 @@ export const WORKFLOWS_STYLES = `
   ${W} .wf-node[data-mark="you"]::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--tone-attention, var(--amber)); }
   ${W} .wf-node[data-mark="running"] { position: relative; background: none; color: var(--accent); }
   ${W} .wf-node[data-mark="running"]::after { content: ""; position: absolute; inset: 0; border: 1.6px solid color-mix(in srgb, var(--accent) 20%, transparent); border-top-color: var(--accent); border-radius: 50%; animation: wf-turning 0.9s linear infinite; }
-  ${W} .wf-step[data-lit] .wf-node { background: var(--accent-soft); color: var(--accent); }
+  ${W} .wf-step[data-lit] > .wf-node { background: var(--accent-soft); color: var(--accent); }
   ${W} .wf-step[data-skipped] :is(.wf-node, .wf-say, .wf-ask) { opacity: 0.45; }
   ${W} .wf-body { min-width: 0; }
   ${W} .wf-say { color: var(--ink); font-size: 15px; line-height: 1.8; overflow-wrap: anywhere; }
@@ -48,14 +48,47 @@ export const WORKFLOWS_STYLES = `
   ${W} .wf-word > svg { display: inline-block; width: 14px; height: 14px; margin-right: 4px; vertical-align: -2px; color: var(--muted); }
   ${W} .wf-more { border: 0; opacity: 0; }
   ${W} .wf-more > svg { margin: 0; }
-  ${W} .wf-step:is(:hover, :focus-within) .wf-more { opacity: 1; }
-  ${W} .wf-num { display: inline-grid; place-items: center; width: 16px; height: 16px; margin-right: 4px; border-radius: 50%; background: var(--control-fill); font-size: 11px; font-weight: 650; vertical-align: 1.5px; font-variant-numeric: tabular-nums; }
+  /* Of a step inside another, only the inner one shows what can be done with it. */
+  ${W} .wf-step:is(:hover, :focus-within):not(:has(.wf-step:is(:hover, :focus-within))) .wf-more { opacity: 1; }
+  ${W} .wf-num { display: inline-grid; place-items: center; min-width: 16px; height: 16px; margin-right: 4px; padding: 0 3px; border-radius: 8px; background: var(--control-fill); font-size: 11px; font-weight: 650; vertical-align: 1.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
   ${W} .wf-steps[data-locked] .wf-word { border-color: transparent; margin: 0 2px; pointer-events: none; }
   ${W} .wf-steps[data-locked] .wf-more { display: none; }
   ${W} .wf-ask { margin-top: 8px; padding: 10px 14px; border-radius: 12px; outline: none; background: var(--control-fill); color: var(--ink); font-size: 15px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
   ${W} .wf-ask:focus { box-shadow: inset 0 0 0 1.5px var(--accent); }
   ${W} .wf-ask:empty::before { content: attr(data-placeholder); color: var(--faint); }
   ${W} .wf-steps[data-locked] .wf-ask { margin-top: 2px; padding: 0; background: none; color: var(--muted); font-size: 13px; }
+
+  /* The ways on from a judge step, each with its own steps inside the step */
+  ${W} .wf-paths { margin-top: 10px; padding-left: 16px; border-left: 1px solid var(--line); }
+  ${W} .wf-path { padding: 9px 0; }
+  ${W} .wf-path + .wf-path { border-top: 1px solid var(--line); }
+  ${W} .wf-path > .wf-steps { margin-top: 8px; }
+  ${W} .wf-path > .wf-steps > .wf-step { padding-bottom: 16px; }
+  ${W} .wf-path > .wf-steps > .wf-step:last-child { padding-bottom: 4px; }
+  ${W} .wf-path .wf-step { grid-template-columns: minmax(24px, max-content) minmax(0, 1fr); }
+  ${W} .wf-path .wf-node { width: auto; min-width: 24px; padding: 0 3px; border-radius: 12px; font-size: 11px; }
+  ${W} .wf-path[data-aside] { opacity: 0.45; }
+  ${W} .wf-path[data-aside] .wf-step[data-skipped] :is(.wf-node, .wf-say, .wf-ask) { opacity: 1; }
+  ${W} .wf-split { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; margin-top: 4px; padding: 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; transition: color var(--wf-turn); }
+  ${W} .wf-split:hover, ${W} .wf-split[data-open] { color: var(--ink); }
+  ${W} .wf-split:focus-visible { outline: var(--focus-stroke, 1px solid var(--ink)); outline-offset: 2px; border-radius: 4px; }
+  ${W} .wf-split > svg { flex: none; width: 13px; height: 13px; }
+
+  /* What is done for each thing: a line for each, opened to see its own steps */
+  ${W} .wf-items { list-style: none; margin: 8px 0 0; padding: 0; }
+  ${W} .wf-item + .wf-item { border-top: 1px solid var(--line); }
+  ${W} .wf-item__row { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; align-items: center; column-gap: 10px; width: 100%; min-height: 40px; padding: 4px 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+  ${W} .wf-item__row:hover .wf-item__title { text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 4px; }
+  ${W} .wf-item__row:focus-visible { outline: var(--focus-stroke, 1px solid var(--ink)); outline-offset: 2px; border-radius: 4px; }
+  ${W} .wf-item__title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  ${W} .wf-item__state { color: var(--muted); font-size: 12px; white-space: nowrap; }
+  ${W} .wf-item__state[data-you] { color: var(--tone-attention-ink, var(--ink)); font-weight: 600; }
+  ${W} .wf-steps .wf-item__row > .wf-node { opacity: 1; }
+  ${W} .wf-item__row > .wf-node:not([data-mark]) { background: none; }
+  ${W} .wf-item__row > .wf-node:not([data-mark])::before { content: ""; width: 7px; height: 7px; border: 1.5px solid var(--line-strong); border-radius: 50%; }
+  ${W} .wf-item__inside { padding: 0 0 14px 34px; }
+  ${W} .wf-item__inside > .wf-steps { margin-top: 6px; }
+  ${W} .wf-item__inside .wf-step { padding-bottom: 14px; }
 
   /* What a step did */
   ${W} :is(.wf-note, .wf-box, .wf-card, .wf-problem, .wf-fold) { animation: wf-come var(--wf-come); }
@@ -92,10 +125,10 @@ export const WORKFLOWS_STYLES = `
   /* Adding, moving, taking away */
   ${W} .wf-dots { position: absolute; right: -34px; top: -3px; display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 8px; background: none; color: var(--muted); opacity: 0; cursor: pointer; transition: opacity var(--wf-turn), background-color var(--wf-turn); }
   ${W} .wf-dots:hover { background: var(--nav-hover); color: var(--ink); }
-  ${W} .wf-step:is(:hover, :focus-within) .wf-dots, ${W} .wf-dots[data-open] { opacity: 1; }
+  ${W} .wf-step:is(:hover, :focus-within):not(:has(.wf-step:is(:hover, :focus-within))) > .wf-dots, ${W} .wf-dots[data-open] { opacity: 1; }
   ${W} .wf-between { position: absolute; left: 1px; bottom: 0; z-index: 1; display: grid; place-items: center; width: 22px; height: 22px; border: 0; border-radius: 50%; background: var(--paper); box-shadow: 0 0 0 1px var(--line); color: var(--muted); opacity: 0; transform: scale(0.8); cursor: pointer; transition: opacity var(--wf-turn), transform var(--wf-turn); }
   ${W} .wf-between svg { width: 12px; height: 12px; }
-  ${W} .wf-step:hover .wf-between, ${W} .wf-between:is(:focus-visible, [data-open]) { opacity: 1; transform: none; }
+  ${W} .wf-step:hover:not(:has(.wf-step:hover)) > .wf-between, ${W} .wf-between:is(:focus-visible, [data-open]) { opacity: 1; transform: none; }
   ${W} .wf-between:hover { box-shadow: 0 0 0 1px var(--ink); color: var(--ink); }
   ${W} .wf-add { display: flex; align-items: center; gap: 14px; min-height: 34px; margin: -2px 0 0; padding: 0; border: 0; background: none; color: var(--ink-soft); font: inherit; font-size: 15px; cursor: pointer; }
   ${W} .wf-add:hover { color: var(--ink); }
@@ -144,8 +177,11 @@ export const WORKFLOWS_STYLES = `
     ${W} .wf-title { font-size: 20px; }
     ${W} .wf-step { column-gap: 11px; }
     ${W} .wf-card { padding: 16px 16px 14px; }
+    ${W} .wf-paths { margin-left: -23px; padding-left: 11px; }
+    ${W} .wf-items { margin-left: -23px; }
+    ${W} .wf-item__inside { padding-left: 23px; }
     ${W} .wf-picker[data-inline] .wf-columns, ${W} .wf-columns--flow { grid-template-columns: minmax(0, 1fr); }
   }
-  @media (hover: none) { ${W} :is(.wf-dots, .wf-more) { opacity: 1; } ${W} .wf-between { display: none; } }
+  @media (hover: none) { ${W} :is(.wf-split, .wf-item__row) { min-height: 44px; } ${W} :is(.wf-dots, .wf-more) { opacity: 1; } ${W} .wf-between { display: none; } }
   @media (prefers-reduced-motion: reduce) { ${W} :is(.wf-note, .wf-box, .wf-card, .wf-problem, .wf-fold, .wf-node::after, .wf-writing > span) { animation: none; } }
 `;

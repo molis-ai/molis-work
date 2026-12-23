@@ -49,7 +49,7 @@ export function assistantRoleOf(work: { readonly reply_target?: unknown; readonl
 }
 
 /**
- * The Assistant's roles. A round has no folder unless the person gave it one; its real work is the unified actions the Host gives it for the
+ * The Assistant's roles. A round the person starts works in the folder they chose or in the default one; its real work is the unified actions the Host gives it for the
  * work's scope, queries directly and commands under the effect policy.
  */
 export const ASSISTANT_AGENT: AgentManifest = {
@@ -59,7 +59,7 @@ export const ASSISTANT_AGENT: AgentManifest = {
   // 48,000 is 40% of the runtime's default window; a model whose window is filled in is compacted at 40% of that.
   compaction: { prompt_id: "assistant-compaction", above_tokens: 48_000, window_ratio: 0.4 },
   roles: [{ role_id: "thread-reply", name: "评论中的个人助理", execution: "read-only", prompts: ["assistant-thread"], host_tools: [] }, {
-    // Only the person's selected round has a root. File changes require individual approval, commands stay out.
+    // The round's root is the folder the person chose or the default one. File changes require individual approval, commands stay out.
     role_id: ASSISTANT_ROLE_ID, name: "个人工作助理", execution: "operate",
     prompts: ["assistant-base", "assistant-round", "assistant-work"], host_tools: [...CONVERSATION_HOST_TOOLS, ...SUBAGENT_HOST_TOOLS, "read-file", "list", "search", "write", "edit-file"],
     skills: [assistantMethod("project-materials"), assistantMethod("connecting-services"), assistantMethod("skill-authoring")],

@@ -260,7 +260,7 @@ test('ASR-01/02/03/08 account handoff keeps the public listener and waits for ev
   if(opened.length===1)core.close=async()=>{closed();await disposed;};return core;
  });
  try{
-  assert.deepEqual(opened,[],'no anonymous business core opens');assert.match(await(await f.request('/')).text(),/data-account-entry/);
+  assert.deepEqual(opened,[],'no business core opens before navigation');assert.match(await(await f.request('/?accountEntry=1')).text(),/data-account-entry/);
   const alice=personalStorageSpace(f.authOrigin,'work','alice').spaceId,bob=personalStorageSpace(f.authOrigin,'work','bob').spaceId;
   const firstA=await f.login('alice');const firstToken=f.control;assert.equal(firstA.ready,true);assert.deepEqual(opened,[alice]);
   const listener=f.server.address(),oldCookie=f.cookie;
@@ -298,8 +298,8 @@ test('ASR-01/02/03/08 account handoff keeps the public listener and waits for ev
   assert.equal((await gateway(currentToken)).status,200,'an explicit new connection can read the current credential');
   assert.equal((await(await fetch(f.origin+'/api/personal/status',{headers:{Cookie:oldCookie}})).json()).identity,null,'old A cannot revive when A logs in again');
   assert.equal((await f.logout()).status,200);assert.equal((await f.status()).identity,null);
-  assert.equal((await f.request('/probe')).status,200,'logged out navigation receives the login shell');
-  assert.match(await(await f.request('/probe')).text(),/data-account-entry/);
+  assert.equal((await f.request('/probe')).status,409,'old credentials cannot reach device data');
+  assert.equal(await(await fetch(f.origin+'/probe')).text(),f.home,'fresh navigation opens the device Home');
  }finally{release();await f.close();}
 });
 
@@ -359,7 +359,8 @@ test('ASR-06 active account dispatch retains the synchronous core request-guard 
  f.server.on('request',request=>{if(request.url==='/probe')order.push('outer-return');});
  try{
   await f.login('alice');await f.request('/probe');assert.deepEqual(order,['core','outer-return'],'no await precedes cached core body guards');
-  await f.logout();order.length=0;assert.match(await(await f.request('/probe')).text(),/data-account-entry/);assert.deepEqual(order,['outer-return'],'revoked account never reaches old core');
+  await f.logout();order.length=0;assert.equal((await f.request('/probe')).status,409);assert.deepEqual(order,['outer-return'],'revoked credentials never reach a core');
+  assert.equal(await(await fetch(f.origin+'/probe')).text(),f.home);
  }finally{await f.close();}
 });
 
@@ -538,5 +539,38 @@ test('C-01 S-account-refresh a wrong, missing or doubled control token is refuse
    await refused(response,409,'space.changed',`page read: ${label}`);
   }
   assert.equal((await read()).status,200,'no token is left to the Home');
+ }finally{await f.close();}
+});
+
+test('Idle forms have no login owner, and a late form cannot borrow another tab’s pending login',async t=>{
+ const f=await accountRefreshFixture(t,accountProbeCore);
+ let now=Date.now();t.mock.method(Date,'now',()=>now);
+ try{
+  const page=await fetch(f.origin+'/?accountEntry=1');
+  const proof=/<meta name="molis-work-page-session" content="([^"]+)"/.exec(await page.text())?.[1];assert.ok(proof);
+  const cookies=page.headers.getSetCookie().map(value=>value.split(';')[0]);
+  const post=async(path:string,nonce?:string)=>{
+    const response=await fetch(f.origin+path,{method:'POST',body:'{}',headers:{
+      Origin:f.origin,Cookie:cookies.join('; '),'content-type':'application/json',
+      'x-molis-work-page-session':proof,'x-molis-work-idempotency-key':randomUUID(),
+      ...(nonce?{'x-molis-account-login':nonce}:{})}});
+    for(const item of response.headers.getSetCookie())if(item.startsWith('molis-work-session='))cookies.push(item.split(';')[0]!);
+    return response;
+  };
+  const start='/api/personal/login?entry=1';
+  now+=22*60_000;
+  const first=await post(start);assert.equal(first.status,200);
+  const nonce=new URL((await first.json()).loginUrl).searchParams.get('accountLogin')!;
+  assert.equal((await post(start)).status,409);
+  assert.equal((await post(start,'forged')).status,409);
+  const retry=await post(start,nonce);assert.equal(retry.status,200);
+  const current=new URL((await retry.json()).loginUrl).searchParams.get('accountLogin')!;
+  assert.notEqual(current,nonce);
+  assert.equal((await post('/api/account/auth/login/password',nonce)).status,403);
+  now+=11*60_000;
+  const expired=await post('/api/account/auth/login/code',current);
+  assert.equal(expired.status,403);assert.equal((await expired.json()).code,'TRANSACTION_EXPIRED');
+  const fresh=await post(start,current);assert.equal(fresh.status,200);
+  assert.notEqual(new URL((await fresh.json()).loginUrl).searchParams.get('accountLogin'),current);
  }finally{await f.close();}
 });

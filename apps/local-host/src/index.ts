@@ -42,6 +42,12 @@ export { hostBoardPermission } from "./board-permission.js";
 export { hostJudgmentRuleEditPermission } from "./judgment-rules-actions.js";
 export { BrowserSiteDecisions } from "./browser/browser-http.js";
 export { configuredModelChoices } from "./configured-models.js";
+export {
+  MANAGED_PROVIDER_ID, MANAGED_MODEL_IDS, MANAGED_CREDENTIAL_REF, MANAGED_MODEL_DEFINITIONS, DEFAULT_MANAGED_MODEL_ID,
+  bindManagedAccount, managedAccountLease, managedEndpoint, managedModelRecord, isTrustedManagedProvider,
+  managedPreferences, readManagedPreferences, saveManagedPreferences, managedSettingsView, managedChoiceList, clearManagedStatusCache,
+  type ManagedModelId, type ManagedTrack, type ManagedSettingsView, type ManagedAccountAuthority,
+} from "./managed-models.js";
 export { describePluginTablesRefusal, describeUnavailable, diagnosticId, storeRefusal, type UnavailableBlock, type UnavailableOwner, type UnavailableReason } from "./home-stores.js";
 export { projectDatabases } from "./project-database-schema.js";
 export { acquireHomeOwner } from "./home-storage-lifetime.js";

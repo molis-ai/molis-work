@@ -126,7 +126,7 @@ export function testVcs(options: TestVcsOptions): TestVcs {
   };
   const derivedPath = (workspaceId: string, name: string) => path.join(vcsDerivedNamespace(folder(workspaceId), installId), name);
   const install = createVcsInstall({
-    plugin_id: "920e5488-c8d1-41dc-a336-5bcfd3581a69", install_id: installId, project_id: PROJECT, programs: ["git", "gh"], assertInstall: () => {}, tempRoot: area,
+    plugin_id: "920e5488-c8d1-41dc-a336-5bcfd3581a69", install_id: installId, project_id: PROJECT, programs: ["git"], assertInstall: () => {}, tempRoot: area,
     directories: { async workspace(_projectId, workspaceId) { return { path: folder(workspaceId), writable: true }; } },
     sourceRuns: { async resolveSourceRun(_caller, run) {
       const place = options.source_runs?.[sourceRunKey(run)];
@@ -149,6 +149,8 @@ export function testVcs(options: TestVcsOptions): TestVcs {
     available,
     run: input => { runs.push(input); return read.run(input); },
     scratch: () => read.scratch(),
+    signingKeys: () => read.signingKeys(),
+    commitIdentity: input => read.commitIdentity(input),
     readFile: input => read.readFile(input),
     isCredentialFile: input => read.isCredentialFile(input),
     indexState: input => read.indexState(input),

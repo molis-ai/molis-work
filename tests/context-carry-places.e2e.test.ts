@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { clean, sideBySide, taken } from "./fixtures/carry-browser.js";
+import { enablePersonalPlugin } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { openPagesStore, openTodoStore } from "./fixtures/plugin-home-stores.js";
 
@@ -92,7 +93,7 @@ test("words dragged out of a page in the side panel go where they are let go, an
   const part = said.slice(0, -1);
   await carry(await take(part), box);
   await chip(part);
-  await waitFor("document.querySelector('[data-carry-place=\"assistant\"]')?.hasAttribute('data-dropping')");
+  await waitFor("document.querySelector('[data-carry-place=\"box\"]')?.hasAttribute('data-dropping')");
   await mouse("mouseReleased", box.x, box.y);
   await waitFor(`${taken} === 1 && ${clean}`);
   assert.deepEqual(await shelf(), kept);
@@ -138,6 +139,154 @@ test("a whole document goes into a work item and out again, and the Shelf says i
   assert.equal(last.inside, true, "a long list scrolls inside the window");
   for (let turn = 0; turn < 50 && !await held(); turn++) await new Promise(resolve => setTimeout(resolve, 40));
   assert.equal(await held(), 1, last.name);
+});
+
+test("a goal let go in a document beside the work goes in as a link that leads back to it", { timeout: 180_000 }, async t => {
+  const b = await sideBySide(t);
+  if (!b) return;
+  const { id, pages, homeDirectory, projectId, evaluate, waitFor, mouse, carry } = b;
+  const menu = async (tab: string, action: string) => {
+    await evaluate(`(() => { const tab = document.querySelector('${tab}'), r = tab.getBoundingClientRect(); tab.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + 10, clientY: r.top + 10 })); })()`);
+    await waitFor(`document.querySelector('[data-tab-menu-action="${action}"]')`);
+    await evaluate(`document.querySelector('[data-tab-menu-action="${action}"]').click()`);
+  };
+  const goalTab = ".tab-item[data-tab-kind=\"item\"]:not([data-item-id=\"" + id + "\"])", beside = `[data-side-panel] iframe[data-plugin-frame="${pages}"]`;
+  const goal = await evaluate<{ id: string; title: string }>(`(() => { const tab = document.querySelector('${goalTab}'); return { id: tab.dataset.itemId, title: tab.querySelector('.tab-item-trigger').textContent.trim() }; })()`);
+  // Without a pointer: the goal's own tab lists the open document.
+  await menu(goalTab, "put");
+  await waitFor("[...document.querySelectorAll('.mw-carry-ways [role=menuitem]')].some(item => item.textContent === '入场指引 · 放成链接')");
+  await evaluate("document.querySelector('.mw-carry-ways').hidePopover()");
+  await menu(`.tab-item[data-item-id="${id}"]`, "to-side");
+  const document_ = await pluginFrameBrowser(t, b, pages, undefined, beside);
+  await document_.waitFor("document.querySelectorAll('.ProseMirror p').length === 2 && innerWidth > 200");
+  const line = await document_.evaluate<{ x: number; y: number }>("(() => { const range = document.createRange(), words = document.querySelector('.ProseMirror p').firstChild; range.setStart(words, 2); range.setEnd(words, 3); const r = range.getBoundingClientRect(); return { x: r.left + 1, y: r.top + r.height / 2 }; })()");
+  const frame = await evaluate<{ left: number; top: number }>(`(() => { const { left, top } = document.querySelector('${beside}').getBoundingClientRect(); return { left, top }; })()`);
+  const from = await evaluate<{ x: number; y: number }>(`(() => { const r = document.querySelector('${goalTab} .tab-item-trigger').getBoundingClientRect(); return { x: r.left + 20, y: r.top + r.height / 2 }; })()`), to = { x: frame.left + line.x, y: frame.top + line.y };
+  // Its owner takes a while to say whether it takes one: it says so, with the hand free again, and nothing said of a point on the way is said now.
+  await evaluate(`(() => { const { fetch } = window; window.held = []; window.fetch = function (...given) {
+    const answer = fetch.apply(this, given);
+    return String(given[0]?.url ?? given[0]).includes('/contextual/candidates') ? new Promise(resolve => window.held.push(() => resolve(answer))) : answer;
+  }; window.answerNow = () => { window.fetch = fetch; for (const go of window.held.splice(0)) go(); }; })()`);
+  await mouse("mousePressed", from.x, from.y);
+  await carry(from, to);
+  await mouse("mouseReleased", to.x, to.y);
+  await b.chip("正在放");
+  assert.equal(await evaluate("document.querySelector('html.is-carrying, .mw-carry-row, .mw-carry[data-refused]')"), null);
+  await evaluate("window.answerNow()");
+  await document_.waitFor("document.querySelector('.pages-landing-link')");
+  await waitFor(clean);
+  await document_.evaluate("document.querySelector('.pages-pop .mw-btn--ghost').click()");
+  await document_.waitFor("!document.querySelector('.pages-landing-link')");
+
+  await mouse("mousePressed", from.x, from.y);
+  await carry(from, to);
+  await b.chip("放在这里");
+  await mouse("mouseReleased", to.x, to.y);
+  await document_.waitFor("document.querySelector('.pages-landing-link')");
+  assert.equal(await document_.evaluate("document.querySelector('.pages-landing-link').textContent"), goal.title);
+  await document_.evaluate("document.querySelector('.pages-pop .mw-btn--primary').click()");
+  await document_.waitFor("document.querySelector('.ProseMirror p a')");
+  const store = openPagesStore(homeDirectory, projectId!);
+  try {
+    assert.deepEqual((store.get(id).body as unknown as { content: { content: unknown }[] }).content[0]!.content, [{ type: "text", text: "东门" },
+      { type: "text", marks: [{ type: "link", attrs: { href: `/projects/${projectId}/?openObject=goal&openItem=${encodeURIComponent(goal.id)}` } }], text: goal.title }, { type: "text", text: "开放。" }]);
+  } finally { store.close(); }
+});
+
+test("a card in a plugin's page is the object it lists", { timeout: 180_000 }, async t => {
+  const b = await sideBySide(t);
+  if (!b) return;
+  const { id, pages, origin, projectId, evaluate, waitFor, navigate, command, sessionId, mouse, carry, box } = b, frame = `[data-tab-pane="right"] iframe[data-plugin-frame="${pages}"]`;
+  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${pages}` }, sessionId));
+  const list = await pluginFrameBrowser(t, b, pages, undefined, frame), row = `document.querySelector('button[data-page-id="${id}"]')`;
+  await list.waitFor(`${row}?.getClientRects().length`);
+  const at = await list.evaluate<{ x: number; y: number }>(`(() => { const r = ${row}.querySelector('strong').getBoundingClientRect(); return { x: r.left + 10, y: r.top + r.height / 2 }; })()`);
+  const edge = await evaluate<{ left: number; top: number }>(`(() => { const { left, top } = document.querySelector('${frame}').getBoundingClientRect(); return { left, top }; })()`), from = { x: edge.left + at.x, y: edge.top + at.y };
+  await mouse("mousePressed", from.x, from.y);
+  await carry(from, box);
+  await b.chip("入场指引");
+  await b.chip("放给助理，先不发出");
+  await mouse("mouseReleased", box.x, box.y);
+  await waitFor(`${taken} === 1 && ${clean}`);
+  assert.equal(await list.evaluate(`Boolean(${row}?.getClientRects().length)`), true, "letting go is not a press on the card");
+});
+
+test("something of the person's own let go on publishing waits there, and is sent to no project until they say which", { timeout: 180_000 }, async t => {
+  const b = await sideBySide(t);
+  if (!b) return;
+  const { pages, homeDirectory, origin, web, evaluate, waitFor, navigate, command, sessionId, mouse, carry, place, box } = b;
+  await enablePersonalPlugin(web, pages);
+  const store = openPagesStore(homeDirectory, "personal");
+  let mine: string;
+  try { mine = store.create({ title: "我的草稿", body: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "先写给自己看。" }] }] } }).id; } finally { store.close(); }
+  await navigate(() => command("Page.navigate", { url: `${origin}/projects/personal/?openPlugin=${pages}&openItem=${mine}` }, sessionId));
+  const tab = `document.querySelector('.tab-item[data-item-id="${mine}"] .tab-item-trigger')`;
+  // The strip is drawn once more while the page opens: pressing on a tab before that is letting it go again.
+  await (await pluginFrameBrowser(t, b, pages)).waitFor("document.querySelector('.ProseMirror')?.innerText.includes('先写给自己看')");
+  const from = await evaluate<{ x: number; y: number }>(`(() => { const r = ${tab}.getBoundingClientRect(); return { x: r.left + 20, y: r.top + r.height / 2 }; })()`);
+  await mouse("mousePressed", from.x, from.y);
+  await carry(from, box);
+  const to = await place("publish");
+  await carry(box, to);
+  await waitFor("document.querySelector('[data-carry-place=\"publish\"]').hasAttribute('data-dropping')");
+  await mouse("mouseReleased", to.x, to.y);
+  await waitFor(`${clean} && document.querySelector('[data-bar-panel="publish"]').innerText.includes('我的草稿')`);
+  assert.deepEqual(await evaluate("[document.querySelectorAll('[data-bar-panel=\"publish\"] input:checked').length, document.querySelector('[data-publish=\"send\"]').disabled]"), [0, true]);
+});
+
+test("what is let go on a requirement is shown first, then attached to look at: the requirement still waits for the person", { timeout: 180_000 }, async t => {
+  const b = await sideBySide(t);
+  if (!b) return;
+  const { id, goals, projectId, evaluate, waitFor, mouse, carry, command, sessionId } = b, api = `/projects/${projectId}/api/acceptance`;
+  const goal = await evaluate<string>(`document.querySelector('.tab-item[data-tab-kind="item"]:not([data-item-id="${id}"])').dataset.itemId`), subject = JSON.stringify({ provider_id: goals, subject: { kind: "goal", id: goal } });
+  await evaluate(`molisWorkRequest('${api}/requirements', { body: { subject: ${subject}, requirements: [{ id: 'r1', statement: '东门有指示牌', requires_person: true }] } }).then(() => true)`);
+  const stands = () => evaluate<unknown[]>(`molisWorkRequest('${api}/read', { body: { subjects: [${subject}] } }).then(({ views: [{ requirements: [one], counts }] }) => [one.attached.map(item => item.title), one.person, one.decision, one.satisfied, counts.accepted])`);
+  await evaluate(`document.dispatchEvent(new CustomEvent('molis:acceptance-review-requested', { detail: { subject: ${subject} } }))`);
+  await waitFor("document.querySelector('[data-requirement=\"r1\"]')?.getClientRects().length");
+  const middle = (selector: string) => evaluate<{ x: number; y: number }>(`(() => { const r = document.querySelector('${selector}').getBoundingClientRect(); return { x: r.left + Math.min(r.width / 2, 80), y: r.top + Math.min(r.height / 2, 24) }; })()`);
+  const from = await middle(`.tab-item[data-item-id="${id}"] .tab-item-trigger`), to = await middle('[data-requirement="r1"]');
+  await mouse("mousePressed", from.x, from.y);
+  await carry(from, to);
+  await b.chip("附成这条要求的依据");
+  await mouse("mouseReleased", to.x, to.y);
+  await waitFor("document.querySelector('[data-requirement=\"r1\"]').innerText.includes('附上：入场指引')");
+  assert.deepEqual(await stands(), [[], "pending", null, false, 0], "nothing is attached before the person says so");
+  await evaluate("document.querySelector('[data-acceptance-attach]').click()");
+  await waitFor("document.querySelector('[data-acceptance-evidence]')?.innerText.includes('入场指引') && !document.querySelector('[data-acceptance-attach]')");
+  assert.deepEqual(await stands(), [["入场指引"], "pending", null, false, 0]);
+
+  // A file from another app becomes a version of the project's own first; one named like a key is not taken into it (C-03).
+  const folder = await mkdtemp(join(tmpdir(), "molis-evidence-")), photo = join(folder, "现场照片.txt"), secret = join(folder, ".env");
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  await writeFile(photo, "东门的牌子"); await writeFile(secret, "TOKEN=1");
+  const drop = async (path: string, until: string) => {
+    // A refusal said above the list moves it down.
+    const at = await middle('[data-requirement="r1"]');
+    for (const type of ["dragEnter", "dragOver", "dragOver", "drop"]) {
+      await command("Input.dispatchDragEvent", { type, ...at, data: { items: [], files: [path], dragOperationsMask: 1 } }, sessionId);
+      await new Promise(resolve => setTimeout(resolve, 250));
+    }
+    await waitFor(until);
+  };
+  // What the person is writing in the column stays while evidence is let go on it, attached, or taken off again.
+  const wrote = "document.querySelector('[data-acceptance-new]')?.value === '西门也要有'";
+  await evaluate("document.querySelector('[data-acceptance-add]').click()");
+  await waitFor("document.querySelector('[data-acceptance-new]')");
+  await evaluate("document.querySelector('[data-acceptance-new]').value = '西门也要有'");
+  await drop(photo, "document.querySelector('[data-requirement=\"r1\"]').innerText.includes('附上：现场照片.txt')");
+  assert.equal(await evaluate(wrote), true);
+  await evaluate("document.querySelector('[data-acceptance-attach-cancel]').click()");
+  await waitFor(`!document.querySelector('[data-acceptance-attach]') && ${wrote}`);
+  await drop(photo, "document.querySelector('[data-requirement=\"r1\"]').innerText.includes('附上：现场照片.txt')");
+  await evaluate("document.querySelector('[data-acceptance-attach]').click()");
+  await waitFor(`document.querySelectorAll('[data-acceptance-evidence]').length === 2 && ${wrote}`);
+  await drop(secret, "document.querySelector('.work-reqs [role=alert]')?.innerText.includes('.env')");
+  assert.equal(await evaluate("Boolean(document.querySelector('[data-acceptance-attach]'))"), false);
+  // One put there before is taken off while another waits to be attached: that one still waits.
+  await drop(photo, "document.querySelector('[data-requirement=\"r1\"]').innerText.includes('附上：现场照片.txt')");
+  await evaluate("document.querySelector('[data-acceptance-detach]').click()");
+  await waitFor(`document.querySelectorAll('[data-acceptance-evidence]').length === 1 && document.querySelector('[data-acceptance-attach]:not([disabled])') && ${wrote}`);
+  assert.deepEqual(await stands(), [["现场照片"], "pending", null, false, 0]);
 });
 
 test("files from another app go where the bar says, each for itself, and a page with no use for them asks where", { timeout: 180_000 }, async t => {

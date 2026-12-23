@@ -73,11 +73,17 @@ const landingFields = { id, expected_version: { type: "integer", minimum: 1, des
 const source = object({ title: { type: "string", minLength: 1 }, url: { type: "string", maxLength: 2000 } }, ["title"]);
 export const landingInput = object(landingFields);
 export const quoteInput = object({ ...landingFields, source });
+/** A whole object of any plugin, put in as a link that leads back to it. */
+export const linkInput = object({ id, expected_version: landingFields.expected_version, anchor: position, head: position,
+  object: object({ kind: { type: "string", minLength: 1 }, id: { type: "string", minLength: 1 }, title: { type: "string", minLength: 1 } }) });
+export type PagesLink = InferActionInput<typeof linkInput>;
 export type PagesQuote = InferActionInput<typeof quoteInput>;
 /** Into a document the person found by name, not one open in front of them: there is no position, so it goes at the end. */
 export const appendInput = object({ id, text: landingFields.text, source }, ["id", "text"]);
 export type PagesLanding = (InferActionInput<typeof landingInput> & { readonly mode: "insert" | "replace" })
-  | (PagesQuote & { readonly mode: "quote" });
+  | (PagesQuote & { readonly mode: "quote" })
+  /** `href` is where the object is in the workbench. */
+  | (Omit<PagesLink, "object"> & { readonly mode: "link"; readonly text: string; readonly href: string });
 
 const document = { key: "document", title: "Page", title_text: { key: "pages.doc.name" }, kind: PAGES_SUBJECT_KIND, field: "id" };
 const folder = { key: "folder", title: "Folder", title_text: { key: "pages.delegation.folder" }, empty_title: { key: "pages.delegation.root" }, kind: PAGES_FOLDER_KIND, field: "folder_id" };

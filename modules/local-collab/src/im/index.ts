@@ -3,10 +3,12 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { ActionError, defineErrorCodes, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import { finishCursorPage } from "@molis-ai/molis-work-contracts/platform/refresh";
-import type { ImInviteState, ImMember, ImMessage, ImMessagePage, ImReadState, ImRoom, ImRoomState, ImSearchPage, ImThread, ImThreadState } from "@molis-ai/molis-work-contracts/services/im";
+import { IM_REQUEST_MAX_BYTES, type ImConclusionVersion, type ImExcerptInput, type ImExcerptSource, type ImInviteState, type ImMember, type ImMessage, type ImMessagePage, type ImReadState, type ImRoom, type ImRoomState, type ImSearchPage, type ImThread, type ImThreadState } from "@molis-ai/molis-work-contracts/services/im";
 import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 import { createImSchema, sha256Hex } from "../database.js";
 import { clientId, collaborationRefusal, ImError, integerQuery, readJsonBody, textInput, writeJson } from "../errors.js";
+import { assertConclusion, conclusionHeads, conclusionInput, conclusionSourceIds, keepConclusion, listConclusions, type ConclusionInput } from "./conclusions.js";
+import { excerptSubjects, keepExcerpts, messageExcerpts, readExcerpts } from "./excerpts.js";
 import { messageBody, messageSubjects } from "./subjects.js";
 
 export { ImError } from "../errors.js";
@@ -24,6 +26,8 @@ export interface ImEvents {
   notify(): void;
 }
 export interface ImDomainOptions { db: ImDatabase; identity: ImIdentity; events: ImEvents }
+/** What a message brings with its words. `sources` are the objects its quoted words came from, each once. */
+export interface ImCarried { subjects: readonly ActionSubject[]; sources: readonly ActionSubject[] }
 export interface ImRequest {
   request: IncomingMessage;
   response: ServerResponse;
@@ -31,16 +35,15 @@ export interface ImRequest {
   url: URL;
   session: ImSession | null;
   /** Only the protected local Workbench mount can prove a second, independent object authority. */
-  authorizeSubjects?: (projectId: string, session: ImSession, subjects: readonly ActionSubject[], assertRoom: () => void) => Promise<() => void>;
+  authorizeSubjects?: (projectId: string, session: ImSession, carried: ImCarried, assertRoom: () => void) => Promise<() => void>;
 }
 
 type Row = Record<string, string | number | null>;
-export type DiscussionMessagePart = { message_id: string; part: "message" | "quote" | "share" };
+/** `excerpt`: the words quoted there, by their place in the message, instead of the objects it brings. */
+export type DiscussionMessagePart = { message_id: string; part: "message" | "quote" | "share"; excerpt?: number };
 
-/** Search page size when the caller names none; any caller may ask for another. */
-const SEARCH_PAGE_SIZE = 50;
-// L5-16: local IM parses the complete JSON request in memory.
-const MAX_BODY_BYTES = 64_000;
+/** Page size of search and of the list of conclusions when the caller names none; any caller may ask for another. */
+const LIST_PAGE_SIZE = 50;
 const ROOM_MEMBER_FILTER = `(r.project_id IS NULL AND EXISTS(SELECT 1 FROM im_members m WHERE m.room_id=r.id AND m.member_id=?))
   OR (r.project_id IS NOT NULL AND EXISTS(SELECT 1 FROM mw_access a WHERE a.project_id=r.project_id AND a.member_id=?))`;
 const inviteErrors = defineErrorCodes("im.invite", { invalid_token: "invalid", token_conflict: "conflict" });
@@ -97,9 +100,12 @@ function readPositions(db: ImDatabase, roomId: string, memberId: string): ImRead
   return { positions, unread: Object.fromEntries(latest.map(row => [row.target, row.sequence > (positions[row.target] ?? 0)])) };
 }
 
+/** What a message says in one line: its own words, or the first it quotes. */
+const saidIn = (message: string) => `COALESCE(NULLIF(${message}.body,''),(SELECT text FROM im_message_excerpts WHERE message_id=${message}.id ORDER BY position LIMIT 1))`;
+
 function readRoom(db: ImDatabase, roomId: string): ImRoom {
   const row = db.prepare(`SELECT r.*, CASE WHEN r.project_id IS NULL THEN (SELECT COUNT(*) FROM im_members WHERE room_id = r.id) ELSE (SELECT COUNT(*) FROM mw_access WHERE project_id = r.project_id) END AS member_count,
-    (SELECT CASE WHEN m.body != '' THEN m.body ELSE shared.body END FROM im_messages m
+    (SELECT COALESCE(${saidIn("m")},${saidIn("shared")}) FROM im_messages m
       LEFT JOIN im_messages shared ON shared.id = m.shared_message_id
       WHERE m.room_id = r.id AND m.thread_id IS NULL ORDER BY m.sequence DESC LIMIT 1) AS latest_message
     FROM im_rooms r WHERE r.id = ?`).get(roomId) as unknown as Row | undefined;
@@ -118,7 +124,7 @@ function listRooms(db: ImDatabase, memberId: string): ImRoom[] {
 
 function readThread(db: ImDatabase, roomId: string, threadId: string): ImThread {
   const row = db.prepare(`SELECT t.*, (SELECT COUNT(*) FROM im_messages WHERE thread_id = t.id) AS reply_count,
-    (SELECT body FROM im_messages WHERE thread_id = t.id ORDER BY sequence DESC LIMIT 1) AS latest_reply
+    (SELECT ${saidIn("m")} FROM im_messages m WHERE m.thread_id = t.id ORDER BY m.sequence DESC LIMIT 1) AS latest_reply
     FROM im_threads t WHERE t.id = ? AND t.room_id = ?`).get(threadId, roomId) as unknown as Row | undefined;
   if (!row) throw new ImError("im.thread_not_found", "Thread not found in this room", 404, { text_key: "workbench.local-collab.error.thread-missing" });
   return {
@@ -129,30 +135,46 @@ function readThread(db: ImDatabase, roomId: string, threadId: string): ImThread 
   };
 }
 
+const conclusionVersion = (id: Row[string], version: Row[string], open: Row[string]): ImConclusionVersion | null =>
+  id === null ? null : { conclusion_id: String(id), version: Number(version), open: Boolean(open) };
+
 function readMessage(db: ImDatabase, roomId: string, messageId: string): ImMessage {
   const row = db.prepare(`SELECT m.*, p.display_name,
     s.id AS s_id, s.body AS s_body, s.author_id AS s_author_id, s.thread_id AS s_thread_id, sp.display_name AS s_author_name, st.title AS s_thread_title,
-    q.id AS q_id, q.body AS q_body, q.thread_id AS q_thread_id, q.author_id AS q_author_id, qp.display_name AS q_author_name
+    q.id AS q_id, q.body AS q_body, q.thread_id AS q_thread_id, q.author_id AS q_author_id, qp.display_name AS q_author_name,
+    c.conclusion_id AS c_id, c.version AS c_version, c.open AS c_open, c.revises_id AS c_revises_id, cr.version AS c_revises_version,
+    sc.conclusion_id AS sc_id, sc.version AS sc_version, sc.open AS sc_open
     FROM im_messages m JOIN mw_members p ON p.id = m.author_id
     LEFT JOIN im_messages s ON s.id = m.shared_message_id AND s.room_id = m.room_id
     LEFT JOIN mw_members sp ON sp.id = s.author_id
     LEFT JOIN im_threads st ON st.id = s.thread_id
     LEFT JOIN im_messages q ON q.id = m.quote_id AND q.room_id = m.room_id
     LEFT JOIN mw_members qp ON qp.id = q.author_id
+    LEFT JOIN im_conclusions c ON c.message_id = m.id
+    LEFT JOIN im_conclusions cr ON cr.message_id = c.revises_id
+    LEFT JOIN im_conclusions sc ON sc.message_id = s.id
     WHERE m.id = ? AND m.room_id = ?`).get(messageId, roomId) as unknown as Row | undefined;
   if (!row) throw new ImError("im.message_not_found", "Message not found in this room", 404, { text_key: "workbench.discussion.message-unavailable" });
+  const conclusion = conclusionVersion(row.c_id!, row.c_version!, row.c_open!), sharedConclusion = conclusionVersion(row.sc_id!, row.sc_version!, row.sc_open!);
   return {
     id: String(row.id), sequence: Number(row.sequence), room_id: roomId,
     thread_id: row.thread_id === null ? null : String(row.thread_id),
-    author: { id: String(row.author_id), display_name: String(row.display_name) }, body: String(row.body), created_at: String(row.created_at),
+    author: { id: String(row.author_id), display_name: String(row.display_name) }, body: String(row.body), created_at: String(row.created_at), ...readExcerpts(db, messageId),
     shared_reply: row.s_id ? {
       message_id: String(row.s_id), thread_id: String(row.s_thread_id), thread_title: String(row.s_thread_title),
-      author: { id: String(row.s_author_id), display_name: String(row.s_author_name) }, body: String(row.s_body),
+      author: { id: String(row.s_author_id), display_name: String(row.s_author_name) }, body: String(row.s_body), ...readExcerpts(db, String(row.s_id)),
+      ...(sharedConclusion ? { conclusion: sharedConclusion } : {}),
     } : null,
     quoted_message: row.q_id ? {
       id: String(row.q_id), body: String(row.q_body), thread_id: row.q_thread_id === null ? null : String(row.q_thread_id),
-      author: { id: String(row.q_author_id), display_name: String(row.q_author_name) },
+      author: { id: String(row.q_author_id), display_name: String(row.q_author_name) }, ...readExcerpts(db, String(row.q_id)),
     } : null,
+    ...(conclusion ? { conclusion: {
+      ...conclusion,
+      revises: row.c_revises_id === null ? null : { message_id: String(row.c_revises_id), version: Number(row.c_revises_version) },
+      // None of these holds a conclusion, so reading them goes no deeper.
+      sources: conclusionSourceIds(db, messageId).map(id => readMessage(db, roomId, id)),
+    } } : {}),
   };
 }
 
@@ -163,7 +185,7 @@ function readRoomState(db: ImDatabase, roomId: string): ImRoomState {
     : db.prepare("SELECT p.id, p.display_name FROM mw_members p JOIN im_members m ON m.member_id = p.id WHERE m.room_id = ? ORDER BY m.joined_at, p.id").all(roomId) as unknown as ImMember[];
   const threads = db.prepare<unknown[], { id: string }>("SELECT id FROM im_threads WHERE room_id = ? ORDER BY created_at, id")
     .all(roomId).map(row => readThread(db, roomId, String(row.id)));
-  return { room, members, threads };
+  return { room, members, threads, conclusions: conclusionHeads(db, roomId) };
 }
 
 function readThreadState(db: ImDatabase, roomId: string, threadId: string): ImThreadState {
@@ -177,8 +199,9 @@ function readThreadState(db: ImDatabase, roomId: string, threadId: string): ImTh
 function searchMessages(db: ImDatabase, roomId: string, query: string, before: number | null, size: number): ImSearchPage {
   if (!query.trim()) return { items: [], next_cursor: null };
   const rows = db.prepare(`SELECT m.id,m.sequence FROM im_messages m LEFT JOIN im_threads t ON t.id=m.thread_id
-    WHERE m.room_id=? AND (? IS NULL OR m.sequence<?) AND (instr(lower(m.body),lower(?))>0 OR instr(lower(t.title),lower(?))>0)
-    ORDER BY m.sequence DESC LIMIT ?`).all(roomId, before, before, query, query, size + 1) as { id: string; sequence: number }[];
+    WHERE m.room_id=? AND (? IS NULL OR m.sequence<?) AND (instr(lower(m.body),lower(?))>0 OR instr(lower(t.title),lower(?))>0
+      OR EXISTS(SELECT 1 FROM im_message_excerpts e WHERE e.message_id=m.id AND instr(lower(e.text),lower(?))>0))
+    ORDER BY m.sequence DESC LIMIT ?`).all(roomId, before, before, query, query, query, size + 1) as { id: string; sequence: number }[];
   const page = finishCursorPage(rows, size, last => String(last.sequence));
   return { items: page.items.map(row => readMessage(db, roomId, row.id)), next_cursor: page.next_cursor };
 }
@@ -195,23 +218,26 @@ function listMessages(db: ImDatabase, roomId: string, threadId: string | null, b
 /** A quote or share resolves to the original row. Neither carries a copy of its references. */
 function objectReferences(db: ImDatabase, roomId: string, views: readonly DiscussionMessagePart[]) {
   const input = JSON.stringify(views);
-  const query = db.prepare<[string, string], { message_id: string | null; original_id: string | null; subjects_json: string | null }>(`
-    SELECT m.id AS message_id, original.id AS original_id, original.subjects_json
+  const query = db.prepare<[string, string], { message_id: string | null; original_id: string | null; subjects_json: string | null; source: ImExcerptSource["kind"] | null }>(`
+    SELECT m.id AS message_id, original.id AS original_id, e.source,
+      CASE WHEN json_extract(requested.value,'$.excerpt') IS NULL THEN original.subjects_json
+        WHEN e.source='object' THEN json_array(json_object('kind',e.subject_kind,'id',e.subject_id)) END AS subjects_json
     FROM json_each(?) requested
     LEFT JOIN im_messages m ON m.room_id=? AND m.id=json_extract(requested.value,'$.message_id')
     LEFT JOIN im_messages original ON original.room_id=m.room_id
       AND original.id=CASE json_extract(requested.value,'$.part') WHEN 'quote' THEN m.quote_id WHEN 'share' THEN m.shared_message_id ELSE m.id END
+    LEFT JOIN im_message_excerpts e ON e.message_id=original.id AND e.position=json_extract(requested.value,'$.excerpt')
     ORDER BY requested.key`);
   const read = () => query.all(input, roomId);
   const unavailable = () => new ActionError("actions.subject_unavailable", "Original discussion message changed or unreadable", { text_key: "workbench.local-collab.error.message-changed" });
   const sampled = read();
-  if (sampled.some(row => row.message_id === null)) throw unavailable();
+  if (sampled.some((row, index) => row.message_id === null || views[index]!.excerpt !== undefined && row.source === null)) throw unavailable();
   return {
     subjects: sampled.map(row => row.subjects_json === null ? [] : messageSubjects(JSON.parse(row.subjects_json))),
     assertCurrent() {
       if (read().some((row, index) => {
         const before = sampled[index]!;
-        return row.message_id !== before.message_id || row.original_id !== before.original_id || row.subjects_json !== before.subjects_json;
+        return row.message_id !== before.message_id || row.original_id !== before.original_id || row.subjects_json !== before.subjects_json || row.source !== before.source;
       })) throw unavailable();
     },
   };
@@ -265,16 +291,28 @@ function insertMessage(
   body: string,
   sharedId: string | null,
   subjects: readonly ActionSubject[],
+  excerpts: readonly ImExcerptInput[] = [],
   quoteId: string | null = null,
 ): { message: ImMessage } {
   const id = randomUUID();
   const now = new Date().toISOString();
   db.prepare(`INSERT INTO im_messages(id, room_id, thread_id, author_id, body, shared_message_id, created_at, quote_id, subjects_json)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(id, roomId, threadId, memberId, body, sharedId, now, quoteId, JSON.stringify(subjects));
+  keepExcerpts(db, id, excerpts);
   touchRoom(db, roomId, now);
   if (threadId) db.prepare("UPDATE im_threads SET updated_at = ? WHERE id = ?").run(now, threadId);
   roomEvent(events, roomId, "message", id, threadId);
   return { message: readMessage(db, roomId, id) };
+}
+
+/** Called inside the mutation's transaction: the message, its version and its sources are kept together or not at all. */
+function recordConclusion(db: ImDatabase, events: ImEvents, roomId: string, threadId: string | null, memberId: string, input: ConclusionInput): { message: ImMessage } {
+  if (threadId) readThread(db, roomId, threadId);
+  const revised = input.revisesId === null ? null : readMessage(db, roomId, input.revisesId);
+  assertConclusion(memberId, threadId, input.sourceIds.map(id => readMessage(db, roomId, id)), revised);
+  const { message } = insertMessage(db, events, roomId, threadId, memberId, input.body, null, []);
+  keepConclusion(db, message.id, input, revised);
+  return { message: readMessage(db, roomId, message.id) };
 }
 
 function mutate<T>(
@@ -340,10 +378,11 @@ function joinRoom(db: ImDatabase, events: ImEvents, memberId: string, value: unk
   return { room: readRoom(db, roomId) };
 }
 
-function createThread(db: ImDatabase, events: ImEvents, roomId: string, memberId: string, body: Record<string, unknown>, subjects: readonly ActionSubject[]): ImThreadState {
+function createThread(db: ImDatabase, events: ImEvents, roomId: string, memberId: string, body: Record<string, unknown>, subjects: readonly ActionSubject[], excerpts: readonly ImExcerptInput[]): ImThreadState {
   const title = textInput(body.title, "thread");
   const source = body.source_message_id ? readMessage(db, roomId, textInput(body.source_message_id, "id", 100)) : null;
-  const firstBody = body.body === undefined && !subjects.length ? null : messageBody(body.body === undefined ? "" : body.body, subjects, "first");
+  const carries = subjects.length + excerpts.length > 0;
+  const firstBody = body.body === undefined && !carries ? null : messageBody(body.body === undefined ? "" : body.body, carries, "first");
   if (!source && firstBody === null) throw new ImError("im.empty_thread", "Thread lacks a source or initial message", 400, { text_key: "workbench.local-collab.error.first-message-required" });
   if (source && source.thread_id !== null) throw new ImError("im.invalid_source", "Cannot start a thread from a thread reply", 400, { text_key: "workbench.local-collab.error.invalid-source" });
   const id = randomUUID();
@@ -356,7 +395,7 @@ function createThread(db: ImDatabase, events: ImEvents, roomId: string, memberId
   context.forEach((message, position) => addContext.run(id, String(message.id), position));
   touchRoom(db, roomId, now);
   roomEvent(events, roomId, "thread", id, id);
-  if (firstBody !== null) insertMessage(db, events, roomId, id, memberId, firstBody, null, subjects);
+  if (firstBody !== null) insertMessage(db, events, roomId, id, memberId, firstBody, null, subjects, excerpts);
   return readThreadState(db, roomId, id);
 }
 
@@ -368,9 +407,9 @@ export function createImDomain({ db, identity, events }: ImDomainOptions) {
     return session;
   };
   const readImBody = (request: IncomingMessage) => readJsonBody(request, {
-    maxBytes: MAX_BODY_BYTES,
+    maxBytes: IM_REQUEST_MAX_BYTES,
     contentTypeError: () => new ImError("im.invalid_content_type", "Expected a JSON message request", 415, { text_key: "common.error.invalid" }),
-    tooLargeError: () => new ImError("im.body_too_large", "IM request exceeds the local buffer limit", 413, { text_key: "workbench.local-collab.error.message-too-large", text_args: { bytes: MAX_BODY_BYTES } }),
+    tooLargeError: () => new ImError("im.body_too_large", "IM request exceeds the local buffer limit", 413, { text_key: "workbench.local-collab.error.message-too-large", text_args: { bytes: IM_REQUEST_MAX_BYTES } }),
     invalidJsonError: () => new ImError("im.invalid_json", "Expected a JSON message object", 400, { text_key: "common.error.invalid" }),
     abortedError: () => new ImError("im.request_aborted", "IM request aborted", 400, { text_key: "workbench.local-collab.error.send-aborted" }),
     failedError: () => new ImError("im.request_failed", "Failed to read IM request", 400, { text_key: "workbench.local-collab.error.send-failed" }),
@@ -418,9 +457,11 @@ export function createImDomain({ db, identity, events }: ImDomainOptions) {
           const createsThread = parts.length === 3 && parts[2] === "threads" && !get;
           const isMessages = (parts.length === 3 && parts[2] === "messages") || (parts.length === 5 && threadId && parts[4] === "messages");
           const subjects = body.subjects === undefined ? [] : messageSubjects(body.subjects);
+          // A conclusion has its own answer to quoted words; anywhere else they are refused, never dropped unseen.
+          const excerpts = body.excerpts === undefined || parts.at(-1) === "conclusions" ? [] : messageExcerpts(body.excerpts);
           let assertObjects: (() => void) | undefined;
-          if (subjects.length) {
-            if (get || (!createsThread && !isMessages)) throw new ImError("im.invalid_subjects", "Subject references require a message", 400, { text_key: "workbench.local-collab.error.subjects-message-only" });
+          if (subjects.length || excerpts.length) {
+            if (get || (!createsThread && !isMessages)) throw new ImError("im.invalid_subjects", "Objects and quoted words require a message", 400, { text_key: "workbench.local-collab.error.subjects-message-only" });
             if (!authorizeSubjects) throw new ImError("im.subjects_forbidden", "Subject authorization unavailable outside the local project discussion", 403, { text_key: "workbench.local-collab.error.subjects-project-only" });
             const projectId = roomProject(db, roomId, member.id);
             const assertRoom = () => {
@@ -429,15 +470,17 @@ export function createImDomain({ db, identity, events }: ImDomainOptions) {
               if (threadId) readThread(db, roomId, threadId);
             };
             assertRoom();
-            const assertAuthorized = await authorizeSubjects(projectId, current, subjects, assertRoom);
+            const assertAuthorized = await authorizeSubjects(projectId, current, { subjects, sources: excerptSubjects(excerpts) }, assertRoom);
             assertObjects = () => { assertRoom(); assertAuthorized(); };
-            body.subjects = subjects;
+            // The same message in other key orders, or naming an object twice, is one request under its receipt.
+            if (subjects.length) body.subjects = subjects;
+            if (excerpts.length) body.excerpts = excerpts;
             assertObjects();
           }
           if (parts.length === 2 && get) result = readRoomState(db, roomId);
           else if (parts.length === 3 && parts[2] === "search" && get) {
             result = searchMessages(db, roomId, url.searchParams.get("q") ?? "",
-              integerQuery(url.searchParams, "cursor", null), integerQuery(url.searchParams, "page_size", SEARCH_PAGE_SIZE)!);
+              integerQuery(url.searchParams, "cursor", null), integerQuery(url.searchParams, "page_size", LIST_PAGE_SIZE)!);
           } else if (parts.length === 3 && parts[2] === "read") {
             result = get ? readPositions(db, roomId, member.id) : runMutation(unchanged => {
               const message = readMessage(db, roomId, textInput(body.message_id, "id", 100));
@@ -455,7 +498,7 @@ export function createImDomain({ db, identity, events }: ImDomainOptions) {
             // A successful old receipt must never present its superseded link as current.
             result = inviteState(db, roomId, member.id);
           } else if (createsThread) {
-            result = runMutation(() => createThread(db, events, roomId, member.id, body, subjects), assertObjects);
+            result = runMutation(() => createThread(db, events, roomId, member.id, body, subjects, excerpts), assertObjects);
           } else if (parts.length === 4 && threadId && get) {
             result = readThreadState(db, roomId, threadId);
           } else if (isMessages) {
@@ -463,8 +506,13 @@ export function createImDomain({ db, identity, events }: ImDomainOptions) {
               : runMutation(() => {
                 if (threadId) readThread(db, roomId, threadId);
                 const quote = body.quote_id ? readMessage(db, roomId, textInput(body.quote_id, "id", 100)) : null;
-                return insertMessage(db, events, roomId, threadId, member.id, messageBody(body.body, subjects, "message"), null, subjects, quote?.id ?? null);
+                return insertMessage(db, events, roomId, threadId, member.id, messageBody(body.body, subjects.length + excerpts.length > 0, "message"), null, subjects, excerpts, quote?.id ?? null);
               }, assertObjects);
+          } else if (parts.length === 3 && parts[2] === "conclusions" && get) {
+            result = listConclusions(db, roomId, integerQuery(url.searchParams, "cursor", null),
+              integerQuery(url.searchParams, "page_size", LIST_PAGE_SIZE)!, id => readMessage(db, roomId, id));
+          } else if (((parts.length === 3 && parts[2] === "conclusions") || (parts.length === 5 && threadId && parts[4] === "conclusions")) && !get) {
+            result = runMutation(() => recordConclusion(db, events, roomId, threadId, member.id, conclusionInput(body)));
           } else if (parts.length === 5 && threadId && parts[4] === "share" && !get) {
             result = runMutation(() => {
               readThread(db, roomId, threadId);

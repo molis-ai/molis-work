@@ -128,6 +128,26 @@ body.immersive-workbench .git-list .git-row { display: grid; grid: auto / 16px m
 .pr-hint + .pr-talk { padding-top: 0; border-top: 0; }
 .pr-in > .pr-talk:last-child { padding-bottom: 0; }
 .pr-talk > .pr-hint { margin-block: 8px 0; }
+[data-pull-diff] [data-line-side] { display: block; width: 100%; min-width: 0; min-height: 0; height: 100%; padding: 0; border: 0; border-radius: 4px; background: none; box-shadow: none; color: inherit; font: inherit; text-align: inherit; }
+[data-pull-diff] [data-line-side]:is(:hover, :focus-visible) { background: var(--accent-soft); color: var(--accent); }
+/* The platform draws its card over this place and gives it its height. */
+.pr-card { margin: 12px 0 4px; border-radius: var(--r-card, 12px); }
+.pr-hang > .pr-card { max-width: 640px; }
+.pr-next { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 44px; border-top: 1px solid var(--line); }
+.pr-next > .pr-ok { flex: 1 1 12rem; margin: 0; }
+.pr-next :is(.mw-select-picker, select, .mw-select-picker__trigger) { width: auto; }
+.pr-next > small { font-size: 12px; color: var(--muted); }
+.pr-find { display: flex; align-items: flex-start; gap: 4px; padding: 10px 0; font-size: 13px; line-height: 20px; }
+.pr-find > span { flex: 1; min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.pr-find b { margin-right: 8px; font-size: 12px; font-weight: 400; color: var(--muted); }
+.pr-find[data-moved] { flex-wrap: wrap; justify-content: flex-start; margin-top: 0; }
+.pr-find[data-moved] > span { flex-basis: 100%; }
+.pr-find[data-moved] > .mw-btn:first-of-type { margin-left: -12px; }
+.pr-find > .mw-btn { border-color: transparent; background: transparent; box-shadow: none; color: var(--muted); }
+.pr-jot { padding: 8px 0 12px; }
+:is(.pr-jot, .pr-post) > textarea { display: block; width: 100%; font-size: 13px; line-height: 20px; }
+.pr-post { padding: 12px 0; border-top: 1px solid var(--line); }
+.pr-post > div { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
 .pr-talk[data-done] { color: var(--muted); }
 .pr-talk > header { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; line-height: 20px; }
 .pr-talk > header > strong { font-weight: var(--weight-control, 500); white-space: nowrap; }
@@ -328,6 +348,25 @@ body.immersive-workbench .git-list .git-row { display: grid; grid: auto / 16px m
 .git-b > .mw-btn { flex: none; opacity: 0; }
 .git-b:is(:hover, :focus-within, .is-new) > .mw-btn { opacity: 1; }
 .git-b.is-new { margin-top: 4px; }
+
+/* How this project's commits are signed, over the page it is changed from. */
+.git-signing { width: min(460px, calc(100% - 16px)); padding: 12px 16px 8px; }
+.git-signing > header { display: flex; align-items: center; gap: 8px; }
+.git-signing > header > h2 { margin: 0; font-size: 13px; line-height: 20px; font-weight: var(--weight-title, 600); }
+.git-signing > header > small { flex: 1; font-size: 12px; color: var(--muted); }
+.git-signing > header > .mw-btn { width: 28px; min-height: 28px; margin-right: -6px; border-color: transparent; background: transparent; box-shadow: none; color: var(--muted); }
+.git-signing .mw-setting-row:last-of-type { border-bottom: 0; }
+.git-signing .mw-setting-row__copy { flex-basis: 160px; }
+.git-signing .mw-select-picker { max-width: 200px; }
+.git-signing .mw-setting-row__control > .mw-select-picker > .mw-select-picker__trigger { width: 100%; }
+.git-signing .mw-select-picker__trigger > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.git-seal { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 12px; color: var(--ink-soft); }
+.git-seal > svg { flex: none; width: 14px; height: 14px; color: var(--green); }
+.git-seal[data-no] > svg { color: var(--amber); }
+.git-identity { display: grid; gap: 4px; width: 200px; }
+.git-identity > .mw-btn { justify-self: end; }
+.git-signing[data-inline] { position: static; width: auto; margin: 0 0 12px; padding: 12px 16px 0; border: 1px solid var(--line); box-shadow: none; animation: none; }
+[data-git-signing-place] > .mw-btn { margin: 0 0 8px; }
 
 /* Narrow. */
 @container plugin-stage (max-width: 639px) {

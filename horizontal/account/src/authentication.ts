@@ -37,6 +37,8 @@ interface AuthCtx {
   readonly requestTimeoutMs?: number;
   readonly pending: Map<string, AuthenticationTransaction>;
   readonly nativeCallbacks: WeakSet<AuthenticationTransaction>;
+  readonly completed: WeakMap<AuthenticationTransaction, AccountView>;
+  readonly listeners: WeakMap<AuthenticationTransaction, Set<() => void>>;
   readonly protocol: ReturnType<typeof createAuthenticationProtocol>;
   current?: AuthenticationTransaction;
 }
@@ -50,7 +52,12 @@ const discard = (t: AuthenticationTransaction) => {
   t.verification = undefined;
 };
 
+const notify = (ctx: AuthCtx, t: AuthenticationTransaction) => {
+  for (const wake of ctx.listeners.get(t) ?? []) wake();
+};
+
 const evict = (ctx: AuthCtx, t: AuthenticationTransaction) => {
+  notify(ctx, t);
   discard(t);
   ctx.pending.delete(t.handle);
   if (ctx.current === t) ctx.current = undefined;
@@ -397,6 +404,7 @@ async function runCallback(
   url: URL,
   origin: string | undefined,
   control: AccountCallControl,
+  adopt?: (view: AccountView, handle: string) => Promise<AccountView>,
 ): Promise<{ account: AccountView } | { operationReady: true } | { status: "CANCELLED" | "FAILED" }> {
   const t = callbackAttempt(ctx, url);
   assertAccountProviderCallback(ctx.config, url, origin, t);
@@ -410,15 +418,22 @@ async function runCallback(
         });
       }
       if (transaction.attempt) ctx.sessions.cancelLogin(transaction.attempt);
-      return { status: result === "FAILED" ? "FAILED" : "CANCELLED" };
+      return { status: result === "FAILED" ? "FAILED" as const : "CANCELLED" as const };
     }
     if (transaction.status !== "VERIFIED") {
       throw accountErrors.forbidden("Provider verification not confirmed", {
         key: "workbench.account.error.authorization-unconfirmed",
       });
     }
-    return ctx.protocol.complete(transaction, control);
-  });
+    const completed = await ctx.protocol.complete(transaction, control);
+    if ("account" in completed) {
+      const account = adopt ? await adopt(completed.account, transaction.handle) : completed.account;
+      control.assertCurrent();
+      ctx.completed.set(transaction, account);
+      return { account };
+    }
+    return completed;
+  }).finally(() => notify(ctx, t));
 }
 
 async function runResetPassword(ctx: AuthCtx, input: unknown, control: AccountCallControl) {
@@ -460,6 +475,8 @@ export function createAccountAuthentication(
     requestTimeoutMs: options?.requestTimeoutMs,
     pending: new Map(),
     nativeCallbacks: new WeakSet(),
+    completed: new WeakMap(),
+    listeners: new WeakMap(),
     protocol: createAuthenticationProtocol(
       config,
       sessions,
@@ -487,12 +504,35 @@ export function createAccountAuthentication(
       control: AccountCallControl,
       bindingId?: string,
     ) => mutateMethod(ctx, action, input, key, control, bindingId),
-    get: async (handle: string, control: AccountCallControl) =>
-      authenticationView(lookupTransaction(ctx, handle, control)),
+    async get(handle: string, control: AccountCallControl, wait = false): Promise<ReturnType<typeof authenticationView> & { account?: AccountView }> {
+      const t = lookupTransaction(ctx, handle, control);
+      if (wait && !t.finished && t.nextStep === "WAIT_PROVIDER") {
+        await new Promise<void>(resolve => {
+          const queue = ctx.listeners.get(t) ?? new Set<() => void>();
+          ctx.listeners.set(t, queue);
+          const wake = () => {
+            clearTimeout(timer);
+            queue.delete(wake);
+            control.signal?.removeEventListener("abort", wake);
+            resolve();
+          };
+          const timer = setTimeout(wake, Math.min(15_000, Math.max(0, Date.parse(t.expiresAt) - now())));
+          queue.add(wake);
+          control.signal?.addEventListener("abort", wake, { once: true });
+        });
+      }
+      const view = authenticationView(lookupTransaction(ctx, handle, control));
+      const account = ctx.completed.get(t);
+      if (view.status === "CONSUMED" && account?.state === "AUTHENTICATED" &&
+          sessions.localOwner()?.userId === account.user.userId && Date.parse(t.expiresAt) > now()) {
+        return { ...view, account };
+      }
+      return t.busy && t.purpose === "LOGIN" && !account ? { ...view, status: "PENDING" } : view;
+    },
     matchesCallback: (url: URL, origin?: string) => matchCallback(ctx, url, origin, false),
     matchesNativeCallback: (url: URL, origin?: string) => matchCallback(ctx, url, origin, true),
-    callback: (url: URL, origin: string | undefined, control: AccountCallControl) =>
-      runCallback(ctx, url, origin, control),
+    callback: (url: URL, origin: string | undefined, control: AccountCallControl, adopt?: (view: AccountView, handle: string) => Promise<AccountView>) =>
+      runCallback(ctx, url, origin, control, adopt),
     async submit(handle: string, input: unknown, control: AccountCallControl, nativeCallback = false) {
       validAuthentication("ProductSubmitRequest", input);
       return exclusive(ctx, handle, control, async (t) => {
@@ -513,12 +553,14 @@ export function createAccountAuthentication(
       const t = lookupTransaction(ctx, handle, control);
       if (t.finished || ["CANCELLED", "EXPIRED"].includes(t.status)) return authenticationView(t);
       discard(t);
+      notify(ctx, t);
       if (t.attempt) sessions.cancelLogin(t.attempt);
       return authenticationView(t);
     },
     reset: (input: unknown, control: AccountCallControl) => runResetPassword(ctx, input, control),
     close() {
       for (const t of ctx.pending.values()) {
+        notify(ctx, t);
         discard(t);
         if (t.attempt && !t.finished) {
           try {

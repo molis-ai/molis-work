@@ -7,8 +7,8 @@ import {
   el,
   imApi,
   projectId,
+  nextButton,
   searchFailure,
-  smallButton,
   titleOf,
   wordsOf,
   type DiscussionState,
@@ -30,6 +30,13 @@ const backButton = () =>
 function excerpt(body: string, text: string): string {
   const at = body.toLowerCase().indexOf(text.toLowerCase());
   return at > 60 ? "…" + cutTail(body, body.length - at + 30) : body;
+}
+
+/** Where the words were found. Those that someone quoted are shown, as that, where the message's own do not hold them. */
+function foundIn(message: ImMessage, text: string): string {
+  const holds = (words: string) => words.toLowerCase().includes(text.toLowerCase()),
+    quoted = holds(message.body) ? undefined : message.excerpts?.find((one) => holds(one.text));
+  return quoted ? globalThis.t.text("workbench.discussion.excerpt-only", { text: excerpt(quoted.text, text) }) : excerpt(wordsOf(message), text);
 }
 
 /**
@@ -93,9 +100,12 @@ export function createTrail(state: DiscussionState, reading: Reading, rooms: Roo
     const at = state.trail.indexOf("results");
     return at < 0 ? state.trail : state.trail.slice(0, at);
   };
-  const showResults = () => {
+  const openLists = () => {
     if (state.dockedRight) setDrawer(true);
     else turnSide();
+  };
+  const showResults = () => {
+    openLists();
     shownList()?.querySelector<HTMLElement>("[aria-current=true]")?.focus();
     paint();
   };
@@ -106,8 +116,10 @@ export function createTrail(state: DiscussionState, reading: Reading, rooms: Roo
     // Reading it back can take a while: someone who has gone on to write or press something else keeps their place.
     const now = document.activeElement;
     if (now && now !== from && now !== document.body && now.checkVisibility()) return;
-    const { message, act } = stop.from,
-      row = message ? `[data-message="${CSS.escape(message)}"] ` : "",
+    const { message, act } = stop.from;
+    // It was opened from the list of conclusions: that list is what comes back, unless it is still beside the messages.
+    if (act.startsWith("conclusion-") && ![...document.querySelectorAll("[data-discussion-conclusions]")].some((node) => node.checkVisibility())) openLists();
+    const row = message ? `[data-message="${CSS.escape(message)}"] ` : "",
       opener = act
         ? [...document.querySelectorAll<HTMLElement>(row + `[data-discussion-act="${act}"]`)].find((node) =>
             node.checkVisibility(),
@@ -184,16 +196,13 @@ export function createTrail(state: DiscussionState, reading: Reading, rooms: Roo
         "mw-disc-msg-time",
         [titleOf(state, message.thread_id || ""), message.author?.display_name, globalThis.format.date(message.created_at, "datetime")].filter(Boolean).join(" · "),
       ),
-      el("span", "mw-disc-result-text", excerpt(wordsOf(message), search.text)),
+      el("span", "mw-disc-result-text", foundIn(message, search.text)),
     );
     row.addEventListener("click", () => openResult(message));
     return row;
   };
   const nextPage = (label: string, { next }: Search) =>
-    smallButton(label, (button) => {
-      button.disabled = true;
-      void readPage(next);
-    });
+    nextButton(label, () => void readPage(next));
   const paintList = (list: HTMLElement) => {
     const { search } = state;
     if (drawn.get(list) === search) return;

@@ -1,3 +1,4 @@
+import { createManagedResponseMetadata, currentManagedResponseMetadata, managedGatewayErrorMetadata, withManagedResponseMetadata } from "./prologue-managed-metadata.js";
 import { TOOL_PROMPTS, toolReply } from "../gateway-prompts.js";
 import { listBuiltInProtocols, OPENAI_TRANSCRIPTIONS, type JsonSchema, type ModelParams, type ToolCall, type ToolSpec, type DynamicTool, type ResourceBinding, type Runtime, collectRun, type ExactRef, type ModelDispatchAttempt, type ModelProtocol, type ModelTarget, type UsageReceipt } from "@prologue/sdk";
 import { checkPrologueLocalStructure, type PrologueStructuredRequest, PrologueInferenceError, type PrologueExecutionReceipt, type PrologueInputImage, isDispatchRefusal, markDispatchRefusal, modelFailureReason, promptIncludesCache, type PrologueAttemptReceipt, type PrologueCredentialInput, type PrologueInferenceClient, type PrologueTextInput, type PrologueTextResult } from "../inference.js";
@@ -285,7 +286,9 @@ export function createPrologueInference(runtime: Runtime,
         });
     } catch (error) { throw refused ?? error; }
   })();
-  const completeTextResult = (input: PrologueTextInput): Promise<PrologueTextResult> => bounded(input, wait => execute(input, wait, async (credentialRef, check, checkAuthorityOnly, fallback, targetOf, modelIdleMs) => {
+  const completeTextResult = (input: PrologueTextInput): Promise<PrologueTextResult> => {
+    const metadata = input.managed_response_metadata === true ? createManagedResponseMetadata() : undefined;
+    const run = (): Promise<PrologueTextResult> => bounded(input, wait => execute(input, wait, async (credentialRef, check, checkAuthorityOnly, fallback, targetOf, modelIdleMs) => {
     if (input.max_output_tokens !== undefined && (!Number.isSafeInteger(input.max_output_tokens) || input.max_output_tokens < 1)) {
       throw inferenceRefusal("agent.inference.invalid_output_tokens", "Output token limit must be a positive integer", { key: "common.error.invalid" });
     }
@@ -438,7 +441,8 @@ export function createPrologueInference(runtime: Runtime,
           const failed = error instanceof PrologueInferenceError ? error : undefined;
           const failure = new PrologueInferenceError(failed?.sdk_code ?? `inference.${result.state}`,
             failed?.stop_category === "model-idle" ? "Model stream went idle" : "Model run did not complete",
-            failed?.status, execution, failed?.stop_category, failed?.reason);
+            failed?.status, execution, failed?.stop_category, failed?.reason,
+            failed?.gateway ?? managedGatewayErrorMetadata(currentManagedResponseMetadata()));
           throw withRequestWords(failure, failed);
         }
         wait.signal.throwIfAborted();
@@ -464,7 +468,10 @@ export function createPrologueInference(runtime: Runtime,
         return checked ? { ...execution, state: "completed", value, structured: checked.value } : kept("structure_invalid");
       } finally { forget?.(); await session.archive(); }
     });
-  }));
+    }));
+    return metadata ? withManagedResponseMetadata(metadata, run).then(result =>
+      metadata.effectiveMaxOutputTokens ? { ...result, effective_max_output_tokens: metadata.effectiveMaxOutputTokens } : result) : run();
+  };
   return {
     completeTextResult,
     async completeText(input) { return (await completeTextResult(input)).value; },
@@ -591,7 +598,8 @@ function safeError(error: unknown): Error {
   const stopCategory = typeof error === "object" && error !== null && (("reason" in error && error.reason === "idle-timeout") || ("stop_category" in error && error.stop_category === "model-idle")) ? "model-idle" as const : undefined;
   const bodyRejected = typeof error === "object" && error !== null && "bodyRejected" in error && error.bodyRejected === true;
   const failure = new PrologueInferenceError(code, stopCategory === "model-idle" ? "Model stream went idle" : "Model request failed", status, undefined, stopCategory,
-    modelFailureReason(code, { status, provider_reason: said, body_rejected: bodyRejected, stop_category: stopCategory }));
+    modelFailureReason(code, { status, provider_reason: said, body_rejected: bodyRejected, stop_category: stopCategory }),
+    managedGatewayErrorMetadata(currentManagedResponseMetadata()));
   return withRequestWords(failure, error instanceof ActionError ? error : undefined);
 }
 

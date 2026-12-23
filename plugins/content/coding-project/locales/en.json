@@ -18,7 +18,7 @@
     "coding-project.step.change": "Change it and look over the changes",
     "coding-project.step.share": "Push and open pull requests",
     "coding-project.task.title": "Understand this code",
-    "coding-project.task.input": "Read through the code and list three things to do first.",
+    "coding-project.task.input": "Read through the code and list three things to do first. If the folder is still empty, ask me what I want to build.",
     "coding-project.task.location": "A session in Coding"
   }
 }

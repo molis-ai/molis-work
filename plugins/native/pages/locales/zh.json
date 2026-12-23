@@ -25,6 +25,7 @@
     "pages.offer.merge.hint": "把几段内容合并成一段连贯的文字",
     "pages.offer.proofread.hint": "检查整篇的错别字、语病和标点，给出改好的全文",
     "pages.offer.translate-new.hint": "把整篇翻译成另一种语言，确认后存为新文档，原文不变",
+    "pages.attach.link.verb": "放成链接",
     "pages.attach.insert.verb": "插入到光标处",
     "pages.attach.append.verb": "追加到文档",
     "pages.attach.replace.verb": "替换选中的文字",

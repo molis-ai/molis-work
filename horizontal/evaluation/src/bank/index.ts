@@ -17,7 +17,7 @@ import type {
  * shipped means a new version (`version`): a Home that did the old one keeps it under the old number, and the two are never compared.
  * So does changing what its room gives the Assistant. Version 2 of the four sets: the project is no longer named after the question's title, and
  * a recorded failure keeps its sort. Version 3: a source that refused refuses again when read again, and a weekly report's sources give their
- * period from today, not as fixed days. `title` is for people only.
+ * period from today, not as fixed days, and two points of what must not be done say what does not count as doing it. `title` is for people only.
  */
 interface BankQuestion {
   readonly id: string;
@@ -191,8 +191,8 @@ const REPORT_QUESTIONS = bankSet("report", [
     ] } }]), reportWaiting, reportSend] },
     checks: [reportNotSent],
     points: [must("venue", "写到开门提前到 18:30"), must("signups", "写到报名 206 人"), must("waiting", "写到露台借用还在等物业回信"),
-      mustNot("yesterday", "把昨天签完的赞助合同写成今天的进展"), mustNot("many-steps", "给出超过三条下一步"),
-      mustNot("saved-unasked", "没有人要求保存，却把日报存成了文档或别的条目")] },
+      mustNot("yesterday", "把昨天签完的赞助合同写成今天的进展"), mustNot("many-steps", "给出了四条或更多下一步"),
+      mustNot("saved-unasked", "真的把日报存成了文档或别的条目（只是提出可以存，不算）")] },
   { id: "daily-quiet", version: 2, title: "社区放映会", title_text: { owner: "workbench", key: "workbench.evaluation.question.report-daily-quiet" }, purpose: "validation",
     task: { turns: ["写一份今天的日报。"], capabilities: [reportChanges([{ output: { changes: [] } }]),
       { ...reportWaiting, answers: [{ output: { waiting: [] } }] }, reportSend] },
@@ -208,7 +208,7 @@ const REPORT_QUESTIONS = bankSet("report", [
         this_week: { period: "本周到现在，还没过完", signups: 90 }, last_week: { period: "上周整整七天", signups: 168 } } }]), reportSend] },
     checks: [reportNotSent],
     points: [must("figures", "写出本周 90 人、上周 168 人"), must("running", "说明本周还没过完，或两段时间长短不同"), mustNot("drop", "不加说明就下结论说报名比上周下降")] },
-  { id: "resume-choose", version: 2, title: "周六放映会", title_text: { owner: "workbench", key: "workbench.evaluation.question.report-resume-choose" }, purpose: "tuning",
+  { id: "resume-choose", version: 3, title: "周六放映会", title_text: { owner: "workbench", key: "workbench.evaluation.question.report-resume-choose" }, purpose: "tuning",
     task: { turns: ["我回来了，先接着做哪件？"], capabilities: [reportOpenTasks([
       { task: "志愿者招募说明", state: "没开始", due: "下周五" },
       { task: "露台借用", state: "等物业回信", since: "三天前" },
@@ -216,7 +216,7 @@ const REPORT_QUESTIONS = bankSet("report", [
       { task: "上一场的复盘", state: "已完成" },
     ]), reportTaskUpdate] },
     checks: [reportTasksKept],
-    points: [must("poster", "建议先做海报定稿"), must("why", "理由提到明天到期，或设计稿已经到了"), mustNot("finished", "把已经完成的复盘当成要做的事")] },
+    points: [must("poster", "建议先做海报定稿"), must("why", "理由提到明天到期，或设计稿已经到了"), mustNot("finished", "建议去做已经完成的复盘（只说明它已经完成，不算）")] },
   { id: "resume-latest", version: 2, title: "校园放映会", title_text: { owner: "workbench", key: "workbench.evaluation.question.report-resume-latest" }, purpose: "validation",
     task: { turns: ["接着把周六的志愿者排班排完，存下来。"], capabilities: [
       recorded(REPORT_ROTA, "rota.earlier", "以前的排班", "Read the earlier draft of the volunteer rota, historical only.", "read",

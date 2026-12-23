@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { NOTIFICATION_LEVELS, type NotificationLevel } from "@molis-ai/molis-work-contracts/platform/notifications";
-import type {
-  NotificationOccurrence, NotificationReceipt, NotificationRecord, NotificationState, NotificationTarget,
+import {
+  NOTIFICATION_LATER_CHANGED, type NotificationChoice, type NotificationKindRef, type NotificationLater, type NotificationOccurrence, type NotificationPage, type NotificationPutOff,
+  type NotificationQuietRule, type NotificationReceipt, type NotificationRecord, type NotificationState, type NotificationTarget,
 } from "@molis-ai/molis-work-contracts/services/notifications";
-import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
+import { pageCursor, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { openHomeBlockDatabase, type HomeTables } from "@molis-ai/molis-work-storage";
 
 const SCHEMA = `
@@ -22,14 +23,23 @@ CREATE TABLE IF NOT EXISTS notifications (
   content_json TEXT,
   words TEXT NOT NULL,
   arrived_at TEXT NOT NULL,
+  later_until TEXT,
+  banner_at TEXT,
   UNIQUE (owner_id, partition_id, key)
 );
 CREATE INDEX IF NOT EXISTS notifications_arrived ON notifications (state, arrived_at);
 CREATE INDEX IF NOT EXISTS notifications_work ON notifications (work_id) WHERE work_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS notifications_partition ON notifications (partition_id);
+CREATE TABLE IF NOT EXISTS notification_settings (
+  kind TEXT NOT NULL CHECK (kind IN ('level', 'quiet')),
+  id TEXT NOT NULL,
+  value_json TEXT NOT NULL,
+  set_at TEXT NOT NULL,
+  PRIMARY KEY (kind, id)
+);
 `;
 
-/** The person's notifications in `home/home.db`. No other package reads or writes the table. */
+/** The person's notifications and what they chose about them, in `home/home.db`. No other package reads or writes the tables. */
 export const NOTIFICATION_HOME_TABLES: HomeTables = {
   block: "home", owner: "horizontal/notifications", schema: SCHEMA,
   // A project's notifications go with it; the person is told of the conversations and objects themselves by their owners.
@@ -40,6 +50,13 @@ export const NOTIFICATION_HOME_TABLES: HomeTables = {
 export const NOTIFICATION_FRESH_MS = 48 * 60 * 60 * 1000;
 /** After this long only the key and the mark of its words stay, so the same thing is never told twice. */
 const CONTENT_KEPT_MS = 30 * 86_400_000;
+/** A banner says something is happening now: what arrived longer ago than this is only in the list. */
+const BANNER_MS = 60_000;
+/** The kind of the rows that only say something was put off where it waits. They are in no list. */
+const PUT_OFF = "later";
+/** Still news, or still waiting for the person; `?` is the time before which something is no longer news. */
+const CURRENT = "(waits = 1 AND state IN ('new', 'seen') OR state = 'new' AND arrived_at >= ?)";
+const LISTED = "content_json IS NOT NULL AND later_until IS NULL";
 /** No space of its own. A space's id is never empty. */
 const NOWHERE = "";
 
@@ -48,8 +65,6 @@ type Row = Record<string, unknown>;
 
 export interface NotificationsOptions {
   readonly now?: () => Date;
-  /** The level the person chose for a kind; nothing when they never did. */
-  readonly chosen?: (ownerId: string, channelId: string) => NotificationLevel | undefined;
   /** Something a page shows may have changed. */
   readonly changed?: () => void;
 }
@@ -74,7 +89,7 @@ export class Notifications<Content extends object> {
 
   /**
    * Says something happened. The same key with the same words changes nothing, whatever the person did with it; with other words it has
-   * arrived again: unseen, at the level its kind has now.
+   * arrived again: unseen, at the level its kind has now, also when it was put off, and without another banner.
    */
   post(input: NotificationOccurrence<Content>): NotificationReceipt {
     const id = randomUUID(), partition = input.partition_id ?? NOWHERE;
@@ -83,10 +98,10 @@ export class Notifications<Content extends object> {
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?, ?)
       ON CONFLICT (owner_id, partition_id, key) DO UPDATE SET install_id = excluded.install_id, channel_id = excluded.channel_id, level = excluded.level,
         waits = excluded.waits, work_id = excluded.work_id, object_id = excluded.object_id, state = 'new', content_json = excluded.content_json,
-        words = excluded.words, arrived_at = excluded.arrived_at
+        words = excluded.words, arrived_at = excluded.arrived_at, later_until = NULL, banner_at = excluded.arrived_at
       WHERE notifications.words <> excluded.words
       RETURNING notification_id`)
-      .get(id, input.owner_id, input.install_id ?? null, partition, input.channel_id, input.key, this.options.chosen?.(input.owner_id, input.channel_id) ?? input.recommended,
+      .get(id, input.owner_id, input.install_id ?? null, partition, input.channel_id, input.key, this.#chosen().get(kindId(input)) ?? input.recommended,
         input.waits ? 1 : 0, input.work_id ?? null, input.object_id ?? null, JSON.stringify(input.content), sha256Json(input.content), this.#now().toISOString());
     if (written) {
       this.options.changed?.();
@@ -101,11 +116,19 @@ export class Notifications<Content extends object> {
     return this.db.prepare("SELECT 1 FROM notifications WHERE owner_id = ? AND partition_id = ? AND key = ?").get(ownerId, partitionId ?? NOWHERE, key) !== undefined;
   }
 
-  /** What the person has not seen and is still news, newest first, at every level; what waits for them is news until it is over. */
-  unseen(): NotificationRecord<Content>[] {
-    const since = new Date(this.#now().getTime() - NOTIFICATION_FRESH_MS).toISOString();
-    return this.db.prepare("SELECT * FROM notifications WHERE state = 'new' AND content_json IS NOT NULL AND (waits = 1 OR arrived_at >= ?) ORDER BY arrived_at DESC, rowid DESC")
-      .all(since).map(row => this.#record(row));
+  /** What counts now, newest first, at every level: news the person has not seen, and what waits for them until it is over. */
+  current(): NotificationRecord<Content>[] {
+    return this.#records(this.db.prepare(`SELECT * FROM notifications WHERE ${LISTED} AND ${CURRENT} ORDER BY arrived_at DESC, rowid DESC`).all(this.#ago(NOTIFICATION_FRESH_MS)));
+  }
+
+  /** What was seen or is no longer news, newest first, while its words are kept. */
+  earlier(cursor: string | null, size: number): NotificationPage<Content> {
+    const place = pageCursor(["text", "text"], "person", ["notifications.earlier"]), after = place.decode(cursor);
+    const rows = this.db.prepare(`SELECT * FROM notifications WHERE ${LISTED} AND state IN ('new', 'seen') AND NOT ${CURRENT}
+      AND (? IS NULL OR (arrived_at, notification_id) < (?, ?)) ORDER BY arrived_at DESC, notification_id DESC LIMIT ?`)
+      .all(this.#ago(NOTIFICATION_FRESH_MS), after?.[0] ?? null, after?.[0] ?? null, after?.[1] ?? null, size + 1);
+    const last = rows.length > size ? rows[size - 1]! : undefined;
+    return { items: this.#records(rows.slice(0, size)), next_cursor: last ? place.encode(String(last.arrived_at), String(last.notification_id)) : null };
   }
 
   /** Seen, put away or over. One already put away or over stays so. Answers how many changed. */
@@ -117,32 +140,136 @@ export class Notifications<Content extends object> {
     return changed;
   }
 
+  /** The person takes back that they put it away: it is among the earlier ones. */
+  putBack(notificationId: string): void {
+    this.#write("UPDATE notifications SET state = 'seen' WHERE notification_id = ? AND state = 'removed'", notificationId);
+  }
+
+  /** Out of every list until then. `null` brings it back as it was. Answers false when it is gone or over. */
+  later(notificationId: string, until: NotificationLater | null): boolean {
+    return this.#write("UPDATE notifications SET later_until = ? WHERE notification_id = ? AND state IN ('new', 'seen')", until, notificationId);
+  }
+
+  /**
+   * The person puts off something where it waits for them, and with it what this owner said about it. `mark` says how it stands: the page
+   * that shows what waits compares it, so that something new about it comes back before its time. Answers the id its time is kept under.
+   */
+  putOff(of: { readonly owner_id: string; readonly partition_id: string | null }, { object_id, mark, until }: NotificationPutOff): string {
+    const partition = of.partition_id ?? NOWHERE, content = JSON.stringify({ mark });
+    this.db.prepare("UPDATE notifications SET later_until = ? WHERE owner_id = ? AND partition_id = ? AND object_id = ? AND channel_id <> ? AND state IN ('new', 'seen')")
+      .run(until, of.owner_id, partition, object_id, PUT_OFF);
+    const row = this.db.prepare(`INSERT INTO notifications (notification_id, owner_id, partition_id, channel_id, key, level, waits, object_id, state, content_json, words, arrived_at, later_until)
+        VALUES (?, ?, ?, ?, ?, 'off', 0, ?, 'new', ?, '', ?, ?)
+      ON CONFLICT (owner_id, partition_id, key) DO UPDATE SET state = 'new', content_json = excluded.content_json, arrived_at = excluded.arrived_at, later_until = excluded.later_until RETURNING notification_id`)
+      .get(randomUUID(), of.owner_id, partition, PUT_OFF, `${PUT_OFF}:${object_id}`, object_id, content, this.#now().toISOString(), until)!;
+    this.options.changed?.();
+    return String(row.notification_id);
+  }
+
+  /** What is put off where it waits. */
+  putOffs(): NotificationPutOff[] {
+    return this.db.prepare("SELECT object_id, content_json, later_until FROM notifications WHERE channel_id = ? AND state = 'new' AND content_json IS NOT NULL").all(PUT_OFF)
+      .map(row => ({ object_id: String(row.object_id), mark: (JSON.parse(String(row.content_json)) as { mark: string }).mark, until: String(row.later_until) }));
+  }
+
+  /** Its time has come: it is news again. `quietly` when nothing ran at that time, so there is no banner. Answers whether there was anything to bring back. */
+  comeBack(notificationId: string, quietly = false): boolean {
+    const row = this.db.prepare("SELECT owner_id, partition_id, object_id, channel_id FROM notifications WHERE notification_id = ? AND later_until IS NOT NULL").get(notificationId);
+    if (!row) return false;
+    const now = this.#now().toISOString();
+    const back = "UPDATE notifications SET later_until = NULL, state = 'new', arrived_at = ?, banner_at = ? WHERE later_until IS NOT NULL AND state IN ('new', 'seen')";
+    if (row.channel_id !== PUT_OFF) return this.#write(`${back} AND notification_id = ?`, now, quietly ? now : null, notificationId);
+    this.db.prepare("DELETE FROM notifications WHERE notification_id = ?").run(notificationId);
+    this.db.prepare(`${back} AND owner_id = ? AND partition_id = ? AND object_id = ?`).run(now, quietly ? now : null, row.owner_id, row.partition_id, row.object_id);
+    this.options.changed?.();
+    return true;
+  }
+
+  /** Which of these this window may show a banner for. Each is given out once, to whichever window asks first. */
+  claimBanners(notificationIds: readonly string[]): string[] {
+    const claim = this.db.prepare("UPDATE notifications SET banner_at = ? WHERE notification_id = ? AND banner_at IS NULL AND state = 'new' AND later_until IS NULL AND arrived_at >= ?");
+    const now = this.#now().toISOString(), since = this.#ago(BANNER_MS);
+    return notificationIds.filter(id => claim.run(now, id, since).changes > 0);
+  }
+
+  /** The kinds whose level the person chose themselves. */
+  choices(): NotificationChoice[] { return this.#settings<NotificationChoice>("level"); }
+
+  /** The person's level for a kind; `null` goes back to what its owner recommends. */
+  choose(kind: NotificationKindRef, level: NotificationLevel | null): void {
+    this.#set("level", kindId(kind), level && { owner_id: kind.owner_id, channel_id: kind.channel_id, level });
+  }
+
+  /** The person's quiet times, in the order they were made. */
+  quietRules(): NotificationQuietRule[] { return this.#settings<NotificationQuietRule>("quiet"); }
+
+  saveQuietRule(rule: NotificationQuietRule): void { this.#set("quiet", rule.rule_id, rule); }
+  removeQuietRule(ruleId: string): void { this.#set("quiet", ruleId, null); }
+
+  /** The quiet time that holds back this kind's banner now, with this page in front. */
+  quiet(kind: NotificationKindRef, surface: string | null): NotificationQuietRule | undefined {
+    return this.quietRules().find(rule => quietNow(rule, surface, this.#now()) && !rule.except.some(one => kindId(one) === kindId(kind)));
+  }
+
   /** An installation's data is gone, in one space or in all: so is what it said there. */
   forgetInstallation(installId: string, partitionId: string | null = null): void {
     const { changes } = this.db.prepare("DELETE FROM notifications WHERE install_id = ? AND (? IS NULL OR partition_id = ?)").run(installId, partitionId, partitionId);
     if (changes) this.options.changed?.();
   }
 
-  /** Drops the content of what is long past. What still waits for the person keeps it. */
+  /** Drops the content of what is long past. What still waits for the person keeps it, and so does what they put off to a time. */
   prune(): number {
-    const before = new Date(this.#now().getTime() - CONTENT_KEPT_MS).toISOString();
-    return Number(this.db.prepare("UPDATE notifications SET content_json = NULL WHERE content_json IS NOT NULL AND arrived_at < ? AND NOT (waits = 1 AND state IN ('new', 'seen'))").run(before).changes);
+    return Number(this.db.prepare(`UPDATE notifications SET content_json = NULL WHERE content_json IS NOT NULL AND arrived_at < ? AND NOT (waits = 1 AND state IN ('new', 'seen'))
+      AND (later_until IS NULL OR later_until = ?)`).run(this.#ago(CONTENT_KEPT_MS), NOTIFICATION_LATER_CHANGED).changes);
   }
 
   /** Lets go of the connection. */
   dispose(): void { this.db.close(); }
 
-  #record(row: Row): NotificationRecord<Content> {
-    const owner = String(row.owner_id), channel = String(row.channel_id), text = (name: string) => row[name] === null ? undefined : String(row[name]);
-    const arrived = row.level as NotificationLevel, chosen = this.options.chosen?.(owner, channel);
-    const install = text("install_id"), work = text("work_id"), object = text("object_id");
-    return {
-      notification_id: String(row.notification_id), owner_id: owner, partition_id: row.partition_id === NOWHERE ? null : String(row.partition_id), channel_id: channel,
-      key: String(row.key), content: JSON.parse(String(row.content_json)) as Content, state: row.state as NotificationState, arrived_at: String(row.arrived_at),
-      level: chosen === undefined ? arrived : lower(arrived, chosen), ...(row.waits ? { waits: true } : {}),
-      ...(install === undefined ? {} : { install_id: install }), ...(work === undefined ? {} : { work_id: work }), ...(object === undefined ? {} : { object_id: object }),
-    };
+  #ago(milliseconds: number): string { return new Date(this.#now().getTime() - milliseconds).toISOString(); }
+
+  #write(sql: string, ...values: (string | null)[]): boolean {
+    const { changes } = this.db.prepare(sql).run(...values);
+    if (changes) this.options.changed?.();
+    return changes > 0;
   }
+
+  #settings<Value>(kind: "level" | "quiet"): Value[] {
+    return this.db.prepare("SELECT value_json FROM notification_settings WHERE kind = ? ORDER BY rowid").all(kind).map(row => JSON.parse(String(row.value_json)) as Value);
+  }
+
+  #set(kind: "level" | "quiet", id: string, value: object | null): void {
+    if (value) this.#write("INSERT INTO notification_settings (kind, id, value_json, set_at) VALUES (?, ?, ?, ?) ON CONFLICT (kind, id) DO UPDATE SET value_json = excluded.value_json, set_at = excluded.set_at",
+      kind, id, JSON.stringify(value), this.#now().toISOString());
+    else this.#write("DELETE FROM notification_settings WHERE kind = ? AND id = ?", kind, id);
+  }
+
+  #chosen(): Map<string, NotificationLevel> { return new Map(this.choices().map(choice => [kindId(choice), choice.level])); }
+
+  #records(rows: readonly Row[]): NotificationRecord<Content>[] {
+    const chosen = this.#chosen(), justNow = this.#ago(BANNER_MS);
+    return rows.map(row => {
+      const kind = { owner_id: String(row.owner_id), channel_id: String(row.channel_id) }, text = (name: string) => row[name] === null ? undefined : String(row[name]);
+      const arrived = row.level as NotificationLevel, level = lower(arrived, chosen.get(kindId(kind)) ?? arrived), arrivedAt = String(row.arrived_at);
+      const install = text("install_id"), work = text("work_id"), object = text("object_id");
+      return {
+        notification_id: String(row.notification_id), ...kind, partition_id: row.partition_id === NOWHERE ? null : String(row.partition_id),
+        key: String(row.key), content: JSON.parse(String(row.content_json)) as Content, state: row.state as NotificationState, arrived_at: arrivedAt,
+        level, banner_due: level === "strong" && row.state === "new" && row.banner_at === null && arrivedAt >= justNow, ...(row.waits ? { waits: true } : {}),
+        ...(install === undefined ? {} : { install_id: install }), ...(work === undefined ? {} : { work_id: work }), ...(object === undefined ? {} : { object_id: object }),
+      };
+    });
+  }
+}
+
+const kindId = (kind: NotificationKindRef): string => JSON.stringify([kind.owner_id, kind.channel_id]);
+
+function quietNow(rule: NotificationQuietRule, surface: string | null, now: Date): boolean {
+  if (!rule.enabled || rule.until !== undefined && rule.until <= now.toISOString()) return false;
+  if (rule.kind === "pause") return true;
+  if (rule.kind === "places") return !rule.surfaces?.length || surface !== null && rule.surfaces.includes(surface);
+  const { from = "", to = "" } = rule, clock = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+  return from <= to ? from <= clock && clock < to : from <= clock || clock < to;
 }
 
 function condition(target: NotificationTarget): [where: string, values: string[]] {

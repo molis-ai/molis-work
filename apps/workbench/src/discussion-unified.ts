@@ -211,8 +211,7 @@ export const DISCUSSION_UNIFIED_STYLES = String.raw`
 .mw-disc-search-results{display:flex;flex-direction:column;gap:4px;max-height:180px;overflow:auto}
 .mw-disc-search-results[hidden]{display:none}
 .mw-disc-search-results>*{flex-shrink:0}
-.mw-disc-result{flex-direction:column;align-items:stretch;gap:2px}
-.mw-disc-result>span{text-align:start}
+.mw-disc-topic-item.mw-disc-result{flex-direction:column;align-items:stretch;gap:2px}
 .mw-disc-result-text{overflow:hidden;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3}
 .mw-disc-side-group{display:flex;flex-direction:column;gap:6px}
 .mw-disc-side-head{display:flex;align-items:center;justify-content:space-between;gap:8px}

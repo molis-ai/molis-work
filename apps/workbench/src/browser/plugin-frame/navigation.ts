@@ -1,5 +1,5 @@
 import { SURFACE_LANDING_AT_EVENT, type ContextActionChosen, type SurfaceLanding, type SurfaceLandingAt } from "@molis-ai/molis-work-contracts/services/contextual";
-import { isCarryStep, reportCarry, type CarryStep } from "../contextual/carry-source.js";
+import { isCarryStep, reportCarry, stepIn, type CarryStep } from "../contextual/carry-source.js";
 import { createPortRpc, errorMessage, plainRecord } from "./port-rpc.js";
 import type { FrameConfig, FrameDown, FrameScope, FrameUp } from "./types.js";
 
@@ -326,8 +326,7 @@ export function frameContext(
     }
     if (message.type === "context-carry") {
       if (!scope.visible || !isCarryStep(message.step)) return;
-      const box = frame.getBoundingClientRect(), { step } = message;
-      root.dispatchEvent(new CustomEvent<CarryStep>("molis:context-carry", { bubbles: true, detail: step.phase === "cancel" ? step : { phase: step.phase, x: step.x + box.left, y: step.y + box.top } }));
+      root.dispatchEvent(new CustomEvent<CarryStep>("molis:context-carry", { bubbles: true, detail: stepIn(message.step, frame.getBoundingClientRect()) }));
       return;
     }
     if (message.type === "context-landing-answer") {

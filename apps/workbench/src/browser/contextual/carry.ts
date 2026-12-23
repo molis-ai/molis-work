@@ -1,7 +1,8 @@
 import {
   SURFACE_LANDING_AT_EVENT, type ContextualCandidate, type SurfaceFocus, type SurfaceLanding, type SurfaceLandingAt,
 } from "@molis-ai/molis-work-contracts/services/contextual";
-import type { CarryAt, CarryChoice, CarryPorts } from "./carry-loader.js";
+import { inHand } from "./api.js";
+import type { CarryAt, CarryClient, CarryPorts } from "./carry-loader.js";
 
 /**
  * A drag across the workbench (119-4): what follows the pointer, what lights up under it, and what letting go does. A light place takes
@@ -11,6 +12,7 @@ type Place =
   | { readonly kind: "assistant"; readonly element: HTMLElement }
   /** `under`: what the pointer is on, a page's frame or a part of a page of the workbench's own; the question rises from there. */
   | { readonly kind: "surface"; readonly element: HTMLElement; under: Element };
+interface Choice { readonly title: string; readonly hint?: string; run(): void }
 type Answer = { readonly landing: SurfaceLanding } | { readonly refused: string };
 
 let styled = false;
@@ -22,7 +24,9 @@ function style() {
 .mw-carry b{display:block;overflow:hidden;font-weight:500;text-overflow:ellipsis;white-space:nowrap}
 .mw-carry span{display:block;color:var(--muted);font-size:12px}
 .mw-carry[data-refused] span{color:var(--danger,var(--red))}
+.is-carrying-native iframe:not([data-carry-home],[data-carry-home] *){pointer-events:none!important}
 .is-carrying,.is-carrying *{cursor:grabbing!important;user-select:none;-webkit-user-select:none}
+.is-carrying .tab-drag-ghost{visibility:hidden}
 .mw-carry-ways{position:fixed;inset:auto;margin:0}`);
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, css];
 }
@@ -35,7 +39,7 @@ function placeAt(x: number, y: number): Place | null {
   return surface && hit ? { kind: "surface", element: surface, under: hit } : null;
 }
 
-function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
+function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts, native = false) {
   style();
   const chip = document.createElement("div"), name = document.createElement("b"), hint = document.createElement("span");
   chip.className = "mw-carry";
@@ -43,7 +47,9 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
   name.textContent = (focus.selection_text ?? focus.targets.map(target => target.text).join(" ")).replace(/\s+/g, " ").trim() || focus.object.title || "";
   chip.append(name, hint);
   document.body.append(chip);
-  document.documentElement.classList.add("is-carrying");
+  const carrying = native ? "is-carrying-native" : "is-carrying", life = new AbortController();
+  document.documentElement.classList.add(carrying);
+  chip.hidden = native;
 
   let place: Place | null = null, answer: Answer | null = null, asked = 0, frame = 0, spoken = "";
   let dropped: ((answer: Answer | null) => void) | null = null;
@@ -78,7 +84,11 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
     // Nobody took the question: this page has nowhere to put things.
     if (!pending && mine === asked && !answer) settle({ refused: globalThis.t.text("workbench.carry.nowhere") });
   };
+  /** Back over the editor it came from, which moves its own words. */
+  const home = (x: number, y: number) => native && !!from?.contains(document.elementFromPoint(x, y));
   const over = (x: number, y: number) => {
+    chip.hidden = home(x, y);
+    if (chip.hidden) { leave(); return; }
     chip.style.transform = `translate3d(${Math.max(6, Math.min(x + 12, innerWidth - chip.offsetWidth - 6))}px,${y + 14 + chip.offsetHeight > innerHeight - 6 ? y - chip.offsetHeight - 14 : y + 14}px,0)`;
     const next = placeAt(x, y);
     if (next?.element !== place?.element) {
@@ -90,20 +100,24 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
     say();
   };
   const end = () => {
+    life.abort();
     cancelAnimationFrame(frame);
     leave();
     chip.remove();
-    document.documentElement.classList.remove("is-carrying");
+    from?.removeAttribute("data-carry-home");
+    document.documentElement.classList.remove(carrying);
   };
 
+  let let_go = false;
   const drop = async (x: number, y: number) => {
+    let_go = true;
     cancelAnimationFrame(frame);
     over(x, y);
     const at = place;
     if (!at) { end(); return; }
     if (at.kind === "assistant") {
       end();
-      ports.toAssistant(focus);
+      toAssistant(focus, ports);
       return;
     }
     const last = answer ?? await new Promise<Answer | null>(resolve => { dropped = resolve; setTimeout(() => resolve(null), 1000); });
@@ -118,18 +132,30 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
     } catch (reason) { ports.failed(reason); }
   };
 
-  return {
-    step(at: CarryAt) {
-      if (at.phase === "cancel") { end(); return; }
-      if (at.phase === "drop") { void drop(at.x, at.y); return; }
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => over(at.x, at.y));
-    },
+  const step = (at: CarryAt) => {
+    // The browser ends its own drag after the drop, which may still be waiting for the page's answer.
+    if (let_go) return;
+    if (at.phase === "cancel") { end(); return; }
+    if (at.phase === "drop") { void drop(at.x, at.y); return; }
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(() => over(at.x, at.y));
   };
+  if (native) {
+    // Other pages would take the browser's drag as plain words: it stays with the workbench until it is back where it came from.
+    from?.setAttribute("data-carry-home", "");
+    for (const [type, phase] of [["dragover", "move"], ["drop", "drop"]] as const) window.addEventListener(type, event => {
+      const { clientX: x, clientY: y } = event;
+      if (home(x, y)) return;
+      event.preventDefault(); event.stopImmediatePropagation();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+      step({ phase, x, y });
+    }, { capture: true, signal: life.signal });
+  }
+  return { step };
 }
 
 /** What can be done with it where it was let go, or where it can go at all: a menu at the point. */
-function pick(label: string, choices: readonly CarryChoice[], at: { readonly x: number; readonly y: number }, back: () => void) {
+function pick(label: string, choices: readonly Choice[], at: { readonly x: number; readonly y: number }, back: () => void) {
   style();
   const menu = document.createElement("div");
   let chosen = false;
@@ -164,4 +190,24 @@ function pick(label: string, choices: readonly CarryChoice[], at: { readonly x: 
   items[0]!.focus();
 }
 
-globalThis.molisWorkCarry = { begin, pick };
+const toAssistant: CarryClient["toAssistant"] = (focus, ports) => {
+  const { new: _new, ...said } = inHand(focus), { object: { kind, id, title }, granularity } = focus;
+  // A whole object goes as itself: its owner is asked for its text when the message is sent.
+  const given = granularity === "object" ? { source: said.source, materials: [{ title: title || id, subject: { kind, id } }] } : said;
+  document.dispatchEvent(new CustomEvent("molis:assistant-open", { cancelable: true, detail: { ...given, open: false, placed: (undo: () => void) => {
+    // The box makes room for what came first: the line that says so then stands clear of it.
+    const box = document.querySelector("[data-assistant-island]");
+    requestAnimationFrame(() => void Promise.allSettled((box?.getAnimations({ subtree: true }) ?? []).map(one => one.finished)).then(() => ports.placed(undo)));
+  } } }));
+};
+
+const places: CarryClient["places"] = async (focus, target, ports, at, on) => {
+  const ways = target ? await ports.ways(focus, target.value) : [];
+  if (!on.still()) return;
+  pick(globalThis.t.text("workbench.carry.where"), [
+    { title: globalThis.t.text("workbench.carry.assistant"), run: () => { on.left(); toAssistant(focus, ports); } },
+    ...ways.map(way => ({ title: globalThis.t.text("workbench.carry.way-in", { title: target!.value.object.title || way.provider_title, way: way.title }), hint: way.hint, run: () => ports.put(focus, way, target!) })),
+  ], at, on.back);
+};
+
+globalThis.molisWorkCarry = { begin, places, toAssistant };

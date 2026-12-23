@@ -1,16 +1,21 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { seedDemoGoals } from "./fixtures/demo-seed.js";
-import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { pageText } from "./fixtures/page-text.js";
 
 const words = pageText("zh", "pages");
 
-test("a passage dragged out of one plugin's page goes into the message box unsent, or into the document beside it once confirmed", { timeout: 180_000 }, async t => {
-  const browser = await openGoalBrowser(t, "user", seedDemoGoals, undefined, undefined, undefined, { projectPlugins: ["goals", "pages"] });
+// A pressed pointer reports to the page it was pressed in, over other pages too. DevTools gives each move to whichever process is under
+// it and leaves that out, so here a plugin's page shares the workbench's process; a mouse in a person's hand needs nothing of the kind.
+const chrome = sharedGoalChrome({ chromeArgs: ["--disable-features=IsolateSandboxedIframes"] });
+
+/** A goal on the left, a document on the right, with the pointer's moves in the workbench's viewport. */
+async function sideBySide(t: TestContext) {
+  const browser = await openGoalBrowser(t, "user", seedDemoGoals, undefined, undefined, undefined, { chrome, projectPlugins: ["goals", "pages"] });
   if (!browser) return;
   const { origin, projectId, homeDirectory, navigate, command, sessionId, waitFor, evaluate } = browser;
   const goals = builtinPluginUuid("goals"), pages = builtinPluginUuid("pages"), home = `/projects/${projectId}/`;
@@ -28,8 +33,8 @@ test("a passage dragged out of one plugin's page goes into the message box unsen
   // The two pages side by side, as a person leaves them: the workbench reads its layout when it opens.
   await evaluate(`(() => {
     const key = Object.keys(localStorage).find(name => name.includes('molis-work-tab-workspace')), state = JSON.parse(localStorage[key]);
-    const pane = (name, plugin, itemId) => ({ id: name, tabs: [{ id: name + '-tab', plugin, kind: 'item', itemId, title: name }], activeTabId: name + '-tab', groups: [], viewPlugin: plugin });
-    state.panes = [pane('left', '${goals}', ${JSON.stringify(goal)}), pane('right', '${pages}', '${id}')];
+    const pane = (name, plugin, itemId, title) => ({ id: name, tabs: [{ id: name + '-tab', plugin, kind: 'item', itemId, title }], activeTabId: name + '-tab', groups: [], viewPlugin: plugin });
+    state.panes = [pane('left', '${goals}', ${JSON.stringify(goal)}, '目标'), pane('right', '${pages}', '${id}', '入场指引')];
     state.layout = { direction: 'row', sizes: [.5, .5], tree: { direction: 'row', ratio: .5, children: [{ paneId: 'left' }, { paneId: 'right' }] } };
     state.focusedPaneId = 'left';
     const saved = JSON.stringify(state);
@@ -39,9 +44,33 @@ test("a passage dragged out of one plugin's page goes into the message box unsen
   await right.waitFor("document.querySelectorAll('.ProseMirror p').length === 2");
   await left.waitFor("document.querySelector('[data-assistant-context] h1')?.getClientRects().length");
 
-  const title = await left.evaluate<string>("document.querySelector('[data-assistant-context] h1').textContent.trim()");
   const frameAt = (plugin: string) => evaluate<{ left: number; top: number }>(`(() => { const { left, top } = document.querySelector('iframe[data-plugin-frame="${plugin}"]').getBoundingClientRect(); return { left, top }; })()`);
   const mouse = (type: string, x: number, y: number) => command("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 }, sessionId);
+  const carry = async (from: { x: number; y: number }, to: { x: number; y: number }) => {
+    for (let step = 1; step <= 10; step++) await mouse("mouseMoved", from.x + (to.x - from.x) * step / 10, from.y + (to.y - from.y) * step / 10);
+  };
+  const chip = async (words: string) => {
+    try { await waitFor(`document.querySelector('.mw-carry')?.textContent.includes(${JSON.stringify(words)})`); }
+    catch (cause) { throw new Error("The drag says: " + await evaluate("document.querySelector('.mw-carry')?.textContent ?? 'nothing, there is no drag'"), { cause }); }
+  };
+  const undo = async () => {
+    await waitFor("document.querySelector('.placement-toast button')");
+    await evaluate("[...document.querySelectorAll('.placement-toast button')].find(button => button.textContent === '撤销').click()");
+    await waitFor(`${taken} === 0`);
+  };
+  const box = await evaluate<{ x: number; y: number }>("(() => { const r = document.querySelector('[data-assistant-composer] .mw-composer__box').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()");
+  return { ...browser, left, right, goals, pages, id, frameAt, mouse, carry, chip, undo, box };
+}
+
+const clean = "!document.querySelector('.mw-carry, [data-dropping], [data-carry-home], html.is-carrying, html.is-carrying-native')";
+const taken = "[...document.querySelectorAll('[data-strip-key^=\"file:\"]')].length";
+const handy = "document.querySelector('.mw-ctx:not([hidden]) button[data-key]')";
+
+test("a passage dragged out of one plugin's page goes into the message box unsent, or into the document beside it once confirmed", { timeout: 180_000 }, async t => {
+  const b = await sideBySide(t);
+  if (!b) return;
+  const { left, right, goals, pages, evaluate, waitFor, frameAt, mouse, carry, chip, undo, box } = b;
+  const title = await left.evaluate<string>("document.querySelector('[data-assistant-context] h1').textContent.trim()");
   /** Selects the goal's title, waits until the page has said so, and presses on it. */
   const take = async () => {
     const at = await left.evaluate<{ x: number; y: number }>(`(() => {
@@ -50,18 +79,11 @@ test("a passage dragged out of one plugin's page goes into the message box unsen
       const box = range.getBoundingClientRect();
       return { x: box.left + 20, y: box.top + box.height / 2 };
     })()`);
-    await waitFor("document.querySelector('.mw-ctx:not([hidden]) button[data-key]')");
+    await waitFor(handy);
     const frame = await frameAt(goals), from = { x: frame.left + at.x, y: frame.top + at.y };
     await mouse("mousePressed", from.x, from.y);
     return from;
   };
-  const carry = async (from: { x: number; y: number }, to: { x: number; y: number }) => {
-    for (let step = 1; step <= 10; step++) await mouse("mouseMoved", from.x + (to.x - from.x) * step / 10, from.y + (to.y - from.y) * step / 10);
-  };
-  const chip = (words: string) => waitFor(`document.querySelector('.mw-carry')?.textContent.includes(${JSON.stringify(words)})`);
-  const clean = "!document.querySelector('.mw-carry, [data-dropping]') && !document.documentElement.classList.contains('is-carrying')";
-  const taken = "[...document.querySelectorAll('[data-strip-key^=\"file:\"]')].length";
-  const box = await evaluate<{ x: number; y: number }>("(() => { const r = document.querySelector('[data-assistant-composer] .mw-composer__box').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()");
   assert.equal(await evaluate("[...document.scripts].some(script => script.src.includes('molis-work-carry'))"), false, "nothing is fetched before the first drag");
 
   // Escape: whatever was lit goes out, and letting go afterwards puts nothing anywhere.
@@ -78,9 +100,7 @@ test("a passage dragged out of one plugin's page goes into the message box unsen
   await mouse("mouseReleased", box.x, box.y);
   await waitFor(`${taken} === 1 && ${clean}`);
   assert.equal(await left.evaluate("getSelection().toString().trim()"), title, "what was selected is still selected");
-  await waitFor("document.querySelector('.placement-toast button')");
-  await evaluate("[...document.querySelectorAll('.placement-toast button')].find(button => button.textContent === '撤销').click()");
-  await waitFor(`${taken} === 0`);
+  await undo();
 
   // The document: shown where it was let go, written only when confirmed.
   const place = await right.evaluate<{ x: number; y: number }>("(() => { const r = document.querySelectorAll('.ProseMirror p')[1].getBoundingClientRect(); return { x: r.left + 2, y: r.top + r.height / 2 }; })()");
@@ -97,4 +117,48 @@ test("a passage dragged out of one plugin's page goes into the message box unsen
   assert.equal(await right.evaluate("document.querySelectorAll('.ProseMirror p')[1].textContent"), "雨天改走西门。", "nothing is written before it is confirmed");
   await right.evaluate(`${confirm}.click()`);
   await right.waitFor(`document.querySelectorAll('.ProseMirror p')[1].textContent === ${JSON.stringify(title + "雨天改走西门。")}`);
+});
+
+test("words out of the document being edited, and a whole document by its tab or its tab's menu, go into the message box", { timeout: 180_000 }, async t => {
+  const b = await sideBySide(t);
+  if (!b) return;
+  const { right, pages, id, evaluate, waitFor, frameAt, mouse, carry, chip, undo, box } = b;
+
+  // The browser carries an editor's words, and the workbench takes them where the editor ends.
+  const words = await right.evaluate<{ x: number; y: number }>(`(() => {
+    const editor = document.querySelector('.ProseMirror'), range = document.createRange(), selection = getSelection();
+    editor.focus();
+    range.selectNodeContents(editor.querySelector('p')); selection.removeAllRanges(); selection.addRange(range);
+    const box = range.getBoundingClientRect();
+    return { x: box.left + 20, y: box.top + box.height / 2 };
+  })()`, undefined, "person");
+  await waitFor(handy);
+  const frame = await frameAt(pages), from = { x: frame.left + words.x, y: frame.top + words.y };
+  await mouse("mousePressed", from.x, from.y);
+  await carry(from, box);
+  await chip("放进输入框，先不发出");
+  await mouse("mouseReleased", box.x, box.y);
+  await waitFor(`${taken} === 1 && ${clean}`);
+  assert.deepEqual(await right.evaluate("[...document.querySelectorAll('.ProseMirror p')].map(p => p.textContent)"), ["东门开放。", "雨天改走西门。"], "the document keeps its words");
+  await undo();
+
+  // Over a pane a tab still splits it; past the panes it is the document itself.
+  const tab = `.tab-item[data-item-id="${id}"]`;
+  const at = await evaluate<{ x: number; y: number }>(`(() => { const r = document.querySelector('${tab} .tab-item-trigger').getBoundingClientRect(); return { x: r.left + 20, y: r.top + r.height / 2 }; })()`);
+  const pane = await evaluate<{ x: number; y: number }>("(() => { const r = document.querySelector('[data-tab-pane=\"left\"] [data-tab-pane-body]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()");
+  await mouse("mousePressed", at.x, at.y);
+  await carry(at, pane);
+  await waitFor(`document.querySelector('.tab-drop-preview:not([hidden])') && ${clean}`);
+  await carry(pane, box);
+  await chip("放进输入框，先不发出");
+  await mouse("mouseReleased", box.x, box.y);
+  const named = "[...document.querySelectorAll('[data-strip-key^=\"file:\"]')].some(chip => chip.textContent.includes('入场指引'))";
+  await waitFor(`${taken} === 1 && ${named} && ${clean}`);
+  assert.equal(await evaluate(`Boolean(document.querySelector('[data-tab-pane="right"] ${tab}, [data-chrome-pane="right"] ${tab}'))`), true, "the tab stays where it was");
+  await undo();
+
+  await evaluate(`document.querySelector('${tab}').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: ${at.x}, clientY: ${at.y} }))`);
+  await waitFor("document.querySelector('[data-tab-menu-action=\"to-assistant\"]')?.getClientRects().length");
+  await evaluate("document.querySelector('[data-tab-menu-action=\"to-assistant\"]').click()");
+  await waitFor(`${taken} === 1 && ${named}`);
 });

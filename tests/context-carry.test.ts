@@ -61,7 +61,8 @@ test("only the last question gets an answer, a refusal keeps its reason, and mov
 test("a frame reports only where the pointer is: hidden frames and anything that is not a step are dropped", async t => {
   const { scope, root, receive } = openFrame(t), steps: CarryStep[] = [];
   root.addEventListener("molis:context-carry", event => { steps.push((event as CustomEvent<CarryStep>).detail); });
-  await receive({ type: "context-carry", step: { phase: "start", x: 10, y: 20, focus: "forged" } as unknown as CarryStep });
+  await receive({ type: "context-carry", step: { phase: "start", x: 10, y: 20, focus: "forged", item: { plugin: "forged", id: "x", title: "x" }, native: "forged" } as unknown as CarryStep });
+  await receive({ type: "context-carry", step: { phase: "start", x: 10, y: 20, native: true } });
   await receive({ type: "context-carry", step: { phase: "cancel" } });
   for (const bad of [{ phase: "start", x: "10", y: 20 }, { phase: "write", x: 1, y: 1 }, { phase: "move", x: Number.NaN, y: 1 }, null]) {
     assert.equal(isCarryStep(bad), false);
@@ -69,7 +70,7 @@ test("a frame reports only where the pointer is: hidden frames and anything that
   }
   scope.visible = false;
   await receive({ type: "context-carry", step: { phase: "start", x: 10, y: 20 } });
-  assert.deepEqual(steps, [{ phase: "start", x: 110, y: 70 }, { phase: "cancel" }]);
+  assert.deepEqual(steps, [{ phase: "start", x: 110, y: 70 }, { phase: "start", x: 110, y: 70, native: true }, { phase: "cancel" }]);
 });
 
 test("a drag that ends while its program is being fetched is let go where it ended, and one that was cancelled never shows", async t => {
@@ -84,7 +85,7 @@ test("a drag that ends while its program is being fetched is let go where it end
   carrying.start(focus("dropped"), null, { phase: "start", x: 1, y: 1 });
   carrying.step({ phase: "move", x: 2, y: 2 });
   carrying.step({ phase: "drop", x: 3, y: 3 });
-  globalThis.molisWorkCarry = { pick: () => undefined, begin: given => ({ step: at => { seen.push(given.context_id + ":" + at.phase + ("x" in at ? at.x : "")); } }) };
+  globalThis.molisWorkCarry = { places: async () => undefined, toAssistant: () => undefined, begin: given => ({ step: at => { seen.push(given.context_id + ":" + at.phase + ("x" in at ? at.x : "")); } }) };
   assert.equal(scripts.length, 1, "the program is fetched once");
   scripts[0]!.onload!();
   await tick();
@@ -96,4 +97,17 @@ test("a drag that ends while its program is being fetched is let go where it end
   carrying.step({ phase: "cancel" });
   carrying.step({ phase: "move", x: 6, y: 6 });
   assert.deepEqual(seen.slice(1), ["next:start5", "next:cancel"]);
+  // What a tab holds is looked up as it is dragged; one that turns out to hold nothing to carry never shows.
+  let answer!: (held: never) => void;
+  carrying.start(new Promise<never>(resolve => { answer = resolve; }), null, { phase: "start", x: 7, y: 7 });
+  carrying.step({ phase: "move", x: 8, y: 8 });
+  await tick();
+  assert.equal(seen.length, 3, "nothing shows before it is known");
+  answer(focus("tab"));
+  await tick();
+  carrying.step({ phase: "drop", x: 9, y: 9 });
+  assert.deepEqual(seen.slice(3), ["tab:move8", "tab:drop9"]);
+  carrying.start(Promise.resolve(null), null, { phase: "start", x: 9, y: 9 });
+  await tick();
+  assert.equal(seen.length, 5);
 });

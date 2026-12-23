@@ -4,26 +4,28 @@ import type { CarryStep } from "./carry-source.js";
 /** A step in the workbench's own viewport. */
 export type CarryAt = CarryStep;
 
+export interface CarryTarget { readonly element: Element; readonly value: SurfaceLanding }
+
 export interface CarryPorts {
   /** Every way to put what is in hand at this landing, as its owner declared them. */
   ways(focus: SurfaceFocus, landing: SurfaceLanding): Promise<readonly ContextualCandidate[]>;
   /** The owner previews it there; nothing is written before the person confirms. */
-  put(focus: SurfaceFocus, way: ContextualCandidate, at: { readonly element: Element; readonly value: SurfaceLanding }): void;
-  /** Into the message box, unsent, with the way to take it out again. */
-  toAssistant(focus: SurfaceFocus): void;
+  put(focus: SurfaceFocus, way: ContextualCandidate, at: CarryTarget): void;
+  /** It is in the message box, and this takes it out again. */
+  placed(undo: () => void): void;
   /** Why nothing was put there. */
   refused(message: string): void;
   failed(reason: unknown): void;
 }
 
-/** One place on the list a person picks from. */
-export interface CarryChoice { readonly title: string; readonly hint?: string; run(): void }
-
 export interface CarryClient {
-  /** The same places without a pointer: a list at `at`, the first one focused. Closing it gives the focus back. */
-  pick(label: string, choices: readonly CarryChoice[], at: { readonly x: number; readonly y: number }, back: () => void): void;
-  /** `null` once nothing is dragged any more. */
-  begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts): { step(at: CarryAt): void };
+  /** The same places without a pointer: a list at `at`, the first one focused, while the same thing is `still` in hand. Closing it goes `back`. */
+  places(focus: SurfaceFocus, target: CarryTarget | null, ports: CarryPorts, at: { readonly x: number; readonly y: number },
+    on: { still(): boolean; left(): void; back(): void }): Promise<void>;
+  /** Into the message box, unsent. */
+  toAssistant(focus: SurfaceFocus, ports: CarryPorts): void;
+  /** `native`: the browser carries it, out of an editor that keeps moving its own words at `from`. */
+  begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts, native?: boolean): { step(at: CarryAt): void };
 }
 declare global { var molisWorkCarry: CarryClient | undefined }
 
@@ -46,18 +48,19 @@ export function loadCarry(): Promise<CarryClient> {
 /** Steps taken while the client is still being fetched are kept to the last one: a drag that already ended never shows. */
 export function createCarrying(ports: CarryPorts) {
   let current: { step(at: CarryAt): void } | null = null;
-  let waiting: { focus: SurfaceFocus; last: CarryAt } | null = null;
+  let waiting: { last: CarryAt } | null = null;
   const over = (at: CarryAt) => at.phase === "drop" || at.phase === "cancel";
   return {
-    start(focus: SurfaceFocus, from: Element | null, at: CarryAt) {
+    /** `null`: it turned out to be nothing that can be carried. */
+    start(focus: SurfaceFocus | Promise<SurfaceFocus | null>, from: Element | null, at: CarryAt) {
       current?.step({ phase: "cancel" });
       current = null;
-      const mine = waiting = { focus, last: at };
-      void loadCarry().then(client => {
+      const mine = waiting = { last: at };
+      void Promise.all([loadCarry(), focus]).then(([client, held]) => {
         if (waiting !== mine) return;
         waiting = null;
-        if (mine.last.phase === "cancel") return;
-        const run = client.begin(focus, from, ports);
+        if (!held || mine.last.phase === "cancel") return;
+        const run = client.begin(held, from, ports, at.phase === "start" && at.native);
         run.step(mine.last);
         current = over(mine.last) ? null : run;
       }, reason => { if (waiting === mine) { waiting = null; ports.failed(reason); } });

@@ -201,7 +201,7 @@ export type Choices = ReturnType<typeof createChoices>;
 
 type ObjectContext = { object?: SurfaceFocus["object"]; plugin_id?: string; draft_text?: string };
 
-function focusFor(context?: ObjectContext): SurfaceFocus | null {
+export function focusFor(context?: ObjectContext): SurfaceFocus | null {
   const object = context?.object;
   if (!object || typeof object.kind !== "string" || typeof object.id !== "string" || !object.kind || !object.id) return null;
   const text = typeof context.draft_text === "string" && context.draft_text.trim() ? context.draft_text : object.title || "";

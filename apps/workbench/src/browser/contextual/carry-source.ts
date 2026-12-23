@@ -5,10 +5,16 @@
  * A pointer keeps reporting to the document it was pressed in, over other frames and outside the window too. A native drag would not:
  * its events go to whatever document is under it, and none of them can be told what is coming.
  */
-export type CarryStep = { readonly phase: "start" | "move" | "drop"; readonly x: number; readonly y: number } | { readonly phase: "cancel" };
+export type CarryStep = { readonly phase: "start" | "move" | "drop"; readonly x: number; readonly y: number; readonly native?: true } | { readonly phase: "cancel" };
 
-/** What moves its own things: an editor its text, a list its rows. Their drags stay theirs. */
-const OWN_DRAG = '[contenteditable=""], [contenteditable="true"], input, textarea, [draggable="true"], [data-surface-focus="own"]';
+/** A tab or a row of the directory: an object by where it opens. Only the workbench's own page says this. */
+export interface CarriedItem { readonly plugin: string; readonly id: string; readonly title: string }
+/** `put`: straight into the message box, from a menu. */
+export type CarryDetail = (CarryStep & { readonly item?: CarriedItem }) | { readonly phase: "put"; readonly item: CarriedItem };
+
+const EDITOR = '[contenteditable=""], [contenteditable="true"]';
+/** What moves its own things: a field its text, a list its rows. Their drags stay theirs. */
+const OWN_DRAG = 'input, textarea, [draggable="true"], [data-surface-focus="own"]';
 
 export function isCarryStep(value: unknown): value is CarryStep {
   const step = value as { phase?: unknown; x?: unknown; y?: unknown } | null;
@@ -16,7 +22,12 @@ export function isCarryStep(value: unknown): value is CarryStep {
   return step.phase === "cancel" || ["start", "move", "drop"].includes(step.phase as string) && Number.isFinite(step.x) && Number.isFinite(step.y);
 }
 
-export function reportCarry(say: (step: CarryStep) => void, signal?: AbortSignal) {
+/** A frame's step in the viewport around it, and nothing else it may have written there. */
+export const stepIn = (step: CarryStep, { left, top }: { readonly left: number; readonly top: number }): CarryStep => step.phase === "cancel" ? { phase: "cancel" }
+  : { phase: step.phase, x: step.x + left, y: step.y + top, ...(step.native === true ? { native: true } : {}) };
+
+/** `from`, with the first step: what was pressed. */
+export function reportCarry(say: (step: CarryStep, from?: Element) => void, signal?: AbortSignal) {
   let pressed: PointerEvent | null = null;
   const always = { capture: true, signal };
   document.addEventListener("pointerdown", event => {
@@ -26,12 +37,23 @@ export function reportCarry(say: (step: CarryStep) => void, signal?: AbortSignal
   document.addEventListener("dragstart", event => {
     const node = event.target as Node | null, from = node instanceof Element ? node : node?.parentElement, selection = getSelection();
     if (!pressed || !from || !selection || selection.isCollapsed || !selection.containsNode(node!, true)) return;
-    if (from.closest(OWN_DRAG) || !from.closest("[data-assistant-context]")) return;
+    if (!from.closest("[data-assistant-context]")) return;
+    if (from.closest(EDITOR)) { accompany(event, from); return; }
+    if (from.closest(OWN_DRAG)) return;
     event.preventDefault();
-    follow(pressed.pointerId, event);
+    follow(pressed.pointerId, event, from);
   }, always);
 
-  function follow(pointer: number, start: MouseEvent) {
+  /** An editor moves its own words: inside it the drag stays the browser's. The workbench takes it from where the editor ends. */
+  function accompany(start: MouseEvent, from: Element) {
+    const held = new AbortController(), during = { capture: true, signal: signal ? AbortSignal.any([held.signal, signal]) : held.signal };
+    say({ phase: "start", x: start.clientX, y: start.clientY, native: true }, from);
+    window.addEventListener("dragover", event => say({ phase: "move", x: event.clientX, y: event.clientY }), during);
+    // Moved words can take the node that was dragged with them: `dragend` is then never heard, and the next plain move says it is over.
+    for (const type of ["dragend", "drop", "pointermove", "pagehide"] as const) window.addEventListener(type, () => { held.abort(); say({ phase: "cancel" }); }, during);
+  }
+
+  function follow(pointer: number, start: MouseEvent, from: Element) {
     const held = new AbortController(), during = { capture: true, signal: signal ? AbortSignal.any([held.signal, signal]) : held.signal };
     const root = document.documentElement, { style } = root, was = style.getPropertyValue("-webkit-user-select");
     // With the native drag refused, WebKit goes on selecting under the pointer: what is in hand would change while it is carried.
@@ -48,7 +70,7 @@ export function reportCarry(say: (step: CarryStep) => void, signal?: AbortSignal
     const cancel = () => finish({ phase: "cancel" });
     try { root.setPointerCapture(pointer); } catch { return; }
     style.setProperty("-webkit-user-select", "none");
-    say({ phase: "start", x: start.clientX, y: start.clientY });
+    say({ phase: "start", x: start.clientX, y: start.clientY }, from);
     window.addEventListener("pointermove", event => {
       if (event.pointerId !== pointer) return;
       if (!(event.buttons & 1)) { cancel(); return; }

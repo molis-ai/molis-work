@@ -534,8 +534,8 @@ export const DOM_EVENTS = [
   },
   {
     name: "molis:context-carry", kind: "request", owner: "context-actions", on: "element", bubbles: true,
-    detail: "{ phase: start | move | drop, x, y } | { phase: cancel }",
-    summary: "The thing in hand is being dragged, in the workbench's own viewport. Raised on the element that reported it in hand; a plugin frame's adapter and the side panel relay the pointer from their documents, never what is dragged (119-4).",
+    detail: "{ phase: start | move | drop, x, y, native?, item? } | { phase: cancel } | { phase: put, item }",
+    summary: "The thing in hand is being dragged, in the workbench's own viewport. Raised on the element that reported it in hand; a plugin frame's adapter and the side panel relay the pointer from their documents, never what is dragged. The workbench's own tabs and directory rows name theirs as an item ({ plugin, id, title }), on the document (119-4).",
   },
   {
     name: "molis:landing-at", kind: "request", owner: "surface-landing", on: "element", bubbles: true, cancelable: true,

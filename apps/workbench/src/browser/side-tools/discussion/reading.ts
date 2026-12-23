@@ -3,7 +3,7 @@ import type { ScrollFollower } from "@molis-ai/molis-work-plugin-sdk/page-global
 import { conversationKey, el, imApi, type DiscussionState } from "./room.js";
 
 /** A message and where it stood in the view: pixels below the top edge, or the share of it already scrolled past. */
-interface Place {
+export interface Place {
   id: string;
   sequence: number;
   offset: number;
@@ -132,6 +132,9 @@ interface ReadingActions {
   /** The unread state of a conversation changed. */
   changed(): void;
   loadOlder(): Promise<void>;
+  loadNewer(): Promise<void>;
+  /** The person went to the newest message by themselves. */
+  ended(): void;
   /** Leave a stretch of history for the newest messages. */
   openLatest(): void;
 }
@@ -152,6 +155,7 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
     finished = true, // everything marked has been read
     set = -1, // where this code last put the stream, to tell the person's own scrolling apart
     covered = false,
+    newest = "", // the last message when the stream was last settled
     moves = 0; // how many times the person scrolled somewhere themselves
   const positions = createReadPositions(state, () => {
     count();
@@ -159,13 +163,20 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
   });
 
   const owner = (stream: HTMLElement): ScrollFollower | undefined =>
-    window.molisFollow?.(stream, { onChange: () => paintLatest() });
+    window.molisFollow?.(stream, {
+      onChange: (now) => {
+        // The end of a stretch of history is not the newest message: there is nothing to follow from there.
+        if (now === "following" && state.back.length) owner(stream)?.release();
+        else paintLatest();
+      },
+    });
+  const following = (stream: HTMLElement) => owner(stream)?.state === "following" && !state.back.length;
   const visible = () => {
     const open = [...streams.keys()].filter((stream) => stream.checkVisibility({ visibilityProperty: true }));
     return open.find((stream) => stream === shown) ?? open[0] ?? null;
   };
   /** The loaded messages run up to the newest one, not a stretch of history. */
-  const atLatest = () => state.before === null && !state.stale;
+  const atLatest = () => !state.back.length && !state.stale;
   const others = (message: ImMessage) => message.author?.id !== state.member?.id;
   /** Someone else's messages the person has not reached; none are claimed before the service has said where they were. */
   const unread = (after = positions.position()): ImMessage[] =>
@@ -208,7 +219,7 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
   const toBottom = (stream: HTMLElement) => stream.scrollHeight - stream.scrollTop - stream.clientHeight;
   /** Keep the line being read where it is while the rows around it change. Call the result once they have. */
   const hold = (stream: HTMLElement) => {
-    if (stream !== shown || owner(stream)?.state !== "detached") return () => {};
+    if (stream !== shown || following(stream)) return () => {};
     // With nothing left below and all of it read, the person is at the end however they got there, unless they are selecting words.
     const last = rowsOf(stream).at(-1)?.dataset.message,
       done = state.messages.some((message) => message.id === last && message.sequence <= positions.position());
@@ -259,7 +270,7 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
   };
   /** A search hit can lie past messages the person has not reached: the first of them is above the view. */
   const unreadAbove = (stream: HTMLElement) => {
-    const first = atLatest() && owner(stream)?.state === "detached" ? unread()[0] : undefined,
+    const first = atLatest() && !following(stream) ? unread()[0] : undefined,
       row = first && rowOf(stream, first.id);
     return Boolean(row && row.getBoundingClientRect().bottom <= stream.getBoundingClientRect().top);
   };
@@ -270,7 +281,7 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
     const above = unreadAbove(stream);
     button.hidden =
       !state.messages.length ||
-      (!above && atLatest() && (owner(stream)?.state !== "detached" || toBottom(stream) <= 1));
+      (!above && atLatest() && (following(stream) || toBottom(stream) <= 1));
     const text = above || unreadBelow(stream)
       ? globalThis.t.text("workbench.discussion.unread-count", { count: unread().length })
       : globalThis.t.text("workbench.discussion.back-latest");
@@ -313,7 +324,7 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
     }
     toEnd = false;
     set = stream.scrollTop;
-    here = owner(stream)?.state === "detached" ? measure(stream) : null;
+    here = following(stream) ? null : measure(stream);
   };
 
   const isCovered = (row: HTMLElement, stream: HTMLElement, top: number) => {
@@ -341,7 +352,7 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
     const message = state.messages[last],
       atEnd = !found && atLatest() && last === rows.length - 1;
     // Going to the end reads everything. Merely having the last message in view, after a search hit, does not.
-    const went = atEnd && (toEnd || owner(stream)?.state === "following");
+    const went = atEnd && (toEnd || following(stream));
     if (atEnd) toEnd = false;
     if (!message || message.sequence <= read) return;
     if (!went) {
@@ -359,6 +370,7 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
     paintLatest();
     see();
     if (state.older && stream.scrollTop < stream.clientHeight) void actions.loadOlder();
+    if (state.back.length && toBottom(stream) < stream.clientHeight) void actions.loadNewer();
   };
   /** After the messages, the conversation or what is on screen changed. */
   const settle = () => {
@@ -380,16 +392,22 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
       return;
     }
     if (!window.molisFollow) return;
+    listen(stream);
+    const last = state.messages.at(-1)?.id ?? "",
+      came = last !== newest;
+    // Until it is known how far the person had read, nothing here has been shown as new: it still comes when that is known.
+    newest = state.positions ? last : "";
     if (stream !== shown || key !== now) land(stream, now);
     else {
-      const following = owner(stream)?.state === "following";
-      remark(!following || document.visibilityState === "hidden");
+      const kept = following(stream);
+      remark(!kept || document.visibilityState === "hidden");
       const keep = hold(stream);
       drawDivider(stream);
       keep();
-      if (following && atLatest() && document.visibilityState !== "hidden") {
+      if (kept && atLatest() && document.visibilityState !== "hidden") {
         // More came at once than fits (a reconnect, a very long message): start at the first instead of passing it by.
-        if (!toEnd && unreadHeight(stream) > stream.clientHeight) {
+        // Without anything new it is the person who came down to the end, past what they chose not to read.
+        if (came && !toEnd && unreadHeight(stream) > stream.clientHeight) {
           land(stream, now);
           return look(stream);
         }
@@ -407,12 +425,22 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
       set = -1;
       moves++;
       found = "";
-      if (owner(stream)?.state === "detached") toEnd = false;
-      here = owner(stream)?.state === "detached" ? measure(stream) : null;
+      if (!following(stream)) toEnd = false;
+      here = following(stream) ? null : measure(stream);
       // A stretch of history opened from a search or a link is a visit, not where the person left off.
       if (atLatest()) save(key, here);
     }
     look(stream);
+  };
+  const listening = new WeakSet<HTMLElement>();
+  /**
+   * The follower hears a scroll first, so that arriving at the end is known as that here. Heard the other way round, the line above
+   * was kept as the place, and the button that leaves with the arrival put the person back just short of the end.
+   */
+  const listen = (stream: HTMLElement) => {
+    if (listening.has(stream) || !owner(stream)) return;
+    listening.add(stream);
+    stream.addEventListener("scroll", () => scrolled(stream), { passive: true });
   };
   /** Take the person to the newest message once it is there: they sent one, or asked for it. */
   const end = () => {
@@ -420,6 +448,7 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
     here = null;
     toEnd = true;
     save(conversationKey(state), null);
+    actions.ended();
     if (shown && atLatest()) {
       if (toBottom(shown) <= 1) toEnd = false;
       owner(shown)?.toLatest();
@@ -442,7 +471,7 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
       row = document.activeElement?.closest<HTMLElement>("[data-message]"),
       box = row && shown.contains(row) ? row.getBoundingClientRect() : null,
       focused = box && box.bottom > view.top && box.top < view.bottom;
-    if (owner(shown)?.state === "following") {
+    if (following(shown)) {
       // Opening a card at the end is reading that card, not waiting for what comes after it.
       if (focused && opened.has(row!)) {
         owner(shown)?.release();
@@ -456,14 +485,13 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
   const watch = (stream: HTMLElement | null, latest: HTMLElement | null) => {
     if (!stream || streams.has(stream)) return;
     streams.set(stream, latest);
-    stream.addEventListener("scroll", () => scrolled(stream), { passive: true });
     // Showing, hiding and resizing all arrive here, after the layout that caused them.
     new ResizeObserver(() => {
       if (stream === shown && here && stream.checkVisibility()) put(stream, here);
       settle();
     }).observe(stream);
     latest?.addEventListener("click", () => {
-      if (state.before !== null) {
+      if (state.back.length) {
         end();
         actions.openLatest();
       } else if (unreadAbove(stream) || unreadApart(stream)) {
@@ -502,13 +530,33 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
       void positions.send();
     },
     /** How far back the conversation has to be read before the person can be put where they belong. */
-    reach: (): number | null => {
+    reach: (latest = !state.back.length): number | null => {
       if (toEnd) return null;
       const target = state.target.threadId,
-        place = saved(conversationKey(state));
-      if (place) return place.sequence;
+        now = conversationKey(state),
+        place = key === now ? here : saved(now);
+      if (place && !latest) return place.sequence;
       // Someone who has never opened it starts at the first message there is.
-      return state.positions && (state.unread[target] ?? true) ? (state.positions[target] ?? 0) : null;
+      const unread = state.positions && (state.unread[target] ?? true) ? (state.positions[target] ?? 0) : null;
+      return place && unread !== null ? Math.min(place.sequence, unread) : (place?.sequence ?? unread);
+    },
+    /** Where the person is in the open conversation; null at its end. */
+    now: (): Place | null => {
+      const now = conversationKey(state);
+      if (key !== now) return saved(now);
+      // Out of view, behind a step say, the place is the one it was left at.
+      return !shown ? here : following(shown) ? null : measure(shown);
+    },
+    /** The next time the open conversation is placed, it is placed here. A visit is not where the person left off, and is not kept as that. */
+    resume: (place: Place | null, visiting = false) => {
+      found = "";
+      toEnd = false;
+      shown = null;
+      mark = null;
+      finished = true;
+      here = place;
+      key = conversationKey(state);
+      if (!state.back.length && !visiting) save(key, place);
     },
     /** The messages were replaced: place the person again, at `id` when they were taken to one. */
     arrive: (id = "") => {

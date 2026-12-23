@@ -421,9 +421,9 @@ function prepareDragSession(workspace: DragWorkspace, source: DragSource) {
   const say = (detail: CarryDetail) => document.dispatchEvent(new CustomEvent("molis:context-carry", { detail }));
   let carried = false;
   /** Past the panes and the lists a tab or a row is the object itself, carried like anything else in hand (119-4). */
-  const carry = ({ clientX: x, clientY: y }: PointerEvent, release: boolean) => {
+  const carry = ({ clientX: x, clientY: y }: PointerEvent, release: boolean, foot: number) => {
     const own = "[data-tab-pane], [data-tab-strip], [data-titlebar-tabs], [data-directory-list]";
-    const out = !!item && !document.elementFromPoint(x, y)?.closest(own);
+    const out = !!item && (y >= foot || !document.elementFromPoint(x, y)?.closest(own));
     if (out && !carried) say({ phase: "start", x, y, item });
     else if (carried && !out) say({ phase: "cancel" });
     if (out) say({ phase: release ? "drop" : "move", x, y });
@@ -525,7 +525,7 @@ function prepareDragSession(workspace: DragWorkspace, source: DragSource) {
         preview.hidden = !valid;
       }
       if (!release) follow(event, copy);
-      carry(event, release);
+      carry(event, release, foot);
       return target && (target.strip || valid) ? { target, copy } : null;
     },
     clear() {

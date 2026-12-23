@@ -11,6 +11,7 @@ import {
   withSidePane,
 } from "../../tab-workspace-ops.js";
 import { UNAVAILABLE_STAGE } from "../../unavailable-plugin-stage.js";
+import { filesOf } from "../contextual/carry-source.js";
 import { createClones, createPluginGroups } from "./pane-clones.js";
 import { openedPluginRecord } from "./pane-messages.js";
 import {
@@ -271,7 +272,7 @@ function bindWorkspaceRecordAndSurfaceEvents(
       surface.addEventListener("drop", (event) => {
         if (!event.defaultPrevented && event.dataTransfer?.files?.length) {
           event.preventDefault();
-          void handleDroppedFiles([...event.dataTransfer.files], { clientX: event.clientX, clientY: event.clientY });
+          void handleDroppedFiles(filesOf(event.dataTransfer), { clientX: event.clientX, clientY: event.clientY });
         }
       });
     });

@@ -517,6 +517,7 @@ export function mountWorkItemContents(host: WorkItemContentsHost) {
     currentItemId = detail.item_id; currentItemName = detail.item_name; allItems = detail.items;
     paint(); void load();
   });
+  document.addEventListener("molis-work:work-item-holds-changed", () => void load());
   document.addEventListener("molis-work:work-item-hold-open", (event) => {
     const detail = (event as CustomEvent<{ subject?: ActionSubject; title?: string; mode?: "hold" | "as-item" }>).detail;
     if (!detail?.subject) return;

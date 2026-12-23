@@ -1,14 +1,12 @@
-import { existsSync } from "node:fs";
-import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ConnectorCallObservation } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { homeSqlitePath, openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import { hostLog } from "@molis-ai/molis-work-host-base";
-import { ASSISTANT_STORE_NAME, AssistantStore } from "./assistant-store.js";
-import { assistantWords } from "./assistant-errors.js";
+import { assistantWords } from "../assistant/assistant-errors.js";
+import { withPersonNotices } from "./person-notices.js";
 
 /**
- * The Assistant's side of a connection's notices (ASC-53, ASC-58): the connection code says when one of the person's connections needs
- * them and when that is over; the notices are the Assistant's own rows, written only here. One problem of one connection version is one
+ * A connection's notices (ASC-53, ASC-58): the connection code says when one of the person's connections needs them and when that is
+ * over. One problem of one connection version is one
  * notice: its dedupe key is `connection:<id>:<revision>:<class>:<failing_since>`, so the same run never raises twice, whatever the person
  * did with it ("知道了" included), and a new run after the problem was over raises again.
  */
@@ -31,13 +29,6 @@ export function connectionSettingsPathAllowed(path: string): boolean {
 
 const dedupePrefix = (connectionId: string) => `connection:${connectionId}:`;
 
-export function withAssistantNotices<T>(home: string, create: boolean, run: (store: AssistantStore) => T): T | undefined {
-  // Settling needs no Assistant library; one is made only to raise a notice.
-  if (!create && !existsSync(homeSqlitePath(home, ASSISTANT_STORE_NAME))) return undefined;
-  const db = openHomeSqliteDatabase(home, ASSISTANT_STORE_NAME);
-  try { return run(new AssistantStore(db)); } finally { db.close(); }
-}
-
 export interface ConnectionNoticeInput {
   connection_id: string;
   revision: string;
@@ -50,18 +41,18 @@ export interface ConnectionNoticeInput {
 
 /**
  * Raise the notice for one run of failures, once. A notice of an older version of the same connection is settled first: the version
- * changed, so that problem is no longer the one shown. Never throws: a notice the Assistant cannot write leaves the connection's own work as it was.
+ * changed, so that problem is no longer the one shown. Never throws: a notice that cannot be written leaves the connection's own work as it was.
  */
 export function raiseConnectionNotice(home: string, input: ConnectionNoticeInput): boolean {
   try {
     const path = connectionSettingsPathAllowed(input.settings_path) ? input.settings_path : undefined;
     if (!path) hostLog.warn("connections", "notice_settings_path_refused", undefined, { connection_id: input.connection_id });
     const version = `${dedupePrefix(input.connection_id)}${input.revision}:`;
-    return withAssistantNotices(home, true, store => {
-      store.settleNoticesByDedupe(LOCAL_PERSON_ACTOR_ID, dedupePrefix(input.connection_id), "resolved", version);
-      return store.raiseNotice(LOCAL_PERSON_ACTOR_ID, { kind: "connection", work_title: input.name,
+    return withPersonNotices(home, true, notices => {
+      notices.over("upkeep", dedupePrefix(input.connection_id), version);
+      return notices.raise("upkeep", null, { kind: "connection", work_title: input.name,
         text: assistantWords(FAILURE_KEYS[input.failure_class], { name: input.name }), ...(path ? { settings_path: path } : {}) },
-      `${version}${input.failure_class}:${input.failing_since}`) !== null;
+      `${version}${input.failure_class}:${input.failing_since}`);
     }) ?? false;
   } catch (error) {
     hostLog.warn("connections", "notice_unwritten", error, { connection_id: input.connection_id });
@@ -75,7 +66,7 @@ export function raiseConnectionNotice(home: string, input: ConnectionNoticeInput
  */
 export function settleConnectionNotices(home: string, connectionId: string, keepRevision?: string): void {
   try {
-    withAssistantNotices(home, false, store => store.settleNoticesByDedupe(LOCAL_PERSON_ACTOR_ID, dedupePrefix(connectionId), "resolved",
+    withPersonNotices(home, false, notices => notices.over("upkeep", dedupePrefix(connectionId),
       keepRevision === undefined ? undefined : `${dedupePrefix(connectionId)}${keepRevision}:`));
   } catch (error) { hostLog.warn("connections", "notice_unsettled", error, { connection_id: connectionId }); }
 }
@@ -84,19 +75,19 @@ export function settleConnectionNotices(home: string, connectionId: string, keep
 const PLUGIN_SETTINGS = `/projects/${PERSONAL_SPACE_PROJECT_ID}/settings/plugins`;
 
 /**
- * The Assistant's side of a preinstalled plugin the release no longer includes (129-6 ②): one notice for each such plugin and each release
+ * A preinstalled plugin the release no longer includes (129-6 ②): one notice for each such plugin and each release
  * that left it out, raised when the Home's install table is reconciled with that release. Its dedupe key is
  * `plugin-withdrawn:<release>:<plugin_id>`, so launching the same release again tells nothing new, and a later release that still leaves it
  * out tells it once more. `plugin` fills the sentence's `{plugin}` slot: the plugin's own name (`name_text` in its words where they can still
- * be read, else the Manifest's `name` it was installed with), for display only. Never throws: a notice the Assistant cannot write leaves the
+ * be read, else the Manifest's `name` it was installed with), for display only. Never throws: a notice that cannot be written leaves the
  * plugin's row in the settings to say it.
  */
 export function raisePluginWithdrawnNotices(home: string, release: string, plugins: readonly { readonly plugin_id: string; readonly plugin: string }[]): void {
   if (!plugins.length) return;
   try {
-    withAssistantNotices(home, true, store => {
+    withPersonNotices(home, true, notices => {
       for (const { plugin_id, plugin } of plugins) {
-        store.raiseNotice(LOCAL_PERSON_ACTOR_ID, { kind: "plugin", work_title: plugin, text: assistantWords("workbench.assistant-plugin.withdrawn", { plugin }),
+        notices.raise("upkeep", null, { kind: "plugin", work_title: plugin, text: assistantWords("workbench.assistant-plugin.withdrawn", { plugin }),
           settings_path: PLUGIN_SETTINGS }, `plugin-withdrawn:${release}:${plugin_id}`);
       }
     });
@@ -110,9 +101,9 @@ export function raisePluginWithdrawnNotices(home: string, release: string, plugi
  * it is recorded but not finished, so it will be carried out later. One notice for one version in one project, however often it is retried.
  */
 export function raisePublishedNotices(home: string, version: { readonly version_uuid: string; readonly title: string }, projects: readonly { readonly project_id: string; readonly title: string; readonly finished: boolean }[]): void {
-  withAssistantNotices(home, true, store => {
+  withPersonNotices(home, true, notices => {
     for (const project of projects) {
-      store.raiseNotice(LOCAL_PERSON_ACTOR_ID, { kind: "result", work_title: version.title, text: assistantWords(project.finished ? "workbench.assistant-notice.published" : "workbench.assistant-notice.publish-unfinished", { title: version.title, project: project.title }) },
+      notices.raise(project.finished ? "done" : "stuck", project.project_id, { kind: "result", work_title: version.title, text: assistantWords(project.finished ? "workbench.assistant-notice.published" : "workbench.assistant-notice.publish-unfinished", { title: version.title, project: project.title }) },
         `published:${version.version_uuid}:${project.project_id}:${project.finished}`);
     }
   });

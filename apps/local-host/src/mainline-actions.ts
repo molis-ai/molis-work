@@ -20,7 +20,8 @@ import {
 } from "@molis-ai/molis-work-service-mainline";
 import { readSurfaceValues, startSurfaceRead } from "@molis-ai/molis-work-service-surfaces";
 import { resolveActionLibraryWords } from "./action-words.js";
-import { isReviewDocumentReadable, projectReviewForTask } from "./agent-review-http.js";
+import { isReviewDocumentReadable } from "@molis-ai/molis-work-plugin-sdk";
+import { projectReviewForTask } from "./agent-review-http.js";
 import type { ComputerRoundHolder } from "@molis-ai/molis-work-service-computer";
 import { hasProtectedWebAction } from "./installed-stage-identity.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
@@ -151,7 +152,7 @@ export function mainlineHeldReviews(queueFor: () => Promise<AgentReviewQueue | u
         requireSynchronous(caller.assert_authority_current?.());
         source.authority.assertCurrent();
         if (!reviewMatches(request, owner, review.sessionId) || request.reference.version !== review.version
-          || ((review.role === "approve" || request.document.kind !== "text-edit") && !isReviewDocumentReadable(request.document))) throw changed();
+          || (request.document.kind !== "text-edit" && !isReviewDocumentReadable(request.document))) throw changed();
       };
       assertCurrent(queue.get(review.id));
       await queue.refresh(owner.project_id);

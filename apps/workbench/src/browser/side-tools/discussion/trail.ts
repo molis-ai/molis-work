@@ -1,4 +1,4 @@
-import type { ImMessage, ImSearchPage } from "@molis-ai/molis-work-contracts/services/im";
+import type { ImMessage, ImSearchPage, ImThread } from "@molis-ai/molis-work-contracts/services/im";
 import { composing } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { cutTail } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { Reading } from "./reading.js";
@@ -81,19 +81,21 @@ export function createTrail(state: DiscussionState, reading: Reading, rooms: Roo
     uncover();
     await rooms.selectTarget(threadId, messageId, true);
     paint();
-    keepFocus(backButton);
+    // Pressed among the messages, what led here has gone out of view with them.
+    if (document.activeElement?.closest("[data-discussion-messages], [data-discussion-dock-messages]")) backButton()?.focus({ preventScroll: true });
+    else keepFocus(backButton);
   };
   /** Follows a quote, a shared reply or a topic's source to the message itself. */
   const follow = (threadId: string, messageId: string, from: Stop["from"]) => {
     state.trail = [...state.trail, stopHere(from)];
     void visit(threadId, messageId);
   };
-  const openResult = (message: ImMessage) => {
+  const openResult = (threadId: string, messageId: string) => {
     state.origin ??= stopHere({ message: "", act: "" });
     // What led here before the search still leads back once the results are left.
     state.trail = [...beforeResults(), "results"];
-    set({ hit: message.id });
-    void visit(message.thread_id || "", message.id);
+    set({ hit: messageId || threadId });
+    void visit(threadId, messageId);
   };
 
   const beforeResults = () => {
@@ -161,7 +163,7 @@ export function createTrail(state: DiscussionState, reading: Reading, rooms: Roo
   const back = () => {
     const stop = state.trail.at(-1);
     if (!stop) return;
-    if (stop === "results") return state.search?.items.length && !shownList() ? showResults() : leaveResults();
+    if (stop === "results") return anyFound() && !shownList() ? showResults() : leaveResults();
     state.trail = state.trail.slice(0, -1);
     void returnTo(stop);
   };
@@ -189,6 +191,8 @@ export function createTrail(state: DiscussionState, reading: Reading, rooms: Roo
       if (!current()) return;
       const seen = shownList()?.contains(document.activeElement) ? mine.items.length : -1;
       set({ items: [...mine.items, ...found.items], next: found.next_cursor, answered: true, failed: false });
+      const count = state.search!.items.length + topicsFor(mine.text).length;
+      if (count) window.molisAnnounce?.(t.text("workbench.discussion.search-found", { count }));
       if (seen >= 0) shownList()?.querySelectorAll<HTMLElement>("[data-discussion-result]")[seen]?.focus();
     } catch (error) {
       if (!current()) return;
@@ -205,20 +209,26 @@ export function createTrail(state: DiscussionState, reading: Reading, rooms: Roo
     if (text) timer = setTimeout(() => void readPage(null), 220);
   };
 
-  const resultRow = (message: ImMessage, search: Search) => {
+  /** A topic goes by its name, also before anyone has written in it. */
+  const topicsFor = (text: string) => state.threads.filter(({ title }) => title.toLowerCase().includes(text.toLowerCase()));
+  const anyFound = () => Boolean(state.search && (state.search.items.length || topicsFor(state.search.text).length));
+  const foundRow = (search: Search, id: string, from: string, text: string, open: () => void) => {
     const row = el("button", "mw-disc-topic-item mw-disc-result");
     row.type = "button";
+    if (search.hit === id) row.setAttribute("aria-current", "true");
+    row.append(el("span", "mw-disc-msg-time", from), el("span", "mw-disc-result-text", text));
+    row.addEventListener("click", open);
+    return row;
+  };
+  const topicRow = ({ id, title }: ImThread, search: Search) => {
+    const row = foundRow(search, id, t.text("workbench.discussion.topics-heading"), title, () => openResult(id, ""));
+    row.dataset.discussionTopicResult = id;
+    return row;
+  };
+  const resultRow = (message: ImMessage, search: Search) => {
+    const from = [titleOf(state, message.thread_id || ""), message.author?.display_name, globalThis.format.date(message.created_at, "datetime")],
+      row = foundRow(search, message.id, from.filter(Boolean).join(" · "), foundIn(message, search.text), () => openResult(message.thread_id || "", message.id));
     row.dataset.discussionResult = message.id;
-    if (search.hit === message.id) row.setAttribute("aria-current", "true");
-    row.append(
-      el(
-        "span",
-        "mw-disc-msg-time",
-        [titleOf(state, message.thread_id || ""), message.author?.display_name, globalThis.format.date(message.created_at, "datetime")].filter(Boolean).join(" · "),
-      ),
-      el("span", "mw-disc-result-text", foundIn(message, search.text)),
-    );
-    row.addEventListener("click", () => openResult(message));
     return row;
   };
   const nextPage = (label: string, { next }: Search) =>
@@ -227,9 +237,13 @@ export function createTrail(state: DiscussionState, reading: Reading, rooms: Roo
     const { search } = state;
     if (drawn.get(list) === search) return;
     drawn.set(list, search);
-    list.hidden = !search?.answered;
-    if (!search?.answered) return list.replaceChildren();
-    const rows: HTMLElement[] = search.items.map((message) => resultRow(message, search));
+    list.hidden = !search;
+    if (!search) return list.replaceChildren();
+    if (!search.answered) return list.replaceChildren(el("p", "mw-disc-waiting", t.text("workbench.discussion.searching")));
+    const rows: HTMLElement[] = [
+      ...topicsFor(search.text).map((thread) => topicRow(thread, search)),
+      ...search.items.map((message) => resultRow(message, search)),
+    ];
     if (search.failed)
       rows.push(searchFailure(t.text("workbench.discussion.search-failed"), nextPage(t.text("common.control.retry"), search)));
     else if (search.next) rows.push(nextPage(t.text("workbench.discussion.search-more"), search));
@@ -238,19 +252,19 @@ export function createTrail(state: DiscussionState, reading: Reading, rooms: Roo
       none.setAttribute("role", "status");
       rows.push(none);
     }
-    const { scrollTop } = list,
-      focused = list.contains(document.activeElement)
-        ? (document.activeElement as HTMLElement).dataset.discussionResult
-        : undefined;
+    // They scroll with the lists they stand in.
+    const scroller = list.closest<HTMLElement>("[data-discussion-dock-drawer], [data-discussion-side]") ?? list,
+      { scrollTop } = scroller,
+      name = (row: Element | null) => (row as HTMLElement | null)?.dataset.discussionResult ?? (row as HTMLElement | null)?.dataset.discussionTopicResult,
+      focused = list.contains(document.activeElement) ? name(document.activeElement) : undefined;
     list.replaceChildren(...rows);
-    list.scrollTop = scrollTop;
-    if (focused)
-      list.querySelector<HTMLElement>(`[data-discussion-result="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
+    scroller.scrollTop = scrollTop;
+    if (focused) rows.find((row) => name(row) === focused)?.focus({ preventScroll: true });
   };
   /** The bar says where it leads. While the results are in view beside the messages, it leads past them. */
   const paintBack = () => {
     const stop = state.trail.at(-1),
-      toResults = stop === "results" && Boolean(state.search?.items.length) && !shownList();
+      toResults = stop === "results" && anyFound() && !shownList();
     for (const button of document.querySelectorAll<HTMLElement>("[data-discussion-back]")) {
       button.hidden = !stop;
       const label = button.querySelector("span") ?? button,

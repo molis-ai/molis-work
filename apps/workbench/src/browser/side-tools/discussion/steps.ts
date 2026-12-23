@@ -74,6 +74,9 @@ export function setDrawer(open: boolean): void {
 }
 /** At the bottom they are in the side of the assistant's panel, which belongs to the assistant: its own button turns it. */
 export const turnSide = (): void => document.querySelector<HTMLElement>("[data-assistant-side-toggle]")?.click();
+/** Whether what is said among the messages can be seen, in either place. */
+export const inView = (): boolean =>
+  [...document.querySelectorAll<HTMLElement>("[data-discussion-dock], [data-discussion-bottom]")].some((node) => node.checkVisibility());
 /** The messages can be folded away or closed, in either place: something that happened among them brings them back. */
 export function showMessages(state: DiscussionState): void {
   if (state.dockedRight) {
@@ -154,7 +157,7 @@ export function createSteps(state: DiscussionState, drafts: Drafts, actions: Ste
     else focusBox(state);
   };
 
-  const topicForm = (mine: Open, source: ImMessage | null, form: HTMLFormElement, send: HTMLButtonElement) => {
+  const topicForm = (mine: Open, source: ImMessage | null, fields: HTMLElement, send: HTMLButtonElement) => {
     const id = source?.id ?? "",
       kept = drafts.topicKey(id);
     let draft = drafts.readTopic(kept);
@@ -167,12 +170,12 @@ export function createSteps(state: DiscussionState, drafts: Drafts, actions: Ste
     const title = field("input", globalThis.t.text("workbench.discussion.topic-title-placeholder"), draft.title),
       first = source ? null : field("textarea", globalThis.t.text("workbench.discussion.topic-first"), draft.text);
     title.input.dataset.discussionTopicTitle = "";
-    if (source) form.append(preview(source));
-    form.append(title.row);
+    if (source) fields.append(preview(source));
+    fields.append(title.row);
     if (first) {
       first.input.dataset.discussionTopicBody = "";
       first.input.rows = 4;
-      form.append(first.row);
+      fields.append(first.row);
     }
     const now = () => ({ title: title.input.value, text: first?.input.value ?? "" }),
       ready = () => Boolean(now().title.trim() && (source || now().text.trim())),
@@ -183,7 +186,7 @@ export function createSteps(state: DiscussionState, drafts: Drafts, actions: Ste
         return saved;
       };
     keep(draft);
-    form.addEventListener("input", () => {
+    fields.addEventListener("input", () => {
       mine.error = keep({ ...now(), sent: "" }) ? "" : globalThis.t.text("workbench.discussion.draft-only-here");
       mine.paint();
     });
@@ -274,6 +277,8 @@ export function createSteps(state: DiscussionState, drafts: Drafts, actions: Ste
         : globalThis.t.text("workbench.discussion.new-topic");
     const form = el("form", "mw-disc-step-form"),
       head = el("div", "mw-disc-step-head"),
+      // In a low panel only these scroll: what finishes the step stays below them, and covers none of what is written.
+      fields = el("div", "mw-disc-step-fields"),
       status = el("p", "mw-disc-step-status"),
       acts = el("div", "mw-disc-step-acts"),
       cancel = smallButton(globalThis.t.text("common.control.cancel"), back),
@@ -288,16 +293,16 @@ export function createSteps(state: DiscussionState, drafts: Drafts, actions: Ste
     });
     head.append(el("strong", "", title));
     head.querySelector("button")?.addEventListener("click", back);
-    form.append(head);
+    form.append(head, fields);
     const body =
       step.kind === "topic"
-        ? topicForm(mine, step.source, form, send)
+        ? topicForm(mine, step.source, fields, send)
         : {
             field: send as HTMLElement,
             paint: () => {},
             submit: () => void run(mine, { kind: "share", reply: step.reply.id }, {}),
           };
-    if (step.kind === "share") form.append(preview(step.reply));
+    if (step.kind === "share") fields.append(preview(step.reply));
     status.setAttribute("role", "status");
     // How it goes is said where it was pressed, which stays in view while the fields scroll.
     acts.append(status, cancel, send);

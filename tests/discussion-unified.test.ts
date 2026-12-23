@@ -95,7 +95,7 @@ const settle = async () => { for (let i = 0; i < 5; i += 1) await new Promise(re
 async function openDiscussion(body: string, search?: () => Promise<unknown>, bridge?: Partial<DiscussionObjectBridge>) {
   installHostUiText();
   const asked: Array<{ path: string; body: unknown }> = [];
-  const closed: string[] = [];
+  const closed: string[] = [], opened: string[] = [];
   const created: FakeNode[] = [];
   const project = { projectId: "one" };
   const empty = new FakeNode(), send = new FakeNode(), dockStatus = new FakeNode(), status = new FakeNode({}, "[data-discussion-status]");
@@ -129,6 +129,7 @@ async function openDiscussion(body: string, search?: () => Promise<unknown>, bri
     crypto: { randomUUID: () => "c-" + ++nextId },
     molisWorkSubscribeShellEvents() {
       const id = project.projectId;
+      opened.push(id);
       return { close: () => closed.push(id) };
     },
     molisWorkRequest: Object.assign(async (path: string, options?: { body?: unknown }) => {
@@ -152,7 +153,7 @@ async function openDiscussion(body: string, search?: () => Promise<unknown>, bri
     carrying(): boolean; openInBottom(threadId?: string): Promise<void>; intake: DiscussionIntake;
   } }).molisWorkDiscussion;
   assert.equal(await api.ensureReady(), true);
-  return { page, window, document, storage, project, api, created, asked, elements, empty, send, status, dockStatus, closed };
+  return { page, window, document, storage, project, api, created, asked, elements, empty, send, status, dockStatus, closed, opened };
 }
 
 test("a confirmed message retires its receipt even when the shared draft changed in flight", async () => {
@@ -541,4 +542,34 @@ test("the project's ask-me-first switch returns to its saved position when savin
   await settle();
   assert.equal(working.ruleSwitch.checked, false, "a saved change stays");
   assert.equal(working.ruleError.hidden, true, "nothing failed");
+});
+
+test("IM-02 a room whose first read fails is heard all the same, so what comes after a retry is shown", async () => {
+  const { page, project, api, opened } = await openDiscussion("hi");
+  const request = page.molisWorkRequest;
+  let failing = true;
+  page.molisWorkRequest = Object.assign(async (path: string, options?: { body?: unknown }) => {
+    if (failing && path.endsWith("/rooms/room-1")) throw new Error("one read lost");
+    return request(path, options);
+  }, { show: request.show });
+  project.projectId = "two";
+  assert.equal(await api.ensureReady(), false);
+  failing = false;
+  assert.equal(await api.ensureReady(), true);
+  assert.deepEqual(opened, ["one", "two"], "once for each project, also where the first read was lost");
+});
+
+test("IM-12 a message written over another project's discussion goes nowhere", async () => {
+  const { project, api, asked, page } = await openDiscussion("hi");
+  const sent: string[] = [], request = page.molisWorkRequest;
+  page.molisWorkRequest = Object.assign(async (path: string, options?: { body?: unknown }) => {
+    if (path.endsWith("/messages") && options?.body) sent.push(project.projectId);
+    return request(path, options);
+  }, { show: request.show });
+  project.projectId = "two";
+  assert.equal((await api.send("yes to that")).state, "failed");
+  assert.deepEqual([sent, asked], [[], []]);
+  await api.openInSide();
+  assert.equal((await api.send("yes to this")).state, "sent");
+  assert.deepEqual(sent, ["two"]);
 });

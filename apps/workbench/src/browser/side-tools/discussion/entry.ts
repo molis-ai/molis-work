@@ -99,8 +99,13 @@ function createBindings(
       form.dataset.bound = "1";
       form.addEventListener("submit", async (event) => {
         event.preventDefault();
-        const name = String(form.querySelector("input")?.value || "").trim();
-        if (!name || naming) return;
+        const field = form.querySelector("input"),
+          name = String(field?.value || "").trim();
+        if (naming) return;
+        if (!name) {
+          setError(globalThis.t.text("workbench.discussion.name-first"));
+          return field?.focus();
+        }
         naming = true;
         try {
           setError("");

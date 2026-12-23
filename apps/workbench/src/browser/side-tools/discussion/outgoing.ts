@@ -3,8 +3,8 @@ import type { ImMessage, ImThread } from "@molis-ai/molis-work-contracts/service
 import { DRAFTS, createStore, isExcerpt, isNote, type Draft, type Drafts, type NoteDraft, type TopicDraft } from "./drafts.js";
 import type { Reading } from "./reading.js";
 import { statusOf, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { accessEnded, errorText, imApi, projectId, type DiscussionState, type Room } from "./room.js";
-import { askName, showMessages } from "./steps.js";
+import { accessEnded, errorText, imApi, projectId, titleOf, type DiscussionState, type Room } from "./room.js";
+import { askName, inView, showMessages } from "./steps.js";
 import type { DiscussionView } from "./view.js";
 
 /** What is asked of the service. A message of someone else is kept by identity only; words quoted from outside, and where from, are what is sent. */
@@ -39,7 +39,7 @@ export interface Outgoing {
 type Answer = { message?: ImMessage; thread?: ImThread };
 
 /** `feedback: "page"`: the discussion says why itself, so the box need not. */
-export type SendResult = { state: "sent" } | { state: "failed"; message: string; feedback?: "page" };
+type SendResult = { state: "sent" } | { state: "failed"; message: string; feedback?: "page" };
 
 /**
  * The service answered that it did not take the message. The request says itself when that is not known (`check_result`: no
@@ -161,7 +161,7 @@ export function createOutgoing(state: DiscussionState, changed: () => void) {
     },
   };
 }
-export type OutgoingStore = ReturnType<typeof createOutgoing>;
+type OutgoingStore = ReturnType<typeof createOutgoing>;
 
 /** What the one who asked does with the answer. True means nothing more needs saying about it. */
 interface Asker {
@@ -202,12 +202,30 @@ export function createSender(
     }, CONFIRMED_MS);
   };
 
+  /** The box has gone back to the assistant and the right side is closed: it is said over the page, and the box is not taken back. */
+  const sayAway = (threadId: string, refused: boolean) => {
+    const { t } = globalThis,
+      topic = titleOf(state, threadId);
+    window.molisToast?.(
+      refused ? t.text("workbench.discussion.elsewhere-not-sent", { topic }) : t.text("workbench.discussion.elsewhere-unconfirmed", { topic }),
+      {
+        tone: "error",
+        duration: "long",
+        action: {
+          label: t.text("workbench.discussion.elsewhere-open"),
+          onClick: () => document.dispatchEvent(new CustomEvent("molis:discussion-return-bottom", { detail: { threadId } })),
+        },
+      },
+    );
+  };
+
   /** Asks the service to take it under its receipt; what it has already taken is not written again. */
   const deliver = async (key: string, entry: Outgoing, asker: Asker = {}): Promise<SendResult> => {
     // Once an answer went missing, a later refusal says nothing about that first attempt.
     const open = entry.state === "unsure",
       member = state.member?.id,
       { kind } = entry.ask,
+      { threadId } = state.target,
       home = homeOf(kind);
     const shown = () => home === homeOf(kind) && member === state.member?.id;
     entry.asking = true;
@@ -229,6 +247,7 @@ export function createSender(
         stopWaiting();
         showMessages(state);
       }
+      if (member === state.member?.id && state.projectId === projectId() && !inView()) sayAway(threadId, entry.state === "refused");
       // The refusal may be about this message alone. Reading the room says whether access itself has ended.
       if (shown() && accessEnded(error)) void room.reread();
       return failed(errorText(error));
@@ -308,6 +327,8 @@ export function createSender(
     const text = String(messageText || ""),
       { target } = state,
       project = projectId();
+    // What they answer is of the project whose messages are here. The page may have turned to another one under it.
+    if (state.projectId && state.projectId !== project) return failed(globalThis.t.text("workbench.discussion.request-failed"));
     // Opening the room takes up what was saved with the draft; from there on this message is what it is now.
     const opening = room.ensureReady(),
       { quote } = state,

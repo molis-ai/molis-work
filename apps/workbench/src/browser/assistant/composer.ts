@@ -59,7 +59,8 @@ function buildReceiverAndControls(opts: Options, leaveDiscussion: () => void, st
     return label ? { open, icon: "sparkles" as const, label, reset: startNew, resetLabel: readText("workbench.assistant-dock.start-new-work-instead") } : null;
   };
   const controlsNow = (): ComposerControl[] => {
-    if (display.discussionMode) return [{ kind: "button", id: "object", icon: "package", label: readText("workbench.discussion.add-object"), run: () => void globalThis.molisWorkDiscussion?.addObject() }];
+    // The picker is part of the discussion's place on the right, which the list of projects does not have.
+    if (display.discussionMode) return !document.querySelector("[data-discussion-object-dialog]") ? [] : [{ kind: "button", id: "object", icon: "package", label: readText("workbench.discussion.add-object"), run: () => void globalThis.molisWorkDiscussion?.addObject() }];
     const work = getWork(), list: ComposerControl[] = [], needsTo = Boolean(session.project) && !receiverNow();
     const page = materials.pageToAdd();
     if (page) list.push({ kind: "button", id: "page:" + page.key, icon: "file", label: readText("workbench.assistant-composer.quote-page"), title: page.title, disabled: page.disabled, run: () => { page.add(); input.focus(); } });

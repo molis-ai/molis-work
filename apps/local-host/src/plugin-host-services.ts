@@ -264,11 +264,11 @@ function buildSessionParts(input: {
     // Person-reviewed operations of the plugin's own declared kinds (batch 109-2, S-50). An approved execution gets the writing executor
     // bound to that one execution (S-git-plugin-command-scope ⑩); the service closes it when it settles.
     reviews: !options.home && !options.reviewPorts ? undefined : pluginReviewsFor({ manifest, context, caller: pluginCaller, project_id: options.project_id,
-      home: options.home?.directory, assertActive, ports: reviewPorts,
+      home: options.home?.directory, assertActive, ports: reviewPorts, ...(vcs ? { vcs: vcs.client } : {}),
       vcsWriteClientFor: execution => {
         const install = vcs ? pluginVcsInstall(context) : undefined;
         return install ? platformClient(createVcsWriteClient({ install, signal: execution.signal, beforeEffect: () => execution.beforeEffect(), check: () => execution.check(), calling: execution.calling,
-          review: { workspace_id: execution.review.workspace_id, paths: execution.review.paths, document: execution.review.document, remove_derived: execution.review.remove_derived } })) : undefined;
+          review: { workspace_id: execution.review.workspace_id, paths: execution.review.paths, document: execution.review.document, remove_derived: execution.review.remove_derived, commit_as: execution.review.commit_as } })) : undefined;
       } })?.client,
     projects: pluginProjectsFor(context, options.home?.directory, assertActive, options.projects),
   };

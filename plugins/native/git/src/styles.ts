@@ -338,6 +338,8 @@ body.immersive-workbench .git-list .git-row { display: grid; grid: auto / 16px m
 .git-signing .mw-setting-row:last-of-type { border-bottom: 0; }
 .git-signing .mw-setting-row__copy { flex-basis: 160px; }
 .git-signing .mw-select-picker { max-width: 200px; }
+.git-signing .mw-setting-row__control > .mw-select-picker > .mw-select-picker__trigger { width: 100%; }
+.git-signing .mw-select-picker__trigger > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .git-seal { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 12px; color: var(--ink-soft); }
 .git-seal > svg { flex: none; width: 14px; height: 14px; color: var(--green); }
 .git-seal[data-no] > svg { color: var(--amber); }

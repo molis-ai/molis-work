@@ -415,8 +415,8 @@ interface OperationEnv {
   where: PluginReviewField[];
   check: (client?: PluginVcsClient) => Promise<void>;
   clean: (client?: PluginVcsClient) => Promise<void>;
-  /** For what makes a commit: what the review says of it, and what makes it so. */
-  authorship: Pick<Authorship, "fields" | "presets">;
+  /** For what makes a commit: what the review says of it. */
+  authorship: Pick<Authorship, "fields">;
 }
 
 /** Checks the operation against the repository as reviewed and returns what the review shows and runs. */
@@ -471,7 +471,7 @@ function prepareCommit({ workspaceId, summary, where, check, authorship }: Opera
     async execute(writer) {
       await check(writer);
       try {
-        await runGit(writer, dir, ["commit", "--cleanup=verbatim", "-F", "-"], { stdin: message, presets: authorship.presets });
+        await runGit(writer, dir, ["commit", "--cleanup=verbatim", "-F", "-"], { stdin: message });
         const head = (await runGit(writer, dir, ["log", "-1", "--format=%h %s"])).trim();
         return gitText("git.host.done-commit", { head });
       } catch (error) {
@@ -561,7 +561,7 @@ async function prepareMerge({ context, workspaceId, summary, where, check, clean
     fields: [...where, field("git.review.field.merged-branch", branch), ...authorship.fields],
     async execute(writer) {
       await check(writer);
-      return mergeOutcome({ ...context, vcs: writer }, workspaceId, () => runGit(writer, dir, ["merge", "--no-edit", "--end-of-options", branch], { presets: authorship.presets }), gitText("git.host.done-merge", { branch, into: target }), "git.error.uncertain-merge");
+      return mergeOutcome({ ...context, vcs: writer }, workspaceId, () => runGit(writer, dir, ["merge", "--no-edit", "--end-of-options", branch]), gitText("git.host.done-merge", { branch, into: target }), "git.error.uncertain-merge");
     },
   };
 }
@@ -576,7 +576,7 @@ async function preparePull({ context, workspaceId, summary, where, check, clean,
     fields: [...where, field("git.review.field.upstream", upstream), ...authorship.fields],
     async execute(writer) {
       await check(writer);
-      return mergeOutcome({ ...context, vcs: writer }, workspaceId, () => runGit(writer, dir, ["pull", "--no-rebase", "--no-edit"], { presets: authorship.presets }), gitText("git.host.done-pull", { upstream }), "git.error.uncertain-pull");
+      return mergeOutcome({ ...context, vcs: writer }, workspaceId, () => runGit(writer, dir, ["pull", "--no-rebase", "--no-edit"]), gitText("git.host.done-pull", { upstream }), "git.error.uncertain-pull");
     },
   };
 }

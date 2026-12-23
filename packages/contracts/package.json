@@ -486,6 +486,10 @@
       "types": "./dist/platform/plugin-onboarding.d.ts",
       "import": "./dist/platform/plugin-onboarding.js"
     },
+    "./platform/notifications": {
+      "types": "./dist/platform/notifications.d.ts",
+      "import": "./dist/platform/notifications.js"
+    },
     "./platform/plugin-attention": {
       "types": "./dist/platform/plugin-attention.d.ts",
       "import": "./dist/platform/plugin-attention.js"

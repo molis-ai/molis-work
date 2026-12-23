@@ -1,8 +1,10 @@
 import { composerKey, createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { markNoFiles, refuseFiles } from "../../no-files.js";
 import { createReading, type Reading } from "./reading.js";
+import type { DiscussionIntake } from "./given.js";
 import { createObjectPicker, type ObjectPicker } from "./objects.js";
 import { createDrafts, type Drafts } from "./drafts.js";
+import { createConclusionList } from "./conclusions.js";
 import { createNotes } from "./notes.js";
 import { createOutgoing, createSender, type Sender } from "./outgoing.js";
 import {
@@ -56,7 +58,7 @@ function bindDockComposer(
       target = state.target,
       key = draftKey();
     // Pressed again before the room has opened: still the same message.
-    if (taking.has(key) || (!text.trim() && !state.subjects.length)) return;
+    if (taking.has(key) || (!text.trim() && !state.subjects.length && !state.excerpts.length)) return;
     taking.add(key);
     let taken = false;
     const out = await sendMessage(text, () => {
@@ -192,6 +194,7 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
       steps: () => steps,
       trail: () => trail,
       notes: () => notes,
+      conclusions: () => conclusions,
     },
     reading,
     discussionObjects,
@@ -221,16 +224,17 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
       view.paintAll();
     },
     saved: ({ conclusion, id, thread_id }) => {
-      if (conclusion && (state.conclusions?.get(conclusion.conclusion_id)?.version ?? 0) < conclusion.version)
-        state.conclusions?.set(conclusion.conclusion_id, {
-          conclusion_id: conclusion.conclusion_id,
-          version: conclusion.version,
-          message_id: id,
-          thread_id,
-        });
+      const heads = state.conclusions;
+      if (!conclusion || !heads || (heads.get(conclusion.conclusion_id)?.version ?? 0) >= conclusion.version) return;
+      const { conclusion_id, version } = conclusion;
+      heads.delete(conclusion_id);
+      // Last saved first, as the room gives them.
+      state.conclusions = new Map([[conclusion_id, { conclusion_id, version, message_id: id, thread_id }], ...heads]);
     },
+    recheck: room.scheduleRefresh,
     leaveStep: () => steps.leave(),
   });
+  const conclusions = createConclusionList(state, room, () => trail);
   const objects = createObjectPicker(state, drafts.saveAttached, view, room.ensureReady);
   const bindDom = createBindings(state, drafts, view, room, reading, sender, steps, trail, objects);
   const { draftKey, draftAdapter } = drafts;
@@ -288,7 +292,9 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
       }),
     addObject: objects.open,
     /** Something is attached that goes with the next message, with or without words. */
-    carrying: () => state.subjects.length > 0,
+    carrying: () => state.subjects.length + state.excerpts.length > 0,
+    /** For what is brought from outside the discussion into the open conversation's draft (`given.ts`). */
+    intake: { state, drafts, view, ensureReady } satisfies DiscussionIntake,
     activeTitle,
     memberCount: () => state.members.length,
     topics: () => sortTopics(state.threads, state.unread),

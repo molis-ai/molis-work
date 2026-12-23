@@ -405,6 +405,8 @@ function createRecorder(state: DiscussionState, drafts: Drafts, actions: NoteAct
     actions.yieldPrimary();
     place()?.querySelector<HTMLElement>("[data-discussion-note-text]")?.focus({ preventScroll: true });
     if (message) holdInView(message);
+    // Begun while live updates are down: whether it can be saved is found out now.
+    if (state.lost) actions.recheck();
   };
   const resume = (name: string) => {
     const note = drafts.readNotes(drafts.notesKey())[name];

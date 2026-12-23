@@ -20,7 +20,8 @@ export function messageSubjects(value: unknown): ActionSubject[] {
 const validIdentity = (value: unknown, limit: number): value is string =>
   typeof value === "string" && value.length <= limit && value.trim().length > 0 && !value.includes("\u0000");
 
-export function messageBody(value: unknown, subjects: readonly ActionSubject[], field: "first" | "message"): string {
-  if (subjects.length && typeof value === "string" && !value.trim()) return "";
+/** `carries`: the message brings objects or quoted words, and then needs none of its own. */
+export function messageBody(value: unknown, carries: boolean, field: "first" | "message"): string {
+  if (carries && typeof value === "string" && !value.trim()) return "";
   return textInput(value, field);
 }

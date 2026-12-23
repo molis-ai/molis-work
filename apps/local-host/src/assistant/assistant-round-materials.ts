@@ -142,8 +142,11 @@ function buildMethodsDirectory(methods: readonly AssistantMethod[], materials: r
   const chosen = new Map(materials.flatMap(item => item.kind === "method" && item.method
     ? [[methodKey(item.method), roundMaterialId("material", item.material_id)] as const] : []));
   const methodsHeader = JSON.stringify({
-    source: "methods", skill: { provider_id: SKILLS_PROVIDER_ID, read: skillCatalogActions.readBodies.capability_id, resource: skillCatalogActions.readResource.capability_id },
-    role: { provider_id: ASSISTANT_METHOD_ACTIONS.read.provider_id, read: ASSISTANT_METHOD_ACTIONS.read.capability_id },
+    source: "methods",
+    // What to pass stands beside the handles: with the shape told elsewhere, models put a reference together themselves and were refused.
+    skill: { provider_id: SKILLS_PROVIDER_ID, read: skillCatalogActions.readBodies.capability_id, read_input: { refs: ["<handle>"] },
+      resource: skillCatalogActions.readResource.capability_id, resource_input: { ref: "<handle>", path: "<path>" } },
+    role: { provider_id: ASSISTANT_METHOD_ACTIONS.read.provider_id, read: ASSISTANT_METHOD_ACTIONS.read.capability_id, read_input: { plugin_id: "<plugin_id>", role_id: "<role_id>" } },
   });
   const methodRows: object[] = [];
   const skillHandles = new Map<string, SkillSelection>();

@@ -122,10 +122,10 @@ test("SKP-02 SKP-04 SKC-07 a round lists the catalog's Skills for the Assistant;
       materials: [{ material_id: "method-1", kind: "method", title: "会议纪要", explicit: true, method: { kind: "skill", ref: skill.ref } }] }, { project_ref: h.reference });
     await until(async () => (await service.read(sent.work.work_id)).work.state === "completed", "first round");
     const first = requests.at(-1)!;
-    assert.ok(first.includes("material-method-1") && first.includes("explicitly chose"), "the chosen method reaches the model as the person's choice");
     assert.ok(first.includes("先读 references/template.md"), "with its body from the catalog");
     const named = methodRows(methods(first)!).find(row => row.selected && row.name === skill.name);
-    assert.equal(named?.material_id, "material-method-1");
+    assert.equal(named?.material_id, "material-method-1", "the chosen method reaches the model marked as the person's choice");
+    assert.equal(methodRows(methods(first)!).filter(row => row.selected).length, 1, "and is the only one marked so");
     const selected = roundMaterialText(first, "material-method-1")!;
     assert.deepEqual(JSON.parse(selected.split("\n\n")[0]!).ref, skill.ref, "the resource row, bindings and unchanged body refer to the same installation");
     assert.ok(selected.slice(selected.indexOf("\n\n") + 2).includes("先读 references/template.md"));
@@ -151,8 +151,11 @@ test("SKP-02 SKP-04 SKC-07 a round lists the catalog's Skills for the Assistant;
     assert.equal(listedSkill.handle, `s${skills.indexOf(listedSkill) + 1}`);
     assert.equal(listedSkill.provider_id, skill.ref.source.plugin_id, "the public provider identity stays stable even if it equals this installation's id");
     assert.ok(skills.every(row => !("install_id" in row) && !("ref" in row)), "only the host keeps verbose selections");
-    assert.deepEqual(JSON.parse(catalog.split("\n")[0]!).skill,
-      { provider_id: SKILLS_PROVIDER_ID, read: skillCatalogActions.readBodies.capability_id, resource: skillCatalogActions.readResource.capability_id });
+    const header = JSON.parse(catalog.split("\n")[0]!);
+    assert.deepEqual(header.role.read_input, { plugin_id: "<plugin_id>", role_id: "<role_id>" });
+    assert.deepEqual(header.skill,
+      { provider_id: SKILLS_PROVIDER_ID, read: skillCatalogActions.readBodies.capability_id, read_input: { refs: ["<handle>"] },
+        resource: skillCatalogActions.readResource.capability_id, resource_input: { ref: "<handle>", path: "<path>" } });
     assert.equal(homeAgentDefinitions(h.home).skills.uses(skill.ref.install_id, skill.ref.skill_id).length, 1, "a listed Skill is not a use");
     assert.deepEqual((await service.read(sent.work.work_id)).rounds[1]!.skills, [], "a round that read none used none");
 

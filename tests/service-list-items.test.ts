@@ -40,10 +40,10 @@ test("what tells the items of a service's list apart is in every item it answers
   assert.deepEqual(loose, []);
 });
 
-/** Reads one page as the service answers it. `at` is the position the page before gave. */
+/** Reads one page as the service answers it; a function answers by the address asked for. `at` is the position the page before gave. */
 async function read(id: string, input: object, answer: unknown, at: string | null = null, hasNext = false) {
   const action = [...services.values()].flatMap(service => service.actions).find(({ definition }) => definition.capability_id === id)!;
-  const account = { cursor: { read: () => at, next: (value: string) => value }, request: async () => ({ status: 200, headers: {}, body: JSON.stringify(answer), hasNext }) };
+  const account = { cursor: { read: () => at, next: (value: string) => value }, request: async (path: string) => ({ status: 200, headers: {}, body: JSON.stringify(typeof answer === "function" ? answer(path) : answer), hasNext }) };
   return await action.handler.handle({ account } as unknown as ActionExecutionContext, input) as { items: Record<string, unknown>[]; next_cursor: string | null; more?: boolean };
 }
 const rows = (count: number) => Array.from({ length: count }, (_, at) => ({ Id: `r${at}` }));
@@ -103,4 +103,39 @@ test("a Zoom caption or timeline file, which has no id or status, is listed with
     // Not told apart by a key that would change once Zoom gives an id: a workflow counts these as not known, and does them later.
     { key: "", recording_start: again, status: "processing" }, { key: "", file_type: "MP4", recording_start: again }, { key: "" },
   ]);
+});
+
+test("an Asana search gives each task once where many were created at the same moment, and says so when it cannot reach them all", async () => {
+  const at = (second: number) => new Date(Date.UTC(2026, 11, 1) - second * 1000).toISOString();
+  const made = (count: number, second: (index: number) => number, name = "t") => Array.from({ length: count }, (_, index) => ({ gid: `${name}${index}`, name: "Task", completed: false, created_at: at(second(index)) }));
+  type Task = ReturnType<typeof made>[number];
+  /** Asana as its reference describes it: at most 100, newest first, created before the moment asked for, those of one moment in any order. */
+  const asana = (tasks: Task[], moment = (before: string) => Date.parse(before)) => {
+    let turn = 1;
+    return (path: string) => {
+      const before = new URL(path, "https://app.asana.com").searchParams.get("created_at.before");
+      turn = -turn;
+      return { data: tasks.filter(task => !before || Date.parse(task.created_at) < moment(before))
+        .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || turn * a.gid.localeCompare(b.gid)).slice(0, 100) };
+    };
+  };
+  const all = async (answer: unknown) => {
+    const gids: unknown[] = [];
+    for (let position: string | null = null, pages = 1; ; pages++) {
+      assert.ok(pages < 10, "it comes to an end");
+      const page = await read("asana.task.search", { workspace: "1", query: "a" }, answer, position);
+      gids.push(...page.items.map(({ gid }) => gid)); position = page.next_cursor;
+      if (position === null) return { gids: gids.sort(), more: page.more };
+    }
+  };
+  const sorted = (tasks: Task[]) => tasks.map(({ gid }) => gid).sort();
+  // Tasks 95 to 104 share a moment across the end of the first page, and 190 to 219 across the end of the next.
+  const shared = made(250, index => index >= 95 && index < 105 ? 95 : index >= 190 && index < 220 ? 190 : index);
+  assert.deepEqual(await all(asana(shared)), { gids: sorted(shared), more: false });
+  // More of one moment than a page holds: nothing asks for the rest of them. The older ones are still read.
+  const imported = [...made(150, () => 0), ...made(30, index => index + 1, "older")], reached = await all(asana(imported));
+  assert.deepEqual([reached.gids.length, new Set(reached.gids).size, reached.more], [130, 130, true]);
+  // If Asana compared whole seconds only, the last moment of a page would not come again. That is not taken for the whole list either.
+  const close = made(150, index => index * 0.4), coarse = await all(asana(close, before => Math.floor(Date.parse(before) / 1000) * 1000));
+  assert.deepEqual([new Set(coarse.gids).size, coarse.more], [coarse.gids.length, true]);
 });

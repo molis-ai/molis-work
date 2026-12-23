@@ -1,10 +1,10 @@
 import { arraySchema, isRecord, objectSchema, serviceAction, type ServiceCall } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
-import { cursor, definite_failures, segment, str } from "../action-helpers.js";
+import { cursor, cutPosition, definite_failures, segment, str } from "../action-helpers.js";
 
 const account = { service_id: "asana", methods: ["oauth", "token"] } as const;
 const task = objectSchema({ gid: str, name: str, completed: { type: "boolean" } });
-const result = objectSchema({ ...task.properties, created_at: str });
+const result = objectSchema({ ...task.properties, created_at: { ...str, format: "date-time" } });
 const detail = objectSchema({ ...task.properties, notes: { type: "string" } });
 const story = objectSchema({ gid: str, resource_subtype: str, text: { type: "string" } });
 const comment = objectSchema({ gid: str, text: { type: "string" } });
@@ -14,17 +14,23 @@ const search = serviceAction("asana.task.search", {
   title_text: { key: "asana.task.search" }, description_text: { key: "asana.task.search.help" },
   account: { ...account, scopes: ["tasks:read"] }, effect: "read", finds: true, result_items: { list: "items", id: "gid", title: "name" },
   input: objectSchema({ workspace: segment, query: str, cursor }, ["workspace", "query"]),
-  output: objectSchema({ items: arraySchema(result), next_cursor: cursor }),
+  output: objectSchema({ items: arraySchema(result), next_cursor: cursor, more: { type: "boolean" } }),
 }, async ({ workspace, query }, { request, cursor }) => {
-  // Asana search uses creation time instead of offsets, with up to 100 results per page.
+  // Asana search has no pages: the next request asks for the tasks created before a moment, up to 100, those of one moment in any order.
+  // So it takes in the last moment of the page before again and leaves out the tasks of it that were given.
+  const position = cutPosition(cursor), [before, ...given] = position.at?.split(" ") ?? [];
   const params = new URLSearchParams({ text: query, sort_by: "created_at", sort_ascending: "false", limit: "100",
     opt_fields: "name,completed,created_at" });
-  const before = cursor.read();
   if (before) params.set("created_at.before", before);
-  const { data } = await request("/api/1.0/workspaces/" + encodeURIComponent(workspace) + "/tasks/search?" + params,
+  const { data: { data: found } } = await request("/api/1.0/workspaces/" + encodeURIComponent(workspace) + "/tasks/search?" + params,
     { response: objectSchema({ data: arraySchema(result) }) });
-  const items = data.data.map(({ gid, name, completed, created_at }) => ({ gid, name, completed, created_at }));
-  return { items, next_cursor: items.length === 100 ? cursor.next(items[99]!.created_at) : null };
+  const items = found.filter(({ gid }) => !given.includes(gid)).map(({ gid, name, completed, created_at }) => ({ gid, name, completed, created_at }));
+  const full = found.length === 100, last = found.at(-1)?.created_at ?? "", tied = found.filter(({ created_at }) => created_at === last).map(({ gid }) => gid);
+  // A page of one moment only may not hold all of it, and nothing asks for the others: go on before it. Tasks asked for again that do not
+  // come mean Asana compares times less finely than it writes them, so others may be missing too.
+  const stuck = full && tied.length === found.length, cut = position.cut || stuck || given.length > 0 && !found.some(({ gid }) => given.includes(gid));
+  const from = stuck || !full ? last : new Date(Date.parse(last) + 1).toISOString();
+  return { items, next_cursor: full && items.length ? position.next([from, ...tied].join(" "), cut) : null, more: full || cut };
 });
 
 const read = serviceAction("asana.task.read", {

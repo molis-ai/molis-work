@@ -62,7 +62,7 @@ test("handed work is one conversation of the plugin that takes it, in the folder
   b.world.workspace_id = "folder-2";
   await assert.rejects(b.run({ request_id: "check:9002" }), refused("assistant.stale"), "not in a folder it is not about");
   b.world.workspace_id = FOLDER; b.world.views = [];
-  await assert.rejects(b.run({ request_id: "check:9002" }));
+  await assert.rejects(b.run({ request_id: "check:9002" }), refused("assistant.executor_unavailable"));
   assert.equal(b.starts().length, 1);
 });
 

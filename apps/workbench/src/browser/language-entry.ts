@@ -107,7 +107,7 @@ export function nativeLanguagePublisher(language: () => NativeDocumentLanguage):
       words: {
         loading: t.text("workbench.native-tray.loading"), loading_tip: t.text("workbench.native-tray.loading-tip"),
         disconnected: t.text("workbench.native-tray.disconnected"), disconnected_tip: t.text("workbench.native-tray.disconnected-tip"),
-        syncing: t.text("workbench.native-tray.syncing"), syncing_tip: t.text("workbench.native-tray.syncing-tip"),
+        running_tip: t.text("workbench.native-tray.running-tip"),
         open: t.text("workbench.native-tray.open"), quit: t.text("workbench.native-tray.quit"),
         open_logs: t.text("workbench.native-tray.open-logs"),
         quit_keep_service: t.text("workbench.native-tray.quit-keep-service"), restore_appearance: t.text("workbench.native-tray.restore-appearance"),

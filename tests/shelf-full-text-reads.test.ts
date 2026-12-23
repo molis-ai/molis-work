@@ -109,7 +109,7 @@ test("Shelf's Home action reads real Office and PDF copies through the material 
 
 const pdf: ShelfItemRecord = { ...item("pdf", "markdown"), kind: "pdf", name: "report.pdf", relative_path: "files/pdf/report.pdf", mime: "application/pdf", preview_text: null };
 function documentReader(record: ShelfItemRecord, extract?: MaterialExtractor, signal?: AbortSignal) {
-  const copies = createShelfSearchHandlers(() => ({ ...snapshot, materials: [record] }),
+  const copies = createShelfSearchHandlers(() => ({ ...snapshot, materials: [{ ...record, readable: { device: "yes", model: "yes" } }] }),
     () => ({ item: record, bytes: Buffer.from("stored bytes") }), extract);
   const id = shelfManifest.plugin_uuid;
   const documents = copies.find(binding => binding.capability_id === shelfActions.readDocument.capability_id)!;

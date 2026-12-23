@@ -22,6 +22,12 @@ After start there is one recheck: if the permissions the Runtime reports as froz
 
 A selected Character only narrows a round's tools. A child role that no longer fits the narrowed tools, but whose own declaration fits, is simply not offered in that round; if no child role fits, the dispatch, wait and guide tools for sub-tasks are left out of the round, and the round runs normally. A declaration that does not fit at all is still refused with `agent.role_execution_exceeded`. The check lives in one place, `childRoleToolsFit` in `horizontal/agent-host/src/tool-catalog.ts`.
 
+## Text a caller keeps for a round
+
+`AgentStartAuthority.readHeldText` lets an in-process Host caller name text to a round without sending it. The caller lists ids and titles in one of its materials, and the round text reader (`read-round-text`) asks the caller for an id each time the model reads it. The caller answers from what it holds at that moment, so text withdrawn after the round started is refused. The text does not count toward the round's materials, is not saved with the round and is never given to a sub-task. A plugin's start cannot supply this reader.
+
+The assistant uses it for text attached in earlier rounds of the same conversation (`apps/local-host/src/assistant/assistant-earlier-attachments.ts`). A later round gets an `earlier-attachments` material with each title, its round and when it was sent. It lists only the person's own copies: pasted text, files and web pages they brought. External session text stays with the round it was sent in, and so do drafts, terminal text and content that belongs to another owner. Text handed to a sub-task is not listed in the sub-task's later rounds. Pictures are not reread either: the round is only told their names. Text attached while a round is running is not in the list, because it goes into the session's messages whole and stays in the history later rounds receive.
+
 ## Skills in a round
 
 Skills come from two places: those a plugin's own Agent uses, declared in `agent.skills` with bodies in `agent_skills`; and those for other Agents, from the Host's Skill catalog (`system.skills`: Manifest `methods` and content packs). A round accepts only exact `SkillRef`s. The Agent Host keeps no Skill library of its own.

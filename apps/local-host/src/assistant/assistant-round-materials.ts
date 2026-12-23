@@ -1,7 +1,8 @@
 import { pickedTextMaterial, promptBody, type PromptMaterial, SKILL_BINDINGS } from "@molis-ai/molis-work-service-agent-host";
-import { HANDBACK, ROUND_CONTEXT, ROUND_KNOWLEDGE, ROUND_METHODS, ROUND_SOURCES } from "./assistant-agent.js";
+import { HANDBACK, ROUND_CONTEXT, ROUND_EARLIER, ROUND_KNOWLEDGE, ROUND_METHODS, ROUND_SOURCES } from "./assistant-agent.js";
 import type { AssistantBudgets } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { choosableRoles, roleKey, readWorkSubject, whereNow, workPartition, workReference, type AssistantServicePorts, type RoundMaterials } from "./assistant-service-shared.js";
+import { earlierAttachments } from "./assistant-earlier-attachments.js";
 import { zonedTimestamp, questionDraftMaterial } from "@molis-ai/molis-work-plugin-sdk";
 import { methodKey, roundDirectory, roundMaterialId, type MethodHandoff, landingMaterials, formatPageContextLines, formatSentMaterialBlock, isExternalSessionObject, type ReadMaterial, chunked } from "./assistant-external-sessions.js";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
@@ -204,6 +205,9 @@ export class AssistantRoundMaterials {
       previous_images: pictured, knowledge: knowledgeFact(this.ports, project, offered) };
     const situationMaterial = planTextMaterial({ material_id: "situation", title: "Current round", text: JSON.stringify(situation) }, budgets.untrustedChars);
     const semiStatic: AgentTextMaterial[] = [], dynamic: AgentTextMaterial[] = [];
+    // Text is listed by title and read when needed; an old attachment never goes whole into a later round.
+    const earlier = earlierAttachments(this.store, this.ports.attachments, this.actorId, work.work_id, zone);
+    if (earlier) dynamic.push(planTextMaterial(earlier.material, budgets.untrustedChars));
     if (work.handoff?.checks.length) {
       dynamic.push(planTextMaterial({ material_id: "handoff-checks", title: "Original writes from the previous conversation",
         text: JSON.stringify(await handoffChecks(work, await this.ports.host())) }, budgets.untrustedChars));
@@ -314,12 +318,13 @@ export class AssistantRoundMaterials {
       const roles = materials.filter(material => material.method?.kind === "role").map(item => rolePart(item, budgets.untrustedChars));
       const instructions = [ROUND_CONTEXT];
       if (materials.some(item => item.citation)) instructions.push(ROUND_SOURCES);
+      if (earlier) instructions.push(ROUND_EARLIER);
       if (handed.length) instructions.push(HANDBACK);
       if (methodRows.length || chosenCount) instructions.push(ROUND_METHODS);
       if (needsBindings) instructions.push(SKILL_BINDINGS);
       if (bindings) dynamic.push(planTextMaterial({ material_id: "skill-bindings", title: "Skill connections", text: bindings }, budgets.untrustedChars));
       if (directory.text) instructions.push(ROUND_KNOWLEDGE);
-      return { instructions, deliveredJobs, delegations, ...(resultChecks.length ? { assertResults: () => resultChecks.forEach(check => check()) } : {}), materials: [...semiStatic, situationMaterial, ...dynamic, ...sentMaterialParts(materials, budgets), ...roles], told,
+      return { instructions, deliveredJobs, delegations, ...(earlier ? { earlierText: earlier.read } : {}), ...(resultChecks.length ? { assertResults: () => resultChecks.forEach(check => check()) } : {}), materials: [...semiStatic, situationMaterial, ...dynamic, ...sentMaterialParts(materials, budgets), ...roles], told,
         ...(directory.control ? { knowledgeDispatch: directory.control } : {}), ...(skillHandles.size ? { skillHandles } : {}) };
     } catch (error) { directory.control?.dispose(); throw error; }
   }

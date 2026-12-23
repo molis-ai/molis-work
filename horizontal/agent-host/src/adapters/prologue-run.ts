@@ -2,7 +2,8 @@ import { markManagedCredentialRef } from "./prologue-managed-metadata.js";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { prepareToolClauses, type ActionLabels } from "./prologue-round-setup.js";
 import { modelReceipts } from "./prologue-round-setup.js";
-import { DELEGATION_TOOLS } from "../gateway-prompts.js";
+import { DELEGATION_TOOLS, feedbackFor } from "../gateway-prompts.js";
+import { earlierStepReader } from "./prologue-earlier-steps.js";
 import { ROLE_POINTER } from "../run-prompts.js";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { DEFAULT_MODEL_IDLE_MINUTES } from "@molis-ai/molis-work-contracts/modules/model-providers";
@@ -11,10 +12,10 @@ import { resultSubmissionTool } from "./prologue-round-lifecycle.js";
 import { roundTextReader } from "./prologue-common.js";
 import { bindChildGateway, attachChildTail, childSetup, limitRolelessTools } from "./prologue-round-children.js";
 import { sessionOpeningReader } from "./prologue-session-index.js";
-import { originalRunEvents, recordOriginalInput } from "./prologue-model-switch.js";
+import { recordOriginalInput } from "./prologue-model-switch.js";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { isTerminalEventType, projectInputReceipts, type DynamicTool, type ExactRef, type ResolveCheck, type Runtime } from "@prologue/sdk";
+import { isTerminalEventType, type DynamicTool, type ExactRef, type ResolveCheck, type Runtime } from "@prologue/sdk";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { permissionScopeKey, subjectKeyOf, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -32,7 +33,7 @@ import { roundReferenceKinds } from "./prologue-model-switch.js";
 import { DEFAULT_ROUND_EXTENSIONS, type PreparedRoundExtension } from "./prologue-round-extension.js";
 import { roundGateway } from "./prologue-round-gateway.js";
 import { roundInstructions } from "./prologue-round-lifecycle.js";
-import { runModelParams } from "./prologue-common.js";
+import { protocolSupportsKnob, runModelParams } from "./prologue-common.js";
 import { rolePromptReader } from "./prologue-model-switch.js";
 import { childGrant, type PrologueSubagentRoot } from "./prologue-subagents.js";
 import type { SurfaceAttachment } from "./prologue-surfaces.js";
@@ -130,7 +131,7 @@ function recallText(task: string, query?: string): { taskText?: string } {
 function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex, parts: {
   readonly compactionConnection: CompactionConnection;
   readonly reader?: ReturnType<typeof roundTextReader>;
-  readonly readOpening?: ReturnType<typeof sessionOpeningReader>;
+  readonly readOpening: ReturnType<typeof sessionOpeningReader>;
   readonly submitResult?: ReturnType<typeof resultSubmissionTool>;
   readonly work?: PrologueWorkDelegation; readonly attemptIndex: number; readonly session: Session; readonly root: { ref: ExactRef<"authorized-root"> } | undefined; readonly bare: boolean; readonly credentialRef: ExactRef<"credential"> | undefined;
   readonly childRoles: Map<string, ChildRole>; readonly childMaterials: ChildMaterials; readonly childDispatches: ChildDispatches;
@@ -150,7 +151,11 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
 }): Parameters<Runtime["startAgentRun"]>[0] {
   const { session, root, bare, credentialRef, childRoles, childRoots } = parts;
   const { budget, reasoning_effort, model_context } = input.provenance.frozen;
-  const params = runModelParams(input.model, budget, reasoning_effort, model_context?.window_tokens);
+  const params = { ...runModelParams(input.model, budget, reasoning_effort, model_context?.window_tokens),
+    // What this round alone is told goes after the conversation, and the model's own reasoning goes back as it came: a service that
+    // caches by exact prefix then reads the conversation at its cached price, instead of all of it again each round.
+    ...(input.model.wire?.late_instructions && protocolSupportsKnob(input.model.protocol, "dynamicSystem") ? { dynamicSystem: "before-task" as const } : {}),
+    ...(input.model.wire?.replay_reasoning && protocolSupportsKnob(input.model.protocol, "reasoningReplay") ? { reasoningReplay: true } : {}) };
   const cache = input.model.prompt_cache === undefined || input.model.prompt_cache === "off" ? {} : { promptCache: input.model.prompt_cache };
   const tools = [parts.reader, parts.submitResult, ...parts.tools].filter(tool => tool !== undefined);
   return {
@@ -161,8 +166,7 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
     ...(parts.binding ? { collaboration: { board: parts.binding.board, ...(parts.binding.node ? { node: parts.binding.node } : {}) } } : {}),
     // A root-free role with a long task can read its own frozen inputs. Its tool names still come solely from this round.
     ...(root ? { rootRef: root.ref } : !bare || parts.reader ? { workspace: "app" as const } : { workspace: "none" as const }),
-    // A digest round carries earlier rounds in its task; replaying them verbatim too is what stopped long sessions.
-    ...(parts.readOpening ? { history: "session" as const, readOpening: parts.readOpening } : {}),
+    history: "session" as const, readOpening: parts.readOpening,
     // Supplements kept in the session for the next round come in only when the Host says so (specs/ai-input-receipts §4.4).
     ...(input.queued ? { queued: input.queued } : {}),
     ...(childRoles.size ? { subagents: {
@@ -181,8 +185,9 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
     ...(input.compaction || input.provenance.frozen.model_context || input.project_trusted ? { context: {
       // The repository's own instruction files come in only when the Host trusted the project (S-project-instructions-trust).
       ...(input.project_trusted ? { projectTrusted: true } : {}),
-      // A failed early compaction does not end a round whose history still fits the window (the person chose this).
-      ...(input.compaction ? { compactAboveTokens: input.compaction.above_tokens, continueWhenCompactionFails: true, ...observationRetention(input.compaction.above_tokens, input.provenance.frozen.model_context?.window_tokens) } : {}),
+      // A round never ends for want of room (decision 118): a compaction that fails goes on with what fits, and what no longer
+      // fits gives way in the runtime, in the same round.
+      ...(input.compaction ? { compactAboveTokens: input.compaction.above_tokens, continueWhenCompactionFails: true, ...observationRetention(input.provenance.frozen.model_context?.window_tokens) } : {}),
       ...(input.provenance.frozen.model_context ? { windowTokens: input.provenance.frozen.model_context.window_tokens } : {}),
     } } : {}),
     ...(input.compaction ? {
@@ -266,7 +271,7 @@ export async function startPrologueRun(deps: RunDeps, input: PrologueStartInput)
 }
 
 /** Subscribes a live run to owner-level non-delegation revocations in `UnifiedPermissionService` (`C-09`, `ai-05`). */
-function pluginRevocationSignal(
+export function pluginRevocationSignal(
   permissions: UnifiedPermissionService | undefined,
   owner: Pick<SessionIndex["owner"], "plugin_id" | "project_id">,
   done: AbortSignal,
@@ -419,7 +424,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     surface = await roundSurface(deps, input, index, session, surfaceControl);
     const readObservationText = surface.readObservationText;
     const pastTasks = new Map<string, { text: string; header: number; spans: PrologueStartInput["provenance"]["task_spans"] }>();
-    const readOpening = input.history === "digest" ? undefined : sessionOpeningReader(index, deps.index, attempt => {
+    const readOpening = sessionOpeningReader(index, deps.index, attempt => {
       const page = attempt.paged_task;
       if (!page) { input.materialDispatch?.replay(attempt.task_spans); return true; }
       const material = attempt.frozen.text_materials.find(item => item.material_id === page.id);
@@ -428,19 +433,14 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       pastTasks.set(page.id, { text: material.title + "\n\n" + attempt.task, header: material.title.length + 2, spans: attempt.task_spans });
       return true;
     });
-    const hasPagedHistory = readOpening && index.attempts.some(item => item.run_id && !item.refused && item.paged_task);
+    const hasPagedHistory = index.attempts.some(item => item.run_id && !item.refused && item.paged_task);
+    const readEarlierStep = earlierStepReader(deps, session, input.action_gateway?.client ?? input.actions?.client, feedbackFor(input.selectPrompt), runDone.signal);
     const reader = !reach.bare || originals.size || hasPagedHistory || readObservationText ? roundTextReader(async (id, offset, length, runId) => {
       const fence = await prepareDispatch();
       runDone.signal.throwIfAborted();
       fence();
       const original = originals.get(id), past = pastTasks.get(id);
-      let text = original?.text ?? past?.text;
-      if (text === undefined && !reach.bare && runId) {
-        // Read the currently acting Run's ledger only. A queued or withdrawn supplement cannot be reached by guessing its key.
-        const events = await originalRunEvents(session, { kind: "run", id: runId, revision: 1 });
-        text = projectInputReceipts(events).find(item => item.key === id && item.applied && item.state !== "withdrawn")?.original?.text;
-      }
-      text ??= await input.readHeldText?.(id, runDone.signal);
+      const text = original?.text ?? past?.text ?? await input.readHeldText?.(id, runDone.signal);
       runDone.signal.throwIfAborted();
       fence();
       if (text !== undefined) {
@@ -455,7 +455,11 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       fence();
       if (page) return page;
       const observation = await readObservationText?.(id, offset, length);
-      return observation && { ...observation, source: "untrusted-browser-observation" };
+      if (observation) return { ...observation, source: "untrusted-browser-observation" };
+      const earlier = await readEarlierStep(id, runId);
+      runDone.signal.throwIfAborted();
+      fence();
+      return earlier && gateway.results.page(earlier.text, offset, length, earlier.kind === "step" ? { source: "untrusted-earlier-result" } : {});
     }, index.ref.id, input.selectPrompt) : undefined;
     // A round the person queued, started because its wait is over or because they start it now anyway: it is taken out of the queue
     // here, before the round's intent is recorded and long before a tool can run, so nothing starts it a second time and the cell does

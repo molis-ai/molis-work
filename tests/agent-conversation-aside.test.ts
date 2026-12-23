@@ -54,6 +54,7 @@ test("a question beside a conversation is answered from its running round and le
   t.after(() => otherStore.close());
   await startPlugin(f.host, reference, otherStore, other);
   await assert.rejects(other.actions(reference.project_id).invoke(conversation.ask, { session, question: "几位？" }), { code: "agent.session_unknown" });
+  await assert.rejects(other.actions(reference.project_id).invoke(conversation.compact, { session }), { code: "agent.session_unknown" }, "nor can it have the conversation compacted");
   assert.equal(asked.length, 2);
 });
 

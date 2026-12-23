@@ -1,34 +1,31 @@
 {
-  "revision": "5386fc136f7d1fc87c275ca069b1dfaafd59d477",
-  "generatedAt": "2026-12-23T10:09:54Z",
+  "revision": "1f3ad9277515c199a58f92672b3204be6a9dac23",
+  "generatedAt": "2026-12-23T10:15:54Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 3,
-    "next": 3,
-    "ready": 10,
+    "active": 1,
+    "next": 0,
+    "ready": 13,
     "design": 1,
     "check": 0,
     "paused": 2
   },
   "groups": {
     "active": [
-      "119-4",
-      "119-5",
-      "124-3"
+      "119-4"
     ],
-    "next": [
-      "124-5",
-      "124-6",
-      "124-8"
-    ],
+    "next": [],
     "ready": [
       "114-1",
       "115-2A",
       "115-9",
       "116-2",
       "118-4",
+      "119-5",
       "120-3",
       "123-6",
+      "124-6",
+      "124-8",
       "125-3",
       "126-2",
       "132-5"
@@ -3514,8 +3511,7 @@
       "note": "56-3「动作输入只写一份」（决定 96）：样板、手册与提醒规则 #3099；前两组插件 #3101、#3102；Goals #3103；平台模块 #3100；其余插件、公开合同、Local Host、收口与 CI 检查 #3121。声明与实际行为不一致的清单见 BL-action-input-declared-vs-actual；合并后复查补漏 #3153（公开合同全部由 inputSchemaFor 核对、检查规则补盲点），门禁 README 对齐 #3167。复查查出的原有缺陷另立 BL-assistant-rules-cancel-and-revoke（#3145），声明与实际不一致的清单由 #3144 处理；收口复核按用户 12-14 决定去掉两处收窄强转 #3190（角色模板采用、助理子任务回答与接续）",
       "waiting": [],
       "partial": [
-        "117-2",
-        "124-3"
+        "117-2"
       ],
       "externalPrereqs": [],
       "scope": "先迁近期不重写的插件、平台模块和公开合同，重写中的跟着各批走。手册、防回潮检查和冗余清理一起做。"
@@ -6871,22 +6867,20 @@
       "batch": "119",
       "title": "置物架暂存、材料提取和输入框接入",
       "kind": "实现",
-      "status": "待评审",
-      "progressText": "部分合入 · 待评审",
-      "condition": "",
-      "group": "active",
+      "status": "部分合入",
+      "progressText": "部分合入",
+      "condition": "可继续",
+      "group": "ready",
       "prs": [
         "3781",
         "3786",
         "3791",
         "3796"
       ],
-      "openPrs": [
-        "3796"
-      ],
+      "openPrs": [],
       "parts": [],
-      "who": "yijunw0212",
-      "note": "开放 PR：#3796 lane/119-5-contracts。此前已做 ① 用上哪几份（逐份记录、进度、空架子／没做成／没模型）；剩余 ②～⑧；已做 ① 用上哪几份、② 做法能改能加能试；剩余 ③～⑧；已做 ① 用上哪几份、② 做法能改能加能试、③ 更多格式转成文字；剩余 ④～⑧",
+      "who": "",
+      "note": "已做 ① 用上哪几份（逐份记录、进度、空架子／没做成／没模型）；剩余 ②～⑧；已做 ① 用上哪几份、② 做法能改能加能试；剩余 ③～⑧；已做 ① 用上哪几份、② 做法能改能加能试、③ 更多格式转成文字；剩余 ④～⑧；已做 ① 用上哪几份、② 做法能改能加能试、④ 两份合同；③ 在 #3791；剩余 ⑤～⑧",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -7121,9 +7115,7 @@
       "who": "",
       "note": "三片都已合入：#3725（非 feed）、#3755（信息流）、本 PR（插件自带的角色装好就能用，不想要的按项目关）。真实账号验收按用户决定先不做，记在 BL-b124-2-acceptance；一键登录的授权中转记在 BL-b124-2-signin-broker。",
       "waiting": [],
-      "partial": [
-        "124-3"
-      ],
+      "partial": [],
       "externalPrereqs": []
     },
     "124-3": {
@@ -7132,22 +7124,18 @@
       "batch": "124",
       "title": "判断能选模型，工作流能串任何插件",
       "kind": "实现",
-      "status": "待评审",
-      "progressText": "部分合入 · 待评审",
+      "status": "已合入",
+      "progressText": "已合入",
       "condition": "",
-      "group": "active",
+      "group": "merged",
       "prs": [
         "3734",
         "3753"
       ],
-      "openPrs": [
-        "3753"
-      ],
-      "parts": [
-        "124-3b"
-      ],
-      "who": "yijunw0212",
-      "note": "开放 PR：#3753 124-3a-judgment-models。此前工作流升级（含 123-4）；判断选模型归 124-3a，未包含",
+      "openPrs": [],
+      "parts": [],
+      "who": "",
+      "note": "判断选模型与 ActionScene 退役（124-3a）；工作流升级 124-3b 已由 #3734 交付。真实 TypeSafe 账号的走查留给本人验收",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -7169,6 +7157,44 @@
       "parts": [],
       "who": "",
       "note": "旧版 .doc/.xls/.ppt 离线读正文，输入框收 .odt/.ods/.odp/.rtf，首次整理文件夹读全部 Office；没有用微软 Office 亲自存出的文件验证",
+      "waiting": [],
+      "partial": [],
+      "externalPrereqs": []
+    },
+    "124-6": {
+      "code": "124-6",
+      "anchor": "batch-124-item-6",
+      "batch": "124",
+      "title": "资料变化后重看受影响的知识结论",
+      "kind": "实现",
+      "status": "待认领",
+      "progressText": "待认领",
+      "condition": "可开始",
+      "group": "ready",
+      "prs": [],
+      "openPrs": [],
+      "parts": [],
+      "who": "",
+      "note": "",
+      "waiting": [],
+      "partial": [],
+      "externalPrereqs": []
+    },
+    "124-8": {
+      "code": "124-8",
+      "anchor": "batch-124-item-8",
+      "batch": "124",
+      "title": "工作流能自己开始，也能分路和逐条做",
+      "kind": "实现",
+      "status": "待认领",
+      "progressText": "待认领",
+      "condition": "可开始",
+      "group": "ready",
+      "prs": [],
+      "openPrs": [],
+      "parts": [],
+      "who": "",
+      "note": "",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8070,7 +8096,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 119-5",
-      "group": "next",
+      "group": "local",
       "prs": [],
       "openPrs": [],
       "parts": [],
@@ -8078,48 +8104,6 @@
       "note": "",
       "waiting": [
         "119-5"
-      ],
-      "partial": [],
-      "externalPrereqs": []
-    },
-    "124-6": {
-      "code": "124-6",
-      "anchor": "batch-124-item-6",
-      "batch": "124",
-      "title": "资料变化后重看受影响的知识结论",
-      "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "等 124-3",
-      "group": "next",
-      "prs": [],
-      "openPrs": [],
-      "parts": [],
-      "who": "",
-      "note": "",
-      "waiting": [
-        "124-3"
-      ],
-      "partial": [],
-      "externalPrereqs": []
-    },
-    "124-8": {
-      "code": "124-8",
-      "anchor": "batch-124-item-8",
-      "batch": "124",
-      "title": "工作流能自己开始，也能分路和逐条做",
-      "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "等 124-3",
-      "group": "next",
-      "prs": [],
-      "openPrs": [],
-      "parts": [],
-      "who": "",
-      "note": "",
-      "waiting": [
-        "124-3"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -8597,7 +8581,6 @@
       ],
       "partial": [
         "118-5",
-        "124-3",
         "118-6",
         "125-3"
       ],
@@ -8936,7 +8919,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/5386fc136f7d1fc87c275ca069b1dfaafd59d477/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/1f3ad9277515c199a58f92672b3204be6a9dac23/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -9395,7 +9378,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 57、73-B 等 69 项",
+      "condition": "等 57、73-B 等 68 项",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -9461,7 +9444,6 @@
         "122-3",
         "122-4",
         "123-6",
-        "124-3",
         "124-5",
         "124-6",
         "124-8",

@@ -4,17 +4,20 @@ import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import test from "node:test";
-import { ActionError, objectLink } from "@molis-ai/molis-work-contracts/platform/actions";
+import test, { type TestContext } from "node:test";
+import { ActionError, objectLink, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { InvalidateTarget, Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
-import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
+import { ownPartitionStores, readPresentationOverview } from "@molis-ai/molis-work-plugin-sdk";
+import { presentationFormFields, presentationOverviewProblems, validatePresentationDeclaration } from "@molis-ai/molis-work-plugin-sdk/presentation";
+import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
 import type { PagesBody } from "@molis-ai/molis-work-plugin-pages/contract";
 import { DatabaseSync } from "node:sqlite";
-import { createPagesSyncContent, PAGES_DATABASE, pagesActions, pagesManifest, type PagesStore, type PreparedPagesImport, PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
+import { createPagesActionHandlers, createPagesSyncContent, PAGES_ACTIONS, PAGES_DATABASE, pagesActions, pagesManifest, PagesStore, type PreparedPagesImport, PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import { ensureStorageSpace, personalStorageSpace } from "@molis-ai/molis-work-storage";
 import { openPagesStore, partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
 import { openPagesStore as openSyncPagesStore } from "./fixtures/plugin-sync-stores.js";
+import { pageText } from "./fixtures/page-text.js";
 import { servePages } from "./fixtures/pages-runtime.js";
 
 const body = (text: string) => ({ type: "doc" as const, content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
@@ -41,7 +44,7 @@ test("113-6 Pages sends only the committed document or discussion, including acr
   database.exec("DROP TRIGGER reject_import");
   const { documents } = await pages.bound.invoke(pagesActions.importDocuments, request);
   const subjects = documents.map(({ id }) => ({ kind: "pages_document", id }));
-  assert.deepEqual(observed.splice(0), [{ target: { topics: ["self", "search"], subjects }, documents: 2, threads: 0 }]);
+  assert.deepEqual(observed.splice(0), [{ target: { topics: ["self", "search", "home"], subjects }, documents: 2, threads: 0 }]);
   await pages.bound.invoke(pagesActions.importDocuments, request);
   const first = documents[0]!;
   const unchanged = await pages.bound.invoke(pagesActions.update, { id: first.id, title: first.title, body: { type: first.body.type, ...(first.body.room_checkpoint === undefined ? {} : { room_checkpoint: first.body.room_checkpoint }), ...(first.body.content === undefined ? {} : { content: [...first.body.content] }) }, read_version: first.version });
@@ -64,7 +67,7 @@ test("113-6 Pages sends only the committed document or discussion, including acr
   await pages.bound.invoke(pagesActions.updateFolder, { id: folder.id, title: "Filed" });
   assert.deepEqual(observed.splice(0).map(change => change.target), [folderTarget]);
   await pages.bound.invoke(pagesActions.update, { id: first.id, folder_id: folder.id });
-  const movedTarget = { topics: ["self", "search"], subjects: [subjects[0]] };
+  const movedTarget = { topics: ["self", "search", "home"], subjects: [subjects[0]] };
   assert.deepEqual(observed.splice(0).map(change => change.target), [movedTarget]);
   await pages.bound.invoke(pagesActions.deleteFolder, { id: folder.id });
   assert.deepEqual(new Set(observed.splice(0).map(change => change.target)), new Set([movedTarget, folderTarget]));
@@ -78,7 +81,7 @@ test("113-6 Pages sends only the committed document or discussion, including acr
   const receipt = { topics: ["self"], subjects: [{ kind: "pages_generation", id: generate.request_id }] };
   assert.deepEqual(observed.shift(), { target: receipt, documents: 2, threads: 1 });
   assert.deepEqual(new Set(observed.splice(0)), new Set([
-    { target: { topics: ["self", "search"], subjects: [{ kind: "pages_document", id: generated.document.id }] }, documents: 3, threads: 1 },
+    { target: { topics: ["self", "search", "home"], subjects: [{ kind: "pages_document", id: generated.document.id }] }, documents: 3, threads: 1 },
     { target: receipt, documents: 3, threads: 1 },
   ]));
   assert.equal((await pages.bound.invoke(pagesActions.generate, generate)).replayed, true);
@@ -375,4 +378,116 @@ test("blank page and folder titles survive save, read and copy without storing a
   assert.equal(target.putRecord(exported.record, randomUUID()).title, "");
   store.update(doc.id, { title: "未命名文档" });
   assert.equal(store.get(doc.id).title, "未命名文档");
+});
+
+/** Pages alone, over a library in memory, with a clock the test moves; `sql` is every statement a read ran. */
+function pagesOnHome(t: TestContext) {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-01T08:00:00.000Z") });
+  const db = new DatabaseSync(":memory:"), sql: string[] = [];
+  t.after(() => db.close());
+  db.exec(PAGES_DATABASE.schema);
+  const store = new PagesStore({
+    get: (text, parameters = []) => { sql.push(text); return db.prepare(text).get(...parameters); },
+    all: (text, parameters = []) => { sql.push(text); return db.prepare(text).all(...parameters); },
+    run: (text, parameters = []) => db.prepare(text).run(...parameters),
+  }, "project");
+  const handlers = createPagesActionHandlers({ ...ownPartitionStores<PagesStore>(run => run(store)), modelAvailability: () => assert.fail("no model is asked"), prepareImport: () => assert.fail("nothing is imported") });
+  const reader: ActionCallContext = { actor_id: "owner", project_id: "project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["pages:read"] };
+  const { actions, boundActions } = createIsolatedPluginHarness({ defaultCaller: reader, plugins: [{ id: PAGES_PLUGIN_ID,
+    actions: PAGES_ACTIONS.map(action => ({ ...action, provider: { provider_id: PAGES_PLUGIN_ID, plugin_id: PAGES_PLUGIN_ID, kind: "plugin", title: "Pages" }, availability: { available: true } })),
+    invoke: (ref, input, caller) => handlers.find(handler => handler.capability_id === ref.capability_id)!.handle({ ...caller, beforeEffect: async () => {} }, input) }] });
+  return { store, sql, reader, actions, boundActions,
+    /** One more minute has passed. */
+    later() { t.mock.timers.setTime(Date.now() + 60_000); },
+    /** As the home reads it: every page of the overview, checked against what the Manifest declares. */
+    async overview() {
+      const answer = await readPresentationOverview(page => boundActions.invoke(pagesActions.overview, page), new AbortController().signal);
+      assert.deepEqual(presentationOverviewProblems(pagesManifest.presentation!.overview!, answer), []);
+      return answer;
+    } };
+}
+
+test("118-3 the home gets the documents edited last, newest first, with their names and times and never their text", async t => {
+  const f = pagesOnHome(t);
+  assert.deepEqual(validatePresentationDeclaration(pagesManifest), []);
+  const made = new Map(["Oldest", "Second", "Third", "Fourth", "", "Sixth", "Removed"].map(title => {
+    f.later();
+    return [title, f.store.create({ title, body: body("Secret text"), starred: title === "Second" }).id];
+  }));
+  const idOf = (title: string) => made.get(title)!;
+  f.later();
+  const template = f.store.create({ title: "Meeting notes", template_key: randomUUID() });
+  f.store.delete(idOf("Removed"));
+  f.later();
+  f.store.update(idOf("Oldest"), { body: body("Secret text, edited") });
+  f.sql.length = 0;
+  const { subjects, start } = await f.overview();
+  // Being starred moves nothing up, a template is not a document here, and what the library no longer has is not named.
+  assert.deepEqual(subjects.map(subject => subject.id), ["Oldest", "Sixth", "", "Fourth", "Third"].map(idOf));
+  assert.equal(subjects.some(subject => subject.id === template.id), false);
+  assert.deepEqual(start, [{ capability_id: pagesActions.create.capability_id }]);
+
+  const document = pagesManifest.presentation!.objects.find(object => object.kind === "pages_document")!, row = presentationFormFields(document, "row")!;
+  assert.equal(row.form, "row");
+  const { items } = await f.boundActions.invoke(pagesActions.presentation, { subjects, fields: [...row.fields] });
+  assert.doesNotMatch(f.sql.join("\n"), /SELECT \*|body_json/u, "neither read opens a document's text");
+  assert.deepEqual(items.map(item => [item.subject.id, item.state, Object.keys(item.values!), item.values!.updated_at]),
+    subjects.map(({ id }) => [id, "ok", ["title", "updated_at"], f.store.get(id).updated_at]));
+  assert.equal(items[0]!.values!.title, "Oldest");
+  const asked = await f.boundActions.invoke(pagesActions.presentation, { subjects: [subjects[0]!], fields: ["updated_at", "body"] });
+  assert.deepEqual(asked.items[0]!.values, { updated_at: f.store.get(idOf("Oldest")).updated_at }, "the text is not a field, even when asked for");
+  const folder = f.store.createFolder({ title: "Filed" });
+  const filed = await f.boundActions.invoke(pagesActions.presentation, { subjects: [{ kind: "pages_folder", id: folder.id }], fields: ["title", "updated_at"] });
+  assert.deepEqual(filed.items[0]!.values, { title: "Filed", updated_at: folder.updated_at });
+});
+
+test("118-3 a library with no document says so, also when all it has is a template", async t => {
+  const f = pagesOnHome(t);
+  const empty = await f.overview();
+  assert.deepEqual([empty.subjects, empty.summary], [[], { key: "pages.presentation.empty" }]);
+  f.store.create({ title: "Meeting notes", template_key: randomUUID() });
+  assert.deepEqual(await f.overview(), empty);
+  f.store.create({ title: "First" });
+  const { subjects, summary } = await f.overview();
+  assert.deepEqual([subjects.length, summary], [1, { key: "pages.presentation.summary" }]);
+});
+
+test("118-3 without pages:read neither the overview nor a document's name and time is given", async t => {
+  const f = pagesOnHome(t), { id } = f.store.create({ title: "Private" });
+  f.sql.length = 0;
+  const stranger = { ...f.reader, permissions: ["pages:write"] };
+  await assert.rejects(f.actions.invoke(stranger, pagesActions.overview, {}), { code: "actions.forbidden" });
+  await assert.rejects(f.actions.invoke(stranger, pagesActions.presentation, { subjects: [{ kind: "pages_document", id }], fields: ["title", "updated_at"] }), { code: "actions.forbidden" });
+  assert.deepEqual(f.sql, [], "a refused read never reaches the library");
+});
+
+test("118-3 a document's row on the project home opens that document, and its start makes one and opens it", { timeout: 60_000 }, async t => {
+  const pages = await servePages(t), home = `/projects/${pages.project.project_id}/api/host/surface-home`;
+  const first = (await pages.bound.invoke(pagesActions.create, { title: "Plan" })).document;
+  type Target = { installation: unknown };
+  type Home = { groups: Array<{ owner_plugin_id?: string; items: Array<{ subject: { kind: string; id: string } }>; plugin_card?: { start?: Target[] } }>;
+    display: { rows: Array<Target & { subject: { kind: string; id: string }; read: { values?: Record<string, unknown> } }> } };
+  const post = async <T>(path: string, input: unknown): Promise<T> => {
+    const response = await pages.rawRequest(path, { method: "POST", body: input });
+    assert.equal(response.status, 200, await response.clone().text());
+    return response.json() as Promise<T>;
+  };
+  const read = async () => {
+    const answer = await post<Home>(home, {});
+    return { group: answer.groups.find(group => group.owner_plugin_id === PAGES_PLUGIN_ID)!, rows: answer.display.rows };
+  };
+  const click = <T>(target: unknown) => post<T>(home + "/click", { owner_plugin_id: PAGES_PLUGIN_ID, target });
+  const { group, rows } = await read(), subject = { kind: "pages_document", id: first.id };
+  assert.deepEqual(group.items.map(item => item.subject), [subject]);
+  const [row] = rows;
+  assert.deepEqual([row!.subject, row!.read.values], [subject, { title: "Plan", updated_at: first.updated_at }]);
+  type Stage = { kind: string; owner_plugin_id: string; item_id: string };
+  const opened = await click<Stage>({ kind: "object", subject, installation: row!.installation });
+  assert.deepEqual([opened.kind, opened.owner_plugin_id, opened.item_id], ["stage", PAGES_PLUGIN_ID, first.id]);
+
+  const started = await click<{ kind: string; result: { document: { id: string } }; stage?: Stage }>(group.plugin_card!.start![0]);
+  assert.deepEqual([started.kind, started.stage?.item_id], ["invoked", started.result.document.id]);
+  assert.notEqual(started.result.document.id, first.id);
+  const blank = (await read()).rows.find(item => item.subject.id === started.result.document.id)!;
+  assert.equal(blank.read.values!.title, pageText("zh", "pages")("pages.doc.untitled"), "without a title it is called what the Pages list calls it");
 });

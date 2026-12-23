@@ -190,6 +190,14 @@ test("custom RSS registration rejects private and catalog-shadowing URLs before 
         () => service.register({ kind: "configured", integration_id: "custom-rss", values: { feed_url: catalog.feed_url } }),
         (error: unknown) => error instanceof ActionError && error.code === "feed.source_use_catalog",
       );
+      // Known only by its address, a feed is the same source it would be from the catalog or from the form.
+      const preset = (await service.register({ kind: "configured", integration_id: "custom-rss", preset_id: catalog.id, values: {} })).source;
+      const listed = await service.register({ kind: "address", url: ` ${catalog.feed_url} `, name: "Another name" });
+      assert.deepEqual([listed.registered, listed.source.source_id], [false, preset.source_id]);
+      const typed = await service.register({ kind: "address", url: "https://feeds.example.com/by-address.xml", name: "Field notes" });
+      assert.deepEqual([typed.registered, typed.source.name, typed.source.schedule], [true, "Field notes", { mode: "manual" }]);
+      assert.equal((await service.register({ kind: "configured", integration_id: "custom-rss", values: { feed_url: "https://feeds.example.com/by-address.xml" } })).source.source_id, typed.source.source_id);
+      assert.deepEqual(await refusal(() => service.register({ kind: "address", url: "http://127.0.0.1/feed.xml" })), ["host.source.configuration", 400]);
       const custom = (await service.register({ kind: "configured", integration_id: "custom-rss", values: { feed_url: "https://feeds.example.com/first.xml" }, name: "Custom feed" })).source;
       service.feed.sources.upsert({
         ...custom,

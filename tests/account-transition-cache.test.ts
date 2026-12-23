@@ -6,7 +6,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
 import { buildSync } from "esbuild";
-import { ACCOUNT_CACHE_SCOPE_MISSING, accountCacheOwner, pageSessionScope } from "@molis-ai/molis-work-app-workbench";
+import { ACCOUNT_CACHE_SCOPE_MISSING, accountCacheOwner, pageDraftScope, pageSessionScope } from "@molis-ai/molis-work-app-workbench";
 
 function loadUnsavedLeaveModule() {
   const entry = fileURLToPath(new URL("../apps/workbench/src/browser/page-dialog.ts", import.meta.url));
@@ -42,6 +42,9 @@ test("WUA-32 page-session scope extraction is one shared function", () => {
   assert.equal(pageSessionScope(""), null);
   assert.equal(pageSessionScope(null), null);
   assert.equal(pageSessionScope(undefined), null);
+  assert.equal(pageDraftScope("proof-value.scope-value.channel.account-and-space"), "account-and-space");
+  assert.equal(pageDraftScope("proof-value.scope-value.channel"), "scope-value", "the local space's scope is always the same");
+  assert.equal(pageDraftScope(undefined), null);
 });
 
 test("WUA-32 a page without the Host page-session scope fails closed instead of keeping account caches", async () => {

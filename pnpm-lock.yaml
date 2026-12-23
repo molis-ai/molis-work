@@ -130,6 +130,9 @@ importers:
       '@molis-ai/molis-work-service-memory':
         specifier: workspace:*
         version: link:horizontal/memory
+      '@molis-ai/molis-work-service-notifications':
+        specifier: workspace:*
+        version: link:horizontal/notifications
       '@molis-ai/molis-work-service-observation':
         specifier: workspace:*
         version: link:horizontal/observation
@@ -411,6 +414,9 @@ importers:
       '@molis-ai/molis-work-service-memory':
         specifier: workspace:*
         version: link:../../horizontal/memory
+      '@molis-ai/molis-work-service-notifications':
+        specifier: workspace:*
+        version: link:../../horizontal/notifications
       '@molis-ai/molis-work-service-observation':
         specifier: workspace:*
         version: link:../../horizontal/observation
@@ -798,6 +804,18 @@ importers:
         version: link:../../packages/storage
 
   horizontal/memory:
+    dependencies:
+      '@molis-ai/molis-work-contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@molis-ai/molis-work-plugin-sdk':
+        specifier: workspace:*
+        version: link:../../packages/plugin-sdk
+      '@molis-ai/molis-work-storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
+
+  horizontal/notifications:
     dependencies:
       '@molis-ai/molis-work-contracts':
         specifier: workspace:*

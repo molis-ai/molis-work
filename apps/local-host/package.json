@@ -44,6 +44,7 @@
     "@molis-ai/molis-work-service-installer": "workspace:*",
     "@molis-ai/molis-work-service-materials": "workspace:*",
     "@molis-ai/molis-work-service-models": "workspace:*",
+    "@molis-ai/molis-work-service-notifications": "workspace:*",
     "@molis-ai/molis-work-service-voice": "workspace:*",
     "@adeptify/search-evidence-layer": "file:../../vendor/search-evidence-layer/adeptify-search-evidence-layer-0.4.1.tgz",
     "@molis-ai/molis-work-app-mcp": "workspace:*",

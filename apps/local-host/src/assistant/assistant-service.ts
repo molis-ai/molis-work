@@ -365,7 +365,7 @@ function wireAssistantCollaborators(
     unconfirmed: id => !delegations.capacity.waiting(id) && !delegations.capacity.reserved(id),
     host: () => ports.host(),
     ...(ports.onProgress ? { onProgress: ports.onProgress } : {}),
-    notify: (work, text, key) => void store.raiseNotice(actorId, { kind: "needs-decision", work_id: work.work_id, work_title: work.title, text }, key),
+    notify: (work, text, key) => void store.notices.raise("stuck", workPartition(work), { kind: "needs-decision", work_id: work.work_id, work_title: work.title, text }, key),
     start: (work, wait, current, continued_from) => hostStarted(() => service.dispatcher.dispatch(work, wait.reason, [], null, undefined, "host", current, undefined, undefined,
       { byHost: true, resume_wait: wait.background_subtasks ? "subtask-update" : "explicit", continued_from })),
     changed: async (work, alive) => { const current = store.get(actorId, work.work_id), state = await service.reads.stateSafely(current); if (alive() && store.get(actorId, work.work_id).revision === current.revision) service.notices.notice(current, state); void delegations.roundEnded(current).catch(() => undefined); } });
@@ -375,7 +375,7 @@ function wireAssistantCollaborators(
     readSubject: (work, subject) => materials.readSubject(work, subject), authority: (work, round) => ports.authority(work, { source: "card" }, undefined, undefined, undefined, undefined, round), jobs, personRan: (work, view, input, output) => service.outcomes.recordResult(work, view, input, output, false),
     createWork: async (title, scope, context, caller) => w.createWork(title, context, caller, await service.partitionOf(caller.project_ref, scope), undefined) });
   const followUps = new AssistantFollowUps<StoredWork>({ actorId, records: store.followUps, now, ...(ports.timeZone ? { timeZone: ports.timeZone } : {}),
-    work: workId => store.get(actorId, workId), notify: (notice, dedupe) => store.raiseNotice(actorId, notice, dedupe) !== null,
+    work: workId => store.get(actorId, workId), tellMissed: (work, text, key) => void store.notices.raise("stuck", workPartition(work), { kind: "failed", work_id: work.work_id, work_title: work.title, text }, key),
     holdWork: async work => {
       const local = store.permissionTransitions.holdWorkInput(work.work_id);
       try {
@@ -407,7 +407,7 @@ function wireAssistantCollaborators(
       const actions = await (await ports.authority(work)).actions?.(RUNTIME);
       return actions ? { invoke: async (action, input) => await actions.invoke({ capability_id: action.capability_id, provider_id: ACCEPTANCE_PROVIDER_ID }, input, signal) as never } : undefined;
     },
-    notify: (work, text, key) => void store.raiseNotice(actorId, { kind: "needs-decision", work_id: work.work_id, work_title: work.title, text }, key),
+    notify: (work, text, key) => void store.notices.raise("stuck", workPartition(work), { kind: "needs-decision", work_id: work.work_id, work_title: work.title, text }, key),
     // A start the Host writes happens once per key: a repeated settle finds it claimed.
     dispatch: async (work, event, materialsList, writtenBy, request, stillCurrent) => {
       const text = event.source === "delegation" ? event.brief : event.results.join("\n");

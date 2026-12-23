@@ -1,6 +1,6 @@
 # Package boundary rules
 
-Status: current (confirmed in F1). There are **74 workspace packages** today: 73 runtime, plugin, core and tooling packages plus the development-only `tooling/design-board`.
+Status: current (confirmed in F1). There are **75 workspace packages** today: 74 runtime, plugin, core and tooling packages plus the development-only `tooling/design-board`.
 Fact owners and maturity of each package: [`docs/SSOT-MATRIX.md`](../SSOT-MATRIX.md). Layer, status and manual review records: [Current package inventory](#7-current-package-inventory). The red lines that need the user first are in [`AGENTS.md`](../../AGENTS.md), the safety floors in [Security invariants](SECURITY-INVARIANTS.md), and the five most frequent architecture choices and code governance in [Code quality and anti-corruption rules](CODE-QUALITY-AND-ANTICORRUPTION.md).
 
 ## 1. Dependency direction
@@ -244,7 +244,7 @@ This table carries on the records generated on 2026-10-26 from the #1295 closing
 | Package | Layer | Source files | Lines | Largest file | Public entries | Internal deps | Depended on by | Status | Planned depth | Review |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `apps/desktop` | app | 5 | 478 | `shell.ts` 224 | 1 | 6 | 0 | in use | medium | reviewed |
-| `apps/local-host` | app | 403 | 120,849 | `assistant/assistant-delegation.ts` 874 | 1 | 47 | 1 | in use | deep | pending |
+| `apps/local-host` | app | 405 | 120,887 | `assistant/assistant-delegation.ts` 874 | 1 | 48 | 1 | in use | deep | pending |
 | `apps/mcp` | app | 6 | 1,020 | `runtime-context-tools.ts` 269 | 1 | 2 | 1 | in use | medium | reviewed |
 | `apps/workbench` | app | 411 | 118,478 | `browser/shell/tab-workspace-menus.ts` 798 | 4 | 7 | 1 | in use | deep | reviewed |
 | `horizontal/account` | horizontal | 9 | 3,491 | `client.ts` 750 | 1 | 2 | 1 | in use | medium | pending |
@@ -266,6 +266,7 @@ This table carries on the records generated on 2026-10-26 from the #1295 closing
 | `horizontal/observation` | horizontal | 13 | 3,957 | `management-actions.ts` 632 | 1 | 3 | 1 | in use | medium | pending |
 | `horizontal/permissions` | horizontal | 5 | 1,884 | `permission-service.ts` 668 | 1 | 4 | 1 | in use | medium | pending |
 | `horizontal/placement` | horizontal | 4 | 2,440 | `publishing.ts` 663 | 1 | 2 | 1 | in use | medium | reviewed |
+| `horizontal/notifications` | horizontal | 1 | 159 | `index.ts` 159 | 1 | 1 | 1 | in use | shallow | pending |
 | `horizontal/plugin-studio` | horizontal | 9 | 2,036 | `build.ts` 465 | 2 | 3 | 2 | in use | medium | reviewed |
 | `horizontal/prompts` | horizontal | 3 | 739 | `index.ts` 528 | 1 | 4 | 3 | in use | shallow | pending |
 | `horizontal/runtime-host` | horizontal | 3 | 808 | `adapters/terminal-pty.ts` 633 | 1 | 1 | 6 | in use | shallow | reviewed |
@@ -283,13 +284,13 @@ This table carries on the records generated on 2026-10-26 from the #1295 closing
 | `modules/projects` | module | 11 | 2,869 | `project-guidance.ts` 524 | 1 | 3 | 1 | in use | medium | reviewed |
 | `modules/shelf` | module | 50 | 9,902 | `surface/styles.ts` 598 | 4 | 2 | 3 | in use | medium | reviewed |
 | `modules/sync-replication` | module | 17 | 3,750 | `sync-cycle.ts` 640 | 2 | 5 | 1 | in use | deep | pending |
-| `packages/contracts` | foundation | 155 | 41,069 | `platform/ui.ts` 980 | 125 | 0 | 73 | in use | deep | pending |
+| `packages/contracts` | foundation | 156 | 41,120 | `platform/ui.ts` 980 | 126 | 0 | 74 | in use | deep | pending |
 | `packages/design-system` | foundation | 64 | 16,261 | `styles/craft-finish.ts` 1,074 | 9 | 2 | 4 | in use | deep | reviewed |
-| `packages/host-base` | foundation | 21 | 3,012 | `ui-error-words.ts` 521 | 2 | 6 | 10 | in use | medium | pending |
+| `packages/host-base` | foundation | 21 | 3,022 | `ui-error-words.ts` 521 | 2 | 6 | 10 | in use | medium | pending |
 | `packages/kernel` | foundation | 12 | 2,840 | `action-execution-context.ts` 435 | 1 | 2 | 4 | in use | deep | reviewed |
 | `packages/plugin-runtime` | foundation | 27 | 10,005 | `runtime-rules.ts` 702 | 2 | 2 | 4 | in use | deep | pending |
-| `packages/plugin-sdk` | foundation | 102 | 27,808 | `browser.ts` 794 | 25 | 1 | 67 | in use | medium | pending |
-| `packages/storage` | foundation | 19 | 5,878 | `adapters/file-secret-store.ts` 676 | 1 | 2 | 31 | in use | medium | reviewed |
+| `packages/plugin-sdk` | foundation | 103 | 27,876 | `browser.ts` 794 | 25 | 1 | 68 | in use | medium | pending |
+| `packages/storage` | foundation | 19 | 5,878 | `adapters/file-secret-store.ts` 676 | 1 | 2 | 32 | in use | medium | reviewed |
 | `packages/sync-journal` | foundation | 4 | 1,064 | `replica.ts` 666 | 1 | 3 | 10 | in use | medium | pending |
 | `packages/test-kit` | foundation | 8 | 2,453 | `boundaries.ts` 762 | 4 | 2 | 0 | non-product | medium | reviewed |
 | `packages/ui-host` | foundation | 7 | 1,440 | `request-client.ts` 423 | 3 | 2 | 3 | in use | shallow | reviewed |
@@ -322,7 +323,7 @@ This table carries on the records generated on 2026-10-26 from the #1295 closing
 
 Where each package went when batch 113 finished, with each package's single responsibility and fact owner, is written package by package in the [end-state package list](../../specs/slimming-and-unified-permissions/end-state-packages.md). Each batch 113 sub-PR is accepted against it, and `113-8` only reconciles (master spec §7.1). Section 7 is still the current inventory: when a package is removed or merged, the PR that does it changes that package's row in section 7 at the same time.
 
-**Package count:** batch 113 started with 75 workspace packages; there are now **74 workspace packages** (including `horizontal/voice`, added in 120-2, `packages/sync-journal`, `tooling/translation-check` added in 127-4c, `horizontal/code-intelligence` split out of the Host in `62-4B-2a`, and `packages/host-base`, `horizontal/browser`, `horizontal/computer`, `horizontal/materials` and `horizontal/installer`, which `62-4B-2e` split out of `apps/local-host`, `horizontal/connectors`, which `62-4B-2f` split out of it, and `horizontal/models`, split out of it on 2026-12-23. `packages/plugin-sandbox`, `packages/im-ui`, `horizontal/home`, `horizontal/evidence`, `horizontal/connector-host`, `horizontal/person-settings`, `horizontal/automation-recommender`, `horizontal/kit`, `modules/attention-resumption`, `apps/cli`, and `apps/server` were removed or merged into their sole consumers, and the official integrations were merged from 4 into 1; `BLIND-27` split the component board out of `packages/design-system/src/board` into the development-only tool package `tooling/design-board`, which hangs only on `devDependencies` and enters neither production nor desktop packaging).
+**Package count:** batch 113 started with 75 workspace packages; there are now **75 workspace packages** (including `horizontal/notifications`, added in 125-3a, `horizontal/voice`, added in 120-2, `packages/sync-journal`, `tooling/translation-check` added in 127-4c, `horizontal/code-intelligence` split out of the Host in `62-4B-2a`, and `packages/host-base`, `horizontal/browser`, `horizontal/computer`, `horizontal/materials` and `horizontal/installer`, which `62-4B-2e` split out of `apps/local-host`, `horizontal/connectors`, which `62-4B-2f` split out of it, and `horizontal/models`, split out of it on 2026-12-23. `packages/plugin-sandbox`, `packages/im-ui`, `horizontal/home`, `horizontal/evidence`, `horizontal/connector-host`, `horizontal/person-settings`, `horizontal/automation-recommender`, `horizontal/kit`, `modules/attention-resumption`, `apps/cli`, and `apps/server` were removed or merged into their sole consumers, and the official integrations were merged from 4 into 1; `BLIND-27` split the component board out of `packages/design-system/src/board` into the development-only tool package `tooling/design-board`, which hangs only on `devDependencies` and enters neither production nor desktop packaging).
 
 - **5 removed or moved into the Host or storage:** `packages/plugin-sandbox` (removed), `packages/im-ui` (removed), `horizontal/home` (removed), `horizontal/evidence` (merged into `packages/storage`), `horizontal/connector-host` (merged into `apps/local-host`).
 - **Small single-consumer packages merged (`BLIND-28` & Phase 2C B-01):** `horizontal/automation-recommender` and `horizontal/person-settings` were merged into `apps/local-host` (`67 → 65` packages). In Phase 2C B-01, the 4 thinnest single-consumer packages were folded into their sole runtime consumers (`70 → 66` packages): `horizontal/kit` (`apps/local-host/src/kit-catalog.ts`), `modules/attention-resumption` (`apps/local-host/src/attention-dispositions.ts`), `apps/cli` (`apps/local-host/src/cli-protocol.ts`), and `apps/server` (`apps/desktop/src/server.ts`).

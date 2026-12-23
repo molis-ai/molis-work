@@ -20,6 +20,7 @@ import { OBSERVATION_HOLDS_HOME_TABLES, OBSERVATION_HOME_TABLES } from "@molis-a
 import { PERMISSIONS_HOME_TABLES } from "@molis-ai/molis-work-service-permissions";
 import { PROMPT_HOME_TABLES } from "@molis-ai/molis-work-service-prompts";
 import { DUE_REGISTRY_HOME_TABLES } from "@molis-ai/molis-work-service-scheduler";
+import { NOTIFICATION_HOME_TABLES } from "@molis-ai/molis-work-service-notifications";
 import { EXTERNAL_SESSIONS_HOME_TABLES } from "@molis-ai/molis-work-service-sessions";
 import {
   ASSET_BLOBS_DIRECTORY, ASSET_BLOBS_HOME_TABLES, EVIDENCE_HOME_TABLES, HOME_BLOCKS, HOME_SECURITY_DIRNAME,
@@ -81,6 +82,7 @@ export const HOME_DATABASE_TABLES: readonly HomeTables[] = [
   CONVERSATION_ATTACHMENTS_HOME_TABLES,
   FUNCTIONS_HOME_TABLES,
   DUE_REGISTRY_HOME_TABLES,
+  NOTIFICATION_HOME_TABLES,
   charactersOwner.tables,
   BLUEPRINTS_HOME_TABLES,
   EXTERNAL_SESSIONS_HOME_TABLES,

@@ -187,6 +187,9 @@ export function accountReplicaHome(home: string, lease: PersonalAccountLease, sp
     : path.join(home, ACCOUNT_SPACES_DIRECTORY, memberId);
 }
 
+/** Whose unsent words a page of this space keeps (`WebSessions.nameDraftOwner`): the member's, since a team's space has one id for all of them. */
+export const accountDraftOwner = (lease: PersonalAccountLease, space: StorageSpace): string => JSON.stringify([accountSpace(lease).spaceId, space.spaceId]);
+
 /** Inspect one retained replica without allowing an untrusted entry to select a different Home. */
 export function nextCachedTeam(home: string, lease: PersonalAccountLease, after: string, exclude?: string) {
   const replicas = path.join(fs.realpathSync(home), TEAM_REPLICAS_DIRECTORY, accountSpace(lease).spaceId);

@@ -14,6 +14,20 @@ export interface CarriedItem { readonly plugin: string; readonly id: string; rea
 /** `put`: straight into the message box, from a menu. */
 export type CarryDetail = (CarryStep & { readonly item?: CarriedItem }) | { readonly phase: "put"; readonly item: CarriedItem };
 
+/**
+ * A part of the workbench's own page that takes what is dragged and shows first what that means (a requirement takes evidence). It is asked
+ * for what is under the pointer, and each one in sight for the keyboard; one that does not answer takes nothing now.
+ */
+export const OWN_PLACES = "[data-carry-own]", OWN_PLACE_EVENT = "molis-work:carry-place";
+export interface OwnPlace {
+  readonly title: string;
+  /** The same in a list, where nothing shows which one it is. */
+  readonly listed: string;
+  readonly refused?: string;
+  put(given: { readonly object: { readonly kind: string; readonly id: string; readonly title?: string } } | { readonly files: readonly File[] }): void;
+}
+export interface OwnPlaceAsked { readonly what: "words" | "object" | "files"; answer(place: OwnPlace): void }
+
 /** A drag an editor started with its own words, gone on with by the workbench. It keeps its own selection. */
 export interface OwnDrag {
   /** The keys held now. */

@@ -234,6 +234,61 @@ test("something of the person's own let go on publishing waits there, and is sen
   assert.deepEqual(await evaluate("[document.querySelectorAll('[data-bar-panel=\"publish\"] input:checked').length, document.querySelector('[data-publish=\"send\"]').disabled]"), [0, true]);
 });
 
+test("what is let go on a requirement is shown first, then attached to look at: the requirement still waits for the person", { timeout: 180_000 }, async t => {
+  const b = await sideBySide(t);
+  if (!b) return;
+  const { id, goals, projectId, evaluate, waitFor, mouse, carry, command, sessionId } = b, api = `/projects/${projectId}/api/acceptance`;
+  const goal = await evaluate<string>(`document.querySelector('.tab-item[data-tab-kind="item"]:not([data-item-id="${id}"])').dataset.itemId`), subject = JSON.stringify({ provider_id: goals, subject: { kind: "goal", id: goal } });
+  await evaluate(`molisWorkRequest('${api}/requirements', { body: { subject: ${subject}, requirements: [{ id: 'r1', statement: '东门有指示牌', requires_person: true }] } }).then(() => true)`);
+  const stands = () => evaluate<unknown[]>(`molisWorkRequest('${api}/read', { body: { subjects: [${subject}] } }).then(({ views: [{ requirements: [one], counts }] }) => [one.attached.map(item => item.title), one.person, one.decision, one.satisfied, counts.accepted])`);
+  await evaluate(`document.dispatchEvent(new CustomEvent('molis:acceptance-review-requested', { detail: { subject: ${subject} } }))`);
+  await waitFor("document.querySelector('[data-requirement=\"r1\"]')?.getClientRects().length");
+  const middle = (selector: string) => evaluate<{ x: number; y: number }>(`(() => { const r = document.querySelector('${selector}').getBoundingClientRect(); return { x: r.left + Math.min(r.width / 2, 80), y: r.top + Math.min(r.height / 2, 24) }; })()`);
+  const from = await middle(`.tab-item[data-item-id="${id}"] .tab-item-trigger`), to = await middle('[data-requirement="r1"]');
+  await mouse("mousePressed", from.x, from.y);
+  await carry(from, to);
+  await b.chip("附成这条要求的依据");
+  await mouse("mouseReleased", to.x, to.y);
+  await waitFor("document.querySelector('[data-requirement=\"r1\"]').innerText.includes('附上：入场指引')");
+  assert.deepEqual(await stands(), [[], "pending", null, false, 0], "nothing is attached before the person says so");
+  await evaluate("document.querySelector('[data-acceptance-attach]').click()");
+  await waitFor("document.querySelector('[data-acceptance-evidence]')?.innerText.includes('入场指引') && !document.querySelector('[data-acceptance-attach]')");
+  assert.deepEqual(await stands(), [["入场指引"], "pending", null, false, 0]);
+
+  // A file from another app becomes a version of the project's own first; one named like a key is not taken into it (C-03).
+  const folder = await mkdtemp(join(tmpdir(), "molis-evidence-")), photo = join(folder, "现场照片.txt"), secret = join(folder, ".env");
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  await writeFile(photo, "东门的牌子"); await writeFile(secret, "TOKEN=1");
+  const drop = async (path: string, until: string) => {
+    // A refusal said above the list moves it down.
+    const at = await middle('[data-requirement="r1"]');
+    for (const type of ["dragEnter", "dragOver", "dragOver", "drop"]) {
+      await command("Input.dispatchDragEvent", { type, ...at, data: { items: [], files: [path], dragOperationsMask: 1 } }, sessionId);
+      await new Promise(resolve => setTimeout(resolve, 250));
+    }
+    await waitFor(until);
+  };
+  // What the person is writing in the column stays while evidence is let go on it, attached, or taken off again.
+  const wrote = "document.querySelector('[data-acceptance-new]')?.value === '西门也要有'";
+  await evaluate("document.querySelector('[data-acceptance-add]').click()");
+  await waitFor("document.querySelector('[data-acceptance-new]')");
+  await evaluate("document.querySelector('[data-acceptance-new]').value = '西门也要有'");
+  await drop(photo, "document.querySelector('[data-requirement=\"r1\"]').innerText.includes('附上：现场照片.txt')");
+  assert.equal(await evaluate(wrote), true);
+  await evaluate("document.querySelector('[data-acceptance-attach-cancel]').click()");
+  await waitFor(`!document.querySelector('[data-acceptance-attach]') && ${wrote}`);
+  await drop(photo, "document.querySelector('[data-requirement=\"r1\"]').innerText.includes('附上：现场照片.txt')");
+  await evaluate("document.querySelector('[data-acceptance-attach]').click()");
+  await waitFor(`document.querySelectorAll('[data-acceptance-evidence]').length === 2 && ${wrote}`);
+  await drop(secret, "document.querySelector('.work-reqs [role=alert]')?.innerText.includes('.env')");
+  assert.equal(await evaluate("Boolean(document.querySelector('[data-acceptance-attach]'))"), false);
+  // One put there before is taken off while another waits to be attached: that one still waits.
+  await drop(photo, "document.querySelector('[data-requirement=\"r1\"]').innerText.includes('附上：现场照片.txt')");
+  await evaluate("document.querySelector('[data-acceptance-detach]').click()");
+  await waitFor(`document.querySelectorAll('[data-acceptance-evidence]').length === 1 && document.querySelector('[data-acceptance-attach]:not([disabled])') && ${wrote}`);
+  assert.deepEqual(await stands(), [["现场照片"], "pending", null, false, 0]);
+});
+
 test("files from another app go where the bar says, each for itself, and a page with no use for them asks where", { timeout: 180_000 }, async t => {
   const b = await sideBySide(t, ["todo"]);
   if (!b) return;

@@ -105,7 +105,7 @@ export async function memoryServiceHome(t: Pick<TestContext, "after" | "mock">, 
     adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
       memory: { ...memoryRuntimePolicy(() => owner, options.extractor ?? (options.generate ? memoryExtractor(home, () => options.generate) : undefined)), ...(options.sources ? { sources: options.sources } : {}),
         promotion: { policy: "memory.write-gate", version: 1, decide: (caller, request) => service.promotion.decide(caller, request) } }, modelConfiguration: async () => { throw new Error("Memory fixture does not call a model"); } });
-    service = new MemoryService({ backend: backend(), ledger, timeZone: "Asia/Shanghai",
+    service = new MemoryService({ backend: backend(), ledger, timeZone: "Asia/Shanghai", projectExists: async id => projects.has(id),
       ...(options.now ? { now: options.now } : {}), ...(options.projectTitle ? { projectTitle: options.projectTitle } : {}),
       ...(options.sourceSession ? { sourceSession: options.sourceSession } : {}) });
     alive = true;

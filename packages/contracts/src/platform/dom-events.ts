@@ -548,6 +548,11 @@ export const DOM_EVENTS = [
     summary: "Files from another app are over a plugin's page (null, repeated while they are), or were let go in the workbench where nothing opens them: the person is shown where they can go (119-4).",
   },
   {
+    name: "molis-work:carry-place", kind: "request", owner: "context-actions", on: "element", bubbles: true,
+    detail: "OwnPlaceAsked (apps/workbench/src/browser/contextual/carry-source.ts)",
+    summary: "What is dragged is over a part of the workbench's own page that may take it, or the keyboard lists those in sight: the part answers with what letting go there means and how it is put there (119-4).",
+  },
+  {
     name: "molis:landing-at", kind: "request", owner: "surface-landing", on: "element", bubbles: true, cancelable: true,
     detail: "SurfaceLandingAt (services/contextual); SURFACE_LANDING_AT_EVENT",
     summary: "A drag over a surface asks where the thing in hand would land at this point, or, without a point, says it has moved on. The page that owns the object answers with a SurfaceLanding or why not; a plugin frame's adapter relays the question and the answer (119-4).",

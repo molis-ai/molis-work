@@ -291,53 +291,86 @@ export function pageFramedAreas(scope: FrameScope, root: HTMLElement, frame: HTM
 }
 export type PageFramedAreas = ReturnType<typeof pageFramedAreas>;
 
+/** How often a card that waits is looked at, and how long without a look says that nobody could see it either. */
+const LOOK_MS = 100, UNSEEN_MS = 500;
+/** Closer together than a line of text is high and a word is long: nothing that hides one lies between two points. */
+const LOOK_EVERY = { x: 40, y: 10 }, LOOK_INSET = 5;
+
 /**
  * Whether a decision was the person's own, on words they had before them: for the review cards, which take their height from what they say
- * and so are no framed area. The card shows whole, with nothing over it; it and its words have stood still for the steady time; and the press
- * itself is a real one, begun on the same button at the same place. Anything less is no refusal: the caller asks the person again.
+ * and so are no framed area. The page under a card places it, and can hide it, cut it off or put something of the platform's over it; so a card is
+ * looked at all the time it waits, and what counts is how long it has been whole, uncovered and in one place without a break. The press itself has
+ * to be a real one, begun on the same button. Anything less is no refusal: the caller asks the person again.
  */
 export function watchDecisions(scope: FrameScope, root: HTMLElement, frame: HTMLIFrameElement, visible: () => boolean) {
   const view = root.ownerDocument.defaultView ?? window, geom = createAreaGeometry(root, frame, view);
+  /** Something else the platform draws over this page, or over one this page stands in, lies across the card. */
+  const crossed = (holder: HTMLElement, card: Rect): boolean => {
+    for (let node: HTMLElement = holder; node.parentElement; node = node.parentElement) {
+      const level = node.parentElement;
+      if (level !== root && !level.querySelector(":scope > iframe")) continue;
+      for (const other of level.children) if (other !== node && other.localName !== "iframe" && other.checkVisibility({ visibilityProperty: true }) && crosses(rect(other.getBoundingClientRect()), card)) return true;
+    }
+    return false;
+  };
+  const uncovered = (card: Element, box: Rect): boolean => {
+    const from = { x: box.left + LOOK_INSET, y: box.top + LOOK_INSET }, to = { x: box.right - LOOK_INSET, y: box.bottom - LOOK_INSET };
+    const across = Math.ceil((to.x - from.x) / LOOK_EVERY.x), down = Math.ceil((to.y - from.y) / LOOK_EVERY.y);
+    for (let row = 0; row <= down; row++) for (let column = 0; column <= across; column++) {
+      const hit = root.ownerDocument.elementFromPoint(from.x + (to.x - from.x) * column / across, from.y + (to.y - from.y) * row / down);
+      if (!hit || !card.contains(hit)) return false;
+    }
+    return true;
+  };
   return (holder: HTMLElement, content: HTMLElement, signal: AbortSignal) => {
-    let changedAt = performance.now(), at: Rect | null = null, press: { at: number; shown: Rect; control: Element } | null = null, focus: { at: number; control: Element } | null = null, proof: Event | null = null;
+    interface Seen { readonly at: Rect; readonly since: number; readonly looked: number }
+    let seen = new WeakMap<Element, Seen>(), changedAt = performance.now(), press: { shown: Rect; control: Element } | null = null, focus: { at: number; control: Element } | null = null, proof: Event | null = null;
     const words = new MutationObserver(() => { changedAt = performance.now(); });
     words.observe(content, { subtree: true, childList: true, characterData: true });
-    signal.addEventListener("abort", () => words.disconnect(), { once: true });
-    /** The card a control decides, when all of it is there to be read. */
-    const whole = (control: Element): Rect | null => {
-      const card = control.closest<HTMLElement>("[data-agent-review-item]");
-      if (!card || !scope.visible || !visible() || !card.checkVisibility({ visibilityProperty: true }) || !frame.checkVisibility({ visibilityProperty: true })) return null;
-      const box = card.getBoundingClientRect(), shown = rect(box);
-      if (!within(shown, geom.measureFrame().clip) || !within(shown, rect(holder.getBoundingClientRect())) || !geom.controlInView(card, control)) return null;
-      const points = [[.02, .02], [.98, .02], [.5, .5], [.02, .98], [.98, .98]].map(([x, y]) => root.ownerDocument.elementFromPoint(box.left + box.width * x!, box.top + box.height * y!));
-      return points.every(hit => hit && card.contains(hit)) && geom.onTop(card, control) ? shown : null;
+    const whole = (card: HTMLElement): Rect | null => {
+      if (!scope.visible || !visible() || root.ownerDocument.hidden || !card.checkVisibility({ visibilityProperty: true }) || !frame.checkVisibility({ visibilityProperty: true })) return null;
+      const shown = rect(card.getBoundingClientRect());
+      return shown.right - shown.left >= FRAMED_AREA_MIN_WIDTH && within(shown, geom.measureFrame().clip) && within(shown, rect(holder.getBoundingClientRect())) && !crossed(holder, shown) && uncovered(card, shown) ? shown : null;
     };
-    const steady = (when: number) => when - changedAt >= FRAMED_AREA_STEADY_MS;
+    /** Looks at a card now. It is as steady as the time since it was last not whole, moved, said something else, or went unlooked at. */
+    const look = (card: HTMLElement): Seen | null => {
+      const shown = whole(card), now = performance.now(), before = seen.get(card);
+      if (!shown) { seen.delete(card); press = null; return null; }
+      const goesOn = before && same(before.at, shown) && now - before.looked <= UNSEEN_MS && before.since >= changedAt;
+      if (!goesOn) press = null;
+      const found: Seen = goesOn ? { ...before, looked: now } : { at: shown, since: now, looked: now };
+      seen.set(card, found);
+      return found;
+    };
+    const lookAll = () => { for (const card of content.querySelectorAll<HTMLElement>("[data-agent-review-item]")) if (card.querySelector("button:not([disabled])")) look(card); };
+    const timer = view.setInterval(lookAll, LOOK_MS);
+    signal.addEventListener("abort", () => { words.disconnect(); view.clearInterval(timer); }, { once: true });
+    /** The card a real press decides, once it has been there to be read for the steady time. */
+    const pressedOn = (event: Event): { control: HTMLButtonElement; card: HTMLElement; shown: Rect } | null => {
+      const control = (event.target as Element).closest("button"), card = control?.closest<HTMLElement>("[data-agent-review-item]");
+      const found = event.isTrusted && control && card && look(card);
+      return found && event.timeStamp - found.since >= FRAMED_AREA_STEADY_MS && geom.controlInView(card, control) && geom.onTop(card, control) ? { control, card, shown: found.at } : null;
+    };
     const options = { capture: true, signal };
-    holder.addEventListener("pointerdown", event => {
-      const control = (event.target as Element).closest("button"), shown = event.isTrusted && control ? whole(control) : null;
-      press = control && shown && steady(event.timeStamp) ? { at: event.timeStamp, shown, control } : null;
-    }, options);
+    holder.addEventListener("pointerdown", event => { const on = pressedOn(event); press = on && { shown: on.shown, control: on.control }; }, options);
     holder.addEventListener("focusin", event => { focus = { at: event.timeStamp, control: event.target as Element }; }, options);
     holder.addEventListener("focusout", () => { focus = null; }, options);
     holder.addEventListener("click", event => {
-      const control = (event.target as Element).closest("button"), shown = event.isTrusted && control ? whole(control) : null, begun = press;
+      proof = null;
+      const on = pressedOn(event), begun = press;
       press = null;
-      if (!control || !shown || !steady(event.timeStamp)) return;
+      if (!on) return;
       // From the keyboard there is no place that was pressed: the button has held the focus long enough to be seen there.
-      const real = event.detail === 0 ? focus?.control === control && event.timeStamp - focus.at >= FRAMED_AREA_STEADY_MS : begun?.control === control && same(begun.shown, shown);
+      const real = event.detail === 0 ? focus?.control === on.control && event.timeStamp - focus.at >= FRAMED_AREA_STEADY_MS : begun?.control === on.control && same(begun.shown, on.shown);
       // A lasting allowance reaches past what this card says, so it is asked about once more.
-      const lasting = control.hasAttribute("data-agent-review-remember") || control.closest("[data-agent-review-item]")!.querySelector<HTMLInputElement>("input[data-agent-review-remember]")?.checked;
+      const lasting = on.control.hasAttribute("data-agent-review-remember") || on.card.querySelector<HTMLInputElement>("input[data-agent-review-remember]")?.checked;
       if (!real || lasting) return;
       proof = event;
       view.setTimeout(() => { if (proof === event) proof = null; });
     }, options);
     return {
-      /** Each layout: where the card is now, and whether it is on its way somewhere. */
-      moved(moving: boolean): void {
-        const now = rect(content.getBoundingClientRect());
-        if (moving || !same(now, at)) { at = now; changedAt = performance.now(); }
-      },
+      /** Each layout, also one that hides the card. On its way somewhere, it has not been read. */
+      moved(moving: boolean): void { if (moving) { seen = new WeakMap(); press = null; } lookAll(); },
       /** Good for the one decision being made in this very press. */
       take(): boolean { const good = proof !== null; proof = null; return good; },
     };

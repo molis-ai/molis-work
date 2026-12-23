@@ -139,7 +139,7 @@ export function pageReviews(port: MessagePort, scope: FrameScope, root: HTMLElem
       const owner = frame.getBoundingClientRect();
       for (const [id, entry] of slots) {
         const box = boxes.get(id);
-        if (!visible() || !validBox(box)) { entry.holder.style.visibility = "hidden"; continue; }
+        if (!visible() || !validBox(box)) { entry.holder.style.visibility = "hidden"; entry.watch.moved(moving); continue; }
         entry.holder.style.removeProperty("visibility");
         overFrame(root, owner, entry.holder, entry.content, box, false);
         entry.watch.moved(moving);
@@ -161,7 +161,7 @@ export function pageReviews(port: MessagePort, scope: FrameScope, root: HTMLElem
   const sync = (shown: boolean) => {
     if (shown === wasShown) return;
     wasShown = shown;
-    if (!shown) { for (const entry of slots.values()) entry.holder.style.visibility = "hidden"; return; }
+    if (!shown) { for (const entry of slots.values()) { entry.holder.style.visibility = "hidden"; entry.watch.moved(true); } return; }
     for (const wake of [...waiting.values()]) wake(true);
     layout();
     for (const [id, entry] of slots) {
@@ -197,7 +197,7 @@ export function pageReviews(port: MessagePort, scope: FrameScope, root: HTMLElem
         const lifetime = host.mountPluginClient(holder); if (!lifetime) throw new Error("Review view unavailable");
         const watched = watch(holder, content, lifetime.signal);
         const show = molisFrameReviews({ mountPluginClient: host.mountPluginClient, route,
-          headers: () => ({ "x-molis-context-page": pageId }), 
+          headers: () => ({ "x-molis-context-page": pageId }),
           // A press on a card the person had whole before them is the decision. Any other is asked about in the Host's own box.
           confirm: async text => watched.take() || await dialogs.confirm(text),
           permission: (trigger, reviewId, version) => openReviewPermission(trigger, reviewId, version, lifetime, route, () => ({ "x-molis-context-page": pageId })),

@@ -378,6 +378,8 @@ dialog.coding-palette::backdrop { background:var(--scrim); }
 :is(.coding-process-line,.coding-live) > .coding-process-unknown { color:var(--amber); }
 /* What the model thought, lighter than what it did. */
 .coding-thinking { margin:0 auto 12px; }
+/* The lines of a saved history start at its edge, not in a centred column. */
+[data-coding-saved-history] .coding-thinking { margin-inline:0; }
 .coding-thinking > summary { gap:8px; }
 .coding-thinking-text { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .coding-thinking-body { margin:8px 0 0; padding-left:12px; border-left:2px solid var(--line); line-height:1.7; white-space:pre-wrap; overflow-wrap:anywhere; }

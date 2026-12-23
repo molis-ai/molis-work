@@ -186,9 +186,9 @@ function endedRoundExtras(run: TimelineRun, edited: ReadonlySet<string>, left: n
   const unknownCmds = run.activity.filter(item => isCommand(item)
     && (item.state === "unknown" || item.state === "started" || (item.state === "completed" && (commandEnd(item) === "unknown" || commandEnd(item) === "signal")))).length;
   const firstEdit = run.activity.findIndex(item => isWrite(item) && item.state === "completed");
-  // A command that failed before the first edit, and went well since or was not run again: the round did not break it. One that never ran
-  // (`ended_by`: the person declined it, or the round ended first) says nothing about the files.
-  const redBefore = run.activity.slice(0, Math.max(0, firstEdit)).some(item => { const end = commandEnd(item); return end !== null && endTone(end) === "failed" || item.state === "failed" && !item.ended_by && isCommand(item); });
+  // A command that failed before the first edit, and went well since or was not run again: the round did not break it. Only a receipt proves
+  // that: a step that is itself `failed` never ran (declined, blocked by policy, refused as written, not startable) and says nothing about the files.
+  const redBefore = run.activity.slice(0, Math.max(0, firstEdit)).some(item => { const end = commandEnd(item); return end !== null && endTone(end) === "failed"; });
   const tone = run.phase === "completed" ? left || unknownCmds > 0 ? "partial" : "done" : run.phase === "failed" || run.phase === "reconcile-required" ? "failed" : "stopped";
   const titles = {
     done: uiText.text("coding.round.done"),

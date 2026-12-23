@@ -36,7 +36,7 @@
  * quotes, read cursors, events and `share` treat it as any other message; it cannot be
  * deleted. A version saved meanwhile from another window never refuses this one: both stay.
  * GET /rooms/:room/conclusions?page_size=n&cursor=c -> ImConclusionPage: the newest
- * version of each conclusion in the room, the last saved first.
+ * version of each conclusion in the room, the last saved first (default page_size 50).
  * These are routes of their own so that a server without them answers 404 instead of
  * keeping a conclusion as an ordinary message. Batch 132-5 step 1 brings them to the
  * local service; until then, and on any server without them, `conclusions` is absent
@@ -92,12 +92,6 @@ export interface ImExcerptInput { text: string; source: ImExcerptSource }
  */
 export interface ImExcerpt { text: string; source?: "assistant" }
 
-/**
- * Someone's message as another one refers to it. Like every ordinary response it says neither which objects the message
- * carried nor how many (S-im-discussion-objects).
- */
-export interface ImQuotedMessage { id: string; body: string; excerpts?: ImExcerpt[]; author: ImMember; thread_id: string | null }
-
 /** Which version of which conclusion a message holds. The conclusion's words are the message's own `body`. */
 export interface ImConclusionVersion {
   /** The same in every version: the id of the message that holds the first. */
@@ -111,8 +105,8 @@ export interface ImConclusionVersion {
 export interface ImConclusion extends ImConclusionVersion {
   /** The version it was written from; null in the first. Not always the one just before it: two windows can revise the same version. */
   revises: null | { message_id: string; version: number };
-  /** The messages it rests on, in the order they were chosen; at least one. */
-  sources: ImQuotedMessage[];
+  /** The messages it rests on, whole, in the order they were chosen; at least one. None of them holds or shares a conclusion. */
+  sources: ImMessage[];
 }
 /** Where the newest version of a conclusion is. Older versions, and shares of them, keep their words and point here. */
 export interface ImConclusionHead { conclusion_id: string; version: number; message_id: string; thread_id: string | null }
@@ -127,7 +121,7 @@ export interface ImMessage {
   created_at: string;
   /** Quoted from outside the chat, in order; absent when nothing is. `body` is empty when the message holds only these. Not a reply: that is `quoted_message`. */
   excerpts?: ImExcerpt[];
-  quoted_message: null | ImQuotedMessage;
+  quoted_message: null | { id: string; body: string; excerpts?: ImExcerpt[]; author: ImMember; thread_id: string | null };
   /** Present when the message holds a version of a conclusion. */
   conclusion?: ImConclusion;
   /** A group message sharing a real reply; original content is not copied. */
@@ -160,8 +154,9 @@ export interface ImRoomState {
   members: ImMember[];
   threads: ImThread[];
   /**
-   * The newest version of each conclusion in the room, and the only place that says so: a message already read does not
-   * change when a later version is saved. Empty when there is none yet; absent when the server does not record conclusions.
+   * Where the newest version of each conclusion in the room is. A message already read does not change when a later version
+   * is saved, so whether one has been revised since is told from here: `version` is higher than its own. Empty when there is
+   * none yet; absent when the server does not record conclusions.
    */
   conclusions?: ImConclusionHead[];
 }
@@ -200,7 +195,7 @@ export interface ImRecordConclusionInput extends ImMutation {
    * The message whose version this one revises, in the same conversation. Only the person who recorded it may. It need not
    * be the newest: the new version still follows the newest one.
    */
-  revises?: string;
+  revises_id?: string;
 }
 /** One explicit generation/rotation intent. Reuse both fields after an uncertain response. */
 export interface ImRotateInviteInput extends ImMutation { token: string }

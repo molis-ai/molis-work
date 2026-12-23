@@ -2412,7 +2412,16 @@ test("IM-08 words looked for before the room is open are looked for once it is, 
   await page.fill("[data-discussion-dock-search]", "needle");
   await pause(page, 300);
   const results = "document.querySelector('[data-discussion-dock-search-results]')";
-  await page.evaluate("window.down = true, room.resolve()");
+  await page.evaluate("room.resolve()");
+  await page.wait(`${results}.querySelector('[data-discussion-result]')?.textContent.includes('the needle')`);
+
+  // The same, but the room does not open at first: that is said, and trying again finds them.
+  await page.command("Page.navigate", { url: await page.evaluate<string>("(window.beforeReload = true, location.href)") });
+  await page.wait("!window.beforeReload && window.room && globalThis.molisWorkDiscussion && document.readyState === 'complete'");
+  await page.evaluate("window.down = true, room.resolve(), void molisWorkDiscussion.dockRight()");
+  await page.wait("document.querySelector('[data-discussion-dock-topics-toggle]')?.checkVisibility()");
+  await page.click("[data-discussion-dock-topics-toggle]");
+  await page.fill("[data-discussion-dock-search]", "needle");
   await page.wait(`${results}.textContent.includes(t.text('workbench.discussion.search-failed')) && document.querySelector('[data-discussion-dock-status]').textContent.includes(t.text('workbench.discussion.read-failed'))`);
   await page.evaluate("window.down = false");
   await page.click("[data-discussion-dock-search-results] button");

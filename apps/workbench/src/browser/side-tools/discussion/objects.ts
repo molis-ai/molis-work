@@ -36,7 +36,8 @@ function bindPicker(state: DiscussionState, saveAttached: () => void, view: Disc
     onward = false; // Enter was pressed before it had one
   /** Puts in what was found. Whoever was among the last ones, or asked to go on, is at the first of these. */
   const show = (...found: HTMLElement[]) => {
-    const go = onward || objectChoices.contains(document.activeElement);
+    const at = document.activeElement,
+      go = (onward && at === objectQuery) || objectChoices.contains(at);
     looking = onward = false;
     objectChoices.replaceChildren(...found);
     if (go) (objectChoices.querySelector("button") ?? objectQuery).focus();
@@ -83,6 +84,8 @@ function bindPicker(state: DiscussionState, saveAttached: () => void, view: Disc
   };
   objectQuery.addEventListener("input", () => {
     clearTimeout(searchTimer);
+    // An answer to the words before these is no answer to these.
+    searchAbort?.abort();
     looking = true;
     onward = false;
     searchTimer = setTimeout(() => void runObjectSearch(), 80);

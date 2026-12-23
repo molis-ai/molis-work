@@ -99,8 +99,9 @@ function outgoingRow(entry: Outgoing, settle: Sender["settle"], state: Discussio
   );
 }
 
-/** What a line is about: one of what is not settled, or the draft in the box. */
+/** What a line is about: one of what is not settled, a message that came back to the box, or a draft kept only here. */
 const about = new WeakMap<Element, object>(),
+  RETURNED = {},
   DRAFT = {};
 const lineOf = (row: HTMLElement | null, what: object) => {
   if (row) about.set(row, what);
@@ -114,7 +115,7 @@ export function paintNotices(state: DiscussionState, drafts: Drafts, settle: Sen
     returned = entries.some(({ ask }) => ask.kind === "message") ? null : settle.returned();
   for (const place of document.querySelectorAll<HTMLElement>("[data-discussion-notices]")) {
     const rows = [
-      returned ? noticeRow(t.text("workbench.discussion.not-sent"), "", [], returned.cause) : null,
+      returned ? lineOf(noticeRow(t.text("workbench.discussion.not-sent"), "", [], returned.cause), RETURNED) : null,
       ...entries.map((entry) => lineOf(outgoingRow(entry, settle, state), entry)),
       drafts.onlyHere() || settle.onlyHere()
         ? lineOf(

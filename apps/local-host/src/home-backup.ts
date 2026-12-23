@@ -71,6 +71,8 @@ const SKIPPED_PATTERNS = [
   /^agent-runtime\/leases$/u,
   /^agent-image-intake$/u,
   /^(?:cache|search)$/u,
+  // What local MCP programs downloaded and wrote for themselves, links included.
+  /^mcp-programs$/u,
   // Writes still being staged: each is put in place or removed while a running Home is copied.
   /^blobs\/\.staging$/u,
   /(?:^|\/)(?:node_modules|\.venv|\.cache)$/u,

@@ -142,6 +142,20 @@ async function connectUndecided(env: McpHostEnv, home: string, config: McpConfig
   }
 }
 
+/** The answer read whole, up to the size of one message. */
+async function boundedAnswer(response: Response): Promise<Response> {
+  const reader = response.body?.getReader();
+  if (!reader) return response;
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for (let part = await reader.read(); !part.done; part = await reader.read()) {
+    size += part.value.byteLength;
+    if (size > MCP_MESSAGE_MAX_CHARS) { void reader.cancel().catch(() => {}); throw new McpClientError("too_large"); }
+    parts.push(part.value);
+  }
+  return new Response(Buffer.concat(parts), { status: response.status, statusText: response.statusText, headers: response.headers });
+}
+
 function safeError(error: unknown, refusal?: number): ActionError {
   const connectionRefusal = error instanceof ActionError && error.code.startsWith("connector.connection.") && Object.hasOwn(connectorErrors, error.code);
   if (error instanceof ActionError && !connectionRefusal) return error;
@@ -260,7 +274,9 @@ function createMcpOAuthSession(env: McpHostEnv, home: string, config: McpConfigu
   };
   const send = guardConnectorMcpFetch(config, authority, checkActive, operation, Boolean(env.options.testServers));
   const reached: typeof fetch = async (input, init) => { const response = await send(input, init); answered(); return response; };
-  return { oauth, secrets, checkActive, authorizationUrl: () => authorizationUrl, fetch: reached };
+  /** What a sign-in reads: discovery, registration and tokens. The SDK reads each answer whole, so it is bounded here (L5-16). */
+  const signIn: typeof fetch = async (input, init) => boundedAnswer(await reached(input, init));
+  return { oauth, secrets, checkActive, authorizationUrl: () => authorizationUrl, fetch: reached, signIn };
 }
 
 type McpOAuthSession = ReturnType<typeof createMcpOAuthSession>;
@@ -268,7 +284,7 @@ type McpOAuthSession = ReturnType<typeof createMcpOAuthSession>;
 async function refreshRemoteMcp(now: () => number, config: McpConfiguration, session: McpOAuthSession, state?: string): Promise<string | undefined> {
   const expires = Number(session.secrets.get("expires"));
   if (config.mode === "oauth" && ((state && !session.secrets.get("access")) || (expires > 0 && expires <= now() + 30_000))) {
-    await auth(session.oauth, { serverUrl: config.endpoint, fetchFn: session.fetch });
+    await auth(session.oauth, { serverUrl: config.endpoint, fetchFn: session.signIn });
     session.checkActive();
     return session.authorizationUrl();
   }
@@ -293,7 +309,7 @@ function signedFetch(config: McpConfiguration, authority: McpOperationAuthority,
     if (response.status === 401 ? renewed : error !== "insufficient_scope" || scopeAsked === challenge) return response;
     if (response.status === 401) renewed = true; else scopeAsked = challenge ?? undefined;
     await response.body?.cancel();
-    if (await auth(session.oauth, { serverUrl: config.endpoint, resourceMetadataUrl, scope, fetchFn: session.fetch }) !== "AUTHORIZED") throw new UnauthorizedError();
+    if (await auth(session.oauth, { serverUrl: config.endpoint, resourceMetadataUrl, scope, fetchFn: session.signIn }) !== "AUTHORIZED") throw new UnauthorizedError();
     return signed(input, init);
   };
   return signed;
@@ -506,7 +522,7 @@ async function completeMcpAuthorizationImpl(env: McpHostEnv, home: string, input
       if (input.error || returned?.searchParams.get("error")) throw connectorErrors["connector.mcp.authorization"]("MCP authorization cancelled or refused", { key: "workbench.connectors.error.authorization-denied" });
       if (!code.trim()) throw connectorErrors["connector.mcp.authorization"]("Missing MCP authorization code", { key: "workbench.connectors.error.code-missing" });
       wait = connectWait(config.waits); attempt = { signal: wait.signal };
-      try { await auth(session.oauth, { serverUrl: config.endpoint, authorizationCode: code, fetchFn: session.fetch }); }
+      try { await auth(session.oauth, { serverUrl: config.endpoint, authorizationCode: code, fetchFn: session.signIn }); }
       catch (error) { throw wait.failure() ?? error; }
       finally { wait.done(); }
       const connected = await useMcpSession(env, home, config, authority, inspectMcpSession, state);

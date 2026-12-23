@@ -373,6 +373,11 @@ export function createPrologueMcpLibrary(runtime: Runtime, options: McpLibraryOp
   const held = (owner: AgentSkillOwner, id: string) => heldConfiguration(runtime, owner, id);
   const view = (saved: Saved, version: number) => serverView(runtime, saved, version, transports, busy, serverFailures);
   const close = (id: string, control?: ReviewDecisionControl) => closeConnections({ runtime, transports, withDispatchGuard: options.withDispatchGuard }, id, control);
+  /** The configuration goes, with what its program kept for itself. */
+  const discard = async ({ saved, version }: Held) => {
+    await saveConfiguration(runtime, saved.id, version, { ...saved, enabled: false, removed: true });
+    await options.programFolders?.forget(programFolderName(saved.id));
+  };
   const unsubscribe = options.subscribeConnections?.(account => {
     for (const [id, link] of linked) if (link.account === account) {
       if (link.assertSourceCurrent) {
@@ -672,8 +677,7 @@ export function createPrologueMcpLibrary(runtime: Runtime, options: McpLibraryOp
           } else if (action === "disconnect") await close(id, dispatch);
           else if (action === "remove") {
             await close(id, dispatch);
-            await options.withStorageGuard(sdkDispatchControl(dispatch), () => saveConfiguration(runtime, id, record.version, { ...record.saved, enabled: false, removed: true }));
-            await options.programFolders?.forget(programFolderName(id));
+            await options.withStorageGuard(sdkDispatchControl(dispatch), () => discard(record));
           } else throw agentErrors.mcp_refused("Unsupported MCP control action", { key: "common.error.invalid" });
         } finally { callOptions?.signal?.removeEventListener("abort", cancelled); }
       });
@@ -691,6 +695,13 @@ export function createPrologueMcpLibrary(runtime: Runtime, options: McpLibraryOp
   return Object.assign(library, {
     holdTransport: (owner: AgentSkillOwner, ref: AgentMcpSourceRef) => holdMcpTransport(state, owner, ref),
     holdTool: (owner: AgentSkillOwner, ref: AgentMcpToolRef, args: Readonly<Record<string, unknown>>) => holdMcpTool(state, owner, ref, args),
+    async removeProject(projectId: string) {
+      for (const { owner, server } of await listMcpConfigurations(runtime, view)) {
+        if (owner.project_id !== projectId) continue;
+        await close(server.id);
+        await discard(await held(owner, server.id));
+      }
+    },
     async dispose() {
       unsubscribe?.();
       await Promise.all([...new Set([...transports.values()].map(transport => transport.source))].map(id => close(id)));

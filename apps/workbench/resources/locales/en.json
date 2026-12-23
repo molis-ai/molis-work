@@ -6288,7 +6288,7 @@
     "workbench.connection-lines.free-words": "It gets the same access as you and can read and change all your files on this computer. Only programs that can’t work isolated need this. You can change it back any time.",
     "workbench.connection-lines.freed": "{name} is no longer isolated. It starts that way the next time it’s used",
     "workbench.connection-lines.isolated": "{name} now runs isolated. It starts that way the next time it’s used",
-    "workbench.connection-lines.reach-isolated": "The network, and only its working folder and its own folder",
+    "workbench.connection-lines.reach-isolated": "Can use the network; can change only its working folder and its own folder",
     "workbench.connection-lines.reach-everything": "Not isolated: everything you can change",
     "workbench.connection-lines.turned-on": "{name} is on",
     "workbench.connection-lines.removed": "Removed {name}",

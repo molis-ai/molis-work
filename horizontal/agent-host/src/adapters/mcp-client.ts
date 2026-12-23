@@ -1,5 +1,5 @@
 import { mkdir, realpath, rm } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import type { HomeStoreDeclaration } from "@molis-ai/molis-work-storage";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import {
@@ -57,14 +57,14 @@ function sessionOf(live: LiveSession, ended: () => boolean, raised: Raised, clos
 
 /** Prologue's network port over the caller's own `fetch`: which addresses may be reached, and with what sign-in, stays the caller's. */
 function networkOf(send: typeof fetch, raised: Raised) {
-  interface Call { readonly url: string; readonly init: RequestInit; readonly abort: AbortController; readonly parting: boolean; sent: boolean }
+  interface Call { readonly url: string; readonly init: RequestInit; readonly abort: AbortController; /** It takes leave of the server. */ readonly parting: boolean; /** The caller waits for its answer. */ readonly asks: boolean; sent: boolean }
   const calls = new Map<string, Call>();
   let next = 1;
   const port: McpHttpPort = {
     async prepareModelNetwork({ endpoint, body, method = "POST", extraHeaders }) {
       const id = `mcp-${next++}`, text = new TextDecoder().decode(body);
-      const parting = method === "DELETE" || text.includes("\"notifications/cancelled\"") && JSON.parse(text).method === "notifications/cancelled";
-      calls.set(id, { url: endpoint, abort: new AbortController(), parting, sent: false,
+      const parting = method === "DELETE", asks = method === "POST" && (JSON.parse(text) as { id?: unknown }).id !== undefined;
+      calls.set(id, { url: endpoint, abort: new AbortController(), parting, asks, sent: false,
         init: { method, headers: { ...extraHeaders, ...(method === "POST" ? { "content-type": "application/json" } : {}) }, ...(method === "POST" ? { body: text } : {}) } });
       return { id };
     },
@@ -86,7 +86,7 @@ function networkOf(send: typeof fetch, raised: Raised) {
         return "completed";
       } catch (error) {
         if (abort.signal.aborted) return "cancelled";
-        if (call.init.method === "POST" && !call.parting && !isPrologueError(error)) raised.error = error;
+        if (call.asks && !isPrologueError(error)) raised.error = error;
         throw error;
       } finally { abort.abort(); calls.delete(handle.id); }
     },
@@ -94,7 +94,7 @@ function networkOf(send: typeof fetch, raised: Raised) {
     async inspectModelNetwork(handle) { return { dispatched: calls.get(handle.id)?.sent ?? true }; },
   };
   return { port,
-    /** Everything still under way ends now; what only takes leave of the server may finish by itself. */
+    /** Everything still under way ends now; taking leave of the server may finish by itself. */
     stop: () => { for (const call of calls.values()) if (!call.parting) call.abort.abort(); } };
 }
 
@@ -145,6 +145,7 @@ function programsOf(home: string, privatePaths: () => readonly string[]) {
   return {
     host: () => host ??= start().catch(error => { host = undefined; throw error; }),
     ...mcpProgramFolders(home),
+    close: async () => { await (await host?.catch(() => undefined))?.closeStorage(); },
   };
 }
 
@@ -195,13 +196,18 @@ async function openProgram(programs: ReturnType<typeof programsOf>, program: Mcp
 export function createMcpClient(options: { readonly privatePaths: (home: string) => readonly string[] }): McpClient {
   const homes = new Map<string, ReturnType<typeof programsOf>>();
   const programs = (home: string) => {
-    let held = homes.get(home);
-    if (!held) homes.set(home, held = programsOf(home, () => options.privatePaths(home)));
+    let held = homes.get(resolve(home));
+    if (!held) homes.set(resolve(home), held = programsOf(home, () => options.privatePaths(home)));
     return held;
   };
   return {
     openRemote: (_home, server) => openRemote(server),
     openProgram: (home, program) => openProgram(programs(home), program),
     forgetProgram: (home, folder) => programs(home).forget(folder),
+    async closeHome(home) {
+      const held = homes.get(resolve(home));
+      homes.delete(resolve(home));
+      await held?.close();
+    },
   };
 }

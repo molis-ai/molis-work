@@ -20,7 +20,7 @@ async function fixture(t: TestContext, configure?: (home: string) => Partial<Pro
   const adapter = await createPrologueNodeAdapter({ storageRoot: join(home, "runtime"), app: { appId: "molis.mcp.test", appVersion: "1.0.0" },
     permissions: testPermissionService(), boardPermission: sameProjectBoards, modelConfiguration: async () => null, ...configure?.(home) });
   t.after(async () => { await adapter.close(); await rm(home, { recursive: true, force: true }); });
-  return { home, library: adapter.mcpLibrary!, withEffect: adapter.withEffect, credentials: () => withConnectorConnections(home, store => store.list("mcp-bearer")) };
+  return { home, library: adapter.mcpLibrary!, lifecycle: adapter.sessionLifecycle!, withEffect: adapter.withEffect, credentials: () => withConnectorConnections(home, store => store.list("mcp-bearer")) };
 }
 
 function barrier() {
@@ -53,6 +53,16 @@ for (const position of ["before credential", "after credential"] as const) {
     assert.equal(credentials().length, 0);
   });
 }
+
+test("C-11: a project's own MCP servers go with it, and so does what their programs kept; another project's stay", async t => {
+  const forgotten: string[] = [];
+  const { library, lifecycle } = await fixture(t, () => ({ mcpProgramFolders: { folder: async () => assert.fail("nothing starts"), forget: async name => { forgotten.push(name); } } }));
+  const other = { ...owner, project_id: "another" }, [mine, theirs] = [await library.save(owner, input), await library.save(other, input)];
+  await lifecycle.removeProject(owner.project_id);
+  assert.deepEqual(await library.list(owner), []);
+  assert.deepEqual((await library.list(other)).map(server => server.id), [theirs.id]);
+  assert.deepEqual(forgotten, [`project-${mine.id}`]);
+});
 
 test("C-09: the MCP store rechecks the enclosing operation after the saving action's last await", async t => {
   const { library, withEffect } = await fixture(t);

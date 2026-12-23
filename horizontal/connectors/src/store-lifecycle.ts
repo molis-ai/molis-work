@@ -144,6 +144,7 @@ export async function closeConnectorResources(home: string | undefined, director
   for (const [controller] of closing) controller.abort(new ActionError("actions.host_closed", "Host closed during connection setup", { text_key: "workbench.connectors.error.closed" }));
   await Promise.all(closing.map(([, request]) => request.done));
   if (name !== undefined) await Promise.all([...closers].map(close => close(name)));
+  if (home !== undefined) await connectorHost().mcp.closeHome(home);
   directory?.close();
 }
 

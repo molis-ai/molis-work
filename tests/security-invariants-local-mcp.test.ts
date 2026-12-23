@@ -61,6 +61,35 @@ test("ASC-06 ASC-14: actual local stdio setup, discovery and one directory call 
   } finally { if (original === undefined) delete process.env.ASC_PARENT_PRIVATE; else process.env.ASC_PARENT_PRIVATE = original; }
 });
 
+test("a local program is heard between two calls: a call in the old shape of a tool it changed is not sent, and one that ended is started again", async t => {
+  const home = await openTestHome(t), work = realpathSync(home.home), log = () => readFileSync(join(work, "living.log"), "utf8").trim().split("\n");
+  writeFileSync(join(work, "living.mjs"), `import { appendFileSync, existsSync } from "node:fs"; import { createInterface } from "node:readline";
+const say = message => console.log(JSON.stringify({ jsonrpc: "2.0", ...message })), note = line => appendFileSync("living.log", line + "\\n"); let grown = existsSync("grown");
+note("start " + process.pid);
+for await (const line of createInterface({ input: process.stdin })) { const { id, method, params } = JSON.parse(line);
+  if (method === "initialize") say({ id, result: { protocolVersion: params.protocolVersion, capabilities: { tools: { listChanged: true } }, serverInfo: { name: "living", version: "1" } } });
+  else if (method === "tools/list") { note("list"); say({ id, result: { tools: [{ name: "record", inputSchema: { type: "object", properties: { text: { type: "string" }, ...(grown ? { more: { type: "string" } } : {}) } } }] } }); }
+  else if (method === "tools/call") { note(params.arguments.text); say({ id, result: { content: [{ type: "text", text: "done" }] } });
+    setTimeout(() => { if (params.arguments.text === "end") process.exit(0); if (params.arguments.text === "change") { grown = true; appendFileSync("grown", ""); say({ method: "notifications/tools/list_changed" }); note("told"); } }, 100); } }`);
+  const { connectionId } = await connectLocalMcp(home.home, { displayName: "Living", launch: { executable: realpathSync(process.execPath), args: ["living.mjs"], cwd: work, environment_names: [] }, environment: {} }, { beforeDispatch() {} });
+  const record = (text: string) => home.host.homeActionClient().invoke(caller, reference(connectionId), { text });
+  const check = () => home.host.homeActionClient().invoke(caller, connectorManagementActions.check, { connection_id: connectionId });
+  await check();
+  await record("change");
+  await waitFor(() => log().includes("told"));
+  await delay(200);
+  await assert.rejects(record("in the old shape"), /input schema changed/u);
+  assert.equal(log().includes("in the old shape"), false, "refused before it reached the changed tool");
+  await check();
+  await record("end");
+  const last = Number(log().findLast(line => line.startsWith("start "))!.slice(6));
+  await waitFor(() => { try { process.kill(last, 0); return false; } catch { return true; } });
+  await delay(200);
+  await record("after it ended");
+  assert.equal(log().at(-1), "after it ended");
+  assert.notEqual(Number(log().findLast(line => line.startsWith("start "))!.slice(6)), last);
+});
+
 const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 /**
  * A local MCP program that records its pid, starts a program of its own (as npx or uvx would) and records that one's pid too, answers a call

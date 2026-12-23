@@ -72,6 +72,8 @@ export interface McpClient {
   openProgram(home: string, program: McpLocalProgram): Promise<McpSession>;
   /** Removes the folder kept for a program that is gone for good. */
   forgetProgram(home: string, ownFolder: string): Promise<void>;
+  /** The Home is closing and its sessions are over. */
+  closeHome(home: string): Promise<void>;
 }
 
 export type McpClientFailure =

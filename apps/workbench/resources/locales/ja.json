@@ -5862,7 +5862,7 @@
     "workbench.connection-lines.free-words": "あなたと同じ権限を持ち、このコンピューターのすべてのファイルを読み書きできるようになります。隔離したままでは動かないプログラムだけに必要です。いつでも戻せます。",
     "workbench.connection-lines.freed": "{name} の隔離をやめました。次に使うときから反映されます",
     "workbench.connection-lines.isolated": "{name} を隔離して実行します。次に使うときから反映されます",
-    "workbench.connection-lines.reach-isolated": "ネットワークと、作業フォルダー・専用フォルダーのみ",
+    "workbench.connection-lines.reach-isolated": "ネットワークを使えます。変更できるのは作業フォルダーと専用フォルダーだけです",
     "workbench.connection-lines.reach-everything": "隔離なし：あなたが変更できるすべてのファイル",
     "workbench.connection-lines.turned-on": "{name} をオンにしました",
     "workbench.connection-lines.removed": "{name} を削除しました",

@@ -753,6 +753,23 @@ test("BL-mcp-event-stream-request-timeout: a single MCP message is held to MCP_M
   } finally { await host.closeMcpConnections(temp); await remote.close(); rmSync(temp, { recursive: true, force: true }); }
 });
 
+test("what a sign-in reads is held to the size of one message too: an endless discovery answer is let go, not kept in memory", async t => {
+  const temp = await home(), chunk = Buffer.alloc(1024 * 1024, 0x20), whole = 96;
+  let sent = 0, cut = 0;
+  const server = createServer(async (request, response) => {
+    if (!request.url!.startsWith("/.well-known/")) { response.writeHead(401, { "www-authenticate": "Bearer" }).end(); return; }
+    response.on("close", () => { if (!response.writableFinished) cut += 1; });
+    response.writeHead(200, { "content-type": "application/json" });
+    for (let count = 0; count < whole && !response.destroyed; count++) { sent += 1; if (!response.write(chunk)) await Promise.race([once(response, "drain"), once(response, "close")]); }
+    response.end();
+  }).listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => { server.closeAllConnections(); server.close(); rmSync(temp, { recursive: true, force: true }); });
+  const host = createConnectorMcpHost({ testServers: { figma: { endpoint: `http://127.0.0.1:${(server.address() as { port: number }).port}/mcp`, auth: "oauth" } } });
+  await assert.rejects(host.startMcpConnection(temp, { serviceId: "figma", displayName: "Endless", origin: callbackOrigin }), { code: "connector.mcp.provider", text_key: "workbench.connectors.error.response-limit" });
+  assert.ok(cut > 0 && sent < whole * cut, `each answer was cut off: ${sent} MiB sent over ${cut} answers`);
+});
+
 test("D5-01: when the server has dropped the session, a read it did not handle is sent once more on a new session; a write is reported as of unknown outcome", async () => {
   const temp = await home(), remote = await fixture({ listChanged: true, stateful: true });
   const host = createConnectorMcpHost({ testServers: { figma: { endpoint: remote.endpoint, auth: "none" } } });

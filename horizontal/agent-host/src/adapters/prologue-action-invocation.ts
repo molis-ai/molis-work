@@ -2,6 +2,7 @@ import { actionRefOf } from "./prologue-common.js";
 import { type ActionView, type ExactActionReference, ACTION_ERROR_TEXT_KEYS, ActionError, actionErrorFromAvailability, platformErrorKind, exactBoundActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { KNOWLEDGE_PROVIDER_ID, knowledgeActions } from "@molis-ai/molis-work-contracts/services/knowledge";
+import { WEB_SEARCH_QUOTA_EXHAUSTED } from "@molis-ai/molis-work-contracts/services/web-search";
 import { skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { agentErrors } from "../errors.js";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
@@ -220,12 +221,19 @@ export class UnknownSkillHandle extends ActionError {
   constructor() { super("actions.input_invalid", GATEWAY_FEEDBACK.skillHandle.body, { text_key: "common.error.invalid" }); }
 }
 
+/** Refusals of the platform's own capabilities whose code alone leaves the model retrying: what it reads after the code. Never for a plugin's error. */
+const SYSTEM_REFUSAL_FEEDBACK: Readonly<Record<string, keyof typeof GATEWAY_FEEDBACK>> = { [WEB_SEARCH_QUOTA_EXHAUSTED]: "searchQuota" };
+
 /** A system handler's diagnostic is for the local service, just like a blocked directory entry.
  * Keep the exact refusal code. An outside provider can supply its own reason without a UI key.
  * Never turn an unclassified failure after sending a change into permission to retry it. */
 export function actionClientFailure(view: ActionView, error: unknown, dispatched = false): unknown {
   if (view.provider.kind !== "system" || error instanceof UnknownSkillHandle || isPrologueError(error)) return error;
-  if (error instanceof ActionError) return codeForModel(error);
+  if (error instanceof ActionError) {
+    const feedback = Object.hasOwn(SYSTEM_REFUSAL_FEEDBACK, error.code) ? SYSTEM_REFUSAL_FEEDBACK[error.code] : undefined;
+    const coded = codeForModel(error);
+    return feedback ? toolFeedback(Object.assign(coded, { message: GATEWAY_FEEDBACK[feedback].body })) : coded;
+  }
   const code = dispatched && !actionReads(view) ? "actions.outcome_unknown" : "actions.execution_failed";
   return new ActionError(code, code, { text_key: code === "actions.outcome_unknown" ? "common.error.outcome-unknown" : "common.error.internal" });
 }

@@ -1,3 +1,4 @@
+import { WEB_SEARCH_QUOTA_EXHAUSTED } from "@molis-ai/molis-work-contracts/services/web-search";
 import type { AssistantActivity, AssistantRoundMemory } from "@molis-ai/molis-work-contracts/services/assistant";
 import { formatClock, type el, type keyed, type placer, type setText } from "./stage.js";
 import type { Put, Round } from "./types.js";
@@ -54,6 +55,8 @@ const VERB_GLYPH: Record<string, string> = { lookup: "search", "lookup-tools": "
   compact: "refresh", "browser-list": "globe", "browser-look": "globe", "browser-act": "globe", "computer-list": "system", "computer-look": "system", "computer-act": "system", approval: "alert" };
 const FAILURES: Record<string, string> = { invalid: "workbench.assistant-process.input-did-not-match-capability-s-contract", forbidden: "workbench.assistant-process.not-permitted-do", not_found: "workbench.assistant-process.what-needed-gone", conflict: "workbench.assistant-process.changed-meantime-needs-reading-again", too_large: "workbench.assistant-process.too-large",
   rate_limited: "workbench.assistant-process.too-many-requests-rate-limited", cancelled: "workbench.assistant-process.cancelled", timeout: "workbench.assistant-process.timed-out", unavailable: "workbench.assistant-process.capability-not-available-now", upstream: "workbench.assistant-process.service-relies-did-not-answer-completely", internal: "workbench.assistant-process.failed-while-running" };
+/** Refusals whose sort alone would not tell the person what to do. */
+const FAILURE_CODES: Record<string, string> = { [WEB_SEARCH_QUOTA_EXHAUSTED]: "workbench.connectors.error.search-free-quota" };
 const RULES: Record<string, string> = { required: "workbench.assistant-process.something-required-missing", additionalProperties: "workbench.assistant-process.has-something-contract-does-not-include", type: "workbench.assistant-process.wrong-type", enum: "workbench.assistant-process.not-allowed-value" };
 
 const bare = (key: string) => globalThis.t.text(key);
@@ -93,7 +96,7 @@ function failureWords(item: AssistantActivity) {
     if (kind === "not_found") return globalThis.t.text("workbench.assistant-process.missing-source");
     if (kind === "forbidden") return globalThis.t.text("workbench.assistant-process.denied-source");
   }
-  return globalThis.t.text(FAILURES[kind] ?? "workbench.assistant-process.not-finished");
+  return globalThis.t.text(FAILURE_CODES[item.error_code!] ?? FAILURES[kind] ?? "workbench.assistant-process.not-finished");
 }
 
 function itemFacts(item: AssistantActivity) {

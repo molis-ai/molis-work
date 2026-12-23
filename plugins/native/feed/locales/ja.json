@@ -409,6 +409,7 @@
     "feed.run.not-rss-atom": "このURLの内容はRSSまたはAtomとして読み込めませんでした。取得済みのメッセージはそのまま残っています。サイト提供の購読URLをご指定ください。",
     "feed.run.unusable-response": "このソースから読み取れる応答が得られませんでした。取得済みのメッセージはそのまま残っています。ソース設定を確認してください。",
     "feed.run.source-unavailable": "ソースに一時的に接続できません。取得済みのメッセージはそのまま残っていますので、少し待ってからもう一度お試しください。",
+    "feed.run.search-quota": "ウェブ検索の利用枠を使い切りました。もう一度取り込んでも結果は得られません。取得済みの内容はそのまま残っています。「設定 › 外部接続」で、自分のキーを使う検索サービスを接続するか、別の検索元を選んでください。",
     "feed.factory.list-refresh-failed-input-kept": "一覧を更新できませんでした。入力した内容はそのまま残っています。",
     "feed.sources.pull-failed-reason": "取得できませんでした。{reason}",
     "feed.sources.source-added": "ソースを追加しました。",

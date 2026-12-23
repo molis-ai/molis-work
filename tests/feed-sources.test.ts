@@ -25,7 +25,8 @@ import { createLocalFeedSourceService, createLocalFeedApplication, pullLocalDueS
 import { readFeedFrame } from "./workbench-renderer-fixture.js";
 import { renderSourceWorkbench } from "../plugins/native/feed/dist/browser/workbench.js";
 import { buildFeedStageUiModel } from "../plugins/native/feed/dist/browser/stage-ui.js";
-import { feedManifest, feedRunsOverview } from "@molis-ai/molis-work-plugin-feed";
+import { feedManifest, feedRunsOverview, toFeedPublicError } from "@molis-ai/molis-work-plugin-feed";
+import { WEB_SEARCH_QUOTA_EXHAUSTED } from "@molis-ai/molis-work-contracts/services/web-search";
 import type { SourcePullResult } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
 
@@ -174,13 +175,13 @@ test("a web query source says which search last answered it, and nothing before 
   seedDemoBoard(databasePath);
   const store = new LocalProjectDatabase(databasePath);
   try {
-    let search: SourcePullResult["search"] = { source_id: "builtin:anysearch", title: "AnySearch" }, unread = false;
+    let search: SourcePullResult["search"] = { source_id: "builtin:anysearch", title: "AnySearch" }, unread = false, refusal = "connector.web_search.source_unusable";
     const service = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, () => {
       const client = createTestSourcePull();
       return withMaterials(client, async (request, options) => {
         const result = await completedSourcePull(client, request, options);
         const failed = (step: string, errorCode: string) => ({ ...result, outcome: "failed", requirement_met: false, receipts: [{ step, errorCode }] });
-        return !search ? failed("search", "connector.web_search.source_unusable") : unread ? { ...failed("page", "material.source.unavailable"), search } : { ...result, search };
+        return !search ? failed("search", refusal) : unread ? { ...failed("page", "material.source.unavailable"), search } : { ...result, search };
       });
     });
     const { source_id } = (await service.register({ kind: "web_query", query: "tides" })).source;
@@ -203,6 +204,11 @@ test("a web query source says which search last answered it, and nothing before 
     search = undefined;
     await service.sync(source_id, { idempotencyKey: "stopped" });
     assert.equal(shown(), "Tavily", "a pull no search answered leaves the last one that did");
+    refusal = WEB_SEARCH_QUOTA_EXHAUSTED;
+    const { source, run } = await service.sync(source_id, { idempotencyKey: "no-quota" });
+    assert.deepEqual([run.error_code, source.status, source.last_error_code], [WEB_SEARCH_QUOTA_EXHAUSTED, "error", WEB_SEARCH_QUOTA_EXHAUSTED]);
+    assert.match(line(), /used up its quota.*href="\/settings\/connectors/su, "the source says why nothing comes in, beside the link to where the search is chosen");
+    assert.deepEqual([toFeedPublicError({ code: WEB_SEARCH_QUOTA_EXHAUSTED }).retryable, toFeedPublicError({ code: WEB_SEARCH_QUOTA_EXHAUSTED }).user_action], [false, "fix_configuration"]);
     search = { source_id: "connection-2", title: "Brave Search" }; unread = true;
     await service.sync(source_id, { idempotencyKey: "unread" });
     assert.equal(shown(), "Brave Search", "a changed search shows even when none of its pages could be read");

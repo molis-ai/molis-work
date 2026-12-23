@@ -44,7 +44,10 @@ import {
   hasConnectorsStore, lastConnectorCheck, replacedOAuthShape, withConnectorConnections, withConnectorObservations, withConnectorRequest,
 } from "./store-lifecycle.js";
 import { rememberConnectorCheck, SEARCH_AUTH_REFUSED, shownState } from "./store.js";
-import { readWebSearchDefault, readWebSearchLastUse, type WebSearchDefault, writeWebSearchDefault, writeWebSearchLastUse } from "./web-search-store.js";
+import {
+  readWebSearchDefault, readWebSearchLastUse, readWebSearchQuotaRefusals, type WebSearchDefault, writeWebSearchDefault, writeWebSearchLastUse,
+  writeWebSearchQuotaRefusal,
+} from "./web-search-store.js";
 
 
 // ---------------------------------------------------------------------------
@@ -383,11 +386,16 @@ export const webSearchErrors = defineErrorCodes("connector.web_search", {
   source_unusable: "unavailable",
   needs_auth: "unavailable",
   rate_limited: "rate_limited",
+  // Not `rate_limited`: that sort says to wait and try again, and waiting is not what brings this one back.
+  quota_exhausted: "unavailable",
   provider: "upstream",
   network: "upstream",
   changed: "conflict",
   query_invalid: "invalid",
-}, { needs_auth: "reconnect" });
+}, { needs_auth: "reconnect", quota_exhausted: "reconnect" });
+
+/** A source with no quota left is still asked: its answer is the only sign that the quota is back. */
+const searchable = (view: WebSearchSourceView) => view.state === "ready" || view.state === "quota_exhausted";
 
 interface SearchSource {
   readonly view: WebSearchSourceView;
@@ -397,10 +405,12 @@ interface SearchSource {
 function searchSources(home: string, registry: ConnectorIntegrations, chosen: WebSearchDefault | null, partitionId?: string): SearchSource[] {
   const sources: SearchSource[] = [];
   const accounts = listConnectorConnectionViews(home).filter(row => row.auth_method === "token" || row.auth_method === "oauth");
+  const refusals = readWebSearchQuotaRefusals(home);
   for (const provider of registry.webSearchProviders(partitionId)) {
     const { id, title } = provider;
     if (!provider.account) {
-      sources.push({ provider, view: { source_id: id, kind: "builtin", title, state: "ready", is_default: chosen?.source_id === id } });
+      const refused_at = refusals.get(id);
+      sources.push({ provider, view: { source_id: id, kind: "builtin", title, ...(refused_at ? { state: "quota_exhausted", refused_at } : { state: "ready" }), is_default: chosen?.source_id === id } });
       continue;
     }
     const rows = accounts.filter(row => row.service_id === id);
@@ -426,7 +436,7 @@ export async function setWebSearchDefault(home: string, sourceId: string, before
   await beforeEffect();
   const source = searchSources(home, registry, null, partitionId).find(({ view }) => view.kind !== "service" && view.source_id === sourceId);
   if (!source) throw webSearchErrors.source_unknown("Search source has no connected account", { key: "workbench.connectors.error.search-connect" });
-  if (source.view.state !== "ready") throw webSearchErrors.source_unusable("Search account is not ready", { key: "workbench.connectors.error.search-account" });
+  if (!searchable(source.view)) throw webSearchErrors.source_unusable("Search account is not ready", { key: "workbench.connectors.error.search-account" });
   writeWebSearchDefault(home, { source_id: sourceId, install_id: source.provider.account?.install_id ?? null });
   return webSearchSettings(home, partitionId);
 }
@@ -442,7 +452,7 @@ export async function runWebSearch(home: string, input: { query: string; count?:
   const chosen = readWebSearchDefault(home);
   const registry = await connectorHost().integrations.running(home);
   const selected = searchSources(home, registry, chosen, call.partitionId).find(({ view }) => view.is_default);
-  if (!selected || selected.view.state !== "ready") throw webSearchErrors.source_unusable("Default web search source is unavailable", { key: "workbench.connectors.error.search-default" });
+  if (!selected || !searchable(selected.view)) throw webSearchErrors.source_unusable("Default web search source is unavailable", { key: "workbench.connectors.error.search-default" });
   const { view: source, provider } = selected;
   const revision = provider.account ? withConnectorConnections(home, store => store.require(source.source_id, provider.id).updated_at, "required") : undefined;
   await call.beforeEffect();
@@ -498,6 +508,8 @@ export async function runWebSearch(home: string, input: { query: string; count?:
         if (accountUnauthorized && outcome.kind === "needs_auth" && revision !== undefined) {
           rememberConnectorCheck(home, source.source_id, { at: new Date().toISOString(), revision, outcome: "failed", authorization: "required", code: SEARCH_AUTH_REFUSED });
         }
+        // Kept for the built-in source only: an account may be topped up or given a new key at any time, and its own page says how it stands.
+        if (!scope && outcome.kind === "quota_exhausted") writeWebSearchQuotaRefusal(home, source.source_id, new Date().toISOString());
         throw searchFailure(source, outcome);
       }
       if (outcome?.ok !== true || !Array.isArray(outcome.results)) throw webSearchErrors.provider("Invalid web search results", { key: "workbench.connectors.error.search-invalid", args: { source: source.title } });
@@ -511,6 +523,7 @@ export async function runWebSearch(home: string, input: { query: string; count?:
       const used = { source_id: source.source_id, title: source.title, ...(scope ? { service_id: provider.id, account_label: source.account_label ?? null } : {}) };
       const searched_at = new Date().toISOString();
       writeWebSearchLastUse(home, { ...used, account_label: used.account_label ?? null, used_at: searched_at, audience: call.audience });
+      if (source.state === "quota_exhausted") writeWebSearchQuotaRefusal(home, source.source_id, null);
       return { source: used, results, searched_at };
     } finally { lifetime.dispose(); }
   }
@@ -520,6 +533,11 @@ export async function runWebSearch(home: string, input: { query: string; count?:
 function searchFailure(source: WebSearchSourceView, failure: Extract<WebSearchReaderResult, { ok: false }>) {
   if (failure.kind === "needs_auth") {
     return webSearchErrors.needs_auth("Search provider refused the key", { key: "workbench.connectors.error.search-key", args: { source: source.title } });
+  }
+  if (failure.kind === "quota_exhausted") {
+    return webSearchErrors.quota_exhausted("Search provider quota exhausted", source.kind === "builtin"
+      ? { key: "workbench.connectors.error.search-free-quota" }
+      : { key: "workbench.connectors.error.search-balance", args: { source: source.title } });
   }
   if (failure.kind === "rate_limited") {
     const retry = Date.parse(failure.retryAfterAt ?? "");

@@ -4,6 +4,7 @@ import { ActionError, type ActionErrorKind, isActionErrorKind, platformErrorKind
 import type { IntegrationProviderFailure } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { attentionErrors, type AttentionApi } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
+import { WEB_SEARCH_QUOTA_EXHAUSTED } from "@molis-ai/molis-work-contracts/services/web-search";
 import type { InvalidateTarget, InvalidateTopic } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { FEED_PLUGIN_ID, isHandInSource } from "./constants.js";
 import { feedErrors, type FeedItemRecord as ModuleFeedItemRecord } from "./contract/feed.js";
@@ -214,6 +215,8 @@ const PROVIDER_FAILURES: Readonly<Record<IntegrationProviderFailure, FeedPublicE
 const SOURCE_REFUSALS: Readonly<Record<string, FeedPublicErrorCategory>> = {
   "feed.connector_needs_auth": "auth", "feed.source_connection_changed": "auth", "feed.source_changed": "conflict", "feed.source_idempotency_conflict": "conflict",
   "feed.source_paused": "invalid_state", "feed.source_sync_interrupted": "interrupted", "feed.connector_failed": "provider",
+  // The search is chosen in Settings; pulling again before that changes nothing.
+  [WEB_SEARCH_QUOTA_EXHAUSTED]: "configuration",
 };
 /** Every other failure, by the kind its owner declared; the words in a code are the owner's and say nothing here. */
 const KINDS: Readonly<Record<ActionErrorKind, FeedPublicErrorCategory>> = {

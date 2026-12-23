@@ -586,6 +586,8 @@ export const GATEWAY_FEEDBACK = {
     "This work has read-only permission."),
   workSuggest: internalPrompt("system:agent-host", "tool.feedback.work-suggest",
     "This work has read-only permission. Give the person your suggestion in the reply."),
+  searchQuota: internalPrompt("system:agent-host", "tool.feedback.search-quota",
+    "The web search source has no quota left. Searching again, now or with other words, will fail the same way, so stop searching. Tell the person that web search is out of quota and that in Settings, External connections, they can connect a search service with their own key or choose another search source. Go on with what you already have, and say what you could not look up."),
   nonInteractive: internalPrompt("system:agent-host", "tool.feedback.non-interactive",
     "The current permission mode allows only regular commands or non-interactive background commands."),
 } as const;

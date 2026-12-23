@@ -1,12 +1,12 @@
 {
   "revision": "78d119cb52d28e8364388d7a61002c7d30b4ad51",
-  "generatedAt": "2026-12-23T15:01:54Z",
+  "generatedAt": "2026-12-23T15:07:23Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 4,
-    "next": 3,
+    "active": 5,
+    "next": 4,
     "ready": 9,
-    "design": 1,
+    "design": 0,
     "check": 0,
     "paused": 3
   },
@@ -15,12 +15,14 @@
       "119-4",
       "119-5",
       "125-3",
-      "132-5"
+      "132-5",
+      "134-1"
     ],
     "next": [
       "122-2",
       "124-5",
-      "125-5"
+      "125-5",
+      "134-3"
     ],
     "ready": [
       "114-1",
@@ -33,9 +35,7 @@
       "124-6",
       "124-8"
     ],
-    "design": [
-      "134-1"
-    ],
+    "design": [],
     "check": [],
     "paused": [
       "123-5",
@@ -7838,15 +7838,19 @@
       "batch": "134",
       "title": "两端现状核对与联合定样",
       "kind": "定样设计",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "仅设计",
-      "group": "design",
-      "prs": [],
-      "openPrs": [],
+      "status": "待评审",
+      "progressText": "待评审",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "3823"
+      ],
+      "openPrs": [
+        "3823"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#3823 lane/134-1-samples",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8166,7 +8170,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 134-1",
-      "group": "local",
+      "group": "next",
       "prs": [],
       "openPrs": [],
       "parts": [],

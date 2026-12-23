@@ -49,7 +49,7 @@ const anchored = (page: GitPage, name: string) => [...box(page).querySelectorAll
 /** Sections a pointer is down in, and what is to be drawn once nothing keeps it from it. */
 const pressed = new WeakSet<GitPage>(), owed = new WeakMap<GitPage, { readonly at?: string }>();
 /** What the person is writing in the section, once there is something in it. */
-const beingWritten = (section: HTMLElement): boolean => document.activeElement instanceof HTMLTextAreaElement && section.contains(document.activeElement) && document.activeElement.value !== "";
+const beingWritten = (section: HTMLElement): boolean => { const at = document.activeElement; return at?.localName === "textarea" && section.contains(at) && (at as HTMLTextAreaElement).value !== ""; };
 /** What is on show stays as it is for now: a pointer is down on it, or the person writes in it. */
 const heldStill = (page: GitPage): boolean => pressed.has(page) || beingWritten(box(page));
 /** After what is happening now: a click goes to what was pressed, and the focus to where it was moved. */

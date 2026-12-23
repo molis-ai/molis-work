@@ -1,6 +1,6 @@
 {
-  "revision": "f52b53546a9dbdcef6f2680c4311161c113aa008",
-  "generatedAt": "2026-12-23T21:44:36Z",
+  "revision": "870507a1c26dacbc54452f86f7c90ba0f52950c1",
+  "generatedAt": "2026-12-23T21:46:41Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -8975,7 +8975,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/f52b53546a9dbdcef6f2680c4311161c113aa008/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/870507a1c26dacbc54452f86f7c90ba0f52950c1/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10096,10 +10096,6 @@
     {
       "number": 3832,
       "title": "修复平台积分托管模型的开关口径、基线表、macOS 租约路径与文档同步"
-    },
-    {
-      "number": 3835,
-      "title": "124-8 · ② 外部服务和平台自己的列表写明每一项靠什么认"
     },
     {
       "number": 3839,

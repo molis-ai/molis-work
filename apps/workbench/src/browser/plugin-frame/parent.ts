@@ -247,7 +247,7 @@ function createFrameMessageRouter(d: MessageRouterDeps, slot: ReturnType<typeof 
     if (message.type === "shortcut" || message.type === "close-side") { if (scope.visible && message.type === "shortcut") focusPaneOf(host, root); h.navigation.receive(message); return; }
     if (message.type === "terminal") { void h.terminal(message); return; }
     if (message.type === "character-run-target") { h.characterRun(message.active); return; }
-    if (message.type === "context-key" || message.type === "context-report" || message.type === "context-taken" || message.type === "context-call" || message.type === "context-unreadable" || message.type === "context-placement-flushed") {
+    if (message.type === "context-key" || message.type === "context-report" || message.type === "context-taken" || message.type === "context-call" || message.type === "context-unreadable" || message.type === "context-landing-answer" || message.type === "context-carry" || message.type === "context-placement-flushed") {
       if (scope.visible && message.type === "context-key") focusPaneOf(host, root);
       void h.contextMessage(message); return;
     }
@@ -351,14 +351,14 @@ function createFrameHandlers(ctx: {
   const requests = frameRequests(port, grant.page_id, businessScope, { root, pluginId: pack.plugin_id, actionPath: new URL(route("/api/host/plugin-page-actions"), location.origin).pathname },
     value => { if (!businessScope.visible || !value || value !== ctx.getPasted()) return false; ctx.setPasted(null); return true; });
   const terminal = frameTerminal(port, scope, grant.page_id);
-  const contextMessage = frameContext(port, scope, root, frame, pack.plugin_id, grant.page_id, { canFlushPlacement: () => !staticFrame && ctx.childReady() });
+  const interactionGate = createFrameInteractionGate({ frame, port, scope });
+  const contextMessage = frameContext(port, scope, root, frame, pack.plugin_id, grant.page_id, { canFlushPlacement: () => !staticFrame && ctx.childReady(), consumeGesture: interactionGate.consume });
   const characterRun = pageCharacterRun(port, scope, root, !staticFrame && !slot && !host.side && !settingsSlot);
   const toolbar = pageToolbarActions({ root, port, scope, pack: effectivePack, pageId: grant.page_id, route, ready: ctx.childReady });
   const drafts = pageDrafts(port, scope, storagePrefix, grant.team_drafts ? body => molisWorkRequest(route("/api/host/plugin-page-drafts"), { body, scope, headers: { "x-molis-context-page": grant.page_id } }) : undefined);
   const navigation = pageNavigation(scope, port, Boolean(host.side), frame, ctx.childReady, ctx.editor);
   const pageMessage = pageMessages(port, scope, pack.plugin_id, Boolean(host.side), root, frame);
   scope.own(pageMessage.endAll);
-  const interactionGate = createFrameInteractionGate({ frame, port, scope });
   const makeIntake = pageIntake(scope, frame, root, interactionGate.consume), makeNew = pageNew(port, scope, frame, root, pack.plugin_id, interactionGate.consume);
   const placement = pagePlacement(port, scope, root, frame, pack.plugin_id, grant.page_id, route, interactionGate.consume);
   const presentation = pagePresentation(scope, frame, root, pack, grant.page_id, interactionGate.consume);

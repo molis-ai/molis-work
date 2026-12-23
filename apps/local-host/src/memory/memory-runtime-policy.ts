@@ -70,6 +70,8 @@ function declaredPolicy(scenes: readonly string[], extractor?: AgentMemoryExtrac
         actions: ACTIONS, formation: extractor ? ["run-end" as const] : [],
         read: { ...(selection ? { algorithm: selection.algorithm } : {}), modes: ["explicit", "task", "resident"] as const, visible: { scenes: scene === "common" ? ["common"] : [scene, "common"] } },
         write: { approval: "person-or-policy" as const, classes: { scenes } },
+        // Every readable memory is ranked: stopping at a number would let a person's own memories push a project's out unseen.
+        budgets: { maxCandidates: Number.MAX_SAFE_INTEGER, maxScanned: Number.MAX_SAFE_INTEGER },
       })),
     },
   };

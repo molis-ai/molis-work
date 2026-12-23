@@ -68,8 +68,19 @@ export function createPlacementCards(readText: PlacementHost["translate"]) {
     });
     return lift;
   };
+  // A card about something that just arrived stands above it whole (`data-clear-of`), not only its buttons.
+  const above = () =>
+    Math.max(
+      0,
+      ...[...region.children].map((item) => {
+        const arrived = (item as HTMLElement).dataset.clearOf;
+        const box = arrived && document.querySelector(arrived)?.getBoundingClientRect();
+        return box && box.height ? innerHeight - box.top + 8 : 0;
+      }),
+    );
   const place = (selector: string) => {
-    region.style.bottom = "";
+    const floor = above();
+    region.style.bottom = floor ? floor + "px" : "";
     region.classList.remove("is-top");
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const lift = coveredLift(selector);

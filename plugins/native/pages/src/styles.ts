@@ -717,6 +717,7 @@ const PAGES_BASE_STYLES = `
   .pages-ai-items > li { padding-left: 2px; }
   .pages-landing-preview p { margin: 0 12px; }
   .pages-landing-flash { position: fixed; z-index: 40; width: 2px; border-radius: 1px; background: var(--accent); opacity: 0; pointer-events: none; animation: pages-landing-flash 640ms var(--ease-quint); }
+  .pages-landing-aim { position: fixed; z-index: 40; width: 2px; border-radius: 1px; background: var(--accent); pointer-events: none; }
   @keyframes pages-landing-flash { 25%, 60% { opacity: 1; } }
   ::highlight(pages-landing) { background: var(--accent-soft); }
   .pages-pop.is-docked { position: static; min-width: 0; max-width: none; max-height: none; padding: 0; overflow: visible; background: none; box-shadow: none; animation: none; }

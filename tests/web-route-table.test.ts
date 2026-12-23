@@ -106,6 +106,7 @@ const PROJECT_PROBES: Probe[] = [
   { method: "POST", path: "/api/placement/describe", body: {} },
   { method: "POST", path: "/api/publishing/preview", body: { subjects: [] } },
   { method: "GET", path: "/api/contextual/surfaces" },
+  { method: "POST", path: "/api/contextual/object", body: {} },
   { method: "GET", path: "/api/functions" },
   { method: "GET", path: "/api/functions/namesakes" },
   // The same unified-input and capability-pack routes inside a project, and the project's plugin management overview.

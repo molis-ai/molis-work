@@ -156,8 +156,6 @@ export interface AgentRecalledMemory {
   namespaces?: Array<string | null>;
   /** Host display provenance, persisted with the attempt and never sent as model input. */
   usage?: { title: string; work_id?: string };
-  /** App ledger correlation only; SDK per-retrieval/per-request receipts remain distinct. */
-  receipt_id?: string;
 }
 
 /** What a run really took from memory, from the Runtime's own event: references and versions only. */

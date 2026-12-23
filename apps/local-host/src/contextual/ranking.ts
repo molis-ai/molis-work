@@ -458,19 +458,20 @@ function candidateOf(kind: "intake" | "attach", view: ActionView, declared: { ti
 
 /**
  * The destinations for what is in hand. A creation entry fits anything the person has in hand (not the bare page). An append
- * needs the thing to be somewhere other than the left, a landing on the left that is one of the provider's own kinds, and a
+ * needs the thing to be somewhere other than the left, or to have been let go on another object there (`aimed`), a landing on the left that is one of the provider's own kinds, and a
  * position the declaration accepts: a declaration without positions is for the landing being the object itself.
  */
 export function destinationCandidates(directory: readonly ActionView[], focus: SurfaceFocus, landing?: SurfaceLanding | null): ContextualCandidate[] {
   if (focus.granularity === "page") return [];
   const place = placeOf(focus);
   const here = (places?: readonly SurfacePlace[]) => !places || places.includes(place);
+  const letGoElsewhere = landing?.aimed === true && (landing.object.kind !== focus.object.kind || landing.object.id !== focus.object.id);
   return directory.flatMap(view => {
     const { intake, attach } = view.action;
     const found: ContextualCandidate[] = [];
     const own = ownerOf(view) === focus.plugin_id;
     if (intake && takesSelectedText(intake) && here(intake.places)) found.push(candidateOf("intake", view, intake, intake.intake_id, own));
-    if (attach && place !== "main" && landing && landing.object.kind === attach.item_kind && landing.plugin_id === ownerOf(view) && here(attach.places)
+    if (attach && landing && (place !== "main" || letGoElsewhere) && landing.object.kind === attach.item_kind && landing.plugin_id === ownerOf(view) && here(attach.places)
       && (attach.positions ? landing.position !== "object" && attach.positions.includes(landing.position) : landing.position === "object")) {
       found.push(candidateOf("attach", view, attach, attach.attach_id, false, landing.position));
     }

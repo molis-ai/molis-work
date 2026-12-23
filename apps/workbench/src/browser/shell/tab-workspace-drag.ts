@@ -1,5 +1,6 @@
 import { TAB_REORDER_MS, tabIdsAfterMove } from "../../tab-split-drop.js";
 import { focusedPaneBoxAfterDrop, splitDropEdge, TAB_SASH_INSET } from "../../tab-split-drop.js";
+import type { CarryDetail } from "../contextual/carry-source.js";
 import type { DirectoryDrop, DragTab, DropTarget, LayoutNode, Workspace } from "./ports.js";
 
 const MOVING_SELECTOR = ".tab-item, .tab-group, [data-tab-reorder-slot], .tab-add-button";
@@ -415,6 +416,20 @@ function prepareDragSession(workspace: DragWorkspace, source: DragSource) {
     lastZone = "",
     valid = false;
 
+  const id = source.entry ? source.entry.itemId : node.dataset.itemId;
+  const item = id && { plugin: source.entry?.plugin ?? node.dataset.plugin!, id, title };
+  const say = (detail: CarryDetail) => document.dispatchEvent(new CustomEvent("molis:context-carry", { detail }));
+  let carried = false;
+  /** Past the panes and the lists a tab or a row is the object itself, carried like anything else in hand (119-4). */
+  const carry = ({ clientX: x, clientY: y }: PointerEvent, release: boolean) => {
+    const own = "[data-tab-pane], [data-tab-strip], [data-titlebar-tabs], [data-directory-list]";
+    const out = !!item && !document.elementFromPoint(x, y)?.closest(own);
+    if (out && !carried) say({ phase: "start", x, y, item });
+    else if (carried && !out) say({ phase: "cancel" });
+    if (out) say({ phase: release ? "drop" : "move", x, y });
+    carried = out && !release;
+  };
+
   const targetAt = (event: PointerEvent, copy: boolean, foot: number): DropTarget | null => {
     const hit = document.elementFromPoint(event.clientX, event.clientY);
     if (!hit || !node.isConnected || workspace.state.exclusive || event.clientY >= foot) return null;
@@ -510,9 +525,11 @@ function prepareDragSession(workspace: DragWorkspace, source: DragSource) {
         preview.hidden = !valid;
       }
       if (!release) follow(event, copy);
+      carry(event, release);
       return target && (target.strip || valid) ? { target, copy } : null;
     },
     clear() {
+      if (carried) say({ phase: "cancel" });
       reorder?.clear();
       preview.remove();
       ghost.remove();

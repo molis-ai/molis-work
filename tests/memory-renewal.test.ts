@@ -5,6 +5,7 @@ import type { MemoryChangeRequest } from "@molis-ai/molis-work-contracts/service
 import { MemoryService, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
 import { memoryServiceHome, observeMemoryBackend } from "./fixtures/memory-service-home.js";
 import { operationStep } from "./fixtures/memory-operation-steps.js";
+import { memoryUses } from "./fixtures/memory-uses.js";
 
 const START = Date.parse("2026-10-24T08:00:00Z"), DAY = 86_400_000;
 const caller = (operation_id: string, extra: Partial<MemoryCaller> = {}): MemoryCaller => ({ actor_id: LOCAL_PERSON_ACTOR_ID,
@@ -159,7 +160,7 @@ for (const failure of ["cancel", "revoke", "expiry"] as const) test(`renewal wai
 test("direct Service cancellation after SDK renewal commit leaves the ledger unchanged and the original operation repairs once", async t => {
   const f = await fixture(t); f.advance();
   const id = f.saved.memory_id, who = caller("direct-cancel-after-sdk"), request = renewal(id, f.saved.version);
-  const snapshot = () => ({ revisions: f.ledger().revisions(id), changes: f.ledger().changesOf(id), uses: f.ledger().uses({ memory_id: id }),
+  const snapshot = () => ({ revisions: f.ledger().revisions(id), changes: f.ledger().changesOf(id), uses: memoryUses(f.home, { memory_id: id }),
     operations: ["change-request", `change:${id}`, `renew:${id}`].map(key => operationStep(f.ledger(), who.actor_id, `${who.operation_id}:${key}`)) });
   const before = snapshot(), controller = new AbortController(), cancellation = new Error("Original caller cancelled after SDK commit");
   let atCommit: ReturnType<typeof snapshot> | undefined;

@@ -880,21 +880,83 @@ test("two runs at once ask about a pair once", { timeout: 60_000 }, async t => {
   assert.equal((await memory.pairs(person())).length, 1);
 });
 
-test("finished clears and batches, and ones the person never came back to, are cleared a month later; what is still being removed keeps all it needs", { timeout: 60_000 }, async t => {
-  const clock = { now: new Date("2026-03-01T04:00:00.000Z") }, env = await twoProjects(t, clock), { memory } = env, rows = (kind: "batch" | "scope-clear" | "operation") => env.ledger().tasks(kind, LOCAL_PERSON_ACTOR_ID).map(row => row.id);
-  const cut = (part: object) => new MemoryService({ ledger: env.ledger(), now: () => clock.now, backend: observeMemoryBackend(env.raw(), bound => ({ ...bound, ...part })) }), stop = async (): Promise<never> => { throw new Error("stopped"); };
-  await env.saved("project-a", "Cleared"); await memory.clearScope({ ...person(), operation_id: "cleared" }, "project");
-  const batched = await env.saved("project-a", "Batched"); await memory.changeBatch({ ...person(), operation_id: "batched" }, { scope: "project", action: "remove", items: [{ memory_id: batched.memory_id }] });
-  const kept = await env.saved("project-a", "Left alone");
+test("finished clears and batches are cleared a month later; what is still to be finished, or for the person to tap, stays", { timeout: 60_000 }, async t => {
+  const clock = { now: new Date("2026-03-01T04:00:00.000Z") }, env = await twoProjects(t, clock), { memory } = env, rows = (kind: "batch" | "scope-clear" | "operation") => env.ledger().tasks(kind, LOCAL_PERSON_ACTOR_ID).map(row => row.id).sort();
+  const as = (operation_id: string, project = "project-a") => ({ ...person(project), operation_id }), stop = async (): Promise<never> => { throw new Error("stopped"); };
+  const cut = (part: object) => new MemoryService({ ledger: env.ledger(), now: () => clock.now, backend: observeMemoryBackend(env.raw(), bound => ({ ...bound, ...part })) }), removing = { tombstone: stop, remove: stop, clearScope: stop, applyBatch: stop };
+  await env.saved("project-a", "Cleared"); await memory.clearScope(as("cleared"), "project");
+  const batched = await env.saved("project-a", "Batched"); await memory.changeBatch(as("batched"), { scope: "project", action: "remove", items: [{ memory_id: batched.memory_id }] });
+  const session = await env.adapter().createSession({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", plugin_id: CODING, install_id: "coding", role_id: "coding", title: "Business" });
+  const there: MemoryCaller = { ...as("session-write"), session_id: session.session_id, current_scene: "coding", memory_session: { session, current_scene: "coding", target: { kind: "coding", id: "business", project_id: "project-a", plugin_id: CODING, provider_id: CODING } } };
+  await memory.write(there, { scope: "project", text: "Only in this conversation", kind: "convention", classification: { scenes: ["coding"], lifecycle: "session" } });
+  assert.equal((await memory.sessionClear.clear({ ...there, operation_id: "session-cleared" })).complete, true);
+
+  const kept = await env.saved("project-a", "Left alone"), pausing = { scope: "project", action: "disable", items: [{ memory_id: kept.memory_id }] } as const;
   const refusing = t.mock.method(env.ledger().forgetting, "accept", () => { throw new Error("stopped before anything was decided"); });
-  await assert.rejects(memory.clearScope({ ...person(), operation_id: "never-decided" }, "project"), { code: "memory.unavailable" }); refusing.mock.restore();
-  const going = await env.saved("project-b", "On its way out");
-  await assert.rejects(cut({ tombstone: stop, remove: stop }).change({ ...person("project-b"), operation_id: "deciding" }, { action: "remove", memory_id: going.memory_id }), { code: "memory.unavailable" });
+  await assert.rejects(memory.clearScope(as("never-decided"), "project"), { code: "memory.unavailable" }); refusing.mock.restore();
+  await cut(removing).changeBatch(as("half-paused"), pausing).catch(() => undefined);
+  const going = await env.saved("project-b", "On its way out"), clearing = await env.saved("project-b", "Being cleared");
+  await assert.rejects(cut(removing).change(as("deciding", "project-b"), { action: "remove", memory_id: going.memory_id }), { code: "memory.unavailable" });
+  await assert.rejects(cut(removing).changeBatch(as("decided", "project-b"), { scope: "project", action: "remove", items: [{ memory_id: clearing.memory_id }] }), { code: "memory.unavailable" });
+  const listed = async () => (await memory.listOperations(person(), { scope: "project" })).items.map(item => item.operation_id).sort(), before = await listed();
+  assert.deepEqual(before, ["half-paused", "never-decided"]);
+
   clock.now = new Date("2026-05-01T04:00:00.000Z");
-  await cut({ tombstone: stop, remove: stop }).upkeep(person(null), { projects: ["project-a", "project-b"] });
-  assert.deepEqual([rows("scope-clear"), rows("batch"), rows("operation")], [[], [], ["deciding"]]);
+  await cut(removing).upkeep(person(null), { projects: ["project-a", "project-b"] });
+  assert.deepEqual([rows("scope-clear"), rows("batch"), rows("operation").includes("deciding")], [["never-decided"], ["decided", "half-paused"], true]);
+  assert.deepEqual(await listed(), before, "nothing finished is listed as unfinished, and nothing unfinished is gone from the list");
   assert.deepEqual((await memory.resumeUnfinished(person(null), ["project-a", "project-b"])).failures, []);
   assert.deepEqual([(await env.raw(person("project-b")).list("project", "project-b")).length, (await memory.list(person())).items.map(item => item.memory_id)], [0, [kept.memory_id]]);
+});
+
+for (const kind of ["resume", "merge", "merge whose duplicate is off already"] as const) test(`a ${kind} cut short that may never be finished holds up nothing, and asks the model nothing for it`, { timeout: 60_000 }, async t => {
+  const clock = { now: new Date("2026-03-01T04:00:00.000Z") }, env = await twoProjects(t, clock), { memory } = env, ends = { expires_at: "2026-03-04T00:00:00.000Z" }, day = (at: number) => { clock.now = new Date(Date.UTC(2026, 2, at, 4)); };
+  const projects = ["project-a", "project-b"], stop = async (): Promise<never> => { throw new Error("stopped"); }, automatic = async (text: string) => {
+    const entry = await env.raw().write({ scope: "project", owner: "project-a", operation_id: `seed-${text}`, text, origin: `Seen: ${text}`, meta: { kind: "convention", source: "auto", basis: "repeated", approved_by: { by: "person" },
+      classification: { scenes: ["common"], lifecycle: "long-term" }, expires_at_ms: Date.parse(ends.expires_at), evidence: [{ kind: "said", text, at_ms: clock.now.getTime() }] } });
+    return (await memory.change({ ...person(), operation_id: `confirm-${text}` }, { action: "update", memory_id: entry.memory_id, expected_version: entry.version, text })).memory!.memory_id;
+  };
+  const due = await env.saved("project-b", "Gamma", { expires_at: "2026-03-05T00:00:00.000Z" });
+  let duplicates: [string, string][] = [];
+  if (kind !== "resume") { const one = await automatic("Deploys wait for tests"), two = await automatic("Deploys wait for the tests"); duplicates = [[one, two]]; }
+  else await env.saved("project-a", "See the release page this week", { ...ends, rests_on: { kind: "page", id: "release" } });
+  day(2); await memory.upkeep(person(null), { projects, objectState: async () => "missing" });
+  day(3); const stopped = new MemoryService({ ledger: env.ledger(), now: () => clock.now, projectExists: async () => true, backend: observeMemoryBackend(env.raw(), bound => ({ ...bound, resume: stop, ...(kind === "merge" ? { update: stop } : {}),
+    disable: async input => { await bound.disable(input); return stop(); } })) });
+  await assert.rejects(stopped.upkeep(person(null), { projects, objectState: async () => "ok", tidy: async () => ({ duplicates, conflicts: [] }) }), /stopped/);
+  assert.equal(env.ledger().tasks("upkeep-step", LOCAL_PERSON_ACTOR_ID, { state: "pending" }).length, 1);
+  let asked = 0;
+  for (const at of [5, 6, 7]) { day(at); assert.equal((await memory.upkeep(person(null), { projects, objectState: async () => "ok", tidy: async () => { asked++; return null; } })).at, clock.now.toISOString()); }
+  assert.deepEqual([await env.due(due.memory_id), asked], ["expired", 0]);
+  // The duplicate that is off already is still known as the kept one's, and goes with it.
+  if (duplicates.length) await memory.change(person(), { action: "remove", memory_id: duplicates[0]![0] });
+  if (kind === "merge whose duplicate is off already") assert.deepEqual(await env.raw().list("project", "project-a"), []);
+});
+
+test("a step that fails as it is written waits for the next night, and the others go on that same night", { timeout: 60_000 }, async t => {
+  const clock = { now: new Date("2026-03-01T04:00:00.000Z") }, env = await twoProjects(t, clock), { memory } = env, ends = { expires_at: "2026-03-02T00:00:00.000Z" }, projects = ["project-a", "project-b"];
+  const stuck = await env.saved("project-a", "Alpha", ends), beside = await env.saved("project-a", "Beta", ends), also = await env.saved("project-a", "Delta", ends), due = await env.saved("project-b", "Gamma", ends), told: string[] = [];
+  const reason = async (id: string) => (await env.raw().list("project", "project-a")).find(entry => entry.memory_id === id)!.disabled?.reason;
+  clock.now = new Date("2026-03-02T04:00:00.000Z");
+  const failing = new MemoryService({ ledger: env.ledger(), now: () => clock.now, backend: observeMemoryBackend(env.raw(), bound => ({ ...bound,
+    disable: async input => { if (input.memory_id === stuck.memory_id || input.memory_id === also.memory_id) throw new Error(`not taken: ${input.memory_id}`); return bound.disable(input); } })) });
+  await assert.rejects(failing.upkeep(person(null), { projects, onFailed: error => told.push((error as Error).message) }), /not taken/);
+  assert.deepEqual([await reason(beside.memory_id), await env.due(due.memory_id), told.length], ["expired", "expired", 1], "the first failure ends the run, the other one is told");
+  await assert.rejects(failing.upkeep(person(null), { projects }), /not taken/);
+  assert.equal(env.ledger().tasks("upkeep-step", LOCAL_PERSON_ACTOR_ID, { state: "pending" }).length, 2, "still one step for each");
+  assert.equal((await memory.upkeep(person(null), { projects })).expired, 2);
+  assert.deepEqual([await reason(stuck.memory_id), await reason(also.memory_id)], ["expired", "expired"]);
+});
+
+test("a duplicate whose merge failed is asked about again the next night", { timeout: 60_000 }, async t => {
+  const clock = { now: new Date("2026-09-30T08:00:00.000Z") }, env = await memoryHome(t, clock), memory = await env.open();
+  const keep = await env.automatic(memory, "again-keep", "project", "发布前先跑全量回归", "convention"), drop = await env.automatic(memory, "again-drop", "project", "发布之前先跑全量回归", "convention");
+  let asked = 0; const tidy = async () => { asked++; return { duplicates: [[keep.memory_id, drop.memory_id]] as [string, string][], conflicts: [] }; };
+  const failing = new MemoryService({ ledger: env.ledger(), now: () => clock.now, backend: observeMemoryBackend(env.raw(), bound => ({ ...bound, previewMutation: async () => { throw new Error("cannot be asked about now"); } })) });
+  await assert.rejects(failing.upkeep(person(), { projects: ["project-a"], tidy }), /cannot be asked about now/);
+  assert.equal((await memory.upkeep(person(), { projects: ["project-a"], tidy })).merged, 1);
+  await memory.upkeep(person(), { projects: ["project-a"], tidy });
+  assert.equal(asked, 2, "and once settled, not again");
 });
 
 for (const later of ["edit", "forget"] as const) test(`merge undo after an interrupted final receipt preserves a later ${later}`, { timeout: 60_000 }, async t => {

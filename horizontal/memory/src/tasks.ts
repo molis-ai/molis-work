@@ -62,14 +62,6 @@ export type MemoryClearPlan = {
   started: boolean; complete?: true;
 };
 
-/** The operations a batch or a clear decides under, one for each space it names; `undefined` when the plan cannot be read. */
-export function planOperations(body: unknown): string[] | undefined {
-  const plan = body as { groups?: unknown; parts?: unknown } | null, parts = plan?.groups ?? plan?.parts;
-  if (!Array.isArray(parts) || !parts.length) return undefined;
-  const ids = (parts as Array<{ operation_id?: unknown; preview?: { operation_id?: unknown } } | null>).map(one => one?.preview?.operation_id ?? one?.operation_id);
-  return ids.every(id => typeof id === "string") ? ids as string[] : undefined;
-}
-
 /** The original clear request is recoverable from its fixed SDK decisions, not from a missing completion flag. */
 export function isMemoryClearPlan(value: unknown, scopes: readonly { scope: MemoryScope; owner: string }[]): value is MemoryClearPlan {
   const plan = value as MemoryClearPlan | undefined;

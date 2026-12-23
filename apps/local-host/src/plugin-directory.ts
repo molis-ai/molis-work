@@ -101,7 +101,7 @@ export function spacePlugins(projectId: string, home: string): SpacePlugins {
     seen.add(plugin_id);
     (partitionReachesPlugin(plugin_id, manifest, reach.reachable, reach.disabled) ? in_use : can_be_added).push(...listed(manifest, declarationText(entry, home)));
   }
-  // A package installed in this space alone has no row in the Home's list.
+  // One registered live without an installation, as a plugin under development is, has no row in the list above.
   for (const manifest of effectivePluginManifests(projectId, home)) if (!seen.has(manifest.plugin_uuid)) in_use.push(...listed(manifest, effectiveManifestText(manifest, home)));
   return { in_use, can_be_added };
 }

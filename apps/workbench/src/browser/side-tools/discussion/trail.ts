@@ -149,11 +149,13 @@ export function createTrail(state: DiscussionState, reading: Reading, rooms: Roo
     if (state.search?.hit) set({ hit: "" });
     else paintBack();
   };
-  /** A conversation chosen from the list. Where the list stands over the messages, it makes room for them. */
+  /** A conversation chosen from the list. At the bottom the list can stand over the messages, and makes room for them. */
   const choose = (threadId: string) => {
     steps().leave();
-    uncover();
-    keepFocus(searchStart);
+    if (!state.dockedRight) {
+      uncover();
+      keepFocus(searchStart);
+    }
     void rooms.selectTarget(threadId);
   };
   const back = () => {

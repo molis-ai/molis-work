@@ -3127,7 +3127,7 @@ test("IM-08 going on to the newest message ends the way back, after a quote as a
   await page.wait(`!${dockOpen}`);
 });
 
-test("IM-02 on the right Escape closes the lists before the discussion, from the button and from the box, and a topic chosen there makes room", { timeout: 90_000 }, async t => {
+test("IM-02 on the right Escape closes the lists before the discussion, from the button and from the box", { timeout: 90_000 }, async t => {
   const page = await discussion(t);
   await page.viewport(1440, 900);
   const topic = await page.evaluate<string>("imRequest(roomPath + '/threads', {body:{client_id:crypto.randomUUID(),title:'Retest',body:'on a phone'}}).then(r => r.thread.id)");
@@ -3144,7 +3144,10 @@ test("IM-02 on the right Escape closes the lists before the discussion, from the
   assert.ok(await page.evaluate(`${dockOpen} && ${on(railInput)}`), "still in the box");
   await page.click(toggle);
   await page.click(`[data-discussion-dock-topics] [data-discussion-topic="${topic}"]`);
-  await page.wait(`molisWorkDiscussion.target().threadId === '${topic}' && ${dockLists}.hidden && ${on(toggle)}`);
+  await page.wait(`molisWorkDiscussion.target().threadId === '${topic}'`);
+  assert.equal(await page.evaluate(`${dockLists}.hidden`), false, "beside the messages it stays for the next one");
+  await press(page, "Escape");
+  await page.wait(`${dockLists}.hidden`);
   await press(page, "Escape");
   await page.wait(`!${dockOpen}`);
 });
@@ -3293,7 +3296,8 @@ test("IM-08 IM-11 answering or going to the newest where a source is looked at s
   const page = await discussion(t), kim = await colleague(t, page);
   await page.viewport(1440, 900);
   const { asked, topic, tested } = await decided(page, kim);
-  kim.say(numbered("since then", 30), topic);
+  const since = kim.say(numbered("since then", 30), topic);
+  await page.evaluate(`imRequest(roomPath + '/read', {body:{client_id:crypto.randomUUID(),message_id:'${since.at(-1)}'}}).then(() => {})`);
   const quoting = await page.evaluate<string>(`imRequest(roomPath + '/threads/${topic}/messages', {body:{client_id:crypto.randomUUID(),body:'about that',quote_id:'${tested}'}}).then(r => r.message.id)`);
   await page.evaluate("molisWorkDiscussion.openInSide()");
   await page.wait(said(side, quoting));

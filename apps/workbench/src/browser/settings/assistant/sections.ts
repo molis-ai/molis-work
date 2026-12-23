@@ -6,7 +6,7 @@ import type {
   AssistantRuleInput,
   AssistantUsage,
 } from "@molis-ai/molis-work-contracts/services/assistant";
-import type { MemoryPageResponse } from "@molis-ai/molis-work-contracts/services/memory";
+import type { MemoryListResponse } from "@molis-ai/molis-work-contracts/services/memory";
 import type { EffectiveSetting as Preference, SettingLayerChange } from "@molis-ai/molis-work-contracts/platform/settings";
 import type { UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
 import { marked, subtotal } from "../../assistant/usage-format.js";
@@ -382,24 +382,20 @@ export function bindRules(root: HTMLElement) {
 
 type Consumers = { assistant?: boolean };
 interface MemorySummary {
-  total: MemoryPageResponse["total"];
+  counts: MemoryListResponse["counts"];
   candidates?: unknown[];
   prefs?: { consumers?: Consumers; prefs?: { consumers?: Consumers } };
 }
-
-const memoryCount = (scope: "personal" | "project", { total }: MemorySummary): string => total.kind === "exact"
-  ? globalThis.t.text(scope === "project" ? "workbench.settings-memory.project-count" : "workbench.settings-memory.personal-count", { count: total.value })
-  : globalThis.t.text(scope === "project" ? "workbench.settings-memory.project-memory" : "workbench.settings-memory.personal-memories") + " · " + globalThis.t.text("workbench.settings-memory.total-unknown");
 
 export function readMemorySummary(root: HTMLElement, project: string) {
   const memorySummary = root.querySelector<HTMLElement>("[data-assistant-memory-summary]")!;
   void (async () => {
     try {
-      const personal = await molisWorkRequest<MemorySummary>("/api/memory/overview?scope=personal");
-      const parts = [memoryCount("personal", personal)];
+      const personal = await molisWorkRequest<MemorySummary>("/api/memory/overview?scope=personal&counts=1");
+      const parts = [globalThis.t.text("workbench.settings-memory.personal-count", { count: personal.counts.personal })];
       if (project) {
-        const own = await molisWorkRequest<MemorySummary>("/projects/" + encodeURIComponent(project) + "/api/memory/overview?scope=project");
-        parts.push(memoryCount("project", own));
+        const own = await molisWorkRequest<MemorySummary>("/projects/" + encodeURIComponent(project) + "/api/memory/overview?scope=project&counts=1");
+        parts.push(globalThis.t.text("workbench.settings-memory.project-count", { count: own.counts.project }));
       }
       const waiting = (personal.candidates || []).length;
       if (waiting) parts.push(globalThis.t.text("workbench.settings-assistant.waiting-count", { count: waiting }));

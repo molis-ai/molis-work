@@ -61,7 +61,7 @@ Onboarding 采用现在以本人身份写入（盘点 §6）。接入时由入�
 | 插件内 AI 与 Coding | agent-host、Prologue | 运行事件流（宿主侧适配器） | 台账里的提示、工具入参、结果、用量；冻结的角色与模型 | 完整入参与输出的证据；停止的发起者；对评测的读取（现在 `pluginOnly`） |
 | Skill 与提示词生效 | agent-host、agent-definitions | 运行开始冻结版本时 | 提示词使用记录、运行冻结的 id 与版本 | Skill 发现、选用、实际进入上下文的正文与版本（OCL-06） |
 | 检索与上下文 | search、knowledge | 查询返回与入选上下文时 | 知识回执 | 查询、候选、入选、截断与过期 |
-| 记忆 | memory | 已有 `memory_log` 的使用行（每条记忆每件工作一行，留最近 20 件） | 按工作与运行记版本 | 关联到同一工作编号 |
+| 记忆 | memory | 已有 `memory_log` 的使用行（留最近 20 件） | 每条记忆每件工作一行，带版本，不带运行编号 | 关联到同一工作编号 |
 | 工作流 | workflows | 每步交接 | 交接正文、判断、结果 | actor、call_id、版本快照；截断标记进覆盖登记 |
 | 定时与后台任务 | scheduler、schedule | 触发、开始、结束 | 状态与摘要 | actor、call_id、运行关联 |
 | MCP | 动作网关 | 同动作调用 | audience = mcp | MCP 客户端标识 |

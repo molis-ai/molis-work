@@ -827,16 +827,18 @@ test("materials reader shows error with retry on first-window failure and return
   assert.ok(body.textContent.includes("real file body"));
 });
 
-test("the Assistant's page says how many memories there are, and that it cannot tell when the total is unknown", async () => {
+test("the Assistant's page says how many memories there are", async () => {
   resetEnv();
   const root = doc.createElement("div");
   root.innerHTML = "<p data-assistant-memory-summary></p>";
-  requestHandler = async url => url.startsWith("/projects/") ? { total: { kind: "unknown" }, candidates: [] } : { total: { kind: "exact", value: 12 }, candidates: [{}] };
+  requestHandler = async url => {
+    assert.match(url, /[?&]counts=1/, "the overview counts only when asked to");
+    return { counts: url.startsWith("/projects/") ? { personal: 12, project: 57 } : { personal: 12, project: 0 }, candidates: [{}] };
+  };
   readMemorySummary(root as unknown as HTMLElement, "project-a");
   await flush();
   const summary = root.querySelector("[data-assistant-memory-summary]")!.textContent;
-  assert.match(summary, /12/);
-  assert.ok(summary.includes(globalThis.t.text("workbench.settings-memory.total-unknown")), summary);
+  assert.deepEqual(summary.match(/\d+/g), ["12", "57", "1"], summary);
 });
 
 test("settings assistant preferences preserves user draft on save failure and conflict reload", async () => {

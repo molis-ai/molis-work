@@ -759,7 +759,12 @@ test("a memory in use is not switched off as unused: its own uses count, and tho
   const states = async () => Object.fromEntries((await memory.list(person(), { scope: "project" })).items.map(item => [item.memory_id, item.state]));
   on(95); assert.equal((await memory.upkeep(person(), { projects: ["project-a"] })).unused, 1);
   assert.deepEqual(await states(), { [own.memory_id]: "active", [idle.memory_id]: "disabled", [keep.memory_id]: "active" });
+  // The person takes that back: it stays on, and counts from there.
+  await memory.undo(person(), (await memory.changes(person(), { scope: "project" })).find(change => change.kind === "auto_disabled")!.change_id);
+  on(96); assert.equal((await memory.upkeep(person(), { projects: ["project-a"] })).unused, 0);
   on(171); assert.equal((await memory.upkeep(person(), { projects: ["project-a"] })).unused, 2);
+  assert.deepEqual(await states(), { [own.memory_id]: "disabled", [idle.memory_id]: "active", [keep.memory_id]: "disabled" });
+  on(187); assert.equal((await memory.upkeep(person(), { projects: ["project-a"] })).unused, 1);
 });
 
 test("a Home whose old memory tables were cleared switches nothing off at its first upkeep, and counts from there (MR-08)", { timeout: 60_000 }, async t => {

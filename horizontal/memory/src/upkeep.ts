@@ -364,8 +364,9 @@ export function createMemoryUpkeep(ports: {
           }
         }
         for (const one of located.filter(item => !mergedAway.has(item.entry.memory_id) && item.meta.state === "active" && item.meta.source === "auto")) {
-          // A use of a duplicate merged into it was a use of what it says.
-          const uses = [one.entry.memory_id, ...mergedInto(ports.ledger, caller.actor_id, [one.entry.memory_id])].flatMap(id => ports.ledger.lastUse(id)?.at ?? []);
+          // A use of a duplicate merged into it was a use of what it says, and switching it back on says it is wanted.
+          const uses = [...[one.entry.memory_id, ...mergedInto(ports.ledger, caller.actor_id, [one.entry.memory_id])].flatMap(id => ports.ledger.lastUse(id)?.at ?? []),
+            ...ports.ledger.changesOf(one.entry.memory_id).filter(change => change.kind === "enabled").map(change => change.at)];
           const used = uses.length ? uses.sort().at(-1)! : one.meta.created_at && one.meta.created_at < since ? since : one.meta.created_at;
           if (used !== null && now.getTime() - Date.parse(used) > UNUSED_AFTER_DAYS * day
             && await setState(holder, one, "unused", "disable", tryUiText("workbench.memory.upkeep.unused", { days: UNUSED_AFTER_DAYS }) ?? `Unused for ${UNUSED_AFTER_DAYS} days`,

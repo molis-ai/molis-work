@@ -1225,7 +1225,24 @@ test("IM-08 a message found pages back is read on from there, then leads back to
   assert.equal(await page.evaluate(`document.querySelector('${railInput}').value`), "half a reply");
 });
 
-test("IM-03 going on to the end from a search hit reaches the end, and that reads what is there", { timeout: 90_000 }, async t => {
+/** To the end the way a trackpad goes there: close to it first, then a little at a time. */
+async function easeToEnd(page: Page) {
+  const gap = () => page.evaluate<number>(`(() => { const s = document.querySelector('${side}'); return s.scrollHeight - s.scrollTop - s.clientHeight; })()`);
+  await wheel(page, side, await gap() - 160);
+  let near = await gap();
+  assert.ok(near > 100 && near < 240, `close to the end: ${near}`);
+  const point = await page.evaluate<{ x: number; y: number }>(`(() => { const box = document.querySelector('${side}').getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; })()`);
+  for (let step = 0; step < 60 && near > 1; step += 1) {
+    await page.command("Input.dispatchMouseEvent", { type: "mouseWheel", ...point, deltaX: 0, deltaY: 8 });
+    await page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+    const now = await gap();
+    assert.ok(now <= near + 60, `never thrown back: ${near} px from the end, then ${now}`);
+    near = now;
+  }
+  assert.deepEqual(await page.evaluate(`(() => { const s = document.querySelector('${side}'); return [s.scrollHeight - s.scrollTop - s.clientHeight <= 1, s.dataset.follow, document.querySelector('[data-discussion-dock-latest]').hidden]; })()`), [true, "following", true]);
+}
+
+test("IM-03 going on to the end by hand reaches it and reads what is there, in one go or a little at a time", { timeout: 120_000 }, async t => {
   const page = await discussion(t), kim = await colleague(t, page);
   await page.viewport(1440, 900);
   const read = kim.say(numbered("read", 30));
@@ -1233,15 +1250,35 @@ test("IM-03 going on to the end from a search hit reaches the end, and that read
   const fresh = kim.say(numbered("line", 40));
   await page.evaluate("molisWorkDiscussion.openInSide()");
   await page.wait(`document.querySelectorAll('${side} > [data-message]').length >= 40`);
-  await page.click("[data-discussion-dock-topics-toggle]");
-  await page.fill("[data-discussion-dock-search]", "line 30");
-  await page.wait("document.querySelector('[data-discussion-dock-search-results] [data-discussion-result]')");
-  await page.click("[data-discussion-dock-search-results] [data-discussion-result]");
-  await page.wait(`${highlighted(side)} === '${fresh[29]}'`);
+  const look = async (words: string, id: string) => {
+    await page.click("[data-discussion-dock-topics-toggle]");
+    await page.fill("[data-discussion-dock-search]", words);
+    await page.wait(`document.querySelector('[data-discussion-dock-search-results] [data-discussion-result="${id}"]')`);
+    await page.evaluate(`document.querySelector('[data-discussion-dock-search-results] [data-discussion-result="${id}"]').click()`);
+    await page.wait(`${highlighted(side)} === '${id}'`);
+  };
+  await look("line 30", fresh[29]!);
   assert.ok(kim.position() < kim.sequence(fresh[29]!), "the hit alone does not read what is above it");
-  await wheel(page, side, 5000);
+  await easeToEnd(page);
   await readsTo(kim, fresh.at(-1)!, "the person went to the end by themselves");
-  assert.deepEqual(await page.evaluate(`(() => { const s = document.querySelector('${side}'); return [Math.round(s.scrollHeight - s.scrollTop - s.clientHeight), s.dataset.follow, document.querySelector('[data-discussion-dock-latest]').hidden]; })()`), [0, "following", true]);
+
+  // An ordinary long message, taller than the view and unread, is read down to its end.
+  await wheel(page, side, -400);
+  const [long] = kim.say(["pasted\n".repeat(120)]);
+  await page.evaluate("molisWorkDiscussion.openInSide()");
+  await page.wait(`document.querySelector('${side} > [data-message="${long}"]')`);
+  await page.click("[data-discussion-dock-latest]");
+  await page.wait(`(() => { const s = document.querySelector('${side}').getBoundingClientRect(), row = document.querySelector('${side} > [data-message="${long}"]').getBoundingClientRect(); return row.top >= s.top && row.top < s.bottom; })()`);
+  await easeToEnd(page);
+  await readsTo(kim, long!, "read down to its end");
+
+  // One big gesture does the same.
+  await wheel(page, side, -3000);
+  const [last] = kim.say(["one more"]);
+  await page.evaluate("molisWorkDiscussion.openInSide()");
+  await page.wait(`document.querySelector('${side} > [data-message="${last}"]')`);
+  await wheel(page, side, 9000);
+  await readsTo(kim, last!, "in one go");
 });
 
 /** What is loaded is one unbroken run of the conversation. */
@@ -1811,6 +1848,8 @@ test("IM-03 the line being read stays put while the page is redrawn around it, a
   await page.click("[data-discussion-dock-latest]");
   await readsTo(kim, said.at(-1)!, "at the end");
   // Opening a card in the last message keeps what was opened in view instead of running on to its end.
+  // The trip to the end finishes in the next frame; nobody opens anything within it.
+  await page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
   const opened = await page.evaluate<number>(`(() => { const row = document.querySelector('${side}').lastElementChild; row.querySelector('button').focus({ preventScroll: true });
     const top = row.getBoundingClientRect().top; row.style.minHeight = '900px'; return top; })()`);
   await page.evaluate("new Promise(resolve => setTimeout(resolve, 200))");

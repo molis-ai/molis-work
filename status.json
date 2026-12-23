@@ -1,6 +1,6 @@
 {
   "revision": "f6aa2a55fa7f619453d44dbc11e587a2b3d82507",
-  "generatedAt": "2026-12-23T06:40:31Z",
+  "generatedAt": "2026-12-23T06:48:04Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -7725,19 +7725,20 @@
       "batch": "132",
       "title": "IM · 话题、查找与来源定位",
       "kind": "实现",
-      "status": "待评审",
-      "progressText": "待评审",
+      "status": "实施中",
+      "progressText": "部分合入 · 实施中",
       "condition": "",
       "group": "active",
       "prs": [
-        "3758"
+        "3758",
+        "3764"
       ],
       "openPrs": [
-        "3758"
+        "3764"
       ],
       "parts": [],
       "who": "yijunw0212",
-      "note": "开放 PR：#3758 lane/132-4-topics-search",
+      "note": "开放 PR：#3764 lane/132-4-find。此前开题与分享的可靠提交、右栏独立开题、分享前预览。剩余：查找续读与返回、原话往返定位、引用与对象",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []

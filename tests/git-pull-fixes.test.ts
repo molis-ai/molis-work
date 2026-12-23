@@ -48,8 +48,8 @@ async function shop(t: TestContext) {
   await writeFile(join(root, "order.ts"), "one\n");
   run("add", "."); run("commit", "-q", "-m", "init"); run("switch", "-q", "-c", "feature/pickup"); run("remote", "add", "origin", "git@github.com:corner-coffee/shop-site.git");
   oauthNetwork(t, respond);
-  const folder = await setProjectDefaultFolder(s.web, project.project_id, root);
-  const caller = await s.host.localPersonContext(project.reference), actions = bindActionClient(s.host.actionClient(project.reference), () => caller);
+  const { workspace_id: folder } = await setProjectDefaultFolder(s.web, project.project_id, root);
+  const caller = { ...await s.host.localPersonContext(project.reference), locale: "zh" }, actions = bindActionClient(s.host.actionClient(project.reference), () => caller);
   const install = (await actions.discoverOne(gitActions.pullsAsk))!.provider.plugin_install_id!;
   withConnectorConnections(s.home, store => { const { connection_id } = store.createToken({ serviceId: "github", displayName: "linwan", token: "fixture-token-not-real" }); store.bind({ scopeId: pluginBindingScope({ install_id: install }), pluginId: git, slotId: "github", serviceId: "github", connectionId: connection_id }); });
   const mine = world.pulls[0]!;

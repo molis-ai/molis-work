@@ -1,6 +1,6 @@
 {
   "revision": "f62c2d1e7d7ff1391489afd8cd87367a7f6c9f8b",
-  "generatedAt": "2026-12-23T08:13:32Z",
+  "generatedAt": "2026-12-23T08:14:56Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -7726,8 +7726,8 @@
       "batch": "132",
       "title": "IM · 话题、查找与来源定位",
       "kind": "实现",
-      "status": "实施中",
-      "progressText": "部分合入 · 实施中",
+      "status": "待评审",
+      "progressText": "部分合入 · 待评审",
       "condition": "",
       "group": "active",
       "prs": [

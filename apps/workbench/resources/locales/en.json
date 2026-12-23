@@ -27,6 +27,43 @@
     "common.input-receipts.check": "Check delivery",
     "common.input-receipts.pending": "Delivery of the correction is unconfirmed. Check it first.",
     "common.input-receipts.not-sent": "The correction didn’t arrive. You can send it again.",
+    "common.reading.join": "{a}, {b}",
+    "common.reading.how": "How it went",
+    "common.reading.waiting": "Waiting for you",
+    "common.reading.paused": "Paused",
+    "common.reading.writing": "Writing the answer",
+    "common.reading.working": "Working on it",
+    "common.reading.stopped": "You stopped it. Finished work is kept",
+    "common.reading.broken": "This turn was cut short. Finished work is kept",
+    "common.reading.declined": "You declined: {what}. It did not run",
+    "common.reading.declined-many": {
+      "plural_arg": "n",
+      "forms": {
+        "one": "You declined {n} action. It did not run",
+        "other": "You declined {n} actions. None of them ran"
+      }
+    },
+    "common.reading.missed": {
+      "plural_arg": "n",
+      "forms": {
+        "one": "{n} item could not be read",
+        "other": "{n} items could not be read"
+      }
+    },
+    "common.reading.step-declined": "You declined. It did not run",
+    "common.reading.step-not-run": "The turn ended first. It did not run",
+    "common.reading.step-again": "It failed, then worked when done again",
+    "common.reading.step-failed": "It did not finish",
+    "common.reading.step-unsure": "Not confirmed yet",
+    "common.reading.unsure": "Not sure yet whether this happened: {what}",
+    "common.reading.checking": "Checking…",
+    "common.reading.seconds": "{n}s",
+    "common.reading.minutes": "{m}m {s}s",
+    "common.reading.made": "Made in this turn",
+    "common.reading.results": "Checks and what did not finish in this turn",
+    "common.reading.verb-created": "Created",
+    "common.reading.verb-updated": "Updated",
+    "common.reading.verb-touched": "Worked on",
     "workbench.assistant-send.pending-request": "Delivery is unconfirmed. Check the original request first.",
     "workbench.assistant-process.tools-directory": "Available tools",
     "workbench.assistant-process.methods-directory": "Available skills and roles",

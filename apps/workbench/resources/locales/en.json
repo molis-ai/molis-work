@@ -14304,6 +14304,7 @@
     "workbench.discussion.back-results": "Back to results",
     "workbench.discussion.view-original": "View original",
     "workbench.discussion.objects-only": "This message only carries objects",
+    "workbench.discussion.no-files": "Discussions take words and objects. The file wasn’t added.",
     "workbench.discussion.create-topic": "Create",
     "workbench.discussion.dock-right": "Dock to right rail",
     "workbench.discussion.empty": "No messages yet. Write below to start.",

@@ -87,7 +87,7 @@ function renderMessageRow(
       reference(
         "mw-disc-msg-quote",
         "open-quote",
-        (quoted.author?.display_name || "") + (quoted.body ? ": " + quoted.body : ""),
+        (quoted.author?.display_name || "") + ": " + (quoted.body || globalThis.t.text("workbench.discussion.view-original")),
         quoted.thread_id || "",
         quoted.id,
       ),
@@ -101,7 +101,7 @@ function renderMessageRow(
       reference(
         "mw-disc-msg-share",
         "open-share",
-        (shared.thread_title || "") + " · " + (shared.author?.display_name || "") + ": " + (shared.body || ""),
+        (shared.thread_title || "") + " · " + (shared.author?.display_name || "") + ": " + (shared.body || globalThis.t.text("workbench.discussion.objects-only")),
         shared.thread_id,
         shared.message_id,
       ),

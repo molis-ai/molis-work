@@ -309,7 +309,7 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   const listing = createWorks({ api, host, island, input, remember, session, reload, poll, paintList, paintAim, info, heading, removed, release, streaming: follower.streaming });
   const notifications = createNotices({ conversation, switchTo, setPanel, heading, paintList, panel, api, host, island, session, renderer });
   const settled = afterPress(target => island.contains(target), lifetime.signal);
-  const materials = createMaterials({ getWork, isLive, choices, externalMentions: () => composer.externalMentions(), addFiles: (...args) => composer.addFiles(...args), pickFile: () => composer.pickFile(), conversation, stripPending: () => composer.stripPending(), api, blocks, kit, usageBox, panel, input, openRelated: id => { composer.askAssistant(); void switchTo(id); setPanel(true); }, heading, island, readText, session, settled, tray });
+  const materials = createMaterials({ getWork, isLive, choices, externalMentions: () => composer.externalMentions(), addFiles: (...args) => composer.addFiles(...args), toAssistant: () => composer.toAssistant(), pickFile: () => composer.pickFile(), conversation, stripPending: () => composer.stripPending(), api, blocks, kit, usageBox, panel, input, openRelated: id => { composer.askAssistant(); void switchTo(id); setPanel(true); }, heading, island, readText, session, settled, tray });
   const starters = createStarters({ signal: lifetime.signal, readText, tray, heading, materials, input });
   const catalog = createCatalog({ choices, compose, tray, materials, starters, input, session, readText });
   const drafts = createDrafts({ newDraftKey, store, host, api: request, session, workAddress, getDraft: () => composer.getDraft(), input });

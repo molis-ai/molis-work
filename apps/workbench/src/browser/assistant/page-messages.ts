@@ -78,7 +78,7 @@ export function createPageMessages(options: Options) {
       return material;
     });
   };
-  const bring = (message: PageMessage) => { for (const material of carried(message)) if (!tray.files.some(file => file.material_id === material.material_id)) tray.files.push(material); materials.paintMats(); };
+  const bring = (message: PageMessage) => { composer.toAssistant(); for (const material of carried(message)) if (!tray.files.some(file => file.material_id === material.material_id)) tray.files.push(material); materials.paintMats(); };
   const bringRound = (round: Round) => {
     for (const item of round.materials) {
       const object = item.object;
@@ -92,11 +92,13 @@ export function createPageMessages(options: Options) {
   const listed = (id: string) => session.works.some(work => work.work_id === id);
   const findWork = async (id: string) => { const current = samePlace(); await listing.loadWorks(true); if (!current()) return false; if (listed(id)) return true; host.showToast?.(readText(listing.problem() ? "workbench.assistant-list.failed" : "workbench.assistant-stream.closed"), true); return false; };
   const take = async (message: PageMessage, fill: (text: string) => void) => {
+    composer.toAssistant();
     if (message.work_id) { if (!listed(message.work_id) && !await findWork(message.work_id)) return; composer.askAssistant(); const opened = switchTo(message.work_id), current = samePlace(); await opened; if (!current()) return; }
     bring(message); if (message.text) fill(input.value ? input.value + "\n" + message.text : message.text); setPanel(true); typeableOrCap(input, session.signal);
   };
   const delegate = async (message: PageMessage) => {
     if (editorState.sending) { showOffer(message, false); return; }
+    composer.toAssistant();
     if (message.work_id && !listed(message.work_id) && !await findWork(message.work_id)) return;
     if (message.work_id) composer.askAssistant();
     let current = samePlace(); await (message.work_id ? switchTo(message.work_id) : heading.aboutObject(message.object));
@@ -117,6 +119,7 @@ export function createPageMessages(options: Options) {
   };
   document.addEventListener("molis:assistant-open", async (event) => {
     const raw = (event as CustomEvent<Open>).detail, detail: Partial<Open> = raw && typeof raw === "object" ? raw : {}, before = document.activeElement;
+    composer.toAssistant();
     const named = typeof detail.work_id === "string" && detail.work_id ? detail.work_id : "";
     if (named) { if (!listed(named) && !await findWork(named)) return; composer.askAssistant(); if (named === session.curId) void reload().then(poll); else void switchTo(named); }
     else if (detail.new === true) void heading.startNew();

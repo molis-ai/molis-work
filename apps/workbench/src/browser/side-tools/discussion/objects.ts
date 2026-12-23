@@ -1,4 +1,5 @@
 import { el, type DiscussionState, type Room } from "./room.js";
+import { focusBox } from "./steps.js";
 import type { DiscussionView } from "./view.js";
 
 /** The one place to look for something of the project to send along, opened from the right and from the bottom's box. */
@@ -58,6 +59,8 @@ function bindPicker(state: DiscussionState, saveAttached: () => void, view: Disc
                 }
                 if (objectDialog.open) objectDialog.close();
                 view.paintAll();
+                // The box is drawn again for what it now carries, and the dialog's opener with it.
+                focusBox(state);
               });
               return btn;
             })

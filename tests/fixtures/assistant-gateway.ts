@@ -28,7 +28,7 @@ export const count: ActionDefinition = { capability_id: "fixture.notes.count", o
   title: "Count notes", description: "How many notes there are", kind: "query", effect: "read", scope: "project", audiences: ["agent"],
   permissions: ["notes:read"], subject_kinds: [], input_schema: { type: "object", properties: {} } } };
 
-export async function assistantGateway(t: TestContext, script: Array<(body: any, init: RequestInit) => Response | Promise<Response>>, options: { model?: boolean; now?: () => Date; database?: DatabaseSync; eagerToolSchemas?: number; chatCompletions?: true; observeRun?: Parameters<typeof createPrologueNodeAdapter>[0]["observeRun"];
+export async function assistantGateway(t: TestContext, script: Array<(body: any, init: RequestInit) => Response | Promise<Response>>, options: { model?: boolean; now?: () => Date; database?: DatabaseSync; eagerToolSchemas?: number; chatCompletions?: true; /** The window the model states; the runtime's default applies without one. */ contextTokens?: number; observeRun?: Parameters<typeof createPrologueNodeAdapter>[0]["observeRun"];
   /** The Host's collection exit and its scope of one tool attempt, as `system-agent-service.ts` wires them. */
   toolAttempt?: Parameters<typeof createPrologueNodeAdapter>[0]["toolAttempt"]; actionObserved?: ConstructorParameters<typeof LocalHost>[0]["actionObserved"] } = {}) {
   const home = await mkdtemp(join(tmpdir(), "molis-assistant-"));
@@ -62,7 +62,7 @@ export async function assistantGateway(t: TestContext, script: Array<(body: any,
       observeRun: options.observeRun, toolAttempt: options.toolAttempt,
       ...(options.eagerToolSchemas ? { budgets: { ...DEFAULT_ASSISTANT_BUDGETS, eagerToolSchemas: options.eagerToolSchemas } } : {}),
       permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
-      modelConfiguration: async () => modelEndpoint === null ? null : ({ protocol: options.chatCompletions ? "openai-compatible" : "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
+      modelConfiguration: async () => modelEndpoint === null ? null : ({ protocol: options.chatCompletions ? "openai-compatible" : "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture", ...(options.contextTokens ? { context_tokens: options.contextTokens } : {}) }),
       // The background jobs the works follow are looked at with the work's authority, as the Host wires it (agent-work-authority.ts).
       resolveCredential: () => "fixture-only", checks: { workAuthority: at => service.jobs.authority(at) } });
     host.register(adapter);

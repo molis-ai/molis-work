@@ -28,6 +28,8 @@ type Receipt = { state: "unknown" | "not-sent" } | { state: "sent"; result: Assi
 type Result = { consumed: false } | (AssistantSendResult & { consumed: boolean });
 
 interface Options {
+  /** The person's words were taken: what their terminal printed went along. */
+  said: () => void;
   inPartition(id: string, path: string): string; drafts: ReturnType<typeof createDrafts>; paintList: () => void;
   showError: (error: unknown) => void; readText: ReadText; getWork: () => AssistantWork | null;
   choices: ReturnType<typeof createChoosers>; materials: ReturnType<typeof createMaterials>;
@@ -159,7 +161,7 @@ function createReceiptStore(
 }
 
 export function createSend(options: Options) {
-  const { inPartition, drafts, paintList, showError, readText, getWork, choices, materials, targeting, heading, scoped, tray, host, editorState, remember, setPanel, conversation, store, api, session, reload, streaming, renderer, poll } = options;
+  const { said, inPartition, drafts, paintList, showError, readText, getWork, choices, materials, targeting, heading, scoped, tray, host, editorState, remember, setPanel, conversation, store, api, session, reload, streaming, renderer, poll } = options;
   const page = crypto.randomUUID();
   const receipts = createReceiptStore(options, page);
   const detached = (intent: Intent) => !!intent.work && !!intent.owner && drafts.draftAdapters.get(intent.work) !== intent.owner;
@@ -182,7 +184,7 @@ export function createSend(options: Options) {
     if (!intent.body.written_by) materials.takeMaterials(intent, visible);
     if (visible && !intent.projectOnce) {
       session.justSent = { work: res.work.work_id, run: res.run_id, request: intent.body.request_id };
-      enterWork(intent, res.work);
+      enterWork(intent, res.work); said();
       if (targeting.pendingChar === intent.character) targeting.pendingChar = undefined;
       if (targeting.nextChar === intent.character) targeting.nextChar = undefined;
       await reload().catch(showError);

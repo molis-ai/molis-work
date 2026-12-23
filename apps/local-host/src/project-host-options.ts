@@ -2,7 +2,6 @@ import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ProjectDirectories, ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
-import type { PtySpawnRequest, PtySpawnResult } from "@molis-ai/molis-work-contracts/services/runtime-host";
 import type { FunctionsHostOptions } from "./judgment-rules-host.js";
 import type { HostCompleteText } from "./host-complete-text.js";
 import type { HostSessionsOptions } from "./sessions-ports.js";
@@ -86,8 +85,6 @@ export interface MolisWorkLocalHostOptions {
    * starts a process there, `read` for what only reads. It checks a default location and, for `write`, makes it.
    */
   prepareDirectory?: PrepareProjectDirectory;
-  /** The native terminal a Character launch starts in; the web entry owns it and supplies it once it is up. */
-  characterSpawn?: (request: PtySpawnRequest) => PtySpawnResult;
 }
 
 /** Synchronization observes only already-open project instances and never starts or activates a stopped one. */

@@ -229,6 +229,31 @@ test("SKL-41-2 a new Home lists system Skills without installation, localizes th
       }
     });
 
+    await t.test("daily reports and picking up work are ready to use, and show what they rely on", async () => {
+      const directory = join(root, "plugins/content/daily-work");
+      const { pluginId } = await readBundledPackOptions(directory);
+      const ids = ["resume-work", "work-report"];
+      for (const locale of ["zh", "en", "ja"]) {
+        const { messages } = JSON.parse(readFileSync(join(directory, "locales", locale + ".json"), "utf8"));
+        const skills = await ours(locale, pluginId);
+        assert.deepEqual(skills.map(skill => skill.ref.skill_id).sort(), ids);
+        for (const skill of skills) {
+          const words = "daily-work.skill." + skill.ref.skill_id;
+          assert.equal(skill.pack.title, messages["daily-work.directory.name"]);
+          assert.deepEqual([skill.name, skill.description, skill.when_to_use, skill.when_not_to_use, skill.argument_hint],
+            ["name", "description", "when-to-use", "when-not-to-use", "argument-hint"].map(field => messages[`${words}.${field}`]));
+          assert.deepEqual([skill.state, skill.applies_to, skill.availability.available], ["auto", "assistant", true], "in use from the first start, with nothing to install");
+          const { tools } = skillDeclarationFromFrontmatter(readFileSync(join(directory, "skills", skill.ref.skill_id, "SKILL.md"), "utf8"));
+          assert.ok(tools.length);
+          assert.deepEqual(skill.tools, tools, "the person sees every tool the Skill says it uses");
+        }
+      }
+      // An Agent nobody named a Skill to reads both, whole.
+      const refs = (await ours("en", pluginId)).map(skill => skill.ref);
+      const { results } = await client.invoke(agent, ref(skillCatalogActions.readBodies), { refs }) as { results: SkillBodyReadResult[] };
+      assert.deepEqual(results.map(text), refs.map(item => readFileSync(join(directory, "skills", item.skill_id, "SKILL.md"), "utf8")));
+    });
+
     const seen = async () => (await client.invoke(agent, ref(skillCatalogActions.list), {}) as { skills: SkillCatalogEntry[] }).skills.some(skill => skill.ref.skill_id === "work-analyze-decide" && skill.pack.plugin_id === PLUGIN_ID);
     assert.equal(await seen(), true, "an Agent sees it without anyone having enabled it");
     const set = (state: "off" | "auto" | "manual") => client.invoke(person, ref(skillCatalogActions.setState),

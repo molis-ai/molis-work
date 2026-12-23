@@ -1,4 +1,4 @@
-import { ACCOUNT_READ_AUDIENCES, type ActionCallContext, type ActionClient, type ActionDefinition, ActionError, type ActionHandlerBinding, type ActionProviderRegistration, type InferActionInput, bindActionHandler, defineErrorCodes, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ACCOUNT_READ_AUDIENCES, CONNECTOR_ACCOUNTS_LIST_CAPABILITY_ID, type ActionCallContext, type ActionClient, type ActionDefinition, ActionError, type ActionHandlerBinding, type ActionProviderRegistration, type InferActionInput, bindActionHandler, defineErrorCodes, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { HOST_CONNECTIONS_OBSERVE_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
@@ -34,7 +34,7 @@ import {
 } from "./outbound-mcp-external.js";
 import type { ConnectorMcpDirectory } from "./outbound-mcp.js";
 import {
-  apiOAuthConnectionId, authorizationInput, boundToCallingPlugin, connectionEffectGuard, CONNECTOR_ACCOUNTS_LIST_CAPABILITY_ID,
+  apiOAuthConnectionId, authorizationInput, boundToCallingPlugin, connectionEffectGuard,
   withConnectorConnections, withConnectorProtocols, withConnectorRequest,
 } from "./store-lifecycle.js";
 import { observeConnectorCall, refreshRefused, rememberConnectorCheck } from "./store.js";
@@ -327,17 +327,17 @@ interface ConnectorAccount { connection_id: string; service_id: string; login: s
 const text = { type: "string" };
 const accountInput = { type: "object", properties: { connection_id: { type: "string", pattern: "^[a-z0-9-]{1,80}$" } }, required: ["connection_id"] } as const;
 const lookupInput = { type: "object", properties: { service_id: { type: "string", minLength: 1 },
-  methods: { type: "array", items: { enum: ["oauth", "token"] }, minItems: 1 } }, required: ["service_id", "methods"] } as const;
+  methods: { type: "array", items: { enum: ["oauth", "token"] }, minItems: 1 } }, required: [] } as const;
 export const connectorAccountActions: {
   list: ActionDefinition<InferActionInput<typeof lookupInput>, ReturnType<typeof listActionAccounts>>;
   read: ActionDefinition<InferActionInput<typeof accountInput>, ConnectorAccount>;
 } = {
   list: { capability_id: CONNECTOR_ACCOUNTS_LIST_CAPABILITY_ID, operation: "query", action: {
-    title: "Choose an account", description: "List accounts available for a service and its supported action methods.",
+    title: "Choose an account", description: "List accounts available for a service and its supported action methods, or for every connected service when none is named.",
     title_text: { key: "workbench.service-accounts.title" }, description_text: { key: "workbench.service-accounts.description" },
     kind: "query", effect: "read", scope: "home", audiences: ACCOUNT_READ_AUDIENCES, permissions: [CONNECTOR_RECORDS_READ, PLUGIN_CONNECTIONS_PERMISSION],
     subject_kinds: ["connector"], input_schema: lookupInput, output_schema: { type: "array", items: { type: "object",
-      properties: { account: text, label: text, method: text }, required: ["account", "label", "method"] } },
+      properties: { service_id: text, account: text, label: text, method: text }, required: ["service_id", "account", "label", "method"] } },
   } },
   read: { capability_id: "connectors.account.read", operation: "query", action: {
     title: "查看连接账号", description: "Read the account identity and authorization scope currently associated with one connection. Credentials are excluded.", kind: "query", effect: "read", scope: "home",

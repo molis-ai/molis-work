@@ -1,0 +1,1 @@
+Work as the Character the user selected, named below. Before starting, read its guide file, then read the rules it lists and the pinned skill files and attachments the task needs. Do not substitute live files from the original configuration directory for this snapshot; native permissions, trust, and authorization checks remain in effect.

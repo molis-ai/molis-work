@@ -1,8 +1,8 @@
 import { UUID_PATTERN } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { documentExtensions, materialFormatOf } from "@molis-ai/molis-work-contracts/services/materials";
-import { PAGES_FOLDER_KIND, PAGES_GENERATION_KIND, PAGES_SUBJECT_KIND, pageFields, pageOutput, pageSize, pagesDisplayTitle, pagesPresentationValues } from "./store-support.js";
-import { arraySchema as array, bindDirectoryListHandler, bindFileEntriesHandler, bindSearchEntriesHandler, callerProject, createActionDefinition, objectSchema as object, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import { PAGES_FOLDER_KIND, PAGES_GENERATION_KIND, PAGES_SUBJECT_KIND, pageFields, pageOutput, pageSize, pagesDisplayTitle, pagesPresentationOverview, pagesPresentationValues } from "./store-support.js";
+import { arraySchema as array, bindDirectoryListHandler, bindFileEntriesHandler, bindPresentationOverviewHandler, bindSearchEntriesHandler, callerProject, createActionDefinition, objectSchema as object, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import type { ActionShape, InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { createHash, randomUUID } from "node:crypto";
@@ -94,6 +94,7 @@ const PAGES_INTAKE = { intake_id: PAGES_DOCUMENT_INTAKE, item_kind: PAGES_SUBJEC
   start: { title: "写一份文档", hint: "把思路写下来，逐步整理成作品。", icon: "file", title_text: { key: "pages.directory.start-title" }, hint_text: { key: "pages.directory.start-hint" } } } as const;
 export const pagesActions = {
   presentation: pagesPresentationValues,
+  overview: pagesPresentationOverview,
   /** One document's current text, version and links, by the shared subject protocol (the Assistant, Home, references). */
   subject: withAction(defineSubjectContextAction("pages.subject.read", PAGES_SUBJECT_KIND, "document", read), { execution: { cost: "none" } }),
   folderSubject: withAction(defineSubjectContextAction("pages.folders.get", PAGES_FOLDER_KIND, "folder", read), { execution: { cost: "none" } }),
@@ -321,6 +322,7 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
   };
   return [...createPagesCommentHandlers(ports), ...createPagesLandingHandlers(pagesLandingActions, ports),
     bindPresentationValuesHandler(pagesActions.presentation, (input) => ports.read(store => store.presentationValues(input))),
+    bindPresentationOverviewHandler(pagesActions.overview, 50, () => ports.read(store => store.presentationOverview())),
     // The whole document (整篇) is prepared from its stored text; preparing never writes.
     bind(pagesActions.fragmentOffers, (input) => ({ offers: preparePagesFragmentOffers(input, PAGES_SUBJECT_KIND, undefined, id => ports.read(store => {
       try { return String(actionFieldValue("body", store.get(id).body) ?? ""); } catch { return null; }

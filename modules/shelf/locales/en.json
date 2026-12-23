@@ -4,6 +4,8 @@
   "locale": "en",
   "messages": {
     "shelf.admit.empty-folder": "This folder is empty.",
+    "shelf.error.folder-not-file": "{name} is a folder. Drop the files in it instead.",
+    "shelf.error.reference-only": "Only the location of the original on this device was saved. There’s no copy in Shelf to read.",
     "shelf.field.text": "Text",
     "shelf.field.title": "Title",
     "shelf.field.filename": "File name",
@@ -95,6 +97,7 @@
     "shelf.panes.back-to-materials-then-retry": "Back to materials, then retry",
     "shelf.panes.choose-a-material": "Choose a material",
     "shelf.panes.choose-my-file": "Choose my file",
+    "shelf.panes.folder-name-only": "Only its name is kept here; the files in it were not copied. The original folder is still where it was.",
     "shelf.panes.count-expand-on-the-left": {
       "plural_arg": "count",
       "forms": {

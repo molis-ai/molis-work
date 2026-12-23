@@ -205,7 +205,7 @@ export function createShelfActionHandlers(ports: ShelfActionPorts): ActionHandle
     bindActionHandler(shelfActions.readText, async (input, caller) => {
       const meta = await resolveItem(ports, input.item_id);
       assertSensitiveReadable(meta, caller);
-      if (meta?.reference_only) throw shelfErrors.missing_output("Reference-only item has no local copy", { key: "workbench.shelf.error.reference-only" });
+      if (meta?.reference_only) throw shelfErrors.missing_output("Reference-only item has no local copy", { key: "shelf.error.reference-only" });
       const found = ports.readFile(input.item_id);
       assertSensitiveReadable(found.item, caller);
       const { payload, fingerprint } = shelfTextMaterial(found);
@@ -214,7 +214,7 @@ export function createShelfActionHandlers(ports: ShelfActionPorts): ActionHandle
     bindActionHandler(shelfActions.file, async (input, caller) => {
       const meta = await resolveItem(ports, input.item_id);
       assertSensitiveReadable(meta, caller);
-      if (meta?.reference_only) throw shelfErrors.missing_output("Reference-only item has no local copy", { key: "workbench.shelf.error.reference-only" });
+      if (meta?.reference_only) throw shelfErrors.missing_output("Reference-only item has no local copy", { key: "shelf.error.reference-only" });
       if (input.child?.trim()) {
         const file = ports.readChild(input.item_id, input.child.trim());
         return { name: file.name, mime: file.mime, bytes_base64: file.bytes.toString("base64") };

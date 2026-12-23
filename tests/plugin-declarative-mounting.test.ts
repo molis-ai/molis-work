@@ -430,7 +430,7 @@ test("RAC-84 PG-060 a plugin's tab opens one object when a Manifest view of it a
   }
   // The workbench writes no plugin's tab title: each is its navigator or island view's, in the page's language.
   const zh = runWithLocale("zh", () => pluginTabTitles(pagePluginDirectory())), en = runWithLocale("en", () => pluginTabTitles(pagePluginDirectory()));
-  assert.deepEqual([zh[builtinPluginUuid("feed")], zh[builtinPluginUuid("lingguang")], zh[builtinPluginUuid("ppt")], zh[builtinPluginUuid("workflows")]], ["Feed", "灵光", "PPT", "工作流程"]);
+  assert.deepEqual([zh[builtinPluginUuid("feed")], zh[builtinPluginUuid("lingguang")], zh[builtinPluginUuid("ppt")], zh[builtinPluginUuid("workflows")]], ["Feed", "灵光", "PPT", "工作流"]);
   assert.deepEqual([en[builtinPluginUuid("lingguang")], en[builtinPluginUuid("workflows")]], ["Lingguang", "Workflows"]);
 });
 

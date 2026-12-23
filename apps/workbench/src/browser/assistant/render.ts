@@ -11,8 +11,8 @@ import type { createReceipts } from "./receipts.js";
 import { requestTransfer } from "../shell/spatial-transfer.js";
 import type { createSideKit } from "./side-kit.js";
 import { el, keyed, placer, workApiPath } from "./stage.js";
-import type { createStrip } from "./strip.js";
 import type { createSubtaskEntry } from "./subtask-entry.js";
+import type { TerminalPane } from "./terminal.js";
 import type { Api, Host, PositionList, Problem, Put, ReadText, Round, Session, StableReply, View } from "./types.js";
 import { represented } from "./work-stream.js";
 
@@ -110,18 +110,18 @@ export function createSummary({ pickable, api, adoptView, confirmMemoryRemoval, 
 
 interface SidePathOptions {
   readText: ReadText; blocks: Record<string, HTMLElement>; switchTo: (id: string | null) => Promise<void>;
-  thread: HTMLElement; nextRow: HTMLElement | null; ringState: (state: string) => string;
+  ringState: (state: string) => string;
   stateLabel: (state: string) => string; poll: () => void; subtasks: ReturnType<typeof createSubtaskEntry>;
   subtaskPhaseLabel: (state: string) => string; reload: () => Promise<void>; session: Session;
   api: Api; adoptView: (id: string, view: View) => boolean; host: Host;
-  kit: ReturnType<typeof createSideKit>; WAITING: Set<string>; stripPanel: ReturnType<typeof createStrip>;
+  kit: ReturnType<typeof createSideKit>; WAITING: Set<string>; terminal: TerminalPane;
 }
 
 function appendPathSteps(opts: SidePathOptions, work: AssistantWork | null,
   step: (marker: string, tone: string, label: string, ...content: Node[]) => void,
-  children: NonNullable<View["delegated"]>, steps: ReturnType<ReturnType<typeof createSideKit>["latestSteps"]>,
+  children: NonNullable<View["delegated"]>,
 ) {
-  const { kit, session, switchTo, WAITING, stateLabel, nextRow, thread, stripPanel, ringState, subtasks, reload, poll, subtaskPhaseLabel, api } = opts;
+  const { kit, session, switchTo, WAITING, stateLabel, ringState, subtasks, reload, poll, subtaskPhaseLabel, api } = opts;
   const objects = work && session.view!.objects ? session.view!.objects : [];
   const parent = work?.delegated_by ?? null, sdk = work && session.view!.sdk_subtasks;
   const separate = sdk?.children?.filter(child => !represented(session, work!.work_id, child.parent_run.run_id, child.subagent_id));
@@ -133,25 +133,6 @@ function appendPathSteps(opts: SidePathOptions, work: AssistantWork | null,
     step("flag", "", globalThis.t.text("workbench.assistant-side-path.start"), kit.card({ icon: kit.objectGlyph({}), title, sub: name !== title && name !== work.origin.surface ? name : "" }));
   }
   objects.filter((o) => o.relation === "session").forEach((o) => step("code", "", globalThis.t.text("workbench.assistant-side-path.agent-session"), kit.objectCard(o, "", globalThis.t.text("workbench.assistant-side-path.open-executor"))));
-  if (work && steps.length) {
-    const next = stripPanel.waitsOn(work);
-    const waitLabel = next ? (WAITING.has(work.state) ? stateLabel(work.state) : (nextRow?.querySelector<HTMLElement>("[data-ix-step][data-waiting] [data-ix-step-label], [data-ix-step] [data-ix-step-label]")?.textContent?.trim() || stateLabel(work.state))) : "";
-    const jumpWaiting = () => {
-      const target = (work.state === "needs-check" && thread.querySelector<HTMLElement>(".assistant-problem")) || thread.querySelector<HTMLElement>("[data-review], [data-question], [data-card][data-status='ready'], [data-card][data-status='needs-input'], .assistant-problem");
-      if (target) stripPanel.jumpTo(target); else nextRow?.querySelector<HTMLElement>("[data-ix-step]")?.focus();
-    };
-    const doneSteps = steps.filter((item) => item.state === "done").length;
-    const rows = steps.map((item) => {
-      const cur = item.state === "in-progress", waiting = cur && next;
-      const row = el("div", "assistant-subtask assistant-step-item" + (waiting ? " is-attention" : cur ? " is-current" : "") + (item.state === "abandoned" ? " is-abandoned" : ""));
-      const mark = el("span", "assistant-subtask-mark" + (item.state === "done" ? " is-done" : waiting ? " is-attention" : ""));
-      mark.append(kit.spinner(item.state === "done" ? "done" : waiting ? (work.state === "needs-check" ? "verify" : work.state === "waiting-review" ? "approval" : "answer") : cur ? (work.state === "running" ? "running" : work.state === "paused" ? "paused" : "doing") : item.state === "abandoned" ? "cancelled" : "idle"));
-      if (waiting) { const name = el("button", "assistant-subtask-name", item.text); name.type = "button"; name.setAttribute("aria-label", globalThis.t.text("workbench.assistant-side-path.action-named", { label: waitLabel, name: item.text })); name.addEventListener("click", jumpWaiting); row.append(mark, name, el("span", "assistant-subtask-state", waitLabel)); }
-      else row.append(mark, el("span", "assistant-subtask-name", item.text), el("span", "assistant-subtask-state", cur ? globalThis.t.text("workbench.assistant-side-path.hand") : item.state === "abandoned" ? globalThis.t.text("workbench.assistant-side-path.set-aside") : ""));
-      return row;
-    });
-    step(doneSteps + "/" + steps.length, steps.some((item) => item.state === "in-progress") && next ? "attention" : doneSteps === steps.length ? "done" : "", globalThis.t.text("workbench.assistant-side-path.steps"), kit.progress(doneSteps, steps.length, globalThis.t.text("workbench.assistant-side-path.steps")), ...rows);
-  }
   if (children.length) {
     const done = children.filter((child) => child.state === "completed" || child.taken_back).length, waiting = children.some((child) => WAITING.has(child.state) && !child.taken_back);
     const rows = children.map((child) => {
@@ -197,7 +178,7 @@ function appendPathSteps(opts: SidePathOptions, work: AssistantWork | null,
 }
 
 export function createSidePath(options: SidePathOptions) {
-  const { readText, blocks, stateLabel, subtasks, reload, session, api, adoptView, host, kit, WAITING, stripPanel } = options;
+  const { readText, blocks, stateLabel, subtasks, reload, session, api, adoptView, host, kit, WAITING, terminal } = options;
   const renderAttention = (work: AssistantWork | null) => {
     const node = blocks.attention;
     if (!node) return;
@@ -228,8 +209,7 @@ export function createSidePath(options: SidePathOptions) {
     if (!node) return;
     const objects = work && session.view!.objects ? session.view!.objects : [], children = work && session.view!.delegated ? session.view!.delegated.filter(child => !represented(session, child.work_id)) : [];
     const sdk = work && session.view!.sdk_subtasks, separate = sdk?.children?.filter(child => !represented(session, work!.work_id, child.parent_run.run_id, child.subagent_id)), scheduled = work && session.view!.scheduled ? session.view!.scheduled : [];
-    const steps = kit.latestSteps(work);
-    const signature = JSON.stringify([work?.work_id, work?.executor, work?.origin, work?.delegated_by ?? null, children, sdk?.error, separate, objects.filter((o) => o.relation === "origin" || o.relation === "session").map((o) => [o.relation, o.subject.id, o.state, o.title, o.current_revision]), scheduled.map((f) => [f.followup_id, f.next_at, f.enabled, f.last]), steps, stripPanel.waitsOn(work), work?.ask_each_step]);
+    const signature = JSON.stringify([work?.work_id, work?.executor, work?.origin, work?.delegated_by ?? null, children, sdk?.error, separate, objects.filter((o) => o.relation === "origin" || o.relation === "session").map((o) => [o.relation, o.subject.id, o.state, o.title, o.current_revision]), scheduled.map((f) => [f.followup_id, f.next_at, f.enabled, f.last]), work?.ask_each_step, work?.terminal_hidden, Boolean(terminal.running())]);
     if (node.dataset.signature === signature) return;
     node.dataset.signature = signature;
     kit.keepFocus(node, () => {
@@ -239,26 +219,32 @@ export function createSidePath(options: SidePathOptions) {
         dot.append(/^\d+\/\d+$/.test(marker) ? document.createTextNode(marker) : kit.glyph(marker));
         item.append(dot, el("p", "assistant-step-label", label), ...content); line.append(item);
       };
-      appendPathSteps(options, work, step, children, steps);
-      const done = children.filter((child) => child.state === "completed" || child.taken_back).length, stepsDone = steps.filter((item) => item.state === "done").length;
+      appendPathSteps(options, work, step, children);
+      const done = children.filter((child) => child.state === "completed" || child.taken_back).length;
       let content: HTMLElement | null = line.children.length ? line : null;
       if (work && work.executor.kind !== "plugin" && !work.reply_target) {
-        const row = el("label", "assistant-item"), copy = el("span", "assistant-item-text");
-        copy.append(el("span", "assistant-item-title", globalThis.t.text("workbench.assistant-side-path.ask-each-step")), el("span", "assistant-item-sub", globalThis.t.text("workbench.assistant-side-path.ask-each-step-hint")));
-        const control = el("span", "mw-switch"), toggle = el("input"), track = el("span", "mw-switch__track");
-        toggle.type = "checkbox"; toggle.setAttribute("role", "switch"); toggle.checked = Boolean(work.ask_each_step); track.setAttribute("aria-hidden", "true"); control.append(toggle, track);
-        toggle.addEventListener("change", async () => {
-          const wanted = toggle.checked; toggle.disabled = true;
-          try { adoptView(work.work_id, await api(workApiPath(work.work_id, "/ask-each-step"), "POST", { on: wanted })); }
-          catch (error) { if (toggle.isConnected) toggle.checked = !wanted; host.showToast?.(error); }
-          finally { if (toggle.isConnected) toggle.disabled = false; }
-        });
-        row.append(copy, control);
-        if (content) { const list = el("div", "assistant-group-list"); list.append(content, row); content = list; } else content = row;
+        const switchRow = (title: string, hint: string, checked: boolean, set: (on: boolean) => Promise<unknown>) => {
+          const row = el("label", "assistant-item"), copy = el("span", "assistant-item-text");
+          copy.append(el("span", "assistant-item-title", title), el("span", "assistant-item-sub", hint));
+          const control = el("span", "mw-switch"), toggle = el("input"), track = el("span", "mw-switch__track");
+          toggle.type = "checkbox"; toggle.setAttribute("role", "switch"); toggle.checked = checked; track.setAttribute("aria-hidden", "true"); control.append(toggle, track);
+          toggle.addEventListener("change", async () => {
+            const wanted = toggle.checked; toggle.disabled = true;
+            try { await set(wanted); }
+            catch (error) { if (toggle.isConnected) toggle.checked = !wanted; host.showToast?.(error); }
+            finally { if (toggle.isConnected) toggle.disabled = false; }
+          });
+          row.append(copy, control); return row;
+        };
+        const list = el("div", "assistant-group-list"); if (content) list.append(content);
+        list.append(switchRow(globalThis.t.text("workbench.assistant-side-path.ask-each-step"), globalThis.t.text("workbench.assistant-side-path.ask-each-step-hint"), Boolean(work.ask_each_step),
+          async on => { adoptView(work.work_id, await api(workApiPath(work.work_id, "/ask-each-step"), "POST", { on })); }));
+        if (terminal.running() || work.terminal_hidden) list.append(switchRow(globalThis.t.text("workbench.assistant-terminal.see"), globalThis.t.text("workbench.assistant-terminal.see-hint"), !work.terminal_hidden, terminal.see));
+        content = list;
       }
       kit.paintBlock(node, globalThis.t.text("workbench.assistant-side-path.path"), "workflow", content,
-        steps.length ? globalThis.t.text("workbench.assistant-side-path.steps-count", { done: stepsDone, total: steps.length }) : children.length ? globalThis.t.text("workbench.assistant-side-path.sub-task-count", { done, total: children.length }) : "",
-        children.some((child) => WAITING.has(child.state) && !child.taken_back) || (steps.some((item) => item.state === "in-progress") && stripPanel.waitsOn(work)));
+        children.length ? globalThis.t.text("workbench.assistant-side-path.sub-task-count", { done, total: children.length }) : "",
+        children.some((child) => WAITING.has(child.state) && !child.taken_back));
     });
   };
   return { renderAttention, renderPath };

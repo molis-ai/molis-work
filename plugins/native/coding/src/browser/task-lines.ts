@@ -14,6 +14,7 @@ const elapsed = (ms: number) => ms < 60_000 ? t.text("coding.tasks.just-now") : 
 
 function worker(holder: AgentBoardHolder): TaskWorker {
   if (holder.kind === "external") return { icon: "terminal" };
+  if (holder.kind === "job") return { icon: "workflow" };
   if (holder.kind !== "session") return { icon: "user" };
   return holder.relation === "self" ? { icon: "code" } : holder.relation === "subtask" ? { icon: "git-branch", tone: "purple" } : { icon: "message", tone: "blue" };
 }

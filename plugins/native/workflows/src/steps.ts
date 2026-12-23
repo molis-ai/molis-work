@@ -1,0 +1,156 @@
+import type { ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { parseCharacterChoiceRef } from "@molis-ai/molis-work-contracts/modules/character-refs";
+import { workflowsErrors } from "./errors.js";
+import { asText, isStepValue, record, TEST_OPERATORS, type AbilityStep, type AiStep, type JsonValue, type JudgeStep, type StepValue, type TestOperator, type ValueSource, type WorkflowStep } from "./shape.js";
+
+/** The rules of a workflow's steps: reading a value, comparing it, and reading a saved or received workflow. No storage, network or other plugin. */
+
+export * from "./shape.js";
+
+/** Every earlier result a step reads, in the order it names them. */
+export function valuesOf(step: WorkflowStep): readonly StepValue[] {
+  if (step.type !== "ability") return step.uses;
+  return Object.values(step.input).flatMap(source => isStepValue(source) ? [source] : "text" in source ? source.text.filter(isStepValue) : []);
+}
+
+/**
+ * What stands behind a result a step reads: the step that hands it on is gone, or now comes after it. The editor says so under the step, and
+ * a run does not start on it.
+ */
+export function brokenValue(steps: readonly WorkflowStep[], index: number): { readonly value: StepValue; readonly why: "gone" | "later" } | undefined {
+  for (const value of valuesOf(steps[index]!)) {
+    const at = steps.findIndex(step => step.step_id === value.step);
+    if (at < 0) return { value, why: "gone" };
+    if (at >= index) return { value, why: "later" };
+  }
+  return undefined;
+}
+
+// ── Reading a value ──
+
+/** The value at a path of a step's result; `undefined` when the result has none there. `rows[].email` is the `email` of every row that has one. */
+export function valueAt(result: unknown, path: string): unknown {
+  if (!path) return result;
+  const [head, ...rest] = path.split(".");
+  const list = head!.endsWith("[]"), name = list ? head!.slice(0, -2) : head!;
+  const found = name === "" ? result : record(result) && Object.hasOwn(result, name) ? result[name] : undefined;
+  if (!list) return rest.length ? valueAt(found, rest.join(".")) : found;
+  if (!Array.isArray(found)) return undefined;
+  return rest.length ? found.map(item => valueAt(item, rest.join("."))).filter(item => item !== undefined && item !== null) : found;
+}
+
+export type StepResults = (step: string) => unknown;
+
+export function readValue(value: StepValue, results: StepResults): unknown { return valueAt(results(value.step), value.path); }
+
+/** One blank, filled. A blank that wants words gets words; any other keeps the value's own type, which the action's own schema then checks. */
+export function fillValue(source: ValueSource, results: StepResults, wantsText: boolean): unknown {
+  if ("text" in source) return source.text.map(part => typeof part === "string" ? part : asText(readValue(part, results))).join("");
+  const value = isStepValue(source) ? readValue(source, results) : source.value;
+  return wantsText && value !== undefined && value !== null ? asText(value) : value;
+}
+
+/** The plain comparison of a judge step on the first thing it reads. Numbers compare as numbers, everything else as words. */
+export function passesTest(test: NonNullable<JudgeStep["test"]>, value: unknown): boolean {
+  const empty = value === undefined || value === null || value === "" || Array.isArray(value) && !value.length || record(value) && !Object.keys(value).length;
+  if (test.operator === "empty") return empty;
+  if (test.operator === "not_empty") return !empty;
+  const than = test.than ?? "";
+  if (test.operator === "contains") return Array.isArray(value) ? value.some(item => asText(item) === String(than)) : asText(value).includes(String(than));
+  if (test.operator === "equals") return asText(value) === String(than);
+  // How many there are is what a list is compared by.
+  const left = Array.isArray(value) ? value.length : typeof value === "number" ? value : asText(value).trim() ? Number(value) : NaN, right = Number(than);
+  if (Number.isNaN(left) || Number.isNaN(right)) return false;
+  return test.operator === "at_least" ? left >= right : left <= right;
+}
+
+// ── Reading a saved or received workflow ──
+
+const refuse = (message: string): never => { throw workflowsErrors.invalid(message, { key: "common.error.invalid" }); };
+const words = (value: unknown): string => typeof value === "string" ? value : "";
+const STEP_ID = /^[A-Za-z0-9-]{8,64}$/;
+const PATH = /^$|^(?:[^.[\]]+(?:\[\])?|\[\])(?:\.[^.[\]]+(?:\[\])?)*$/;
+
+function parseStepValue(raw: Record<string, unknown>): StepValue {
+  if (!STEP_ID.test(words(raw.step)) || typeof raw.path !== "string" || !PATH.test(raw.path)) refuse("Malformed step value");
+  return { step: raw.step as string, path: raw.path as string };
+}
+
+const isJson = (value: unknown): value is JsonValue => value === null || ["string", "boolean"].includes(typeof value) || typeof value === "number" && Number.isFinite(value)
+  || Array.isArray(value) && value.every(isJson) || record(value) && Object.values(value).every(isJson);
+
+function parseSource(raw: unknown): ValueSource {
+  if (!record(raw)) return refuse("Malformed value source");
+  if ("step" in raw) return parseStepValue(raw);
+  if (Array.isArray(raw.text)) return { text: raw.text.map(part => typeof part === "string" ? part : record(part) ? parseStepValue(part) : refuse("Malformed text part")) };
+  return "value" in raw && isJson(raw.value) ? { value: raw.value, ...(words(raw.label) ? { label: words(raw.label) } : {}) } : refuse("Malformed value source");
+}
+
+function parseReference(raw: unknown): ExactActionReference {
+  if (!record(raw) || !words(raw.capability_id).trim() || !words(raw.provider_id).trim()) return refuse("Malformed action reference");
+  return { capability_id: raw.capability_id as string, provider_id: raw.provider_id as string };
+}
+
+function parseSubject(raw: unknown): AbilityStep["subject"] {
+  if (raw === undefined || raw === null) return undefined;
+  if (!record(raw) || ![raw.owner, raw.kind, raw.id].every(part => words(part).trim())) return refuse("Malformed object reference");
+  return { owner: raw.owner as string, kind: raw.kind as string, id: raw.id as string, title: words(raw.title) };
+}
+
+function parseRole(raw: Record<string, unknown>): NonNullable<AiStep["role"]> {
+  const ref = record(raw.ref) ? raw.ref : {}, title = words(raw.title);
+  if (ref.kind === "assistant") return { ref: { kind: "assistant" }, title };
+  return { ref: parseCharacterChoiceRef(ref) ?? refuse("Malformed role"), title };
+}
+
+const PART_ID = /^part_[a-z0-9]{1,24}$/;
+const parsePart = (raw: unknown) => record(raw) && PART_ID.test(words(raw.id)) && words(raw.title).trim() ? { id: raw.id as string, title: words(raw.title).trim() } : refuse("Malformed part of a step");
+
+function parseTest(raw: unknown): JudgeStep["test"] {
+  if (raw === undefined || raw === null) return undefined;
+  if (!record(raw) || !TEST_OPERATORS.includes(raw.operator as TestOperator)) return refuse("Unknown comparison");
+  return { operator: raw.operator as TestOperator, ...(["string", "number"].includes(typeof raw.than) ? { than: raw.than as string | number } : {}) };
+}
+
+/**
+ * One step from input. Its shape is refused when it is not one; what is still unfinished (no instructions yet, a blank not filled, a result
+ * whose step moved) is kept: a draft saves as it is, and only running it asks for the rest.
+ */
+export function parseStep(value: unknown): WorkflowStep {
+  if (!record(value)) return refuse("Malformed step");
+  const step_id = STEP_ID.test(words(value.step_id)) ? value.step_id as string : crypto.randomUUID();
+  if (value.type === "ability") {
+    if (!record(value.input)) return refuse("Malformed step input");
+    const action = parseReference(value.action), subject = parseSubject(value.subject);
+    return { step_id, type: "ability", action, title: words(value.title).trim() || action.capability_id, group: words(value.group).trim(), ...(subject ? { subject } : {}),
+      input: Object.fromEntries(Object.entries(value.input).map(([name, source]) => [name, parseSource(source)])) };
+  }
+  const uses = Array.isArray(value.uses) ? value.uses.map(use => record(use) ? parseStepValue(use) : refuse("Malformed step value")) : [];
+  if (value.type === "ai") {
+    const role = record(value.role) ? parseRole(value.role) : undefined, parts = Array.isArray(value.parts) ? value.parts.map(parsePart) : [];
+    if (new Set(parts.map(part => part.id)).size !== parts.length) return refuse("Parts of a step repeat");
+    return { step_id, type: "ai", how: value.how === "work" ? "work" : "write", instructions: words(value.instructions), uses, ...(role ? { role } : {}), ...(parts.length ? { parts } : {}) };
+  }
+  if (value.type === "review") return { step_id, type: "review", uses };
+  if (value.type !== "judge") return refuse("Unknown step type");
+  const rule = record(value.rule) ? { ...parseReference(value.rule), title: words(value.rule.title) } : undefined, test = parseTest(value.test);
+  if (rule && test) return refuse("A judge step decides by a rule or by a comparison");
+  const pass = Array.isArray(value.pass) ? [...new Set(value.pass.filter((choice): choice is string => typeof choice === "string" && !!choice))] : [];
+  return { step_id, type: "judge", uses, ...(rule ? { rule, pass } : {}), ...(test ? { test } : {}) };
+}
+
+export function parseSteps(value: unknown): WorkflowStep[] {
+  const steps = Array.isArray(value) ? value.map(parseStep) : refuse("Workflow steps must be a list");
+  if (new Set(steps.map(step => step.step_id)).size !== steps.length) refuse("Step identities repeat");
+  return steps;
+}
+
+/** The steps under ids of their own (a copy, a published version opened again), every result still read from the step it was read from. */
+export function withFreshIds(steps: readonly WorkflowStep[]): WorkflowStep[] {
+  const ids = new Map(steps.map(step => [step.step_id, crypto.randomUUID() as string]));
+  const value = (one: StepValue): StepValue => ({ ...one, step: ids.get(one.step) ?? one.step });
+  const source = (one: ValueSource): ValueSource => isStepValue(one) ? value(one) : "text" in one ? { text: one.text.map(part => typeof part === "string" ? part : value(part)) } : one;
+  return steps.map(step => step.type === "ability"
+    ? { ...step, step_id: ids.get(step.step_id)!, input: Object.fromEntries(Object.entries(step.input).map(([name, one]) => [name, source(one)])) }
+    : { ...step, step_id: ids.get(step.step_id)!, uses: step.uses.map(value) });
+}

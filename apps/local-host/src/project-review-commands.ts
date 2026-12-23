@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { ActionError, READ_ONLY_EFFECTS, narrowAllowedEffects, requireSynchronous, type ActionCallContext, type ActionExecutionContext, type ActionUserAction, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionDotPathValue, READ_ONLY_EFFECTS, narrowAllowedEffects, requireSynchronous, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionUserAction, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { ReviewRequest } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -25,6 +25,8 @@ export interface ProjectReviewCommit {
   readonly actor_id: string;
   readonly entry: ProjectTrustedDecision["source"]["entry"];
   readonly row?: TrustedReviewRow;
+  /** Told when the decision joins the owner's transaction, and again if that is rolled back. */
+  readonly onSaved?: (saved: boolean) => void;
 }
 
 /**
@@ -52,15 +54,29 @@ export function projectReviewCommitControl(instance: PluginInstance) {
   const original = currentPluginAction();
   if (!original || !inPluginInstance(original, instance)) throw new ActionError("actions.forbidden", "Original approval is no longer valid", { text_key: "workbench.project.error.review-expired" });
   return {
-    submit: () => markTrustedDecisionSubmitted(original.caller),
-    rolledBack: () => markTrustedDecisionRolledBack(original.caller),
+    submit: () => {
+      markTrustedDecisionSubmitted(original.caller);
+      if (original.definition.action.trusted_send && original.checked) recorded.add(original.checked);
+      reservations.get(original.caller)?.onSaved?.(true);
+    },
+    rolledBack: () => {
+      markTrustedDecisionRolledBack(original.caller);
+      if (original.checked) recorded.delete(original.checked);
+      reservations.get(original.caller)?.onSaved?.(false);
+    },
   };
 }
+
+/** The sending commands whose decision is recorded, by what a call shares with the work it accepted (`PluginActionScope.checked`). */
+const recorded = new WeakSet<object>();
 
 export function projectReviewForWrite(projectId: string | undefined, instance: PluginInstance): ProjectReviewCommit | undefined {
   const scope = currentPluginAction();
   if (scope?.definition.action.requires_trusted_decision !== true) return;
   if (!inPluginInstance(scope, instance)) throw new ActionError("actions.forbidden", "Decision belongs to another action or installation", { text_key: "common.error.forbidden" });
+  // The decision joined this command's first write, made before anything went out. What the send came to, and the work that goes on from it, are
+  // written after that and carry no decision of their own.
+  if (scope.definition.action.trusted_send && scope.checked && recorded.has(scope.checked)) return;
   const held = reservations.get(scope.caller);
   if (!projectId || !held || !("install_id" in held.command.reference.owner)
     || held.command.reference.owner.project_id !== projectId
@@ -68,6 +84,31 @@ export function projectReviewForWrite(projectId: string | undefined, instance: P
     || held.command.reference.owner.install_id !== instance.install_id) throw new ActionError("actions.forbidden", "Original approval is no longer valid", { text_key: "workbench.project.error.review-expired" });
   requireSynchronous(scope.caller.assert_authority_current?.());
   return { ...held, row: scope.definition.action.trusted_decision_row };
+}
+
+/** The decisions whose one outbound call was already let through. */
+const sentDecisions = new WeakSet<ProjectReviewCommit>();
+/** What a command that sends would send: the action and its input, at the paths it declares (`trusted_send`). */
+const sendOf = (paths: NonNullable<ActionDefinition["action"]["trusted_send"]>, command: unknown): SendShown =>
+  ({ action: actionDotPathValue(command, paths.action) as ExactActionReference, input: actionDotPathValue(command, paths.input) });
+
+/**
+ * The one outbound call a person's protected decision approved (`trusted_send`), as the proof a connected account asks for before it sends
+ * (`ActionCallContext.reviewed_account`). Only the Host makes it: from the reservation of the very command running now, for exactly the action and
+ * input the platform's own card showed when the person pressed, once its decision is saved, and once whatever becomes of the call. It covers a
+ * send, never a deletion. Anything else the command calls, a changed word included, gets no proof (S-irreversible-callers).
+ */
+export function approvedSend(scope: { readonly definition: ActionDefinition; readonly caller: ActionExecutionContext; readonly checked?: object }, target: { readonly reference: ExactActionReference; readonly effect: string }, input: unknown): ActionCallContext["reviewed_account"] {
+  const { requires_trusted_decision, trusted_send } = scope.definition.action, held = reservations.get(scope.caller);
+  if (requires_trusted_decision !== true || !trusted_send || !held || !scope.checked || !recorded.has(scope.checked) || sentDecisions.has(held)
+    || target.effect !== "external_send" || !same(sendOf(trusted_send, held.frozenChoice), { action: target.reference, input })) return undefined;
+  sentDecisions.add(held);
+  let used = false;
+  return (reference, sent) => {
+    if (used || !same(reference, target.reference) || !same(sent, input))
+      throw new ActionError("actions.forbidden", "This send is not the one the person approved", { text_key: "workbench.kernel.error.approval-required" });
+    used = true;
+  };
 }
 
 export function projectReviewForSystemWrite(caller: ActionExecutionContext, projectId: string, providerId: string) {
@@ -138,7 +179,13 @@ const same = (left: unknown, right: unknown) => canonicalJsonText(left) === cano
 const MAX_DRAFTS = 100;
 const drafts = new WeakMap<object, Map<string, { project: string; actor: string; lookup: TrustedReviewLookup }>>();
 
+/** One outbound call as the platform's send card shows it. */
+export interface SendShown { readonly action: ExactActionReference; readonly input: unknown }
+
 export interface ProtectedReviewEntry {
+  /** What the platform's own card showed when the person pressed Send there; only a command that sends (`trusted_send`) needs it, and only that card gives it. */
+  readonly shown?: SendShown;
+  readonly onSaved?: ProjectReviewCommit["onSaved"];
   readonly caller: ActionCallContext;
   readonly action: ActionUserAction & { readonly source: "web" | "management" };
   readonly vote?: (team: string, ballot: TeamApprovalBallot, signal?: AbortSignal) => Promise<number>;
@@ -161,6 +208,19 @@ export async function readProjectReview(host: HostActionClients & HostActionDire
   if (record && !same(record.reference, held.view.reference)) throw stale();
   if (read.draft) holdDraft(host, project.project_id, held.caller.actor_id, held.view.reference, read);
   return presentReview(held, record);
+}
+
+/**
+ * What a pending command that sends would send, for the platform's own card (S-plugin-send-card): from the frozen command itself, never from what
+ * the plugin says about it. `draft` is what the person has changed on the card.
+ */
+export async function readPendingSend(host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostProjects, project: LocalHostProjectReference, lookup: TrustedReviewLookup, entry: ReadReviewEntry): Promise<SendShown & { reference: TrustedReviewReference; choice_id: string }> {
+  const held = await loadOffer(host, project, assertActionInput(TRUSTED_REVIEW_LOOKUP_SCHEMA, lookup) as TrustedReviewLookup, entry);
+  const sends = held.definition.action.trusted_send, choices = Object.keys(held.commands);
+  if (!sends || choices.length !== 1) throw missing();
+  if (lookup.draft) holdDraft(host, project.project_id, held.caller.actor_id, held.view.reference, lookup);
+  held.assertCurrent();
+  return { ...sendOf(sends, held.commands[choices[0]!]), reference: held.view.reference, choice_id: choices[0]! };
 }
 
 async function readByReference(host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostProjects, project: LocalHostProjectReference, reference: TrustedReviewReference, entry: ReadReviewEntry) {
@@ -245,6 +305,11 @@ export async function decideProjectReview(host: HostActionClients & HostActionDi
     throw new ActionError("actions.forbidden", "Multi-person approval needs a shared team project", { text_key: "workbench.project.error.team-required" });
   }
   const frozenChoice = structuredClone(held.commands[command.choice_id]);
+  // A command that sends is decided on the platform's own card alone, for exactly what that card showed: not on a page's word, a command line's or a model's.
+  const sends = held.definition.action.trusted_send;
+  if (sends && (entry.action.source !== "web" || !entry.shown || !same(entry.shown, sendOf(sends, frozenChoice)))) {
+    throw new ActionError("actions.forbidden", "A send is approved on the platform's own card", { text_key: "workbench.project.error.send-card-only" });
+  }
   const { caller } = held;
   const wholeSubject = held.wholeChoices?.includes(choice.id) ? held.view.target.subject.id : undefined;
   const coverage: ProjectReviewCoverage = { target: held.view.target, requirements: reviewRequirementCoverage(held.view.requirements, choice) };
@@ -274,7 +339,7 @@ export async function decideProjectReview(host: HostActionClients & HostActionDi
     return record;
   };
   const attachExecution = bindProjectReview({
-    command, decisionId, frozenChoice, rulesRevision: held.rulesRevision, actor_id: caller.actor_id,
+    command, decisionId, frozenChoice, rulesRevision: held.rulesRevision, actor_id: caller.actor_id, ...(entry.onSaved ? { onSaved: entry.onSaved } : {}),
     entry: { ...entry.action, ...(wholeSubject ? { whole_confirmation_prompted: true, prompted_subject_id: wholeSubject } : {}) },
     review: {
       review: coverage,

@@ -258,6 +258,10 @@
       "types": "./dist/services/assistant-budgets.d.ts",
       "import": "./dist/services/assistant-budgets.js"
     },
+    "./services/assistant-handed": {
+      "types": "./dist/services/assistant-handed.d.ts",
+      "import": "./dist/services/assistant-handed.js"
+    },
     "./services/assistant-scheduled": {
       "types": "./dist/services/assistant-scheduled.d.ts",
       "import": "./dist/services/assistant-scheduled.js"
@@ -389,6 +393,10 @@
     "./services/mainline": {
       "types": "./dist/services/mainline.d.ts",
       "import": "./dist/services/mainline.js"
+    },
+    "./modules/character-refs": {
+      "types": "./dist/modules/character-refs.d.ts",
+      "import": "./dist/modules/character-refs.js"
     },
     "./modules/characters": {
       "types": "./dist/modules/characters.d.ts",

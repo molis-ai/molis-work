@@ -49,6 +49,8 @@ export interface StoredWork extends Omit<AssistantWork, "state" | "pending_contr
   pending_handover?: true;
   /** The plugin whose time opened this conversation (`assistant.scheduled.run`): only that plugin may ask how it went. */
   scheduled_by?: string;
+  /** The plugin that handed this conversation its work (`assistant.handed.run`): only that plugin may ask how it went, or stop it. */
+  handed_by?: string;
   /** The Host binds executable works to the destination partition when it creates them. */
   project_ref: LocalHostProjectReference;
   /** The person named this work themselves: an automatic title never replaces theirs. */
@@ -450,7 +452,7 @@ export class AssistantStore extends AssistantStoreEntries {
   }
 
   create(input: { handoff?: StoredWork["handoff"]; character?: AssistantCharacter; ask_each_step?: true; actor_id: string; title: string; scope: PartitionId; scope_title?: string; origin: AssistantSurfaceRef | null; project_ref: LocalHostProjectReference; executor?: AssistantExecutor;
-    report?: StoredWork["report"]; delegated_by?: StoredWork["delegated_by"]; work_item_id?: string; serves?: StoredWork["serves"]; line_event?: true; scheduled_by?: string; arrangement?: StoredWork["arrangement"] }): StoredWork {
+    report?: StoredWork["report"]; delegated_by?: StoredWork["delegated_by"]; work_item_id?: string; serves?: StoredWork["serves"]; line_event?: true; scheduled_by?: string; arrangement?: StoredWork["arrangement"]; handed_by?: string }): StoredWork {
     const at = this.now().toISOString();
     if (input.project_ref.project_id !== input.scope) throw assistantErrors.scope("Work partition does not match project", { key: "common.error.forbidden" });
     const work: StoredWork = { work_id: `work-${randomUUID()}`, revision: 1, title: input.title, scope: { kind: "project", project_id: input.scope }, origin: input.origin ? structuredClone(input.origin) : null,
@@ -462,7 +464,7 @@ export class AssistantStore extends AssistantStoreEntries {
       session_id: input.handoff?.session_id ?? null, ...(input.handoff ? { handoff: input.handoff } : {}), draft: "", draft_revision: 1, created_at: at, updated_at: at, archived: false, actor_id: input.actor_id,
       project_ref: structuredClone(input.project_ref),
       ...(input.delegated_by ? { delegated_by: { ...input.delegated_by } } : {}), ...(input.work_item_id ? { work_item_id: input.work_item_id } : {}), ...(input.serves?.length ? { serves: input.serves.map(one => ({ ...one })) } : {}), ...(input.line_event ? { line_event: true as const } : {}),
-      ...(input.arrangement ? { arrangement: { id: input.arrangement.id } } : {}), ...(input.scheduled_by ? { scheduled_by: input.scheduled_by } : {}) };
+      ...(input.arrangement ? { arrangement: { id: input.arrangement.id } } : {}), ...(input.scheduled_by ? { scheduled_by: input.scheduled_by } : {}), ...(input.handed_by ? { handed_by: input.handed_by } : {}) };
     this.db.prepare("INSERT INTO assistant_works(work_id,actor_id,revision,updated_at,archived,predecessor_id,body) VALUES (?,?,?,?,0,?,?)")
       .run(work.work_id, work.actor_id, work.revision, work.updated_at, work.handoff?.source ?? null, JSON.stringify(work));
     this.emitChange(work.work_id);
@@ -512,7 +514,7 @@ export class AssistantStore extends AssistantStoreEntries {
   }
 
   /** Optimistic: a caller holding an older revision gets a conflict instead of overwriting a newer change. */
-  update(actorId: string, workId: string, expected: number | null, patch: Partial<Pick<StoredWork, "title" | "renamed" | "title_kept" | "report" | "session_id" | "draft" | "held_drafts" | "archived" | "executor" | "pending_handover" | "character" | "taskboard_id" | "pending_delegation" | "delegated_by" | "question_drafts" | "reply_target" | "thread_round" | "continuation_hold" | "stopped_reply" | "serves" | "line_event" | "ask_each_step" | "step_gate" | "step_answer" | "handoff_preview">>, touch = true): StoredWork {
+  update(actorId: string, workId: string, expected: number | null, patch: Partial<Pick<StoredWork, "title" | "terminal_hidden" | "renamed" | "title_kept" | "report" | "session_id" | "draft" | "held_drafts" | "archived" | "executor" | "pending_handover" | "character" | "taskboard_id" | "pending_delegation" | "delegated_by" | "question_drafts" | "reply_target" | "thread_round" | "continuation_hold" | "stopped_reply" | "serves" | "line_event" | "ask_each_step" | "step_gate" | "step_answer" | "handoff_preview">>, touch = true): StoredWork {
     const current = this.get(actorId, workId);
     if (expected !== null && current.revision !== expected) throw assistantErrors.conflict("Work revision changed", { key: "workbench.assistant.error.refresh-work" });
     if (Object.hasOwn(patch, "session_id")) {
@@ -532,7 +534,18 @@ export class AssistantStore extends AssistantStoreEntries {
   addRound(workId: string, round: StoredRound, order?: "restore-first"): void {
     // Ordinary positions start at 1. A report recovered after the person spoke still precedes their words.
     const position = order === "restore-first" ? 0 : Number((this.db.prepare("SELECT COALESCE(MAX(position),0)+1 AS next FROM assistant_rounds WHERE work_id=?").get(workId) as { next: number }).next);
-    this.db.prepare("INSERT INTO assistant_rounds(work_id,run_id,position,body) VALUES (?,?,?,?)").run(workId, round.run_id, position, JSON.stringify(roundWithAttachmentRefs(round)));
+    const joined = this.joining.get(round.run_id); this.joining.delete(round.run_id);
+    this.db.prepare("INSERT INTO assistant_rounds(work_id,run_id,position,body) VALUES (?,?,?,?)").run(workId, round.run_id, position, JSON.stringify(roundWithAttachmentRefs(joined ? { ...round, materials: [...round.materials, ...joined] } : round)));
+    this.emitChange(workId, "round");
+  }
+
+  private readonly joining = new Map<string, AssistantMaterial[]>();
+  /** One more material a running round was given with the person's words: shown and read again like those it started with. */
+  joinRound(workId: string, runId: string, material: AssistantMaterial): void {
+    const round = this.round(workId, runId);
+    // The run is accepted a moment before its round is recorded: the round takes the material along then.
+    if (!round) { this.joining.set(runId, [...this.joining.get(runId) ?? [], material]); return; }
+    this.db.prepare("UPDATE assistant_rounds SET body=? WHERE work_id=? AND run_id=?").run(JSON.stringify({ ...round, materials: [...round.materials, material] }), workId, runId);
     this.emitChange(workId, "round");
   }
 

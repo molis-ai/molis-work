@@ -281,7 +281,6 @@ const STEP_WORDS = [
   ["change", ["修改", "正在修改", "已修改"], ["change", "Changing", "Edited"]],
   ["suggest", ["准备操作卡", "正在准备操作卡", "已准备操作卡"], ["prepare an action card", "Preparing an action card", "Prepared an action card"]],
   ["ask", ["向你提问", "正在向你提问", "已向你提问"], ["ask you", "Asking you", "Asked you"]],
-  ["todo", ["更新工作步骤", "正在更新工作步骤", "已更新工作步骤"], ["update the work steps", "Updating the work steps", "Updated the work steps"]],
   ["lookup-tools", ["查找工具", "正在查找工具", "已查找工具"], ["look up tools", "Looking up tools", "Looked up tools"]],
   ["delegate", ["委托子任务", "正在委托子任务", "已委托子任务"], ["delegate a sub-task", "Delegating a sub-task", "Delegated a sub-task"]],
   ["delegate-check", ["查看子任务", "正在查看子任务", "已查看子任务"], ["check sub-tasks", "Checking sub-tasks", "Checked sub-tasks"]],

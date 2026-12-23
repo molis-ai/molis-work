@@ -275,7 +275,7 @@ test("an English request gets the dialog's sentence and every plugin's data labe
   assert.equal(labels.get(builtinPluginUuid("form")), "Forms and every answer they received");
   assert.equal(labels.get(builtinPluginUuid("dataset")), "Dataset tables");
   assert.equal(labels.get(builtinPluginUuid("ppt")), "PPT presentations");
-  assert.equal(labels.get(builtinPluginUuid("workflows")), "Workflows and their runs");
+  assert.equal(labels.get(builtinPluginUuid("workflows")), "Workflows and their past runs");
   assert.equal(labels.get(builtinPluginUuid("todo")), "Todos here and their change history");
   assert.equal(labels.get("functions"), "Function bindings and judgments made in this project");
   assert.equal(labels.get(builtinPluginUuid("images")), "Image jobs and the pictures they made");

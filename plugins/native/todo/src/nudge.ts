@@ -1,0 +1,82 @@
+import { actionAvailabilityForCaller, actionErrorFromAvailability, bindActionHandler, type ActionAvailability, type ActionCallContext, type ActionHandlerBinding, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { planPromptMaterials, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { arraySchema as array, createActionDefinition, nullableSchema as nullable, objectSchema as object } from "@molis-ai/molis-work-plugin-sdk";
+import { activeUiLocale } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { date, id, itemSchema, localDate, text, todoErrors, todoModelRequired } from "./action-schema.js";
+import type { TodoItem } from "./contract.js";
+import { replyFlags, type TodoModelCall } from "./date-reading.js";
+import type { TodoAccess } from "./store-support.js";
+import type { TodoStore, TodoStores } from "./store.js";
+
+// R8 inline prompt threshold; longer passages go whole as an on-demand material.
+const NUDGE_DATA_MAX_CHARS = 60_000;
+
+const LETTER_SCHEMA = object({ subject: text, letter: text });
+const idsInput = { ...array(id), minItems: 1, uniqueItems: true } as const;
+const draftInput = object({ ids: idsInput });
+const draftOutput = object({ subject: text, letter: text, raw_reply: text, json_invalid: { const: true }, truncated: { const: true } }, ["subject", "letter"]);
+const recordInput = object({ ids: idsInput, follow_up_on: { ...nullable({ ...date, format: "date" }), title: "Follow up on (YYYY-MM-DD)", description: "The day to remind the person again if there is no reply, or null for no reminder." },
+  address: { ...text, title: "Email address it was sent to", description: "Kept as the contact of these to-dos. Omit it when it was not an email." } }, ["ids", "follow_up_on"]);
+
+export type TodoNudgeDraft = InferActionInput<typeof draftOutput>;
+export interface TodoNudged { readonly items: TodoItem[]; readonly batch_id: string | null }
+
+export const todoNudgeActions = {
+  draft: createActionDefinition<InferActionInput<typeof draftInput>, TodoNudgeDraft>("todo.nudge.draft", "query", {
+    title: "起草一封催办", description: "Draft one short message asking about everything the given waiting to-dos wait on from the same person. Sends and saves nothing.",
+    scope: "project", audiences: ["user", "agent"], permissions: ["todo:read", "model:invoke"], subject_kinds: [], scheduling: "concurrent", execution: { cost: "metered" },
+    input_schema: draftInput, output_schema: draftOutput,
+  }),
+  record: createActionDefinition<InferActionInput<typeof recordInput>, TodoNudged>("todo.nudge.record", "local_write", {
+    title: "记下催过了", description: "Record that someone was just nudged about these waiting to-dos and when to follow up. Use only after the message was really sent. It sends nothing itself. To-dos that stopped waiting meanwhile are left as they are; batch_id is null when none was waiting.",
+    scope: "project", audiences: ["user", "agent"], permissions: ["todo:read", "todo:write"], subject_kinds: [],
+    input_schema: recordInput, output_schema: object({ items: array(itemSchema), batch_id: nullable(id) }), invalidates: [], undo: { capability_id: "todo.changes.revert", input: { batch_id: "batch_id" } },
+  }),
+};
+
+const days = (from: string, to: string) => Math.max(0, Math.round((Date.parse(`${to}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / 86_400_000));
+
+const stillWaits = (item: TodoItem | null): boolean => item?.status === "waiting" && !item.archived_at && item.waiting !== null;
+
+function waited(store: TodoStore, ids: readonly string[], access: TodoAccess): TodoItem[] {
+  return ids.map(itemId => {
+    const item = store.get(itemId, access);
+    if (!stillWaits(item)) throw todoErrors.invalid("This to-do is not waiting on anyone", { key: "todo.error.not-waiting", args: { title: item.title } });
+    return item;
+  });
+}
+
+/** What the letter is written from: what each thing is, when it was asked, when it is needed, and the passage it came from. */
+export function nudgePrompt(items: readonly TodoItem[], today: string) {
+  const evidence = planPromptMaterials({
+    source: "todo.nudge", today, app_language: activeUiLocale() ?? "en",
+    to: items.find(item => item.waiting?.who)?.waiting?.who ?? "",
+    waiting_on: items.map(({ title, waiting, due_date, due_time, sources }) => ({ title, asked_for: waiting!.what, asked_on: waiting!.since, days_waited: days(waiting!.since, today),
+      needed_by: due_date ? `${due_date}${due_time ? ` ${due_time}` : ""}` : null, last_nudged: waiting!.nudged_at ? localDate(new Date(waiting!.nudged_at)) : null,
+      passages: sources.filter(source => source.excerpt).map(source => ({ from: source.title, text: source.excerpt })) })),
+  }, "What is waited on", NUDGE_DATA_MAX_CHARS, "nudge-evidence");
+  const prompt: PromptCall = { prompt_id: "todo.nudge.draft", data: "", materials: evidence.materials };
+  return { ...(evidence.text_materials ? { text_materials: evidence.text_materials } : {}), prompt };
+}
+
+export function createTodoNudgeHandlers(ports: Pick<TodoStores, "read" | "write"> & {
+  today(): string; complete?: TodoModelCall; access(caller: ActionCallContext): TodoAccess; modelAvailability(): ActionAvailability;
+}): ActionHandlerBinding[] {
+  return [
+    bindActionHandler(todoNudgeActions.draft, async (input, caller) => {
+      if (!ports.complete) throw actionErrorFromAvailability(todoModelRequired());
+      const items = ports.read(store => waited(store, input.ids, ports.access(caller)));
+      const { prompt, text_materials } = nudgePrompt(items, ports.today());
+      const reply = await ports.complete(prompt, { signal: caller.signal, output: { schema: LETTER_SCHEMA, name: "todo_nudge" }, ...(text_materials ? { text_materials } : {}) });
+      await caller.beforeEffect();
+      if (reply.json_invalid || reply.truncated) return { subject: "", letter: "", raw_reply: reply.text, ...replyFlags(reply) };
+      const { subject, letter } = reply.value as InferActionInput<typeof LETTER_SCHEMA>;
+      return { subject: subject.replace(/\s+/gu, " ").trim(), letter: letter.trim() };
+    }, { availability: caller => actionAvailabilityForCaller(caller, ports.modelAvailability()) }),
+    bindActionHandler(todoNudgeActions.record, (input, caller) => ports.write(store => {
+      // The letter has gone out by now: what was finished or deleted meanwhile must not keep the rest from being written down.
+      const ids = input.ids.filter(itemId => stillWaits(store.find(itemId)));
+      return store.nudged(ids, { follow_up_on: input.follow_up_on, address: input.address }, ports.access(caller));
+    })),
+  ];
+}

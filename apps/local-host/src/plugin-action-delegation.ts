@@ -3,7 +3,7 @@ import { artifactReadCallers } from "./plugin-callers.js";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { isDeepStrictEqual } from "node:util";
-import { ActionError, delegationPersonEntry, requireSynchronous, withControlChecks, type ActionView, type ActionCallContext, type ActionClient, type ActionReference, type ExactActionReference, type RetainedActionAuthority } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, delegationPersonEntry, requireSynchronous, withControlChecks, type ActionView, type ActionCallContext, type ActionClient, type ActionReference, type ExactActionReference, type RetainedActionAuthority, serviceOutcomeUnknown } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginActionDirectory, PluginExecutionControl, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { assertActionInput, pluginPrincipalCall } from "@molis-ai/molis-work-kernel";
 import { assertCapturedPluginActionCurrent, currentPluginAction, inPluginInstance, enclosingPluginsOf, pluginInvocationOpen } from "@molis-ai/molis-work-plugin-runtime";
@@ -11,13 +11,15 @@ import { callFieldsFor } from "@molis-ai/molis-work-contracts/platform/action-ca
 import { activeLocale } from "@molis-ai/molis-work-host-base";
 import { checkedReference, pluginActionProvider, pluginActionView } from "./plugin-action-query.js";
 import { ACTIONS_DELEGATE_PERMISSION, setOffByPluginPage } from "./plugin-callers.js";
+import { approvedSend } from "./project-review-commands.js";
 
 type DelegatingScope = NonNullable<ReturnType<typeof currentPluginAction>>;
 
 /** Whether `scope` can share an in-flight delegated command with another concurrent call of the same command and principal. */
 function canShareScope(scope: DelegatingScope): boolean {
   const caller = scope.caller;
-  return scope.definition.operation === "command"
+  // Work an action accepted for the background stands on its own call only: another run of the same step never keeps it going, or takes its place.
+  return scope.source !== undefined && scope.definition.operation === "command"
     && scope.definition.action.scheduling === "concurrent"
     && !scope.definition.action.requires_trusted_decision
     && !caller.stage_scene_metadata
@@ -238,6 +240,7 @@ function createActiveInvocation(pool: DelegationPool, context: PluginStartContex
     detach(participant) {
       if (!participants.delete(participant)) return;
       participant.scope.signal?.removeEventListener("abort", participant.onAbort);
+      participant.retained?.dispose?.();
       if (pool.peerSponsored.get(participant.scope)?.participant === participant) pool.peerSponsored.delete(participant.scope);
     },
     pruneAndAbortIfEmpty(reason) {
@@ -416,7 +419,9 @@ function createSharedInvocation(pool: DelegationPool, context: PluginStartContex
  * original caller under the workflow audience. The kernel checks the original caller and the live permissions of its intermediary
  * plugins. A direct person entry carries its proof from the running scope.
  * What this adds on top: the installation's `actions:delegate` grant on every call and again after every await, the action's own cancellation
- * and lifetime, and the plugin's `plugin_id` in `delegated_by` so the call log shows both parties. Nothing here works outside a running action.
+ * and lifetime, and the plugin's `plugin_id` in `delegated_by` so the call log shows both parties. Nothing here works outside a running action, or
+ * the background execution one accepted (`services.background.start`): there every target is asked of the entry that accepted it, the call carries no
+ * proof that the person pressed anything, and it ends with the execution, a cancel or a withdrawn grant.
  *
  * An original caller that is itself another plugin (audience `plugin`, its own grants) is not widened to the workflow audience (user decision
  * 2026-10-26, option A): the nested call stays that plugin's own call, with its audience, grants and installation identity, and is decided by
@@ -477,8 +482,14 @@ export function pluginActionDirectory(context: PluginStartContext, manifest: Plu
         shared.leader.retained = retained;
         await retained(); shared.source();
         shared.register(pinned);
-        const result = await options.client.invoke(shared.caller, pinned, input);
-        await shared.verifyPostAwait();
+        // The one send the person's protected decision approved carries the Host's proof of it, and is their own act; every other call carries neither.
+        const effect = scope.definition.action.trusted_send ? (await options.client.discoverOne(shared.caller, pinned))?.action.effect : undefined;
+        await shared.check();
+        const reviewed_account = effect && approvedSend(scope, { reference: pinned, effect }, input);
+        const result = await options.client.invoke(reviewed_account ? { ...shared.caller, reviewed_account, delegated_from_person: true } : shared.caller, pinned, input);
+        try { await shared.verifyPostAwait(); }
+        // An approved send that was answered has gone out, whatever changed about its caller or its target meanwhile (C-08).
+        catch (cause) { throw reviewed_account ? serviceOutcomeUnknown() : cause; }
         return result as Output;
       } finally { shared.finish(); }
     },

@@ -573,7 +573,12 @@ export class PluginSupervisor implements PluginHostLifecycle {
     return current?.status === "running" ? readState(current) : await this.restart(pluginId);
   }
 
-  enabledPluginIds(): readonly string[] { return [...this.#s.entries.keys()].filter(pluginId => isEnabled(this.#s, pluginId)).sort(); }
+  /** Every enabled Plugin, or with `only` just that one when it is enabled; read afresh each time. */
+  enabledPluginIds(only?: string): readonly string[] {
+    const s = this.#s;
+    if (only !== undefined) return s.entries.has(only) && isEnabled(s, only) ? [only] : [];
+    return [...s.entries.keys()].filter(pluginId => isEnabled(s, pluginId)).sort();
+  }
 
   installation(pluginId: string) {
     const s = this.#s;

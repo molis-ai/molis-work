@@ -127,7 +127,6 @@ export type {
   AgentCommandOutput,
   AgentEvidenceCheck,
   AgentEvidenceCheckRequest,
-  AgentTodoItem,
   AgentRunView,
   AgentRetryWait,
   AgentTurnChanges,

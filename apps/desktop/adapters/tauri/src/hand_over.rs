@@ -38,6 +38,8 @@ struct OfferedPlace {
     hint: String,
     /// Only from a place that takes words too.
     text_hint: Option<String>,
+    #[serde(default)]
+    name_only: bool,
 }
 
 #[derive(Deserialize)]
@@ -67,6 +69,7 @@ fn parse_places(space: &str, payload: &str) -> Option<Vec<Known>> {
                     intake_id: place.intake_id,
                     title: place.title,
                     hint: place.hint,
+                    name_only: place.name_only,
                 };
                 Known {
                     words: words.map(|hint| {
@@ -338,6 +341,7 @@ mod tests {
             intake_id: "todo".into(),
             title: "待办".into(),
             hint: String::new(),
+            name_only: true,
         };
         assert_eq!(
             request(&place, &Handed::File("a"), "r"),

@@ -153,7 +153,7 @@ function folderPane(page: ShelfPage, item: Item): string {
   }
   const rows = (item.children || []).map((entry) => "<p>" + escText(entry.relative) + "</p>").join("");
   return '<div class="shelf-preview-inner shelf-doc"><p class="shelf-kicker">' + escText(uiText.text("shelf.composer.folder")) + '</p><h1 class="shelf-title">' + escText(item.name) + '</h1><p class="muted">'
-    + escText(uiText.text("shelf.panes.count-expand-on-the-left", { count: String((item.children || []).length) })) + "</p>" + rows + "</div>";
+    + escText(item.reference_only ? uiText.text("shelf.panes.folder-name-only") : uiText.text("shelf.panes.count-expand-on-the-left", { count: String((item.children || []).length) })) + "</p>" + rows + "</div>";
 }
 
 function previewPane(page: ShelfPage, item: Item | null | undefined, kicker?: string): string {

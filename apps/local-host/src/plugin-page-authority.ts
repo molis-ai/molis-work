@@ -240,7 +240,7 @@ function resolvePageBindingRoute(
   const draftChoice = teamDrafts && contextHeaderOnly && request.method === "POST" && pathname === "/api/host/plugin-page-drafts";
   const workspaceChoice = contextHeaderOnly && Boolean(page.project_id) && request.method === "POST" && pathname === "/api/host/plugin-page-workspaces";
   const slotChoice = contextHeaderOnly && request.method === "POST"
-    && (pathname === "/api/host/plugin-page-connection" || (Boolean(page.project_id) && pathname === "/api/host/plugin-page-slot"));
+    && (pathname === "/api/host/plugin-page-connection" || pathname === "/api/host/plugin-page-letter" || (Boolean(page.project_id) && (pathname === "/api/host/plugin-page-slot" || pathname === "/api/host/plugin-page-send")));
   // The platform's install sheet (S-package-install-sheet): the page only handed the shell a package, so any page of a project may have one.
   const installChoice = contextHeaderOnly && Boolean(page.project_id) && request.method === "POST" && pathname === "/api/host/plugin-page-install";
   const surfaceSlot = contextHeaderOnly && Boolean(page.project_id && page.selection?.surfaceSlotSource)

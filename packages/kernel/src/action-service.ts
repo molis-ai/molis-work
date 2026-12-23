@@ -39,7 +39,7 @@ function humanInitiatedDelegatedCall(context: ActionCallContext): boolean {
  */
 function workflowIrreversibleRefusal(effect: EffectClass): ActionAvailability | undefined {
   if (effect === "destructive") return { available: false, code: "actions.unavailable", reason: "Workflow cannot automate deletion", text_key: "workbench.kernel.error.workflow-delete" };
-  if (effect === "external_send") return { available: false, code: "actions.unavailable", reason: "Workflow cannot automate an external send", text_key: "workbench.kernel.error.workflow-send" };
+  if (effect === "external_send") return { available: false, code: "actions.person_required", reason: "A workflow does not send by itself", text_key: "workbench.kernel.error.workflow-send" };
   return undefined;
 }
 

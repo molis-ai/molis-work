@@ -2,7 +2,7 @@ import { recurrenceRuleSchema } from "@molis-ai/molis-work-contracts/platform/re
 import type { AgentSubjectReader, AgentHost, AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import { actionErrorKind, OFFSET_TIMESTAMP_FORMAT, objectSchema as object } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, findSubjectReaders, type SubjectReaderOwnerFilter, type HostOfferedOriginalInput, type ActionCallContext, type ActionSubjectContext, type ActionView, type BoundActionClient, ACTION_FIELD_CHOICE_KEYS, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
-import { type CharacterRoleCatalog, type CharacterRoleResolution, CHARACTER_PLUGIN_ID, characterRoleActions, type CharacterRoleAvailability, type CharacterTaskSelection } from "@molis-ai/molis-work-contracts/modules/characters";
+import { characterIdOf, characterRefKey, stableRefOf, parseCharacterChoiceRef, type CharacterRoleCatalog, type CharacterRoleResolution, CHARACTER_PLUGIN_ID, characterRoleActions, type CharacterRoleAvailability, type CharacterTaskSelection } from "@molis-ai/molis-work-contracts/modules/characters";
 import { type AgentMemoryExecutionControl, type AgentSessionRef, type AgentTextMaterial, type AgentStartRequest, type AgentRunRef, isTerminalAgentPhase, type AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentQuestion, AgentQuestionAnswer } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import type { MemoryServicePorts, MemoryService } from "@molis-ai/molis-work-service-memory";
@@ -22,6 +22,7 @@ import type { RoleMaterial } from "../agent-definitions/agent-definitions.js";
 import type { ScopedRole } from "../plugin-local-tools-service.js";
 import type { SkillUse } from "../agent-definitions/skill-settings.js";
 import type { StoredWork } from "./assistant-store.js";
+import type { AssistantTerminals, TerminalReading } from "./assistant-terminal.js";
 import { assistantErrors, assistantFailureWords } from "./assistant-errors.js";
 import type { AssistantPersonDecision, PersonActions } from "./assistant-executor.js";
 import type { AssistantMemorySourceRef } from "./assistant-inputs.js";
@@ -49,6 +50,8 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
   setupMaterial?(work: StoredWork, offered: readonly ActionView[], previousWaitWithdrawn: boolean): AgentTextMaterial | undefined;
   /** The Home's conversation attachments, as the Assistant's: files the person brings, read once and kept by the platform. */
   attachments?: AssistantAttachmentPort;
+  /** The person's own terminals in these conversations; absent where no page can show one. */
+  terminals?: Pick<AssistantTerminals, "view">;
   /** The Home's Agent Host, ready to run. */
   host(): Promise<AgentHost>;
   /** A draft in a Home whose runtime has been used can have a grant before its first round. */
@@ -137,6 +140,8 @@ export interface AssistantCaller {
   thread_context?: import("@molis-ai/molis-work-contracts/services/assistant").AssistantMaterial;
   /** What an external session handoff carries, read by the Host from the handoff itself and never from HTTP input. */
   session_handoff?: readonly ReadMaterial[];
+  /** What is new in the person's own terminal of this conversation, read by the Host for the message they send and never from HTTP input. */
+  terminal_reading?: TerminalReading;
   beforeStart?: () => Promise<void>;
   assertBeforeStart?: () => void;
 }
@@ -414,22 +419,12 @@ export async function assistantResolveRole(actions: PersonActions, selection?: C
   return await actions.invoke(reference(characterRoleActions.resolve), selection ? { selection } : {}) as CharacterRoleResolution;
 }
 
-/** A stable key for a choice, the way a work, a delegation and the page name it: `personal:<id>` or `project:<id>`. */
-export const roleKey = (ref: AssistantCharacterRef | null | undefined): string | null => !ref ? null : ref.kind === "personal" ? `personal:${ref.character_id}` : `project:${ref.member_id}`;
-
-/** A choice the page or a round sent, if it is one: an original or a member, by its id alone. */
-export function parseRoleRef(value: unknown): AssistantCharacterRef | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-  const item = value as Record<string, unknown>, keys = Object.keys(item);
-  if (keys.length !== 2) return null;
-  if (item.kind === "personal" && typeof item.character_id === "string" && item.character_id.trim() && item.character_id.length <= 200) return { kind: "personal", character_id: item.character_id };
-  if (item.kind === "project" && typeof item.member_id === "string" && item.member_id.trim() && item.member_id.length <= 200) return { kind: "project", member_id: item.member_id };
-  return null;
-}
+/** A stable key for a choice, the way a work, a delegation and the page name it (`characterRefKey`). */
+export const roleKey = (ref: AssistantCharacterRef | null | undefined): string | null => ref ? characterRefKey(ref) : null;
 
 /** Project only the current stored choice contract, including on historical round views. */
 export function storedCharacter(value: AssistantCharacter | undefined): AssistantCharacter | undefined {
-  const ref = parseRoleRef(value?.ref);
+  const ref = parseCharacterChoiceRef(value?.ref);
   if (ref && typeof value?.title === "string" && typeof value.character_id === "string") {
     return { ref, title: value.title, character_id: value.character_id };
   }
@@ -447,20 +442,21 @@ export function characterSelectionView(value: AssistantCharacter | undefined, ex
   return value !== undefined && executor.kind === "assistant" ? { character_selection_required: true } : {};
 }
 
-/** One role of the catalog the person may choose here, as a work keeps it; its availability says whether it can be chosen now. */
+/** Every role a work's partition has, as a work keeps it, with whether it can be chosen now: its members (the originals in personal work) and the roles its plugins bring. */
+export function partitionRoles(catalog: CharacterRoleCatalog): Array<{ character: AssistantCharacter } & CharacterRoleAvailability> {
+  const own = catalog.in_project ? catalog.members.map(item => ({ ref: item.role.current, title: item.title, availability: item.availability })) : catalog.originals;
+  return [...own, ...catalog.plugin_roles].map(({ ref, title, availability }) => ({ character: { ref: stableRefOf(ref), title, character_id: characterIdOf(ref) }, ...availability }));
+}
+
+/** One role of the catalog the person may choose here, an original of theirs in a project too; its availability says whether it can be chosen now. */
 export function catalogChoice(catalog: CharacterRoleCatalog, ref: AssistantCharacterRef): ({ character: AssistantCharacter } & CharacterRoleAvailability) | null {
   if (ref.kind === "personal") {
     const entry = catalog.originals.find(item => item.ref.character_id === ref.character_id);
     return entry ? { character: { ref: entry.ref, title: entry.title, character_id: entry.ref.character_id }, ...entry.availability } : null;
   }
-  const entry = catalog.members.find(item => item.role.current.member_id === ref.member_id);
-  return entry ? { character: { ref: { kind: "project", member_id: ref.member_id }, title: entry.title, character_id: entry.role.current.original.character_id },
-    ...entry.availability } : null;
+  return partitionRoles(catalog).find(item => roleKey(item.character.ref) === roleKey(ref)) ?? null;
 }
 
-/** The roles a round may hand a part to: those the person can choose here now (members available in the work's partition). */
-export function choosableRoles(catalog: CharacterRoleCatalog): AssistantCharacter[] {
-  return catalog.in_project
-    ? catalog.members.filter(item => item.availability.available).map(item => ({ ref: { kind: "project", member_id: item.role.current.member_id }, title: item.title, character_id: item.role.current.original.character_id }))
-    : catalog.originals.filter(item => item.availability.available).map(item => ({ ref: item.ref, title: item.title, character_id: item.ref.character_id }));
-}
+/** The roles a round may hand a part to: those the person can choose here now. */
+export const choosableRoles = (catalog: CharacterRoleCatalog): AssistantCharacter[] =>
+  partitionRoles(catalog).flatMap(item => item.available ? [item.character] : []);

@@ -60,12 +60,13 @@ test("119-3: an entry may take files beside words or alone; it says what droppin
   const undo = { capability_id: "example.undo", input: { id: "id" } }, prepare = { capability_id: "example.prepare" }, FILE = { kind: "file", hint: "建一条，标题用文件名", prepare };
   const taking = (over: Part, action: Part = { undo }) => problems(writing({ intake: intake({ prepare, ...over }), ...action })).filter(problem => problem.includes("intake"));
   assert.deepEqual(taking({ accepts: [{ kind: "text" }, { ...FILE, hint_text: { key: "example.file.hint" } }] }), []);
+  assert.deepEqual(taking({ accepts: [{ kind: "text" }, { ...FILE, name_only: true }] }), [], "one that needs only what the file is called");
   assert.deepEqual(taking({ accepts: [FILE], material_field: undefined, prepare: undefined, examples: [] }), [], "files alone need no words for a model");
   const needs = `Action ${KEY} intake accepting files requires an undo on the action, and must not be effect "proposes"`;
   assert.deepEqual(taking({ accepts: [{ kind: "text" }, FILE] }, {}), [needs]);
   assert.deepEqual(taking({ accepts: [{ kind: "text" }, FILE], effect: "proposes" }), [needs]);
-  const shape = `Action ${KEY} intake may only accept selected text, files or artifacts (omit accepts, [], [{ kind: "text" }, { kind: "file", hint, hint_text?, prepare }] or either alone, or [{ kind: "artifact", artifact_types, file? }]); use placement_relation to attach objects`;
-  for (const file of [{ kind: "file" }, { ...FILE, prepare: undefined }, { ...FILE, hint: " " }, { ...FILE, hint_text: "key" }, { ...FILE, extensions: [".png"] }]) assert.deepEqual(taking({ accepts: [{ kind: "text" }, file] }), [shape], JSON.stringify(file));
+  const shape = `Action ${KEY} intake may only accept selected text, files or artifacts (omit accepts, [], [{ kind: "text" }, { kind: "file", hint, hint_text?, prepare, name_only? }] or either alone, or [{ kind: "artifact", artifact_types, file? }]); use placement_relation to attach objects`;
+  for (const file of [{ kind: "file" }, { ...FILE, prepare: undefined }, { ...FILE, hint: " " }, { ...FILE, hint_text: "key" }, { ...FILE, extensions: [".png"] }, { ...FILE, name_only: false }]) assert.deepEqual(taking({ accepts: [{ kind: "text" }, file] }), [shape], JSON.stringify(file));
   assert.deepEqual(taking({ accepts: [{ kind: "text" }, FILE, FILE] }), [shape], "once");
 });
 

@@ -509,7 +509,7 @@ function projectRoundView(
     awaiting_input: view?.awaiting_input ?? [],
     ...(view?.usage ? { usage: view.usage } : {}), ...roundModel(view), ...(view?.stop_reason ? { stop_reason: stopInWords(view, view.frozen?.budget?.max_turns) } : {}),
     ...(view?.stop_reason_code ? { stop_reason_code: view.stop_reason_code } : {}),
-    ...(view?.todo?.length ? { steps: view.todo.map(({ id, text, state }) => ({ id, text, state })) } : {}), ...(view?.retry_wait ? { retry_wait: { ...view.retry_wait } } : {}), ended_at: view?.ended_at ?? null,
+    ...(view?.retry_wait ? { retry_wait: { ...view.retry_wait } } : {}), ended_at: view?.ended_at ?? null,
     ...(view && round.executor !== "plugin" ? { skills: roundSkillPicks(round, view).map(item => ({
       ...item, name: labels?.get(methodKey({ kind: "skill", ref: item.ref })) ?? item.name,
     })) } : {}) };
@@ -581,7 +581,7 @@ export function workView(work: StoredWork, state: AssistantWorkState, delegated_
   };
   const optional: { [K in OptionalOf<AssistantWork>]-?: AssistantWork[K] | undefined } = {
     pending_control: pendingAssistantControl(work, state),
-    held_drafts: work.held_drafts, reply_target: work.reply_target, scope_title: work.scope_title, delegated_by, ask_each_step: work.ask_each_step,
+    held_drafts: work.held_drafts, reply_target: work.reply_target, scope_title: work.scope_title, delegated_by, ask_each_step: work.ask_each_step, terminal_hidden: work.terminal_hidden,
     character: undefined, character_selection_required: undefined, ...characterSelectionView(work.character, work.executor),
     work_item_id: work.work_item_id, serves: work.serves, line_event: work.line_event, arrangement: work.arrangement,
   };
@@ -673,7 +673,8 @@ export async function readWorkView(workId: string, store: AssistantStore, ports:
     const owner = !work.archived && work.executor.kind === "assistant" && !work.reply_target && !work.delegated_by?.taken_back_at
       ? (work.session_id ? await ports.host() : await ports.hostForDraftPermissions?.()) : undefined;
     const grant = owner ? await assistantWorkEnding(owner, work)?.read().catch(() => null) : null;
-    return { ...(grant?.lifecycle === "ended" && grant.ended_reason === "archived" ? { archived_permission_ended: true } : {}),
+    const terminal = ports.terminals?.view(work);
+    return { ...(terminal ? { terminal } : {}), ...(grant?.lifecycle === "ended" && grant.ended_reason === "archived" ? { archived_permission_ended: true } : {}),
       ...(assistant?.withdrawn_reviews ? { withdrawn_reviews: assistant.withdrawn_reviews } : {}),
       ...(shown.handoff ? { handoff: shown.handoff.facts,
         ...(shown.handoff.checks.length ? { handoff_checks: await handoffChecks(shown, await ports.host()) } : {}),

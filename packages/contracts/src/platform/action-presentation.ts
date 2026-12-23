@@ -4,7 +4,8 @@ import type { ActionDefinition, ActionReference, ActionView, ExactActionReferenc
 import type { SurfacePlace } from "../services/contextual.js";
 import { NEXT_CURSOR_SCHEMA, OMITTED_SCHEMA, PAGE_REQUEST_PROPERTIES, type PageRequest } from "./refresh.js";
 
-export type { ActionSubject } from "./action-types-meta.js";
+export type { ActionSubject, EntityRef } from "./action-types-meta.js";
+export { ENTITY_REF_SCHEMA } from "./action-types-meta.js";
 
 // ── action-field-presentation.ts ──
 
@@ -278,7 +279,10 @@ export interface FragmentTarget {
   readonly text: string;
 }
 
-/** A file handed over whole. Its name is the object's title; the words of a text file are the target's text, all of them. */
+/**
+ * A file handed over whole. Its name is the object's title; the words of a text file are the target's text, all of them. An entry that takes
+ * the name alone (`name_only`) gets neither words nor bytes, and may get a folder, whose type is `inode/directory`.
+ */
 export interface FragmentFile {
   readonly media_type: string;
   /** The bytes of a file that is not text; its target's text is then empty. */

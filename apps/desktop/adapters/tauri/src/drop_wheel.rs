@@ -59,6 +59,8 @@ pub struct Place {
     pub title: String,
     /// What letting go there does with what is being dragged.
     pub hint: String,
+    /// It works from what a file is called, so a folder too large to copy goes there too.
+    pub name_only: bool,
 }
 
 /// Where a drop on the wheel can go. The wheel only places things: what to do with them is chosen there.
@@ -430,6 +432,7 @@ mod tests {
             intake_id: title.into(),
             title: title.into(),
             hint: String::new(),
+            name_only: false,
         })
     }
 

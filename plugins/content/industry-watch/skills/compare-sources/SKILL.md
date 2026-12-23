@@ -14,16 +14,24 @@ The result is a set of findings about one field that someone else can write from
 ## Start from what is there
 
 1. Settle the field and the period. The person's own words decide both; when no period is given, use the last seven days and say so.
-2. Read the sources this space already follows before looking for new ones. Look up the space's source and item actions in the capability directory.
+2. See which sources this space already follows, and read what they brought in the period. If they cover the field, go straight to comparing.
 3. Look for new sources only where the field is not covered: something nobody here reports on, or only one side of it.
 
-## Choose sources
+## Choose a few sources
 
-Prefer whoever is closest to the facts: the organization itself, regulators and statistics offices, original papers and filings, then reporters who name their sources. A few that are steady and different from each other are worth more than many that repeat one another.
+Three to five are enough to begin with; more can join later. Choose them before you read into the news itself: what they bring is what you will compare.
 
-Check that a source can really be read and has published recently before proposing it. For each one, tell the person in a line what it covers and why it is worth following. A source that needs an account or a payment is the person's to decide.
+1. List candidates from what you know of the field and from two or three searches. Prefer whoever is closest to the facts: the organization itself, regulators and statistics offices, original papers and filings, then reporters who name their sources. A few that are steady and different from each other are worth more than many that repeat one another.
+2. Find each candidate's feed. Search results often name it; otherwise try the usual address once, such as /feed or /rss on its site. Do not go through a site page by page to look for one. Leave out one that does not open. A site without a feed can be followed as a web query.
+3. Tell the person in a line each what the ones you kept cover and why they are worth following. A source that needs an account or a payment is the person's to decide.
+4. Add a source to the space only when the person asked for sources to be added, or agreed to this one. A feed is added by its own address, not the page's. A source just added holds nothing: fetch it once. One that fails is named at the end and left as it is; do not repair or tidy it now.
+5. Then stop looking. The list of items gives their titles and summaries: pick the five to eight that matter most and read only those in full. Search again only for a point they leave open.
 
-Add a source to the space only when the person asked for sources to be added, or agreed to this one. A feed is added by its own address, not the page's; a site without a feed can be followed as a web query. A source just added holds nothing: fetch it once before reading its items, and if that fails, say so and choose another. It is fetched again only on request until it has a schedule. Offer one, set it only when the person agrees, and do not say that a source keeps itself up to date before then.
+In Feed these steps are feed.sources.register, feed.sources.sync, feed.content.list and feed.items.content.
+
+A source is fetched again only on request until it has a schedule. Offer one, set it only when the person agrees, and do not say that a source keeps itself up to date before then.
+
+When searching does not work, choose from publications you know and test their feeds by adding and fetching them. When something fails twice, do not try it a third time: go on with what you have and say what you could not check.
 
 ## Compare
 

@@ -19,7 +19,7 @@ Read the findings and find the one thing that matters most in them. If it cannot
 
 1. **Title**: the change itself, not the topic.
 2. **Opening**: what changed and why it matters to this reader, in two or three sentences.
-3. **What it rests on**: the few facts that carry the view, each with its source linked where it is stated. Bring in the strongest fact against the view too.
+3. **What it rests on**: three to five facts that carry the view, each linked to the page it comes from where it is stated; the name of a publication alone is not a source. Bring in the strongest fact against the view too. Everything else you read is left out, however new it is.
 4. **Reading**: what you take from it, worded as a judgment. Say how sure it is and what would change it.
 5. **What to watch**: one to three things that will show whether the reading holds, with dates when they are known.
 
@@ -33,4 +33,4 @@ Use another shape when the material asks for one. A comparison of several player
 
 ## Deliver
 
-Write it as a document in this space, through the document action in the capability directory, so the person can edit it. Then tell them in a sentence or two what the view is and which point is weakest. When they change the text, continue from their version.
+Write it as a document in this space, so the person can edit it; in Pages that is pages.create. As soon as it is saved, reply: in a sentence or two what the view is, which point is weakest, and which sources could not be read. Nothing else is done after saving. When they change the text, continue from their version.

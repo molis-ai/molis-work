@@ -220,7 +220,6 @@ function planWork(word: SampleWord, at: Iso): { view: AssistantWorkView; surroun
   return { view, surroundings };
 }
 
-const codeSteps = (word: SampleWord, states: Array<"pending" | "in-progress" | "done">) => [word("workbench.catalog.assistant.read-session", "workbench.catalog.assistant-mixed.read-session"), word("workbench.catalog.assistant.old-format", "workbench.catalog.assistant-mixed.old-format"), word("workbench.catalog.assistant.run-tests", "workbench.catalog.assistant-mixed.run-tests"), word("workbench.catalog.assistant.update-docs", "workbench.catalog.assistant-mixed.update-docs")].map((text, index) => ({ id: "s" + (index + 1), text, state: states[index]! }));
 const codeActivity = (word: SampleWord) => [
   act("c-c1", "file-read", "auth/session.ts", "completed", { sequence: 1 }), act("c-c2", "file-read", "auth/cookie.ts", "completed", { sequence: 2 }),
   act("c-c3", "file-search", "readCookie(", "completed", { sequence: 3 }), act("c-c4", "file-change", "auth/session.ts", "completed", { sequence: 4 }),
@@ -234,15 +233,15 @@ function codingWork(word: SampleWord, at: Iso): { views: AssistantWorkView[]; su
   const text = word("workbench.catalog.assistant.code-request", "workbench.catalog.assistant-mixed.code-request");
   const reply = word("workbench.catalog.assistant.code-progress", "workbench.catalog.assistant-mixed.code-progress");
   const step = (state: AssistantActivity["state"]) => act("c-c7", "command", "pnpm test auth", state, { sequence: 7 });
-  const stage = (activity: AssistantActivity[], steps: Array<"pending" | "in-progress" | "done">, more: Partial<AssistantRound> = {}) => round(at, "run-code-1", 9, {
-    executor: "plugin", text, phase: "running", ended_at: null, activity, steps: codeSteps(word, steps), model: { model_id: "MiniMax-M2", window_tokens: 200000 },
+  const stage = (activity: AssistantActivity[], more: Partial<AssistantRound> = {}) => round(at, "run-code-1", 9, {
+    executor: "plugin", text, phase: "running", ended_at: null, activity, model: { model_id: "MiniMax-M2", window_tokens: 200000 },
     turns: [{ turn_id: "t-code-1", kind: "assistant", text: reply, at: at(7), sequence: 0 }], ...more,
   });
   const done = word("workbench.catalog.assistant.code-done", "workbench.catalog.assistant-mixed.code-done");
   const views = [
-    boardView(work, [stage([...activity, step("started")], ["done", "done", "in-progress", "pending"])]),
-    boardView({ ...work, revision: 4 }, [stage([...activity, step("completed"), act("c-c8", "file-change", "docs/auth.md", "started", { sequence: 8 })], ["done", "done", "done", "in-progress"])]),
-    boardView({ ...work, revision: 5, state: "completed" }, [stage([...activity, step("completed"), act("c-c8", "file-change", "docs/auth.md", "completed", { sequence: 8 })], ["done", "done", "done", "done"], {
+    boardView(work, [stage([...activity, step("started")])]),
+    boardView({ ...work, revision: 4 }, [stage([...activity, step("completed"), act("c-c8", "file-change", "docs/auth.md", "started", { sequence: 8 })])]),
+    boardView({ ...work, revision: 5, state: "completed" }, [stage([...activity, step("completed"), act("c-c8", "file-change", "docs/auth.md", "completed", { sequence: 8 })], {
       phase: "completed", ended_at: at(0), turns: [{ turn_id: "t-code-1", kind: "assistant", text: reply, at: at(7), sequence: 0 }, { turn_id: "t-code-2", kind: "assistant", text: done, at: at(0), sequence: 9 }] })]),
   ];
   const surroundings: AssistantWorkSurroundings = {

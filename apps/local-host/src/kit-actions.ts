@@ -100,7 +100,6 @@ const TOOL_WORDS: Readonly<Record<string, { title: string; description: string }
   "submit-result": { title: "workbench.kit.tool-title.submit-result", description: "workbench.kit.tool-description.submit-result" },
   "suggest-action": { title: "workbench.kit.tool-title.suggest-action", description: "workbench.kit.tool-description.suggest-action" },
   "suggest-memory": { title: "workbench.kit.tool-title.suggest-memory", description: "workbench.kit.tool-description.suggest-memory" },
-  "update-todo": { title: "workbench.kit.tool-title.update-todo", description: "workbench.kit.tool-description.update-todo" },
   "write": { title: "workbench.kit.tool-title.write", description: "workbench.kit.tool-description.write" },
 };
 

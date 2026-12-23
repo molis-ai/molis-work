@@ -12,7 +12,7 @@ export interface CarriedItem { readonly plugin: string; readonly id: string; rea
 /** `put`: straight into the message box, from a menu. */
 export type CarryDetail = (CarryStep & { readonly item?: CarriedItem }) | { readonly phase: "put"; readonly item: CarriedItem };
 
-/** A drag an editor started with its own words, gone on with by the workbench. */
+/** A drag an editor started with its own words, gone on with by the workbench. It keeps its own selection. */
 export interface OwnDrag {
   /** The keys held now. */
   move(event: MouseEvent): void;
@@ -83,13 +83,11 @@ export function reportCarry(say: (step: CarryStep, from?: Element) => void, sign
     };
     let still = places();
     window.addEventListener("scroll", () => { if (drag?.inside()) still = places(); else for (const [box, place] of still) box.scrollTo(place); }, during);
-    // Nor is its editor told of what the pointer does to the selection meanwhile: these are the words it would move.
-    if (drag) window.addEventListener("selectionchange", event => event.stopImmediatePropagation(), during);
     const finish = (step: CarryStep, let_go?: MouseEvent) => {
       if (held.signal.aborted) return;
       held.abort();
       style.setProperty("-webkit-user-select", was);
-      const now = getSelection();
+      const now = drag ? null : getSelection();
       if (chosen?.startContainer.isConnected && now && String(now) !== String(chosen)) { now.removeAllRanges(); now.addRange(chosen); }
       if (root.hasPointerCapture(pointer)) root.releasePointerCapture(pointer);
       if (let_go && !told) drag?.letGo(let_go);

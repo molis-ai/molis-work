@@ -2156,7 +2156,7 @@
     "workbench.evaluation.error.reply-required": "评测模型交付时，请选择模型的回复正文。样本已冻结时，请另存为新版本。",
     "workbench.evaluation.error.output-required": "评测插件交付时，请选择插件的产出或正文。样本已冻结时，请另存为新版本。",
     "workbench.evaluation.error.sample-missing": "找不到这个评测样本，请重新选择。",
-    "workbench.evaluation.error.name-a-model": "评测要用你自己密钥的模型。现在默认的是平台积分的模型，请先选一个再开始。",
+    "workbench.evaluation.error.name-a-model": "评测要用你自己接入的模型。现在默认的是平台积分模型，请先选一个再开始。",
     "workbench.evaluation.error.unreadable": "这条评测记录已损坏，读不出来。其他记录不受影响。",
     "workbench.evaluation.error.version-missing": "找不到这个样本的第 {version} 版，请重新选择版本。",
     "workbench.evaluation.error.sample-changed": "评测期间样本已移除或替换，请重新选择。",

@@ -26,7 +26,7 @@ const file = objectSchema({ id: str, file_type: str, status: str });
 const recordings = serviceAction("zoom.recording.list", {
   title: "List Zoom recordings and captions", description: "Check recording, transcript and caption files for a Zoom meeting without downloading them.",
   title_text: { key: "zoom.recording.list" }, description_text: { key: "zoom.recording.list.description" },
-  account: { ...account, scopes: [files] }, effect: "read", input: objectSchema({ meetingId: id }),
+  account: { ...account, scopes: [files] }, effect: "read", result_items: { list: "items", id: "id" }, input: objectSchema({ meetingId: id }),
   output: objectSchema({ items: arraySchema(file) }),
 }, async ({ meetingId }, { request }) => {
   const response = objectSchema({ recording_files: arraySchema(file) });

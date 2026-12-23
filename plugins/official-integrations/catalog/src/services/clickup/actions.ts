@@ -10,7 +10,7 @@ const comment = objectSchema({ id: str, date: str, comment_text: { type: "string
 const search = serviceAction("clickup.task.search", {
   title: "ClickUp · Find tasks", description: "Filter ClickUp workspace tasks by status, assignee or tag.",
   title_text: { key: "clickup.task.search" }, description_text: { key: "clickup.task.search.help" },
-  account, effect: "read", finds: true,
+  account, effect: "read", finds: true, result_items: { list: "items", id: "id", title: "name" },
   input: objectSchema({ workspace: segment, status: str, assignee: str, tag: str, cursor }, ["workspace"]),
   output: objectSchema({ items: arraySchema(summary), next_cursor: cursor }),
 }, async ({ workspace, status, assignee, tag }, { request, cursor }) => {

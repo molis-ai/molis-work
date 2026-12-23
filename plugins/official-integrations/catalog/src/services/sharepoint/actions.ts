@@ -7,7 +7,7 @@ const account = { service_id: "sharepoint", methods: ["oauth", "token"] } as con
 const search = serviceAction("sharepoint.file.search", {
   title: "Search SharePoint files", description: "Search the default document library of a SharePoint site by site ID.",
   title_text: { key: "sharepoint.file.search" }, description_text: { key: "sharepoint.file.search.description" },
-  account: { ...account, scopes: ["Sites.Read.All"] }, effect: "read", finds: true,
+  account: { ...account, scopes: ["Sites.Read.All"] }, effect: "read", finds: true, result_items: { list: "items", id: "id", title: "name" },
   input: objectSchema({ siteId: segment, query: str, cursor }, ["siteId", "query"]), output: filePage,
 }, ({ siteId, query }, call) => searchDrive(call, `sites/${encodeURIComponent(siteId)}/drive`, query));
 

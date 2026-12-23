@@ -25,6 +25,7 @@ Public subpaths are defined by `exports` in [package.json](package.json). Rules 
 | [src/platform/state-vocabulary.ts](src/platform/state-vocabulary.ts), [src/platform/ui-core-types.ts](src/platform/ui-core-types.ts) | Shared state vocabulary and `STATE_RING_FAMILIES` |
 | [src/platform/ui-surface-types.ts](src/platform/ui-surface-types.ts), [src/platform/ui-core-types.ts](src/platform/ui-core-types.ts) | `TextRef`, `OwnedTextRef`, appearance/language file types (`UI_FORMAT_VERSIONS`) and UI environment snapshot |
 | [src/platform/presentation.ts](src/platform/presentation.ts), [src/platform/composer.ts](src/platform/composer.ts), [src/platform/kit-report.ts](src/platform/kit-report.ts) | Presentation declarations, unified composer source schemas and AI kit report protocol |
+| [src/platform/notifications.ts](src/platform/notifications.ts) | Kinds of notification a plugin or the platform declares, their four levels, and what a plugin says when something happened or is over |
 | [src/platform/settings.ts](src/platform/settings.ts), [src/platform/blueprints.ts](src/platform/blueprints.ts) | Settings read/write contracts and blueprint body types |
 
 Executable validation and helpers live in `@molis-ai/molis-work-plugin-sdk` (`parsePluginManifest`, `inspectActionDeclarations`, text diffing, `bindPluginActionRoute`, `bindOwnerPluginAction`, UI text formatting, presentation and sync declaration parsing).

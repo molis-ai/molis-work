@@ -6859,6 +6859,7 @@
     "workbench.arrange.plan.unread-title": "Not read",
     "workbench.arrange.plan.first": "First task: {task}",
     "workbench.arrange.plan.first-name": "First task",
+    "workbench.arrange.plan.code-folder": "Where the code is: {folder}. Leave it if there is no code yet.",
     "workbench.arrange.plan.first-folder": "A code folder is still needed: {folder}. The first task can start once it is chosen.",
     "workbench.arrange.plan.connection": "{name}: you can start without it and connect later.",
     "workbench.arrange.plan.missing": "{name} isn't on this computer, so it stays off.",

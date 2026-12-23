@@ -162,7 +162,7 @@ test("asked while the last answer is being written, the conversation is compacte
   assert.ok(main.at(-1)!.includes("Snapshot number 1.") && !main.at(-1)!.includes(inside(1)));
 });
 
-test("an ask that comes to nothing after the round says so, until the next round; one that its asker gives up is still done for the other", { timeout: 60_000 }, async t => {
+test("an ask that comes to nothing after the round says so until it is done; one that its asker gives up is still done for the other", { timeout: 60_000 }, async t => {
   const { adapter, session, sides, held, round, compact } = await lab(t);
   held.status = 400;
   let asked: Promise<unknown> | undefined;
@@ -175,8 +175,9 @@ test("an ask that comes to nothing after the round says so, until the next round
   const missed = await adapter.readSession(session);
   assert.deepEqual([missed.compacting, missed.compactions?.after_run], [undefined, undefined]);
   held.status = undefined;
-  await round("Go on.", [], 50_000);
-  assert.equal((await adapter.readSession(session)).compact_missed, undefined);
+  assert.deepEqual(await compact(), { status: "compacted" });
+  assert.equal((await adapter.readSession(session)).compact_missed, undefined, "asked again and done, it is no longer missed");
+  await round("Go on.", reads(4), 50_000);
 
   const summary = Promise.withResolvers<void>(), first = new AbortController(), before = sides.length;
   t.after(() => summary.resolve());

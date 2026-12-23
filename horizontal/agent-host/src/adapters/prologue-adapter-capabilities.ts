@@ -154,6 +154,7 @@ export function guardedCompaction(store: PrologueRunStore, port: Pick<NonNullabl
     working.set(id, mine);
     try {
       const result = await mine.work;
+      if (result.status === "compacted") missed.delete(id);
       if (result.status === "requested" && run) afterRound(run, before!, () => compact(session, compaction, { ...execution, signal: undefined }));
       return result;
     } finally { working.delete(id); }
@@ -171,7 +172,7 @@ export function guardedCompaction(store: PrologueRunStore, port: Pick<NonNullabl
       // Nobody waits for this one: the conversation itself says it is under way, and what came of it.
       following.add(run.session_id);
       void again().then(({ status }) => status !== "nothing", () => false)
-        .then(done => { if (done) missed.delete(run.session_id); else missed.set(run.session_id, run.run_id); following.delete(run.session_id); });
+        .then(done => { if (!done) missed.set(run.session_id, run.run_id); following.delete(run.session_id); });
     });
     if (settled) stop();
   };

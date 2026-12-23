@@ -16,7 +16,9 @@ import { DatabaseSync } from "node:sqlite";
 
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, withRoundSkillHandles } from "@molis-ai/molis-work-service-agent-host";
 import { resolveSkillHandleInput } from "@molis-ai/molis-work-service-agent-host/testing";
+import { gatewayProblem } from "../horizontal/agent-host/dist/adapters/prologue-action-gateway.js";
 import { ActionError, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { SKILLS_PERMISSIONS, SKILLS_PROVIDER_ID, skillAutoChars, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import type { SkillRef, SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { AGENT_TEXT_MATERIAL_CHARS, agentTextMaterialContent, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -397,16 +399,28 @@ test("M3: per-round skill handle translation, 37/37 visibility, cold-to-hot orde
   assert.deepEqual(seen.checked, { refs: [skills[0]!.ref] }, "check resolves handle to exact frozen SkillSelection");
   assert.deepEqual(seen.invoked, { refs: [fullRef] }, "invoke resolves handle to exact frozen SkillSelection");
   assert.deepEqual(seen.offered, { refs: ["s1"] }, "offer never resolves ephemeral handles");
-  // The contract asks for parts of a reference the list leaves out: whatever shape was wrong, what comes back is how to pass a handle.
-  const strict = withRoundSkillHandles({ discover: async () => offered, invoke: async () => ({ results: [] }), check: async (reference, input) => {
-    if (reference.provider_id !== SKILLS_PROVIDER_ID) throw new ActionError("actions.input_invalid", "/day type", { text_key: "common.error.invalid" });
-    if (!(input as { refs?: { install_id?: string }[] }).refs?.every?.(ref => ref.install_id)) throw new ActionError("actions.input_invalid", "/refs/0 install_id", { text_key: "common.error.invalid" });
-  } }, handles);
-  for (const input of [{ refs: [{ handle: "s1" }] }, { refs: "s1" }, { ref: "s1" }]) {
-    await assert.rejects(async () => strict.check!(readBodiesRef, input), (e: unknown) => e instanceof ActionError && e.code === "actions.input_invalid" && e.message.includes('{"refs":["s1"]}') && !e.message.includes("install_id"), JSON.stringify(input));
+  // The contract asks for parts of a reference the list leaves out: whatever was wrong, what comes back is how to pass a handle and a path, and what was sent.
+  const catalogViews = [skillCatalogActions.readBodies, skillCatalogActions.readResource].map((definition): ActionView => ({ capability_id: definition.capability_id, operation: "query",
+    provider: { provider_id: SKILLS_PROVIDER_ID, title: "技能", kind: "system" }, availability: { available: true }, action: definition.action }));
+  const refused = async (reference: typeof readBodiesRef, call: Record<string, unknown>, client = { discover: async () => catalogViews, invoke: async () => ({ results: [] }),
+    check: async (at: { capability_id: string }, input: unknown) => assertActionInput(catalogViews.find(view => view.capability_id === at.capability_id)!.action.input_schema, input) }) => {
+    let declared = 0;
+    const gateway = { client: withRoundSkillHandles(client as never, handles), operate: true, declare: () => { declared++; } };
+    return { problem: await gatewayProblem(gateway as never, "read-capability", { ...reference, ...call }), declared };
+  };
+  const cases: [typeof readBodiesRef, Record<string, unknown>, RegExp][] = [
+    [readBodiesRef, { input: { refs: [{ handle: "s1" }] } }, /handle/u], [readBodiesRef, { input: { refs: "s1" } }, /"refs":"s1"/u], [readBodiesRef, { input: { refs: ["s999"] } }, /s999/u],
+    [readBodiesRef, { refs: ["s1"] }, /^.*refs .*<handle>/u], [readResourceRef, { input: { ref: "s1", path: "references/a.md" } }, /references\/a\.md/u],
+  ];
+  for (const [reference, call, said] of cases) {
+    const { problem, declared } = await refused(reference, call), label = JSON.stringify(call);
+    assert.equal(problem?.code, "actions.input_invalid", label);
+    assert.match(problem!.why, said, label);
+    assert.ok(problem!.why.includes('{"refs":["<handle>"]}') && problem!.why.includes("lists in resources"), label);
+    assert.doesNotMatch(problem!.why, /install_id/u, label);
+    assert.equal(declared, 0, "the contract is not put on the tool either");
   }
-  await strict.check!(readBodiesRef, { refs: ["s1"] });
-  await assert.rejects(async () => strict.check!({ capability_id: "notes.read", provider_id: "other.provider" }, {}), /\/day type/u, "another capability keeps its own contract error");
+  assert.equal((await refused(readBodiesRef, { input: { refs: ["s1"] } })).problem, null);
 });
 
 test("BL-1002 a named method from an installed code package reaches the SDK reader through the final sentence", { timeout: 90_000 }, async t => {

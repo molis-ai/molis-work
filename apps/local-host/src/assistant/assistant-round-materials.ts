@@ -27,6 +27,7 @@ import type { KnowledgeDispatchControl, PreparedKnowledgeCatalog } from "../know
 import type { SpacePlugins } from "../plugin-directory.js";
 import { hostLog } from "@molis-ai/molis-work-host-base";
 import { webLanguage, type WebLocale } from "../web-locale.js";
+import { CONNECTOR_MCP_PROVIDER_PREFIX } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { KNOWLEDGE_PROVIDER_ID, knowledgeActions, knowledgeCatalogText } from "@molis-ai/molis-work-contracts/services/knowledge";
@@ -486,12 +487,14 @@ export function spaceText(ports: AssistantRoundFactPorts, projectId: PartitionId
     const space = ports.spacePlugins?.(projectId);
     if (!space) return;
     const providers = new Map(offered.map(({ provider }) => [provider.plugin_id, provider.provider_id])), listed = new Set(space.in_use.map(row => row.plugin_id));
-    const others = new Map(offered.flatMap(({ provider }) => provider.kind === "system" || provider.plugin_id && listed.has(provider.plugin_id) ? [] : [[provider.provider_id, provider.title] as const]));
+    // A service the person connected in settings is registered by the platform, under the name they gave it.
+    const own = ({ kind, provider_id }: ActionView["provider"]) => kind === "system" && !provider_id.startsWith(CONNECTOR_MCP_PROVIDER_PREFIX);
+    const others = new Map(offered.flatMap(({ provider }) => own(provider) || provider.plugin_id && listed.has(provider.plugin_id) ? [] : [[provider.provider_id, provider.title] as const]));
     if (!(space.in_use.length || others.size || space.can_be_added.length)) return;
     return JSON.stringify({ in_use: space.in_use.map(({ plugin_id, name, summary }) => ({ name, summary, provider_id: providers.get(plugin_id) })),
       ...(others.size ? { also_connected: [...others].sort(([a], [b]) => compareCodeUnits(a, b)).map(([provider_id, name]) => ({ name, provider_id })) } : {}),
       can_be_added: space.can_be_added.map(({ name, summary }) => ({ name, summary })),
-      platform: [...new Set(offered.flatMap(({ provider }) => provider.kind === "system" ? [provider.provider_id] : []))].sort(compareCodeUnits) });
+      platform: [...new Set(offered.flatMap(({ provider }) => own(provider) ? [provider.provider_id] : []))].sort(compareCodeUnits) });
   } catch (error) { hostLog.warn("assistant", "space_plugins_unreadable", error, { project_id: projectId }); return; }
 }
 

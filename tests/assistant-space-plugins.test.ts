@@ -6,6 +6,9 @@ import { PROJECT_GUIDANCE_PROVIDER_ID } from "@molis-ai/molis-work-contracts/mod
 import { pagesManifest } from "@molis-ai/molis-work-plugin-pages";
 import { todoManifest } from "@molis-ai/molis-work-plugin-todo";
 import { isolatedEvalHome } from "@molis-ai/molis-work-service-evaluation/harness";
+import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { CONNECTOR_MCP_PROVIDER_PREFIX } from "@molis-ai/molis-work-contracts/services/connector-host";
+import { spaceText } from "../apps/local-host/dist/assistant/assistant-round-materials.js";
 import { scriptedModelServer } from "./fixtures/connector-assistant-model.js";
 import { roundMaterial, roundPointers } from "./fixtures/round-parts.js";
 
@@ -53,6 +56,18 @@ test("a round is told the plugins of its space in their own words, and which oth
   const found = lookup(requests[1]!);
   assert.ok(found.capabilities.length && found.capabilities.every(row => row.provider_id === provider_id));
   assert.ok(roundPointers(raw).has("capabilities"), "the exact actions stay in the directory, read when needed");
+});
+
+test("a service connected in settings is listed by the name the person gave it, not as one of the platform's own; a plugin already listed is not repeated", () => {
+  const offered = (provider_id: string, title: string, kind: "system" | "plugin" | "mcp", plugin_id?: string) => ({ provider: { provider_id, title, kind, ...(plugin_id ? { plugin_id } : {}) } }) as ActionView;
+  const notion = `${CONNECTOR_MCP_PROVIDER_PREFIX}c1`;
+  const text = spaceText({ spacePlugins: () => ({ in_use: [{ plugin_id: "pages", name: "Pages", summary: "Documents" }], can_be_added: [] }) }, "project" as never, [
+    offered("system.mainline", "Work line", "system"), offered(notion, "My Notion", "system"), offered("pages", "Pages", "plugin", "pages"), offered("pages.export", "Pages", "plugin", "pages"),
+    offered("outside", "Outside", "mcp"),
+  ]);
+  const space = JSON.parse(text!) as { also_connected: Listed; platform: string[] };
+  assert.deepEqual(space.also_connected, [{ name: "Outside", provider_id: "outside" }, { name: "My Notion", provider_id: notion }]);
+  assert.deepEqual(space.platform, ["system.mainline"]);
 });
 
 // A provider that caches by prefix reads everything after the first changed byte again. DeepSeek puts the instructions ahead of the tools,

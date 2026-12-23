@@ -21,7 +21,7 @@ tools: [find-capabilities, read-capability, change-capability, suggest-action, a
 1. Go by what the round lists for this space, and look up only the ones that could record what the report needs: changes, the timeline, tasks and deliveries, matters waiting for someone, decisions, and earlier reports. Pick your sources from those. A kind of source that does not exist here is not a gap.
 2. Read what changed within the period, and what is open or awaited now, however long it has been so. Leave out an earlier change unless the reader needs it to follow a current one. Open the original when the entry gives a reference to it and the report needs a detail the entry does not settle.
 3. In the personal space, use the overviews of the spaces the person opened to you, and name the spaces covered.
-4. Read each source you picked, then stop looking and write. One that is empty or refuses has answered too, so note it and go on. Two refusals are not an answer yet: correct a call that was rejected for its input, and ask for the person's approval when the refusal says how. Do not search other places for what a picked source has answered.
+4. Read each source you picked, then stop looking and write. One that is empty or refuses has answered too, so note it and go on. Two kinds of refusal are not an answer yet: correct a call that was rejected for its input, and, if this round can, ask for the person's approval when the refusal says how. Do not search other places for what a picked source has answered.
 5. Include work the person did themselves, not just work done by the assistant. Count one result once, however many sources mention it. When something happened earlier and only arrived now, say when it happened.
 
 ## Weigh

@@ -340,14 +340,8 @@ export function withRoundSkillHandles(client: AgentActionClient, handles: Readon
   const frozen = new Map<string, SkillSelection>([...handles].map(([handle, ref]) => [handle, structuredClone(ref)]));
   return {
     ...client,
-    ...(client.check ? { check: async (reference, input) => {
-      try { await client.check!(reference, resolveSkillHandleInput(reference, input, frozen)); }
-      catch (error) {
-        // The contract asks for a whole Skill reference, which the round's list leaves out: shown it, the model would put one together itself.
-        if (takesSkillHandle(reference) && error instanceof ActionError && error.code === "actions.input_invalid") throw new UnknownSkillHandle();
-        throw error;
-      }
-    } } : {}),
+    skillHandles: true,
+    ...(client.check ? { check: (reference, input) => client.check!(reference, resolveSkillHandleInput(reference, input, frozen)) } : {}),
     invoke: (reference, input, ...args) => client.invoke(reference, resolveSkillHandleInput(reference, input, frozen), ...args),
   };
 }
@@ -737,7 +731,6 @@ export async function gatewayProblem(gateway: Gateway, toolName: string, input: 
       if (["assistant.action_revoked", "actions.missing"].includes(error.code)) report?.("unavailable");
       return { code: error.code, why: modelActionFailure(error) };
     }
-    if (error instanceof UnknownSkillHandle) return refusal(error.code, feedback("skillHandle"));
     const kind = sent === null ? "null" : Array.isArray(sent) ? "array" : typeof sent;
     // What arrived, briefly, so the next attempt corrects the shape instead of repeating it.
     const excerpt = cutCharacters(JSON.stringify(sent) ?? "undefined", 160);
@@ -752,6 +745,9 @@ export async function gatewayProblem(gateway: Gateway, toolName: string, input: 
     const named = at && found !== undefined ? ` ${JSON.stringify(at)} — ${feedback("sent", { kind: Array.isArray(found) ? "array" : typeof found })} ${cutCharacters(JSON.stringify(found), 120)}.` : "";
     const received = placement ?? `(${feedback("sent", { kind })}: ${excerpt}).${named}`;
     const fields = cause instanceof ActionError ? refusedFields(cause) : undefined;
+    // The contract asks for a whole Skill reference, which this round's list leaves out: shown it, the model would put one together itself.
+    if (error instanceof UnknownSkillHandle || gateway.client.skillHandles && takesSkillHandle(parsed))
+      return { ...refusal("actions.input_invalid", `${feedback("invalidInput")} ${received} ${feedback("skillHandle")}`), ...(fields?.length ? { fields } : {}) };
     // The lookup's text was not enough for this model: from the next request on the shape stands on the tool itself.
     // A check that failed for a reason of its own says nothing about the shape.
     if (error instanceof ActionError) gateway.declare?.(view);

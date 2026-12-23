@@ -70,6 +70,7 @@ export const CHARACTERS_STYLES = `
   .roles-more .mw-menu { position: absolute; top: calc(100% + 4px); right: 0; z-index: 20; min-width: 12rem; animation: craft-drop var(--dur-move) var(--ease-standard); }
   .roles-notice { position: sticky; bottom: 12px; z-index: 3; width: fit-content; max-width: 100%; margin: 12px auto 0; padding: 8px 14px; border-radius: 10px; background: var(--action); color: var(--action-ink); font-size: 12px; box-shadow: var(--shadow-soft, var(--shadow)); }
   .roles-notice:empty { display: none; }
+  .roles-notice .mw-btn { color: inherit; }
   .roles-builtin-list { display: grid; gap: 2px; }
   .characters-row { display: grid; grid-template-columns: minmax(0, 1fr) auto 14px; align-items: center; gap: 12px; min-height: 48px; padding: 8px 10px; border-radius: 10px; color: var(--ink); text-decoration: none; transition: background-color var(--dur-hover) var(--ease-quint); }
   .characters-row:hover, .characters-row:focus-visible { background: var(--nav-hover); }

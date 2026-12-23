@@ -2,7 +2,7 @@ import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/acti
 import { delegatedQuestion, handedTo, questionReceipt, supplyFacts } from "./assistant-delegation-questions.js";
 import { assignmentAuthority, DelegationStarts, delegationRequest, WAITS_FOR_PARTS } from "./assistant-delegation-start.js";
 import type { DelegationEvent } from "./assistant-inputs.js";
-import { roleKey, RUNTIME, workReference } from "./assistant-service-shared.js";
+import { partitionRoles, roleKey, RUNTIME, workReference } from "./assistant-service-shared.js";
 import type { CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
 import { textArgs, listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readWorkbenchText, repeatingFailure } from "@molis-ai/molis-work-host-base";
@@ -95,8 +95,7 @@ export interface DelegationPorts {
  * Match one exact role ID in the current catalog. A display title never authorizes a substitution.
  */
 function delegationRole(catalog: CharacterRoleCatalog | null, wanted: string, assigned?: AssistantCharacter): AssistantCharacter {
-  const all = catalog ? [...catalog.members.map(item => ({ ref: { kind: "project" as const, member_id: item.role.current.member_id }, title: item.title, available: item.availability.available, character_id: item.role.current.original.character_id })),
-    ...(catalog.in_project ? [] : catalog.originals.map(item => ({ ref: item.ref, title: item.title, available: item.availability.available, character_id: item.ref.character_id })))] : [];
+  const all = catalog ? partitionRoles(catalog).map(({ character, available }) => ({ ...character, available })) : [];
   const matches = all.filter(item => roleKey(item.ref) === wanted);
   if (assigned && catalog && (!matches.length || matches.length === 1 && (!matches[0]!.available || matches[0]!.character_id !== assigned.character_id))) {
     throw assistantErrors.stale("Assigned role changed", { key: "workbench.assistant-board.stale" });

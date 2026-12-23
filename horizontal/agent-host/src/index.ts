@@ -52,7 +52,7 @@ import type {
   AgentSkillOwner,
   AgentFrozenCharacter,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { CharacterRoleRef, PersonalCharacterRef, ProjectCharacterMemberRef } from "@molis-ai/molis-work-contracts/modules/characters";
+import type { CharacterChoiceRef, CharacterRoleRef } from "@molis-ai/molis-work-contracts/modules/characters";
 
 import { AgentReviewQueue } from "./reviews.js";
 import { freezeExecutionPlan, STEP_TOOLS } from "./tool-catalog.js";
@@ -186,7 +186,7 @@ export interface AgentStartAuthority {
   /** The round's actions, as the Host grants them now. Without `round`, what the caller may do outside any round (a listing). */
   actions?(runtimeId: string, round?: AgentRoundCalls): Promise<AgentActionClient>;
   /** Host-bound: the role a new choice gets now (Characters refuses one turned off); browser/plugin-supplied bodies are never authority. */
-  resolveCharacter?(choice: PersonalCharacterRef | ProjectCharacterMemberRef, actorId: string): AgentFrozenCharacter;
+  resolveCharacter?(choice: CharacterChoiceRef, actorId: string): AgentFrozenCharacter;
   /** Host-bound: a fixed version as it was saved, or a throw when it can no longer be read (member removed, original deleted). */
   readCharacter?(ref: CharacterRoleRef, actorId: string): AgentFrozenCharacter;
   /** The Plugin's own Agent block. A role outside it can never start. */

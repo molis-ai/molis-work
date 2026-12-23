@@ -62,6 +62,7 @@ import {
   type RoundSkillReaders,
 } from "./agent-continuation-starts.js";
 import { pluginInstallRecords } from "./plugin-install-records.js";
+import { projectPluginRoles } from "./plugin-local-tools-service.js";
 import { servicePermission } from "./permission-host.js";
 import { ACTIONS_DELEGATE_PERMISSION, carriedPermissions, hostServiceEffect } from "./plugin-callers.js";
 import { skillConsumerOf } from "./memory/memory-plugin-scene.js";
@@ -525,7 +526,8 @@ async function startAuthority(
   const declared = caller ? { manifest: caller.declaration.manifest.agent, prompts: pluginPrompts(caller.declaration), skills: caller.declaration.agent_skills } : undefined;
   const manifest = caller?.declaration.manifest ?? shippedOwnerManifest(pluginId);
   // A plugin whose Agent block takes a role (Manifest `agent.characters`) gets the Host's role resolver; the role is the person's own.
-  const takesRoles = !!manifest?.agent?.characters;
+  const pluginRoles = manifest?.agent?.characters ? projectPluginRoles(homeDirectory ?? resolveConfiguredHome(), runtime.project_id,
+    pluginInstallRecords(runtime.store.db), () => localHost.shelf?.records() ?? []) : null;
   const original = currentOriginalInput(caller);
   const places = await runPlaces(options, runtime.project_id);
   const reference = { project_id: runtime.project_id, storage_key: runtime.store.path };
@@ -655,8 +657,8 @@ async function startAuthority(
         check: async (action, input) => checkActionInput(await currentOne(action), action, input),
       };
     },
-    ...(takesRoles ? { resolveCharacter: (choice, actorId) => resolveRoleCharacter(homeDirectory, actorId, runtime.project_id, choice),
-      readCharacter: (version, actorId) => readCurrentRole(homeDirectory, actorId, runtime.project_id, version) } : {}),
+    ...(pluginRoles ? { resolveCharacter: (choice, actorId) => resolveRoleCharacter(homeDirectory, actorId, runtime.project_id, choice, pluginRoles),
+      readCharacter: (version, actorId) => readCurrentRole(homeDirectory, actorId, runtime.project_id, version, pluginRoles) } : {}),
     // The platform memory under the Agent work switch: the person's and this project's, where they apply.
     memory: (task, context) => memoryForAgentRun(localHost, { project_id: runtime.project_id, task, plugin_id: pluginId,
       ...(manifest?.memory_scene ? { memory_scene: manifest.memory_scene } : {}), ...(context?.character ? { character: context.character } : {}),

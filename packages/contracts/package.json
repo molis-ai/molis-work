@@ -398,6 +398,10 @@
       "types": "./dist/services/mainline.d.ts",
       "import": "./dist/services/mainline.js"
     },
+    "./modules/character-refs": {
+      "types": "./dist/modules/character-refs.d.ts",
+      "import": "./dist/modules/character-refs.js"
+    },
     "./modules/characters": {
       "types": "./dist/modules/characters.d.ts",
       "import": "./dist/modules/characters.js"

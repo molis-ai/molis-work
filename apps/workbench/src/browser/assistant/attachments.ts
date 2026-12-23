@@ -7,7 +7,8 @@ import type { ComposerAttachmentState } from "@molis-ai/molis-work-plugin-sdk/pa
 import { readBase64 } from "../browser-utils.js";
 import type { Api, ReadText } from "./types.js";
 
-export const createMaterialTitle = (readText: ReadText) => (material: Pick<AssistantMaterial, "title" | "pages" | "chunks" | "truncated">) => {
+export const createMaterialTitle = (readText: ReadText) => (material: Pick<AssistantMaterial, "title" | "pages" | "chunks" | "truncated" | "terminal">) => {
+  if (material.terminal) return readText("workbench.assistant-terminal.title");
   const notes = [];
   if (material.pages) notes.push(readText("workbench.assistant-attachments.pages", { count: material.pages }));
   if (material.chunks) notes.push(readText("workbench.assistant-attachments.chunks", { count: material.chunks }));

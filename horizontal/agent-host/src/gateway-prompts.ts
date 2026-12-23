@@ -64,7 +64,9 @@ export const FIXED_SUGGEST = {
 export const GATEWAY_GUIDES = {
   [GATEWAY_TOOLS.find]: {
     description: internalPrompt("system:agent-host", "tool.find",
-      "Browse the capability catalog in this scope. Choose by identity, description, effects and input schema. Pass next_cursor as cursor to continue. If a single entry is returned as a text reference, read it with the indicated tool to get its schema and next_cursor."),
+      "Browse the capability catalog in this scope. Choose by identity, description, effects and input schema. Pass provider_id to list one provider's entries, for example to get the schema of a capability named in the capability directory. Pass next_cursor as cursor, with the same provider_id, to continue. If a single entry is returned as a text reference, read it with the indicated tool to get its schema and next_cursor."),
+    provider: internalPrompt("system:agent-host", "tool.find.provider",
+      "Optional: the exact provider id of the entries to list. Leave it out to browse every provider."),
   },
   [GATEWAY_TOOLS.read]: {
     description: internalPrompt("system:agent-host", "tool.read",
@@ -203,6 +205,8 @@ export const TOOL_PROMPTS = {
     "You already hold this work's own step for the whole round, so nothing was taken up. To start a step that is already under it, report that step running. Add a new one with board-plan. Report each step succeeded once it is done and checked."),
   workEnds: internalPrompt("system:agent-host", "tool.work-step.ends",
     "This is the work's own step: it ends with the work, not by a report. Nothing changed. Report the steps under it."),
+  workNotes: internalPrompt("system:agent-host", "tool.work-step.notes",
+    "This is the work's own step: it ends with the work, and the person does not see reports on it. Nothing changed. To show where the work stands, add its steps with board-plan and report those as you do them."),
   workFlat: internalPrompt("system:agent-host", "tool.work-step.flat",
     "You can report only the steps directly under the one you hold, so nothing was added. List them side by side without a parent, and use dependsOn for their order."),
   workAdd: internalPrompt("system:agent-host", "tool.work-step.add",
@@ -469,6 +473,8 @@ export const GATEWAY_FEEDBACK = {
     "The material changed after this round started. Do not combine different revisions."),
   empty: internalPrompt("system:agent-host", "tool.feedback.empty",
     "No capabilities are available in this scope."),
+  emptyProvider: internalPrompt("system:agent-host", "tool.feedback.empty-provider",
+    "No provider with that exact id offers a capability in this scope. Take the provider id from the capability directory, or leave it out to browse."),
   noOffer: internalPrompt("system:agent-host", "tool.feedback.no-offer",
     "This round cannot offer actions."),
   offerGone: internalPrompt("system:agent-host", "tool.feedback.offer-gone",

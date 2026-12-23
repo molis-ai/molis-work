@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Molis Work macOS App: WebView shell and native host bridge"
 license-file = "../../../LICENSE"
 edition = "2021"
-rust-version = "1.88"
+rust-version = "1.92"
 
 [[bin]]
 name = "molis-work-desktop"

@@ -183,6 +183,7 @@ async function commitPublicResult(
         requirement_met: result.requirement_met, receipts: structuredClone(result.receipts),
         budget: structuredClone(result.budget), warnings: [...result.warnings],
         ...(result.http_status ? { http_status: result.http_status } : {}),
+        ...(result.search ? { search: { ...result.search } } : {}),
       }, [...receiptContentRefs(running.receipt), ...result.materials.map(material => material.content_ref)]),
       created_count: created, deduped_count: deduped, completed_at: completedAt, updated_at: completedAt,
     };

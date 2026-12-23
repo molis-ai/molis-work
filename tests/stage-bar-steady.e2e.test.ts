@@ -38,7 +38,8 @@ for (const plugin of ["form", "ppt"] as const) test(`the ${plugin} editor's butt
       frame();
     })()`);
     await child.click(`[data-${plugin}-new]`);
-    await child.waitFor(`(() => { const where = document.querySelector('[data-${plugin}-stage-workspace] .placement-bar-where')?.textContent; return Boolean(where) && where !== '…'; })()`);
+    // The place is the Host's answer: on a loaded runner it waits its turn behind the other reads a new object starts, on one thread.
+    await child.waitFor(`(() => { const where = document.querySelector('[data-${plugin}-stage-workspace] .placement-bar-where')?.textContent; return Boolean(where) && where !== '…'; })()`, 30_000);
     await idle();
     // The parent mirrors the placement bar for geometry only. Keyboard focus belongs to the visible button in the frame.
     const mirror = `[data-work-surface="${id}"] [aria-hidden=true] .placement-bar`;

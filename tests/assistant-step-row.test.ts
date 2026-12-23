@@ -46,7 +46,7 @@ const row = (records: Node_[]) => {
     drawn: (_row: unknown, _html: string, handlers: { onStep: typeof onStep }) => { onStep = handlers.onStep; },
     settled: (draw: () => void) => draw(), jumpTo: (record: Node_) => { jumped.push(record); }, bindText: (record: Node_) => { bound.push(record); },
     view: () => ({ work: { work_id: "w1" }, next_html: "<steps>", next_all_html: "<steps>" }), open: () => true,
-    take: () => {}, other: (id: string) => { other.push(id); },
+    take: () => {}, hints: () => [], other: (id: string) => { other.push(id); },
   });
   made.paint();
   const go = (id: string) => { assert.ok(onStep, "the row draws its steps"); onStep(0, { dataset: { ixStepId: id } }); };

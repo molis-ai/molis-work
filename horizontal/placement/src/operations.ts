@@ -17,7 +17,21 @@ import {
 } from "@molis-ai/molis-work-contracts/services/placement";
 
 /** The person's own client and context over one partition: a project or the personal space. */
-export interface PlacementScope { client: ActionClient; caller: ActionCallContext }
+export interface PlacementScope { client: PlacementClient; caller: ActionCallContext }
+
+/** A Host's client can check just the actions asked for; without that, the whole directory is read and narrowed here. */
+export interface PlacementClient extends ActionClient {
+  discoverMatching?(caller: ActionCallContext, select: ActionSelect): ReturnType<ActionClient["discover"]>;
+}
+type ActionSelect = (definition: Pick<ActionView, "action">) => boolean;
+
+/**
+ * The actions of one partition that `select` keeps, each with whether it can be used now. Asking about every action of every plugin
+ * costs the Host's one thread far more than the read it is for, and the bar beside an open object needs three such answers.
+ */
+async function matching({ client, caller }: PlacementScope, select: ActionSelect): Promise<readonly ActionView[]> {
+  return client.discoverMatching ? client.discoverMatching(caller, select) : (await client.discover(caller)).filter(select);
+}
 
 export interface PlacementPorts {
   /** This service's own partition of a Home-level Context Ledger. */
@@ -95,10 +109,9 @@ export async function readPlacementIn(ports: PlacementPorts, object: PlacedObjec
       return { state: "missing", reason: { text_key: "workbench.subject-reader.containing-project-was-deleted" }, context: null, plugin: null };
     return { state: "unavailable", reason: { text_key: "workbench.subject-reader.can-t-open-its-location-right-now" }, context: null, plugin: null };
   }
-  let views: readonly ActionView[];
-  try { views = await scope.client.discover(scope.caller); }
+  let readers: readonly ActionView[];
+  try { readers = await matching(scope, ({ action }) => isSubjectReader(action) && action.subject_kinds.includes(object.kind)); }
   catch { return { state: "unavailable", reason: { text_key: "workbench.subject-reader.cannot-be-read-now" }, context: null, plugin: null }; }
-  const readers = views.filter(view => isSubjectReader(view.action) && view.action.subject_kinds.includes(object.kind));
   const reader = readers.find(view => view.availability.available);
   const plugin = readers[0] ? { plugin_id: readers[0].provider.plugin_id ?? readers[0].provider.provider_id, title: readers[0].provider.title } : null;
   if (!reader) {
@@ -183,7 +196,7 @@ export async function placementTools(ports: PlacementPorts, object: PlacedObject
   let views: readonly ActionView[];
   try {
     const scope = await ports.scope(object.project_id);
-    views = await scope.client.discover(scope.caller);
+    views = await matching(scope, ({ action }) => (isObjectMover(action) || isObjectCopier(action) || isObjectExporter(action)) && action.subject_kinds.includes(object.kind));
   } catch { return { mover: null, copier: null, exporter: null }; }
   // Discovery can be unavailable; a discovered conflict must reach the caller rather than look like an absent tool.
   return {
@@ -234,8 +247,8 @@ const NO_RELATIONS: AttachRelations = { all: [], of: () => null, noun: () => nul
  * providers, and none of their actions is called.
  */
 export async function attachRelationsOf(scope: PlacementScope): Promise<AttachRelations> {
-  const views = (await scope.client.discover(scope.caller)).filter(view => view.availability.available && view.action.placement_relation !== undefined
-    && isPlacementRelationPart(view.action, view.action.placement_relation.role));
+  const views = (await matching(scope, ({ action }) => action.placement_relation !== undefined && isPlacementRelationPart(action, action.placement_relation.role)))
+    .filter(view => view.availability.available);
   const byName = new Map<string, ActionView[]>();
   for (const view of views) byName.set(view.action.placement_relation!.relation, [...byName.get(view.action.placement_relation!.relation) ?? [], view]);
   const ambiguous = (relation: string, same: readonly ActionView[]) => {

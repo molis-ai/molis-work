@@ -199,7 +199,7 @@ export {
 
 
 export { attachMolisWorkPtySocket } from "./pty-socket.js";
-export { characterNativeExecution } from "./character-native-execution.js";
+export { characterRuns, type CharacterTerminal } from "./character-runs.js";
 
 export { buildMolisWorkWebView, cachedMolisWorkWebView, type MolisWorkWebViewCache, type WebViewOptions } from "./web-routing.js";
 export { declaredStageRequests } from "./project-plugin-stages.js";
@@ -413,7 +413,7 @@ export {
 } from "./plugin-vcs-service.js";
 export { checkIndexInfo, gitSegmentRefused, planVcsRun } from "./plugin-vcs-arguments.js";
 export { derivedNamespace as vcsDerivedNamespace } from "./plugin-vcs-files.js";
-export { TERMINAL_RUNTIMES, isTerminalRuntime, terminalRuntimeRecipe, type TerminalRuntime } from "./plugin-terminal-service.js";
+export { TERMINAL_RUNTIMES, isTerminalRuntime, terminalRuntimeRecipe, type TerminalRuntime } from "./terminal-launch.js";
 
 export { pluginPageRequest, pluginPagesFor } from "./plugin-page-authority.js";
 export { readProjectGuidance, projectGuidanceActionProvider } from "./project-guidance-actions.js";

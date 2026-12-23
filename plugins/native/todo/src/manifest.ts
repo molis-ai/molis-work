@@ -26,6 +26,9 @@ export const todoPrompts: readonly PromptDeclaration[] = [
   { prompt_id: "todo.dates.read", kind: "instruction", class: "editable", reply_language: "follow",
     title: { key: "todo.agent-prompt.todo-dates-read.title" }, purpose: { key: "todo.agent-prompt.todo-dates-read.purpose" },
     used_by: [{ key: "todo.agent-prompt.todo-dates-read.used-by-1" }] },
+  { prompt_id: "todo.nudge.draft", kind: "instruction", class: "editable", reply_language: "none",
+    title: { key: "todo.agent-prompt.todo-nudge-draft.title" }, purpose: { key: "todo.agent-prompt.todo-nudge-draft.purpose" },
+    used_by: [{ key: "todo.agent-prompt.todo-nudge-draft.used-by-1" }] },
   { prompt_id: "todo-organizer", kind: "agent", class: "editable", reply_language: "follow",
     title: { key: "todo.agent-prompt.todo-organizer.title" }, purpose: { key: "todo.agent-prompt.todo-organizer.purpose" },
     used_by: [{ key: "todo.agent-prompt.todo-organize-organizer.used-by-1" }] },
@@ -96,6 +99,8 @@ const ACTION_TEXT = {
   "todo.onboarding.get": ["todo.actions.onboarding-get.title", "todo.actions.onboarding-get.description"],
   "todo.onboarding.keep": ["todo.actions.onboarding-keep.title", "todo.actions.onboarding-keep.description"],
   "todo.dates.read": ["todo.actions.dates-read.title", "todo.actions.dates-read.description"],
+  "todo.nudge.draft": ["todo.actions.nudge-draft.title", "todo.actions.nudge-draft.description"],
+  "todo.nudge.record": ["todo.actions.nudge-record.title", "todo.actions.nudge-record.description"],
 } as const;
 
 const TODO_BODY_BYTES = 1_000_000;
@@ -134,6 +139,8 @@ export const todoManifest: PluginManifest = {
     { route_id: "todo.revert", method: "POST", path: "/revert", max_body_bytes: TODO_BODY_BYTES },
     { route_id: "todo.reminders", method: "GET", path: "/reminders" },
     { route_id: "todo.dates.read", method: "POST", path: "/dates/read", max_body_bytes: TODO_BODY_BYTES },
+    { route_id: "todo.nudge.draft", method: "POST", path: "/nudge/draft", max_body_bytes: TODO_BODY_BYTES },
+    { route_id: "todo.nudge.record", method: "POST", path: "/nudge", max_body_bytes: TODO_BODY_BYTES },
     { route_id: "todo.organize.list", method: "GET", path: "/organize" },
     { route_id: "todo.organize.get", method: "GET", path: "/organize/:id" },
     { route_id: "todo.organize.apply", method: "POST", path: "/organize/:id/apply", max_body_bytes: TODO_BODY_BYTES },

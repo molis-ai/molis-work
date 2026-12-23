@@ -542,7 +542,7 @@ test('C-01 S-account-refresh a wrong, missing or doubled control token is refuse
  }finally{await f.close();}
 });
 
-test('WAS-10 idle forms have no login owner, and a late form cannot borrow another tab’s pending login',async t=>{
+test('Idle forms have no login owner, and a late form cannot borrow another tab’s pending login',async t=>{
  const f=await accountRefreshFixture(t,accountProbeCore);
  let now=Date.now();t.mock.method(Date,'now',()=>now);
  try{

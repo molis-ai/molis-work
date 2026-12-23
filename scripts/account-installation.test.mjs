@@ -32,7 +32,7 @@ async function begin(){const state=await json('/api/personal/status?page=integra
 function navigationTo(matches){return new Promise((resolve,reject)=>{const timer=setTimeout(()=>{stop();reject(Error('Expected login navigation'));},45000);const stop=browser.on('Page.frameNavigated',(params,session)=>{if(session===page.sessionId&&!params.frame.parentId&&matches(new URL(params.frame.url))){clearTimeout(timer);stop();resolve();}});});}
 async function openEntry(){const arrived=navigationTo(url=>url.origin===origin&&!url.searchParams.has('accountLogin'));await page.command('Page.navigate',{url:origin});await arrived;await page.wait("document.body?.hasAttribute('data-local-workbench') && !document.body.inert && !!document.querySelector('#mw-account-menu')");}
 async function chooseSpace(from, to) {
- const selector='[data-space-switcher]';
+ const selector='dialog[aria-labelledby="space-switcher-title"][open]';
  await page.wait("document.readyState==='complete' && !document.body.inert && !!document.querySelector('#mw-account-menu [data-personal-action=spaces]:not([hidden])')");
  // A new cloud Home can open its first-run welcome before the chooser.
  if(await page.evaluate("!!document.querySelector('#cx-exit')")){
@@ -42,12 +42,13 @@ async function chooseSpace(from, to) {
  }
  await page.click('[data-account-link]');
  await page.click('#mw-account-menu [data-personal-action=spaces]');
- await page.wait(`!!document.querySelector('${selector} [data-space-option="local"]') && !!document.querySelector('${selector} [data-space-option="personal"]')`);
- const values=await page.evaluate(`Array.from(document.querySelectorAll('${selector} [data-space-option]'),b=>b.dataset.spaceOption)`);
+ await page.wait(`document.querySelector('${selector} select')?.options.length >= 2`);
+ const values=await page.evaluate(`Array.from(document.querySelector('${selector} select').options, option=>option.value)`);
  assert.deepEqual(values.slice(0,2),['local','personal']);
- assert.equal(await page.evaluate(`document.querySelector('${selector} [data-space-option][aria-current="true"]')?.dataset.spaceOption`),from);
+ assert.equal(await page.evaluate(`document.querySelector('${selector} select').value`),from);
+ await page.evaluate(`{const select=document.querySelector('${selector} select');select.value=${JSON.stringify(to)};select.dispatchEvent(new Event('change',{bubbles:true}));}`);
  const arrived=navigationTo(url=>url.origin===origin&&!url.searchParams.has('accountLogin'));
- await page.click(`${selector} [data-space-option=${JSON.stringify(to)}]`);
+ await page.click(`${selector} .mw-form__footer .mw-btn--primary`);
  await arrived;
  await page.wait("document.readyState==='complete' && !document.body.inert && !!document.querySelector('#mw-account-menu [data-personal-action=spaces]:not([hidden])')");
  await browserCookie();
@@ -111,7 +112,7 @@ try{
  let authRequests=0;
  const countAuth=()=>{authRequests++;};authServer.on('request',countAuth);
  await openEntry();
- await page.wait("document.querySelector('#mw-account-menu [data-menu-name]')?.textContent==='本地用户'");
+ await page.wait("document.querySelector('#mw-account-menu [data-menu-name]')?.textContent==='未登录'");
  assert.equal(await page.evaluate("document.querySelector('.arrival-tools [data-personal-name]')?.textContent"),'未登录');
  const localProject=(await json('/api/settings/projects',{display_name:'Device only',user_confirmed:true},201)).project;
  assert.ok(existsSync(localProject.database_path));
@@ -134,7 +135,7 @@ try{
  await page.evaluate("document.querySelector('dialog.account-dialog').close()");
  const syncSettings=navigationTo(url=>url.origin===origin);
  await page.command('Page.navigate',{url:origin+'/settings/sync?desktop=1'});await syncSettings;
- await page.wait("document.querySelector('[data-sync-status]')?.textContent==='请先切换到个人云空间，再进行同步或复制。'");
+ await page.wait("document.querySelector('[data-sync-status]')?.textContent==='请先切换到个人空间，再进行同步或复制。'");
  assert.equal(await page.evaluate("document.querySelector('[data-sync-login]').hidden"),true);
  const back=navigationTo(url=>url.origin===origin&&url.pathname==='/');
  await page.command('Page.navigate',{url:origin});await back;
@@ -169,7 +170,7 @@ process.stdout.write('PASS installation login A\n');const firstAToken=control;co
  process.stdout.write('PASS LOCAL-03 offline startup, sync prompt, device and account project isolation\n');
  const other=await browser.page();await other.command('Page.enable');
  await other.command('Page.navigate',{url:origin});
- await other.wait("document.body?.hasAttribute('data-local-workbench') && !document.body.inert && document.querySelector('#mw-account-menu [data-menu-name]')?.textContent==='本地用户'");
+ await other.wait("document.body?.hasAttribute('data-local-workbench') && !document.body.inert && document.querySelector('#mw-account-menu [data-menu-name]')?.textContent==='未登录'");
  await page.command('Page.bringToFront');
  await login('+8613800000611',true,other);
  await browser.command('Target.closeTarget',{targetId:other.targetId});

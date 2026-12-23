@@ -64,6 +64,7 @@ export function mountAccount(client: ReturnType<typeof accountRequests>, trigger
   function draw() {
     clearInterval(timer);
     form.replaceChildren();
+    form.toggleAttribute("data-account-login-method", !challenge && ["login", "email", "phone"].includes(mode));
     if (!methods) return;
     head.textContent =
       mode === "reset" || mode === "reset-ready" ? readText("workbench.account.recover-password") : title;
@@ -224,6 +225,7 @@ export function mountAccount(client: ReturnType<typeof accountRequests>, trigger
     disposeManagement?.();
     disposeManagement = undefined;
     form.onsubmit = (e) => e.preventDefault();
+    form.removeAttribute("data-account-login-method");
     transaction = null;
     challenge = null;
     clearInterval(timer);

@@ -289,6 +289,7 @@ const init = () => {
   const destination = "/";
   const channel = typeof BroadcastChannel === "function" ? new BroadcastChannel("molis-work-account") : null;
   guardAccountRequests(transition);
+  let localLoginNotice = false;
   const leaveOldPage = () => {
     const cleared = transition.invalidate();
     void cleared.catch(reportRequestFailure);
@@ -374,7 +375,29 @@ const init = () => {
       registration.complete(); menuController.clearLoading();
       if (s.attempt && s.loginWindow?.closed) { await cancelAttempt(); s.loginWindow = null; feedback(uiText.text("workbench.personal-account.login-not-finished")); }
       if (state.offline) feedback(uiText.text("workbench.personal-account.account-offline"));
-    } catch (error) { registration.unanswered(); if (!menu.hidden) feedback(uiText.text("workbench.personal-account.status-unavailable"), true, error); }
+      if (!s.refreshPending) localLoginNotice = false;
+    } catch (error) {
+      // An anonymous device tab has no account event stream. The login notice and refusal of its own page proof together
+      // signal that it can reopen in the new session. Keep any unsaved input under the ordinary reload confirmation.
+      if (localLoginNotice && !s.identity && error instanceof Error && "status" in error && error.status === 403) {
+        localLoginNotice = false;
+        try {
+          if (await confirmUnsavedLeave({
+            transition,
+            purpose: "reload",
+            prompt: () => ({
+              title: uiText.text("workbench.side-panel-browser.leave-page"),
+              body: uiText.text("workbench.personal-account.switch-unsaved-or-running"),
+              confirmLabel: uiText.text("workbench.client-events.reload"),
+            }),
+          })) { location.reload(); return; }
+        } catch (failure) { reportRequestFailure(failure); }
+        transition.resume();
+        return;
+      }
+      registration.unanswered();
+      if (!menu.hidden) feedback(uiText.text("workbench.personal-account.status-unavailable"), true, error);
+    }
     finally { s.checking = false; if (s.refreshPending) { s.refreshPending = false; void update(true); } }
   };
   void update(registration.pending);
@@ -391,6 +414,9 @@ const init = () => {
   addEventListener("focus", () => { if (s.configured && navigator.onLine && Date.now() - s.lastCheck >= 60_000) void update(); });
   addEventListener("online", () => void update(true));
   channel?.addEventListener("message", event => {
+    if (event.data === "changed" && localPage && !s.identity && !registration.pending && window.parent === window) {
+      localLoginNotice = true;
+    }
     // The login window finished. Taking an expired login back keeps this page: read the outcome instead of leaving.
     if (s.attempt && event.data?.login === s.loginNonce && !s.renewing) { s.attempt = ""; leaveOldPage(); return; }
     void update(true);

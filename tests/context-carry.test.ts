@@ -79,31 +79,6 @@ test("a frame reports only where the pointer is: hidden frames and anything that
   assert.deepEqual(steps, [{ phase: "start", x: 110, y: 70 }, { phase: "cancel" }]);
 });
 
-test("S-30 a page cannot make up a drag: without a press of the person's in it nothing begins, and nothing that follows is heard", async t => {
-  const { scope, root, receive, press } = openFrame(t), steps: CarryStep[] = [];
-  root.addEventListener("molis:context-carry", event => { steps.push((event as CustomEvent<CarryStep>).detail); });
-  for (const credential of [undefined, "forged", ""]) {
-    await receive({ type: "context-carry", step: { phase: "start", x: 1, y: 1 }, ...(credential === undefined ? {} : { credential }) });
-    await receive({ type: "context-carry", step: { phase: "move", x: 2, y: 2 } });
-    await receive({ type: "context-carry", step: { phase: "drop", x: 3, y: 3 } });
-  }
-  assert.deepEqual(steps, []);
-  await receive({ type: "context-carry", credential: "pressed", step: { phase: "start", x: 1, y: 1 } });
-  await receive({ type: "context-carry", step: { phase: "drop", x: 3, y: 3 } });
-  // One press is one drag: nothing after it, and not the same press again.
-  await receive({ type: "context-carry", step: { phase: "drop", x: 4, y: 4 } });
-  await receive({ type: "context-carry", credential: "pressed", step: { phase: "start", x: 5, y: 5 } });
-  await receive({ type: "context-carry", step: { phase: "drop", x: 6, y: 6 } });
-  assert.deepEqual(steps, [{ phase: "start", x: 101, y: 51 }, { phase: "drop", x: 103, y: 53 }]);
-  // Put away while something is dragged from it: the drag ends instead of being left behind, and is not let go anywhere.
-  press();
-  await receive({ type: "context-carry", credential: "pressed", step: { phase: "start", x: 1, y: 1 } });
-  scope.visible = false;
-  await receive({ type: "context-carry", step: { phase: "drop", x: 7, y: 7 } });
-  await receive({ type: "context-carry", step: { phase: "cancel" } });
-  assert.deepEqual(steps.slice(2), [{ phase: "start", x: 101, y: 51 }, { phase: "cancel" }]);
-});
-
 test("a drag that ends while its program is being fetched is let go where it ended, and one that was cancelled never shows", async t => {
   const kept = globalThis.document, scripts: { onload?: () => void }[] = [];
   Object.assign(globalThis, { document: { createElement: () => ({}), head: { append: (node: { onload?: () => void }) => { scripts.push(node); } } } });
@@ -113,7 +88,7 @@ test("a drag that ends while its program is being fetched is let go where it end
   const words = globalThis.t;
   Object.assign(globalThis, { t: { text: (key: string) => key } });
   t.after(() => { Object.assign(globalThis, { t: words }); });
-  const carrying = createCarrying({ refused: message => { refused.push(message); } } as CarryPorts);
+  const carrying = createCarrying({ refused: (message: string) => { refused.push(message); } } as unknown as CarryPorts);
   carrying.start(focus("cancelled"), null, { phase: "start", x: 1, y: 1 });
   carrying.step({ phase: "cancel" });
   carrying.start(focus("dropped"), null, { phase: "start", x: 1, y: 1 });

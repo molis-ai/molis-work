@@ -349,7 +349,7 @@ CREATE INDEX IF NOT EXISTS home_relations_source ON home_relations (source_owner
 | 没接入的插件不变 | 没声明 `content_origins` 的插件，库里没有新表，保存、同步和导出结果与之前相同 |
 | 不唤醒休眠项目 | 沿用现有的唤醒预算测试，反查不启动插件、不打开项目 |
 
-整项实走和真实模型对照归 `123-6`。
+整项实走和真实模型对照由 `123-5` 恢复后自己做，`123-6` 不验这部分（[决定 115](../post-anticorruption-roadmap/reference/decisions.md#decision-115)）。
 
 ## 9. 待用户定
 

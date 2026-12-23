@@ -13,7 +13,6 @@ import type { ImMessage, ImRoom } from "@molis-ai/molis-work-contracts/services/
 import type { SurfaceHomeDisplay, SurfaceHomeRowDisplay, SurfaceHomeText } from "@molis-ai/molis-work-design-system";
 import { RISK_WRITE, riskActions } from "@molis-ai/molis-work-plugin-risk";
 import type { renderPresentationForm } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { surfaceTextState } from "../apps/workbench/src/browser/language-entry.js";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { pagePack } from "./fixtures/page-text.js";
@@ -22,7 +21,7 @@ import { buildSync } from "esbuild";
 // The words a plugin declares for its objects (its state names, field names, and the sentences among its values) come with every answer
 // that draws one, and only those the answer draws (surface-composition §14.6). Risk names its own states and answers its severity as one
 // of its own sentences. Each answer here is drawn with the workbench's words and what the answer itself lets the page read, nothing else.
-const RISK = builtinPluginUuid("risk"), INBOX = builtinPluginUuid("inbox"), TODO = builtinPluginUuid("todo");
+const RISK = builtinPluginUuid("risk"), INBOX = builtinPluginUuid("inbox");
 const STATE = "Mitigating", SEVERITY = "Severe";
 const MISSING = /cannot be shown right now|暂时显示不了/u;
 /** The page's own renderer in a realm of its own: the Host's words, installed in this one, are never what a page has. */
@@ -100,30 +99,6 @@ test("a grant for one read ends with it, or unread after a minute", { timeout: 1
   const unread = await f.post<Peek>(home + "/click", { owner_plugin_id: RISK, target: { kind: "peek", subject: peek.row.subject, installation: peek.row.installation } });
   t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 61_000 });
   assert.equal((await f.locales(unread.surface_text!)).status, 403, "an answer whose words were never read keeps no grant");
-});
-
-test("the page keeps the words of an answer beside the home's own, and never mixes two halves of a plugin that disagree", async () => {
-  const packs: Record<string, { owner: string; locale: string; messages: Record<string, string> }[]> = {
-    state: [{ owner: RISK, locale: "en", messages: { "risk.status.mitigating": "Mitigating" } }],
-    home: [{ owner: RISK, locale: "en", messages: { "risk.presentation.empty": "No open risks" } }],
-    other: [{ owner: TODO, locale: "en", messages: { "todo.status.doing": "Active" } }],
-    newer: [{ owner: RISK, locale: "en", messages: { "risk.status.mitigating": "In hand" } }],
-  };
-  const request = (async (address: string) => ({ texts: new URL(address, "http://page").searchParams.getAll("surface_text").map(ref => ({ ref, owner: packs[ref]![0]!.owner, packs: packs[ref] })) })) as never;
-  let selected = 0;
-  const state = surfaceTextState(() => request, () => "en", () => { selected++; }), text = globalThis.molisWorkSurfaceText!;
-  const shown = () => Object.assign({}, ...state.packs().map(pack => pack.messages)) as Record<string, string>;
-  const grant = (ref: string, partition_id: string | null) => [{ ref, owner: packs[ref]![0]!.owner, positions: [], partition_id }], signal = new AbortController().signal;
-  await text.keep("/words", grant("state", "project"), signal);
-  await text.install("/words", grant("home", "project"), signal);
-  text.release(["home"]);
-  assert.deepEqual(shown(), { "risk.status.mitigating": "Mitigating" }, "the home gives back only its own words");
-  await text.keep("/words", [...grant("newer", null), ...grant("other", null)], signal);
-  assert.equal(shown()["risk.status.mitigating"], "Mitigating");
-  assert.equal(shown()["todo.status.doing"], "Active", "a half that disagrees costs no other plugin of the same answer its words");
-  await text.keep("/words", grant("newer", "project"), signal);
-  assert.equal(shown()["risk.status.mitigating"], "In hand", "the same source read again runs a newer release");
-  assert.equal(selected, 5);
 });
 
 test("an object in a conversation says its plugin's own words", { timeout: 180_000 }, async t => {

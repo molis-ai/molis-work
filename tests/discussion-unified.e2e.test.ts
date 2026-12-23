@@ -1100,8 +1100,17 @@ test("IM-09 what is given to the assistant while the discussion has the box join
     await page.evaluate("document.dispatchEvent(new CustomEvent('molis:discussion-return-bottom', {detail:{threadId:''}}))");
     await page.wait(`${receiver} === 'discussion'`);
   };
+  // `@` looks for something to bring along. The discussion would leave it behind, so there it is a character like any other.
+  const looks = "document.querySelector('[data-assistant-composer] .mw-composer__start [data-compose-menu]')?.checkVisibility() === true";
+  const at = async () => { await page.fill(bottomInput, ""); await page.click(bottomInput); for (const text of "@Rel") await page.command("Input.insertText", { text }); };
+  await at();
+  await pause(page, 400);
+  assert.equal(await page.evaluate(looks), false);
+  await page.fill(bottomInput, "");
   await page.click("[data-assistant-composer] [data-tag-remove]");
   await page.wait(`${receiver} !== 'discussion'`);
+  await at();
+  await page.wait(looks);
   await page.fill(bottomInput, "my own words");
   await saveDrafts(page);
   await toDiscussion();

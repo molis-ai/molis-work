@@ -78,10 +78,12 @@ const onWords = (target: Element, { clientX: x, clientY: y }: MouseEvent) => !ta
 const LIFT = 6;
 
 /** Where a pointer is and what it holds down, read as the browser says it: what reads them is taken before a plugin's scripts could put their own in its place. */
-function pointerReader() {
+export function pointerReader() {
   const named = (name: "clientX" | "clientY" | "buttons") => {
     const read = typeof MouseEvent === "undefined" ? undefined : Object.getOwnPropertyDescriptor(MouseEvent.prototype, name)?.get;
-    return (event: MouseEvent): number => read ? read.call(event) : event[name];
+    if (!read) return (event: MouseEvent): number => event[name];
+    // `call` is held on to as well: looked up at each step, it would be the page's.
+    return Function.prototype.call.bind(read) as (event: MouseEvent) => number;
   };
   const [x, y, buttons] = [named("clientX"), named("clientY"), named("buttons")];
   return (event: MouseEvent) => ({ x: x(event), y: y(event), pressed: (buttons(event) & 1) === 1 });

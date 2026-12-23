@@ -258,8 +258,9 @@ export const DISCUSSION_UNIFIED_STYLES = String.raw`
 [data-recording]>.mw-disc-dock-composer{border-top:0}
 [data-recording]>.mw-disc-dock-composer:has(>[data-discussion-notices][hidden]){display:none}
 [data-recording]>.mw-disc-dock-composer>:not([data-discussion-notices]){display:none}
-/* The bottom's box is away, so the room it had goes to the messages. */
-body.immersive-workbench .assistant-panel:has([data-discussion-bottom][data-recording]){max-height:min(62dvh + 96px,656px,var(--assistant-room-y))}
+/* The bottom's box is away: the panel comes down over where it was and the messages get that room. The bar keeps its height. */
+[data-assistant-island][data-receiver=discussion]:has([data-assistant-panel]:not([hidden]) [data-recording]){min-height:56px}
+body.immersive-workbench .assistant-panel:has([data-discussion-bottom][data-recording]){--assistant-foot:0px;max-height:min(62dvh + 104px,664px,var(--assistant-room-y))}
 [data-recording] .mw-disc-msg:has(.mw-disc-tick :checked){background:var(--accent-soft)}
 [data-assistant-island][data-receiver=discussion]:has([data-assistant-panel]:not([hidden]) [data-recording])>:is([data-assistant-composer],[data-discussion-carried]){display:none}
 .mw-disc-conclusion-kind{margin:0;font-size:var(--type-control-size,13px);font-weight:600;color:var(--ink)}

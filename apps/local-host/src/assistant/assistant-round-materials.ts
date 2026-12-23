@@ -473,11 +473,14 @@ export interface AssistantRoundFactPorts {
   knowledgeCatalog?(projectId: string, views: readonly ActionView[], words: string): Promise<PreparedKnowledgeCatalog | null>;
   /** The plugins on in the space and the ones the person could add, each with its author's one-line summary. */
   spacePlugins?(projectId: string): SpacePlugins;
+  /** The services the person has a working account of, by service id. */
+  connectedServices?(): ReadonlySet<string>;
 }
 
 /**
  * 「What this space has」, as data: what each plugin is for, and the provider id that lists its exact actions, for the plugins, for whatever
- * else is on here without a page of its own (a connected service, a plugin that only offers actions), and for the platform's own services.
+ * else is here without a page of its own (a service the person connected, a plugin that only offers actions), and for the platform's own services.
+ * A service with no connected account is left out: its actions are in the directory, and naming it here would say it is connected.
  * With the id one lookup is enough; without it the model pages the whole capability directory to find one action, and what a list that
  * reads as complete leaves out is taken for missing. None when nothing is on or could be added. One that cannot be read now costs this list, not the round: the capability directory still
  * names what works.
@@ -489,10 +492,13 @@ export function spaceText(ports: AssistantRoundFactPorts, projectId: PartitionId
     const providers = new Map(offered.map(({ provider }) => [provider.plugin_id, provider.provider_id])), listed = new Set(space.in_use.map(row => row.plugin_id));
     // A service the person connected in settings is registered by the platform, under the name they gave it.
     const own = ({ kind, provider_id }: ActionView["provider"]) => kind === "system" && !provider_id.startsWith(CONNECTOR_MCP_PROVIDER_PREFIX);
-    const others = new Map(offered.flatMap(({ provider }) => own(provider) || provider.plugin_id && listed.has(provider.plugin_id) ? [] : [[provider.provider_id, provider.title] as const]));
+    let connected: ReadonlySet<string> | undefined;
+    const usable = ({ action: { account } }: ActionView) => !account || (connected ??= ports.connectedServices?.() ?? new Set()).has(account.service_id);
+    const others = new Map(offered.flatMap(view => own(view.provider) || view.provider.plugin_id && listed.has(view.provider.plugin_id) || !usable(view) ? []
+      : [[view.provider.provider_id, view.provider.title] as const]));
     if (!(space.in_use.length || others.size || space.can_be_added.length)) return;
     return JSON.stringify({ in_use: space.in_use.map(({ plugin_id, name, summary }) => ({ name, summary, provider_id: providers.get(plugin_id) })),
-      ...(others.size ? { also_connected: [...others].sort(([a], [b]) => compareCodeUnits(a, b)).map(([provider_id, name]) => ({ name, provider_id })) } : {}),
+      ...(others.size ? { also_here: [...others].sort(([a], [b]) => compareCodeUnits(a, b)).map(([provider_id, name]) => ({ name, provider_id })) } : {}),
       can_be_added: space.can_be_added.map(({ name, summary }) => ({ name, summary })),
       platform: [...new Set(offered.flatMap(({ provider }) => own(provider) ? [provider.provider_id] : []))].sort(compareCodeUnits) });
   } catch (error) { hostLog.warn("assistant", "space_plugins_unreadable", error, { project_id: projectId }); return; }

@@ -42,7 +42,7 @@ test("a round is told the plugins of its space in their own words, and which oth
   assert.equal(done.answer.ended, "finished");
 
   const raw = JSON.stringify(requests[0]);
-  const space = roundMaterial(raw, "space") as { in_use: Listed; can_be_added: Listed; also_connected: Listed; platform: string[] };
+  const space = roundMaterial(raw, "space") as { in_use: Listed; can_be_added: Listed; also_here: Listed; platform: string[] };
   const words = (manifest: { name: string; summary?: string }) => ({ name: manifest.name, summary: manifest.summary });
   const has = (list: Listed, manifest: { name: string }) => list.some(row => row.name === manifest.name);
   const { provider_id, ...pages } = space.in_use.find(row => row.name === pagesManifest.name)!;
@@ -50,7 +50,8 @@ test("a round is told the plugins of its space in their own words, and which oth
   assert.deepEqual(space.can_be_added.find(row => row.name === todoManifest.name), words(todoManifest), "one the person could add");
   assert.ok(!has(space.can_be_added, pagesManifest) && !has(space.in_use, todoManifest), "each is listed once, where it stands");
   assert.ok([...space.in_use, ...space.can_be_added].every(row => row.summary), "nothing is listed without saying what it is for");
-  assert.deepEqual(space.also_connected, [{ name: "报名表", provider_id: SIGNUPS }], "one with actions and no page of its own is not left out");
+  assert.deepEqual(space.also_here.find(row => row.provider_id === SIGNUPS), { name: "报名表", provider_id: SIGNUPS }, "one with actions and no page of its own is not left out");
+  assert.ok(!space.also_here.some(row => ["GitHub", "Gmail", "Slack"].includes(row.name)), "a service nobody connected is not said to be here");
   assert.ok(space.platform.includes(PROJECT_GUIDANCE_PROVIDER_ID), "the platform's own services are named too");
   // Each id is the one a lookup takes: the answer lists that provider's actions and nothing else.
   const found = lookup(requests[1]!);
@@ -59,14 +60,15 @@ test("a round is told the plugins of its space in their own words, and which oth
 });
 
 test("a service connected in settings is listed by the name the person gave it, not as one of the platform's own; a plugin already listed is not repeated", () => {
-  const offered = (provider_id: string, title: string, kind: "system" | "plugin" | "mcp", plugin_id?: string) => ({ provider: { provider_id, title, kind, ...(plugin_id ? { plugin_id } : {}) } }) as ActionView;
+  const offered = (provider_id: string, title: string, kind: "system" | "plugin" | "mcp", plugin_id?: string, service_id?: string) =>
+    ({ provider: { provider_id, title, kind, ...(plugin_id ? { plugin_id } : {}) }, action: service_id ? { account: { service_id, methods: ["oauth"] } } : {} }) as unknown as ActionView;
   const notion = `${CONNECTOR_MCP_PROVIDER_PREFIX}c1`;
-  const text = spaceText({ spacePlugins: () => ({ in_use: [{ plugin_id: "pages", name: "Pages", summary: "Documents" }], can_be_added: [] }) }, "project" as never, [
+  const text = spaceText({ spacePlugins: () => ({ in_use: [{ plugin_id: "pages", name: "Pages", summary: "Documents" }], can_be_added: [] }), connectedServices: () => new Set(["github"]) }, "project" as never, [
     offered("system.mainline", "Work line", "system"), offered(notion, "My Notion", "system"), offered("pages", "Pages", "plugin", "pages"), offered("pages.export", "Pages", "plugin", "pages"),
-    offered("outside", "Outside", "mcp"),
+    offered("outside", "Outside", "mcp"), offered("svc-github", "GitHub", "plugin", "svc-github", "github"), offered("svc-gmail", "Gmail", "plugin", "svc-gmail", "gmail"),
   ]);
-  const space = JSON.parse(text!) as { also_connected: Listed; platform: string[] };
-  assert.deepEqual(space.also_connected, [{ name: "Outside", provider_id: "outside" }, { name: "My Notion", provider_id: notion }]);
+  const space = JSON.parse(text!) as { also_here: Listed; platform: string[] };
+  assert.deepEqual(space.also_here, [{ name: "Outside", provider_id: "outside" }, { name: "GitHub", provider_id: "svc-github" }, { name: "My Notion", provider_id: notion }], "Gmail has no account");
   assert.deepEqual(space.platform, ["system.mainline"]);
 });
 

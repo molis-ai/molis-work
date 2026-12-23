@@ -32,7 +32,7 @@ export function carryBox(t: TestContext, options: CarryBoxSetup) {
     molisWorkRequest: Object.assign(async (url: string, init: { body: unknown; headers: Record<string, string> }) => { if (url === "/api/contextual/destinations") return { destinations: [], places: [] }; asked.push({ url, ...init }); return (options.read ?? (() => ({ revision: "9", title: "嘉宾名单" })))(init.body); },
       { text: (error: unknown, fallback: string) => (error as { shown?: string }).shown ?? fallback }),
   });
-  const ports = { said: (message: string, undo: () => void) => { said.push(message); undone.push(undo); }, refused: (message: string) => { refused.push(message); }, failed: (reason: unknown) => { throw reason; }, route: (path: string) => path } as unknown as CarryPorts;
+  const ports = { said: (message: string, undo: () => void) => { said.push(message); undone.push(undo); }, refused: (message: string) => { refused.push(message); }, failed: (reason: unknown) => { throw reason; }, route: (path: string) => path, publish: () => null } as unknown as CarryPorts;
   return { ports, island, now, page, given, opened, kept: kept_passages, asked, said, refused, undone, settled: () => new Promise(resolve => setImmediate(resolve)) };
 }
 

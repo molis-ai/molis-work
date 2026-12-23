@@ -248,8 +248,10 @@ export function readShellPluginTitles(): Readonly<Record<string, string>> {
 export function navigate(root: HTMLElement, message: Extract<FrameUp, { type: "link" }>, prefix: string, openSettings: (url: URL) => void, notice: (text: string) => void, consumeGesture: FrameGestureCheck, pageRoutes?: readonly string[]): void {
   let url: URL;
   try { url = new URL(message.url); } catch { return; }
-  const objectLink = url.pathname === prefix + "/" && WORK_SURFACE.test(url.searchParams.get("openPlugin") ?? "")
-    && [...url.searchParams.keys()].every(key => ["openPlugin", "openItem", "openTitle", "openVersion"].includes(key));
+  const only = (...names: string[]) => url.pathname === prefix + "/" && [...url.searchParams.keys()].every(key => names.includes(key));
+  // The two addresses `objectLink` writes: a place, or an object by reference, which the workbench asks its owner where to open.
+  const reference = only("openObject", "openItem") && !!url.searchParams.get("openObject") && !!url.searchParams.get("openItem");
+  const objectLink = reference || only("openPlugin", "openItem", "openTitle", "openVersion") && WORK_SURFACE.test(url.searchParams.get("openPlugin") ?? "");
   if (url.origin !== location.origin) {
     if (!consumeGesture(message.credential)) return;
     if (url.protocol === "https:" || url.protocol === "http:") {
@@ -276,7 +278,7 @@ export function navigate(root: HTMLElement, message: Extract<FrameUp, { type: "l
     return;
   }
   const slot = embeddedView(root);
-  if (slot) return slot.open({ surface: url.searchParams.get("openPlugin")!, itemId: url.searchParams.get("openItem") ?? "", title: url.searchParams.get("openTitle") ?? "" });
+  if (slot && !reference) return slot.open({ surface: url.searchParams.get("openPlugin")!, itemId: url.searchParams.get("openItem") ?? "", title: url.searchParams.get("openTitle") ?? "" });
   const link = document.createElement("a"); link.href = url.pathname + url.search; link.hidden = true; root.append(link); link.click(); link.remove();
 }
 

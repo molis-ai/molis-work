@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { clean, sideBySide, taken } from "./fixtures/carry-browser.js";
+import { enablePersonalPlugin } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { openPagesStore, openTodoStore } from "./fixtures/plugin-home-stores.js";
 
@@ -138,6 +139,99 @@ test("a whole document goes into a work item and out again, and the Shelf says i
   assert.equal(last.inside, true, "a long list scrolls inside the window");
   for (let turn = 0; turn < 50 && !await held(); turn++) await new Promise(resolve => setTimeout(resolve, 40));
   assert.equal(await held(), 1, last.name);
+});
+
+test("a goal let go in a document beside the work goes in as a link that leads back to it", { timeout: 180_000 }, async t => {
+  const b = await sideBySide(t);
+  if (!b) return;
+  const { id, pages, homeDirectory, projectId, evaluate, waitFor, mouse, carry } = b;
+  const menu = async (tab: string, action: string) => {
+    await evaluate(`(() => { const tab = document.querySelector('${tab}'), r = tab.getBoundingClientRect(); tab.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + 10, clientY: r.top + 10 })); })()`);
+    await waitFor(`document.querySelector('[data-tab-menu-action="${action}"]')`);
+    await evaluate(`document.querySelector('[data-tab-menu-action="${action}"]').click()`);
+  };
+  const goalTab = ".tab-item[data-tab-kind=\"item\"]:not([data-item-id=\"" + id + "\"])", beside = `[data-side-panel] iframe[data-plugin-frame="${pages}"]`;
+  const goal = await evaluate<{ id: string; title: string }>(`(() => { const tab = document.querySelector('${goalTab}'); return { id: tab.dataset.itemId, title: tab.querySelector('.tab-item-trigger').textContent.trim() }; })()`);
+  // Without a pointer: the goal's own tab lists the open document.
+  await menu(goalTab, "put");
+  await waitFor("[...document.querySelectorAll('.mw-carry-ways [role=menuitem]')].some(item => item.textContent === '入场指引 · 放成链接')");
+  await evaluate("document.querySelector('.mw-carry-ways').hidePopover()");
+  await menu(`.tab-item[data-item-id="${id}"]`, "to-side");
+  const document_ = await pluginFrameBrowser(t, b, pages, undefined, beside);
+  await document_.waitFor("document.querySelectorAll('.ProseMirror p').length === 2 && innerWidth > 200");
+  const line = await document_.evaluate<{ x: number; y: number }>("(() => { const range = document.createRange(), words = document.querySelector('.ProseMirror p').firstChild; range.setStart(words, 2); range.setEnd(words, 3); const r = range.getBoundingClientRect(); return { x: r.left + 1, y: r.top + r.height / 2 }; })()");
+  const frame = await evaluate<{ left: number; top: number }>(`(() => { const { left, top } = document.querySelector('${beside}').getBoundingClientRect(); return { left, top }; })()`);
+  const from = await evaluate<{ x: number; y: number }>(`(() => { const r = document.querySelector('${goalTab} .tab-item-trigger').getBoundingClientRect(); return { x: r.left + 20, y: r.top + r.height / 2 }; })()`), to = { x: frame.left + line.x, y: frame.top + line.y };
+  // Its owner takes a while to say whether it takes one: it says so, with the hand free again, and nothing said of a point on the way is said now.
+  await evaluate(`(() => { const { fetch } = window; window.held = []; window.fetch = function (...given) {
+    const answer = fetch.apply(this, given);
+    return String(given[0]?.url ?? given[0]).includes('/contextual/candidates') ? new Promise(resolve => window.held.push(() => resolve(answer))) : answer;
+  }; window.answerNow = () => { window.fetch = fetch; for (const go of window.held.splice(0)) go(); }; })()`);
+  await mouse("mousePressed", from.x, from.y);
+  await carry(from, to);
+  await mouse("mouseReleased", to.x, to.y);
+  await b.chip("正在放");
+  assert.equal(await evaluate("document.querySelector('html.is-carrying, .mw-carry-row, .mw-carry[data-refused]')"), null);
+  await evaluate("window.answerNow()");
+  await document_.waitFor("document.querySelector('.pages-landing-link')");
+  await waitFor(clean);
+  await document_.evaluate("document.querySelector('.pages-pop .mw-btn--ghost').click()");
+  await document_.waitFor("!document.querySelector('.pages-landing-link')");
+
+  await mouse("mousePressed", from.x, from.y);
+  await carry(from, to);
+  await b.chip("放在这里");
+  await mouse("mouseReleased", to.x, to.y);
+  await document_.waitFor("document.querySelector('.pages-landing-link')");
+  assert.equal(await document_.evaluate("document.querySelector('.pages-landing-link').textContent"), goal.title);
+  await document_.evaluate("document.querySelector('.pages-pop .mw-btn--primary').click()");
+  await document_.waitFor("document.querySelector('.ProseMirror p a')");
+  const store = openPagesStore(homeDirectory, projectId!);
+  try {
+    assert.deepEqual((store.get(id).body as unknown as { content: { content: unknown }[] }).content[0]!.content, [{ type: "text", text: "东门" },
+      { type: "text", marks: [{ type: "link", attrs: { href: `/projects/${projectId}/?openObject=goal&openItem=${encodeURIComponent(goal.id)}` } }], text: goal.title }, { type: "text", text: "开放。" }]);
+  } finally { store.close(); }
+});
+
+test("a card in a plugin's page is the object it lists", { timeout: 180_000 }, async t => {
+  const b = await sideBySide(t);
+  if (!b) return;
+  const { id, pages, origin, projectId, evaluate, waitFor, navigate, command, sessionId, mouse, carry, box } = b, frame = `[data-tab-pane="right"] iframe[data-plugin-frame="${pages}"]`;
+  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${pages}` }, sessionId));
+  const list = await pluginFrameBrowser(t, b, pages, undefined, frame), row = `document.querySelector('button[data-page-id="${id}"]')`;
+  await list.waitFor(`${row}?.getClientRects().length`);
+  const at = await list.evaluate<{ x: number; y: number }>(`(() => { const r = ${row}.querySelector('strong').getBoundingClientRect(); return { x: r.left + 10, y: r.top + r.height / 2 }; })()`);
+  const edge = await evaluate<{ left: number; top: number }>(`(() => { const { left, top } = document.querySelector('${frame}').getBoundingClientRect(); return { left, top }; })()`), from = { x: edge.left + at.x, y: edge.top + at.y };
+  await mouse("mousePressed", from.x, from.y);
+  await carry(from, box);
+  await b.chip("入场指引");
+  await b.chip("放进输入框，先不发出");
+  await mouse("mouseReleased", box.x, box.y);
+  await waitFor(`${taken} === 1 && ${clean}`);
+  assert.equal(await list.evaluate(`Boolean(${row}?.getClientRects().length)`), true, "letting go is not a press on the card");
+});
+
+test("something of the person's own let go on publishing waits there, and is sent to no project until they say which", { timeout: 180_000 }, async t => {
+  const b = await sideBySide(t);
+  if (!b) return;
+  const { pages, homeDirectory, origin, web, evaluate, waitFor, navigate, command, sessionId, mouse, carry, place, box } = b;
+  await enablePersonalPlugin(web, pages);
+  const store = openPagesStore(homeDirectory, "personal");
+  let mine: string;
+  try { mine = store.create({ title: "我的草稿", body: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "先写给自己看。" }] }] } }).id; } finally { store.close(); }
+  await navigate(() => command("Page.navigate", { url: `${origin}/projects/personal/?openPlugin=${pages}&openItem=${mine}` }, sessionId));
+  const tab = `document.querySelector('.tab-item[data-item-id="${mine}"] .tab-item-trigger')`;
+  // The strip is drawn once more while the page opens: pressing on a tab before that is letting it go again.
+  await (await pluginFrameBrowser(t, b, pages)).waitFor("document.querySelector('.ProseMirror')?.innerText.includes('先写给自己看')");
+  const from = await evaluate<{ x: number; y: number }>(`(() => { const r = ${tab}.getBoundingClientRect(); return { x: r.left + 20, y: r.top + r.height / 2 }; })()`);
+  await mouse("mousePressed", from.x, from.y);
+  await carry(from, box);
+  const to = await place("publish");
+  await carry(box, to);
+  await waitFor("document.querySelector('[data-carry-place=\"publish\"]').hasAttribute('data-dropping')");
+  await mouse("mouseReleased", to.x, to.y);
+  await waitFor(`${clean} && document.querySelector('[data-bar-panel="publish"]').innerText.includes('我的草稿')`);
+  assert.deepEqual(await evaluate("[document.querySelectorAll('[data-bar-panel=\"publish\"] input:checked').length, document.querySelector('[data-publish=\"send\"]').disabled]"), [0, true]);
 });
 
 test("files from another app go where the bar says, each for itself, and a page with no use for them asks where", { timeout: 180_000 }, async t => {

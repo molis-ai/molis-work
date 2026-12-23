@@ -10,6 +10,7 @@ import { openObject } from "@molis-ai/molis-work-service-mainline";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 import { shippedPack } from "./fixtures/shipped-language-file.js";
+import { linkedArtifactVersion, linksToArtifactVersion } from "@molis-ai/molis-work-contracts/platform/actions";
 
 // specs/work-line/contract-design.md §7 (platform capability audit 2026-11-14, item 2): one writer of workbench addresses, and
 // one action that says where an object opens. WLN-11's 「打开」 and every later notification, reminder and search hit go through them.
@@ -96,4 +97,12 @@ test("WLN-11 objects.open@1 asks the owner's reader as the caller: its place is 
     assert.ok(details.candidates.every(item => !Object.hasOwn(item, "official")));
     return true;
   });
+});
+
+test("119-4: a link to a 成果 version is known by its page's address and by reference, whole or inside a document; another object's is not", () => {
+  const version_uuid = "2e6933ea-7799-57ff-8723-110514c6ea68", other = "3e6933ea-7799-57ff-8723-110514c6ea68", by = objectLink("p1", { kind: "artifact", id: version_uuid });
+  for (const href of [by, `/projects/p1/artifacts/versions/${version_uuid}`, `/artifacts/versions/${version_uuid}`, "https://molis.example" + by]) assert.deepEqual(linkedArtifactVersion(href), { version_uuid }, href);
+  for (const href of [objectLink("p1", { kind: "goal", id: version_uuid }), objectLink("p1", { kind: "artifact", id: "latest" }), "/artifacts/versions/latest", ""]) assert.equal(linkedArtifactVersion(href), null, href);
+  const body = { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "报价", marks: [{ type: "link", attrs: { href: by } }] }] }] };
+  assert.deepEqual([linksToArtifactVersion(body, { version_uuid }), linksToArtifactVersion(body, { version_uuid: other })], [true, false]);
 });

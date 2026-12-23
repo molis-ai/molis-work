@@ -39,6 +39,7 @@ import {
 import { CONNECTORS_HOME_TABLES, OUTBOUND_MCP_HOME_TABLES, WEB_SEARCH_HOME_TABLES } from "@molis-ai/molis-work-service-connectors";
 import { RUN_HOME_STORE } from "./host-endpoint.js";
 import { CONVERSATION_ATTACHMENTS_HOME_STORE, CONVERSATION_ATTACHMENTS_HOME_TABLES, ORIGINAL_FILES_HOME_TABLES } from "@molis-ai/molis-work-service-materials";
+import { MODEL_SETTINGS_HOME_TABLES } from "./model-settings.js";
 import { NAVIGATION_PINS_HOME_TABLES } from "./navigation-pins-store.js";
 import { PERSON_SETTINGS_HOME_TABLES } from "./person-settings/index.js";
 import { NATIVE_SESSION_FILE } from "./personal-auth.js";
@@ -76,6 +77,7 @@ export const HOME_DATABASE_TABLES: readonly HomeTables[] = [
   CONNECTORS_HOME_TABLES,
   OUTBOUND_MCP_HOME_TABLES,
   WEB_SEARCH_HOME_TABLES,
+  MODEL_SETTINGS_HOME_TABLES,
   NAVIGATION_PINS_HOME_TABLES,
   PERSON_SETTINGS_HOME_TABLES,
   ORIGINAL_FILES_HOME_TABLES,

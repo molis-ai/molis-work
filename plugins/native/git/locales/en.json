@@ -320,8 +320,8 @@
     "git.review.boundary.commit-push": {
       "plural_arg": "count",
       "forms": {
-        "one": "Commits only the {count} file below; what is staged and your other changes stay as they are. Pushes with the Git credentials on this computer, never by force. Runs the repository’s Git hooks, if any.",
-        "other": "Commits only the {count} files below; what is staged and your other changes stay as they are. Pushes with the Git credentials on this computer, never by force. Runs the repository’s Git hooks, if any."
+        "one": "Commits only the {count} file below; what is staged and your other changes stay as they are. Pushes with the Git credentials on this computer, never by force. Runs the repository’s Git hooks, if any; if one commits other files as well, nothing is pushed.",
+        "other": "Commits only the {count} files below; what is staged and your other changes stay as they are. Pushes with the Git credentials on this computer, never by force. Runs the repository’s Git hooks, if any; if one commits other files as well, nothing is pushed."
       }
     },
     "git.review.boundary.branch-create-switch": "Creates the branch from the current commit and switches to it; uncommitted changes come along to the new branch and aren’t lost. Doesn’t push.",
@@ -383,7 +383,15 @@
     "git.error.commit-files.behind": "{branch} on the remote is newer than here. Pull first, then commit and push",
     "git.error.commit-files.refused": "Nothing was committed or pushed. The repository’s checks or Git refused: {why}",
     "git.error.commit-files.crossed": "Committed as {commit}, but another program committed at the same moment and one may have undone the other. Nothing was pushed; look at the history first.",
-    "git.error.commit-files.not-pushed": "Committed as {commit}, but the push to {name} could not be confirmed. Look at the remote, and press Push if it is not there.",
+    "git.error.commit-files.more": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Committed as {commit} and not pushed: a hook of the repository also committed {count} file the card did not show ({files}). Look at that commit, then push it or take it back.",
+        "other": "Committed as {commit} and not pushed: a hook of the repository also committed {count} files the card did not show ({files}). Look at that commit, then push it or take it back."
+      }
+    },
+    "git.error.commit-files.under-way": "A cherry-pick or revert is still under way here. Commit or abandon it first",
+    "git.error.commit-files.not-pushed": "Committed as {commit}, but the push to {name} could not be confirmed. Look at the remote and settle it on the card; press Push after that if it is not there.",
     "git.error.push-config-changed": "The remote’s tracking settings changed during the review, so the operation did not run",
     "git.error.resolution-filtered": "Git’s content conversion would change the reviewed text, so nothing was written. Handle it in your editor",
     "git.error.uncertain-branch-create": "The branch may have been created. Check the branch list before trying again.",
@@ -971,11 +979,19 @@
     "git.fix.message-talk": "Address review comments in {files}",
     "git.fix.reply": "Done in {commit}.",
     "git.fix.mixed": "{files} already had uncommitted changes of yours, now mixed with this fix, so the fix cannot be committed on its own. Read them, then stage and commit in the file list below.",
+    "git.fix.beside": "{files} changed meanwhile too. It is not known whether this fix did that, so it is not committed with it.",
     "git.fix.stop": "Stop",
     "git.fix.open": "Open the conversation",
     "git.fix.answer": "Answer in the conversation",
     "git.fix.switch": "Switch to this branch",
     "git.fix.block.rules": "This pull request changes the project's rules for AI, so AI cannot fix it from here.",
+    "git.fix.block.unread": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "This pull request changes {count} file, and not all of it could be read to see whether it changes the rules an AI works by, so it cannot be fixed from here.",
+        "other": "This pull request changes {count} files, too many to see whether any of them are the rules an AI works by, so it cannot be fixed from here."
+      }
+    },
     "git.fix.block.fork": "This pull request comes from a fork and cannot be fixed from here yet.",
     "git.fix.block.taker": "{executor} cannot take it now: {problem}",
     "git.fix.block.folder": "{executor} works in another folder now. Make this the project's default folder to fix it from here.",
@@ -987,8 +1003,8 @@
     "git.fix.title-check": "Fix check: {name}",
     "git.fix.title-thread": "Fix review comment: {file}",
     "git.fix.title-comment": "Handle a comment on PR #{number}",
-    "git.fix.task-check": "Fix the failed check \"{name}\" on pull request #{number}. The attached material says why it failed; read it first. Change only the files this needs, then say what you changed. Do not commit or push.",
-    "git.fix.task-thread": "Address the review comment on {file} in pull request #{number}. It is in the attached material; read it first. Change only the files this needs, then say what you changed. Do not commit or push.",
+    "git.fix.task-check": "Fix a check that failed on pull request #{number}. Which one, and why it failed, is in the attached material; read it first. Change only the files this needs, then say what you changed. Do not commit or push.",
+    "git.fix.task-thread": "Address a review comment on pull request #{number}. Which file it is about and what it says is in the attached material; read it first. Change only the files this needs, then say what you changed. Do not commit or push.",
     "git.fix.task-comment": "Address a comment on pull request #{number}. It is in the attached material; read it first. Change only the files this needs, then say what you changed. Do not commit or push.",
     "git.sends.absent": "It isn't there",
     "git.sends.recheck": "Check again",

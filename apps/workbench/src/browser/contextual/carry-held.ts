@@ -1,4 +1,5 @@
 import type { SurfaceFocus } from "@molis-ai/molis-work-contracts/services/contextual";
+import { linkedPage } from "./carry-web.js";
 
 /**
  * What is held: words, things of the project as themselves, or files off the Shelf (119-5). A file on the Shelf goes where it is let go as
@@ -7,13 +8,13 @@ import type { SurfaceFocus } from "@molis-ai/molis-work-contracts/services/conte
 type Thing = SurfaceFocus["object"];
 export type Carried = SurfaceFocus | "files";
 
-/** The things themselves, one or several; null for words and for files from outside. */
-export const objectsOf = (carried: Carried): readonly Thing[] | null => carried === "files" ? null : carried.granularity === "object" ? [carried.object]
+/** The things themselves, one or several; null for words, for a link to the web, which nobody here owns, and for files from outside. */
+export const objectsOf = (carried: Carried): readonly Thing[] | null => carried === "files" || linkedPage(carried) ? null : carried.granularity === "object" ? [carried.object]
   : carried.granularity === "objects" && carried.targets.every(target => target.ref) ? carried.targets.map(target => target.ref!) : null;
 /** Several things, each as itself. */
 export const several = (focus: SurfaceFocus) => focus.granularity === "objects" && whole(focus);
-/** Tabs, rows and cards. Things picked on a page that says their words too (`selecting`) stand for those words. */
-export const whole = (focus: SurfaceFocus) => focus.granularity === "object" || focus.granularity === "objects" && focus.activity === "browsing";
+/** Tabs, rows and cards. Things picked on a page that says their words too (`selecting`) stand for those words, and a link to the web goes wherever words go. */
+export const whole = (focus: SurfaceFocus) => focus.granularity === "object" && !linkedPage(focus) || focus.granularity === "objects" && focus.activity === "browsing";
 /** As it is shown beside the pointer. */
 export const nameOf = (focus: SurfaceFocus) => {
   const title = focus.object.title || "";

@@ -176,7 +176,10 @@ export function searchFailure(text: string, retry: HTMLButtonElement): HTMLEleme
   row.append(el("span", "", text), retry);
   return row;
 }
-export const formatTime = (iso: string) => (iso ? globalThis.format.date(String(iso), "time") : "");
+export const today = () => globalThis.format.date(new Date().toISOString(), "date");
+/** When it was said: the time alone today, with its date on any other day. */
+export const formatTime = (iso: string) =>
+  iso ? globalThis.format.date(iso, globalThis.format.date(iso, "date") === today() ? "time" : "datetime") : "";
 /** What someone said here in one piece: their own words, or without any the ones they quoted from outside, never as if they were their own. */
 export const saidIn = ({ body, excerpts }: Pick<ImMessage, "body" | "excerpts">) =>
   body || (excerpts?.length ? globalThis.t.text("workbench.discussion.excerpt-only", { text: excerpts.map(({ text }) => text).join("\n") }) : "");
@@ -509,8 +512,8 @@ export function createRoom(
       eventsRoomId = "";
     }
   };
+  // Not before the page is really left: someone asked whether to leave can stay, and what others say still comes in.
   window.addEventListener("pagehide", closeEvents);
-  window.addEventListener("beforeunload", closeEvents);
 
   const roomPath = (threadId = state.target.threadId) =>
     "/rooms/" + encodeURIComponent(state.room!.id) + (threadId ? "/threads/" + encodeURIComponent(threadId) : "");

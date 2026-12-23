@@ -121,6 +121,7 @@ async function openDiscussion(body: string, search?: () => Promise<unknown>, bri
   });
   const page = {
     document, window, t, CustomEvent, AbortController, Blob,
+    format: { date: (at: string, style: string) => style + " " + at },
     CSS: { escape: (id: string) => id },
     ResizeObserver: class { observe() {} },
     Notification: class { constructor() { assert.fail("the discussion never requests an OS notification"); } },
@@ -360,13 +361,13 @@ test("BLIND-25: discussion yields the primary action, closes old subscriptions a
   await settle();
   assert.equal(status.hidden, true, "retry reconnects and reads the room");
   assert.equal(dockStatus.textContent, "");
-  for (const event of ["pagehide", "beforeunload"]) {
-    project.projectId = event;
-    assert.equal(await api.ensureReady(), true);
-    assert.equal(status.hidden, true);
-    window.dispatchEvent(new Event(event));
-    assert.equal(closed.at(-1), event);
-  }
+  project.projectId = "leaving";
+  assert.equal(await api.ensureReady(), true);
+  assert.equal(status.hidden, true);
+  window.dispatchEvent(new Event("beforeunload"));
+  assert.notEqual(closed.at(-1), "leaving", "asked whether to leave, the person can still stay");
+  window.dispatchEvent(new Event("pagehide"));
+  assert.equal(closed.at(-1), "leaving");
 });
 
 test("IM-12 a connection answered after the person changed project opens nothing for the project left behind", async () => {

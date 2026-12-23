@@ -59,6 +59,21 @@ test("B10-R2: switching A to B to A restores selected files and references witho
   assert.equal(await c.page.evaluate("document.querySelectorAll('#composer-probe .mw-upload').length"), 2);
 });
 
+test("119-5: files given to one draft are taken off it again after the box has turned to another", { timeout: 120_000 }, async (t) => {
+  const c = await open(t); if (!c) return;
+  const rows = "document.querySelectorAll('#composer-probe .mw-upload').length";
+  // The document's first mount answers through the loader, every later one with the program's own handle.
+  for (const mount of ["first", "later"]) {
+    await c.mountPlain();
+    await c.page.evaluate('globalThis.given = new File(["正文"], "given.txt"); globalThis.into = globalThis.composerHandle; into.attach([given])');
+    await c.page.wait("document.querySelector('#composer-probe .mw-upload:not(.is-reading)')");
+    await c.page.evaluate(`globalThis.composerHandle = window.molisComposer(document.getElementById("composer-probe"), {
+      kind: "plain", labels: ${JSON.stringify(COMPOSER_PLAIN_LABELS)}, entry: "comment", draft: { conversation: "B" }, submit: async () => ({ state: "sent" }) }); into.attach([], [given])`);
+    await c.mountPlain();
+    assert.equal(await c.page.evaluate(rows), 0, mount);
+  }
+});
+
 test("B10-R2: a late successful Send clears its own local draft while another conversation is mounted", { timeout: 120_000 }, async (t) => {
   const c = await open(t); if (!c) return; await c.mountPlain();
   await c.page.evaluate(`(() => {

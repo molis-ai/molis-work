@@ -52,7 +52,7 @@ export function standingOf(pull: FromGitHub<PullSummary>): PullStanding {
 }
 
 /** Where a project says how an AI works in it. A pull request that changes one is only read, never followed. */
-const RULE_FILE = /(?:^|\/)(?:AGENTS\.md|CLAUDE\.md|\.mcp\.json)$|(?:^|\/)\.molis\//u;
+const RULE_FILE = /(?:^|\/)(?:AGENTS\.md|CLAUDE\.md|\.mcp\.json)$|(?:^|\/)\.(?:molis|prologue)\//iu;
 const MEMBERS = new Set(["owner", "member", "collaborator"]);
 
 type FromGitHub<T> = Omit<T, "standing" | "here" | "can_merge" | "hidden" | "rules" | "read_at">;

@@ -161,6 +161,9 @@ test("115-9 commit-push commits only the named files as the card shows them, lea
   await assert.rejects(card.execute(), { code: "git.run_failed", text_key: "git.error.commit-files.refused", text_args: { why: "lint failed" } });
   assert.deepEqual([await git("rev-parse", "HEAD"), await git("diff", "--cached", "--raw")], [base, staged]);
 
+  await writeFile(path.join(hooks, "pre-commit"), "#!/bin/sh\nprintf '%05000d' 0 >&2\nexit 1\n", { mode: 0o755 });
+  await assert.rejects(card.execute(), (error: unknown) => { assert.ok(JSON.stringify((error as { text_args?: unknown }).text_args).length < 700, "as much as is read at a glance"); return true; });
+
   // A hook that tidies what is committed, as many do: the staging area takes the tidied file too, and shows nothing the other way round.
   await writeFile(path.join(hooks, "pre-commit"), "#!/bin/sh\nprintf 'THREE\\n' > fix.txt && git add fix.txt\n", { mode: 0o755 });
   assert.match(said(await (await ask()).execute()), /^已提交 [0-9a-f]{8}，并推送到 origin 的「feature」$/u);
@@ -170,8 +173,25 @@ test("115-9 commit-push commits only the named files as the card shows them, lea
   assert.equal((await exec("git", ["--git-dir", bare, "rev-parse", "feature"])).stdout.trim(), await git("rev-parse", "HEAD"));
   assert.equal(await git("status", "--porcelain"), "M  mine.txt\n M other.txt", "the person's own work is as they left it");
 
+  // A hook that commits whatever it finds: that is not what the card showed, so it goes no further than this computer.
+  const pushed = (await exec("git", ["--git-dir", bare, "rev-parse", "feature"])).stdout.trim();
+  await write("fix.txt", "five\n"); await write("notes.txt", "private\n");
+  await writeFile(path.join(hooks, "pre-commit"), "#!/bin/sh\ngit add -A\n", { mode: 0o755 });
+  await assert.rejects((await ask(["fix.txt"])).execute(), (error: unknown) => {
+    assert.ok(uncertain("git.error.commit-files.more")(error));
+    assert.deepEqual((error as { text_args: { count: number } }).text_args.count, 3, "what was staged, what was not, and the new file");
+    return true;
+  });
+  assert.equal((await exec("git", ["--git-dir", bare, "rev-parse", "feature"])).stdout.trim(), pushed, "nothing was pushed");
+  await git("reset", "-q", "--mixed", pushed); await rm(path.join(root, "notes.txt")); await git("add", "mine.txt"); await rm(path.join(hooks, "pre-commit"));
+
+  // A pick that is not finished would lend this commit its author.
+  await write("fix.txt", "picked\n"); await writeFile(path.join(root, ".git", "CHERRY_PICK_HEAD"), pushed + "\n");
+  await assert.rejects(ask(["fix.txt"]), refused("git.error.commit-files.under-way"));
+  await rm(path.join(root, ".git", "CHERRY_PICK_HEAD"));
+
   // Pushed from elsewhere meanwhile: a commit here could not be pushed.
-  await write("fix.txt", "four\n"); await rm(path.join(hooks, "pre-commit")); await git("update-ref", "refs/remotes/origin/feature", await git("commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "theirs"));
+  await write("fix.txt", "four\n"); await git("update-ref", "refs/remotes/origin/feature", await git("commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "theirs"));
   await assert.rejects(ask(["fix.txt"]), refused("git.error.commit-files.behind"));
   // The remote is newer and nobody here knows yet: it is committed, the push is refused there, and both are said.
   await exec("git", ["--git-dir", bare, "update-ref", "refs/heads/feature", await git("rev-parse", "origin/feature")]).catch(() => undefined);

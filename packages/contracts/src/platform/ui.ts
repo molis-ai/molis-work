@@ -46,6 +46,7 @@ export const PLUGIN_FRAME_STYLE_FEATURES = [
   "composer",
   "composition",
   "context-toolbar",
+  "conversation-reading",
   "detail-reading",
   "document-dialogs",
   "focus-sections",

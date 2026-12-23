@@ -33,12 +33,12 @@ const button = (name: string, label: string, value: string, look: "ghost" | "sec
 /** Only the person's own open pull request, and only where a plugin that changes files is on. */
 const offered = (state: FixState, pull: PullDetail) => pull.mine && pull.state === "open" && state.fixes?.taker ? { ...state.fixes, taker: state.fixes.taker } : null;
 
-const BLOCKS: Readonly<Record<FixBlock, string>> = { rules: "git.fix.block.rules", fork: "git.fix.block.fork", taker: "git.fix.block.taker", folder: "git.fix.block.folder", branch: "git.fix.block.branch", merging: "git.fix.block.merging", behind: "git.fix.block.behind" };
+const BLOCKS: Readonly<Record<FixBlock, string>> = { rules: "git.fix.block.rules", unread: "git.fix.block.unread", fork: "git.fix.block.fork", taker: "git.fix.block.taker", folder: "git.fix.block.folder", branch: "git.fix.block.branch", merging: "git.fix.block.merging", behind: "git.fix.block.behind" };
 /** Said once over a list of things to fix, when none of them can be from here now; with the step that makes it possible, where there is one. */
 export function fixNote(state: FixState, pull: PullDetail): string {
   const with_ = offered(state, pull), block = with_ && fixBlock(pull, with_);
   if (!with_ || !block) return "";
-  return `<div class="pr-hid" data-fix-block="${block}">${icon("alert")}<span>${uiText(BLOCKS[block], { executor: with_.taker.title, problem: with_.taker.problem ?? "", branch: pull.head })}</span>${
+  return `<div class="pr-hid" data-fix-block="${block}">${icon("alert")}<span>${uiText(BLOCKS[block], { executor: with_.taker.title, problem: with_.taker.problem ?? "", branch: pull.head, count: pull.files_total })}</span>${
     block === "branch" && state.switchable ? `<button type="button" data-pull-do="fix-branch" data-value="${esc(pull.head)}">${uiText("git.fix.switch")}</button>` : ""}</div>`;
 }
 
@@ -82,7 +82,8 @@ export function fixPart(state: FixState, pull: PullDetail, kind: PullFix["kind"]
   if (!fix) return { act, below: trouble };
   const files = fix.files.length && !goes(fix) ? `<ul class="pr-quiet">${fix.files.map(path => `<li>${icon("git-compare")}<button type="button" class="pr-at" data-pull-do="fix-file" data-value="${esc(path)}" title="${esc(path)}" translate="no">${esc(baseName(path))}</button></li>`).join("")}</ul>` : "";
   const mixed = fix.mixed.length && !goes(fix) ? `<p class="pr-hint">${uiText("git.fix.mixed", { files: format.list.text(fix.mixed.map(baseName)) })}</p>` : "";
+  const beside = fix.beside.length && !goes(fix) ? `<p class="pr-hint">${uiText("git.fix.beside", { files: format.list.text(fix.beside.slice(0, 5).map(baseName)) })}</p>` : "";
   const ship = shipPart(state, fix, inFile), sent = state.card?.place === shipPlace(fix) && state.card.stage === "sent";
-  return { act, below: `<div class="pr-work" data-pull-anchor="fix:${esc(place)}"><p role="status">${renderStateRing({ state: RINGS[fix.state], size: 16 })}<span>${sent ? uiText("git.fix.shipped") : told(fix)}</span></p>${files}${mixed}${ship.above}<div class="pr-acts">${ship.act}${
+  return { act, below: `<div class="pr-work" data-pull-anchor="fix:${esc(place)}"><p role="status">${renderStateRing({ state: RINGS[fix.state], size: 16 })}<span>${sent ? uiText("git.fix.shipped") : told(fix)}</span></p>${files}${mixed}${beside}${ship.above}<div class="pr-acts">${ship.act}${
     goes(fix) ? button("fix-stop", uiText("git.fix.stop"), fix.id) : ""}${fix.session ? button("fix-open", uiText(fix.state === "waiting" ? "git.fix.answer" : "git.fix.open"), fix.id, fix.state === "waiting" ? "secondary" : "ghost") : ""}</div>${trouble}</div>` };
 }

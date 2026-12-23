@@ -266,8 +266,7 @@ test("a supplement is read back by its id once a round has read it, never while 
   const { adapter, session, main, held, begin, round } = await lab(t), answer = Promise.withResolvers<void>(), text = "LEAVE THE DATABASE ALONE";
   const ref = await begin("Read a part.", reads(1), 50_000, n => { if (n === 1) held.answer = answer.promise; }).then(handle => handle.ref);
   await until(() => main.length === 1);
-  const say = (key: string) => adapter.inputs!.send(ref, { source: "host", text, key, original: { text, source: "person" } });
-  const sent = await say("send.unread");
+  const sent = await adapter.inputs!.send(ref, { source: "host", text, key: "send.unread", original: { text, source: "person" } });
   const second = Promise.withResolvers<void>();
   held.answer = second.promise; answer.resolve();
   // The round has it in its context and is stopped before the model answers, so it goes back to the queue.
@@ -280,8 +279,16 @@ test("a supplement is read back by its id once a round has read it, never while 
     return JSON.stringify(content.find(part => part.type === "tool_result")?.content);
   };
   assert.doesNotMatch(await readBack("send.unread"), /LEAVE THE DATABASE/, "still waiting");
-  await adapter.inputs!.withdraw!(ref, sent.input_id);
+  assert.deepEqual(await adapter.inputs!.withdraw!(ref, sent.input_id), { input_id: sent.input_id, from: "queued" });
   assert.doesNotMatch(await readBack("send.unread"), /LEAVE THE DATABASE/, "taken back");
+
+  const third = Promise.withResolvers<void>(), before = main.length;
+  const next = await begin("Read a part again.", reads(1), 50_000, n => { if (n === before + 1) held.answer = third.promise; });
+  await until(() => main.length === before + 1);
+  await adapter.inputs!.send(next.ref, { source: "host", text, key: "send.read", original: { text, source: "person" } });
+  held.answer = undefined; third.resolve();
+  await until(async () => (await adapter.read(next.ref)).phase === "completed");
+  assert.match(await readBack("send.read"), /LEAVE THE DATABASE/, "a later round reads what an earlier one read");
 });
 
 test("what the person says while a command runs stays in their own words in the next round, once the conversation was compacted", { timeout: 60_000 }, async t => {

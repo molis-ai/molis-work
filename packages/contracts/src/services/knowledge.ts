@@ -85,8 +85,8 @@ export interface KnowledgeListEntry {
   open: SearchOpenTarget | null;
 }
 export interface KnowledgeListRequest { plugins?: string[]; kinds?: string[]; limit?: number; offset?: number; related_to?: string }
-/** Newest first, or with `related_to` those that hold some of its words first. `total`/`sources` count the authorized indexed catalog snapshot; returned bounded pieces additionally check current owner state. `listing` says a source is still being listed for the first time. */
-export interface KnowledgeListResponse { pieces: KnowledgeListEntry[]; total: number; sources: Array<{ plugin_id: string; plugin_title: string; count: number }>; listing: boolean }
+/** Newest first, or with `related_to` those that hold some of its words first. `total`/`sources` count the authorized indexed catalog snapshot; returned bounded pieces additionally check current owner state, so a page may hold fewer than `limit`, or none, with more to come: go on from `next_cursor` (the next `offset`) until it is null. `listing` says a source is still being listed for the first time. */
+export interface KnowledgeListResponse { pieces: KnowledgeListEntry[]; total: number; sources: Array<{ plugin_id: string; plugin_title: string; count: number }>; listing: boolean; next_cursor: number | null }
 /** One piece in a round's catalog (§6.4): its card's words and the subject to copy as it is, never its text. */
 export function knowledgeCatalogLine(piece: KnowledgeListEntry): string {
   const { ref, title, plugin_title, sections, brief } = piece;
@@ -342,14 +342,14 @@ const metadata = {
 /** Registered once by the Host as `system.knowledge`; every agent, page, workflow and MCP client reaches them through the shared directory. */
 export const knowledgeActions = {
   list: { capability_id: "knowledge.list", operation: "query", action: { ...metadata,
-    title: "List project materials", description: "List readable project material by source. Cards include title, summary, keywords, section count and last update. Newest first, with partial term matches first if related_to is supplied. Filter by source plugin or type, paginate, and see counts by source. No originals or reading allowance are consumed.",
+    title: "List project materials", description: "List readable project material by source. Cards include title, summary, keywords, section count and last update. Newest first, with partial term matches first if related_to is supplied. Filter by source plugin or type and see counts by source. Pass next_cursor as offset for the next page until it is null. A page can hold fewer than limit, or none, before that. No originals or reading allowance are consumed.",
     // Not `ref`: seven hex digits can name two pieces.
-    result_items: { list: "pieces", id: ["subject.kind", "subject.id"], title: "title" },
+    result_items: { list: "pieces", id: ["subject.kind", "subject.id"], title: "title", next: "offset" },
     input_schema: inputSchemaFor<KnowledgeListRequest>()({ type: "object", properties: { plugins: { type: "array", items: token }, kinds: { type: "array", items: token },
       limit: { type: "integer", minimum: 1 }, offset: count, related_to: { type: "string", minLength: 1 } } }),
     output_schema: { type: "object", properties: { pieces: { type: "array", items: listEntry }, total: count,
       sources: { type: "array", items: { type: "object", properties: { plugin_id: text, plugin_title: text, count }, required: ["plugin_id", "plugin_title", "count"] } },
-      listing: { type: "boolean" } }, required: ["pieces", "total", "sources", "listing"] } } } as ActionDefinition<KnowledgeListRequest, KnowledgeListResponse>,
+      listing: { type: "boolean" }, next_cursor: { type: ["integer", "null"] } }, required: ["pieces", "total", "sources", "listing", "next_cursor"] } } } as ActionDefinition<KnowledgeListRequest, KnowledgeListResponse>,
   search: { capability_id: "knowledge.search", operation: "query", action: { ...metadata,
     title: "Search project materials", description: "Search titles, cards and text of currently readable project materials by term. Returns cards with a title, source and a snippet near the match. Partial matches may fill remaining places (matched=related). Check their summaries before reading. If nothing matches, try a synonym, English term, identifier or knowledge.grep for an exact phrase.",
     input_schema: inputSchemaFor<KnowledgeSearchRequest>()({ type: "object", properties: { query: queryText, kinds: { type: "array", items: token }, plugins: { type: "array", items: token },

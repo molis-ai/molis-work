@@ -567,7 +567,7 @@ test("L40: catalog-driven attachment factory preserves classification for dragge
   await assert.rejects(client.upload(new File(["data"], "stopped.pdf"), stopped.signal), { name: "AbortError" });
   assert.equal(uploaded.length, 0, "a discarded attachment does not start a read");
 
-  // 1. Dragged Office files & PDF without file.type post to /attachments as documents; >25 MB fails pre-upload.
+  // 1. Dragged Office files & PDF without file.type post to /attachments as documents; one over the limit fails pre-upload.
   for (const docName of ["spec.docx", "budget.xlsx", "review.pptx", "paper.pdf", "old.doc", "old.xls", "old.ppt", "writer.odt", "table.ods", "slides.odp", "memo.rtf"]) {
     uploaded.length = 0;
     const res = await upload(new File([new Uint8Array([1, 2, 3, 4])], docName, { type: "" }));
@@ -578,7 +578,7 @@ test("L40: catalog-driven attachment factory preserves classification for dragge
   const oversizedDoc = { name: "huge.docx", type: "", size: CONVERSATION_ATTACHMENT_LIMITS.document_bytes + 1 };
   assert.deepEqual(structuredClone(await upload(oversizedDoc)), {
     state: "failed",
-    reason: "workbench.assistant-attachments.file-over-25-mb-bring-only-part-need",
+    reason: "workbench.assistant-attachments.file-too-large-for-limit",
   });
 
   // 2. Office files no reader takes keep exact guidance keys.

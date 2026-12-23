@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { execFileSync } from "node:child_process";
-import { createServer, type Server } from "node:net";
+import { createConnection, createServer, type Server } from "node:net";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -107,6 +107,36 @@ test("no command reads a key, token or sign-in of any Home here, so it cannot ca
   const readable: string[] = [];
   for (const file of files) if ((await run("node", read(file))).stdout) readable.push(file);
   assert.deepEqual(readable, []);
+});
+
+test("helper sockets that close while the sandbox starts do not fail the command, and one that stays is still out of reach (C-02)", { skip: !platformHasSandbox ? "no system sandbox on this platform" : process.platform !== "linux" && "only Linux hides each socket by its path" }, async t => {
+  const listen = async () => {
+    const folder = realpathSync(mkdtempSync(join(tmpdir(), "molis-computer-")));
+    let reached = 0;
+    const server = createServer(socket => { reached += 1; socket.destroy(); });
+    await new Promise<void>(resolve => server.listen(join(folder, "helper.sock"), resolve));
+    t.after(async () => { await new Promise<void>(resolve => server.close(() => resolve())); rmSync(folder, { recursive: true, force: true }); });
+    return { folder, reached: () => reached };
+  };
+  const staying = await listen(), closing: string[] = [];
+  for (let index = 0; index < 10; index += 1) closing.push((await listen()).folder);
+  // The fence runs before every launch, after its list was taken: ten launches in a row each lose one folder.
+  let launches = 0;
+  const { project, run } = await boundary(t, { beforeCommandDispatch: () => () => {
+    const folder = closing[launches++];
+    if (folder) rmSync(folder, { recursive: true });
+  } });
+  const connect = `require('node:fs').appendFileSync('runs', 'x');
+    require('node:net').connect(${JSON.stringify(join(staying.folder, "helper.sock"))}).on('connect', () => { process.stdout.write('reached'); process.exit(); }).on('error', () => process.stdout.write('refused'));`;
+  assert.deepEqual(await run("node", ["-e", connect]), { exitCode: 0, stdout: "refused" });
+  // Each of the first ten lost a folder from its own list. Another program's socket closing meanwhile may add a launch of its own.
+  assert.ok(launches >= 11, `launched ${launches} times`);
+  assert.equal(readFileSync(join(project, "runs"), "utf8"), "x", "the command itself ran once");
+  assert.equal(staying.reached(), 0);
+  // Outside the sandbox the same socket answers, so it was the sandbox that refused the command.
+  await new Promise<void>((resolve, reject) => {
+    const socket = createConnection(join(staying.folder, "helper.sock"), () => { socket.destroy(); resolve(); }).on("error", reject);
+  });
 });
 
 test("a command installs a package into its own workspace, and into no other", { skip: !platformHasSandbox && "no system sandbox on this platform" }, async t => {

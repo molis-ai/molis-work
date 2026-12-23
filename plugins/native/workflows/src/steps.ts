@@ -1,4 +1,5 @@
 import type { ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { parseCharacterChoiceRef } from "@molis-ai/molis-work-contracts/modules/character-refs";
 import { workflowsErrors } from "./errors.js";
 import { asText, isStepValue, record, TEST_OPERATORS, type AbilityStep, type AiStep, type JsonValue, type JudgeStep, type StepValue, type TestOperator, type ValueSource, type WorkflowStep } from "./shape.js";
 
@@ -99,8 +100,7 @@ function parseSubject(raw: unknown): AbilityStep["subject"] {
 function parseRole(raw: Record<string, unknown>): NonNullable<AiStep["role"]> {
   const ref = record(raw.ref) ? raw.ref : {}, title = words(raw.title);
   if (ref.kind === "assistant") return { ref: { kind: "assistant" }, title };
-  if (ref.kind === "personal" && words(ref.character_id)) return { ref: { kind: "personal", character_id: ref.character_id as string }, title };
-  return ref.kind === "project" && words(ref.member_id) ? { ref: { kind: "project", member_id: ref.member_id as string }, title } : refuse("Malformed role");
+  return { ref: parseCharacterChoiceRef(ref) ?? refuse("Malformed role"), title };
 }
 
 const PART_ID = /^part_[a-z0-9]{1,24}$/;

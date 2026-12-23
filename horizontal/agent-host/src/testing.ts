@@ -28,7 +28,7 @@ export { applyUnknownCommandOutcomes, computeWeightedStepBoardProgress } from ".
 export { pinnedMaterialRevisions } from "./adapters/prologue-action-tools.js";
 export { prologueActionGateway } from "./adapters/prologue-action-gateway.js";
 export { assertPinnedMaterialResult, resolveSkillHandleInput, withPinnedKnowledgeRevision } from "./adapters/prologue-action-invocation.js";
-export { effectiveContextWindow, effectiveCompactionAboveTokens } from "./adapters/prologue-frozen.js";
+export { effectiveContextWindow, effectiveCompactionAboveTokens, observationRetention } from "./adapters/prologue-frozen.js";
 export { SUBAGENT_DEFAULT_MAX_ATTEMPTS } from "./adapters/prologue-subagents.js";
 export { createPrologueImageIntake } from "./adapters/prologue-images.js";
 export { takeImagesIn } from "./adapters/prologue-run-start.js";

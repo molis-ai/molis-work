@@ -1142,6 +1142,11 @@ test("external sessions and terminals look programs up on the login shell's PATH
   }
 });
 
+test("a terminal has a language even when the person's login shell gave none, and keeps the one it gave", () => {
+  assert.match(buildPtyEnvironment({}, {}).LANG ?? "", /UTF-8$/iu, "typed text that is not ASCII is dropped or garbled without one");
+  assert.equal(buildPtyEnvironment({}, { LANG: "ja_JP.UTF-8" }).LANG, "ja_JP.UTF-8");
+});
+
 test("isolated PTY PATH can start Grok Build help", async (t) => {
   const env = buildPtyEnvironment();
   const grok = resolveLocalExecutable("grok", env.PATH ?? "");

@@ -1,7 +1,7 @@
 # Why the Assistant does not find the source it needs, and keeps looking after it has read it (2026-12-22)
 
 Follow-up to the 21 live trials of `117-3` (`deepseek-flash`, 1,000,000-token window) and to the
-[context overflow](assistant-context-overflow-2026-12-22.md) work. No live model was called for this note: it reads the recorded trials
+[context overflow](assistant-context-overflow-2026-12-22.md) work. The causes come from reading the recorded trials
 ([every step](assistant-source-finding-2026-12-22-steps.json)) against the code. A step is named `round/question/skills #step`, from 0.
 
 ## What the Assistant was shown
@@ -44,7 +44,7 @@ too (`2/resume-latest/on #2`). **Cause: the directory (Work). Fixed here.**
   you need it" once it is 4 to 7 turns old. It goes by turns, not by room: these rounds averaged at most 51,500 input tokens a request, and the
   Assistant's own compaction starts at 400,000 for this window. Until #3705 the Assistant's reads were not registered as repeatable and stayed. A loopback
   round with a 1,000,000-token window reproduces it: after twelve reads of 23 KB, the oldest are gone.
-  A Skill's text goes the same way, "read each source once, then stop" included. **Cause: the SDK's default. Not fixed, see below.**
+  A Skill's text goes the same way, "read each source once, then stop" included. **Cause: the SDK's default. Fixed for large windows, see below.**
 - **Small results had not been taken away.** They were in front of the model and it asked again. **Cause: the model.**
 - **Going on after the source was read is the model's too.** Every answer of the questions' own sources was under 512 bytes, so it stayed.
   `1/daily-quiet/off` read both sources at #9 and #10, made 49 more calls and then asked the person for the content.
@@ -71,16 +71,36 @@ too (`2/resume-latest/on #2`). **Cause: the directory (Work). Fixed here.**
    while `next` pointed past it. With every built-in plugin on, the new directory takes two pages.
 4. A refusal carries its declared sort.
 
-Whether answers get better is **not measured**. The shipped questions can be compared before and after with a live model.
+5. In a run whose own compaction line is at 120,000 tokens or more (the Assistant's is 40% of the window), older lookups stay until that compaction,
+   which goes by their size. Smaller runs keep the SDK's rule. This needed a per-run setting in the SDK
+   ([Prologue #274](https://github.com/molis-ai/molis-prologue/pull/274)). It holds for every Agent, Coding included.
+
+## Live comparison
+
+Eight shipped questions that need a source, three times each on main and with all five changes, `deepseek-flash` answering and judging, a window
+of 1,000,000 tokens ([every trial](assistant-source-finding-2026-12-22-deepseek-flash.json)). The person ran it: all of before first, then all of after.
+
+| | Before | After |
+| --- | ---: | ---: |
+| Read, or tried to read, one of the question's own sources | 20 of 24 | 24 of 24 |
+| Rounds that ran into the turn limit | 1 | 0 |
+| Model requests | 557 | 370 |
+| Exactly the same read made again | 139 | 54 |
+| `find-capabilities`, failed calls included | 133 | 60 |
+| Refused or failed calls | 146 | 85 |
+| Input tokens (of these, from the cache) | 26.4 million (49%) | 15.2 million (64%) |
+| Passed | 11 of 24 | 13 of 24, and 1 the judge could not decide |
+
+- **It finds its sources with a third fewer requests and about 40% fewer tokens.** The two causes were changed together, so their shares are not known.
+- **The answers did not get measurably better.** The difference in passes is within chance. Most remaining failures use last week's or another
+  project's figures, or leave the draft unsaved: the right source was read and the wrong one used beside it.
+- 24 trials a side are few, and four against none for "source not reached" is itself not beyond chance (p = 0.11, two-sided).
+- Coding was not tried with a live model.
 
 ## Not changed
 
-- **Clearing by turns.** The SDK takes this setting only for the whole runtime. Turning it off there would make small windows compact far more
-  often, for Coding too. It needs `context.microCompaction` accepted per run, beside `compactAboveTokens`; Work would then keep results while a run's own
-  compaction line lies beyond a whole default window. That is an upstream change and the person's decision. Until then a directory read early
-  is still read again, and each time costs about twice what it did.
 - **The model's own habits**: asking again for what is in front of it, and not stopping when it has the answer.
 - **The room shows a question's title as the project's name** (`room.ts`, `display_name` and `projectTitle`), and many titles in the four sets
   on main state the expected answer: 「没发出去就说没发出去」, 「现金流看不到时如实说」, 「改负责人只改这一件」. Earlier passes of such questions
-  are weaker evidence. Correcting it, and the failure class above, changes the conditions of shipped questions and needs new versions. It is left
-  out so that the same questions can be compared before and after this change.
+  are weaker evidence. Correcting it, and the failure class above, changes the conditions of shipped questions and needs new versions. It is a
+  task of its own, so that the same questions could be compared before and after this change.

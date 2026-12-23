@@ -75,14 +75,14 @@ const heldView = (host: AskHost): Step => {
     actions: "" };
 };
 
-const folderFailure = ({ page, selection }: AskHost): Step => {
-  const { state, name, kind } = page.folder!, closed = state === "closed", picked = Boolean(selection.journey!.pick);
+const folderFailure = ({ page, selection, planAhead }: AskHost): Step => {
+  const { state, name, kind } = page.folder!, closed = state === "closed", ahead = planAhead();
   return { id: "materials", view: "folder-" + state, back: true,
-    left: spoken(esc(say(closed ? "workbench.arrange.folder.closed" : "workbench.arrange.folder.empty", { name })), say(closed ? "workbench.arrange.folder.closed-sub" : picked ? "workbench.arrange.talk.folder-sub" : "workbench.arrange.folder.empty-sub", { name }), (picked ? folderInput() : "") + errorLine(page.error ? failureText(page.error) : "")),
-    // A picked scene goes on without the folder. Otherwise only the way to a new project can end in an empty one.
-    actions: !closed && !picked && (selection.existing() || document.body.dataset.onboardingMode === "first_run") ? primary(say("workbench.arrange.folder.other"), "other-folder", { attrs: { "data-kind": kind } })
+    left: spoken(esc(say(closed ? "workbench.arrange.folder.closed" : "workbench.arrange.folder.empty", { name })), say(closed ? "workbench.arrange.folder.closed-sub" : ahead ? "workbench.arrange.talk.folder-sub" : "workbench.arrange.folder.empty-sub", { name }), (ahead ? folderInput() : "") + errorLine(page.error ? failureText(page.error) : "")),
+    // A scene goes on without the folder. Otherwise only the way to a new project can end in an empty one.
+    actions: !closed && !ahead && (selection.existing() || document.body.dataset.onboardingMode === "first_run") ? primary(say("workbench.arrange.folder.other"), "other-folder", { attrs: { "data-kind": kind } })
       : secondary(say("workbench.arrange.folder.other"), "other-folder", { attrs: { "data-kind": kind } })
-        + (closed ? primary(say("workbench.arrange.folder.again"), "folder-again") : picked ? primary(say("workbench.arrange.talk.folder-later"), "no-folder") : primary(say("workbench.arrange.folder.anyway"), "empty-project")) };
+        + (closed ? primary(say("workbench.arrange.folder.again"), "folder-again") : ahead ? primary(say("workbench.arrange.talk.folder-later"), "no-folder") : primary(say("workbench.arrange.folder.anyway"), "empty-project")) };
 };
 
 export function materialsView(host: AskHost, before: string): Step {

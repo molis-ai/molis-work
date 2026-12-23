@@ -43,6 +43,11 @@ export function bindActions(host: ActionHost) {
     if (page.adding === kind) page.adding = null;
     await host.store.dropUploadFiles(kind);
   }
+  /** The system asks for a folder before anything here changes: whoever closes its chooser is where they were. */
+  const bringing = async (kind: SourceKind, asProject: boolean) => {
+    if (directory(source(kind)) && !await directories.authorize(kind)) return;
+    await change(() => bring(kind, asProject));
+  };
   /** What a row of the plus menu brings in, once the system or the person has answered. */
   async function bring(kind: SourceKind, asProject: boolean) {
     const one = source(kind);
@@ -53,9 +58,8 @@ export function bindActions(host: ActionHost) {
       return;
     }
     if (kind === "sessions") { one.selected = !one.selected; return; }
-    if (selection.grants[kind]?.state !== "ready" || kind === "custom") await directories.authorize(kind);
-    // The chooser was closed. From a plan the round is open again by now, so what was brought before is looked over once more.
-    if (selection.grants[kind]?.state !== "ready") return page.at === "plan" && selection.picked().length ? flow.toMaterials() : undefined;
+    page.folder = null;
+    directories.point(one);
     await directories.metadata(one);
     one.selected = true;
     if (asProject || !one.metadata?.files.length) { page.opened = asProject; await saves.save(); await flow.toMaterials(); }
@@ -95,14 +99,14 @@ export function bindActions(host: ActionHost) {
     "model-settings": () => run(async () => { await saves.flush(); location.assign("/settings/models"); }),
     "load-again": () => run(async () => { page.loadError = ""; await flow.load(); }),
     "other-folder": button => {
-      const kind = button.dataset.kind as SourceKind, picked = Boolean(selection.journey!.pick);
-      // A picked scene stays where it is and goes on with the next folder; anything else goes back to what is brought.
-      if (!picked) { page.folder = null; page.at = "ask"; }
-      if (native && directory(source(kind))) return run(() => change(() => bring(kind, picked || page.opened)));
-      if (!picked) render();
+      const kind = button.dataset.kind as SourceKind, ahead = flow.planAhead();
+      // For a scene the next folder takes this one's place and it goes on; anything else goes back to what is brought.
+      if (!ahead) { page.folder = null; page.at = "ask"; }
+      if (native && directory(source(kind))) return run(() => bringing(kind, ahead || page.opened));
+      if (!ahead) render();
       document.getElementById("ob-pick-directory")?.click();
     },
-    "folder-again": () => run(async () => { const { kind } = page.folder!; page.folder = null; await change(() => bring(kind, page.opened)); }),
+    "folder-again": () => run(() => bringing(page.folder!.kind, page.opened)),
     "more-files": () => { page.shown += 400; render(); },
     "stop-scan": () => { uploads.stop(); directories.stopDirectoryScan(); },
     "continue-scan": button => run(async () => {
@@ -123,7 +127,7 @@ export function bindActions(host: ActionHost) {
   function pressed(button: HTMLButtonElement): boolean {
     const { dataset: data } = button;
     if (data.choose) { opening = "openFolder" in data; document.getElementById("ob-pick-" + data.choose)?.click(); }
-    else if (data.bring) void run(() => change(() => bring(data.bring as SourceKind, "openFolder" in data)), data.bring === "browser" ? "ob-page-text" : "ob-wish");
+    else if (data.bring) void run(() => bringing(data.bring as SourceKind, "openFolder" in data), data.bring === "browser" ? "ob-page-text" : "ob-wish");
     else if (data.remove) void run(() => change(() => removeSource(data.remove as SourceKind)), "ob-wish");
     else if (data.pack) void run(() => flow.choosePack(data.pack!));
     else if (data.wish) { selection.journey!.wish = data.wish; void run(() => flow.begin()); }

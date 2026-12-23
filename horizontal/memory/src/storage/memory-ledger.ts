@@ -14,43 +14,36 @@ import { isAbsolute, join, relative, sep } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
 import { inspectMemoryForgetting, openMemoryForgetting } from "./memory-forgetting.js";
-import { memoryErrors, sameFileStat } from "../support.js";
+import { memoryErrors, sameFileStat, withoutContent } from "../support.js";
 
 /**
  * The Host's memory ledger (specs/archive/memory-system §5.1): what the platform knows around Prologue memory entries —
- * revision change attribution, notes on candidates, recent changes, switches, interface-signal counts, uses, owners, pairs and per-person
- * markers. Stored in the unified `home` block (`<Home>/home/home.db`, SLIM-05).
+ * the log (every change, who made each version, where memories were used, what was done in the interface), notes on candidates, switches,
+ * owners, pairs and per-person markers. Stored in the unified `home` block (`<Home>/home/home.db`, SLIM-05).
  */
 export const MEMORY_LEDGER_STORE = "home";
 
 const MEMORY_LEDGER_SCHEMA = `
-CREATE TABLE IF NOT EXISTS memory_revisions (
-  memory_id TEXT NOT NULL, version INTEGER NOT NULL, body TEXT NOT NULL, PRIMARY KEY (memory_id, version)
+CREATE TABLE IF NOT EXISTS memory_log (
+  entry TEXT NOT NULL CHECK (entry IN ('change', 'version', 'use', 'signal')), id TEXT NOT NULL,
+  actor_id TEXT, memory_id TEXT, version INTEGER, receipt_id TEXT, work_id TEXT, state TEXT, signal TEXT, occurrence TEXT,
+  at TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (entry, id)
 );
+CREATE INDEX IF NOT EXISTS memory_log_memory ON memory_log(entry, memory_id, at);
+CREATE INDEX IF NOT EXISTS memory_log_changes ON memory_log(actor_id, at) WHERE entry = 'change';
+CREATE INDEX IF NOT EXISTS memory_log_change_work ON memory_log(actor_id, work_id, at) WHERE entry = 'change';
+CREATE INDEX IF NOT EXISTS memory_log_change_scope ON memory_log(actor_id, json_extract(body, '$.scope'), json_extract(body, '$.owner'), at) WHERE entry = 'change';
+CREATE INDEX IF NOT EXISTS memory_log_merged ON memory_log(json_extract(body, '$.merged.memory_id')) WHERE entry = 'change';
+CREATE INDEX IF NOT EXISTS memory_log_use_receipt ON memory_log(receipt_id) WHERE entry = 'use';
+CREATE INDEX IF NOT EXISTS memory_log_use_work ON memory_log(work_id) WHERE entry = 'use';
+CREATE INDEX IF NOT EXISTS memory_log_signal ON memory_log(actor_id, signal) WHERE entry = 'signal';
 CREATE TABLE IF NOT EXISTS memory_candidates (
   candidate_id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, state TEXT NOT NULL, body TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS memory_candidates_actor ON memory_candidates(actor_id);
-CREATE TABLE IF NOT EXISTS memory_changes (
-  change_id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, memory_id TEXT, at TEXT NOT NULL, body TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS memory_changes_actor ON memory_changes(actor_id, at);
-CREATE INDEX IF NOT EXISTS memory_changes_memory ON memory_changes(memory_id);
-CREATE INDEX IF NOT EXISTS memory_changes_work ON memory_changes(actor_id, json_extract(body, '$.work.work_id'), at);
-CREATE INDEX IF NOT EXISTS memory_changes_scope ON memory_changes(actor_id, json_extract(body, '$.scope'), json_extract(body, '$.owner'), at);
 CREATE TABLE IF NOT EXISTS memory_prefs (
   actor_id TEXT NOT NULL, key TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (actor_id, key)
 );
-CREATE TABLE IF NOT EXISTS memory_signal_events (
-  event_id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, key TEXT NOT NULL, occurrence TEXT NOT NULL, at TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS memory_signal_key ON memory_signal_events(actor_id, key);
-CREATE TABLE IF NOT EXISTS memory_uses (
-  memory_id TEXT NOT NULL, receipt_id TEXT NOT NULL, at TEXT NOT NULL, work_id TEXT, state TEXT NOT NULL, body TEXT NOT NULL,
-  PRIMARY KEY (memory_id, receipt_id)
-);
-CREATE INDEX IF NOT EXISTS memory_uses_receipt ON memory_uses(receipt_id);
-CREATE INDEX IF NOT EXISTS memory_uses_work ON memory_uses(work_id);
 CREATE TABLE IF NOT EXISTS memory_owners (
   scope TEXT NOT NULL, owner TEXT NOT NULL, project_id TEXT, title TEXT NOT NULL, subject TEXT, PRIMARY KEY (scope, owner)
 );
@@ -76,6 +69,9 @@ export const MEMORY_LEDGER_HOME_TABLES: HomeTables = {
   },
 };
 
+/** A row's identity inside its own kind of entry: a memory's version, and one memory in one receipt. */
+const versionId = (memoryId: string, version: number) => JSON.stringify([memoryId, version]);
+const useId = (use: Pick<MemoryUseRecord, "memory_id" | "receipt_id">) => JSON.stringify([use.memory_id, use.receipt_id]);
 const parse = <T>(row: Record<string, unknown> | undefined): T | null => row ? JSON.parse(String(row.body)) as T : null;
 const inspectionErrors = defineErrorCodes("storage.memory", { invalid: "invalid", changed: "conflict" });
 const REVISION_CHANGES: ReadonlySet<string> = new Set(["created", "edited", "replaced", "restored", "merged"]);
@@ -144,7 +140,7 @@ export function hasMemoryLedger(homeDirectory: string): boolean {
 
 interface OperationMarkerBody {
   memory_id?: string; drop?: { memory_id?: string }; result?: { memory_id?: string };
-  scope?: string; owner?: string; merge?: unknown; trigger_evidence?: unknown;
+  scope?: string; owner?: string; trigger_evidence?: unknown;
 }
 
 function closeMatchingMarkers(db: DatabaseSync, matches: (mark: OperationMarkerBody) => boolean): void {
@@ -152,7 +148,7 @@ function closeMatchingMarkers(db: DatabaseSync, matches: (mark: OperationMarkerB
   for (const row of db.prepare("SELECT actor_id, key, body FROM memory_markers WHERE key LIKE 'memory-operation:%'").all()) {
     const mark = JSON.parse(String(row.body)) as OperationMarkerBody;
     if (!matches(mark)) continue;
-    const { merge: _merge, trigger_evidence: _evidence, ...rest } = mark;
+    const { trigger_evidence: _evidence, ...rest } = mark;
     update.run(JSON.stringify({ ...rest, phase: "closed" }), String(row.actor_id), String(row.key));
   }
 }
@@ -171,10 +167,12 @@ function createMemoryLedgerRetention(db: DatabaseSync, transaction: MemoryLedger
   const assertNotForgotten = (memoryId: string) => {
     if (isForgotten(memoryId)) throw memoryErrors.conflict("Cannot restore a deleted memory or its usage", { key: "workbench.memory.error.forgotten" });
   };
-  const dropScopedRows = (table: string, key: string, gone: ReadonlySet<string>) => {
-    for (const row of db.prepare(`SELECT ${key}, body FROM ${table}`).all()) {
+  const dropScopedRows = (table: "memory_log" | "memory_candidates" | "memory_pairs", key: string, gone: ReadonlySet<string>) => {
+    const rows = table === "memory_log" ? "memory_log WHERE entry='change'" : table;
+    for (const row of db.prepare(`SELECT ${key} AS id, body FROM ${rows}`).all()) {
       const record = JSON.parse(String(row.body)) as { scope?: string; owner?: string };
-      if (gone.has(JSON.stringify([record.scope, record.owner]))) db.prepare(`DELETE FROM ${table} WHERE ${key}=?`).run(String(row[key]));
+      if (gone.has(JSON.stringify([record.scope, record.owner])))
+        db.prepare(`DELETE FROM ${rows}${table === "memory_log" ? " AND" : " WHERE"} ${key}=?`).run(String(row.id));
     }
   };
   return {
@@ -209,13 +207,14 @@ function createMemoryLedgerRetention(db: DatabaseSync, transaction: MemoryLedger
     forget: ((memoryId, selection_mode, options) => transaction(() => {
       db.prepare("INSERT OR IGNORE INTO memory_markers(actor_id,key,at,body) VALUES ('',?,?,?)")
         .run(forgottenKey(memoryId), new Date().toISOString(), JSON.stringify({ memory_id: memoryId, state: "forgotten" }));
-      db.prepare("DELETE FROM memory_revisions WHERE memory_id=?").run(memoryId);
-      db.prepare("DELETE FROM memory_uses WHERE memory_id=?").run(memoryId);
-      // Recent changes stay (what happened, when), but no longer carry the deleted text or triggering evidence.
-      for (const row of db.prepare("SELECT change_id, body FROM memory_changes WHERE memory_id=?").all(memoryId)) {
-        const { trigger_evidence: _evidence, ...change } = JSON.parse(String(row.body)) as MemoryChangeRecord;
-        db.prepare("UPDATE memory_changes SET body=? WHERE change_id=?").run(JSON.stringify({ ...change, text: "", reason: null, undoable: false, undo: null, ...(options?.moved_to ? { moved_to: options.moved_to } : {}) }), String(row.change_id));
-      }
+      db.prepare("DELETE FROM memory_log WHERE entry IN ('version', 'use') AND memory_id=?").run(memoryId);
+      // Recent changes stay (what happened, when), with nothing left to read back or take back.
+      const saveBody = db.prepare("UPDATE memory_log SET body=? WHERE entry='change' AND id=?");
+      for (const row of db.prepare("SELECT id, body FROM memory_log WHERE entry='change' AND memory_id=?").all(memoryId))
+        saveBody.run(JSON.stringify({ ...withoutContent(JSON.parse(String(row.body)) as MemoryChangeRecord), ...(options?.moved_to ? { moved_to: options.moved_to } : {}) }), String(row.id));
+      // The memory it had been merged into stays, but that merge can no longer be undone.
+      for (const row of db.prepare("SELECT id, body FROM memory_log WHERE entry='change' AND json_extract(body, '$.merged.memory_id')=?").all(memoryId))
+        saveBody.run(JSON.stringify({ ...JSON.parse(String(row.body)) as MemoryChangeRecord, undoable: false, undo: null }), String(row.id));
       // A pair that named it shows no copy of it any more.
       for (const row of db.prepare("SELECT pair_id, body FROM memory_pairs").all()) {
         const pair = JSON.parse(String(row.body)) as { a: { memory_id: string }; b: { memory_id: string } };
@@ -232,7 +231,7 @@ function createMemoryLedgerRetention(db: DatabaseSync, transaction: MemoryLedger
     })) as MemoryLedgerPort["forget"],
     forgetScopes: (input => transaction(() => {
       const gone = new Set(input.scopes.map(item => JSON.stringify([item.scope, item.owner])));
-      dropScopedRows("memory_changes", "change_id", gone);
+      dropScopedRows("memory_log", "id", gone);
       dropScopedRows("memory_candidates", "candidate_id", gone);
       dropScopedRows("memory_pairs", "pair_id", gone);
       for (const item of input.scopes) db.prepare("DELETE FROM memory_owners WHERE scope=? AND owner=?").run(item.scope, item.owner);
@@ -244,7 +243,7 @@ function createMemoryLedgerRetention(db: DatabaseSync, transaction: MemoryLedger
       }
       for (const key of input.marker_keys) if (!key.startsWith(FORGOTTEN_MARKER_PREFIX)) db.prepare("DELETE FROM memory_markers WHERE key=?").run(key);
       closeMatchingMarkers(db, mark => gone.has(JSON.stringify([mark.scope, mark.owner])));
-      for (const prefix of input.signal_prefixes) db.prepare("DELETE FROM memory_signal_events WHERE substr(key, 1, ?)=?").run(prefix.length, prefix);
+      for (const prefix of input.signal_prefixes) db.prepare("DELETE FROM memory_log WHERE entry='signal' AND substr(signal, 1, ?)=?").run(prefix.length, prefix);
     })) as MemoryLedgerPort["forgetScopes"],
   };
 }
@@ -266,10 +265,8 @@ export function openMemoryLedger(options: { homeDirectory: string; storageOwner?
       assertCurrent: () => { if (closed) throw new Error("Memory ledger is closed"); } }) : undefined;
   } catch (error) { db.close(); throw error; }
   const retention = createMemoryLedgerRetention(db, work => ledger.transaction(work), () => ledger.forgetting.read());
-  const visibleChange = ({ trigger_evidence, ...record }: MemoryChangeRecord, facts?: MemoryForgettingFacts): MemoryChangeRecord =>
-    record.memory_id && retention.isForgotten(record.memory_id, facts)
-      ? { ...record, text: "", reason: null, undoable: false, undo: null }
-      : { ...record, ...(trigger_evidence !== undefined ? { trigger_evidence } : {}) };
+  const visibleChange = (record: MemoryChangeRecord, facts?: MemoryForgettingFacts): MemoryChangeRecord =>
+    record.memory_id && retention.isForgotten(record.memory_id, facts) ? withoutContent(record) : record;
   const proposalWrites = new Map<string, Promise<void>>();
   const ledger: MemoryLedgerPort = {
     async withProposalIntake(scope, owner, submit) {
@@ -292,16 +289,17 @@ export function openMemoryLedger(options: { homeDirectory: string; storageOwner?
     forget: retention.forget,
     forgetScopes: retention.forgetScopes,
     revisions: memoryId => retention.isForgotten(memoryId) ? []
-      : db.prepare("SELECT body FROM memory_revisions WHERE memory_id=? ORDER BY version").all(memoryId).map(row => parseRevisionBody(String(row.body))),
+      : db.prepare("SELECT body FROM memory_log WHERE entry='version' AND memory_id=? ORDER BY version").all(memoryId).map(row => parseRevisionBody(String(row.body))),
     pruneRevisions: (memoryId, throughVersion) => {
-      if (Number.isSafeInteger(throughVersion) && throughVersion > 0) db.prepare("DELETE FROM memory_revisions WHERE memory_id=? AND version<=?").run(memoryId, throughVersion);
+      if (Number.isSafeInteger(throughVersion) && throughVersion > 0) db.prepare("DELETE FROM memory_log WHERE entry='version' AND memory_id=? AND version<=?").run(memoryId, throughVersion);
     },
     addRevision: (memoryId, revision) => ledger.transaction(() => {
       retention.assertNotForgotten(memoryId);
       // Historical text and snapshots stay in Prologue's single encrypted record; the ledger keeps only change attribution.
       const stored: MemoryRevision = { version: revision.version, change: revision.change, by: revision.by, at: revision.at };
-      if (db.prepare("SELECT 1 FROM memory_revisions WHERE memory_id=? AND version=?").get(memoryId, stored.version)) return;
-      db.prepare("INSERT INTO memory_revisions(memory_id,version,body) VALUES (?,?,?)").run(memoryId, stored.version, JSON.stringify(stored));
+      // The first attribution of a version stands: a retry never rewrites who made it.
+      db.prepare("INSERT OR IGNORE INTO memory_log(entry,id,memory_id,version,at,body) VALUES ('version',?,?,?,?,?)")
+        .run(versionId(memoryId, stored.version), memoryId, stored.version, stored.at, JSON.stringify(stored));
     }),
     candidates: actorId => db.prepare("SELECT body FROM memory_candidates WHERE actor_id=? ORDER BY rowid").all(actorId)
       .map(row => JSON.parse(String(row.body)) as MemoryCandidateRecord),
@@ -313,15 +311,15 @@ export function openMemoryLedger(options: { homeDirectory: string; storageOwner?
     dropCandidate: candidateId => { db.prepare("DELETE FROM memory_candidates WHERE candidate_id=?").run(candidateId); },
     changes(actorId, limit, filter) {
       if (limit === 0 || filter?.scopes.length === 0) return [];
-      const where = ["actor_id=?"], values = [actorId];
-      if (filter?.work_id !== undefined) { where.push("json_extract(body, '$.work.work_id')=?"); values.push(filter.work_id); }
+      const where = ["entry='change'", "actor_id=?"], values = [actorId];
+      if (filter?.work_id !== undefined) { where.push("work_id=?"); values.push(filter.work_id); }
       if (filter) {
         // A single bound array keeps each authorized scope and owner paired, regardless of the number of characters.
         where.push(`(json_extract(body, '$.scope'), json_extract(body, '$.owner')) IN
           (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?))`);
         values.push(JSON.stringify(filter.scopes.map(({ scope, owner }) => [scope, owner])));
       }
-      const select = db.prepare(`SELECT body FROM memory_changes WHERE ${where.join(" AND ")} ORDER BY at DESC, rowid DESC`);
+      const select = db.prepare(`SELECT body FROM memory_log WHERE ${where.join(" AND ")} ORDER BY at DESC, rowid DESC`);
       // Stop the cursor after the requested number of visible records. Forgetting uses -1 for all records.
       const result: MemoryChangeRecord[] = [];
       let facts: MemoryForgettingFacts | undefined;
@@ -334,7 +332,7 @@ export function openMemoryLedger(options: { homeDirectory: string; storageOwner?
       return result;
     },
     changesOf: memoryId => {
-      const rows = db.prepare("SELECT body FROM memory_changes WHERE memory_id=? ORDER BY at DESC, rowid DESC").all(memoryId);
+      const rows = db.prepare("SELECT body FROM memory_log WHERE entry='change' AND memory_id=? ORDER BY at DESC, rowid DESC").all(memoryId);
       let facts: MemoryForgettingFacts | undefined;
       return rows.map(row => {
         const record = JSON.parse(String(row.body)) as MemoryChangeRecord;
@@ -342,13 +340,17 @@ export function openMemoryLedger(options: { homeDirectory: string; storageOwner?
       });
     },
     change: changeId => {
-      const record = parse<MemoryChangeRecord>(db.prepare("SELECT body FROM memory_changes WHERE change_id=?").get(changeId));
+      const record = parse<MemoryChangeRecord>(db.prepare("SELECT body FROM memory_log WHERE entry='change' AND id=?").get(changeId));
       return record ? visibleChange(record) : null;
     },
     saveChange: record => ledger.transaction(() => {
-      if (record.memory_id && (record.text || record.reason || record.trigger_evidence?.length || record.undoable || record.undo)) retention.assertNotForgotten(record.memory_id);
-      db.prepare("INSERT INTO memory_changes(change_id,actor_id,memory_id,at,body) VALUES (?,?,?,?,?) ON CONFLICT(change_id) DO UPDATE SET memory_id=excluded.memory_id, body=excluded.body")
-        .run(record.change_id, record.actor_id, record.memory_id, record.at, JSON.stringify(record));
+      const { text, trigger_evidence, content = text ? {} : undefined, ...facts } = record;
+      if (record.memory_id && (content || record.reason || trigger_evidence?.length || record.undoable || record.undo)) retention.assertNotForgotten(record.memory_id);
+      // The words stay in Prologue's encrypted record; the log keeps only where to read them back from.
+      const stored: MemoryChangeRecord = { ...facts, text: "", reason: content?.reason ? null : record.reason,
+        ...(trigger_evidence !== undefined && !content?.evidence ? { trigger_evidence } : {}), ...(content ? { content } : {}) };
+      db.prepare("INSERT INTO memory_log(entry,id,actor_id,memory_id,work_id,at,body) VALUES ('change',?,?,?,?,?,?) ON CONFLICT(entry,id) DO UPDATE SET memory_id=excluded.memory_id, body=excluded.body")
+        .run(record.change_id, record.actor_id, record.memory_id, record.work?.work_id ?? null, record.at, JSON.stringify(stored));
     }),
     prefs: (actorId, key) => parse<Partial<MemoryPrefs>>(db.prepare("SELECT body FROM memory_prefs WHERE actor_id=? AND key=?").get(actorId, key)),
     savePrefs: (actorId, key, prefs) => {
@@ -358,9 +360,9 @@ export function openMemoryLedger(options: { homeDirectory: string; storageOwner?
       db.prepare("DELETE FROM memory_prefs WHERE actor_id=? AND key=?").run(actorId, "project:" + projectId);
     },
     countSignal: input => ledger.transaction(() => {
-      const inserted = db.prepare("INSERT OR IGNORE INTO memory_signal_events(event_id,actor_id,key,occurrence,at) VALUES (?,?,?,?,?)")
+      const inserted = db.prepare("INSERT OR IGNORE INTO memory_log(entry,id,actor_id,signal,occurrence,at,body) VALUES ('signal',?,?,?,?,?,'{}')")
         .run(input.event_id, input.actor_id, input.key, input.occurrence, input.at);
-      const counts = db.prepare("SELECT COUNT(*) AS count, COUNT(DISTINCT occurrence) AS distinct_count FROM memory_signal_events WHERE actor_id=? AND key=?").get(input.actor_id, input.key)!;
+      const counts = db.prepare("SELECT COUNT(*) AS count, COUNT(DISTINCT occurrence) AS distinct_count FROM memory_log WHERE entry='signal' AND actor_id=? AND signal=?").get(input.actor_id, input.key)!;
       return { state: Number(inserted.changes) > 0 ? "counted" as const : "duplicate" as const, count: Number(counts.count), distinct: Number(counts.distinct_count) };
     }),
     recordUses: uses => {
@@ -373,25 +375,20 @@ export function openMemoryLedger(options: { homeDirectory: string; storageOwner?
           // Freeze getter-backed inputs before querying identity sets. All caches die with this synchronous batch.
           const inputs = uses.map(use => ({ ...use })), memoryIds = inputs.map(use => use.memory_id);
           const forgotten = retention.forgottenIds(memoryIds, facts);
-          const key = (use: Pick<MemoryUseRecord, "memory_id" | "receipt_id">) => JSON.stringify([use.memory_id, use.receipt_id]);
-          const identities = [...new Map(inputs.filter(use => !forgotten.has(use.memory_id)).map(use => [key(use), use])).values()];
+          const identities = [...new Map(inputs.filter(use => !forgotten.has(use.memory_id)).map(use => [useId(use), use])).values()];
           const previous = new Map<string, MemoryUseRecord>();
-          // Six write bindings per row remain below SQLite's binding limit; reads use the same bounded sets.
+          // Seven write bindings per row remain below SQLite's binding limit; reads use the same bounded sets.
           const batchSize = 128;
           for (let offset = 0; offset < identities.length; offset += batchSize) {
             const batch = identities.slice(offset, offset + batchSize);
-            for (const row of db.prepare(`WITH requested(memory_id,receipt_id) AS (VALUES ${batch.map(() => "(?,?)").join(",")})
-              SELECT stored.memory_id,stored.receipt_id,stored.body FROM memory_uses AS stored JOIN requested
-                ON stored.memory_id=requested.memory_id AND stored.receipt_id=requested.receipt_id`)
-              .all(...batch.flatMap(use => [use.memory_id, use.receipt_id]))) {
-              previous.set(key({ memory_id: String(row.memory_id), receipt_id: String(row.receipt_id) }), JSON.parse(String(row.body)) as MemoryUseRecord);
-            }
+            for (const row of db.prepare(`SELECT id, body FROM memory_log WHERE entry='use' AND id IN (${sqlPlaceholders(batch.length)})`)
+              .all(...batch.map(useId))) previous.set(String(row.id), JSON.parse(String(row.body)) as MemoryUseRecord);
           }
           const pending = new Map<string, { record: MemoryUseRecord; body: string; workId: string | null }>();
           for (const use of inputs) {
             // A late multi-reference receipt must not resurrect a forgotten entry or hide the other entries' facts.
             if (forgotten.has(use.memory_id)) continue;
-            const identity = key(use), before = previous.get(identity);
+            const identity = useId(use), before = previous.get(identity);
             if (before?.source === "run-context") {
               if (use.source !== "run-context" || !isDeepStrictEqual([before.run, before.memory_version, before.at, before.consumer, before.work_id],
                 [use.run, use.memory_version, use.at, use.consumer, use.work_id]))
@@ -408,9 +405,9 @@ export function openMemoryLedger(options: { homeDirectory: string; storageOwner?
           const writes = [...pending.values()];
           for (let offset = 0; offset < writes.length; offset += batchSize) {
             const batch = writes.slice(offset, offset + batchSize);
-            db.prepare(`INSERT INTO memory_uses(memory_id,receipt_id,at,work_id,state,body) VALUES ${batch.map(() => "(?,?,?,?,?,?)").join(",")}
-              ON CONFLICT(memory_id,receipt_id) DO UPDATE SET at=excluded.at, state=excluded.state, body=excluded.body`)
-              .run(...batch.flatMap(({ record, body, workId }) => [record.memory_id, record.receipt_id, record.at, workId, record.state, body]));
+            db.prepare(`INSERT INTO memory_log(entry,id,memory_id,receipt_id,at,work_id,state,body) VALUES ${batch.map(() => "('use',?,?,?,?,?,?,?)").join(",")}
+              ON CONFLICT(entry,id) DO UPDATE SET at=excluded.at, state=excluded.state, body=excluded.body`)
+              .run(...batch.flatMap(({ record, body, workId }) => [useId(record), record.memory_id, record.receipt_id, record.at, workId, record.state, body]));
           }
           // Serialization or SQL hooks can reenter forgetting after the initial set query.
           if ([...retention.forgottenIds(memoryIds, facts)].some(memoryId => !forgotten.has(memoryId)))
@@ -426,13 +423,13 @@ export function openMemoryLedger(options: { homeDirectory: string; storageOwner?
         }
       });
     },
-    lastUse: memoryId => retention.isForgotten(memoryId) ? null : parse<MemoryUseRecord>(db.prepare("SELECT body FROM memory_uses WHERE memory_id=? AND state='response-observed' ORDER BY at DESC, rowid DESC LIMIT 1").get(memoryId)),
+    lastUse: memoryId => retention.isForgotten(memoryId) ? null : parse<MemoryUseRecord>(db.prepare("SELECT body FROM memory_log WHERE entry='use' AND memory_id=? AND state='response-observed' ORDER BY at DESC, rowid DESC LIMIT 1").get(memoryId)),
     uses: filter => {
-      const where: string[] = [], values: string[] = [];
+      const where = ["entry='use'"], values: string[] = [];
       if (filter.receipt_id) { where.push("receipt_id=?"); values.push(filter.receipt_id); }
       if (filter.work_id) { where.push("work_id=?"); values.push(filter.work_id); }
       if (filter.memory_id) { where.push("memory_id=?"); values.push(filter.memory_id); }
-      return db.prepare(`SELECT body FROM memory_uses ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY at DESC, rowid DESC LIMIT ?`)
+      return db.prepare(`SELECT body FROM memory_log WHERE ${where.join(" AND ")} ORDER BY at DESC, rowid DESC LIMIT ?`)
         .all(...values, filter.limit ?? -1).map(row => JSON.parse(String(row.body)) as MemoryUseRecord).filter(one => !retention.isForgotten(one.memory_id));
     },
     owners: projectId => db.prepare("SELECT scope, owner, title, subject FROM memory_owners WHERE project_id=? ORDER BY rowid").all(projectId)

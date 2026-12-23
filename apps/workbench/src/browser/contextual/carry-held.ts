@@ -20,7 +20,7 @@ export const nameOf = (focus: SurfaceFocus) => {
 
 const SHELF = "/api/platform/shelf", SHELVED = "shelf_item";
 interface Entry { readonly item_id: string; readonly kind: string; readonly name: string; readonly mime: string; readonly created_at: string; readonly relative_path: string; readonly status: string; readonly sensitive?: boolean; readonly reference_only?: boolean }
-export interface Shelved {
+export interface OnShelf {
   readonly id: string;
   readonly name: string;
   readonly image: boolean;
@@ -44,7 +44,7 @@ export const once = <T>(ask: () => Promise<T>) => {
   return () => asked ??= ask().catch(error => { asked = undefined; throw error; });
 };
 
-function shelved(entry: Entry | undefined, { id, title }: Thing): Shelved {
+function shelved(entry: Entry | undefined, { id, title }: Thing): OnShelf {
   const text = globalThis.t.text, name = entry?.name || title || id;
   const { kind = "", mime = "", created_at = "" } = entry ?? {};
   const why = !entry ? text("workbench.carry.off-shelf", { name }) : entry.sensitive ? text("workbench.shelf.error.sensitive-processing")
@@ -65,9 +65,9 @@ function shelved(entry: Entry | undefined, { id, title }: Thing): Shelved {
   };
 }
 
-const known = new WeakMap<SurfaceFocus, () => Promise<readonly Shelved[]>>();
+const known = new WeakMap<SurfaceFocus, () => Promise<readonly OnShelf[]>>();
 /** What is held, off the Shelf: read from it once for a drag. Null for anything that is not all from there. */
-export function offShelf(carried: Carried): (() => Promise<readonly Shelved[]>) | null {
+export function offShelf(carried: Carried): (() => Promise<readonly OnShelf[]>) | null {
   const objects = objectsOf(carried);
   if (carried === "files" || !objects?.length || objects.some(({ kind }) => kind !== SHELVED)) return null;
   const read = known.get(carried) ?? once(async () => {

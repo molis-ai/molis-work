@@ -4,7 +4,7 @@ import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { MATERIAL_FILE_MAX_BYTES } from "@molis-ai/molis-work-contracts/services/conversation-attachments";
 import { readBase64 } from "../browser-utils.js";
 import { newRequestId, type Destination } from "./api.js";
-import { objectsOf, offShelf, whole, type Shelved } from "./carry-held.js";
+import { objectsOf, offShelf, whole, type OnShelf } from "./carry-held.js";
 import type { CarryPorts } from "./carry-loader.js";
 import { FOLDER } from "./carry-source.js";
 
@@ -179,7 +179,7 @@ const named = (one: Given) => ({ ...one, name: one.file.name });
 export const closed = (files: readonly File[]) => files.some(file => file.type === FOLDER);
 
 /** What plugins make of a file (`intake` that takes one): the file waits on the Shelf, and undoing takes both away. `lying`: the ones held are there already, and stay. */
-export const pluginFilePlaces = async (ports: CarryPorts, lying?: readonly Shelved[]): Promise<PluginPlace[]> =>
+export const pluginFilePlaces = async (ports: CarryPorts, lying?: readonly OnShelf[]): Promise<PluginPlace[]> =>
   (await molisWorkRequest<{ places: FilePlace[] }>(ports.route("/api/contextual/places"), { method: "GET" })).places
     // Where none of them could go is no place for them.
     .filter(({ name_only }) => !lying || lying.some(one => name_only ? one.named : !one.why)).map(({ action, intake_id, title, hint, name_only }) => ({

@@ -5,7 +5,7 @@ import type { SurfaceFocus } from "@molis-ai/molis-work-contracts/services/conte
 import type { BarReceiver } from "../plugin-frame/composer-bridge.js";
 import { givenTo, type DiscussionBrings, type DiscussionGiven } from "../side-tools/discussion/given.js";
 import { inHand, selectionMaterial } from "./api.js";
-import { objectsOf, offShelf, once, reasonOf, shelfSubject, type Carried, type Shelved } from "./carry-held.js";
+import { objectsOf, offShelf, once, reasonOf, shelfSubject, type Carried, type OnShelf } from "./carry-held.js";
 import type { CarryPorts } from "./carry-loader.js";
 
 /**
@@ -57,8 +57,8 @@ function said(name: string, undo: () => void, ports: CarryPorts) {
 
 type Placed = { readonly added: number; readonly refused?: string; undo(): void };
 /** Files off the Shelf, each for itself: why one stays, whether the box takes anything at all now, and putting in those that go. */
-interface Taker { why(item: Shelved): string | Promise<string>; ready?(): Promise<string | null>; take(items: readonly Shelved[]): Promise<Placed> }
-function shelfBox(box: Pick<MessageBox, "assistant" | "name" | "title" | "current">, read: () => Promise<readonly Shelved[]>, { why, ready, take }: Taker, ports: CarryPorts): MessageBox {
+interface Taker { why(item: OnShelf): string | Promise<string>; ready?(): Promise<string | null>; take(items: readonly OnShelf[]): Promise<Placed> }
+function shelfBox(box: Pick<MessageBox, "assistant" | "name" | "title" | "current">, read: () => Promise<readonly OnShelf[]>, { why, ready, take }: Taker, ports: CarryPorts): MessageBox {
   const text = globalThis.t.text, otherwise = () => text("workbench.carry.not-taken", { name: box.name });
   const sorted = once(async () => Promise.all((await read()).map(async item => ({ item, why: item.why || await why(item) }))));
   return { ...box, checks: true,
@@ -87,7 +87,7 @@ const given = (carried: SurfaceFocus): DiscussionGiven | null => {
 /** What a message has no place for yet: it brings what the project's plugins have, by its owner's name, and no files. What is text on the Shelf goes as a quote. */
 const FILES = ["workspace_file", "workspace_folder"];
 /** Text that can be read as text. */
-const quotable = async (item: Shelved) => item.words ? item.text().then(() => "", error => reasonOf(error, "")) : globalThis.t.text("workbench.carry.no-files");
+const quotable = async (item: OnShelf) => item.words ? item.text().then(() => "", error => reasonOf(error, "")) : globalThis.t.text("workbench.carry.no-files");
 /** The box of the discussion on the right. */
 export const DOCK = "[data-discussion-dock-form]";
 
@@ -175,8 +175,8 @@ function pageBox(page: BarReceiver, box: ReturnType<NonNullable<BarReceiver["box
 
 /** A picture is attached. Anything else goes as the project's own copy, which the plugin reads and everyone in the project can: only text can be kept so, and the Shelf says what cannot. */
 function shelfToPage(box: ReturnType<NonNullable<BarReceiver["box"]>>, page: BarReceiver, pageId: string | undefined, missing: string, gone: () => string, ports: CarryPorts): Taker {
-  const kept = new Map<string, () => Promise<{ fingerprint: string }>>(), route = (item: Shelved) => ports.route(`/api/platform/shelf/items/${encodeURIComponent(item.id)}/project-material`);
-  const copy = (item: Shelved) => { const read = kept.get(item.id) ?? once(() => molisWorkRequest<{ fingerprint: string }>(route(item), { method: "GET" })); kept.set(item.id, read); return read(); };
+  const kept = new Map<string, () => Promise<{ fingerprint: string }>>(), route = (item: OnShelf) => ports.route(`/api/platform/shelf/items/${encodeURIComponent(item.id)}/project-material`);
+  const copy = (item: OnShelf) => { const read = kept.get(item.id) ?? once(() => molisWorkRequest<{ fingerprint: string }>(route(item), { method: "GET" })); kept.set(item.id, read); return read(); };
   return {
     why: async item => item.image ? box && page.options.attachments ? "" : missing : !box?.handle.put || !pageId ? missing : copy(item).then(() => "", error => (error as { code?: string }).code === "shelf.not_text" ? globalThis.t.text("workbench.shelf.error.extract-first") : reasonOf(error, missing)),
     async take(items) {

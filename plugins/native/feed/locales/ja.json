@@ -458,6 +458,7 @@
     "feed.permission.functions-manage.reason": "任意：判断ルール（ほかの場所で作ったものを含む）を作成・編集・試行するため。変更は保存するとすぐに有効になります。変更させたくない場合は、このプラグインを無効にしてください",
     "feed.permission.functions-invoke.reason": "あなたの権限で、Inbox に追加された新着記事へ次のステップ判断ルールを実行するため",
     "feed.permission.actions-delegate.reason": "あなたの権限で Inbox やホームの次のステップ判断を呼び出し、判断ルールを読み取るため",
+    "feed.connection.slot-reason": "この情報源に選んだアカウントを読み取ります",
     "feed.permission.connections-use.reason": "アカウント連携ソースに選んだアカウントが現在使えるか確認するため",
     "feed.permission.sources-pull-connector.reason": "アカウント連携ソースに選んだアカウントで新着記事を取得するため",
     "feed.permission.connections-observe.reason": "接続アカウントの変更に合わせてアカウント連携ソースの状態を更新するため",

@@ -4,7 +4,7 @@ import { CHUNKED_JSON_POST_BYTES } from "@molis-ai/molis-work-plugin-sdk/chunked
 import { HOST_REVIEW_SETTLED_EVENT, HOST_WORKSPACE_CHANGED_EVENT, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { UiContributionDeclaration, UiPageContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import { CODING_CHANGESET_TYPE, DIFF_CHANGESET_SCHEMA_VERSION, DIFF_CHANGESET_TYPE } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-import { GITHUB_SLOT } from "./pull-schemas.js";
+import { GITHUB_SLOT } from "./github-slot.js";
 import { GIT_FILE_CHANGED_EVENT, GIT_OPERATION_UPDATED_EVENT, GIT_RESULT_SCHEMA_VERSION, GIT_RESULT_TYPE } from "./events.js";
 
 export const GIT_PLUGIN_ID = "920e5488-c8d1-41dc-a336-5bcfd3581a69";
@@ -63,7 +63,7 @@ export const gitManifest: PluginManifest = {
     { permission: "vcs:run", reason: "经平台的受限通道运行 git 与 gh：读取仓库，或执行你批准过的操作", reason_text: { key: "git.permission.vcs-run.reason" } },
   ],
   vcs: { programs: ["git", "gh"] },
-  connections: { slots: [{ slot_id: GITHUB_SLOT, service_id: "github", reason: "Read this repository's pull requests, checks and comments" }] },
+  connections: { slots: [{ slot_id: GITHUB_SLOT, service_id: "github", reason: "Read this repository's pull requests, checks and comments", reason_text: { key: "git.permission.connections-use.reason" } }] },
   // The person-reviewed operations Git starts, each with its permission above; the platform draws the card by its shape (batch 109-2).
   reviews: { kinds: [
     { kind: "git-index", document: "file-changes", title_text: { key: "git.review.git-index.title" }, writes_workspace: true,

@@ -204,6 +204,7 @@ export function matchLocale<T extends string, F = T>(requested: string | null | 
 
 type NameFields = Pick<PluginManifest, "plugin_uuid" | "name_text" | "summary_text" | "connection_services" | "integrations" | "databases"> & {
   readonly permissions?: PluginManifest["permissions"];
+  readonly connections?: PluginManifest["connections"];
   readonly read_groups?: PluginManifest["read_groups"];
   readonly actions?: PluginManifest["actions"];
   readonly action_scenes?: PluginManifest["action_scenes"];
@@ -248,6 +249,7 @@ const fields = (manifest: DirectoryWordManifest) => [
 const localizedDeclarationFields = (manifest: DirectoryWordManifest) => [
   ...(manifest.permissions ?? []).flatMap(({ permission, reason_text }) =>
     reason_text === undefined ? [] : [[`权限 ${permission} 的 reason_text`, reason_text] as const]),
+  ...(manifest.connections?.slots ?? []).flatMap(slot => slot.reason_text === undefined ? [] : [[`连接槽 ${slot.slot_id ?? slot.service_kind} 的 reason_text`, slot.reason_text] as const]),
   ...(manifest.read_groups ?? []).flatMap(({ group_id, title_text, description_text }) => [
     ...(title_text === undefined ? [] : [[`读取分组 ${group_id} 的 title_text`, title_text] as const]),
     ...(description_text === undefined ? [] : [[`读取分组 ${group_id} 的 description_text`, description_text] as const]),

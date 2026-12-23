@@ -62,7 +62,7 @@ function foot(): string {
 }
 
 function list(manage: string): string {
-  return `<div class="plugin-stage-list git-list" data-git-browser hidden>${head(manage)}<div class="git-files" data-git-list>
+  return `<div class="plugin-stage-list git-list" data-git-browser hidden>${head(manage)}<section class="git-group pr-group" data-git-pulls aria-label="${uiText("git.pulls.title")}" hidden></section><div class="git-files" data-git-list>
       ${group("conflicts", uiText("git.group.conflicts"))}${group("staged", uiText("git.group.staged"), "unstage")}${group("changes", uiText("git.group.unstaged"), "stage")}
       ${button("data-git-changes-more", uiText("git.list.more-changes"), { small: true, hidden: true })}
     </div>

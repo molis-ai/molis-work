@@ -1,9 +1,6 @@
 import type { InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { arraySchema, nullableSchema, objectSchema } from "@molis-ai/molis-work-plugin-sdk";
 
-/** The place in the Manifest where the person chooses the GitHub account Git reads with. */
-export const GITHUB_SLOT = "github";
-
 /** What Git's page reads about pull requests. The GitHub plugin talks to GitHub; Git adds which repository and branch, and whose turn it is. */
 const text = { type: "string" } as const, flag = { type: "boolean" } as const, count = { type: "integer", minimum: 0 } as const;
 const optional = nullableSchema(text);

@@ -300,11 +300,13 @@ export function gitActionHandlers(context: PluginStartContext): ActionHandlerBin
     }, reading),
     bindOwnerPluginAction(context, gitActions.prSupport, async input => (await scope.read({ workspace_id: (await scope.workspace(input.workspace_id)).workspace_id, kind: "pr-support" })).result, reading),
     bindOwnerPluginAction(context, gitActions.conflict, async input => (await scope.read({ workspace_id: (await scope.workspace(input.workspace_id)).workspace_id, kind: "conflict", path: input.path })).result, reading),
-    bindOwnerPluginAction(context, gitActions.pullsList, async input => pulls.list((await scope.workspace(input.workspace_id)).workspace_id), reading),
-    bindOwnerPluginAction(context, gitActions.pullsRead, async input => pulls.read((await scope.workspace(input.workspace_id)).workspace_id, input.number), reading),
-    bindOwnerPluginAction(context, gitActions.pullsDiscussion, async input => pulls.talk((await scope.workspace(input.workspace_id)).workspace_id, input.number), reading),
-    bindOwnerPluginAction(context, gitActions.pullsFile, async input => pulls.file((await scope.workspace(input.workspace_id)).workspace_id, input.number, input.path, input.position), reading),
-    bindOwnerPluginAction(context, gitActions.pullsCheck, input => pulls.check(input.id), reading),
+    // These wait on GitHub, and what they call is checked as it is called. An availability of their own would be asked of this plugin again at every
+    // step of that wait, for half a second a read.
+    bindOwnerPluginAction(context, gitActions.pullsList, async input => pulls.list((await scope.workspace(input.workspace_id)).workspace_id)),
+    bindOwnerPluginAction(context, gitActions.pullsRead, async input => pulls.read((await scope.workspace(input.workspace_id)).workspace_id, input.number)),
+    bindOwnerPluginAction(context, gitActions.pullsDiscussion, async input => pulls.talk((await scope.workspace(input.workspace_id)).workspace_id, input.number)),
+    bindOwnerPluginAction(context, gitActions.pullsFile, async input => pulls.file((await scope.workspace(input.workspace_id)).workspace_id, input.number, input.path, input.position)),
+    bindOwnerPluginAction(context, gitActions.pullsCheck, input => pulls.check(input.id)),
     bindOwnerPluginAction(context, gitActions.operations, async input => {
       const current = await scope.workspace(input.workspace_id);
       const page = await readOperations(platform, current.workspace_id, input);

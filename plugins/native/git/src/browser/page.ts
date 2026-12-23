@@ -72,13 +72,15 @@ export interface GitHooks {
   refusedElsewhere(title: string, error: unknown): void;
   remember(prepared: Prepared, workspace: string): boolean;
   settleFocus(): void;
+  /** Reads the pull requests again: at once when the person asked, else only when what is on show is no longer fresh. */
+  readPulls(asked?: boolean): void;
 }
 
 const noopAsync = async () => {};
 const defaultHooks: GitHooks = {
   paintPager: () => {}, paintFoot: () => {}, paintSource: () => {}, refresh: noopAsync, loadSource: async () => true,
   openDiff: noopAsync, openConflict: async () => ({ kind: "list" }), openPullRequest: noopAsync, openReview: noopAsync,
-  stageFiles: noopAsync, prepare: noopAsync, clearOutcome: () => {}, refusedElsewhere: () => {}, remember: () => false, settleFocus: () => {},
+  stageFiles: noopAsync, prepare: noopAsync, clearOutcome: () => {}, refusedElsewhere: () => {}, remember: () => false, settleFocus: () => {}, readPulls: () => {},
 };
 
 /** Everything one mounted Git page holds: its elements, and the state every part reads and moves. */

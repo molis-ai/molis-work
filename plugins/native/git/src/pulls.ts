@@ -2,7 +2,8 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginVcsClient } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import { visibleText } from "@molis-ai/molis-work-plugin-sdk/visible-text";
 import { gitErrors, gitRefusal } from "./errors.js";
-import { GITHUB_SLOT, type PullCheck, type PullDetail, type PullFile, type PullMessage, type PullsAnswer, type PullStanding, type PullSummary, type PullTalk } from "./pull-schemas.js";
+import { GITHUB_SLOT } from "./github-slot.js";
+import type { PullCheck, PullDetail, PullFile, PullMessage, PullsAnswer, PullStanding, PullSummary, PullTalk } from "./pull-schemas.js";
 import { currentBranch, folder, optionalGit, runGit, type GitPlatform } from "./vcs.js";
 
 export type RemotePlace = { readonly kind: "github"; readonly owner: string; readonly name: string } | { readonly kind: "elsewhere"; readonly host: string } | { readonly kind: "local" };

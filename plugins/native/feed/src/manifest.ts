@@ -108,7 +108,7 @@ export const feedManifest: PluginManifest = {
     ],
     waiting: ["feed_item", "source_fault"],
   },
-  connections: { slots: [{ binding: "per_record", service_kind: "source", reason: "Read the account you selected for this source" }] },
+  connections: { slots: [{ binding: "per_record", service_kind: "source", reason: "Read the account you selected for this source", reason_text: { key: "feed.connection.slot-reason" } }] },
   action_scenes: [feedRuntimeCaptureScene],
   routes: [
     { route_id: "feed.snapshot", method: "GET", path: "/snapshot", permission: "feed:read" },

@@ -428,6 +428,7 @@
     "feed.permission.functions-manage.reason": "可选：新建、修改、试跑判断规则，包括你在别处建的；改动保存后立即生效；不想让它改，可以停用这个插件",
     "feed.permission.functions-invoke.reason": "按你的权限，为新进入 Inbox 的 Feed 消息运行下一步判断规则",
     "feed.permission.actions-delegate.reason": "按你的权限请 Inbox 和首页判断下一步，并读取判断规则",
+    "feed.connection.slot-reason": "读取你为这个来源选的账号",
     "feed.permission.connections-use.reason": "检查你为账号来源选好的账号当前是否可用",
     "feed.permission.sources-pull-connector.reason": "用你为账号来源选好的账号拉取新消息",
     "feed.permission.connections-observe.reason": "在账号连接状态变化时及时同步账号来源状态",

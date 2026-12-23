@@ -143,7 +143,7 @@ interface RecentMaterial {
 `set_default` 和 `map_source` 共用 `DirectoryTarget`。目标三选一，已有目录用 `workspace_id`，本机路径用 `workspace_path`，项目自带的默认位置用 `default_output: true`。最后一种允许文件夹尚未创建。
 
 - 建项目时先关联自带的默认位置，文件夹等首次写入或执行才创建。
-- **没选文件夹就用默认工作目录，不拦也不先问（用户 2026-12-23）。** 默认位置还没建（`not_created`）时，读的地方当空文件夹，开工的地方先建好再用，都不当成「没有文件夹」。只有 `missing` 才是真的不在了。要用本人已有的文件夹时，界面留一个能换的入口。
+- **没选文件夹就用默认工作目录，不拦也不先问（用户 2026-12-23）。** 默认位置还没建（`not_created`）时，读的地方当空文件夹，开工的地方先建好再用，都不当成「没有文件夹」。只有 `missing` 才是真的不在了。助理也一样：本人自己发的话没选文件夹，这一轮就在默认文件夹里做，写文件逐笔批准（S-assistant-round-folder）。要用本人已有的文件夹时，界面留一个能换的入口。
 - **同步来的项目也走这一步，不用首次读取时再建。** 同步的内容里确实没有目录（`portable-project.ts` 只投影 id、标题、时间和插件清单，本机路径不同步，这条不变），但本机这一行项目记录不是同步写的：`personal-catalog-sync.ts:23` 的 `prepare` 先经 `ensureSyncedProject` → `ManagedProjectFiles.createProject(input, true)` → `lifecycle.register(record, "project.sync_prepared")` 建好，`apply` 只更新已有的行（没有就拒绝）。个人空间、演示项目、绑定运行上下文时建的项目也都经 `register`（`modules/projects/src/project-service.ts:68`）。所以默认输出目录写在 `register` 这一处的事务里，已有 output 就不动，建项目的路都覆盖到。不在读取时建：`projects.directories.get@1` 是查询，查询不写。跨空间复制目前只有回执和内容接口（`project-copy-journal.ts`、`runtime-project-copy.ts`），没有建目标项目的入口；将来有了也要经 `register`。
 - 结果是**每台设备各有各的输出目录**：在 A 设备上改的输出位置不跟到 B 设备，B 设备上是默认位置。这和 #1877 已有的「本机路径不同步」一致，用户不用多做什么，建项目时也没有多一步。
 - **文件不跟过去，引用可以接回来（用户 2026-11-07 定）。** 输出目录里的文件不同步。同步内容里的 `workspace_file` 引用到另一台设备上显示「未指定文件夹」，用户指定本机的哪个文件夹对应那个目录，见下面「另一台设备上的引用」。

@@ -1,6 +1,6 @@
 {
-  "revision": "a4547eb2625efe33b3cd629aaf0e37c7ba9934ac",
-  "generatedAt": "2026-12-23T20:48:48Z",
+  "revision": "14f85fe128fae31ef4dd843e6ec59251db2041f2",
+  "generatedAt": "2026-12-23T20:54:42Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -7253,12 +7253,13 @@
       "condition": "可继续",
       "group": "ready",
       "prs": [
-        "3826"
+        "3826",
+        "3833"
       ],
       "openPrs": [],
       "parts": [],
       "who": "",
-      "note": "只交 ① 分路；② 逐条做、③ 定时开始、④ 一变就跑还没做",
+      "note": "只交 ① 分路；② 逐条做、③ 定时开始、④ 一变就跑还没做；交了 ① 分路、② 逐条做；③ 定时开始、④ 一变就跑还没做",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8975,7 +8976,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/a4547eb2625efe33b3cd629aaf0e37c7ba9934ac/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/14f85fe128fae31ef4dd843e6ec59251db2041f2/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10096,10 +10097,6 @@
     {
       "number": 3832,
       "title": "修复平台积分托管模型的开关口径、基线表、macOS 租约路径与文档同步"
-    },
-    {
-      "number": 3833,
-      "title": "124-8 · ② 逐条做：查到几条就每条各做一遍"
     },
     {
       "number": 3835,

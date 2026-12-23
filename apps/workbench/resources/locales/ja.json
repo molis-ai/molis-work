@@ -3729,7 +3729,7 @@
     "workbench.agent-review.background-ends": "バックグラウンド実行：終了を待たず、このターンが終わると同時に停止します。",
     "workbench.agent-review.background-no-limit": "バックグラウンド実行に時間制限はありません",
     "workbench.agent-review.background-outlives": "バックグラウンドで実行されます。このターンが終わったあとも完了または停止まで続き、セッションのバックグラウンド一覧からいつでも止められます。",
-    "workbench.agent-review.bad-limit": "レビュー記録の件数は1〜1,000の範囲で指定してください。",
+    "workbench.agent-review.bad-limit": "レビュー記録の件数は0〜1,000の範囲で指定してください。",
     "workbench.agent-review.bad-recovery-action": "確認アクションが無効です。",
     "workbench.agent-review.bad-remember": "rememberはpermanent、lifespanはpermanentまたはonceを指定してください。",
     "workbench.agent-review.before-full": "変更前の全文",

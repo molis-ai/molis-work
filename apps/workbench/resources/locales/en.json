@@ -3879,7 +3879,7 @@
     "workbench.agent-review.background-ends": "Runs in the background and stops when this turn ends.",
     "workbench.agent-review.background-no-limit": "No time limit in the background",
     "workbench.agent-review.background-outlives": "Runs in the background and continues after this turn until it exits or is stopped. Stop it anytime from the session’s background commands.",
-    "workbench.agent-review.bad-limit": "Request between 1 and 1,000 review records.",
+    "workbench.agent-review.bad-limit": "Request between 0 and 1,000 review records.",
     "workbench.agent-review.bad-recovery-action": "Invalid review recovery action.",
     "workbench.agent-review.bad-remember": "Use permanent for remember. For lifespan, use permanent or once.",
     "workbench.agent-review.before-full": "Full contents before the change",

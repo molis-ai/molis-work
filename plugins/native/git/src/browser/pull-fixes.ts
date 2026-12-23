@@ -80,7 +80,7 @@ function inPlace(on: FixingPage, fix: PullFix, inFile: boolean): NonNullable<Git
       const whole = new ResizeObserver(() => on.reveal("card"));
       whole.observe(element);
       signal.addEventListener("abort", () => whole.disconnect(), { once: true });
-      try { await page.host.showReviews(element, state.workspace, signal); }
+      try { await page.host.showReviews(element, state.workspace, signal, "waiting"); }
       catch (error) { if (mine() && !isAbort(error)) { away(); state.fixTrouble = { place: fixPlace(fix), error }; on.draw(); } }
     },
     refused(error) { if (!mine()) return; away(); state.fixTrouble = { place: fixPlace(fix), error }; on.draw(); on.reveal(`fix:${fixPlace(fix)}`); },
@@ -110,7 +110,9 @@ async function ship(on: FixingPage, fix: PullFix, inFile: boolean): Promise<void
   const asked = page.inPlace = inPlace(on, fix, inFile);
   state.card = { place: shipPlace(fix), stage: "asked", inFile }; state.fixTrouble = null;
   on.draw(true);
-  await page.hooks.prepare({ action: "commit-push", paths: fix.left, message, remote }, uiText.text("git.fix.ship-title", { number: open! }));
+  // The fix, and whatever else went on meanwhile, moved the repository since the page last read it: the card is asked for as it is now.
+  await page.hooks.loadSource(page.generation);
+  if (page.inPlace === asked) await page.hooks.prepare({ action: "commit-push", paths: fix.left, message, remote }, uiText.text("git.fix.ship-title", { number: open! }));
   // It could not be asked now, or the person went elsewhere meanwhile: nothing is left standing here.
   if (page.inPlace === asked && state.card?.stage === "asked") { page.inPlace = null; state.card = null; if (on.current()) on.draw(); }
 }

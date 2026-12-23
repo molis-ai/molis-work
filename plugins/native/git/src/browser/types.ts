@@ -32,7 +32,8 @@ export interface GitHost extends Pick<GitFactoryHost, "root" | "pluginId" | "dra
   request(path: string, method?: "GET" | "POST", body?: unknown, signal?: AbortSignal): Promise<unknown>;
   /** Diff reads the exact version Git published. The browser draws the structured comparison. */
   diffState(reference: ArtifactReference, signal?: AbortSignal): Promise<unknown>;
-  showReviews(element: Element, workspaceId: string, signal?: AbortSignal): Promise<void>;
+  /** What waits in this folder, with the last settled one unless `only` that is wanted. */
+  showReviews(element: Element, workspaceId: string, signal?: AbortSignal, only?: "waiting"): Promise<void>;
 }
 
 declare global {

@@ -18,7 +18,7 @@ test("115-9 a thread is fixed, committed and pushed under it, with the person's 
   if (!browser) { t.skip("Chrome is required"); return; }
   const context = await browser.context();
   t.after(() => context.close());
-  const s = await pullShop(t), { coding, run, root } = s, page = await context.page(), wait = (condition: string) => page.wait(condition, 60_000);
+  const s = await pullShop(t), { coding, run, root } = s, page = await context.page(), wait = (condition: string) => page.wait(condition, { timeoutMs: 60_000 });
   await page.viewport(1180, 900);
   const driver = { sessionId: page.sessionId, command: browser.command.bind(browser), on: browser.on.bind(browser), evaluate: <T = unknown>(expression: string) => page.evaluate<T>(expression) };
   const press = async (selector: string) => {
@@ -62,7 +62,13 @@ test("115-9 a thread is fixed, committed and pushed under it, with the person's 
   await git.evaluate("document.querySelector('[data-fix-message]').select()");
   await git.frameCommand("Input.insertText", { text: "No pickup in the last half hour" });
   await git.click("[data-pull-do=fix-ship]");
+  // Turned down, nothing happens and it can be asked again; the card of the last time does not come back with it.
+  await press("[data-host-review-slot] [data-agent-review-reject]");
+  await shows("document.querySelector('[data-pull-do=fix-ship]')?.disabled === false");
+  assert.equal(await git.evaluate("document.querySelector('[data-fix-message]').value"), "No pickup in the last half hour");
+  await git.click("[data-pull-do=fix-ship]");
   await wait(`document.querySelector('${APPROVE}')?.checkVisibility()`);
+  assert.equal(await page.evaluate("document.querySelectorAll('[data-host-review-slot] [data-agent-review-item]').length"), 1);
   const card = await page.evaluate<string>(`document.querySelector('${APPROVE}').closest('[data-agent-review-item]').innerText`);
   assert.match(card, /No pickup in the last half hour[\s\S]*fixed\.ts/u);
   assert.doesNotMatch(card, /order\.ts|notes\.md/u);

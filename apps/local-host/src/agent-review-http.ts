@@ -328,7 +328,7 @@ async function handleReviewListHttp(request: IncomingMessage, response: ServerRe
   const sessionId = url.searchParams.get("session_id");
   const workspaceId = url.searchParams.get("workspace_id");
   const limitParam = url.searchParams.get("limit"), limit = limitParam === null ? undefined : Number(limitParam);
-  if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1 || limit > 1000)) {
+  if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 0 || limit > 1000)) {
     refuse(response, new ActionError("actions.input_invalid", "Invalid review limit", { text_key: "workbench.agent-review.bad-limit" }));
     return true;
   }

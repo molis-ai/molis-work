@@ -3739,7 +3739,7 @@
     "workbench.agent-review.background-ends": "后台运行：不等它结束；这一轮结束时会一起停掉。",
     "workbench.agent-review.background-no-limit": "后台运行不限时",
     "workbench.agent-review.background-outlives": "后台运行：不等它结束，这一轮结束后也继续跑，直到它自己结束或被停止；可以在会话的后台命令里随时停掉。",
-    "workbench.agent-review.bad-limit": "审查记录数量必须为 1–1000",
+    "workbench.agent-review.bad-limit": "审查记录数量必须为 0–1000",
     "workbench.agent-review.bad-recovery-action": "核对动作无效",
     "workbench.agent-review.bad-remember": "remember 只能填 permanent，lifespan 可填 permanent 或 once。",
     "workbench.agent-review.before-full": "修改前的完整内容",

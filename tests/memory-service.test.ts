@@ -6,6 +6,7 @@ import { memoryCaller, prologueMemoryBackend } from "@molis-ai/molis-work-app-lo
 import { memoryServiceHome, observeMemoryBackend, scriptedMemoryExtraction, originalMemorySources, purgeCandidate } from "./fixtures/memory-service-home.js";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { NOT_THEIRS, THEIRS } from "./fixtures/memory-said-cases.js";
+import { memoryUses } from "./fixtures/memory-uses.js";
 
 async function memoryHome(t: Parameters<typeof memoryServiceHome>[0], clock?: () => Date) {
   const extraction = scriptedMemoryExtraction();
@@ -472,8 +473,6 @@ test("MEM-05 recall is scoped, filtered and bounded, honours each consumer's swi
   for (let index = 0; index < 6; index += 1) await memory.write(person(), { scope: "personal", text: `写作偏好第 ${index} 条：${"很长的说明".repeat(12)}` });
   const tight = await memory.recall(assistant(), { query: "写作", budget_chars: 300 });
   assert.ok(tight.omitted.some(item => item.reason === "budget"));
-  const used = memory.uses({ receipt_id: tight.receipt_id });
-  assert.deepEqual(new Set(used.map(item => item.state)), new Set(["returned", "omitted"]));
   // Returning a recall result is not proof that it entered a model request.
   const listed = (await memory.list(person())).items.find(item => item.memory_id === tight.items[0]!.memory_id)!;
   assert.equal(listed.last_used, null);
@@ -488,7 +487,7 @@ test("deleting a memory leaves nothing behind: not in the store, the ledger, rec
   await memory.change(person(), { memory_id: kept.memory_id, action: "remove" });
   assert.equal((await memory.list(person())).items.length, 0);
   assert.deepEqual(env.ledger().revisions(kept.memory_id), []);
-  assert.deepEqual(env.ledger().uses({ memory_id: kept.memory_id }), []);
+  assert.deepEqual(memoryUses(env.home, { memory_id: kept.memory_id }), []);
   assert.ok((await memory.changes(person())).every(change => !change.text.includes("周会")), "recent changes keep no deleted text");
   await env.close();
   memory = await env.open();
@@ -523,7 +522,7 @@ test("decision 61: erasing a passage keeps the memory without it, and leaves the
     for (const item of (await memory.history(person(), erased.memory!.memory_id)).revisions) assert.doesNotMatch(item.text, /Tr0ub4dor/, `${label}: not in its versions`);
     await assert.rejects(memory.history(person(), kept.memory_id), { code: "memory.not_found" }, `${label}: the old memory has no history to read`);
     assert.deepEqual(env.ledger().revisions(kept.memory_id), [], `${label}: no ledger revision of the old one`);
-    assert.deepEqual(env.ledger().uses({ memory_id: kept.memory_id }), [], `${label}: no use of the old one`);
+    assert.deepEqual(memoryUses(env.home, { memory_id: kept.memory_id }), [], `${label}: no use of the old one`);
     assert.ok((await memory.changes(person())).every(change => !change.text.includes(passage)), `${label}: not in recent changes`);
     assert.ok((await memory.recall(assistant(), { query: `路由器 ${passage}` })).items.every(item => !item.text.includes(passage)), `${label}: not recalled`);
     assert.ok((await env.raw().list("personal", "web-user")).every(item => !item.text.includes(passage) && !item.origin.includes(passage)), `${label}: not in the Prologue store`);
@@ -709,16 +708,14 @@ test("undoing an automatic write cannot delete what the person has since said, a
   assert.ok(!(await sources()).some(([text]) => text === "文档用二级标题"));
 });
 
-test("a recall cancelled before it settles records no receipts: the receipts are written only after the call's own effect check", { timeout: 60_000 }, async t => {
+test("a recall cancelled before the call's own effect check hands nothing out", { timeout: 60_000 }, async t => {
   const env = await memoryHome(t);
   const memory = await env.open();
   await memory.write(person(), { scope: "personal", text: "回答用要点列表" });
   const cancelled = new Error("cancelled while waiting");
   await assert.rejects(memory.recall(assistant(), { query: "用要点列表总结一下" }, { beforeEffect: async () => { throw cancelled; } }), error => error === cancelled);
-  assert.deepEqual(memory.uses({}), [], "a cancelled or revoked recall leaves no 最近用于");
   const recalled = await memory.recall(assistant(), { query: "用要点列表总结一下" }, { beforeEffect: async () => undefined });
   assert.equal(recalled.items.length, 1);
-  assert.deepEqual(memory.uses({ receipt_id: recalled.receipt_id }).map(use => use.state), ["returned"]);
 });
 
 test("the Assistant can only switch a memory off, recorded as its own and takeable back; editing and deleting for good stay the person's", { timeout: 60_000 }, async t => {

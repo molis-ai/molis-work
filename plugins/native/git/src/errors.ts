@@ -37,6 +37,8 @@ export const gitErrors = defineErrorCodes("git", {
   workspace_unavailable: "unavailable",
   /** The project's output folder is not made yet, or is no repository: there is nothing to stage or commit in. */
   not_a_repository: "invalid",
+  /** Reading pull requests takes an account the person chose for Git, and there is none. */
+  account_required: "unavailable",
   /** The repository (or a file in it) moved after it was read or reviewed: the person reads it again. */
   changed: "conflict",
   /** The program answered with a non-zero exit; what it printed stays with the plugin (`runFailure` in vcs.ts), never in the error's details. */

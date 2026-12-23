@@ -66,9 +66,7 @@ for (const definition of [memoryActions.list, memoryActions.recall]) test(`C1 ${
   assert.equal(receipts(seen[1]!)[0]!.outcome, "queued");
   const ledger = openMemoryLedger({ homeDirectory: f.home });
   try {
-    const uses = ledger.uses({ memory_id: kept.memory.memory_id }); assert.ok(uses.length);
-    assert.ok(uses.every(use => use.source === "run-context" && use.state !== "returned"));
-    assert.ok(uses.some(use => use.run?.run_id === handle.ref.run_id && use.state === "response-observed"));
+    assert.equal(ledger.lastUse(kept.memory.memory_id)?.at, view.started_at, "the answer that had it is its last use");
   } finally { ledger.close(); }
   const read = await manager.invoke(memoryActions.list, { scope: "project" }); assert.match(read.items[0]!.text, /BODY_ONLY_FROM_CONTEXT/);
 });

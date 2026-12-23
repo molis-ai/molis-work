@@ -14318,7 +14318,6 @@
     "workbench.drafting.fallback.invalid": "モデルから利用可能な内容が返らなかったため、元のテキストを引き継いで作成に進みました。",
     "workbench.drafting.fallback.invalid-prepared": "モデルから利用可能な内容が返らず補足内容を反映できなかったため、元の結果を使用します。",
     "workbench.drafting.summary": "{verb}：「{text}」",
-    "workbench.contextual.recall-used-for": "選択内容に対するアクションの順位付け",
     "workbench.contextual.screened.private": "自分のみ表示：内容は判定に含めず、構造と種類のみで並べ替えます。",
     "workbench.contextual.screened.memory-off": "メモリ：呼び出し元でオフになっています。",
     "workbench.contextual.screened.memory-unavailable": "メモリ：取得できなかったため、好みなしで判定しました。",

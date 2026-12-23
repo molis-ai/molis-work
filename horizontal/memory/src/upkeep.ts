@@ -34,7 +34,7 @@ interface UpkeepSnapshot { version: number; text: string; kind: MemoryFormalKind
 const MAX_PENDING_STEPS = 1;
 // A request is sent again within minutes; its steps are only of use until then.
 const KEPT_DAYS = 30;
-// No request takes longer to write its line: an open one older than this was given up without the process ending.
+// Longer than a request takes to write its line: an open one older than this was given up without the process ending.
 const UNDER_WAY_MS = 10 * 60_000;
 /** The steps that ask Prologue itself for a version, not what a request decided before. */
 const ASKING = /^(update|restore|renew|reclassify|facts|resume|disabled|replace|accept-target|accept|promote|policy-settle|append|move-create|erase-create)(:|$)/;

@@ -486,6 +486,7 @@
     "feed.permission.functions-manage.reason": "Optional: create, edit, and preview judgment rules, including ones you made elsewhere. Changes take effect as soon as they’re saved. To stop this, disable the plugin",
     "feed.permission.functions-invoke.reason": "Run Inbox’s next-step judgment rule on new Feed items with your access",
     "feed.permission.actions-delegate.reason": "Ask Inbox and Home to evaluate next steps and read judgment rules with your access",
+    "feed.connection.slot-reason": "Read the account you selected for this source",
     "feed.permission.connections-use.reason": "Check whether the account selected for each account source is still active",
     "feed.permission.sources-pull-connector.reason": "Fetch new items using the account you chose for each account source",
     "feed.permission.connections-observe.reason": "Keep account source status up to date when your connected accounts change",

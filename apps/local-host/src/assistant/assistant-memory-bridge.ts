@@ -1,7 +1,7 @@
 import type { AgentMemoryTools, AgentMemoryExecutionControl, AgentMemorySourceSnapshot, AgentMemoryRecallFact, AgentRuntimeAdapter, AgentRunView, AgentScheduledTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { findSubjectReader, ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type AssistantMemory, type AssistantMemoryCandidate, type AssistantMemoryPrefs, type AssistantContextSnapshot, type AssistantRound, type AssistantRoundMemory, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
-import { AssistantStore, type StoredRound, type StoredWork, ASSISTANT_STORE_NAME, assistantWorkForSession } from "./assistant-store.js";
+import { AssistantStore, type StoredWork, ASSISTANT_STORE_NAME, assistantWorkForSession } from "./assistant-store.js";
 import { assistantErrors, whenThere } from "./assistant-errors.js";
 import { assistantActionContext } from "./assistant-round-actions.js";
 import type { MemoryChange, MemoryItem, MemoryCandidate, MemoryScope } from "@molis-ai/molis-work-contracts/services/memory";
@@ -28,7 +28,7 @@ export type AssistantMemoryBridgeLinks = Pick<AssistantWorkReads, "assistantPart
  * collaborators come through `link`.
  */
 export class AssistantMemoryBridge {
-  constructor(private readonly store: Pick<AssistantStore, "get" | "rounds">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly recalled: Map<string, string>, private readonly chosenMemory: Map<string, Awaited<ReturnType<MemoryService["forRun"]>>>, private readonly memorySourceWithdrawals: Set<(eventId: string) => void>, private readonly link: AssistantMemoryBridgeLinks) {}
+  constructor(private readonly store: Pick<AssistantStore, "get" | "rounds">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly chosenMemory: Map<string, Awaited<ReturnType<MemoryService["forRun"]>>>, private readonly memorySourceWithdrawals: Set<(eventId: string) => void>, private readonly link: AssistantMemoryBridgeLinks) {}
   private readonly candidateReads = repeatingFailure("assistant", "memory_candidates_unavailable");
 
   /** The platform memory (specs/archive/memory-system): the Assistant reads and writes it like every other consumer. */
@@ -114,7 +114,6 @@ export class AssistantMemoryBridge {
       ...(context.object && owner ? { objects: [{ plugin_id: owner, kind: context.object.kind, id: context.object.id }] } : {}) } : {};
     const chosen = await memory.forRun(this.memoryCaller(work, null), { query: task === work.title ? task : `${task} ${work.title}`,
       ...(Object.keys(situation).length ? { situation } : {}) }).catch(() => null);
-    if (chosen) this.recalled.set(work.work_id, chosen.receipt_id);
     this.chosenMemory.set(work.work_id, chosen);
     return chosen && structuredClone(chosen);
   }
@@ -135,22 +134,16 @@ export class AssistantMemoryBridge {
   }
 
   /** What each round was given from memory and what did not fit, and what this work changed in memory (for the panel). */
-  async memoryTrail(work: StoredWork, rounds: AssistantRound[], stored: readonly StoredRound[],
+  async memoryTrail(work: StoredWork, rounds: AssistantRound[],
     facts: ReadonlyMap<string, import("@molis-ai/molis-work-contracts/services/agent-host").AgentMemoryRecallFact>): Promise<{ changes: MemoryChange[] }> {
     const memory = this.ports.memory?.();
     if (!memory) return { changes: [] };
     const caller = this.memoryCaller(null, workPartition(work), true);
-    const receipts = new Map(stored.filter(round => round.memory_receipt).map(round => [round.run_id, round.memory_receipt!]));
-    if (receipts.size || facts.size) {
+    if (facts.size) {
       const items = new Map((await memory.list(caller, { scope: "all" }).catch(() => ({ items: [] as MemoryItem[] }))).items.map(item => [item.memory_id, item]));
       for (const round of rounds) {
-        const fact = facts.get(round.run_id), receipt = receipts.get(round.run_id);
-        if (fact) {
-          const trail = assistantMemoryTrail(fact, items);
-          if (trail) round.memories_used = trail;
-        } else if (receipt && memory.uses({ receipt_id: receipt }).some(use => use.state === "used")) {
-          round.memories_used = { used: [], omitted: [], unverified: true };
-        }
+        const fact = facts.get(round.run_id), trail = fact && assistantMemoryTrail(fact, items);
+        if (trail) round.memories_used = trail;
       }
     }
     return { changes: (await memory.changes(caller, { scope: "all", work_id: work.work_id, limit: 20 })) };

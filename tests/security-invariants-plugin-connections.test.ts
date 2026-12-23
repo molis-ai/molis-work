@@ -232,7 +232,9 @@ test("S-57 RAC-657 the connections page tells the truth about a tenant's service
   // The page opened in the project lists the installations that run there (batch 109-3: none runs on the Home's own).
   const page = async () => { const response = await request(`/settings/connectors?project=${space.project_id}`); assert.equal(response.status, 200); return response.text(); };
   const listed = await page();
-  assert.ok(listed.includes("不用账号（插件不能请求这个服务）") && !listed.includes("不用账号（请求不带凭据）"), "no account means no request, and the page says so");
+  // This plugin's own row: Git lists its place for a GitHub account on the same page.
+  const own = listed.split('data-plugin-slot="').find(row => row.startsWith("{") && row.slice(0, row.indexOf('"')).includes(probe.id)) ?? "";
+  assert.ok(own.includes("不用账号（插件不能请求这个服务）") && !own.includes("不用账号（请求不带凭据）"), "no account means no request, and the page says so");
   assert.ok(listed.includes(`<option value="${pinned.connection_id}">Acme Jira</option>`), "an account with its site pinned is offered as it is");
   assert.ok(listed.includes(`<option value="${old.connection_id}" disabled data-needs-reconnect>Old Jira · 需要重新连接</option>`), "an unpinned account says it needs reconnecting and cannot be chosen");
   // One bound before BL-595 stays shown as chosen, says it needs reconnecting, and the page offers to reconnect it.

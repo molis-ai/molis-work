@@ -15434,7 +15434,6 @@
     "workbench.drafting.fallback.invalid": "The model did not return usable content; carried the original text into creation.",
     "workbench.drafting.fallback.invalid-prepared": "The model did not return usable content for your extra note; using the original result.",
     "workbench.drafting.summary": "{verb}: “{text}”",
-    "workbench.contextual.recall-used-for": "Rank actions for the selected content",
     "workbench.contextual.screened.private": "Private content: excluded from judgment; ranked by shape and kind only.",
     "workbench.contextual.screened.memory-off": "Memory: turned off by caller.",
     "workbench.contextual.screened.memory-unavailable": "Memory: unavailable; judgment proceeded without preferences.",

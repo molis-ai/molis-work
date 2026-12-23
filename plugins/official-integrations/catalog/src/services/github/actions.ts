@@ -1,6 +1,7 @@
 import { arraySchema, objectSchema, serviceAction, type ServiceCall } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
 import { authAndRateFailures, cursor, deliverMutation, idReceiptSchema as receipt, nonNegativeIntSchema as count, segment, str } from "../action-helpers.js";
+import { pullReads } from "./pull-actions.js";
 
 const issue = objectSchema({ number: count, title: str, html_url: str, state: str });
 const results = objectSchema({ items: arraySchema(issue), total_count: count, incomplete_results: { type: "boolean" } });
@@ -133,4 +134,4 @@ const reopenPullRequest = serviceAction("github.pull.reopen", {
   }), output: receipt,
 }, deliver);
 
-export default { actions: [search, pulls, read, readFile, create, postComment, closeIssue, reopenIssue, closePullRequest, reopenPullRequest], additional_scopes: ["repo"], scope_upgrade: "incremental" } satisfies ServiceActions;
+export default { actions: [search, pulls, ...pullReads, read, readFile, create, postComment, closeIssue, reopenIssue, closePullRequest, reopenPullRequest], additional_scopes: ["repo"], scope_upgrade: "incremental" } satisfies ServiceActions;

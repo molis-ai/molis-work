@@ -24,6 +24,7 @@ import { memoryForAgentRun, memoryHostFor, recordMemoryUsage } from "../apps/loc
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { memorySelectionAnswer } from "./fixtures/memory-selection-answer.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
+import { memoryUses } from "./fixtures/memory-uses.js";
 
 const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...MEMORY_PERMISSIONS] };
 
@@ -47,7 +48,7 @@ test("an Agent run receives the Host memory recipe frozen into its role; no reci
     },
   } as never);
   const pinned = { pinned: [], consumer: "agent", current_scene: "coding", scopes: [{ scope: "user" as const, owner: LOCAL_PERSON_ACTOR_ID }],
-    task: true, skip: false, budget_tokens: 800, budget_chars: 3000, receipt_id: "recall-1", omitted: [] };
+    task: true, skip: false, budget_tokens: 800, budget_chars: 3000 };
   const asked: string[] = [];
   const authority = { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: ["/tmp/ws"],
     memory: async (task: string) => { asked.push(task); return task.includes("没有") ? null : pinned; } };
@@ -83,8 +84,6 @@ test("MEM-14 Assistant and Agent recipes retain their own switches without claim
   assert.deepEqual((await service.recall({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, consumer: "assistant", work: { work_id: "w-1", title: "评审" } },
     { query: "帮我评审这次改动" })).items.map(item => item.memory_id), [kept.memory!.memory_id]);
   assert.equal((await asPerson.invoke(memoryActions.list, {})).items[0]!.last_used, null, "MEM-30 an explicit recall is returned data, not a confirmed model dispatch");
-  assert.deepEqual(service.uses({ work_id: "w-1" }).map(use => ({ memory_id: use.memory_id, title: use.title, source: use.source, state: use.state })),
-    [{ memory_id: kept.memory!.memory_id, title: 'Work "评审"', source: "recall", state: "returned" }]);
 
   const prefs = service.prefs({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, consumer: "ui", person: true }, "personal").prefs;
   await asPerson.invoke(memoryActions.savePrefs, { scope: "personal", prefs: { consumers: { ...prefs.consumers, agent: false } } });
@@ -187,9 +186,9 @@ test("SystemAgentService drains late SDK memory usage on its original ledger aft
   const reopened = openMemoryLedger({ homeDirectory: home });
   try {
     const use = reopened.lastUse(saved.memory.memory_id);
-    assert.equal(use?.state, "response-observed"); assert.equal(use?.run?.run_id, handle.ref.run_id);
+    assert.deepEqual([use?.work, use?.work_id, use?.consumer], ["drain-work", "drain-work", "assistant"]);
     assert.equal(reopened.lastUse(forgotten.memory.memory_id), null, "late usage does not recreate a forgotten ledger identity");
-    assert.equal(reopened.uses({ work_id: "drain-work" }).filter(use => use.memory_id === saved.memory!.memory_id).length, 1);
+    assert.equal(memoryUses(home, { work_id: "drain-work", memory_id: saved.memory!.memory_id }).length, 1);
   } finally { reopened.close(); }
   await assert.rejects(recordMemoryUsage(local, { run: handle.ref, owner, started_at: terminal.started_at, consumer: "assistant", contexts: terminal.memory_recalled!.contexts! }), { code: "memory.unavailable" });
   const next = new MolisWorkLocalHost({ homeDirectory: home, completeText: null }); await next.close();
@@ -292,9 +291,7 @@ test("a damaged pending record does not stop closing, and a memory request cut o
   assert.equal(run.metadata.state, "cancelled", "the close ends the run in flight; it never completes");
   const reopened = openMemoryLedger({ homeDirectory: home });
   try {
-    const uses = reopened.uses({ work_id: "pending-close-work" }).filter(use => use.memory_id === saved.memory!.memory_id);
-    assert.deepEqual(uses.map(use => [use.state, use.run?.run_id]), [["dispatched-or-unknown", handle.ref.run_id]],
-      "the memory reached the model, so the use is kept: sent, with no answer seen");
+    assert.deepEqual(memoryUses(home, { work_id: "pending-close-work" }), [], "sent, with no answer seen: the Run says so, and it is not a use");
     assert.equal(reopened.lastUse(saved.memory.memory_id), null, "only an answered request counts as the memory's last use");
   } finally { reopened.close(); }
   // The Home opens again with the damaged record still there.
@@ -326,7 +323,7 @@ test("the original Host usage sink rejects foreign actors, skips a deleted proje
   assert.ok(deletion);
   await recordMemoryUsage(local, receipt);
   const deleted = openMemoryLedger({ homeDirectory: home });
-  try { assert.equal(deleted.lastUse(saved.memory.memory_id), null); assert.deepEqual(deleted.uses({ memory_id: saved.memory.memory_id }), []); }
+  try { assert.equal(deleted.lastUse(saved.memory.memory_id), null); assert.deepEqual(memoryUses(home, { memory_id: saved.memory.memory_id }), []); }
   finally { deleted.close(); }
   const next = await withHostCatalog({ homeDirectory: home }, catalog => catalog.createProject({ display_name: "In-flight usage", actor_id: LOCAL_PERSON_ACTOR_ID }));
   const lookup = memory.policy.projectExists;

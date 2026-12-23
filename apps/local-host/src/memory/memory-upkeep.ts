@@ -112,12 +112,16 @@ export function memoryExtractor(homeDirectory: string, generation: () => HostTex
 
 type Selection = NonNullable<NonNullable<PrologueNodeAdapterOptions["memory"]>["selection"]>;
 
+/** The best matches, in order; what the model reads stays as much as it was. */
+const MODEL_CANDIDATES = 100;
+
 /** A round uses its own model selection and dispatch grant. The model can only choose among local index matches. */
 export function modelMemorySelection(home: string, generation = hostTextGeneration): Selection {
   return { algorithm: "molis-full-text-model", rank: rankTextCandidates, async select(input) {
     const generate = generation({ homeDirectory: home, selection: input.model });
     if (!generate) throw new ActionError("actions.model_required", "No text model for memory selection", { text_key: "common.error.model-required" });
-    const data = fencedMaterials({ task: input.query, candidates: input.candidates }, randomUUID());
+    const candidates = input.candidates.slice(0, MODEL_CANDIDATES);
+    const data = fencedMaterials({ task: input.query, candidates }, randomUUID());
     const prompt = materialPrompt(home, MEMORY_RECALL, data);
     const onReceipt = observeHostTextUsage(home, hostTextOrigin({ actor_id: input.caller.actor_id, project_id: input.caller.project_id }), MEMORY_RECALL.prompt_id);
     const result = await generate(prompt.user, promptRequest(prompt, { signal: input.signal, beforeDispatch: input.beforeDispatch, assertDispatchCurrent: input.assertCurrent,
@@ -125,7 +129,7 @@ export function modelMemorySelection(home: string, generation = hostTextGenerati
         type: "object", additionalProperties: false, properties: { positions: { type: "array", items: { type: "integer" } } }, required: ["positions"],
       } } }));
     result.validateResult();
-    const allowed = new Set(input.candidates.map(candidate => candidate.position));
+    const allowed = new Set(candidates.map(candidate => candidate.position));
     const positions = (result.structured as { positions: number[] } | undefined)?.positions ?? [];
     if (!result.structured || result.kept || input.signal.aborted || positions.some(position => !allowed.has(position))) {
       recordKeptMemoryReply(home, input.caller, MEMORY_RECALL.prompt_id, result);

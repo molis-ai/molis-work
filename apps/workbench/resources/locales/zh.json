@@ -14458,7 +14458,6 @@
     "workbench.drafting.fallback.invalid": "模型没有给出可用的内容，已带着原文去新建",
     "workbench.drafting.fallback.invalid-prepared": "模型没有给出可用的内容，没能按补充的话起草，先用原文的结果",
     "workbench.drafting.summary": "{verb}：「{text}」",
-    "workbench.contextual.recall-used-for": "给选中的内容排动作",
     "workbench.contextual.screened.private": "仅本人可见：内容不进判断，只按形状和种类",
     "workbench.contextual.screened.memory-off": "记忆：使用方已关闭",
     "workbench.contextual.screened.memory-unavailable": "记忆：未取到，判断不带偏好",

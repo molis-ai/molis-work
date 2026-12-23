@@ -34,6 +34,7 @@ import { isAgentTool, prologueActionGateway, RUNTIME_TOOLS_NOT_OFFERED } from "@
 import { ActionService, attachNonBlockingCall, assertActionInput, newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { ActionError, actionErrorFromAvailability, defineSubjectContextAction, PERSONAL_SPACE_PROJECT_ID, actionFieldLabelSource, type ActionView, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentActionClient, AgentDelivery } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { ASSISTANT_PROMPTS } from "../apps/local-host/dist/assistant/assistant-agent.js";
 import { homePrompts, AssistantService, AssistantStore, LocalHost, assistantRoundActions, installHostUiText, createMolisWorkLocalHost, drawAssistantReply, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { projectGuidanceActions } from "@molis-ai/molis-work-contracts/modules/project-guidance";
@@ -264,7 +265,7 @@ test("AEG-02 Assistant revisits a proposal after checking new evidence and acts 
       const original = "The original project entry";
       const notes = () => f.notes.prepare("SELECT body FROM notes ORDER BY rowid").all().map(row => row.body);
       const register = homePrompts(f.home);
-      const policies = ["work.advice", "work.intent", "work.delivery", "work.design", "work.continuity"];
+      const standing = ["assistant-base", "assistant-round", "assistant-work"].map(id => ASSISTANT_PROMPTS.find(prompt => prompt.prompt_id === id)!);
       let work_id: string | undefined;
       const run = async (text: string, reply_locale: "zh" | "en" | "ja", execute = false) => {
         const before = f.requests.length;
@@ -299,7 +300,7 @@ test("AEG-02 Assistant revisits a proposal after checking new evidence and acts 
           assert.equal(system.split(language).length, 2);
           assert.ok(system.endsWith(language));
           assert.ok(!system.includes(text));
-          for (const policy of policies) assert.equal(system.split(register.inForce("system:agent-host", policy).body).length, 2, policy);
+          for (const part of standing) assert.equal(system.split(part.body).length, 2, part.prompt_id);
         }
         const result = wires[1].messages.flatMap((message: { content: unknown }) => Array.isArray(message.content) ? message.content : [])
           .filter((block: { type: string }) => block.type === "tool_result").at(-1);
@@ -320,7 +321,7 @@ test("AEG-02 Assistant revisits a proposal after checking new evidence and acts 
       assert.deepEqual(notes(), [original, selected]);
       assert.equal(f.calls.length, 3);
       assert.equal(f.seen.length, 1);
-      for (const key of policies) assert.equal(register.uses(`system:agent-host/${key}`).length, 3);
+      for (const part of standing) assert.equal(register.uses(`system.assistant/${part.prompt_id}`).length, 3, part.prompt_id);
     } finally { await f.close(); }
   });
 
@@ -2989,6 +2990,89 @@ test("a round declares at most 12 found capabilities per tool and 24 KiB in all,
   assert.deepEqual(ran, ["fixture.notes.huge"], "and still runs");
   const next = prologueActionGateway({ client, operate: true } as never);
   assert.equal(next.parameterBranches("read-capability"), undefined, "a new round (or the Host after a restart) starts with none");
+});
+
+// The tools go out ahead of the conversation: a provider that caches by prefix reads all of it again when one changes. In 49 real
+// conversations (2026-12-23) half of the input read without the cache followed a call that only used a capability the model already knew.
+test("using a capability, or finding it again, leaves the tools the model is sent as they are; a lookup's answer and an input of the wrong shape change them", async () => {
+  const provider_id = "51356ef3-5972-4da7-acd6-9636384c01ff", provider = { provider_id, kind: "plugin" as const, title: "Notes" };
+  const reader = (name: string): ActionView => ({ capability_id: `fixture.notes.${name}`, operation: "query", provider,
+    action: { ...count.action, title: `Read ${name}`, input_schema: { type: "object", properties: { day: { type: "string" } } }, scheduling: "concurrent" }, availability: { available: true } });
+  const first = reader("first"), second = reader("second"), known = reader("known"), views = [first, second, known];
+  const client = { discover: async () => views, invoke: async () => 0,
+    check: async (_ref: unknown, input: unknown) => { if (Array.isArray(input)) throw new ActionError("actions.input_invalid", "wrong shape", { text_key: "common.error.invalid" }); } };
+  const round = prologueActionGateway({ client, operate: true } as never);
+  const gateway = { client, operate: true, meet: round.meet, declare: round.declare } as never;
+  const sent = () => JSON.stringify(["read-capability", "change-capability", "change-reversible", "suggest-action"].map(tool => round.parameterBranches(tool) ?? null));
+  const titles = () => ((round.parameterBranches("read-capability")?.input ?? []) as Array<{ title: string }>).map(one => one.title);
+  const call = (view: ActionView, input: unknown) => ({ capability_id: view.capability_id, provider_id, input });
+  const use = async (view: ActionView) => {
+    assert.equal(await gatewayProblem(gateway, "read-capability", call(view, {})), null);
+    await round.executors["read-capability"]!({ args: call(view, {}) } as never);
+  };
+  const concurrent = round.tools.find(one => one.registration.name === "read-capability")!.registration.concurrentRead as (args: unknown) => boolean;
+
+  const generic = sent();
+  assert.equal(concurrent({ provider_id, capability_id: known.capability_id }), false, "not met yet");
+  await use(known);
+  assert.equal(sent(), generic, "one it knew from a directory and called as it should adds nothing");
+  assert.equal(concurrent({ provider_id, capability_id: known.capability_id }), true, "it is still known for scheduling");
+
+  round.declare(first); round.declare(second);
+  const found = sent();
+  assert.deepEqual(titles(), [first.capability_id, second.capability_id]);
+  await use(first);
+  round.declare(first);
+  assert.equal(sent(), found, "used and found again, it stays where it was");
+
+  assert.equal((await gatewayProblem(gateway, "read-capability", call(known, ["2026-12-26"])))?.code, "actions.input_invalid");
+  assert.deepEqual(titles().sort(), [first, known, second].map(one => one.capability_id), "called with the wrong shape, its own is given beside the others");
+
+  const changed = { ...first, action: { ...first.action, input_schema: { type: "object", properties: { month: { type: "string" } } } } } as ActionView;
+  round.declare(changed);
+  assert.ok(sent().includes('"month"'), "an owner that changed the shape mid-round is given as it is now");
+  round.declare({ ...changed, availability: { available: false, code: "actions.unavailable", reason: "off" } } as ActionView);
+  assert.ok(!titles().includes(first.capability_id), "one that can no longer run is not offered");
+});
+
+test("a lookup past the limits, made again, sends the same tools; what was used lasts longest, and the person's own switch moves a change to the right tool", async () => {
+  const provider_id = "51356ef3-5972-4da7-acd6-9636384c01ff", provider = { provider_id, kind: "plugin" as const, title: "Notes" };
+  const view = (name: string, over: Partial<ActionView["action"]> = {}, operation = "query"): ActionView => ({ capability_id: `fixture.notes.${name}`, operation, provider,
+    action: { ...count.action, title: name, input_schema: { type: "object", properties: { [name]: { type: "string" } } }, ...over }, availability: { available: true } }) as ActionView;
+  const page = Array.from({ length: 30 }, (_, index) => view(`r${String(index).padStart(2, "0")}`));
+  const change = view("edit", { ...write.action, undo: { capability_id: "fixture.notes.undo", input: { id: "note.id" } } } as never, "command");
+  let direct = true, shape = true;
+  const client = { discover: async () => [...page, change], invoke: async () => 0, direct: () => direct, offer: async () => { if (!shape) throw new ActionError("actions.input_invalid", "wrong shape", { text_key: "common.error.invalid" }); return { offer_id: "o" }; },
+    check: async () => { if (!shape) throw new ActionError("actions.input_invalid", "wrong shape", { text_key: "common.error.invalid" }); } };
+  const round = prologueActionGateway({ client, operate: true } as never);
+  const sent = () => JSON.stringify(["read-capability", "change-capability", "change-reversible", "suggest-action"].map(tool => round.parameterBranches(tool) ?? null));
+  const on = (tool: string) => ((round.parameterBranches(tool)?.input ?? []) as Array<{ title: string }>).map(one => one.title.slice("fixture.notes.".length));
+  const find = (views: readonly ActionView[]) => { for (const one of views) round.declare(one); return sent(); };
+
+  const first = find(page);
+  assert.equal(on("read-capability").length, 12);
+  assert.deepEqual([find(page), find(page)], [first, first], "the same page, found again");
+  round.meet(page[0]!);
+  assert.equal(sent(), first, "used from the page's text while its shape was not on the tool: nothing new to send");
+
+  round.meet(page[18]!);
+  find([view("later-1"), view("later-2")]);
+  assert.ok(on("read-capability").includes("r18") && !on("read-capability").includes("r19"), "the one just used outlasts those only found");
+
+  find([change]); find(page.slice(0, 12));
+  assert.ok(on("change-capability").includes("edit") && !on("suggest-action").includes("edit"));
+  find([change]);
+  assert.ok(on("suggest-action").includes("edit"), "found again to be offered, it is on that tool too");
+  assert.ok(on("change-reversible").includes("edit"));
+  direct = false;
+  find([change]);
+  assert.deepEqual([on("change-reversible").includes("edit"), on("change-capability").includes("edit")], [false, true], "the person asks to confirm each time");
+
+  shape = false;
+  const other = page[20]!, before = sent();
+  assert.ok(!on("suggest-action").includes("r20"));
+  await assert.rejects(async () => round.executors["suggest-action"]!({ args: { title: "t", summary: "s", capability_id: other.capability_id, provider_id, input: [1] } } as never), { code: "TOOL_ARGUMENTS_INVALID" });
+  assert.ok(sent() !== before && on("suggest-action").includes("r20"), "a button offered with the wrong shape gets it as well");
 });
 
 test("A direct write refusal and a withdrawn provider reach only their actual SDK continuations", { timeout: 60_000 }, async t => {

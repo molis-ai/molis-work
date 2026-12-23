@@ -31,6 +31,8 @@ export function roundGateway(
   work: PrologueWorkDelegation | undefined,
   mcp: RoundMcp | undefined,
   extensions: readonly RoundExtension[] = [],
+  /** For a subtask's own gateway: the round that started it, which its calls are recorded under. */
+  parentRun?: string,
 ) {
   const { state, runtime } = deps;
   const feedback = feedbackFor(input.selectPrompt);
@@ -94,9 +96,10 @@ export function roundGateway(
     }
     return false;
   };
-  const networked = <Client extends AgentActionClient>(client: Client): Client => ({ ...client, invoke: async (...call: Parameters<AgentActionClient["invoke"]>) => {
-    if (!deps.network.open(input.session_id) && await reaches(client, await exactBoundActionView(client, call[0]))) deps.network.assertOpen(input.session_id);
-    return client.invoke(...call);
+  const networked = <Client extends AgentActionClient>(client: Client): Client => ({ ...client, invoke: async (...[reference, value, signal, memory, review, holdRead, step]: Parameters<AgentActionClient["invoke"]>) => {
+    if (!deps.network.open(input.session_id) && await reaches(client, await exactBoundActionView(client, reference))) deps.network.assertOpen(input.session_id);
+    const run_id = step && (parentRun ?? callOrigins.get(step.call_id)?.run);
+    return client.invoke(reference, value, signal, memory, review, holdRead, step && run_id ? { ...step, run_id } : step);
   } });
   /** The catalog action a tool call names: one tool per frozen action, or the gateway's tools with the identity in their input. */
   const calledAction = async (toolName: string, args: unknown): Promise<ActionView | undefined> => {
@@ -137,9 +140,11 @@ export function roundGateway(
     : prologueActionTools(actions, runtime.tools.limits.maxTimeoutMs, actionController.signal, input.character.tools.includes(SUGGEST_HOST_TOOL),
       // Extension tools are part of this pack's identity (the catalog allows one registration per name and `prepare` compares content).
       hasExtensionTools, reviews, pinnedRevisions, results, feedback, queryGateway);
-  const gateway = gatewayForRun && { ...gatewayForRun, meet: gatewayTools?.meet, declare: gatewayTools?.declare };
+  const gateway = gatewayForRun && { ...gatewayForRun, meet: gatewayTools?.meet, declare: gatewayTools?.declare, drop: gatewayTools?.drop };
   if (gateway) {
     state.gatewayRuns.set(input.session_id, gateway);
+    // An identity from an earlier round's lookup is still in the conversation: gone since, it was taken away, not guessed.
+    if (gatewayTools) for (const identity of state.gatewayOffered.get(input.session_id) ?? []) gatewayTools.offered.add(identity);
     if (gatewayTools) { state.gatewayKnown.set(input.session_id, gatewayTools.known); state.gatewayOffered.set(input.session_id, gatewayTools.offered); }
   }
   let hookId: string | undefined;

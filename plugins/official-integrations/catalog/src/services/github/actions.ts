@@ -2,20 +2,23 @@ import { arraySchema, objectSchema, serviceAction, type ServiceCall } from "@mol
 import type { ServiceActions } from "../../service-actions.js";
 import { authAndRateFailures, cursor, deliverMutation, idReceiptSchema as receipt, nonNegativeIntSchema as count, segment, str } from "../action-helpers.js";
 import { pullReads } from "./pull-actions.js";
+import { pullWrites } from "./pull-writes.js";
 
 const issue = objectSchema({ number: count, title: str, html_url: str, state: str });
-const results = objectSchema({ items: arraySchema(issue), total_count: count, incomplete_results: { type: "boolean" } });
+// Numbers repeat across repositories and addresses change when one is renamed. The node ID does neither.
+const hit = objectSchema({ node_id: str, ...issue.properties });
+const results = objectSchema({ items: arraySchema(hit), total_count: count, incomplete_results: { type: "boolean" } });
 
 const account = { service_id: "github", methods: ["oauth", "token"] } as const;
 const searchInput = objectSchema({ query: str, cursor }, ["query"]);
-const searchOutput = objectSchema({ items: arraySchema(issue), next_cursor: cursor, total: count, incomplete: { type: "boolean" }, omitted: count });
+const searchOutput = objectSchema({ items: arraySchema(hit), next_cursor: cursor, total: count, incomplete: { type: "boolean" }, omitted: count });
 
 async function find(query: string, { request, cursor }: ServiceCall) {
   // GitHub Search returns at most 1,000 hits. Keep pages small enough for issues with long bodies.
   const page = Number(cursor.read() ?? "1");
   const params = new URLSearchParams({ q: query, per_page: "25", page: String(page) });
   const { data, hasNext } = await request(`/search/issues?${params}`, { headers: { accept: "application/vnd.github+json" }, response: results });
-  return { items: data.items.map(({ number, title, html_url, state }) => ({ number, title, html_url, state })),
+  return { items: data.items.map(({ node_id, number, title, html_url, state }) => ({ node_id, number, title, html_url, state })),
     next_cursor: hasNext && page < 40 ? cursor.next(String(page + 1)) : null,
     total: data.total_count, incomplete: data.incomplete_results, omitted: Math.max(0, data.total_count - 1000) };
 }
@@ -23,17 +26,17 @@ async function find(query: string, { request, cursor }: ServiceCall) {
 const search = serviceAction("github.issue.search", {
   title: "Search issues", description: "Search GitHub issues visible to the selected account.",
   title_text: { key: "github.issue.search" }, description_text: { key: "github.issue.description" },
-  account, effect: "read", finds: true, input: searchInput, output: searchOutput,
+  account, effect: "read", finds: true, result_items: { list: "items", id: "node_id", title: "title" }, input: searchInput, output: searchOutput,
 }, ({ query }, call) => find(query + " is:issue", call));
 
 const pulls = serviceAction("github.pull.search", {
   title: "GitHub · Search pull requests", description: "Search GitHub pull requests visible to this account.",
   title_text: { key: "github.pull.search" }, description_text: { key: "github.pull.search.help" },
-  account, effect: "read", finds: true, input: searchInput, output: searchOutput,
+  account, effect: "read", finds: true, result_items: { list: "items", id: "node_id", title: "title" }, input: searchInput, output: searchOutput,
 }, ({ query }, call) => find(query + " is:pr", call));
 
 const repo = { owner: segment, repository: segment };
-const detail = objectSchema({ ...issue.properties, node_id: str, repository_url: str });
+const detail = objectSchema({ ...hit.properties, repository_url: str });
 const comment = objectSchema({ body: { type: "string" }, html_url: str });
 
 const read = serviceAction("github.issue.read", {
@@ -81,16 +84,6 @@ const create = serviceAction("github.issue.create", {
   }), output: receipt,
 }, deliver);
 
-const postComment = serviceAction("github.issue.comment", {
-  title: "GitHub · Add a comment", description: "Comment on the specified GitHub issue or pull request.",
-  title_text: { key: "github.issue.comment" }, description_text: { key: "github.issue.comment.help" },
-  account: { service_id: "github", methods: ["oauth", "token"], scopes: ["repo"], send }, effect: "external_send",
-  input: objectSchema({
-    query: { type: "string", const: "mutation($subjectId:ID!,$body:String!){result:addComment(input:{subjectId:$subjectId,body:$body}){record:subject{id}}}" },
-    variables: { ...objectSchema({ subjectId: str, body: str }), additionalProperties: false },
-  }), output: receipt,
-}, deliver);
-
 const close = { method: "PATCH", path: "/repos/{owner}/{repository}/issues/{number}",
   definite_failures: { ...authAndRateFailures, 404: "not_found", 422: "invalid" } } as const;
 const closeIssue = serviceAction("github.issue.close", {
@@ -134,4 +127,4 @@ const reopenPullRequest = serviceAction("github.pull.reopen", {
   }), output: receipt,
 }, deliver);
 
-export default { actions: [search, pulls, ...pullReads, read, readFile, create, postComment, closeIssue, reopenIssue, closePullRequest, reopenPullRequest], additional_scopes: ["repo"], scope_upgrade: "incremental" } satisfies ServiceActions;
+export default { actions: [search, pulls, ...pullReads, ...pullWrites, read, readFile, create, closeIssue, reopenIssue, closePullRequest, reopenPullRequest], additional_scopes: ["repo"], scope_upgrade: "incremental" } satisfies ServiceActions;

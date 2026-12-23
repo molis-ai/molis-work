@@ -216,7 +216,7 @@ test("P1-54: POST /delegations keeps a 120,000-character task whole without a 10
   assert.equal((JSON.parse(sentBody) as { task: string }).task, longTask);
 });
 
-test("P1-93: Coding unknown-window compaction threshold aligns with #3440 (90,000 / 0.75)", () => {
-  assert.equal(codingAgentManifest.compaction?.above_tokens, 90_000);
-  assert.equal(codingAgentManifest.compaction?.window_ratio, 0.75);
+test("P1-93: Coding unknown-window compaction threshold is nine tenths of the assumed window, like the rest", () => {
+  assert.equal(codingAgentManifest.compaction?.above_tokens, 108_000);
+  assert.equal(codingAgentManifest.compaction?.window_ratio, 0.9);
 });

@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { createActionDefinition, objectSchema, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import { createActionDefinition, objectSchema, withResultItems, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { defineConnectorUsagesAction } from "@molis-ai/molis-work-contracts/services/connector-host";
 import {
@@ -63,8 +63,8 @@ const agentsOnly = { audiences: ["user", "agent", "mcp"], plugin: false } as con
 
 export const functionsActions = {
   connectionUsages: personOnly(defineConnectorUsagesAction("functions.connection.usages", "判断规则使用的连接", [], "home")),
-  list: definePublic<{ functions: JudgmentRuleSummary[] }>()("functions.list", "判断规则", "List saved decision rules with stable identities. Each is available to call immediately after saving.", empty,
-    { type: "object", properties: { functions: { type: "array", items: summary } }, required: ["functions"] }),
+  list: withResultItems(definePublic<{ functions: JudgmentRuleSummary[] }>()("functions.list", "判断规则", "List saved decision rules with stable identities. Each is available to call immediately after saving.", empty,
+    { type: "object", properties: { functions: { type: "array", items: summary } }, required: ["functions"] }), { list: "functions", id: "function_key", title: "name" }),
   describe: definePublic<{ function: JudgmentRuleDescribe }>()("functions.describe", "查看判断合同", "Read the selected decision rule's required inputs and decision criteria.", {
     type: "object", properties: { function_key: { type: "string", minLength: 1 } }, required: ["function_key"],
   }, { type: "object", properties: { function: { ...summary, properties: { ...summary.properties, instructions: text,
@@ -77,7 +77,7 @@ export const functionsActions = {
 } as const;
 
 export const functionAuthoringActions = {
-  list: defineAuthoring<{ functions: JudgmentRuleRecord[] }>()("list", "管理判断规则", "List saved decision rules. Rule management permission is required.", objectSchema({}, []), { type: "object", properties: { functions: { type: "array", items: recordSchema } }, required: ["functions"] }, "query", false, true),
+  list: withResultItems(defineAuthoring<{ functions: JudgmentRuleRecord[] }>()("list", "管理判断规则", "List saved decision rules. Rule management permission is required.", objectSchema({}, []), { type: "object", properties: { functions: { type: "array", items: recordSchema } }, required: ["functions"] }, "query", false, true), { list: "functions", id: "id", title: "name" }),
   get: defineAuthoring<RecordResult>()("get", "读取判断定义", "Read a decision rule by stable record ID with its definition, samples and last test result.", objectSchema({ id }, ["id"]), recordResult, "query", false, true),
   create: defineAuthoring<RecordResult>()("create", "新建判断规则", "Save a rule, effective immediately without automatic binding. To undo deletion supply the full definition with its original key and optional samples. Existing references reconnect. Refuse a key already in use.", createInput, recordResult, "local_write", false, true),
   update: defineAuthoring<RecordResult>()("update", "保存判断规则", "Update the decision rule. Saving takes effect immediately and the latest save wins.", objectSchema({ id, patch: patchSchema }, ["id", "patch"]), recordResult, "local_write", false, true),

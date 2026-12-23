@@ -138,7 +138,7 @@ export async function startStandInModelServer(answer: (request: StandInRequest) 
 const SUBMIT = "submit_answer";
 
 /** What a judge is asked, when this request is the judge's: the person's request, the delivered text and the points, as the Host fenced them. */
-export function judgedIn(request: StandInRequest): { readonly request: string; readonly text: string; readonly points: readonly { readonly point_id: string; readonly requirement: string; readonly forbidden?: boolean }[] } | undefined {
+export function judgedIn(request: StandInRequest): { readonly request: string; readonly text: string; readonly points: readonly { readonly point_id: string; readonly statement: string }[] } | undefined {
   if (!request.tools.includes(SUBMIT)) return undefined;
   const open = request.user.indexOf("{"), close = request.user.lastIndexOf("}");
   if (open < 0 || close < open) return undefined;
@@ -146,7 +146,7 @@ export function judgedIn(request: StandInRequest): { readonly request: string; r
   return Array.isArray(asked.points) ? asked as ReturnType<typeof judgedIn> : undefined;
 }
 
-/** A scripted judge's answer: `met` says, point by point, whether the text keeps to it. */
-export function judgeAnswer(asked: NonNullable<ReturnType<typeof judgedIn>>, met: (point: { readonly point_id: string; readonly requirement: string }, text: string) => boolean): StandInAnswer {
-  return { calls: [{ name: SUBMIT, input: { points: asked.points.map(point => ({ point_id: point.point_id, verdict: met(point, asked.text) ? "met" : "not_met", quote: "" })) } }], usage: { input: 30, output: 12 } };
+/** A scripted judge's answer: `holds` says, point by point, whether its statement is true of the text. */
+export function judgeAnswer(asked: NonNullable<ReturnType<typeof judgedIn>>, holds: (point: { readonly point_id: string; readonly statement: string }, text: string) => boolean): StandInAnswer {
+  return { calls: [{ name: SUBMIT, input: { points: asked.points.map(point => ({ point_id: point.point_id, true_of_answer: holds(point, asked.text) ? "yes" : "no", quote: "" })) } }], usage: { input: 30, output: 12 } };
 }

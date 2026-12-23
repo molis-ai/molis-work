@@ -66,7 +66,7 @@ interface RunContext extends Reading {
 
 /** Another request (a cancel) may have closed the row; a closed run writes nothing more. */
 function assertRunning(catalog: Pick<CatalogFile, "jobs">, jobId: string): void {
-  if (catalog.jobs.find((job) => job.job_id === jobId)?.status !== "running") throw shelfErrors.cancelled("Shelf job cancelled", { key: "workbench.shelf.error.job-cancelled" });
+  if (catalog.jobs.find((job) => job.job_id === jobId)?.status !== "running") throw shelfErrors.cancelled("Shelf job cancelled", { key: "shelf.error.job-cancelled" });
 }
 
 const localActor = (kind: StoredItem["kind"]): string => kind === "pdf" ? "pdfkit" : kind === "image" ? "vision" : "local";
@@ -74,13 +74,13 @@ const localActor = (kind: StoredItem["kind"]): string => kind === "pdf" ? "pdfki
 /** Whether this run may read this material. Asked when the run is planned and again as it starts: the check of the originals waits in between. */
 function assertUsable(item: StoredItem, { spec, shortcut }: Pick<JobPlan, "spec" | "shortcut">, materials: ShelfMaterialPorts): void {
   if (item.group !== "material" || item.hidden) throw shelfErrors.item_not_found("Selected item is not a visible material", { key: "shelf.panes.choose-a-material" });
-  if (item.sensitive) throw shelfErrors.forbidden("Sensitive material cannot be processed automatically", { key: "workbench.shelf.error.sensitive-processing" }, { floor: "C-03" });
-  if (item.reference_only) throw shelfErrors.invalid("Job needs a copy of the referenced file", { key: "workbench.shelf.error.reference-job" });
+  if (item.sensitive) throw shelfErrors.forbidden("Sensitive material cannot be processed automatically", { key: "shelf.error.sensitive-processing" }, { floor: "C-03" });
+  if (item.reference_only) throw shelfErrors.invalid("Job needs a copy of the referenced file", { key: "shelf.error.reference-job" });
   const reason = unfit(spec, item, itemReadable(item, materials));
   if (reason === "no_ocr") throw shelfErrors.no_ocr("On-device OCR unavailable", { key: "shelf.bar.this-mac-has-no-on" });
   if (reason === "format") throw shelfErrors.recipe_unavailable("Nothing here reads this file format", { key: "shelf.bar.format-unread", args: { name: item.name } });
   if (reason) {
-    if (shortcut?.name) throw shelfErrors.recipe_unavailable("Shortcut does not accept the selected material", { key: "workbench.shelf.error.shortcut-unsupported", args: { name: shortcut.name } });
+    if (shortcut?.name) throw shelfErrors.recipe_unavailable("Shortcut does not accept the selected material", { key: "shelf.error.shortcut-unsupported", args: { name: shortcut.name } });
     throw shelfErrors.recipe_unavailable(`${spec.recipe} does not accept ${item.kind}`, { key: "shelf.recipe.unsupported-kind" });
   }
 }
@@ -91,7 +91,7 @@ function planJob(input: ShelfRunJobInput, access: CatalogAccess, ports: JobPorts
   const shortcut = input.recipe === "shortcut"
     ? normalizeShelfSettings(access.read().settings).shortcuts.find((action) => action.id === (input.shortcut_id ?? ""))
     : undefined;
-  if (input.recipe === "shortcut" && !shortcut) throw shelfErrors.recipe_unavailable("Shelf shortcut not found", { key: "workbench.shelf.error.shortcut-missing" });
+  if (input.recipe === "shortcut" && !shortcut) throw shelfErrors.recipe_unavailable("Shelf shortcut not found", { key: "shelf.error.shortcut-missing" });
   return planRun(input, shortcut, access, ports);
 }
 
@@ -111,7 +111,7 @@ function planRun(input: Pick<ShelfRunJobInput, "recipe" | "item_id" | "item_ids"
   if (items.length < spec.minimum_count) throw shelfErrors.recipe_unavailable(`${spec.recipe} requires at least ${spec.minimum_count} materials`, { key: "shelf.bar.combine-needs-at-least-two" });
   const ai = spec.requires_agent ? ports.ai?.status(settings.model_selection) ?? noAi : noAi;
   if (spec.requires_agent && (!ai.available || !ai.selected)) throw actionErrorFromAvailability(ai.available ? noAi : ai);
-  if (!spec.requires_agent && !ports.materials.extract) throw shelfErrors.extraction_unavailable("Material extractor unavailable", { key: "workbench.shelf.error.extract-unavailable" });
+  if (!spec.requires_agent && !ports.materials.extract) throw shelfErrors.extraction_unavailable("Material extractor unavailable", { key: "shelf.error.extract-unavailable" });
   const optionId = !button ? null
     : input.option_id && (button.recipe === "extract_text" || button.choices.some(choice => choice.id === input.option_id))
       ? input.option_id : button.default_choice;
@@ -126,7 +126,7 @@ function pinSources(catalog: CatalogFile, files: Pick<PluginOwnerFilesWriter, "s
   return plan.items.map(({ item_id }) => {
     const source = { ...requireItem(catalog, item_id) };
     assertUsable(source, plan, materials);
-    if (!files.stat(source.relative_path)) throw shelfErrors.missing_output("Shelf copy is missing", { key: "workbench.shelf.error.copy-missing" });
+    if (!files.stat(source.relative_path)) throw shelfErrors.missing_output("Shelf copy is missing", { key: "shelf.error.copy-missing" });
     return source;
   });
 }
@@ -386,15 +386,15 @@ export async function tryShelfRecipe(
 export async function cancelShelfJob(access: CatalogAccess, jobId: string, control?: ShelfExecutionControl): Promise<ShelfJobRecord> {
   await beforeShelfEffect(control);
   const job = access.read().jobs.find((entry) => entry.job_id === jobId);
-  if (!job) throw shelfErrors.item_not_found("Shelf job not found", { key: "workbench.shelf.error.job-missing" });
+  if (!job) throw shelfErrors.item_not_found("Shelf job not found", { key: "shelf.error.job-missing" });
   if (job.status !== "running") return job;
-  activeJobs.get(jobKey(access.root, jobId))?.controller.abort(shelfErrors.cancelled("Shelf job cancelled", { key: "workbench.shelf.error.job-cancelled" }));
+  activeJobs.get(jobKey(access.root, jobId))?.controller.abort(shelfErrors.cancelled("Shelf job cancelled", { key: "shelf.error.job-cancelled" }));
   return access.files.write((writer) => {
     control?.signal?.throwIfAborted();
     control?.assertCurrent?.();
     const catalog = access.from(writer);
     const live = catalog.jobs.find((entry) => entry.job_id === jobId);
-    if (!live) throw shelfErrors.item_not_found("Shelf job not found", { key: "workbench.shelf.error.job-missing" });
+    if (!live) throw shelfErrors.item_not_found("Shelf job not found", { key: "shelf.error.job-missing" });
     if (live.status !== "running") return live;
     const cancelled: ShelfJobRecord = { ...live, status: "cancelled", finished_at: now() };
     catalog.jobs = catalog.jobs.map((entry) => entry.job_id === jobId ? cancelled : entry);

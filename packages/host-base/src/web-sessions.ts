@@ -48,9 +48,18 @@ export function webPageScope(control: string): string {
 export class WebSessions {
   private readonly sessions = new Map<string, Session>();
   private readonly nativeCallers = new Map<string, AbortController>();
+  /** By page scope: whose drafts its pages keep. An account's scope is new at every start and sign-in; this name is not. */
+  private readonly draftOwners = new Map<string, string>();
   private readonly suffix: string;
   constructor(home: string, private readonly now: () => number = Date.now, private readonly ttl = TTL) {
     this.suffix = createHash("sha256").update(home).digest("hex").slice(0, 16);
+  }
+  /**
+   * Names the person and space a control token serves, so a page of the next start finds what they had not sent. The page gets a one-way
+   * name in its proof: like the scope, it separates browser storage and is never accepted as authorization.
+   */
+  nameDraftOwner(control: string, owner: string): void {
+    this.draftOwners.set(webPageScope(control), createHash("sha256").update("molis-web-drafts\n" + owner).digest("base64url"));
   }
   private origin(request: IncomingMessage): string | null {
     const host = loopbackHost(request.headers.host);
@@ -94,8 +103,9 @@ export class WebSessions {
     for (const session of this.sessions.values()) if (!this.valid(session)) this.remove(session);
     if (this.sessions.size >= 256) throw new Error("Web session capacity exceeded");
     const scope = webPageScope(control), id = randomBytes(32).toString("base64url");
+    const draftOwner = this.draftOwners.get(scope);
     // The two halves of the transport tag separately name the shared cursor/lock and the channel. Neither authenticates a request.
-    const session: Session = { id, origin, scope, proof: [randomBytes(32).toString("base64url"), scope, randomBytes(32).toString("hex")].join("."),
+    const session: Session = { id, origin, scope, proof: [randomBytes(32).toString("base64url"), scope, randomBytes(32).toString("hex"), ...(draftOwner ? [draftOwner] : [])].join("."),
       expires: this.now() + this.ttl, abort: new AbortController(), live: 0 };
     this.expireAt(session, this.ttl); this.sessions.set(id, session); return session;
   }

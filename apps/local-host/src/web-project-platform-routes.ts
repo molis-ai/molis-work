@@ -540,7 +540,7 @@ export const projectAssistantRoutes: readonly WebRoute<ProjectRuntimeContext>[] 
     const ports = assistant;
     return await handleAutomationRecommendationsHttp(context, {
       place: (input, assertBeforeStart) => assistantServiceFor(ports).service.offers.placeForPerson(input, { project_ref: context.hostReference, assertBeforeStart }),
-      notify: (work, count, dedupe) => { assistantServiceFor(ports).store.raiseNotice(LOCAL_PERSON_ACTOR_ID, { kind: "result", work_id: work.work_id, work_title: work.title,
+      notify: (work, count, dedupe) => { assistantServiceFor(ports).store.notices.raise("related", context.hostReference.project_id, { kind: "result", work_id: work.work_id, work_title: work.title,
         text: assistantWords("workbench.assistant-notice.automation-found", { count }) }, dedupe); },
     });
   } },

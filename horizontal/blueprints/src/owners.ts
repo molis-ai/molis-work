@@ -26,7 +26,11 @@ type AppliedStatus = Extract<BlueprintApplyStep, { state: "applied" }>["current"
 
 /** `before` is what was open as far as this step answers for it: every other plugin the same adoption opens or puts away has a step of its own. */
 export interface PluginPlan { kind: "plugin"; plugin_uuid: string; before: string[]; opened?: string[]; put_away?: true; closed?: string[] }
-export interface SkillPlan { kind: "skill"; layer: BlueprintPart["layer"]; install_id: string; skill_id: string; state: SkillState; previous: SkillState | "inherit" }
+export interface SkillPlan {
+  kind: "skill"; layer: BlueprintPart["layer"]; install_id: string; skill_id: string; state: SkillState; previous: SkillState | "inherit";
+  /** The Skill's settings as this plan found them: a scene that found it on writes nothing, so its receipt cannot say which setting it uses. */
+  found_revision: number;
+}
 export interface RolePlan { kind: "role"; layer: BlueprintPart["layer"]; origin: BlueprintPartOrigin; template: ProposalOf<"role">["template"]; role?: PersonalCharacterRef | ProjectCharacterMemberRef }
 export interface ContentPlan { kind: "content"; type: string; body: JsonValue; origin: BlueprintPartOrigin; owner: ContentBinding; selection: ContentAdoptionSelection; subject?: ActionSubject }
 export type StepPlan = SettingPlan | PluginPlan | SkillPlan | RolePlan | ContentPlan;
@@ -215,7 +219,7 @@ export function skillOwner({ access, unmade, opening }: PartScope): PartOwner<Sk
       if (!row) return { decision: "skip", title, reason: access.installedPlugins().has(skill.pack) ? "owner_disabled" : "not_installed" };
       if (!row.availability.available && row.availability.reason === "plugin_disabled") return { decision: "skip", title, reason: "owner_disabled" };
       return { decision: row.state === state ? "reuse" : "update", title, summary: { literal: row.description }, candidates: [candidate(action, present(row.state), receiptOf(row).subject)],
-        ...(!unmade && { plan: { kind: "skill", layer, install_id: row.ref.install_id, skill_id: row.ref.skill_id, state, previous: row.local_state ?? "inherit" } }) };
+        ...(!unmade && { plan: { kind: "skill", layer, install_id: row.ref.install_id, skill_id: row.ref.skill_id, state, previous: row.local_state ?? "inherit", found_revision: row.settings_revision } }) };
     }),
     async write(plan) { return { receipt: receiptOf(await set(plan, plan.state)), outcome: "modified" }; },
     async observe(plans) {

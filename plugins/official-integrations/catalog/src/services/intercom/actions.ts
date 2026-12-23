@@ -35,7 +35,7 @@ const post = { path: "/conversations/search", fixed: {}, parameters: ["query", "
 const search = serviceAction("intercom.conversation.search", {
   title: "Search conversations", description: "Find Intercom conversations by subject, message word or state.",
   title_text: { key: "intercom.conversation.search" }, description_text: { key: "intercom.conversation.search.description" },
-  account: { ...account, post }, effect: "read", finds: true,
+  account: { ...account, post }, effect: "read", finds: true, result_items: { list: "items", id: "id", title: "subject" },
   input: objectSchema({ query: { ...objectSchema({ field: { type: "string", enum: ["source.subject", "source.body", "state"] },
     operator: { type: "string", const: "=" }, value: str }), additionalProperties: false }, cursor: nullable }, ["query"]),
   output: objectSchema({ items: arraySchema(objectSchema({ id: str, state: str, subject: nullable })), next_cursor: nullable }),
@@ -57,7 +57,7 @@ function nextPage(pages: Record<string, unknown>, cursor: ServiceCall["cursor"],
 const contacts = serviceAction("intercom.contact.list", {
   title: "List contacts", description: "List Intercom contacts with their names and email addresses.",
   title_text: { key: "intercom.contact.list" }, description_text: { key: "intercom.contact.list.description" },
-  account, effect: "read", input: objectSchema({ cursor: nullable }, []),
+  account, effect: "read", result_items: { list: "items", id: "id", title: "name" }, input: objectSchema({ cursor: nullable }, []),
   output: objectSchema({ items: arraySchema(objectSchema({ id: str, name: nullable, email: nullable })), next_cursor: nullable }),
 }, async (_, { request, cursor, refuse }) => {
   const after = cursor.read();

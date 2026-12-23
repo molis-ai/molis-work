@@ -1,3 +1,5 @@
+import { SURFACE_CARRY_OUT_EVENT, type SurfaceCarryOut, type SurfacePut } from "@molis-ai/molis-work-contracts/services/contextual";
+
 /**
  * The hand's side of a drag (119-4). The page and every plugin frame run it; a side tool hands on what the frame inside it says. It says only
  * where the pointer is; what is being dragged is what that document already reported to be in hand, so nothing new crosses a frame.
@@ -6,13 +8,17 @@
  * its events go to whatever document is under it, and none of them can be told what is coming.
  */
 export type CarryStep = { readonly phase: "start" | "move" | "drop"; readonly x: number; readonly y: number; readonly row?: CarriedRow } | { readonly phase: "cancel" };
-/** With the first step: a row or a card a page lists one of its own objects in (`record_row`, `search_row`). Whose page it is, the workbench knows. */
-export interface CarriedRow { readonly id: string; readonly title: string }
+/**
+ * With the first step: a row or a card a page lists one of its own objects in (`record_row`, `search_row`). Whose page it is, the workbench knows.
+ * `more`: the other rows picked with it, where it is one of several in its list.
+ */
+export interface CarriedRow { readonly id: string; readonly title: string; readonly more?: readonly { readonly id: string; readonly title: string }[] }
 
 /** A tab or a row of the directory: an object by where it opens. Only the workbench's own page says this. */
-export interface CarriedItem { readonly plugin: string; readonly id: string; readonly title: string }
-/** `put`: straight into the message box, from a menu. */
-export type CarryDetail = (CarryStep & { readonly item?: CarriedItem }) | { readonly phase: "put"; readonly item: CarriedItem };
+export interface CarriedItem extends CarriedRow { readonly plugin: string }
+/** The same without a pointer, from a menu, a key or a page's own button: to one receiver at once (`to`), or it is asked where, `at` a point. */
+export interface CarryPut { readonly phase: "put"; readonly item: CarriedItem; readonly to?: SurfacePut["to"]; readonly at?: { readonly x: number; readonly y: number } }
+export type CarryDetail = (CarryStep & { readonly item?: CarriedItem }) | CarryPut;
 
 /**
  * A part of the workbench's own page that takes what is dragged and shows first what that means (a requirement takes evidence). It is asked
@@ -27,6 +33,11 @@ export interface OwnPlace {
   put(given: { readonly object: { readonly kind: string; readonly id: string; readonly title?: string } } | { readonly files: readonly File[] }): void;
 }
 export interface OwnPlaceAsked { readonly what: "words" | "object" | "files"; answer(place: OwnPlace): void }
+
+/** Raised on what a drag came from once it is at the edge of the window: in the desktop app its page may take it on into other apps. */
+export const CARRY_EDGE_EVENT = "molis:carry-edge";
+/** A window that fills the screen has no outside: its edge is it. Two points, for a page drawn smaller never gets its last one. */
+export const atEdge = ({ x, y }: { readonly x: number; readonly y: number }) => x <= 1 || y <= 1 || x >= innerWidth - 2 || y >= innerHeight - 2;
 
 /** A drag an editor started with its own words, gone on with by the workbench. It keeps its own selection. */
 export interface OwnDrag {
@@ -71,6 +82,16 @@ export const isCarriedItem = (value: unknown): value is CarriedItem => {
   const item = value as Partial<CarriedItem> | null | undefined;
   return namesRow(item) && typeof (item as Partial<CarriedItem>).plugin === "string" && !!(item as Partial<CarriedItem>).plugin;
 };
+/** What a page asks to have put somewhere, in the viewport around it: how it is named, and nothing else it may have written there. */
+export function putIn(value: unknown, plugin: string, { left, top }: { readonly left: number; readonly top: number }): CarryPut | null {
+  const { items, to, x, y } = (value ?? {}) as { items?: unknown; to?: unknown; x?: unknown; y?: unknown };
+  if (!Array.isArray(items) || !items.length || !items.slice(0, MOST_ROWS + 1).every(namesRow)) return null;
+  const [first, ...more] = items.slice(0, MOST_ROWS + 1).map(plainRow) as [CarriedRow, ...CarriedRow[]];
+  return { phase: "put", item: { plugin, ...first, ...(more.length ? { more } : {}) }, ...(to === "assistant" || to === "page" ? { to } : {}),
+    ...(Number.isFinite(x) && Number.isFinite(y) ? { at: { x: x as number + left, y: y as number + top } } : {}) };
+}
+/** As a row, for a frame around that frame, which reads it again. */
+export const putAgain = ({ item: { plugin: _plugin, more = [], ...first }, to, at }: CarryPut) => ({ items: [first, ...more], to, ...at });
 export function isCarryStep(value: unknown): value is CarryStep {
   const step = value as { phase?: unknown; x?: unknown; y?: unknown } | null;
   if (!step || typeof step !== "object") return false;
@@ -79,8 +100,15 @@ export function isCarryStep(value: unknown): value is CarryStep {
 
 /** A frame's step in the viewport around it, with the row it starts from, and nothing else it may have written there. */
 export const stepIn = (step: CarryStep, { left, top }: { readonly left: number; readonly top: number }): CarryStep => step.phase === "cancel" ? { phase: "cancel" }
-  : { phase: step.phase, x: step.x + left, y: step.y + top, ...(step.phase === "start" && namesRow(step.row) ? { row: { id: step.row.id, title: step.row.title } } : {}) };
+  : { phase: step.phase, x: step.x + left, y: step.y + top, ...(step.phase === "start" && namesRow(step.row) ? { row: rowOf(step.row) } : {}) };
+/** As many as are carried at once: each one is asked about. One more is kept, which says that there were too many. */
+export const MOST_ROWS = 200;
 const namesRow = (row: Partial<CarriedRow> | null | undefined): row is CarriedRow => typeof row?.id === "string" && !!row.id && typeof row.title === "string" && !!row.title;
+const plainRow = ({ id, title }: CarriedRow): CarriedRow => ({ id, title });
+export const rowOf = (row: CarriedRow): CarriedRow => {
+  const more = Array.isArray(row.more) ? row.more.slice(0, MOST_ROWS).filter(namesRow).map(plainRow) : [];
+  return { ...plainRow(row), ...(more.length ? { more } : {}) };
+};
 /** Pressing and moving on words selects them, and that stays so: a row is lifted beside its words, or by them where they cannot be selected. */
 const onWords = (target: Element, { clientX: x, clientY: y }: MouseEvent) => !target.closest("button, [role=button]") && getComputedStyle(target).getPropertyValue("-webkit-user-select") !== "none"
   && [...target.childNodes].some(node => {
@@ -105,10 +133,11 @@ export function pointerReader() {
 
 /**
  * `from`, with the first step: what was pressed. `own` takes over what an editor drags; without it, or when it gives nothing, that drag stays the browser's.
- * `rowAt`: the object the page lists where it was pressed.
+ * `rowAt`: the object the page lists where it was pressed. `rowNow`: where the page draws that one by now.
+ * Gives back `edge`: the drag has come to the edge of the window.
  */
-export function reportCarry(say: (step: CarryStep, from?: Element) => void, signal?: AbortSignal, own?: (start: DragEvent, editor: Element) => OwnDrag | null, rowAt?: (target: Element) => (CarriedRow & { readonly element: Element }) | null) {
-  let pressed: PointerEvent | null = null, moved = false;
+export function reportCarry(say: (step: CarryStep, from?: Element) => void, signal?: AbortSignal, own?: (start: DragEvent, editor: Element) => OwnDrag | null, rowAt?: (target: Element) => (CarriedRow & { readonly element: Element }) | null, rowNow?: (id: string) => Element | null) {
+  let pressed: PointerEvent | null = null, moved = false, edge: (() => void) | null = null;
   const always = { capture: true, signal };
   // A plugin's scripts share this document. Only the person's own pointer drags, and it is listened to by what was here before them.
   const listen = window.addEventListener.bind(window) as typeof window.addEventListener, where = pointerReader();
@@ -122,7 +151,7 @@ export function reportCarry(say: (step: CarryStep, from?: Element) => void, sign
     if (!now.pressed || Math.hypot(now.x - then.x, now.y - then.y) < LIFT) return;
     moved = true;
     const target = pressed.target instanceof Element && !pressed.target.closest(OWN_DRAG) && !onWords(pressed.target, pressed) ? pressed.target : null, row = target && rowAt(target);
-    if (row) follow(pressed.pointerId, pressed, row.element, undefined, { id: row.id, title: row.title });
+    if (row) follow(pressed.pointerId, pressed, row.element, undefined, rowOf(row));
   }, always);
 
   /** Where a selection was lifted from: a page that says what it shows. */
@@ -170,6 +199,7 @@ export function reportCarry(say: (step: CarryStep, from?: Element) => void, sign
     const finish = (step: CarryStep, let_go?: MouseEvent) => {
       if (held.signal.aborted) return;
       held.abort();
+      edge = null;
       style.setProperty("-webkit-user-select", was);
       const now = drag ? null : getSelection();
       if (chosen?.startContainer.isConnected && now && String(now) !== String(chosen)) { now.removeAllRanges(); now.addRange(chosen); }
@@ -181,6 +211,11 @@ export function reportCarry(say: (step: CarryStep, from?: Element) => void, sign
       tell(step);
     };
     const cancel = () => finish({ phase: "cancel" });
+    if (row) edge = () => {
+      const items = [{ id: row.id, title: row.title }, ...row.more ?? []];
+      // A list draws its rows anew as things change: the one that was pressed may be gone from it, and the page hears nothing from there.
+      if (!(from.isConnected ? from : rowNow?.(row.id) ?? from).dispatchEvent(new CustomEvent<SurfaceCarryOut>(SURFACE_CARRY_OUT_EVENT, { bubbles: true, cancelable: true, detail: { items } }))) cancel();
+    };
     try { root.setPointerCapture(pointer); } catch { return; }
     style.setProperty("-webkit-user-select", "none");
     const { x, y } = where(start);
@@ -213,4 +248,5 @@ export function reportCarry(say: (step: CarryStep, from?: Element) => void, sign
     window.addEventListener("pagehide", cancel, during);
     signal?.addEventListener("abort", cancel, { once: true, signal: held.signal });
   }
+  return { edge: () => edge?.() };
 }

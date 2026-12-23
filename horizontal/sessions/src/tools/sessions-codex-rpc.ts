@@ -16,9 +16,8 @@ import {
   readSessionSourceFailure, sessionSourceFailure,
   type CodexThreadListResponse, type CodexThreadReadResponse, type SessionDirectoryEntry,
   type SessionPortFailureKind, type SessionsPorts,
-} from "@molis-ai/molis-work-service-sessions";
+} from "../ports.js";
 import { endProgram, OWN_PROCESS_GROUP } from "@molis-ai/molis-work-host-base";
-import { PRODUCT_VERSION } from "./product-version.js";
 
 // ---- Session source failure mapping ----
 
@@ -144,7 +143,7 @@ export async function resolveContainedTarget(root: string, relative: string, all
 }
 
 /** S-sessions-read-roots: opens and lists files strictly inside declared `EXTERNAL_TOOLS` local roots. */
-export function createHostSessionFilesPort(homeRoot: string, sourceEnv: NodeJS.ProcessEnv): SessionsPorts["files"] {
+export function createSessionFilesPort(homeRoot: string, sourceEnv: NodeJS.ProcessEnv): SessionsPorts["files"] {
   return {
     resolveRoot(spec: ExternalToolPath): { root: string; exists: boolean } {
       const resolved = safeResolveEnvRoot(spec, homeRoot, sourceEnv);
@@ -263,6 +262,7 @@ async function callCodexAppServer<T>(
   binary: string,
   env: NodeJS.ProcessEnv,
   cwd: string,
+  productVersion: string,
   method: "thread/list" | "thread/read",
   params: Record<string, unknown>,
   signal: AbortSignal,
@@ -335,7 +335,7 @@ async function callCodexAppServer<T>(
     });
 
     child.on("close", () => { if (!settled) fail(sourceFailure("read_error", "Codex exited before replying", true)); });
-    writeLine({ jsonrpc: "2.0", id: 1, method: "initialize", params: { clientInfo: { name: "molis-work", version: PRODUCT_VERSION } } });
+    writeLine({ jsonrpc: "2.0", id: 1, method: "initialize", params: { clientInfo: { name: "molis-work", version: productVersion } } });
   });
 }
 
@@ -384,12 +384,13 @@ function parseCodexThreadItems(turns: readonly unknown[]): ExternalSessionEntry[
   return entries;
 }
 
-export function createHostCodexProtocolsPort(params: {
+export function createCodexProtocolsPort(params: {
   homeRoot: string;
   sourceEnv: NodeJS.ProcessEnv;
+  productVersion: string;
   resolveBinary: (tool: ExternalToolEntry, env: NodeJS.ProcessEnv, signal: AbortSignal) => Promise<{ binary: string; env: NodeJS.ProcessEnv }>;
 }): SessionsPorts["protocols"] {
-  const { homeRoot, sourceEnv, resolveBinary } = params;
+  const { homeRoot, sourceEnv, productVersion, resolveBinary } = params;
   const codexTool = EXTERNAL_TOOLS.find(item => item.id === "codex");
 
   const readThread = async (root: string, nativeId: string, signal: AbortSignal): Promise<{ thread: Record<string, unknown>; turns: unknown[] }> => {
@@ -399,7 +400,7 @@ export function createHostCodexProtocolsPort(params: {
     if (!codexTool) throw sessionsErrors.source_unsupported("Missing Codex tool registration", { key: "common.error.unavailable" });
     const { binary, env } = await resolveBinary(codexTool, root ? { ...sourceEnv, CODEX_HOME: root } : sourceEnv, signal);
     const raw = await callCodexAppServer<Record<string, unknown>>(
-      binary, env, homeRoot, "thread/read", { threadId: nativeId, includeTurns: true }, signal,
+      binary, env, homeRoot, productVersion, "thread/read", { threadId: nativeId, includeTurns: true }, signal,
     );
     const thread = raw?.thread && typeof raw.thread === "object" ? (raw.thread as Record<string, unknown>) : raw;
     const turns = Array.isArray(thread?.turns) ? thread.turns : [];
@@ -411,7 +412,7 @@ export function createHostCodexProtocolsPort(params: {
       if (!codexTool) throw sessionsErrors.source_unsupported("Missing Codex tool registration", { key: "common.error.unavailable" });
       const { binary, env } = await resolveBinary(codexTool, root ? { ...sourceEnv, CODEX_HOME: root } : sourceEnv, signal);
       const raw = await callCodexAppServer<Record<string, unknown>>(
-        binary, env, homeRoot, "thread/list", { limit: 50, ...(cursor ? { cursor } : {}) }, signal,
+        binary, env, homeRoot, productVersion, "thread/list", { limit: 50, ...(cursor ? { cursor } : {}) }, signal,
       );
       const list = Array.isArray(raw?.data) ? raw.data : Array.isArray(raw?.threads) ? raw.threads : [];
       const threads: CodexThreadListResponse["threads"] = [];

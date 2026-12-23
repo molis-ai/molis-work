@@ -102,7 +102,7 @@ const BUNDLES: readonly BundleSpec[] = [
     script: readFileSync("plugins/native/git/dist/client.mjs", "utf8"),
     module: true,
     // SLIM-15 exercises marker widths in the shipped editor in git-edit-staging-reviews.e2e.test.ts.
-    marks: ["onRefresh", "/prepare-index", "/pr-support", "data-git-conflict-resolve", "git.outcome.succeeded", "data-git-conflict-places"],
+    marks: ["onRefresh", "/prepare-index", "/pulls/sends", "data-git-conflict-resolve", "git.outcome.succeeded", "data-git-conflict-places"],
     forbiddenBundle: /molis-commit-draft:|git\.outcome\.succeeded.*"zh"|"en":/u,
     checkEsbuildVersion: true,
     checkTypecheckScript: true,
@@ -198,7 +198,7 @@ const BUNDLES: readonly BundleSpec[] = [
     owner: "shelf",
     dir: "modules/shelf",
     script: SHELF_CLIENT_FACTORY_SCRIPT,
-    marks: ["data-assistant-context", "application/x-molis-shelf", "data-shelf-act-rule", "molis:shelf-refresh", "shelf.request.shelf-request-failed"],
+    marks: ["data-assistant-context", "molis:surface-put", "data-shelf-act-rule", "molis:shelf-refresh", "shelf.request.shelf-request-failed"],
     forbiddenBundle: /molisWorkControlHeaders|[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/u,
     checkEsbuildVersion: true,
     checkTypecheckScript: true,

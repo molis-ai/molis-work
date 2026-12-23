@@ -189,6 +189,7 @@ type Wire = { system: SystemBlock[]; messages: Array<{ role: string; content: st
 test("62-4B-1f: a reminder rides the conversation's tail after the write that set it off, never the system part; switched off there is none and the system part does not change", { timeout: 30_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "reminder-prefix-")), project = join(home, "project");
   await mkdir(project);
+  await writeFile(join(project, "long.md"), "A line of an older note.\n".repeat(200));
   const requests: Wire[] = [], prefixes: string[] = [], selected = new Set<string>(), compactions: string[] = [];
   let switches: AgentExecutionReminders = { ...DEFAULT_AGENT_EXECUTION_REMINDERS, living_document: { enabled: true, appends: 2, min_bytes: 1 } };
   const current = { ref: undefined as AgentRunRef | undefined, calls: 0, file: "" };
@@ -210,6 +211,8 @@ test("62-4B-1f: a reminder rides the conversation's tail after the write that se
         if (switches.living_document.enabled) await until(async () => (await adapter.read(current.ref!)).turns.some(turn => turn.notice === "execution-reminder"));
         return read();
       }
+      // The note has been read by now. A longer read fills the context again, so the next compaction covers the note.
+      case 7: return cogniaScriptedResponse({ name: "read", input: { path: "long.md" } });
       default: return cogniaModelResponse("Done.");
     }
   });
@@ -251,8 +254,8 @@ test("62-4B-1f: a reminder rides the conversation's tail after the write that se
   switches = { scope: false, macro: false, repeat_notice: true, living_document: { enabled: false, appends: 2, min_bytes: 1 } };
   const off = await round("other.md");
   assert.equal(off.view.phase, "completed", off.view.stop_reason);
-  assert.equal(on.calls.length, 7);
-  assert.equal(off.calls.length, 7);
+  assert.equal(on.calls.length, 8);
+  assert.equal(off.calls.length, 8);
 
   const living = COORDINATION_PROMPTS.find(prompt => prompt.prompt_id === "reminder.living-document")!;
   for (const call of requests) {
@@ -264,7 +267,7 @@ test("62-4B-1f: a reminder rides the conversation's tail after the write that se
 
   // On: the reminder reached the model once, as the platform's note at the tail, after the write's tool result that set it off.
   const reminded = on.calls.filter(call => JSON.stringify(call.messages).includes(living.body.slice(0, 40)));
-  assert.deepEqual(reminded.map(call => on.calls.indexOf(call)), [6], "only the call after the note was handed over carries it");
+  assert.deepEqual(reminded.map(call => on.calls.indexOf(call)), [6, 7], "only the calls after the note was handed over carry it");
   const messages = reminded[0]!.messages, at = (match: (text: string) => boolean) => messages.findIndex(message => match(JSON.stringify(message)));
   const wrote = at(text => text.includes("tool_use") && text.includes("one\\ntwo\\nthree\\n"));
   const noted = at(text => text.includes(living.body.slice(0, 40)));
@@ -275,7 +278,7 @@ test("62-4B-1f: a reminder rides the conversation's tail after the write that se
   assert.deepEqual(on.view.frozen.execution_reminders, { ...DEFAULT_AGENT_EXECUTION_REMINDERS, living_document: { enabled: true, appends: 2, min_bytes: 1 } });
 
   assert.ok(selected.has("notes.md:reminder.living-document"), "the call that carried it used the registered prompt");
-  // What compaction is given labels the reminder as the app's note, never as the person's words.
+  // A note the model has not been sent yet is not summarized. Once it was, compaction is given it as the app's note, never as the person's words.
   const opening = living.body.slice(0, 40), labelled = JSON.stringify(`[app note, not the person's words]\n{"text":"${opening}`).slice(1, -1);
   const carried = compactions.filter(text => text.includes(opening));
   assert.ok(carried.length, "a compaction after the note was read was given it");

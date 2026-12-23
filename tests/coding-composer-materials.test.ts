@@ -9,6 +9,7 @@ import type { AgentRunRef, AgentRunView } from "@molis-ai/molis-work-contracts/s
 import type { AgentQueuedInput, AgentSteerReceipt } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
+import { compactionAnswer } from "./fixtures/compaction.js";
 import { toolField, untilSetup } from "./fixtures/connector-assistant-model.js";
 import { codingToolResponse } from "./fixtures/coding-sdk-runtime.js";
 
@@ -79,6 +80,8 @@ for (const mode of ["next-boundary", "interrupt"] as const) test(`QEA-43: ${mode
 test("QEA-42 QEA-43: a selected fixed material with a long title reaches a real first Run and an after-run supplement with one personal original", { timeout: 60_000 }, async t => {
   let picked: Awaited<ReturnType<typeof material>>, read = false;
   const f = await codingProductHost(t, request => {
+    const snapshot = compactionAnswer(request as never);
+    if (snapshot !== undefined) return cogniaModelResponse(snapshot);
     const tool = namedTool(request, "knowledge.read");
     if (!read && tool && JSON.stringify(request.messages).includes("本人补充：请带上来源")) {
       read = true;
@@ -128,10 +131,11 @@ test("QEA-42 QEA-43: a selected fixed material with a long title reaches a real 
   const visible = (await s.view()).body.runs.at(-1)!.turns.find(turn => turn.steer?.key === send.key)!;
   assert.equal(visible.kind, "user");
   assert.equal(visible.text, raw, "the supplement's actual words reach its receipt");
-  assert.equal((await f.call(f.project.project_id, s.path + "/compact", { on: true })).status, 200);
+  const compacted = await f.call(f.project.project_id, s.path + "/compact", {});
+  assert.deepEqual([compacted.status, compacted.body], [200, { status: "compacted" }]);
   const current = await f.ended(await s.start({ task: "继续核查" }));
   assert.equal(current.phase, "completed", current.stop_reason);
-  assert.ok(current.turns.some(turn => turn.kind === "user" && turn.text.includes(raw)), "the next digest keeps a material-backed personal supplement");
+  assert.equal(JSON.stringify(f.requests.at(-1)).split("本人补充：请带上来源").length - 1, 1, "a compacted conversation keeps a material-backed personal supplement in the person's words, once");
 });
 
 test("Decision 91: a selected document keeps its full title when it is too long for inline delivery", { timeout: 60_000 }, async t => {
@@ -187,14 +191,15 @@ test("QEA-44: a real overlapping round refuses unreadable materials before queue
 
 test("QEA-43: unavailable materials leave no input, and a long personal supplement is saved whole and readable on demand", { timeout: 60_000 }, async t => {
   const tail = "保留  最后一行🟢", offset = 110_000, text = "x".repeat(offset) + tail, id = randomUUID();
-  let read = false, historyId = "";
+  let read = false, again = false;
   const pages: Array<{ text: unknown; next: unknown }> = [];
   const f = await codingProductHost(t, request => {
     const tool = namedTool(request, "read-round-text");
-    if (historyId && tool && JSON.stringify(request.messages).includes(historyId)) {
-      const id = historyId;
-      historyId = "";
-      return codingToolResponse(tool, { id, offset, length: 1536 });
+    const snapshot = compactionAnswer(request as never);
+    if (snapshot !== undefined) return cogniaModelResponse(snapshot);
+    if (again && tool && JSON.stringify(request.messages).includes(`send.${id}`)) {
+      again = false;
+      return codingToolResponse(tool, { id: `send.${id}`, offset, length: 1536 });
     }
     if (!read && tool && JSON.stringify(request.messages).includes(`send.${id}`)) {
       read = true;
@@ -244,13 +249,13 @@ test("QEA-43: unavailable materials leave no input, and a long personal suppleme
   const sent = JSON.stringify(f.requests[calls]!.messages);
   assert.ok(!sent.includes(tail) && !sent.includes("next_offset"), "the model first gets the way to read the whole, not the whole, and is not directed to a role-only field");
   assert.equal((await s.view()).body.runs.at(-1)!.turns.find(turn => turn.steer?.key === `send.${id}`)?.text, text);
-  historyId = "coding-earlier-words-" + completed.ref.run_id;
-  const mark = f.requests.length;
-  assert.equal((await f.call(f.project.project_id, s.path + "/compact", { on: true })).status, 200);
-  const compact = await f.ended(await s.start({ task: "核查补充末句" }));
-  assert.equal(compact.phase, "completed", compact.stop_reason);
-  assert.equal(historyId, "");
-  const messages = f.requests.slice(mark).filter(request => namedTool(request, "read-round-text")).map(request => JSON.stringify(request.messages));
-  assert.ok(!messages[0]!.includes(tail), "history starts with a pointer only");
-  assert.ok(messages.at(-1)!.includes(tail), "reading that history page reaches the long original's last line");
+  const compacted = await f.call(f.project.project_id, s.path + "/compact", {});
+  assert.deepEqual([compacted.status, compacted.body], [200, { status: "compacted" }]);
+  again = true;
+  const mark = f.requests.length, later = await f.ended(await s.start({ task: "核查补充末句" }));
+  assert.equal(later.phase, "completed", later.stop_reason);
+  assert.equal(again, false, "the compacted conversation still says how to read the long supplement");
+  const messages = f.requests.slice(mark).map(request => JSON.stringify(request.messages));
+  assert.ok(!messages[0]!.includes(tail), "the later round starts with that pointer only");
+  assert.ok(messages.at(-1)!.includes(tail), "and reads the long original's last line by the same id");
 });

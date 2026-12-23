@@ -78,7 +78,7 @@ export function createMemoryWrites(ports: MemoryWritesPorts) {
       await ports.forgetting.prepare(caller, where, [{ memory_id: located.entry.memory_id, version: expectedVersion }]);
       accepted = true;
       // Another clear may have removed it for good since this deletion stopped; what is left is only its record.
-      if (!ports.ledger.marker("", `memory-forgotten:${located.entry.memory_id}`)) {
+      if (!ports.ledger.removed(located.entry.memory_id)) {
         const backend = ports.backend.withCaller(caller);
         const removal = await ports.operations.tombstoneFirst(caller, where, located.entry.memory_id, condition,
           at => backend.tombstone({ ...where, memory_id: located.entry.memory_id, ...at }));

@@ -71,7 +71,7 @@ export class MemoryService {
     this.preferences = createMemoryPreferences(ports.ledger);
     this.operations = createMemoryOperations(ports.ledger, newId, now);
     this.promotions = createMemoryPromotion({ ledger: ports.ledger, now, prefs: this.preferences.prefsFor });
-    this.forgetting = createMemoryForgetting({ ...ports, operations: this.operations, promotions: this.promotions });
+    this.forgetting = createMemoryForgetting({ ...ports, operations: this.operations });
     this.scopeCommands = createMemoryScopeCommands({
       beforeEffect: ports.beforeEffect, assertCurrent: ports.assertCurrent, backend: ports.backend, ledger: ports.ledger,
       preferences: this.preferences, operations: this.operations, forgetting: this.forgetting, now, newId,

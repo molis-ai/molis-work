@@ -9,7 +9,7 @@ import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/moli
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { MemoryClassRestriction } from "@molis-ai/molis-work-contracts/services/memory";
 import { MemoryService, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, characterOwner, defaultPrefs,
-  initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
+  openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
 import { memoryRuntimePolicy, type MemoryRuntimePolicyOwner } from "@molis-ai/molis-work-app-local-host";
 import { prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
@@ -25,7 +25,6 @@ type Asked = Parameters<MemoryOptions["authorize"]>[1];
 async function fixture(t: TestContext, onAuthorize?: (caller: AgentMemoryCaller, request: Asked) => Promise<boolean>) {
   const home = mkdtempSync(join(tmpdir(), "molis-memory-runtime-policy-"));
   const storageOwner = acquireStorageOwner(join(home, "agent-runtime"));
-  initializeMemoryForgetting({ homeDirectory: home, storageOwner, assertCurrent() {} });
   const ledger = openMemoryLedger({ homeDirectory: home, storageOwner });
   for (const key of ["personal", "project-default"]) ledger.savePrefs(LOCAL_PERSON_ACTOR_ID, key, defaultPrefs(key === "personal" ? "personal" : "project", "reviewed"));
   const projects = new Set(["personal", "a", "b"]);

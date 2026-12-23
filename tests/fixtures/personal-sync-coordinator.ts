@@ -1,4 +1,4 @@
-import { defaultPrefs, initializeMemoryForgetting, openMemoryLedger } from '@molis-ai/molis-work-service-memory';
+import { defaultPrefs, openMemoryLedger } from '@molis-ai/molis-work-service-memory';
 import { LOCAL_PERSON_ACTOR_ID } from '@molis-ai/molis-work-contracts/platform/actions';
 import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';

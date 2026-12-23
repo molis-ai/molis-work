@@ -1,124 +1,11 @@
 import { isDeepStrictEqual } from "node:util";
-import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 import { pageCursor } from "@molis-ai/molis-work-plugin-sdk";
-import type { AgentMemoryScopePreview } from "@molis-ai/molis-work-contracts/services/agent-host";
-import {
-  isMemorySessionScene, isMemorySessionTarget,
-  type MemoryBatchRequest, type MemoryCandidateRecord, type MemoryChangeRequest,
-  type MemoryDisabledReason, type MemoryForgettingDecision, type MemoryForgettingSelection,
-  type MemoryLedgerPort, type MemoryOperationsPage, type MemoryOperationsQuery,
-  type MemoryPendingOperation, type MemoryScope, type MemorySessionBinding,
-  type MemorySessionPurgeTarget, type MemorySource,
+import type {
+  MemoryCandidateRecord, MemoryChangeRequest, MemoryDisabledReason, MemoryForgettingDecision, MemoryForgettingSelection,
+  MemoryLedgerPort, MemoryOperationsPage, MemoryOperationsQuery, MemoryPendingOperation, MemoryScope, MemorySource,
 } from "@molis-ai/molis-work-contracts/services/memory";
-import { isErrorCode, memoryErrors, optSignal, sdkScope, type MemoryCaller } from "./support.js";
-
-/* ---- Shared plan validators (used by scope clear, session clear, and operation discovery) ---- */
-
-export const MEMORY_SESSION_CLEAR_PREFIX = "memory-session-clear:";
-export const UPKEEP_PENDING_INDEX = "memory-operation:upkeep-pending";
-export const upkeepStepKey = (operation: string) => `memory-operation:${operation}:upkeep`;
-
-export type MemoryClearPlan = {
-  scope: MemoryScope; owner: string;
-  parts: Array<{ scope: MemoryScope; owner: string } & AgentMemoryScopePreview>;
-  started: boolean; complete?: true;
-};
-
-/** The original clear request is recoverable from its fixed SDK decisions, not from a missing completion flag. */
-export function isMemoryClearPlan(value: unknown, scopes: readonly { scope: MemoryScope; owner: string }[]): value is MemoryClearPlan {
-  const plan = value as MemoryClearPlan | undefined;
-  const allowed = (scope: MemoryScope, owner: string) => scopes.some(one => one.scope === scope && one.owner === owner);
-  if (!plan || !allowed(plan.scope, plan.owner) || typeof plan.started !== "boolean" || plan.complete !== undefined && plan.complete !== true
-    || !Array.isArray(plan.parts) || !plan.parts.length || !plan.parts.some(part => part?.scope === plan.scope && part.owner === plan.owner)) return false;
-  const owners = new Set<string>(), identities = new Set<string>();
-  return plan.parts.every(part => {
-    const decision = part?.decision, key = JSON.stringify([part?.scope, part?.owner]);
-    if (!part || !allowed(part.scope, part.owner) || owners.has(key) || typeof part.operation_id !== "string" || !part.operation_id
-      || typeof part.fingerprint !== "string" || !part.fingerprint || !Array.isArray(part.items) || part.count !== part.items.length
-      || decision?.version !== 1 || typeof decision.binding !== "string" || !decision.binding || decision.scope !== sdkScope(part.scope) || decision.owner !== part.owner
-      || !Array.isArray(decision.items) || decision.items.length !== part.items.length) return false;
-    owners.add(key);
-    return part.items.every((item, index) => {
-      const selected = decision.items[index];
-      if (!item || typeof item.memory_id !== "string" || !item.memory_id || identities.has(item.memory_id)
-        || !Number.isSafeInteger(item.version) || item.version < 1 || selected?.ref?.kind !== "memory" || selected.ref.revision !== 1
-        || selected.ref.id !== item.memory_id || selected.expectedVersion !== item.version
-        || selected.operationId !== `${part.operation_id}:${item.memory_id}` || selected.mutation?.kind !== "purge") return false;
-      identities.add(item.memory_id);
-      return true;
-    });
-  });
-}
-
-export type SessionClearTarget = Omit<MemorySessionPurgeTarget, "selection"> & { learned: boolean };
-export interface SessionClearGroup {
-  scope: MemoryScope; owner: string; operation_id: string;
-  memories: Array<{ memory_id: string; version: number }>;
-  candidates: Array<{ candidate_id: string; version: number }>;
-}
-export interface MemorySessionClearPlan {
-  version: 1; actor_id: string; operation_id: string; binding: MemorySessionBinding;
-  groups: SessionClearGroup[]; targets: SessionClearTarget[]; started: boolean; complete: boolean; done: number;
-}
-export const sessionClearKey = (item: Pick<MemorySessionPurgeTarget, "scope" | "owner" | "kind" | "id">) =>
-  JSON.stringify([item.scope, item.owner, item.kind, item.id]);
-export const sessionClearOrder = (a: SessionClearTarget, b: SessionClearTarget) =>
-  compareCodeUnits(a.scope, b.scope) || compareCodeUnits(a.owner, b.owner)
-  || Number(a.kind !== "memory") - Number(b.kind !== "memory") || compareCodeUnits(a.id, b.id);
-export const isBoundedId = (value: unknown): value is string =>
-  typeof value === "string" && value.trim().length > 0 && value.length <= 200;
-const hasExactFields = (value: object, allowed: readonly string[]) =>
-  Object.keys(value).length === allowed.length && Object.keys(value).every(field => allowed.includes(field));
-
-/** Strict original plans only. Missing or altered selection is reconciliation, never permission to scan again. */
-export function isMemorySessionClearPlan(value: unknown): value is MemorySessionClearPlan {
-  if (!value || typeof value !== "object") return false;
-  const plan = value as MemorySessionClearPlan, binding = plan.binding;
-  if (!hasExactFields(plan, ["version", "actor_id", "operation_id", "binding", "groups", "targets", "started", "complete", "done"]) || plan.version !== 1
-    || !isBoundedId(plan.actor_id) || !isBoundedId(plan.operation_id) || !binding || !isMemorySessionScene(binding.current_scene)
-    || !binding.session || !isBoundedId(binding.session.session_id) || binding.session.runtime_id !== "prologue"
-    || !isMemorySessionTarget(binding.target) || binding.target.kind !== binding.current_scene
-    || !Array.isArray(plan.targets) || !Array.isArray(plan.groups)
-    || typeof plan.started !== "boolean" || typeof plan.complete !== "boolean" || !Number.isSafeInteger(plan.done) || plan.done < 0 || plan.done > plan.targets.length
-    || plan.complete && plan.done !== plan.targets.length) return false;
-  const seen = new Set<string>(), operations = new Set<string>();
-  for (const item of plan.targets) {
-    if (!item || !hasExactFields(item, ["kind", "id", "scope", "owner", "version", "operation_id", "learned"]) || !["memory", "memory-candidate"].includes(item.kind)
-      || !["personal", "project", "character"].includes(item.scope) || !isBoundedId(item.id) || !isBoundedId(item.owner) || !isBoundedId(item.operation_id)
-      || !Number.isSafeInteger(item.version) || item.version < 1 || typeof item.learned !== "boolean"
-      || seen.has(sessionClearKey(item)) || operations.has(item.operation_id)) return false;
-    seen.add(sessionClearKey(item)); operations.add(item.operation_id);
-  }
-  if (!isDeepStrictEqual(plan.targets, [...plan.targets].sort(sessionClearOrder))) return false;
-  const selected = new Set<string>();
-  for (const group of plan.groups) {
-    if (!group || !hasExactFields(group, ["scope", "owner", "operation_id", "memories", "candidates"]) || !isBoundedId(group.operation_id) || operations.has(group.operation_id)) return false;
-    operations.add(group.operation_id);
-    const targets = plan.targets.filter(item => item.scope === group.scope && item.owner === group.owner);
-    if (!targets.length || selected.has(JSON.stringify([group.scope, group.owner]))
-      || !isDeepStrictEqual(group.memories, targets.filter(item => item.kind === "memory").map(item => ({ memory_id: item.id, version: item.version })))
-      || !isDeepStrictEqual(group.candidates, targets.filter(item => item.kind === "memory-candidate").map(item => ({ candidate_id: item.id, version: item.version })))) return false;
-    selected.add(JSON.stringify([group.scope, group.owner]));
-  }
-  return plan.targets.every(item => selected.has(JSON.stringify([item.scope, item.owner])));
-}
-
-/** Remove upkeep-pending entries that belong to deleted scopes so project deletion never deadlocks later maintenance. */
-export function clearUpkeepPendingForScopes(
-  ledger: MemoryLedgerPort, actorId: string, scopes: readonly { scope: MemoryScope; owner: string }[], projectId: string, at: string,
-): void {
-  const plans = (ledger.marker(actorId, UPKEEP_PENDING_INDEX)?.body as { plans: string[] } | undefined)?.plans;
-  if (!plans?.length) return;
-  const gone = new Set(scopes.map(target => JSON.stringify([target.scope, target.owner])));
-  const retained = plans.filter(id => {
-    const step = ledger.marker(actorId, upkeepStepKey(id))?.body as { scope: MemoryScope; owner: string; phase: string; authority?: { project_id?: string | null } } | undefined;
-    if (!step || step.phase === "committed") return false;
-    if (gone.has(JSON.stringify([step.scope, step.owner]))) return false;
-    if (step.scope === "character" && step.authority?.project_id === projectId) return false;
-    return true;
-  });
-  if (retained.length !== plans.length) ledger.setMarker(actorId, UPKEEP_PENDING_INDEX, { plans: retained }, at);
-}
+import { isErrorCode, memoryErrors, optSignal, type MemoryCaller } from "./support.js";
+import { isMemoryClearPlan, isMemorySessionClearPlan, readTask, saveTask, type BatchPlan, type MemorySessionClearPlan, type SessionClearGroup } from "./tasks.js";
 
 /* ---- Operation identities and marks ---- */
 
@@ -148,8 +35,6 @@ export interface MemoryPurgeTarget {
   condition?: { expected_version: number; operation_id: string; signal?: AbortSignal };
 }
 
-const PREFIX = "memory-operation:";
-
 function renewalDeadline(request: MemoryChangeRequest): string {
   if ([request.text, request.kind, request.classification, request.applies, request.to, request.version].some(value => value !== undefined))
     throw memoryErrors.invalid("Renewal can only change the expiry", { key: "workbench.memory.error.renew-only" });
@@ -176,24 +61,16 @@ const matchesExactSessionDecision = (group: SessionClearGroup, decision: MemoryF
 function collectCoveredDecisions(ledger: MemoryLedgerPort, caller: MemoryCaller, wanted: ReadonlyMap<string, MemoryForgettingDecision>,
   visibleSessionPlan: (value: unknown) => value is MemorySessionClearPlan) {
   const exactCovered = new Set<string>(), relatedCovered = new Set<string>();
-  for (const prefix of wanted.size ? ["memory-clear:", "memory-batch:", MEMORY_SESSION_CLEAR_PREFIX] : []) {
-    let after = "";
-    for (;;) {
-      const rows = ledger.listMarkers(caller.actor_id, { prefix, after, limit: 101 });
-      for (const row of rows) {
-        if (visibleSessionPlan(row.body)) for (const group of row.body.groups) {
-          const decision = wanted.get(group.operation_id);
-          if (decision && group.scope === decision.scope && group.owner === decision.owner) exactCovered.add(group.operation_id);
-        }
-        const plan = row.body as { started?: boolean; complete?: boolean; parts?: Array<{ operation_id?: string }>; groups?: Array<{ preview?: { operation_id?: string } }> };
-        if (plan?.started && !plan.complete) for (const operation of [
-          ...(Array.isArray(plan.parts) ? plan.parts.map(one => one?.operation_id) : []),
-          ...(Array.isArray(plan.groups) ? plan.groups.map(one => one?.preview?.operation_id) : []),
-        ]) if (operation && wanted.has(operation)) relatedCovered.add(operation);
-      }
-      if (rows.length < 101) break;
-      after = rows.at(-1)!.key;
+  for (const kind of wanted.size ? ["scope-clear", "batch", "session-clear"] as const : []) for (const row of ledger.tasks(kind, caller.actor_id)) {
+    if (visibleSessionPlan(row.body)) for (const group of row.body.groups) {
+      const decision = wanted.get(group.operation_id);
+      if (decision && group.scope === decision.scope && group.owner === decision.owner) exactCovered.add(group.operation_id);
     }
+    const plan = row.body as { started?: boolean; complete?: boolean; parts?: Array<{ operation_id?: string }>; groups?: Array<{ preview?: { operation_id?: string } }> };
+    if (plan?.started && !plan.complete) for (const operation of [
+      ...(Array.isArray(plan.parts) ? plan.parts.map(one => one?.operation_id) : []),
+      ...(Array.isArray(plan.groups) ? plan.groups.map(one => one?.preview?.operation_id) : []),
+    ]) if (operation && wanted.has(operation)) relatedCovered.add(operation);
   }
   return { exactCovered, relatedCovered };
 }
@@ -224,12 +101,12 @@ export function createMemoryOperations(ledger: MemoryLedgerPort, newId: () => st
     return caller.operation_id ? caller : { ...caller, operation_id: newId() };
   };
   const find = (caller: MemoryCaller, key: string): OperationMark | undefined =>
-    caller.operation_id ? ledger.marker(caller.actor_id, `${PREFIX}${caller.operation_id}:${key}`)?.body as OperationMark | undefined : undefined;
+    caller.operation_id ? readTask(ledger, "operation", caller.actor_id, `${caller.operation_id}:${key}`) as OperationMark | undefined : undefined;
   const begin = (caller: MemoryCaller, key: string, identity: OperationIdentity): OperationMark => {
     if (!caller.operation_id) throw memoryErrors.invalid("Missing memory operation ID", { key: "common.error.invalid" });
     const operation_id = `${caller.operation_id}:${key}`;
     return ledger.transaction(() => {
-      const existing = ledger.marker(caller.actor_id, `${PREFIX}${operation_id}`)?.body as OperationMark | undefined;
+      const existing = find(caller, key);
       if (existing) {
         if (existing.phase === "closed") throw memoryErrors.conflict("Memory operation closed by deletion", { key: "workbench.memory.error.operation-closed" });
         for (const name of ["kind", "scope", "owner", "memory_id", "candidate_id", "formal_expires_at", "restore_version", "evidence_count", "input_digest"] as const)
@@ -239,18 +116,18 @@ export function createMemoryOperations(ledger: MemoryLedgerPort, newId: () => st
         return existing;
       }
       const mark: OperationMark = { ...identity, operation_id, at: now().toISOString(), phase: "pending" };
-      ledger.setMarker(caller.actor_id, `${PREFIX}${operation_id}`, mark, mark.at);
+      saveTask(ledger, "operation", caller.actor_id, operation_id, mark, mark.at);
       return mark;
     });
   };
   const child = (caller: MemoryCaller, step: string): MemoryCaller => {
     const parent = ensureCaller(caller);
-    const key = `${PREFIX}${parent.operation_id}:step:${step}`;
+    const key = `${parent.operation_id}:step:${step}`;
     const operation_id = ledger.transaction(() => {
-      const saved = ledger.marker(parent.actor_id, key)?.body as { operation_id: string } | undefined;
+      const saved = readTask(ledger, "operation", parent.actor_id, key);
       if (saved) return saved.operation_id;
       const id = newId();
-      ledger.setMarker(parent.actor_id, key, { parent_operation_id: parent.operation_id, step, operation_id: id }, now().toISOString());
+      saveTask(ledger, "operation", parent.actor_id, key, { parent_operation_id: parent.operation_id!, step, operation_id: id }, now().toISOString());
       return id;
     });
     return { ...parent, operation_id };
@@ -261,9 +138,9 @@ export function createMemoryOperations(ledger: MemoryLedgerPort, newId: () => st
     return { expected_version: mark.expected_version!, operation_id: mark.operation_id, ...optSignal(caller.signal) };
   };
   const committed = (caller: MemoryCaller, mark: OperationMark, result: OperationMark["result"]): void => {
-    const current = ledger.marker(caller.actor_id, `${PREFIX}${mark.operation_id}`)?.body as OperationMark | undefined;
-    if (current?.phase === "closed") throw memoryErrors.conflict("Memory operation closed by deletion", { key: "workbench.memory.error.operation-closed" });
-    ledger.setMarker(caller.actor_id, `${PREFIX}${mark.operation_id}`, { ...mark, phase: "committed", result }, mark.at);
+    const current = readTask(ledger, "operation", caller.actor_id, mark.operation_id);
+    if (current && "phase" in current && current.phase === "closed") throw memoryErrors.conflict("Memory operation closed by deletion", { key: "workbench.memory.error.operation-closed" });
+    saveTask(ledger, "operation", caller.actor_id, mark.operation_id, { ...mark, phase: "committed", result }, mark.at);
   };
   const purgeRecovery = (caller: MemoryCaller, memoryId: string, decisionKey: string, kind: string,
     scopes: readonly { scope: MemoryScope; owner: string }[], expectedVersion?: number): MemoryPurgeTarget => {
@@ -307,9 +184,9 @@ export function createMemoryOperations(ledger: MemoryLedgerPort, newId: () => st
       for (const source of ["batch", "clear", "session"] as const) {
         if (sources.indexOf(source) < sources.indexOf(position.source as (typeof sources)[number])) continue;
         if (caller.memory_session && source !== "session") { position = { source: "session", after: "" }; continue; }
-        const prefix = source === "batch" ? "memory-batch:" : source === "clear" ? "memory-clear:" : MEMORY_SESSION_CLEAR_PREFIX, remaining = limit - items.length;
+        const kind = source === "batch" ? "batch" : source === "clear" ? "scope-clear" : "session-clear", remaining = limit - items.length;
         if (!remaining) return next(source, position.after);
-        const rows = ledger.listMarkers(caller.actor_id, { prefix, after: position.after, limit: remaining + 1 });
+        const rows = ledger.tasks(kind, caller.actor_id, { after: position.after, limit: remaining + 1 });
         for (const row of rows.slice(0, remaining)) {
           if (source === "session") {
             const plan = row.body;
@@ -325,19 +202,18 @@ export function createMemoryOperations(ledger: MemoryLedgerPort, newId: () => st
               forgetting: accepted === plan.groups.length ? "accepted" : accepted ? "unknown" : "not-accepted", cleanup: "pending" });
             continue;
           }
-          const plan = row.body as { scope: MemoryScope; owner: string; started?: boolean; complete?: boolean; action?: "disable" | "remove";
-            selection?: MemoryBatchRequest["items"]; groups?: Array<{ scope: MemoryScope; owner: string; preview?: { operation_id?: string } }>; parts?: Array<{ operation_id?: string; items?: readonly unknown[] }> };
+          const plan = row.body as Partial<Omit<BatchPlan, "scope" | "owner">> & { scope: MemoryScope; owner: string; parts?: Array<{ operation_id?: string }> };
           if (!plan || !allowed(plan.scope, plan.owner) || !plan.started || plan.complete) continue;
           const groups = source === "batch" ? Array.isArray(plan.groups) ? plan.groups.map(group => group?.preview) : undefined : plan.parts;
           const valid = source === "clear" ? isMemoryClearPlan(plan, scopes)
             : typeof plan.complete === "boolean" && Array.isArray(groups) && groups.length > 0 && groups.every(group => typeof group?.operation_id === "string");
           const accepted = valid && Array.isArray(groups) ? groups.filter(group => decisions.some(one => one.actor_id === caller.actor_id && one.operation_id === group?.operation_id)).length : 0;
-          items.push({ kind: source === "batch" ? "batch" : "scope-clear", operation_id: row.key.slice(prefix.length), scope: plan.scope, at: row.at,
+          items.push({ kind: source === "batch" ? "batch" : "scope-clear", operation_id: row.id, scope: plan.scope, at: row.at,
             ...(source === "batch" && plan.action && plan.selection && plan.groups?.every(group => allowed(group.scope, group.owner))
               ? { action: plan.action, batch: { scope: plan.scope, action: plan.action, items: plan.selection } } : {}),
             forgetting: !valid ? "unknown" : accepted === groups?.length ? "accepted" : accepted ? "unknown" : "not-accepted", cleanup: valid ? "pending" : "needs-reconcile" });
         }
-        if (rows.length > remaining) return next(source, rows[remaining - 1]!.key);
+        if (rows.length > remaining) return next(source, rows[remaining - 1]!.id);
         position = { source: source === "batch" ? "clear" : source === "clear" ? "session" : "facts", after: "" };
       }
       const remaining = limit - items.length;
@@ -353,7 +229,7 @@ export function createMemoryOperations(ledger: MemoryLedgerPort, newId: () => st
           continue;
         }
         if (caller.memory_session && !isDeepStrictEqual(find({ ...caller, operation_id: decision.operation_id }, "change-request")?.session_binding, caller.memory_session)) continue;
-        if (!decision.memories.some(one => !ledger.marker("", `memory-forgotten:${one.memory_id}`))) continue;
+        if (decision.memories.every(one => ledger.removed(one.memory_id))) continue;
         if (relatedCovered.has(decision.operation_id)) continue;
         const holder = { ...caller, operation_id: decision.operation_id }, request = find(holder, "change-request"), one = decision.memories.find(item => item.memory_id === request?.memory_id);
         let original: Extract<MemoryPendingOperation, { kind: "remove" | "scope-clear" | "batch" }>["request"];
@@ -455,7 +331,7 @@ export function createMemoryOperations(ledger: MemoryLedgerPort, newId: () => st
       return { ...cond, expected_version: done.version };
     },
     tombstoned: (actorId, operationId, id) =>
-      (ledger.marker(actorId, `${PREFIX}${operationId}:tombstone:${id}`)?.body as OperationMark | undefined)?.phase === "committed",
+      (readTask(ledger, "operation", actorId, `${operationId}:tombstone:${id}`) as OperationMark | undefined)?.phase === "committed",
     committed,
   };
 }

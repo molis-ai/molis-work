@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import type { MemoryChangeRecord, MemoryScope, MemoryUseRecord } from "@molis-ai/molis-work-contracts/services/memory";
 import { acquireStorageOwner, homeSqlitePath } from "@molis-ai/molis-work-storage";
-import { initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
+import { openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 
 test("W1-18-MEMORY-TX-01: a failed BEGIN leaves the ledger able to roll back and commit", () => {
   const homeDirectory = mkdtempSync(join(tmpdir(), "molis-memory-transaction-"));
@@ -62,7 +62,6 @@ test("W1-18-MEMORY-TX-01: a failed BEGIN leaves the ledger able to roll back and
 test("receipt batches query and write sets while preserving all rows and atomic conflict refusal", t => {
   const homeDirectory = mkdtempSync(join(tmpdir(), "molis-memory-receipt-batch-"));
   const storageOwner = acquireStorageOwner(join(homeDirectory, "agent-runtime"));
-  initializeMemoryForgetting({ homeDirectory, storageOwner, assertCurrent() {} });
   const ledger = openMemoryLedger({ homeDirectory, storageOwner });
   t.after(() => { ledger.close(); storageOwner.release(); rmSync(homeDirectory, { recursive: true, force: true }); });
   const original = DatabaseSync.prototype.prepare;
@@ -114,7 +113,6 @@ test("receipt batches query and write sets while preserving all rows and atomic 
 test("receipt set writes fold duplicate identities in input order and preserve first insertion columns", t => {
   const homeDirectory = mkdtempSync(join(tmpdir(), "molis-memory-receipt-order-"));
   const storageOwner = acquireStorageOwner(join(homeDirectory, "agent-runtime"));
-  initializeMemoryForgetting({ homeDirectory, storageOwner, assertCurrent() {} });
   const ledger = openMemoryLedger({ homeDirectory, storageOwner });
   const persisted = new DatabaseSync(homeSqlitePath(homeDirectory, "home"), { readOnly: true });
   t.after(() => { persisted.close(); ledger.close(); storageOwner.release(); rmSync(homeDirectory, { recursive: true, force: true }); });
@@ -142,7 +140,6 @@ test("receipt set writes fold duplicate identities in input order and preserve f
 test("a failed later receipt SQL batch poisons an outer transaction even when its caller catches the failure", t => {
   const homeDirectory = mkdtempSync(join(tmpdir(), "molis-memory-receipt-sql-failure-"));
   const storageOwner = acquireStorageOwner(join(homeDirectory, "agent-runtime"));
-  initializeMemoryForgetting({ homeDirectory, storageOwner, assertCurrent() {} });
   const ledger = openMemoryLedger({ homeDirectory, storageOwner });
   const persisted = new DatabaseSync(homeSqlitePath(homeDirectory, "home"));
   t.after(() => { persisted.close(); ledger.close(); storageOwner.release(); rmSync(homeDirectory, { recursive: true, force: true }); });
@@ -181,7 +178,6 @@ for (const mutation of ["state-regression", "identity-rewrite"] as const)
 test(`prefetched receipt rows reject reentrant ${mutation} during ${phase} without changing the original receipt`, t => {
   const homeDirectory = mkdtempSync(join(tmpdir(), "molis-memory-receipt-reentrant-"));
   const storageOwner = acquireStorageOwner(join(homeDirectory, "agent-runtime"));
-  initializeMemoryForgetting({ homeDirectory, storageOwner, assertCurrent() {} });
   const ledger = openMemoryLedger({ homeDirectory, storageOwner });
   const persisted = new DatabaseSync(homeSqlitePath(homeDirectory, "home"), { readOnly: true });
   t.after(() => { persisted.close(); ledger.close(); storageOwner.release(); rmSync(homeDirectory, { recursive: true, force: true }); });
@@ -223,7 +219,6 @@ test(`prefetched receipt rows reject reentrant ${mutation} during ${phase} witho
 test("M25: ledger.changes filters by actor, authorized scopes and work before limiting visible results past >900 newer rows while scrubbing forgotten memories", t => {
   const homeDirectory = mkdtempSync(join(tmpdir(), "molis-memory-changes-sql-"));
   const storageOwner = acquireStorageOwner(join(homeDirectory, "agent-runtime"));
-  initializeMemoryForgetting({ homeDirectory, storageOwner, assertCurrent() {} });
   const ledger = openMemoryLedger({ homeDirectory, storageOwner });
   t.after(() => { ledger.close(); storageOwner.release(); rmSync(homeDirectory, { recursive: true, force: true }); });
 

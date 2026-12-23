@@ -13,7 +13,7 @@ import type { AgentMemoryCapability } from "@molis-ai/molis-work-contracts/servi
 import { ASSISTANT_STORE_NAME, AssistantStore, MolisWorkLocalHost, memoryRuntimePolicy, memorySources, prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
 import { ASSISTANT_PLUGIN_ID, ASSISTANT_INSTALL_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { acquireStorageOwner, openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
-import { MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, inspectMemoryForgetting, initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
+import { MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, inspectMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { memoryHostFor, registerMemoryHost } from "../apps/local-host/dist/memory/memory-host.js";
 import { LOCAL_OWNER_PERMISSIONS } from "../apps/local-host/dist/local-web-actions.js";
@@ -505,7 +505,7 @@ for (const stop of ["cancel", "revoke"] as const)
     t.mock.method(sdk, "withCaller", (who: Parameters<AgentMemoryCapability["withCaller"]>[0]) => observedMemory(withCaller(who), {
       afterUpdate: async () => { responses++; if (holding) { entered.resolve(); await release.promise; } },
     }));
-    const controller = new AbortController(), key = `memory-operation:${operation}:duplicate`;
+    const controller = new AbortController(), key = `${operation}:duplicate`;
     const originalCall: ActionCallContext = { ...person, memory_operation_id: operation };
     const controlled: ActionCallContext = { ...originalCall, signal: controller.signal, validate_authority: reference => {
       if (revoked && reference.capability_id === memoryActions.write.capability_id) throw new ActionError("actions.permission_revoked", "fixture authority revoked", { text_key: "" });
@@ -513,11 +513,11 @@ for (const stop of ["cancel", "revoke"] as const)
     const request: MemoryWriteRequest = { scope: "personal", text, said: text };
     const pending = client.invoke(controlled, memoryActions.write, request), rejected = assert.rejects(pending, stop === "cancel" ? { name: "AbortError" } : { code: "actions.permission_revoked" });
     await entered.promise;
-    const snapshot = { marker: ledger.marker(LOCAL_PERSON_ACTOR_ID, key), revisions: ledger.revisions(original.memory_id), changes: ledger.changesOf(original.memory_id) };
+    const snapshot = { marker: ledger.task("operation", LOCAL_PERSON_ACTOR_ID, key), revisions: ledger.revisions(original.memory_id), changes: ledger.changesOf(original.memory_id) };
     assert.equal((snapshot.marker!.body as { phase: string }).phase, "pending");
     if (stop === "cancel") controller.abort(); else revoked = true;
     holding = false; release.resolve(); await Promise.all([rejected, finished.promise]);
-    assert.deepEqual({ marker: ledger.marker(LOCAL_PERSON_ACTOR_ID, key), revisions: ledger.revisions(original.memory_id), changes: ledger.changesOf(original.memory_id) }, snapshot);
+    assert.deepEqual({ marker: ledger.task("operation", LOCAL_PERSON_ACTOR_ID, key), revisions: ledger.revisions(original.memory_id), changes: ledger.changesOf(original.memory_id) }, snapshot);
     const applied = (await bound.list("personal", LOCAL_PERSON_ACTOR_ID)).find(item => item.memory_id === original.memory_id)!;
     assert.equal(applied.version, automatic.version + 1); assert.equal(applied.meta.source, "manual");
     assert.equal((await client.invoke(originalCall, memoryActions.write, request)).outcome, "duplicate");

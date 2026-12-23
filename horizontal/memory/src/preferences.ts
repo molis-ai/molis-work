@@ -4,7 +4,7 @@ import { isDirectLocalPerson } from "@molis-ai/molis-work-contracts/platform/per
 import type { SettingLayer, SettingsDeclaration } from "@molis-ai/molis-work-contracts/platform/settings";
 import {
   MEMORY_CONFIGURE_PERMISSION, MEMORY_CONSUMERS, MEMORY_FORMAL_KINDS, MEMORY_KINDS, MEMORY_LIFECYCLES,
-  MEMORY_PROVIDER_ID, isCompleteMemoryPrefs, isMemoryClassRestrictions, memoryPreferenceMarkerPrefix,
+  MEMORY_PROVIDER_ID, isCompleteMemoryPrefs, isMemoryClassRestrictions, 
   type MemoryCandidate, type MemoryConsumer, type MemoryKind, type MemoryLedgerPort, type MemoryPrefs,
   type MemoryPrefsChange, type MemoryPrefsView, type MemoryPreset, type MemoryScope,
 } from "@molis-ai/molis-work-contracts/services/memory";
@@ -109,11 +109,12 @@ function presetPrefs(current: MemoryPrefs, preset: MemoryPreset): MemoryPrefs {
 /* ---- Preference layers ---- */
 
 interface PreferenceLayer { revision: number; explicit: boolean }
+const LAYER = "layer";
 
 function preferenceLayer(ledger: MemoryLedgerPort, actor: string, profile: string, exists?: boolean): PreferenceLayer {
-  const marker = ledger.marker(actor, memoryPreferenceMarkerPrefix(profile) + "layer");
-  if (!marker) return { revision: 0, explicit: exists ?? (ledger.prefs(actor, profile) !== null) };
-  const layer = marker.body as PreferenceLayer | null;
+  const saved = ledger.prefsNote(actor, profile, LAYER);
+  if (saved === null) return { revision: 0, explicit: exists ?? (ledger.prefs(actor, profile) !== null) };
+  const layer = saved as PreferenceLayer | undefined;
   if (!layer || !Number.isSafeInteger(layer.revision) || layer.revision < 1 || typeof layer.explicit !== "boolean")
     throw memoryErrors.unavailable("Cannot read the memory preference revision", { key: "common.error.unavailable" });
   return layer;
@@ -126,7 +127,7 @@ export function savePreferenceLayer(ledger: MemoryLedgerPort, actor: string, pro
     if (prefs) ledger.savePrefs(actor, profile, prefs);
     else if (projectId && profile === projectPrefsKey(projectId)) ledger.deleteProjectPrefs(actor, projectId);
     else throw memoryErrors.invalid("Only project memory overrides can be removed", { key: "workbench.memory.error.project-override" });
-    ledger.setMarker(actor, memoryPreferenceMarkerPrefix(profile) + "layer", { revision, explicit }, new Date().toISOString());
+    ledger.savePrefsNote(actor, profile, LAYER, { revision, explicit });
   });
 }
 
@@ -225,19 +226,17 @@ export function memorySettingHandlers(ledger: MemoryLedgerPort, assertActive: ()
     read: (scope, keys) => ledger.transaction(() => { assertActive(); return keys.map(key => settingSnapshot(ledger, scope, key)); }),
     transaction: (scope, run) => ledger.transaction(() => {
       assertActive();
-      const receiptKey = ({ key, layer, request_id }: SettingsRequestIdentity) => {
-        const profile = layer === "personal"
-          ? profileKey(key, layer, null)
-          : scope.project_id ? projectPrefsKey(scope.project_id) : profileKey(key, layer, null);
-        return memoryPreferenceMarkerPrefix(profile) + "receipt/" + JSON.stringify([key, layer, request_id]);
-      };
+      const receiptProfile = ({ key, layer }: SettingsRequestIdentity) => layer === "personal"
+        ? profileKey(key, layer, null)
+        : scope.project_id ? projectPrefsKey(scope.project_id) : profileKey(key, layer, null);
+      const receiptName = ({ key, layer, request_id }: SettingsRequestIdentity) => "receipt/" + JSON.stringify([key, layer, request_id]);
       return run({
         readCurrent(key) {
           const current = settingSnapshot(ledger, scope, key);
           if (current.state === "unavailable") throw memoryErrors.unavailable(current.reason, { key: "common.error.unavailable" });
           return current;
         },
-        readReceipt: identity => ledger.marker(scope.actor_id, receiptKey(identity))?.body as SettingsWriteReceipt | undefined,
+        readReceipt: identity => (ledger.prefsNote(scope.actor_id, receiptProfile(identity), receiptName(identity)) ?? undefined) as SettingsWriteReceipt | undefined,
         writeChange({ key, layer, change }) {
           const profile = profileKey(key, layer, scope.project_id);
           const explicit = "set" in change;
@@ -245,7 +244,7 @@ export function memorySettingHandlers(ledger: MemoryLedgerPort, assertActive: ()
             : defaultPrefs(key === MEMORY_SETTING_KEYS.personal ? "personal" : "project", "reviewed");
           savePreferenceLayer(ledger, scope.actor_id, profile, prefs, explicit, scope.project_id ?? undefined);
         },
-        saveReceipt: (identity, receipt) => ledger.setMarker(scope.actor_id, receiptKey(identity), receipt, new Date().toISOString()),
+        saveReceipt: (identity, receipt) => ledger.savePrefsNote(scope.actor_id, receiptProfile(identity), receiptName(identity), receipt),
       });
     }),
   };

@@ -7,7 +7,7 @@ import test, { type TestContext } from "node:test";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { MemoryService, defaultPrefs, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, type MemoryCaller,
-  initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
+  openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
 import { prologueMemoryBackend, memoryRuntimePolicy, type MemoryRuntimePolicyOwner } from "@molis-ai/molis-work-app-local-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
@@ -23,7 +23,6 @@ async function fixture(t: TestContext) {
   t.mock.timers.enable({ apis: ["Date"], now: START });
   const home = await mkdtemp(join(tmpdir(), "molis-memory-retention-"));
   let storageOwner = acquireStorageOwner(join(home, "agent-runtime"));
-  initializeMemoryForgetting({ homeDirectory: home, storageOwner, assertCurrent() {} });
   let ledger = openMemoryLedger({ homeDirectory: home, storageOwner }), service!: MemoryService, beforeProject: (() => Promise<void>) | undefined;
   for (const key of ["personal", "project-default"]) ledger.savePrefs(LOCAL_PERSON_ACTOR_ID, key, defaultPrefs(key === "personal" ? "personal" : "project", "reviewed"));
   const owner: MemoryRuntimePolicyOwner = { alive: () => true, prefsFor: (scope, project) => service.prefsFor(LOCAL_PERSON_ACTOR_ID, scope, project),
@@ -119,7 +118,7 @@ for (const [days, elapsed] of [[1, 1], [14, 14], [14, 15]] as const) {
     const pending = await f.service.propose(caller("proposal"), proposal("Use a temporary afternoon schedule"), { formal_expires_at: expires });
     const snapshot = async () => ({ canonical: await f.raw().candidates.list("project", "project-a"),
       notes: f.ledger.candidates(LOCAL_PERSON_ACTOR_ID),
-      markers: f.ledger.listMarkers(LOCAL_PERSON_ACTOR_ID, { prefix: "memory-operation:", limit: 100 }) });
+      markers: f.ledger.tasks("operation", LOCAL_PERSON_ACTOR_ID) });
     const before = await snapshot();
     assert.equal(before.canonical.length, 1, "the SDK lists the pending suggestion");
     assert.equal((await f.service.candidates(caller("before"), { scope: "project" }))[0]!.candidate_id, pending.candidate_id);
@@ -263,7 +262,7 @@ test("a proposal's original formal deadline survives ledger failure without acce
   const repaired = await f.service.propose(who, input, { formal_expires_at: thirty });
   assert.equal(repaired.candidate_id, held[0]!.candidate_id);
   assert.equal(f.ledger.candidates(who.actor_id)[0]!.formal_expires_at, thirty);
-  const marker = f.ledger.marker(who.actor_id, "memory-operation:proposal:propose")!;
+  const marker = f.ledger.task("operation", who.actor_id, "proposal:propose")!;
   assert.deepEqual(Object.keys(marker.body as object).sort(), ["at", "expected_version", "formal_expires_at", "kind", "operation_id", "owner", "phase", "result", "scope"]);
   assert.equal(JSON.stringify(marker).includes(input.text), false, "the operation marker has no proposed body");
   assert.equal((await f.raw().candidates.list("project", "project-a")).length, 1);

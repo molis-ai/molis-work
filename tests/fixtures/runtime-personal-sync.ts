@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
 import { acquireStorageOwner, homeSqlitePath } from '@molis-ai/molis-work-storage';
-import { defaultPrefs, initializeMemoryForgetting, MEMORY_LEDGER_STORE, openMemoryLedger } from '@molis-ai/molis-work-service-memory';
+import { defaultPrefs, MEMORY_LEDGER_STORE, openMemoryLedger } from '@molis-ai/molis-work-service-memory';
 import { LOCAL_PERSON_ACTOR_ID } from '@molis-ai/molis-work-contracts/platform/actions';
 import { MolisWorkLocalHost, discoverRuntimeSyncCollections, molisWorkHostProjectReference, createPersonalSync, bindPersonalSpaceAuthority, personalRuntimeSyncAuthority, recordProjectEnabledConsentAtHome } from '@molis-ai/molis-work-app-local-host';
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';

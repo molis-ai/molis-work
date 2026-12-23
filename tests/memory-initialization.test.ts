@@ -7,7 +7,7 @@ import test, { type TestContext } from "node:test";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MEMORY_PERMISSIONS, memoryActions, type MemoryPrefs } from "@molis-ai/molis-work-contracts/services/memory";
 import { acquireStorageOwner, openHomeSqliteDatabase, homeSqlitePath } from "@molis-ai/molis-work-storage";
-import { MemoryService, isCompletePrefs, type MemoryCaller, initializeMemoryForgetting, openMemoryLedger, MEMORY_LEDGER_STORE } from "@molis-ai/molis-work-service-memory";
+import { MemoryService, isCompletePrefs, type MemoryCaller, openMemoryLedger, MEMORY_LEDGER_STORE } from "@molis-ai/molis-work-service-memory";
 import { MolisWorkLocalHost, ensureSystemAgentService, prologueMemoryBackend, hostTextGeneration, ASSISTANT_STORE_NAME, AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import { createDesktopWebCore, MolisWorkServer, openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { homeBusinessTree, homeStorageTree } from "./fixtures/home-storage-files.js";
@@ -32,9 +32,6 @@ function scratch(t: TestContext) {
 }
 
 function initializeFreshForgetting(home: string) {
-  const owner = acquireStorageOwner(join(home, "agent-runtime"));
-  try { initializeMemoryForgetting({ homeDirectory: home, storageOwner: owner, assertCurrent() {} }); }
-  finally { owner.release(); }
 }
 
 test("an installer cannot admit existing decisions, ledger files or links as program directories", t => {

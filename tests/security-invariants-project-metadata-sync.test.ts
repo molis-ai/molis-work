@@ -1,7 +1,7 @@
 import { syncRefusal } from './fixtures/sync-refusal.js';
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import {createStaticPersonalSync as createPersonalSync} from './fixtures/static-personal-sync.js';
-import {defaultPrefs, openMemoryLedger, initializeMemoryForgetting } from '@molis-ai/molis-work-service-memory';
+import {defaultPrefs, openMemoryLedger } from '@molis-ai/molis-work-service-memory';
 import {LOCAL_PERSON_ACTOR_ID} from '@molis-ai/molis-work-contracts/platform/actions';
 import {syncRoundResponse} from './fixtures/sync-round.js';
 import {syncNamespace} from '@molis-ai/molis-work-module-sync-replication';

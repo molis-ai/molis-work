@@ -319,6 +319,7 @@ export function gitActionHandlers(context: PluginStartContext): ActionHandlerBin
     bindOwnerPluginAction(context, gitActions.withdrawOperation, async (input, beforeWrite) => { await beforeWrite(); return { withdrawn: await platform.reviews().withdraw({ review_id: input.review_id }) }; }),
     // These wait on GitHub, and what they call is checked as it is called. An availability of their own would be asked of this plugin again at every
     // step of that wait, for half a second a read.
+    bindOwnerPluginAction(context, gitActions.pullsHere, async input => ({ pull: await pulls.here((await scope.workspace(input.workspace_id)).workspace_id) })),
     bindOwnerPluginAction(context, gitActions.pullsList, async input => pulls.list((await scope.workspace(input.workspace_id)).workspace_id)),
     bindOwnerPluginAction(context, gitActions.pullsRead, async input => pulls.read((await scope.workspace(input.workspace_id)).workspace_id, input.number)),
     bindOwnerPluginAction(context, gitActions.pullsDiscussion, async input => pulls.talk((await scope.workspace(input.workspace_id)).workspace_id, input.number)),

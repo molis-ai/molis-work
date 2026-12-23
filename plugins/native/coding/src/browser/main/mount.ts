@@ -26,6 +26,7 @@ import { actionsClient } from "../actions.js";
 import { changesetClient } from "../changeset.js";
 import { characterChoice } from "../composer-model.js";
 import { plansClient } from "../plans.js";
+import { followPull, mountPullStrip } from "./pull-strip.js";
 import { writerDirectories } from "../writers.js";
 
 /**
@@ -37,7 +38,7 @@ export function mountCoding(host: CodingHost): void {
   if (!page) return;
   page.refs.hooks = {
     mountComposer: mountCodingComposer, applyConfiguration, refreshState, retitle,
-    renderRuns, drawRecords, openRecord, showRecord, followBoard, surfaceChanged, select,
+    renderRuns: (...drawn) => { renderRuns(...drawn); followPull(page); }, drawRecords, openRecord, showRecord, followBoard, surfaceChanged, select,
     renderQuestions, stopRound, openMcp, promptCommands,
   };
   mountFoundations(page);
@@ -49,6 +50,7 @@ export function mountCoding(host: CodingHost): void {
   mountSessionEvents(page);
   mountControlEvents(page);
   mountForms(page);
+  mountPullStrip(page);
   mountComposer(page);
   mountRefresh(page);
 }

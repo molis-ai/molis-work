@@ -58,6 +58,7 @@ test("Git reads its folder's pull requests as itself, with the account the perso
   let answer: (call: (typeof sent)[number]) => Response = () => Response.json({});
   oauthNetwork(t, (url, init) => { const call = { url, authorization: init.headers.authorization, ...(init.body ? JSON.parse(init.body) : {}) }; sent.push(call); return answer(call); });
 
+  assert.deepEqual(await git.invoke(gitActions.pullsHere, {}), { pull: null }, "nothing was read yet");
   assert.deepEqual(await list(), { state: "none" }, "a repository with no remote has nothing to list");
   f.git("remote", "add", "origin", "git@gitlab.example.com:corner/shop.git");
   assert.deepEqual(await list(), { state: "elsewhere", host: "gitlab.example.com", alias: false });
@@ -86,6 +87,13 @@ test("Git reads its folder's pull requests as itself, with the account the perso
   sent.length = 0;
   const { sections } = await git.invoke(gitActions.directoryList, { limit: 9 });
   assert.deepEqual([sections[0], sent.length], [{ title_text: { key: "git.pulls.your-turn" }, rows: [{ id: "pull:18", title: "Pickup window" }] }, 0], "the directory shows what was read, and asks GitHub nothing");
+  // Another plugin's page in the folder is told of the branch it is on, and only of that one.
+  const here = async () => (await git.invoke(gitActions.pullsHere, {})).pull, { read_at, ...pull } = (await here())!;
+  assert.deepEqual(pull, { surface: builtinPluginUuid("git"), item_id: "pull:18", number: 18, title: "Pickup window", branch: "pickup", state: "failed", checks: { total: 11, passed: 6, failed: 1, running: 2, skipped: 2 }, open_threads: 1, moved: true }, "the folder's own commit is not the one that was read");
+  assert.equal(read_at, read.read_at);
+  f.git("checkout", "-q", "-");
+  assert.deepEqual([await here(), sent.length], [null, 0]);
+  f.git("checkout", "-q", "pickup");
 
   await t.test("a pull request, with what only its source shows named separately", async () => {
     sent.length = 0;

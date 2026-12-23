@@ -163,6 +163,8 @@
     "git.cap.operations.title": "Git の操作記録を読み取る",
     "git.cap.pulls-list.title": "リポジトリの PR を読む",
     "git.cap.pulls-list.description": "選択した GitHub アカウントで、フォルダーに対応するリポジトリのオープン中と最近マージされた PR を読み、誰の番かを示します。",
+    "git.cap.pulls-here.title": "現在のブランチの PR を読み取る",
+    "git.cap.pulls-here.description": "同じフォルダーで作業するほかの画面に、現在のブランチの PR と前回読み取った時点の状態を伝えます。GitHub には問い合わせません。",
     "git.cap.pulls-read.title": "PR を読む",
     "git.cap.pulls-read.description": "PR のチェック、変更されたファイル、コミット、レビュー担当者、デプロイを読みます。",
     "git.cap.pulls-discussion.title": "PR のやり取りを読む",

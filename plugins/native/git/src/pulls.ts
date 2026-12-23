@@ -3,11 +3,12 @@ import type { PluginVcsClient } from "@molis-ai/molis-work-contracts/platform/pl
 import { visibleText } from "@molis-ai/molis-work-plugin-sdk/visible-text";
 import type { DirectoryListSection } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { pullId } from "./changes.js";
+import { GIT_PLUGIN_ID } from "./manifest.js";
 import { gitErrors, gitRefusal } from "./errors.js";
 import { GITHUB_SLOT } from "./github-slot.js";
 import { handledComments } from "./pull-handled.js";
-import type { PullCheck, PullDetail, PullFile, PullMessage, PullsAnswer, PullStanding, PullSummary, PullTalk } from "./pull-schemas.js";
-import { currentBranch, folder, notRepository, optionalGit, runGit, type GitPlatform } from "./vcs.js";
+import type { PullCheck, PullDetail, PullFile, PullMessage, PullHere, PullsAnswer, PullStanding, PullSummary, PullTalk } from "./pull-schemas.js";
+import { currentBranch, folder, headCommit, notRepository, optionalGit, runGit, type GitPlatform } from "./vcs.js";
 
 /** `alias`: the host is a name from the person's own SSH settings, which say where it leads and are not read here. */
 export type RemotePlace = { readonly kind: "github"; readonly owner: string; readonly name: string } | { readonly kind: "elsewhere"; readonly host: string; readonly alias: boolean } | { readonly kind: "local" };
@@ -117,12 +118,12 @@ export function gitPulls(platform: GitPlatform) {
     }
   };
 
-  /** Whose turn it is in each folder's repository, as Git's page last read it. */
-  const yours = new Map<string, DirectoryListSection["rows"]>();
+  /** What each folder's repository had, as Git's page last read it. */
+  const last = new Map<string, Extract<PullsAnswer, { state: "ready" }>>();
   const list = async (workspaceId: string): Promise<PullsAnswer> => {
     const { place: found, branch } = await place(workspaceId);
     const answer: PullsAnswer = !found || found.kind === "local" ? { state: "none" } : found.kind === "elsewhere" ? { state: "elsewhere", host: found.host, alias: found.alias } : await listAt({ owner: found.owner, repository: found.name }, branch);
-    yours.set(workspaceId, answer.state === "ready" ? answer.open.filter(pull => pull.standing.turn === "you").map(pull => ({ id: pullId(pull.number), title: pull.title })) : []);
+    if (answer.state === "ready") last.set(workspaceId, answer); else last.delete(workspaceId);
     return answer;
   };
   const readAt = async (where: Where, number: number, branch: string | null = null): Promise<PullDetail> => {
@@ -156,8 +157,16 @@ export function gitPulls(platform: GitPlatform) {
      * the directory says what it read last.
      */
     directory(workspaceId: string): DirectoryListSection[] {
-      const rows = yours.get(workspaceId) ?? [];
+      const rows = (last.get(workspaceId)?.open ?? []).filter(pull => pull.standing.turn === "you").map(pull => ({ id: pullId(pull.number), title: pull.title }));
       return rows.length ? [{ title_text: { key: "git.pulls.your-turn" }, rows }] : [];
+    },
+    /** The one the folder's branch belongs to, from what was read last. */
+    async here(workspaceId: string): Promise<PullHere | null> {
+      const read = last.get(workspaceId), found = read && await place(workspaceId), vcs = platform.vcs();
+      if (!read || !vcs || found?.place?.kind !== "github" || found.place.owner !== read.repository.owner || found.place.name !== read.repository.name) return null;
+      const pull = read.open.find(one => !one.from_fork && one.head === found.branch);
+      return pull ? { surface: GIT_PLUGIN_ID, item_id: pullId(pull.number), number: pull.number, title: pull.title, branch: pull.head, state: pull.standing.state, checks: pull.checks, open_threads: pull.open_threads,
+        moved: await headCommit(vcs, workspaceId) !== pull.head_sha, read_at: read.read_at } : null;
     },
     async read(workspaceId: string, number: number): Promise<PullDetail> { const { branch, where } = await repository(workspaceId); return readAt(where, number, branch); },
     async talk(workspaceId: string, number: number): Promise<PullTalk> { const { where } = await repository(workspaceId); return talkAt(where, number); },

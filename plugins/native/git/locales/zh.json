@@ -148,6 +148,8 @@
     "git.cap.operations.title": "读取 Git 操作记录",
     "git.cap.pulls-list.title": "读取仓库的 PR",
     "git.cap.pulls-list.description": "用你选的 GitHub 账号，读取这个文件夹对应仓库里开着的和最近合并的 PR，并标出轮到谁。",
+    "git.cap.pulls-here.title": "读取当前分支的 PR",
+    "git.cap.pulls-here.description": "告诉同一个文件夹里别的页面，现在这个分支是哪个 PR、上次读到时到了哪一步。不会再去问 GitHub。",
     "git.cap.pulls-read.title": "读取一个 PR",
     "git.cap.pulls-read.description": "读取一个 PR 的检查、改动的文件、提交、评审人和部署。",
     "git.cap.pulls-discussion.title": "读取 PR 上的讨论",

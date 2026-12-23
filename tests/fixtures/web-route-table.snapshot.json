@@ -516,6 +516,12 @@
       "surfaces"
     ]
   },
+  "POST <project>/api/contextual/object": {
+    "status": 400,
+    "type": "application/json",
+    "code": "contextual.input_invalid",
+    "text_key": "common.error.invalid"
+  },
   "GET <project>/api/functions": {
     "status": 200,
     "type": "application/json",

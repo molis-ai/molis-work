@@ -1,6 +1,7 @@
 import { ActionError, READ_ONLY_EFFECTS, bindActionClient, findSubjectReader, isSubjectReader, narrowAllowedEffects, requireSynchronous, type ActionSubject, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { ImExcerptOrigin } from "@molis-ai/molis-work-contracts/services/im";
+import { isPluginRaised } from "@molis-ai/molis-work-plugin-runtime";
 import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
 import { startSurfaceRead } from "@molis-ai/molis-work-service-surfaces";
 import { matchingActions } from "./local-host-project-line.js";
@@ -17,12 +18,14 @@ export interface SurfaceSources {
 const subjectKey = (subject: ActionSubject) => JSON.stringify([subject.kind, subject.id]);
 /**
  * Whether a failure says something about the object itself. An owner that has it but hands it to nobody now (a conversation put away) says
- * so in its own code; the platform's `unavailable` is about the owner. Whatever else fails says nothing about it, and asking again may tell.
+ * so itself; that its plugin has stopped, or has not started, is the platform's word about the plugin. Whatever else fails says nothing
+ * about the object, and asking again may tell.
  */
-const refused = (error: unknown) => {
+const refused = (error: unknown, reader: ActionView) => {
   const kind = actionErrorKind(error);
   return kind === "forbidden" || kind === "not_found" || kind === "invalid"
-    || kind === "unavailable" && error instanceof ActionError && !error.code.startsWith("actions.") && error.recovery !== "retry";
+    || kind === "unavailable" && error instanceof ActionError && error.recovery !== "retry"
+      && (reader.provider.kind === "plugin" ? isPluginRaised(error) : !error.code.startsWith("actions."));
 };
 
 /**
@@ -52,9 +55,9 @@ export function projectSurfaceSources(project: ReturnType<typeof projectSurfaceC
         // The smallest page of it: nothing of its text is wanted.
         await deadline.read(jobs, whole, ({ subject, reader }, until) => read.invoke<{ subject_id: string; page_size: number }, ActionSubjectContext>(
           { ...reader, ...homeReference(reader) }, { subject_id: subject.id, page_size: 1 }, { ...transport, signal: until, assert_authority_current: whole }),
-        ({ subject }, answer) => {
+        ({ subject, reader }, answer) => {
           if ("value" in answer) found.set(subjectKey(subject), subjectKey(answer.value.subject) === subjectKey(subject) ? { state: "read", subject, title: answer.value.title.trim() } : { state: "gone" });
-          else if (refused(answer.error)) found.set(subjectKey(subject), { state: "gone" });
+          else if (refused(answer.error, reader)) found.set(subjectKey(subject), { state: "gone" });
         });
         whole();
         // Read a moment ago and not to be read any more: that is what the answer says.

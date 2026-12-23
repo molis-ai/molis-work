@@ -314,6 +314,7 @@ body.immersive-workbench .assistant-panel:has([data-discussion-bottom][data-reco
 @media(pointer:coarse){
   :is(.mw-disc-dock,.mw-disc-stream-host,.mw-disc-carried,.mw-disc-side,.mw-disc-object-dialog) :is(.mw-btn,.mw-disc-topic-item,.mw-disc-dock-input,.mw-disc-step-field>input,.mw-disc-tick,.mw-disc-conclusion-lead,.mw-disc-conclusion-sources>summary,.mw-disc-note-foot>.mw-check-row,.mw-disc-excerpt-from>button){min-height:44px;min-width:44px}
   .mw-disc-excerpt-from[data-discussion-excerpt]{min-height:44px}
+  .mw-disc-excerpts>.mw-disc-excerpt{padding-right:48px}
 }
 .mw-dialog.mw-disc-object-dialog{width:min(420px,calc(100vw - 32px));padding:12px;border:0;border-radius:var(--r-card,12px);background:var(--paper);color:var(--ink);box-shadow:var(--lift-3)}
 .mw-disc-object-dialog-head{display:flex;gap:8px;align-items:center;margin-bottom:8px}

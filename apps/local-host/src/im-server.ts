@@ -92,7 +92,7 @@ function discussionSourcesOf(body: Record<string, unknown>): DiscussionSources |
 /** All this is asked before a message is written: whatever fails here, it did not go out and can be sent again, which is said as such. */
 const notSent = (error: unknown) => {
   if (error instanceof ImError || error instanceof ActionError && (error.recovery || actionHttpStatus(error) < 500)) return error;
-  const { code, message, kind, text_key, text_args } = error instanceof ActionError ? error : new ActionError("actions.internal", "Reading what the message brings along failed", { kind: "internal", text_key: "common.error.internal" });
+  const { code, message, kind, text_key, text_args } = error instanceof ActionError ? error : new ActionError("actions.execution_failed", "Reading what the message brings along failed", { text_key: "common.error.internal" });
   return new ActionError(code, message, { ...(kind ? { kind } : {}), text_key: text_key ?? "common.error.unavailable", ...(text_args ? { text_args } : {}), recovery: "retry", cause: error });
 };
 

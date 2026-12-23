@@ -12,7 +12,7 @@ export interface GitLifetime extends Pick<UiClientScope, "alive" | "visible" | "
 }
 
 /** What the Git bundle's factory gets on its own isolated `srcdoc` page. */
-export interface GitFactoryHost extends Pick<UiPluginClientHost, "onRefresh" | "pluginId" | "recordSelected"> {
+export interface GitFactoryHost extends Pick<UiPluginClientHost, "onRefresh" | "pluginId" | "recordSelected" | "connectionNeed"> {
   readonly drafts: UiPageDrafts;
   readonly root: HTMLElement;
   mountPluginClient(root: Element): GitLifetime | null;
@@ -27,7 +27,7 @@ export interface GitFactoryHost extends Pick<UiPluginClientHost, "onRefresh" | "
 }
 
 /** Own-page requests and the review list bound to this view. */
-export interface GitHost extends Pick<GitFactoryHost, "root" | "pluginId" | "drafts" | "onRefresh" | "workspaces" | "recordSelected"> {
+export interface GitHost extends Pick<GitFactoryHost, "root" | "pluginId" | "drafts" | "onRefresh" | "workspaces" | "recordSelected" | "connectionNeed"> {
   /** One request to Git's routes (a failure is an Error). */
   request(path: string, method?: "GET" | "POST", body?: unknown, signal?: AbortSignal): Promise<unknown>;
   /** Diff reads the exact version Git published. The browser draws the structured comparison. */
@@ -37,7 +37,7 @@ export interface GitHost extends Pick<GitFactoryHost, "root" | "pluginId" | "dra
 
 declare global {
   /** The desktop shell's way to open an address in the system browser; absent in a plain browser. */
-  var molisWorkOpenExternalUrl: ((url: string) => Promise<unknown> | void) | undefined;
+  var molisWorkOpenExternalUrl: ((url: string) => Promise<void>) | undefined;
 }
 
 export interface Upstream { readonly name: string; readonly ahead: number; readonly behind: number }

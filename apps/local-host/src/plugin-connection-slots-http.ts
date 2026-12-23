@@ -19,6 +19,8 @@ import { pluginInstallRecords } from "./plugin-install-records.js";
 import { homeConnectionSlot } from "./plugin-local-tools-service.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
+import { pluginTextOwner, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { drawPluginText } from "./ui-text-provider.js";
 import { readLocalWebBody, sendLocalWebJson as sendJson, sendLocalWebRefusal } from "./web-http.js";
 import type { WebRequestContext } from "./web-routing.js";
 
@@ -103,6 +105,10 @@ export function connectionChoice(connection: ConnectorConnectionView | null) {
     auth_method: connection.auth_method, state: connection.state } : null;
 }
 
+/** What the plugin says it uses the account for, in the person's language. */
+const slotReason = (manifest: PluginManifest, slot: Pick<MatchedPluginConnectionSlot, "reason" | "reason_text">) =>
+  drawPluginText(manifest, resolve => resolveManifestText(pluginTextOwner(manifest), slot.reason, slot.reason_text, resolve));
+
 /** List slots from the same scope and installed declaration used by the binding action. */
 async function installationsHere(host: HostPersonEntry, reference: LocalHostProjectReference | undefined): Promise<Array<{ record: PluginInstanceRecord; manifest: PluginManifest }>> {
   const rows = reference ? await host.withProject(reference, runtime => installedPluginEntries(runtime.store.db))
@@ -117,7 +123,7 @@ export async function pluginSlotRows(host: HostPersonEntry, reference: LocalHost
       if (slot.binding === "per_record") continue;
       const { connection } = await actions.invoke(connectorPluginSlotActions.read, { install_id: record.install_id, plugin_id: record.plugin_id, slot_id: slot.slot_id });
       rows.push({ install_id: record.install_id, plugin_id: record.plugin_id, plugin_name: manifest.name, slot_id: slot.slot_id, service_id: slot.service_id,
-        reason: slot.reason, connection_id: connection?.connection_id ?? null, tenant: Boolean(declaredRequestService(slot.service_id, home)?.tenant) });
+        reason: slotReason(manifest, slot), connection_id: connection?.connection_id ?? null, tenant: Boolean(declaredRequestService(slot.service_id, home)?.tenant) });
     }
   }
   return rows;
@@ -226,7 +232,7 @@ const CONNECTION_ID = /^[a-z0-9-]{1,100}$/u, SLOT_ID = /^[a-z][a-z0-9-]{0,63}$/u
 const invalid = (message: string) => new ActionError("actions.input_invalid", message, { text_key: "common.error.invalid" });
 
 type NeedRequest = { operation: string; target: UiConnectionNeedTarget; connection_id?: string; api_key?: string };
-type Resolved = { install_id: string; plugin_id: string } & (
+type Resolved = { install_id: string; plugin_id: string; manifest: PluginManifest } & (
   | { kind: "slot"; slot: MatchedPluginConnectionSlot; record_key?: string }
   | { kind: "image"; namespace: string; image: PluginImageTarget; origin: string });
 
@@ -256,7 +262,7 @@ function needRequest(body: unknown): NeedRequest {
 
 /** The target as this installation declares it and holds the grant for (S-57; the image write permission); anything else is no card. */
 async function resolveTarget(home: string, page: ReturnType<typeof scopedContextPage>, target: UiConnectionNeedTarget): Promise<Resolved> {
-  const installation = page.connectionInstallation(), own = { install_id: installation.install_id, plugin_id: installation.plugin_id };
+  const installation = page.connectionInstallation(), own = { install_id: installation.install_id, plugin_id: installation.plugin_id, manifest: installation.manifest };
   if (target.kind === "slot") {
     const slot = await homeConnectionSlot(home, installation.manifest.connections, target.slot_id);
     // A `per_record` slot names its record, an installation slot none (S-71).
@@ -352,7 +358,7 @@ async function respond(home: string, client: BoundActionClient, target: Resolved
   const connection = await bound(home, client, target), service_id = target.kind === "slot" ? target.slot.service_id : "model-api";
   const title = target.kind === "slot" ? (await listConnectorSettingsCards(home)).find(row => row.connector_id === service_id)?.title ?? service_id : readWorkbenchText("common.connection-need.image-model");
   const disabled = connection && withConnectorConnections(home, store => store.get(connection.connection_id)?.enabled === false, true);
-  return { service_id, service_title: title, ...(target.kind === "slot" && target.slot.reason ? { reason: target.slot.reason } : {}),
+  return { service_id, service_title: title, ...(target.kind === "slot" && target.slot.reason ? { reason: slotReason(target.manifest, target.slot) } : {}),
     ...(target.kind === "image" ? { origin: target.origin } : {}), connection: connectionChoice(connection), ...(disabled ? { disabled: true } : {}), ...extra };
 }
 

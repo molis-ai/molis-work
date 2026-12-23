@@ -10,8 +10,9 @@ export interface PluginConnectionSlotDeclaration {
   readonly slot_id: string;
   readonly service_id: string;
   readonly service_kind?: never;
-  /** Shown to the person where they choose the account. */
+  /** Shown to the person where they choose the account: `reason_text`, a key in the plugin's own language files, or these words when it has none. */
   readonly reason: string;
+  readonly reason_text?: { readonly key: string };
   /**
    * `installation` (the default): one account for the installation, in every project. `per_record`: the person chooses an account for
    * each of the plugin's records in a project (a Feed source, say), and the plugin names the record with `record_key` when it sends.
@@ -26,6 +27,7 @@ export interface PluginCatalogSourceSlotDeclaration {
   readonly service_kind: "source";
   readonly binding: "per_record";
   readonly reason: string;
+  readonly reason_text?: { readonly key: string };
   readonly slot_id?: never;
   readonly service_id?: never;
 }

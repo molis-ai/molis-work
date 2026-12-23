@@ -4,6 +4,7 @@ import { CHUNKED_JSON_POST_BYTES } from "@molis-ai/molis-work-plugin-sdk/chunked
 import { HOST_REVIEW_SETTLED_EVENT, HOST_WORKSPACE_CHANGED_EVENT, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { UiContributionDeclaration, UiPageContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import { CODING_CHANGESET_TYPE, DIFF_CHANGESET_SCHEMA_VERSION, DIFF_CHANGESET_TYPE } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { GITHUB_SLOT } from "./github-slot.js";
 import { GIT_FILE_CHANGED_EVENT, GIT_OPERATION_UPDATED_EVENT, GIT_RESULT_SCHEMA_VERSION, GIT_RESULT_TYPE } from "./events.js";
 
 export const GIT_PLUGIN_ID = "920e5488-c8d1-41dc-a336-5bcfd3581a69";
@@ -56,9 +57,13 @@ export const gitManifest: PluginManifest = {
     { permission: "review:git-worktree", reason: "发起创建独立工作树的审查，经你批准后才创建目录", reason_text: { key: "git.permission.review-git-worktree.reason" } },
     { permission: "review:git-integration", reason: "发起把子任务或在独立工作树里运行的会话的文件改动应用回主工作区的审查，经你批准后才写入", reason_text: { key: "git.permission.review-git-integration.reason" } },
     // The platform's restricted executor: Git runs git and gh only through it, never a process of its own (S-git-plugin-command-scope).
+    // Pull requests: Git asks the GitHub plugin, as itself, with the account the person chose below. The credential never reaches Git.
+    { permission: "connections:use", reason: "用你选的 GitHub 账号读取这个仓库的 PR", reason_text: { key: "git.permission.connections-use.reason" } },
+    { permission: "actions:invoke", reason: "请 GitHub 插件读取 PR、检查和评论", reason_text: { key: "git.permission.actions-invoke.reason" } },
     { permission: "vcs:run", reason: "经平台的受限通道运行 git 与 gh：读取仓库，或执行你批准过的操作", reason_text: { key: "git.permission.vcs-run.reason" } },
   ],
   vcs: { programs: ["git", "gh"] },
+  connections: { slots: [{ slot_id: GITHUB_SLOT, service_id: "github", reason: "Read this repository's pull requests, checks and comments", reason_text: { key: "git.permission.connections-use.reason" } }] },
   // The person-reviewed operations Git starts, each with its permission above; the platform draws the card by its shape (batch 109-2).
   reviews: { kinds: [
     { kind: "git-index", document: "file-changes", title_text: { key: "git.review.git-index.title" }, writes_workspace: true,
@@ -129,6 +134,11 @@ export const gitManifest: PluginManifest = {
     { route_id: "git.prepare-index", method: "POST", path: "/prepare-index" },
     { route_id: "git.summary", method: "GET", path: "/summary" },
     { route_id: "git.pr-support", method: "GET", path: "/pr-support" },
+    { route_id: "git.pulls.list", method: "GET", path: "/pulls" },
+    { route_id: "git.pulls.read", method: "GET", path: "/pulls/detail" },
+    { route_id: "git.pulls.discussion", method: "GET", path: "/pulls/discussion" },
+    { route_id: "git.pulls.file", method: "GET", path: "/pulls/file" },
+    { route_id: "git.pulls.check", method: "GET", path: "/pulls/check" },
     { route_id: "git.conflict", method: "GET", path: "/conflict" },
     { route_id: "git.operations", method: "GET", path: "/operations" },
     { route_id: "git.prepare-operation", method: "POST", path: "/operations", max_body_bytes: CHUNKED_JSON_POST_BYTES },

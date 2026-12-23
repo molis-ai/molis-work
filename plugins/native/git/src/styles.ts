@@ -3,8 +3,9 @@ export const GIT_STYLES = `
 .plugin-stage-shell { container: plugin-stage / inline-size; }
 .plugin-stage-shell [hidden] { display: none !important; }
 .git-list { display: flex; flex-direction: column; height: 100%; overflow: hidden auto; }
-body.immersive-workbench .plugin-stage-shell[data-expanded="false"] > .git-list { padding-bottom: 0; }
-body.immersive-workbench .plugin-stage-shell[data-expanded="false"] > .git-list > .git-chrome { margin-bottom: 8px; }
+/* The space above and below belongs to the head and the foot, so what sticks to an edge touches it. */
+body.immersive-workbench .plugin-stage-shell[data-expanded="false"] > .plugin-stage-list.git-list { padding-block: 0; }
+body.immersive-workbench .plugin-stage-shell[data-expanded="false"] > .plugin-stage-list.git-list > .git-chrome { margin-block: 32px 16px; }
 .git-chrome .mw-btn--icon-only { border-color: transparent; background: transparent; box-shadow: none; color: var(--muted); }
 .git-chrome .mw-btn--icon-only:hover { background: var(--nav-hover); color: var(--ink); }
 .git-chrome [data-loading] > svg { display: none; }
@@ -51,6 +52,130 @@ body.immersive-workbench .git-list .git-row { display: grid; grid: auto / 16px m
 .git-name small { flex: 1 1 0; min-width: 24px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted); }
 .git-row.is-fresh { animation: git-land 1.6s var(--ease-quint) both; }
 @keyframes git-land { 0%, 40% { background: var(--nav-active); } }
+
+/* Pull requests open in their place in the list: one line, and pressed, a card with everything to deal with in it. */
+.pr-group { flex: none; }
+:is(.pr-row, .pr-line, .pr-file > button, .pr-at, .pr-hid button, .pr-rest):focus-visible { outline: var(--focus-stroke); outline-offset: -2px; }
+:is(.pr-row, .pr-line, .pr-rest, .pr-file > button) { border: 0; border-radius: 8px; background: none; color: var(--ink); font: inherit; text-align: left; box-sizing: border-box; }
+:is(.pr-row, button.pr-line, .pr-rest, .pr-file > button) { cursor: pointer; }
+:is(.pr-row, button.pr-line, .pr-rest, .pr-file > button):hover { background: var(--nav-hover); }
+:is(.pr-row, .pr-line, .pr-rest, .pr-file > button) > svg:last-child { flex: none; width: 12px; height: 12px; color: var(--muted); transition: transform var(--dur-hover) var(--ease-quint); }
+.pr-group [aria-expanded="true"] > svg:last-child { transform: rotate(180deg); }
+.pr-row { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto 12px; align-items: center; gap: 0 12px; width: calc(100% + 16px); min-height: 40px; margin-inline: -8px; padding: 0 8px; }
+.pr-row[data-dimmed] :is(strong, .pr-say) { color: var(--muted); }
+.pr-name { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.pr-name > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pr-name > small { flex: 1 1 0; min-width: 3em; font-size: 12px; line-height: 18px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.pr-name > strong { font-size: 13px; line-height: 20px; font-weight: var(--weight-control, 500); }
+.pr-say { font-size: 12px; color: var(--ink-soft); text-align: right; font-variant-numeric: tabular-nums; }
+.pr-rest { display: flex; align-items: center; gap: 8px; min-height: 36px; margin-left: -8px; padding: 0 8px 0 36px; color: var(--muted); font-size: 12px; }
+.pr-rest:hover { color: var(--ink); }
+.pr-none { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 8px 8px 16px; border-radius: 10px; background: var(--surface-soft); font-size: 13px; line-height: 20px; }
+.pr-none > svg { flex: none; width: 14px; height: 14px; color: var(--muted); }
+.pr-none > span { flex: 1 1 14rem; padding-block: 6px; }
+.pr-group > .git-note { margin-bottom: 4px; }
+.pr-open { margin: 4px -16px 12px; border-radius: var(--r-card, 12px); background: var(--paper); box-shadow: var(--lift-2, var(--lift-1)); }
+.pr-open > header { position: sticky; top: 0; z-index: 4; display: flex; align-items: center; min-height: 44px; padding: 2px 8px; border-radius: var(--r-card, 12px) var(--r-card, 12px) 0 0; background: var(--paper); }
+.pr-open > header > .pr-row { flex: 1; width: auto; min-width: 0; margin: 0; }
+.pr-open > header strong { font-size: 15px; line-height: 22px; font-weight: var(--weight-title, 600); }
+.pr-open > header > .mw-btn { flex: none; border-color: transparent; background: transparent; box-shadow: none; color: var(--muted); }
+.pr-body-in { padding: 0 16px 16px 44px; }
+.pr-ok { margin: 0 0 8px; font-size: 12px; line-height: 18px; color: var(--muted); }
+.pr-item { border-top: 1px solid var(--line); }
+.pr-line { display: flex; align-items: center; gap: 12px; width: calc(100% + 16px); min-height: 44px; margin-inline: -8px; padding: 0 8px; font-size: 13px; }
+.pr-line > svg { flex: none; }
+.pr-line > svg:not(.mw-state-ring, :last-child) { box-sizing: border-box; width: 16px; height: 16px; padding: 1px; color: var(--muted); }
+.pr-line > strong { font-weight: var(--weight-control, 500); white-space: nowrap; }
+.pr-item[data-quiet] > .pr-line > strong { font-weight: 400; color: var(--ink-soft); }
+.pr-line > small { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.pr-in { padding: 0 0 16px 28px; }
+.pr-flat { padding: 0 0 8px; }
+.pr-hint { margin: 0 0 8px; font-size: 12px; line-height: 18px; color: var(--muted); }
+.pr-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 8px 0 0 -12px; }
+:is(.pr-acts, .pr-deploy) > .mw-btn { border-color: transparent; background: transparent; box-shadow: none; color: var(--muted); }
+:is(.pr-acts, .pr-deploy) > .mw-btn:hover { background: var(--nav-hover); color: var(--ink); }
+/* Someone else's Markdown, at the size of the page it is quoted in. */
+.pr-rich { font-size: 13px; line-height: 1.7; overflow-wrap: anywhere; }
+.pr-rich > :first-child { margin-top: 0; }
+.pr-rich > :last-child { margin-bottom: 0; }
+.pr-rich :is(h1, h2, h3, h4, h5, h6) { margin: 16px 0 4px; font-size: 13px; line-height: 20px; font-weight: var(--weight-title, 600); }
+.pr-rich :is(p, ul, ol, blockquote, pre, table) { margin: 0 0 8px; }
+.pr-rich :is(ul, ol) { padding-inline-start: 20px; }
+.pr-rich blockquote { padding-inline-start: 12px; border-inline-start: 2px solid var(--line-strong); color: var(--muted); }
+.pr-rich :is(code, pre) { font: 12px/20px var(--font-mono, ui-monospace, monospace); }
+.pr-rich :not(pre) > code { padding: 1px 4px; border-radius: 4px; background: var(--surface-soft); }
+.pr-rich pre { padding: 8px 12px; border-radius: 8px; background: var(--surface-soft); overflow-x: auto; }
+.pr-rich table { display: block; width: fit-content; max-width: 100%; overflow-x: auto; border-collapse: collapse; }
+.pr-rich :is(th, td) { padding: 4px 8px; border: 1px solid var(--line); text-align: start; vertical-align: top; }
+.pr-rich a { color: var(--accent); }
+.pr-body { margin: 0 0 12px; color: var(--ink-soft); }
+.pr-check + .pr-check { margin-top: 12px; }
+.pr-check > header { display: flex; align-items: center; gap: 12px; min-height: 28px; font-size: 13px; }
+.pr-check strong { font-weight: var(--weight-control, 500); }
+:is(.pr-check > header, .pr-quiet, .pr-talk > header) time { margin-left: auto; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pr-log { margin: 4px 0 0; padding: 12px 16px; border-radius: 10px; background: var(--surface-soft); color: var(--ink-soft); font: 12px/20px var(--font-mono, ui-monospace, monospace); white-space: pre-wrap; overflow-wrap: anywhere; }
+.pr-log > [data-bad] { color: var(--ink); }
+.pr-log b { font-weight: var(--weight-control, 500); }
+.pr-check > .pr-rich { margin-top: 8px; color: var(--ink-soft); }
+.pr-quiet { margin: 0; padding: 0; list-style: none; font-size: 13px; }
+.pr-quiet > li { display: flex; align-items: center; gap: 12px; min-height: 32px; color: var(--ink-soft); }
+.pr-quiet > li > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pr-quiet small { font-size: 12px; color: var(--muted); }
+.pr-deploy { display: flex; align-items: center; gap: 12px; min-height: 36px; margin: 4px 0 0; font-size: 13px; color: var(--ink-soft); }
+.pr-deploy > svg { flex: none; box-sizing: border-box; width: 16px; height: 16px; padding: 1px; color: var(--muted); }
+.pr-deploy > small { flex: 1; min-width: 0; font-size: 12px; color: var(--muted); }
+.pr-talk { padding: 16px 0; border-top: 1px solid var(--line); }
+.pr-hint + .pr-talk { padding-top: 0; border-top: 0; }
+.pr-in > .pr-talk:last-child { padding-bottom: 0; }
+.pr-talk > .pr-hint { margin-block: 8px 0; }
+.pr-talk[data-done] { color: var(--muted); }
+.pr-talk > header { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; line-height: 20px; }
+.pr-talk > header > strong { font-weight: var(--weight-control, 500); white-space: nowrap; }
+.pr-talk > header > small { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.pr-talk > :not(header) { margin-left: 32px; }
+.pr-face { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--control-fill, var(--surface-soft)); color: var(--ink-soft); font-size: 11px; font-weight: var(--weight-control, 500); }
+.pr-face[data-me] { background: var(--accent-soft); color: var(--accent); }
+.pr-at { min-width: 0; padding: 0 4px; border: 0; border-radius: 5px; background: none; color: var(--muted); font: 12px/20px var(--font-mono, ui-monospace, monospace); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.pr-at:hover { background: var(--nav-hover); color: var(--ink); }
+.pr-words { margin-top: 4px; }
+.pr-code { margin-top: 8px; padding: 4px 0; border-radius: 8px; background: var(--surface-soft); overflow: hidden; }
+.pr-code > div { display: grid; grid-template-columns: 40px minmax(0, 1fr); font: 12px/20px var(--font-mono, ui-monospace, monospace); }
+.pr-code > div > span { padding-right: 12px; text-align: right; color: var(--faint); }
+.pr-code code { font: inherit; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+.pr-code > [data-kind="insert"] { background: color-mix(in srgb, var(--green) 9%, transparent); }
+.pr-code > [data-kind="delete"] { background: color-mix(in srgb, var(--red) 8%, transparent); }
+.pr-hid { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 8px 0; font-size: 12px; line-height: 18px; color: var(--muted); }
+.pr-hid > svg { width: 14px; height: 14px; }
+.pr-hid > button { padding: 0 2px; border: 0; background: none; color: var(--ink-soft); font: inherit; text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; cursor: pointer; }
+.pr-hid > pre { flex: 1 0 100%; margin: 4px 0 0; padding: 8px 12px; border-radius: 8px; background: var(--surface-soft); color: var(--ink-soft); font: 12px/18px var(--font-mono, ui-monospace, monospace); white-space: pre-wrap; overflow-wrap: anywhere; }
+.pr-re { display: flex; gap: 8px; margin-top: 12px; font-size: 13px; line-height: 20px; }
+.pr-re > div { min-width: 0; padding-top: 2px; }
+.pr-re strong { font-weight: var(--weight-control, 500); }
+.pr-file > button { display: flex; align-items: center; gap: 12px; width: calc(100% + 16px); min-height: 36px; margin-inline: -8px; padding: 0 8px; font-size: 13px; }
+.pr-file b[data-change] { flex: none; width: 16px; text-align: center; font: 500 13px/1 var(--font-mono, ui-monospace, monospace); color: var(--faint); }
+.pr-file b[data-change="A"] { color: var(--green); }
+.pr-file b[data-change="D"] { color: var(--red); }
+.pr-file strong { font-weight: var(--weight-control, 500); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pr-file > button > small { flex: 1; min-width: 24px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted); }
+.pr-file .mw-diff-counts { display: inline-flex; gap: 4px; flex: none; font: 11px/18px var(--font-mono, ui-monospace, monospace); }
+.pr-file .mw-diff-counts > span { padding: 0 6px; border-radius: 6px; }
+.pr-file .mw-diff-counts > [data-sign="insert"] { background: color-mix(in srgb, var(--green) 12%, transparent); color: var(--green); }
+.pr-file .mw-diff-counts > [data-sign="delete"] { background: color-mix(in srgb, var(--red) 10%, transparent); color: var(--red); }
+.pr-file > [data-pull-diff] { container-type: inline-size; margin: 4px 0 12px; }
+.pr-c { display: inline-flex; align-items: center; gap: 4px; flex: none; font-size: 12px; color: var(--muted); }
+.pr-c > svg { width: 13px; height: 13px; }
+/* A thread hangs under its line and does not scroll sideways with the code. */
+.pr-file .mw-diff-rows > li.pr-hang { position: sticky; left: 0; display: block; box-sizing: border-box; width: calc(100cqi - 2px); padding: 0 16px 0 56px; background: var(--paper); font-family: var(--font); white-space: normal; }
+.pr-hang > .pr-talk { padding: 12px 0; border: 0; }
+.pr-commits > li > span { flex: 1; }
+.pr-commits code { font: 12px/18px var(--font-mono, ui-monospace, monospace); color: var(--muted); }
+.pr-commits small { display: inline-flex; align-items: center; gap: 4px; }
+.pr-commits small > svg { width: 13px; height: 13px; color: var(--green); }
+.pr-commits small[data-no] > svg { color: var(--amber); }
+.pr-commits time { min-width: 3.5rem; margin-left: 0; text-align: right; }
+/* While a pull request is open the message and the commit go back to the end of the page. */
+.git-list[data-pull-open] > .git-foot { position: static; }
+.git-list[data-pull-open] > .git-foot::before { content: none; }
 
 /* The message and the commit stay at hand however many files there are. */
 .git-foot { position: sticky; bottom: 0; z-index: 3; flex: none; margin-top: auto; padding: 8px 0 36px; background: var(--paper); }
@@ -212,6 +337,20 @@ body.immersive-workbench .git-list .git-row { display: grid; grid: auto / 16px m
   .git-branch { min-height: 44px; margin-inline-start: 0; padding-inline-start: 0; }
   .git-chrome .mw-btn--icon-only { width: 44px; min-height: 44px; }
   .git-group > h2 > .mw-btn { min-height: 36px; margin-right: 0; padding-inline: 4px; }
+  .pr-row { grid-template-columns: 16px minmax(0, 1fr) 12px; width: 100%; min-height: 44px; margin-inline: 0; padding: 8px 4px; }
+  .pr-row > .pr-say { grid-column: 2; grid-row: 2; text-align: left; }
+  .pr-row > svg:last-child { grid-column: 3; grid-row: 1; }
+  .pr-open { margin-inline: 0; }
+  .pr-body-in { padding-inline: 12px; }
+  .pr-in { padding-left: 0; }
+  :is(.pr-line, .pr-file > button) { width: 100%; min-height: 44px; margin-inline: 0; padding-inline: 0; }
+  .pr-rest { min-height: 44px; margin-left: 0; padding-left: 32px; }
+  .pr-talk > :not(header) { margin-left: 0; }
+  .pr-talk > header { flex-wrap: wrap; }
+  :is(.pr-acts, .pr-deploy, .pr-hid, .pr-none) > :is(.mw-btn, button) { min-height: 44px; }
+  .pr-file .mw-diff-rows > li.pr-hang { padding-inline: 8px; }
+  .pr-commits small > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .pr-at { min-height: 44px; }
   .git-foot textarea { font-size: 16px; }
   .git-foot-actions > .mw-btn { min-height: 44px; }
   .git-body { padding: 4px 12px 32px; }

@@ -6,6 +6,7 @@ import { installList, installPager, openDirectoryItem, paintPager, refresh } fro
 import { clearResultSelection, createPage, gitRequests, openKey, reading, renewSelection, type GitPage } from "./page.js";
 import { afterDecision, clearOutcome, installBranches, installPullRequest, installSource, loadSource, openPullRequest, openReview, paintFoot, paintSource, prepare, refreshPrepared, refusedElsewhere, remember, settleFocus } from "./source.js";
 import type { GitFactoryHost } from "./types.js";
+import { installPulls, readPulls } from "./pulls.js";
 import { renderGitStage } from "./workbench.js";
 
 /** Wire cross-view callbacks once, mount all listeners, and bind visibility & refresh lifecycle. */
@@ -27,6 +28,7 @@ function gitClient(page: GitPage): void {
     refusedElsewhere: (title, error) => refusedElsewhere(page, title, error),
     remember: (prepared, workspace) => remember(page, prepared, workspace),
     settleFocus: () => settleFocus(page),
+    readPulls: asked => void readPulls(page, asked),
   };
   installHistory(page);
   installDiff(page);
@@ -37,6 +39,7 @@ function gitClient(page: GitPage): void {
   installPullRequest(page);
   installPager(page);
   installList(page);
+  installPulls(page);
   lifetime.listen(host.root, "molis-work:select-item", event => {
     const id = (event as CustomEvent<{ itemId?: string | null }>).detail?.itemId;
     page.directoryItem = id ? readChangeId(id) : undefined;
@@ -44,7 +47,7 @@ function gitClient(page: GitPage): void {
     event.preventDefault();
     if (id === openKey(page)) page.directoryItem = undefined; else openDirectoryItem(page);
   });
-  lifetime.listen(refreshButton, "click", () => void refresh(page));
+  lifetime.listen(refreshButton, "click", () => { void refresh(page); page.hooks.readPulls(true); });
   let pending = false;
   const apply = () => {
     if (!pending || !lifetime.visible || page.working) return;

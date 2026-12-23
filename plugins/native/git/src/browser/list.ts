@@ -196,6 +196,7 @@ export async function refresh(page: GitPage, then?: () => void): Promise<void> {
     page.status.textContent = "";
     paint(page);
     page.landed = new Set();
+    page.hooks.readPulls();
     if (then) { page.reopen = null; then(); }
     else settlePlace(page);
   } catch (error) {

@@ -30,10 +30,12 @@ test("a kind has an id of its own, a name, a line saying when it is sent, and on
   assert.equal(kinds(channel({ channel_id: "Nudge" })), badId);
   assert.equal(kinds(channel({ channel_id: `n${"x".repeat(64)}` })), badId);
   // A kind without a usable id is named by its place in the list, so its other problems still say which one.
-  assert.equal(kinds(channel(), channel({ channel_id: 7, name: "" })), `${badId}；Notification kind #2 requires a name (at most 80 chars)`);
+  assert.equal(kinds(channel(), channel({ channel_id: 7, name: "" })), `${badId}；Notification kind #2 requires a name on one line (at most 80 chars)`);
   assert.equal(kinds(channel(), channel()), "Duplicate notifications.channels channel_id: nudge");
-  assert.equal(kinds(channel({ name: " " })), "Notification kind nudge requires a name (at most 80 chars)");
-  assert.equal(kinds(channel({ description: "x".repeat(201) })), "Notification kind nudge requires a description (at most 200 chars)");
+  for (const name of [" ", undefined, "x".repeat(81), "a\nb"]) assert.equal(kinds(channel({ name })), "Notification kind nudge requires a name on one line (at most 80 chars)");
+  for (const description of ["", undefined, "x".repeat(201), "a\nb"]) {
+    assert.equal(kinds(channel({ description })), "Notification kind nudge requires a description on one line (at most 200 chars)");
+  }
   for (const recommended of ["loud", undefined, 0]) assert.equal(kinds(channel({ recommended })), "Notification kind nudge recommended must be one of strong, gentle, silent, off");
 });
 

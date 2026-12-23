@@ -7,8 +7,9 @@ import type { TextRef } from "./ui-surface-types.js";
  */
 
 /**
- * How a kind reaches the person, from most to least: `strong` shows a banner and counts on the badge, `gentle` goes to their list of
- * notifications, `silent` only marks the icon of the place it opens, `off` shows nothing.
+ * How a kind reaches the person, from most to least; each level also does what the ones after it do, except `off`. `strong` shows a
+ * banner and counts on the badge, `gentle` goes to their list of notifications, `silent` marks the icon of the place it opens, `off`
+ * shows nothing.
  */
 export const NOTIFICATION_LEVELS = ["strong", "gentle", "silent", "off"] as const;
 export type NotificationLevel = (typeof NOTIFICATION_LEVELS)[number];
@@ -58,5 +59,6 @@ export interface PluginNotificationPost {
 
 /** What is over: every notification of this plugin about one object, whichever kind it was. */
 export interface PluginNotificationSettle {
+  /** The object's id, as given in `open.id`. A notification sent without `open` is about no object and is not reached this way. */
   readonly id: string;
 }

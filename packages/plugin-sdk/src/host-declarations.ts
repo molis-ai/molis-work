@@ -634,9 +634,11 @@ function namedAction(value: unknown): value is ActionDefinition {
   return isRecord(value) && typeof value.capability_id === "string";
 }
 
-function words(value: unknown, max: number): boolean {
+function words(value: unknown, max: number): value is string {
   return typeof value === "string" && value.trim().length > 0 && value.length <= max;
 }
+
+const line = (value: unknown, max: number): boolean => words(value, max) && !/[\u0000-\u001f\u007f]/u.test(value);
 
 // The shape of a Manifest's `notifications` (125-3a): the kinds of notification a person sees under this plugin in Settings, each with a
 // name, when it is sent and the level it starts at. `parsePluginManifest` is the one caller.
@@ -661,8 +663,8 @@ export function notificationDeclarationProblems(value: unknown): string[] {
     else if (name === REMINDER_CHANNEL_ID) problems.push(`Notification kind ${name} is the platform's: every plugin has it without declaring it`);
     else if (ids.has(name)) problems.push(`Duplicate notifications.channels channel_id: ${name}`);
     else ids.add(name);
-    if (!words(channel.name, 80)) problems.push(`Notification kind ${name} requires a name (at most 80 chars)`);
-    if (!words(channel.description, 200)) problems.push(`Notification kind ${name} requires a description (at most 200 chars)`);
+    if (!line(channel.name, 80)) problems.push(`Notification kind ${name} requires a name on one line (at most 80 chars)`);
+    if (!line(channel.description, 200)) problems.push(`Notification kind ${name} requires a description on one line (at most 200 chars)`);
     if (!(NOTIFICATION_LEVELS as readonly unknown[]).includes(channel.recommended)) problems.push(`Notification kind ${name} recommended must be one of ${NOTIFICATION_LEVELS.join(", ")}`);
   }
   return problems;

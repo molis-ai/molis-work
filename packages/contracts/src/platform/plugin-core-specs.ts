@@ -378,7 +378,10 @@ export interface PluginManifest {
   home?: { readonly refresh?: PluginRefreshPolicy };
   mainline?: { readonly refresh?: PluginRefreshPolicy };
   badges?: { readonly refresh?: PluginRefreshPolicy };
-  /** The kinds of notification this plugin sends; the person chooses how each one reaches them (`platform/notifications`). */
+  /**
+   * The kinds of notification this plugin sends; the person chooses how each one reaches them (`platform/notifications`). For now only
+   * the declaration is checked: Settings and `services.notifications` take it up in the later PRs of 125-3a.
+   */
   notifications?: import("./notifications.js").PluginNotificationsDeclaration;
   /** Facts this plugin reports to the observation layer, collected into the coverage plan (specs S22; replaces the registration field). */
   observation?: { readonly coverage?: readonly import("./plugin-registration.js").PluginObservationCoverageDeclaration[] };

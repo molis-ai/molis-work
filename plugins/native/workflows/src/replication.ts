@@ -4,7 +4,7 @@ import type { PluginSyncCollectionDefinition, PluginSyncBusinessDatabase } from 
 import type { PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { WORKFLOWS_PLUGIN_ID } from "./errors.js";
 import { RUN_STATES, type RunState } from "./run.js";
-import { parseSteps } from "./steps.js";
+import { flatSteps, parseSteps, type WorkflowStep } from "./steps.js";
 
 const syncError = definePluginSyncErrors("workflows", {
   "workflows.error.sync_definition_pending": "workflows.error.sync-definition-pending",
@@ -165,14 +165,14 @@ function validate(kind: Kind, raw: Record<string, unknown>): void {
     if (!Array.isArray(raw)) return invalid();
     let steps: ReturnType<typeof parseSteps>;
     try { steps = parseSteps(raw); } catch { return invalid(); }
-    return steps.some((step, index) => step.step_id !== (raw as { step_id?: unknown }[])[index]?.step_id) ? invalid() : steps;
+    return JSON.stringify(identities(steps)) === JSON.stringify(identities(raw)) ? steps : invalid();
   };
   if (kind === "workflow") {
     stepsOf(raw.steps_json);
     if (typeof raw.workflow_id !== "string" || !raw.workflow_id || !Number.isSafeInteger(raw.revision) || Number(raw.revision) < 1 ||
       ![0, 1].includes(raw.deleted as number)) invalid();
   } else {
-    const definition = stepsOf(raw.definition_json);
+    const definition = flatSteps(stepsOf(raw.definition_json));
     if (typeof raw.run_id !== "string" || !raw.run_id || typeof raw.workflow_id !== "string" || !raw.workflow_id || !RUN_STATES.includes(raw.state as RunState)) invalid();
     let steps: unknown;
     try { steps = JSON.parse(raw.steps_json as string); } catch { return invalid(); }
@@ -180,6 +180,12 @@ function validate(kind: Kind, raw: Record<string, unknown>): void {
       || !STEP_STATES.includes(step.state))) invalid();
   }
 }
+
+/** Every step's and path's own id, in the order they are written. */
+const identities = (steps: readonly (Partial<WorkflowStep> | null | undefined)[]): unknown[] => steps.flatMap(step => {
+  const paths = step && "paths" in step && Array.isArray(step.paths) ? step.paths : [];
+  return [step?.step_id, ...paths.flatMap(path => [path?.path_id, ...(Array.isArray(path?.steps) ? identities(path.steps) : [])])];
+});
 
 function invalid(): never { throw syncError("invalid", "workflows.error.sync_record_invalid"); }
 

@@ -13256,6 +13256,7 @@
     "workbench.discussion.record-conclusion": "結論を記録",
     "workbench.discussion.conclusion-version": "結論 · 第 {version} 版",
     "workbench.discussion.question-version": "要確認 · 第 {version} 版",
+    "workbench.discussion.question-label": "要確認",
     "workbench.discussion.conclusion-sources": "根拠 {count} 件",
     "workbench.discussion.conclusion-later": "その後改訂あり。第 {version} 版を見る",
     "workbench.discussion.conclusion-revised-from": "第 {version} 版から改訂",

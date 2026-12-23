@@ -93,9 +93,12 @@ export function createTrail(state: DiscussionState, reading: Reading, rooms: Roo
     const at = state.trail.indexOf("results");
     return at < 0 ? state.trail : state.trail.slice(0, at);
   };
-  const showResults = () => {
+  const openLists = () => {
     if (state.dockedRight) setDrawer(true);
     else turnSide();
+  };
+  const showResults = () => {
+    openLists();
     shownList()?.querySelector<HTMLElement>("[aria-current=true]")?.focus();
     paint();
   };
@@ -106,8 +109,10 @@ export function createTrail(state: DiscussionState, reading: Reading, rooms: Roo
     // Reading it back can take a while: someone who has gone on to write or press something else keeps their place.
     const now = document.activeElement;
     if (now && now !== from && now !== document.body && now.checkVisibility()) return;
-    const { message, act } = stop.from,
-      row = message ? `[data-message="${CSS.escape(message)}"] ` : "",
+    const { message, act } = stop.from;
+    // It was opened from the list of conclusions: that list is what comes back, unless it is still beside the messages.
+    if (act.startsWith("conclusion-") && ![...document.querySelectorAll("[data-discussion-conclusions]")].some((node) => node.checkVisibility())) openLists();
+    const row = message ? `[data-message="${CSS.escape(message)}"] ` : "",
       opener = act
         ? [...document.querySelectorAll<HTMLElement>(row + `[data-discussion-act="${act}"]`)].find((node) =>
             node.checkVisibility(),

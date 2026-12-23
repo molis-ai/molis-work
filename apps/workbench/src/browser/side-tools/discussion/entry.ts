@@ -3,6 +3,7 @@ import { markNoFiles, refuseFiles } from "../../no-files.js";
 import { createReading, type Reading } from "./reading.js";
 import { createObjectPicker, type ObjectPicker } from "./objects.js";
 import { createDrafts, type Drafts } from "./drafts.js";
+import { createConclusionList } from "./conclusions.js";
 import { createNotes } from "./notes.js";
 import { createOutgoing, createSender, type Sender } from "./outgoing.js";
 import {
@@ -192,6 +193,7 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
       steps: () => steps,
       trail: () => trail,
       notes: () => notes,
+      conclusions: () => conclusions,
     },
     reading,
     discussionObjects,
@@ -227,6 +229,7 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
     },
     leaveStep: () => steps.leave(),
   });
+  const conclusions = createConclusionList(state, room, () => trail);
   const objects = createObjectPicker(state, drafts.saveAttached, view, room.ensureReady);
   const bindDom = createBindings(state, drafts, view, room, reading, sender, steps, trail, objects);
   const { draftKey, draftAdapter } = drafts;

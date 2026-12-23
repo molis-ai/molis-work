@@ -63,6 +63,10 @@ export function renderDiscussionSidePane(): string {
       </div>
       <div class="mw-disc-topic-list" data-discussion-topics role="list"></div>
     </div>
+    <div class="mw-disc-side-group" data-discussion-conclusions hidden>
+        <div class="mw-disc-side-head"><strong>${uiText("workbench.discussion.conclusion-label")}</strong></div>
+        <div class="mw-disc-topic-list" data-discussion-conclusion-list role="list"></div>
+      </div>
     <div class="mw-disc-side-group">
       <div class="mw-disc-side-head">
         <strong>${uiText("workbench.discussion.members-heading")}</strong>
@@ -95,6 +99,10 @@ export function renderDiscussionDockedPane(glyph: (name: PluginIconName) => stri
         ${renderButton({ variant: "ghost", size: "sm", icon: "plus", label: uiText.text("workbench.discussion.new-topic"), attrs: { "data-discussion-new-topic": "" } })}
       </div>
       <div class="mw-disc-topic-list" data-discussion-dock-topics role="list"></div>
+      <div class="mw-disc-side-group" data-discussion-conclusions hidden>
+        <div class="mw-disc-side-head"><strong>${uiText("workbench.discussion.conclusion-label")}</strong></div>
+        <div class="mw-disc-topic-list" data-discussion-conclusion-list role="list"></div>
+      </div>
     </div>
     <div class="mw-disc-name-gate" data-discussion-dock-name-gate hidden>
       <p>${uiText("workbench.discussion.name-prompt")}</p>
@@ -225,6 +233,7 @@ export const DISCUSSION_UNIFIED_STYLES = String.raw`
 .mw-disc-topic-item.mw-disc-result{flex-direction:column;align-items:stretch;gap:2px}
 .mw-disc-result-text{overflow:hidden;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3}
 .mw-disc-side-group{display:flex;flex-direction:column;gap:6px}
+.mw-disc-side-group[hidden]{display:none}
 .mw-disc-side-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .mw-disc-side-head>strong{font-size:var(--type-note-size,12px);font-weight:600;color:var(--muted)}
 .mw-disc-topic-list{display:flex;flex-direction:column;gap:4px}

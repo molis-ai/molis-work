@@ -169,20 +169,20 @@ test("how something stands is what its tasks ask, whether the page shows it as a
   assert.notEqual(mark([task("w1", "10:00", "r1")]), mark([task("w1", "10:00", "r1", "r2")]));
   assert.notEqual(mark([task("w1", "10:00")]), mark([task("w1", "10:05")]), "one that names no answer has only its time to tell another question by");
   assert.notEqual(mark([], ["answer", ""]), mark([], ["blocked", ""]));
-  assert.deepEqual({ ...waitingOf(subject, "Trip", [task("w2", "10:00", "r1")]) }, { subject, title: "Trip", asks: ["r1"], also: ["w2"], mark: '[["w2","r1"]]' });
+  assert.deepEqual({ ...waitingOf(subject, "Trip", [task("w2", "10:00", "r1")]) }, { subject, title: "Trip", asks: ["r1"], also: ["w2"], mark: 'asked:[["w2","r1"]]' });
 });
 
 test("what is put off stays away while it stands the same, comes back when it does not, and when that could not be kept", async () => {
   const { createPutOffs } = pageProgram("notifications/put-offs", { performance, document: { body: { dataset: { projectId: "p" } }, querySelector: () => null } });
-  const one = { subject: { kind: "task", id: "a" }, title: "改样式", mark: "asks 1", asks: ["r1"], also: ["w1"] }, sent: unknown[] = [];
+  const one = { subject: { kind: "task", id: "a" }, title: "改样式", mark: "asked:1", asks: ["r1"], also: ["w1"] }, sent: unknown[] = [];
   let fail = false;
   const request = async (_path: string, { body }: { body: unknown }) => { sent.push(structuredClone(body)); if (fail) throw new Error("lost"); return {}; };
-  let now = one;
-  const offs = createPutOffs(request, () => [now], () => {}, () => {});
-  const read = (started = performance.now()) => offs.take({ items: [], put_off: [{ partition_id: "p", object_id: "a", mark: "asks 1", until: "changed" }, { partition_id: "other", object_id: "b", mark: "", until: "changed" }] }, started);
+  let now: typeof one | undefined = one;
+  const offs = createPutOffs(request, () => now ? [now] : [], () => {}, () => {});
+  const read = (started = performance.now()) => offs.take({ items: [], put_off: [{ partition_id: "p", object_id: "a", mark: "asked:1", until: "changed" }, { partition_id: "other", object_id: "b", mark: "", until: "changed" }] }, started);
   assert.equal(read(), true);
   assert.equal(offs.has(one), true);
-  assert.equal(offs.has({ ...one, mark: "asks 2" }), false, "there is something new about it");
+  assert.equal(offs.has({ ...one, mark: "asked:2" }), false, "there is something new about it");
   assert.match(offs.rows(), /改样式[\s\S]*有变化时/u);
 
   fail = true; offs.back("a");
@@ -195,10 +195,17 @@ test("what is put off stays away while it stands the same, comes back when it do
   assert.equal(offs.has(one), false);
 
   assert.equal(read(), true);
-  sent.length = 0; offs.release();
+  sent.length = 0; offs.release(true);
   assert.deepEqual(sent, [], "it stands as it did");
-  now = { ...one, mark: "asks 2" }; offs.release(); offs.release(); await settled();
+  now = { ...one, mark: "asked:2" }; offs.release(false); offs.release(false); await settled();
   assert.deepEqual(sent, [{ until: null, object_id: "a", partition_id: "p" }], "what was told about it comes back with it, asked once");
+  now = undefined; sent.length = 0; offs.release(false);
+  assert.deepEqual(sent, [], "not to be seen from here is not dealt with");
+  offs.release(true); await settled();
+  assert.deepEqual(sent, [{ until: null, object_id: "a", partition_id: "p" }], "it waits no more: the next time it does is something new");
+  offs.take({ items: [], put_off: [{ partition_id: "p", object_id: "a", mark: '["blocked",""]', until: "changed" }] }, performance.now());
+  sent.length = 0; offs.release(true);
+  assert.deepEqual(sent, [], "one no task stands behind may only be shown on its work item");
 });
 
 test("a banner shows only what this window was given, one at a time, and passes over what the person has seen meanwhile", async t => {

@@ -13,6 +13,8 @@ import { loadNotifications } from "./loader.js";
  */
 export interface Waiting { readonly subject: ActionSubject; readonly mark: string; readonly title: string; readonly asks: readonly string[]; readonly also: readonly string[] }
 
+/** How the mark of what tasks ask begins. */
+const ASKED = "asked:";
 type Behind = Pick<BackgroundTaskRow, "subject" | "updated_at"> & { readonly decisions: readonly { readonly id: string }[] };
 /**
  * How something stands is what the tasks behind it ask, so it is the same whether this page shows it as an event or as a task: the answers
@@ -20,7 +22,7 @@ type Behind = Pick<BackgroundTaskRow, "subject" | "updated_at"> & { readonly dec
  */
 export function waitingOf(subject: ActionSubject, title: string, behind: readonly Behind[], said: readonly string[] = []): Waiting {
   const asks = behind.flatMap(task => task.decisions.map(one => one.id)), stands = behind.map(({ subject: { id }, decisions, updated_at }) => [id, ...decisions.length ? decisions.map(one => one.id) : [updated_at ?? ""]]);
-  return { subject, title, asks, also: behind.map(task => task.subject.id), mark: JSON.stringify(behind.length ? stands.sort(([a = ""], [b = ""]) => a < b ? -1 : 1) : said) };
+  return { subject, title, asks, also: behind.map(task => task.subject.id), mark: behind.length ? ASKED + JSON.stringify(stands.sort(([a = ""], [b = ""]) => a < b ? -1 : 1)) : JSON.stringify(said) };
 }
 
 /**
@@ -31,13 +33,13 @@ export function createPutOffs(request: UiRequest, waiting: () => Waiting[], chan
   let off: readonly NotificationPutOff[] = [], taken: unknown, changedAt = -1;
   const heldBy = ({ subject, mark }: Pick<Waiting, "subject" | "mark">) => off.find(one => one.object_id === subject.id && one.mark === mark);
   const here = () => document.body.dataset.projectId || PERSONAL_SPACE_PROJECT_ID;
-  const send = (one: Waiting, until: string | null) => request("/api/notifications", { body: { until, object_id: one.subject.id, partition_id: here(), ...(until === null ? {} : { mark: one.mark, asks: one.asks, also: one.also }) } })
+  const send = (object_id: string, until: string | null, with_?: Pick<Waiting, "mark" | "asks" | "also">) => request("/api/notifications", { body: { until, object_id, partition_id: here(), ...with_ } })
     .then(() => { changedAt = performance.now(); again(); });
   const set = (one: Waiting, until: string | null) => {
     const before = off;
     off = [...off.filter(other => other.object_id !== one.subject.id), ...(until === null ? [] : [{ partition_id: here(), object_id: one.subject.id, mark: one.mark, until }])];
     changed();
-    void send(one, until).catch(failure => { off = before; changed(); request.toast?.(document.querySelector("[data-toast]") as never, failure); });
+    void send(one.subject.id, until, until === null ? undefined : { mark: one.mark, asks: one.asks, also: one.also }).catch(failure => { off = before; changed(); request.toast?.(document.querySelector("[data-toast]") as never, failure); });
   };
   let releasing = false;
   return {
@@ -50,12 +52,15 @@ export function createPutOffs(request: UiRequest, waiting: () => Waiting[], chan
       if (started < changedAt || JSON.stringify(put) === JSON.stringify(off)) return false;
       off = put; return true;
     },
-    /** What stands otherwise than when it was put off is back here; the Host brings back what was told about it too. Only once all that waits was read. */
-    release(): void {
-      const one = releasing ? undefined : waiting().find(each => off.some(held => held.object_id === each.subject.id && held.mark !== each.mark));
-      if (!one) return;
+    /**
+     * What stands otherwise than when it was put off is back here; the Host brings back what was told about it too. With `whole`, every
+     * task that asks in this space is here: one that asks no more has been dealt with, and when it asks again that is something new.
+     */
+    release(whole: boolean): void {
+      const now = new Map(waiting().map(one => [one.subject.id, one.mark])), held = releasing ? undefined : off.find(one => now.has(one.object_id) ? now.get(one.object_id) !== one.mark : whole && one.mark.startsWith(ASKED));
+      if (!held) return;
       releasing = true;
-      void send(one, null).catch(() => { /* It is asked again with the next read. */ }).finally(() => { releasing = false; });
+      void send(held.object_id, null).catch(() => { /* It is asked again with the next read. */ }).finally(() => { releasing = false; });
     },
     later: (one: Waiting) => (from: HTMLElement, within: HTMLElement, closed: () => void) => loadNotifications().then(
       program => from.isConnected ? program.openWaitingLater(from, within, until => set(one, until), closed) : undefined,

@@ -2797,6 +2797,14 @@ test("IM-12 a conclusion begun in one project is not in another opened over it, 
   await page.wait(`document.querySelector('${noteSave}').disabled && document.querySelector('[data-discussion-dock-status] button')`);
   await page.evaluate("globalThis.molisWorkRequest = imRequest; stream('open')");
   await page.wait(`!document.querySelector('${noteSave}').disabled && !document.querySelector('[data-discussion-dock-status]').textContent.trim()`);
+  // Gone on with while they are down: it is found out then.
+  await page.click(`${rail} ${noteForm} .mw-disc-step-head button`);
+  await page.wait(`!document.querySelector('${noteForm}')`);
+  await page.evaluate("globalThis.molisWorkRequest = Object.assign(async (path, options) => { if (path.startsWith('/im/api/rooms/')) throw Error('offline'); return imRequest(path, options); }, imRequest); stream('lost')");
+  await page.click(rail + noticeButton);
+  await page.wait(`document.querySelector('${noteSave}')?.disabled && document.querySelector('[data-discussion-dock-status] button')`);
+  await page.evaluate("globalThis.molisWorkRequest = imRequest; stream('open')");
+  await page.wait(`!document.querySelector('${noteSave}').disabled`);
 });
 
 test("IM-02 IM-11 what others say while a conclusion is written is seen or counted, the message it began from stays in view, and older ones that fail to load hold saving up", { timeout: 150_000 }, async t => {
@@ -2811,8 +2819,15 @@ test("IM-02 IM-11 what others say while a conclusion is written is seen or count
   const inView = (id: string) => `(box => { const at = ${said(side, id)}.getBoundingClientRect(); return at.top >= box.top - 1 && at.bottom <= box.bottom + 1; })(document.querySelector('${side}').getBoundingClientRect())`;
   await page.wait(`${said(side, lines[69]!)} && ${inView(lines[69]!)}`);
   const latest = "document.querySelector('[data-discussion-dock-latest]')";
-  // What can be done with a message comes over its line: however long a name is, no message is a line taller for it.
-  assert.equal(await page.evaluate(`(row => { const { height } = row.getBoundingClientRect(); row.querySelector('.mw-disc-msg-author').textContent = 'Alexandra Montgomery'; return row.getBoundingClientRect().height - height; })(${said(side, lines[60]!)})`), 0);
+  // What can be done with a message comes over its line: no message is a line taller for buttons that are not in view, however long the name.
+  assert.equal(await page.evaluate(`(row => {
+    row.querySelector('.mw-disc-msg-author').textContent = 'Alexandra Montgomery';
+    const { height } = row.getBoundingClientRect(), acts = row.querySelector('.mw-disc-msg-acts');
+    acts.style.display = 'none';
+    const bare = row.getBoundingClientRect().height;
+    acts.style.display = '';
+    return height - bare;
+  })(${said(side, lines[60]!)})`), 0);
   // From the newest one: what comes next is followed.
   await write(page, lines[69]!, "Desktop ships Friday.");
   await page.wait(inView(lines[69]!));
@@ -2868,4 +2883,77 @@ test("IM-11 where conclusions are not recorded nothing offers to, one that does 
   await reload(page);
   await page.wait(`document.querySelector('${side} > [data-message] [data-discussion-act=quote]')`);
   assert.equal(await page.evaluate("document.querySelector('[data-discussion-act=note]')"), null);
+});
+
+test("IM-11 IM-12 the newest version of each conclusion is found under the topics, open questions too, and leads there and back to the list", { timeout: 150_000 }, async t => {
+  const page = await discussion(t), kim = await colleague(t, page), f = homes.get(page)!;
+  await page.viewport(1440, 900);
+  const { topic, tested, asked } = await decided(page, kim);
+  const group = `${rail} [data-discussion-conclusions]`, listed = `[...document.querySelectorAll('${group} [data-discussion-conclusion-list] .mw-disc-result')].map(row => row.innerText)`;
+  await page.click("[data-discussion-dock-topics-toggle]");
+  await page.wait("document.querySelector('[data-discussion-dock-topics]').checkVisibility()");
+  assert.equal(await page.evaluate(`document.querySelector('${group}').checkVisibility()`), false, "nothing is said while there is none");
+  const record = (route: string, body: string, source: string, more = "") => page.evaluate<string>(`imRequest(roomPath + '${route}/conclusions', {body:{client_id:crypto.randomUUID(),body:'${body}',open:${more.includes("open") ? "true" : "false"},source_ids:['${source}']${more.replace(",open", "")}}}).then(r => r.message.id)`);
+  const first = await record("/threads/" + topic, "Desktop ships Friday.", tested);
+  const question = await record("", "Do we change the poster?", asked, ",open");
+  const second = await record("/threads/" + topic, "Mobile follows on Tuesday.", tested, `,revises_id:'${first}'`);
+  await page.evaluate("molisWorkDiscussion.ensureReady()");
+  await live(page);
+  await page.click("[data-discussion-dock-topics-toggle]");
+  await page.wait(`${listed}.length === 2`);
+  const rows = await page.evaluate<string[]>(listed);
+  assert.match(rows[0]!, /Mobile follows on Tuesday\.[^]*Mobile/);
+  assert.match(rows[1]!, /Do we change the poster\?/);
+  assert.equal(await page.evaluate(`${listed}[1].includes(t.text('workbench.discussion.question-label')) && !${listed}[0].includes(t.text('workbench.discussion.question-label'))`), true);
+  // To the conclusion, and back to the list and the row it was opened from.
+  await page.fill(railInput, "still writing");
+  await page.evaluate(`document.querySelector('${group} [data-discussion-act="conclusion-${first}"]').click()`);
+  await page.wait(`molisWorkDiscussion.target().threadId === '${topic}' && ${highlighted(side)} === '${second}' && !document.querySelector('${group}').checkVisibility()`);
+  await page.click(`${rail} [data-discussion-back]`);
+  await page.wait(`!molisWorkDiscussion.target().threadId && document.activeElement?.dataset.discussionAct === 'conclusion-${first}' && document.querySelector('${group}').checkVisibility()`);
+  assert.equal(await page.evaluate(`document.querySelector('${railInput}').value`), "still writing");
+  // One saved elsewhere joins the list that is open.
+  const third = await record("/threads/" + topic, "Mobile is out.", tested, `,revises_id:'${second}'`);
+  await page.wait(`${listed}.length === 2 && ${listed}[0].includes('Mobile is out.')`);
+  // A long list is read page by page. Whoever asked for more goes on from the first of what came.
+  await page.evaluate(`(async () => { for (let at = 0; at < 12; at++) await imRequest(roomPath + '/conclusions', {body:{client_id:crypto.randomUUID(),body:'Settled ' + at,open:false,source_ids:['${asked}']}}); })()`);
+  // Opened anew, it starts with one page.
+  await live(page);
+  await page.click("[data-discussion-dock-topics-toggle]");
+  await page.wait(`${listed}.length === 12 && ${listed}[0].includes('Settled 11')`);
+  const last = `document.querySelector('${group} [data-discussion-conclusion-list] > :last-child')`, on = (id: string) => `document.activeElement?.dataset.discussionAct === 'conclusion-${id}'`;
+  await page.evaluate(`${last}.focus()`);
+  await press(page, "Enter");
+  await page.wait(`${listed}.length === 14 && ${on(first)}`);
+  // One saved while they read on keeps as many, and the row they are at.
+  await record("", "We keep the poster.", asked, `,revises_id:'${question}'`);
+  await page.wait(`${listed}.length === 14 && ${listed}[0].includes('We keep the poster.')`);
+  assert.equal(await page.evaluate(on(first)), true);
+  // What was read stays when reading it again fails, and says so.
+  await page.evaluate("globalThis.molisWorkRequest = Object.assign(async (path, options) => { if (path.includes('/conclusions?')) throw Error('offline'); return imRequest(path, options); }, imRequest)");
+  await record("", "Tickets open on Monday.", asked);
+  await page.wait(`${last}.getAttribute('role') === 'alert' && ${listed}.length === 14`);
+  await page.evaluate(`globalThis.molisWorkRequest = imRequest; ${last}.querySelector('button').click()`);
+  // One more than before: the last row is still there.
+  await page.wait(`${listed}.length === 15 && ${listed}[0].includes('Tickets open on Monday.') && ${listed}[14].includes('Mobile is out.') && !document.querySelector('${group} [role=alert]')`);
+  // At the bottom it is the same list, and leads there and back the same way.
+  await returnToBottom(page);
+  const under = "[data-discussion-side] [data-discussion-conclusions]";
+  await page.wait(`document.querySelector('${under}').checkVisibility() && document.querySelector('${under} [data-discussion-act="conclusion-${first}"]')`);
+  await page.evaluate(`document.querySelector('${under} [data-discussion-act="conclusion-${first}"]').click()`);
+  await page.wait(`molisWorkDiscussion.target().threadId === '${topic}' && ${highlighted(bottom)} === '${third}'`);
+  await page.click(`${below} [data-discussion-back]`);
+  await page.wait(`!molisWorkDiscussion.target().threadId && ${on(first)} && document.querySelector('${under}').checkVisibility()`);
+  // Access that ends takes it away, and so does another project that has none.
+  await page.evaluate("molisWorkDiscussion.dockRight()");
+  const gone = `document.querySelector('${group}').hidden && !document.querySelector('${group} [data-discussion-conclusion-list]').childElementCount`;
+  await page.evaluate("globalThis.molisWorkRequest = Object.assign(async (path, options) => { if (path.startsWith('/im/api/rooms/')) throw Object.assign(Error('refused'), {status:403,text_key:'common.error.forbidden'}); return imRequest(path, options); }, imRequest); molisWorkDiscussion.openInSide()");
+  await page.wait(gone);
+  await page.evaluate("globalThis.molisWorkRequest = imRequest; molisWorkDiscussion.openInSide()");
+  await page.wait(`!document.querySelector('${group}').hidden`);
+  if (!await page.evaluate("document.querySelector('[data-discussion-dock-topics]').checkVisibility()")) await page.click("[data-discussion-dock-topics-toggle]");
+  await page.wait(`${listed}.length >= 12`);
+  const { project_id } = await f.project("Another", []);
+  await page.evaluate(`document.body.dataset.projectId = '${project_id}'; molisWorkDiscussion.openInSide()`);
+  await page.wait(`molisWorkDiscussion.memberCount() === 1 && ${gone}`);
 });

@@ -3,6 +3,7 @@ import { markNoFiles, refuseFiles } from "../../no-files.js";
 import { createReading, type Reading } from "./reading.js";
 import { createObjectPicker, type ObjectPicker } from "./objects.js";
 import { createDrafts, type Drafts } from "./drafts.js";
+import { createConclusionList } from "./conclusions.js";
 import { createNotes } from "./notes.js";
 import { createOutgoing, createSender, type Sender } from "./outgoing.js";
 import {
@@ -192,6 +193,7 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
       steps: () => steps,
       trail: () => trail,
       notes: () => notes,
+      conclusions: () => conclusions,
     },
     reading,
     discussionObjects,
@@ -221,16 +223,17 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
       view.paintAll();
     },
     saved: ({ conclusion, id, thread_id }) => {
-      if (conclusion && (state.conclusions?.get(conclusion.conclusion_id)?.version ?? 0) < conclusion.version)
-        state.conclusions?.set(conclusion.conclusion_id, {
-          conclusion_id: conclusion.conclusion_id,
-          version: conclusion.version,
-          message_id: id,
-          thread_id,
-        });
+      const heads = state.conclusions;
+      if (!conclusion || !heads || (heads.get(conclusion.conclusion_id)?.version ?? 0) >= conclusion.version) return;
+      const { conclusion_id, version } = conclusion;
+      heads.delete(conclusion_id);
+      // Last saved first, as the room gives them.
+      state.conclusions = new Map([[conclusion_id, { conclusion_id, version, message_id: id, thread_id }], ...heads]);
     },
+    recheck: room.scheduleRefresh,
     leaveStep: () => steps.leave(),
   });
+  const conclusions = createConclusionList(state, room, () => trail);
   const objects = createObjectPicker(state, drafts.saveAttached, view, room.ensureReady);
   const bindDom = createBindings(state, drafts, view, room, reading, sender, steps, trail, objects);
   const { draftKey, draftAdapter } = drafts;

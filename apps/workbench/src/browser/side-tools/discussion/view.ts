@@ -4,6 +4,7 @@ import { afterPress } from "../../browser-utils.js";
 import type { DiscussionObjectBridge } from "../../project-position.js";
 import { createAttachedCheck, type Drafts } from "./drafts.js";
 import { paintNotices as drawNotices } from "./notices.js";
+import type { ConclusionList } from "./conclusions.js";
 import { canCite, conclusionParts, paintNext, type Notes } from "./notes.js";
 import type { Sender } from "./outgoing.js";
 import type { Reading } from "./reading.js";
@@ -359,13 +360,14 @@ interface ViewActions {
   steps(): Steps;
   trail(): Trail;
   notes(): Notes;
+  conclusions(): ConclusionList;
 }
 
 /** The bottom and the right side render one conversation. `reading.ts` keeps the one place the person is at in it. */
 export function createView(
   state: DiscussionState,
   drafts: Drafts,
-  { selectTarget, roomPath, settle, steps, trail, notes }: ViewActions,
+  { selectTarget, roomPath, settle, steps, trail, notes, conclusions }: ViewActions,
   reading: Reading,
   discussionObjects?: DiscussionObjects,
 ) {
@@ -500,6 +502,7 @@ export function createView(
     paintStatusBars(state);
     steps().paint();
     notes().paint();
+    conclusions().paint();
     trail().paint();
     const bottomContainer = document.querySelector<HTMLElement>("[data-discussion-bottom]"),
       bottomScroll = document.querySelector<HTMLElement>("[data-discussion-messages]");

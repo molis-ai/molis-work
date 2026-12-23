@@ -14369,6 +14369,7 @@
     "workbench.discussion.record-conclusion": "Record decision",
     "workbench.discussion.conclusion-version": "Decision · version {version}",
     "workbench.discussion.question-version": "Open question · version {version}",
+    "workbench.discussion.question-label": "Open question",
     "workbench.discussion.conclusion-sources": {
       "plural_arg": "count",
       "forms": {

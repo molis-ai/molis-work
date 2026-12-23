@@ -13429,6 +13429,7 @@
     "workbench.discussion.record-conclusion": "记结论",
     "workbench.discussion.conclusion-version": "结论 · 第 {version} 版",
     "workbench.discussion.question-version": "待确认 · 第 {version} 版",
+    "workbench.discussion.question-label": "待确认",
     "workbench.discussion.conclusion-sources": "依据 {count} 条",
     "workbench.discussion.conclusion-later": "后来改过，看第 {version} 版",
     "workbench.discussion.conclusion-revised-from": "改自第 {version} 版",

@@ -14365,8 +14365,8 @@
     "workbench.discussion.discard": "Discard",
     "workbench.discussion.draft-only-here": "Couldn’t save this. It’s only in this window.",
     "workbench.discussion.not-sent": "Not sent.",
-    "workbench.discussion.object-checking": "Checking item…",
-    "workbench.discussion.object-unavailable": "Unavailable item",
+    "workbench.discussion.object-checking": "Checking object…",
+    "workbench.discussion.object-unavailable": "Unavailable object",
     "workbench.discussion.quote-loading": "Loading quoted message…",
     "workbench.discussion.sending": "Sending…",
     "workbench.discussion.stop-checking": "Stop checking",
@@ -14440,7 +14440,25 @@
     "workbench.discussion.elsewhere-not-sent": "Something in “{topic}” did not go out.",
     "workbench.discussion.elsewhere-unconfirmed": "It is not known yet whether something in “{topic}” went out.",
     "workbench.discussion.elsewhere-open": "Take a look",
-    "workbench.discussion.object-search-more": "More items match. Type more words to narrow them down.",
+    "workbench.discussion.object-search-more": "More objects match. Type more words to narrow them down.",
+    "workbench.discussion.remove-quote": "Remove quote",
+    "workbench.discussion.lists": "Topics and search",
+    "workbench.discussion.reading": "Loading messages…",
+    "workbench.discussion.searching": "Searching…",
+    "workbench.discussion.search-found": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Showing {count} result",
+        "other": "Showing {count} results"
+      }
+    },
+    "workbench.discussion.with-objects": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "It also carries {count} object.",
+        "other": "It also carries {count} objects."
+      }
+    },
     "workbench.discussion.name-placeholder": "Your name",
     "workbench.discussion.name-prompt": "Choose a display name for project discussion.",
     "workbench.discussion.name-save": "Join discussion",
@@ -14464,6 +14482,7 @@
     "workbench.discussion.start-topic": "Start topic",
     "workbench.discussion.topic-title-placeholder": "Topic title",
     "workbench.discussion.topic-untitled": "Untitled topic",
+    "workbench.discussion.topic": "Topic",
     "workbench.discussion.topics-heading": "Topics",
     "workbench.discussion.unread-count": {
       "plural_arg": "count",

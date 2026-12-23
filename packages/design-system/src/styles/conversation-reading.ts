@@ -1,0 +1,115 @@
+/**
+ * How one turn of a conversation reads (docs/design/conversation-reading/README.md, decision 120). The markup is `ui/reading.ts` in the
+ * plugin SDK. The Assistant, Coding and the component board share both. Each part answers to its own width, not the window's: the same
+ * turn is read in a floating panel, a whole page and a split pane.
+ */
+export const CONVERSATION_READING_STYLES = `
+  /* How it went: one line that keeps its place from the first step to the end. */
+  .mw-process { container-type: inline-size; min-width: 0; }
+  .mw-process__line { display: flex; align-items: center; gap: 0 6px; box-sizing: border-box; width: fit-content; max-width: calc(100% + 6px); min-height: 28px; margin-left: -6px; padding: 0 8px 0 6px; border-radius: 8px; color: var(--muted); font-size: 13px; line-height: 20px; list-style: none; }
+  .mw-process__line::-webkit-details-marker { display: none; }
+  summary.mw-process__line { cursor: pointer; }
+  summary.mw-process__line:hover { background: var(--nav-hover); color: var(--ink-soft); }
+  .mw-process__line:focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset); }
+  .mw-process__line > i { display: grid; place-items: center; flex: none; width: 18px; height: 20px; font-style: normal; }
+  .mw-process__line > i > svg:not(.mw-state-ring) { width: 13px; height: 13px; }
+  .mw-process details[open] > .mw-process__line > i > svg:not(.mw-state-ring) { transform: rotate(90deg); }
+  .mw-process__words { display: flex; align-items: center; gap: 0 6px; min-width: 0; }
+  .mw-process__text, .mw-process__declined { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mw-process__declined { flex: 0 1 auto; color: var(--ink-soft); }
+  .mw-process__declined::before { content: "·"; margin-right: 6px; color: var(--faint); }
+  .mw-process__words > time { flex: none; margin-left: 2px; color: var(--faint); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .mw-process[data-state="live"] .mw-process__text { color: var(--ink-soft); }
+  .mw-process[data-state="waiting"] .mw-process__text { color: var(--ink); }
+  .mw-process__steps { display: grid; gap: 2px; margin: 4px 0 4px 2px; padding: 0 0 0 16px; border-left: 1px solid var(--line); list-style: none; color: var(--ink-soft); font-size: 13px; line-height: 20px; }
+  .mw-process__step { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 0 8px; padding: 3px 0; }
+  .mw-process__step > i { display: grid; place-items: center; height: 20px; color: var(--muted); }
+  .mw-process__step > i > svg:not(.mw-state-ring) { width: 13px; height: 13px; }
+  .mw-process__step > span { min-width: 0; overflow-wrap: anywhere; }
+  .mw-process__step small { display: block; color: var(--muted); font-size: 12px; line-height: 18px; }
+  .mw-process__step:is([data-state="failed"], [data-state="verify"]) small { color: var(--ink); }
+  .mw-process__detail { grid-column: 2; min-width: 0; margin: 4px 0 6px; }
+  .mw-process__detail:empty { display: none; }
+  .mw-process__tail { margin: 4px 0 0 24px; padding: 8px 12px; border-radius: 8px; background: var(--control-fill); color: var(--muted); font: 12px/18px var(--font-mono, ui-monospace, monospace); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .mw-process__detail > .mw-process__tail { margin: 0; }
+  .mw-process:has(> details[open]) > .mw-process__tail { display: none; }
+  @container (max-width: 520px) {
+    .mw-process__line { align-items: flex-start; padding-block: 4px; }
+    .mw-process__words { flex-wrap: wrap; }
+    .mw-process__text, .mw-process__declined { white-space: normal; overflow-wrap: anywhere; }
+    .mw-process__text:has(+ .mw-process__declined) { flex-basis: 100%; }
+    .mw-process__declined::before { content: none; }
+  }
+
+  /* What it made or checked: one thing a row, under the answer. */
+  .mw-made { display: grid; gap: 1px; margin: 2px 0 0; padding: 4px; border-radius: 12px; background: var(--control-fill); list-style: none; font-size: 13px; line-height: 20px; }
+  .mw-made__item { container-type: inline-size; min-width: 0; }
+  .mw-made__row { display: flex; align-items: center; gap: 4px 10px; min-width: 0; min-height: 36px; padding: 2px 4px 2px 10px; }
+  .mw-made__row > .mw-state-ring { flex: none; }
+  .mw-made__verb { flex: none; color: var(--muted); font-size: 12px; }
+  .mw-made__name { display: inline-flex; align-items: center; gap: 6px; min-width: 0; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--ink); font: inherit; font-weight: var(--weight-control, 500); text-align: left; }
+  .mw-made__name > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mw-made__name > svg { flex: none; color: var(--muted); }
+  button.mw-made__name { cursor: pointer; }
+  button.mw-made__name:hover > span { text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; }
+  button.mw-made__name:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
+  .mw-made__row > small { flex: 1 1 0; min-width: 4em; overflow: hidden; color: var(--muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+  .mw-made__item[data-attention] .mw-made__row > small { flex-basis: 40%; color: var(--ink); white-space: normal; overflow-wrap: anywhere; }
+  .mw-made__count { display: inline-flex; gap: 6px; margin-right: 8px; font: 12px/18px var(--font-mono, ui-monospace, monospace); }
+  .mw-made__count b { font-weight: 400; }
+  .mw-made__count [data-added] { color: var(--green); }
+  .mw-made__count [data-removed] { color: var(--red); }
+  .mw-made__acts { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; }
+  .mw-made__acts > .mw-btn { white-space: nowrap; }
+  .mw-made__acts > .mw-btn--ghost { border-color: transparent; background: none; box-shadow: none; color: var(--ink-soft); }
+  .mw-made__acts > .mw-btn--ghost:is(:hover, [aria-expanded="true"]) { background: var(--nav-hover); color: var(--ink); }
+  .mw-made__changes { min-width: 0; margin: 2px 4px 6px; padding: 8px; border-radius: 8px; background: var(--paper); overflow: hidden; }
+  .mw-made__changes[hidden] { display: none; }
+  @container (max-width: 480px) {
+    .mw-made__row { flex-wrap: wrap; padding-block: 4px; }
+    .mw-made__name { flex: 1 1 60%; min-height: 32px; }
+    .mw-made__name > span { white-space: normal; overflow-wrap: anywhere; }
+    .mw-made__acts { display: contents; }
+    .mw-made__row > small, .mw-made__item[data-attention] .mw-made__row > small { order: 3; flex: 1 1 55%; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+    .mw-made__row > small:empty { display: none; }
+    .mw-made__acts > .mw-btn { order: 4; margin-left: auto; }
+    .mw-made__acts > .mw-btn--icon-only { order: 2; }
+    .mw-made__row > .mw-state-ring ~ small { padding-left: 26px; }
+  }
+
+  /* Not known yet: it stays in the open until it is. */
+  .mw-unsettled { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; min-height: 44px; box-sizing: border-box; margin-top: 2px; padding: 4px 8px 4px 14px; border-radius: 12px; background: var(--amber-soft); color: var(--ink); font-size: 13px; line-height: 20px; }
+  .mw-unsettled > .mw-state-ring { flex: none; }
+  .mw-unsettled > span { flex: 1 1 12em; min-width: 0; overflow-wrap: anywhere; }
+  .mw-unsettled > .mw-btn { margin-left: auto; }
+  .mw-unsettled[data-state="settled"] { background: var(--control-fill); color: var(--ink-soft); }
+
+  /* The conversation's materials, by how each is related to it. */
+  .mw-materials { min-width: 0; font-size: 13px; line-height: 20px; }
+  .mw-materials__group > h4 { margin: 12px 8px 2px; color: var(--muted); font-size: 12px; font-weight: 400; line-height: 18px; }
+  .mw-materials__group:first-child > h4 { margin-top: 0; }
+  .mw-materials__group > ul { margin: 0; padding: 0; list-style: none; }
+  .mw-materials__group li { display: flex; align-items: center; min-width: 0; border-radius: 8px; }
+  .mw-materials__group li:has(> button.mw-materials__main:hover) { background: var(--nav-hover); }
+  .mw-materials__main { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; min-height: 36px; box-sizing: border-box; padding: 3px 8px; border: 0; border-radius: 8px; background: none; color: var(--ink); font: inherit; text-align: left; }
+  button.mw-materials__main { cursor: pointer; }
+  .mw-materials__main > svg { flex: none; color: var(--muted); }
+  .mw-materials__main > span { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 8px; min-width: 0; }
+  .mw-materials__main b { min-width: 0; max-width: 100%; font-weight: var(--weight-control, 500); overflow-wrap: anywhere; }
+  .mw-materials__main small { min-width: 0; color: var(--muted); font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }
+  .mw-materials__turn { flex: none; min-height: 28px; margin-right: 4px; padding: 0 8px; border: 0; border-radius: 7px; background: none; color: var(--muted); font: inherit; font-size: 12px; white-space: nowrap; cursor: pointer; }
+  .mw-materials__turn:hover { background: var(--nav-active); color: var(--ink); }
+  .mw-materials button:focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset); }
+  .mw-materials__foot { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--line); }
+  .mw-materials__foot > .mw-btn--ghost { border-color: transparent; background: none; box-shadow: none; color: var(--ink-soft); }
+
+  @media (pointer: coarse) {
+    summary.mw-process__line { padding-block: 12px; }
+    summary.mw-process__line, .mw-made__acts > .mw-btn, .mw-unsettled > .mw-btn, .mw-materials__main, .mw-materials__turn { min-height: 44px; }
+    button.mw-made__name { min-height: 44px; }
+    .mw-made__acts > .mw-btn--icon-only { min-width: 44px; }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .mw-process__line > i > svg:not(.mw-state-ring) { transition: transform var(--dur-hover) var(--ease-quint); }
+  }
+`;

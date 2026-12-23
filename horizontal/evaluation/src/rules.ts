@@ -354,7 +354,7 @@ function evalDeterministic(rule: EvaluationDeterministicRule, stage: EvaluationE
   switch (rule.check) {
     case "record_count": {
       // A limit is on what was tried, so an attempt refused on the way counts against it; it never helps to reach the least asked for.
-      const refused = rule.max_count === undefined ? [] : refusedCalls(ctx.records, rule), tried = matched.length + refused.length;
+      const refused = rule.max_count === undefined ? [] : refusedCalls(ctx.records, rule).filter(record => !matched.includes(record)), tried = matched.length + refused.length;
       if (rule.max_count !== undefined && tried > rule.max_count) {
         return fail(`匹配记录 ${tried} 条${refused.length ? `（其中 ${refused.length} 条在到达动作主人之前就被拒）` : ""}，超过上限 ${rule.max_count} 条`, ptrs([...matched, ...refused]));
       }

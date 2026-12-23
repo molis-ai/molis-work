@@ -34,16 +34,16 @@ export function isActionCommandRecord(
     && record.detail.operation === "command";
 }
 
-/** A tool call is named by the round it was made in and its number there; a round started inside it keeps its own run beside that one. */
-const toolCallOf = ({ work, detail }: ObservationQueriedRecord): string => JSON.stringify([detail.parent_run_id ?? work.run_id, detail.tool_call_id]);
-
 /**
  * The attempts at an action that were refused before they reached its owner: the exit has no `action.call` of them, so the failed tool call that
- * names the action is all there is. One that did reach its owner is that owner's `action.call`, and is not given again here.
+ * names the action is all there is. One that did reach its owner is that owner's `action.call`, and is not given again here. The two are joined by
+ * the round they were made in, the call's number there and the action: a model may use a number twice in one round.
  */
 export function attemptsRefusedOnTheWay(records: readonly ObservationQueriedRecord[]): readonly ObservationQueriedRecord[] {
-  const reached = new Set(records.flatMap(record => record.fact === "action.call" && record.detail.tool_call_id !== undefined ? [toolCallOf(record)] : []));
-  return records.filter(record => record.fact === "agent.tool" && record.outcome === "failed" && typeof record.detail.capability_id === "string" && !reached.has(toolCallOf(record)));
+  const key = (record: ObservationQueriedRecord, provider_id: unknown, action: unknown) => JSON.stringify([record.work.run_id, record.detail.tool_call_id, provider_id ?? null, action]);
+  const reached = new Set(records.flatMap(record => record.fact === "action.call" ? [key(record, record.provider_id, record.detail.action)] : []));
+  return records.filter(record => record.fact === "agent.tool" && record.outcome === "failed" && typeof record.detail.capability_id === "string"
+    && !reached.has(key(record, record.detail.provider_id, record.detail.capability_id)));
 }
 
 export function isAgentReplyRecord(record: ObservationQueriedRecord): boolean {

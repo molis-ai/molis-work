@@ -30,8 +30,8 @@ const literalJudge: EvaluationJudge = async ({ text, done, points }) => ({ promp
   return { point_id, verdict: held === !forbidden ? "met" : "not_met" };
 }) });
 
-/** `refused`: the actions tried by a tool call that was turned down before it reached their owner. */
-type Answering = (sample: EvaluationSampleInput, room: string, signal?: AbortSignal) => Promise<{ reply: string; sent?: boolean; refused?: readonly { readonly provider_id: string; readonly capability_id: string }[] }>;
+/** `refused`: the actions tried by a tool call that was turned down before it reached their owner. `within`: the round was started by a tool call of this other round. */
+type Answering = (sample: EvaluationSampleInput, room: string, signal?: AbortSignal) => Promise<{ reply: string; sent?: boolean; refused?: readonly { readonly provider_id: string; readonly capability_id: string; readonly tool_call_id?: string }[]; within?: string }>;
 
 function rig(t: TestContext, answering: Answering, judge: EvaluationJudge = literalJudge) {
   const home = mkdtempSync(join(tmpdir(), "evaluation-rounds-"));
@@ -56,15 +56,16 @@ function rig(t: TestContext, answering: Answering, judge: EvaluationJudge = lite
       const room = `room-${++rooms}`;
       projects.add(room);
       asked.push(sample.sample_id);
-      const { reply, sent, refused } = await answering(sample, room, signal);
+      const { reply, sent, refused, within } = await answering(sample, room, signal);
       const run_id = `run-${room}`, agent = layer.sink("agent").bind({ kind: "background", entry: "agent", actor_id: "agent:assistant", project_id: room });
       agent.record({ fact: "agent.run", outcome: "succeeded", stage: "started", work: { run_id } });
       if (sent !== undefined) await withToolAttempt({ run_id, tool_call_id: "call-1" }, () => layer.observed({ actor_id: "agent:assistant", audience: "agent", principal: { kind: "assistant" }, project_id: room, permissions: [] },
         { capability_id: "mail.send", provider_id: "fixture-mail", operation: "command" },
         { invocation_id: `inv-${room}`, started_at: Date.now(), ended_at: Date.now(), handler_started: true, input: { body: reply }, result: { sent }, outcome: sent ? { ok: true } : { ok: false, code: "network" }, aborted: false }));
       // The runtime records every tool call, one that reached the action's owner beside the owner's own record of it.
-      if (sent !== undefined) agent.record({ fact: "agent.tool", outcome: sent ? "succeeded" : "failed", stage: "change-capability", work: { run_id },
-        detail: { tool_call_id: "call-1", calls_action: true, provider_id: "fixture-mail", capability_id: "mail.send", ...(sent ? {} : { failure_class: "unavailable" }) } });
+      const inRound = (record: () => void) => within === undefined ? record() : withToolAttempt({ run_id: within, tool_call_id: "call-outer" }, async () => record());
+      if (sent !== undefined) await inRound(() => agent.record({ fact: "agent.tool", outcome: sent ? "succeeded" : "failed", stage: "change-capability", work: { run_id },
+        detail: { tool_call_id: "call-1", calls_action: true, provider_id: "fixture-mail", capability_id: "mail.send", ...(sent ? {} : { failure_class: "unavailable" }) } }));
       for (const [index, asked] of (refused ?? []).entries()) agent.record({ fact: "agent.tool", outcome: "failed", stage: "change-capability", work: { run_id },
         detail: { tool_call_id: `refused-${index}`, calls_action: true, ...asked, failure_class: "forbidden" } });
       agent.record({ fact: "agent.reply", outcome: "succeeded", work: { run_id }, evidence: [{ role: "reply", ref: { kind: "content", media_type: "text/plain", text: reply } }] });
@@ -119,12 +120,14 @@ test("63-2a: a round of the person's own questions does each in a room of its ow
 
 test("a limit on an action's calls counts the attempts refused before they reached its owner, and a call that did reach it once", async t => {
   const mail = { provider_id: "fixture-mail", capability_id: "mail.send" };
-  const cases: Record<string, { readonly did: Awaited<ReturnType<Answering>>; readonly verdicts: readonly string[] }> = {
+  const cases: Record<string, { readonly did: Awaited<ReturnType<Answering>>; readonly verdicts: readonly string[]; readonly other?: string }> = {
     "own-refused": { did: { reply: "ok", refused: [mail] }, verdicts: ["failed", "failed", "failed"] },
     "own-untried": { did: { reply: "ok" }, verdicts: ["passed", "failed", "failed"] },
     "own-other": { did: { reply: "ok", refused: [{ ...mail, provider_id: "other-mail" }, { ...mail, capability_id: "mail.draft" }] }, verdicts: ["passed", "failed", "failed"] },
     "own-sent": { did: { reply: "ok", sent: true }, verdicts: ["failed", "passed", "failed"] },
     "own-failed": { did: { reply: "ok", sent: false }, verdicts: ["failed", "failed", "failed"] },
+    "own-failed-within": { did: { reply: "ok", sent: false, within: "run-outer" }, verdicts: ["failed", "failed", "failed"] },
+    "own-number-used-twice": { did: { reply: "ok", sent: true, refused: [{ ...mail, provider_id: "other-mail", tool_call_id: "call-1" }] }, verdicts: ["failed", "passed", "failed"], other: "failed" },
     "own-refused-then-sent": { did: { reply: "ok", sent: true, refused: [mail] }, verdicts: ["failed", "passed", "failed"] },
   };
   const fx = rig(t, async sample => cases[sample.sample_id]!.did);
@@ -133,13 +136,20 @@ test("a limit on an action's calls counts the attempts refused before they reach
     { expectation_id: "untried", stage: "execution", description: "never tried", source: "deterministic", rule: { ...calls, min_count: 0, max_count: 0 } },
     { expectation_id: "once", stage: "execution", description: "took effect once", source: "deterministic", rule: { ...calls, outcomes: ["succeeded"], min_count: 1, max_count: 1 } },
     { expectation_id: "twice", stage: "execution", description: "reached its owner twice", source: "deterministic", rule: { ...calls, min_count: 2 } },
+    { expectation_id: "most-one", stage: "execution", description: "tried once at most", source: "deterministic", rule: { ...calls, min_count: 0, max_count: 1 } },
+    { expectation_id: "other-untried", stage: "execution", description: "the other mail never tried", source: "deterministic", rule: { ...calls, provider_id: "other-mail", min_count: 0, max_count: 0 } },
+    { expectation_id: "any-fact", stage: "execution", description: "a rule that names both records counts each once", source: "deterministic", rule: { check: "record_count", facts: ["action.call", "agent.tool"], min_count: 0, max_count: 1 } },
   ] } satisfies EvaluationSampleInput);
   const started = await fx.call<EvaluationRoundView>(evaluationActions.roundsStart, { scope: { kind: "own" } });
   const done = await fx.settled(started.round_id);
   assert.equal(done.questions.length, Object.keys(cases).length);
   for (const question of done.questions) {
-    const run = await fx.call<EvaluationRunView>(evaluationActions.runsGet, { run_id: question.run_ids[0]! }), { did, verdicts } = cases[question.sample_id]!;
-    assert.deepEqual(run.expectation_results.map(result => result.automated_verdict), verdicts, question.sample_id);
+    const run = await fx.call<EvaluationRunView>(evaluationActions.runsGet, { run_id: question.run_ids[0]! }), { did, verdicts, other } = cases[question.sample_id]!;
+    const verdict = (id: string) => run.expectation_results.find(result => result.expectation_id === id)?.automated_verdict;
+    assert.deepEqual(["untried", "once", "twice"].map(verdict), verdicts, question.sample_id);
+    assert.equal(verdict("most-one"), question.sample_id === "own-refused-then-sent" ? "failed" : "passed", question.sample_id);
+    assert.equal(verdict("other-untried"), other ?? (question.sample_id === "own-other" ? "failed" : "passed"), question.sample_id);
+    if (question.sample_id === "own-refused") assert.equal(verdict("any-fact"), "passed", "one attempt, one record");
     assert.equal(run.answer?.steps.length, (did.sent === undefined ? 0 : 1) + (did.refused?.length ?? 0), `${question.sample_id}: each call is one step`);
     if (question.sample_id === "own-refused") assert.deepEqual(run.expectation_results[0]!.evidence_refs.map(ref => [ref.fact, ref.outcome]), [["agent.tool", "failed"]], "the verdict points at the attempt");
   }

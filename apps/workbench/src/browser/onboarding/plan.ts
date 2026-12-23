@@ -48,13 +48,13 @@ const codeFolder = ({ selection }: AskHost) => {
   return source?.selected && source.path && source.metadata?.files.some(file => codeRootFile(file.path)) ? { takers, name: folderName(selection, source) } : null;
 };
 /** The part of the plan that opens this plugin. */
-export const opening = (host: PlanHost, plugin: string) => partsOf(host.preview()!, "plugin").find(part => part.proposal.plugin_uuid === plugin && possible(part));
+export const partOpening = (host: PlanHost, plugin: string) => partsOf(host.preview()!, "plugin").find(part => part.proposal.plugin_uuid === plugin && possible(part));
 /** Who takes the folder: whom the person said, or else a plugin the plan opens. One they took out of the plan takes nothing. */
 export function folderTaker(host: PlanHost): string {
-  const folder = codeFolder(host), stays = (plugin: string) => { const part = opening(host, plugin); return part && !host.choices.left.has(part.part_id); };
+  const folder = codeFolder(host), stays = (plugin: string) => { const part = partOpening(host, plugin); return part && !host.choices.left.has(part.part_id); };
   if (!folder || !host.preview()) return "";
   const said = host.choices.take;
-  if (said !== null) return !opening(host, said) || stays(said) ? said : "";
+  if (said !== null) return !partOpening(host, said) || stays(said) ? said : "";
   return folder.takers.find(taker => stays(taker.plugin_id))?.plugin_id ?? "";
 }
 /** Where the code goes: the folder that is handed over and to whom, or the default one, with a press to choose another. */

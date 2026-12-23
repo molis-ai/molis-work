@@ -398,6 +398,20 @@ test("118-3 a plan of the Assistant's own choice takes a code folder too, stays 
   await waitFor("[...document.querySelectorAll('textarea')].some(field => field.value === '先读一遍，再搭好目录')", 20_000);
 });
 
+test("118-3 a question of the Assistant's left open is not asked any more once the person went on with a ready-made scene", { timeout: 120_000 }, async t => {
+  const page = await openPage(t, { round: inOrder([QUESTIONS]) });
+  if (!page) return;
+  const { go, waitFor, evaluate, click, write, press, web } = page;
+  await go(NEW); await waitFor(on("ask"));
+  await write("#ob-wish", WISH); await press("Enter"); await waitFor(on("asking"), 20_000);
+  const work = page.round(await page.id()).arrangement!.work_id!, state = async () => (await web.get<{ work: { state: string } }>(`/api/assistant/works/${work}`)).work.state;
+  assert.equal(await state(), "waiting-input");
+  await click("[data-action=back]"); await waitFor(on("ask"));
+  await click(PICKED("4c8f1a27-93be-4d65-8a10-6e2b7f50c9d4")); await waitFor(on("plan"));
+  await evaluate("document.querySelector('[data-action=adopt]').click()"); await waitFor(`${on("adopting")} && !!document.querySelector('[data-action=land]')`, 20_000);
+  assert.notEqual(await state(), "waiting-input");
+});
+
 test("118-3 the coding scene is all set without a folder and without an account, and does not call either a failure", { timeout: 120_000 }, async t => {
   const page = await openPage(t, { model: false });
   if (!page) return;

@@ -44,6 +44,8 @@ export interface ContextOnboardingPorts {
    */
   converse?: (home: string, said: { readonly arrangement: string; readonly project_id: string; readonly work_id?: string; readonly text: string; readonly request_id: string;
     readonly beforeStart: () => Promise<void>; readonly assertBeforeStart: () => void }) => Promise<{ work_id: string; run_id?: string }>;
+  /** The person went on without the round's conversation: a question it still waits on is not asked any more. */
+  endConversation?: (home: string, work_id: string) => Promise<void>;
   /**
    * Where the person's own adoption of a scene landed (`blueprints.library.read`), as `projectId`'s space knows it, or as no project's when
    * the scene made its own; null when it made or changed none.
@@ -615,6 +617,8 @@ export async function adoptContextJourney(home: string, id: string, input: Recor
       if (!journey.existing) completeMolisWorkOnboarding(home, journey.project_id);
       journey.phase = "complete"; journey.failure = undefined;
       withContextJourneys(home, store => store.save(journey));
+      const { work_id } = journey.arrangement ?? {};
+      if (work_id) await ports.endConversation?.(home, work_id).catch(error => hostLog.warn("onboarding", "conversation_not_ended", error));
       // The project now holds the materials; what the round staged goes. The project is made either way: a staging that cannot be
       // removed now is only space, and must not turn a finished project back into a failure.
       await removeJourneyStaging(home, id).catch(error => hostLog.warn("onboarding", "staging_not_removed", error));

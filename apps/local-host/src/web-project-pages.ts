@@ -1,5 +1,5 @@
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
-import { ASSISTANT_INSTALL_ID } from "@molis-ai/molis-work-contracts/services/assistant";
+import { assistantRoundOpen, ASSISTANT_INSTALL_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { characterRoleActions } from "@molis-ai/molis-work-contracts/modules/characters";
 import { blueprintActions } from "@molis-ai/molis-work-contracts/services/blueprints";
 import { arrangedSpace } from "./arrangement-host.js";
@@ -379,6 +379,10 @@ function arrangingPorts(ports: OnboardingHttpPorts, localHost: HostPersonEntry, 
       });
       return { work_id: sent.work.work_id };
     },
+    endConversation: async (home, work_id) => {
+      const assistant = homeAssistant(home), { work } = await assistant.read(work_id);
+      if (assistantRoundOpen(work.state)) await assistant.control(work_id, { kind: "stop" });
+    },
     // A scene that made its own project was adopted from outside every project; one for a space the person has, inside it.
     adopted: async (home, adoption_id, project_id) => {
       const library = await bindLocalWebAction(localHost, project_id ? await reference(home, project_id) : undefined, blueprintActions.library, entry)
@@ -394,7 +398,7 @@ function arrangingPorts(ports: OnboardingHttpPorts, localHost: HostPersonEntry, 
       const at = await reference(home, project_id), { display_name } = await ports.withCatalog({ homeDirectory: home }, catalog => catalog.getProject(project_id));
       return arrangedSpace(home, project_id, display_name, bindLocalWebAction(localHost, at, characterRoleActions.list, entry).invoke(characterRoleActions.list, {}), projectGuidanceEntries(localHost, at));
     },
-  } satisfies Pick<ContextOnboardingPorts, "converse" | "adopted" | "folders" | "space">;
+  } satisfies Pick<ContextOnboardingPorts, "converse" | "endConversation" | "adopted" | "folders" | "space">;
 }
 
 /** Who takes a code folder is what Manifests declare; each is called with its own declared action's permissions only (batch12-design §7.7 C1). */

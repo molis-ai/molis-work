@@ -62,6 +62,7 @@ const STATE_KEYS = {
   blocked: "common.presentation.state.blocked",
   cancelled: "common.presentation.state.cancelled",
   connected: "common.presentation.state.connected",
+  disabled: "common.presentation.state.disabled",
   disconnected: "common.presentation.state.disconnected",
   failed: "common.presentation.state.failed",
   idle: "common.presentation.state.idle",
@@ -71,6 +72,7 @@ const STATE_KEYS = {
   read: "common.presentation.state.read",
   retrying: "common.presentation.state.retrying",
   stale: "common.presentation.state.stale",
+  stopped: "common.presentation.state.stopped",
   syncing: "common.presentation.state.syncing",
   trashed: "common.presentation.state.trashed",
   unread: "common.presentation.state.unread",
@@ -162,8 +164,8 @@ function statusMark(object: OwnedPresentationObject, raw: unknown, text: Display
   const ring = mapping?.ring;
   const family = ring ? stateRingFamily(ring) : undefined;
   // The owner's own word for the state first (decision 97), so it reads as on the plugin's page; the ring and the mark's tone stay.
-  // A cancelled ring is drawn like a paused one, but it is not going on again.
-  const label = mapping?.label !== undefined ? text.owned(mapping.label) : attention ? text.word(attention.word) : family ? text.word(STATE_KEYS[ring === "cancelled" ? ring : family])
+  // A cancelled, stopped or disabled ring is drawn like a paused one, but it is not waiting to go on.
+  const label = mapping?.label !== undefined ? text.owned(mapping.label) : attention ? text.word(attention.word) : family ? text.word(STATE_KEYS[ring === "cancelled" || ring === "stopped" || ring === "disabled" ? ring : family])
     : typeof raw === "string" ? raw : isRecord(raw) ? text.owned(raw) : "";
   return label ? renderStatusMark({ label, state: ring, tone: attention?.tone }) : "";
 }

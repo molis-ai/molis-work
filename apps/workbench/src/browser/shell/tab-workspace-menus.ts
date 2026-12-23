@@ -1,3 +1,4 @@
+import type { CarryDetail } from "../contextual/carry-source.js";
 import type { Group, LayoutNode, Pane, Tab, Workspace } from "./ports.js";
 
 /** Keep a popover inside the viewport. Tall menus scroll instead of clipping past the top. */
@@ -163,6 +164,12 @@ function fillTabMenu(
         return false;
       },
     );
+  if (tab.itemId)
+    add(globalThis.t.text("workbench.carry.to-assistant"), "plus", "to-assistant", () => {
+      const item = { plugin: tab.plugin, id: tab.itemId!, title: workspace.strip.tabLabel(tab) };
+      document.dispatchEvent(new CustomEvent<CarryDetail>("molis:context-carry", { detail: { phase: "put", item } }));
+      return false;
+    });
   add(
     globalThis.t.text(tab.pinned ? "workbench.tab-workspace-menus.unpin-tab" : "workbench.tab-workspace-menus.pin-tab"),
     "lock",

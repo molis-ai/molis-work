@@ -159,7 +159,7 @@ export function createBar(host: ContextHost, makeToolbar: MakeToolbar, actions: 
 
 export type Bar = ReturnType<typeof createBar>;
 
-interface LandingTarget { element: Element; value: SurfaceLanding }
+export interface LandingTarget { element: Element; value: SurfaceLanding }
 
 /** The left editor owns the preview. Only its confirmation can spend the frozen choice. */
 export function createLanding(api: ContextApi, error: ShowError) {
@@ -187,15 +187,16 @@ export function createLanding(api: ContextApi, error: ShowError) {
     hinted = now;
   }
 
-  async function choose(focus: SurfaceFocus, candidate: ContextualCandidate) {
-    const at = available();
+  /** `let_go`: where a drag ended, in place of the place reported from the left. */
+  async function choose(focus: SurfaceFocus, candidate: ContextualCandidate, let_go?: LandingTarget) {
+    const at = let_go ?? available();
     if (!at) { error(new Error(globalThis.t.text("workbench.context-landing.there-no-place-left-put"))); return; }
     const gone = () => error(new Error(globalThis.t.text("workbench.context-landing.what-open-left-has-changed-choose-where-put")));
     const landing = at.value, key = candidate.key;
     const choice = { pane_id: "main", focus, landing, key };
     try {
       const offer = await api.prepare({ ...choice, request_id: newRequestId() });
-      if (available() !== at) { gone(); return; }
+      if (let_go ? !visible(let_go.element) : available() !== at) { gone(); return; }
       let run: Promise<unknown> | undefined;
       const event = new CustomEvent<Chosen>("molis:assistant-context-action-chosen", { cancelable: true, detail: {
         plugin_id: landing.plugin_id, context_id: focus.context_id, key, offer_id: candidate.offer_id,
@@ -211,6 +212,11 @@ export function createLanding(api: ContextApi, error: ShowError) {
 
   return {
     hint, choose,
+    /** The open object on the left as a place to put something else: never the object it came from. */
+    placeFor(focus: SurfaceFocus): LandingTarget | null {
+      const at = available(), object = at?.value.object;
+      return at && (object!.kind !== focus.object.kind || object!.id !== focus.object.id) ? { element: at.element, value: { ...at.value, aimed: true } } : null;
+    },
     forFocus(focus: SurfaceFocus) {
       const at = focus.place && focus.place !== "main" && available();
       return at ? { landing: at.value } : {};

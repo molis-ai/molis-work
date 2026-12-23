@@ -82,9 +82,12 @@ export interface NotificationsHttpPorts extends Entry {
 }
 
 export const NOTIFICATIONS_PATH = "/api/notifications";
+type Change = (run: <Input>(definition: ActionDefinition<Input, unknown>) => Promise<unknown>) => Promise<unknown>;
 /** Each change by the field only it carries; the schema of the change checks the rest. */
-const CHANGES = [["levels", notificationActions.levels], ["quiet", notificationActions.saveQuiet], ["rule_id", notificationActions.removeQuiet], ["banners", notificationActions.banners],
-  ["until", notificationActions.later], ["state", notificationActions.mark]] as const;
+const CHANGES: readonly (readonly [field: string, change: Change])[] = [
+  ["levels", run => run(notificationActions.levels.definition)], ["quiet", run => run(notificationActions.saveQuiet.definition)], ["rule_id", run => run(notificationActions.removeQuiet.definition)],
+  ["banners", run => run(notificationActions.banners.definition)], ["until", run => run(notificationActions.later.definition)], ["state", run => run(notificationActions.mark.definition)],
+];
 
 /** `GET` reads a page of the earlier ones; `POST` makes one change, told apart by what it carries. */
 export async function handleNotificationsHttp(request: IncomingMessage, response: ServerResponse, url: URL, ports: NotificationsHttpPorts): Promise<boolean> {
@@ -98,7 +101,7 @@ export async function handleNotificationsHttp(request: IncomingMessage, response
     const call = { host: ports.host, request, entry: { home: ports.home, pages: ports.pages }, signal: responseAbortSignal(response), assertCurrent: control.assertCurrent };
     const body = await readLocalWebBody(request), change = CHANGES.find(([field]) => Object.hasOwn(body, field));
     if (!change) throw new ActionError("actions.input_invalid", "Unknown notification change", { text_key: "common.error.invalid" });
-    const answer = await door.invoke(call, change[1].definition as ActionDefinition<Record<string, unknown>, unknown>, body);
+    const answer = await change[1](<Input>(definition: ActionDefinition<Input, unknown>) => door.invoke(call, definition, body as Input));
     control.assertCurrent();
     sendLocalWebJson(response, 200, answer);
   } catch (error) { const refusal = localizeActionErrorResponse(error); writeLocalJson(response, refusal.status, refusal.body); }

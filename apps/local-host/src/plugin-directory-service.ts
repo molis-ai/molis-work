@@ -29,8 +29,9 @@ export function tellDirectoryRead(home: string, read: { plugin_name: string; fol
   withPersonNotices(home, true, notices => {
     const outcome = read.outcome === "denied" ? "denied"
       : ["directory", "text", "bytes"].includes(read.outcome) ? "read" : "incomplete";
+    const now = new Date(), day = [now.getFullYear(), now.getMonth() + 1, now.getDate()];
     notices.raise("directory-read", null, { text: assistantWords(DIRECTORY_NOTICE_KEYS[outcome][read.origin], { plugin: read.plugin_name, folder: read.folder }), settings_path: "/settings/authorizations" },
-      `directory-read:${JSON.stringify([read.plugin_name, read.folder, read.origin, outcome])}:${new Date().toLocaleDateString("sv")}`);
+      `directory-read:${JSON.stringify([read.plugin_name, read.folder, read.origin, outcome, ...day])}`);
   });
 }
 

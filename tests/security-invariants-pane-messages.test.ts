@@ -367,6 +367,32 @@ test("S-30 only the chosen port runs an attachment once, never after disposal", 
   assert.equal(writes, 1, "no execution after disposal");
 });
 
+test("S-30 a page cannot make up a drag: without a press of the person's in it nothing begins, and nothing that follows is heard", async () => {
+  const { frameContext } = bridge("navigation", { window: new EventTarget(), document: new EventTarget() });
+  // The parent's gate, with one press of the person's behind it: a credential is good once.
+  const root = new EventTarget(), good = new Set(["pressed"]), steps: unknown[] = [], scope = { visible: true, alive: true, assertCurrent() {}, own() {}, listen() {} };
+  root.addEventListener("molis:context-carry", event => { const { phase, x, y } = (event as CustomEvent).detail; steps.push(x === undefined ? [phase] : [phase, x, y]); });
+  const receive = frameContext({ postMessage() {} }, scope, root, { getBoundingClientRect: () => ({ left: 100, top: 50 }) }, "owner", "page",
+    { consumeGesture: (credential: string, options?: { requirePress?: boolean }) => options?.requirePress === true && good.delete(credential) });
+  const say = (phase: string, x: number, credential?: string) => receive({ type: "context-carry", step: { phase, x, y: x }, ...(credential === undefined ? {} : { credential }) });
+  for (const credential of [undefined, "forged", ""]) { await say("start", 1, credential); await say("move", 2); await say("drop", 3); }
+  assert.deepEqual(steps, []);
+  await say("start", 1, "pressed");
+  await say("drop", 3);
+  // One press is one drag: nothing after it, and not the same press again.
+  await say("drop", 4);
+  await say("start", 5, "pressed");
+  await say("drop", 6);
+  assert.deepEqual(steps, [["start", 101, 51], ["drop", 103, 53]]);
+  // Put away while something is dragged from it: the drag ends instead of being left behind, and is not let go anywhere.
+  good.add("pressed");
+  await say("start", 1, "pressed");
+  scope.visible = false;
+  await say("drop", 7);
+  await say("cancel", 0);
+  assert.deepEqual(steps.slice(2), [["start", 101, 51], ["cancel"]]);
+});
+
 test("S-30 a sibling or a different origin cannot direct the tool to flash a landing", () => {
   const { around, self, panes } = pane();
   const flash = { type: "workbench-surface-landing-flash" };

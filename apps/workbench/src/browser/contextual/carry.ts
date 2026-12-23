@@ -52,7 +52,7 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
   document.body.append(chip);
   document.documentElement.classList.add("is-carrying");
 
-  let place: Place | null = null, answer: Answer | null = null, asked = 0, frame = 0, spoken = "";
+  let place: Place | null = null, answer: Answer | null = null, asked = 0, answered = 0, frame = 0, spoken = "";
   let dropped: ((answer: Answer | null) => void) | null = null;
 
   const ask = (element: Element, point: SurfaceLandingAt["point"], reply: SurfaceLandingAt["answer"]) =>
@@ -75,17 +75,19 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
   const question = (x: number, y: number) => {
     if (place?.kind !== "surface") return;
     const mine = ++asked;
+    let heard = false;
     const settle = (next: Answer) => {
       if (mine !== asked) return;
       answer = next;
+      answered = mine;
       say();
       dropped?.(answer);
     };
     // A whole object goes into a page as a reference, which no page takes yet: its title alone would pass for its words.
     if (focus.granularity === "object") { settle({ refused: globalThis.t.text("workbench.carry.nowhere") }); return; }
-    const pending = !ask(place.under, { x, y }, (landing, refused) => settle(landing ? { landing: { ...landing, aimed: true } } : { refused: refused ?? globalThis.t.text("workbench.carry.nowhere") }));
+    const pending = !ask(place.under, { x, y }, (landing, refused) => { heard = true; settle(landing ? { landing: { ...landing, aimed: true } } : { refused: refused ?? globalThis.t.text("workbench.carry.nowhere") }); });
     // Nobody took the question: this page has nowhere to put things.
-    if (!pending && mine === asked && !answer) settle({ refused: globalThis.t.text("workbench.carry.nowhere") });
+    if (!pending && !heard) settle({ refused: globalThis.t.text("workbench.carry.nowhere") });
   };
   const over = (x: number, y: number) => {
     chip.style.transform = `translate3d(${Math.max(6, Math.min(x + 12, innerWidth - chip.offsetWidth - 6))}px,${y + 14 + chip.offsetHeight > innerHeight - 6 ? y - chip.offsetHeight - 14 : y + 14}px,0)`;
@@ -115,7 +117,8 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
       toAssistant(focus, ports);
       return;
     }
-    const last = answer ?? await new Promise<Answer | null>(resolve => { dropped = resolve; setTimeout(() => resolve(null), 1000); });
+    // What was said about a point passed on the way is no answer for where it was let go.
+    const last = answered === asked ? answer : await new Promise<Answer | null>(resolve => { dropped = resolve; setTimeout(() => resolve(null), 1000); });
     end();
     if (!last || "refused" in last) {
       // An empty reason: the page took it by itself.

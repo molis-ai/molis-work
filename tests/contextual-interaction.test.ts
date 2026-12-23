@@ -26,7 +26,7 @@ import {
 } from "../apps/local-host/dist/contextual/ranking.js";
 import { screenModelMaterial } from "@molis-ai/molis-work-service-agent-host";
 import { createContextualJudgmentService } from "../apps/local-host/dist/contextual/judgment-service.js";
-import { handleContextualHttp, recallForJudgment, surfaceKinds } from "../apps/local-host/dist/contextual/contextual-http.js";
+import { handleContextualHttp, recallForJudgment, surfaceKinds, surfaceObject } from "../apps/local-host/dist/contextual/contextual-http.js";
 import { readWorkbenchText, runWithLocale } from "@molis-ai/molis-work-host-base";
 import { prepareSearchFragmentOffers, searchActions } from "@molis-ai/molis-work-contracts/services/search";
 import { lingguangActions, prepareLingguangFragmentOffers } from "../plugins/native/lingguang/dist/actions.js";
@@ -822,7 +822,7 @@ for (const locale of ["zh", "en", "ja"] as const) test("Lingguang and Todo fragm
   assert.ok(todo.summary!.includes("Spec"));
 }));
 
-test("a surface that opens one kind is named from the plugins' search sources; an ambiguous surface is not", () => {
+test("a surface that opens one kind is named from the plugins' search sources; an ambiguous surface is not, and its items are named by whose owner reads them", async () => {
   const source = (p: ActionView["provider"], id: string, kinds: { kind: string; surface: string }[]) =>
     view(p, id, { search_source: { kinds: kinds.map(entry => ({ ...entry, title: entry.kind })) } } as Partial<ActionView["action"]>);
   const inbox = provider(INBOX_PLUGIN_ID, "Inbox"), other = provider("x.other", "Other");
@@ -830,6 +830,12 @@ test("a surface that opens one kind is named from the plugins' search sources; a
     source(goals, "goals.search.entries", [{ kind: "goal", surface: GOALS_PLUGIN_ID }]),
     source(other, "other.search.entries", [{ kind: "note", surface: "shared" }]), source(inbox, "inbox.more", [{ kind: "draft", surface: "shared" }])]);
   assert.deepEqual(map, { [INBOX_PLUGIN_ID]: { kind: "inbox_entry", plugin_id: INBOX_PLUGIN_ID }, [GOALS_PLUGIN_ID]: { kind: "goal", plugin_id: GOALS_PLUGIN_ID } });
+  // 119-4: an item of a surface with several kinds. Only what an owner reads for the person now is named.
+  const shared = [source(other, "other.search.entries", [{ kind: "note", surface: "shared" }]), source(inbox, "inbox.more", [{ kind: "draft", surface: "shared" }])];
+  const reads = async (picked: readonly { kind: string; id: string }[]) => picked.map(({ kind, id }) => id === `${kind}-1`);
+  assert.deepEqual(await surfaceObject(shared, reads, "shared", "draft-1"), { kind: "draft", plugin_id: INBOX_PLUGIN_ID });
+  assert.deepEqual(await surfaceObject(shared, reads, "shared", "note-1"), { kind: "note", plugin_id: "x.other" });
+  assert.deepEqual([await surfaceObject(shared, reads, "shared", "gone"), await surfaceObject(shared, reads, "elsewhere", "note-1"), await surfaceObject(shared, undefined, "shared", "note-1")], [null, null, null]);
 });
 
 for (const locale of ["zh", "en", "ja"] as const) test("Pages prepares valid inputs and names the selected documents in " + locale, () => withPageText(locale, ["pages"], () => {

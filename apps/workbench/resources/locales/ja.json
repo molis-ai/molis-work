@@ -6094,6 +6094,7 @@
     "workbench.carry.here": "ここに置く",
     "workbench.carry.in-assistant": "入力欄に入れました。まだ送っていません",
     "workbench.carry.nowhere": "ここには置けません",
+    "workbench.carry.no-object": "この内容はまだほかの場所に置けません",
     "workbench.carry.to-assistant": "入力欄に入れる（まだ送りません）",
     "workbench.carry.assistant": "アシスタントの入力欄",
     "workbench.carry.way-in": "{title} · {way}",

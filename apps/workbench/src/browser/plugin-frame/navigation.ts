@@ -1,6 +1,7 @@
 import { SURFACE_LANDING_AT_EVENT, type ContextActionChosen, type SurfaceLanding, type SurfaceLandingAt } from "@molis-ai/molis-work-contracts/services/contextual";
 import { isCarryStep, reportCarry, stepIn, type CarryStep } from "../contextual/carry-source.js";
 import { playToEditor } from "./editor-playback.js";
+import { fallbackGestureCheck, type FrameGestureCheck, type TakeInteractionCredential } from "./interaction-credential.js";
 import { createPortRpc, errorMessage, plainRecord } from "./port-rpc.js";
 import type { FrameConfig, FrameDown, FrameScope, FrameUp } from "./types.js";
 
@@ -204,7 +205,8 @@ export type ContextUp = { type: "context-key" } | { type: "context-report"; repo
   | { type: "context-taken"; choice: string; taken: boolean }
   | { type: "context-call"; choice: string; id: number; operation: "prepare" | "run" }
   | { type: "context-landing-answer"; id: number; value: unknown; refused?: unknown }
-  | { type: "context-carry"; step: CarryStep }
+  /** The first step carries the credential of the press it comes from. */
+  | { type: "context-carry"; step: CarryStep; credential?: string }
   | { type: "context-placement-flushed"; id: number; error?: string };
 export type ContextDown = { type: "context-choice"; choice: string; value: Omit<ContextActionChosen, "prepare" | "run" | "handled">; runnable: boolean }
   | { type: "context-result"; id: number; value?: unknown; error?: string }
@@ -236,7 +238,7 @@ export function frameContext(
   frame: HTMLIFrameElement,
   pluginId: string,
   pageId: string,
-  options?: { readonly canFlushPlacement?: () => boolean },
+  options?: { readonly canFlushPlacement?: () => boolean; readonly consumeGesture?: FrameGestureCheck },
 ) {
   let chosen: { id: string; value: ContextActionChosen; reply(taken: boolean): void; pending: Partial<Record<"prepare" | "run", Promise<unknown>>> } | undefined;
   let flushSequence = 0;
@@ -273,6 +275,8 @@ export function frameContext(
   });
   scope.listen(root, "molis:context-tool-invoke", event => send({ type: "context-tool", value: (event as CustomEvent).detail }));
   scope.listen(root, "molis:surface-landing-flash", () => send({ type: "context-flash" }));
+  /** A drag of the person's from this page is under way. */
+  let carrying = false;
   // A drag asks as it moves: only the last question still wants its answer.
   let asked = 0, answer: SurfaceLandingAt["answer"] | undefined;
   scope.own(() => { answer = undefined; });
@@ -326,8 +330,14 @@ export function frameContext(
       return;
     }
     if (message.type === "context-carry") {
-      if (!scope.visible || !isCarryStep(message.step)) return;
-      root.dispatchEvent(new CustomEvent<CarryStep>("molis:context-carry", { bubbles: true, detail: stepIn(message.step, frame.getBoundingClientRect()) }));
+      if (!isCarryStep(message.step)) return;
+      const { phase } = message.step;
+      // Letting go writes for the person: a drag begins with a press of theirs in this page (C-05, C-08), and nothing else a page says is one.
+      if (phase === "start") carrying = scope.visible && (options?.consumeGesture ?? fallbackGestureCheck)(message.credential, { requirePress: true });
+      if (!carrying) return;
+      if (phase === "drop" || phase === "cancel" || !scope.visible) carrying = false;
+      // Out of sight meanwhile: it ends there, and what began is not left behind.
+      root.dispatchEvent(new CustomEvent<CarryStep>("molis:context-carry", { bubbles: true, detail: scope.visible ? stepIn(message.step, frame.getBoundingClientRect()) : { phase: "cancel" } }));
       return;
     }
     if (message.type === "context-landing-answer") {
@@ -357,7 +367,7 @@ export function frameContext(
 }
 
 /** Surface events stay in the child; only their data and callbacks for a choice the shell actually offered cross the port. */
-export function childContext(port: MessagePort, scope: FrameScope, root: HTMLElement): void {
+export function childContext(port: MessagePort, scope: FrameScope, root: HTMLElement, takeCredential?: TakeInteractionCredential): void {
   let returnFocus: HTMLElement | null = null, inHand = false;
   let landing: Element | null = null, tools: Element | null = null;
   const send = (message: ContextUp) => port.postMessage(message);
@@ -395,7 +405,7 @@ export function childContext(port: MessagePort, scope: FrameScope, root: HTMLEle
     tools = event.target instanceof Element ? event.target : null;
     send({ type: "context-report", report: "tools", value: (event as CustomEvent).detail });
   });
-  reportCarry(step => send({ type: "context-carry", step }), scope.signal, (start, editor) => inHand ? playToEditor(start, editor) : null);
+  reportCarry(step => { const credential = step.phase === "start" ? takeCredential?.() : undefined; send({ type: "context-carry", step, ...(credential ? { credential } : {}) }); }, scope.signal, (start, editor) => inHand ? playToEditor(start, editor) : null);
   const invoke = (choice: string, operation: "prepare" | "run") => rpc(id => send({ type: "context-call", id, choice, operation }));
   scope.listen(port, "message", event => {
     const message = (event as MessageEvent<ContextDown>).data;

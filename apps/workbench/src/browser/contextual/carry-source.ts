@@ -40,12 +40,15 @@ export const stepIn = (step: CarryStep, { left, top }: { readonly left: number; 
 export function reportCarry(say: (step: CarryStep, from?: Element) => void, signal?: AbortSignal, own?: (start: DragEvent, editor: Element) => OwnDrag | null) {
   let pressed: PointerEvent | null = null;
   const always = { capture: true, signal };
-  document.addEventListener("pointerdown", event => {
-    pressed = event.isPrimary && event.button === 0 && event.pointerType !== "touch" ? event : null;
+  // A plugin's scripts share this document. Only the person's own pointer drags, and it is listened to by what was here before them.
+  const listen = window.addEventListener.bind(window) as typeof window.addEventListener;
+  listen("pointerdown", event => {
+    pressed = event.isTrusted && event.isPrimary && event.button === 0 && event.pointerType !== "touch" ? event : null;
   }, always);
 
   /** Where a selection was lifted from: a page that says what it shows. */
   const lifted = (event: DragEvent) => {
+    if (!event.isTrusted) return null;
     const node = event.target as Node | null, from = node instanceof Element ? node : node?.parentElement, selection = getSelection();
     return pressed && selection && !selection.isCollapsed && selection.containsNode(node!, true) && from?.closest("[data-assistant-context]") ? from : null;
   };
@@ -101,14 +104,14 @@ export function reportCarry(say: (step: CarryStep, from?: Element) => void, sign
     try { root.setPointerCapture(pointer); } catch { return; }
     style.setProperty("-webkit-user-select", "none");
     say({ phase: "start", x: start.clientX, y: start.clientY }, from);
-    window.addEventListener("pointermove", event => {
-      if (event.pointerId !== pointer) return;
+    listen("pointermove", event => {
+      if (!event.isTrusted || event.pointerId !== pointer) return;
       if (!(event.buttons & 1)) { cancel(); return; }
       drag?.move(event);
       tell({ phase: "move", x: event.clientX, y: event.clientY });
     }, during);
-    window.addEventListener("pointerup", event => {
-      if (event.pointerId !== pointer) return;
+    listen("pointerup", event => {
+      if (!event.isTrusted || event.pointerId !== pointer) return;
       // The release is the drop, not a click on what it happens to be over.
       const once = new AbortController();
       window.addEventListener("click", click => { click.preventDefault(); click.stopImmediatePropagation(); once.abort(); }, { capture: true, signal: once.signal });

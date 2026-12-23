@@ -74,7 +74,12 @@ export function mount(host: PaneHost | SelectionOnly, makeToolbar: MakeToolbar) 
         key: data.candidate.key, detail: fallback }, location.origin);
     });
   });
-  reportCarry(step => { if (shown) parent.postMessage({ type: "workbench-context-carry", context_id: shown.context_id, step }, location.origin); });
+  // How a drag goes on and ends is said also when what was in hand has changed since.
+  let carried = "";
+  reportCarry(step => {
+    if (step.phase === "start") carried = shown?.context_id ?? "";
+    if (carried) parent.postMessage({ type: "workbench-context-carry", context_id: carried, step }, location.origin);
+  });
   window.addEventListener("pagehide", () => parent.postMessage({ type: "workbench-surface-focus", focus: null }, location.origin));
   return null;
 }

@@ -6520,6 +6520,7 @@
     "workbench.carry.here": "Put it here",
     "workbench.carry.in-assistant": "In the message box, not sent yet",
     "workbench.carry.nowhere": "It can't go here",
+    "workbench.carry.no-object": "This can't be put anywhere else yet",
     "workbench.carry.to-assistant": "Put it in the message box without sending",
     "workbench.carry.assistant": "The Assistant's message box",
     "workbench.carry.way-in": "{title} · {way}",

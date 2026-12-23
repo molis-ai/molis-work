@@ -40,6 +40,8 @@ export function openChoices({ from, within, title, groups, numbered = false, clo
     else if (numbered && /^[1-9]$/.test(key)) { event.preventDefault(); pick(Number(key) - 1); }
   });
   document.addEventListener("pointerdown", event => { const path = event.composedPath(); if (!path.includes(menu) && !path.includes(from)) close(); }, { capture: true, signal });
+  // It stands at its button, which may be elsewhere now.
+  window.addEventListener("resize", () => close(), { signal });
   within.append(menu);
   menu.showPopover();
   const at = from.getBoundingClientRect(), below = at.bottom + 4 + menu.offsetHeight <= innerHeight - EDGE;

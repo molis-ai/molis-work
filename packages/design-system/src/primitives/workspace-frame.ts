@@ -51,5 +51,5 @@ export function renderBarCircles(options: { label: string; items: readonly BarKe
 
 /** Right of the input: the tools that open a block in the right column. A pressed one has its block open. */
 export function renderBarTools(options: { label: string; items: readonly BarKey[] }): string {
-  return `<div class="mw-bar-tools" role="group" aria-label="${escapeHtml(options.label)}">${options.items.map(item => `<button type="button" class="mw-bar-tool" aria-pressed="${item.on ? "true" : "false"}" aria-label="${escapeHtml(item.label)}" title="${escapeHtml(item.label)}"${renderAttrs(item.attrs)}>${icon(item.icon)}</button>`).join("")}</div>`;
+  return `<div class="mw-bar-tools" role="group" aria-label="${escapeHtml(options.label)}">${options.items.map(item => `<button type="button" class="mw-bar-tool" aria-pressed="${item.on ? "true" : "false"}" aria-label="${escapeHtml(item.label)}" title="${escapeHtml(item.label)}"${item.dot ? ` data-dot="${item.dot}"` : ""}${renderAttrs(item.attrs)}>${icon(item.icon)}</button>`).join("")}</div>`;
 }

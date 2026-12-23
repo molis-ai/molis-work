@@ -292,6 +292,7 @@ ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0
 .project-panel-matters{display:flex;flex-direction:column;padding-inline-start:18px}
 .mw-account-count{flex:none;min-width:18px;height:18px;padding:0 5px;box-sizing:border-box;border-radius:9px;background:var(--amber-soft);color:var(--amber);font-size:11px;font-weight:600;line-height:18px;text-align:center}
 .mw-account-count[hidden]{display:none}
+.mw-menu__item[data-dot]::after{content:"";flex:none;width:7px;height:7px;margin-inline-start:auto;border-radius:50%;background:var(--accent)}
 /* Plugins: tiles four across; a word turns them into rows, the ones not added yet among them. */
 .bar-panel--plugins{width:364px;padding:8px}
 .plugin-panel-find{position:relative;display:flex;align-items:center}

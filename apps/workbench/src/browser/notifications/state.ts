@@ -67,7 +67,8 @@ export function createNotifications({ host, session, display, panel, openWork, o
   const view = async () => ui ??= (await loadNotifications()).createNotificationsView(page);
 
   const discussionShown = () => [...document.querySelectorAll<HTMLElement>("[data-discussion-messages], [data-discussion-dock-messages]")].some(node => node.checkVisibility());
-  const inFront = ({ work_id, open: at }: Notice): boolean => {
+  const inFront = ({ work_id, open: at, settings_path }: Notice): boolean => {
+    if (settings_path) return document.querySelector<HTMLElement>(`[data-settings-panel="${settings_path.match(/\/settings\/([a-z-]+)/)?.[1] ?? ""}"]`)?.checkVisibility() === true;
     if (work_id) return Boolean(panel && !panel.hidden && !display.discussionMode && session.curId === work_id);
     if (!at || (at.project_id ?? PERSONAL_SPACE_PROJECT_ID) !== here()) return false;
     if (at.surface === "discussion") return discussionShown() && globalThis.molisWorkDiscussion?.target().threadId === (at.id ?? "");
@@ -138,21 +139,33 @@ export function createNotifications({ host, session, display, panel, openWork, o
     const count = document.querySelector<HTMLElement>("[data-bar-notices-count]");
     if (count) { count.hidden = !wanted; count.textContent = wanted ? String(wanted) : ""; }
     const described = (news: boolean) => news ? globalThis.t.text("workbench.notification.has-news") : null;
-    if (you) {
-      const news = items.some(one => one.unseen && one.level !== "silent" && !listed.has(arrival(one)) && !inFront(one));
-      if (news) you.dataset.dot = "news"; else delete you.dataset.dot;
-      you.ariaDescription = described(news);
-    }
+    const dot = (icon: HTMLElement | null, news: boolean) => { if (!icon) return; if (news) icon.dataset.dot = "news"; else delete icon.dataset.dot; icon.ariaDescription = described(news); };
+    const news = items.filter(one => one.unseen && !inFront(one)), local = news.filter(one => one.partition_id === null || one.partition_id === here());
+    // The icon of a plugin stands in the plugins' panel and that of the settings in this menu: the circle that opens them tells what nothing else does.
+    const settings = news.some(one => one.level === "silent" && one.settings_path !== undefined);
+    let behind = false;
     for (const tile of document.querySelectorAll<HTMLElement>(".plugin-rail-item[data-plugin-id]")) {
-      const { pluginId, workSurfaceOpen } = tile.dataset;
-      const news = items.some(one => one.unseen && (one.partition_id === null || one.partition_id === here()) && [pluginId, workSurfaceOpen].some(id => id !== undefined && (one.owner_id === id || one.open?.surface === id)) && !inFront(one));
-      tile.toggleAttribute("data-news", news); tile.ariaDescription = described(news);
+      const { pluginId, workSurfaceOpen } = tile.dataset, own = local.filter(one => [pluginId, workSurfaceOpen].some(id => id !== undefined && (one.owner_id === id || one.open?.surface === id)));
+      tile.toggleAttribute("data-news", own.length > 0); tile.ariaDescription = described(own.length > 0);
+      behind ||= own.some(one => one.level === "silent");
     }
+    dot(document.querySelector("[data-bar-menu=plugins]"), behind);
+    let tucked = false;
+    for (const tool of document.querySelectorAll<HTMLElement>("[data-side-tool]")) {
+      const lit = local.some(one => one.open?.surface === tool.dataset.sideTool);
+      dot(tool, lit); tucked ||= lit && !tool.checkVisibility();
+    }
+    dot(document.querySelector("[data-side-more]"), tucked);
+    dot(document.querySelector(".mw-menu__item[data-plugin-id=settings]"), settings);
+    dot(you, settings || news.some(one => one.level !== "silent" && !listed.has(arrival(one))));
     const waits = (one: Notice) => one.waits === true || one.level === "strong" && one.unseen, of = (which: readonly Notice[]) => new Set(which.flatMap(one => one.work_id ? [one.work_id] : []));
     session.urgentWorks = of(items.filter(waits));
     session.unreadWorks = of(items.filter(one => one.unseen && !waits(one)));
-    changed(); ui?.update();
+    if (!signal.aborted) changed();
+    ui?.update();
   };
+  /** The conversation, the discussion or the page in front changed. */
+  const look = () => { seeInFront(); paint(); };
   /** A banner is for what the person does not have in front of them as it arrives, in a window they can see. What was in front then has none later. */
   const offerBanners = () => {
     if (document.hidden) return;
@@ -179,13 +192,11 @@ export function createNotifications({ host, session, display, panel, openWork, o
     if (fresh) { lost = notifications === null; if (notifications) read = notifications; }
     seeInFront(); paint(); if (fresh) offerBanners();
   }, { signal });
+  document.addEventListener("molis-work:place-changed", () => queueMicrotask(look), { signal });
   document.addEventListener("molis-work:attention-unreachable", () => { lost = true; ui?.update(); }, { signal });
   signal.addEventListener("abort", () => {
     read = { items: [], put_off: [] }; ui?.destroy(); ui = undefined;
-    const count = document.querySelector<HTMLElement>("[data-bar-notices-count]");
-    if (count) { count.hidden = true; count.textContent = ""; }
-    if (you) { delete you.dataset.dot; you.ariaDescription = null; }
-    for (const tile of document.querySelectorAll(".plugin-rail-item[data-news]")) tile.removeAttribute("data-news");
+    paint();
   }, { once: true });
 
   if (location.hash.startsWith(PLACE_HASH)) {
@@ -196,6 +207,5 @@ export function createNotifications({ host, session, display, panel, openWork, o
       if (surface === "market" || surface === "discussion") setTimeout(() => { if (!signal.aborted) openPlace({ surface, id: String(id ?? ""), project_id: here() }); });
     } catch { /* not one this page wrote */ }
   }
-  /** The conversation or the discussion in front changed. */
-  return { look() { seeInFront(); paint(); } };
+  return { look };
 }

@@ -20,6 +20,32 @@ export interface TopicDraft {
   sent: string;
 }
 
+/** A message a conclusion rests on, by its place; its words are read again before they are shown. */
+export interface NoteSource {
+  id: string;
+  sequence: number;
+  threadId: string;
+}
+/** A conclusion being written. `sent` is the same as in a message's draft. */
+export interface NoteDraft {
+  text: string;
+  /** Not settled yet. */
+  open: boolean;
+  sources: NoteSource[];
+  revises: { id: string; version: number } | null;
+  sent: string;
+}
+export const isNote = (value: unknown): value is NoteDraft => {
+  const note = value as NoteDraft | null;
+  return (
+    typeof note?.text === "string" &&
+    typeof note.open === "boolean" &&
+    Array.isArray(note.sources) &&
+    note.sources.every((s) => typeof s?.id === "string" && Number.isFinite(s.sequence) && typeof s.threadId === "string") &&
+    (note.revises === null || (typeof note.revises?.id === "string" && Number.isFinite(note.revises.version)))
+  );
+};
+
 const EMPTY: Draft = { text: "", subjects: [], quote: null, range: null, sent: "" };
 
 function parse(raw: string | null): Draft {
@@ -189,6 +215,24 @@ export function createDrafts(state: DiscussionState, changed: () => void) {
   const writeTopic = (key: string, topic: TopicDraft): boolean =>
     store.write(key, topic.title || topic.text ? JSON.stringify(topic) : "");
 
+  /** The conclusions begun in a conversation and not saved to it yet, by name: "new", or the version one revises. */
+  const notesKey = () => draftKey() + ":notes";
+  const readNotes = (key = notesKey()): Record<string, NoteDraft> => {
+    let kept: unknown = null;
+    try {
+      kept = JSON.parse(store.read(key) ?? "null");
+    } catch {
+      /* What cannot be read is no draft. */
+    }
+    return Object.fromEntries(Object.entries(kept ?? {}).filter((entry): entry is [string, NoteDraft] => isNote(entry[1])));
+  };
+  /** False when it will not outlive this window. */
+  const writeNote = (key: string, name: string, note: NoteDraft | null): boolean => {
+    const { [name]: _, ...others } = readNotes(key),
+      notes = note ? { ...others, [name]: note } : others;
+    return store.write(key, Object.keys(notes).length ? JSON.stringify(notes) : "");
+  };
+
   const draftAdapter = (threadId?: string) => {
     const key = draftKey(threadId);
     return {
@@ -238,6 +282,9 @@ export function createDrafts(state: DiscussionState, changed: () => void) {
     topicKey,
     readTopic,
     writeTopic,
+    notesKey,
+    readNotes,
+    writeNote,
     draftKey,
     readDraft,
     writeText,

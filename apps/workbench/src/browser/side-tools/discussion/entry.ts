@@ -3,6 +3,7 @@ import { markNoFiles, refuseFiles } from "../../no-files.js";
 import { createReading, type Reading } from "./reading.js";
 import { createObjectPicker, type ObjectPicker } from "./objects.js";
 import { createDrafts, type Drafts } from "./drafts.js";
+import { createNotes } from "./notes.js";
 import { createOutgoing, createSender, type Sender } from "./outgoing.js";
 import {
   createRoom,
@@ -190,6 +191,7 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
       settle: () => sender.settle,
       steps: () => steps,
       trail: () => trail,
+      notes: () => notes,
     },
     reading,
     discussionObjects,
@@ -204,6 +206,25 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
     selectTarget: room.selectTarget,
     setError: view.setError,
     paintNotices: () => view.paintNotices(),
+    leaveNote: () => notes.leave(),
+  });
+  const notes = createNotes(state, drafts, {
+    submit: sender.submit,
+    selectTarget: room.selectTarget,
+    roomPath: room.roomPath,
+    follow: trail.follow,
+    setError: view.setError,
+    paintNotices: () => view.paintNotices(),
+    saved: ({ conclusion, id, thread_id }) => {
+      if (conclusion && (state.conclusions?.get(conclusion.conclusion_id)?.version ?? 0) < conclusion.version)
+        state.conclusions?.set(conclusion.conclusion_id, {
+          conclusion_id: conclusion.conclusion_id,
+          version: conclusion.version,
+          message_id: id,
+          thread_id,
+        });
+    },
+    leaveStep: () => steps.leave(),
   });
   const objects = createObjectPicker(state, drafts.saveAttached, view, room.ensureReady);
   const bindDom = createBindings(state, drafts, view, room, reading, sender, steps, trail, objects);

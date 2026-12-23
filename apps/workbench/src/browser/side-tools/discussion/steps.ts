@@ -35,6 +35,8 @@ interface StepActions {
   selectTarget: Room["selectTarget"];
   setError(message: string): void;
   paintNotices(): void;
+  /** A conclusion being written is put away: the messages it is written under make room for the step. */
+  leaveNote(): void;
 }
 
 const PLACES = ["[data-discussion-dock]", "[data-discussion-bottom]"] as const;
@@ -322,6 +324,7 @@ export function createSteps(state: DiscussionState, drafts: Drafts, actions: Ste
   };
   const start = (step: Step) => {
     clear();
+    actions.leaveNote();
     open = { step, target: state.target, busy: false, sent: "", error: "", paint: () => {} };
     uncover();
     paint();

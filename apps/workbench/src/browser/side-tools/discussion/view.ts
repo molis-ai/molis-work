@@ -4,6 +4,7 @@ import { afterPress } from "../../browser-utils.js";
 import type { DiscussionObjectBridge } from "../../project-position.js";
 import { createAttachedCheck, type Drafts } from "./drafts.js";
 import { paintNotices as drawNotices } from "./notices.js";
+import { canCite, conclusionParts, paintNext, type Notes } from "./notes.js";
 import type { Sender } from "./outgoing.js";
 import type { Reading } from "./reading.js";
 import {
@@ -30,6 +31,7 @@ interface StreamActions {
   saveAttached(): void;
   steps: Steps;
   trail: Trail;
+  notes: Notes;
   hold: Reading["hold"];
 }
 
@@ -38,6 +40,7 @@ function renderMessageRow(
   onQuote: MessageAction,
   onTopic: MessageAction,
   onShare: MessageAction,
+  onNote: MessageAction | null,
   onFollow: (threadId: string, messageId: string, act: string) => void,
 ): HTMLElement {
   const row = el("article", "mw-disc-msg");
@@ -54,8 +57,23 @@ function renderMessageRow(
     acts.append(button);
   };
   act("quote", globalThis.t.text("workbench.discussion.reply-quote"), onQuote);
-  if (msg.thread_id) act("share", globalThis.t.text("workbench.discussion.share-main"), onShare);
-  else act("topic", globalThis.t.text("workbench.discussion.start-topic"), onTopic);
+  if (!msg.thread_id) act("topic", globalThis.t.text("workbench.discussion.start-topic"), onTopic);
+  // A conclusion is shared from below its words, beside the way to revise it.
+  else if (!msg.conclusion) act("share", globalThis.t.text("workbench.discussion.share-main"), onShare);
+  if (onNote && canCite(msg)) {
+    acts.insertAdjacentHTML(
+      "beforeend",
+      renderButton({
+        variant: "ghost",
+        size: "sm",
+        icon: "flag",
+        iconOnly: true,
+        label: globalThis.t.text("workbench.discussion.record-conclusion"),
+        attrs: { "data-discussion-act": "note" },
+      }),
+    );
+    acts.lastElementChild!.addEventListener("click", () => onNote(msg));
+  }
   head.append(acts);
   row.append(head);
   /** Someone's words from elsewhere: pressing them leads to the message itself. */
@@ -82,6 +100,8 @@ function renderMessageRow(
       ),
     );
   }
+  const conclusion = conclusionParts(msg, onFollow);
+  row.append(...conclusion.above);
   const bodyEl = el("p", "mw-disc-msg-body", msg.body || "");
   if (!msg.body) bodyEl.classList.add("mw-disc-msg-body--empty");
   row.append(bodyEl);
@@ -96,12 +116,13 @@ function renderMessageRow(
       ),
     );
   }
+  row.append(...conclusion.below);
   return row;
 }
 
 export function paintStream(
   state: DiscussionState,
-  { paintAll, saveAttached, steps, trail, hold }: StreamActions,
+  { paintAll, saveAttached, steps, trail, notes, hold }: StreamActions,
   scrollEl: HTMLElement | null,
   emptyEl: HTMLElement | null,
 ) {
@@ -128,6 +149,8 @@ export function paintStream(
   const keep = new Set(state.messages.map((msg) => msg.id));
   for (const [id, node] of existing) if (!keep.has(id)) node.remove();
   let prev = emptyEl?.parentElement === scrollEl ? emptyEl : null;
+  const followFrom = (from: string) => (threadId: string, messageId: string, act: string) =>
+    trail.follow(threadId, messageId, { message: from, act });
   for (const msg of state.messages) {
     const old = existing.get(msg.id);
     const node = old || renderMessageRow(
@@ -135,8 +158,10 @@ export function paintStream(
       onQuote,
       (source) => void steps.topic(source),
       steps.share,
-      (threadId, messageId, act) => trail.follow(threadId, messageId, { message: msg.id, act }),
+      state.conclusions && notes.record,
+      followFrom(msg.id),
     );
+    paintNext(node, msg, state, { follow: followFrom(msg.id), revise: notes.revise, share: steps.share });
     // Earlier messages go in above; the rows already here, and the unread line between them, are not moved.
     const above = node.previousElementSibling;
     if (!old || (above?.matches("[data-discussion-unread]") ? above.previousElementSibling : above) !== prev) {
@@ -311,11 +336,10 @@ function syncPrimaryYield(): void {
   const yieldPrimary = Boolean(
     document.querySelector<HTMLElement>("[data-work-stack] .work-stack-card .mw-btn--primary")?.checkVisibility(),
   );
-  const dockSend = document.querySelector<HTMLButtonElement>("[data-discussion-dock-send]");
-  if (dockSend) {
-    dockSend.dataset.primaryYielded = String(yieldPrimary);
-    dockSend.classList.toggle("mw-btn--primary", !yieldPrimary);
-    dockSend.classList.toggle("mw-btn--secondary", yieldPrimary);
+  for (const send of document.querySelectorAll<HTMLButtonElement>("[data-discussion-dock-send], [data-discussion-note-save]")) {
+    send.dataset.primaryYielded = String(yieldPrimary);
+    send.classList.toggle("mw-btn--primary", !yieldPrimary);
+    send.classList.toggle("mw-btn--secondary", yieldPrimary);
   }
   const island = document.querySelector<HTMLElement>("[data-assistant-island]");
   const bottomSend = island?.querySelector<HTMLButtonElement>("[data-assistant-composer] [data-composer-send]");
@@ -332,13 +356,14 @@ interface ViewActions {
   settle(): Sender["settle"];
   steps(): Steps;
   trail(): Trail;
+  notes(): Notes;
 }
 
 /** The bottom and the right side render one conversation. `reading.ts` keeps the one place the person is at in it. */
 export function createView(
   state: DiscussionState,
   drafts: Drafts,
-  { selectTarget, roomPath, settle, steps, trail }: ViewActions,
+  { selectTarget, roomPath, settle, steps, trail, notes }: ViewActions,
   reading: Reading,
   discussionObjects?: DiscussionObjects,
 ) {
@@ -409,7 +434,7 @@ export function createView(
   const paintTopics = () => oncePressed(drawTopics);
   const activeTitle = () => titleOf(state, state.target.threadId);
 
-  const paintNotices = () => drawNotices(state, drafts, settle());
+  const paintNotices = () => drawNotices(state, drafts, settle(), notes().resume);
   const paintAttached = () => {
     paintSourceAndQuote(state, "");
     paintSourceAndQuote(state, "dock-");
@@ -441,6 +466,7 @@ export function createView(
       saveAttached: drafts.saveAttached,
       steps: steps(),
       trail: trail(),
+      notes: notes(),
       hold: reading.hold,
     };
     paintStream(
@@ -468,6 +494,7 @@ export function createView(
     paintDraft();
     paintStatusBars(state);
     steps().paint();
+    notes().paint();
     trail().paint();
     const bottomContainer = document.querySelector<HTMLElement>("[data-discussion-bottom]"),
       bottomScroll = document.querySelector<HTMLElement>("[data-discussion-messages]");

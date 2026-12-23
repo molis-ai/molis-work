@@ -1,6 +1,6 @@
 /**
- * The hand's side of a drag (119-4). Every document runs it: the page, side tools and plugin frames. It says only where the pointer is;
- * what is being dragged is what that document already reported to be in hand, so nothing new crosses a frame.
+ * The hand's side of a drag (119-4). The page and every plugin frame run it; a side tool hands on what the frame inside it says. It says only
+ * where the pointer is; what is being dragged is what that document already reported to be in hand, so nothing new crosses a frame.
  *
  * A pointer keeps reporting to the document it was pressed in, over other frames and outside the window too. A native drag would not:
  * its events go to whatever document is under it, and none of them can be told what is coming.
@@ -52,12 +52,22 @@ export function isCarryStep(value: unknown): value is CarryStep {
 export const stepIn = (step: CarryStep, { left, top }: { readonly left: number; readonly top: number }): CarryStep => step.phase === "cancel" ? { phase: "cancel" }
   : { phase: step.phase, x: step.x + left, y: step.y + top };
 
+/** Where a pointer is and what it holds down, read as the browser says it: what reads them is taken before a plugin's scripts could put their own in its place. */
+function pointerReader() {
+  const named = (name: "clientX" | "clientY" | "buttons") => {
+    const read = typeof MouseEvent === "undefined" ? undefined : Object.getOwnPropertyDescriptor(MouseEvent.prototype, name)?.get;
+    return (event: MouseEvent): number => read ? read.call(event) : event[name];
+  };
+  const [x, y, buttons] = [named("clientX"), named("clientY"), named("buttons")];
+  return (event: MouseEvent) => ({ x: x(event), y: y(event), pressed: (buttons(event) & 1) === 1 });
+}
+
 /** `from`, with the first step: what was pressed. `own` takes over what an editor drags; without it, or when it gives nothing, that drag stays the browser's. */
 export function reportCarry(say: (step: CarryStep, from?: Element) => void, signal?: AbortSignal, own?: (start: DragEvent, editor: Element) => OwnDrag | null) {
   let pressed: PointerEvent | null = null;
   const always = { capture: true, signal };
   // A plugin's scripts share this document. Only the person's own pointer drags, and it is listened to by what was here before them.
-  const listen = window.addEventListener.bind(window) as typeof window.addEventListener;
+  const listen = window.addEventListener.bind(window) as typeof window.addEventListener, where = pointerReader();
   listen("pointerdown", event => {
     pressed = event.isTrusted && event.isPrimary && event.button === 0 && event.pointerType !== "touch" ? event : null;
   }, always);
@@ -119,12 +129,14 @@ export function reportCarry(say: (step: CarryStep, from?: Element) => void, sign
     const cancel = () => finish({ phase: "cancel" });
     try { root.setPointerCapture(pointer); } catch { return; }
     style.setProperty("-webkit-user-select", "none");
-    say({ phase: "start", x: start.clientX, y: start.clientY }, from);
+    const { x, y } = where(start);
+    say({ phase: "start", x, y }, from);
     listen("pointermove", event => {
       if (!event.isTrusted || event.pointerId !== pointer) return;
-      if (!(event.buttons & 1)) { cancel(); return; }
+      const { x, y, pressed } = where(event);
+      if (!pressed) { cancel(); return; }
       drag?.move(event);
-      tell({ phase: "move", x: event.clientX, y: event.clientY });
+      tell({ phase: "move", x, y });
     }, during);
     listen("pointerup", event => {
       if (!event.isTrusted || event.pointerId !== pointer) return;
@@ -132,7 +144,8 @@ export function reportCarry(say: (step: CarryStep, from?: Element) => void, sign
       const once = new AbortController();
       window.addEventListener("click", click => { click.preventDefault(); click.stopImmediatePropagation(); once.abort(); }, { capture: true, signal: once.signal });
       setTimeout(() => once.abort());
-      finish({ phase: "drop", x: event.clientX, y: event.clientY }, event);
+      const { x, y } = where(event);
+      finish({ phase: "drop", x, y }, event);
     }, during);
     window.addEventListener("keydown", event => {
       if (event.key !== "Escape") return;

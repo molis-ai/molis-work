@@ -134,7 +134,7 @@ test('local scope → one real project and editable source documents; retries pr
   const ports={...pagesPorts(dir),consent:async(_home:string,projectId:string,enabled:readonly string[])=>{consented.push([projectId,enabled]);}};
   startContextJourney(dir,id,ports);startContextJourney(dir,id,ports);
   const ready=await waitContextJourney(dir,id);assert.equal(ready.phase,'arranging');assert.doesNotMatch(JSON.stringify(ready),/private hidden/);
-  withContextJourneys(dir,s=>{const j=s.get(id);j.arrangement!.proposal={source:{kind:'draft',draft_id:'d',revision:1},understanding:'计划于 10 月 8 日发布。',title:'秋季发布',first_task:'核对发布物料',put_away:[],unknown_plugins:[],gaps:[]};s.save(j);});
+  withContextJourneys(dir,s=>{const j=s.get(id);j.arrangement!.proposal={source:{kind:'draft',draft_id:'d',revision:1},understanding:'计划于 10 月 8 日发布。',title:'秋季发布',first_task:'核对发布物料',plugins:[],put_away:[],unknown_plugins:[],gaps:[]};s.save(j);});
   assert.match(ready.sources[1]!.error!,/连接 Google/);
   // 113 P3 review: a round that stops before the documents plugin takes anything records no agreement; the person's retry does.
   const {take:_noTake,...withoutTake}=ports;
@@ -596,7 +596,7 @@ test('118-2 a proposal the conversation keeps while more is read is still there 
   const dir = await home(t), id = randomUUID();
   withContextJourneys(dir, s => s.create(id));
   selectContextSources(dir, id, { sources: [{ kind: 'browser', selected: true, text: 'unused: readSource answers' }] });
-  const proposal = { source: { kind: 'draft' as const, draft_id: 'd', revision: 1 }, understanding: 'x', title: 'T', first_task: 'y', put_away: [], unknown_plugins: [], gaps: [] };
+  const proposal = { source: { kind: 'draft' as const, draft_id: 'd', revision: 1 }, understanding: 'x', title: 'T', first_task: 'y', plugins: [], put_away: [], unknown_plugins: [], gaps: [] };
   startContextJourney(dir, id, { ...pagesPorts(dir), readSource: async () => {
     withContextJourneys(dir, s => { const now = s.get(id); now.arrangement = { target: 'new_project', work_id: 'w', proposal }; s.save(now); });
     return { name: 'test', locator: 'upload', files: [{ path: 'a.md', bytes: Buffer.from('# A\n\nFirst fact.') }] };

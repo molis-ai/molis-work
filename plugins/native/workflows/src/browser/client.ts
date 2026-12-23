@@ -7,7 +7,7 @@ import type { RunItem, Workflow } from "../run.js";
 import { isStepValue, TEST_OPERATORS, type AbilityStep, type EachStep, type JsonValue, type JudgeStep, type TestOperator, type ValueSource, type WorkflowStep } from "../shape.js";
 import type { RunSummary, WorkflowSummary } from "../store.js";
 import { changeInside, changeList, changeOne, flatSteps, insideOf, listsIn, stepsBefore } from "../tree.js";
-import { drawFlow, drawList, foldKey, isLive, needsPerson, sameSteps } from "./draw.js";
+import { drawFlow, drawList, foldKey, isLive, isOver, needsPerson, sameSteps } from "./draw.js";
 import { abilityFor, createPage, loadAbilities, loadObjects, loadRules, mountWorkflows, type Menu, type WorkflowsHost, type WorkflowsPage } from "./page.js";
 import { answersMenu, doingMenu, howMenu, moreMenu, onlyMenu, otherwiseMenu, outMenu, passMenu, pickerHtml, pickerRows, stepMenu, valueMenu, whoMenu } from "./picker.js";
 import { answersLeft, handedBy } from "./words.js";
@@ -18,10 +18,10 @@ const draw = (page: WorkflowsPage) => { drawList(page); drawRun(page); tell(page
 
 /** What waits for the person, thing by thing, in the order they are done. */
 const waiting = (page: WorkflowsPage) => Object.entries(page.ui.run?.run.steps.some(step => step.asks !== undefined && step.state === "waiting") ? {} : page.ui.run?.items ?? {}).flatMap(([step, items]) => items.filter(needsPerson).map(one => ({ step, item: one.id, one })));
-/** Opens the next thing that waits once the one that is open was dealt with. What the person opened to read stays open. */
+/** Opens the next thing that waits once the one that is open has come to its end. What the person opened to read stays open. */
 function openNext(page: WorkflowsPage): void {
-  const { ui } = page, needs = isLive(ui) ? waiting(page) : [], still = needs.some(one => one.step === ui.opened?.step && one.item === ui.opened.item);
-  if (!needs.length || still || ui.opened && !ui.opened.asked) return;
+  const { ui } = page, needs = isLive(ui) ? waiting(page) : [], opened = ui.opened && ui.run?.items[ui.opened.step]?.find(one => one.id === ui.opened!.item);
+  if (!needs.length || ui.opened && !ui.opened.asked || opened && !isOver(opened)) return;
   ui.opened = { step: needs[0]!.step, item: needs[0]!.item, asked: true };
 }
 
@@ -221,7 +221,7 @@ function insert(page: WorkflowsPage, make: (before: readonly WorkflowStep[], ins
   // On to what the step still needs from the person: what AI is asked, then the first blank.
   requestAnimationFrame(() => {
     const row = page.view.querySelector(`[data-wf-step="${CSS.escape(step.step_id)}"]`);
-    row?.querySelector<HTMLElement>("[data-wf-ask]:empty, .wf-word[data-empty]")?.focus();
+    (row?.querySelector<HTMLElement>("[data-wf-ask]") ?? row?.querySelector<HTMLElement>("[data-empty]") ?? row?.querySelector<HTMLElement>(".wf-word"))?.focus();
   });
 }
 
@@ -325,8 +325,8 @@ async function act(page: WorkflowsPage, run: () => Promise<RunView | undefined>)
     ui.busy = false;
     if (nav === page.nav && ui.flow) {
       await Promise.all([readRuns(page, ui.flow.workflow_id).catch(() => undefined), readList(page).catch(() => undefined)]);
-      // The page did not follow the run while this was on its way, so it may have moved on since the answer was written.
-      const shown = nav === page.nav ? ui.run?.run : undefined, moved = shown && ui.runs.find(one => one.run_id === shown.run_id)?.updated_at !== shown.updated_at;
+      // The page did not follow the run while this was on its way, so it may have moved on since the answer was written; what is done for each thing moves without the run's own time changing.
+      const shown = nav === page.nav ? ui.run?.run : undefined, moved = shown && (ui.runs.find(one => one.run_id === shown.run_id)?.updated_at !== shown.updated_at || Object.keys(ui.run!.items).length > 0);
       const read = moved ? await readRun(page, shown.run_id).catch(() => null) : null;
       if (nav === page.nav) ui.run = laterRun(ui.run, read);
     }

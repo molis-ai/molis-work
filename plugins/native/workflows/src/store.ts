@@ -234,7 +234,7 @@ export class WorkflowsStore {
     const { changes } = this.db.run("UPDATE workflow_run_items SET state = ?, steps_json = ?, updated_at = ? WHERE run_id = ? AND step_id = ? AND item_id = ? AND updated_at = ?",
       [next.state, JSON.stringify(next.steps), updated_at, run.run_id, step.step_id, next.id, previous.updated_at]);
     if (Number(changes) !== 1) throw workflowsErrors.conflict("Workflow run changed before save", { key: "workflows.error.run-changed" });
-    if (countsAsDone(next)) this.know(run.workflow_id, step.step_id, [next.id], true);
+    if (countsAsDone(next)) this.know(run.workflow_id, run.steps.find(one => one.step_id === step.step_id)?.known_as ?? step.step_id, [next.id], true);
     return { ...next, updated_at };
   }
   private mergeItem(previous: WorkflowRun, next: WorkflowRun, { run, step, item }: NonNullable<WorkflowRun["outer"]>): WorkflowRun {

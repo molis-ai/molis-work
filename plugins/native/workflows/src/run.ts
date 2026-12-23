@@ -37,6 +37,8 @@ export interface RunStep {
   readonly items_by?: { readonly list: string; readonly id: string; readonly title?: string };
   /** For an `EachStep`: how many things it was given, and how many of them there were to do. */
   readonly found?: { readonly total: number; readonly todo: number };
+  /** For an `EachStep`: what the things it did are remembered under. An id counts within one account only. */
+  readonly known_as?: string;
   /** For an `EachStep`: things that were there before it ever ran on them. The person says whether they are done too. */
   readonly asks?: number;
   /** What they said to that: do them, or count them as done. */

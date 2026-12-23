@@ -76,7 +76,7 @@ export const workflowsActions = {
   judgments: define<Page<JudgeRule>>()("judgments.list", "可用的判断规则", "Page through the judgment rules a judge step can decide by, with the answers each can give.", "query",
     object(pageFields, []), object(pageOutput({ type: "object" })), read),
   create: define<{ workflow: Workflow }>()("create", "新建工作流",
-    "Create a workflow from ordered steps. A step is one of: `ability` ({ action, title, group, subject?, input }), `ai` ({ how: write | work, instructions, uses, role?, parts? }; work has the role do it in a conversation with its tools), `judge` ({ uses, rule and pass, or test }) and `review` ({ uses }). To do different things for different answers, give a `judge` step `paths` instead of `pass`: [{ when: [answers], steps: [...] }], each answer on one path, a `test` answering \"yes\" or \"no\"; the path taken is done, then the steps below go on. An answer on no path ends the run, or with `otherwise: \"show\"` stops for the person first. Nothing outside a path can read what a step on it handed on. Every step has a `step_id`. A blank in `input` is { value }, { step, path } for something an earlier step handed on, or { text: [...] } mixing words and such values. Creating never runs it.",
+    "Create a workflow from ordered steps. A step is one of: `ability` ({ action, title, group, subject?, input }), `ai` ({ how: write | work, instructions, uses, role?, parts? }; work has the role do it in a conversation with its tools), `judge` ({ uses, rule and pass, or test }) and `review` ({ uses }). To do different things for different answers, give a `judge` step `paths` instead of `pass`: [{ when: [answers], steps: [...] }], each answer on one path, a `test` answering \"yes\" or \"no\"; the path taken is done, then the steps below go on. An answer on no path ends the run, or with `otherwise: \"show\"` stops for the person first. Nothing outside a path can read what a step on it handed on. To do the same for each thing in a list, add `each` ({ uses: [the list], steps: [...] }) to the workflow's own steps: inside it `{ step: <its step_id>, path: \"item.<field>\" }` is the thing at hand, after it `done` and `skipped` count them. Things done by an earlier run are left out unless `all: true`. Every step has a `step_id`. A blank in `input` is { value }, { step, path } for something an earlier step handed on, or { text: [...] } mixing words and such values. Creating never runs it.",
     "local_write", createInput, object({ workflow }), write, workflowWrite),
   update: define<{ workflow: Workflow; previous?: Workflow }>()("update", "修改工作流",
     "Update the title or steps. The last save wins. Include the revision you read to get the previous workflow back when another save came between.", "local_write", updateInput,
@@ -168,18 +168,22 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
       const small = standingItem(store, stored, step, one), { id, title } = one, state = one.state === "queued" || one.state === "skipped" ? one.state : small.state;
       return state === "waiting" || state === "checking" || state === "held" ? { id, title, state, steps: small.steps, whole: true } : { id, title, state, steps: small.steps.map(({ step_id, state }) => ({ step_id, state })) };
     })]])) }));
+  const goOn = (runId: string) => ports.write(store => { const stored = store.run(runId), on = goesOn(stored); return on === stored ? stored : store.saveRun(stored, on); });
   /** After one thing was answered the run goes on, whatever it stood at: it waited, was stopped, or was over. One that runs takes the thing up by itself. */
   const takeUp = async (runId: string): Promise<WorkflowRun> => {
     if (active.has(runId)) return ports.read(store => store.run(runId));
-    const next = await ports.write(store => { const stored = store.run(runId), on = goesOn(stored); return on === stored ? stored : store.saveRun(stored, on); });
-    await carryOn(next);
+    await carryOn(await goOn(runId));
     return ports.read(store => store.run(runId));
   };
 
-  /** Whether something in a run that only waits can go on by itself. */
+  /** Whether a run that only waits can go on by itself: something in it can, or nothing in it is left to wait for. */
   const left = (runId: string): boolean => ports.read(store => {
     const stored = store.run(runId);
-    return stored.state === "waiting" && stored.definition.some(step => step.type === "each" && store.items(runId, step.step_id).some(one => (one.state === "queued" || one.state === "running") && !active.has(keyOf(runId, step.step_id, one.id))));
+    return stored.state === "waiting" && stored.definition.some(step => {
+      if (step.type !== "each" || stored.steps.find(one => one.step_id === step.step_id)?.state !== "waiting") return false;
+      const items = store.items(runId, step.step_id), going = items.filter(one => active.has(keyOf(runId, step.step_id, one.id)));
+      return items.some(one => (one.state === "queued" || one.state === "running") && !going.includes(one)) || items.length > 0 && !going.length && items.every(one => isSettled(one) || one.state === "stopped");
+    });
   });
 
   /** Goes on in the background with this call's own authority. A run is carried on once at a time. */
@@ -190,16 +194,16 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
     const over = () => { if (active.get(stored.run_id) === controller) active.delete(stored.run_id); };
     try {
       const execution = await ports.background.start(async control => {
-        try { return await executor.advance(control, stored.run_id); }
+        try {
+          let run = await executor.advance(control, stored.run_id);
+          // Something was answered after the last look at the things: it is taken up before this ends, for no other call would.
+          while (left(stored.run_id)) { await goOn(stored.run_id); run = await executor.advance(control, stored.run_id); }
+          return run;
+        }
         // Said while this work may still speak: a run left as running with nothing carrying it on is shown as cut off from now on.
         finally { over(); try { ports.moved(stored); } catch { /* the plugin is stopping, and its page with it */ } }
       }, { signal: controller.signal });
-      const ended = () => {
-        over();
-        // Something was answered between the last look at the things and the end of this: it is taken up now.
-        if (left(stored.run_id)) void takeUp(stored.run_id).catch(() => undefined);
-      };
-      void execution.result.then(ended, over);
+      void execution.result.then(over, over);
     } catch (error) { over(); throw error; }
   };
 

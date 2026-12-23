@@ -165,13 +165,18 @@ export function createExecutor(ports: ExecutionPorts) {
   /** Every page of a list that is gone through thing by thing: one left out unread would pass for a thing that is not there. */
   const wholeList = async (control: PluginExecutionControl, reach: ActionReach, view: ActionView, input: Record<string, unknown>, first: unknown, list: string): Promise<unknown> => {
     const pages = [first], seen = new Set<unknown>(), nextOf = (page: unknown) => page && typeof page === "object" ? (page as { next_cursor?: unknown }).next_cursor : undefined;
-    const paged = !!(view.action.input_schema?.properties as Record<string, unknown> | undefined)?.cursor;
+    const takes = (view.action.input_schema?.properties ?? {}) as Record<string, unknown>, paged = !!takes.cursor, listOf = (page: unknown) => { const items = actionDotPathValue(page, list); return Array.isArray(items) ? items : []; };
+    // One that counts instead goes on until a page brings nothing.
+    if (!paged && takes.offset) for (let from = Number(input.offset ?? 0) + listOf(first).length; listOf(pages.at(-1)).length; from += listOf(pages.at(-1)).length) {
+      control.signal?.throwIfAborted();
+      pages.push(await reach.invoke({ capability_id: view.capability_id, provider_id: view.provider.provider_id }, { ...input, offset: from }));
+    }
     for (let next = nextOf(first); paged && typeof next === "string" && next && !seen.has(next); next = nextOf(pages.at(-1))) {
       control.signal?.throwIfAborted(); seen.add(next);
       pages.push(await reach.invoke({ capability_id: view.capability_id, provider_id: view.provider.provider_id }, { ...input, cursor: next }));
     }
     if (pages.length === 1) return first;
-    const all = pages.flatMap(page => { const items = actionDotPathValue(page, list); return Array.isArray(items) ? items : []; });
+    const all = pages.flatMap(listOf);
     return { ...withListAt(first as Record<string, unknown>, list.split("."), all), next_cursor: null };
   };
 
@@ -287,16 +292,17 @@ export function createExecutor(ports: ExecutionPorts) {
       if (id && !found.has(id)) found.set(id, { id, title: asText(by?.title ? actionDotPathValue(value, by.title) : typeof value === "object" ? "" : value), value });
     });
     const from = run.definition.find(one => one.step_id === use.step), range = from?.type === "ability" ? JSON.stringify([from.action, from.input]) : use.step, all = step.all || !by, said = run.steps[index]!.answer;
+    const account = from?.type === "ability" ? from.input.account : undefined, known_as = account && "value" in account && typeof account.value === "string" ? `${step.step_id}@${account.value}` : step.step_id;
     const next = await ports.write((store: WorkflowsStore) => {
       control.signal?.throwIfAborted();
-      const known = store.known(run.workflow_id, step.step_id), todo = [...found.values()].filter(item => all || !known.get(item.id)), ids = todo.map(item => item.id);
-      if (!all && !said && ids.some(id => !known.has(id)) && !store.knowsRange(run.workflow_id, step.step_id, range)) return store.mergeRun(run, withStep(run, index, { state: "waiting", asks: ids.length, found: { total: found.size, todo: ids.length } }, ["problem"]));
-      if (!all) store.setRange(run.workflow_id, step.step_id, range);
-      if (said === "none") store.know(run.workflow_id, step.step_id, ids, true);
+      const known = store.known(run.workflow_id, known_as), todo = [...found.values()].filter(item => all || !known.get(item.id)), ids = todo.map(item => item.id);
+      if (!all && !said && ids.some(id => !known.has(id)) && !store.knowsRange(run.workflow_id, known_as, range)) return store.mergeRun(run, withStep(run, index, { state: "waiting", asks: ids.length, found: { total: found.size, todo: ids.length } }, ["problem"]));
+      if (!all) store.setRange(run.workflow_id, known_as, range);
+      if (said === "none") store.know(run.workflow_id, known_as, ids, true);
       if (!ids.length || said === "none") return store.mergeRun(run, nothingToDo(run, index, { total: found.size, todo: 0 }, now()));
-      store.know(run.workflow_id, step.step_id, ids, false);
+      store.know(run.workflow_id, known_as, ids, false);
       store.addItems(run, step, todo.map(item => newItem(step, item, now())));
-      return store.mergeRun(run, withStep(run, index, { state: "running", found: { total: found.size, todo: ids.length } }, ["problem", "asks", "answer"]));
+      return store.mergeRun(run, withStep(run, index, { state: "running", known_as, found: { total: found.size, todo: ids.length } }, ["problem", "asks", "answer"]));
     });
     ports.moved(next);
     return { run: next, go: next.state === "running" };

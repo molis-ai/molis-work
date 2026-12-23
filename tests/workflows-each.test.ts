@@ -23,7 +23,7 @@ function world(options: { complete?: WorkflowsActionPorts["complete"]; send?: (n
   let people: Signup[] = [], failing = Infinity;
   const { service, settled } = workflowsTestService(store, PROJECT, () => person, { textModel: { available: true }, complete: options.complete
     ?? (async prompt => ({ text: "", validateResult() {}, value: { title: "回信", text: `写给${(prompt.materials as { content: string }[])[0]!.content}` } })) });
-  const plain = define<{ cursor?: string | null }, { items: Signup[]; next_cursor: string | null }>("form.answers", "query", object({ cursor: { type: ["string", "null"] }, group: text }, []),
+  const plain = define<{ cursor?: string | null }, { items: Signup[]; next_cursor: string | null }>("form.answers", "query", object({ cursor: { type: ["string", "null"] }, group: text, account: text }, []),
     object({ items: { type: "array", items: object({ id: text, name: text, note: text }) }, next_cursor: { type: ["string", "null"] } }));
   const answers = options.knownById === false ? plain : withResultItems(plain, { list: "items", id: "id", title: "name" });
   const add = define<{ name: string }, { row: { id: string } }>("list.add", "local_write", object({ name: text }), object({ row: object({ id: text }) }));
@@ -151,6 +151,28 @@ test("a run cut off half way is seen as cut off: what had called something is ch
   assert.deepEqual([(await s.answer(id, { step: ADD, item: "2", answer: "done" })).run.state, s.added], ["done", ["人3", "做完 3，跳过 0"]]);
 });
 
+test("something to read in one thing goes on with the person's own words, to a send that waits in its turn", async () => {
+  const s = world(); s.people(who("1", true), who("2", true));
+  const steps = flow() as { steps?: { paths: { steps: object[] }[] }[] }[], asks = steps[1]!.steps![0]!.paths[0]!;
+  asks.steps = [asks.steps[0]!, { step_id: "step-look-1", type: "review", uses: [{ step: WRITE, path: "text" }] }, { ...asks.steps[1]!, input: { to: item("name"), text: { step: "step-look-1", path: "text" } } }];
+  const { workflow } = await s.call(w.create, { title: "", steps: steps as never }), id = (await s.start(workflow.workflow_id)).run.run_id;
+  await s.answer(id, { step: EACH, answer: "all" });
+  const read = await s.answer(id, { step: "step-look-1", item: "1", answer: "read", text: "我改过的" });
+  assert.deepEqual([states(read), read.items[EACH]![0]!.steps.find(step => step.send)?.send?.input.text], [{ 1: "waiting", 2: "waiting" }, "我改过的"]);
+});
+
+test("one answered while the run is at the last of the others is still taken up by it", async () => {
+  let hold: (() => void) | undefined;
+  const s = world({ add: name => name === "人2" ? new Promise<void>(done => { hold = done; }) : undefined }); s.people(who("1", true), who("2"));
+  const { workflow } = await s.call(w.create, { title: "", steps: flow() as never }), id = (await s.start(workflow.workflow_id)).run.run_id;
+  await s.call(w.answer, { id, step: EACH, answer: "all" } as never);
+  while (!hold) await new Promise(resolve => setImmediate(resolve));
+  // The letter goes out while the other is still being put on the list.
+  const on = await s.now(id), send = on.items[EACH]![0]!.steps.find(step => step.send)!.send!, sent = s.press({ id, step: LETTER, item: "1", version: send.version, action: send.action, input: send.input });
+  hold(); await sent; await s.settled();
+  assert.deepEqual([main(await s.now(id)), s.sent, s.added], [["done", ["done", "done", "done"]], ["人1"], ["人2", "做完 2，跳过 0"]]);
+});
+
 test("one thing can be done again by itself; a list that tells nothing apart is done whole every time", async () => {
   const s = world(); s.people(who("1"), who("2"));
   const { workflow } = await s.call(w.create, { title: "", steps: flow() as never }), id = (await s.start(workflow.workflow_id)).run.run_id;
@@ -183,6 +205,17 @@ test("a list that cannot be read to its end is not taken for a whole one", async
   assert.deepEqual([main(held), s.added], [["held", ["failed", "queued", "queued"]], []]);
   s.failFrom(Infinity);
   assert.deepEqual([(await s.answer(held.run.run_id, { step: READ, answer: "again" })).run.state, s.added.length], ["done", 4]);
+});
+
+test("what was done is remembered within the account it was read with", async () => {
+  const s = world(); s.people(who("1"));
+  const steps = (account: string) => { const list = flow() as { input?: object }[]; list[0]!.input = { account: { value: account } }; return list as never; };
+  const { workflow } = await s.call(w.create, { title: "", steps: steps("a") }), id = workflow.workflow_id;
+  await s.answer((await s.start(id)).run.run_id, { step: EACH, answer: "all" });
+  await s.call(w.update, { id, steps: steps("b") });
+  assert.equal((await s.start(id)).run.steps[1]!.asks, 1, "the same number in another account is another person");
+  await s.call(w.update, { id, steps: steps("a") });
+  assert.equal((await s.start(id)).run.state, "ended", "and the first is still done in its own");
 });
 
 test("a step done for each thing is refused where it cannot stand, and says what it lacks", async () => {

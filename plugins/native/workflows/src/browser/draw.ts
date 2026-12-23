@@ -168,14 +168,14 @@ function itemWords(one: ItemView): string {
 }
 /** It stands still until the person does something about it. */
 export const needsPerson = (one: Pick<ItemView, "state">) => one.state === "waiting" || one.state === "checking" || one.state === "held";
-const over = (one: Pick<ItemView, "state">) => one.state === "done" || one.state === "ended" || one.state === "skipped";
+export const isOver = (one: Pick<ItemView, "state">) => one.state === "done" || one.state === "ended" || one.state === "skipped";
 const SHOWN = 30;
 
 function itemHtml(drawing: Drawing, step: EachStep, one: ItemView): string {
   const { page: { ui }, run } = drawing, opened = ui.opened?.step === step.step_id && ui.opened.item === one.id, whole = one.whole ? one : opened ? ui.opened!.whole : undefined;
   const mark = needsPerson(one) ? "you" : one.state === "running" ? "running" : one.state === "done" || one.state === "ended" ? "done" : "", ids = { step: step.step_id, item: one.id };
   const inside = !opened ? "" : one.state === "stopped" ? note(t("workflows.each.not-begun")) : !whole ? note(t("workflows.page.loading"))
-    : listHtml({ ...drawing, lane: step.steps, run: smallRun(run!, step, { ...whole, state: one.state }), locked: true }, step.steps) + (over(one) && !ui.run!.imported ? `<div class="wf-go">${button(t("workflows.each.redo"), "each-answer", { ...ids, answer: "redo" }, "link")}</div>` : "");
+    : listHtml({ ...drawing, lane: step.steps, run: smallRun(run!, step, { ...whole, state: one.state }), locked: true }, step.steps) + (isOver(one) && !ui.run!.imported ? `<div class="wf-go">${button(t("workflows.each.redo"), "each-answer", { ...ids, answer: "redo" }, "link")}</div>` : "");
   return `<li class="wf-item" data-wf-item="${esc(one.id)}"><button type="button" class="wf-item__row" data-wf="item" data-step="${esc(step.step_id)}" data-item="${esc(one.id)}" aria-expanded="${opened}"><span class="wf-node"${mark ? ` data-mark="${mark}"` : ""} aria-hidden="true">${mark === "done" ? icon("check") : ""}</span>`
     + `<span class="wf-item__title">${esc(one.title || t.text("workflows.each.nth", { position: one.id }))}</span><span class="wf-item__state"${needsPerson(one) ? " data-you" : ""}>${esc(itemWords(one))}</span></button>${inside ? `<div class="wf-item__inside">${inside}</div>` : ""}</li>`;
 }
@@ -187,7 +187,7 @@ function eachHtml(drawing: Drawing, step: EachStep): string {
   const what = `<div class="wf-paths">${listHtml({ ...drawing, lane: step.steps, run: undefined }, step.steps)}${locked ? "" : `<button type="button" class="wf-split" data-wf="add" data-inside="${esc(id)}" aria-haspopup="dialog">${icon("plus")}<span>${t("workflows.page.add")}</span></button>`}</div>`;
   if (!run || !stands || stands.state === "queued" || !ui.run) return unknown + what;
   if (stands.asks !== undefined && stands.state === "waiting") return `<div class="wf-card" role="group" aria-label="${t("workflows.step.each")}"><p>${t("workflows.each.ask", { count: stands.asks })}</p>${isLive(ui) ? `<div class="wf-go">${button(t("workflows.each.ask-none"), "each-answer", { step: id, answer: "none" }, "primary")}${button(t("workflows.each.ask-all"), "each-answer", { step: id, answer: "all" })}</div>` : ""}</div>`;
-  const items = ui.run.items[id] ?? [], all = ui.folds[foldKey(id, "items")] ?? false, first = new Set((all ? items : items.filter((one, index) => !over(one) || index < SHOWN || ui.opened?.item === one.id)).map(one => one.id)), rest = items.length - first.size;
+  const items = ui.run.items[id] ?? [], all = ui.folds[foldKey(id, "items")] ?? false, first = new Set((all ? items : items.filter((one, index) => !isOver(one) || index < SHOWN || ui.opened?.item === one.id)).map(one => one.id)), rest = items.length - first.size;
   const shown = ui.folds[foldKey(id, "what")] ?? false, fold = `<button type="button" class="wf-fold" data-wf="each-fold" data-step="${esc(id)}" data-item="what" aria-expanded="${shown}">${icon(shown ? "chevron-down" : "chevron-right")}<span>${t("workflows.each.steps")}</span></button>${shown ? what : ""}`;
   const own = stands.state === "held" || stands.state === "failed" ? problem(words(stands.problem) || t("workflows.run.step-failed"), isLive(ui) ? button(t("workflows.page.try-again"), "again", { step: id }) + button(t("workflows.page.stop"), "stop", {}, "ghost") : "") : "";
   return (stands.found ? note(stands.found.todo ? t("workflows.each.found", { total: stands.found.total, count: stands.found.todo }) : t("workflows.each.nothing")) : "") + own

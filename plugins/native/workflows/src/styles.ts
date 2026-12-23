@@ -83,6 +83,7 @@ export const WORKFLOWS_STYLES = `
   ${W} .wf-item__title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   ${W} .wf-item__state { color: var(--muted); font-size: 12px; white-space: nowrap; }
   ${W} .wf-item__state[data-you] { color: var(--tone-attention-ink, var(--ink)); font-weight: 600; }
+  ${W} .wf-steps .wf-item__row > .wf-node { opacity: 1; }
   ${W} .wf-item__row > .wf-node:not([data-mark]) { background: none; }
   ${W} .wf-item__row > .wf-node:not([data-mark])::before { content: ""; width: 7px; height: 7px; border: 1.5px solid var(--line-strong); border-radius: 50%; }
   ${W} .wf-item__inside { padding: 0 0 14px 34px; }

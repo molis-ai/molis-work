@@ -3,10 +3,11 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { ActionError, defineErrorCodes, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import { finishCursorPage } from "@molis-ai/molis-work-contracts/platform/refresh";
-import type { ImInviteState, ImMember, ImMessage, ImMessagePage, ImReadState, ImRoom, ImRoomState, ImSearchPage, ImThread, ImThreadState } from "@molis-ai/molis-work-contracts/services/im";
+import type { ImConclusionVersion, ImInviteState, ImMember, ImMessage, ImMessagePage, ImReadState, ImRoom, ImRoomState, ImSearchPage, ImThread, ImThreadState } from "@molis-ai/molis-work-contracts/services/im";
 import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 import { createImSchema, sha256Hex } from "../database.js";
 import { clientId, collaborationRefusal, ImError, integerQuery, readJsonBody, textInput, writeJson } from "../errors.js";
+import { assertConclusion, conclusionHeads, conclusionInput, conclusionSourceIds, keepConclusion, listConclusions, type ConclusionInput } from "./conclusions.js";
 import { messageBody, messageSubjects } from "./subjects.js";
 
 export { ImError } from "../errors.js";
@@ -37,8 +38,8 @@ export interface ImRequest {
 type Row = Record<string, string | number | null>;
 export type DiscussionMessagePart = { message_id: string; part: "message" | "quote" | "share" };
 
-/** Search page size when the caller names none; any caller may ask for another. */
-const SEARCH_PAGE_SIZE = 50;
+/** Page size of search and of the list of conclusions when the caller names none; any caller may ask for another. */
+const LIST_PAGE_SIZE = 50;
 // L5-16: local IM parses the complete JSON request in memory.
 const MAX_BODY_BYTES = 64_000;
 const ROOM_MEMBER_FILTER = `(r.project_id IS NULL AND EXISTS(SELECT 1 FROM im_members m WHERE m.room_id=r.id AND m.member_id=?))
@@ -129,18 +130,27 @@ function readThread(db: ImDatabase, roomId: string, threadId: string): ImThread 
   };
 }
 
+const conclusionVersion = (id: Row[string], version: Row[string], open: Row[string]): ImConclusionVersion | null =>
+  id === null ? null : { conclusion_id: String(id), version: Number(version), open: Boolean(open) };
+
 function readMessage(db: ImDatabase, roomId: string, messageId: string): ImMessage {
   const row = db.prepare(`SELECT m.*, p.display_name,
     s.id AS s_id, s.body AS s_body, s.author_id AS s_author_id, s.thread_id AS s_thread_id, sp.display_name AS s_author_name, st.title AS s_thread_title,
-    q.id AS q_id, q.body AS q_body, q.thread_id AS q_thread_id, q.author_id AS q_author_id, qp.display_name AS q_author_name
+    q.id AS q_id, q.body AS q_body, q.thread_id AS q_thread_id, q.author_id AS q_author_id, qp.display_name AS q_author_name,
+    c.conclusion_id AS c_id, c.version AS c_version, c.open AS c_open, c.revises_id AS c_revises_id, cr.version AS c_revises_version,
+    sc.conclusion_id AS sc_id, sc.version AS sc_version, sc.open AS sc_open
     FROM im_messages m JOIN mw_members p ON p.id = m.author_id
     LEFT JOIN im_messages s ON s.id = m.shared_message_id AND s.room_id = m.room_id
     LEFT JOIN mw_members sp ON sp.id = s.author_id
     LEFT JOIN im_threads st ON st.id = s.thread_id
     LEFT JOIN im_messages q ON q.id = m.quote_id AND q.room_id = m.room_id
     LEFT JOIN mw_members qp ON qp.id = q.author_id
+    LEFT JOIN im_conclusions c ON c.message_id = m.id
+    LEFT JOIN im_conclusions cr ON cr.message_id = c.revises_id
+    LEFT JOIN im_conclusions sc ON sc.message_id = s.id
     WHERE m.id = ? AND m.room_id = ?`).get(messageId, roomId) as unknown as Row | undefined;
   if (!row) throw new ImError("im.message_not_found", "Message not found in this room", 404, { text_key: "workbench.discussion.message-unavailable" });
+  const conclusion = conclusionVersion(row.c_id!, row.c_version!, row.c_open!), sharedConclusion = conclusionVersion(row.sc_id!, row.sc_version!, row.sc_open!);
   return {
     id: String(row.id), sequence: Number(row.sequence), room_id: roomId,
     thread_id: row.thread_id === null ? null : String(row.thread_id),
@@ -148,11 +158,18 @@ function readMessage(db: ImDatabase, roomId: string, messageId: string): ImMessa
     shared_reply: row.s_id ? {
       message_id: String(row.s_id), thread_id: String(row.s_thread_id), thread_title: String(row.s_thread_title),
       author: { id: String(row.s_author_id), display_name: String(row.s_author_name) }, body: String(row.s_body),
+      ...(sharedConclusion ? { conclusion: sharedConclusion } : {}),
     } : null,
     quoted_message: row.q_id ? {
       id: String(row.q_id), body: String(row.q_body), thread_id: row.q_thread_id === null ? null : String(row.q_thread_id),
       author: { id: String(row.q_author_id), display_name: String(row.q_author_name) },
     } : null,
+    ...(conclusion ? { conclusion: {
+      ...conclusion,
+      revises: row.c_revises_id === null ? null : { message_id: String(row.c_revises_id), version: Number(row.c_revises_version) },
+      // None of these holds a conclusion, so reading them goes no deeper.
+      sources: conclusionSourceIds(db, messageId).map(id => readMessage(db, roomId, id)),
+    } } : {}),
   };
 }
 
@@ -163,7 +180,7 @@ function readRoomState(db: ImDatabase, roomId: string): ImRoomState {
     : db.prepare("SELECT p.id, p.display_name FROM mw_members p JOIN im_members m ON m.member_id = p.id WHERE m.room_id = ? ORDER BY m.joined_at, p.id").all(roomId) as unknown as ImMember[];
   const threads = db.prepare<unknown[], { id: string }>("SELECT id FROM im_threads WHERE room_id = ? ORDER BY created_at, id")
     .all(roomId).map(row => readThread(db, roomId, String(row.id)));
-  return { room, members, threads };
+  return { room, members, threads, conclusions: conclusionHeads(db, roomId) };
 }
 
 function readThreadState(db: ImDatabase, roomId: string, threadId: string): ImThreadState {
@@ -275,6 +292,16 @@ function insertMessage(
   if (threadId) db.prepare("UPDATE im_threads SET updated_at = ? WHERE id = ?").run(now, threadId);
   roomEvent(events, roomId, "message", id, threadId);
   return { message: readMessage(db, roomId, id) };
+}
+
+/** Called inside the mutation's transaction: the message, its version and its sources are kept together or not at all. */
+function recordConclusion(db: ImDatabase, events: ImEvents, roomId: string, threadId: string | null, memberId: string, input: ConclusionInput): { message: ImMessage } {
+  if (threadId) readThread(db, roomId, threadId);
+  const revised = input.revisesId === null ? null : readMessage(db, roomId, input.revisesId);
+  assertConclusion(memberId, threadId, input.sourceIds.map(id => readMessage(db, roomId, id)), revised);
+  const { message } = insertMessage(db, events, roomId, threadId, memberId, input.body, null, []);
+  keepConclusion(db, message.id, input, revised);
+  return { message: readMessage(db, roomId, message.id) };
 }
 
 function mutate<T>(
@@ -437,7 +464,7 @@ export function createImDomain({ db, identity, events }: ImDomainOptions) {
           if (parts.length === 2 && get) result = readRoomState(db, roomId);
           else if (parts.length === 3 && parts[2] === "search" && get) {
             result = searchMessages(db, roomId, url.searchParams.get("q") ?? "",
-              integerQuery(url.searchParams, "cursor", null), integerQuery(url.searchParams, "page_size", SEARCH_PAGE_SIZE)!);
+              integerQuery(url.searchParams, "cursor", null), integerQuery(url.searchParams, "page_size", LIST_PAGE_SIZE)!);
           } else if (parts.length === 3 && parts[2] === "read") {
             result = get ? readPositions(db, roomId, member.id) : runMutation(unchanged => {
               const message = readMessage(db, roomId, textInput(body.message_id, "id", 100));
@@ -465,6 +492,11 @@ export function createImDomain({ db, identity, events }: ImDomainOptions) {
                 const quote = body.quote_id ? readMessage(db, roomId, textInput(body.quote_id, "id", 100)) : null;
                 return insertMessage(db, events, roomId, threadId, member.id, messageBody(body.body, subjects, "message"), null, subjects, quote?.id ?? null);
               }, assertObjects);
+          } else if (parts.length === 3 && parts[2] === "conclusions" && get) {
+            result = listConclusions(db, roomId, integerQuery(url.searchParams, "cursor", null),
+              integerQuery(url.searchParams, "page_size", LIST_PAGE_SIZE)!, id => readMessage(db, roomId, id));
+          } else if (((parts.length === 3 && parts[2] === "conclusions") || (parts.length === 5 && threadId && parts[4] === "conclusions")) && !get) {
+            result = runMutation(() => recordConclusion(db, events, roomId, threadId, member.id, conclusionInput(body)));
           } else if (parts.length === 5 && threadId && parts[4] === "share" && !get) {
             result = runMutation(() => {
               readThread(db, roomId, threadId);

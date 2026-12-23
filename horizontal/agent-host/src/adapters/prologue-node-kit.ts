@@ -134,7 +134,7 @@ export interface RoundState {
   readonly sessions: Map<string, ExactRef<"session">>;
   readonly actionToolSessions: Set<string>;
   /** The gateway a session's latest round runs with, for describing a held change to the person. */
-  readonly gatewayRuns: Map<string, NonNullable<PrologueStartInput["action_gateway"]> & { declare?(view: ActionView): void }>;
+  readonly gatewayRuns: Map<string, NonNullable<PrologueStartInput["action_gateway"]> & { meet?(view: ActionView): void; declare?(view: ActionView): void }>;
   /** Per session, the capability ids the round now running has seen offered (its replies do not show them to the person). */
   readonly gatewayKnown: Map<string, Set<string>>;
   /** Per session, the exact identities the round now running has seen offered (so one gone later reads as taken away). */

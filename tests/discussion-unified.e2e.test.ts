@@ -1295,6 +1295,36 @@ test("IM-03 going on to the end by hand reaches it and reads what is there, in o
   await readsTo(kim, last!, "in one go");
 });
 
+test("IM-03 where the person had read to could not be asked at first: nothing counts as read for that, and it opens there once it is known", { timeout: 90_000 }, async t => {
+  const page = await discussion(t), kim = await colleague(t, page);
+  await page.viewport(1440, 900);
+  const read = kim.say(numbered("read", 80));
+  await page.evaluate(`imRequest(roomPath + '/read', {body:{client_id:crypto.randomUUID(),message_id:'${read.at(-1)}'}})`);
+  const fresh = kim.say(numbered("line", 40));
+  // From before the page's own scripts on, until the messages are on screen.
+  await page.command("Page.enable");
+  const { identifier } = await page.command("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
+    const ask = window.fetch;
+    window.fetch = (input, init) => /\\/im\\/api\\/rooms\\/[^/]+\\/read$/.test(String(input?.url ?? input)) && !window.letRead
+      ? (window.readFailed = true, Promise.reject(new TypeError('offline'))) : ask(input, init);
+  })()` }) as { identifier: string };
+  await page.command("Page.navigate", { url: await page.evaluate<string>("(window.beforeReload = true, location.href)") });
+  await page.wait("!window.beforeReload && globalThis.molisWorkDiscussion && document.readyState === 'complete'");
+  await page.command("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+  await page.evaluate("void molisWorkDiscussion.dockRight()");
+  await page.wait(`globalThis.readFailed && document.querySelector('${side} > [data-message="${fresh.at(-1)}"]')`);
+  await connect(page);
+  await pause(page, 300);
+  assert.equal(kim.position(), kim.sequence(read.at(-1)!), "nothing is known to be read yet");
+  await page.evaluate("window.letRead = true");
+  await page.evaluate("molisWorkDiscussion.openInSide()");
+  await pause(page, 400);
+  assert.ok(kim.position() < kim.sequence(fresh[20]!), "what was never in view is not read");
+  await page.wait(`(() => { const s = document.querySelector('${side}').getBoundingClientRect(), row = document.querySelector('${side} > [data-message="${fresh[0]}"]')?.getBoundingClientRect(); return row && row.top >= s.top && row.bottom <= s.bottom; })()`);
+  await pause(page, 300);
+  assert.ok(kim.position() < kim.sequence(fresh[20]!), "only what is in view from the first unread message on");
+});
+
 /** What is loaded is one unbroken run of the conversation. */
 async function unbroken(page: Page, all: string[], message: string) {
   const here = await page.evaluate<string[]>(`[...document.querySelectorAll('${side} > [data-message]')].map(n => n.dataset.message)`), from = all.indexOf(here[0]!);

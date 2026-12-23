@@ -44,9 +44,14 @@ export function createTrail(state: DiscussionState, reading: Reading, rooms: Roo
   /** Where looking for something starts: the box itself while it is in view, or the button that opens it. */
   const searchStart = () =>
     [...inputs()].find((input) => input.checkVisibility()) ??
-    document.querySelector<HTMLElement>(
-      state.dockedRight ? "[data-discussion-dock-topics-toggle]" : "[data-assistant-side-toggle]",
-    );
+    // Spread over the page, the assistant's panel has a button of its own for them.
+    [
+      ...document.querySelectorAll<HTMLElement>(
+        state.dockedRight
+          ? "[data-discussion-dock-topics-toggle]"
+          : "[data-assistant-side-toggle], [data-assistant-info-toggle]",
+      ),
+    ].find((button) => button.checkVisibility());
   const visit = async (threadId: string, messageId: string) => {
     steps().leave();
     uncover();

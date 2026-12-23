@@ -2,6 +2,7 @@ import { micromark } from "micromark";
 import { gfm } from "micromark-extension-gfm";
 import { NON_TEXT_TAGS } from "./browser.js";
 import { parseEvents, TangledMarkdownError, type MarkdownEvents } from "./rich-text/parse.js";
+import { tagAt, type HtmlTag } from "./rich-text/raw-html.js";
 
 /**
  * Text someone else wrote, as a reader of the page would see it, and what it carried that they would not. A model is given `text`; the person
@@ -38,42 +39,6 @@ function characterOf(reference: string): string {
 }
 const decoded = (text: string): string => text.replace(REFERENCE, characterOf);
 
-interface Tag { readonly name: string; readonly closing: boolean; readonly end: number; readonly attributes: readonly (readonly [name: string, value: string])[] }
-
-/** The tag that starts at `from`; null when it is not one, and "open" when it runs to the end without closing. It reads each character once. */
-function tagAt(html: string, from: number): Tag | "open" | null {
-  const space = (at: number) => /\s/u.test(html[at] ?? "");
-  let at = from + 1;
-  const closing = html[at] === "/";
-  if (closing) at += 1;
-  if (!/[a-z]/iu.test(html[at] ?? "")) return null;
-  const start = at;
-  while (at < html.length && !space(at) && html[at] !== ">" && html[at] !== "/") at += 1;
-  const name = html.slice(start, at).toLowerCase(), attributes: [string, string][] = [];
-  for (;;) {
-    while (space(at) || html[at] === "/") at += 1;
-    if (at >= html.length) return "open";
-    if (html[at] === ">") return { name, closing, end: at + 1, attributes };
-    const begins = at;
-    do at += 1; while (at < html.length && !space(at) && html[at] !== "=" && html[at] !== ">" && html[at] !== "/");
-    const attribute = html.slice(begins, at).toLowerCase();
-    while (space(at)) at += 1;
-    if (html[at] !== "=") { attributes.push([attribute, ""]); continue; }
-    do at += 1; while (space(at));
-    const quote = html[at] === "\"" || html[at] === "'" ? html[at]! : null;
-    if (quote) {
-      const close = html.indexOf(quote, at + 1);
-      if (close < 0) return "open";
-      attributes.push([attribute, decoded(html.slice(at + 1, close))]);
-      at = close + 1;
-    } else {
-      const begun = at;
-      while (at < html.length && !space(at) && html[at] !== ">") at += 1;
-      attributes.push([attribute, decoded(html.slice(begun, at))]);
-    }
-  }
-}
-
 /** Reads the HTML of a text piece by piece: an element opened in one piece may be closed in a later one, with Markdown between them. */
 class HtmlReader {
   readonly hidden: HiddenText[];
@@ -100,7 +65,7 @@ class HtmlReader {
         at = end < 0 ? html.length : end + (comment ? 3 : 1);
         continue;
       }
-      const tag = tagAt(html, next);
+      const tag = tagAt(html, next, decoded);
       if (!tag) { say("<"); at = next + 1; continue; }
       // A tag nobody closes takes the rest of the piece with it: a page draws none of it.
       if (tag === "open") { this.#note("element", html.slice(next)); break; }
@@ -119,7 +84,7 @@ class HtmlReader {
   }
   #close(): void { const text = this.#inside!.text.trim(); this.#inside = null; if (text) this.hidden.push({ kind: "element", text }); }
 
-  #tag({ name, closing, attributes }: Tag, say: (text: string) => void): void {
+  #tag({ name, closing, attributes }: HtmlTag, say: (text: string) => void): void {
     if (this.#inside) {
       if (name !== this.#inside.name) return;
       this.#inside.depth += closing ? -1 : 1;

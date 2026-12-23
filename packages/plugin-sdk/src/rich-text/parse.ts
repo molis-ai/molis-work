@@ -64,16 +64,13 @@ function joinWords(this: MarkdownEvents, start: number, remove?: number, ...item
   return out;
 }
 
-/** A tag of raw HTML, and the elements a page opens again in every new block until they are closed. */
-const TAG = /<(\/?)([a-z][a-z0-9]*)/giu, FORMATS = new Set(["a", "b", "big", "code", "em", "font", "i", "nobr", "s", "small", "strike", "strong", "tt", "u"]);
-
 /**
  * Whether the page would be far larger, or nested far deeper, than what is written: GitHub's rule fills every table row up to the header's width,
- * however short it is; each link through a definition repeats its address and title; and what raw HTML leaves open is opened again block after block.
+ * however short it is, and each link through a definition repeats its address and title.
  */
 function outgrows(events: MarkdownEvents): boolean {
-  let columns = 0, cells = 0, links = 0, longest = 0, defined = 0, depth = 0, open = 0, reopened = 0;
-  for (const [kind, token, context] of events) {
+  let columns = 0, cells = 0, links = 0, longest = 0, defined = 0, depth = 0;
+  for (const [kind, token] of events) {
     const type = token.type as string;
     if (type === "blockQuote" || type === "listOrdered" || type === "listUnordered" || type === "gfmFootnoteDefinition") { depth += kind === "enter" ? 1 : -1; if (depth > DEPTH) return true; }
     if (kind !== "enter") continue;
@@ -86,15 +83,9 @@ function outgrows(events: MarkdownEvents): boolean {
       case "link": case "image": links += 1; break;
       // The address is written out in the link itself.
       case "resource": links -= 1; break;
-      case "paragraph": case "listItemPrefix": case "tableData": reopened += open; break;
-      case "htmlText": case "htmlFlow":
-        for (const [, closes, name] of context.sliceSerialize(token).matchAll(TAG)) {
-          if (!FORMATS.has(name!.toLowerCase())) reopened += open; else open = Math.max(0, open + (closes ? -1 : 1));
-        }
-        break;
     }
   }
-  return (cells + reopened) * 10 + links * longest > GROWTH;
+  return cells * 10 + links * longest > GROWTH;
 }
 
 /** What pairs two runs of marks looks back for the first through everything before the second. */

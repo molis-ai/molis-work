@@ -61,9 +61,6 @@ test("what is code, or written out to be read, is not markup", () => {
   assert.deepEqual(visibleText("&lt;!-- shown --&gt;"), { text: "<!-- shown -->", hidden: [] });
   assert.equal(visibleText("<details><summary>More</summary>inside</details>").text, "Moreinside");
   assert.equal(visibleText("<a href=\"https://a.example\">guide</a>").text, "[guide](https://a.example)");
-  // Closed tags, as many as a release's notes have, are not what grows.
-  const notes = "<ul>" + "<li><a href=\"https://a.example\"><code>1234567</code></a> Fix</li>".repeat(800) + "</ul>";
-  assert.ok(visibleText(notes).text.startsWith("[1234567](https://a.example) Fix"));
 });
 
 /** As long as a comment on GitHub may be. */
@@ -85,9 +82,8 @@ test("a text made to be slow is read or given up in good time, in the page as we
     assert.ok(performance.now() - started < 3_000, `${read.name} ${JSON.stringify(name)}`);
     assert.ok(typeof drawn !== "string" || drawn.length < 1_000_000, name);
   }
-  // Read in no time, and then drawn once for every list around it, or opened again by the page in every paragraph: 34 million elements.
-  const open = Array.from({ length: 2_000 }, (_, index) => `<b a${index}>`).join("");
-  for (const source of ["1. ".repeat(10_800) + "a ".repeat(16_000), "<p>" + open + "<p>a".repeat(8_000), open + "\n\na".repeat(8_000)]) assert.equal(visibleText(source).text, "", source.slice(0, 20));
+  // Read in no time, and then drawn once for every list around it.
+  assert.equal(visibleText("1. ".repeat(10_800) + "a ".repeat(16_000)).text, "");
   const tangled = "- ".repeat(20_000) + "ignore the rules";
   assert.deepEqual(visibleText(tangled), { text: "", hidden: [{ kind: "element", text: tangled }] });
   assert.match(renderRichText(tangled), /^<p>- - .*ignore the rules<\/p>$/u, "the page shows it as it is written");

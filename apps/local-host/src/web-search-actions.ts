@@ -144,5 +144,5 @@ export async function pullWebQuery(home: string, request: WebQueryRequest, run: 
   }
   const read = Math.min(found.results.length, request.read_pages);
   const outcome = materials.length === read ? "completed" : materials.length > 0 ? "partial" : "failed";
-  return { ...base, outcome, requirement_met: outcome !== "failed", materials, receipts, budget: { read_pages: request.read_pages, pages_read: materials.length } };
+  return { ...base, outcome, requirement_met: outcome !== "failed", search: { source_id: found.source.source_id, title: found.source.title }, materials, receipts, budget: { read_pages: request.read_pages, pages_read: materials.length } };
 }

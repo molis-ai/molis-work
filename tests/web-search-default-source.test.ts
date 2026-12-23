@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import {
-  DEMO_PROJECT_ID, ExtensionHost, homeIntegrationRegistry, IntegrationRegistry, MolisWorkLocalHost, pluginInstallActions,
+  createSourcePullPort, DEMO_PROJECT_ID, ExtensionHost, homeIntegrationRegistry, IntegrationRegistry, MolisWorkLocalHost, pluginInstallActions,
 } from "@molis-ai/molis-work-app-local-host";
 import { homeConnectorDirectory, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionAudience } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -385,6 +385,18 @@ test("ASC-54 SCAF-07: a chosen Tavily account answers the search and the result 
     const kept = (await search.settings()).last_use;
     assert.equal(seen.length, asked + 1, "the service answered before the call was stopped");
     assert.deepEqual([kept?.used_at, kept?.audience], [after.last_use?.used_at, "agent"], "a cancelled search leaves no record");
+  });
+});
+
+test("a plugin's web query through a chosen account learns the service's name and never the account's", async t => {
+  await withHome(t, async (home, _seen, answer, search) => {
+    const id = withConnectorConnections(home, store => store.createToken({ serviceId: "tavily", displayName: "Research", token: "tvly-test-key" }).connection_id);
+    answer(() => Response.json({ results: [] }));
+    await search.choose(id);
+    const pulled = await createSourcePullPort({ home }).pull({ kind: "web_query", operation_id: "account-named", source_name: "Tides", query: "tides", read_pages: 1 },
+      { signal: new AbortController().signal, current() {}, async beforeEffect() {}, async hold() {} });
+    assert.deepEqual(pulled.search, { source_id: id, title: "Tavily" });
+    assert.ok(!JSON.stringify(pulled).includes("Research"));
   });
 });
 

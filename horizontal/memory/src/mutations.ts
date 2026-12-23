@@ -263,7 +263,9 @@ export function createMemoryMoves(ports: {
       if (!located) throw memoryErrors.conflict("Move has no creation receipt and the source is unavailable", { key: "workbench.memory.error.move-unconfirmed" });
       preferences.assertEnabled(caller.actor_id, { ...source, project: located.project ?? caller.project_id });
       preferences.assertEnabled(caller.actor_id, target);
-      destination = await savedBefore(caller, located, target, kind, rewrite) ?? await createSuccessor(caller, located, target, stamp.at, move.operation_id, kind, rewrite);
+      // The same move sent again asks Prologue for its own copy again.
+      const saved = kind === "erase" || !previous ? await savedBefore(caller, located, target, kind, rewrite) : undefined;
+      destination = saved ?? await createSuccessor(caller, located, target, stamp.at, move.operation_id, kind, rewrite);
       const created = destination;
       try {
         caller.signal?.throwIfAborted();

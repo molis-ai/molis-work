@@ -1,6 +1,6 @@
 {
   "revision": "9ea8ba087f9484723b8e758de26dea72853f2ee2",
-  "generatedAt": "2026-12-23T09:11:52Z",
+  "generatedAt": "2026-12-23T09:14:25Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -10079,6 +10079,10 @@
     {
       "number": 3794,
       "title": "docs(roadmap): 115-2A 实施方案，分八个 PR"
+    },
+    {
+      "number": 3795,
+      "title": "助理后面的轮次能找到并读取之前附过的文字"
     }
   ]
 }

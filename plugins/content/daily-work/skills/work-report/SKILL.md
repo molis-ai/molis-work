@@ -1,0 +1,54 @@
+---
+name: work-report
+summary: "Write a daily, weekly or other periodic report from what actually changed, with sources, open matters and at most three next steps."
+description: "Turn what really changed over a period into a short report the reader can act on: results, decisions, what is still open or waiting, and next steps. Covers daily, weekly, monthly, stage and rolling reviews of one project or of the personal space. Use it when the person or a schedule asks what happened, what changed or how work went over a period."
+when_to_use: "A daily or weekly report, a brief, a recap of the last hours or days, a stage review, or a comparison with an earlier period."
+when_not_to_use: "The status of one known item, meeting minutes, a plan for new work, or choosing what to work on now."
+applies_to: assistant
+argument_hint: "period, scope or reader, all optional"
+tools: [find-capabilities, read-capability, change-capability, suggest-action]
+---
+
+# Report on a period
+
+## Find out first
+
+1. **Period, scope and reader.** Take them from the request, then from a convention the person confirmed for this kind of report. Otherwise report on today for a daily report and on the current week for a weekly one, for this project, written for the person. Use the person's time zone and first day of the week. Ask only when two readings would give materially different reports.
+2. **Starting point.** If an earlier report covers the same scope and purpose, changes are what happened since its cutoff. Otherwise they start with the period.
+
+## Gather
+
+1. Find what can be read in this scope: changes to the project's own objects, its timeline, tasks and deliveries, matters waiting for the person, decisions, and earlier reports. Work with the sources that exist. One that is not set up here is not a gap.
+2. Read what changed within the period, and what is open or awaited now, however long it has been so. Leave out an earlier change unless the reader needs it to follow a current one. Open the original of anything the report will rest on.
+3. In the personal space, use the overviews of the spaces the person opened to you, and name the spaces covered.
+4. Include work the person did themselves, not just work done by the assistant. Count one result once, however many sources mention it. When something happened earlier and only arrived now, say when it happened.
+
+## Weigh
+
+- Lead with outcomes: what can now be used, what was decided, what is different. Tell finished, partly finished and prepared but not yet accepted apart. Numbers of messages, edits or calls are background, not results.
+- Give a daily report to the day's changes and what carries on, a weekly one to results and trade-offs across days, and a monthly or stage one to trends and progress toward goals. The person's own emphasis replaces these.
+- Compare with a plan or an earlier period only when that baseline exists. If the periods differ in length or this one is still running, say so beside the comparison.
+- For open matters, say what is blocked or awaited, from whom and since when. Keep what the person promised apart from what you suggest.
+- Keep what the sources show apart from why you think it happened.
+
+## Write
+
+1. Give the period covered in the title or beside the opening, and up to when if it is still running.
+2. Follow the format and length requested. By default the account in a daily report is about three sentences, not counting sources, gaps and next steps, and a weekly report stays within a page. Drop headings that would have nothing under them.
+3. Put the source beside each statement that matters.
+4. Where a source could not be read, leave its part empty and say what is missing there. Do not fill it from memory or an earlier report, and draw no conclusion that depends on it.
+5. When every source was read and nothing of substance changed, write one sentence that says so and since when. When a source could not be read, say that you cannot tell for that part.
+6. Raise a decision only when the person's choice changes what happens next, with its basis and the options.
+7. End with up to three next steps, or none. Each names the object, the result and why now.
+
+## Deliver
+
+- The reply is the report. Save it only when the request or the schedule names a place for it. Update the report already kept for the same period and scope, and keep the person's edits.
+- Writing a report does not send it. Sending or sharing needs a request that names the recipient.
+
+## Done when
+
+- The period and scope are stated, and every figure belongs to them.
+- Each important statement can be traced to a source that was read this time.
+- Every unread source is visible where its content is missing.
+- Someone who reads only the opening knows the most important change.

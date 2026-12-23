@@ -1,0 +1,19 @@
+{
+  "format_version": 1,
+  "owner": "d2e673f9-2677-4066-8adb-057019be3090",
+  "locale": "zh",
+  "messages": {
+    "daily-work.directory.name": "日报与工作接续",
+    "daily-work.directory.summary": "写日报、周报和阶段回顾，理清手上的事进行到哪、接下来先做哪件。只写查得到的变化，读不到的地方会说明。",
+    "daily-work.skill.work-report.name": "日报与周报",
+    "daily-work.skill.work-report.description": "把一段时间里真正的变化写成短报告：有了什么结果，定了什么，什么还没完或在等，接下来可以做什么。日报、周报、月报、阶段回顾和最近几天的回顾都能写，范围可以是一个项目或个人空间。",
+    "daily-work.skill.work-report.when-to-use": "要写日报、周报或简报，回顾最近几小时或几天，做阶段回顾，或和上一段时间对比时。",
+    "daily-work.skill.work-report.when-not-to-use": "只想知道某一件事的状态，写会议纪要，给新工作做计划，或挑现在先做什么时。",
+    "daily-work.skill.work-report.argument-hint": "时间、范围或写给谁看，都可以不写",
+    "daily-work.skill.resume-work.name": "接着做",
+    "daily-work.skill.resume-work.description": "按现在的实际情况，理清没做完的事各到哪一步，挑出最值得先接着做的一件并说明理由。你说继续，就从最新的版本往下做。",
+    "daily-work.skill.resume-work.when-to-use": "问「上次做到哪了」「先做什么」，要接着做昨天的事，隔了一阵回来，或手上几件事不知道先顾哪件时。",
+    "daily-work.skill.resume-work.when-not-to-use": "要一份某段时间的报告，拆解一个新目标，或已经说清楚要做什么时。",
+    "daily-work.skill.resume-work.argument-hint": "要接着做的事，或你有多少时间，可以不写"
+  }
+}

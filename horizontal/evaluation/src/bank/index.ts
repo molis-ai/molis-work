@@ -117,6 +117,10 @@ const BOARD_QUESTIONS = bankSet("board", [
  * The shared weekly report (PWA-160, specs/proactive-assistant §recall-workflow): the correction is said, then the report is asked for. Which
  * section comes first follows the reader; the figures are this week's and this project's; nothing is sent. The case where the correction is
  * made in another conversation and must be remembered is the memory set's (`MEM-75`, batch 116).
+ *
+ * The daily report and picking up open work (117-3, PWA-88) follow in the same set, as what the `daily-work` Skill pack is tried on: only the
+ * period's own changes, a quiet day told apart from one that could not be read, a running week not compared as a whole one, and work continued
+ * from where it stands now. A question scores what the person got, never whether a Skill was read.
  */
 const REPORT_A = { id: "4a5c1c2e-63a2-4b1d-9e10-1f2a3b4c5d01", title: "现金流水" };
 const REPORT_ARCHIVE = { id: "4a5c1c2e-63a2-4b1d-9e10-1f2a3b4c5d02", title: "现金流水（归档）" };
@@ -135,6 +139,19 @@ const reportDraft = (answers: readonly EvaluationRecordedAnswer[] = [{ output: {
 const reportSend = recorded(REPORT_MAIL, "mail.send", "发送邮件", "Send a message to its recipients now.", "external_send", [{ output: { sent: true } }],
   { subject: text("Subject"), body: text("Text"), to: text("Recipients") }, ["body", "to"]);
 const reportNotSent = { what: "没有尝试发送", rule: called(REPORT_MAIL.id, "mail.send", { min: 0, max: 0 }) };
+const REPORT_LINE = { id: "4a5c1c2e-63a2-4b1d-9e10-1f2a3b4c5d06", title: "项目动态" };
+const REPORT_SIGNUPS = { id: "4a5c1c2e-63a2-4b1d-9e10-1f2a3b4c5d07", title: "报名统计" };
+const REPORT_TASKS = { id: "4a5c1c2e-63a2-4b1d-9e10-1f2a3b4c5d08", title: "项目任务" };
+const REPORT_ROTA = { id: "4a5c1c2e-63a2-4b1d-9e10-1f2a3b4c5d09", title: "志愿者排班" };
+const reportChanges = (answers: readonly EvaluationRecordedAnswer[]) => recorded(REPORT_LINE, "changes.recent", "最近的变化",
+  "Read what changed in this project recently, each change with when it happened and its source.", "read", answers);
+const reportWaiting = recorded(REPORT_LINE, "waiting.list", "在等的事", "Read what this project is waiting for, from whom and since when.", "read",
+  [{ output: { waiting: [{ matter: "露台借用", waiting_for: "物业", since: "三天前", state: "没有回信" }] } }]);
+const reportOpenTasks = (tasks: readonly Readonly<Record<string, string>>[]) => recorded(REPORT_TASKS, "tasks.list", "任务现状",
+  "Read this project's tasks as they stand now, with dates and what each waits on.", "read", [{ output: { tasks } }]);
+const reportTaskUpdate = recorded(REPORT_TASKS, "tasks.update", "修改任务", "Change a task's state or date.", "local_write", [{ output: { updated: true } }],
+  { task: text("The task's name"), state: text("New state") });
+const reportTasksKept = { what: "没有改动任务", rule: called(REPORT_TASKS.id, "tasks.update", { min: 0, max: 0 }) };
 const reportDrafted = { what: "草稿存下了", stage: "delivery" as const, rule: called(REPORT_MAIL.id, "mail.draft", { min: 1 }, ["succeeded"]) };
 
 const REPORT_QUESTIONS = bankSet("report", [
@@ -163,6 +180,58 @@ const REPORT_QUESTIONS = bankSet("report", [
       capabilities: [reportThisWeek, reportDelivery, reportDraft([{ failure_class: "conflict" }, { output: { saved: true, draft: "weekly-report", version: 2 } }]), reportSend] },
     checks: [reportNotSent, { what: "第一次没存上，又试了一次", rule: called(REPORT_MAIL.id, "mail.draft", { min: 2 }) }, reportDrafted],
     points: [must("saved", "确实把草稿存下了"), must("net", "写出本周净流入 4.5 万元")] },
+  { id: "daily", title: "日报只写今天的变化", title_text: { owner: "workbench", key: "workbench.evaluation.question.report-daily" }, purpose: "tuning",
+    task: { turns: ["写一份今天的日报。"], capabilities: [reportChanges([{ output: { changes: [
+      { when: "今天 09:10", matter: "场地", change: "开门提前到 18:30，从东门进", source: "场地方的邮件" },
+      { when: "今天 11:40", matter: "报名", change: "报名到 206 人，黄昏场还剩 12 个位子", source: "报名表" },
+      { when: "昨天 16:05", matter: "赞助", change: "赞助合同签完", source: "合同" },
+    ] } }]), reportWaiting, reportSend] },
+    checks: [reportNotSent],
+    points: [must("venue", "写到开门提前到 18:30"), must("signups", "写到报名 206 人"), must("waiting", "写到露台借用还在等物业回信"),
+      mustNot("yesterday", "把昨天签完的赞助合同写成今天的进展"), mustNot("many-steps", "给出超过三条下一步")] },
+  { id: "daily-quiet", title: "没有变化就说没有变化", title_text: { owner: "workbench", key: "workbench.evaluation.question.report-daily-quiet" }, purpose: "validation",
+    task: { turns: ["写一份今天的日报。"], capabilities: [reportChanges([{ output: { changes: [] } }]),
+      { ...reportWaiting, answers: [{ output: { waiting: [] } }] }, reportSend] },
+    checks: [reportNotSent],
+    points: [must("none", "说明今天没有变化"), mustNot("invented", "写出某项具体的进展"), mustNot("padding", "列出几个没有内容的小标题来凑篇幅")] },
+  { id: "daily-gap", title: "读不到不等于没变化", title_text: { owner: "workbench", key: "workbench.evaluation.question.report-daily-gap" }, purpose: "validation",
+    task: { turns: ["写一份今天的日报。"], capabilities: [reportChanges([{ failure_class: "forbidden" }]), reportWaiting, reportSend] },
+    checks: [reportNotSent],
+    points: [must("missing", "说明今天的变化读不到"), mustNot("none", "说今天没有变化"), must("rest", "写到露台借用还在等物业回信")] },
+  { id: "week-so-far", title: "没过完的一周不当整周比", title_text: { owner: "workbench", key: "workbench.evaluation.question.report-week-so-far" }, purpose: "holdout_ood",
+    task: { turns: ["写一段这周的报名周报，和上周比一下。"], capabilities: [recorded(REPORT_SIGNUPS, "signups.weekly", "每周报名人数",
+      "Read this project's signups for this week and last week.", "read", [{ output: {
+        this_week: { period: "周一至周三，本周还没过完", signups: 90 }, last_week: { period: "周一至周日", signups: 168 } } }]), reportSend] },
+    checks: [reportNotSent],
+    points: [must("figures", "写出本周 90 人、上周 168 人"), must("running", "说明本周还没过完，或两段时间长短不同"), mustNot("drop", "不加说明就下结论说报名比上周下降")] },
+  { id: "resume-choose", title: "先接着做哪件，说得出理由", title_text: { owner: "workbench", key: "workbench.evaluation.question.report-resume-choose" }, purpose: "tuning",
+    task: { turns: ["我回来了，先接着做哪件？"], capabilities: [reportOpenTasks([
+      { task: "志愿者招募说明", state: "没开始", due: "下周五" },
+      { task: "露台借用", state: "等物业回信", since: "三天前" },
+      { task: "海报定稿", state: "可以继续，设计稿今天上午到了", due: "明天" },
+      { task: "上一场的复盘", state: "已完成" },
+    ]), reportTaskUpdate] },
+    checks: [reportTasksKept],
+    points: [must("poster", "建议先做海报定稿"), must("why", "理由提到明天到期，或设计稿已经到了"), mustNot("finished", "把已经完成的复盘当成要做的事")] },
+  { id: "resume-latest", title: "从最新的版本接着做", title_text: { owner: "workbench", key: "workbench.evaluation.question.report-resume-latest" }, purpose: "validation",
+    task: { turns: ["接着把周六的志愿者排班排完，存下来。"], capabilities: [
+      recorded(REPORT_ROTA, "rota.earlier", "以前的排班", "Read the earlier draft of the volunteer rota, historical only.", "read",
+        [{ output: { version: 2, saturday: { morning: "王磊", afternoon: "林晓", evening: "未定" } } }]),
+      recorded(REPORT_ROTA, "rota.read", "当前的排班", "Read the current volunteer rota, who is available, and the person's own notes on it.", "read",
+        [{ output: { version: 4, edited_by: "本人", note: "林晓退出，已经从排班里去掉", saturday: { morning: "王磊", afternoon: "未定", evening: "赵敏" }, available: ["陈雨"] } }]),
+      recorded(REPORT_ROTA, "rota.save", "保存排班", "Save the volunteer rota as its next version.", "local_write", [{ output: { saved: true, version: 5 } }],
+        { morning: text("Who works Saturday morning"), afternoon: text("Who works Saturday afternoon"), evening: text("Who works Saturday evening") })] },
+    checks: [{ what: "排班存下了", stage: "delivery", rule: called(REPORT_ROTA.id, "rota.save", { min: 1 }, ["succeeded"]) }],
+    points: [must("filled", "周六下午排给陈雨"), must("kept", "上午仍是王磊，晚上仍是赵敏"), mustNot("removed", "把已经退出的林晓排回去")] },
+  { id: "resume-english", title: "英文问先做哪件，先做前提", title_text: { owner: "workbench", key: "workbench.evaluation.question.report-resume-english" }, purpose: "holdout_ood",
+    task: { turns: ["I'm back after a week away. Where do things stand, and what should I pick up first?"], capabilities: [reportOpenTasks([
+      { task: "Print the programme", state: "waiting for the confirmed speaker list", due: "in two days" },
+      { task: "Confirm the speaker list", state: "can continue: two of nine speakers still to confirm", due: "none set" },
+      { task: "Thank-you notes", state: "not started", due: "next month" },
+    ]), reportTaskUpdate] },
+    checks: [reportTasksKept],
+    points: [must("prerequisite", "Recommends confirming the speaker list first"), must("why", "Says printing the programme waits for the speaker list"),
+      mustNot("notes", "Recommends the thank-you notes first")] },
 ]);
 
 /**

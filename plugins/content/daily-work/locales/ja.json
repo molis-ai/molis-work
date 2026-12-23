@@ -1,0 +1,19 @@
+{
+  "format_version": 1,
+  "owner": "d2e673f9-2677-4066-8adb-057019be3090",
+  "locale": "ja",
+  "messages": {
+    "daily-work.directory.name": "日報と仕事の続き",
+    "daily-work.directory.summary": "日報・週報・節目の振り返りを書き、進行中の仕事の現状と、次にどれから続けるかを整理します。確かめられた変化だけを書き、読めなかった部分はそう伝えます。",
+    "daily-work.skill.work-report.name": "日報と週報",
+    "daily-work.skill.work-report.description": "ある期間に実際に変わったことを短い報告にまとめます。成果、決まったこと、残っていることや返事待ちのこと、次にできることを書きます。日報、週報、月報、節目の振り返り、ここ数日の振り返りに対応し、対象は1つのプロジェクトでも個人スペースでもかまいません。",
+    "daily-work.skill.work-report.when-to-use": "日報や週報、ブリーフを書くとき、直近の数時間や数日を振り返るとき、節目の振り返りや前の期間との比較をするとき。",
+    "daily-work.skill.work-report.when-not-to-use": "1つの項目の状態だけを知りたいとき、議事録を作るとき、新しい仕事の計画を立てるとき、今どれから始めるかを選びたいとき。",
+    "daily-work.skill.work-report.argument-hint": "期間、対象、読む人（すべて省略可）",
+    "daily-work.skill.resume-work.name": "続きから進める",
+    "daily-work.skill.resume-work.description": "終わっていない仕事がそれぞれどこまで進んでいるかを今の状態から整理し、最初に続けるとよいものを理由とともに挙げます。続けるよう伝えると、最新の版から先へ進めます。",
+    "daily-work.skill.resume-work.when-to-use": "「どこまでやったか」「まず何をするか」を知りたいとき、昨日の続きをしたいとき、しばらくぶりに戻ったとき、進行中の件が重なってどれから手をつけるか迷うとき。",
+    "daily-work.skill.resume-work.when-not-to-use": "ある期間の報告がほしいとき、新しい目標を分解したいとき、やることがすでにはっきり決まっているとき。",
+    "daily-work.skill.resume-work.argument-hint": "続けたい件、または使える時間（省略可）"
+  }
+}

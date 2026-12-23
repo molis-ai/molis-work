@@ -51,7 +51,7 @@ export interface DiscussionState {
   unread: Record<string, boolean | number>;
   /** The newest version of each conclusion of the room; null when the service does not record any, or has not said. */
   conclusions: Map<string, ImConclusionHead> | null;
-  /** The conclusion being written in the open conversation, by its draft's name; "" when none is. */
+  /** The conclusion being written, by where its draft is kept and its name there; "" when none is. */
   note: string;
   /** How far this member has read each conversation, the main one under ""; null until the service has said. */
   positions: Record<string, number> | null;

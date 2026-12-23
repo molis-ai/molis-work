@@ -11,6 +11,8 @@ export interface NoteActions {
   follow(threadId: string, messageId: string, from: { message: string; act: string }): void;
   setError(message: string): void;
   paintNotices(): void;
+  /** While something waits for this person's approval, the page's one main button is that one. */
+  yieldPrimary(): void;
   /** A conclusion was saved here: it is the newest version before the room says so. */
   saved(message: ImMessage): void;
   /** Another page of the discussion makes room for it. */
@@ -87,7 +89,7 @@ export function paintNext(
     drawn = later ? String(later.version) : head ? "newest" : "";
   if (host.dataset.conclusionNext === drawn && host.childElementCount) return;
   const held = host.contains(document.activeElement);
-  // An older version keeps its words; what it rested on is folded away the first time a newer one is known.
+  // A version that was already an older one when it came into view has what it rested on folded away.
   if (later && host.dataset.conclusionNext === "") row.querySelector("details")?.removeAttribute("open");
   host.dataset.conclusionNext = drawn;
   const parts: HTMLElement[] = [];

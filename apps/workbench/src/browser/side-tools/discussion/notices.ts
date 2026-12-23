@@ -133,7 +133,7 @@ const lineOf = (row: HTMLElement | null, what: object) => {
 export function paintNotices(state: DiscussionState, drafts: Drafts, settle: Sender["settle"], resume: (name: string) => void): void {
   const { t } = globalThis,
     // Where conclusions cannot be recorded, or the room is closed to this person, there is no way back to one either.
-    notes = state.conclusions ? Object.entries(drafts.readNotes()).filter(([name]) => name !== state.note) : [],
+    notes = state.conclusions ? Object.entries(drafts.readNotes()).filter(([name]) => drafts.notesKey() + name !== state.note) : [],
     entries = settle.entries(),
     returned = entries.some(({ ask }) => ask.kind === "message") ? null : settle.returned();
   for (const place of document.querySelectorAll<HTMLElement>("[data-discussion-notices]")) {

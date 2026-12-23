@@ -252,6 +252,7 @@ export const DISCUSSION_UNIFIED_STYLES = String.raw`
 .mw-disc-tick{display:inline-grid;place-items:center;margin-left:auto;width:28px;height:28px;cursor:pointer;flex:none}
 [data-recording] :is(.mw-disc-msg-acts,.mw-disc-source-bar>button,.mw-disc-conclusion-next>.mw-btn){display:none}
 [data-recording]>.mw-disc-dock-composer{border-top:0}
+[data-recording]>.mw-disc-dock-composer:has(>[data-discussion-notices][hidden]){display:none}
 [data-recording]>.mw-disc-dock-composer>:not([data-discussion-notices]){display:none}
 [data-recording] .mw-disc-msg:has(.mw-disc-tick :checked){background:var(--accent-soft)}
 [data-assistant-island][data-receiver=discussion]:has([data-assistant-panel]:not([hidden]) [data-recording])>:is([data-assistant-composer],[data-discussion-carried]){display:none}

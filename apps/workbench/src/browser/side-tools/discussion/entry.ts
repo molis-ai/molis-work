@@ -215,6 +215,7 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
     follow: trail.follow,
     setError: view.setError,
     paintNotices: () => view.paintNotices(),
+    yieldPrimary: () => view.syncPrimaryYield(),
     saved: ({ conclusion, id, thread_id }) => {
       if (conclusion && (state.conclusions?.get(conclusion.conclusion_id)?.version ?? 0) < conclusion.version)
         state.conclusions?.set(conclusion.conclusion_id, {

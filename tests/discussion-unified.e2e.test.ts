@@ -2430,3 +2430,194 @@ test("IM-08 words looked for before the room is open are looked for once it is, 
   await page.evaluate("window.broken = true, void molisWorkDiscussion.openInSide()");
   await page.wait("document.querySelector('[data-discussion-dock-status]').textContent.includes(t.text('workbench.discussion.read-failed'))");
 });
+
+const noteText = "[data-discussion-note-text]", noteSave = "[data-discussion-note-save]", noteForm = "[data-discussion-note] form";
+const said = (stream: string, id: string) => `document.querySelector('${stream} > [data-message="${id}"]')`;
+const tick = (place: string, id: string) => `document.querySelector('${place} [data-discussion-tick="${id}"] input')`;
+const conclusions = "imRequest(roomPath + '/conclusions').then(r => r.items)";
+/** A topic with a question it came from and two answers in it, one of them this person's. */
+async function decided(page: Page, kim: Awaited<ReturnType<typeof colleague>>) {
+  const [asked] = kim.say(["Do we ship mobile too?"]);
+  const topic = await page.evaluate<string>(`imRequest(roomPath + '/threads', {body:{client_id:crypto.randomUUID(),title:'Mobile',source_message_id:'${asked}'}}).then(r => r.thread.id)`);
+  const [tested, agreed] = kim.say(["Two of three runs lost the draft.", "Desktop first, then."], topic);
+  await page.evaluate(`molisWorkDiscussion.openInBottom('${topic}').then(() => molisWorkDiscussion.dockRight())`);
+  await page.wait(`${said(side, agreed!)}?.checkVisibility()`);
+  return { asked: asked!, topic, tested: tested!, agreed: agreed! };
+}
+const act = (page: Page, id: string, name: string, stream = side) => page.evaluate(`${said(stream, id)}.querySelector('[data-discussion-act=${name}]').click()`);
+
+test("IM-11 a conclusion is written under the messages it rests on, waits when it is put away or the window closes, and leads back to what was said", { timeout: 150_000 }, async t => {
+  const page = await discussion(t), kim = await colleague(t, page);
+  await page.viewport(1440, 900);
+  const { asked, topic, tested, agreed } = await decided(page, kim);
+  assert.equal(await page.evaluate("[...document.scripts].some(script => script.src.includes('molis-work-note'))"), false, "nothing is fetched before the first one");
+  await page.fill(railInput, "half a message");
+  await act(page, tested, "note");
+  await page.wait(`document.activeElement === document.querySelector('${rail} ${noteText}')`);
+  // The messages stay where they are read, ticked in place; the box makes room and keeps its words.
+  assert.deepEqual(await page.evaluate(`[${said(side, tested)}.checkVisibility(), ${tick(rail, tested)}.checked, ${tick(rail, agreed)}.checked, document.querySelector('${railInput}').checkVisibility(), document.querySelector('${noteSave}').disabled]`),
+    [true, true, false, false, true]);
+  await page.evaluate(`${tick(rail, agreed)}.click(); ${tick(rail, asked)}.click(); ${tick(rail, tested)}.click()`);
+  assert.equal(await page.evaluate(`document.querySelectorAll('${rail} .mw-disc-note-source').length`), 2);
+  const words = "  Desktop ships Friday.\n\n  Mobile waits.";
+  await page.fill(`${rail} ${noteText}`, words);
+
+  // The question is in the main discussion: looking at it leads away and back, and what was written is still there.
+  await page.evaluate(`document.querySelector('${rail} [data-discussion-act="note-source-${asked}"]').click()`);
+  await page.wait(`!molisWorkDiscussion.target().threadId && ${highlighted(side)} === '${asked}'`);
+  assert.equal(await page.evaluate(`document.querySelector('${noteForm}') === null && document.querySelector('${railInput}').checkVisibility()`), true);
+  await page.click(`${rail} [data-discussion-back]`);
+  await page.wait(`molisWorkDiscussion.target().threadId === '${topic}' && document.querySelector('${rail} ${noteText}')?.value === ${JSON.stringify(words)}`);
+  assert.deepEqual(await page.evaluate(`[${tick(rail, agreed)}.checked, ${tick(rail, asked)}.checked, ${tick(rail, tested)}.checked]`), [true, true, false]);
+
+  // Escape puts it away first, with a line that leads back to it.
+  await page.click(`${rail} ${noteText}`);
+  await press(page, "Escape");
+  await page.wait(`!document.querySelector('${noteForm}') && document.activeElement === document.querySelector('${railInput}')`);
+  assert.equal(await page.evaluate(`document.querySelector('[data-discussion-dock]').checkVisibility() && document.querySelector('${railInput}').value`), "half a message");
+  assert.match(await page.evaluate<string>(`${railNotice}.textContent`), /Mobile waits/);
+  await reload(page);
+  await page.evaluate(`molisWorkDiscussion.openInBottom('${topic}').then(() => molisWorkDiscussion.dockRight())`);
+  await page.wait(`${railNotice}.querySelector('button')?.checkVisibility()`);
+  assert.deepEqual(await page.evaluate(conclusions), []);
+  await page.click(rail + noticeButton);
+  await page.wait(`document.querySelector('${rail} ${noteText}')?.value === ${JSON.stringify(words)} && document.querySelectorAll('${rail} .mw-disc-note-source button:first-child:not(:disabled)').length === 2`);
+  assert.match(await page.evaluate<string>(`document.querySelector('${rail} .mw-disc-note-sources').textContent`), /Desktop first, then\.[^]*ship mobile too/, "read again, in the order they were chosen");
+  await page.evaluate(`document.querySelector('${rail} [data-discussion-note] .mw-check-row input').click()`);
+  await page.click(`${rail} ${noteSave}`);
+  await page.wait(`document.querySelector('${side} > [data-highlight=true] .mw-disc-conclusion-kind')?.checkVisibility() && !document.querySelector('${noteForm}')`);
+  const [saved] = await page.evaluate<{ id: string; body: string; thread_id: string; conclusion: { open: boolean; version: number; sources: { id: string }[] } }[]>(conclusions);
+  assert.deepEqual([saved!.body, saved!.thread_id, saved!.conclusion.open, saved!.conclusion.sources.map(source => source.id)], [words.trim(), topic, true, [agreed, asked]]);
+  assert.equal(await page.evaluate(`${said(side, saved!.id)}.querySelector('.mw-disc-conclusion-kind').textContent === t.text('workbench.discussion.question-version', {version:1})`), true);
+  assert.equal(await page.evaluate(`${railNotice}.hidden && document.querySelector('${railInput}').value`), "half a message");
+  // What it rests on leads to the very message, and back to the conclusion.
+  await act(page, saved!.id, "source-" + asked);
+  await page.wait(`!molisWorkDiscussion.target().threadId && ${highlighted(side)} === '${asked}'`);
+  await page.click(`${rail} [data-discussion-back]`);
+  await page.wait(`molisWorkDiscussion.target().threadId === '${topic}' && document.activeElement?.dataset.discussionAct === 'source-${asked}'`);
+  // Opened and left as it was, it leaves nothing behind. A conclusion is no source of another.
+  await act(page, tested, "note");
+  await page.wait(`document.querySelector('${rail} ${noteText}')`);
+  assert.equal(await page.evaluate(`${tick(rail, saved!.id)}`), null);
+  await press(page, "Escape");
+  await page.wait(`!document.querySelector('${noteForm}') && ${railNotice}.hidden`);
+});
+
+test("IM-05 a conclusion whose answer was lost is checked under its own receipt after a restart, and stays one", { timeout: 120_000 }, async t => {
+  const page = await discussion(t), kim = await colleague(t, page), { topic, tested, agreed } = await decided(page, kim);
+  await act(page, agreed, "note");
+  await page.wait(`document.querySelector('${rail} ${noteText}')`);
+  await page.fill(`${rail} ${noteText}`, "Desktop ships Friday.");
+  await page.evaluate(loseAnswer("/conclusions"));
+  await page.click(`${rail} ${noteSave}`);
+  await page.wait(`!document.querySelector('${noteForm}') && ${railNotice}.textContent.includes(t.text('workbench.discussion.conclusion-unconfirmed')) && ${railNotice}.textContent.includes('Desktop ships Friday.')`);
+  const [first] = await page.evaluate<string[]>("sentIds");
+  // Another one can be written, and waits for the first to be settled.
+  await act(page, tested, "note");
+  await page.wait(`document.querySelector('${rail} ${noteText}')`);
+  await page.fill(`${rail} ${noteText}`, "Mobile waits.");
+  await page.click(`${rail} ${noteSave}`);
+  await page.wait(`document.querySelector('${rail} .mw-disc-note .mw-disc-step-status').textContent === t.text('workbench.discussion.check-first')`);
+  assert.equal((await page.evaluate<unknown[]>("sentIds")).length, 1);
+  await reload(page);
+  await page.evaluate(`molisWorkDiscussion.openInBottom('${topic}').then(() => molisWorkDiscussion.dockRight())`);
+  await page.wait(`${railNotice}.querySelectorAll('.mw-disc-notice').length === 2`);
+  await page.evaluate(loseAnswer("/conclusions") + "; globalThis.answered = true");
+  await page.click(rail + noticeButton);
+  await page.wait(`${railNotice}.textContent.includes(t.text('workbench.discussion.conclusion-saved'))`);
+  assert.deepEqual(await page.evaluate("sentIds"), [first]);
+  assert.deepEqual((await page.evaluate<{ body: string }[]>(conclusions)).map(({ body }) => body), ["Desktop ships Friday."]);
+  assert.match(await page.evaluate<string>(`${railNotice}.textContent`), /Mobile waits/, "the other one still waits to be written");
+});
+
+test("IM-11 a revision is kept beside one saved meanwhile elsewhere, older versions and shares point to the newest, and only its author revises it", { timeout: 150_000 }, async t => {
+  const page = await discussion(t), kim = await colleague(t, page);
+  await page.viewport(1440, 900);
+  const { topic, tested } = await decided(page, kim);
+  const record = (body: string, more = "") => page.evaluate<string>(`imRequest(roomPath + '/threads/${topic}/conclusions', {body:{client_id:crypto.randomUUID(),body:'${body}',open:false,source_ids:['${tested}']${more}}}).then(r => r.message.id)`);
+  const first = await record("Desktop ships Friday.");
+  const shared = await page.evaluate<string>(`imRequest(roomPath + '/threads/${topic}/share', {body:{client_id:crypto.randomUUID(),message_id:'${first}'}}).then(r => r.message.id)`);
+  await live(page);
+  await page.evaluate(`molisWorkDiscussion.openInBottom('${topic}').then(() => molisWorkDiscussion.dockRight())`);
+  await page.wait(`${said(side, first)}?.querySelector('[data-discussion-act=revise]')`);
+  await act(page, first, "revise");
+  await page.wait(`document.querySelector('${rail} ${noteText}')?.value === 'Desktop ships Friday.' && ${tick(rail, tested)}.checked`);
+  await page.fill(`${rail} ${noteText}`, "Desktop Friday, mobile Tuesday.");
+  const second = await record("Mobile waits for Wednesday.", `,revises_id:'${first}'`);
+  await page.wait(`${said(side, second)} && ${said(side, first)}.querySelector('[data-discussion-act=later]')`);
+  assert.equal(await page.evaluate(`document.querySelector('${rail} ${noteText}').value`), "Desktop Friday, mobile Tuesday.", "what arrived meanwhile takes nothing from what is being written");
+  await page.click(`${rail} ${noteSave}`);
+  await page.wait(`!document.querySelector('${noteForm}') && document.querySelectorAll('${side} [data-discussion-act=later]').length === 2`);
+  const [newest] = await page.evaluate<{ id: string; conclusion: { version: number; revises: { version: number } } }[]>(conclusions);
+  assert.deepEqual([newest!.conclusion.version, newest!.conclusion.revises.version], [3, 1]);
+  assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('${side} [data-discussion-act=revise]')].map(node => node.closest('[data-message]').dataset.message)`), [newest!.id], "only the newest version is revised");
+  await act(page, first, "later");
+  await page.wait(`${highlighted(side)} === '${newest!.id}'`);
+  // In the main discussion the version that was shared keeps its words, and leads to the newest.
+  await page.evaluate(`molisWorkDiscussion.openInBottom('').then(() => molisWorkDiscussion.dockRight())`);
+  await page.wait(`${said(side, shared)}?.querySelector('[data-discussion-act=later]')`);
+  assert.match(await page.evaluate<string>(`${said(side, shared)}.textContent`), /Desktop ships Friday\./);
+  await act(page, shared, "later");
+  await page.wait(`molisWorkDiscussion.target().threadId === '${topic}' && ${highlighted(side)} === '${newest!.id}'`);
+});
+
+test("IM-06 IM-12 a refused conclusion says why where it was written, and access that ends or another project takes other people's words away but not this person's", { timeout: 150_000 }, async t => {
+  const page = await discussion(t), kim = await colleague(t, page), { topic, agreed } = await decided(page, kim), f = homes.get(page)!;
+  await act(page, agreed, "note");
+  await page.wait(`document.querySelector('${rail} ${noteText}')`);
+  await page.fill(`${rail} ${noteText}`, "Desktop ships Friday.");
+  const refuse = (status: number) => page.evaluate(`globalThis.molisWorkRequest = Object.assign(async (path, options) => {
+    if (path.startsWith('/im/api/rooms/') && (${status} === 403 || path.endsWith('/conclusions'))) throw Object.assign(Error('refused'), {status:${status},text_key:'common.error.forbidden'});
+    return imRequest(path, options);
+  }, imRequest)`);
+  await refuse(400);
+  await page.click(`${rail} ${noteSave}`);
+  await page.wait(`document.querySelector('${rail} .mw-disc-note .mw-disc-step-status.is-error')?.textContent.trim()`);
+  assert.deepEqual(await page.evaluate(`[document.querySelector('${rail} ${noteText}').value, ${tick(rail, agreed)}.checked]`), ["Desktop ships Friday.", true]);
+  await refuse(403);
+  await page.evaluate("molisWorkDiscussion.openInSide()");
+  await page.wait(`!document.querySelector('${noteForm}') && !document.querySelector('${side} > [data-message]')`);
+  assert.doesNotMatch(await page.evaluate<string>("document.querySelector('[data-discussion-dock]').textContent"), /Desktop first/);
+  await page.evaluate("globalThis.molisWorkRequest = imRequest; molisWorkDiscussion.openInSide()");
+  await page.wait(`${railNotice}.textContent.includes('Desktop ships Friday.')`);
+  const { project_id } = await f.project("Another", []);
+  const here = await page.evaluate<string>("location.href");
+  await page.command("Page.navigate", { url: f.origin + "/projects/" + project_id + "/" });
+  await page.wait(`document.body?.dataset.projectId === '${project_id}' && globalThis.molisWorkDiscussion`);
+  await page.evaluate("molisWorkDiscussion.dockRight()");
+  await page.wait("molisWorkDiscussion.memberCount() === 1");
+  assert.doesNotMatch(await page.evaluate<string>("document.querySelector('[data-discussion-dock]').textContent"), /Desktop/);
+  await page.command("Page.navigate", { url: here });
+  await page.wait(`document.body?.dataset.projectId !== '${project_id}' && globalThis.molisWorkDiscussion && document.readyState === 'complete'`);
+  await page.evaluate("molisWorkDiscussion.dockRight()");
+  await page.wait("molisWorkDiscussion.memberCount() === 1");
+  await connect(page);
+  await page.evaluate(`molisWorkDiscussion.openInBottom('${topic}').then(() => molisWorkDiscussion.dockRight())`);
+  await page.wait(`${railNotice}.textContent.includes('Desktop ships Friday.')`);
+  assert.deepEqual(await page.evaluate(conclusions), []);
+});
+
+test("IM-02 IM-11 at the bottom a conclusion takes the place of the box, folding the messages gives the box back, and what is let go can be taken back", { timeout: 150_000 }, async t => {
+  const page = await discussion(t), kim = await colleague(t, page), { topic, agreed, tested } = await decided(page, kim);
+  await page.viewport(390, 844);
+  await returnToBottom(page);
+  await page.wait(`${said(bottom, agreed)}?.checkVisibility()`);
+  await act(page, agreed, "note", bottom);
+  await page.wait(`document.activeElement === document.querySelector('${below} ${noteText}')`);
+  assert.deepEqual(await page.evaluate(`[document.querySelector('${bottomInput}').checkVisibility(), ${said(bottom, agreed)}.checkVisibility(), ${tick(below, agreed)}.getBoundingClientRect().right <= innerWidth, document.documentElement.scrollWidth <= innerWidth]`), [false, true, true, true]);
+  await page.fill(`${below} ${noteText}`, "Desktop ships Friday.");
+  await page.evaluate("document.querySelector('[data-assistant-panel-close]').click()");
+  await page.wait(`document.querySelector('${bottomInput}').checkVisibility() && !document.querySelector('${noteText}').checkVisibility()`);
+  await page.evaluate(`molisWorkDiscussion.openInBottom('${topic}')`);
+  await page.evaluate("document.dispatchEvent(new CustomEvent('molis:discussion-return-bottom', {detail:{threadId:molisWorkDiscussion.target().threadId}}))");
+  await page.wait(`document.querySelector('${below} ${noteText}')?.checkVisibility()`);
+  await page.evaluate(`document.querySelector('${below} ${noteForm} .mw-disc-step-acts button').click()`);
+  await page.wait(`!document.querySelector('${noteForm}') && document.querySelector('.mw-toast button')?.checkVisibility()`);
+  // Another one begun before the first is taken back: both stay.
+  await act(page, tested, "note", bottom);
+  await page.wait(`document.querySelector('${below} ${noteText}')`);
+  await page.fill(`${below} ${noteText}`, "Mobile waits.");
+  await page.evaluate("[...document.querySelectorAll('.mw-toast button')].find(button => button.checkVisibility()).click()");
+  await page.wait(`${bottomNotice}.textContent.includes('Desktop ships Friday.')`);
+  assert.equal(await page.evaluate(`document.querySelector('${below} ${noteText}').value`), "Mobile waits.");
+});

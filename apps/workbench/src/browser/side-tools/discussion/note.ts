@@ -179,7 +179,7 @@ function createRecorder(state: DiscussionState, drafts: Drafts, actions: NoteAct
     window.molisToast?.(t.text("workbench.discussion.conclusion-discarded"), {
       undo: () => {
         // Begun again meanwhile: both stay, each with a line of its own.
-        const back = drafts.readNotes(kept)[name] || state.note === name ? name + ":" + Date.now() : name;
+        const back = drafts.readNotes(kept)[name] || state.note === kept + name ? name + ":" + Date.now() : name;
         drafts.writeNote(kept, back, note);
         actions.paintNotices();
         if (!open && mine.conversation === conversationKey(state) && state.booted) resume(back);
@@ -193,7 +193,8 @@ function createRecorder(state: DiscussionState, drafts: Drafts, actions: NoteAct
       head = el("div", "mw-disc-step-head"),
       text = el("textarea", "mw-textarea"),
       sources = el("details", "mw-disc-conclusion-sources"),
-      count = el("summary", ""),
+      fold = el("summary", ""),
+      count = el("span", ""),
       list = el("div", "mw-disc-note-sources"),
       unsettled = el("label", "mw-check-row"),
       box = el("input", "mw-check"),
@@ -222,7 +223,8 @@ function createRecorder(state: DiscussionState, drafts: Drafts, actions: NoteAct
     text.addEventListener("input", () => change(mine, { text: text.value }));
     sources.open = roomy;
     count.setAttribute("role", "status");
-    sources.append(count, list);
+    fold.append(count);
+    sources.append(fold, list);
     box.type = "checkbox";
     box.checked = note.open;
     box.addEventListener("change", () => change(mine, { open: box.checked }));
@@ -270,7 +272,11 @@ function createRecorder(state: DiscussionState, drafts: Drafts, actions: NoteAct
                 : message === null
                   ? t.text("workbench.discussion.message-unavailable")
                   : t.text("workbench.discussion.quote-loading"),
-              () => actions.follow(source.threadId, source.id, { message: "", act: "note-source-" + source.id }),
+              () => {
+                // Beside the form already: gone to without a way back to keep.
+                if (source.threadId === state.target.threadId) void actions.selectTarget(source.threadId, source.id, true);
+                else actions.follow(source.threadId, source.id, { message: "", act: "note-source-" + source.id });
+              },
             );
           words.dataset.discussionAct = "note-source-" + source.id;
           words.disabled = !message;
@@ -329,10 +335,11 @@ function createRecorder(state: DiscussionState, drafts: Drafts, actions: NoteAct
       error: "",
       paint: () => {},
     };
-    state.note = name;
+    state.note = open.kept + name;
     uncover();
     paint();
     actions.paintNotices();
+    actions.yieldPrimary();
     place()?.querySelector<HTMLElement>("[data-discussion-note-text]")?.focus({ preventScroll: true });
     // The messages have less room now: the one it began from stays in view.
     if (message) place()?.querySelector('[data-message="' + CSS.escape(message.id) + '"]')?.scrollIntoView({ block: "nearest" });

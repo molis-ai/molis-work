@@ -214,12 +214,12 @@ test("an Inbox operation drains only its own queued event with its original call
     const create = (id: string) => feed.ingestItem({ source, externalId: id, title: id, summary: "材料", occurredAt: new Date().toISOString(), attention: false }).item;
     const background = feed.ensureInboxEntryForFeedItem(DEMO_PROJECT_ID, create("background").item_id, "manual").entry;
     const own = feed.ensureInboxEntryForFeedItem(DEMO_PROJECT_ID, create("own").item_id, "manual").entry;
-    await feed.flushPendingInboxJudgments({ actor_id: "workflow-user", project_id: "project", audience: "workflow", principal: { kind: "workflow", workflow_id: "workflow-user" }, permissions: [] }, [own.entry_id]);
+    await feed.flushPendingInboxJudgments([own.entry_id], { actor_id: "workflow-user", project_id: "project", audience: "workflow", principal: { kind: "workflow", workflow_id: "workflow-user" }, permissions: [] });
     assert.deepEqual(received, [{ id: own.entry_id, actor: "workflow-user" }]);
-    await feed.flushPendingInboxJudgments();
+    await feed.flushPendingJudgments();
     assert.deepEqual(received, [{ id: own.entry_id, actor: "workflow-user" }, { id: background.entry_id, actor: undefined }]);
-    await feed.flushPendingInboxJudgments();
-    assert.equal(received.length, 2, "each event is removed once and other producers' events are preserved");
+    await feed.flushPendingJudgments();
+    assert.equal(received.length, 2, "each event is judged once and other producers' events are preserved");
   } finally { store.close(); rmSync(directory, { recursive: true, force: true }); }
 });
 
@@ -237,6 +237,8 @@ test("a workflow receive into Feed judges what its own ingest queued, never anot
   try {
     const source = (await createLocalFeedSourceService(store.db, DEMO_PROJECT_ID).register({ kind: "configured", integration_id: "research-library", values: { repository: "fixture/receive", research_source: "queue" } })).source;
     const create = (id: string) => feed.ingestItem({ source, externalId: id, title: id, summary: "材料", occurredAt: new Date().toISOString(), attention: false }).item;
+    // Only a message a capture rule judges is asked about; each rule is a question of its own.
+    for (const contains of ["background", "工作流交来的内容"]) feed.outRules.create(DEMO_PROJECT_ID, { name: `判断 ${contains}`, match: { contains }, admission: "suggest", judgment: { capability_id: "fixture.judge", provider_id: "fixture" } });
     // Another producer (a source sync) has queued a feed item and an Inbox entry; it flushes them itself, under its own authority.
     const background = create("background");
     const admitted = create("background-entry");

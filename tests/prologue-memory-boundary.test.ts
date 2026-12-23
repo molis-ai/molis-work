@@ -7,7 +7,7 @@ import { AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-wor
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isCompleteMemoryPrefs } from "@molis-ai/molis-work-contracts/services/memory";
-import { MemoryService, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, defaultPrefs, initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
+import { MemoryService, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, defaultPrefs, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
 import { memoryRuntimePolicy, prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
@@ -26,7 +26,6 @@ test("a pinned memory that writes a system or fence marker reaches the model onl
   const root = await realpath(await mkdtemp(join(tmpdir(), "molis-memory-boundary-")));
   const bodies: string[] = [];
   const storageOwner = acquireStorageOwner(join(root, "agent-runtime"));
-  initializeMemoryForgetting({ homeDirectory: root, storageOwner, assertCurrent() {} });
   const ledger = openMemoryLedger({ homeDirectory: root, storageOwner });
   ledger.savePrefs(LOCAL_PERSON_ACTOR_ID, "personal", defaultPrefs("personal", "reviewed"));
   let alive = true;

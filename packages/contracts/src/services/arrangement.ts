@@ -37,6 +37,8 @@ export interface ArrangementProposal {
   understanding: string;
   title: string;
   first_task: string;
+  /** The plugins it opens, those of a ready-made scene too: what they work with is asked for before the person says yes. */
+  plugins: string[];
   /** The open plugins this proposal takes out of the space's directory; what they keep stays. Empty for a project not made yet. */
   put_away: string[];
   unknown_plugins: string[];
@@ -89,7 +91,7 @@ const tokens = { type: "array", items: token } as const;
 const nullValue = { type: "null" } as const;
 const plugin = objectSchema({ plugin_uuid: token, name: token, summary: token }, ["plugin_uuid", "name"]);
 const proposal = objectSchema({
-  source: BLUEPRINT_SOURCE_SCHEMA, understanding: token, title: token, first_task: token, put_away: tokens, unknown_plugins: tokens, gaps: tokens,
+  source: BLUEPRINT_SOURCE_SCHEMA, understanding: token, title: token, first_task: token, plugins: tokens, put_away: tokens, unknown_plugins: tokens, gaps: tokens,
 });
 const none = objectSchema({});
 

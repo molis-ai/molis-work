@@ -5,7 +5,7 @@ import { UUID_PATTERN } from "../platform/uuid.js";
 import { type MemoryPrefs, type MemoryPrefsView, type MemoryPrefsWriteRequest, memoryPageAction, isMemorySessionTarget, memorySessionActions, memorySessionOperationSchemas, isMemoryScene, MEMORY_SCENE_SCHEMA, type MemoryScene } from "./memory-parts.js";
 import type { ActionDefinition } from "../platform/actions.js";
 
-export { memoryPreferenceMarkerPrefix, type MemoryPrefs, type MemoryPrefsChange, type MemoryPrefsView, type MemoryPrefsWriteRequest, type MemoryPreset } from "./memory-parts.js";
+export { type MemoryPrefs, type MemoryPrefsChange, type MemoryPrefsView, type MemoryPrefsWriteRequest, type MemoryPreset } from "./memory-parts.js";
 export { memoryLearningActions } from "./memory-parts.js";
 export type { MemoryLearningRequest, MemoryLearningTaskRequest, MemoryLearningResult, MemoryLearningEnqueued, MemoryLearningOwnedSource } from "./memory-parts.js";
 export type { MemorySessionTarget, MemorySessionBinding, MemorySessionClearItem, MemorySessionClearResult, MemorySessionPendingOperation } from "./memory-parts.js";
@@ -796,7 +796,15 @@ export interface MemoryChangeRecord extends MemoryChange {
   content?: { reason?: "said" | "basis" | "merged"; evidence?: true };
 }
 
+/**
+ * The Host's note on one suggestion: where it came from, why it is held, what became of it. Like a change, it holds no words:
+ * a stored note comes back with `text` and `applies` empty, and the pending suggestion itself is read from Prologue.
+ */
 export interface MemoryCandidateRecord extends MemoryCandidate {
+  /** A digest of the suggested text, so the same words are recognised once they are gone from Prologue. */
+  fingerprint?: string;
+  /** `why` is not stored: it is the origin the suggestion carries in Prologue. */
+  why_in_origin?: true;
   /** SDK-confirmed source identities only; no text and no substitute for the source owner's current authorization. */
   source_refs?: readonly import("./agent-host-memory.js").AgentMemorySourceRef[];
   /** Formal retention intent, not the candidate waiting deadline. Absent means it was not recorded. */
@@ -822,18 +830,26 @@ export interface MemoryUseRecord {
   time_basis?: "run-start";
 }
 
+export type MemoryTaskKind = "operation" | "scope-clear" | "batch" | "session-clear" | "project-clear" | "project-delete" | "upkeep-step" | "upkeep" | "upkeep-session" | "tidy";
+export interface MemoryTaskRow { id: string; at: string; body: unknown }
+
 export interface MemoryLedgerPort {
-  /** Independent terminal decisions; the SQL records below are only their projections. */
+  /** The person's decisions to forget. Each is durable before anything is removed, and never taken back. */
   readonly forgetting: import("./memory-parts.js").MemoryForgettingPort;
   /** Clear a deleted formal's own copies; only related mode also clears associated candidate projections. A move's source copy passes `moved_to`: its blanked changes say where the memory went. */
   forget(memoryId: string, selection_mode: import("./memory-parts.js").MemoryForgettingSelection["selection_mode"], options?: { moved_to?: "personal" | "project" }): void;
   /**
    * Scopes that no longer exist (a deleted project and its Characters): their changes go entirely, with the notes on their
-   * held candidates, the pairs raised in them, the owner notes, and the named switches, interface counts and markers.
+   * held candidates, the pairs raised in them, what tidying last saw there, the owner notes, and the named switches and interface counts.
    * The memories themselves are forgotten one by one with `forget`.
    */
   forgetScopes(input: { scopes: ReadonlyArray<{ scope: MemoryScope; owner: string }>; project_id: string;
-    prefs_keys: readonly string[]; signal_prefixes: readonly string[]; marker_keys: readonly string[] }): void;
+    prefs_keys: readonly string[]; signal_prefixes: readonly string[] }): void;
+  /** Whether this memory's record has been removed for good. Its identity is never used again. */
+  removed(memoryId: string): boolean;
+  /** Which of the person's own messages a memory came from: identities only. */
+  sources(actorId: string, memoryId: string): readonly import("./agent-host-memory.js").AgentMemorySourceRef[];
+  addSources(actorId: string, memoryId: string, refs: readonly import("./agent-host-memory.js").AgentMemorySourceRef[], at: string): void;
   revisions(memoryId: string): MemoryRevision[];
   addRevision(memoryId: string, revision: MemoryRevision): void;
   pruneRevisions?(memoryId: string, throughVersion: number): void;
@@ -856,6 +872,9 @@ export interface MemoryLedgerPort {
   prefs(actorId: string, key: string): Partial<MemoryPrefs> | null;
   savePrefs(actorId: string, key: string, prefs: MemoryPrefs): void;
   deleteProjectPrefs(actorId: string, projectId: string): void;
+  /** What a preference profile keeps beside its switches: its revision, and the receipts of the requests that changed it. */
+  prefsNote(actorId: string, profile: string, name: string): unknown;
+  savePrefsNote(actorId: string, profile: string, name: string, body: unknown): void;
   /** Count one interface event once; `distinct` counts different occurrences under the same key. */
   countSignal(input: { actor_id: string; key: string; event_id: string; occurrence: string; at: string }): { state: "counted" | "duplicate"; count: number; distinct: number };
   recordUses(uses: readonly MemoryUseRecord[]): void;
@@ -872,10 +891,11 @@ export interface MemoryLedgerPort {
   /** Pairs waiting for the person, and the pair keys ever raised (a pair kept both is not raised again). */
   pairs(actorId: string): Array<MemoryPair & { owner: string; state: "pending" | "resolved" }>;
   savePair(actorId: string, pair: MemoryPair & { owner: string; state: "pending" | "resolved" }): void;
-  /** Small notes the service keeps per person between rounds: the last upkeep report, what tidying last saw, the upkeep session. */
-  listMarkers(actorId: string, input: { prefix: string; after?: string; limit: number }): Array<{ key: string; at: string; body: unknown }>;
-  marker(actorId: string, key: string): { at: string; body: unknown } | null;
-  setMarker(actorId: string, key: string, body: unknown, at: string): void;
+  /** What is not finished yet and what upkeep last did, one closed kind each; `horizontal/memory` owns every body's shape. */
+  task(kind: MemoryTaskKind, actorId: string, id: string): MemoryTaskRow | null;
+  /** In order of id. `state`: only those whose body says so. */
+  tasks(kind: MemoryTaskKind, actorId: string, input?: { after?: string; limit?: number; state?: string }): MemoryTaskRow[];
+  saveTask(kind: MemoryTaskKind, actorId: string, id: string, body: unknown, at: string): void;
   /** One unit of work: all or nothing. */
   transaction<T>(work: () => T): T;
   close(): void;

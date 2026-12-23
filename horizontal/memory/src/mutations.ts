@@ -179,7 +179,8 @@ export function createMemoryMoves(ports: {
   scopes: MemoryScopeCommandsApi; preferences: MemoryPreferencesApi; date(at: string): string;
   bindTarget?(target: { scope: MemoryScope; owner: string; project: string | null }): void;
   purge(caller: MemoryCaller, target: MemoryPurgeTarget, version: number, movedTo: "personal" | "project" | undefined): Promise<void>;
-  record(caller: MemoryCaller, target: Located, kind: "move" | "erase"): MemoryChangeRecord;
+  /** `target`: null when the copy is gone too, so that all there is to say is that the original was removed. */
+  record(caller: MemoryCaller, target: Located | null, kind: "move" | "erase", original: MemoryPurgeTarget): MemoryChangeRecord;
 }) {
   const createSuccessor = async (caller: MemoryCaller, original: Located, target: { scope: MemoryScope; owner: string; project: string | null },
     at: string, operation_id: string, kind: "move" | "erase", rewrite: (text: string) => string): Promise<Located> => {
@@ -205,7 +206,7 @@ export function createMemoryMoves(ports: {
 
   const replace = async (caller: MemoryCaller, request: MemoryChangeRequest, kind: "move" | "erase",
     destinationOf: (source: Located | MemoryPurgeTarget) => { scope: MemoryScope; owner: string; project: string | null; moved: boolean },
-    rewrite: (text: string) => string = text => text): Promise<MemoryChangeResult> => {
+    rewrite: (text: string) => string = text => text, finishing = false): Promise<MemoryChangeResult> => {
     const { operations, scopes, preferences, ledger } = ports;
     const located = await scopes.find(caller, request.memory_id).catch(error => {
       if (kind === "erase" && isErrorCode(error, "MEMORY_SCOPE_DENIED")) throw memoryErrors.not_found("Memory missing or unreadable", { key: "workbench.memory.error.not-readable" });
@@ -222,14 +223,14 @@ export function createMemoryMoves(ports: {
     const target = destinationOf(located ?? source), to = target.scope;
     ports.bindTarget?.({ scope: source.scope, owner: source.owner, project: projectOf(source.scope, source.owner, located?.project) });
     const stamp = located ? operations.begin(caller, `change:${request.memory_id}`, { kind, scope: source.scope, owner: source.owner,
-      memory_id: request.memory_id, expected_version: located.entry.version, original_state: located.meta.state })
+      memory_id: request.memory_id, expected_version: located.entry.version, original_state: located.meta.state, by: memoryActor(caller), ...(caller.work ? { work: caller.work } : {}) })
       : operations.find(caller, `change:${request.memory_id}`)!;
     if (located && located.entry.version !== stamp.expected_version)
       throw memoryErrors.conflict("Retry does not match the confirmed memory version", { key: "workbench.memory.error.retry-version" });
     const previous = operations.find(caller, `${kind}-create`);
     if (!located && !previous) throw memoryErrors.conflict("Missing creation identity for the destination memory", { key: "common.error.conflict" });
     const move = previous ?? operations.begin(caller, `${kind}-create`, { kind: "append", scope: to, owner: target.owner });
-    if (move.kind !== "append" || move.scope !== to || move.owner !== target.owner || move.phase === "closed")
+    if (move.kind !== "append" || move.scope !== to || move.owner !== target.owner || move.phase === "closed" && !finishing)
       throw memoryErrors.conflict("Destination operation is closed or inconsistent", { key: "workbench.memory.error.check-result" });
     let destination: Located | undefined;
     const unfinished = (error: unknown): never => {
@@ -243,8 +244,9 @@ export function createMemoryMoves(ports: {
     };
     if (move.result?.memory_id) {
       const found = (await scopes.located(caller, to, target.owner)).find(item => item.entry.memory_id === move.result!.memory_id);
-      if (!found || found.entry.version !== move.result.version) throw memoryErrors.conflict("Destination memory changed after the move", { key: "workbench.memory.error.move-changed" });
-      destination = found;
+      // Only the original is still to go: what the person has done with its copy since is theirs.
+      if (!finishing && found?.entry.version !== move.result.version) throw memoryErrors.conflict("Destination memory changed after the move", { key: "workbench.memory.error.move-changed" });
+      if (found) destination = { ...found, entry: { ...found.entry, version: move.result.version! } };
     } else {
       if (!located) throw memoryErrors.conflict("Move has no creation receipt and the source is unavailable", { key: "workbench.memory.error.move-unconfirmed" });
       preferences.assertEnabled(caller.actor_id, { ...source, project: located.project ?? caller.project_id });
@@ -264,8 +266,9 @@ export function createMemoryMoves(ports: {
     }
     try { await ports.purge(caller, source, stamp.expected_version!, target.moved ? to as "personal" | "project" : undefined); }
     catch (error) { unfinished(error); }
+    if (!destination) return { memory: null, change: changeView(ports.record(caller, null, kind, source)) };
     let change: MemoryChangeRecord;
-    try { caller.signal?.throwIfAborted(); change = ports.record(caller, destination, kind); }
+    try { caller.signal?.throwIfAborted(); change = ports.record(caller, destination, kind, source); }
     catch (error) {
       if (kind !== "erase") throw error;
       throw memoryErrors.unavailable("Erasure completed without a change record",
@@ -275,6 +278,16 @@ export function createMemoryMoves(ports: {
   };
 
   return {
+    /** Completes a move or an erase the person already gave the original up for: its copy is saved and stays as it is. */
+    again: (caller: MemoryCaller, memory_id: string) => {
+      const asked = ports.operations.find(caller, `change:${memory_id}`), kind = asked?.kind;
+      if (kind !== "move" && kind !== "erase") throw memoryErrors.conflict("No matching deletion decision for cleanup", { key: "workbench.memory.error.forget-unknown" });
+      return replace({ ...caller, ...(asked!.by ? { by: asked!.by } : {}), ...(asked!.work ? { work: asked!.work } : {}) }, { action: kind, memory_id }, kind, () => {
+        const copy = ports.operations.find(caller, `${kind}-create`);
+        if (!copy) throw memoryErrors.conflict("Missing creation identity for the destination memory", { key: "common.error.conflict" });
+        return { scope: copy.scope, owner: copy.owner, project: projectOf(copy.scope, copy.owner, caller.project_id), moved: kind === "move" };
+      }, undefined, true);
+    },
     change: (caller: MemoryCaller, request: MemoryChangeRequest) => {
       const to = request.to;
       if (to !== "personal" && to !== "project") throw memoryErrors.invalid("Invalid destination for memory move", { key: "workbench.memory.error.move-scope" });

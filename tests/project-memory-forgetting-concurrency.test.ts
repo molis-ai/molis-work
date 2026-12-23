@@ -1,7 +1,5 @@
+import { DatabaseSync } from "node:sqlite";
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import { syncBuiltinESMExports } from "node:module";
-import { join } from "node:path";
 import test from "node:test";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { purgeProjectMemories, type MemoryCaller, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
@@ -113,17 +111,15 @@ test("a later scope's Storage acceptance failure keeps prior decisions but start
     clearScope: async input => { cleanupCalls++; return bound.clearScope(input); },
     remove: async input => { if (input.operation_id.includes(":candidate:")) cleanupCalls++; return bound.remove(input); },
   }));
-  const rename = fs.renameSync;
-  const fault = t.mock.method(fs, "renameSync", (source: fs.PathLike, target: fs.PathLike) => {
-    if (String(target) === join(f.home, "memory-forgetting.json") && ++accepts === 2)
-      throw Object.assign(new Error("second scope's independent acceptance interrupted"), { code: "EIO" });
-    return rename(source, target);
+  const prepare = DatabaseSync.prototype.prepare;
+  const fault = t.mock.method(DatabaseSync.prototype, "prepare", function(this: DatabaseSync, sql: string) {
+    if (sql.includes("VALUES ('forget'") && ++accepts === 2) throw Object.assign(new Error("second scope's independent acceptance interrupted"), { code: "ERR_SQLITE_ERROR" });
+    return prepare.call(this, sql);
   });
-  syncBuiltinESMExports();
   try {
     await assert.rejects(purgeProjectMemories({ backend, ledger: f.ledger(), caller: original }, "project-a"),
       (error: { details?: { forgetting?: string; cleanup?: string } }) => error.details?.forgetting === "not-accepted" && error.details.cleanup === "not-started");
-  } finally { fault.mock.restore(); syncBuiltinESMExports(); }
+  } finally { fault.mock.restore(); }
   assert.equal(accepts, 2, "the actual second Storage publication must fail");
   assert.equal(cleanupCalls, 0, "no scope may start SDK cleanup before all fixed decisions have been accepted");
   assert.equal(ledgerCleanupCalls, 0, "acceptance identities must not be mistaken for physically completed cleanup");

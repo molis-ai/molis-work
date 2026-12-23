@@ -290,7 +290,7 @@ it("serves empty resource and resource-template lists for clients that enumerate
 async function runtimeCatalogFixture(homeDirectory: string) {
   let withCatalog = withMolisWorkProjectCatalog;
   const availability = projectActionAvailability((options, run) => withCatalog(options, run), homeDirectory);
-  const localHost = new MolisWorkLocalHost({ homeDirectory, actionAvailability: availability, sceneAvailability: availability,
+  const localHost = new MolisWorkLocalHost({ homeDirectory, actionAvailability: availability, 
     workspacesFor: projectId => withCatalog({ homeDirectory }, catalog => catalog.listWorkspaceDirectory(projectId)) });
   const access = localHost.ensureWebCatalog(homeDirectory, openMolisWorkProjectCatalog);
   withCatalog = localHost.configurePersonalPlanning(homeDirectory, access.withCatalog);

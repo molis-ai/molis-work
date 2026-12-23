@@ -117,7 +117,7 @@ function molisComposer(root: HTMLElement, options: ComposerOptions): ComposerHan
     }).finally(() => { loading = undefined; });
   };
   void prepare().catch(() => {});
-  const later = <Name extends Exclude<keyof ComposerHandle, "landed">>(name: Name) => (...args: Parameters<ComposerHandle[Name]>) => {
+  const later = <Name extends Exclude<keyof ComposerHandle, "landed" | "put">>(name: Name) => (...args: Parameters<ComposerHandle[Name]>) => {
     const run = () => (handle![name] as (...given: typeof args) => void)(...args);
     if (handle) return run();
     if (intent && (name === "insert" || name === "hold" || (name === "refresh" && args[0] !== "lines") ||

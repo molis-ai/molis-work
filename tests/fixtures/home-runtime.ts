@@ -131,7 +131,7 @@ export async function partitionInstallation(host: MolisWorkLocalHost, space: { p
 }
 
 /**
- * A probe definition with read, write, model and configuration permissions. `scope` "project" makes every action and scene a project's, for a
+ * A probe definition with read, write, model and configuration permissions. `scope` "project" makes every action a project's, for a
  * fixture that runs in each partition (batch 109-3: fixtures are partition plugins); "home" keeps the Home actions some suites still read.
  */
 export function homeProbe(name = "homeprobe", version = "1.0.0", scope: "home" | "project" = "home") {
@@ -149,8 +149,7 @@ export function homeProbe(name = "homeprobe", version = "1.0.0", scope: "home" |
   const project = action<Record<string, never>, string>("project", "project", [read], "query", empty);
   const serial = action<Record<string, never>, string>("serial", "home", ["model:invoke"], "command", empty);
   const ask = { ...serial, capability_id: `${name}.ask`, action: { ...serial.action, scheduling: "concurrent" as const } };
-  const scenes = (["home", "project"] as const).map(declared => ({ scene_id: `${name}.${declared}-review`, version: 1, title: `${declared} 审核位置`, description: "Home 提供方的消费场景",
-    trigger: "读取材料", scope: scope === "project" ? "project" as const : declared, permissions: [read], configuration_permissions: [configure], subject_kinds: [], input_schema: empty, result_schema: empty }));
+  const uses = [{ use_id: `${name}.review`, title: "审核", description: "提供方的判断用途", trigger: "读取材料", subject_kinds: [], options: [{ key: "keep", title: "留下" }, { key: "drop", title: "忽略" }] }];
   const seen: Array<Pick<ActionExecutionContext, "project_id" | "audience" | "principal">> = [];
   const behavior = { ask: async (context: PluginStartContext) => (await context.services!.model!.complete(promptCall(instruction, "  原始材料\n"))).text,
     stop: async (_context: PluginStartContext) => {} };
@@ -158,7 +157,7 @@ export function homeProbe(name = "homeprobe", version = "1.0.0", scope: "home" |
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: permissions.map(permission => ({ permission, reason: "Home 探针的声明授权" })),
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
-    actions: [state, save, project, ask, serial], action_scenes: scenes,
+    actions: [state, save, project, ask, serial], judgment_uses: uses,
     routes: [{ route_id: "state", method: "GET", path: "/state", permission: read }, { route_id: "save", method: "POST", path: "/save", permission: write },
       { route_id: "project", method: "GET", path: "/project", permission: read }, { route_id: "ask", method: "POST", path: "/ask", permission: "model:invoke" }],
 }, prompt_bodies: bodiesOf([instruction]),
@@ -172,8 +171,7 @@ export function homeProbe(name = "homeprobe", version = "1.0.0", scope: "home" |
         ...[ask, serial].map(action => ({ ...action, handle: () => behavior.ask(context) })),
       ], routes: [{ ...stateRoute, handle(request) { routed.push(request.execution?.project_id ?? null); return stateRoute.handle(request); } },
         bindPluginActionRoute(context, save, request => request.body as { text: string }, "save"),
-        bindPluginActionRoute(context, project, () => ({}), "project"), bindPluginActionRoute(context, ask, () => ({}), "ask")],
-        action_scenes: scenes.map(scene => ({ ...scene, targets: () => [{ binding_id: "original", title: `${name} 原配置位置`, revision: null }], bindings: () => [], bind: () => {}, consume: () => ({}) })) };
+        bindPluginActionRoute(context, project, () => ({}), "project"), bindPluginActionRoute(context, ask, () => ({}), "ask")] };
     },
     async stop(context) {
       let refusal: unknown;
@@ -184,7 +182,7 @@ export function homeProbe(name = "homeprobe", version = "1.0.0", scope: "home" |
       stopped.push(refusal); await behavior.stop(context);
     },
   };
-  return { id, definition, state, save, project, ask, serial, scenes, permissions, contexts, stopped, instruction, behavior, seen, routed };
+  return { id, definition, state, save, project, ask, serial, uses, permissions, contexts, stopped, instruction, behavior, seen, routed };
 }
 
 /**

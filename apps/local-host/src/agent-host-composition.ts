@@ -426,7 +426,7 @@ function scopedRoundHost(host: RoundHost, accepts: (view: ActionView) => boolean
 function isLocalReport(view: Pick<ActionView, "operation" | "action">): boolean {
   const action = view.action;
   return view.operation === "command" && action.effect === "local_write" && action.scope === "project" && !action.space && !action.external
-    && action.audiences.includes("agent") && !action.required_actions?.length && !action.required_roles?.length && !action.required_scene
+    && action.audiences.includes("agent") && !action.required_actions?.length && !action.required_roles?.length
     && !action.agent_scenario?.review && !action.requires_trusted_decision && action.execution?.cost !== "metered"
     && action.permissions.every(permission => {
       const service = hostServiceEffect(permission);

@@ -145,7 +145,6 @@ const BROWSER_BUNDLES = [
   ...[
     ["settings/models/loader", "settings-models-loader"],
     ["settings/connectors/loader", "settings-connectors-loader"],
-    ["settings/judgment/connection", "judgment-connection"],
     ["settings/mcp-access", "settings-mcp-access"],
     ["settings/reread", "settings-reread"],
     ["settings/web-service", "settings-web-service"],

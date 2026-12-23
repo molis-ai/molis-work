@@ -6,16 +6,17 @@ import {
   type MemoryLedgerPort, type MemoryScope, type MemorySessionBinding,
   type MemorySessionClearItem, type MemorySessionClearResult, type MemorySessionPurgeSelection,
 } from "@molis-ai/molis-work-contracts/services/memory";
-import type { AgentMemoryBatchPreview, AgentMemoryClearResult } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentMemoryClearResult } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { isMergedAway, mergedInto } from "./facts.js";
-import { learnedInSession, linkedSources, type MemoryForgettingApi } from "./forgetting.js";
-import {
-  isBoundedId, isMemorySessionClearPlan, MEMORY_SESSION_CLEAR_PREFIX, sessionClearKey, sessionClearOrder,
-  type MemoryOperations, type MemorySessionClearPlan, type SessionClearGroup, type SessionClearTarget,
-} from "./operations.js";
+import { learnedInSession, type MemoryForgettingApi } from "./forgetting.js";
+import type { MemoryOperations } from "./operations.js";
 import { assertManagedMemorySession } from "./policy.js";
 import type { MemoryScopeCommandsApi } from "./scope-commands.js";
 import { freezeCaller, memoryErrors, optSignal, personOnly, placeOf, sdkScope, type MemoryBackendPort, type MemoryCaller, type MemorySourceSession } from "./support.js";
+import {
+  isBoundedId, isMemorySessionClearPlan, saveTask, sessionClearKey, sessionClearOrder,
+  type BatchGroup, type BatchPlan, type MemorySessionClearPlan, type SessionClearGroup, type SessionClearTarget,
+} from "./tasks.js";
 
 const selectionFor = (binding: MemorySessionBinding, operation_id: string): MemorySessionPurgeSelection => ({
   session_ref: { kind: "session", id: binding.session.session_id, revision: 1 }, operation_id,
@@ -41,7 +42,7 @@ export function createMemorySessionClear(ports: {
     if (!ports.sourceSession && !mergedInto(ports.ledger, caller.actor_id, own).size) return out;
     for (const where of scopes) {
       const kept = await ports.scopes.located(plain, where.scope, where.owner, { merged: true });
-      const here = kept.filter(one => learnedInSession(caller, one.entry.meta, linkedSources(ports.ledger, caller.actor_id, one.entry.memory_id), ports.sourceSession));
+      const here = kept.filter(one => learnedInSession(caller, one.entry.meta, ports.ledger.sources(caller.actor_id, one.entry.memory_id), ports.sourceSession));
       const twins = mergedInto(ports.ledger, caller.actor_id, [...own, ...here.map(one => one.entry.memory_id)]);
       for (const one of kept) if (!own.includes(one.entry.memory_id) && (here.includes(one) || isMergedAway(one.entry) && twins.has(one.entry.memory_id)))
         out.push({ ...where, kind: "memory", id: one.entry.memory_id, version: one.entry.version, operation_id: ports.newId(), learned: true });
@@ -63,7 +64,7 @@ export function createMemorySessionClear(ports: {
     return caller.memory_session;
   };
   const load = (actor: string, operationId: string, binding: MemorySessionBinding): MemorySessionClearPlan => {
-    const value = ports.ledger.marker(actor, MEMORY_SESSION_CLEAR_PREFIX + operationId)?.body;
+    const value = ports.ledger.task("session-clear", actor, operationId)?.body;
     if (!isBoundedId(operationId) || !isMemorySessionClearPlan(value) || value.actor_id !== actor || value.operation_id !== operationId)
       throw memoryErrors.conflict("Cannot verify the original session cleanup plan", { key: "workbench.settings-memory.original-operation-needs-reconciliation-cleanup-unfinished" }, { cleanup: "needs-reconcile" });
     if (!isDeepStrictEqual(value.binding, binding)) throw memoryErrors.forbidden("Cleanup belongs to another session", { key: "workbench.memory.error.session-only" });
@@ -136,7 +137,7 @@ export function createMemorySessionClear(ports: {
 
   return {
     acceptedBinding: (actor, operationId, binding) => {
-      if (!ports.ledger.marker(actor, MEMORY_SESSION_CLEAR_PREFIX + operationId)) return false;
+      if (!ports.ledger.task("session-clear", actor, operationId)) return false;
       const plan = load(actor, operationId, binding);
       return plan.targets.length > 0 && plan.started && [...accepted(plan).values()].every(Boolean);
     },
@@ -150,13 +151,12 @@ export function createMemorySessionClear(ports: {
     },
     clear: async caller => {
       const binding = checkBinding(caller), operationId = caller.operation_id ?? ports.newId();
-      const key = MEMORY_SESSION_CLEAR_PREFIX + operationId;
-      if (!ports.ledger.marker(caller.actor_id, key)) {
+      const known = () => ports.ledger.task("session-clear", caller.actor_id, operationId) !== null;
+      const save = (value: MemorySessionClearPlan) => saveTask(ports.ledger, "session-clear", caller.actor_id, operationId, value, ports.now().toISOString());
+      if (!known()) {
         const selected = await select(caller, operationId);
         await ports.beforeEffect?.(); caller.signal?.throwIfAborted(); ports.assertCurrent?.();
-        ports.ledger.transaction(() => {
-          if (!ports.ledger.marker(caller.actor_id, key)) ports.ledger.setMarker(caller.actor_id, key, selected, ports.now().toISOString());
-        });
+        ports.ledger.transaction(() => { if (!known()) save(selected); });
       }
       const plan = load(caller.actor_id, operationId, binding), backend = ports.backend.withCaller(caller);
       if (plan.complete) return formatResult(plan, accepted(plan));
@@ -194,7 +194,7 @@ export function createMemorySessionClear(ports: {
           ports.ledger.transaction(() => {
             if (target.kind === "memory") { ports.ledger.forget(target.id, "exact-identities"); if (isLearned && !twins.has(target.id)) ports.recordRemoval?.({ ...caller, operation_id: operationId }, target); }
             else ports.ledger.dropCandidate(target.id);
-            ports.ledger.setMarker(caller.actor_id, key, { ...plan, done: index + 1, complete: index + 1 === plan.targets.length }, ports.now().toISOString());
+            save({ ...plan, done: index + 1, complete: index + 1 === plan.targets.length });
           });
           plan.done = index + 1; plan.complete = plan.done === plan.targets.length;
         } catch (error) {
@@ -209,10 +209,6 @@ export function createMemorySessionClear(ports: {
 
 /* ---- Fixed batch disable/remove ---- */
 
-type BatchGroup = { scope: MemoryScope; owner: string; preview: AgentMemoryBatchPreview; active: string[]; results: MemoryBatchResult["items"] };
-type BatchPlan = { scope: MemoryScope; owner: string; action: MemoryBatchRequest["action"]; operation_id: string;
-  binding: string; selection: MemoryBatchRequest["items"]; groups: BatchGroup[]; started: boolean; complete: boolean };
-const BATCH_PREFIX = "memory-batch:";
 const batchBinding = (caller: MemoryCaller) => JSON.stringify([caller.actor_id, caller.project_id, caller.consumer, caller.current_scene ?? "common",
   ...(caller.memory_session ? [caller.memory_session] : [])]);
 const batchFinished = (outcome: string) => outcome === "completed" || outcome === "already-absent";
@@ -327,20 +323,20 @@ export function createMemoryBatch(ports: {
       caller = freezeCaller(ports.operations.caller(caller));
       request = structuredClone(request);
       ports.bindEditTargets?.(request.items.map(item => item.memory_id));
-      const key = BATCH_PREFIX + caller.operation_id;
-      let marker = ports.ledger.marker(caller.actor_id, key);
-      if (!marker) {
+      const operationId = caller.operation_id!;
+      let task = ports.ledger.task("batch", caller.actor_id, operationId);
+      if (!task) {
         const prepared = await prepare(caller, request);
         await ports.beforeEffect?.(); caller.signal?.throwIfAborted(); ports.assertCurrent?.();
-        marker = ports.ledger.transaction(() => {
-          const existing = ports.ledger.marker(caller.actor_id, key);
+        task = ports.ledger.transaction(() => {
+          const existing = ports.ledger.task("batch", caller.actor_id, operationId);
           if (existing) return existing;
           const at = ports.now().toISOString();
-          ports.ledger.setMarker(caller.actor_id, key, prepared, at);
-          return { at, body: prepared };
+          saveTask(ports.ledger, "batch", caller.actor_id, operationId, prepared, at);
+          return { id: operationId, at, body: prepared };
         });
       }
-      const plan = marker.body as BatchPlan, at = marker.at;
+      const plan = task.body as BatchPlan, at = task.at;
       verify(caller, request, plan);
       if (plan.complete) return resultOf(caller, plan);
       if (plan.action === "disable") for (const group of plan.groups) {
@@ -350,7 +346,7 @@ export function createMemoryBatch(ports: {
           if (entry) assertManagedMemorySession(caller, entry.meta);
         }
       }
-      const save = () => ports.ledger.setMarker(caller.actor_id, key, plan, at);
+      const save = () => saveTask(ports.ledger, "batch", caller.actor_id, operationId, plan, at);
       await ports.beforeEffect?.(); caller.signal?.throwIfAborted();
       if (plan.action === "remove") for (const group of plan.groups) {
         try { await ports.forgetting.accept({ ...caller, operation_id: group.preview.operation_id }, { scope: group.scope, owner: group.owner }, group.preview.items); }

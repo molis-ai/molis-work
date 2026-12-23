@@ -83,7 +83,7 @@ export function createFeedRouteHandlers(options: FeedRouteHandlerPorts): Record<
     "feed.out-rules.judgments": async () => {
       const first = await invoke(feedRuleActions.judgments, {});
       const choices = await directoryItems(first, cursor => invoke(feedRuleActions.judgments, { cursor }));
-      return { status: 200, body: { choices, usages: first.usages } };
+      return { status: 200, body: { choices, uses: first.uses } };
     },
     "feed.out-rules.preview-judgment": async ({ request }) => ({ status: 200, body: await invoke(feedRuleActions.previewJudgment, request.body) }),
     "feed.out-rules.preview": async ({ request }) => ({

@@ -10,7 +10,6 @@ import { feedItemActions } from "./item-actions.js";
 import { FEED_NOTIFICATION_ACTIONS, feedNotificationActions, feedPresentationActions, feedRunsActions, rulePublication, sourcePublication } from "./platform-actions.js";
 import { feedQueryActions } from "./query-actions.js";
 import { feedRuleActions } from "./rule-actions.js";
-import { feedRuntimeCaptureScene } from "./scenes.js";
 import { feedSourceActions } from "./source-actions.js";
 
 const DUE_SOURCE = "source:";
@@ -34,22 +33,21 @@ const FEED_PULL = "sources:pull_public_feed", QUERY_PULL = "sources:pull_query",
 const CONNECTIONS = "connections:use", CONNECTOR_PULL = "sources:pull_connector", EVIDENCE = "evidence:read", EVIDENCE_COLLECT = "evidence:collect";
 const PULLS = [FEED_PULL, QUERY_PULL, REPOSITORY_READ, CONNECTOR_PULL];
 const CAPTURE = "artifact:write";
-const SCENE = ["attention:write", "judgments:write"];
+const JUDGE = ["attention:write", "judgments:write"];
 
 const PLATFORM_NEEDS: ReadonlyMap<ActionDefinition, readonly string[]> = new Map<ActionDefinition, readonly string[]>([
   [feedSourceActions.register, PULLS], [feedSourceActions.update, PULLS], [feedSourceActions.schedule, PULLS], [feedSourceActions.enabled, PULLS],
   [feedSourceActions.add_account, [CONNECTOR_PULL]],
   [feedSourceActions.delete, [FEED_PULL, "attention:write", "context-ledger:write", CONNECTIONS, EVIDENCE_COLLECT]],
-  [feedSourceActions.sync, [FEED_PULL, QUERY_PULL, REPOSITORY_READ, CONNECTIONS, CONNECTOR_PULL, "attention:write", EVIDENCE_COLLECT, EVIDENCE, CAPTURE]],
-  [feedSourceActions.wake, [FEED_PULL, QUERY_PULL, REPOSITORY_READ, "attention:write", CONNECTIONS, CONNECTOR_PULL, EVIDENCE_COLLECT, EVIDENCE, CAPTURE]],
+  [feedSourceActions.sync, [FEED_PULL, QUERY_PULL, REPOSITORY_READ, CONNECTIONS, CONNECTOR_PULL, ...JUDGE, EVIDENCE_COLLECT, EVIDENCE, CAPTURE]],
+  [feedSourceActions.wake, [FEED_PULL, QUERY_PULL, REPOSITORY_READ, ...JUDGE, CONNECTIONS, CONNECTOR_PULL, EVIDENCE_COLLECT, EVIDENCE, CAPTURE]],
   [feedSourceActions.disconnect, [CONNECTIONS]],
   [feedInboxActions.material, [CONNECTIONS, EVIDENCE]],
-  [feedQueryActions.snapshot, [EVIDENCE]], [feedQueryActions.item, [EVIDENCE]], [feedInboxActions.content, [EVIDENCE]], [feedRuleActions.previewJudgment, [EVIDENCE, ...SCENE]],
+  [feedQueryActions.snapshot, [EVIDENCE]], [feedQueryActions.item, [EVIDENCE]], [feedInboxActions.content, [EVIDENCE]], [feedRuleActions.previewJudgment, [EVIDENCE, ...JUDGE]],
   [feedRuleActions.preview, [EVIDENCE]], [feedContentActions.read, [EVIDENCE]], [feedSubjectAction, [EVIDENCE]], [feedWorkEventsAction, [EVIDENCE]],
   [feedQueryActions.linkedContext, [EVIDENCE]], [feedRuleActions.recommendations, [EVIDENCE]],
   [feedNotificationActions.receive, ["attention:write", EVIDENCE, "inbox:read", "model:invoke", "functions:invoke", "judgments:write", CAPTURE]],
-  [feedContentActions.receive, [EVIDENCE, "attention:write", CAPTURE]], [feedRuleActions.evaluate, [EVIDENCE, ...SCENE, CAPTURE]],
-  [feedRuleActions.create, SCENE], [feedRuleActions.update, SCENE],
+  [feedContentActions.receive, [EVIDENCE, ...JUDGE, CAPTURE]], [feedRuleActions.evaluate, [EVIDENCE, ...JUDGE, CAPTURE]],
   [feedInboxActions.admit, ["attention:write"]], [feedItemActions.inbox, ["attention:write"]],
   [feedItemActions.disposition, ["attention:write"]], [feedItemActions.restore, ["attention:write"]], [feedItemActions.undoIgnore, ["attention:write"]],
   [feedItemActions.promote, ["attention:write", "context-ledger:write", EVIDENCE]],
@@ -57,7 +55,7 @@ const PLATFORM_NEEDS: ReadonlyMap<ActionDefinition, readonly string[]> = new Map
 
 export const SELF_COMMITTING: ReadonlySet<ActionDefinition> = new Set<ActionDefinition>([
   feedSourceActions.register, feedSourceActions.update, feedSourceActions.add_account, feedSourceActions.sync,
-  feedSourceActions.delete, feedSourceActions.wake, feedRuleActions.create, feedRuleActions.update, feedItemActions.promote,
+  feedSourceActions.delete, feedSourceActions.wake, feedRuleActions.create, feedRuleActions.update, feedRuleActions.changeSlot, feedItemActions.promote,
 ]);
 const CONCURRENT: ReadonlySet<ActionDefinition> = new Set<ActionDefinition>([
   ...SELF_COMMITTING, feedContentActions.receive, feedNotificationActions.receive, feedRuleActions.evaluate,
@@ -96,4 +94,4 @@ export const FEED_ACTIONS: ActionDefinition[] = [
   ...FEED_PROJECT_ACTIONS, ...sourcePublication.actions.map(runtimeAction), ...rulePublication.actions.map(runtimeAction),
 ];
 
-export const FEED_ACTION_PERMISSIONS: string[] = [...new Set([...FEED_ACTIONS.flatMap(definition => definition.action.permissions), ...feedRuntimeCaptureScene.permissions])];
+export const FEED_ACTION_PERMISSIONS: string[] = [...new Set(FEED_ACTIONS.flatMap(definition => definition.action.permissions))];

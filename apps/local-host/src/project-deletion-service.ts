@@ -161,17 +161,17 @@ export function memoryOwnerWithoutService(home: string): ProjectDeletedOwner {
       if (!hasMemoryLedger(home)) return;
       const ledger = openMemoryLedger({ homeDirectory: home });
       try {
-        const key = `memory-project-delete:${projectId}`;
-        const marker = ledger.marker(LOCAL_PERSON_ACTOR_ID, key)?.body as { operation_id?: string; complete?: boolean } | undefined;
-        const operation = receipt?.deletion_id ?? (marker?.complete === false && marker.operation_id ? marker.operation_id : `memory-project-delete:${randomUUID()}`);
-        if (!receipt) ledger.setMarker(LOCAL_PERSON_ACTOR_ID, key, { operation_id: operation, complete: false }, new Date().toISOString());
+        const saved = ledger.task("project-delete", LOCAL_PERSON_ACTOR_ID, projectId)?.body as { operation_id?: string; complete?: boolean } | undefined;
+        const operation = receipt?.deletion_id ?? (saved?.complete === false && saved.operation_id ? saved.operation_id : `memory-project-delete:${randomUUID()}`);
+        const record = (complete: boolean) => { if (!receipt) ledger.saveTask("project-delete", LOCAL_PERSON_ACTOR_ID, projectId, { operation_id: operation, complete }, new Date().toISOString()); };
+        record(false);
         await purgeProjectMemories({
           backend: null, ledger, caller: {
             actor_id: LOCAL_PERSON_ACTOR_ID, project_id: projectId, consumer: "ui", person: true,
             current_scene: "common", purpose: "management", operation_id: operation,
           },
         }, projectId);
-        if (!receipt) ledger.setMarker(LOCAL_PERSON_ACTOR_ID, key, { operation_id: operation, complete: true }, new Date().toISOString());
+        record(true);
       } finally { ledger.close(); }
     },
   };

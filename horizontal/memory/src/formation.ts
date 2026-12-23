@@ -9,7 +9,8 @@ import {
   type MemoryScope, type MemoryWriteResult,
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { fromEntryMeta } from "./facts.js";
+import { sameSuggestion } from "./candidates.js";
+import { fromEntryMeta, suggestionFromMemory } from "./facts.js";
 import { automaticMemoryHold, CANDIDATE_TTL_MS, callerClassAllowed, callerClassReadPossible, newMemoryClassification } from "./policy.js";
 import { consumerAccess, formationAllowed } from "./preferences.js";
 import { DO_NOT_REMEMBER, quotedFrom, theirWords } from "./spoken.js";
@@ -295,21 +296,25 @@ export function createMemoryLearning(ports: LearningPorts) {
           const entry = await receiptBackend.candidates.get(lookup);
           const saved = ports.ledger.candidates(caller.actor_id).find(note => note.candidate_id === lookup.candidate_id);
           const formed = ports.operations.child(receiptCaller, `formed:${lookup.candidate_id}`);
+          // Decided or promoted already: its words are in the memory it became, or in the one it corrected.
+          const becomes = entry || !saved ? undefined : await refusedAsNothing(backend.list(slot.scope, slot.owner)).then(rows =>
+            rows.find(row => row.memory_id === (saved.memory_id ?? saved.candidate_id)) ?? rows.find(row => row.memory_id === saved.supersedes));
           if (!entry && saved?.state === "pending" && !saved.memory_id && ports.operations.find(formed, `promote:${saved.candidate_id}`)) {
-            const result = await ports.offer(formed, { scope: slot.scope, text: saved.text, kind: saved.kind, applies: saved.applies, basis: saved.basis,
+            const promoted = becomes ? suggestionFromMemory(saved, becomes) : saved;
+            const result = await ports.offer(formed, { scope: slot.scope, text: promoted.text, kind: saved.kind, applies: promoted.applies, basis: saved.basis,
               why: saved.why, evidence: [], from: "extraction", supersedes: saved.supersedes, candidate_id: saved.candidate_id, candidate_version: saved.version });
-            learned.push({ text: saved.text, outcome: result.outcome, reason: result.reason, candidate_id: saved.candidate_id, memory_id: result.memory?.memory_id ?? null });
+            learned.push({ text: promoted.text, outcome: result.outcome, reason: result.reason, candidate_id: saved.candidate_id, memory_id: result.memory?.memory_id ?? null });
             continue;
           }
           if (!entry && saved) {
-            learned.push({ text: saved.text, outcome: saved.memory_id ? "duplicate" : "skipped",
+            learned.push({ text: saved.memory_id ? becomes?.text ?? "" : "", outcome: saved.memory_id ? "duplicate" : "skipped",
               reason: tryUiText("workbench.memory.learning.already-decided") ?? "This suggestion has already been decided",
               candidate_id: saved.candidate_id, memory_id: saved.memory_id ?? null });
             continue;
           }
           if (entry?.sources?.some(source => !sources.refs.some(ref => ref.event_id === source.event_id && ref.version === source.version)))
             throw memoryErrors.conflict("Formation receipt references an unrelated source", { key: "common.error.conflict" });
-          const changedMeanwhile = () => learned.push({ text: entry?.text ?? saved?.text ?? "", outcome: "skipped", reason: changedMeanwhileText(),
+          const changedMeanwhile = () => learned.push({ text: entry?.text ?? "", outcome: "skipped", reason: changedMeanwhileText(),
             candidate_id: lookup.candidate_id, memory_id: saved?.memory_id ?? null });
           if (!entry || entry.version !== item.candidate.version) { changedMeanwhile(); continue; }
           if (ports.beforeEffect) {
@@ -326,8 +331,16 @@ export function createMemoryLearning(ports: LearningPorts) {
           const planned = saved ?? formedRecord(caller, slot, entry, snap, sources, input.said);
           const record = stale ? { ...planned, hold_reason: looksLikeInstruction(entry.text) ?? contextChangedText() } : planned;
           const twin = !saved && record.basis !== "repeated" ? ports.ledger.candidates(caller.actor_id).find(note => note.scope === slot.scope && note.owner === slot.owner
-            && note.state === "pending" && note.kind === record.kind && sameText(note.text, entry.text) && Date.parse(note.created_at) > nowMs() - CANDIDATE_TTL_MS
+            && note.state === "pending" && note.kind === record.kind && sameSuggestion(note, entry.text, null) && Date.parse(note.created_at) > nowMs() - CANDIDATE_TTL_MS
             && !ports.isForgotten(note.scope, note.owner, "memory-candidate", note.candidate_id)) : undefined;
+          // What the person turned down does not come back by being drawn out of another conversation; saying it themselves still saves it.
+          const refused = !saved && ports.ledger.candidates(caller.actor_id).find(note => note.scope === slot.scope && note.owner === slot.owner
+            && note.state === "discarded" && sameSuggestion(note, entry.text, record.supersedes));
+          if (refused) {
+            // It has no note, so nothing shows it; upkeep clears it with the other lapsed ones.
+            learned.push({ text: entry.text, outcome: "skipped", reason: tryUiText("workbench.memory.learning.already-decided") ?? "This suggestion has already been decided", candidate_id: refused.candidate_id, memory_id: null });
+            continue;
+          }
           if (twin) {
             learned.push({ text: entry.text, outcome: "skipped", reason: twinWaitingText(), candidate_id: twin.candidate_id, memory_id: null });
             continue;

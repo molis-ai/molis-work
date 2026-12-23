@@ -162,7 +162,7 @@ const at = (root: unknown, path: Path): unknown => path.reduce<unknown>((value, 
 
 function loadsOnFirstUse(manifest: PluginManifest): boolean {
   return !manifest.ui.views?.length && !manifest.events?.subscribes?.length && !manifest.background?.jobs.length
-    && !manifest.ports?.inputs.length && !manifest.action_scenes?.length && !manifest.databases?.partition
+    && !manifest.ports?.inputs.length && !manifest.judgment_uses?.length && !manifest.databases?.partition
     && !manifest.sync && !manifest.overview_projection;
 }
 

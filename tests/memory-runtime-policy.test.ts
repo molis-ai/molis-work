@@ -9,7 +9,7 @@ import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/moli
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { MemoryClassRestriction } from "@molis-ai/molis-work-contracts/services/memory";
 import { MemoryService, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, characterOwner, defaultPrefs,
-  initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
+  openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
 import { memoryRuntimePolicy, type MemoryRuntimePolicyOwner } from "@molis-ai/molis-work-app-local-host";
 import { prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
@@ -25,7 +25,6 @@ type Asked = Parameters<MemoryOptions["authorize"]>[1];
 async function fixture(t: TestContext, onAuthorize?: (caller: AgentMemoryCaller, request: Asked) => Promise<boolean>) {
   const home = mkdtempSync(join(tmpdir(), "molis-memory-runtime-policy-"));
   const storageOwner = acquireStorageOwner(join(home, "agent-runtime"));
-  initializeMemoryForgetting({ homeDirectory: home, storageOwner, assertCurrent() {} });
   const ledger = openMemoryLedger({ homeDirectory: home, storageOwner });
   for (const key of ["personal", "project-default"]) ledger.savePrefs(LOCAL_PERSON_ACTOR_ID, key, defaultPrefs(key === "personal" ? "personal" : "project", "reviewed"));
   const projects = new Set(["personal", "a", "b"]);
@@ -374,13 +373,13 @@ test("demo cleanup keeps its operation after a failed dispatch and starts a new 
     alive: f.owner.alive, executes: () => true, ready: async () => undefined, projectExists: f.owner.projectExists });
   f.owner.deletingProject = deletion.deletingProject;
   await assert.rejects(projectDeletedHooksFor(f.home).clear("memory", "a"), { message: "controlled cleanup failure" });
-  const first = f.ledger.marker(person.actor_id, "memory-project-delete:a")?.body;
+  const first = f.ledger.task("project-delete", person.actor_id, "a")?.body;
   assert.ok(first && typeof first === "object" && "operation_id" in first && "complete" in first && first.complete === false);
   refuse = false; await projectDeletedHooksFor(f.home).clear("memory", "a");
-  assert.deepEqual(f.ledger.marker(person.actor_id, "memory-project-delete:a")?.body, { operation_id: first.operation_id, complete: true });
+  assert.deepEqual(f.ledger.task("project-delete", person.actor_id, "a")?.body, { operation_id: first.operation_id, complete: true });
   assert.deepEqual(await f.bound().list("project", "a"), []);
   await f.save("new-demo"); await projectDeletedHooksFor(f.home).clear("memory", "a");
-  assert.notDeepEqual(f.ledger.marker(person.actor_id, "memory-project-delete:a")?.body, { operation_id: first.operation_id, complete: true });
+  assert.notDeepEqual(f.ledger.task("project-delete", person.actor_id, "a")?.body, { operation_id: first.operation_id, complete: true });
   assert.deepEqual(await f.bound().list("project", "a"), []);
 });
 

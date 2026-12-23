@@ -108,6 +108,24 @@ test("a merge that stopped before it was recorded still leaves nothing behind wh
   assert.deepEqual(await f.raw().list(project.scope, project.owner), []);
 });
 
+test("a merge cut short whose kept memory the person then edits is given up whole: the duplicate comes back, and is forgotten on its own", async t => {
+  const f = await fixture(t), kept = await f.seed(KEPT), twin = await f.seed(TWIN), before = (await f.entry(twin))!;
+  const stopped = f.failing(bound => ({ disable: async input => { await bound.disable(input); throw new Error("stopped after the duplicate was switched off"); } }));
+  await assert.rejects(f.merge(stopped, [kept, twin]), /stopped after/);
+  const edited = "Release notes start with what changed for the reader";
+  await f.service().change(person("edit"), { action: "update", memory_id: kept, text: edited });
+  const service = await f.reopen();
+  await assert.rejects(service.upkeep(person(), { projects: ["project-a"] }), { code: "STORAGE_CONFLICT" });
+  assert.deepEqual(await f.texts(), [edited, TWIN].sort());
+  const back = (await f.entry(twin))!;
+  assert.deepEqual([back.text, back.disabled, back.meta], [TWIN, undefined, before.meta]);
+  await service.upkeep(person(), { projects: ["project-a"] });
+  await service.change(person("forget"), { action: "remove", memory_id: kept });
+  assert.deepEqual(await f.texts(), [TWIN], "never merged, so not forgotten with it");
+  await service.change(person("forget-twin"), { action: "remove", memory_id: twin });
+  assert.deepEqual(await f.raw().list(project.scope, project.owner), []);
+});
+
 test("forgetting that stops while a merged duplicate is being removed keeps both out of use, and the same request finishes it", async t => {
   const f = await fixture(t), kept = await f.seed(KEPT), twin = await f.seed(TWIN);
   await f.merge(f.service(), [kept, twin]);
@@ -134,7 +152,7 @@ async function businessSession(f: Awaited<ReturnType<typeof fixture>>): Promise<
 test("clearing a session takes the duplicate merged into what was learned there, and names only what the person saw", async t => {
   const sourceSession = (ref: { event_id: string }) => ref.event_id.split("|")[1];
   const f = await fixture(t, sourceSession), kept = await f.seed(KEPT), twin = await f.seed(TWIN), other = await f.seed(OLDEST), who = await businessSession(f);
-  f.ledger().setMarker(LOCAL_PERSON_ACTOR_ID, `memory-source-links:${kept}`, { sources: [{ event_id: `said|${who.session_id}`, version: "1" }] }, new Date().toISOString());
+  f.ledger().addSources(LOCAL_PERSON_ACTOR_ID, kept, [{ event_id: `said|${who.session_id}`, version: "1" }], new Date().toISOString());
   await f.merge(f.service(), [kept, twin]);
   const learning = new MemoryService({ ledger: f.ledger(), backend: f.raw(), sourceSession });
   const cleared = await learning.sessionClear.clear({ ...who, operation_id: "clear-session" });
@@ -261,7 +279,7 @@ test("the memory log keeps no words of a memory; recent changes read them back f
   await f.merge(f.service(), [kept, twin]);
 
   const service = await f.reopen();
-  const stored = storedText(f.home, ["memory_log", "memory_markers", "memory_pairs", "memory_candidates"]);
+  const stored = storedText(f.home, ["memory_log", "memory_tasks"]);
   for (const words of [said, first, second, KEPT, TWIN]) assert.ok(!stored.includes(words), `the Home's own database must not hold "${words}"`);
   const changes = (await service.changes(person(), { scope: "project", limit: 50 })).filter(change => change.memory_id === id);
   assert.deepEqual(changes.map(change => [change.kind, change.text]), [["disabled", second], ["edited", second], ["edited", first], ["kept", said]]);

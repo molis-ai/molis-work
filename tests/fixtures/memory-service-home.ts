@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { createPrologueNodeAdapter, type PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
 import { type PrologueRunRef } from "@molis-ai/molis-work-service-agent-host/testing";
-import { MemoryService, type MemoryBackendPort, type MemoryCaller, type MemoryProposal, initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
+import { MemoryService, type MemoryBackendPort, type MemoryCaller, type MemoryProposal, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentMemoryCaller, AgentMemorySourceSnapshot, AgentMemorySourceRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { MemoryLedgerPort } from "@molis-ai/molis-work-contracts/services/memory";
@@ -82,9 +82,6 @@ export async function memoryServiceHome(t: Pick<TestContext, "after" | "mock">, 
   sourceSession?: (ref: { event_id: string; version: string }) => string | undefined;
 }) {
   const home = await realpath(await mkdtemp(join(tmpdir(), "molis-memory-service-")));
-  const initialOwner = acquireStorageOwner(join(home, "agent-runtime"));
-  try { initializeMemoryForgetting({ homeDirectory: home, storageOwner: initialOwner, assertCurrent() {} }); }
-  finally { initialOwner.release(); }
   const projects = new Set(options.projects);
   // NodeHost.readClock uses Date.now; the Service and its real storage owner must share this test's clock.
   if (options.now) t.mock.method(Date, "now", () => options.now!().getTime());

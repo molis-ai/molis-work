@@ -129,7 +129,6 @@ export class LocalMcpServer {
     const home = this.runtimeContextHost?.homeDirectory;
     this.localHost = localHost ?? createMolisWorkLocalHost(this.actionServiceUrl ? {} : {
       homeDirectory: home,
-      sceneAvailability: home ? projectActionAvailability((settings, op) => this.withCatalog(settings, op), home) : undefined,
       actionAvailability: home ? projectActionAvailability((settings, op) => this.withCatalog(settings, op), home) : undefined,
       ...(home ? mcpDirectoryPorts(this.withCatalog, home) : {}),
     });

@@ -138,7 +138,10 @@ export const materialFileRules = {
   unreadable: materialFormats.filter(format => format.skip_onboarding).flatMap(format => format.extensions),
 };
 
-/** A capability listing, with the provider identity needed to disambiguate equal action IDs. */
+/**
+ * A capability listing, with the provider identity needed to disambiguate equal action IDs. The platform's own readers have no `plugin_uuid`:
+ * `documents` is what `readDocuments` takes (a ZIP of documents among them), every other one is what `extract` reads.
+ */
 export interface MaterialExtractorEntry {
   readonly plugin_uuid: string | null;
   readonly extractor: string;

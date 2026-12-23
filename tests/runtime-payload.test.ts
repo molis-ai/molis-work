@@ -155,13 +155,13 @@ test("real release payload installs offline, preserves vendor sources and ignore
       await import('node-pty');
       const { ProjectsModule } = await import('@molis-ai/molis-work-module-projects');
       const { hostCompleteText } = await import('@molis-ai/molis-work-app-local-host');
-      const { functionsConnectionStatus } = await import('./node_modules/@molis-ai/molis-work-app-local-host/dist/judgment-rules-host.js');
+      const { functionsModelAvailable } = await import('./node_modules/@molis-ai/molis-work-app-local-host/dist/judgment-rules-host.js');
       const home = process.env.MOLIS_WORK_HOME;
       console.log(JSON.stringify({ projectType: typeof ProjectsModule, text: Boolean(hostCompleteText({ homeDirectory: home })),
-        judgment: functionsConnectionStatus(home) }));
+        judgment: functionsModelAvailable(home) }));
     `], { cwd: installed.release_directory, env: { ...process.env, NODE_PATH: "", MOLIS_WORK_HOME: home,
       MOLIS_WORK_RELEASE_PROFILE: "dev", MINIMAX_API_KEY: "fixture-minimax", TYPESAFE_API_KEY: "fixture-typesafe" } });
-    assert.deepEqual(JSON.parse(moduleResult.stdout), { projectType: "function", text: false, judgment: { has_credential: false, source: "none" } });
+    assert.deepEqual(JSON.parse(moduleResult.stdout), { projectType: "function", text: false, judgment: false });
     // Start the relocated server after its source has gone. This exercises the same
     // import.meta URLs, login page and prebuilt assets as the packaged desktop.
     await exec(join(installed.release_directory, "runtime", "node"), ["--input-type=module", "-e", `

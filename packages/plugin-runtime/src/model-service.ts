@@ -247,8 +247,8 @@ export function createPluginModelClient(manifest: PluginManifest, port: PluginMo
 
 /** Two equal installation ids alone do not identify the same project, principal or delegation. */
 function retryIdentity({ caller, definition }: PluginActionScope) {
-  const { actor_id, project_id, audience, principal, delegated_by, scene_binding, parent_action, host_plugin, runtime_session_id } = caller;
-  return { capability_id: definition.capability_id, actor_id, project_id, audience, principal, delegated_by, scene_binding,
+  const { actor_id, project_id, audience, principal, delegated_by, judgment_use, parent_action, host_plugin, runtime_session_id } = caller;
+  return { capability_id: definition.capability_id, actor_id, project_id, audience, principal, delegated_by, judgment_use,
     parent_action, runtime_session_id, calling_installation: host_plugin?.install_id };
 }
 

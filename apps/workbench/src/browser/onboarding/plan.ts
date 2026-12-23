@@ -21,8 +21,10 @@ export interface PlanHost extends AskHost {
   preview(): BlueprintAdoptionPreviewResult | null;
   adopting(): Adopting;
   firstTask(): string;
-  /** The scene starts in a code folder that is still to be chosen, so there is no first task yet. */
+  /** The plan works in a code folder, and none is chosen yet. */
   noFolder(): boolean;
+  /** Its first task starts from what is in that folder, so there is none yet. */
+  waitsForFolder(): boolean;
   /** A new space goes into the person's own one. */
   personal(): boolean;
   title(): string;
@@ -81,8 +83,9 @@ function planText(host: PlanHost, preview: BlueprintAdoptionPreviewResult): stri
     : sentence(say("workbench.arrange.plan.called", { name: FIRST, where: SECOND }), editable("ob-title-word", host.title(), say("workbench.arrange.plan.name")), place);
   return `<div class="ob-plan"${host.adopting().state === "idle" ? "" : " inert"}><p>${where}</p><p>${plugins.length ? `${esc(say("workbench.arrange.plan.plugins", { n: plugins.length }))} ${plugins.map(part => chip({ label: named(host, part, part.proposal.name) })).join(" ")} ${
     token(say("workbench.arrange.plan.what"), opens("ob-what", "dialog"))}` : esc(say("workbench.arrange.plan.no-plugins"))}</p>${roles.length ? `<p>${esc(say("workbench.arrange.plan.roles", { roles: list(roles.map(part => named(host, part, part.proposal.template.title))) }))}</p>` : ""}${
-    others.length ? `<p>${esc(say("workbench.arrange.plan.others", { items: list(others.map(part => named(host, part, undefined))) }))}</p>` : ""}${materialsLine(host)}<p>${
-    host.noFolder() ? sentence(say("workbench.arrange.plan.first-folder", { folder: FIRST }), token(say("workbench.arrange.talk.folder-pick"), folderPick)) + folderInput() : sentence(say("workbench.arrange.plan.first", { task: FIRST }), editable("ob-first-word", host.firstTask(), say("workbench.arrange.plan.first-name")))}</p>${
+    others.length ? `<p>${esc(say("workbench.arrange.plan.others", { items: list(others.map(part => named(host, part, undefined))) }))}</p>` : ""}${materialsLine(host)}${
+    host.noFolder() && host.adopting().state === "idle" ? `<p>${sentence(host.waitsForFolder() ? say("workbench.arrange.plan.first-folder", { folder: FIRST }) : say("workbench.arrange.plan.code-folder", { folder: FIRST }), token(say("workbench.arrange.talk.folder-pick"), folderPick))}${folderInput()}</p>` : ""}${
+    host.waitsForFolder() ? "" : `<p>${sentence(say("workbench.arrange.plan.first", { task: FIRST }), editable("ob-first-word", host.firstTask(), say("workbench.arrange.plan.first-name")))}</p>`}${
     accounts.length || missing.length || absent("owner_disabled").length || gaps.length ? `<p class="ob-quiet">${[...accounts,
       ...missing.map(part => say("workbench.arrange.plan.missing", { name: named(host, part, part.proposal.kind === "plugin" ? part.proposal.name : undefined) })), ...absent("owner_disabled").map(part => say("workbench.arrange.plan.switched-off", { name: named(host, part, part.proposal.kind === "plugin" ? part.proposal.name : undefined) })), ...gaps].map(esc).join("<br>")}</p>` : ""}</div>`;
 }

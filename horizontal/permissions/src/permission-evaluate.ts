@@ -339,7 +339,7 @@ export function evaluatePermission(request: PermissionCheckRequest, host: Permis
   // Publishing into a project is the person's act; the Assistant does it only where the person turned it on, working in the personal space.
   if (capability.startsWith(capabilities.spacePush(""))) {
     return own.allow && request.subject.kind === "assistant" && partition === PERSONAL_SPACE_PROJECT_ID && caller.project_id === PERSONAL_SPACE_PROJECT_ID
-      && caller.delegated_by === undefined && caller.scene_binding === undefined ? allowed(own.allow) : deny("explicit_deny", "space_push");
+      && caller.delegated_by === undefined && caller.judgment_use === undefined ? allowed(own.allow) : deny("explicit_deny", "space_push");
   }
   // A file write or delete is answered by its folder first (SUP-03, spec §5.9 item 38, user 12-01): the Host resolves the path to the folder
   // it lies in and asks for `dir:write:<dir_id>` (`local_write` to write, `destructive` to delete or overwrite-move); `resourcePath` is there

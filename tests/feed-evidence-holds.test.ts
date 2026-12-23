@@ -271,7 +271,7 @@ test("P0-09 holdKeptBodies names active, retain_history retired, sourceless item
   const sql = fromProjectConnection(db), attention = ownedFeedPartitionAttention(db);
   const ledgerPort = feedLedgerPort(createContextLedger(db, { authorize: () => true }));
   const feedStore = new FeedModule(sql, attention, { ledger: ledgerPort });
-  const feed = assembleFeedApplication({ sql, ledger: ledgerPort, attention: () => attention, subscribeInboxCreated: () => {}, appendEvent: () => {},
+  const feed = assembleFeedApplication({ sql, projectId: "proj-a", ledger: ledgerPort, attention: () => attention, subscribeInboxCreated: () => {}, appendEvent: () => {},
     deferCapture: () => assert.fail("this test sets no capture rule") });
   const sources = new SourcesModule(sql), signals = new SignalsModule(sql), at = "2026-11-26T10:00:00.000Z";
   const [refActive, refShared, refUnassigned, refSignal] = ["active body", "shared body", "sourceless body", "signal body"].map(body => f.evidence.write(body).contentRef) as [string, string, string, string];

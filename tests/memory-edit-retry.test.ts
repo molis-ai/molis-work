@@ -22,23 +22,23 @@ for (const action of ["update", "restore"] as const) test(`${action} retry refus
     ? { action, memory_id: observed.memory_id, expected_version: observed.version, text: "故障前确认的旧修改", kind: "convention",
       applies: { task: "旧确认场景" }, expires_at: new Date(START + DAY).toISOString() }
     : { action, memory_id: observed.memory_id, expected_version: observed.version, version: first.version };
-  const ledger = f.ledger(), prefix = `memory-operation:${who.operation_id}:`, childKey = `${prefix}${action}:${observed.memory_id}`;
-  const setMarker = ledger.setMarker.bind(ledger);
+  const ledger = f.ledger(), prefix = `${who.operation_id}:`, childKey = `${prefix}${action}:${observed.memory_id}`;
+  const saveTask = ledger.saveTask.bind(ledger);
   let interrupted = 0;
-  const fault = t.mock.method(ledger, "setMarker", (...args: Parameters<MemoryLedgerPort["setMarker"]>) => {
-    if (args[0] === who.actor_id && args[1] === childKey && interrupted === 0) {
+  const fault = t.mock.method(ledger, "saveTask", (...args: Parameters<MemoryLedgerPort["saveTask"]>) => {
+    if (args[1] === who.actor_id && args[2] === childKey && interrupted === 0) {
       interrupted++; throw new Error("Original edit child marker interrupted before save");
     }
-    return setMarker(...args);
+    return saveTask(...args);
   });
   await assert.rejects(service.change(who, request), /Original edit child marker interrupted before save/);
   fault.mock.restore();
   assert.equal(interrupted, 1);
   for (const key of ["change-request", `change:${observed.memory_id}`]) {
-    const parent = ledger.marker(who.actor_id, prefix + key); assert.ok(parent, `${key} was durably saved before the fault`);
+    const parent = ledger.task("operation", who.actor_id, prefix + key); assert.ok(parent, `${key} was durably saved before the fault`);
     assert.partialDeepStrictEqual(parent.body, { kind: action, memory_id: observed.memory_id, expected_version: observed.version, phase: "pending" });
   }
-  assert.equal(ledger.marker(who.actor_id, childKey), null, "the interrupted child was not saved");
+  assert.equal(ledger.task("operation", who.actor_id, childKey), null, "the interrupted child was not saved");
   const unmodified = (await f.raw().list("project", "project-a")).find(one => one.memory_id === observed.memory_id)!;
   assert.equal(unmodified.version, observed.version); assert.equal(unmodified.text, observed.text);
   const successor = (await service.change(caller("later-person-decision"), { action: "reclassify", memory_id: observed.memory_id,
@@ -74,12 +74,12 @@ for (const action of ["update", "restore"] as const) test(`${action} retries its
   const who = caller(`retryable-${action}`), request: MemoryChangeRequest = action === "restore"
     ? { action, memory_id: first.memory_id, expected_version: current.version, version: first.version }
     : { action, memory_id: first.memory_id, expected_version: current.version, text: "原更新已完成", kind: "convention" };
-  const setMarker = f.ledger().setMarker.bind(f.ledger()); let failed = false;
-  const fault = t.mock.method(f.ledger(), "setMarker", (...args: Parameters<MemoryLedgerPort["setMarker"]>) => {
-    if (!failed && args[1] === `memory-operation:${who.operation_id}:${action}:${first.memory_id}`) {
+  const saveTask = f.ledger().saveTask.bind(f.ledger()); let failed = false;
+  const fault = t.mock.method(f.ledger(), "saveTask", (...args: Parameters<MemoryLedgerPort["saveTask"]>) => {
+    if (!failed && args[2] === `${who.operation_id}:${action}:${first.memory_id}`) {
       failed = true; throw new Error("Retryable child marker interrupted");
     }
-    return setMarker(...args);
+    return saveTask(...args);
   });
   await assert.rejects(service.change(who, request), /Retryable child marker interrupted/); fault.mock.restore(); assert.ok(failed);
   await f.close(); service = await f.open();
@@ -121,7 +121,7 @@ test("restore binds the selected revision even when history text and metadata ma
   assert.deepEqual(committed.meta, revisions[0]!.meta); assert.equal(committed.origin, revisions[0]!.origin);
   assert.deepEqual(committed.disabled, before.disabled, "full restore preserves the SDK's current disabled state");
   const partialHistory = f.ledger().revisions(first.memory_id), partialChanges = await service.changes(caller("changes"), { scope: "project" });
-  const marker = f.ledger().marker(who.actor_id, `memory-operation:${who.operation_id}:change-request`); assert.ok(marker);
+  const marker = f.ledger().task("operation", who.actor_id, `${who.operation_id}:change-request`); assert.ok(marker);
   assert.partialDeepStrictEqual(marker.body, { restore_version: first.version, expected_version: disabled.version });
   await assert.rejects(service.change(who, { ...request, version: second.version }), { code: "memory.conflict" });
   assert.deepEqual((await f.raw().list("project", "project-a"))[0], committed);
@@ -168,11 +168,11 @@ test("missing original edit facts and incomplete history snapshots refuse writes
     action: "restore", memory_id: saved.memory_id, expected_version: saved.version, version,
   }), { code: "memory.invalid" });
   const old = caller("missing-history-selection"), at = new Date(START).toISOString();
-  f.ledger().setMarker(old.actor_id, `memory-operation:${old.operation_id}:change-request`, { kind: "restore", scope: "project", owner: "project-a",
+  f.ledger().saveTask("operation", old.actor_id, `${old.operation_id}:change-request`, { kind: "restore", scope: "project", owner: "project-a",
     memory_id: saved.memory_id, expected_version: saved.version, phase: "pending", operation_id: `${old.operation_id}:change-request`, at }, at);
   await assert.rejects(service.change(old, { action: "restore", memory_id: saved.memory_id, expected_version: saved.version, version: revision.version }), { code: "memory.conflict" });
   const missing = caller("missing-original-version");
-  f.ledger().setMarker(missing.actor_id, `memory-operation:${missing.operation_id}:change:${saved.memory_id}`, { kind: "update", scope: "project", owner: "project-a",
+  f.ledger().saveTask("operation", missing.actor_id, `${missing.operation_id}:change:${saved.memory_id}`, { kind: "update", scope: "project", owner: "project-a",
     memory_id: saved.memory_id, phase: "pending", operation_id: `${missing.operation_id}:change:${saved.memory_id}`, at }, at);
   await assert.rejects(service.change(missing, { action: "update", memory_id: saved.memory_id, text: "不得凭当前版本补猜" }), { code: "memory.conflict" });
   assert.deepEqual(await f.raw().list("project", "project-a"), original);

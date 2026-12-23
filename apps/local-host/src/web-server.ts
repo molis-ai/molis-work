@@ -227,7 +227,7 @@ function createMolisWorkWebCore(platform: LocalWebPlatform, options: WebServerOp
   const pty: CoreRequestEnv["pty"] = { host: null };
   const localHost = serverOptions.localHost ?? createMolisWorkLocalHost({
     homeDirectory: storageHome,
-    actionAvailability, sceneAvailability: actionAvailability,
+    actionAvailability,
     projectRoutePrefix: projectId => fixture && projectId === fixture.projectId ? "" : `/projects/${encodeURIComponent(projectId)}`,
     workspacesFor: projectId => withCatalog({ homeDirectory: storageHome }, catalog => catalog.listWorkspaceDirectory(projectId)),
     workspaceFor: projectId => webWorkspaceFor(projectId, serverOptions, fixture, storageHome, withCatalog),

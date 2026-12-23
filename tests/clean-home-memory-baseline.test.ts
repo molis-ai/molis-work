@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { acquireStorageOwner, describeSqliteSchema, homeSqlitePath, ensureStorageSpace, personalStorageSpace, readDatabaseSpace, releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 import { isMemorySessionTarget } from "@molis-ai/molis-work-contracts/services/memory";
-import { MemoryService, MEMORY_LEDGER_STORE, initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
+import { MemoryService, MEMORY_LEDGER_STORE, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 
 test("RAC-2372 SLIM-05 memory ledger creates and reopens tables in unified home/home.db with zero upgrades", () => {
   const home = mkdtempSync(join(tmpdir(), "clean-memory-baseline-"));
@@ -15,7 +15,7 @@ test("RAC-2372 SLIM-05 memory ledger creates and reopens tables in unified home/
     const db = new DatabaseSync(homeSqlitePath(home, MEMORY_LEDGER_STORE), { readOnly: true });
     try {
       const schema = describeSqliteSchema(db);
-      assert.ok(schema.tables.memory_markers);
+      assert.ok(schema.tables.memory_tasks);
       assert.ok(schema.tables.memory_prefs);
       assert.deepEqual(readDatabaseSpace(db), ensureStorageSpace(home));
       assert.equal(db.prepare("PRAGMA integrity_check").get()!.integrity_check, "ok");
@@ -33,7 +33,7 @@ test("RAC-2373 C-11 a foreign-space home.db refuses openMemoryLedger without alt
     const db = new DatabaseSync(file);
     try {
       db.prepare("UPDATE molis_storage_space SET space_id = ?, descriptor = ? WHERE singleton = 1").run(foreign.spaceId, JSON.stringify(foreign));
-      db.exec("INSERT INTO memory_markers VALUES ('owner','retained','time','{}'); PRAGMA wal_checkpoint(TRUNCATE);");
+      db.exec("INSERT INTO memory_tasks(kind,id,actor_id,at,body) VALUES ('tidy','retained','owner','time','{}'); PRAGMA wal_checkpoint(TRUNCATE);");
     } finally { db.close(); }
     const before = readFileSync(file);
     assert.throws(() => openMemoryLedger({ homeDirectory: home }), /SPACE_OWNERSHIP_MISMATCH|space_ownership_mismatch/);
@@ -47,7 +47,6 @@ test("memory ledger v1 validates exact provider-attributed session-clear plans w
     ensureStorageSpace(home);
     const setupOwner = acquireStorageOwner(join(home, "agent-runtime"));
     try {
-      initializeMemoryForgetting({ homeDirectory: home, storageOwner: setupOwner, assertCurrent: () => {} });
       openMemoryLedger({ homeDirectory: home, storageOwner: setupOwner }).close();
     } finally { setupOwner.release(); }
     const planOf = (opId: string, scene: string, target: Record<string, unknown>) => ({
@@ -59,19 +58,19 @@ test("memory ledger v1 validates exact provider-attributed session-clear plans w
     });
     const db = new DatabaseSync(file);
     try {
-      const insert = db.prepare("INSERT INTO memory_markers (actor_id, key, at, body) VALUES (?, ?, ?, ?)");
-      insert.run("local-person", "memory-session-clear:coding-current", "2026-11-20T00:00:00.000Z", JSON.stringify(planOf("coding-current", "coding", { kind: "coding", id: "cs-1", project_id: "proj-1", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" })));
-      insert.run("local-person", "memory-session-clear:assistant-current", "2026-11-20T00:00:00.000Z", JSON.stringify(planOf("assistant-current", "assistant", { kind: "assistant", id: "w-1", project_id: "proj-1" })));
-      insert.run("local-person", "memory-session-clear:unattributed-scene", "2026-11-20T00:00:00.000Z", JSON.stringify(planOf("unattributed-scene", "coding", { kind: "coding", id: "cs-2", project_id: "proj-1" })));
+      const insert = db.prepare("INSERT INTO memory_tasks (kind, actor_id, id, at, body) VALUES ('session-clear', ?, ?, ?, ?)");
+      insert.run("local-person", "coding-current", "2026-11-20T00:00:00.000Z", JSON.stringify(planOf("coding-current", "coding", { kind: "coding", id: "cs-1", project_id: "proj-1", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" })));
+      insert.run("local-person", "assistant-current", "2026-11-20T00:00:00.000Z", JSON.stringify(planOf("assistant-current", "assistant", { kind: "assistant", id: "w-1", project_id: "proj-1" })));
+      insert.run("local-person", "unattributed-scene", "2026-11-20T00:00:00.000Z", JSON.stringify(planOf("unattributed-scene", "coding", { kind: "coding", id: "cs-2", project_id: "proj-1" })));
     } finally { db.close(); }
     const owner = acquireStorageOwner(join(home, "agent-runtime"));
     const ledger = openMemoryLedger({ homeDirectory: home, storageOwner: owner });
     try {
-      const coding = ledger.marker("local-person", "memory-session-clear:coding-current")?.body as { binding?: { target?: Record<string, unknown> } };
+      const coding = ledger.task("session-clear", "local-person", "coding-current")?.body as { binding?: { target?: Record<string, unknown> } };
       assert.equal(isMemorySessionTarget(coding.binding?.target), true);
-      const assistant = ledger.marker("local-person", "memory-session-clear:assistant-current")?.body as { binding?: { target?: Record<string, unknown> } };
+      const assistant = ledger.task("session-clear", "local-person", "assistant-current")?.body as { binding?: { target?: Record<string, unknown> } };
       assert.equal(isMemorySessionTarget(assistant.binding?.target), true);
-      const unattributed = ledger.marker("local-person", "memory-session-clear:unattributed-scene")?.body as { binding?: { target?: Record<string, unknown> } };
+      const unattributed = ledger.task("session-clear", "local-person", "unattributed-scene")?.body as { binding?: { target?: Record<string, unknown> } };
       assert.equal(isMemorySessionTarget(unattributed.binding?.target), false, "non-assistant target without plugin_id/provider_id is never guessed");
       for (const opId of ["coding-current", "assistant-current", "unattributed-scene"]) {
         ledger.forgetting.accept({

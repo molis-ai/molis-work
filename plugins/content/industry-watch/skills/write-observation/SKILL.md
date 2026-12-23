@@ -1,0 +1,36 @@
+---
+name: write-observation
+description: "Write an observation from sourced material: say what changed and why it matters, then what it rests on, keep facts apart from judgment, and end with what to watch next."
+when_to_use: "Material from several sources is ready and is to become a weekly note, an observation or a short comment on a field."
+when_not_to_use: "There is no material yet (use compare-sources first); rewriting or translating a passage; meeting notes; a report on one's own work."
+argument_hint: "The subject, the period, and who it is for"
+applies_to: assistant
+---
+
+# Write an observation
+
+An observation tells a reader who knows the field a little what changed in it and what to make of that. It is short, it takes a position, and it shows what the position rests on.
+
+## Before writing
+
+Read the findings and find the one thing that matters most in them. If it cannot be said in a sentence, the piece is not ready: look at the material again, or ask for what is missing. Decide what to leave out; a piece that mentions everything observes nothing.
+
+## Shape
+
+1. **Title**: the change itself, not the topic.
+2. **Opening**: what changed and why it matters to this reader, in two or three sentences.
+3. **What it rests on**: the few facts that carry the view, each with its source linked where it is stated. Bring in the strongest fact against the view too.
+4. **Reading**: what you take from it, worded as a judgment. Say how sure it is and what would change it.
+5. **What to watch**: one to three things that will show whether the reading holds, with dates when they are known.
+
+Use another shape when the material asks for one. A comparison of several players may need a table; a single event may need three paragraphs.
+
+## Keep to the material
+
+- Every figure, name, date and quotation comes from the findings. What is not there is left out or named as unknown.
+- Say when a fact comes from one source only, or from the party it concerns.
+- Do not turn "may" into "will" or a plan into a result.
+
+## Deliver
+
+Write it as a document in this space, through the document action in the capability directory, so the person can edit it. Then tell them in a sentence or two what the view is and which point is weakest. When they change the text, continue from their version.

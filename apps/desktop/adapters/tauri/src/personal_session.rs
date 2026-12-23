@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::Url;
 
+const LOGIN_ENTRY: &str = "/api/personal/login?entry=1";
 static SEQUENCE: AtomicU64 = AtomicU64::new(0);
 const MAX_BODY_BYTES: usize = 65536;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
@@ -22,7 +23,7 @@ fn account_url(path: &str, method: &str) -> Result<Url, String> {
     let url = Url::parse(&format!("{}{path}", crate::host_port::origin()))
         .map_err(|_| text(words::SESSION_ACCOUNT_SERVICE_ADDRESS_ISNT_VALID))?;
     let allowed = match method {
-        "GET" => url.path() == "/api/personal/status",
+        "GET" => url.path() == "/api/personal/status" || path == LOGIN_ENTRY,
         "POST" => matches!(
             url.path(),
             "/api/personal/login"
@@ -70,6 +71,7 @@ struct PersonalHttpRequest<'a> {
     origin: &'a str,
     method: &'a str,
     target: &'a str,
+    login_nonce: Option<&'a str>,
     native: &'a str,
     control: &'a str,
     timeout: Duration,
@@ -98,6 +100,23 @@ fn format_request_target(url: &Url) -> String {
     }
 }
 
+fn login_header<'a>(req: &PersonalHttpRequest<'a>) -> Result<Option<&'a str>, String> {
+    match req.login_nonce {
+        None => Ok(None),
+        Some(nonce)
+            if req.method == "POST"
+                && req.target == LOGIN_ENTRY
+                && nonce.len() == 43
+                && nonce
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-')) =>
+        {
+            Ok(Some(nonce))
+        }
+        Some(_) => Err(invalid_format_message()),
+    }
+}
+
 /// This Home's native session credential, which the Host made for the desktop shell alone.
 pub(crate) fn native_session() -> Result<String, String> {
     read_token("native-session-token")
@@ -123,6 +142,9 @@ fn send_authenticated_request(req: &PersonalHttpRequest<'_>) -> Result<AccountRe
         Some(idempotency_key()?)
     };
     let mut headers = vec![("x-molis-work-native-session", req.native)];
+    if let Some(nonce) = login_header(req)? {
+        headers.push(("x-molis-account-login", nonce));
+    }
     if let Some(key) = key.as_deref() {
         headers.push(("x-molis-work-control-token", req.control));
         headers.push(("x-molis-work-idempotency-key", key));
@@ -167,6 +189,7 @@ fn send_authenticated_request(req: &PersonalHttpRequest<'_>) -> Result<AccountRe
 pub(crate) async fn personal_account_request(
     path: String,
     method: String,
+    login_nonce: Option<String>,
 ) -> Result<AccountResponse, String> {
     let url = account_url(&path, &method)?;
     let target = format_request_target(&url);
@@ -181,6 +204,7 @@ pub(crate) async fn personal_account_request(
             origin: &origin,
             method: &method,
             target: &target,
+            login_nonce: login_nonce.as_deref(),
             native: &native,
             control: &control,
             timeout: REQUEST_TIMEOUT,
@@ -202,6 +226,7 @@ mod tests {
     use std::thread;
 
     const TEST_CONTROL: &str = "personal-session-test-control-key-0123456789";
+    const TEST_NONCE: &str = "abcdefghijklmnopqrstuvwxyz0123456789_-ABCDE";
     const TEST_NATIVE: &str = "personal-session-test-native-key-0123456789";
     const HEALTH_BODY: &str = r#"{"status":"ok","desktop_tui":true}"#;
 
@@ -260,14 +285,47 @@ mod tests {
         ] {
             assert!(account_url(path, "POST").is_err());
         }
+        assert_eq!(
+            format_request_target(&account_url(LOGIN_ENTRY, "GET").unwrap()),
+            LOGIN_ENTRY
+        );
         assert!(account_url("/api/personal/login", "GET").is_err());
+        assert!(account_url("/api/personal/login?entry=0", "GET").is_err());
+        assert!(account_url("/api/personal/login?entry=1&extra=1", "GET").is_err());
         assert!(account_url("/api/personal/status", "DELETE").is_err());
+    }
+
+    #[test]
+    fn login_retry_only_forwards_the_owning_attempt_to_the_entry_post() {
+        let nonce = "a".repeat(43);
+        let mut req = PersonalHttpRequest {
+            address: crate::host_port::address(),
+            host: "127.0.0.1:4173",
+            origin: "http://127.0.0.1:4173",
+            method: "POST",
+            target: LOGIN_ENTRY,
+            login_nonce: Some(&nonce),
+            native: TEST_NATIVE,
+            control: TEST_CONTROL,
+            timeout: REQUEST_TIMEOUT,
+        };
+        assert_eq!(login_header(&req).unwrap(), Some(nonce.as_str()));
+        req.method = "GET";
+        assert!(login_header(&req).is_err());
+        req.method = "POST";
+        req.target = "/api/personal/logout";
+        assert!(login_header(&req).is_err());
+        req.target = LOGIN_ENTRY;
+        let malformed = format!("{}\r\nX:1", "a".repeat(38));
+        req.login_nonce = Some(&malformed);
+        assert!(login_header(&req).is_err());
     }
 
     #[test]
     fn sys14_personal_request_refuses_unverified_peer_without_sending_any_secret() {
         for (method, target) in [
             ("GET", "/api/personal/status"),
+            ("GET", LOGIN_ENTRY),
             ("POST", "/api/personal/login"),
         ] {
             let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -305,6 +363,7 @@ mod tests {
                 origin: &origin,
                 method,
                 target,
+                login_nonce: None,
                 native: TEST_NATIVE,
                 control: TEST_CONTROL,
                 timeout: Duration::from_secs(5),
@@ -318,7 +377,9 @@ mod tests {
     fn sys14_personal_request_reuses_authenticated_socket_and_omits_control_token_on_get() {
         for (method, target, expect_control) in [
             ("GET", "/api/personal/status?attempt=1", false),
+            ("GET", LOGIN_ENTRY, false),
             ("POST", "/api/personal/login", true),
+            ("POST", LOGIN_ENTRY, true),
         ] {
             let listener = TcpListener::bind("127.0.0.1:0").unwrap();
             let address = listener.local_addr().unwrap();
@@ -348,6 +409,10 @@ mod tests {
                     expect_control,
                     "{method} request control token header mismatch: {second}"
                 );
+                assert_eq!(
+                    second.contains(&format!("x-molis-account-login: {TEST_NONCE}\r\n")),
+                    target == LOGIN_ENTRY && method == "POST"
+                );
                 if expect_control {
                     let expected_control = format!("x-molis-work-control-token: {TEST_CONTROL}");
                     assert!(second.contains(&expected_control));
@@ -371,6 +436,7 @@ mod tests {
                 origin: &origin,
                 method,
                 target,
+                login_nonce: (target == LOGIN_ENTRY && method == "POST").then_some(TEST_NONCE),
                 native: TEST_NATIVE,
                 control: TEST_CONTROL,
                 timeout: Duration::from_secs(5),

@@ -23,8 +23,8 @@ export interface MemoryTaskBodies {
   "project-clear": { scopes: Array<{ scope: MemoryScope; owner: string }>; complete?: boolean } | ProjectClearSelection;
   "project-delete": { operation_id: string; complete: boolean };
   "upkeep-step": UpkeepStep;
-  /** The last daily upkeep, the session its queued tasks hang on, and what tidying last saw in a space. */
-  upkeep: MemoryUpkeepReport;
+  /** The last daily upkeep and when this Home began its log, the session its queued tasks hang on, and what tidying last saw in a space. */
+  upkeep: MemoryUpkeepReport & { since: string };
   "upkeep-session": { session_id: string };
   tidy: { fingerprint: string };
 }

@@ -1,4 +1,4 @@
-import { createActionDefinition, defineDirectoryListAction, objectSchema, nullableSchema, type InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
+import { createActionDefinition, defineDirectoryListAction, objectSchema, nullableSchema, type InferActionInput, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
 import { PLUGIN_VCS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import type { ActionAudience, ActionDefinition, ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
@@ -419,7 +419,7 @@ const gitActionDefinitions = {
   pullsHandle: forPerson(define<{ handled: boolean }>()("git.pulls.handle", "标为已处理", "Note on this computer that the person is done with a plain comment, or is not after all. GitHub is not told.", "operation", ["storage:private"], pullHandleInput, pullHandleOutput)),
   pullsFile: readingPulls(define<PullFile>()("git.pulls.file", "读取 PR 里一个文件的改动", "Read the patch of one file of a pull request.", "query", [], pullFileInput, pullOutputs.file)),
   pullsCheck: readingGithub(define<PullCheck>()("git.pulls.check", "读取一项检查的结果", "Read why one check of a pull request ended as it did.", "query", [], pullCheckInput, pullOutputs.check)),
-  operations: define<Page<GitOperationRecord> & { workspace: Workspace }>()("git.operations", "读取 Git 操作记录", "Read staging, commit, branch and push review results and outputs for the selected or default project folder. Do not count pending or unknown outcomes as successful.", "query", read, operationsInput, historyPage(operationRecord)),
+  operations: withResultItems(define<Page<GitOperationRecord> & { workspace: Workspace }>()("git.operations", "读取 Git 操作记录", "Read staging, commit, branch and push review results and outputs for the selected or default project folder. Do not count pending or unknown outcomes as successful.", "query", read, operationsInput, historyPage(operationRecord)), { list: "items", id: "review_id" }),
   prepareOperation: define<{ review_id: string }>()("git.prepare-operation", "准备提交、分支或推送的审阅", "Prepare a review against the inspected repository state. The operation can run only after the person approves and is refused if the repository changes during review. A pull request is not opened here: use github.pull.create once the branch is pushed.", "operation", read, operationInput, reviewIdentity),
   saveResult: define<GitSaved>()("git.save-result", "归档 Git 暂存或取消暂存结果", "Archive a settled staging or unstaging review result as a fixed version. Saving it again reuses that version without repeating the Git operation.", "operation", write, saveResultInput, saved),
   // The repository read every caller shares: the person, the built-in Agent, workflows, MCP clients and plugins (was projects.workspace.git.inspect).

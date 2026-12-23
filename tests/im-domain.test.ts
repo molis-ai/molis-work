@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openTestSqlite, type SqliteDatabase } from "@molis-ai/molis-work-test-kit/sqlite";
 import { createImDomain, ImError, type ImSession, type ImEvents, type ImIdentity } from "../modules/local-collab/src/im/index.js";
-import type { ImMember, ImMessagePage, ImMessage, ImRoom, ImSearchPage, ImThreadState } from "@molis-ai/molis-work-contracts/services/im";
+import type { ImConclusionPage, ImMember, ImMessagePage, ImMessage, ImRoom, ImRoomState, ImSearchPage, ImThreadState } from "@molis-ai/molis-work-contracts/services/im";
 
 test("a discussion message retains all distinct object references in their supplied order", async () => {
   const { messageSubjects } = await import("../modules/local-collab/src/im/subjects.js");
@@ -349,6 +349,134 @@ test("IM search pages through every match at the size the caller asks, newest fi
     const whole = await search("");
     assert.equal(whole.next_cursor, null, "one page holds them all at the default size");
     assert.deepEqual(whole.items.map(m => m.id), found);
+  } finally { await f.close(); }
+});
+
+const conclusionFixture = async () => {
+  const f = await fixture(), alice = await f.person("Alice"), bob = await f.person("Bob");
+  f.db.prepare("INSERT INTO mw_projects VALUES ('release','周五发布',?,'{}')").run(alice.member.id);
+  for (const { member } of [alice, bob]) f.db.prepare("INSERT INTO mw_access VALUES ('release',?,'editor')").run(member.id);
+  const room = (await f.post(alice.session, "/projects/release/room")).body.room as ImRoom, path = `/rooms/${room.id}`;
+  const say = async (session: string, body: string, at = path, extra: Record<string, unknown> = {}) => (await f.post(session, `${at}/messages`, { body, ...extra })).body.message as ImMessage;
+  const asked = await say(alice.session, "移动端是否一起发？");
+  const thread = (await f.post(bob.session, `${path}/threads`, { title: "移动端", source_message_id: asked.id })).body.thread.id as string, topic = `${path}/threads/${thread}`;
+  const tested = await say(bob.session, "三次里两次丢草稿。", topic);
+  const count = () => (f.db.prepare("SELECT count(*) AS n FROM im_messages").get() as { n: number }).n;
+  const state = async () => (await f.call(alice.session, "GET", path)).body as ImRoomState;
+  return { ...f, f, alice, bob, room, path, topic, thread, asked, tested, say, count, state };
+};
+
+test("IM-11 a conclusion keeps the person's words, the messages it rests on and its place in the discussion", async () => {
+  const c = await conclusionFixture(), { f, alice, bob, path, topic, thread, asked, tested } = c;
+  try {
+    assert.deepEqual((await c.state()).conclusions, [], "a server that records conclusions says so before there is one");
+    f.db.prepare("UPDATE im_messages SET subjects_json=? WHERE id=?").run(JSON.stringify([{ kind: "note", id: "private-note" }]), tested.id);
+    const words = "桌面周五发。\n\n  移动端等复测。";
+    const saved = await f.post(alice.session, `${topic}/conclusions`, { body: `  ${words}\n`, open: false, source_ids: [tested.id, asked.id, tested.id] });
+    assert.equal(saved.status, 200, JSON.stringify(saved.body));
+    const message = saved.body.message as ImMessage;
+    assert.equal(message.body, words); assert.equal(message.thread_id, thread); assert.equal(message.author.id, alice.member.id);
+    const { sources, ...version } = message.conclusion!;
+    assert.deepEqual(version, { conclusion_id: message.id, version: 1, open: false, revises: null });
+    assert.deepEqual(sources, [tested, asked], "the whole messages, once each, in the order chosen");
+    assert.doesNotMatch(JSON.stringify(saved.body), /private-note|subjects/, "a source says nothing of the objects it carried");
+    // A reply brought to the main discussion without a word of its own is still the words someone said.
+    const brought = (await f.post(bob.session, `${topic}/share`, { message_id: tested.id })).body.message as ImMessage;
+    const open = (await f.post(bob.session, `${path}/conclusions`, { body: "海报要不要改？", open: true, source_ids: [brought.id] })).body.message as ImMessage;
+    assert.equal(open.thread_id, null); assert.equal(open.conclusion!.open, true);
+    assert.equal(open.conclusion!.sources[0]!.shared_reply!.body, tested.body);
+    await f.restart();
+    const heads = [{ conclusion_id: open.id, version: 1, message_id: open.id, thread_id: null }, { conclusion_id: message.id, version: 1, message_id: message.id, thread_id: thread }];
+    assert.deepEqual((await c.state()).conclusions, heads);
+    assert.deepEqual((await f.call(bob.session, "GET", `${topic}/messages`)).body.messages.at(-1), message, "read back as it was saved");
+    assert.deepEqual((await f.call(bob.session, "GET", `${path}/search?q=${encodeURIComponent("等复测")}`)).body.items, [message]);
+    const first = (await f.call(bob.session, "GET", `${path}/conclusions?page_size=1`)).body as ImConclusionPage;
+    assert.deepEqual(first.items, [open], "open questions are listed too");
+    const rest = (await f.call(bob.session, "GET", `${path}/conclusions?page_size=1&cursor=${first.next_cursor}`)).body as ImConclusionPage;
+    assert.deepEqual(rest, { items: [message], next_cursor: null });
+    assert.ok(!("conclusion" in (await c.say(alice.session, "普通消息"))));
+    // Another discussion of the same people keeps its own.
+    const other = `/rooms/${((await f.post(alice.session, "/rooms", { title: "别的群" })).body.room as ImRoom).id}`, said = await c.say(alice.session, "另一件事", other);
+    const apart = (await f.post(alice.session, `${other}/conclusions`, { body: "另一个结论", open: false, source_ids: [said.id] })).body.message as ImMessage;
+    assert.deepEqual((await c.state()).conclusions, heads);
+    assert.deepEqual((await f.call(alice.session, "GET", `${path}/conclusions`)).body.items.map((m: ImMessage) => m.id), [open.id, message.id]);
+    assert.deepEqual((await f.call(alice.session, "GET", other)).body.conclusions.map((head: { message_id: string }) => head.message_id), [apart.id]);
+    // Revised, the oldest one is the last saved.
+    const revised = (await f.post(alice.session, `${topic}/conclusions`, { body: "移动端也周五发。", open: false, source_ids: [tested.id], revises_id: message.id })).body.message as ImMessage;
+    assert.deepEqual((await c.state()).conclusions!.map(head => head.message_id), [revised.id, open.id]);
+    assert.deepEqual((await f.call(bob.session, "GET", `${path}/conclusions`)).body.items.map((m: ImMessage) => m.id), [revised.id, open.id]);
+  } finally { await f.close(); }
+});
+
+test("IM-05 IM-11 two revisions of one version are both kept, a share keeps the version it shared, and a retry writes nothing", async () => {
+  const c = await conclusionFixture(), { f, alice, topic, asked, tested } = c;
+  try {
+    const record = (body: string, extra: Record<string, unknown> = {}) => f.post(alice.session, `${topic}/conclusions`, { body, open: false, source_ids: [asked.id], ...extra });
+    const first = (await record("桌面周五发。", { open: true })).body.message as ImMessage;
+    const shared = (await f.post(alice.session, `${topic}/share`, { message_id: first.id })).body.message as ImMessage;
+    assert.deepEqual(shared.shared_reply!.conclusion, { conclusion_id: first.id, version: 1, open: true });
+    const [left, right] = await Promise.all([record("移动端周三复测。", { revises_id: first.id }), record("移动端下周二发。", { revises_id: first.id, source_ids: [tested.id] })]);
+    const later = [left, right].map(({ status, body }) => { assert.equal(status, 200, JSON.stringify(body)); return body.message as ImMessage; }).sort((a, b) => a.sequence - b.sequence);
+    assert.deepEqual(later.map(m => [m.conclusion!.conclusion_id, m.conclusion!.version, m.conclusion!.revises]),
+      [2, 3].map(version => [first.id, version, { message_id: first.id, version: 1 }]), "neither window is refused");
+    const request = { client_id: randomUUID(), body: "定在下周二。", open: false, source_ids: [tested.id], revises_id: later[1]!.id }, before = c.count();
+    const sent = await f.post(alice.session, `${topic}/conclusions`, request);
+    assert.deepEqual(sent.body.message.conclusion.revises, { message_id: later[1]!.id, version: 3 }, "it names the version it was written from, not the first");
+    await f.restart();
+    assert.deepEqual((await f.post(alice.session, `${topic}/conclusions`, request)).body, sent.body, "the lost answer comes back");
+    assert.equal(c.count(), before + 1);
+    assert.equal((await f.post(alice.session, `${topic}/conclusions`, { ...request, body: "改了字" })).status, 409);
+    assert.equal((await f.post(alice.session, `${topic}/conclusions`, { ...request, client_id: randomUUID() })).body.message.conclusion.version, 5, "asked for again on purpose, it is one more version");
+    const heads = (await c.state()).conclusions!;
+    assert.deepEqual(heads.map(({ conclusion_id, version }) => [conclusion_id, version]), [[first.id, 5]]);
+    const main = (await f.call(alice.session, "GET", `${c.path}/messages`)).body.messages.find((m: ImMessage) => m.id === shared.id);
+    assert.deepEqual(main, shared, "what was shared does not change");
+    assert.equal((await f.call(alice.session, "GET", `${c.path}/conclusions`)).body.items.length, 1);
+  } finally { await f.close(); }
+});
+
+test("IM-11 IM-12 a refused conclusion writes nothing: its sources, who recorded it, its conversation and access are all checked", async () => {
+  const c = await conclusionFixture(), { f, alice, bob, path, topic, asked, tested } = c;
+  try {
+    const elsewhere = (await f.post(alice.session, "/rooms", { title: "别的群" })).body.room as ImRoom, hidden = await c.say(alice.session, "别处的话", `/rooms/${elsewhere.id}`);
+    const mine = (await f.post(alice.session, `${topic}/conclusions`, { body: "桌面周五发。", open: false, source_ids: [asked.id] })).body.message as ImMessage;
+    const shared = (await f.post(alice.session, `${topic}/share`, { message_id: mine.id })).body.message as ImMessage, before = c.count();
+    const good = { body: "另一条", open: false, source_ids: [tested.id] };
+    const refused = async (session: string, at: string, change: Record<string, unknown>, status: number, code: string) => {
+      const answer = await f.post(session, `${at}/conclusions`, { ...good, ...change });
+      assert.deepEqual([answer.status, answer.body.code], [status, code], JSON.stringify([change, answer.body]));
+    };
+    await refused(alice.session, topic, { body: "  \n" }, 400, "im.invalid_input");
+    await refused(alice.session, topic, { open: undefined }, 400, "im.invalid_input");
+    await refused(alice.session, topic, { excerpts: [{ text: "外面的话", source: { kind: "none" } }] }, 400, "im.invalid_input");
+    await refused(alice.session, topic, { subjects: [{ kind: "note", id: "1" }] }, 400, "im.invalid_subjects");
+    await refused(alice.session, topic, { source_ids: [] }, 400, "im.conclusion_source_required");
+    await refused(alice.session, topic, { source_ids: [tested.id, hidden.id] }, 404, "im.message_not_found");
+    for (const id of [mine.id, shared.id]) await refused(alice.session, topic, { source_ids: [tested.id, id] }, 400, "im.invalid_conclusion_source");
+    await refused(bob.session, topic, { revises_id: mine.id }, 403, "im.revision_forbidden");
+    await refused(alice.session, path, { revises_id: mine.id }, 400, "im.invalid_revision");
+    await refused(alice.session, topic, { revises_id: tested.id }, 400, "im.invalid_revision");
+    await refused(alice.session, `/rooms/${elsewhere.id}/threads/${c.thread}`, { source_ids: [hidden.id] }, 404, "im.thread_not_found");
+    f.failAppend = true;
+    assert.equal((await f.post(alice.session, `${topic}/conclusions`, good)).status, 500);
+    f.failAppend = false;
+    f.db.prepare("DELETE FROM mw_access WHERE member_id=?").run(bob.member.id);
+    await refused(bob.session, topic, {}, 403, "im.forbidden");
+    assert.equal((await f.call(bob.session, "GET", `${path}/conclusions`)).status, 403);
+    assert.equal(c.count(), before);
+    assert.equal((f.db.prepare("SELECT count(*) AS n FROM im_conclusions").get() as { n: number }).n, 1);
+    assert.deepEqual(f.db.pragma("foreign_key_check"), []);
+  } finally { await f.close(); }
+});
+
+test("a discussion kept before conclusions existed opens as it was, and people go on writing and recording in it", async () => {
+  const c = await conclusionFixture(), { f, alice, topic, asked, tested } = c;
+  try {
+    f.db.exec("DROP TABLE im_conclusion_sources; DROP TABLE im_conclusions");
+    await f.restart();
+    assert.deepEqual((await f.call(alice.session, "GET", `${topic}/messages`)).body.messages, [tested]);
+    assert.equal((await c.say(alice.session, "接着说", topic)).body, "接着说");
+    assert.equal((await f.post(alice.session, `${topic}/conclusions`, { body: "就这么定。", open: false, source_ids: [asked.id] })).body.message.conclusion.version, 1);
   } finally { await f.close(); }
 });
 

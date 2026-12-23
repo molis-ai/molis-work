@@ -1,0 +1,313 @@
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { LocalSqliteStorage, ensureStorageSpace, teamStorageSpace } from "@molis-ai/molis-work-storage";
+import type { StorageSpace } from "@molis-ai/molis-work-contracts/platform/storage";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import {
+  ModelProviderStore,
+  MolisWorkLocalHost,
+  bindManagedAccount,
+  clearManagedStatusCache,
+  configuredModelChoices,
+  ensureSystemAgentService,
+  hostCompleteText,
+  initializeCatalog,
+  managedSettingsView,
+  saveManagedPreferences,
+  type HostTextOptions,
+} from "@molis-ai/molis-work-app-local-host";
+import { prepareMemoryHome } from "../apps/local-host/dist/memory/memory-plugin-scene.js";
+import { defaultPrefs, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
+import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
+
+interface InferenceInputShape {
+  endpoint: string;
+  model: string;
+  credential_ref: string;
+  resolveCredential(ref: string): string | null;
+}
+
+function makeHome(t: test.TestContext, space?: StorageSpace): string {
+  const home = mkdtempSync(join(tmpdir(), "molis-managed-dual-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  ensureStorageSpace(home, space);
+  mkdirSync(join(home, "projects"), { recursive: true, mode: 0o700 });
+  const storage = new LocalSqliteStorage(join(home, "projects", "catalog.db"));
+  try { initializeCatalog(storage, space?.kind ?? "local"); } finally { storage.close(); }
+  return home;
+}
+
+function bindLease(home: string, t: test.TestContext, userId = "alice") {
+  const controller = new AbortController();
+  const lease = {
+    userId,
+    applicationId: "app",
+    authOrigin: "https://auth.test",
+    signal: controller.signal,
+    assertCurrent() {
+      if (controller.signal.aborted) throw new ActionError("space.changed", "ACCOUNT_CHANGED", { text_key: "common.error.account-changed" });
+    },
+    async accessToken() {
+      if (controller.signal.aborted) throw new ActionError("space.changed", "ACCOUNT_CHANGED", { text_key: "common.error.account-changed" });
+      return `token-${userId}`;
+    },
+  };
+  const release = bindManagedAccount(home, { lease, assertCurrent: () => lease.assertCurrent() });
+  t.after(() => release());
+  return { lease, controller };
+}
+
+function withCloudOrigin(t: test.TestContext) {
+  const keys = ["MOLIS_WORK_SYNC_ORIGIN", "MOLIS_WORK_SYNC_LOCAL", "MOLIS_WORK_ACCOUNT_CONFIG"] as const;
+  const saved = keys.map(key => process.env[key]);
+  process.env.MOLIS_WORK_SYNC_ORIGIN = "https://sync.example.test";
+  delete process.env.MOLIS_WORK_SYNC_LOCAL;
+  delete process.env.MOLIS_WORK_ACCOUNT_CONFIG;
+  clearManagedStatusCache();
+  t.after(() => {
+    keys.forEach((key, index) => {
+      const value = saved[index];
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    });
+    clearManagedStatusCache();
+  });
+}
+
+function addKeylessByokProvider(home: string) {
+  const storage = new LocalSqliteStorage(join(home, "projects", "catalog.db"));
+  try {
+    const store = new ModelProviderStore({ db: storage.db, secrets: { get: () => null } });
+    store.upsert({
+      provider_id: "ollama",
+      display_name: "Ollama 本机",
+      base_url: "http://127.0.0.1:11434/v1",
+      api_format: "openai-chat-completions",
+      auth_mode: "none",
+      enabled: true,
+      prompt_cache: "off",
+      models: [{ model_id: "llama-local", display_name: "Llama Local", enabled: true }],
+    });
+  } finally {
+    storage.close();
+  }
+}
+
+function fakeResolver(handler: (input: InferenceInputShape) => unknown) {
+  const calls: InferenceInputShape[] = [];
+  const resolveInference = (async () => ({
+    completeTextResult: async (input: InferenceInputShape) => {
+      calls.push(input);
+      return handler(input);
+    },
+  })) as unknown as NonNullable<HostTextOptions["resolveInference"]>;
+  return { calls, resolveInference };
+}
+
+function answer(input: InferenceInputShape) {
+  return {
+    value: "ok",
+    configuredModel: input.model,
+    state: "completed",
+    run_ref: { kind: "run" as const, id: "run-managed", revision: 1 },
+    reportedModels: [],
+    usage: [],
+  };
+}
+
+test("signed-in local space on the managed track calls the local gateway with a Bearer token and never starts sync", async t => {
+  withCloudOrigin(t);
+  const home = makeHome(t);
+  bindLease(home, t, "alice");
+  saveManagedPreferences(home, { active_track: "managed", model_id: "molis/deepseek-flash" });
+  const { calls, resolveInference } = fakeResolver(answer);
+  const complete = hostCompleteText({ homeDirectory: home, resolveInference });
+  assert.ok(complete, "managed model is available to host text");
+  assert.equal(await complete("hello managed"), "ok");
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].endpoint, "https://sync.example.test/v1/ai/local/chat/completions");
+  assert.equal(calls[0].model, "molis/deepseek-flash");
+  assert.equal(calls[0].credential_ref, "molis-account-session");
+  assert.equal(calls[0].resolveCredential("molis-account-session"), "token-alice");
+  assert.equal(configuredModelChoices(home)[0]?.provider_id, "molis-managed");
+
+  const statusRequests: { url: URL; authorization: string | null }[] = [];
+  const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+    statusRequests.push({ url, authorization: new Headers(init?.headers).get("Authorization") });
+    return Response.json({
+      available_credits: "50000",
+      monthly_used_credits: "25",
+      monthly_request_count: 1,
+      cache_hit_ratio: 0.75,
+      plan_name: "个人专业版",
+      period_ends_at: 1830000000000,
+      billing_console_url: "https://auth.test.molis.ai/console",
+      models: [
+        { id: "molis/deepseek-flash", display_name: "DeepSeek V4.1 Flash", supports_vision: true, context_tokens: 1_000_000 },
+        { id: "molis/deepseek-v4-pro", display_name: "DeepSeek V4 Pro", supports_vision: false, context_tokens: 1_000_000 },
+      ],
+    });
+  }) as unknown as typeof fetch;
+  const view = await managedSettingsView(home, { fetchImpl });
+  assert.equal(view.signed_in, true);
+  assert.equal(view.space_kind, "local");
+  assert.equal(view.owner_kind, "USER");
+  assert.equal(view.active_track, "managed");
+  assert.equal(view.selected_model_id, "molis/deepseek-flash");
+  assert.equal(view.available_credits, "50000");
+  assert.equal(view.monthly_used_credits, "25");
+  assert.equal(view.monthly_request_count, 1);
+  assert.equal(view.cache_hit_ratio, 0.75);
+  assert.equal(view.plan_name, "个人专业版");
+  assert.equal(view.period_ends_at, 1830000000000);
+  assert.equal(view.billing_console_url, "https://auth.test.molis.ai/console");
+  assert.equal(view.unavailable_reason, null);
+  assert.equal(view.models.length, 2);
+  assert.equal(view.models[0].supports_vision, true);
+  assert.equal(view.models[1].supports_vision, false);
+  assert.equal(statusRequests.length, 1);
+  assert.equal(statusRequests[0].url.origin + statusRequests[0].url.pathname, "https://sync.example.test/v1/ai/status");
+  assert.equal(statusRequests[0].url.searchParams.get("spaceKind"), "local");
+  assert.equal(statusRequests[0].authorization, "Bearer token-alice");
+  // 15s in-memory cache avoids a second gateway call on immediate UI re-render.
+  await managedSettingsView(home, { fetchImpl });
+  assert.equal(statusRequests.length, 1);
+});
+
+test("team space on the managed track calls the team gateway route with the team id", async t => {
+  withCloudOrigin(t);
+  const home = makeHome(t, teamStorageSpace("https://auth.test", "app", "team-1"));
+  bindLease(home, t, "bob");
+  saveManagedPreferences(home, { active_track: "managed", model_id: "molis/deepseek-v4-pro" });
+  const { calls, resolveInference } = fakeResolver(answer);
+  const complete = hostCompleteText({ homeDirectory: home, resolveInference });
+  assert.ok(complete);
+  assert.equal(await complete("team question"), "ok");
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].endpoint, "https://sync.example.test/v1/ai/team/team-1/chat/completions");
+  assert.equal(calls[0].model, "molis/deepseek-v4-pro");
+  assert.equal(calls[0].resolveCredential("molis-account-session"), "token-bob");
+});
+
+test("managed track 402 stays on managed and never silently falls back to a configured BYOK provider", async t => {
+  withCloudOrigin(t);
+  const home = makeHome(t);
+  addKeylessByokProvider(home);
+  bindLease(home, t, "alice");
+  saveManagedPreferences(home, { active_track: "managed", model_id: "molis/deepseek-flash" });
+  assert.equal(configuredModelChoices(home)[0]?.provider_id, "molis-managed");
+  const { calls, resolveInference } = fakeResolver(() => {
+    throw Object.assign(new Error("The model provider rejected the request (402)"), { status: 402 });
+  });
+  const complete = hostCompleteText({ homeDirectory: home, resolveInference });
+  assert.ok(complete);
+  await assert.rejects(complete("hello"), (error: unknown) => {
+    assert.ok(error instanceof ActionError);
+    assert.equal(error.code, "model_provider.credits_insufficient");
+    assert.equal(error.text_key, "workbench.model-provider.credits-insufficient");
+    return true;
+  });
+  assert.equal(calls.length, 1, "BYOK provider was not called as a fallback");
+  assert.equal(calls[0].endpoint, "https://sync.example.test/v1/ai/local/chat/completions");
+});
+
+test("BYOK track errors never silently switch to platform credits", async t => {
+  withCloudOrigin(t);
+  const home = makeHome(t);
+  addKeylessByokProvider(home);
+  bindLease(home, t, "alice");
+  saveManagedPreferences(home, { active_track: "byok" });
+  const choices = configuredModelChoices(home);
+  assert.ok(choices.every(choice => choice.provider_id !== "molis-managed"), "managed is not offered on the BYOK track");
+  const { calls, resolveInference } = fakeResolver(() => {
+    throw new Error("byok provider failed");
+  });
+  const complete = hostCompleteText({ homeDirectory: home, resolveInference });
+  assert.ok(complete);
+  await assert.rejects(complete("hello"), (error: unknown) => {
+    assert.ok(error instanceof Error);
+    assert.ok(error instanceof ActionError);
+    assert.equal(error.code, "model_provider.provider_failed");
+    return true;
+  });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].endpoint, "http://127.0.0.1:11434/v1/chat/completions");
+  assert.ok(!calls.some(call => call.endpoint.includes("sync.example.test")));
+});
+
+test("deepseek-v4-pro rejects image input locally before any request or credit spend", async t => {
+  withCloudOrigin(t);
+  const home = makeHome(t);
+  bindLease(home, t, "alice");
+  saveManagedPreferences(home, { active_track: "managed", model_id: "molis/deepseek-v4-pro" });
+  const { calls, resolveInference } = fakeResolver(answer);
+  const complete = hostCompleteText({ homeDirectory: home, resolveInference });
+  assert.ok(complete);
+  await assert.rejects(complete("describe", {
+    images: [{ root_path: "/unread", relative_path: "image.png" }] as unknown as NonNullable<Parameters<typeof complete>[1]>["images"],
+  }), { code: "actions.model_required", text_key: "workbench.host-complete-text.model-cannot-read-images" });
+  assert.equal(calls.length, 0, "no model request is made for a vision-less model");
+});
+
+test("managed settings view reports unavailable instead of inventing balances when signed out", async t => {
+  withCloudOrigin(t);
+  const home = makeHome(t);
+  saveManagedPreferences(home, { active_track: "managed" });
+  const explicit = await managedSettingsView(home, { lease: null });
+  assert.equal(explicit.signed_in, false);
+  assert.equal(explicit.unavailable_reason, "not_signed_in");
+  assert.equal(explicit.available_credits, null);
+  assert.equal(explicit.monthly_used_credits, null);
+  assert.equal(explicit.active_track, "managed", "an explicit stored choice is never silently changed");
+
+  const fresh = makeHome(t);
+  const defaulted = await managedSettingsView(fresh, { lease: null });
+  assert.equal(defaulted.active_track, "byok", "no stored choice and no credits defaults the UI to BYOK");
+});
+
+test("system agent service uses managed track when selected and never silently falls back to BYOK when signed out", async t => {
+  withCloudOrigin(t);
+  const home = mkdtempSync(join(tmpdir(), "molis-managed-agent-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  ensureStorageSpace(home);
+  const owner = acquireStorageOwner(join(home, "agent-runtime"));
+  try {
+    prepareMemoryHome(home, owner);
+  } finally {
+    owner.release();
+  }
+  const memory = openMemoryLedger({ homeDirectory: home });
+  try {
+    memory.transaction(() => {
+      memory.savePrefs(LOCAL_PERSON_ACTOR_ID, "personal", defaultPrefs("personal", "reviewed"));
+      memory.savePrefs(LOCAL_PERSON_ACTOR_ID, "project-default", defaultPrefs("project", "reviewed"));
+    });
+  } finally {
+    memory.close();
+  }
+  mkdirSync(join(home, "projects"), { recursive: true, mode: 0o700 });
+  const storage = new LocalSqliteStorage(join(home, "projects", "catalog.db"));
+  try { initializeCatalog(storage, "local"); } finally { storage.close(); }
+  addKeylessByokProvider(home);
+  saveManagedPreferences(home, { active_track: "managed", model_id: "molis/deepseek-flash" });
+
+  const host = new MolisWorkLocalHost({ homeDirectory: home });
+  t.after(async () => { await host.close(); });
+  const system = ensureSystemAgentService(host, home);
+  await system.ready;
+  const adapter = system.agentHost.adapter("prologue");
+
+  // Signed out on managed track: even with a valid BYOK provider saved, agent health must report unconfigured (no silent BYOK fallback).
+  const signedOutHealth = await adapter.health();
+  assert.equal(signedOutHealth.ok, false, "managed track without sign-in must not silently fall back to BYOK");
+
+  // Once signed in, agent health succeeds through the managed provider.
+  bindLease(home, t, "alice");
+  const signedInHealth = await adapter.health();
+  assert.equal(signedInHealth.ok, true, "managed track with signed-in lease configures the system agent");
+});

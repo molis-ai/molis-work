@@ -1,5 +1,6 @@
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type {
+  ImConclusionHead,
   ImMember,
   ImMessage,
   ImMessagePage,
@@ -48,6 +49,10 @@ export interface DiscussionState {
   members: ImMember[];
   threads: ImThread[];
   unread: Record<string, boolean | number>;
+  /** The newest version of each conclusion of the room; null when the service does not record any, or has not said. */
+  conclusions: Map<string, ImConclusionHead> | null;
+  /** The conclusion being written, by where its draft is kept and its name there; "" when none is. */
+  note: string;
   /** How far this member has read each conversation, the main one under ""; null until the service has said. */
   positions: Record<string, number> | null;
   target: { kind: "main" | "thread"; threadId: string };
@@ -96,6 +101,8 @@ export function createState(): DiscussionState {
     members: [],
     threads: [],
     unread: {},
+    conclusions: null,
+    note: "",
     positions: null,
     target: { kind: "main", threadId: "" },
     messages: [],
@@ -217,6 +224,7 @@ function forgetRoom(state: DiscussionState): void {
   state.members = [];
   state.threads = [];
   state.unread = {};
+  state.conclusions = null;
   state.positions = null;
   state.seq++;
   state.back = [];
@@ -249,7 +257,7 @@ function resetStateForProject(state: DiscussionState): void {
   state.retryRefresh = null;
 }
 
-function openRoomEventStream(roomId: string, scheduleRefresh: () => void): { close(): void } {
+function openRoomEventStream(roomId: string, scheduleRefresh: () => void, onLost: () => void): { close(): void } {
   if (typeof globalThis.molisWorkSubscribeShellEvents === "function") {
     let lost = false;
     return globalThis.molisWorkSubscribeShellEvents({
@@ -261,8 +269,10 @@ function openRoomEventStream(roomId: string, scheduleRefresh: () => void): { clo
           scheduleRefresh();
       },
       status: (status) => {
-        if (status === "lost") lost = true;
-        else if (status === "open" && lost) {
+        if (status === "lost") {
+          lost = true;
+          onLost();
+        } else if (status === "open" && lost) {
           lost = false;
           scheduleRefresh();
         }
@@ -567,6 +577,7 @@ export function createRoom(
     state.room = info.room || state.room;
     state.members = info.members || [];
     state.threads = info.threads || [];
+    state.conclusions = info.conclusions ? new Map(info.conclusions.map((head) => [head.conclusion_id, head])) : null;
     await refreshMessages();
   };
   /** After a write that landed: its own failure is a failed read, not a failed write. */
@@ -612,7 +623,10 @@ export function createRoom(
       if (eventsRoomId === state.room.id) return;
       closeEvents();
     }
-    events = openRoomEventStream(state.room.id, scheduleRefresh);
+    // A conclusion cannot be taken back, so whoever writes one is told at once when the discussion cannot be reached.
+    events = openRoomEventStream(state.room.id, scheduleRefresh, () => {
+      if (state.note) scheduleRefresh();
+    });
     eventsRoomId = state.room.id;
   };
   const retryRead = async () => {

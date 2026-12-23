@@ -41,7 +41,7 @@ export class MemoryService {
   private readonly writes: ReturnType<typeof createMemoryWrites>;
   private readonly batch: ReturnType<typeof createMemoryBatch>;
   readonly sessionClear: MemorySessionClearApi;
-  /** Carries on with accepted deletions and started batches that a stop cut short (at start, and before each upkeep). */
+  /** Carries on with accepted deletions that a stop cut short (at start, and before each upkeep). */
   readonly resumeUnfinished: (caller: MemoryCaller, projects: readonly string[]) => Promise<MemoryResumeResult>;
 
   constructor(private readonly ports: MemoryServicePorts) {
@@ -76,6 +76,14 @@ export class MemoryService {
     const isForgotten = (scope: MemoryScope, owner: string, kind: "memory" | "memory-candidate", id: string) =>
       this.forgetting.hidden({ scope, owner }, kind, id);
 
+    const recordClear = (caller: MemoryCaller, scope: MemoryScope, owner: string, removed: number, complete: boolean): void => {
+      recordChange(caller, { kind: "cleared", scope, owner, project_id: scope === "character" ? caller.project_id : null, memory_id: null,
+        text: "", by: "person", rule: null, undo: null,
+        reason: complete
+          ? tryUiText("workbench.memory.change.cleared", { count: removed }) ?? `Cleared ${removed} memories`
+          : tryUiText("workbench.memory.change.partially-cleared", { count: removed }) ?? `Partially cleared ${removed} memories` });
+    };
+
     this.preferences = createMemoryPreferences(ports.ledger);
     this.promotions = createMemoryPromotion({ ledger: ports.ledger, now, prefs: this.preferences.prefsFor });
     this.forgetting = createMemoryForgetting({ ...ports, operations: this.operations });
@@ -86,13 +94,7 @@ export class MemoryService {
       importEntry: (caller, scope, item, origin) => this.writes.commit(caller, { scope, text: item.text, kind: item.kind, applies: item.applies,
         expires_at: item.expires_at, source: "imported", basis: item.basis, evidence: [], approved_by: null, origin,
         retainedMeta: { classification: item.classification, session_ref: item.session_ref, namespace: item.namespace } }),
-      recordClear: (caller, scope, owner, removed, complete) => {
-        recordChange(caller, { kind: "cleared", scope, owner, project_id: scope === "character" ? caller.project_id : null, memory_id: null,
-          text: "", by: "person", rule: null, undo: null,
-          reason: complete
-            ? tryUiText("workbench.memory.change.cleared", { count: removed }) ?? `Cleared ${removed} memories`
-            : tryUiText("workbench.memory.change.partially-cleared", { count: removed }) ?? `Partially cleared ${removed} memories` });
-      },
+      recordClear,
       countPending: async (caller, scope) => (await this.candidateFacts.list(caller, { scope })).length,
     });
     this.candidateFacts = createMemoryCandidates({
@@ -111,12 +113,12 @@ export class MemoryService {
       timeZone: ports.timeZone, startedAt: ports.startedAt, now, newId, recordChange,
       disableMemory: (caller, memoryId) => this.writes.change(caller, { memory_id: memoryId, action: "disable" }),
     });
+    const recordRemoved = (caller: MemoryCaller, target: { scope: MemoryScope; owner: string; id: string }): void => {
+      recordChange(caller, { kind: "removed", scope: target.scope, owner: target.owner, project_id: target.scope === "character" ? caller.project_id : null,
+        memory_id: target.id, text: "", by: "person", rule: null, reason: null, undo: null });
+    };
     this.sessionClear = createMemorySessionClear({
-      ...ports, scopes: this.scopeCommands, forgetting: this.forgetting, newId, now,
-      recordRemoval: (caller, target) => {
-        recordChange(caller, { kind: "removed", scope: target.scope, owner: target.owner, project_id: target.scope === "character" ? caller.project_id : null,
-          memory_id: target.id, text: "", by: "person", rule: null, reason: null, undo: null });
-      },
+      ...ports, scopes: this.scopeCommands, forgetting: this.forgetting, newId, now, recordRemoval: recordRemoved,
     });
     this.batch = createMemoryBatch({
       ...ports, operations: this.operations, scopes: this.scopeCommands, forgetting: this.forgetting, newId, now,
@@ -135,7 +137,8 @@ export class MemoryService {
     });
     this.resumeUnfinished = createMemoryResume({
       ledger: ports.ledger, operations: this.operations, change: this.writes.change, replaceAgain: this.writes.replaceAgain, undo: this.writes.undo,
-      recordMissed: this.maintenance.recordMissed, batch: this.batch.change, clearScope: this.scopeCommands.clearScope, clearSession: this.sessionClear.clear,
+      recordMissed: this.maintenance.recordMissed, batch: this.batch.change, clearScope: this.scopeCommands.clearScope, recordPaused: this.batch.recordPaused,
+      finishDecision: this.forgetting.finish, recordRemoved, recordClear, projectExists: ports.projectExists,
     });
     this.learning = createMemoryLearning({
       backend: ports.backend, ledger: ports.ledger, scopes: this.scopeCommands, operations: this.operations,

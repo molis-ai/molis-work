@@ -4,7 +4,7 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDueClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { assistantScheduledActions } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
-import { bindSearchEntriesHandler, collectPagesSync, createActionDefinition, objectSchema as object, pageCaller, pageInOrder, subjectContextPage, type ActionShape, type InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
+import { bindSearchEntriesHandler, collectPagesSync, createActionDefinition, objectSchema as object, pageCaller, pageInOrder, subjectContextPage, type ActionShape, type InferActionInput, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
 import { recurrenceTimingText, t, dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cancelOperationInput, createTaskInput, id, listInput, operationInput, recoverOperationInput, text, timing, updateTaskInput, wakeInput, type ScheduleListRequest } from "./action-schema.js";
 import { assertProject, SCHEDULE_PLUGIN_ID, scheduleErrors, timingOf, type ScheduleTiming } from "./shared.js";
@@ -44,9 +44,9 @@ const define = <O>() => <const S extends ActionSchema>(name: string, title: stri
 
 const subjectReader = defineSubjectContextAction("schedule.subject.read", "schedule_task", "scheduled task", READ);
 export const scheduleActions = {
-  list: define<{ items: readonly ScheduleItem[]; next_cursor: string | null; model_ready: boolean }>()("tasks.list", "定时列表",
+  list: withResultItems(define<{ items: readonly ScheduleItem[]; next_cursor: string | null; model_ready: boolean }>()("tasks.list", "定时列表",
     "List what is set to run in this project: the person's tasks for the Assistant and other plugins' timed operations, the soonest first, each with its last run. With subject, list only the tasks about that object, with their recent runs and the last reply.", "query",
-    listInput, object({ items: { type: "array", items: item }, next_cursor: nullable(text), model_ready: { type: "boolean" } })),
+    listInput, object({ items: { type: "array", items: item }, next_cursor: nullable(text), model_ready: { type: "boolean" } })), { list: "items", id: "id", title: "title" }),
   get: define<{ item: ScheduleItem }>()("tasks.get", "查看一个定时", "Read one scheduled task or operation by ID with its recent runs, missed ones included, and the last conversation's reply.", "query", object({ id }), object({ item })),
   create: define<{ item: ScheduleItem }>()("tasks.create", "新建定时",
     "Have the Assistant do something at a time. Each time opens a conversation of its own in this project, whose unattended round only reads. Give at to run once or repeat to run by a rule. Missed times are not made up.", "local_write", createTaskInput, object({ item }), upcoming),

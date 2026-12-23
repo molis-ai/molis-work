@@ -124,6 +124,7 @@ function definitionProblems(raw: unknown, seen: Set<string>): string[] {
     ...homeProtocolProblems(key, raw.operation, action),
     ...backgroundJobProblems(key, raw.operation, action),
     ...jobReportProblems(key, raw.operation, action),
+    ...resultItemsProblems(key, raw.operation, action),
     ...trustedDecisionProblems(key, raw.operation, action),
     ...undoProblems(key, raw.operation, action),
     ...searchSourceDeclarationProblems(key, action, raw.operation, protocolSchemaFits),
@@ -406,6 +407,13 @@ function jobReportProblems(key: string, operation: unknown, a: ActionBody): stri
   if (report.open !== undefined && (!isRecord(report.open) || !isId(report.open.surface))) return problem;
   const paths = [report.state, report.title, report.steps, isRecord(report.open) ? report.open.id : undefined].filter(path => path !== undefined);
   return paths.every(isOutputPath) ? [] : problem;
+}
+
+/** Where a query's answer keeps its list, and what tells one item from another (`result_items`). The cross references find the paths in its schema. */
+function resultItemsProblems(key: string, operation: unknown, a: ActionBody): string[] {
+  const items = a.result_items;
+  return items === undefined || operation === "query" && isRecord(items) && isOutputPath(items.list) && isOutputPath(items.id) && (items.title === undefined || isOutputPath(items.title)) ? []
+    : [`Action ${key} result_items must be on a query and give the dot path of a list in its output, and of the id (and title) inside one item`];
 }
 
 function undoProblems(key: string, operation: unknown, a: ActionBody): string[] {

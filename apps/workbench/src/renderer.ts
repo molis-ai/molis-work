@@ -12,7 +12,7 @@ import {
 } from "./page-assets.js";
 import { createWorkbenchProjectChooserRenderer, renderServiceUnavailablePage } from "./arrival/shell.js";
 import { createWorkbenchProjectSettingsPages, type ProjectSettingsPagePorts } from "./project-settings-pages.js";
-import { controlTokenMeta, createRendererHelpers, createWorkbenchDocumentRenderer, renderWorkbenchDocument, type MolisWorkWebView, type RendererLocale } from "./document-shell.js";
+import { controlTokenMeta as pageSessionMeta, createRendererHelpers, createWorkbenchDocumentRenderer, renderWorkbenchDocument, type MolisWorkWebView, type RendererLocale } from "./document-shell.js";
 import { createWorkbenchSettingsNavigation } from "./settings-navigation.js";
 import { createWorkbenchSettingsRenderer } from "./settings-renderer.js";
 import { renderSideViewDocument as renderSideView, type SideViewDocumentInput } from "./side-view-document.js";
@@ -25,6 +25,7 @@ export interface WorkbenchRendererPorts {
   desktop: { bootstrapScript: string };
   /** The installation account owner registers every editable page before it can receive input. */
   accountRegistration?: boolean;
+  localWorkbench?: boolean;
   /** Active non-production environment badge displayed by the shell when running in dev or test. */
   environmentName?(): "dev" | "test" | undefined;
   appearance?: WorkbenchAppearancePorts;
@@ -40,6 +41,8 @@ export function createWorkbenchRenderer(ports: WorkbenchRendererPorts) {
   const { prefixLocalLinks } = helpers;
   const THEME_BOOTSTRAP_SCRIPT = `${BASE_THEME_BOOTSTRAP_SCRIPT}${NATIVE_DESKTOP_BOOTSTRAP_SCRIPT}`;
   const accountRegistration = ports.accountRegistration ?? false;
+  const controlTokenMeta = (token: string) => pageSessionMeta(token) +
+    (ports.localWorkbench ? '<meta name="molis-local-workbench" content="true">' : "");
 
   const { settingsContextHref, renderProjectPanel, renderSettingsNavigation, renderProjectSettingsNavigation } = createWorkbenchSettingsNavigation({ readText, escapeHtml, icon });
 

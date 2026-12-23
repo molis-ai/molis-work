@@ -612,10 +612,14 @@ async function finalizePurgedCollection(
   return finalizedAny;
 }
 
-export async function runSyncCycle(state: SyncCycleState): Promise<{ errors: SyncProblem[]; active: boolean }> {
+export async function runSyncCycle(state: SyncCycleState, refreshQuota = true): Promise<{ errors: SyncProblem[]; active: boolean }> {
   await state.refreshRegistry();
   const startedWrites = state.writes;
-  const round = async () => parseSyncRound(await state.transport.request('/v1/round'), state.spaceId, state.team);
+  const includeQuota = refreshQuota || state.team || state.quota === null || state.localChangePending || state.registrations().some(registration => {
+    try { return registration.withReplica(replica => replica.counts().pending) > 0; }
+    catch { return true; }
+  });
+  const round = async () => parseSyncRound(await state.transport.request(includeQuota ? '/v1/round' : '/v1/round?quota=0'), state.spaceId, state.team, includeQuota);
   let summary = await round(), policy = state.cache(summary.policy, summary.rawPolicy);
   // A plugin added since the choice was saved: its follower is written first, then this round covers it.
   const followed = state.team || summary.readOnly ? policy : state.withFollowers(policy);
@@ -624,7 +628,7 @@ export async function runSyncCycle(state: SyncCycleState): Promise<{ errors: Syn
     summary = await round();
     policy = state.cache(summary.policy, summary.rawPolicy);
   }
-  state.quota = summary.quota;
+  if (summary.quota) state.quota = summary.quota;
   const received = state.localChangePending;
   state.localChangePending = false;
   const registrations = state.registrations();
@@ -632,7 +636,7 @@ export async function runSyncCycle(state: SyncCycleState): Promise<{ errors: Syn
   const ctx: CycleContext = {
     state, policy, readOnly: summary.readOnly === true, heads: summary.heads, budget: { remaining: 32 }, onProgress,
     problems: unavailableSyncSelections(registrations, state.shown(policy, new Set(registrations.map(r => syncNamespace(r.selection))))),
-    purgedCandidates: new Map(), quotaFull: summary.quota.usedBytes >= summary.quota.limitBytes,
+    purgedCandidates: new Map(), quotaFull: summary.quota !== null && summary.quota.usedBytes >= summary.quota.limitBytes,
     quotaAtWrite: startedWrites, pulled: false, received,
   };
   const selectedRegistrations = registrations.filter(r => summary.heads.has(syncNamespace(r.selection)));

@@ -113,6 +113,10 @@ export interface PrologueNodeAdapterOptions extends PrologueAdapterPorts {
   resolveMcpConnection?: (connectionId: string, endpoint: string, control?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentMcpOperationControl) => HostMcpConnection | Promise<HostMcpConnection>;
   saveMcpConnection?: SaveMcpConnection;
   subscribeMcpConnections?: (listener: (connectionId: string) => void) => () => void;
+  /** Managed platform gateway only: retry decision/backoff owned by managed-models.ts for agent runtime model calls. */
+  managedModelRetry?: import("./prologue-managed-metadata.js").ManagedModelRetryControl;
+  /** Managed platform gateway only: bounded response metadata observer (never body or credentials). */
+  observeManagedModelResponse?: import("./prologue-managed-metadata.js").ManagedResponseObserver;
 }
 
 export type NodeHost = ReturnType<typeof createNodeHost>;
@@ -317,6 +321,8 @@ export interface PrologueModelConfiguration {
   reasoning_effort?: true;
   /** What the model settings say about seeing images. Absent means unknown — never guessed. */
   vision?: boolean;
+  /** Managed gateway response metadata is enabled only for the selected managed model. */
+  managed_response_metadata?: true;
 }
 
 /** Runs a tool attempt inside the Host's record of it; it adds nothing to what the attempt does, waits for or returns. */
@@ -362,7 +368,7 @@ export interface PrologueControlPort extends RoundInputs {
   resume(): void;
   /** Revalidate the original invocation after model-selection waits. */ beforeModelSwitch?(): Promise<void>;
   /** Later model calls of this Run go to this target, from its next model boundary. Absent where the runtime cannot. */
-  switchModel?(target: Pick<PrologueModelConfiguration, "protocol" | "endpoint" | "model" | "credential_ref">, beforeAccept: () => void): Promise<void>;
+  switchModel?(target: Pick<PrologueModelConfiguration, "protocol" | "endpoint" | "model" | "credential_ref" | "managed_response_metadata">, beforeAccept: () => void): Promise<void>;
   subscribe(listener: () => void): () => void;
 }
 

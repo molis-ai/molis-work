@@ -711,7 +711,7 @@ export function mount(root: HTMLElement, options: ModelOptions, otherTabs: Broad
   syncKeyField();
   root.addEventListener("input", (event) => {
     const target = event.target as HTMLInputElement;
-    if (target.closest?.("[data-model-fallback]")) return;
+    if (target.closest?.("[data-model-fallback], [data-managed-track]")) return;
     if (target.closest?.("[data-model-picker]")) {
       const words = target.value.trim().toLowerCase();
       view.picks().forEach((o) => { o.hidden = Boolean(words) && !o.textContent!.toLowerCase().includes(words); });
@@ -742,6 +742,12 @@ export function mount(root: HTMLElement, options: ModelOptions, otherTabs: Broad
     const button = (event.target as Element).closest("button");
     if (!button || !root.contains(button) || view.busy) return;
     try {
+      if (button.matches("[data-managed-switch-byok]")) {
+        view.begin();
+        await mutate("managed", { active_track: "byok" });
+        await view.refresh();
+        return;
+      }
       await handleModelClick(view, button);
     } catch (error) {
       if (button.matches("[data-model-save], [data-model-recheck], [data-model-save-check]")) handleRefused(view, error);
@@ -752,6 +758,17 @@ export function mount(root: HTMLElement, options: ModelOptions, otherTabs: Broad
   });
   root.addEventListener("change", (event) => {
     const target = event.target as HTMLInputElement;
+    if (target.matches("[data-managed-enabled], [data-managed-model]")) {
+      const enabled = find<HTMLInputElement>("[data-managed-enabled]");
+      const model = find<HTMLSelectElement>("[data-managed-model]");
+      if (view.busy) return;
+      view.begin();
+      void mutate("managed", { active_track: enabled.checked ? "managed" : "byok", ...(model ? { model_id: model.value } : {}) })
+        .then(() => view.refresh())
+        .catch(error => view.showFailure(error))
+        .finally(() => view.unlock());
+      return;
+    }
     if (target.matches("[data-model-connection]")) syncKeyField();
     if (target.matches("[data-model-thinking]")) {
       const field = find("[data-model-thinking-budget-field]");

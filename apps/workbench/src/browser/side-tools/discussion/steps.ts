@@ -3,6 +3,7 @@ import { keepDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ImMessage } from "@molis-ai/molis-work-contracts/services/im";
 import type { Drafts } from "./drafts.js";
+import { conclusionKind } from "./notes.js";
 import type { Sender } from "./outgoing.js";
 import {
   conversationKey,
@@ -35,6 +36,8 @@ interface StepActions {
   selectTarget: Room["selectTarget"];
   setError(message: string): void;
   paintNotices(): void;
+  /** A conclusion being written is put away: the messages it is written under make room for the step. */
+  leaveNote(): void;
 }
 
 const PLACES = ["[data-discussion-dock]", "[data-discussion-bottom]"] as const;
@@ -85,6 +88,7 @@ function preview(message: ImMessage): HTMLElement {
       "mw-disc-msg-time",
       (message.author?.display_name || "") + " · " + formatTime(message.created_at),
     ),
+    ...conclusionKind(message),
     el("p", "", wordsOf(message)),
   );
   return box;
@@ -322,6 +326,7 @@ export function createSteps(state: DiscussionState, drafts: Drafts, actions: Ste
   };
   const start = (step: Step) => {
     clear();
+    actions.leaveNote();
     open = { step, target: state.target, busy: false, sent: "", error: "", paint: () => {} };
     uncover();
     paint();

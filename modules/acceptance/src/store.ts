@@ -19,7 +19,13 @@ export interface RequirementRow { seq: number; requirement_id: string; version: 
 export interface DeliveryRow { round: number; version: string; summary: string | null; touches: string[] | null; made_in_session: string | null; made_in_run: string | null; delivered_at: string }
 export interface CheckRow extends AcceptanceCheck { check_id: string; clock: number; requirement_id: string; round: number }
 export interface DecisionRow extends AcceptancePersonDecision { clock: number; requirement_id: string; stands_round: number; origin_ref: string }
-export interface SubjectRows { requirements: RequirementRow[]; deliveries: DeliveryRow[]; checks: CheckRow[]; decisions: DecisionRow[] }
+export interface EvidenceRow { evidence_id: string; requirement_id: string; requirement_version: number; round: number; version_uuid: string; title: string; withdrawn: boolean; recorded_at: string }
+export interface SubjectRows { requirements: RequirementRow[]; deliveries: DeliveryRow[]; checks: CheckRow[]; decisions: DecisionRow[]; evidence: EvidenceRow[] }
+/** What the person has beside this version of a requirement now. */
+export const attachedTo = (rows: readonly EvidenceRow[], requirement: Pick<RequirementRow, "requirement_id" | "version">): EvidenceRow[] => {
+  const off = new Set(rows.filter(row => row.withdrawn).map(row => row.evidence_id));
+  return rows.filter(row => !off.has(row.evidence_id) && row.requirement_id === requirement.requirement_id && row.requirement_version === requirement.version);
+};
 /** Whether this library holds the trusted-decision record a decision stands on; the Host answers it from the project approvals (§10.5). */
 export type DecisionVoucher = (decisionId: string) => boolean;
 
@@ -63,7 +69,8 @@ const passes = (item: AcceptanceCheck | null) => item?.verdict === "supports" &&
  * - a decision made through the trusted-decision entry counts only where its record is in this library (`vouched`): one synced from
  *   another device before its record arrived waits;
  * - a requirement that needs the person is satisfied only by the person; one that does not is satisfied by a passing check or by
- *   the person, and never while the person has returned it. Nothing here reads whether a run finished.
+ *   the person, and never while the person has returned it. Nothing here reads whether a run finished;
+ * - what the person put beside a requirement is listed with it and changes none of the above (user, 2026-12-23).
  */
 export function acceptanceView(subject: AcceptanceSubject, rows: SubjectRows, vouched: DecisionVoucher = () => true): AcceptanceView {
   const current = rows.deliveries.at(-1) ?? null;
@@ -98,12 +105,14 @@ export function acceptanceView(subject: AcceptanceSubject, rows: SubjectRows, vo
       ...rows.requirements.filter(item => item.requirement_id === row.requirement_id && !item.withdrawn).map((item): AcceptanceHistoryEntry => ({ type: "requirement", at: item.created_at, requirement_version: item.version, statement: item.statement, by_person: item.by_person })),
       ...rows.deliveries.map((item): AcceptanceHistoryEntry => ({ type: "delivery", at: item.delivered_at, version: item.version, round: item.round, touched: touched(item, row.requirement_id) })),
       ...mine.map((item): AcceptanceHistoryEntry => ({ type: "check", at: item.reported_at, ...check(item) })),
+      ...rows.evidence.filter((item, index, all) => item.requirement_id === row.requirement_id && !(item.withdrawn && all.slice(0, index).some(one => one.withdrawn && one.evidence_id === item.evidence_id))).map((item): AcceptanceHistoryEntry => ({ type: "evidence", at: item.recorded_at, evidence_id: item.evidence_id, version_uuid: item.version_uuid, title: item.title, withdrawn: item.withdrawn })),
       ...decisions.filter(item => item.requirement_id === row.requirement_id).map((item): AcceptanceHistoryEntry => ({ type: "decision", at: item.decided_at, ...decision(item) })),
     ].map((entry, index) => ({ entry, index })).sort((a, b) => compareCodeUnits(a.entry.at, b.entry.at) || a.index - b.index).map(item => item.entry);
     return { id: row.requirement_id, version: row.version, statement: row.statement, expected: row.expected, part: row.part, requires_person: row.requires_person,
       stands_on: stands?.version ?? null, carried: stands !== null && current !== null && stands.round !== current.round,
       recheck: decided?.decision === "returned" ? "returned" : stands && !live.length && !decided && row.version > 1 && earlier ? "requirement_changed" : null,
-      check: engineering ? check(engineering) : null, hands_on: handsOn ? check(handsOn) : null, verified, gap, person, decision: decided ? decision(decided) : null,
+      check: engineering ? check(engineering) : null, hands_on: handsOn ? check(handsOn) : null,
+      attached: attachedTo(rows.evidence, row).map(({ evidence_id, version_uuid, title, recorded_at, round }) => ({ evidence_id, version_uuid, title, attached_at: recorded_at, earlier: stands !== null && round < stands.round })), verified, gap, person, decision: decided ? decision(decided) : null,
       awaiting_voucher: awaiting, satisfied: person === "accepted" || (!row.requires_person && !overturned && verified && person !== "returned"), history };
   });
   const count = (test: (item: AcceptanceRequirementState) => boolean) => requirements.filter(test).length;
@@ -166,7 +175,14 @@ export class AcceptanceStore {
       decisions: all("decisions", "clock, decision_id, requirement_id").map((row): DecisionRow => ({ clock: Number(row.clock), decision_id: String(row.decision_id), origin: row.origin as AcceptanceDecisionOrigin, origin_ref: String(row.origin_ref),
         requirement_id: String(row.requirement_id), requirement_version: Number(row.requirement_version), stands_round: Number(row.stands_round), version: String(row.version), decision: row.decision as DecisionRow["decision"],
         note: text(row.note), actor_id: String(row.actor_id), decided_at: String(row.decided_at) })),
+      evidence: all("evidence", "recorded_at, evidence_id, withdrawn").map((row): EvidenceRow => ({ evidence_id: String(row.evidence_id), requirement_id: String(row.requirement_id), requirement_version: Number(row.requirement_version),
+        round: Number(row.round), version_uuid: String(row.version_uuid), title: String(row.title), withdrawn: Number(row.withdrawn) === 1, recorded_at: String(row.recorded_at) })),
     };
+  }
+
+  addEvidence(subjectNo: number, row: EvidenceRow, actorId: string): void {
+    this.db.prepare("INSERT INTO acceptance_evidence (evidence_id, subject_no, requirement_id, requirement_version, round, version_uuid, title, withdrawn, actor_id, recorded_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(row.evidence_id, subjectNo, row.requirement_id, row.requirement_version, row.round, row.version_uuid, row.title, row.withdrawn ? 1 : 0, actorId, row.recorded_at);
   }
 
   /** The next tick of a subject's logical clock: one past every check and decision it has, whichever device wrote them (§10.5). */

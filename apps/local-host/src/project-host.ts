@@ -156,6 +156,7 @@ export class MolisWorkLocalHost implements HostActionClients, HostActionDirector
   readonly holdAuthorizationProject: (reference: LocalHostProjectReference) => () => void = reference => this.catalog.holdAuthorizationProject(reference);
   readonly assistantFolders: HostHomeCatalog["assistantFolders"] = (projectId, selected) => this.catalog.assistantFolders(projectId, selected);
   readonly assistantDefaultFolder: HostHomeCatalog["assistantDefaultFolder"] = projectId => this.catalog.assistantDefaultFolder(projectId);
+  readonly assistantFolderReplaced: HostHomeCatalog["assistantFolderReplaced"] = (projectId, folder) => this.catalog.assistantFolderReplaced(projectId, folder);
   readonly readAuthorizationFolder: HostHomeCatalog["readAuthorizationFolder"] = (projectId, workspaceId) => this.catalog.readAuthorizationFolder(projectId, workspaceId);
   readonly recordPersonEnabledConsent: (projectId: string, enabled: readonly string[]) => Promise<void> = (projectId, enabled) => this.authorization.recordPersonEnabledConsent(projectId, enabled);
   readonly recordEnabledConsent: (caller: PermissionCaller, enabled: readonly string[]) => void = (caller, enabled) => this.authorization.recordEnabledConsent(caller, enabled);

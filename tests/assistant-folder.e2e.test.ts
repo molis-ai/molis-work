@@ -41,8 +41,8 @@ test("the composer brings one read-only project folder and a clean handoff start
   await putInput(browser, "下一轮只看业务资料");
   await browser.click("[data-assistant-composer] [data-composer-send]");
   const next = await waitWork(browser, id, view => view.rounds.length === 3 && view.work.state === "completed");
-  assert.equal(next.rounds[2]?.folder, undefined);
-  assert.equal(canRead(), false);
+  assert.deepEqual([next.rounds[2]?.folder?.default, next.rounds[2]?.folder?.workspace_id === folder.workspace_id], [true, false], "the chosen folder was for its own round");
+  assert.equal(canRead(), true);
   script.folderQuestion = "从哪个文件夹核对？";
   await putInput(browser, "继续查座位图");
   await browser.click("[data-assistant-composer] [data-composer-send]");

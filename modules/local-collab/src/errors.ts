@@ -37,6 +37,7 @@ const INPUT_WORDS = {
   thread: { text_key: "workbench.local-collab.error.thread-title-required" },
   first: { text_key: "workbench.local-collab.error.first-message-required" },
   message: { text_key: "workbench.local-collab.error.message-required" },
+  conclusion: { text_key: "workbench.local-collab.error.conclusion-required" },
   note: { text_key: "workbench.local-collab.error.note-invalid" },
 } as const;
 

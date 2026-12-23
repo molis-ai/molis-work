@@ -241,7 +241,7 @@ export function createMemoryMoves(ports: {
       throw memoryErrors.conflict("Retry does not match the confirmed memory version", { key: "workbench.memory.error.retry-version" });
     const previous = operations.find(caller, `${kind}-create`);
     if (!located && !previous) throw memoryErrors.conflict("Missing creation identity for the destination memory", { key: "common.error.conflict" });
-    const move = previous ?? operations.begin(caller, `${kind}-create`, { kind: "append", scope: to, owner: target.owner });
+    const move = previous ?? operations.begin(caller, `${kind}-create`, { kind: "append", asks: true, scope: to, owner: target.owner });
     if (move.kind !== "append" || move.scope !== to || move.owner !== target.owner || move.phase === "closed" && !finishing)
       throw memoryErrors.conflict("Destination operation is closed or inconsistent", { key: "workbench.memory.error.check-result" });
     let destination: Located | undefined;

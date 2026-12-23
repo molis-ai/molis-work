@@ -1,4 +1,4 @@
-import type { Drafts } from "./drafts.js";
+import type { Drafts, NoteDraft } from "./drafts.js";
 import type { Outgoing, Sender } from "./outgoing.js";
 import { el, replaceChanged, showError, smallButton, wordsOf, type DiscussionState } from "./room.js";
 import { focusBox } from "./steps.js";
@@ -44,6 +44,14 @@ function wordsFor({ ask }: Outgoing) {
       confirmed: t.text("workbench.discussion.shared"),
       visit: t.text("workbench.discussion.view-shared"),
     };
+  if (ask.kind === "conclusion")
+    return {
+      going: t.text("workbench.discussion.conclusion-saving"),
+      unsure: t.text("workbench.discussion.conclusion-unconfirmed"),
+      refused: t.text("workbench.discussion.conclusion-not-saved"),
+      confirmed: t.text("workbench.discussion.conclusion-saved"),
+      visit: t.text("workbench.discussion.view-shared"),
+    };
   return {
     going: t.text("workbench.discussion.sending"),
     unsure: t.text("workbench.discussion.unconfirmed"),
@@ -56,6 +64,7 @@ function wordsFor({ ask }: Outgoing) {
 function wordsIn({ ask }: Outgoing, state: DiscussionState): string {
   if (ask.kind === "message") return ask.draft.text;
   if (ask.kind === "topic") return ask.topic.title + (ask.topic.text ? "\n" + ask.topic.text : "");
+  if (ask.kind === "conclusion") return ask.note.text;
   const reply = state.messages.find((message) => message.id === ask.reply);
   return reply ? wordsOf(reply) : "";
 }
@@ -99,29 +108,56 @@ function outgoingRow(entry: Outgoing, settle: Sender["settle"], state: Discussio
   );
 }
 
-/** What a line is about: one of what is not settled, a message that came back to the box, or a draft kept only here. */
+/** A conclusion put away before it was saved, or refused after that, with the way back to it. */
+function noteRow({ text, sources, revises, sent }: NoteDraft, why: unknown, go: () => void): HTMLElement {
+  const { t } = globalThis;
+  return noticeRow(
+    sent
+      ? t.text("workbench.discussion.conclusion-not-saved")
+      : revises
+        ? t.text("workbench.discussion.revision-unfinished")
+        : t.text("workbench.discussion.conclusion-unfinished"),
+    text.trim() ? text : t.text("workbench.discussion.conclusion-sources", { count: sources.length }),
+    [[t.text("workbench.discussion.conclusion-continue"), go]],
+    why,
+  );
+}
+
+/** What a line is about: one of what is not settled, a message that came back to the box, a conclusion not saved yet, or a draft kept only here. */
 const about = new WeakMap<Element, object>(),
   RETURNED = {},
   DRAFT = {};
+const notesSaid = new Map<string, object>(),
+  aboutNote = (name: string) => notesSaid.get(name) ?? notesSaid.set(name, {}).get(name)!;
 const lineOf = (row: HTMLElement | null, what: object) => {
   if (row) about.set(row, what);
   return row;
 };
 
 /** Beside the box in both places: what is not settled, a message that came back, and words that could not be saved. */
-export function paintNotices(state: DiscussionState, drafts: Drafts, settle: Sender["settle"]): void {
+export function paintNotices(state: DiscussionState, drafts: Drafts, settle: Sender["settle"], resume: (name: string) => void): void {
   const { t } = globalThis,
+    // Where conclusions cannot be recorded, or the room is closed to this person, there is no way back to one either.
+    notes = state.conclusions ? Object.entries(drafts.readNotes()).filter(([name]) => drafts.notesKey() + name !== state.note) : [],
+    notesHere = notes.length > 0 && drafts.notesOnlyHere(),
     entries = settle.entries(),
     returned = entries.some(({ ask }) => ask.kind === "message") ? null : settle.returned();
   for (const place of document.querySelectorAll<HTMLElement>("[data-discussion-notices]")) {
     const rows = [
       returned ? lineOf(noticeRow(t.text("workbench.discussion.not-sent"), "", [], returned.cause), RETURNED) : null,
       ...entries.map((entry) => lineOf(outgoingRow(entry, settle, state), entry)),
-      drafts.onlyHere() || settle.onlyHere()
+      ...notes.map(([name, note]) => lineOf(noteRow(note, note.sent && drafts.noteReasons.get(note.sent), () => resume(name)), aboutNote(name))),
+      drafts.onlyHere() || settle.onlyHere() || notesHere
         ? lineOf(
             noticeRow(t.text("workbench.discussion.draft-only-here"), "", [
               [t.text("common.control.retry"), settle.saveAgain],
-              ...copyAction(() => (drafts.onlyHere() || !entries[0] ? drafts.text() : wordsIn(entries[0], state))),
+              ...copyAction(() =>
+                drafts.onlyHere() || (!notesHere && !entries[0])
+                  ? drafts.text()
+                  : settle.onlyHere() && entries[0]
+                    ? wordsIn(entries[0], state)
+                    : notes.map(([, { text }]) => text).join("\n\n"),
+              ),
             ]),
             DRAFT,
           )

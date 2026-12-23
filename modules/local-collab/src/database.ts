@@ -49,6 +49,15 @@ export const IM_SCHEMA_SQL = `
       thread_id TEXT NOT NULL REFERENCES im_threads(id), message_id TEXT NOT NULL REFERENCES im_messages(id),
       position INTEGER NOT NULL, PRIMARY KEY(thread_id, message_id)
     );
+    CREATE TABLE IF NOT EXISTS im_conclusions (
+      message_id TEXT PRIMARY KEY REFERENCES im_messages(id), conclusion_id TEXT NOT NULL REFERENCES im_messages(id),
+      version INTEGER NOT NULL, open INTEGER NOT NULL CHECK(open IN (0,1)), revises_id TEXT REFERENCES im_conclusions(message_id),
+      UNIQUE(conclusion_id, version)
+    );
+    CREATE TABLE IF NOT EXISTS im_conclusion_sources (
+      message_id TEXT NOT NULL REFERENCES im_conclusions(message_id), source_id TEXT NOT NULL REFERENCES im_messages(id),
+      position INTEGER NOT NULL, PRIMARY KEY(message_id, source_id)
+    );
     CREATE TABLE IF NOT EXISTS im_receipts (
       session_id TEXT NOT NULL REFERENCES mw_sessions(id), client_id TEXT NOT NULL,
       fingerprint TEXT NOT NULL, result_json TEXT NOT NULL,

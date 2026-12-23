@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { AccountCallControl } from "@molis-ai/molis-work-contracts/services/account";
+import type { AccountCallControl, AccountView } from "@molis-ai/molis-work-contracts/services/account";
 import { readErrorWord, WEB_PAGE_SESSION_HEADER, webPageToken, type CommonErrorKey, type WebSessionConnection } from "@molis-ai/molis-work-host-base";
 import { accountErrors } from "@molis-ai/molis-work-service-account";
 import { AccountRefreshPages, handleAccountHttp, type AccountHostBinding } from "./account-host.js";
@@ -60,13 +60,15 @@ interface InstallationLogin {
   expires: number;
   complete: boolean;
   assertCurrent(): void;
-  completeLogin(response: ServerResponse): Promise<void>;
+  completeLogin(response: ServerResponse, verified: AccountView | undefined, opening: () => void): Promise<AccountView>;
   fail(): void;
   accepts(request: IncomingMessage): boolean;
 }
 
 /** Installation login uses the same credential protocol as Home. It has no business-action authority. */
 export function createPersonalAccountProtocol(current: () => InstallationLogin | null) {
+  let completion: { nonce: string; handle: string; account: AccountView } | undefined;
+  const progress = new EventTarget();
   const owns = (request: IncomingMessage, url: URL) => {
     const login = current();
     if (!login || login.expires <= Date.now() || !login.accepts(request)) return false;
@@ -82,6 +84,12 @@ export function createPersonalAccountProtocol(current: () => InstallationLogin |
     owns,
     entry(url: URL) { const login = current(); return !!login && !login.complete && login.expires > Date.now() && url.pathname === "/" && url.searchParams.get("accountLogin") === login.nonce; },
     async handle(request: IncomingMessage, response: ServerResponse, url: URL): Promise<boolean> {
+      const pending = current();
+      if (pending && !pending.complete && pending.expires <= Date.now() && pending.accepts(request) &&
+          request.headers["x-molis-account-login"] === pending.nonce) {
+        sendLocalWebJson(response, 403, { code: "TRANSACTION_EXPIRED", error: readErrorWord("common.error.account-page-expired") });
+        return true;
+      }
       if (!owns(request, url)) throw accountErrors.forbidden("Installation login is not current", { key: "common.error.account-page-expired" });
       const login = current()!;
       if (login.complete && request.method !== "GET") throw accountErrors.forbidden("Installation login is already complete", { key: "common.error.account-page-expired" });
@@ -95,19 +103,61 @@ export function createPersonalAccountProtocol(current: () => InstallationLogin |
         try { const result = await operation(login.auth.sessions, control); control.assertCurrent(); return result; }
         catch (error) { if (error instanceof Error && "code" in error && error.code === "account.forbidden") throw error; control.assertCurrent(); throw error; }
       };
+      if (request.method === "GET" && url.pathname === "/api/account/auth/login/opening") {
+        check();
+        const finish = () => {
+          response.off("close", finish);
+          clearTimeout(timeout);
+          progress.removeEventListener(login.nonce, finish);
+          if (!response.destroyed) {
+            const attempt = current();
+            sendLocalWebJson(response, 200, { data: { opening: attempt?.nonce === login.nonce && attempt.complete } });
+          }
+        };
+        const timeout = setTimeout(finish, Math.min(60_000, login.expires - Date.now()));
+        response.once("close", finish);
+        progress.addEventListener(login.nonce, finish, { once: true });
+        if (login.complete) finish();
+        return true;
+      }
       const binding: AccountHostBinding = {
         home: "installation", configuration: JSON.stringify(login.auth.config), storage: undefined, fetch: undefined, assertAccountCurrent: check,
         session: () => login.auth.sessions, run, matchesNativeCallback: (callback, origin) => login.native && login.auth.authentication.matchesNativeCallback(callback, origin),
         read: (origin, signal) => run(origin, signal, async (manager, control) => (login.complete ? manager.readSession(control) : { state: "ANONYMOUS" })),
         manage: async () => { throw accountErrors.forbidden("Complete installation login before managing the account", { key: "workbench.personal.error.finish-login" }); },
         authenticate: (origin, signal, operation) => run(origin, signal, async (_manager, control) => {
-          const auth = login.auth.authentication;
+          const owner = login.auth.authentication;
+          const adopt = async (verified?: AccountView) => {
+            control.assertCurrent();
+            try {
+              const account = await login.completeLogin(response, verified, () => progress.dispatchEvent(new Event(login.nonce)));
+              control.assertCurrent();
+              return account;
+            } catch (error) { login.fail(); throw error; }
+          };
+          const auth = {
+            ...owner,
+            callback: (callback: URL, origin: string | undefined, guard: AccountCallControl) =>
+              owner.callback(callback, origin, guard, async (verified, handle) => {
+                const account = await adopt(verified);
+                completion = { nonce: login.nonce, handle, account };
+                return account;
+              }),
+            async get(handle: string, guard: AccountCallControl, wait?: boolean) {
+              const done = () => completion?.nonce === login.nonce && completion.handle === handle
+                ? { handle, status: "CONSUMED", nextStep: "NONE", expiresAt: new Date(login.expires).toISOString(), account: completion.account } : undefined;
+              guard.assertCurrent();
+              return done() ?? await owner.get(handle, guard, wait).catch(error => {
+                guard.assertCurrent();
+                const view = done();
+                if (view) return view;
+                throw error;
+              });
+            },
+          };
           let result: unknown = await operation(auth, control);
-          const reply = result as { account?: unknown; operationReady?: boolean; status?: string };
-          if (!login.complete && (reply?.account || reply?.status === "COMPLETE")) {
-            control.assertCurrent(); try { await login.completeLogin(response); } catch (error) { login.fail(); throw error; } control.assertCurrent();
-            if (reply?.account) result = { account: await login.auth.safeView(control) };
-          }
+          const reply = result as { account?: AccountView };
+          if (request.method === "POST" && !login.complete && reply?.account) result = { account: await adopt(reply.account) };
           return result as Awaited<ReturnType<typeof operation>>;
         }),
       };
@@ -204,12 +254,14 @@ function respondAnonymousPersonalStatus(response: ServerResponse, cookie: string
   });
 }
 
+export type SpaceTarget = { kind: "local" | "personal" } | { kind: "team"; teamId: string };
+
 interface PersonalAccountEnvironment {
   ready(retry?: boolean): Promise<void>;
   loginDelivered?(): void;
-  status(): { ready: boolean; switching: boolean; error?: string; viewScope?: string; teamSpace?: boolean };
+  status(): { localSpace?: boolean; ready: boolean; switching: boolean; error?: string; viewScope?: string; teamSpace?: boolean };
   refreshTeam?(lease: ReturnType<PersonalAuth["accountLease"]>): Promise<void>;
-  selectSpace?(lease: ReturnType<PersonalAuth["accountLease"]>, teamId: string | null, assertPrepared: () => void): Promise<void>;
+  selectSpace?(lease: ReturnType<PersonalAuth["accountLease"]>, target: SpaceTarget, assertPrepared: () => void): Promise<void>;
 }
 
 async function respondPersonalStatus({ desktop, session, response, service, setupErrorKey, url, refreshPages, environment, nativeAttachment, navigation }: {
@@ -218,6 +270,7 @@ async function respondPersonalStatus({ desktop, session, response, service, setu
   navigation: AccountNavigation | null;
 }): Promise<void> {
   const statusCurrent = browserStatusFence(desktop, session, response, !!service);
+  const proof = response.req.headers[WEB_PAGE_SESSION_HEADER];
   if (desktop && setupErrorKey) { sendLocalWebRefusal(response, new ActionError("actions.service_unavailable", "Account setup failed", { text_key: setupErrorKey })); return; }
   let generation = service?.accountGeneration(); const restoring = desktop && !service?.identity();
   let offline = false;
@@ -231,6 +284,10 @@ async function respondPersonalStatus({ desktop, session, response, service, setu
   }
   if (!statusCurrent()) return;
   const lease = identity && service ? service.accountLease() : null;
+  if (lease && (generation !== service?.accountGeneration() || proof !== undefined && webPageToken(response.req) !== proof)) {
+    sendLocalWebJson(response, 200, { configured: !!service, identity: null, accountChanged: true, ready: false, switching: false });
+    return;
+  }
   const page = url.searchParams.get("page");
   const pageBinding = lease && page ? refreshPages.register(page, lease) : undefined;
   if (lease) try { await environment?.ready(); await environment?.refreshTeam?.(lease); } catch { /* The environment status retains the cleanup or initialization failure. */ }
@@ -238,7 +295,7 @@ async function respondPersonalStatus({ desktop, session, response, service, setu
   if (lease && (lease.signal.aborted || generation !== service?.accountGeneration())) {
     sendLocalWebJson(response, 200, { configured: !!service, identity: null, accountChanged: true, ready: false, switching: false }); return;
   }
-  const status: ReturnType<PersonalAccountEnvironment["status"]> = lease ? (environment?.status() ?? { ready: true, switching: false }) : { ready: false, switching: false };
+  const { localSpace, ...status }: ReturnType<PersonalAccountEnvironment["status"]> = lease ? (environment?.status() ?? { ready: true, switching: false }) : { ready: false, switching: false };
   // The native lease already proves this local account. A failed upstream check must not strand its WebView with a stale cookie.
   const nativeSession = desktop && lease && service && status.ready ? nativeAttachment.session(service) : null;
   const browserSessionTicket = nativeSession && service ? nativeAttachment.issue(service) : undefined;
@@ -247,7 +304,7 @@ async function respondPersonalStatus({ desktop, session, response, service, setu
     configured: !!service, identity, ...(offline ? { offline: true } : {}), ...(identity && service?.expired() ? { expired: true } : {}),
     ...(pageBinding ? { pageBinding } : {}), accountGeneration: service?.accountGeneration(), loginPending: service?.loginPending() ?? false,
     preparation: lease ? refreshPages.snapshot(lease) : null, ...status,
-    space: (nativeSession ?? session)?.space ?? "local",
+    space: lease && !localSpace ? "account" : "local",
     ...(browserSessionTicket ? { browserSessionTicket } : {}),
     ...(completed ? { loginCompleted: true, returnTo: navigation!.returnTo } : {}),
   });
@@ -278,6 +335,9 @@ interface PendingLoginState {
   pendingNavigation: AccountNavigation | null;
   pendingNative: boolean;
   pendingAttachOnly: boolean;
+  pendingLocal: boolean;
+  localOwner?: AbortSignal;
+  adoptingLocal?: { generation: number };
   loginNonce: string | null;
   pendingBrowser: WebAccountSession | null;
 }
@@ -301,13 +361,23 @@ function buildInstallationLogin(state: PendingLoginState, webSessions: PersonalW
         clearPendingLogin(state);
       }
     },
-    async completeLogin(response: ServerResponse) {
+    async completeLogin(response: ServerResponse, verified: AccountView | undefined, opening: () => void) {
       // adoptLogin verified the candidate AUTHENTICATED view and persisted it. A later confirmation read can
       // fail for network reasons that must not turn this committed login back into "not signed in"; the next
       // status request recovers the identity and the page navigation continues.
       const generation = service.accountGeneration(), expired = service.expired();
-      await service.adoptLogin(state.pendingAttachOnly);
+      const entering = state.pendingLocal && !state.pendingAttachOnly ? { generation } : undefined;
+      state.adoptingLocal = entering;
+      let account: AccountView;
+      try {
+        account = await service.adoptLogin(state.pendingAttachOnly, verified);
+        if (state.pendingNavigation !== navigation || state.loginNonce !== nonce) throw new Error("LOGIN_CANCELLED");
+        if (entering && service.accountGeneration() !== generation) state.localOwner = service.accountLease().signal;
+      } finally {
+        if (state.adoptingLocal === entering) state.adoptingLocal = undefined;
+      }
       navigation.complete = true;
+      opening();
       // The same person took their expired login back from their own signed-in page: same person, same pages, so that page keeps
       // its session and nothing reloads (BLIND-10). Every other completion gets a fresh page session.
       const renewedInPlace = expired && !service.expired() && service.accountGeneration() === generation && !!state.pendingBrowser?.authenticated;
@@ -319,21 +389,23 @@ function buildInstallationLogin(state: PendingLoginState, webSessions: PersonalW
       }
       // Anonymous auto-entry must not replace this attempt while its final account read or response is still pending.
       let deliveredOnce = false;
-      const delivered = () => { if (!deliveredOnce && state.pendingNavigation === navigation) { deliveredOnce = true; environment?.loginDelivered?.(); service.finishLogin(); } };
+      const delivered = () => { if (!deliveredOnce && state.pendingNavigation === navigation) { deliveredOnce = true; if (service.accountGeneration() !== generation) environment?.loginDelivered?.(); service.finishLogin(); } };
       response.once("finish", delivered); response.once("close", delivered);
       await environment?.ready(true);
+      return account;
     },
   };
 }
 
 async function handlePersonalSpaceSwitch(
   url: URL, response: ServerResponse, service: PersonalAuth, desktop: boolean, session: WebAccountSession | null,
-  refreshPages: AccountRefreshPages, nativeAttachment: ReturnType<typeof createNativeWebAttachment>, environment?: PersonalAccountEnvironment,
+  refreshPages: AccountRefreshPages, environment?: PersonalAccountEnvironment,
 ): Promise<boolean> {
   const kind = url.searchParams.get("kind");
-  if (kind !== "personal" && kind !== "team") { sendLocalWebRefusal(response, new ActionError("actions.input_invalid", "Local space unavailable on this installation", { text_key: "common.error.account-local-only-disabled" })); return true; }
+  if (url.searchParams.getAll("kind").length !== 1 || (kind !== "local" && kind !== "personal" && kind !== "team") || (kind !== "team" && url.searchParams.has("teamId"))) { sendLocalWebRefusal(response, new ActionError("actions.input_invalid", "Invalid space selection", { text_key: "common.error.invalid" })); return true; }
   if (!service.identity() || (!desktop && !session?.authenticated)) { personalSignInRequired(response); return true; }
-  if (kind === "team" || environment?.status().teamSpace || url.searchParams.has("preparation")) {
+  const status = environment?.status();
+  if (kind === "team" || status?.teamSpace || (kind === "local") !== !!status?.localSpace || url.searchParams.has("preparation")) {
     const teamIds = url.searchParams.getAll("teamId"), teamId = teamIds[0];
     if (!environment?.selectSpace || (kind === "team" && (teamIds.length !== 1 || !/^[a-z0-9][a-z0-9._:-]{0,159}$/iu.test(teamId!)))) {
       sendLocalWebRefusal(response, new ActionError("actions.input_invalid", "Invalid account request", { text_key: "common.error.invalid" })); return true;
@@ -341,7 +413,7 @@ async function handlePersonalSpaceSwitch(
     const page = url.searchParams.get("page") ?? "", preparation = url.searchParams.get("preparation") ?? "", lease = service.accountLease();
     refreshPages.requirePrepared(page, lease, preparation, "switch");
     try {
-      await environment.selectSpace(lease, kind === "team" ? teamId! : null, () => {
+      await environment.selectSpace(lease, kind === "team" ? { kind, teamId: teamId! } : { kind }, () => {
         lease.assertCurrent();
         if (refreshPages.snapshot(lease)?.id !== preparation) throw new Error("SPACE_SWITCH_CANCELLED");
       });
@@ -355,7 +427,6 @@ async function handlePersonalSpaceSwitch(
     }
     refreshPages.revokeSpace(lease);
   } else await environment?.ready(true);
-  const current = desktop ? nativeAttachment.session(service) : session!; current.space = "account";
   sendLocalWebJson(response, 200, { redirectTo: "/" }); return true;
 }
 
@@ -363,7 +434,7 @@ const PERSONAL_ROUTES = ["/api/personal/status", "/api/personal/login", "/api/pe
 
 /** Construct lazily in the server's Home scope; no credentials/configuration means no network. */
 export function createPersonalAccountHttp(isNativeRequest: (request: IncomingMessage) => boolean = () => false, environment?: PersonalAccountEnvironment) {
-  const state: PendingLoginState = { auth: null, setupErrorKey: "", desktopNavigation: null, pendingNavigation: null, pendingNative: false, pendingAttachOnly: false, loginNonce: null, pendingBrowser: null };
+  const state: PendingLoginState = { auth: null, setupErrorKey: "", desktopNavigation: null, pendingNavigation: null, pendingNative: false, pendingAttachOnly: false, pendingLocal: false, loginNonce: null, pendingBrowser: null };
   const webSessions = new PersonalWebSessions();
   const refreshPages = new AccountRefreshPages(30_000, () => state.auth?.cancelLogin());
   const pageHttp = createPersonalPageHttp(refreshPages);
@@ -387,6 +458,15 @@ export function createPersonalAccountHttp(isNativeRequest: (request: IncomingMes
     }
     let config; try { config = personalCloudConfig(); } catch { /* Session cleanup is best effort; no authenticated response is returned. */ }
     const configured = !!config, startingLogin = request.method === "POST" && ["/api/personal/login", "/api/personal/switch"].includes(url.pathname);
+    if (request.method === "GET" && url.pathname === "/api/personal/login" && url.searchParams.get("entry") === "1") {
+      const owner = getAuth();
+      if (!owner) {
+        sendLocalWebRefusal(response, new ActionError("actions.service_unavailable", "Account unavailable", { text_key: state.setupErrorKey || "common.error.account-not-ready" }));
+        return true;
+      }
+      sendLocalWebJson(response, 200, await owner.capabilities());
+      return true;
+    }
     if (startingLogin && (!config || config.productOrigin !== origin)) {
       // Refuse before opening credentials or allocating an anonymous session. The callback stays pinned.
       sendLocalWebRefusal(response, config
@@ -419,8 +499,19 @@ export function createPersonalAccountHttp(isNativeRequest: (request: IncomingMes
         sendLocalWebJson(response, 200, { cancelled: true }); return true;
       }
       if (pageHttp(request, response, url, service, desktop || !!session?.authenticated)) return true;
-      if (request.method === "POST" && url.pathname === "/api/personal/space") return await handlePersonalSpaceSwitch(url, response, service, desktop, session, refreshPages, nativeAttachment, environment);
+      if (request.method === "POST" && url.pathname === "/api/personal/space") return await handlePersonalSpaceSwitch(url, response, service, desktop, session, refreshPages, environment);
       if (startingLogin) {
+        const fromForm = url.pathname === "/api/personal/login" && url.searchParams.get("entry") === "1";
+        let local = url.searchParams.get("space") === "local" || (url.pathname === "/api/personal/switch" && !!environment?.status().localSpace);
+        if (fromForm && state.pendingNavigation && !state.pendingNavigation.complete && state.pendingNavigation.expires > Date.now()) {
+          if (!state.loginNonce || request.headers["x-molis-account-login"] !== state.loginNonce ||
+              navigation !== state.pendingNavigation || state.pendingNative !== desktop || (!desktop && session !== state.pendingBrowser)) {
+            sendLocalWebRefusal(response, new ActionError("actions.conflict", "Account operation already in progress", { text_key: "common.error.account-busy" }));
+            return true;
+          }
+          local = state.pendingLocal;
+          service.cancelLogin();
+        }
         // Reopening an anonymous entry resumes only its own installation attempt; it never replaces a different browser's login.
         if (url.pathname === "/api/personal/login" && service.loginPending() && navigation === state.pendingNavigation && navigation && !navigation.complete && navigation.expires > Date.now() && state.loginNonce && state.pendingNative === desktop && (desktop ? !service.identity() : session === state.pendingBrowser && !session?.authenticated)) {
           const resume = new URL("/", origin); resume.searchParams.set("accountLogin", state.loginNonce);
@@ -434,7 +525,7 @@ export function createPersonalAccountHttp(isNativeRequest: (request: IncomingMes
         const attempt = { id: randomUUID(), returnTo: home, complete: false, expires: Date.now() + 600000 };
         state.pendingNavigation = attempt; navigation = attempt; if (session) session.navigation = attempt; else state.desktopNavigation = attempt;
         // A candidate has no Home authority until verification and the installation handoff both succeed.
-        state.pendingNative = desktop; state.pendingAttachOnly = renew || (!desktop && !session?.authenticated && !!service.identity()); state.pendingBrowser = session;
+        state.loginNonce = null; state.pendingNative = desktop; state.pendingLocal = local; state.pendingAttachOnly = renew || (!desktop && !session?.authenticated && !!service.identity()); state.pendingBrowser = session;
         const loginUrl = await service.begin(`${origin}/account/callback`, desktop, url.pathname === "/api/personal/switch");
         state.loginNonce = service.callbackState();
         sendLocalWebJson(response, 200, { loginUrl, loginAttempt: attempt.id }); return true;
@@ -469,6 +560,15 @@ export function createPersonalAccountHttp(isNativeRequest: (request: IncomingMes
   }
   return Object.assign(handle, {
     protocol,
+    localSelected(lease: PersonalAccountLease) {
+      return state.localOwner === lease.signal || !!state.adoptingLocal && state.adoptingLocal.generation !== state.auth?.accountGeneration();
+    },
+    selectLocal(lease: PersonalAccountLease, local: boolean) {
+      lease.assertCurrent();
+      state.localOwner = local ? lease.signal : undefined;
+    },
+    cachedCapabilities: () => state.auth?.cachedCapabilities(),
+    hasStoredOwner() { return !!getAuth()?.sessions.localOwner(); },
     async drained() { await state.auth?.drained(); },
     async restore() { await getAuth()?.currentIdentity(); },
     revokeSpacePages: (lease: ReturnType<PersonalAuth["accountLease"]>) => refreshPages.revokeSpace(lease),

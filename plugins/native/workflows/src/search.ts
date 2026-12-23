@@ -4,7 +4,7 @@ import { bindDirectoryListHandler, bindSearchEntriesHandler, collectPagesSync, s
 import { ActionError, defineSearchEntriesAction, bindActionHandler, defineSubjectContextAction, type ActionCallContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { WORKFLOWS_PLUGIN_ID } from "./errors.js";
 import type { Workflow, WorkflowRun } from "./run.js";
-import type { WorkflowStep } from "./steps.js";
+import { flatSteps, type WorkflowStep } from "./steps.js";
 import type { WorkflowsStore, WorkflowsStores } from "./store.js";
 
 const subjectReader = defineSubjectContextAction("workflows.subject.read", "workflow", "workflow", ["workflows:read"]);
@@ -26,7 +26,7 @@ const markOf = (state: WorkflowRun["state"]) => state === "running" ? "running" 
 export function createWorkflowsSearchHandlers(projectId: string, read: WorkflowsStores["read"],
   standing: (store: WorkflowsStore, runId: string) => WorkflowRun): ActionHandlerBinding[] {
   const scoped = (caller: ActionCallContext) => { if (caller.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "Workflow search requested for another project", { text_key: "common.error.forbidden" }); };
-  const content = (workflow: Workflow) => workflow.steps.map(step => written(step).filter(Boolean).join("\n")).filter(Boolean).join("\n\n");
+  const content = (workflow: Workflow) => flatSteps(workflow.steps).map(step => written(step).filter(Boolean).join("\n")).filter(Boolean).join("\n\n");
   return [
     bindDirectoryListHandler(workflowsSearchActions.directoryList, caller => {
       scoped(caller);

@@ -1,9 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
-import { createWriteStream, renameSync } from "node:fs";
+import { renameSync } from "node:fs";
 import { mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { Transform, type Readable } from "node:stream";
-import { pipeline } from "node:stream/promises";
+import type { Readable } from "node:stream";
+import { receiveFile } from "./received-file.js";
 import {
   withHomeDatabase, homeTransaction, type HomeDatabaseResult, type HomeStoreDeclaration, type HomeTables, type openHomeSqliteDatabase, type
   PartitionLibrary,
@@ -382,15 +382,12 @@ export function unreadableReason(error: unknown): ContextFailure | null {
 export async function stageContextUpload(home: string, id: string, body: Readable | Buffer, assertCurrent?: () => void): Promise<{ sha256: string; size_bytes: number }> {
   const directory = join(journeyDirectory(home, id), "files");
   await mkdir(directory, { recursive: true });
-  const temporary = join(directory, `.incoming-${randomUUID()}`), hash = createHash("sha256");
-  let size = 0;
+  const temporary = join(directory, `.incoming-${randomUUID()}`);
   try {
-    if (Buffer.isBuffer(body)) { hash.update(body); size = body.length; await writeFile(temporary, body, { flag: "wx" }); }
-    else await pipeline(body, new Transform({ transform(chunk: Buffer, _encoding, done) { hash.update(chunk); size += chunk.length; done(null, chunk); } }), createWriteStream(temporary, { flags: "wx" }));
-    const sha256 = hash.digest("hex");
+    const received = await receiveFile(body, temporary);
     assertCurrent?.();
-    renameSync(temporary, join(directory, sha256));
-    return { sha256, size_bytes: size };
+    renameSync(temporary, join(directory, received.sha256));
+    return received;
   } finally { await rm(temporary, { force: true }); }
 }
 

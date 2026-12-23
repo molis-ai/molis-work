@@ -22,6 +22,7 @@ interface StepActions {
   ensureReady: Room["ensureReady"];
   selectTarget: Room["selectTarget"];
   setError(message: string): void;
+  paintNotices(): void;
 }
 
 const PLACES = ["[data-discussion-dock]", "[data-discussion-bottom]"] as const;
@@ -88,7 +89,10 @@ export function createSteps(state: DiscussionState, drafts: Drafts, actions: Ste
 
   /** Takes the step off the page. Its words stay in the draft. */
   const clear = () => {
+    if (!open) return;
     open = null;
+    // The line beside the box says from here on how it goes.
+    actions.paintNotices();
     for (const place of PLACES) {
       const container = document.querySelector<HTMLElement>(place),
         host = container?.querySelector<HTMLElement>("[data-discussion-step]");
@@ -115,7 +119,8 @@ export function createSteps(state: DiscussionState, drafts: Drafts, actions: Ste
 
   const topicForm = (mine: Open, source: ImMessage | null, form: HTMLFormElement, send: HTMLButtonElement) => {
     const id = source?.id ?? "",
-      draft = drafts.readTopic(id),
+      kept = drafts.topicKey(id),
+      draft = drafts.readTopic(kept),
       title = field("input", globalThis.t.text("workbench.discussion.topic-title-placeholder"), draft.title),
       first = source ? null : field("textarea", globalThis.t.text("workbench.discussion.topic-first"), draft.text);
     title.input.dataset.discussionTopicTitle = "";
@@ -129,8 +134,8 @@ export function createSteps(state: DiscussionState, drafts: Drafts, actions: Ste
     const now = () => ({ title: title.input.value, text: first?.input.value ?? "" }),
       ready = () => Boolean(now().title.trim() && (source || now().text.trim()));
     form.addEventListener("input", () => {
-      const kept = drafts.writeTopic(id, { ...now(), sent: "" });
-      mine.error = kept ? "" : globalThis.t.text("workbench.discussion.draft-only-here");
+      const saved = drafts.writeTopic(kept, { ...now(), sent: "" });
+      mine.error = saved ? "" : globalThis.t.text("workbench.discussion.draft-only-here");
       mine.paint();
     });
     const ime = createImeGuard();
@@ -149,10 +154,10 @@ export function createSteps(state: DiscussionState, drafts: Drafts, actions: Ste
         const topic = now();
         if (!ready()) return;
         // The same words again after a refusal go under the same receipt; changed ones are a new topic.
-        mine.sent = drafts.readTopic(id).sent;
+        mine.sent = drafts.readTopic(kept).sent;
         void run(mine, { kind: "topic", topic: { ...topic, source: id } }, {
-          taken: () => drafts.writeTopic(id, { title: "", text: "", sent: "" }),
-          refused: (sent) => drafts.writeTopic(id, { ...topic, sent }),
+          taken: () => drafts.writeTopic(kept, { title: "", text: "", sent: "" }),
+          refused: (sent) => drafts.writeTopic(kept, { ...topic, sent }),
         });
       },
     };
@@ -168,12 +173,14 @@ export function createSteps(state: DiscussionState, drafts: Drafts, actions: Ste
     // The project was changed behind it: nothing written for one is sent to another.
     if (state.projectId !== projectId()) return clear();
     const id = mine.sent || crypto.randomUUID(),
-      here = () => open === mine;
+      // A message asked for meanwhile is where they are going now, before the step is off the page.
+      here = () => open === mine && mine.target === state.target;
     let taken = false;
     mine.busy = true;
     mine.error = "";
     mine.paint();
     const out = await actions.submit(ask, id, {
+      watched: () => open === mine,
       taken: () => {
         taken = true;
         draft.taken?.();

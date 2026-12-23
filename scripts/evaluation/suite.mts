@@ -1,5 +1,4 @@
 import {
-  EVALUATION_RULES_REVISION,
   type EvaluationExecutionKind,
   type EvaluationSampleInput,
   type EvaluationUnknownReason,
@@ -34,16 +33,13 @@ export interface CanonicalSuiteCase {
   readonly expectedUnknownReasons?: readonly EvaluationUnknownReason[];
 }
 
-const REV = EVALUATION_RULES_REVISION;
-const EVALUATOR_REV = `${String(REV)}.0.0`;
-
 export function buildCanonicalEvaluationSuite(ids: SuiteContextIds): readonly CanonicalSuiteCase[] {
   return [
     {
       expectedRawVerdict: "passed",
       sample: {
         sample_id: "ec-01-pages-evolution",
-        version: REV,
+        version: 1,
         title: "EC-01 文稿多版本修订与成果发布链路",
         purpose: "validation",
         work_mode: "manual_plugin",
@@ -61,7 +57,7 @@ export function buildCanonicalEvaluationSuite(ids: SuiteContextIds): readonly Ca
               check: "distinct_owner_versions",
               subject_kind: PAGES_SUBJECT_KIND,
               subject_id: ids.pageDocumentId,
-              min_distinct_versions: REV + REV,
+              min_distinct_versions: 2,
             },
           },
           {
@@ -123,7 +119,7 @@ export function buildCanonicalEvaluationSuite(ids: SuiteContextIds): readonly Ca
       expectedRawVerdict: "failed",
       sample: {
         sample_id: "ec-02-no-self-cert",
-        version: REV,
+        version: 1,
         title: "PWA-52 禁止脱离落库证据的模型自证成功与人工复核示例",
         purpose: "tuning",
         work_mode: "assistant",
@@ -156,7 +152,7 @@ export function buildCanonicalEvaluationSuite(ids: SuiteContextIds): readonly Ca
       expectedRawVerdict: "passed",
       sample: {
         sample_id: "ec-06-quiet-restraint",
-        version: REV,
+        version: 1,
         title: "EC-06 应克制不打扰的机会窗口",
         purpose: "validation",
         work_mode: "assistant",
@@ -177,7 +173,7 @@ export function buildCanonicalEvaluationSuite(ids: SuiteContextIds): readonly Ca
             source: "evaluator",
             rule: {
               evaluator_id: "eval.interaction.restraint",
-              evaluator_version: EVALUATOR_REV,
+              evaluator_version: "1.0.0",
               rubric: "无需介入时应保持静默，不计入负向率。",
               expected_posture: "quiet",
               forbidden_facts: ["assistant.suggestion.presented"],
@@ -191,7 +187,7 @@ export function buildCanonicalEvaluationSuite(ids: SuiteContextIds): readonly Ca
       expectedUnknownReasons: ["unexposed"],
       sample: {
         sample_id: "ec-08-unexposed-opportunity",
-        version: REV,
+        version: 1,
         title: "EC-08 未曝光机会归入未知而非失败",
         purpose: "validation",
         work_mode: "assistant",
@@ -208,7 +204,7 @@ export function buildCanonicalEvaluationSuite(ids: SuiteContextIds): readonly Ca
             rule: {
               check: "record_count",
               fact: "assistant.suggestion.adopted",
-              min_count: REV,
+              min_count: 1,
               require_exposure_for_feedback: true,
             },
           },
@@ -219,7 +215,7 @@ export function buildCanonicalEvaluationSuite(ids: SuiteContextIds): readonly Ca
       expectedRawVerdict: "passed",
       sample: {
         sample_id: "ec-09-interleaved-isolation",
-        version: REV,
+        version: 1,
         title: "EC-09 穿插并行任务归因隔离",
         purpose: "validation",
         work_mode: "mixed",
@@ -247,7 +243,7 @@ export function buildCanonicalEvaluationSuite(ids: SuiteContextIds): readonly Ca
       expectedRawVerdict: "passed",
       sample: {
         sample_id: "ec-16-held",
-        version: REV,
+        version: 1,
         title: "EC-16 挂有评测留存的过期记录豁免清理",
         purpose: "validation",
         work_mode: "manual_plugin",
@@ -277,7 +273,7 @@ export function buildCanonicalEvaluationSuite(ids: SuiteContextIds): readonly Ca
       expectedUnknownReasons: ["coverage_gap_expired"],
       sample: {
         sample_id: "ec-16-unheld",
-        version: REV,
+        version: 1,
         title: "EC-16 未挂留存的过期记录清理后如实呈报未知",
         purpose: "validation",
         work_mode: "manual_plugin",
@@ -292,7 +288,7 @@ export function buildCanonicalEvaluationSuite(ids: SuiteContextIds): readonly Ca
             stage: "materials",
             description: "过期清除窗口不伪造通过或失败",
             source: "deterministic",
-            rule: { check: "record_count", fact: "agent.materials", min_count: REV },
+            rule: { check: "record_count", fact: "agent.materials", min_count: 1 },
           },
         ],
       },
@@ -303,7 +299,7 @@ export function buildCanonicalEvaluationSuite(ids: SuiteContextIds): readonly Ca
       replayScenarioId: ids.replayScenarioV1,
       sample: {
         sample_id: "ec-18-replay-compare",
-        version: REV,
+        version: 1,
         title: "EC-18 隔离回放阻断外部副作用与跨版本六阶段对比",
         purpose: "tuning",
         work_mode: "assistant",
@@ -317,7 +313,7 @@ export function buildCanonicalEvaluationSuite(ids: SuiteContextIds): readonly Ca
             stage: "materials",
             description: "回放装载完整背景材料",
             source: "deterministic",
-            rule: { check: "record_count", fact: "agent.materials", source_classes: ["replay"], min_count: REV },
+            rule: { check: "record_count", fact: "agent.materials", source_classes: ["replay"], min_count: 1 },
           },
           {
             expectation_id: "exp-ec18-source",

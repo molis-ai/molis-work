@@ -240,8 +240,9 @@ export function bindAccounts(context: ConnectionPage) {
       );
       output(resultFor(form), globalThis.t.text("workbench.connectors-settings.starting-checking-local-program-closing-page-does-not"));
       try {
-        const result = await api<Connected>("methods/local/connect", { setup_id: box.dataset.setupId, environment }, "POST");
-        form.querySelectorAll("input").forEach((input) => { input.value = ""; });
+        const result = await api<Connected>("methods/local/connect", { setup_id: box.dataset.setupId, environment,
+          isolated: form.querySelector<HTMLInputElement>("[data-local-isolated]")!.checked }, "POST");
+        form.querySelectorAll<HTMLInputElement>("[data-local-secret]").forEach((input) => { input.value = ""; });
         await completed(result, form.dataset.protocolService!, globalThis.t.text("workbench.connectors-settings.connection-saved-check-use-its-capabilities-verify-what"));
       } catch (failure) {
         const error = failure as Failure;

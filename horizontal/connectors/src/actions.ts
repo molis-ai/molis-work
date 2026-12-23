@@ -37,6 +37,7 @@ import {
   apiOAuthConnectionId, authorizationInput, boundToCallingPlugin, connectionEffectGuard,
   withConnectorConnections, withConnectorProtocols, withConnectorRequest,
 } from "./store-lifecycle.js";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import { observeConnectorCall, refreshRefused, rememberConnectorCheck } from "./store.js";
 
 // ---------------------------------------------------------------------------
@@ -54,7 +55,10 @@ export function controlConnectorConnection(home: string, id: string, action: "en
     if (action === "remove") { store.remove(id); return null; }
     return store.view(action === "disconnect" ? store.disconnect(id) : store.setEnabled(id, action === "enable"));
   });
-  if (action === "remove") withConnectorProtocols(home, store => store.remove(id));
+  if (action === "remove") {
+    withConnectorProtocols(home, store => store.remove(id));
+    void connectorHost().mcp.forgetProgram(home, id).catch(error => hostLog.warn("connections", "program_folder_left", error, { connection_id: id }));
+  }
   connectorHost().tellPlugins(home, id);
   return { connection_id: id, connection, removed: action === "remove", service_authorization_revoked: false };
 }
@@ -187,9 +191,9 @@ const setupErrors = defineErrorCodes("connector.setup", { unsupported: "unavaila
 const idPattern = { type: "string", pattern: "^[a-z0-9-]{1,100}$" } as const;
 
 const setupInput = { type: "object", properties: {
-  service_id: { ...idPattern, description: `Use the connector_id from connectors.methods.read, never a display name or invented ID. For a generic HTTP/SSE MCP endpoint use ${CUSTOM_MCP_SERVICE}. Pass an empty object to list all methods.` }, method: { type: "string", enum: ["token", "oauth", "mcp", "cli"] }, display_name: { type: "string", minLength: 1 },
+  service_id: { ...idPattern, description: `Use the connector_id from connectors.methods.read, never a display name or invented ID. For a generic MCP endpoint use ${CUSTOM_MCP_SERVICE}. Pass an empty object to list all methods.` }, method: { type: "string", enum: ["token", "oauth", "mcp", "cli"] }, display_name: { type: "string", minLength: 1 },
   connection_id: { ...idPattern, description: "Only for reauthorization, copy the existing connection ID from the query. Omit for new connections. Never use a service ID or an invented ID." }, endpoint: { type: "string", maxLength: 4096 },
-  authentication: { type: "string", enum: ["none", "bearer", "oauth"] }, transport: { type: "string", enum: ["http", "sse"] },
+  authentication: { type: "string", enum: ["none", "bearer", "oauth"] },
 }, required: ["service_id", "method", "display_name"] } as const;
 export const connectorSetupAction: ActionDefinition<InferActionInput<typeof setupInput>> = {
   capability_id: "connectors.setup.prepare", operation: "command", action: {
@@ -209,7 +213,7 @@ async function selectedPlan(home: string, input: InferActionInput<typeof setupIn
   const method = service?.method_options?.find(row => row.kind === input.method);
   if (!method || !["in_app", "paste"].includes(method.support)) throw setupErrors.unsupported("Selected connection method has no setup handler", { key: "workbench.connectors.error.method-unsupported" });
   if (!input.display_name.trim()) throw setupErrors.invalid("Missing connection name", { key: "workbench.connectors.error.name-required" });
-  if (input.method !== "mcp" && [input.endpoint, input.authentication, input.transport].some(value => value !== undefined)) throw setupErrors.invalid("MCP options supplied for a different connection method", { key: "workbench.connectors.error.mcp-options" });
+  if (input.method !== "mcp" && [input.endpoint, input.authentication].some(value => value !== undefined)) throw setupErrors.invalid("MCP options supplied for a different connection method", { key: "workbench.connectors.error.mcp-options" });
   const registry = input.method === "mcp" ? await connectorHost().integrations.running(home) : undefined;
   const server = input.method === "mcp" ? mcpServerFor(registry?.mcpOwner(input.service_id)?.method, input.endpoint) : undefined;
   const endpoint = input.method === "mcp" ? mcpEndpointFor(server ? { [input.service_id]: server } : {}, input.service_id, input.endpoint) : undefined;
@@ -224,7 +228,7 @@ async function selectedPlan(home: string, input: InferActionInput<typeof setupIn
   return { service_id: input.service_id, method: input.method, display_name: input.display_name.trim(),
     ...(input.connection_id ? { connection_id: input.connection_id } : {}),
     ...(input.method === "mcp" ? { endpoint,
-      ...(input.authentication ? { authentication: input.authentication } : {}), transport: input.transport ?? "http" } : {}) };
+      ...(input.authentication ? { authentication: input.authentication } : {}), transport: "http" as const } : {}) };
 }
 
 export function connectorSetupHandler(home: string): ActionHandlerBinding {
@@ -241,7 +245,7 @@ export function connectorSetupHandler(home: string): ActionHandlerBinding {
 const setupExecuteErrors = defineErrorCodes("connector.setup.execute", { invalid: "invalid" });
 export const connectorSetupExecuteAction: ActionDefinition<InferActionInput<typeof authorizationInput>> = {
   capability_id: "connectors.setup.execute", operation: "command", action: {
-    title: "执行已准备的免凭据 MCP 接入", description: "Connect and discover capabilities for an explicitly approved credential-free HTTP or SSE plan prepared in this session. Accept only the authorization request ID. Return the original form if personal input is required. Continue the original task separately after success. Do not run business tools or take over a local process.",
+    title: "执行已准备的免凭据 MCP 接入", description: "Connect and discover capabilities for an explicitly approved credential-free HTTP plan prepared in this session. Accept only the authorization request ID. Return the original form if personal input is required. Continue the original task separately after success. Do not run business tools or take over a local process.",
     scope: "home", audiences: ["user", "agent", "mcp"], space: "home", subject_kinds: ["connector"], kind: "operation", effect: "local_write", external: true, permissions: ["connectors:management:write"], scheduling: "concurrent",
     input_schema: authorizationInput, output_schema: { type: "object" },
   },
@@ -260,10 +264,10 @@ export function connectorSetupExecuteHandler(home: string, remember: ConnectorMc
     const request = connectorAuthorizationStatus(home, id), setup = request?.setup;
     if (!setup || !request) throw setupExecuteErrors.invalid("Setup request not found", { key: "workbench.connectors.error.setup-missing" });
     if (request.status !== "prepared") return request;
-    if (setup.method !== "mcp" || setup.authentication !== "none" || !["http", "sse"].includes(setup.transport ?? "")) return { status: "needs_person", authorization_id: id, url: `/settings/connections?setup=${id}` };
+    if (setup.method !== "mcp" || setup.authentication !== "none" || setup.transport !== "http") return { status: "needs_person", authorization_id: id, url: `/settings/connections?setup=${id}` };
     return withConnectorRequest(home, id, caller.signal, async signal => {
       const result = await startMcpConnection(home, { serviceId: setup.service_id, displayName: setup.display_name, endpoint: setup.endpoint,
-        authentication: "none", transport: setup.transport as "http" | "sse", setupId: id }, { signal, beforeDispatch: () => caller.beforeEffect(), assertCurrent });
+        authentication: "none", setupId: id }, { signal, beforeDispatch: () => caller.beforeEffect(), assertCurrent });
       assertCurrent();
       if ("tools" in result) remember(result.connectionId, result.tools, result.resources);
       return { ...connectorAuthorizationStatus(home, id), ...("tools" in result ? { tools: result.tools, resources: result.resources } : {}) };

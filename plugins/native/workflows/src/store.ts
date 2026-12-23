@@ -247,8 +247,8 @@ export class WorkflowsStore {
     if (Number(changes) !== 1) throw workflowsErrors.conflict("Workflow run changed before save", { key: "workflows.error.run-changed" });
     const known_as = run.steps.find(one => one.step_id === step.step_id)?.known_as ?? step.step_id;
     if (countsAsDone(next)) this.know(run.workflow_id, known_as, [next.id], true);
-    // It was refused, and nothing had been changed for this one after all.
-    else if (!isSettled(previous) && countsAsDone(previous)) this.db.run("UPDATE workflow_known_items SET done = 0 WHERE workflow_id = ? AND step_id = ? AND item_id = ?", [run.workflow_id, known_as, next.id]);
+    // It was refused, and nothing had been changed for this one after all; or the person has it done again, and until it is, it is still to be done.
+    else if (countsAsDone(previous)) this.db.run("UPDATE workflow_known_items SET done = 0 WHERE workflow_id = ? AND step_id = ? AND item_id = ?", [run.workflow_id, known_as, next.id]);
     return { ...next, updated_at };
   }
   private mergeItem(previous: WorkflowRun, next: WorkflowRun, { run, step, item }: NonNullable<WorkflowRun["outer"]>): WorkflowRun {

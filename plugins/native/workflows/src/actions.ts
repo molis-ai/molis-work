@@ -169,19 +169,6 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
       const small = standingItem(store, stored, step, one), { id, title } = one, state = one.state === "queued" || one.state === "skipped" ? one.state : small.state;
       return state === "waiting" || state === "checking" || state === "held" ? { id, title, state, steps: small.steps, whole: true } : { id, title, state, steps: small.steps.map(({ step_id, state }) => ({ step_id, state })) };
     })]])) }));
-  const goOn = (runId: string, stepId: string) => ports.write(store => { const stored = store.run(runId); return store.saveRun(stored, goesOn(stored, stepId)); });
-
-  /** The step at which a run nothing carries on can go on by itself: something in it can, or it only waited for things that are all settled now. */
-  const left = (runId: string): string | undefined => ports.read(store => {
-    const stored = store.run(runId);
-    return stored.definition.find(step => {
-      if (step.type !== "each") return false;
-      const items = store.standings(runId, step.step_id), going = items.filter(one => active.has(keyOf(runId, step.step_id, one.id)));
-      return items.some(one => (one.state === "queued" || one.state === "running") && !going.includes(one))
-        || stored.state === "waiting" && stored.steps.find(one => one.step_id === step.step_id)?.state === "waiting" && items.length > 0 && !going.length && items.every(one => isSettled(one) || one.state === "stopped");
-    })?.step_id;
-  });
-
   /** Goes on in the background with this call's own authority. A run is carried on once at a time. */
   const carryOn = async (stored: WorkflowRun): Promise<void> => {
     if (active.has(stored.run_id)) return;
@@ -191,10 +178,11 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
     try {
       const execution = await ports.background.start(async control => {
         try {
-          let run = await executor.advance(control, stored.run_id);
-          // Something was answered after the last look at the things: it is taken up before this ends, for no other call would.
-          for (let at = left(stored.run_id); at; at = left(stored.run_id)) { await goOn(stored.run_id, at); run = await executor.advance(control, stored.run_id); }
-          return run;
+          for (;;) {
+            const run = await executor.advance(control, stored.run_id);
+            // Something was answered after its last look: it is taken up before this ends, for no other call would.
+            if (!executor.more(stored.run_id)) return run;
+          }
         }
         // Said while this work may still speak: a run left as running with nothing carrying it on is shown as cut off from now on.
         finally { over(); try { ports.moved(stored); } catch { /* the plugin is stopping, and its page with it */ } }
@@ -332,14 +320,16 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
           // Work that ended without an answer is handed over anew; work only lost from sight is followed on.
           : withStep(stored, index, { state: "queued" }, ["attempted_at", "problem", "started_at", ...(step.state === "failed" ? ["conversation"] as const : [])]));
       };
-      const { answered, on } = await ports.write(store => {
+      const { answered, on, left } = await ports.write(store => {
         store.assertOwnRun(input.id);
         const stored = placeOf(store, input), answered = answerIn(store, stored), run = store.run(input.id);
         // The run goes on with this one, whatever it stood at: it waited, was stopped, or was over. One that is being carried on takes it up by itself.
-        return { answered, on: stored.outer && !active.has(input.id) ? store.saveRun(run, goesOn(run, stored.outer.step.step_id)) : undefined };
+        return { answered, on: stored.outer && !active.has(input.id) ? store.saveRun(run, goesOn(standing(store, input.id), stored.outer.step.step_id)) : undefined, left: input.answer === "skip" ? stored.steps[currentStep(stored)]?.conversation : undefined };
       });
+      executor.answered(input.id);
+      // Left out, it needs no answer any more. A stop that does not reach the conversation changes nothing here.
+      if (left) await ports.release(left).catch(() => undefined);
       if (answered.outer) {
-        executor.answered(input.id);
         if (on) await carryOn(on);
         return view(ports.read(store => store.run(input.id)));
       }
@@ -387,10 +377,10 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
       // Whoever asks from here on finds the run over, standing, or already carried on below: never as cut off.
       finally { active.delete(key); ports.moved(stored); }
       if (sent.outer) {
-        const { run: before, step } = sent.outer;
+        const { step } = sent.outer;
         executor.answered(input.id);
-        // Stopped while this was on its way: it stays stopped (C-09). One that was stopped before is what the person picked this out of.
-        const on = await ports.write(store => { const run = store.run(input.id); return active.has(input.id) || run.state === "stopped" && before.state !== "stopped" ? undefined : store.saveRun(run, goesOn(run, step.step_id)); });
+        // Stopped while this was on its way: it stays so (C-09).
+        const on = await ports.write(store => { const run = store.run(input.id); return active.has(input.id) || !OPEN_RUN_STATES.includes(run.state) ? undefined : store.saveRun(run, goesOn(standing(store, input.id), step.step_id)); });
         if (on) await carryOn(on);
         return view(ports.read(store => store.run(input.id)));
       }

@@ -159,7 +159,7 @@ test("PWA-155 PWA-157 the Assistant tells the person once and starts one round t
     assert.deepEqual(started[0]!.facts.map(({ title, outcome }) => [title, outcome]), [["整理周报", "done"]]);
     assert.match(started[0]!.text, /整理周报/);
     const notices = () => (db.prepare("SELECT channel_id AS kind, work_id FROM notifications").all() as Array<{ kind: string; work_id: string }>).map(one => [one.kind, one.work_id]);
-    assert.deepEqual(notices(), [["completed", opened[0]!.work_id]], "the notice opens the conversation the report is in");
+    assert.deepEqual(notices(), [["done", opened[0]!.work_id]], "the notice opens the conversation the report is in");
     // A round that could not start yet: the report waits and nothing is marked told. The conversation opened for it stays as it was,
     // like any conversation whose first round did not start, and the retry goes on in it.
     const other: TaskReport = { project_id: "p", tasks: [{ row: row({ title: "核对发票", subject: { kind: "demo_task", id: "t9" } }), end: "failed" }] };
@@ -256,7 +256,8 @@ for (const [race, name] of [
     if (race !== "page" && race !== "ordinary turn" && race !== "none") {
       const speaks = race === "speaking" || race === "live";
       const missingRound = race === "round" || speaks;
-      const fault = t.mock.method(store, missingRound ? "addRound" : "raiseNotice", () => { throw new Error("report interrupted"); });
+      const interrupted = () => { throw new Error("report interrupted"); };
+      const fault = missingRound ? t.mock.method(store, "addRound", interrupted) : t.mock.method(store.notices, "raise", interrupted);
       try { await assert.rejects(service.reports.report(report, P), /report interrupted/u); }
       finally { fault.mock.restore(); }
       const [first] = store.list("user");

@@ -187,6 +187,7 @@ export const WORKSPACE_PACKAGES = [
       "@molis-ai/molis-work-service-blueprints",
       "@molis-ai/molis-work-service-runtime-host",
       "@molis-ai/molis-work-service-scheduler",
+      "@molis-ai/molis-work-service-notifications",
       "@molis-ai/molis-work-service-placement",
       "@molis-ai/molis-work-service-search",
       "@molis-ai/molis-work-service-observation",

@@ -420,6 +420,9 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
       moves++;
       found = "";
       if (!following(stream)) toEnd = false;
+      // Come to the end by hand, a little at a time: the follower takes it from here, before the last message is whole in view.
+      // It is asked for like the newest message is, not something that arrived and has to be started from its beginning.
+      else if (here && atLatest()) toEnd = true;
       here = following(stream) ? null : measure(stream);
       // A stretch of history opened from a search or a link is a visit, not where the person left off.
       if (atLatest()) save(key, here);

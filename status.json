@@ -1,9 +1,9 @@
 {
-  "revision": "abab19d40f36dcda2ae8b28230df2c4713259139",
-  "generatedAt": "2026-12-23T18:16:51Z",
+  "revision": "58f062f6bc004a0e051a6aa3d270f9c9526e7412",
+  "generatedAt": "2026-12-23T18:29:37Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 4,
+    "active": 3,
     "next": 4,
     "ready": 10,
     "design": 0,
@@ -14,7 +14,6 @@
     "active": [
       "115-2A",
       "125-3",
-      "132-5",
       "134-1"
     ],
     "next": [
@@ -7818,22 +7817,20 @@
       "batch": "132",
       "title": "IM · 可追溯的结论与按需整理",
       "kind": "实现",
-      "status": "待评审",
-      "progressText": "部分合入 · 待评审",
+      "status": "已合入",
+      "progressText": "已合入",
       "condition": "",
-      "group": "active",
+      "group": "merged",
       "prs": [
         "3819",
         "3824",
         "3828",
         "3834"
       ],
-      "openPrs": [
-        "3834"
-      ],
+      "openPrs": [],
       "parts": [],
-      "who": "yijunw0212",
-      "note": "开放 PR：#3834 lane/132-5-list。此前只合共享合同；剩余 ① 服务端、② 记录与修订页面、③ 分享后的「后来改过」和结论列表；已做共享合同和 ① 服务端；剩余 ② 记录与修订页面、③ 结论列表和文档；已做共享合同、① 服务端、② 记录与修订页面；剩余 ③ 结论列表和文档",
+      "who": "",
+      "note": "人工结论四个 PR 全部交付；AI 整理本期没有选中，另定；关联事项归 122-2",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8345,7 +8342,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 132-5、119-5 等 4 项",
+      "condition": "等 119-5、122-2 等 3 项",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -8353,7 +8350,6 @@
       "who": "",
       "note": "",
       "waiting": [
-        "132-5",
         "119-5",
         "122-2",
         "125-3"
@@ -8957,7 +8953,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/abab19d40f36dcda2ae8b28230df2c4713259139/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/58f062f6bc004a0e051a6aa3d270f9c9526e7412/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -9413,7 +9409,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 57、73-B 等 66 项",
+      "condition": "等 57、73-B 等 65 项",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -9485,7 +9481,6 @@
         "125-3",
         "125-5",
         "126-3",
-        "132-5",
         "132-6"
       ],
       "partial": [],

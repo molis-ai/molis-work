@@ -35,13 +35,14 @@ export function createMemorySessionClear(ports: {
   newId(): string; now(): Date; beforeEffect?(): void | Promise<void>; assertCurrent?(): void; sourceSession?: MemorySourceSession;
   recordRemoval?(caller: MemoryCaller, target: SessionClearTarget): void;
 }): MemorySessionClearApi {
-  const learned = async (caller: MemoryCaller, scopes: readonly { scope: MemoryScope; owner: string }[]): Promise<SessionClearTarget[]> => {
-    if (!ports.sourceSession) return [];
+  /** What was learned in the session beside the entries of its own (`own`), and every duplicate merged into either. */
+  const learned = async (caller: MemoryCaller, scopes: readonly { scope: MemoryScope; owner: string }[], own: readonly string[]): Promise<SessionClearTarget[]> => {
     const out: SessionClearTarget[] = [], plain: MemoryCaller = { ...caller, memory_session: undefined, session_id: undefined };
+    if (!ports.sourceSession && !mergedInto(ports.ledger, caller.actor_id, own).size) return out;
     for (const where of scopes) {
       const kept = await ports.scopes.located(plain, where.scope, where.owner, { merged: true });
       const here = kept.filter(one => learnedInSession(caller, one.entry.meta, linkedSources(ports.ledger, caller.actor_id, one.entry.memory_id), ports.sourceSession));
-      const twins = mergedInto(ports.ledger, caller.actor_id, here.map(one => one.entry.memory_id));
+      const twins = mergedInto(ports.ledger, caller.actor_id, [...own, ...here.map(one => one.entry.memory_id)]);
       for (const one of kept) if (here.includes(one) || isMergedAway(one.entry) && twins.has(one.entry.memory_id))
         out.push({ ...where, kind: "memory", id: one.entry.memory_id, version: one.entry.version, operation_id: ports.newId(), learned: true });
       const notes = new Set(ports.ledger.candidates(caller.actor_id).filter(note => note.scope === where.scope && note.owner === where.owner).map(note => note.candidate_id));
@@ -79,13 +80,17 @@ export function createMemorySessionClear(ports: {
       return [group.operation_id, !!decision];
     }));
   };
-  const formatResult = (plan: MemorySessionClearPlan, state: Map<string, boolean>, failed?: number, conflict = false): MemorySessionClearResult => ({
+  const twinsOf = (plan: MemorySessionClearPlan) =>
+    mergedInto(ports.ledger, plan.actor_id, plan.targets.filter(target => target.kind === "memory").map(target => target.id));
+  const formatResult = (plan: MemorySessionClearPlan, state: Map<string, boolean>, failed?: number, conflict = false, twins = twinsOf(plan)): MemorySessionClearResult => ({
     complete: plan.complete,
-    items: plan.targets.map((target, index): MemorySessionClearItem => {
+    // The person never saw a merged duplicate: it is named only while its own removal is unfinished.
+    items: plan.targets.flatMap((target, index): MemorySessionClearItem[] => {
+      if (index < plan.done && twins.has(target.id)) return [];
       const group = plan.groups.find(one => one.scope === target.scope && one.owner === target.owner)!;
-      return { ...(target.kind === "memory" ? { kind: "memory" as const, memory_id: target.id } : { kind: "memory-candidate" as const, candidate_id: target.id }),
+      return [{ ...(target.kind === "memory" ? { kind: "memory" as const, memory_id: target.id } : { kind: "memory-candidate" as const, candidate_id: target.id }),
         outcome: index < plan.done ? "completed" : index === failed ? conflict ? "conflict" : "unknown" : "not-executed",
-        forgetting: state.get(group.operation_id) ? "accepted" : "not-accepted", cleanup: index < plan.done ? "complete" : "pending" };
+        forgetting: state.get(group.operation_id) ? "accepted" : "not-accepted", cleanup: index < plan.done ? "complete" : "pending" }];
     }),
   });
   const select = async (caller: MemoryCaller, operationId: string): Promise<MemorySessionClearPlan> => {
@@ -115,7 +120,8 @@ export function createMemorySessionClear(ports: {
       if (!page.cursor || cursors.has(page.cursor)) throw memoryErrors.unavailable("Session scan incomplete, no cleanup plan saved", { key: "workbench.memory.error.session-scan-incomplete" });
       cursor = page.cursor; cursors.add(cursor);
     } while (true);
-    for (const target of await learned(caller, scopes.map(({ scope, owner }) => ({ scope, owner })))) addTarget(target);
+    const own = targets.filter(target => target.kind === "memory").map(target => target.id);
+    for (const target of await learned(caller, scopes.map(({ scope, owner }) => ({ scope, owner })), own)) addTarget(target);
     await ports.beforeEffect?.(); caller.signal?.throwIfAborted(); unchanged(); ports.assertCurrent?.();
     targets.sort(sessionClearOrder);
     const groups: SessionClearGroup[] = [];
@@ -175,8 +181,8 @@ export function createMemorySessionClear(ports: {
         return formatResult(plan, state, failed, error instanceof ActionError && error.kind === "conflict");
       }
       const state = accepted(plan);
-      // A merged duplicate was never shown, so its removal is not a change of its own.
-      const twins = mergedInto(ports.ledger, caller.actor_id, plan.targets.filter(target => target.kind === "memory").map(target => target.id));
+      // Nor is the removal of a merged duplicate a change of its own.
+      const twins = twinsOf(plan);
       for (let index = plan.done; index < plan.targets.length; index++) {
         const target = plan.targets[index]!;
         try {

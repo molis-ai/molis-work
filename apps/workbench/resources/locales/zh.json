@@ -9033,6 +9033,7 @@
     "workbench.settings-memory.short-term": "短期",
     "workbench.settings-memory.short-term-memories-need-future-expiry-time": "短期记忆需要未来的截止时间",
     "workbench.settings-memory.shown-page": "本页显示",
+    "workbench.settings-memory.changed-since-its-text-not-kept": "这条后来改过很多次，当时的内容不再保留",
     "workbench.settings-memory.since-deleted-its-text-not-kept": "这条后来被删除了，内容不再保留",
     "workbench.settings-memory.source": "来源",
     "workbench.settings-memory.state": "状态",

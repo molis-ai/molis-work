@@ -18,7 +18,7 @@ import { learnedInSession, linkedSources, type MemoryForgettingApi } from "./for
 import { isMemoryClearPlan, type MemoryClearPlan, type MemoryOperations } from "./operations.js";
 import { belongsToMemorySession, callerClassAllowed, memoryClassReadPossible } from "./policy.js";
 import { consumerAccess, consumerLabel, type MemoryPreferencesApi } from "./preferences.js";
-import { formatMemoryDate, freezeCaller, memoryErrors, optSignal, personOnly, placeOf, projectOf, refusedAsNothing, sdkScope, withoutContent, type MemoryBackendEntry, type MemoryBackendPort, type MemoryCaller, type MemoryPageLimits, type MemorySourceSession } from "./support.js";
+import { formatMemoryDate, freezeCaller, memoryErrors, optSignal, personOnly, placeOf, projectOf, refusedAsNothing, sdkScope, type MemoryBackendEntry, type MemoryBackendPort, type MemoryCaller, type MemoryPageLimits, type MemorySourceSession } from "./support.js";
 
 export type { MemoryPageLimits } from "./support.js";
 
@@ -334,13 +334,11 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
         unchanged();
       }
       caller.signal?.throwIfAborted();
-      const found = await readChangeContent(ports.backend.withCaller(caller), ports.ledger.changes(caller.actor_id, Math.max(1, Math.min(200, filter.limit ?? 50)), {
+      const found = await readChangeContent({ backend: ports.backend.withCaller(caller), forgetting: ports.forgetting }, ports.ledger.changes(caller.actor_id, Math.max(1, Math.min(200, filter.limit ?? 50)), {
         ...(filter.work_id !== undefined ? { work_id: filter.work_id } : {}), scopes,
         include: ({ scope, owner, memory_id }) => !identities || (!!memory_id && identities.has(JSON.stringify([scope, owner, memory_id]))),
       }), caller.signal);
-      caller.signal?.throwIfAborted();
-      const forgetting = ports.forgetting.readPhase();
-      return found.map(change => changeView(change.content && forgetting.hidden(change, "memory", change.memory_id!) ? withoutContent(change) : change));
+      return found.map(changeView);
     },
 
     history: async (caller, memoryId) => {
@@ -471,7 +469,7 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
         ports.recordClear(caller, scope, where.owner, removed, complete);
         if (complete) ports.ledger.setMarker(caller.actor_id, key, { ...preview, started: true, complete: true }, marker.at);
       });
-      return { removed, complete, items };
+      return { removed, complete, items: items.filter(entry => !twins.has(entry.memory_id) || !done.includes(entry)) };
     },
 
     exportScope: async (caller, scope) => {

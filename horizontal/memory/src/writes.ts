@@ -12,7 +12,7 @@ import {
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { MemoryCandidatesApi } from "./candidates.js";
 import { readChangeContent, saidReason } from "./change-content.js";
-import { candidateView, changeView, disableEarlierContentUndo, EXPLICIT_SOURCES, formatOrigin, fromEntryMeta, isMergedAway, memoryActor, toEntryMeta } from "./facts.js";
+import { candidateView, changeView, disableEarlierContentUndo, EXPLICIT_SOURCES, formatOrigin, fromEntryMeta, isMergedAway, memoryActor, mergedInto, toEntryMeta } from "./facts.js";
 import type { MemoryForgettingApi, MemoryPromotionApi } from "./forgetting.js";
 import { createMemoryDuplicates, createMemoryEdits, createMemoryMoves } from "./mutations.js";
 import type { MemoryOperations, MemoryPurgeTarget } from "./operations.js";
@@ -316,7 +316,9 @@ export function createMemoryWrites(ports: MemoryWritesPorts) {
     if (ports.bindEditTargets) {
       if (!caller.person && !["update", "restore", "enable", "disable", "erase"].includes(request.action))
         throw memoryErrors.forbidden("Memory management requires a direct human caller", { key: "workbench.memory.error.person-only" });
-      ports.bindEditTargets([request.memory_id], request.action === "erase" && !caller.person ? "destructive" : "local_write");
+      // An erase also deletes the duplicates merged into the memory it names, so whoever asks must be allowed to edit those too.
+      const taken = request.action === "erase" ? mergedInto(ports.ledger, caller.actor_id, [request.memory_id]) : [];
+      ports.bindEditTargets([request.memory_id, ...taken], request.action === "erase" && !caller.person ? "destructive" : "local_write");
     } else if (!caller.person && !(caller.consumer === "assistant" && request.action === "disable")) {
       throw memoryErrors.forbidden("Caller cannot edit this memory", { key: "workbench.memory.error.edit-forbidden" });
     }
@@ -384,14 +386,14 @@ export function createMemoryWrites(ports: MemoryWritesPorts) {
    */
   const unmerge = async (caller: MemoryCaller, record: MemoryChangeRecord, finish: () => MemoryChangeRecord): Promise<void> => {
     const { scope, owner } = record, { memory_id, version } = record.merged!, resumed = version + 1;
-    const twin = (await ports.scopes.located(caller, scope, owner, { merged: true })).find(one => one.entry.memory_id === memory_id);
+    const twin = (await ports.scopes.located(caller, scope, owner, { merged: true, anySession: true })).find(one => one.entry.memory_id === memory_id);
     if (!twin) throw memoryErrors.not_found("Merged duplicate is unavailable", { key: "workbench.memory.error.not-found" });
-    const step = ports.operations.child({ ...caller, operation_id: record.change_id }, "unmerge");
+    const step = ports.operations.child({ ...caller, operation_id: record.change_id }, "unmerge"), at = ports.now().toISOString(), by = memoryActor(caller);
+    // Attributed before it exists: stopped anywhere from here on, the version upkeep will meet is one the log knows.
+    ports.ledger.addRevision(memory_id, { version: resumed, change: "edited", by, at });
     if (isMergedAway(twin.entry)) await ports.backend.withCaller(step).resume({ scope, owner, memory_id, ...ports.operations.formal(step, twin, "resume", version) });
     await ports.beforeEffect?.(); caller.signal?.throwIfAborted(); ports.assertCurrent?.();
     ports.ledger.transaction(() => {
-      const at = ports.now().toISOString(), by = memoryActor(caller);
-      ports.ledger.addRevision(memory_id, { version: resumed, change: "edited", by, at });
       ports.recordChange(step, { kind: "enabled", scope, owner, project_id: record.project_id, memory_id, text: twin.entry.text, applied_version: resumed, by, rule: null, reason: null, undo: null });
       finish();
     });
@@ -449,7 +451,7 @@ export function createMemoryWrites(ports: MemoryWritesPorts) {
       if (classificationUndo && !isDeepStrictEqual(originalEdit.session_binding, holder.memory_session))
         throw memoryErrors.forbidden("Reclassification undo requires the original management context", { key: "workbench.memory.error.undo-classification" });
       const shown = async (change: MemoryChangeRecord) => {
-        const [read] = await readChangeContent(ports.backend.withCaller(holder), [change], caller.signal);
+        const [read] = await readChangeContent({ backend: ports.backend.withCaller(holder), forgetting: ports.forgetting }, [change], caller.signal);
         return { change: changeView(read!) };
       };
       if (record.state === "undone") return shown(record);

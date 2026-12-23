@@ -69,10 +69,10 @@ test(`A4-M core: ${selection_mode} keeps its own candidate association semantics
       assert.equal(persisted.prepare("SELECT count(*) AS n FROM memory_log WHERE entry='use' AND memory_id=?").get(formal.memory_id)!.n, 0);
       assert.equal(persisted.prepare("SELECT count(*) AS n FROM memory_pairs WHERE pair_id=?").get(pair.pair_id)!.n, 0);
       for (const row of persisted.prepare("SELECT body FROM memory_log WHERE entry='change' AND memory_id=?").all(formal.memory_id)) {
-        const body = JSON.parse(String(row.body)); assert.equal(body.text, ""); assert.equal(body.reason, null); assert.equal(body.undoable, false);
+        const body = JSON.parse(String(row.body)); assert.equal(body.content, undefined, "nothing left to read back"); assert.equal(body.reason, null); assert.equal(body.undoable, false);
       }
     } finally { persisted.close(); }
-    assert.ok(f.ledger().changesOf(formal.memory_id).every(one => one.text === "" && one.reason === null && !one.undoable));
+    assert.ok(f.ledger().changesOf(formal.memory_id).every(one => one.content === undefined && one.reason === null && !one.undoable));
     assert.throws(() => f.ledger().addRevision(formal.memory_id, { ...f.ledger().revisions(formal.memory_id)[0]!, version: 99 }), { code: "memory.conflict" });
     assert.equal((await f.raw().candidates.list(where.scope, where.owner)).some(one => one.candidate_id === candidate.candidate_id), false);
     assert.deepEqual(f.ledger().candidates(LOCAL_PERSON_ACTOR_ID).find(one => one.candidate_id === candidate.candidate_id), note);

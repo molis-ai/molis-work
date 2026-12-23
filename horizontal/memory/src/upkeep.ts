@@ -117,7 +117,7 @@ export function createMemoryUpkeep(ports: {
     factsOf(step, entry);
     if (twin) {
       ports.ledger.addRevision(twin.memory_id, { version: twin.version, change: "edited", by: "maintenance", at: step.at });
-      // What was done to the duplicate before is out of view with it; only the merge itself is taken back.
+      // The duplicate's own earlier changes stay on record but act on something out of view; only the merge itself is taken back.
       for (const earlier of ports.ledger.changesOf(twin.memory_id))
         if (earlier.undoable && !earlier.merged) ports.ledger.saveChange({ ...earlier, undoable: false, undo: null });
     }
@@ -143,6 +143,10 @@ export function createMemoryUpkeep(ports: {
       entry = await backend.update({ ...condition, change: mergedChange(step, before, taken) });
       ports.ledger.transaction(() => { assertOpen(caller, step); ports.promotions.link(caller.actor_id, entry.memory_id, ports.promotions.linked(caller.actor_id, drop.memory_id)); });
       twin = await backend.disable({ ...condition, ...drop, reason: MEMORY_MERGED_REASON });
+      // The kept memory was forgotten while the duplicate was being switched off: that decision did not name the duplicate, so it stays in view.
+      if (readStep(caller, step.operation_id)?.phase === "closed" && !ports.ledger.forgetting.read().decisions.some(one => one.memories.some(item => item.memory_id === drop.memory_id)))
+        ports.ledger.addRevision(drop.memory_id, { change: "edited", by: "maintenance", at: step.at,
+          version: (await backend.resume({ ...condition, memory_id: drop.memory_id, expected_version: twin.version, operation_id: `${drop.operation_id}:back` })).version });
     } else {
       await loadSnapshot(caller, step);
       entry = step.kind === "resume" ? await backend.resume(condition) : await backend.disable({ ...condition, reason: disabledReason(step) });
@@ -274,9 +278,9 @@ export function createMemoryUpkeep(ports: {
           report.pairs += 1;
         };
         const active = () => located.filter(one => one.meta.state === "active"), mergedAway = new Set<string>();
-        /** The person undid this merge: they keep both, so the pair is neither merged nor asked about again. */
+        /** Merged before, and both in view again: the person undid it, or is undoing it. The pair is neither merged nor asked about again. */
         const keptApart = (a: Located, b: Located) => [[a, b], [b, a]].some(([keep, twin]) => ports.ledger.changesOf(keep!.entry.memory_id)
-          .some(change => change.merged?.memory_id === twin!.entry.memory_id && change.state === "undone"));
+          .some(change => change.merged?.memory_id === twin!.entry.memory_id));
         const handleDuplicate = async (a: Located, b: Located, why: string) => {
           if (mergedAway.has(a.entry.memory_id) || mergedAway.has(b.entry.memory_id) || pairsRaised.has(pairKey(a.entry.memory_id, b.entry.memory_id, "duplicate")) || keptApart(a, b)) return;
           const autoMerge = () => ports.scopes.prefsAt(caller.actor_id, where).auto_merge;

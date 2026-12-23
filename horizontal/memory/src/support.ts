@@ -67,7 +67,7 @@ export interface MemoryCaller {
   by?: MemoryActor;
   /** Set only here, when a save switches a memory off or an erase replaces one; see `AgentMemoryCaller.change`. */
   readonly change?: "disable" | "erase";
-  /** With `change: "erase"`: the one memory it replaces; see `AgentMemoryCaller.erase_target`. */
+  /** With `change: "erase"`: the one memory this call may delete; see `AgentMemoryCaller.erase_target`. */
   readonly erase_target?: string;
   /** A trusted logical invocation; retries retain it and any persisted child operation identities. */
   operation_id?: string;

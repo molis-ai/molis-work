@@ -140,7 +140,7 @@ export function hasMemoryLedger(homeDirectory: string): boolean {
 
 interface OperationMarkerBody {
   memory_id?: string; drop?: { memory_id?: string }; result?: { memory_id?: string };
-  scope?: string; owner?: string; merge?: unknown; trigger_evidence?: unknown;
+  scope?: string; owner?: string; trigger_evidence?: unknown;
 }
 
 function closeMatchingMarkers(db: DatabaseSync, matches: (mark: OperationMarkerBody) => boolean): void {
@@ -148,7 +148,7 @@ function closeMatchingMarkers(db: DatabaseSync, matches: (mark: OperationMarkerB
   for (const row of db.prepare("SELECT actor_id, key, body FROM memory_markers WHERE key LIKE 'memory-operation:%'").all()) {
     const mark = JSON.parse(String(row.body)) as OperationMarkerBody;
     if (!matches(mark)) continue;
-    const { merge: _merge, trigger_evidence: _evidence, ...rest } = mark;
+    const { trigger_evidence: _evidence, ...rest } = mark;
     update.run(JSON.stringify({ ...rest, phase: "closed" }), String(row.actor_id), String(row.key));
   }
 }

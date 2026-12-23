@@ -703,12 +703,16 @@ for (const failure of ["final-receipt", "resume-history"] as const) test(`merge 
   const written = await env.raw().list("project", "project-a");
   assert.equal(written.length, 2);
   const restored = written.find(entry => entry.memory_id !== keep.memory_id)!;
-  assert.deepEqual([restored.memory_id, restored.version, restored.disabled], [drop.memory_id, drop.version + 2, undefined], "the real SDK switched it back on before the final undo receipt failed");
+  const back = failure === "final-receipt";
+  assert.deepEqual([restored.memory_id, restored.version, restored.disabled?.reason], [drop.memory_id, drop.version + (back ? 2 : 1), back ? undefined : "merged"],
+    back ? "the real SDK switched it back on before the final undo receipt failed" : "nothing is switched on whose version the log could not take");
   fault.mock.restore(); historyFault.mock.restore();
   await env.close(); memory = await env.open();
   const result = await memory.undo({ ...person(), operation_id: "a-new-undo-request" }, merge.change_id);
   assert.equal(result.change.state, "undone");
-  assert.deepEqual(await env.raw().list("project", "project-a"), written, "a new request does not repeat the completed step");
+  const settled = await env.raw().list("project", "project-a");
+  if (back) assert.deepEqual(settled, written, "a new request does not repeat the completed step");
+  assert.deepEqual(settled.map(entry => [entry.version, entry.disabled]).at(settled.findIndex(entry => entry.memory_id === drop.memory_id)), [drop.version + 2, undefined]);
   const after = (await memory.changes(person(), { limit: 50 })).filter(change => change.memory_id === restored.memory_id && change.kind === "enabled");
   assert.deepEqual(after.map(change => [change.text, change.undoable]), [[drop.text, false]]);
   assert.deepEqual(env.ledger().revisions(restored.memory_id).map(one => one.version), [drop.version, drop.version + 1, drop.version + 2]);

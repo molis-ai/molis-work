@@ -521,7 +521,7 @@ for (const kind of ["undo", "move"] as const) for (const originalTargetReceipt o
     const result = await invoke();
     assert.deepEqual(env.ledger.forgetting.read().decisions, decisions);
     assert.deepEqual(env.ledger.revisions(id), []); assert.deepEqual(env.ledger.uses({ memory_id: id }), []);
-    assert.ok(env.ledger.changesOf(id).every(change => change.text === ""));
+    assert.ok(env.ledger.changesOf(id).every(change => change.content === undefined));
     assert.deepEqual(await invoke(), result, "the original completed operation remains repeatable after markers close");
     if (kind === "undo") assert.equal(env.ledger.change(saved.change_id!)!.state, "undone");
     else {
@@ -635,7 +635,7 @@ test("undo commits source cleanup and its undone receipt together, then recovers
   for (const key of [seedKey, `memory-operation:${who.operation_id}:undo:${saved.change_id}`, `memory-operation:${who.operation_id}:purge:${id}`])
     assert.equal((env.ledger.marker(who.actor_id, key)!.body as { phase: string }).phase, "closed");
   assert.deepEqual(env.ledger.revisions(id), []); assert.deepEqual(env.ledger.uses({ memory_id: id }), []);
-  assert.ok(env.ledger.changesOf(id).every(change => change.text === ""));
+  assert.ok(env.ledger.changesOf(id).every(change => change.content === undefined));
   assert.deepEqual(await env.service.undo(who, saved.change_id!), result);
 });
 

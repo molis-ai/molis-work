@@ -124,20 +124,101 @@ test("forgetting that stops while a merged duplicate is being removed keeps both
   assert.deepEqual((await service.listOperations(person(), { scope: "project" })).items, []);
 });
 
-test("clearing a session takes the duplicate merged into what was learned there, and records only what the person saw", async t => {
-  const sourceSession = (ref: { event_id: string }) => ref.event_id.split("|")[1];
-  const f = await fixture(t, sourceSession), kept = await f.seed(KEPT), twin = await f.seed(TWIN), other = await f.seed(OLDEST);
-  const plugin_id = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
+const plugin_id = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
+async function businessSession(f: Awaited<ReturnType<typeof fixture>>): Promise<MemoryCaller> {
   const session = await f.adapter().createSession({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", plugin_id, install_id: "coding", role_id: "coding", title: "Business" });
-  const who: MemoryCaller = { ...person("clear-session"), session_id: session.session_id, current_scene: "coding",
+  return { ...person(), session_id: session.session_id, current_scene: "coding",
     memory_session: { session, current_scene: "coding", target: { kind: "coding", id: "business", project_id: "project-a", plugin_id, provider_id: plugin_id } } };
-  f.ledger().setMarker(LOCAL_PERSON_ACTOR_ID, `memory-source-links:${kept}`, { sources: [{ event_id: `said|${session.session_id}`, version: "1" }] }, new Date().toISOString());
+}
+
+test("clearing a session takes the duplicate merged into what was learned there, and names only what the person saw", async t => {
+  const sourceSession = (ref: { event_id: string }) => ref.event_id.split("|")[1];
+  const f = await fixture(t, sourceSession), kept = await f.seed(KEPT), twin = await f.seed(TWIN), other = await f.seed(OLDEST), who = await businessSession(f);
+  f.ledger().setMarker(LOCAL_PERSON_ACTOR_ID, `memory-source-links:${kept}`, { sources: [{ event_id: `said|${who.session_id}`, version: "1" }] }, new Date().toISOString());
   await f.merge(f.service(), [kept, twin]);
   const learning = new MemoryService({ ledger: f.ledger(), backend: f.raw(), sourceSession });
-  assert.equal((await learning.sessionClear.clear(who)).complete, true);
+  const cleared = await learning.sessionClear.clear({ ...who, operation_id: "clear-session" });
+  assert.deepEqual([cleared.complete, cleared.items.map(item => item.kind === "memory" && item.memory_id)], [true, [kept]]);
   assert.deepEqual((await f.raw().list(project.scope, project.owner)).map(entry => entry.memory_id), [other]);
   const removed = (await f.service().changes(person(), { scope: "project" })).filter(change => change.kind === "removed");
   assert.deepEqual(removed.map(change => change.memory_id), [kept]);
+});
+
+for (const then of ["undo", "clear"] as const) test(`a memory kept to one session after its merge still answers for its duplicate: ${then}`, async t => {
+  const f = await fixture(t), kept = await f.seed(KEPT), twin = await f.seed(TWIN), who = await businessSession(f);
+  await f.merge(f.service(), [kept, twin]);
+  await f.service().change({ ...who, operation_id: "keep-to-session" }, { action: "reclassify", memory_id: kept, expected_version: (await f.entry(kept))!.version,
+    kind: "convention", classification: { scenes: ["coding"], lifecycle: "session" } });
+  assert.equal((await f.entry(kept))!.meta.session_ref?.id, who.session_id);
+  if (then === "undo") {
+    const merged = (await f.service().changes(who, { scope: "project" })).find(change => change.kind === "merged")!;
+    assert.equal(merged.undoable, true);
+    assert.equal((await f.service().undo({ ...who, operation_id: "undo-there" }, merged.change_id)).change.state, "undone");
+    assert.equal((await f.entry(twin))!.disabled, undefined);
+    return;
+  }
+  // The duplicate has no session of its own, yet goes with the memory it was merged into.
+  const cleared = await f.service().sessionClear.clear({ ...who, operation_id: "clear-session" });
+  assert.deepEqual([cleared.complete, cleared.items.map(item => item.kind === "memory" && item.memory_id)], [true, [kept]]);
+  assert.deepEqual(await f.raw().list(project.scope, project.owner), []);
+  assert.deepEqual(await f.storedBodies(twin), []);
+});
+
+test("a duplicate whose kept memory is forgotten while it is being switched off stays in view", async t => {
+  const f = await fixture(t), kept = await f.seed(KEPT), twin = await f.seed(TWIN);
+  const racing = f.failing(bound => ({ disable: async input => {
+    await f.service().change(person("forget-meanwhile"), { action: "remove", memory_id: kept });
+    return bound.disable(input);
+  } }));
+  await assert.rejects(f.merge(racing, [kept, twin]), { code: "memory.conflict" });
+  assert.deepEqual(await f.texts(), [TWIN], "that forgetting never named it, so it must not vanish with no way to reach it");
+});
+
+test("words of a duplicate being forgotten are not quoted by the merge that once took it in", async t => {
+  const f = await fixture(t), kept = await f.seed(KEPT), twin = await f.seed(TWIN);
+  await f.merge(f.service(), [kept, twin]);
+  const change = (await f.mergedChange())!;
+  await f.service().undo(person("undo"), change.change_id);
+  const stopped = f.failing(() => ({ tombstone: async () => { throw new Error("disk full"); } }));
+  await assert.rejects(stopped.change(person("forget-twin"), { action: "remove", memory_id: twin }), { code: "memory.unavailable" });
+  for (const row of [...await f.service().changes(person(), { scope: "project" }), (await f.service().undo(person("undo-again"), change.change_id)).change])
+    assert.ok(!JSON.stringify(row).includes(TWIN), `${row.kind} still quotes it`);
+});
+
+test("an erase needs the right to edit every duplicate it takes along, before anything is changed", async t => {
+  const f = await fixture(t), kept = await f.seed(KEPT), twin = await f.seed(TWIN);
+  await f.merge(f.service(), [kept, twin]);
+  const bound: string[][] = [], before = await f.raw().list(project.scope, project.owner);
+  const guarded = new MemoryService({ ledger: f.ledger(), backend: f.raw(), bindEditTargets(ids, effect) {
+    bound.push([...ids]); assert.equal(effect, "destructive");
+    if (ids.includes(twin)) throw Object.assign(new Error("denied"), { code: "memory.forbidden" });
+  } });
+  await assert.rejects(guarded.change({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "assistant", operation_id: "erase" },
+    { action: "erase", passage: "breaking", memory_id: kept, expected_version: (await f.entry(kept))!.version }), { code: "memory.forbidden" });
+  assert.deepEqual(bound, [[kept, twin]]);
+  assert.deepEqual(await f.raw().list(project.scope, project.owner), before);
+});
+
+test("an undo of a merge that stops halfway neither blocks upkeep nor lets it merge the pair again", async t => {
+  const f = await fixture(t), kept = await f.seed(KEPT), twin = await f.seed(TWIN);
+  await f.merge(f.service(), [kept, twin]);
+  const change = (await f.mergedChange())!;
+  const stopped = f.failing(bound => ({ resume: async input => { await bound.resume(input); throw new Error("stopped after the duplicate came back"); } }));
+  await assert.rejects(stopped.undo(person("undo"), change.change_id), /stopped after/);
+  const service = await f.reopen();
+  assert.equal((await f.merge(service, [kept, twin])).merged, 0);
+  assert.deepEqual(await f.texts(), [TWIN, KEPT].sort());
+  assert.equal((await service.undo(person("undo-again"), change.change_id)).change.state, "undone");
+});
+
+test("a change older than the versions Prologue keeps says so, and is not taken for a deleted memory's", async t => {
+  const f = await fixture(t), id = await f.seed(KEPT);
+  for (let edit = 0; edit < 22; edit++) await f.service().change(person(`edit-${edit}`), { action: "update", memory_id: id, text: `Release notes, draft ${edit}` });
+  const changes = (await f.service().changes(person(), { scope: "project", limit: 50 })).filter(change => change.memory_id === id);
+  assert.deepEqual([changes[0]!.text, changes[0]!.text_expired], ["Release notes, draft 21", undefined]);
+  assert.deepEqual([changes.at(-1)!.text, changes.at(-1)!.text_expired], ["", true]);
+  await f.service().change(person("forget"), { action: "remove", memory_id: id });
+  assert.ok((await f.service().changes(person(), { scope: "project", limit: 50 })).every(change => change.text === "" && change.text_expired === undefined));
 });
 
 test("the memory log keeps no words of a memory; recent changes read them back from the version each one applied", async t => {

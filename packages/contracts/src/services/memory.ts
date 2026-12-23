@@ -53,8 +53,8 @@ export const isMemoryDisabledReason = (value: unknown): value is MemoryDisabledR
   typeof value === "string" && (MEMORY_DISABLED_REASONS as readonly string[]).includes(value);
 /**
  * The `disabled.reason` of a duplicate that upkeep merged into another memory. It is not one of the reasons above because
- * nothing ever shows it: such an entry stays out of every list, count, export and recall until the merge is undone, and
- * is forgotten together with the memory it was merged into.
+ * no view of memories shows such an entry: it stays out of every list, count, export and recall until the merge is undone,
+ * and is forgotten together with the memory it was merged into. Recent changes still name it.
  */
 export const MEMORY_MERGED_REASON = "merged";
 /** Who reads memories. Taken from the trusted call context, never from input. */
@@ -206,8 +206,10 @@ export interface MemoryChange {
   memory_id: string | null;
   scope: MemoryScope;
   project_id: string | null;
-  /** The memory's text at the change; empty once the memory is deleted. */
+  /** The memory's text at the change; empty once the memory is deleted, or with `text_expired`. */
   text: string;
+  /** The memory is still there, but has changed so often since that this version of it is no longer kept. */
+  text_expired?: true;
   by: MemoryActor;
   /** Who took back the original change. */
   undone_by?: MemoryActor;
@@ -537,7 +539,7 @@ const actorSchema = { anyOf: [
   { type: "object", properties: { kind: { const: "scheduled_task" }, task_id: text }, required: ["kind", "task_id"] },
 ] };
 const changeSchema = { type: "object", properties: {
-  change_id: text, kind: text, memory_id: nullableText, scope: scopeSchema, project_id: nullableText, text, by: actorSchema, undone_by: actorSchema,
+  change_id: text, kind: text, memory_id: nullableText, scope: scopeSchema, project_id: nullableText, text, text_expired: { const: true }, by: actorSchema, undone_by: actorSchema,
   rule: nullableText, policy: { type: "object", properties: { policy: text, version: { type: "integer", minimum: 1 } }, required: ["policy", "version"] },
   trigger_evidence: { type: "array", items: evidenceSchema }, reason: nullableText, work: workRef, at: text, undoable: { type: "boolean" }, state: { enum: ["active", "undone"] }, moved_to: { enum: ["personal", "project"] } },
   required: ["change_id", "kind", "memory_id", "scope", "project_id", "text", "by", "rule", "reason", "work", "at", "undoable", "state"] };

@@ -290,7 +290,7 @@ test("M25: ledger.changes filters by actor, authorized scopes and work before li
   );
   for (const id of ["target-pending-forget", "target-forgotten"]) {
     const scrubbed = found.find(row => row.change_id === id)!;
-    assert.equal(scrubbed.text, "");
+    assert.equal(scrubbed.content, undefined, "nothing left to read back");
     assert.equal(scrubbed.reason, null);
     assert.equal(scrubbed.trigger_evidence, undefined);
     assert.equal(scrubbed.undoable, false);

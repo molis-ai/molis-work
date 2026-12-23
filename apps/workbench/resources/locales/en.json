@@ -9649,6 +9649,7 @@
     "workbench.settings-memory.short-term": "Short-term",
     "workbench.settings-memory.short-term-memories-need-future-expiry-time": "Short-term memories need a future expiry time",
     "workbench.settings-memory.shown-page": "Shown on this page:",
+    "workbench.settings-memory.changed-since-its-text-not-kept": "changed many times since; the text from then is not kept",
     "workbench.settings-memory.since-deleted-its-text-not-kept": "since deleted; its text is not kept",
     "workbench.settings-memory.source": "Source",
     "workbench.settings-memory.state": "State",

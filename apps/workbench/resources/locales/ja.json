@@ -8898,6 +8898,7 @@
     "workbench.settings-memory.short-term": "短期",
     "workbench.settings-memory.short-term-memories-need-future-expiry-time": "短期メモリには未来の期限日時が必要です",
     "workbench.settings-memory.shown-page": "このページの表示：",
+    "workbench.settings-memory.changed-since-its-text-not-kept": "その後何度も変更されたため、当時の本文は残っていません",
     "workbench.settings-memory.since-deleted-its-text-not-kept": "その後削除されたため、本文は残っていません",
     "workbench.settings-memory.source": "ソース",
     "workbench.settings-memory.state": "状態",

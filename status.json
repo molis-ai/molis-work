@@ -1,9 +1,9 @@
 {
-  "revision": "b7d35a3a7cdf9ea205be243935d8fefc6edc6ad5",
-  "generatedAt": "2026-12-23T23:30:14Z",
+  "revision": "039e7338be93c889cdb02822ca215251682c1c0a",
+  "generatedAt": "2026-12-23T23:35:56Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 2,
+    "active": 1,
     "next": 2,
     "ready": 11,
     "design": 0,
@@ -12,7 +12,6 @@
   },
   "groups": {
     "active": [
-      "119-4",
       "125-3"
     ],
     "next": [
@@ -6888,10 +6887,10 @@
       "batch": "119",
       "title": "跨窗格拖放与撤销",
       "kind": "实现",
-      "status": "待评审",
-      "progressText": "部分合入 · 待评审",
+      "status": "已合入",
+      "progressText": "已合入",
       "condition": "",
-      "group": "active",
+      "group": "merged",
       "prs": [
         "3748",
         "3778",
@@ -6899,12 +6898,10 @@
         "3792",
         "3853"
       ],
-      "openPrs": [
-        "3853"
-      ],
+      "openPrs": [],
       "parts": [],
-      "who": "yijunw0212",
-      "note": "开放 PR：#3853 lane/119-4-links-web。此前已做跨窗格拖放底座、键盘与取消、拖进助理输入框和打开着的文稿，来源含编辑中的文稿、整个对象和右栏；剩余：Shelf、事项、intake 插件、页签等轻落点，验收依据与个人空间到项目等重落点；已做底栏去处：助理、Shelf、插件 intake、放进事项，松手就放并可撤销，键盘同样的去处；Shelf 与插件页签也作落点；访达的文件也能拖；剩余：对象引用，以及验收依据与个人空间到项目等重落点；整个对象可作为引用放进文稿（右栏拖放与页签菜单）；插件页里的行和卡片可作来源；个人空间的对象可放进待发布；剩余：附成验收依据，在下一个 PR；拖到验收要求上附成本人依据（只供对照，认可仍由本人点），119-4 的四个 PR 到此交齐；剩余：页面里的链接本身、右栏内置浏览器画布里的内容还不能拖",
+      "who": "",
+      "note": "补上页面里的链接本身和右栏内置浏览器里的文字、链接、图片都能拖；119-4 原范围到此交齐",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8968,7 +8965,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/b7d35a3a7cdf9ea205be243935d8fefc6edc6ad5/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/039e7338be93c889cdb02822ca215251682c1c0a/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -9045,7 +9042,7 @@
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 119-4、119-6",
+      "condition": "等 119-6",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -9053,7 +9050,6 @@
       "who": "",
       "note": "",
       "waiting": [
-        "119-4",
         "119-6"
       ],
       "partial": [],
@@ -9423,7 +9419,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 57、73-B 等 64 项",
+      "condition": "等 57、73-B 等 63 项",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -9471,7 +9467,6 @@
         "118-5",
         "118-6",
         "118-7",
-        "119-4",
         "119-6",
         "119-7",
         "119-8",

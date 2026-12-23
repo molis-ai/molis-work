@@ -1,5 +1,5 @@
 // SECURITY-INVARIANTS S-git-plugin-command-scope (batch 109-2, specs/unified-partition-plugins/git-plugin-contract-design.md §2(a), §3): a plugin
-// runs `git` or `gh` only through the platform's restricted executor `services.vcs`, and only as its allow-list, directories, presets and
+// runs `git` only through the platform's restricted executor `services.vcs`, and only as its allow-list, directories, presets and
 // call binding say. Every refusal here asserts that nothing happened: no plugin run reached the process port (a counting port over the real
 // one), or the disk and the live index are byte for byte what they were. The ten groups follow design §3; S-53 and S-11 have their rows too.
 import assert from "node:assert/strict";
@@ -91,7 +91,7 @@ function fixture(): Promise<Fixture> {
     const processPort: VcsProcessPort = request => { requests.push(request); return spawnVcsProcess(request); };
     const state = { active: true, granted: true, revoked: false, open: true, before: async () => {} };
     const install = createVcsInstall({
-      plugin_id: "920e5488-c8d1-41dc-a336-5bcfd3581a69", install_id: "install-1", project_id: "p1", programs: ["git", "gh"], directories, process: processPort, tempRoot: temp,
+      plugin_id: "920e5488-c8d1-41dc-a336-5bcfd3581a69", install_id: "install-1", project_id: "p1", programs: ["git"], directories, process: processPort, tempRoot: temp,
       environment: { ...cleanEnv, GIT_DIR: elsewhere, GIT_WORK_TREE: elsewhere, Git_Work_Tree: elsewhere, GIT_CONFIG_PARAMETERS: "'core.hooksPath'='/tmp'", GIT_CONFIG_COUNT: "21", GIT_CONFIG_KEY_20: "core.hooksPath", GIT_CONFIG_VALUE_20: INHERITED_HOOKS, GIT_CONFIG_GLOBAL: path.join(root, "person.gitconfig"), GIT_CONFIG_SYSTEM: path.join(root, "person-system.gitconfig"), GIT_CONFIG_NOSYSTEM: "1", GH_REPO: "someone/else", GH_HOST: "example.invalid", GIT_SSH_COMMAND: "ssh -o BatchMode=yes" },
       assertInstall: () => {
         if (!state.active) throw new ActionError("vcs.not_given", "stopped", { text_key: "" });
@@ -145,7 +145,7 @@ test("S-git-plugin-command-scope ① an installed package may declare vcs; a cal
   assert.equal(pluginVcsFor({ ...host, manifest: { ...manifest, permissions: [], vcs: undefined } as PluginManifest }), undefined);
   assert.throws(() => pluginVcsFor({ ...host, manifest: { ...manifest, permissions: [] } as PluginManifest }), (error: unknown) => (error as { code?: string }).code === "plugin.declaration_invalid");
   // `vcs:run` alone (batch 113 #2627, coordinator ruling 12-05, not the user's words; was: a declaration error): the plugin drives actions
-  // that run git, such as Git's, on its holding, and gets no service of its own to run git or gh.
+  // that run git, such as Git's, on its holding, and gets no service of its own to run git.
   assert.equal(pluginVcsFor({ ...host, manifest: { ...manifest, vcs: undefined } as PluginManifest }), undefined);
   // The running action names vcs:run itself (batch 113 #2627 security review, coordinator ruling 12-05, not the user's words): an action of
   // the plugin that does not is refused with vcs.not_given before anything starts, so its callers cannot run git on the plugin's holding.
@@ -164,11 +164,6 @@ test("S-git-plugin-command-scope ① an installed package may declare vcs; a cal
   // An owned installation whose grant was withdrawn: every call is refused before any process.
   f.state.granted = false;
   try { await refused(f, () => f.read.run(status), "vcs.not_given"); } finally { f.state.granted = true; }
-  // A program the Manifest does not declare is not run either.
-  const gitOnly = createVcsInstall({ plugin_id: "p", install_id: "only-git", project_id: "p1", programs: ["git"], directories: f.directories, process: f.process, tempRoot: f.temp, assertInstall: () => {} });
-  const onlyGit = createVcsReadClient(gitOnly, () => ({ project_id: "p1", origin: { kind: "background", entry: "background", actor_id: "p", project_id: "p1" }, check: () => {}, beforeEffect: async () => {}, open: () => true }));
-  await refused(f, () => onlyGit.run({ program: "gh", args: ["--version"], directory: { workspace_id: "out" } }), "vcs.program_not_allowed");
-  assert.equal(await onlyGit.available("gh"), false);
 });
 
 test("S-git-plugin-command-scope ② programs, subcommands and options outside the allow-list, abbreviations, dash values and bad refnames are refused", async () => {
@@ -196,7 +191,6 @@ test("S-git-plugin-command-scope ② programs, subcommands and options outside t
     ["ref without --end-of-options", () => f.read.run({ program: "git", args: ["rev-parse", "--verify", "HEAD"], directory: dir }), "vcs.value_invalid"],
     ["NUL", () => f.read.run({ program: "git", args: ["status", "--porcelain=v1\0"], directory: dir }), "vcs.value_invalid"],
     ["too many", () => f.read.run({ program: "git", args: ["ls-files", "--", ...Array.from({ length: 600 }, (_, i) => `f${i}`)], directory: dir }), "vcs.args_too_large"],
-    ["gh unknown", () => f.read.run({ program: "gh", args: ["api", "/user"], directory: dir }), "vcs.subcommand_not_allowed"],
     ["presets written by the plugin", () => f.read.run({ ...status, presets: [{ "core.hooksPath": "/tmp" } as never] }), "vcs.value_invalid"],
   ];
   for (const [label, run, code] of cases) await refused(f, run, code, label);
@@ -205,39 +199,20 @@ test("S-git-plugin-command-scope ② programs, subcommands and options outside t
   assert.equal(f.requests.at(-1)!.env.GIT_TEST_DISALLOW_ABBREVIATED_OPTIONS, "1");
 });
 
-test("S-git-plugin-command-scope ③ --output, -o, --show-token, -t, --body-file, -F, -R, --template and --recover are refused", async () => {
-  const f = await fixture();
-  const w = f.writer();
-  const dir = { workspace_id: "out" };
-  const pr = (...extra: string[]) => () => w.run({ program: "gh", args: ["pr", "create", "--title=t", ...extra], directory: dir });
+test("S-git-plugin-command-scope ③ --output, -o, -t and --template are refused, and so is every program but git", async () => {
+  const f = await fixture(), w = f.writer(), dir = { workspace_id: "out" };
   const cases: Array<[string, () => Promise<unknown>]> = [
     ["--output", () => f.read.run({ program: "git", args: ["diff", "--output=/tmp/x"], directory: dir })],
     ["-o", () => f.read.run({ program: "git", args: ["log", "-o", "/tmp/x"], directory: dir })],
-    ["--show-token", () => f.read.run({ program: "gh", args: ["auth", "status", "--show-token"], directory: dir })],
-    ["-t", () => f.read.run({ program: "gh", args: ["auth", "status", "-t"], directory: dir })],
-    ["--body-file", pr("--body-file=/etc/passwd")],
-    ["-F", pr("-F", "/etc/passwd")],
-    ["-R", pr("-R", "someone/else")],
-    ["--repo", pr("--repo=someone/else")],
-    ["--template", pr("--template=x")],
-    ["--recover", pr("--recover=x")],
-    ["--web", pr("--web")],
+    ["-t", () => w.run({ program: "git", args: ["commit", "-t", "/etc/passwd"], directory: dir })],
+    ["--template", () => w.run({ program: "git", args: ["commit", "--template=/etc/passwd"], directory: dir })],
   ];
   for (const [label, run] of cases) await refused(f, run, "vcs.option_refused", label);
-});
-
-test("S-git-plugin-command-scope ③ a pull request's title and description attached with = are the person's words even when they start with -, and an option name still is not", () => {
-  const plan = (...extra: string[]) => planVcsRun({ program: "gh", args: ["pr", "create", ...extra], hasScratchIndex: false }, "write", new Set(["gh"] as const));
-  assert.deepEqual(plan("--title=- fix the parser", "--body=- first\n- second").argv, ["pr", "create", "--title=- fix the parser", "--body=- first\n- second"]);
-  const description = "- 原因  和细节\r\n".repeat(2_000) + "最后一行 🟢";
-  assert.equal(plan("--title=t", `--body=${description}`).argv.at(-1), `--body=${description}`);
-  assert.throws(() => plan("--title=t", `--body=${description.repeat(2)}`), {
-    code: "vcs.args_too_large", text_key: "workbench.plugin-vcs.error.pr-body-too-large", text_args: { limit: 64 }, details: { option: "--body", max_bytes: 65_536 },
-  });
-  assert.throws(() => plan(`--title=${description}`), { code: "vcs.args_too_large", text_key: "common.error.too-large" });
-  assert.throws(() => plan("--title=t", `--body=${description}`, "--body=another"), { code: "vcs.option_not_allowed" });
-  assert.throws(() => plan("--title=t", "--body", "-x"), (error: ActionError) => error.code.startsWith("vcs."), "a separate value is still read as an option");
-  assert.throws(() => plan("--title="), (error: ActionError) => error.code.startsWith("vcs."), "a pull request needs a title");
+  // GitHub is written to through the connected account alone: its command-line program, signed in as whoever it is, never runs.
+  for (const args of [["--version"], ["auth", "status"], ["api", "/user"], ["pr", "create", "--title=t"]]) {
+    for (const client of [f.read, w]) await refused(f, () => client.run({ program: "gh" as never, args, directory: dir }), "vcs.program_not_allowed", args.join(" "));
+  }
+  assert.equal(await f.read.available("gh" as never), false);
 });
 
 test("S-git-plugin-command-scope ② decision 91: commit takes --cleanup=verbatim and no other cleanup mode or form", () => {
@@ -498,7 +473,6 @@ test("S-git-plugin-command-scope ⑩ writing outside a review's execution, a fai
   // Reading has no writing primitives, and a writing subcommand is refused on it.
   for (const name of ["publishIndex", "writeReviewedFiles", "allocate"]) assert.equal(name in f.read, false, name);
   await refused(f, () => f.read.run({ program: "git", args: ["commit", "-F", "-"], directory: dir, stdin: "m" }), "vcs.call_unbound", "commit while reading");
-  await refused(f, () => f.read.run({ program: "gh", args: ["pr", "create", "--title=t"], directory: dir }), "vcs.call_unbound", "pr create while reading");
   // A write client whose execution ended refuses everything.
   const ended = f.writer();
   await ended.close();

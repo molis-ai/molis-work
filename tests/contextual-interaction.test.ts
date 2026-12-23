@@ -245,6 +245,12 @@ test("119-4: a drag out of a side tool's page reaches the workbench from the too
   page.fromSide({ type: "workbench-context-carry", context_id: "other", step: { phase: "start", x: 1, y: 1 } });
   page.fromSide({ type: "workbench-context-carry", context_id: "other", step: { phase: "drop", x: 1, y: 1 } });
   assert.equal(page.dragged.length, 3);
+  // A row of its page is that page's own object: it needs nothing in hand, and only the first step names it.
+  raise({ phase: "start", x: 1, y: 1, item: { plugin: "p", id: "row", title: "一行", more: "kept out" } });
+  raise({ phase: "cancel" });
+  relay();
+  page.fromSide({ type: "workbench-context-carry", context_id: "", step: { phase: "start", x: 1, y: 1, item: { plugin: "p", id: "" } } });
+  assert.deepEqual(JSON.parse(JSON.stringify(page.dragged.splice(3).map(entry => (entry as unknown[])[2]))), [{ phase: "start", x: 901, y: 101, item: { plugin: "p", id: "row", title: "一行" } }, { phase: "cancel" }]);
   inHand("b");
   raise({ phase: "start", x: 1, y: 1 });
   window.dispatchEvent(new Event("pagehide"));

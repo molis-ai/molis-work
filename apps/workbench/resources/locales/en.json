@@ -14439,6 +14439,7 @@
       }
     },
     "workbench.discussion.members-heading": "Members",
+    "workbench.discussion.name-first": "Enter a name before you post here. What you have written is kept.",
     "workbench.discussion.name-placeholder": "Your name",
     "workbench.discussion.name-prompt": "Choose a display name for project discussion.",
     "workbench.discussion.name-save": "Join discussion",

@@ -490,10 +490,10 @@ test("RAC-1082 the OAuth sender rechecks the call after the name resolves: one t
 test("RAC-1080 RAC-1082 the Host's source has no OAuth table, only the interpreter reads the account origins, and the flow imports no plugin", () => {
   const root = new URL("../apps/local-host/src/", import.meta.url);
   const read = (name: string) => readFileSync(new URL(name, root), "utf8");
-  // Reading materials and the service connections were split out of the Host (62-4B-2e, 62-4B-2f) and are held to the same rule.
-  const materials = "../../../horizontal/materials/src/", connectors = "../../../horizontal/connectors/src/";
+  // Reading materials, the service connections and the models were split out of the Host and are held to the same rule.
+  const materials = "../../../horizontal/materials/src/", connectors = "../../../horizontal/connectors/src/", models = "../../../horizontal/models/src/";
   const files = [...readdirSync(root, { recursive: true }) as string[],
-    ...[materials, connectors].flatMap(directory => (readdirSync(new URL(directory, root), { recursive: true }) as string[]).map(name => directory + name))].filter(name => name.endsWith(".ts"));
+    ...[materials, connectors, models].flatMap(directory => (readdirSync(new URL(directory, root), { recursive: true }) as string[]).map(name => directory + name))].filter(name => name.endsWith(".ts"));
   assert.ok(files.includes(`${connectors}oauth.ts`) && files.includes(`${materials}material-source-reader.ts`));
   for (const name of files) {
     const text = read(name);

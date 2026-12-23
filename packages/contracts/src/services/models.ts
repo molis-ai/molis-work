@@ -395,7 +395,7 @@ export function modelEndpointUrl(
 }
 
 /**
- * One provider choice the Host offers, as the page draws it. The Host owns the catalog (names, addresses, model names);
+ * One provider choice the Host offers, as the page draws it. The models own the catalog (names, addresses, model names);
  * the page is told the name to show and what the template fills in, so it can say what is still missing, and never sees
  * an address.
  */

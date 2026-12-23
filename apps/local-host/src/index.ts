@@ -100,7 +100,6 @@ export { createLocalHostWorkbenchRenderer } from "./workbench-renderer.js";
 
 export { CATALOG_SCHEMA_VERSION, CATALOG_OWNER, isOwnedCatalogOwner } from "./catalog-lookup.js";
 export { initializeProjectDatabase, validateManagedProject } from "./managed-project-deletion.js";
-// A model choice a plugin declares (a sandbox package's, or a test probe's), and the Prologue inference binding behind it.
 
 export { ManagedProjectFiles } from "./managed-project-deletion.js";
 export { ManagedProjectDeletion, type ProjectDeletionCleanupPorts } from "./managed-project-deletion.js";

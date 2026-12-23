@@ -20,7 +20,7 @@ Order for a new AI capability: section 12 (decide what the AI is trusted to judg
 | Layer | Owns | Does not own |
 | --- | --- | --- |
 | Business plugins and modules (Pages, Lingguang, Coding, …) | The person's intent, the prompt text, which materials go in, how the result is written back, what is kept on failure | Choosing a model, holding keys, calling a provider directly, building a Runtime |
-| Local Host | `services.model` for plugins; `hostTextGeneration` and `resolvePrologueInference` for its own callers. Resolves the model, credentials, caller identity and project; records action authority and the call | Business prompts, plugin data |
+| Local Host | `services.model` for plugins; `hostTextGeneration` and `resolvePrologueInference` of [`horizontal/models`](../../horizontal/models/README.md) for its own callers. Resolves the model, credentials, caller identity and project; records action authority and the call | Business prompts, plugin data |
 | Agent Host | The only package that depends on `@prologue/sdk`: bounded inference, Agent turns, role freezing, directory authority, the review queue, budgets, MCP, the task board, subagents, checkpoints, background commands | Business meaning, the approval decision itself |
 | Prologue SDK (`vendor/prologue-sdk/*.tgz`, source in `molis-ai/molis-prologue`) | Protocol adapters, streaming events, usage receipts, cancellation, timeouts, session/run persistence, the tool loop | Product identity, permission policy, UI |
 
@@ -48,7 +48,7 @@ Text model entries can return Prologue's terminal run, model and usage receipt t
 page → plugin HTTP route (forwards only)
   → action pages.ai (declares model:invoke and scheduling: "concurrent")
   → Plugin Runtime services.model (wired in the plugin's own code); no model configured → actions.connection_required
-  → hostTextGeneration (the Host): fixes this call's provider, model and credential snapshot,
+  → hostTextGeneration (`horizontal/models`): fixes this call's provider, model and credential snapshot,
     rechecks before dispatch, adds the person's confirmed backup for a call that names no model,
     returns the original execution receipt and checks the result against the model that gave it
   → resolvePrologueInference(home): the Home's single inference binding,

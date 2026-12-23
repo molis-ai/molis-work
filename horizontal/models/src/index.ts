@@ -14,12 +14,11 @@ export {
   REDACTED_CREDENTIAL_MARKER, testConfiguredModel,
 } from "./model-provider-test.js";
 export {
-  configuredModelChoices, configuredRunModel, configuredTranscriptionModels, configuredTypeSafeModels, createModelSecretPort,
+  configuredModelChoices, configuredRunModel, configuredTranscriptionModels, createModelSecretPort,
   modelSendBinding, openConfiguredModels, selectConfiguredTextModel, typeSafeAccess, typeSafeSetup,
-  type ConfiguredTypeSafe,
 } from "./configured-models.js";
 export {
-  environmentTextModelId, hostCompleteText, hostHasTextModel, hostTextForCommit, hostTextGeneration,
+  hostCompleteText, hostHasTextModel, hostTextForCommit, hostTextGeneration,
   hostTextOrigin, isModelCallFailureCode, mergeHostTextReceipts, observeHostTextUsage, promptIdFromKey,
   textModelAvailability, textModelRequired, textModelUnavailable, type HostCompleteText, type HostTextCommitResult,
   type HostTextGeneration, type HostTextGenerationFailure, type HostTextGenerationResult, type HostTextObservationOrigin, type HostTextOptions,
@@ -29,7 +28,7 @@ export {
   bindPrologueInference, CONVERSATION_ASIDE, resolvePrologueInference,
 } from "./prologue-inference-host.js";
 export {
-  MODEL_SETTINGS_HOME_TABLES, modelSettingActions, modelSettingOwner, modelSettingsProvider, savedJudgmentModel,
+  MODEL_SETTINGS_HOME_TABLES, modelSettingActions, modelSettingOwner, modelSettingsProvider,
   savedModelIdleMinutes,
 } from "./model-settings.js";
 export {

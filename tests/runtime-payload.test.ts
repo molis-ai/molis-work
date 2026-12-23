@@ -81,7 +81,7 @@ test("desktop packaging through a temporary directory link keeps resource URLs v
 });
 
 // The bundler drops an import that is only there for what it does, unless the package says it does something (`sideEffects`). The Host hands
-// itself over to the service connections in such an import; without it the app starts, and fails at the first connection.
+// itself over to the service connections and to the models in such imports; without them the app starts, and fails at the first connection or model.
 test("62-4B-2f the desktop bundle keeps what the Host hands over when it loads", async t => {
   const runtime = await mkdtemp(join(tmpdir(), "molis-bundle-handover-"));
   t.after(() => rm(runtime, { recursive: true, force: true }));
@@ -92,12 +92,13 @@ test("62-4B-2f the desktop bundle keeps what the Host hands over when it loads",
   await writeFile(entry, `
     export { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
     export { declaredRequestService } from "@molis-ai/molis-work-service-connectors";
+    export { observeHostTextUsage } from "@molis-ai/molis-work-service-models";
   `);
   await bundleDesktopWeb(runtime);
   const { stdout } = await exec(process.execPath, ["--input-type=module", "-e",
-    `const { declaredRequestService } = await import(${JSON.stringify(pathToFileURL(entry).href)}); process.stdout.write(typeof declaredRequestService("github"));`],
+    `const { declaredRequestService, observeHostTextUsage } = await import(${JSON.stringify(pathToFileURL(entry).href)}); process.stdout.write(typeof declaredRequestService("github") + " " + typeof observeHostTextUsage(process.env.MOLIS_WORK_HOME, {}, "probe"));`],
   { env: { ...process.env, MOLIS_WORK_HOME: join(runtime, "home") } });
-  assert.equal(stdout, "object");
+  assert.equal(stdout, "object undefined", "no observation runs for this Home, which only the Host can say");
 });
 
 test("real release payload installs offline, preserves vendor sources and ignores developer model credentials", async () => {

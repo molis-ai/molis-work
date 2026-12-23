@@ -51,6 +51,12 @@ function lead(cls: string, act: string, text: string, go: () => void) {
   return button;
 }
 
+/** Says that a message holds or shares a conclusion, which version, and whether it is still open. */
+export function conclusionKind({ conclusion, shared_reply }: ImMessage): HTMLElement[] {
+  const version = conclusion ?? shared_reply?.conclusion;
+  return version ? [el("p", "mw-disc-conclusion-kind", kindOf(version))] : [];
+}
+
 /** What a message says of the conclusion it holds or shares: above its words, and below them. What came later is painted apart. */
 export function conclusionParts(message: ImMessage, follow: Follow): { above: HTMLElement[]; below: HTMLElement[] } {
   const { conclusion } = message,
@@ -72,7 +78,7 @@ export function conclusionParts(message: ImMessage, follow: Follow): { above: HT
     );
     below.unshift(sources);
   }
-  return { above: [el("p", "mw-disc-conclusion-kind", kindOf(version))], below };
+  return { above: conclusionKind(message), below };
 }
 
 /** Rows stay as they were drawn; which version is the newest, and what can be done with it, is said again when that changes. */

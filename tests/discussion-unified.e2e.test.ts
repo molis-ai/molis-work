@@ -2489,6 +2489,11 @@ test("IM-11 a conclusion is written under the messages it rests on, waits when i
   const [saved] = await page.evaluate<{ id: string; body: string; thread_id: string; conclusion: { open: boolean; version: number; sources: { id: string }[] } }[]>(conclusions);
   assert.deepEqual([saved!.body, saved!.thread_id, saved!.conclusion.open, saved!.conclusion.sources.map(source => source.id)], [words.trim(), topic, true, [agreed, asked]]);
   assert.equal(await page.evaluate(`${said(side, saved!.id)}.querySelector('.mw-disc-conclusion-kind').textContent === t.text('workbench.discussion.question-version', {version:1})`), true);
+  // Before it goes to the main discussion the person sees what it will say there: that it is still open.
+  await act(page, saved!.id, "share");
+  await page.wait(`document.querySelector('${rail} .mw-disc-step-preview .mw-disc-conclusion-kind')?.textContent === t.text('workbench.discussion.question-version', {version:1})`);
+  await page.evaluate(`document.querySelector('${rail} [data-discussion-step] button').click()`);
+  await page.wait(`!document.querySelector('${rail} .mw-disc-step-preview') && ${said(side, saved!.id)}.checkVisibility()`);
   assert.equal(await page.evaluate(`${railNotice}.hidden && document.querySelector('${railInput}').value`), "half a message");
   // What it rests on leads to the very message, and back to the conclusion.
   await act(page, saved!.id, "source-" + asked);
@@ -2625,6 +2630,33 @@ test("IM-02 IM-11 at the bottom a conclusion takes the place of the box, folding
   await page.evaluate("[...document.querySelectorAll('.mw-toast button')].find(button => button.checkVisibility()).click()");
   await page.wait(`${bottomNotice}.textContent.includes('Desktop ships Friday.')`);
   assert.equal(await page.evaluate(`document.querySelector('${below} ${noteText}').value`), "Mobile waits.");
+  // Turned to the assistant halfway, the bottom is the assistant's: its box is there to press, and what was being written waits.
+  await page.evaluate("document.querySelector('[data-assistant-new]').click()");
+  await page.wait("document.querySelector('[data-assistant-island]').dataset.receiver !== 'discussion' && document.querySelector('[data-assistant-panel]').checkVisibility()");
+  await page.wait(`(box => { const at = box.getBoundingClientRect(); return box.contains(document.elementFromPoint(at.left + at.width / 2, at.top + at.height / 2)); })(document.querySelector('${bottomInput}'))`);
+  await page.evaluate(`molisWorkDiscussion.openInBottom('${topic}').then(() => document.dispatchEvent(new CustomEvent('molis:discussion-return-bottom', {detail:{threadId:'${topic}'}})))`);
+  await page.wait(`document.querySelector('${below} ${noteText}')?.checkVisibility() && document.querySelector('${below} ${noteText}').value === 'Mobile waits.'`);
+});
+
+test("IM-06 a conclusion this device cannot keep says so while it is written, when it is put away and when it is gone on with", { timeout: 120_000 }, async t => {
+  const page = await discussion(t), kim = await colleague(t, page), { agreed } = await decided(page, kim);
+  await page.evaluate(`globalThis.setItem = Storage.prototype.setItem; Storage.prototype.setItem = function (key, value) {
+    if (String(key).startsWith('molis.discussion.draft')) throw new DOMException('full', 'QuotaExceededError');
+    return setItem.call(this, key, value);
+  }`);
+  const warned = "t.text('workbench.discussion.draft-only-here')", inForm = `document.querySelector('${rail} .mw-disc-note .is-error')?.textContent === ${warned} && !document.querySelector('${rail} ${noteText}').hasAttribute('data-draft-kept')`;
+  await write(page, agreed, "Desktop ships Friday.");
+  await page.wait(inForm);
+  await page.click(`${rail} ${noteForm} .mw-disc-step-head button`);
+  await page.wait(`${railNotice}.textContent.includes(${warned}) && ${railNotice}.textContent.includes('Desktop ships Friday.')`);
+  await page.click(rail + noticeButton);
+  await page.wait(`document.querySelector('${rail} ${noteText}')?.value === 'Desktop ships Friday.' && ${inForm}`);
+  await page.click(`${rail} ${noteForm} .mw-disc-step-head button`);
+  await page.wait(`${railNotice}.textContent.includes(${warned})`);
+  await page.evaluate(`Storage.prototype.setItem = setItem; [...${railNotice}.querySelectorAll('button')].find(button => button.textContent === t.text('common.control.retry')).click()`);
+  await page.wait(`!${railNotice}.textContent.includes(${warned}) && ${railNotice}.textContent.includes('Desktop ships Friday.')`);
+  await page.click(rail + noticeButton);
+  await page.wait(`document.querySelector('${rail} ${noteText}')?.hasAttribute('data-draft-kept') && !document.querySelector('${rail} .mw-disc-note .is-error')`);
 });
 
 /** Holds the answer to a conclusion back until the page says so, after the service has taken it. */

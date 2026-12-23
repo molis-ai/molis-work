@@ -395,6 +395,9 @@ function createRecorder(state: DiscussionState, drafts: Drafts, actions: NoteAct
       error: why ? { cause: why } : note.sent ? t.text("workbench.discussion.conclusion-not-saved") : "",
       paint: () => {},
     };
+    // It goes on from a draft: kept once more, which says whether it will outlive this window.
+    if (!first) open.onlyHere = !keep(open);
+    if (open.onlyHere) open.error ||= t.text("workbench.discussion.draft-only-here");
     state.note = open.kept + name;
     uncover();
     paint();
@@ -440,7 +443,6 @@ function createRecorder(state: DiscussionState, drafts: Drafts, actions: NoteAct
       // One was begun already: this message joins what it rests on.
       const sources = before.sources.some(({ id }) => id === source.id) ? before.sources : [...before.sources, source];
       start("new", { ...before, sources, sent: sources === before.sources ? before.sent : "" }, "", message);
-      if (open) keep(open);
     },
     revise: (message) => {
       const { conclusion } = message;

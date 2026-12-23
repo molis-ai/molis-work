@@ -81,9 +81,10 @@ const contact = object({ channel: { const: "email" }, address: { ...text, minLen
 export const waiting = object({ who: text, what: text, contact: nullable(contact), since: date, follow_up_on: nullable(date), nudged_at: nullable(text) });
 export const repeat = object({ rule: recurrenceRuleSchema, start: date, on: date, remind: nullable(object({ days: { type: "integer" }, time })) });
 /** What a caller may say about a wait. What it leaves out stays as it was while the name does; when they were nudged is Todo's own record. */
-const waitingInput = object({ who: { ...text, description: "The person’s name as the source or the person gives it." }, what: text, follow_up_on: nullable(date),
-  contact: { ...nullable(contact), description: "Their email address, only when the source states it. Never guess one." },
-  since: { ...date, description: "The day they were asked. Omit it when they are asked today." } }, ["who", "what", "follow_up_on"]);
+const waitingInput = object({ who: { ...text, title: "Waiting on", title_text: { key: "todo.field.waiting-who" }, description: "The person’s name as the source or the person gives it." }, what: { ...text, title: "Waiting for", title_text: { key: "todo.field.waiting-what" } },
+  follow_up_on: { ...nullable(date), title: "Follow up on", title_text: { key: "todo.field.follow-up" } },
+  contact: { ...nullable(contact), title: "Their email address", title_text: { key: "todo.field.address" }, description: "Their email address, only when the source states it. Never guess one." },
+  since: { ...date, title: "Asked on", title_text: { key: "todo.field.since" }, description: "The day they were asked. Omit it when they are asked today." } }, ["who", "what", "follow_up_on"]);
 export const provenance = { plugin_id: id, label_ref: OWNED_TEXT_REF_SCHEMA } as const;
 export const linkKind = choices([["goal", "Goal"], ["material", "Material"], ["todo", "Another to-do"], ["outcome", "Outcome"], ["work", "Assistant work"]], "Link kind");
 export const relation = choices([["blocked_by", "Blocked by"], ["blocks", "Blocks"], ["split_from", "Split from"], ["merged", "Merged from"], ["related", "Related"]], "Relation");
@@ -100,39 +101,48 @@ export const itemFields = {
 };
 export const itemSchema = object(itemFields);
 
-/** Editable fields as an agent, a workflow or the page may send them; `important` stays the person's own. */
+/**
+ * Editable fields as an agent, a workflow or the page may send them; `important` stays the person's own.
+ * `title_text` is what a card calls the field in the person's language; the model is given neither it nor `title`.
+ */
 const fieldInput = {
-  title: { ...text, minLength: 1, title: "Title" },
-  notes: { ...text, title: "Notes" },
+  title: { ...text, minLength: 1, title: "Title", title_text: { key: "todo.field.title-name" } },
+  notes: { ...text, title: "Notes", title_text: { key: "todo.field.notes" } },
   // The standard formats let a card offer a date or a date-and-time picker; the page already sends these exact forms.
-  due_date: { ...nullable({ ...date, format: "date" }), title: "Due date (YYYY-MM-DD)" },
-  due_time: { ...nullable(time), title: "Due time (HH:MM)" },
-  planned_date: { ...nullable({ ...date, format: "date" }), title: "Planned date (YYYY-MM-DD)" },
-  remind_at: { ...nullable({ ...instant, format: "date-time" }), title: "Reminder time (with offset)", description: `${OFFSET_TIMESTAMP_FORMAT}. Use the offset in this turn’s time zone at the target date and time.` },
-  important: { type: "boolean", title: "Important (user only)", description: "Only the person may set this field. Omit it when acting as an agent." },
-  waiting: { ...nullable(waitingInput), title: "Waiting on (who, what, follow-up date)" },
-  repeat: { ...nullable(recurrenceRuleSchema), title: "Repeats", description: "Completing it then makes the next one. Without a due or planned date it is due on the first date the rule falls on. Set to null to stop repeating." },
+  due_date: { ...nullable({ ...date, format: "date" }), title: "Due date (YYYY-MM-DD)", title_text: { key: "todo.field.due-date" } },
+  due_time: { ...nullable(time), title: "Due time (HH:MM)", title_text: { key: "todo.field.due-time" } },
+  planned_date: { ...nullable({ ...date, format: "date" }), title: "Planned date (YYYY-MM-DD)", title_text: { key: "todo.field.planned-date" } },
+  remind_at: { ...nullable({ ...instant, format: "date-time" }), title: "Reminder time (with offset)", title_text: { key: "todo.field.remind-at" }, description: `${OFFSET_TIMESTAMP_FORMAT}. Use the offset in this turn’s time zone at the target date and time.` },
+  important: { type: "boolean", title: "Important (user only)", title_text: { key: "todo.field.important" }, description: "Only the person may set this field. Omit it when acting as an agent." },
+  waiting: { ...nullable(waitingInput), title: "Waiting on (who, what, follow-up date)", title_text: { key: "todo.field.waiting" } },
+  repeat: { ...nullable(recurrenceRuleSchema), title: "Repeats", title_text: { key: "todo.field.repeat" }, description: "Completing it then makes the next one. Without a due or planned date it is due on the first date the rule falls on. Set to null to stop repeating." },
 } as const;
+/** `status` as an input: a card names the field in the person's language. */
+export const statusInput = { ...status, title_text: { key: "todo.field.status" } } as const;
 const sourceInput = object({ ...provenance, title: text, excerpt: text, reason: text,
   subject: nullable(subject), open: nullable(open) }, ["plugin_id", "label_ref", "title"]);
-const linkInput = object({ kind: linkKind, subject, title: text, relation: nullable(relation), outcome: nullable(outcome), open: nullable(open) }, ["kind", "subject", "title"]);
+const linkInput = object({ kind: { ...linkKind, title_text: { key: "todo.field.link-kind" } }, subject: { ...subject, title: "Linked to", title_text: { key: "todo.field.link-subject" } }, title: { ...text, title: "Title", title_text: { key: "todo.field.title-name" } },
+  relation: { ...nullable(relation), title: "Relation", title_text: { key: "todo.field.link-relation" } }, outcome: { ...nullable(outcome), title: "Outcome status", title_text: { key: "todo.field.link-outcome" } }, open: { ...nullable(open), title: "Where it opens", title_text: { key: "todo.field.link-open" } } }, ["kind", "subject", "title"]);
+/** The to-dos an action works on, by id. */
+export const idsInput = { ...array(id), minItems: 1, uniqueItems: true, title: "To-dos", title_text: { key: "todo.field.items" } } as const;
 
 export const batchChange = {
   oneOf: [
-    object({ status }), object({ planned_date: nullable(date) }), object({ due_date: nullable(date) }),
-    object({ shift_days: { type: "integer", minimum: -366, maximum: 366 } }), object({ archive: { type: "boolean" } }),
+    object({ status: statusInput }), object({ planned_date: { ...nullable(date), title: "Planned date", title_text: { key: "todo.field.planned-date" } } }), object({ due_date: { ...nullable(date), title: "Due date", title_text: { key: "todo.field.due-date" } } }),
+    object({ shift_days: { type: "integer", minimum: -366, maximum: 366, title: "Move by days", title_text: { key: "todo.field.shift-days" } } }), object({ archive: { type: "boolean", title: "Archive", title_text: { key: "todo.field.archive" } } }),
   ],
 } as const;
 export type TodoBatchChange = InferActionInput<typeof batchChange>;
 
-export const createInput = object({ ...fieldInput, status: { ...status, title: "Status" }, sources: { ...array(sourceInput), title: "Sources and reason" }, request_id: { ...text, minLength: 1, title: "Request ID" } }, ["title"]);
+export const createInput = object({ ...fieldInput, status: statusInput, sources: { ...array(sourceInput), title: "Sources and reason", title_text: { key: "todo.field.sources" } }, request_id: { ...text, minLength: 1, title: "Request ID", title_text: { key: "todo.field.request-id" } } }, ["title"]);
 export type TodoCreateInput = DeepReadonly<InferActionInput<typeof createInput>>;
 /** `read_*` is what the caller read before editing: title and notes written from an older reading merge with what changed since (roadmap item 75). */
-export const updateInput = object({ id, read_revision: revision, read_title: text, read_notes: text, ...fieldInput }, ["id"]);
+export const updateInput = object({ id, read_revision: { ...revision, title: "Version you read", title_text: { key: "todo.field.read-revision" } }, read_title: { ...text, title: "Title you read", title_text: { key: "todo.field.read-title" } },
+  read_notes: { ...text, title: "Notes you read", title_text: { key: "todo.field.read-notes" } }, ...fieldInput }, ["id"]);
 export type TodoFields = DeepReadonly<Omit<InferActionInput<typeof updateInput>, "id" | "read_revision" | "read_title" | "read_notes">>;
-export const revertInput = { ...object({ change_id: id, batch_id: id }, []), oneOf: [{ required: ["change_id"] }, { required: ["batch_id"] }] } as const;
+export const revertInput = { ...object({ change_id: { ...id, title: "Change to undo", title_text: { key: "todo.field.change-id" } }, batch_id: { ...id, title: "Batch to undo", title_text: { key: "todo.field.batch-id" } } }, []), oneOf: [{ required: ["change_id"] }, { required: ["batch_id"] }] } as const;
 export type TodoRevertInput = InferActionInput<typeof revertInput>;
-export const linkChangeInput = { ...object({ id, add: linkInput, remove_link_id: id }, ["id"]), oneOf: [{ required: ["add"] }, { required: ["remove_link_id"] }] } as const;
+export const linkChangeInput = { ...object({ id, add: linkInput, remove_link_id: { ...id, title: "Link to remove", title_text: { key: "todo.field.remove-link" } } }, ["id"]), oneOf: [{ required: ["add"] }, { required: ["remove_link_id"] }] } as const;
 export type TodoLinkChange = Omit<InferActionInput<typeof linkChangeInput>, "id">;
 export type TodoLinkInput = InferActionInput<typeof linkInput>;
 

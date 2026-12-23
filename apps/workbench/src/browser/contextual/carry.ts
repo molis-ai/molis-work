@@ -159,8 +159,8 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
     // said where, its owner is still being asked whether it takes such a thing. The hand is free for the next drag meanwhile.
     let last = answer;
     if (answered !== asked) {
-      answer = null;
-      say();
+      hint.hidden = true;
+      chip.removeAttribute("data-refused");
       release();
       const waiting = putting();
       last = await new Promise<Answer | null>(resolve => { dropped = resolve; setTimeout(() => { if (reached !== asked) resolve(null); }, 1000); });

@@ -28,7 +28,7 @@ import type { ContextualCandidate, SurfaceFocus } from "@molis-ai/molis-work-con
 installHostUiText();
 import { judgmentQuestions, judgmentState, planContextualLayout, readContextualJudgment } from "../apps/local-host/dist/contextual/ranking.js";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, screenModelMaterial } from "@molis-ai/molis-work-service-agent-host";
-import { MemoryService, initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
+import { MemoryService, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { installHostUiText, AssistantService, AssistantStore, LocalHost, MolisWorkLocalHost, molisWorkHostProjectReference, assistantRoundActions, ensureSystemAgentService, memoryRuntimePolicy, prologueMemoryBackend, type MemoryRuntimePolicyOwner } from "@molis-ai/molis-work-app-local-host";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { UNTRUSTED_MATERIALS_NOTICE, MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
@@ -116,7 +116,6 @@ test("S-13 memory, page context and Feed, Jelly and Cognia materials reach the m
   });
   const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   const storageOwner = acquireStorageOwner(join(home, "agent-runtime"));
-  initializeMemoryForgetting({ homeDirectory: home, storageOwner, assertCurrent() {} });
   const ledger = openMemoryLedger({ homeDirectory: home, storageOwner });
   let memory!: MemoryService, alive = true;
   const owner: MemoryRuntimePolicyOwner = { alive: () => alive,

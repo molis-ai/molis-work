@@ -85,14 +85,14 @@ export function forgetRetainedInstallationRecords(home: string, projectId: strin
 }
 
 /**
- * The scene bindings that name the default rules the plugin's scenes declared go with this installation's data: the person chose to keep
+ * The platform slots that name the default rules the plugin's uses declared go with this installation's data: the person chose to keep
  * none of it. The rules go only with the last installation: while the plugin is still installed (or kept) in another project or the Home,
  * they stay with whatever that installation put on them. A plugin that keeps its data leaves everything (the provider is gone, so nothing
  * calls them); a reinstall registers it again and finds them.
  */
 function forgetInstallationRules(home: string, record: PluginInstanceRecord, projectId: string | null, holders: InstallHolders, excludeScopes: readonly InstallScope[]): void {
   const forgotten = forgetDeclaredRulesIn(home, record.plugin_id, projectId, pluginHeldElsewhereExcluding(holders, record.plugin_id, record.install_id, excludeScopes));
-  if (forgotten && (forgotten.removed.length || forgotten.kept.length || forgotten.bindings)) hostLog.debug("functions", "declared_rules_forgotten", { plugin_id: record.plugin_id, project_id: projectId, ...forgotten });
+  if (forgotten && (forgotten.removed.length || forgotten.kept.length || forgotten.slots)) hostLog.debug("functions", "declared_rules_forgotten", { plugin_id: record.plugin_id, project_id: projectId, ...forgotten });
   if (forgotten?.kept.length) noteRetained(projectId, record.install_id, { kind: "declared_rule", reason: "other_holder" });
 }
 
@@ -152,8 +152,8 @@ export interface PluginHostExecutorOptions {
   actions: { registry: SurfaceInstallRegistry;
     projectReaders?: import("./action-words.js").ActionLocaleReaders;
     client: import("@molis-ai/molis-work-contracts/platform/actions").SyncActionClient & import("@molis-ai/molis-work-contracts/platform/actions").ActionClient; project_id: string;
-    /** The kernel's scene client for this project: what `services.scenes` of a plugin that declares `scenes:use` is made from (PG-032 P1). */
-    scenes?: import("./local-host-project-line.js").HostSceneClient;
+    /** This project's judgments: what `services.judgments` of a plugin that declares judgment uses is made from (S-89). */
+    judgments?: import("./judgment-uses.js").ProjectJudgments;
     /** Composition-only metadata of the whole directory (what the Plugin Builder's catalog is made from). */
     inspect?(caller: import("@molis-ai/molis-work-contracts/platform/actions").ActionCallContext): Promise<readonly import("@molis-ai/molis-work-contracts/platform/actions").ActionView[]> };
   ui: UiHostApi;

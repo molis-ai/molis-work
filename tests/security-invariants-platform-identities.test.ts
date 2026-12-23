@@ -6,32 +6,31 @@ import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ActionService, SYSTEM_IDENTITY_REASON, SYSTEM_SCENE_REASON } from "@molis-ai/molis-work-kernel";
+import { ActionService, SYSTEM_IDENTITY_REASON, SYSTEM_JUDGMENT_USE_REASON } from "@molis-ai/molis-work-kernel";
 import { MolisWorkLocalHost, assistantServiceFor, closeAssistantService, ensureSystemAgentService, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { ARTIFACTS_PROVIDER_ID, artifactsActions } from "@molis-ai/molis-work-module-artifacts";
-import type { ActionCallContext, ActionDefinition, ActionError, ActionSceneDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { HostSceneDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
+import type { ActionCallContext, ActionDefinition, ActionError, JudgmentUse } from "@molis-ai/molis-work-contracts/platform/actions";
 
 const context: ActionCallContext = { actor_id: "alice", project_id: "project-one", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
 const projectContext = (id: string): ActionCallContext => ({ ...context, project_id: id });
 
-// Batch 113 W1-f (B): the scenes side of each guard. Every scene a system provider registered, read off the Host's own status (not
-// through a caller's permissions), must be refused to a plugin on a fresh Host that has started nothing: reserved from its start.
-function unreservedScenes(host: MolisWorkLocalHost, scenes: readonly HostSceneDescriptor[]): string[] {
+// Batch 113 W1-f (B), 124-3a: the judgment uses' side of each guard. Every use a system provider registered must be refused to a plugin on
+// a fresh Host that has started nothing: reserved from its start.
+const platformUses = (host: MolisWorkLocalHost, project?: Parameters<MolisWorkLocalHost["judgmentUses"]>[0]): JudgmentUse[] =>
+  host.judgmentUses(project).filter(row => row.provider.kind === "system").flatMap(row => row.uses);
+function unreservedUses(host: MolisWorkLocalHost, uses: readonly JudgmentUse[]): string[] {
   const probe = "4b0b2d1c-5a43-4d43-9a7e-6f2c3c1e0a05";
-  return scenes.filter(({ scene_id, version }) => {
-    const definition: ActionSceneDefinition = { scene_id, version, title: "Probe", description: "Probe", trigger: "probe", scope: "project", subject_kinds: [],
-      input_schema: { type: "object" }, result_schema: { type: "object" }, permissions: [] };
+  return uses.filter(({ use_id }) => {
     try {
-      host.actionRegistry().registerProvider({ provider: { provider_id: probe, plugin_id: probe, title: "Probe", kind: "plugin" }, definitions: [], handlers: [],
-        scenes: [definition], scene_handlers: [{ scene_id, version, bindings: () => [], bind: () => {}, consume: () => ({}) }] })();
+      host.actionRegistry().registerProvider({ provider: { provider_id: probe, plugin_id: probe, title: "Probe", kind: "plugin" }, definitions: [], handlers: [], judgment_uses: [
+        { use_id, title: "Probe", description: "Probe", trigger: "probe", subject_kinds: [], options: [{ key: "a", title: "A" }, { key: "b", title: "B" }] }] })();
       return true;
     } catch (error) {
-      assert.ok((error as ActionError).code === "actions.scene_duplicate" && (error as ActionError).message.includes(SYSTEM_SCENE_REASON), String(error));
+      assert.ok((error as ActionError).code === "actions.judgment_use_reserved" && (error as ActionError).message.includes(SYSTEM_JUDGMENT_USE_REASON), String(error));
       return false;
     }
-  }).map(({ scene_id, version }) => `${scene_id}@${version}`);
+  }).map(({ use_id }) => use_id);
 }
 
 // Batch 113 W1-f ①b: an identity the Host reserves for a platform provider that has not registered yet is the platform's already.
@@ -98,8 +97,8 @@ test("S-platform-identities a plugin cannot take a project platform identity bef
         && !(provider.provider_id.startsWith("sdk.artifacts.") && capability_id.startsWith(`${provider.provider_id}.`))
         ? [{ capability_id }] : []);
     assert.ok(platform.some(row => row.capability_id === read.capability_id), "the guard reads the project's platform registrations");
-    const platformScenes = host.status().scenes.filter(scene => scene.provider.kind === "system");
-    assert.ok(platformScenes.some(scene => scene.scene_id === "home.dock" && scene.provider.project_id === created.project_id), "the guard reads the project's platform scenes");
+    const uses = platformUses(host, project);
+    assert.ok(uses.some(use => use.use_id === "home.dock"), "the guard reads the project's platform judgment uses");
     await host.close();
     host = new MolisWorkLocalHost({ homeDirectory: directory, completeText: null });
     const unreserved = platform.filter(identity => {
@@ -111,7 +110,7 @@ test("S-platform-identities a plugin cannot take a project platform identity bef
       } catch (error) { assert.ok(reserved(error as ActionError), String(error)); return false; }
     }).map(identity => `${identity.capability_id}`);
     assert.deepEqual(unreserved, [], "a project platform identity the Host does not reserve from its start");
-    assert.deepEqual(unreservedScenes(host, platformScenes), [], "a platform scene the Host does not reserve from its start");
+    assert.deepEqual(unreservedUses(host, uses), [], "a platform judgment use the Host does not reserve from its start");
   } finally { await host.close(); await rm(directory, { recursive: true, force: true }); }
 });
 
@@ -139,7 +138,7 @@ test("S-platform-identities a Home plugin cannot take a Home platform identity r
     assert.ok(later.some(row => row.capability_id.startsWith("assistant.")), "the guard reads what the Assistant registers after the Host starts");
     assert.ok(later.some(row => row.capability_id.startsWith("computer.records.")), "the guard reads the computer operation records the Assistant's provider registers after the Host starts");
     assert.ok(platform.some(row => row.capability_id.startsWith("memory.")), "the guard reads the memory host's registrations");
-    const platformScenes = host.status().scenes.filter(scene => scene.provider.kind === "system");
+    const uses = platformUses(host);
     closeAssistantService(host);
     await host.close();
     host = new MolisWorkLocalHost({ homeDirectory: directory, completeText: null });
@@ -153,6 +152,6 @@ test("S-platform-identities a Home plugin cannot take a Home platform identity r
       } catch (error) { assert.ok(reserved(error as ActionError), String(error)); return false; }
     }).map(identity => `${identity.capability_id}`);
     assert.deepEqual(unreserved, [], "a Home platform identity the Host does not hold from its start");
-    assert.deepEqual(unreservedScenes(host, platformScenes), [], "a platform scene the Host does not hold from its start");
+    assert.deepEqual(unreservedUses(host, uses), [], "a platform judgment use the Host does not hold from its start");
   } finally { await host.close(); await rm(directory, { recursive: true, force: true }); }
 });

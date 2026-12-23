@@ -27,7 +27,7 @@ async function withPages(run: (context: { read: (path: string, locale?: "zh" | "
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
   const created = await catalog.createProject({ display_name: "诊断范围", actor_id: "test" });
   catalog.close();
-  const host = new MolisWorkLocalHost({ homeDirectory: home, functions: { env: {} } });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, functions: {} });
   const server = createMolisWorkWebServer({ homeDirectory: home, localHost: host, controlToken: "call-diagnostics-test-control-token" });
   try {
     await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));

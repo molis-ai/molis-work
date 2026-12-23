@@ -30,7 +30,7 @@ import {
 } from "./copy-tree.js";
 import { readShelfCopy, shelfErrors, shelfFileTooLarge } from "./errors.js";
 import { captureWebsite, createExtractablePdf, extractionText, SAMPLE_PDF_TEXT, WEBSITE_MIME, websiteFilename } from "./extract.js";
-import { classify, diskName, itemName, mimeFor, previewFor, safeRelative } from "./item-names.js";
+import { classify, copyKind, diskName, itemName, mimeFor, previewFor, safeRelative } from "./item-names.js";
 
 /** R8: Shelf bounds the file entries materialized and copied in one folder admission. */
 const SHELF_FOLDER_MAX_ENTRIES = 10_000;
@@ -41,7 +41,7 @@ const SAMPLE_NAME = "试用示例.pdf";
 /** Writes the copy (or stores a reference-only row for an oversized file or folder, D12) and puts its row first in the catalog. */
 function shelveItem(writer: PluginOwnerFilesWriter, catalog: CatalogFile, input: ShelfAdmitInput, filename: string, bytes: Buffer, preparedPreview?: string | null): StoredItem {
   const referenceOnly = input.reference_only === true;
-  const kind = referenceOnly && input.mime === "inode/directory" ? "folder" : classify(filename, input.mime ?? "");
+  const kind = !referenceOnly ? copyKind(filename, input.mime ?? "", bytes) : input.mime === "inode/directory" ? "folder" : classify(filename, input.mime ?? "");
   const itemId = newId("item");
   const sensitive = input.sensitive === true || isCredentialPath(filename);
   const source = input.artifact_source;
@@ -184,7 +184,7 @@ export async function admitFolderCopy(access: CatalogAccess, input: ShelfAdmitFo
       const bytes = Buffer.from(entry.bytes);
       writer.replaceFileAtomic(within(relative, entry.relative), bytes);
       digests.push({ relative: entry.relative, digest: sha256(bytes) });
-      children.push({ relative: entry.relative, name: path.basename(entry.relative), kind: classify(entry.relative, entry.mime ?? ""), size_bytes: bytes.byteLength });
+      children.push({ relative: entry.relative, name: path.basename(entry.relative), kind: copyKind(entry.relative, entry.mime ?? "", bytes), size_bytes: bytes.byteLength });
     }
     const folderHash = shelfFolderDigest(digests);
     const sensitive = input.sensitive === true || isCredentialPath(folderName) || entries.some((entry) =>

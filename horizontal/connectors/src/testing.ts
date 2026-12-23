@@ -13,8 +13,8 @@ export {
   type McpSessionOwner, type McpSessionView, resolveMcpServer,
 } from "./mcp-pool.js";
 export {
-  callMcpConnectionTool, createConnectorMcpHost, MCP_PERSON_SUBJECT, mcpSessionOwner, mcpSessionsRevokedBy, resolveMcpConnectionToken,
-  withdrawMcpSessions,
+  callMcpConnectionTool, createConnectorMcpHost, MCP_PERSON_SUBJECT, mcpSessionOwner, mcpSessionsRevokedBy, openMcpConnections,
+  resolveMcpConnectionToken, withdrawMcpSessions,
 } from "./mcp-transport.js";
 export {
   assertConnectorSetup, beginConnectorAuthorization, finishConnectorAuthorization, oauthRefreshGuard, prepareConnectorAuthorization,

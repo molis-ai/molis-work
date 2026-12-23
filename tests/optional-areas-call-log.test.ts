@@ -1,5 +1,6 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
+import { judgeWith } from "./fixtures/judgment-provider.js";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -152,13 +153,11 @@ test("OPTAREA-06 reading a Goal's kept source text in a project without Feed lea
 });
 
 test("RAC-483 a project whose Feed went after Inbox judged one of its items still opens; while Feed is there, a caller that cannot read the item is told so", { timeout: 90_000 }, async () => {
-  const functions: NonNullable<HostOptions["functions"]> = { env: { TYPESAFE_API_KEY: "fixture-only" }, provider: { async evaluate(_key, record) {
-    return { primitive: "choice", choice: "inbox.done", probabilities: { "inbox.done": 1 }, confidence: null, model: record.model, noul: null, score: null, legend: null };
-  } } };
+  const functions: NonNullable<HostOptions["functions"]> = { provider: judgeWith(() => ({ choice: "inbox.done" })) };
   await withProject(["feed", "inbox"].map(builtinPluginUuid), async ({ home, base, host, catalog, projectId, reference }) => {
     const caller: ActionCallContext = { actor_id: "owner", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...INBOX_ACTION_PERMISSIONS, "evidence:read"] };
     const actions = host.actionClient(reference);
-    await actions.discover(caller); // the project's plugins start, and the Inbox scene's rule is written when its scene registers
+    await actions.discover(caller); // the project's plugins start, and the Inbox's own rule is written when its judgment use registers
     const entry = await host.withProject(reference, async runtime => {
       const feed = createLocalFeedApplication(runtime.store.db);
       const source = (await createLocalFeedSourceService(runtime.store.db, runtime.project_id).register({ kind: "configured", integration_id: "research-library", values: { repository: "molis-ai/research-library", research_source: "feed-absent" } })).source;

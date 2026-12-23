@@ -14,7 +14,7 @@ async function catalogWebHost(homeDirectory: string) {
   let withCatalog = withMolisWorkProjectCatalog;
   const availability = projectActionAvailability((options, run) => withCatalog(options, run), homeDirectory);
   const host = new MolisWorkLocalHost({ homeDirectory,
-    actionAvailability: availability, sceneAvailability: availability,
+    actionAvailability: availability, 
     projectRoutePrefix: projectId => `/projects/${encodeURIComponent(projectId)}`,
     workspacesFor: projectId => withCatalog({ homeDirectory }, catalog => catalog.listWorkspaceDirectory(projectId)),
     workspaceFor: projectId => withCatalog({ homeDirectory }, catalog => workspaceRefFor(catalog, projectId)),

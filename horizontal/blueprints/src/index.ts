@@ -5,7 +5,7 @@ import { BLUEPRINTS_PROVIDER_ID, blueprintActions, blueprintsErrors, type Bluepr
 import { AdoptionExecution, assertCurrent, previewForReader, previewScene, type AdoptionProgress } from "./adopt.js";
 import type { AdoptionAccess, ContentBinding, ContentOwner } from "./owners.js";
 import type { SettingsAccess } from "./settings-owner.js";
-import { AdoptionStore, type SceneSnapshot } from "./store.js";
+import { AdoptionStore, pluginsOpened, type SceneSnapshot } from "./store.js";
 
 export { BLUEPRINTS_BASELINE, BLUEPRINTS_HOME_TABLES, BLUEPRINTS_STORE, blueprintConfigReplica, type DiscoveredSetting, type SettingBinding } from "./store.js";
 export { arrangementProvider, type ArrangementHostPorts, type ArrangementRecord, type ReplacedProposal } from "./arrangement.js";
@@ -80,7 +80,7 @@ export function blueprintProvider(host: BlueprintHostPorts): ActionProviderRegis
       const used = one ? undefined : store.scenesInUse(caller);
       const packs = one ? [] : host.packs(caller).flatMap(({ source, blueprint }): BlueprintLibraryPack[] => source.kind === "package" ? [{
         source, title: blueprint.title, work: blueprint.purpose.work, first_task: blueprint.example_task.input, part_ids: blueprint.parts.map(part => part.part_id),
-        plugins: blueprint.parts.flatMap(({ proposal }) => proposal.kind === "plugin" ? [proposal.plugin_uuid] : []),
+        plugins: pluginsOpened(blueprint),
         ...(blueprint.place && { place: blueprint.place }), ...(blueprint.ask && { ask: blueprint.ask }), ...(used!.has(source.plugin_id) && { in_use: true }) }] : []);
       const library: BlueprintLibraryResult = { packs, ...store.library(caller, input) }, target = library.adoptions[0]?.target;
       if (library.preview) previewForReader(library.preview);

@@ -123,7 +123,7 @@ test("Goals takes the person only from the Host's delegated caller: no other ori
   // BL-803: the Host also hands in the delegating handler's own action from the Runtime's scope; only Feed's real promotion entered by the person counts.
   const promote = { delegated_action: { capability_id: "feed.items.promote", provider_id: FEED_PLUGIN_ID, direct_person_entry: true as const } };
   const callers: Array<[string, ActionCallContext]> = [["person", delegated("user", promote)], ["no proof", delegated("user")], ["agent", delegated("agent", promote)], ["workflow", delegated("workflow", promote)],
-    ["mcp", delegated("mcp")], ["scene", delegated("user", { scene_binding: { scene_id: "feed.capture", binding_id: "capture-binding" } })],
+    ["mcp", delegated("mcp")], ["scene", delegated("user", { judgment_use: { use_id: "feed.capture" } })],
     ["claimed", { ...f.personContext, audience: "workflow", delegated_audience: "user" }],
     ["other plugin", { ...f.personContext, audience: "workflow", delegated_by: "738c293f-f4f6-4752-9526-2580d65c2ae4", delegated_audience: "user" }]];
   const intent = (key: string) => ({ title: "Delegated promotion", outcome: "Checked", why: "Who asked", business_logic: "Only the trusted caller", priority: 50, idempotency_key: key });

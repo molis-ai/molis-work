@@ -137,7 +137,7 @@ export function createFeedQueryHandlers(feed: FeedApplication, projectId: string
       const source_catalog = await ports.stage.sourceCatalog();
       const [connector_auth, { recommendations }, attention_entries, source_presentations] = await Promise.all([
         ports.authStatus(),
-        ports.stage.recommendations(caller, new Set(current.items.map(row => row.item_id))),
+        ports.stage.recommendations(new Set(current.items.map(row => row.item_id))),
         ports.stage.inboxEntries(caller),
         current.sources.length && ports.stage.sourcePresentations ? ports.stage.sourcePresentations(current.sources, source_catalog) : Promise.resolve({}),
       ]);
@@ -169,7 +169,7 @@ export function createFeedQueryHandlers(feed: FeedApplication, projectId: string
     bindActionHandler(feedQueryActions.reader, async (input, caller) => {
       const detail = feed.reads.detail(projectId, input.object_id, routePage(input));
       const [hydrated, { recommendations }, entries, promote_available] = await Promise.all([
-        ports.hydrate(detail.item), ports.stage.recommendations(caller, new Set([input.object_id])), ports.stage.inboxEntries(caller), ports.stage.promoteAvailable(caller),
+        ports.hydrate(detail.item), ports.stage.recommendations(new Set([input.object_id])), ports.stage.inboxEntries(caller), ports.stage.promoteAvailable(caller),
       ]);
       await caller.beforeEffect();
       const { materials, ...record } = hydrated;

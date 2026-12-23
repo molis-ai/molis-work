@@ -1,4 +1,4 @@
-import { sceneRulePrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { judgmentRulePrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { directoryWordProblems } from "./ui/plugin-locales.js";
 import { declaresOnly, pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isReservedCapability } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -46,11 +46,11 @@ const ROUTE_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
 const PERMISSION_ENTRY_KEYS: ReadonlySet<string> = new Set(["permission", "reason", "reason_text", "origins"]);
 // Adding or removing a contract field must also update the wire validator.
 const MANIFEST_FIELDS = {
-  action_scenes: true, actions: true, adopts: true, agent: true, artifacts: true, attention: true, background: true,
+  actions: true, adopts: true, agent: true, artifacts: true, attention: true, background: true,
   badges: true, blueprint: true, capabilities: true, connection_services: true, connections: true, databases: true,
   dependencies: true, entrypoints: true, events: true, file_handlers: true, home: true, image_generation: true,
   integrations: true, limits: true, local_access: true, local_tools: true, mainline: true, market: true,
-  memory_scene: true, methods: true, name: true, name_text: true, observation: true, overview_projection: true,
+  judgment_uses: true, memory_scene: true, methods: true, name: true, name_text: true, observation: true, overview_projection: true,
   owner_files: true, permissions: true, person_settings: true, plugin_uuid: true, ports: true, presentation: true,
   process_items: true, prompts: true, publisher: true, push: true, realtime: true, read_groups: true, requires: true, reviews: true, routes: true,
   runtime: true, settings_entries: true, source_presentations: true, state_machines: true, summary: true,
@@ -221,7 +221,7 @@ function blueprintDeclarationProblems(manifest: PluginManifest, ui: Record<strin
 function assertDeclarations(parsed: PluginManifest, ui: Record<string, unknown>): void {
   const problems: Array<string | PluginDeclarationProblem> = [];
   // The checks below that bind a text reference read the plugin's own prefix, in scope while the Manifest is read (`parsePluginManifest`).
-  problems.push(...inspectActionDeclarations(parsed.actions, parsed.action_scenes), ...inspectActionCrossReferences(parsed.actions));
+  problems.push(...inspectActionDeclarations(parsed.actions, parsed.judgment_uses), ...inspectActionCrossReferences(parsed.actions));
   // The conversations with tools of their own are the platform's; a plugin's action is offered in every one of the Assistant's or in none.
   for (const item of Array.isArray(parsed.actions) ? parsed.actions as { capability_id?: unknown; action?: { agent_session?: unknown } }[] : []) {
     if (item?.action?.agent_session !== undefined) problems.push(`Action ${String(item.capability_id)} cannot declare agent_session: only the platform does`);
@@ -234,14 +234,11 @@ function assertDeclarations(parsed: PluginManifest, ui: Record<string, unknown>)
       if (!declaredPermissions.has(permission)) problems.push(`Action ${action.capability_id} uses undeclared permission ${permission}`);
     }
   }
-  for (const scene of Array.isArray(parsed.action_scenes) ? parsed.action_scenes : []) {
-    const rule = scene?.default_rule;
+  for (const use of Array.isArray(parsed.judgment_uses) ? parsed.judgment_uses : []) {
+    const rule = use?.default_rule;
     if (typeof rule?.function_key === "string" && Array.isArray(parsed.prompts)) {
-      const { prompt_id } = sceneRulePrompt(rule.function_key, rule.instructions);
-      if (parsed.prompts.some(prompt => prompt?.prompt_id === prompt_id)) problems.push(`Prompt ${prompt_id} collides with scene default rule prompt_id`);
-    }
-    for (const permission of [...(Array.isArray(scene?.permissions) ? scene.permissions : []), ...(Array.isArray(scene?.configuration_permissions) ? scene.configuration_permissions : [])]) {
-      if (!declaredPermissions.has(permission)) problems.push(`Action scene ${scene.scene_id} uses undeclared permission ${permission}`);
+      const { prompt_id } = judgmentRulePrompt(rule.function_key, rule.instructions);
+      if (parsed.prompts.some(prompt => prompt?.prompt_id === prompt_id)) problems.push(`Prompt ${prompt_id} collides with a default rule prompt_id`);
     }
   }
   problems.push(...inspectPortDeclarations(parsed.ports, parsed.plugin_uuid));

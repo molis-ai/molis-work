@@ -28,6 +28,8 @@ export interface ShelfMaterialPorts {
   /** No page is returned when a direct capture should keep only the link. */
   readWebsite?(...args: Parameters<MaterialWebsiteReader>): Promise<Awaited<ReturnType<MaterialWebsiteReader>> | undefined>;
   extract?: MaterialExtractor; imageTextAvailable?(): boolean;
+  /** Whether `extract` reads a file of this name. */
+  reads?(file_name: string): boolean;
   claimOriginal?(item_id: string): Promise<void>;
   readOriginal?(item_id: string, request?: { signal?: AbortSignal }): Promise<{ bytes: Uint8Array }>;
   releaseOriginal?(item_id: string): Promise<void>;
@@ -157,6 +159,13 @@ export interface ShelfMaterialUse {
   readonly reason: string | null;
 }
 
+/** Whether something can read an item, or what stands in the way. */
+export type ShelfReadable = "yes" | "sensitive" | "reference_only" | "no_ocr" | "format";
+/** Who can read an item: this device on its own, and a model through a request. */
+export interface ShelfItemReadable { readonly device: ShelfReadable; readonly model: ShelfReadable }
+/** An item on a snapshot, marked with who can read it now. Never stored: the readers are this device's. */
+export interface ShelfSnapshotItem extends ShelfItemRecord { readonly readable: ShelfItemReadable }
+
 export interface ShelfItemRecord {
   readonly material_use?: readonly ShelfMaterialUse[];
   /** The model stopped at its length limit, so the end may be missing. */
@@ -248,8 +257,8 @@ export interface ShelfRecipeAvailability<Words = TextRef> {
 
 export interface ShelfSnapshot {
   readonly ai?: ShelfAiStatus;
-  readonly materials: readonly ShelfItemRecord[];
-  readonly results: readonly ShelfItemRecord[];
+  readonly materials: readonly ShelfSnapshotItem[];
+  readonly results: readonly ShelfSnapshotItem[];
   readonly clipboard: readonly ShelfClipboardRecord[];
   readonly recipes: readonly ShelfRecipeAvailability[];
   readonly current_clip_id: string | null;
@@ -281,7 +290,7 @@ export interface ShelfHotKeys {
 
 /** One line of instruction the user keeps; it runs on the copy like a recipe. */
 // R8 Shelf shortcut catalog defaults (A4 #29), shared by both editors and the owner.
-export const DEFAULT_SHORTCUT_KINDS: readonly ShelfItemKind[] = ["pdf", "markdown", "text", "website"];
+export const DEFAULT_SHORTCUT_KINDS: readonly ShelfItemKind[] = ["pdf", "markdown", "text", "website", "file"];
 
 export interface ShelfShortcutAction {
   readonly id: string;

@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { LocalHost } from "@molis-ai/molis-work-app-local-host";
-import type { ActionCallContext, ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { JUDGMENT_RESULT_TYPE, type ActionCallContext, type ActionDefinition, type JudgmentUse } from "@molis-ai/molis-work-contracts/platform/actions";
+import { createProjectJudgments } from "../apps/local-host/dist/judgment-uses.js";
 
 /**
  * A call nested in one that holds the project's (or the Home's) line runs on it, because queueing behind its own
@@ -194,41 +195,37 @@ test("HomeLine and project-catalog pure reads run beside a held Home command; wr
   } finally { gate.resolve(); slowGate.resolve(); await host.close(); }
 });
 
-/** A scene run is a step of the action that triggered it: it takes that action's place, so a model judgment that a
+/** Asking a judgment is a step of the action that asks: it takes that action's place, so a model judgment that a
  * concurrent action asked for does not hold the project's (or the Home's) line while it waits. */
 for (const [place, judgeIsConcurrent] of [["project", true], ["home", true], ["project", false], ["home", false]] as const) {
-  test(`a judgment scene run from a concurrent ${place} action waits for the model beside the line, not on it (${judgeIsConcurrent ? "a concurrent" : "a serial"} judgment)`, async () => {
+  test(`a judgment asked from a concurrent ${place} action waits for the model beside the line, not on it (${judgeIsConcurrent ? "a concurrent" : "a serial"} judgment)`, async () => {
     const host = new LocalHost<{}>({ runtimeFactory: { open: () => ({}), close: () => {} } });
     const reference = { project_id: "p1", storage_key: "memory:p1" };
     const caller: ActionCallContext = { actor_id: "u", project_id: place === "project" ? "p1" : null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
     const base = definition("fixture.judge", place, judgeIsConcurrent);
-    const judge = { ...base, action: { ...base.action, kind: "judgment" as const, output_schema: { type: "integer" } } } as ActionDefinition;
+    const judge = { ...base, action: { ...base.action, kind: "judgment" as const, input_schema: { type: "object", properties: { content: { type: "string", minLength: 1 } }, required: ["content"] }, output_type: JUDGMENT_RESULT_TYPE,
+      output_schema: { type: "object", properties: { status: { enum: ["ok", "needs_review"] }, suggested_behavior_ids: { type: "array", items: { enum: ["keep"] } } }, required: ["status", "suggested_behavior_ids"] } } } as ActionDefinition;
+    const use: JudgmentUse = { use_id: "fixture.next", title: "Next", description: "next", trigger: "event", subject_kinds: [], options: [{ key: "keep", title: "Keep" }] };
     const ping = definition("fixture.ping", place), trigger = definition("fixture.trigger", place, true);
-    const scene = { scene_id: "fixture.scene", version: 1, title: "Consumer", description: "consumer", trigger: "event", scope: place, subject_kinds: [],
-      input_schema: { type: "object" }, result_schema: { type: "integer" }, permissions: [] } as const;
     const gate = Promise.withResolvers<void>(), asked = Promise.withResolvers<void>();
-    let consumed = 0, saved: unknown;
+    let recorded: unknown;
     const registry = place === "project" ? host.actionRegistry(reference) : host.actionRegistry();
-    const scenes = place === "project" ? host.sceneClient(reference) : host.sceneClient();
     const client = place === "project" ? host.actionClient(reference) : host.homeActionClient();
+    const judgments = createProjectJudgments({ actions: client, asking: place === "project" ? host.actionClient(reference, true) : host.homeActionClient(true) });
     registry.registerProvider({ provider: { provider_id: "fixture", title: "Fixture", kind: "plugin" }, definitions: [judge, ping, trigger],
       handlers: [
-        { capability_id: judge.capability_id, handle: async () => { asked.resolve(); await gate.promise; return 3; } },
+        { capability_id: judge.capability_id, handle: async () => { asked.resolve(); await gate.promise; return { status: "ok", suggested_behavior_ids: ["keep"] }; } },
         { capability_id: ping.capability_id, handle: () => ({ pong: true }) },
-        { capability_id: trigger.capability_id, handle: async () => { await scenes.runScene(caller, scene, "binding", {}); return {}; } },
-      ],
-      scenes: [scene as never], scene_handlers: [{ ...scene, bindings: () => saved ? [saved as never] : [], bind: (_caller: unknown, binding: unknown) => { saved = binding; },
-        consume: () => { consumed++; return "applied"; } } as never] });
+        { capability_id: trigger.capability_id, handle: async () => { recorded = await judgments.judge(caller, { use, owner: "fixture" }, judge, "text"); return {}; } },
+      ] });
     try {
-      await scenes.bind(caller, { binding_id: "binding", scene_id: scene.scene_id, scene_version: 1, project_id: place === "project" ? "p1" : null,
-        title: "saved", function: judge, enabled: true } as never);
       const running = client.invoke(caller, trigger, {});
       await asked.promise;
       const answered = await Promise.race([client.invoke(caller, ping, {}).then(() => true), settle(500).then(() => false)]);
       assert.equal(answered, true, "a serial action of the same line is not stuck behind the pending judgment");
       gate.resolve();
       await running;
-      assert.equal(consumed, 1);
+      assert.deepEqual(recorded, { status: "ok", suggested_behavior_ids: ["keep"] });
     } finally { gate.resolve(); await host.close(); }
   });
 }

@@ -1904,7 +1904,7 @@ test("P0-03 & P1-25 sessions enforce isDirectHuman, redact >64KiB JSON & boundar
       directories: { identify: p => identifySessionDirectory(p, { homeDir: userHome }) },
     });
     const agentCaller: ActionCallContext = { actor_id: "agent:prologue", project_id: "proj-1", audience: "agent", principal: { kind: "assistant" }, permissions: [] };
-    const sceneCaller: ActionCallContext = { ...PERSON, project_id: "proj-1", scene_binding: { scene_id: "s1", binding_id: "b1" } };
+    const judgmentCaller: ActionCallContext = { ...PERSON, project_id: "proj-1", judgment_use: { use_id: "s1" } };
     const pluginPageCaller: ActionCallContext = { ...PERSON, project_id: "proj-1", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN } };
     try {
       await svc.scopeSet({
@@ -1922,17 +1922,17 @@ test("P0-03 & P1-25 sessions enforce isDirectHuman, redact >64KiB JSON & boundar
       const piKey = personList.sessions.find(s => s.tool.entry_id === "pi-agent")!.session_key;
       const geminiKey = personList.sessions.find(s => s.tool.entry_id === "gemini-cli")!.session_key;
 
-      // 1. P0-03: scene_binding & non-human principal on user audience are refused on personal-only ops and require project AI read permit.
-      for (const indirect of [sceneCaller, pluginPageCaller]) {
+      // 1. P0-03: judgment_use & non-human principal on user audience are refused on personal-only ops and require project AI read permit.
+      for (const indirect of [judgmentCaller, pluginPageCaller]) {
         await assert.rejects(() => svc.scopeRead({}, indirect), (err: unknown) => err instanceof ActionError && err.code === "actions.forbidden");
         await assert.rejects(() => svc.list({ view: "all" }, indirect), (err: unknown) => err instanceof ActionError && err.code === "actions.forbidden");
         await assert.rejects(() => svc.historyRead({ session_key: claudeKey }, indirect), (err: unknown) => err instanceof ActionError && err.code === "sessions.project_ai_read_off");
       }
 
-      // Enable project AI read and verify BOTH sceneCaller and agentCaller receive redacted, <=64KiB entries for both claude-code and pi-agent.
+      // Enable project AI read and verify BOTH judgmentCaller and agentCaller receive redacted, <=64KiB entries for both claude-code and pi-agent.
       await svc.projectAiReadSet({ allowed: true }, { ...PERSON, project_id: "proj-1" });
       for (const [label, key] of [["claude-code", claudeKey], ["pi-agent", piKey]] as const) {
-        for (const [who, caller] of [["agent", agentCaller], ["scene_binding", sceneCaller], ["plugin-page", pluginPageCaller]] as const) {
+        for (const [who, caller] of [["agent", agentCaller], ["judgment_use", judgmentCaller], ["plugin-page", pluginPageCaller]] as const) {
           const hist = await svc.historyRead({ session_key: key }, caller);
           const step = hist.entries.find(e => e.role === "tool_step");
           assert.ok(step, `${label}/${who}: tool_step entry present`);

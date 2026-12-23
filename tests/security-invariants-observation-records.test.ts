@@ -609,7 +609,7 @@ test("P0-03 observation access enforces isDirectHuman across management, use, sc
   const recHome = all.find(r => r.project_id === null)!.record_id;
 
   for (const [label, indirect] of [
-    ["scene_binding", person({ project_id: "proj-a", scene_binding: { scene_id: "s1", binding_id: "b1" } })],
+    ["judgment_use", person({ project_id: "proj-a", judgment_use: { use_id: "s1" } })],
     ["plugin principal on user audience", person({ project_id: "proj-a", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN } })],
     ["calling_plugin_uuid", person({ project_id: "proj-a", calling_plugin_uuid: UNNAMED_TEST_PLUGIN })],
     ["host_plugin", person({ project_id: "proj-a", host_plugin: { plugin_id: UNNAMED_TEST_PLUGIN, install_id: "inst-1", actor_id: `plugin:${UNNAMED_TEST_PLUGIN}`, project_id: "proj-a", declaration: { manifest: {} as never }, assertActive: () => {} } })],

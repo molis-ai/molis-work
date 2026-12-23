@@ -159,7 +159,7 @@ test("direct Service cancellation after SDK renewal commit leaves the ledger unc
   const f = await fixture(t); f.advance();
   const id = f.saved.memory_id, who = caller("direct-cancel-after-sdk"), request = renewal(id, f.saved.version);
   const snapshot = () => ({ revisions: f.ledger().revisions(id), changes: f.ledger().changesOf(id), uses: f.ledger().uses({ memory_id: id }),
-    operations: ["change-request", `change:${id}`, `renew:${id}`].map(key => f.ledger().marker(who.actor_id, `memory-operation:${who.operation_id}:${key}`)) });
+    operations: ["change-request", `change:${id}`, `renew:${id}`].map(key => f.ledger().task("operation", who.actor_id, `${who.operation_id}:${key}`)) });
   const before = snapshot(), controller = new AbortController(), cancellation = new Error("Original caller cancelled after SDK commit");
   let atCommit: ReturnType<typeof snapshot> | undefined;
   const service = new MemoryService({ ledger: f.ledger(), now: f.now, backend: observeMemoryBackend(f.raw(), bound => ({ ...bound,

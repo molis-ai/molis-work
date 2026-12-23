@@ -1,3 +1,4 @@
+import { NO_JUDGE } from "./fixtures/judgment-provider.js";
 import { allowedEditor } from "./fixtures/agent-prompts.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from 'node:assert/strict';
@@ -172,14 +173,14 @@ async function platformConfigPair(t: TestContext, plugins: readonly string[] = [
   const draft = blueprints.saveDraft(scope, { blueprint: configBlueprint, expected_revision: null }, 'en').draft;
   assert.equal(draft.source.kind, 'draft');
   const draftId = draft.source.draft_id;
-  const functions = createFunctionsService({ home: source.home, credential: () => null });
+  const functions = createFunctionsService({ home: source.home, provider: NO_JUDGE });
   let rule: ReturnType<typeof functions.createChoice>;
   try { rule = functions.createChoice({ name: 'Personal test rule', function_key: 'personal_test_rule' }); }
   finally { functions.close(); }
 
   async function read(side: typeof source) {
     const skin = appearanceClient(side.home, owner);
-    const decisions = createFunctionsService({ home: side.home, credential: () => null });
+    const decisions = createFunctionsService({ home: side.home, provider: NO_JUDGE });
     try {
       const selected = await skin.client.invoke(appearanceSelectionActions.get, {});
       const [surfaces, attention] = withProject(side, (db, projectId) => [
@@ -203,7 +204,7 @@ async function platformConfigPair(t: TestContext, plugins: readonly string[] = [
     // A large valid blueprint travels through the production chunk codec, across a part boundary.
     const title = { literal: 'Updated planning'.repeat(66_000) };
     blueprints.saveDraft(scope, { draft_id: draftId, expected_revision: 1, blueprint: { ...configBlueprint, title } }, 'en');
-    const decisions = createFunctionsService({ home: source.home, credential: () => null });
+    const decisions = createFunctionsService({ home: source.home, provider: NO_JUDGE });
     try { decisions.update(rule.id, { name: 'Updated personal rule' }); }
     finally { decisions.close(); }
     withProject(source, (db, projectId) => {

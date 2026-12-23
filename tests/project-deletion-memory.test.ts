@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { MemoryService, type MemoryCaller, initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
+import { MemoryService, type MemoryCaller, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { MemoryWriteRequest } from "@molis-ai/molis-work-contracts/services/memory";
 import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
@@ -19,7 +19,6 @@ async function memoryHome(t: { after(fn: () => Promise<void> | void): void }, be
   afterPreview?: (owner: string) => Promise<void>) {
   const home = await mkdtemp(join(tmpdir(), "molis-memory-purge-"));
   const storageOwner = acquireStorageOwner(join(home, "agent-runtime"));
-  initializeMemoryForgetting({ homeDirectory: home, storageOwner, assertCurrent() {} });
   const ledger = openMemoryLedger({ homeDirectory: home, storageOwner });
   const projects = new Set(["project-gone", "project-kept"]);
   let service!: MemoryService, alive = true;

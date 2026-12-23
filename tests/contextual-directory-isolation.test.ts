@@ -15,8 +15,8 @@ test("BCC-11 a Home that hid Pages is never handed another Home's Pages candidat
   const start = Date.parse("2026-11-10T11:00:00Z");
   t.mock.timers.enable({ apis: ["Date", "setTimeout", "setInterval"], now: start });
   const noModel = async (): Promise<never> => assert.fail("candidate lookup must not call a model");
-  const a = await openTestHome(t, { host: { completeText: noModel, functions: { env: {} } } });
-  const b = await openTestHome(t, { host: { completeText: noModel, functions: { env: {} } } });
+  const a = await openTestHome(t, { host: { completeText: noModel, functions: {} } });
+  const b = await openTestHome(t, { host: { completeText: noModel, functions: {} } });
   const project_id = `project-onboarding-${randomUUID()}`;
   const create = (home: TestHome, pages: boolean) => home.host.ensureWebCatalog(home.home, openMolisWorkProjectCatalog).withCatalog({ homeDirectory: home.home }, async catalog => {
     await catalog.createProject({ project_id, display_name: pages ? "Home A with Pages" : "Home B without Pages", actor_id: "fixture" });

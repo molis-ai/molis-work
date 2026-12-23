@@ -44,7 +44,7 @@ test("W1-18-SESSION-CONFIRM-01 formal MCP connects through the one linked folder
   await mkdir(workspace);
   let withCatalog = withMolisWorkProjectCatalog;
   const availability = projectActionAvailability((options, run) => withCatalog(options, run), home);
-  const localHost = new MolisWorkLocalHost({ homeDirectory: home, actionAvailability: availability, sceneAvailability: availability,
+  const localHost = new MolisWorkLocalHost({ homeDirectory: home, actionAvailability: availability, 
     workspacesFor: projectId => withCatalog({ homeDirectory: home }, current => current.listWorkspaceDirectory(projectId)) });
   const access = localHost.ensureWebCatalog(home, openMolisWorkProjectCatalog);
   withCatalog = localHost.configurePersonalPlanning(home, access.withCatalog);

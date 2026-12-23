@@ -8,7 +8,6 @@ import { MemoryService, type MemoryCaller } from "@molis-ai/molis-work-service-m
 import { prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
 import { memoryServiceHome, observeMemoryBackend } from "./fixtures/memory-service-home.js";
 
-const PREFIX = "memory-session-clear:";
 const person = (operation_id: string): MemoryCaller => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "ui", person: true,
   current_scene: "common", purpose: "management", operation_id });
 const sessionClass = { scenes: ["coding"], lifecycle: "session" as const };
@@ -46,12 +45,12 @@ test("MEM-09/MEM-18: complete Session plans beyond the first marker page are not
     assert.deepEqual(done.items.map(item => item.kind === "memory" && item.memory_id), [written.memory.memory_id]);
     operations.push(operation_id);
   }
-  const sorted = operations.map(id => PREFIX + id).sort(), lastKey = sorted.at(-1)!;
-  const first = f.ledger().listMarkers(who.actor_id, { prefix: PREFIX, limit: 101 });
-  assert.equal(first.length, 101); assert.deepEqual(first.map(row => row.key), sorted.slice(0, 101));
-  const later = f.ledger().listMarkers(who.actor_id, { prefix: PREFIX, after: first.at(-1)!.key, limit: 101 });
-  assert.deepEqual(later.map(row => row.key), [lastKey], "the real Storage cursor reaches the retained final plan");
-  const last = f.ledger().marker(who.actor_id, lastKey)!.body as { complete: boolean; groups: { operation_id: string }[] };
+  const sorted = [...operations].sort(), lastKey = sorted.at(-1)!;
+  const first = f.ledger().tasks("session-clear", who.actor_id, { limit: 101 });
+  assert.equal(first.length, 101); assert.deepEqual(first.map(row => row.id), sorted.slice(0, 101));
+  const later = f.ledger().tasks("session-clear", who.actor_id, { after: first.at(-1)!.id, limit: 101 });
+  assert.deepEqual(later.map(row => row.id), [lastKey], "the real Storage cursor reaches the retained final plan");
+  const last = f.ledger().task("session-clear", who.actor_id, lastKey)!.body as { complete: boolean; groups: { operation_id: string }[] };
   assert.equal(last.complete, true);
   assert.ok(f.ledger().forgetting.read().decisions.some(one => one.operation_id === last.groups[0]!.operation_id));
   t.diagnostic(JSON.stringify({ retainedPlans: operations.length, lastKey, lastGroup: last.groups[0]!.operation_id, complete: last.complete }));
@@ -86,7 +85,7 @@ test("MEM-09/MEM-18: complete Session plans beyond the first marker page are not
   const orphanId = "accepted-without-session-plan";
   const fact = f.ledger().forgetting.accept({ selection_mode: "exact-identities", actor_id: who.actor_id, operation_id: orphanId,
     scope: "personal", owner: who.actor_id, memories: [{ memory_id: orphan.memory_id, version: orphan.version }], candidates: [], source_event_ids: [] });
-  assert.equal(f.ledger().marker(who.actor_id, PREFIX + orphanId), null);
+  assert.equal(f.ledger().task("session-clear", who.actor_id, orphanId), null);
   const global = await discover(service, person("with-orphan"), "personal");
   assert.deepEqual(global.items.filter(item => item.cleanup === "needs-reconcile"), [{ kind: "session-clear", operation_id: fact.operation_id,
     at: fact.accepted_at, forgetting: "accepted", cleanup: "needs-reconcile" }]);
@@ -110,11 +109,11 @@ test("MEM-09/MEM-18: conflicting retained tuple reports unknown reconciliation w
   await service.write({ ...who, operation_id: "original" }, { scope: "personal", text: "Original accepted Session tuple", kind: "preference", classification: sessionClass });
 
   assert.equal((await service.sessionClear.clear(who)).complete, true);
-  const key = PREFIX + who.operation_id!, original = f.ledger().marker(who.actor_id, key)!;
+  const original = f.ledger().task("session-clear", who.actor_id, who.operation_id!)!;
   const facts = f.ledger().forgetting.read();
   const damaged = structuredClone(original.body) as { targets: { version: number }[]; groups: { memories: { version: number }[] }[] };
   damaged.targets[0]!.version++; damaged.groups[0]!.memories[0]!.version++;
-  f.ledger().setMarker(who.actor_id, key, damaged, original.at);
+  f.ledger().saveTask("session-clear", who.actor_id, who.operation_id!, damaged, original.at);
   assert.deepEqual(f.ledger().forgetting.read(), facts, "only the original marker was damaged, never the durable accepted fact");
   await assert.rejects(service.sessionClear.clear(who), error => {
     const refusal = error as { code?: string; details?: { forgetting?: string; cleanup?: string } };

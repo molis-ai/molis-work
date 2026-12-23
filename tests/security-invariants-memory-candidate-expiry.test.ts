@@ -27,7 +27,7 @@ test(`QEA-51/QEA-52 · read-only actions and abandoned Assistant reads never set
     const memory = capability.withCaller(manager), ledger = openMemoryLedger({ homeDirectory: home.home });
     try { return { canonical: await memory.candidates.list("user", LOCAL_PERSON_ACTOR_ID),
       formal: await memory.list("user", LOCAL_PERSON_ACTOR_ID), notes: ledger.candidates(LOCAL_PERSON_ACTOR_ID),
-      changes: ledger.changes(LOCAL_PERSON_ACTOR_ID, 100), markers: ledger.listMarkers(LOCAL_PERSON_ACTOR_ID, { prefix: "memory-operation:", limit: 100 }) }; }
+      changes: ledger.changes(LOCAL_PERSON_ACTOR_ID, 100), markers: ledger.tasks("operation", LOCAL_PERSON_ACTOR_ID) }; }
     finally { ledger.close(); }
   };
   const text = "交付时先说明已经验证的结果";
@@ -106,7 +106,7 @@ test(`QEA-51/QEA-52 · read-only actions and abandoned Assistant reads never set
   const cancelled = assert.rejects(upkeep, stop === "cancel" ? { name: "AbortError" } : { code: "actions.permission_revoked" });
   await writeEntered.promise;
   const ledger = openMemoryLedger({ homeDirectory: home.home });
-  const atFence = { ...before, markers: ledger.listMarkers(LOCAL_PERSON_ACTOR_ID, { prefix: "memory-operation:", limit: 100 }) };
+  const atFence = { ...before, markers: ledger.tasks("operation", LOCAL_PERSON_ACTOR_ID) };
   ledger.close();
   if (stop === "cancel") writeController.abort(); else revoked = true;
   writeRelease.resolve(); await cancelled;

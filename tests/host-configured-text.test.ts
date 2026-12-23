@@ -9,10 +9,12 @@ import { createServer, type Server } from "node:http";
 import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createFileSecretStore, LocalSqliteStorage, resetSecretStoreCache, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { createFileSecretStore, LocalSqliteStorage, openHomeSqliteDatabase, resetSecretStoreCache, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { DEMO_PROJECT_ID, MolisWorkLocalHost, molisWorkHostProjectReference, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
-import { functionsConnectionStatus } from "../apps/local-host/dist/judgment-rules-host.js";
+import { judgmentModelOptions, judgmentModelStatus } from "../apps/local-host/dist/judgment-model.js";
+import type { JudgmentModelSetting } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { withFunctionsServiceAsync } from "./fixtures/functions-service.js";
 import { resolvePrologueInference } from "../apps/local-host/dist/prologue-inference-host.js";
 import { UNMARKED_IMAGES, type PrologueTextInput, type PrologueTextResult } from "@molis-ai/molis-work-service-agent-host";
@@ -26,7 +28,7 @@ import { feedInformationPlanAction } from "@molis-ai/molis-work-plugin-feed";
 import { readRecords } from "@molis-ai/molis-work-service-observation";
 import { asideReply } from "./fixtures/background-calls.js";
 import { SKILLS_PERMISSIONS, skillAuthoringActions, skillWorkshopActions, type SkillAuthoredFields, type SkillTrial, type SkillTrialRunRequest } from "@molis-ai/molis-work-contracts/services/skills";
-import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { observed } from "./fixtures/observation-block.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 
@@ -449,27 +451,58 @@ test("a saved model takes precedence over a MiniMax environment credential, incl
   assert.equal(hostCompleteText(options), undefined);
 }));
 
-test("TypeSafe dispatch uses the saved model endpoint and its credential together", async t => fixture(async f => {
-  configure(f);
-  const provider = f.catalog.models.upsert({ ...f.catalog.models.get("configured")!, api_format: "typesafe" });
-  const keys: Array<string | null> = [];
-  const inference = await resolvePrologueInference(f.home);
-  t.mock.method(inference, "evaluateTypeSafe", async (input: Parameters<typeof inference.evaluateTypeSafe>[0]) => {
-    assert.equal(input.endpoint, provider.base_url);
-    keys.push(await input.resolveCredential(input.credential_ref));
-    return { answers: { route: { choice: "yes" } } };
+const RULE = { instructions: "Choose", criteria: [{ key: "yes", description: "Yes" }, { key: "no", description: "No" }] };
+const pickJudge = (home: string, value: JudgmentModelSetting) => {
+  const db = openHomeSqliteDatabase(home, "home");
+  try { new AssistantStore(db).preferences.set(LOCAL_PERSON_ACTOR_ID, "judgment_model", JSON.stringify(value)); } finally { db.close(); }
+};
+
+test("124-3a a Home with no judging service judges with the person's default model, says no percentage, and TypeSafe is one of the models they may pick", async t => fixture(async f => {
+  const inference = await resolvePrologueInference(f.home), asked: string[] = [];
+  t.mock.method(inference, "completeTextResult", async (input: PrologueTextInput): Promise<PrologueTextResult> => {
+    asked.push(input.model);
+    const structured = Object.fromEntries(Object.entries(input.structured!.schema.properties as Record<string, { type: string }>).map(([key, field]) => [key, field.type === "boolean" ? true : "yes"]));
+    return { value: JSON.stringify(structured), structured, configuredModel: input.model, state: "completed", run_ref: { kind: "run", id: "judged", revision: 1 }, reportedModels: [], usage: [], attempts: [] };
   });
-  const options = { env: { MOLIS_WORK_RELEASE_PROFILE: "test", TYPESAFE_API_KEY: "fixture-env-key" } };
+  const keys: Array<string | null> = [];
+  t.mock.method(inference, "evaluateTypeSafe", async (input: Parameters<typeof inference.evaluateTypeSafe>[0]) => {
+    asked.push("typesafe"); keys.push(await input.resolveCredential(input.credential_ref));
+    return { answers: { route: { choice: "no", probabilities: { yes: .2, no: .8 } }, holds: { noul: .9 } } };
+  });
   await withFunctionsServiceAsync(f.home, async service => {
-    const rule = service.createChoice({ name: "Route", function_key: "route" });
-    service.update(rule.id, { instructions: "Choose", criteria: [{ key: "yes", description: "Yes" }, { key: "no", description: "No" }] });
-    assert.deepEqual(functionsConnectionStatus(f.home, options), { has_credential: true, source: "ui" });
-    await service.preview(rule.id, "input");
-    f.catalog.models.upsert({ ...provider, enabled: false });
-    assert.deepEqual(functionsConnectionStatus(f.home, options), { has_credential: false, source: "none" });
-    await assert.rejects(service.preview(rule.id, "input"), { code: "functions.provider_not_configured" });
-    assert.deepEqual(keys, ["configured-fixture-key"]);
-  }, options);
+    const rule = service.createChoice({ name: "Route", function_key: "route" }); service.update(rule.id, RULE);
+    const yesNo = service.create({ primitive: "noul", name: "Holds", function_key: "holds" }); service.update(yesNo.id, { instructions: "Is it so?" });
+    assert.equal(judgmentModelStatus(f.home).current, null);
+    await assert.rejects(service.preview(rule.id, "input"), { code: "actions.model_required" }, "with no model nothing is asked and nothing is made up");
+    configure(f, "configured"); configure(f, "quick");
+    assert.deepEqual([judgmentModelStatus(f.home).current?.model_id, judgmentModelStatus(f.home).follows_default], ["configured-model", true]);
+    const byDefault = (await service.preview(rule.id, "input")).last_preview!;
+    assert.deepEqual([byDefault.choice, byDefault.model, byDefault.probabilities], ["yes", "configured-model", {}]);
+    const held = (await service.preview(yesNo.id, "input")).last_preview!;
+    assert.deepEqual([held.holds, held.probability], [true, null], "a text model says yes or no and never how likely");
+    // The person picks a quick one; the rules stay as they are.
+    pickJudge(f.home, { provider_id: "quick", model_id: "quick-model" });
+    assert.equal((await service.preview(rule.id, "input")).last_preview!.model, "quick-model");
+    // Switched off, it gives way to the default and the sentence can say which one is gone; switched on again it judges again.
+    f.catalog.models.upsert({ ...f.catalog.models.get("quick")!, enabled: false });
+    const status = judgmentModelStatus(f.home);
+    assert.deepEqual([status.current?.model_id, status.follows_default, status.unavailable?.label, status.default_label], ["configured-model", true, "quick-model", "configured-model"]);
+    assert.equal((await service.preview(rule.id, "input")).last_preview!.model, "configured-model");
+    // TypeSafe is one of the choices and the one that computes probabilities; its endpoint and key are the saved service's own.
+    configure(f, "judge");
+    const typesafe = f.catalog.models.upsert({ ...f.catalog.models.get("judge")!, api_format: "typesafe" });
+    assert.deepEqual(judgmentModelOptions(f.home).map(option => [option.provider_id, option.probabilities]), [["configured", false], ["judge", true]]);
+    assert.equal((await service.preview(rule.id, "input")).last_preview!.model, "configured-model", "connecting it changes nothing until it is picked");
+    pickJudge(f.home, { provider_id: "judge", model_id: "judge-model" });
+    const likely = (await service.preview(rule.id, "input")).last_preview!;
+    assert.deepEqual([likely.choice, likely.probabilities], ["no", { yes: .2, no: .8 }]);
+    const probable = (await service.preview(yesNo.id, "input")).last_preview!;
+    assert.deepEqual([probable.holds, probable.probability], [true, .9]);
+    assert.deepEqual([...new Set(keys)], ["judge-fixture-key"]);
+    f.catalog.models.upsert({ ...typesafe, enabled: false });
+    assert.equal((await service.preview(rule.id, "input")).last_preview!.model, "configured-model");
+    assert.equal(judgmentModelStatus(f.home).unavailable?.label, "judge");
+  });
 }));
 
 test("discovery never decrypts; an explicit selection stays invalid rather than changing account", async t => fixture(async f => {

@@ -1,3 +1,5 @@
+import type { FeedJudgmentPorts } from "./waiting-judgments.js";
+import type { FeedSql } from "./store/sql.js";
 import { ActionError, type ActionErrorKind, isActionErrorKind, platformErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { IntegrationProviderFailure } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { attentionErrors, type AttentionApi } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
@@ -10,7 +12,6 @@ import { pullSchedule } from "./source-plan.js";
 import { sourceDeletedAt, type SourceRecord, type SourcesApi } from "./contract/sources.js";
 import type { SignalCommands } from "./contract/signals.js";
 import type { FeedApi } from "./contract/feed.js";
-import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { FeedOutRuleStore } from "./out-rules.js";
 import type { FeedItemRecord, FeedOutRuleRecord, FeedSourceRunRecord, InboxEntryRecord, SourceHistoryDecision } from "./projection.js";
 import type { FeedSourceHistory } from "./source-history.js";
@@ -64,7 +65,10 @@ export function sourceTopics(previous: SourceRecord | undefined, source: SourceR
   return topics;
 }
 
-export interface FeedApplicationPorts {
+export interface FeedApplicationPorts extends FeedJudgmentPorts {
+  readonly projectId: string;
+  /** Where the judgments still to come are kept. */
+  readonly sql: FeedSql;
   readonly changed?: FeedChange;
   readonly historyReads: {
     refs(sourceId: string, after: string, keptOnly?: boolean): string[];
@@ -79,10 +83,7 @@ export interface FeedApplicationPorts {
   readonly outRules?: FeedOutRuleStore;
   readonly deferCapture: (item: FeedItemRecord, matched: readonly FeedOutRuleRecord[]) => void;
   readonly history?: FeedSourceHistory;
-  readonly captureJudgment?: (item: { project_id: string; item_id: string; rule_ids: string[] }, caller?: ActionCallContext) => Promise<void>;
   subscribeInboxCreated(listener: (entry: { project_id: string; owner_plugin_uuid: string; entry_id: string }) => void): void;
-  readonly homeJudgment?: (subject: { kind: "feed_item" | "inbox_entry"; id: string; project_id: string }, caller?: ActionCallContext) => Promise<void>;
-  readonly inboxJudgment?: (entry: { project_id: string; owner_plugin_uuid: string; entry_id: string }, caller?: ActionCallContext) => Promise<void>;
   readonly listener: {
     listRuns(projectId: string, page?: { source_id?: string; after_id?: string; cursor?: string | null; limit: number; summaries?: boolean }): ListenerRunRecord[];
     getRunByOperationId(projectId: string, operationId: string): ListenerRunRecord | null;

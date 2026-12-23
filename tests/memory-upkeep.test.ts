@@ -38,6 +38,7 @@ async function memoryHome(t: Parameters<typeof memoryServiceHome>[0], clock: { n
   } };
 }
 
+const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 const person = (project: string | null = "project-a"): MemoryCaller => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project, consumer: "ui", person: true });
 const assistant = (work = "work-1"): MemoryCaller => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "assistant", work: { work_id: work, title: work } });
 /** The Assistant's way of keeping something: the Host hands the gate the messages the person typed (the third argument), and `said` points at one of them. These tests state that message in `said`. */
@@ -797,6 +798,103 @@ test("a step cut short where memory is switched off since holds up no other spac
   memory.savePrefs(person(), "project", { enabled: true });
   await nightly();
   assert.deepEqual([env.ledger().changesOf(there).map(change => change.kind).sort(), env.ledger().tasks("upkeep-step", LOCAL_PERSON_ACTOR_ID, { state: "pending" })], [["auto_disabled", "kept"], []]);
+});
+
+/** Two projects whose second one has something due, so that a run which stops at the first shows. */
+async function twoProjects(t: Parameters<typeof memoryServiceHome>[0], clock: { now: Date }, home?: string, projects = ["project-a", "project-b"]) {
+  const env = await memoryServiceHome(t, { projects, now: () => clock.now, ...(home ? { home } : {}) }), memory = await env.open();
+  return { ...env, memory, saved: async (project: string, text: string, more: Partial<MemoryWriteRequest> = {}) => (await memory.write(person(project), { scope: "project", text, kind: "convention", ...more })).memory!,
+    due: async (id: string) => (await env.raw(person("project-b")).list("project", "project-b")).find(entry => entry.memory_id === id)?.disabled?.reason };
+}
+
+test("a memory upkeep may not change from here is left as it is, and the others are tidied every night", { timeout: 60_000 }, async t => {
+  const clock = { now: new Date("2026-03-01T04:00:00.000Z") }, env = await twoProjects(t, clock), { memory } = env;
+  const session = await env.adapter().createSession({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", plugin_id: CODING, install_id: "coding", role_id: "coding", title: "Business" });
+  const own = (await memory.write({ ...person(), session_id: session.session_id, current_scene: "coding", memory_session: { session, current_scene: "coding",
+    target: { kind: "coding", id: "business", project_id: "project-a", plugin_id: CODING, provider_id: CODING } } }, { scope: "project", text: "Only in this conversation", kind: "convention",
+    classification: { scenes: ["coding"], lifecycle: "session" }, expires_at: "2026-03-02T00:00:00.000Z" })).memory!;
+  // Rests on a page that cannot be read for a night, and has ended by the time the page is back.
+  const lapsed = await env.saved("project-a", "See the release page this week", { expires_at: "2026-03-03T00:00:00.000Z", rests_on: { kind: "page", id: "release" } });
+  const due = await env.saved("project-b", "Until tomorrow", { expires_at: "2026-03-02T00:00:00.000Z" }), night = (day: number, page: "ok" | "missing") => {
+    clock.now = new Date(`2026-03-0${day}T04:00:00.000Z`);
+    return memory.upkeep(person(null), { projects: ["project-a", "project-b"], objectState: async () => page });
+  };
+  assert.deepEqual([(await night(2, "missing")).basis_gone, await env.due(due.memory_id)], [1, "expired"]);
+  for (const day of [3, 4]) assert.equal((await night(day, "ok")).at, clock.now.toISOString());
+  const raw = await env.raw().list("project", "project-a"), stored = (id: string) => raw.find(entry => entry.memory_id === id)!;
+  assert.deepEqual([stored(own.memory_id).disabled, stored(lapsed.memory_id).disabled?.reason], [undefined, "basis-gone"], "the conversation's own is its own; what has ended is not switched back on");
+});
+
+test("one memory or space that cannot be tidied keeps no other waiting, and the run still says so", { timeout: 60_000 }, async t => {
+  const clock = { now: new Date("2026-03-01T04:00:00.000Z") }, env = await twoProjects(t, clock), { memory } = env, ends = { expires_at: "2026-03-02T00:00:00.000Z" };
+  const stuck = await env.saved("project-a", "Alpha", ends), beside = await env.saved("project-a", "Beta", ends), due = await env.saved("project-b", "Gamma", ends);
+  clock.now = new Date("2026-03-02T04:00:00.000Z");
+  const failing = new MemoryService({ ledger: env.ledger(), now: () => clock.now, backend: observeMemoryBackend(env.raw(), bound => ({ ...bound,
+    previewMutation: async input => { if (input.memory_id === stuck.memory_id) throw new Error("this one cannot be asked about"); return bound.previewMutation(input); } })) });
+  await assert.rejects(failing.upkeep(person(null), { projects: ["project-a", "project-b"] }), /this one cannot be asked about/);
+  assert.deepEqual([(await env.raw().list("project", "project-a")).find(entry => entry.memory_id === beside.memory_id)!.disabled?.reason, await env.due(due.memory_id)], ["expired", "expired"]);
+  assert.equal(memory.lastUpkeep(LOCAL_PERSON_ACTOR_ID), null, "a run that failed in part is not the last one that went through");
+});
+
+test("a step cut short in a project the person then put in the trash holds up no other project", { timeout: 60_000 }, async t => {
+  const clock = { now: new Date("2026-03-01T04:00:00.000Z") }, env = await twoProjects(t, clock);
+  await env.saved("project-a", "Alpha", { expires_at: "2026-03-02T00:00:00.000Z" });
+  const due = await env.saved("project-b", "Gamma", { expires_at: "2026-03-03T00:00:00.000Z" });
+  clock.now = new Date("2026-03-02T04:00:00.000Z");
+  const stopping = new MemoryService({ ledger: env.ledger(), now: () => clock.now, projectExists: async () => true, backend: observeMemoryBackend(env.raw(), bound => ({ ...bound, disable: async () => { throw new Error("stopped"); } })) });
+  await assert.rejects(stopping.upkeep(person(null), { projects: ["project-a", "project-b"] }), /stopped/);
+  assert.equal(env.ledger().tasks("upkeep-step", LOCAL_PERSON_ACTOR_ID, { state: "pending" }).length, 1);
+  await env.close();
+  const later = await twoProjects(t, clock, env.home, ["project-b"]);
+  clock.now = new Date("2026-03-03T04:00:00.000Z");
+  assert.equal((await later.memory.upkeep(person(null), { projects: ["project-b"] })).expired, 1);
+  assert.equal(await later.due(due.memory_id), "expired");
+  await later.close();
+});
+
+test("memory switched off, or one of them forgotten, while the model is asked: nothing is written for it, and nothing more is sent", { timeout: 60_000 }, async t => {
+  const clock = { now: new Date("2026-03-01T04:00:00.000Z") }, env = await twoProjects(t, clock), { memory } = env, sent: string[] = [];
+  const one = await env.saved("project-a", "Deploy on Fridays", { rests_on: { kind: "page", id: "release" } }), two = await env.saved("project-a", "Never deploy on Fridays");
+  const contradiction = { duplicates: [], conflicts: [{ a: one.memory_id, b: two.memory_id, why: "They contradict" }] }, off = () => { memory.savePrefs(person(), "project", { enabled: false }); };
+  const run = (options: Partial<Parameters<MemoryService["upkeep"]>[1]>) => memory.upkeep(person(null), { projects: ["project-a", "project-b"], ...options });
+  const written = () => [env.ledger().pairs(LOCAL_PERSON_ACTOR_ID).length, env.ledger().tasks("tidy", LOCAL_PERSON_ACTOR_ID).length];
+
+  await run({ tidy: async () => { off(); return contradiction; } });
+  assert.deepEqual(written(), [0, 0], "switched off while the model answered");
+  memory.savePrefs(person(), "project", { enabled: true });
+  await run({ objectState: async () => { off(); return "unknown"; }, tidy: async entries => { sent.push(...entries.map(entry => entry.text)); return null; } });
+  assert.deepEqual(sent, [], "switched off before the model was asked");
+  memory.savePrefs(person(), "project", { enabled: true });
+
+  const due = await env.saved("project-b", "Until tomorrow", { expires_at: "2026-03-02T00:00:00.000Z" });
+  clock.now = new Date("2026-03-02T04:00:00.000Z");
+  await run({ tidy: async () => { await memory.change(person(), { action: "remove", memory_id: two.memory_id }); return contradiction; } });
+  assert.deepEqual([env.ledger().pairs(LOCAL_PERSON_ACTOR_ID).length, await env.due(due.memory_id)], [0, "expired"]);
+});
+
+test("two runs at once ask about a pair once", { timeout: 60_000 }, async t => {
+  const env = await twoProjects(t, { now: new Date("2026-03-01T04:00:00.000Z") }), { memory } = env, one = await env.saved("project-a", "Deploy on Fridays"), two = await env.saved("project-a", "Never deploy on Fridays");
+  let waiting = 0, go!: () => void; const both = new Promise<void>(resolve => { go = resolve; });
+  const tidy = async () => { if (++waiting === 2) go(); await both; return { duplicates: [], conflicts: [{ a: one.memory_id, b: two.memory_id, why: "They contradict" }] }; };
+  await Promise.all(["night", "tapped"].map(operation_id => memory.upkeep({ ...person(), operation_id }, { projects: ["project-a"], tidy })));
+  assert.equal((await memory.pairs(person())).length, 1);
+});
+
+test("finished clears and batches, and ones the person never came back to, are cleared a month later; what is still being removed keeps all it needs", { timeout: 60_000 }, async t => {
+  const clock = { now: new Date("2026-03-01T04:00:00.000Z") }, env = await twoProjects(t, clock), { memory } = env, rows = (kind: "batch" | "scope-clear" | "operation") => env.ledger().tasks(kind, LOCAL_PERSON_ACTOR_ID).map(row => row.id);
+  const cut = (part: object) => new MemoryService({ ledger: env.ledger(), now: () => clock.now, backend: observeMemoryBackend(env.raw(), bound => ({ ...bound, ...part })) }), stop = async (): Promise<never> => { throw new Error("stopped"); };
+  await env.saved("project-a", "Cleared"); await memory.clearScope({ ...person(), operation_id: "cleared" }, "project");
+  const batched = await env.saved("project-a", "Batched"); await memory.changeBatch({ ...person(), operation_id: "batched" }, { scope: "project", action: "remove", items: [{ memory_id: batched.memory_id }] });
+  const kept = await env.saved("project-a", "Left alone");
+  const refusing = t.mock.method(env.ledger().forgetting, "accept", () => { throw new Error("stopped before anything was decided"); });
+  await assert.rejects(memory.clearScope({ ...person(), operation_id: "never-decided" }, "project"), { code: "memory.unavailable" }); refusing.mock.restore();
+  const going = await env.saved("project-b", "On its way out");
+  await assert.rejects(cut({ tombstone: stop, remove: stop }).change({ ...person("project-b"), operation_id: "deciding" }, { action: "remove", memory_id: going.memory_id }), { code: "memory.unavailable" });
+  clock.now = new Date("2026-05-01T04:00:00.000Z");
+  await cut({ tombstone: stop, remove: stop }).upkeep(person(null), { projects: ["project-a", "project-b"] });
+  assert.deepEqual([rows("scope-clear"), rows("batch"), rows("operation")], [[], [], ["deciding"]]);
+  assert.deepEqual((await memory.resumeUnfinished(person(null), ["project-a", "project-b"])).failures, []);
+  assert.deepEqual([(await env.raw(person("project-b")).list("project", "project-b")).length, (await memory.list(person())).items.map(item => item.memory_id)], [0, [kept.memory_id]]);
 });
 
 for (const later of ["edit", "forget"] as const) test(`merge undo after an interrupted final receipt preserves a later ${later}`, { timeout: 60_000 }, async t => {

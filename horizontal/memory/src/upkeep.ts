@@ -19,7 +19,7 @@ import { MEMORY_UPKEEP_POLICY, MEMORY_UPKEEP_VERSION, memoryUpkeepRuleText } fro
 import type { MemoryPreferencesApi } from "./preferences.js";
 import type { Located, MemoryScopeCommandsApi } from "./scope-commands.js";
 import { isErrorCode, memoryErrors, optSignal, personOnly, projectOf, type MemoryBackendEntry, type MemoryBackendPort, type MemoryCaller } from "./support.js";
-import { ONLY, pendingUpkeepSteps, placeTaskId, readTask, saveTask, type UpkeepStep as Step } from "./tasks.js";
+import { ONLY, pendingUpkeepSteps, placeTaskId, planOperations, readTask, saveTask, type UpkeepStep as Step } from "./tasks.js";
 
 type Count = Step["count"];
 type StateAction = "disable" | "resume";
@@ -59,6 +59,8 @@ export function createMemoryUpkeep(ports: {
   backend: MemoryBackendPort; ledger: MemoryLedgerPort; operations: MemoryOperations; beforeEffect?(): void | Promise<void>; assertCurrent?(): void;
   promotions: MemoryPromotionApi; scopes: MemoryScopeCommandsApi; preferences: MemoryPreferencesApi;
   candidates: MemoryCandidatesApi; timeZone?: string; startedAt?: string; now(): Date; newId(): string;
+  /** `false` when nothing can be changed there now: it is deleted, or in the trash. */
+  projectExists?(projectId: string): Promise<boolean | null>;
   disableMemory(caller: MemoryCaller, memoryId: string): Promise<unknown>;
   recordChange(caller: MemoryCaller, input: { kind: MemoryChangeKind; scope: MemoryScope; owner: string; project_id?: string | null; memory_id: string; text: string;
     by: MemoryActor; rule: null; reason: null; undo: MemoryUndoPlan | null; applied_version: number }): MemoryChangeRecord;
@@ -67,9 +69,13 @@ export function createMemoryUpkeep(ports: {
   const pending = (caller: MemoryCaller) => pendingUpkeepSteps(ports.ledger, caller.actor_id);
   const readStep = (caller: MemoryCaller, id: string) => readTask(ports.ledger, "upkeep-step", caller.actor_id, id);
   const saveStep = (caller: MemoryCaller, step: Step) => saveTask(ports.ledger, "upkeep-step", caller.actor_id, step.operation_id, step, step.at);
+  const forgotten = (id: string) => ports.ledger.removed(id) || ports.ledger.forgetting.read().decisions.some(one => one.memories.some(item => item.memory_id === id));
+  /** The projects of steps cut short that are in the trash or deleted by now, as the last run found them. */
+  let away: ReadonlySet<string> = new Set();
+  const projectOfStep = (step: Step) => projectOf(step.scope, step.owner, step.authority.project_id);
   const assertCapacity = (caller: MemoryCaller) => {
-    // A step cut short where the person has switched memory off since waits there until it is on again; it holds up nothing else.
-    const held = pending(caller).filter(step => ports.scopes.prefsAt(caller.actor_id, { ...step, project: step.authority.project_id }).enabled);
+    // A step cut short where the person has switched memory off since, or in a project put in the trash, waits there until it can go on; it holds up nothing else.
+    const held = pending(caller).filter(step => !away.has(projectOfStep(step) ?? "") && ports.scopes.prefsAt(caller.actor_id, { ...step, project: step.authority.project_id }).enabled);
     if (held.length >= MAX_PENDING_STEPS) throw memoryErrors.conflict("Another upkeep step is pending", { key: "workbench.memory.error.upkeep-pending" });
   };
   const assertOpen = (caller: MemoryCaller, step: Step) => {
@@ -147,8 +153,7 @@ export function createMemoryUpkeep(ports: {
       ports.ledger.transaction(() => { assertOpen(caller, step); ports.promotions.link(caller.actor_id, entry.memory_id, ports.promotions.linked(caller.actor_id, drop.memory_id)); });
       twin = await backend.disable({ ...condition, ...drop, reason: MEMORY_MERGED_REASON });
       // The person chose to forget the kept memory while the duplicate was being switched off: that decision did not name the duplicate, so it stays in view.
-      const forgetting = (id: string) => ports.ledger.forgetting.read().decisions.some(one => one.memories.some(item => item.memory_id === id));
-      if (forgetting(step.memory_id) && !forgetting(drop.memory_id))
+      if (forgotten(step.memory_id) && !forgotten(drop.memory_id))
         ports.ledger.addRevision(drop.memory_id, { change: "edited", by: "maintenance", at: step.at,
           version: (await backend.resume({ ...condition, memory_id: drop.memory_id, expected_version: twin.version, operation_id: `${drop.operation_id}:back` })).version });
     } else {
@@ -165,13 +170,15 @@ export function createMemoryUpkeep(ports: {
   const giveUp = async (caller: MemoryCaller, step: Step): Promise<void> => {
     const drop = step.drop, backend = ports.backend.withCaller(caller);
     const twin = drop && (await backend.list(step.scope, step.owner)).find(entry => entry.memory_id === drop.memory_id);
-    if (twin && isMergedAway(twin) && !ports.ledger.forgetting.read().decisions.some(one => one.memories.some(item => item.memory_id === twin.memory_id))) {
+    if (twin && isMergedAway(twin) && !forgotten(twin.memory_id)) {
       // Attributed before it exists: stopped here, the next run still knows the version it meets.
       for (const version of [twin.version, twin.version + 1]) ports.ledger.addRevision(twin.memory_id, { version, change: "edited", by: "maintenance", at: step.at });
       await backend.resume({ ...conditionOf(step, caller), memory_id: twin.memory_id, expected_version: twin.version, operation_id: `${drop!.operation_id}:back` });
     }
     saveStep(caller, { ...step, phase: "closed" });
   };
+  /** What may not be changed from here stays as it is: a memory of one conversation only, or of a plugin that is gone. */
+  const allowed = (preview: Promise<unknown>): Promise<boolean> => preview.then(() => true, error => { if (isErrorCode(error, "MEMORY_SCOPE_DENIED")) return false; throw error; });
   const setState = async (caller: MemoryCaller, one: Located, count: Exclude<Count, "merged">, action: StateAction,
     reason: string, change: MemoryChangeKind, undo: Step["undo"], lastUsedAt?: string | null): Promise<boolean> => {
     assertCapacity(caller);
@@ -187,7 +194,7 @@ export function createMemoryUpkeep(ports: {
       ...(trigger_evidence.length ? { trigger_evidence } : {}), at, authority: authorityOf(caller), phase: "pending" };
     if (!existing) {
       const mutation: AgentMemoryPreviewMutation = action === "resume" ? { kind: "resume" } : { kind: action, reason: disabledReason(step) };
-      await ports.backend.withCaller(caller).previewMutation({ ...conditionOf(step, caller), mutation });
+      if (!await allowed(ports.backend.withCaller(caller).previewMutation({ ...conditionOf(step, caller), mutation }))) return false;
       step = prepare(caller, step);
     }
     if (step.phase === "committed") return false;
@@ -211,8 +218,8 @@ export function createMemoryUpkeep(ports: {
       const before = await loadSnapshot(caller, step, keep.entry.memory_id, keep.entry.version, snapshotOf(keep));
       const taken = await loadSnapshot(caller, step, drop.entry.memory_id, drop.entry.version, snapshotOf(drop));
       const backend = ports.backend.withCaller(caller);
-      await backend.previewMutation({ ...conditionOf(step, caller), mutation: { kind: "update", change: mergedChange(step, before, taken) } });
-      await backend.previewMutation({ ...conditionOf(step, caller), ...step.drop!, mutation: { kind: "disable", reason: MEMORY_MERGED_REASON } });
+      if (!await allowed(backend.previewMutation({ ...conditionOf(step, caller), mutation: { kind: "update", change: mergedChange(step, before, taken) } }))
+        || !await allowed(backend.previewMutation({ ...conditionOf(step, caller), ...step.drop!, mutation: { kind: "disable", reason: MEMORY_MERGED_REASON } }))) return false;
       if (!autoMerge()) return false;
       step = prepare(caller, step);
     }
@@ -260,12 +267,16 @@ export function createMemoryUpkeep(ports: {
       }
     });
   };
-  /** Nobody can still be waiting for an answer to these: requests that recorded no change or were given up, and upkeep's own finished steps. */
+  /** Nobody can still be waiting for an answer to these: requests that recorded no change or were given up, upkeep's own finished steps, and batches and clears that are finished or of which nothing was ever decided. */
   const clearFinished = (caller: MemoryCaller, now: Date): void => {
     const before = new Date(now.getTime() - KEPT_DAYS * 86_400_000).toISOString();
-    const needed = new Set(ports.ledger.forgetting.read().decisions.filter(one => one.memories.some(item => !ports.ledger.removed(item.memory_id))).map(one => one.operation_id));
+    const decisions = ports.ledger.forgetting.read().decisions, needed = new Set(decisions.filter(one => one.memories.some(item => !ports.ledger.removed(item.memory_id))).map(one => one.operation_id));
     for (const kind of ["operation", "upkeep-step"] as const) for (const row of ports.ledger.tasks(kind, caller.actor_id))
       if (row.at < before && !needed.has(row.id) && (row.body as { phase?: string }).phase !== "pending") ports.ledger.dropTask(kind, caller.actor_id, row.id);
+    for (const kind of ["batch", "scope-clear", "session-clear"] as const) for (const row of ports.ledger.tasks(kind, caller.actor_id)) {
+      const asked = planOperations(row.body);
+      if (row.at < before && asked && ((row.body as { complete?: boolean }).complete === true || !asked.some(id => decisions.some(one => one.operation_id === id)))) ports.ledger.dropTask(kind, caller.actor_id, row.id);
+    }
   };
 
   return {
@@ -281,12 +292,20 @@ export function createMemoryUpkeep(ports: {
         ...[...new Set(options.projects)].flatMap(id => [{ scope: "project" as const, owner: id, project: id },
           ...[...new Set([...ports.ledger.owners(id), ...ports.ledger.candidateOwners(id)].filter(owner => owner.scope === "character").map(owner => owner.owner))]
             .map(owner => ({ scope: "character" as const, owner, project: id }))])];
+      const failures: unknown[] = [];
+      /** One memory or space that cannot be tidied never keeps the others waiting; the run still says that something failed. */
+      const attempt = async (work: () => Promise<void>): Promise<void> => {
+        caller.signal?.throwIfAborted();
+        await work().catch(error => { caller.signal?.throwIfAborted(); failures.push(error); });
+      };
+      const gone = new Set<string>();
+      for (const id of new Set(pending(caller).flatMap(step => projectOfStep(step) ?? []))) if (await ports.projectExists?.(id) === false) gone.add(id);
+      away = gone;
       for (const where of scopes) {
         caller.signal?.throwIfAborted();
         if (!ports.scopes.prefsAt(caller.actor_id, where).enabled) continue;
         const holder: MemoryCaller = { ...caller, project_id: where.project ?? caller.project_id, person: true, purpose: "management" };
-        for (const step of pending(holder)) {
-          if (step.scope !== where.scope || step.owner !== where.owner) continue;
+        for (const step of pending(holder)) if (step.scope === where.scope && step.owner === where.owner) await attempt(async () => {
           try { await applyStep(holder, step); }
           catch (error) {
             // Only this run stops at it.
@@ -294,22 +313,22 @@ export function createMemoryUpkeep(ports: {
             throw error;
           }
           report[step.count] += 1;
-        }
+        });
       }
-      for (const where of scopes) {
-        caller.signal?.throwIfAborted();
+      for (const where of scopes) await attempt(async () => {
         const holder: MemoryCaller = { ...caller, project_id: where.project ?? caller.project_id, person: true, purpose: "management" };
         await ports.candidates.expire(holder, where.scope, where.owner);
         await recordMissed(holder, where);
-        if (!ports.scopes.prefsAt(caller.actor_id, where).enabled) continue;
+        /** The person may switch memory off here while the run waits for a reader or the model: nothing more is asked or written then (C-09). */
+        const on = () => ports.scopes.prefsAt(caller.actor_id, where).enabled;
+        if (!on()) return;
         const located = await ports.scopes.located(holder, where.scope, where.owner);
-        if (!located.length) continue;
-        for (const one of located) {
+        for (const one of located) await attempt(async () => {
           if (one.meta.state === "active" && one.meta.expires_at && Date.parse(one.meta.expires_at) <= now.getTime()) {
             const expiredDate = formatLocalDate(new Date(one.meta.expires_at), ports.timeZone);
             if (await setState(holder, one, "expired", "disable", tryUiText("workbench.memory.upkeep.expired-on", { date: expiredDate }) ?? `Expired on ${expiredDate}`,
               "auto_disabled", { action: "enable", clear_expiry: true })) report.expired += 1;
-            continue;
+            return;
           }
           const object = one.meta.evidence.find(item => item.kind === "object" && item.ref)?.ref;
           if (object && typeof object !== "string" && options.objectState) {
@@ -319,51 +338,61 @@ export function createMemoryUpkeep(ports: {
               if (await setState(holder, one, "basis_gone", "disable",
                 tryUiText("workbench.memory.upkeep.basis-gone", { kind: object.kind, id: object.id }) ?? `Source item no longer exists or cannot be read (${object.kind} ${object.id})`,
                 "auto_disabled", { action: "enable" })) report.basis_gone += 1;
-            } else if (state === "ok" && one.meta.state === "disabled" && one.meta.state_reason === "basis-gone") {
+            } else if (state === "ok" && one.meta.state === "disabled" && one.meta.state_reason === "basis-gone" && !isExpired(one.meta, now)) {
               if (await setState(holder, one, "resumed", "resume", tryUiText("workbench.memory.upkeep.basis-restored") ?? "Source item can be read again",
                 "resumed", { action: "disable", reason: "basis-gone" })) report.resumed += 1;
             }
           }
-        }
-        const pairsRaised = new Set(ports.ledger.pairs(caller.actor_id).map(pair => pairKey(pair.a.memory_id, pair.b.memory_id, pair.kind)));
-        const raise = (a: Located, b: Located, kind: MemoryPair["kind"], why: string) => {
+        });
+        const raised = (a: Located, b: Located, kind: MemoryPair["kind"]) => {
           const key = pairKey(a.entry.memory_id, b.entry.memory_id, kind);
-          if (pairsRaised.has(key)) return;
-          pairsRaised.add(key);
+          return ports.ledger.pairs(caller.actor_id).some(pair => pairKey(pair.a.memory_id, pair.b.memory_id, pair.kind) === key);
+        };
+        /** Forgotten while the model was being asked. */
+        const left = (a: Located, b: Located) => !forgotten(a.entry.memory_id) && !forgotten(b.entry.memory_id);
+        const raise = (a: Located, b: Located, kind: MemoryPair["kind"], why: string) => {
+          if (!on() || !left(a, b) || raised(a, b, kind)) return;
           ports.ledger.savePair(caller.actor_id, { pair_id: `pair-${ports.newId()}`, kind, scope: where.scope, project_id: where.project, owner: where.owner,
             a: { memory_id: a.entry.memory_id, text: a.entry.text, source: a.meta.source }, b: { memory_id: b.entry.memory_id, text: b.entry.text, source: b.meta.source }, why, created_at: at, state: "pending" });
           report.pairs += 1;
         };
-        const active = () => located.filter(one => one.meta.state === "active"), mergedAway = new Set<string>();
+        const active = () => located.filter(one => one.meta.state === "active"), mergedAway = new Map<string, Located>();
+        /** The memory that now says what this one said: itself, or the one it was just merged into. */
+        const standing = (one: Located | undefined): Located | undefined => { while (one && mergedAway.has(one.entry.memory_id)) one = mergedAway.get(one.entry.memory_id); return one; };
+        let mergedBefore: Set<string> | undefined;
+        /** Merged once and here again: the person took it back, so it is not merged into anything else without asking. */
+        const takenBack = (one: Located) => (mergedBefore ??= new Set(ports.ledger.changes(caller.actor_id, -1).flatMap(change => change.merged?.memory_id ?? []))).has(one.entry.memory_id);
         /** Merged before, and both in view again: the person undid it, or is undoing it. The pair is neither merged nor asked about again. */
         const keptApart = (a: Located, b: Located) => [[a, b], [b, a]].some(([keep, twin]) => ports.ledger.changesOf(keep!.entry.memory_id)
           .some(change => change.merged?.memory_id === twin!.entry.memory_id));
         const handleDuplicate = async (a: Located, b: Located, why: string) => {
-          if (mergedAway.has(a.entry.memory_id) || mergedAway.has(b.entry.memory_id) || pairsRaised.has(pairKey(a.entry.memory_id, b.entry.memory_id, "duplicate")) || keptApart(a, b)) return;
-          const autoMerge = () => ports.scopes.prefsAt(caller.actor_id, where).auto_merge;
+          if (mergedAway.has(a.entry.memory_id) || mergedAway.has(b.entry.memory_id) || !left(a, b) || raised(a, b, "duplicate") || keptApart(a, b)) return;
+          const autoMerge = () => { const prefs = ports.scopes.prefsAt(caller.actor_id, where); return prefs.enabled && prefs.auto_merge; };
           const boundaries = (one: Located) => [one.meta.kind, one.entry.meta.namespace, one.entry.meta.session_ref, one.entry.meta.classification, one.meta.applies, one.meta.expires_at];
-          if (autoMerge() && a.meta.source === "auto" && b.meta.source === "auto" && isDeepStrictEqual(boundaries(a), boundaries(b)) && a.meta.created_at !== null && b.meta.created_at !== null) {
+          if (autoMerge() && a.meta.source === "auto" && b.meta.source === "auto" && !takenBack(a) && !takenBack(b) && isDeepStrictEqual(boundaries(a), boundaries(b)) && a.meta.created_at !== null && b.meta.created_at !== null) {
             const [keep, drop] = a.meta.created_at <= b.meta.created_at ? [a, b] : [b, a];
-            if (await mergeEntries(holder, keep, drop, why, autoMerge)) { report.merged += 1; mergedAway.add(drop.entry.memory_id); }
+            if (await mergeEntries(holder, keep, drop, why, autoMerge)) { report.merged += 1; mergedAway.set(drop.entry.memory_id, keep); }
             else if (!autoMerge()) raise(a, b, "duplicate", why);
           } else raise(a, b, "duplicate", why);
         };
         const fingerprint = located.map(one => `${one.entry.memory_id}:${one.entry.version}:${one.meta.state}`).sort().join("|");
         const tidyId = placeTaskId(where);
-        if (options.tidy && active().length >= 2 && readTask(ports.ledger, "tidy", caller.actor_id, tidyId)?.fingerprint !== fingerprint) {
+        if (options.tidy && on() && active().length >= 2 && readTask(ports.ledger, "tidy", caller.actor_id, tidyId)?.fingerprint !== fingerprint) {
           const current = active(), byId = new Map(current.map(one => [one.entry.memory_id, one]));
           const found = await options.tidy(current.map(one => ({ memory_id: one.entry.memory_id, text: one.entry.text, kind: one.meta.kind, source: one.meta.source })), where.project)
             .catch(error => { if (caller.signal?.aborted) throw error; return null; });
           caller.signal?.throwIfAborted();
-          if (found) {
+          if (found && on()) {
             report.tidied = true;
-            for (const [x, y] of found.duplicates) { caller.signal?.throwIfAborted(); const a = byId.get(x), b = byId.get(y); if (a && b && a !== b) await handleDuplicate(a, b, tryUiText("workbench.memory.upkeep.duplicate-why") ?? "Same meaning"); }
-            for (const conflict of found.conflicts) { caller.signal?.throwIfAborted(); const a = byId.get(conflict.a), b = byId.get(conflict.b); if (a && b && a !== b) raise(a, b, "conflict", conflict.why || (tryUiText("workbench.memory.upkeep.conflict-why") ?? "These two statements contradict each other")); }
+            const before = failures.length;
+            for (const [x, y] of found.duplicates) await attempt(async () => { const a = byId.get(x), b = byId.get(y); if (a && b && a !== b) await handleDuplicate(a, b, tryUiText("workbench.memory.upkeep.duplicate-why") ?? "Same meaning"); });
+            for (const conflict of found.conflicts) { const a = standing(byId.get(conflict.a)), b = standing(byId.get(conflict.b)); if (a && b && a !== b) raise(a, b, "conflict", conflict.why || (tryUiText("workbench.memory.upkeep.conflict-why") ?? "These two statements contradict each other")); }
             caller.signal?.throwIfAborted();
-            saveTask(ports.ledger, "tidy", caller.actor_id, tidyId, { fingerprint: located.filter(one => !mergedAway.has(one.entry.memory_id)).map(one => `${one.entry.memory_id}:${one.entry.version}:${one.meta.state}`).sort().join("|") }, at);
+            // What could not be settled is asked about again next time.
+            if (on() && failures.length === before) saveTask(ports.ledger, "tidy", caller.actor_id, tidyId, { fingerprint: located.filter(one => !mergedAway.has(one.entry.memory_id)).map(one => `${one.entry.memory_id}:${one.entry.version}:${one.meta.state}`).sort().join("|") }, at);
           }
         }
-        for (const one of located.filter(item => !mergedAway.has(item.entry.memory_id) && item.meta.state === "active" && item.meta.source === "auto")) {
+        for (const one of located.filter(item => !mergedAway.has(item.entry.memory_id) && item.meta.state === "active" && item.meta.source === "auto")) await attempt(async () => {
           // A use of a duplicate merged into it was a use of what it says, and switching it back on says it is wanted.
           const uses = [...[one.entry.memory_id, ...mergedInto(ports.ledger, caller.actor_id, [one.entry.memory_id])].flatMap(id => ports.ledger.lastUse(id)?.at ?? []),
             ...ports.ledger.changesOf(one.entry.memory_id).filter(change => change.kind === "enabled").map(change => change.at)];
@@ -371,10 +400,11 @@ export function createMemoryUpkeep(ports: {
           if (used !== null && now.getTime() - Date.parse(used) > UNUSED_AFTER_DAYS * day
             && await setState(holder, one, "unused", "disable", tryUiText("workbench.memory.upkeep.unused", { days: UNUSED_AFTER_DAYS }) ?? `Unused for ${UNUSED_AFTER_DAYS} days`,
               "auto_disabled", { action: "enable" }, used)) report.unused += 1;
-        }
-      }
+        });
+      });
       caller.signal?.throwIfAborted();
       clearFinished(caller, now);
+      if (failures.length) throw failures[0];
       saveTask(ports.ledger, "upkeep", caller.actor_id, ONLY, { ...report, since }, at);
       return report;
     },

@@ -44,7 +44,8 @@ if (process.argv[1]?.endsWith("memory-killed-process.ts")) {
     const value: unknown = Reflect.get(target, key);
     return typeof value !== "function" || !EFFECTS.has(key) ? value : (...args: unknown[]) => { moment(); return Reflect.apply(value, target, args) as unknown; };
   } });
-  await request(new MemoryService({ ledger: f.ledger(), backend: watched(f.raw()) }), what, seeded);
+  // The same time zone as the Home that sends it again: what a memory says of where it comes from holds the day.
+  await request(new MemoryService({ ledger: f.ledger(), backend: watched(f.raw()), timeZone: "Asia/Shanghai" }), what, seeded);
   armed = false;
   await f.close();
   process.stdout.write(JSON.stringify({ moments }));

@@ -575,6 +575,11 @@
             "next_cursor"
           ]
         },
+        "result_items": {
+          "list": "items",
+          "id": "id",
+          "title": "title"
+        },
         "scope": "project",
         "kind": "query",
         "effect": "read",

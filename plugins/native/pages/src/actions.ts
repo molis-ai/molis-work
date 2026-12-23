@@ -2,7 +2,7 @@ import { UUID_PATTERN } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { documentExtensions, materialFormatOf } from "@molis-ai/molis-work-contracts/services/materials";
 import { PAGES_FOLDER_KIND, PAGES_GENERATION_KIND, PAGES_SUBJECT_KIND, pageFields, pageOutput, pageSize, pagesDisplayTitle, pagesPresentationOverview, pagesPresentationValues } from "./store-support.js";
-import { arraySchema as array, bindDirectoryListHandler, bindFileEntriesHandler, bindPresentationOverviewHandler, bindSearchEntriesHandler, callerProject, createActionDefinition, objectSchema as object, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import { arraySchema as array, bindDirectoryListHandler, bindFileEntriesHandler, bindPresentationOverviewHandler, bindSearchEntriesHandler, callerProject, createActionDefinition, objectSchema as object, subjectContextPage, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
 import type { ActionShape, InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { createHash, randomUUID } from "node:crypto";
@@ -137,7 +137,7 @@ export const pagesActions = {
   placementExport: defineObjectExportAction("pages.placement.export", [PAGES_SUBJECT_KIND], "文档", read),
   placementPut: withAction(defineObjectPutAction("pages.placement.put", [PAGES_SUBJECT_KIND], "文档", [...read, ...write]), afterCommit),
   placementRemove: withAction(defineObjectRemoveAction("pages.placement.remove", [PAGES_SUBJECT_KIND], "文档", [...read, ...write]), afterCommit),
-  list: define<Page<PagesRecord>>()("list", "文档列表", "List this project's documents by cursor with bodies, folders and versions.", "query", pageInput, pageOutput(page), read),
+  list: withResultItems(define<Page<PagesRecord>>()("list", "文档列表", "List this project's documents by cursor with bodies, folders and versions.", "query", pageInput, pageOutput(page), read), { list: "items", id: "id", title: "title" }),
   folders: withAction(define<Page<PagesFolder>>()("folders.list", "文件夹列表", "List this project's document folders by name, one page at a time. Documents are excluded.", "query", pageInput, pageOutput(folder), read), { subject_kinds: [PAGES_FOLDER_KIND] }),
   templates: define<PagesTemplateChoices>()("templates", "文档模板", "List templates for creating documents, one page at a time: the ones saved in this space, the ones published to this project, then the built-in ones. Pass id to pages.create as template_id. unreadable counts published documents that could not be read now and may be templates.", "query", pageInput,
     object({ items: array(object({ id, title: text, summary: text, source: { enum: ["builtin", "saved", "published"] }, template_key: id, ordinal: count, is_default: { type: "boolean" } })), next_cursor: { type: ["string", "null"] }, unreadable: count, default_missing: { type: "boolean" } }), read),

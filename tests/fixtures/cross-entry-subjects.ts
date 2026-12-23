@@ -9,7 +9,7 @@ export const crossEntrySchedule = {
   delete: scheduleActions.remove,
   setEnabled: scheduleActions.setEnabled,
   list: scheduleActions.list,
-  missing: { code: "schedule.not_found", text_key: "schedule.error.task-missing" },
+  missing: { code: "schedule.not_found", kind: "not_found", text_key: "schedule.error.task-missing" },
   page: (home: TestHome, project: TestProject) => openActionPage(home, project, SCHEDULE_PLUGIN_ID),
   /** Every scheduled item as the person has it. */
   async facts(home: TestHome, project: TestProject): Promise<ScheduleItem[]> {

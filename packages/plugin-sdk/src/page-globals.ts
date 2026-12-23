@@ -234,6 +234,8 @@ export interface ComposerCommonOptions {
     release?(ref: string): void;
     pictures?: { label: string; open: string; close: string };
   };
+  /** Something the page keeps beside the box goes with the send, so it may go without words. Call `refresh()` when it changes. A framed plugin page's input does not pass this on. */
+  carries?(): boolean;
   /** Called after what the strip carries (`ComposerHandle.materials()`) or its files (`files()`) changed, for a page that names it elsewhere too. */
   onMaterials?(): void;
   /** Whether the registered sources are listed in `+`; by default when `kind` is `ai`. */

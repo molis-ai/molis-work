@@ -27,6 +27,8 @@ export interface Outgoing {
   /** Long enough on its way to be worth a line. */
   slow?: boolean;
   cause?: unknown;
+  /** The page it was asked from still shows how it goes. */
+  watched?(): boolean;
   /** Where the topic or the shared reply it made can be seen. */
   made?: { threadId: string; messageId: string };
 }
@@ -113,6 +115,7 @@ const SLOW_MS = 400,
 
 /** What the one who asked does with the answer. True means nothing more needs saying about it. */
 interface Asker {
+  watched?(): boolean;
   refused?(error: unknown): boolean;
   landed?(answer: Answer, made: Outgoing["made"]): boolean;
 }
@@ -240,8 +243,8 @@ export function createSender(
           if (!open && target === state.target && staying()) {
             state.locate = "";
             reading.end();
-            state.stale ||= state.before !== null;
-            state.before = null;
+            state.stale ||= state.back.length > 0;
+            state.back = [];
           }
           view.paintAll();
           if (!state.locate) room.reloadAfterSend();
@@ -300,7 +303,7 @@ export function createSender(
     if (last) return waitFor(last);
     settled.delete(key);
     const path = ask.kind === "topic" ? room.roomPath("") + "/threads" : room.roomPath() + "/share",
-      entry: Outgoing = { id: id || crypto.randomUUID(), path, ask, state: "sending" };
+      entry: Outgoing = { id: id || crypto.randomUUID(), path, ask, state: "sending", watched: asker.watched };
     outgoing.put(key, entry);
     asker.taken();
     return deliver(key, entry, asker);

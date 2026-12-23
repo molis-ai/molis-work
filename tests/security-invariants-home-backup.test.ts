@@ -154,6 +154,9 @@ test("HB-06 C-02 a snapshot is written only to a new folder outside the Home, an
   // What is in an output directory never blocks a snapshot: it is not read at all (SSC-23), links and libraries included.
   symlinkSync(join(f.area), join(f.home, "outputs", "project-a", "linked"));
   writeFileSync(join(f.home, "outputs", "project-a", "result.sqlite"), "SQLite format 3\0 not a real library");
+  // Nor does what a local MCP program downloaded for itself: `uvx` keeps links there.
+  await mkdir(join(f.home, "mcp-programs", "own", "one"), { recursive: true });
+  symlinkSync(process.execPath, join(f.home, "mcp-programs", "own", "one", "python"));
   await mkdir(join(f.area, "real-parent"));
   symlinkSync(join(f.area, "real-parent"), join(f.area, "linked-parent"));
   await mkdir(join(f.area, "taken"));
@@ -176,7 +179,7 @@ test("HB-06 C-02 a snapshot is written only to a new folder outside the Home, an
   assert.equal((await createHomeSnapshot({ homeDirectory: f.home, destination: f.snapshot })).status, "created");
   const paths = manifestOf(f.snapshot).entries.map(entry => entry.path);
   for (const secret of ["agent-runtime/storage.key", "security/secrets.key", "config/native-session-token", "config/web-control-token", "agent-runtime/.molis-runtime-owner.db", "storage-space.json",
-    "config/casebook.json", "outputs", "outputs/project-a/report.txt"]) {
+    "config/casebook.json", "outputs", "outputs/project-a/report.txt", "mcp-programs", "mcp-programs/own/one/python"]) {
     assert.equal(paths.includes(secret), false, secret);
     assert.equal(existsSync(join(f.snapshot, "data", secret)), false, secret);
   }

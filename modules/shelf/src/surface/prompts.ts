@@ -1,26 +1,25 @@
-import type { PromptDeclaration, PromptPlaceText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import type { PromptDeclaration } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginMethodDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { SHELF_BUTTONS } from "../buttons.js";
 import { methodBody } from "../native-markdown.js";
 
-const usedBy = (label: { readonly key: string }): readonly PromptPlaceText[] => [{
-  key: "shelf.agent-prompt.used-by-recipe",
-  args: [{ name: "recipe", kind: "ref", ref: label }],
-}];
-
 export const SHELF_PREAMBLE = "shelf.preamble";
 
+const internal = (prompt_id: string, reply_language: PromptDeclaration["reply_language"], title: string, purpose: string): PromptDeclaration =>
+  ({ prompt_id, kind: "instruction", class: "internal", reply_language, title: { literal: title }, purpose: { literal: purpose } });
+
+/**
+ * None of these is edited in Settings > Prompts: they only join a request to a method. What an action does is changed as a whole in Settings >
+ * Shelf, where the person's words take the method's place (`ShelfShortcutAction.replaces`).
+ */
 export const shelfPrompts: readonly PromptDeclaration[] = [
-  { prompt_id: SHELF_PREAMBLE, kind: "instruction", class: "internal", reply_language: "none",
-    title: { literal: "Shelf source handling" }, purpose: { literal: "Keep the source intact and return only the deliverable." } },
+  internal(SHELF_PREAMBLE, "none", "Shelf source handling", "Keep the source intact and return only the deliverable."),
   ...SHELF_BUTTONS.filter(button => button.requires_agent).flatMap(button =>
-    button.instructions.map(({ prompt_id, reply_language, title }): PromptDeclaration => ({
-      prompt_id, kind: "instruction", class: "editable", reply_language, skills: [button.skill],
-      title: title ?? button.label, purpose: button.blurb, used_by: usedBy(button.label),
+    button.instructions.map(({ prompt_id, reply_language }): PromptDeclaration => ({
+      ...internal(prompt_id, reply_language, `Shelf ${button.recipe}`, "Join the request to the method the action follows."), skills: [button.skill],
     }))),
-  { prompt_id: "shelf.shortcut", kind: "instruction", class: "editable", reply_language: "follow",
-    title: { key: "shelf.agent-prompt.shelf-shortcut.title" }, purpose: { key: "shelf.agent-prompt.shelf-shortcut.purpose" },
-    used_by: usedBy({ key: "shelf.recipe.shortcut.title" }) },
+  internal("shelf.shortcut", "follow", "Shelf action in the person's words", "Carry out the instructions the person wrote for an action."),
+  internal("shelf.shortcut.source", "none", "Shelf action in the person's words, in the source's language", "Carry out the instructions the person wrote, when the result keeps the source language or names its own."),
 ];
 
 /**

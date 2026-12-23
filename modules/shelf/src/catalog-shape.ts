@@ -5,6 +5,7 @@ import { readTextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
 import { shelfPreferenceKey, type ShelfAiStatus, type ShelfClipboardRecord, type ShelfDeviceSettings, type ShelfItemRecord, type ShelfJobRecord, type ShelfPreferenceKey } from "./contract.js";
 import { defaultShelfDeviceSettings, normalizeShelfSettings } from "./settings.js";
 import { shelfErrors } from "./errors.js";
+import { validMaterialUse, type StoredMaterialUse } from "./material-use.js";
 import type { ShelfExtras } from "./sync-data.js";
 
 export const CATALOG_VERSION = 1;
@@ -14,8 +15,9 @@ export const noAi: Extract<ShelfAiStatus, { available: false }> = {
   code: "actions.model_required", reason: "No usable text model for Shelf", text_key: "common.error.model-required",
 };
 
-export interface StoredItem extends Omit<ShelfItemRecord, "hidden" | "size_bytes" | "preview_text" | "relative_path" | "failure_reason"> {
+export interface StoredItem extends Omit<ShelfItemRecord, "hidden" | "size_bytes" | "preview_text" | "relative_path" | "failure_reason" | "material_use"> {
   failure_reason: ShelfJobRecord["error"];
+  material_use?: readonly StoredMaterialUse[];
   hidden: boolean;
   size_bytes: number;
   preview_text: string | null;
@@ -87,7 +89,7 @@ function validItem(value: unknown): value is StoredItem {
   if (!isRecord(value) || typeof value.item_id !== "string" || !value.item_id) return false;
   const item = value as Partial<StoredItem>;
   return Array.isArray(item.source_item_ids) && Array.isArray(item.children)
-    && (item.status === "done" || item.status === "failed") && validFailure(item.failure_reason)
+    && (item.status === "done" || item.status === "failed") && validFailure(item.failure_reason) && validMaterialUse(item.material_use)
     && typeof item.relative_path === "string" && typeof item.copy_hash === "string" && /^(?:[a-f0-9]{64})?$/.test(item.copy_hash)
     && (item.retained_paths === undefined || (Array.isArray(item.retained_paths) && item.retained_paths.every((p: unknown) =>
       typeof p === "string" && p.startsWith("files/" + item.item_id + "/") && p.split("/").every(part => part && part !== "." && part !== ".."))))
@@ -193,25 +195,25 @@ export function shelfDocumentStorage(storage: SyncDocumentStorage, validate: (va
  * The runs this process has under way, with the copies each is reading: every opening of one shelf (the panel, an Agent's action, the sync
  * replica) sees the same ones, and a job the process never finished stops blocking once it cannot still be alive.
  */
-export const activeJobs = new Map<string, { readonly controller: AbortController; readonly paths: readonly string[] }>();
+export const activeJobs = new Map<string, { readonly controller: AbortController; readonly item_ids: readonly string[]; readonly paths: readonly string[] }>();
 export const jobKey = (root: string, jobId: string) => JSON.stringify([path.resolve(root), jobId]);
 
-/** The copies the runs of this shelf are reading: an edit meanwhile leaves them in place until those runs end. */
-export function pathsInUse(root: string): string[] {
+const runsUnderWay = (root: string) => {
   const home = path.resolve(root);
-  return [...activeJobs].flatMap(([key, run]) => (JSON.parse(key) as [string, string])[0] === home ? run.paths : []);
-}
+  return [...activeJobs].flatMap(([key, run]) => (JSON.parse(key) as [string, string])[0] === home ? [run] : []);
+};
+
+/** The copies the runs of this shelf are reading: an edit meanwhile leaves them in place until those runs end. */
+export const pathsInUse = (root: string): string[] => runsUnderWay(root).flatMap(run => run.paths);
 
 export function isStaleJob(job: ShelfJobRecord, root: string): boolean {
   return !activeJobs.has(jobKey(root, job.job_id));
 }
 
-/** R8 one-way deletion veto: an active job still reads its materials. */
-export function assertNotBusy(catalog: CatalogFile, itemId: string, root: string): void {
-  const busy = catalog.jobs.some((job) => (
-    job.status === "running"
-    && !isStaleJob(job, root)
-    && (job.item_ids.includes(itemId) || job.item_id === itemId || job.result_item_id === itemId)
-  ));
-  if (busy) throw shelfErrors.busy("Running job still uses this copy", { key: "workbench.shelf.error.copy-busy" });
+/** Whether a run is reading this material, with a job row or as a trial only (`tryShelfRecipe`). */
+export const itemInUse = (itemId: string, root: string): boolean => runsUnderWay(root).some(run => run.item_ids.includes(itemId));
+
+/** R8 one-way deletion veto: a run still reads its materials. */
+export function assertNotBusy(itemId: string, root: string): void {
+  if (itemInUse(itemId, root)) throw shelfErrors.busy("Running job still uses this copy", { key: "workbench.shelf.error.copy-busy" });
 }

@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { dirname, join, resolve } from "node:path";
 import { pluginRouteMatcher } from "@molis-ai/molis-work-plugin-runtime";
 import { blobFromBytes } from "@molis-ai/molis-work-plugin-sdk";
-import { ActionError, type ActionDefinition, type ActionProviderRegistration, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionDefinition, type ActionHandlerBinding, type ActionProviderRegistration, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginOwnerFilesClient, PluginOwnerFilesWriter } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { SHELF_PREFERENCE_FIELDS, type ShelfAiPorts, type ShelfDeviceSettings, type ShelfMaterialPorts, type ShelfSettingsPatch } from "@molis-ai/molis-work-module-shelf/contract";
 import { mergeShelfSettings, normalizeShelfSettings, openShelfService, type ShelfService } from "@molis-ai/molis-work-module-shelf";
@@ -89,8 +89,8 @@ export function openTestShelfStore(home: string, materials: ShelfMaterialPorts =
 }
 
 /** Browser boundary tests drive the plugin's own handlers over a fixture store; Host registration is covered by shelf-actions.test.ts. */
-export function directShelfActions(ports: ShelfActionPorts): BoundActionClient {
-  const handlers = createShelfActionHandlers(ports);
+export function directShelfActions(ports: ShelfActionPorts, more: readonly ActionHandlerBinding[] = []): BoundActionClient {
+  const handlers = [...createShelfActionHandlers(ports), ...more];
   return {
     discoverOne: async () => undefined, discover: async () => [],
     invoke: async <Input, Output>(definition: ActionDefinition<Input, Output>, input: Input) => {

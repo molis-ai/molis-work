@@ -73,7 +73,8 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
   const row = placesRow([assistant, ...placesAtOnce(focus, ports, choose)], focus.granularity === "object" ? null : pluginPlaces(focus, ports), ports, choose);
   const placeAt = (x: number, y: number): Place | null => {
     const hit = document.elementFromPoint(x, y), light = row.at(hit), box = hit?.closest<HTMLElement>("[data-assistant-composer]");
-    if (light) return { kind: "light", ...light };
+    // Let go in the panel it was dragged out of, it stays where it was.
+    if (light) return from && light.element.contains(from) ? null : { kind: "light", ...light };
     const own = ownPlace(hit, focus.granularity === "object" ? "object" : "words", ports, focus.object);
     if (own) return { kind: "light", element: own.element, place: own.place };
     if (box) return { kind: "light", element: box.querySelector<HTMLElement>(".mw-composer__box") ?? box, place: assistant };
@@ -144,13 +145,11 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
     const above = place?.kind === "light" ? place.element.getBoundingClientRect().top - chip.offsetHeight - 8 : null;
     chip.style.transform = `translate3d(${Math.max(6, Math.min(x + 12, innerWidth - chip.offsetWidth - 6))}px,${above ?? (y + 14 + chip.offsetHeight > innerHeight - 6 ? y - chip.offsetHeight - 14 : y + 14)}px,0)`;
   };
-  const end = () => {
-    cancelAnimationFrame(frame);
-    leave();
-    chip.remove();
-    row.remove();
-    document.documentElement.classList.remove("is-carrying");
-  };
+  let held = true;
+  const release = () => { if (!held) return; held = false; row.remove(); document.documentElement.classList.remove("is-carrying"); };
+  const end = () => { cancelAnimationFrame(frame); leave(); chip.remove(); release(); };
+  /** What takes seconds (a plugin that has to start first, an owner that is asked): what was let go stays in sight until it is there. */
+  const putting = () => setTimeout(() => { hint.textContent = globalThis.t.text("workbench.carry.putting"); hint.hidden = false; document.body.append(chip); }, 300);
 
   const drop = async (x: number, y: number) => {
     cancelAnimationFrame(frame);
@@ -161,8 +160,7 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
       end();
       if (at.place.refused) ports.refused(at.place.refused, "");
       else {
-        // A plugin that has to start first takes seconds: what was let go stays in sight until it is there.
-        const waiting = setTimeout(() => { hint.textContent = globalThis.t.text("workbench.carry.putting"); hint.hidden = false; document.body.append(chip); }, 300);
+        const waiting = putting();
         try { await at.place.put({ x, y }); } catch (reason) { ports.failed(reason); }
         clearTimeout(waiting);
         chip.remove();
@@ -170,8 +168,14 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
       return;
     }
     // What was said about a point passed on the way is no answer for where it was let go. A page that says nothing takes nothing; once it has
-    // said where, its owner is still being asked whether it takes such a thing.
-    const last = answered === asked ? answer : await new Promise<Answer | null>(resolve => { dropped = resolve; setTimeout(() => { if (reached !== asked) resolve(null); }, 1000); });
+    // said where, its owner is still being asked whether it takes such a thing. The hand is free for the next drag meanwhile.
+    let last = answer;
+    if (answered !== asked) {
+      release();
+      const waiting = putting();
+      last = await new Promise<Answer | null>(resolve => { dropped = resolve; setTimeout(() => { if (reached !== asked) resolve(null); }, 1000); });
+      clearTimeout(waiting);
+    }
     end();
     if (!last || "refused" in last) {
       // An empty reason: the page took it by itself.

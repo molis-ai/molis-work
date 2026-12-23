@@ -272,8 +272,10 @@ export function createMemoryForgetting(ports: {
       const current = backend ? await backend.list(where.scope, where.owner) : [];
       if (memories.some(one => !current.some(item => item.memory_id === one.memory_id && item.version === one.version)))
         throw memoryErrors.conflict("Memory changed before forgetting was accepted", { key: "workbench.memory.error.delete-changed" });
-      // Upkeep finished merging one in since the selection was made: accepted as it is, the decision would leave that duplicate hidden for good.
-      if ((await mergedTwins(caller, memories, async () => current)).length)
+      // Upkeep finished merging one in since the selection was made: accepted as it is, the decision would leave that duplicate hidden for good,
+      // unless an earlier decision already names it.
+      const decided = new Set(ports.ledger.forgetting.read().decisions.flatMap(one => one.memories.map(item => item.memory_id)));
+      if ((await mergedTwins(caller, memories, async () => current)).some(twin => !decided.has(twin.memory_id)))
         throw memoryErrors.conflict("A duplicate was merged in before forgetting was accepted", { key: "workbench.memory.error.delete-changed" });
       if (entireScope && current.some(one => !memories.some(item => item.memory_id === one.memory_id && item.version === one.version)))
         throw memoryErrors.conflict("Project memories changed after the purge preview", { key: "workbench.memory.error.delete-changed" });

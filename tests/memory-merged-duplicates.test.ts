@@ -144,7 +144,7 @@ test("clearing a session takes the duplicate merged into what was learned there,
   assert.deepEqual(removed.map(change => change.memory_id), [kept]);
 });
 
-for (const then of ["undo", "clear"] as const) test(`a memory kept to one session after its merge still answers for its duplicate: ${then}`, async t => {
+for (const then of ["undo", "clear", "clear after an unfinished delete"] as const) test(`a memory kept to one session after its merge still answers for its duplicate: ${then}`, async t => {
   const f = await fixture(t), kept = await f.seed(KEPT), twin = await f.seed(TWIN), who = await businessSession(f);
   await f.merge(f.service(), [kept, twin]);
   await f.service().change({ ...who, operation_id: "keep-to-session" }, { action: "reclassify", memory_id: kept, expected_version: (await f.entry(kept))!.version,
@@ -155,6 +155,15 @@ for (const then of ["undo", "clear"] as const) test(`a memory kept to one sessio
     assert.equal(merged.undoable, true);
     assert.equal((await f.service().undo({ ...who, operation_id: "undo-there" }, merged.change_id)).change.state, "undone");
     assert.equal((await f.entry(twin))!.disabled, undefined);
+    return;
+  }
+  if (then !== "clear") {
+    const stopped = f.failing(() => ({ tombstone: async () => { throw new Error("disk full"); } })), forget = { action: "remove" as const, memory_id: kept };
+    await assert.rejects(stopped.change({ ...who, operation_id: "forget" }, forget), { code: "memory.unavailable" });
+    assert.equal((await f.service().sessionClear.clear({ ...who, operation_id: "clear-session" })).complete, true);
+    await f.service().change({ ...who, operation_id: "forget" }, forget);
+    assert.deepEqual((await f.service().listOperations(person(), { scope: "project" })).items, []);
+    assert.deepEqual(await f.raw().list(project.scope, project.owner), []);
     return;
   }
   // The duplicate has no session of its own, yet goes with the memory it was merged into.

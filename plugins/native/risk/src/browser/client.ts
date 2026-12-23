@@ -47,7 +47,7 @@ function initialState(): RiskPageState {
 }
 
 /** The overview and the compact record each own one frame and one draft store. */
-function riskPage(host: RiskHost, render: (page: RiskPage) => void): RiskPage | null {
+function riskPage(host: RiskHost, render: (page: RiskPage, refresh?: boolean) => void): RiskPage | null {
   const { root, side } = host;
   const scope = host.mountPluginClient(root);
   if (!scope) return null;
@@ -64,8 +64,8 @@ function riskPage(host: RiskHost, render: (page: RiskPage) => void): RiskPage | 
   const failureToast = createFailureToast(root, scope);
   const page: RiskPage = {
     host, scope, root, body, side, state: initialState(), drafts: new DraftStore(host.drafts), note: null,
-    draft: blankDraft(), linkSlots: null, searchTimer: undefined, searchSeq: 0,
-    render: () => { if (scope.alive) render(page); },
+    draft: blankDraft(), linkSlots: null, drawn: "", searchTimer: undefined, searchSeq: 0,
+    render: refresh => { if (scope.alive) render(page, refresh); },
     async call<O>(capability: string, input: unknown): Promise<O> {
       if (!RISK_CAPABILITIES.has(capability)) throw new Error(`unknown action ${capability}`);
       try { return await host.invokeAction<O>({ capability_id: capability }, input); }
@@ -140,17 +140,23 @@ function placeLinks(page: RiskPage): void {
   page.linkSlots = { dispose: () => { for (const slot of held) slot.dispose(); } };
 }
 
-function draw(page: RiskPage): void {
+const markupOf = (page: RiskPage): string => page.state.view === "overview" ? renderOverview(page) : page.state.view === "new" ? renderDraftForm(page, "new")
+  : page.state.view === "idle" ? renderEmpty({ icon: "shield", title: globalThis.t.text("risk.side.idle"), body: globalThis.t.text("risk.side.idle-body") }) : renderRecord(page);
+
+/** A background `refresh` that read nothing new leaves the page as it is: a press under way still ends on the control it began on. */
+function draw(page: RiskPage, refresh = false): void {
   if (!page.scope.alive) return;
-  const { state, body } = page;
+  const { state, body } = page, html = markupOf(page);
+  // A failure's own words are not part of the markup, so a page that shows one is always drawn again.
+  if (refresh && html === page.drawn && !body.querySelector("[data-rk-failure]")) return;
+  page.drawn = html;
   const active = document.activeElement instanceof HTMLElement && body.contains(document.activeElement) ? document.activeElement : null;
   const focused = active?.dataset.rkFocus ?? null;
   const activeField = active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement
     ? { form: active.form?.dataset.rkForm ?? "", name: active.name, start: active.selectionStart, end: active.selectionEnd } : null;
   page.linkSlots?.dispose();
   page.linkSlots = null;
-  body.innerHTML = state.view === "overview" ? renderOverview(page) : state.view === "new" ? renderDraftForm(page, "new")
-    : state.view === "idle" ? renderEmpty({ icon: "shield", title: globalThis.t.text("risk.side.idle"), body: globalThis.t.text("risk.side.idle-body") }) : renderRecord(page);
+  body.innerHTML = html;
   showReadFailure(page);
   placeLinks(page);
   settleShownCalendar(page);
@@ -170,10 +176,13 @@ function draw(page: RiskPage): void {
   }
 }
 
-function updateReviewSection(page: RiskPage): void {
+function updateReviewSection(page: RiskPage, refresh = false): void {
   if (!page.scope.alive) return;
+  const html = markupOf(page);
+  if (refresh && html === page.drawn && !page.body.querySelector("[data-rk-failure]")) return;
   const section = page.body.querySelector("[data-rk-section=review]"), record = page.state.record;
   if (!section || !record) return;
+  page.drawn = html;
   section.outerHTML = renderReview(page, record.risk);
   showReadFailure(page);
   settleShownCalendar(page);
@@ -211,7 +220,7 @@ async function loadOverview(page: RiskPage, more = false, refresh?: AbortSignal)
   } finally {
     if (state.overviewEpoch === epoch) state.loading = false;
   }
-  if (current()) page.render();
+  if (current()) page.render(Boolean(refresh));
 }
 
 async function openRecord(page: RiskPage, riskId: string, options: { quiet?: boolean; refresh?: AbortSignal } = {}): Promise<void> {
@@ -223,7 +232,7 @@ async function openRecord(page: RiskPage, riskId: string, options: { quiet?: boo
   const same = state.record?.risk.risk_id === riskId;
   Object.assign(state, { view: "record", recordError: null, editing: false, pop: "",
     ...(same ? {} : { record: null, review: null, reviewError: null, noteDraft: "" }), recordId: riskId });
-  page.render();
+  page.render(Boolean(options.refresh));
   try {
     const answer = await page.call<RecordAnswer>("risk.get", { risk_id: riskId });
     if (!current()) return;
@@ -238,11 +247,11 @@ async function openRecord(page: RiskPage, riskId: string, options: { quiet?: boo
     }
     state.record = null;
     state.recordError = { error };
-    page.render();
+    page.render(Boolean(options.refresh));
     return;
   }
-  page.render();
-  keepNote(page, riskId, current);
+  page.render(Boolean(options.refresh));
+  keepNote(page, riskId, current, Boolean(options.refresh));
   await loadReview(page, "review", epoch, options.refresh);
 }
 
@@ -264,7 +273,7 @@ async function loadReview(page: RiskPage, region: "review" | "record" = "review"
   }
   if (!current()) return;
   if (region === "record") page.render();
-  else updateReviewSection(page);
+  else updateReviewSection(page, Boolean(signal));
   const result = state.review?.state === "ok" ? state.review.review?.result : null;
   if (before && result && result.at !== before.result?.at) {
     const target = page.body.querySelector("[data-rk-section=review] [data-rk-result]");
@@ -430,11 +439,11 @@ function searchLinks(page: RiskPage, search: string, filter = false): void {
  * The note being written on this risk is kept until it is added; leaving the risk keeps it for next time. Putting it back runs beside
  * the rest of the record: a draft that cannot be read shows in the page's draft state and never holds up the review.
  */
-function keepNote(page: RiskPage, riskId: string, current: () => boolean): void {
+function keepNote(page: RiskPage, riskId: string, current: () => boolean, refresh: boolean): void {
   leaveNote(page);
   if (page.state.record?.risk.status === "closed") return;
   const note = page.note = formDraft(page.drafts, `note:${riskId}`, page.body, { form: 'form[data-rk-form="note"]' });
-  void note.restore().then(back => { if (back && current() && page.note === note) page.render(); });
+  void note.restore().then(back => { if (back && current() && page.note === note) page.render(refresh); });
 }
 const leaveNote = (page: RiskPage) => { page.note?.stop(); page.note = null; };
 const leaveRecord = (page: RiskPage) => { page.state.recordEpoch += 1; page.state.noteDraft = ""; leaveNote(page); };

@@ -517,7 +517,7 @@
     "feed.actions.items-promote.title": "目標にする",
     "feed.actions.items-promote.description": "この記事から目標を作成し、参考資料として紐付けます（本人の操作は即確定、AI や自動処理からの操作は確認待ちになります）。すでに有効な目標がある場合はそれを再利用します。",
     "feed.actions.sources-register.title": "ソースを追加",
-    "feed.actions.sources-register.description": "カタログのソースかウェブ検索を追加します。すでに追加済みの場合はそのソースを返します。",
+    "feed.actions.sources-register.description": "フィードのアドレス、ウェブ検索の語句、またはカタログからソースを追加します。追加済みならそのソースを返します。追加した時点では内容がなく、一度取得が必要です。スケジュールを設定するまでは、求めたときだけ更新します。",
     "feed.sources.choose-scope": "このソースの選択肢から取得範囲を選んでください。",
     "feed.actions.sources-add-account.title": "アカウント連携ソースを追加",
     "feed.actions.sources-add-account.description": "連携カタログのサービスをアカウントソースとして追加します。取得前にソース設定でアカウントを選んでください。",

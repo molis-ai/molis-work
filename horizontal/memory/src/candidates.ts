@@ -6,7 +6,7 @@ import type {
   MemoryChangeKind, MemoryChangeRecord, MemoryEvidence, MemoryEvidenceInput, MemoryItem,
   MemoryKind, MemoryLedgerPort, MemoryMetaRecord, MemoryRevision, MemoryScope, MemorySource,
 } from "@molis-ai/molis-work-contracts/services/memory";
-import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { basisReason } from "./change-content.js";
 import { candidateView, disableEarlierContentUndo, formatOrigin, fromEntryMeta, toEntryMeta } from "./facts.js";
 import type { MemoryPromotionApi } from "./forgetting.js";
 import type { MemoryOperations } from "./operations.js";
@@ -49,7 +49,8 @@ export function createMemoryCandidates(ports: {
   now(): Date; date(at?: string): string;
   isForgotten(scope: MemoryScope, owner: string, kind: "memory" | "memory-candidate", id: string): boolean;
   recordChange(caller: MemoryCaller, input: { kind: MemoryChangeKind; scope: MemoryScope; owner: string; project_id?: string | null; memory_id: string | null; text: string;
-    by: "person"; rule: string | null; policy?: undefined; trigger_evidence?: MemoryEvidence[]; reason: string | null; undo: null; applied_version?: number }): MemoryChangeRecord;
+    by: "person"; rule: string | null; policy?: undefined; trigger_evidence?: MemoryEvidence[]; reason: string | null; undo: null; applied_version?: number;
+    content?: MemoryChangeRecord["content"] }): MemoryChangeRecord;
 }): MemoryCandidatesApi {
   const records = async (caller: MemoryCaller, scope: MemoryScope, owner: string, canonical?: Map<string, MemoryBackendCandidate>,
     listed?: readonly MemoryBackendCandidate[]): Promise<MemoryCandidateRecord[]> => {
@@ -309,7 +310,7 @@ export function createMemoryCandidates(ports: {
         if (change === "replaced") disableEarlierContentUndo(ports.ledger, located.entry.memory_id, located.entry.version);
         ports.recordChange(holder, { kind: change, scope: record.scope, owner: record.owner, project_id: record.project_id, memory_id: located.entry.memory_id, text: located.entry.text,
           applied_version: located.entry.version, by: "person", rule: null,
-          reason: tryUiText("workbench.memory.change.reason-basis", { why: record.why.slice(0, 120) }) ?? `Basis: ${record.why.slice(0, 120)}`, undo: null });
+          reason: basisReason(record.why), content: { reason: "basis" }, undo: null });
         ports.ledger.saveCandidate(kept);
         for (const twin of duplicates) ports.operations.candidate(holder, twin, "discarded");
       });

@@ -1,6 +1,5 @@
 import { escapeHtml, format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { createWriteStream } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -23,6 +22,7 @@ import { stageArtifact } from "./side-files-http.js";
 import type { UiFrameBlock } from "@molis-ai/molis-work-contracts/platform/ui";
 import { LOCAL_PAGE_CSP, requestHeader, sendLocalWebJson, sendLocalWebRefusal } from "./web-http.js";
 import { documentImports, readArtifactImportBody } from "./artifact-document-import.js";
+import { receiveFile } from "./received-file.js";
 import { responseAbortSignal } from "./web-entry-actions.js";
 import { answerPluginRouteStream } from "./plugin-route-operations.js";
 import { artifactHandoffExecutors } from "./assistant/assistant-executor.js";
@@ -198,7 +198,7 @@ async function importRawOriginal(request: IncomingMessage, response: ServerRespo
   const directory = await mkdtemp(join(tmpdir(), "molis-artifact-original-"));
   try {
     const path = join(directory, "original");
-    await pipeline(request, createWriteStream(path, { flags: "wx" }));
+    await receiveFile(request, path);
     const input: ArtifactFileImport = { source: "file", filename, original_file: { filename, mime } };
     const answer = async (on_progress?: (event: ActionProgressEvent) => void) => {
       const saved = await context.offeredActions({ path, install_id: ARTIFACTS_PLUGIN_ID }).invoke(artifactsActions.importFile, input, control, on_progress ? { on_progress } : undefined);

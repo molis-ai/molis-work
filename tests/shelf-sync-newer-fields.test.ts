@@ -95,3 +95,26 @@ test("a finished Shelf job keeps a newer version's fields, and what this version
     assert.throws(() => openB().readFile(item.item_id), { code: "shelf.item_not_found" }, field);
   }
 });
+
+test("what a result says of its materials reaches the other device as a key, and a line that is no such thing is refused", async t => {
+  const [openA, openB] = [shelf(t), shelf(t)];
+  const item = await openA().admit({ filename: "one.md", bytes: Buffer.from("body") }), { result } = await openA().runJob({ recipe: "summarize", item_id: item.item_id });
+  const key = JSON.stringify(["item", result!.item_id]);
+  let change = openA().replica().next()!;
+  for (let revision = 1; change.key !== key; revision += 1) { openA().replica().acknowledge(change.key, change.operationId, revision); change = openA().replica().next()!; }
+  const sent = wireOf(change.value), line = { item_id: item.item_id, source: "one.md", used: false, reason: { text_key: "shelf.use.no-text" } };
+  Object.assign(sent.items[0]!.record, { material_use: [line, { ...line, reason: { text_key: "shelf.use.from-a-newer-version" } }], output_truncated: true });
+  openB().replica().receive({ ...change, value: sent, revision: 1 });
+  assert.deepEqual(openB().replica().conflicts(), []);
+  const kept = openB().findItem(result!.item_id)!;
+  assert.deepEqual(kept.material_use!.map(({ source, used }) => [source, used]), [["one.md", false], ["one.md", false]]);
+  assert.equal(kept.output_truncated, true);
+  await openB().hide(result!.item_id);
+  assert.deepEqual((wireOf(openB().replica().next()!.value).items[0]!.record).material_use, sent.items[0]!.record.material_use);
+  for (const [index, bad] of [{ ...line, reason: { text_key: "common.error.forbidden" } }, { ...line, used: "no" }, { ...line, item_id: "../x" }, "one.md: not used"].entries()) {
+    const wire = wireOf(sent), other = shelf(t)();
+    wire.items[0]!.record.material_use = [bad];
+    other.replica().receive({ operationId: "bad-" + index, key, base: 0, revision: 1, value: wire });
+    assert.throws(() => other.readFile(result!.item_id), { code: "shelf.item_not_found" }, String(index));
+  }
+});

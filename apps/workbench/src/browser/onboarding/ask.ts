@@ -4,11 +4,17 @@ import { directories, directory, sourceIcons, sourceName, type Sources } from ".
 import { failureText, native, type Page, type Progress, type Selection, type Source, type Space } from "./state.js";
 
 export type Pack = BlueprintLibraryResult["packs"][number];
-export interface AskHost { selection: Selection; page: Page; progress: Progress; sources: Sources; packs(): readonly Pack[]; space(): Space | null; words(ref: Pack["title"]): string }
+export interface AskHost { selection: Selection; page: Page; progress: Progress; sources: Sources; packs(): readonly Pack[]; space(): Space | null; words(ref: Pack["title"]): string;
+  /** A folder chosen now is for a scene that goes on with it. */
+  planAhead(): boolean }
 
 /** A row that only chooses files opens the system chooser itself: the inputs stay in the page, out of sight. */
-const picker = (kind: "directory" | "files" | "chat") =>
+export const picker = (kind: "directory" | "files" | "chat") =>
   `<input id="ob-pick-${kind}" class="mw-sr-only" type="file" multiple tabindex="-1" aria-hidden="true" data-upload="${kind}"${kind === "directory" ? " webkitdirectory directory" : ""}>`;
+
+/** A press that opens a folder and goes on with it, from any step. In a web page it needs the chooser beside it. */
+export const folderPick = { "data-open-folder": true, ...(native ? { "data-bring": "custom" } : { "data-choose": "directory" }) };
+export const folderInput = () => native ? "" : picker("directory");
 
 export function folderName(selection: Selection, source: Source): string {
   if (!directory(source)) return (source.metadata?.files[0]?.path ?? "").split("/")[0] || sourceName(source.kind);

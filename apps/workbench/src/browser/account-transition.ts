@@ -46,6 +46,7 @@ export const ACCOUNT_STORAGE_ENTRIES: readonly AccountStorageEntry[] = [
   scopedNameEntry("draft", "molis.jot-draft"),
   // Account state keys: partitioned and cleared on account leave (not unsaved user drafts).
   prefixEntry("state", "molis.assistant."),
+  prefixEntry("state", "molis.discussion.place:"),
   prefixEntry("state", PLUGIN_PAGE_PREFIX),
   prefixEntry("state", "molis-connectors-"),
   prefixEntry("state", "molis.home-action:"),

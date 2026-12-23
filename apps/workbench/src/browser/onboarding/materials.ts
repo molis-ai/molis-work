@@ -1,6 +1,6 @@
 import { contextFileSkip } from "@molis-ai/molis-work-contracts/services/materials";
 import { bar, btn, chip, errorLine, esc, glyph, pick, picks, primary, say, secondary, size, spoken, token, type Step } from "./parts.js";
-import { folderName, sourceLabel, type AskHost } from "./ask.js";
+import { folderInput, folderName, sourceLabel, type AskHost } from "./ask.js";
 import { directory, included, sourceIcons } from "./selection.js";
 import { failureText, type Source, type SourceFile, type SourceKind } from "./state.js";
 
@@ -75,14 +75,14 @@ const heldView = (host: AskHost): Step => {
     actions: "" };
 };
 
-const folderFailure = ({ page, selection }: AskHost): Step => {
-  const { state, name, kind } = page.folder!, closed = state === "closed";
+const folderFailure = ({ page, selection, planAhead }: AskHost): Step => {
+  const { state, name, kind } = page.folder!, closed = state === "closed", ahead = planAhead();
   return { id: "materials", view: "folder-" + state, back: true,
-    left: spoken(esc(say(closed ? "workbench.arrange.folder.closed" : "workbench.arrange.folder.empty", { name })), say(closed ? "workbench.arrange.folder.closed-sub" : "workbench.arrange.folder.empty-sub", { name }), errorLine(page.error ? failureText(page.error) : "")),
-    // Only the way to a new project can end in an empty one.
-    actions: !closed && (selection.existing() || document.body.dataset.onboardingMode === "first_run") ? primary(say("workbench.arrange.folder.other"), "other-folder", { attrs: { "data-kind": kind } })
+    left: spoken(esc(say(closed ? "workbench.arrange.folder.closed" : "workbench.arrange.folder.empty", { name })), say(closed ? "workbench.arrange.folder.closed-sub" : ahead ? "workbench.arrange.talk.folder-sub" : "workbench.arrange.folder.empty-sub", { name }), (ahead ? folderInput() : "") + errorLine(page.error ? failureText(page.error) : "")),
+    // A scene goes on without the folder. Otherwise only the way to a new project can end in an empty one.
+    actions: !closed && !ahead && (selection.existing() || document.body.dataset.onboardingMode === "first_run") ? primary(say("workbench.arrange.folder.other"), "other-folder", { attrs: { "data-kind": kind } })
       : secondary(say("workbench.arrange.folder.other"), "other-folder", { attrs: { "data-kind": kind } })
-        + (closed ? primary(say("workbench.arrange.folder.again"), "folder-again") : primary(say("workbench.arrange.folder.anyway"), "empty-project")) };
+        + (closed ? primary(say("workbench.arrange.folder.again"), "folder-again") : ahead ? primary(say("workbench.arrange.talk.folder-later"), "no-folder") : primary(say("workbench.arrange.folder.anyway"), "empty-project")) };
 };
 
 export function materialsView(host: AskHost, before: string): Step {

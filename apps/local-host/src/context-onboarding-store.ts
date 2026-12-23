@@ -1,9 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
-import { createWriteStream, renameSync } from "node:fs";
+import { renameSync } from "node:fs";
 import { mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { Transform, type Readable } from "node:stream";
-import { pipeline } from "node:stream/promises";
+import type { Readable } from "node:stream";
+import { receiveFile } from "./received-file.js";
 import {
   withHomeDatabase, homeTransaction, type HomeDatabaseResult, type HomeStoreDeclaration, type HomeTables, type openHomeSqliteDatabase, type
   PartitionLibrary,
@@ -12,6 +12,7 @@ import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/a
 import { ACTION_ERROR_TEXT_KEYS, ActionError, platformErrorKind, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import type { OnboardingDocumentsResult, OnboardingDraftBatch } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
+import type { AgentQuestionAnswer } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import type { ExternalSessionEntry } from "@molis-ai/molis-work-contracts/services/sessions";
 import type { ReplacedProposal } from "@molis-ai/molis-work-service-blueprints";
 import type { ArrangementProposal, ArrangementTargetKind } from "@molis-ai/molis-work-contracts/services/arrangement";
@@ -30,6 +31,9 @@ export const contextOnboardingErrors = defineErrorCodes("onboarding.context", {
   invalid: "invalid",
   disk_full: "unavailable",
 });
+
+/** A ready-made scene and what the person answered to the one thing it asks: null once they left it, absent while it is still to be asked. */
+export interface ScenePick { plugin_id: string; answer?: AgentQuestionAnswer | null }
 
 /** Only structured facts go into a journey. Its reader supplies the language, even when resuming after a restart. */
 export interface ContextFailure {
@@ -158,7 +162,7 @@ export interface ContextJourney {
   folders?: string[];
   /** What the person wrote before the conversation started, exactly as typed, and the ready-made scene they picked instead. */
   wish?: string;
-  pick?: { plugin_id: string };
+  pick?: ScenePick;
   /** Set only for a workbench selection. Its original read authorization also binds review and adoption after restart. */
   session_keys?: string[];
   session_revision?: string;
@@ -382,15 +386,12 @@ export function unreadableReason(error: unknown): ContextFailure | null {
 export async function stageContextUpload(home: string, id: string, body: Readable | Buffer, assertCurrent?: () => void): Promise<{ sha256: string; size_bytes: number }> {
   const directory = join(journeyDirectory(home, id), "files");
   await mkdir(directory, { recursive: true });
-  const temporary = join(directory, `.incoming-${randomUUID()}`), hash = createHash("sha256");
-  let size = 0;
+  const temporary = join(directory, `.incoming-${randomUUID()}`);
   try {
-    if (Buffer.isBuffer(body)) { hash.update(body); size = body.length; await writeFile(temporary, body, { flag: "wx" }); }
-    else await pipeline(body, new Transform({ transform(chunk: Buffer, _encoding, done) { hash.update(chunk); size += chunk.length; done(null, chunk); } }), createWriteStream(temporary, { flags: "wx" }));
-    const sha256 = hash.digest("hex");
+    const received = await receiveFile(body, temporary);
     assertCurrent?.();
-    renameSync(temporary, join(directory, sha256));
-    return { sha256, size_bytes: size };
+    renameSync(temporary, join(directory, received.sha256));
+    return received;
   } finally { await rm(temporary, { force: true }); }
 }
 

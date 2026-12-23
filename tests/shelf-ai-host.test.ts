@@ -334,11 +334,12 @@ test("Shelf retains the model service's refusal and arguments when planning a jo
   assert.deepEqual(store.snapshot().results, []);
 });
 
-test("the schema value drives the extracted file, partial coverage stays visible, and unsupported files stop the job", async () => fixture(async f => {
+test("the schema value drives the extracted file, a part-read material stays noted, and a folder does without the files it cannot read", async () => fixture(async f => {
   const materials = { extract: (source: Parameters<typeof extractMaterial>[0], options: Parameters<typeof extractMaterial>[1]) => extractMaterial(source, { ...options, limits: { ...options?.limits, maxCharacters: 5 } }) };
   const extracted = { source: "partial.pdf", facts: [{ reviewed: true }] };
   let reply: ModelReply = { value: extracted, text: "Separate model commentary" };
   const model = fixtureModel(f, request => {
+    if (request?.output === "text") return reply;
     assert.ok(typeof request?.output === "object" && request.output.name);
     assert.equal(request.output.schema.type, "object");
     return reply;
@@ -347,22 +348,27 @@ test("the schema value drives the extracted file, partial coverage stays visible
   const pdf = await store.admit({ filename: "partial.pdf", bytes: createExtractablePdf("A long PDF document with important facts.") });
   const out = await store.runJob({ recipe: "extract_structure", item_id: pdf.item_id, option_id: "json" });
   assert.deepEqual(JSON.parse(store.readFile(out.result!.item_id).bytes.toString()), extracted);
-  assert.ok(out.result!.material_coverage?.some(note => note.includes("partial.pdf")));
-  assert.deepEqual(out.result!.material_coverage, out.job.material_coverage);
+  const [line, ...others] = out.result!.material_use!;
+  assert.deepEqual([line!.item_id, line!.source, line!.used, others.length], [pdf.item_id, "partial.pdf", true, 0]);
+  assert.ok(line!.reason, "only part of it was read, and the item says so");
   assert.match(JSON.stringify(f.requests.at(-1)), /partial.pdf/);
   reply = { json_invalid: true, text: '  Partial answer:\n{"reviewed":true}\n  ' };
   const kept = await store.runJob({ recipe: "extract_structure", item_id: pdf.item_id });
   assert.equal(store.readFile(kept.result!.item_id).bytes.toString(), reply.text);
-  assert.deepEqual(kept.result!.material_coverage, out.result!.material_coverage);
+  assert.deepEqual(kept.result!.material_use, out.result!.material_use);
   const folder = await store.admitFolder({ name: "mixed", entries: [
     { relative: "valid.md", bytes: Buffer.from("facts") }, { relative: "binary.bin", bytes: Buffer.from([0, 1, 2, 3]) },
   ] });
+  reply = { text: "# Summary" };
+  const some = await store.runJob({ recipe: "summarize", item_id: folder.item_id });
+  assert.deepEqual(some.result!.material_use!.map(({ source, inside, used }) => ({ source, inside, used })),
+    [{ source: "mixed", inside: undefined, used: true }, { source: "mixed/binary.bin", inside: true, used: false }]);
+  const asked = JSON.stringify(f.requests.at(-1));
+  assert.match(asked, /valid\.md/); assert.match(asked, /not_used/, "the model is told what it was not given");
+  const unreadable = await store.admitFolder({ name: "opaque", entries: [{ relative: "binary.bin", bytes: Buffer.from([0, 1, 2, 3]) }] });
   const count = f.requests.length;
-  await assert.rejects(store.runJob({ recipe: "summarize", item_id: folder.item_id }),
-    { code: "shelf.job_failed", text_key: "shelf.panes.the-job-failed" });
-  const failed = JSON.parse(readFileSync(join(f.home, "plugin-files", "system.shelf", "catalog.json"), "utf8"));
-  assert.equal(failed.jobs.find((job: { status: string }) => job.status === "failed").error.code, "material.encoding");
-  assert.equal(f.requests.length, count);
+  await assert.rejects(store.runJob({ recipe: "summarize", item_id: unreadable.item_id }), { code: "shelf.materials_unusable", text_key: "shelf.use.folder-nothing-usable" });
+  assert.equal(f.requests.length, count, "nothing to send, so the model is not asked");
 }));
 
 // The content is checked once when the run starts; before each file only the cheap withdrawal checks run. Reads grow with the number of

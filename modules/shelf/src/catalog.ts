@@ -14,6 +14,7 @@ import { assertShelfTextBuffer, removeShelfTree, safeInside, safeShelfChild, sha
 import { jobFailureText, readShelfCopy, shelfErrors, shelfFileTooLarge } from "./errors.js";
 import { createLocalShelfCollector, type ShelfGarbageCollectionResult } from "./file-gc.js";
 import { diskName, isEditableShelfItem, mimeFor, previewFor } from "./item-names.js";
+import { wordedUse } from "./material-use.js";
 import { defaultShelfDeviceSettings, mergeShelfSettings, normalizeShelfSettings, parseSettingsWriteBody } from "./settings.js";
 import { createShelfCatalog, type ShelfSyncOptions } from "./sync.js";
 
@@ -96,8 +97,8 @@ export function saveCatalog(writer: PluginOwnerFilesWriter, catalog: CatalogFile
 }
 
 export function publicItem(item: StoredItem): ShelfItemRecord {
-  const { origin_realpath: _origin, copy_hash: _hash, retained_paths: _retained, ...visible } = item;
-  return { ...visible, failure_reason: item.failure_reason && jobFailureText(item.failure_reason) };
+  const { origin_realpath: _origin, copy_hash: _hash, retained_paths: _retained, material_use, ...visible } = item;
+  return { ...visible, ...(material_use ? { material_use: wordedUse(material_use) } : {}), failure_reason: item.failure_reason && jobFailureText(item.failure_reason) };
 }
 
 export function requireItem(catalog: CatalogFile, itemId: string): StoredItem {

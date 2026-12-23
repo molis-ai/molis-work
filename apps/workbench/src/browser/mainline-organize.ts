@@ -1,6 +1,6 @@
 import type { MainlineGroup } from "@molis-ai/molis-work-contracts/services/mainline";
 import { runBusy, toastFailure } from "./browser-utils.js";
-import { escapeHtml as e, groupDisplayName, icon, itemDisplayTitle, renderButton, t as uiText, type MainlineViewResponse } from "./mainline-ui.js";
+import { escapeHtml as e, groupDisplayName, icon, itemDisplayTitle, renderButton, showUndoOrToast, t as uiText, type MainlineViewResponse } from "./mainline-ui.js";
 
 export interface OrganizePorts {
   read(): MainlineViewResponse | null;
@@ -108,7 +108,12 @@ async function handleOrganizeAction(
   const done = target.closest<HTMLElement>("[data-org-done]");
   if (done?.dataset.orgDone) { await runEdit("/api/mainline/items/complete", { item_id: done.dataset.orgDone, completed: true }); return; }
   const rem = target.closest<HTMLElement>("[data-org-remove]");
-  if (rem?.dataset.orgRemove) { selected.delete(rem.dataset.orgRemove); await runEdit("/api/mainline/items/remove", { item_id: rem.dataset.orgRemove }, uiText.text("workbench.mainline.removed-toast")); }
+  if (rem?.dataset.orgRemove) {
+    const itemId = rem.dataset.orgRemove;
+    selected.delete(itemId);
+    if (await runEdit("/api/mainline/items/remove", { item_id: itemId })) showUndoOrToast(uiText.text("workbench.mainline.removed-toast"),
+      () => { void runEdit("/api/mainline/items/restore", { item_id: itemId }); }, ports.toast);
+  }
 }
 
 function bindOrganizeDragAndDrop(dialog: HTMLDialogElement, ports: OrganizePorts, runEdit: RunEdit): void {

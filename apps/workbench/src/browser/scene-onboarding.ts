@@ -24,7 +24,8 @@ export const SCENE_WORD = {
   not_started: "workbench.scene.not_started",
   pending_verification: "workbench.scene.pending_verification",
   needs_install: "workbench.scene.needs_install",
-  needs_approval: "workbench.scene.needs_approval",
+  needs_connection: "workbench.scene.needs_connection",
+  needs_choice: "workbench.scene.needs_choice",
   skipped: "workbench.scene.skipped",
   restored: "workbench.scene.restored",
   detached: "workbench.scene.detached",
@@ -35,7 +36,8 @@ export const SCENE_WORD = {
   owner_disabled: "workbench.scene.owner_disabled",
   reuse: "workbench.scene.reuse",
   update: "workbench.scene.update",
-  unsupported: "workbench.scene.unsupported",
+  create: "workbench.scene.create",
+  not_installed: "workbench.scene.not_installed",
   value_unavailable: "workbench.scene.value_unavailable",
   owner_unavailable: "workbench.scene.owner_unavailable",
   dependency_unmet: "workbench.scene.dependency_unmet",
@@ -236,12 +238,13 @@ export function renderSceneReview(page: ReturnType<typeof sceneReviewPage>, stat
     const unavailableReason = current?.state === "unavailable"
       ? (current.reason && current.reason in SCENE_WORD ? words(SCENE_WORD[current.reason as keyof typeof SCENE_WORD]) : words("workbench.scene.unavailable"))
       : words("workbench.scene.unavailable");
-    field(details, words("workbench.scene.current"), current?.state === "present" ? page.values.describe(key, current.value) : unavailableReason);
+    // Only a setting has a value to compare; what the other parts do is said by the action below.
+    if (key) field(details, words("workbench.scene.current"), current?.state === "present" ? page.values.describe(key, current.value) : unavailableReason);
     if (current?.state === "present" && current.setting_source) field(details, words("workbench.scene.source"), words(SCENE_WORD[current.setting_source]));
     if (current?.state === "present" && current.value_unavailable) {
       field(details, words("workbench.scene.status"), current.value_unavailable in SCENE_WORD ? words(SCENE_WORD[current.value_unavailable as keyof typeof SCENE_WORD]) : words("workbench.scene.value_unavailable"));
     }
-    if (part.decision === "reuse" || part.decision === "update") field(details, words("workbench.scene.action"), words(SCENE_WORD[part.decision]));
+    if (part.decision !== "skip" && part.decision !== "needs_install") field(details, words("workbench.scene.action"), words(SCENE_WORD[part.decision]));
     if (part.proposal.kind === "setting") field(details, words("workbench.scene.proposed"), page.values.describe(part.proposal.key, part.proposal.value));
     field(details, words("workbench.scene.scope"), words(part.device_only ? "workbench.scene.device-only" : SCENE_WORD[part.layer]));
     for (const consequence of part.consequences) field(details, words("workbench.scene.impact"), words(SCENE_WORD[consequence]));
@@ -282,7 +285,7 @@ export function renderSceneReview(page: ReturnType<typeof sceneReviewPage>, stat
   }
   function renderResults() {
     heading(main, words("workbench.scene.results"));
-    const unfinished = (step?: BlueprintApplyStep | UndoStep) => !step || ["not_started", "pending_verification", "failed", "needs_install", "needs_approval"].includes(step.state)
+    const unfinished = (step?: BlueprintApplyStep | UndoStep) => !step || ["not_started", "pending_verification", "failed", "needs_install", "needs_connection"].includes(step.state)
       || (step.state === "skipped" && step.reason === "owner_unavailable");
     const hasUndo = Boolean(undo || undone.size);
     let retry = false;
@@ -294,10 +297,7 @@ export function renderSceneReview(page: ReturnType<typeof sceneReviewPage>, stat
       const title = part.title && "owner" in part.title && part.title.owner !== "workbench" && part.title.fallback === undefined
         ? name({ ...part.title, fallback: words("workbench.scene.position", { n: index + 1, total: parts.length }) }) : titleOf(part);
       row.append(node("summary", title + " · " + words(SCENE_WORD[stepState])));
-      if (step?.state === "needs_approval" && targetProject) {
-        const search = new URLSearchParams({ openPlugin: "home", homePage: step.page_id, homeVersion: String(step.version), homeApproval: step.approval_request_id });
-        row.append(link(words("workbench.scene.needs_approval"), "/projects/" + encodeURIComponent(targetProject) + "/?" + search));
-      }
+      if (step?.state === "needs_connection") row.append(link(words("workbench.scene.connect"), "/settings/connections"));
       if (step?.state === "failed") row.append(node("p", failureWords(step.error)));
       if (step?.state === "skipped") row.append(node("p", words(SCENE_WORD[step.reason])));
       if (step?.state === "pending_verification" && step.current)

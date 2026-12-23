@@ -32,7 +32,7 @@ export interface AgentConversationReady {
 export interface AgentCollaborationWait {
   wait_id: string;
   session_id: string;
-  /** The round that registered it; none when the Host did, for the person. */
+  /** The round that registered it, or whose stopped reply left the sub-tasks it waits for; none when the Host did, for the person. */
   run_id?: string;
   /** The conversation board the waiting cell is on, and the cell. */
   taskboard_id: string;
@@ -125,7 +125,8 @@ export type AgentContinuationStarter = (request: AgentContinuationStartRequest) 
 
 /** The Agent Host runtime's side: the project's waits and continuations, read and controlled; the views are always read anew. */
 export interface AgentCollaborationPort {
-  read(project: string, sessionId?: string): Promise<AgentCollaborationSessionView[]>;
+  /** With `waitId`, the session as that one of its waits stands, while it is open: it may have another. */
+  read(project: string, sessionId?: string, waitId?: string): Promise<AgentCollaborationSessionView[]>;
   /**
    * Who starts a continuation once it may go on by itself (specs/work-line/spec.md, result return): the runtime asks
    * `starter` each time, and only when the session has no round going or starting. One starter at a time; the returned

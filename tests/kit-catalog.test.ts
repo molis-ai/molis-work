@@ -166,7 +166,7 @@ test("an English reader sees where each prompt is used and each platform source'
   assert.equal(new Set(roleLinks.map(row => row.manage!.label)).size, 1, "one name for the place");
   assert.doesNotMatch(roleLinks[0]!.manage!.label, /\p{Script=Han}/u);
   assert.ok(prompts.some(row => row.where.includes("Coding commit message")), "a plugin's place, in its own words");
-  assert.ok(prompts.some(row => row.source.kind === "system" && row.source.title === "Project onboarding" && row.where.includes("Project onboarding")),
+  assert.ok(prompts.some(row => row.source.kind === "system" && row.source.title === "External sessions" && row.where.includes("Adding external sessions to a project")),
     "a platform source's name and place");
   assert.ok(prompts.some(row => row.ref.owner_id === "system.shelf" && row.ref.prompt_id === "shelf.summarize" && row.where.includes("Shelf · Summarize")),
     "Shelf recipe prompt place translates key and recipe arg in English");

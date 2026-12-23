@@ -95,7 +95,7 @@ test("the list follows the real directories: every usable row is there, and a pl
   };
   const allowed = { ...h.person, permissions: [...h.person.permissions, EXTERNAL_MCP_PERMISSION] };
   const tools = async (caller: ActionCallContext = allowed) => (await list(caller)).filter(row => row.provider === "Review notes").map(row => ({ kind: row.kind, title: row.title }));
-  const { server } = await mcp<{ server: { id: string } }>("", { expected_version: 0, label: "Review notes", enabled: true, timeout_ms: 5000, transport: "stdio",
+  const { server } = await mcp<{ server: { id: string } }>("", { expected_version: 0, label: "Review notes", enabled: true, connect_timeout_ms: 5000, idle_timeout_ms: 5000, transport: "stdio",
     workspace_id: f.workspaceId, executable: "node", argv: ["server.mjs"] });
   await mcp(`/${server.id}/control`, { action: "connect" });
   assert.deepEqual(await tools(), [{ kind: "mcp_tool", title: "record_review_note" }]);

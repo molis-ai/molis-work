@@ -77,13 +77,13 @@ export async function refreshCodingSavedHistory(db:PluginDatabase,read:(runtimeI
   authorize();
   const json=await read(String(row.runtime_id),String(row.runtime_session_id));authorize();const source=validate(json).sessionId;
   if(source!==row.runtime_session_id)throw codingStoreErrors.history_invalid("Saved history source mismatch", { key: "common.error.invalid" });
-  await db.transaction(async()=>authorize(),transaction=>{
+  await db.transaction(transaction=>{
    authorize();const current=transaction.get('SELECT runtime_id,runtime_session_id FROM coding_sessions WHERE session_id=?',[row.session_id!]);
    if(!current||current.runtime_id!==row.runtime_id||current.runtime_session_id!==row.runtime_session_id)throw codingStoreErrors.history_changed("Session binding changed during export", { key: "coding.error.session-changed" });
    const old=transaction.get('SELECT archive_json FROM coding_saved_history WHERE session_id=? AND source_id=?',[row.session_id!,source]);
    if(old?.archive_json!==json)transaction.run('INSERT INTO coding_saved_history VALUES(?,?,?) ON CONFLICT(session_id,source_id) DO UPDATE SET archive_json=excluded.archive_json',[row.session_id!,source,json]);
    authorize();
-  });
+  }, { before: async()=>authorize() });
  }
 }
 
@@ -245,7 +245,7 @@ export class CodingSessionStore {
     const previous = configuration ? this.configuration(id) : null;
     const intentChanged = configuration && configuration.intent !== (previous ? JSON.parse(previous).intent : undefined);
     const indexed = intentChanged || title !== undefined;
-    const result = await this.db.transaction(beforeEffect, tx => {
+    const result = await this.db.transaction(tx => {
       const current = sessionIn(tx, projectId, id);
       if (current.archived || intentChanged && (current.updated_at !== record.updated_at || current.runtime_id !== record.runtime_id
         || current.runtime_session_id !== record.runtime_session_id || configurationIn(tx, id) !== previous)) {
@@ -257,14 +257,14 @@ export class CodingSessionStore {
       tx.run("UPDATE coding_sessions SET title = ?, untitled = ?, updated_at = ? WHERE session_id = ?", [title ?? current.title, title === undefined && current.untitled ? 1 : 0, nextUpdatedAt(current.updated_at), id]);
       syncOverviewRow(tx, id);
       return { session: sessionIn(tx, projectId, id), savedInputs };
-    });
+    }, { before: beforeEffect });
     if (indexed) this.changed(id, true);
     return result;
   }
 
   /** Saves the session's next-round settings on their own (no other row changes with them). */
   async saveConfiguration(beforeEffect: CodingBeforeEffect, sessionId: string, configuration: string): Promise<void> {
-    await this.db.transaction(beforeEffect, tx => writeConfigurationIn(tx, sessionId, configuration));
+    await this.db.transaction(tx => writeConfigurationIn(tx, sessionId, configuration), { before: beforeEffect });
   }
 
   savedHistory(projectId:string,sessionId:string):string[] {const record=this.get(projectId,sessionId);return readCodingSavedHistory(this.db,sessionId,record.runtime_session_id);}
@@ -281,7 +281,7 @@ export class CodingSessionStore {
 
   async savePlan(beforeEffect: CodingBeforeEffect, projectId: string, sessionId: string, expected: number | undefined, draft: CodingPlanDraft,
     guard?: CodingWriteGuard): Promise<CodingPlanDraft> {
-    return this.db.transaction(beforeEffect, tx => {
+    return this.db.transaction(tx => {
       guard?.(tx);
       sessionIn(tx, projectId, sessionId);
       const clock = tx.get("SELECT revision FROM coding_plan_versions WHERE session_id=?", [sessionId]);
@@ -304,22 +304,22 @@ export class CodingSessionStore {
         [sessionId, nextRevision, JSON.stringify(nextDraft)]);
       tx.run("INSERT INTO coding_plan_versions VALUES (?,?) ON CONFLICT(session_id) DO UPDATE SET revision=excluded.revision", [sessionId, nextRevision]);
       return planIn(tx, projectId, sessionId)!;
-    });
+    }, { before: beforeEffect });
   }
 
   async confirmPlan(beforeEffect: CodingBeforeEffect, projectId: string, sessionId: string, draft: CodingPlanDraft,
     guard?: CodingWriteGuard): Promise<CodingPlanDraft> {
-    return this.db.transaction(beforeEffect, tx => {
+    return this.db.transaction(tx => {
       guard?.(tx);
       const result = tx.run("UPDATE coding_plan_drafts SET draft_json = ? WHERE session_id = ? AND revision = ?",
         [JSON.stringify(draft), sessionId, draft.revision]);
       if (Number(result.changes) !== 1) throw codingStoreErrors.plan_conflict("Plan revision changed before confirmation", { key: "coding.server.plan-changed-confirm" });
       return planIn(tx, projectId, sessionId)!;
-    });
+    }, { before: beforeEffect });
   }
 
   async create(beforeEffect: CodingBeforeEffect, input: CreateCodingSessionInput): Promise<CodingSessionRecord> {
-    return notifyAfterWrite(this.changed,input.session_id, this.db.transaction(beforeEffect, tx => {
+    return notifyAfterWrite(this.changed,input.session_id, this.db.transaction(tx => {
       if (tx.get("SELECT session_id FROM coding_sessions WHERE session_id = ?", [input.session_id])) {
         throw codingStoreErrors.session_duplicate(`Duplicate session: ${input.session_id}`, { key: "common.error.invalid" });
       }
@@ -329,7 +329,7 @@ export class CodingSessionStore {
         VALUES (?, ?, ?, ?, 'idle', ?, ?, NULL, ?, ?)
       `, [input.session_id, input.title, input.untitled ? 1 : 0, input.delegated ? 1 : 0, input.goal_id ?? null, input.runtime_id, input.at, input.at]);
       return sessionIn(tx, input.project_id, input.session_id);
-    }));
+    }, { before: beforeEffect }));
   }
 
   get(projectId: string, sessionId: string): CodingSessionRecord {
@@ -383,18 +383,18 @@ export class CodingSessionStore {
 
   /** Record who holds the session's unfinished plan steps; null when none are open. Not a change to the session. */
   async setSteps(beforeEffect: CodingBeforeEffect, sessionId: string, steps: CodingStepHolders | null): Promise<void> {
-    await notifyAfterWrite(this.changed,sessionId, this.db.transaction(beforeEffect, tx => {
+    await notifyAfterWrite(this.changed,sessionId, this.db.transaction(tx => {
       tx.run("UPDATE coding_sessions SET steps_json = ? WHERE session_id = ?", [steps ? JSON.stringify(steps) : null, sessionId]);
       syncOverviewRow(tx, sessionId);
-    }), false);
+    }, { before: beforeEffect }), false);
   }
 
   /** Record the background commands the session has running; null when none. Not a change to the session. */
   async setBackground(beforeEffect: CodingBeforeEffect, sessionId: string, running: CodingRunningCommand[] | null): Promise<void> {
-    await notifyAfterWrite(this.changed,sessionId, this.db.transaction(beforeEffect, tx => {
+    await notifyAfterWrite(this.changed,sessionId, this.db.transaction(tx => {
       tx.run("UPDATE coding_sessions SET background_json = ? WHERE session_id = ?", [running?.length ? JSON.stringify(running) : null, sessionId]);
       syncOverviewRow(tx, sessionId);
-    }), false);
+    }, { before: beforeEffect }), false);
   }
 
   backgroundOf(sessionId: string): CodingRunningCommand[] | null {
@@ -408,27 +408,27 @@ export class CodingSessionStore {
   }
 
   async setState(beforeEffect: CodingBeforeEffect, projectId: string, sessionId: string, state: CodingSessionState, at: string, guard?: CodingWriteGuard): Promise<CodingSessionRecord> {
-    return notifyAfterWrite(this.changed,sessionId, this.db.transaction(beforeEffect, tx => {
+    return notifyAfterWrite(this.changed,sessionId, this.db.transaction(tx => {
       guard?.(tx);
       sessionIn(tx, projectId, sessionId);
       tx.run("UPDATE coding_sessions SET state = ?, updated_at = ? WHERE session_id = ?", [state, at, sessionId]);
       syncOverviewRow(tx, sessionId);
       return sessionIn(tx, projectId, sessionId);
-    }));
+    }, { before: beforeEffect }));
   }
 
   /** Record a passive projection of the session's state without altering `updated_at`. Skips when `shouldWrite` returns false or the state already matches. */
   async setObservedState(beforeEffect: CodingBeforeEffect, projectId: string, sessionId: string, state: CodingSessionState,
     shouldWrite?: (current: CodingSessionRecord) => boolean): Promise<CodingSessionRecord> {
     let wrote = false;
-    const result = await this.db.transaction(beforeEffect, tx => {
+    const result = await this.db.transaction(tx => {
       const current = sessionIn(tx, projectId, sessionId);
       if (current.state === state || shouldWrite && !shouldWrite(current)) return current;
       tx.run("UPDATE coding_sessions SET state = ? WHERE session_id = ?", [state, sessionId]);
       syncOverviewRow(tx, sessionId);
       wrote = true;
       return sessionIn(tx, projectId, sessionId);
-    });
+    }, { before: beforeEffect });
     if (wrote) this.changed(sessionId, true);
     return result;
   }
@@ -439,52 +439,52 @@ export class CodingSessionStore {
    */
   async roundStarted(beforeEffect: CodingBeforeEffect, projectId: string, sessionId: string, at: string,
     renameTo: string | null): Promise<CodingSessionRecord> {
-    return notifyAfterWrite(this.changed,sessionId, this.db.transaction(beforeEffect, tx => {
+    return notifyAfterWrite(this.changed,sessionId, this.db.transaction(tx => {
       const record = sessionIn(tx, projectId, sessionId);
       if (renameTo !== null && record.untitled) tx.run("UPDATE coding_sessions SET title = ?, untitled = 0 WHERE session_id = ?", [renameTo, sessionId]);
       tx.run("UPDATE coding_sessions SET state = 'running', updated_at = ? WHERE session_id = ?", [at, sessionId]);
       syncOverviewRow(tx, sessionId);
       return sessionIn(tx, projectId, sessionId);
-    }));
+    }, { before: beforeEffect }));
   }
 
   /** Names the session; with `onlyIfUntitled`, only while it is still untitled (checked in the write's own transaction), else it is left as it is. */
   async rename(beforeEffect: CodingBeforeEffect, projectId: string, sessionId: string, title: string, at: string,
     options?: { readonly onlyIfUntitled?: boolean }): Promise<CodingSessionRecord> {
-    return notifyAfterWrite(this.changed,sessionId, this.db.transaction(beforeEffect, tx => {
+    return notifyAfterWrite(this.changed,sessionId, this.db.transaction(tx => {
       const record = sessionIn(tx, projectId, sessionId);
       if (options?.onlyIfUntitled && !record.untitled) return record;
       tx.run("UPDATE coding_sessions SET title = ?, untitled = 0, updated_at = ? WHERE session_id = ?", [title, at, sessionId]);
       syncOverviewRow(tx, sessionId);
       return sessionIn(tx, projectId, sessionId);
-    }));
+    }, { before: beforeEffect }));
   }
 
   async archive(beforeEffect: CodingBeforeEffect, projectId: string, sessionId: string, at: string, guard?: CodingWriteGuard, archived = true): Promise<CodingSessionRecord> {
-    return notifyAfterWrite(this.changed,sessionId, this.db.transaction(beforeEffect, tx => {
+    return notifyAfterWrite(this.changed,sessionId, this.db.transaction(tx => {
       guard?.(tx);
       // Archiving an archived session (or restoring an active one) is refused, never a silent success.
       if (sessionIn(tx, projectId, sessionId).archived === archived) throw codingStoreErrors.session_unknown("Session already has the requested archive state", { key: archived ? "coding.error.already-archived" : "coding.error.not-archived" });
       tx.run("UPDATE coding_sessions SET archived = ?, updated_at = ? WHERE session_id = ?", [archived ? 1 : 0, at, sessionId]);
       syncOverviewRow(tx, sessionId);
       return sessionIn(tx, projectId, sessionId);
-    }));
+    }, { before: beforeEffect }));
   }
 
   /** Attaching a Goal is optional and reversible; passing null detaches. */
   async setGoal(beforeEffect: CodingBeforeEffect, projectId: string, sessionId: string, goalId: string | null, at: string,
     guard?: CodingWriteGuard): Promise<CodingSessionRecord> {
-    return notifyAfterWrite(this.changed,sessionId, this.db.transaction(beforeEffect, tx => {
+    return notifyAfterWrite(this.changed,sessionId, this.db.transaction(tx => {
       guard?.(tx);
       sessionIn(tx, projectId, sessionId);
       tx.run("UPDATE coding_sessions SET goal_id = ?, updated_at = ? WHERE session_id = ?", [goalId, at, sessionId]);
       syncOverviewRow(tx, sessionId);
       return sessionIn(tx, projectId, sessionId);
-    }));
+    }, { before: beforeEffect }));
   }
 
   async setRuntimeSession(beforeEffect: CodingBeforeEffect, projectId: string, sessionId: string, runtimeSessionId: string, at: string): Promise<CodingSessionRecord> {
-    return notifyAfterWrite(this.changed,sessionId, this.db.transaction(beforeEffect, tx => {
+    return notifyAfterWrite(this.changed,sessionId, this.db.transaction(tx => {
       const current = sessionIn(tx, projectId, sessionId);
       if (typeof runtimeSessionId !== "string" || !runtimeSessionId.trim() || current.runtime_session_id !== null && current.runtime_session_id !== runtimeSessionId)
         throw codingStoreErrors.session_binding_conflict("Runtime session binding is immutable", { key: "common.error.conflict" });
@@ -492,7 +492,7 @@ export class CodingSessionStore {
       tx.run("UPDATE coding_sessions SET runtime_session_id = ?, updated_at = ? WHERE session_id = ?", [runtimeSessionId, at, sessionId]);
       syncOverviewRow(tx, sessionId);
       return sessionIn(tx, projectId, sessionId);
-    }));
+    }, { before: beforeEffect }));
   }
 }
 

@@ -5,7 +5,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { ActionError, objectLink, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, objectLink } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { InvalidateTarget, Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
 import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
@@ -18,8 +18,6 @@ import { openPagesStore as openSyncPagesStore } from "./fixtures/plugin-sync-sto
 import { servePages } from "./fixtures/pages-runtime.js";
 
 const body = (text: string) => ({ type: "doc" as const, content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
-const caller = (beforeEffect: () => Promise<void> = async () => {}): ActionExecutionContext =>
-  ({ actor_id: "test", project_id: "a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect });
 
 test("113-6 Pages sends only the committed document or discussion, including across retries and a failed import", async t => {
   const pages = await servePages(t, { completeText: async () => "Generated document body" });
@@ -148,7 +146,7 @@ test("W5-01-PAGES-STORE-01 one Pages declaration and one SQL port under the part
   const store = openPagesStore(home, "a");
   t.after(async () => { store.close(); await rm(home, { recursive: true, force: true }); });
   const stores = ownPartitionStores<PagesStore>(run => run(store));
-  const page = await stores.write(caller(), current => current.create({ title: "Store port" }));
+  const page = await stores.write(current => current.create({ title: "Store port" }));
   assert.equal(stores.read(current => current.get(page.id)).title, "Store port");
   assert.deepEqual(stores.read(current => current.list()).map(item => item.id), [page.id]);
 });
@@ -176,13 +174,13 @@ test("W5-01-PAGES-STORE-02 an import or a copy that fails halfway leaves no docu
 });
 
 // W5-01-PAGES-STORE-03: the authority wait comes before the callback, so a refusal never enters the write.
-test("W5-01-PAGES-STORE-03 a refused beforeEffect does not enter the write", async t => {
+test("W5-01-PAGES-STORE-03 a refused wait does not enter the write", async t => {
   const home = await mkdtemp(join(tmpdir(), "pages-store-refused-"));
   const store = openPagesStore(home, "a");
   t.after(async () => { store.close(); await rm(home, { recursive: true, force: true }); });
   const stores = ownPartitionStores<PagesStore>(run => run(store));
   let entered = false;
-  await assert.rejects(stores.write(caller(async () => { throw new Error("refused"); }), () => { entered = true; return 0; }), /refused/u);
+  await assert.rejects(stores.write(() => { entered = true; return 0; }, { before: async () => { throw new Error("refused"); } }), /refused/u);
   assert.equal(entered, false);
   assert.deepEqual(store.list(), []);
 });

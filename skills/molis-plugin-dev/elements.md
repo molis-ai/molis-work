@@ -13,6 +13,7 @@ Read exact field types in `PluginManifest` (`@molis-ai/molis-work-contracts/plat
 - **Cursor pagination & streaming**: List queries accept `{ page_size, cursor }` and return `Page<T>` — `{ items, next_cursor: string | null, omitted? }` using `pageCursor(...)` bound to caller + filter. Never silently truncate results or enforce arbitrary small ceilings on batch/list inputs. Stream large binaries through a file handle: `services.fixedVersions.open`, `services.ownerFiles.open`, or the SDK’s `blobFromBytes` for bytes already in memory. `services.materials.extract({ file_name, blob })` takes any of them. Pass a platform handle on unread and unwrapped, and only within the call that opened it.
 - **Times (`services.due`)**: Register one time with `services.due.register({ entry_key, due_at })`, or a repeating one with `services.due.repeat(entry_key, timing)`, where `timing` is a calendar rule or `{ every_minutes, from }`. Handle each in `PluginDefinition.onDue(entry, context)`, which is called once for each due entry. Never run a timer of your own, register the next time yourself, or work out dates: the platform moves a repeating entry on. Missed times are not backfilled; read them with `services.due.missed()`. Let the person set a rule with `mountRecurrenceEditor` (`@molis-ai/molis-work-plugin-sdk/recurrence-editor`), take it in actions with `recurrenceTimingSchema`, and say it with `recurrenceTimingText` (`/ui`).
 - **A timed action the person should see**: call Schedule's `schedules.add` with `at` or `repeat` and the `local_id` of your own action. It appears in Schedule, can be turned off there, and a failure is told.
+- **Scene content (`adopts`)**: Declare the content types a scene may put in your plugin, each with your own `adopt`, `read` and optional `revert` actions and the platform's fixed envelope schemas ([rules](../../docs/platform/PLUGIN-DEVELOPMENT.md#scene-content)). Ordinary settings need only `settings_entries`.
 - **UI views, custom icons & toolbars**:
   - `file_handlers`: declare matching `extensions`/`mime_types` with `preview_view`/`import_action`/`export_action`.
   - `ui.icon`: named platform icon or package-relative `.svg` (`C-03` root containment + `C-05` sanitizer, rendered via `<img>` data URI only).
@@ -135,7 +136,7 @@ const bindings = note.bind(fixedVersions, {
   },
   preview: ({ body }) => ({ media_type: "text/plain", text: body }),
   async save({ title, body }, caller, copyId) {
-    const saved = await database.transaction(() => caller.beforeEffect(), tx => {
+    const saved = await database.transaction(tx => {
       tx.run("INSERT INTO notes (id, title, body) VALUES (?, ?, ?) ON CONFLICT(id) DO NOTHING", [copyId, title, body]);
       return tx.get("SELECT title FROM notes WHERE id = ?", [copyId])!;
     });

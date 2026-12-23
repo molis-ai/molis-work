@@ -1,6 +1,6 @@
 import { EXTERNAL_SESSION_KEY_PATTERN, type ExternalSessionHistoryAuthorizeInput } from "@molis-ai/molis-work-contracts/services/sessions";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { OnboardingModelAnswer } from "./configured-text-port.js";
+import type { HostTextCommitResult } from "./host-complete-text.js";
 import { contextOnboardingErrors, readStagedText, type ContextJourney, type ContextReference, type SessionSummaryItem } from "./context-onboarding-store.js";
 import type { SessionPosition } from "./context-onboarding-sources.js";
 
@@ -12,7 +12,7 @@ export const hasSessionSelection = (input: Record<string, unknown>) => Object.ha
 /** An explicit selection cannot turn into a project-wide read, accept additional materials, or inherit a previous round's sources. */
 export function selectSessionKeys(journey: ContextJourney, input: Record<string, unknown>): NonNullable<ExternalSessionHistoryAuthorizeInput["expected"]> {
   const keys = input.session_keys, sources = input.sources, selected = input.session_selection;
-  if (!journey.existing || (!journey.session_keys && (journey.sources.length || journey.epoch)) || !Array.isArray(keys) || !keys.length ||
+  if (!journey.existing || (!journey.session_keys && journey.sources.length) || !Array.isArray(keys) || !keys.length ||
     keys.some(key => typeof key !== "string" || !sessionKey.test(key)) || new Set(keys).size !== keys.length ||
     !Array.isArray(sources) || sources.length !== 1 || sources[0]?.kind !== "sessions" || sources[0].selected !== true ||
     hasSessionSelection(sources[0])) {
@@ -77,7 +77,7 @@ function reviewBody(items: SessionSummaryItem[]): string {
   }).join("\n\n");
 }
 
-export async function sessionReview(home: string, id: string, references: ContextReference[], answer: OnboardingModelAnswer,
+export async function sessionReview(home: string, id: string, references: ContextReference[], answer: HostTextCommitResult,
   truncated: boolean): Promise<NonNullable<ContextJourney["summary"]>> {
   const proposal = answer.structured as { title: string; items: ProposedItem[] } | undefined;
   const items = !truncated && !answer.kept && Array.isArray(proposal?.items) ? await locateItems(home, id, references, proposal.items) : null;

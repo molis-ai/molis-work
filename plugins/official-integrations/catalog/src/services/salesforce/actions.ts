@@ -13,7 +13,7 @@ const select = (fields: readonly string[]) => [...new Set(["Id", ...fields])].jo
 const search = serviceAction("salesforce.record.search", {
   title: "Search records", description: "Search one Salesforce object by keyword and select fields by API name.",
   title_text: { key: "salesforce.record.search" }, description_text: { key: "salesforce.record.search.description" },
-  account, effect: "read", input: objectSchema({ query: str, object: name, fields, cursor }, ["query", "object"]),
+  account, effect: "read", finds: true, input: objectSchema({ query: str, object: name, fields, cursor }, ["query", "object"]),
   output: objectSchema({ items: arraySchema(record), next_cursor: cursor, incomplete: { type: "boolean" } }),
 }, async ({ query, object, fields }, { request, cursor }) => {
   // Parameterized Search allows an offset up to 2,000. Request one more record to detect continuation.

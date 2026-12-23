@@ -22,6 +22,9 @@
     "dropbox.file.read": "Dropbox ファイルを読み取る",
     "dropbox.file.read.description": "パスまたはファイル ID で Dropbox ファイルを取得し、資料として保存します。",
     "dropbox.file.upload": "Dropbox にアップロード",
-    "dropbox.file.upload.description": "ファイル名を含む新しいパスを指定して、選択したファイルを Dropbox にアップロードします。"
+    "dropbox.file.upload.description": "ファイル名を含む新しいパスを指定して、選択したファイルを Dropbox にアップロードします。",
+    "dropbox.does.things": "ファイル",
+    "dropbox.does.writes": "アップロードと名前変更",
+    "dropbox.does.watches": "変更されたファイル"
   }
 }

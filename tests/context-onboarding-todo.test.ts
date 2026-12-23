@@ -1,5 +1,5 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { onboardingProposal, onboardingText } from "./fixtures/onboarding-model.js";
+import { sceneLandings } from "./fixtures/arrangement.js";
 import { fakeBoundActionClient } from "@molis-ai/molis-work-test-kit";
 import assert from "node:assert/strict";
 import { test as nodeTest, type TestContext } from "node:test";
@@ -17,7 +17,6 @@ import { MolisWorkLocalHost, installHostUiText, molisWorkHostProjectReference, o
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { withContextJourneys } from "../apps/local-host/dist/context-onboarding-store.js";
 import { adoptContextJourney, reopenContextJourney, selectContextSources, stageContextFile, startContextJourney, waitContextJourney } from "../apps/local-host/dist/context-onboarding-service.js";
-import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 
 // A journey runs in the language of the request that started it, in the Host's text context, as the Host's onboarding routes do: the batches'
 // titles are its words. (Before batch 44 the Host's discovery of Todo's organizer happened to install the context first.)
@@ -54,7 +53,7 @@ async function fixture(t: TestContext, todoModel: ((input: string) => Promise<st
   };
   const ports = {
     withCatalog,
-    model: async () => ({ completeText: async () => onboardingProposal("新版方案", "张总要求周五前发新版方案，预算等小李确认。", ["S1"]) }),
+    ...sceneLandings(withCatalog, dir),
     actions: async (_home: string, projectId: string, original_file?: { path: string; install_id: string }) => {
       const project = await withCatalog({ homeDirectory: dir }, catalog => catalog.getProject(projectId));
       const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
@@ -85,13 +84,13 @@ test("onboarding gives an overview and todo drafts; the kept drafts become the n
   const { dir, id, ports } = await fixture(t, async () => { calls += 1; return TODOS; });
   startContextJourney(dir, id, ports);
   const ready = await waitContextJourney(dir, id);
-  assert.equal(ready.phase, "review", ready.error ?? "");
+  assert.equal(ready.phase, "arranging", ready.error ?? "");
   assert.deepEqual([ready.drafts?.status, ready.drafts?.plugin_id], ["ready", TODO_PLUGIN_ID], "Todo, the one plugin that declares it drafts, drafts");
   const candidates = ready.drafts!.batches[0]!.snapshot!.candidates;
   assert.deepEqual(candidates.map(candidate => [candidate.title, candidate.selected]), [["发送新版方案", true], ["等待小李确认预算", true], ["今天催小李确认预算", false]]);
   assert.deepEqual((await ports.todoBatches()).map(batch => [batch.batch_id, batch.origin]), [[ready.drafts!.batches[0]!.batch_id, "onboarding"]], "Todo keeps the batch as one from onboarding");
   const kept = candidates.filter(candidate => candidate.selected).map(candidate => candidate.candidate_id);
-  const adopted = await adoptContextJourney(dir, id, { title: "新版方案", body: ready.summary!.body, keep: kept }, ports);
+  const adopted = await adoptContextJourney(dir, id, { adoption_id: await ports.land("新版方案"), keep: kept }, ports);
   assert.equal(adopted.phase, "complete", adopted.error ?? "");
   assert.equal(adopted.drafts?.added?.length, 2);
   // The batch went with the new project: the kept drafts are its todos, and nothing of it is left in the personal space.
@@ -117,10 +116,10 @@ test("when the drafts cannot be made, the overview still comes and the project i
   const { dir, id, ports } = await fixture(t, null);
   startContextJourney(dir, id, ports);
   const ready = await waitContextJourney(dir, id);
-  assert.equal(ready.phase, "review");
+  assert.equal(ready.phase, "arranging");
   assert.equal(ready.drafts?.status, "failed");
   assert.deepEqual(ready.drafts!.failure, { code: "actions.model_required", text_key: "common.error.model-required" });
-  const adopted = await adoptContextJourney(dir, id, { title: "新版方案", body: ready.summary!.body, keep: [] }, ports);
+  const adopted = await adoptContextJourney(dir, id, { adoption_id: await ports.land("新版方案"), keep: [] }, ports);
   assert.equal(adopted.phase, "complete", adopted.error ?? "");
 });
 
@@ -145,7 +144,7 @@ for (const mode of ["missing", "cancelled"] as const) {
       return fakeBoundActionClient({ discover: () => client.discover(), invoke: (action, input, control) => { if (mode === "cancelled") cancelled.abort(); return client.invoke(action, input, control); } });
     } });
     const ready = await waitContextJourney(dir, id);
-    assert.equal(ready.phase, "review", ready.error ?? "");
+    assert.equal(ready.phase, "arranging", ready.error ?? "");
     assert.equal(ready.drafts?.status, "failed");
     assert.deepEqual(ready.drafts!.failure, mode === "missing"
       ? { code: "actions.missing", text_key: "common.error.not-found" } : { code: "actions.cancelled", text_key: "common.error.cancelled" });
@@ -173,7 +172,7 @@ test("PG031-F01 a retry with every Todo batch checkpointed needs no action clien
   let bindings = 0;
   startContextJourney(dir, id, { ...ports, take: async () => { bindings++; throw new Error("No new batch needs an action client"); } });
   const resumed = await waitContextJourney(dir, id);
-  assert.equal(resumed.phase, "review", resumed.error ?? "");
+  assert.equal(resumed.phase, "arranging", resumed.error ?? "");
   assert.equal(resumed.drafts?.status, "ready", resumed.drafts?.error ?? "");
   assert.deepEqual(resumed.drafts!.batches, first.drafts!.batches);
   assert.equal(bindings, 0); assert.equal(calls, 1);
@@ -187,10 +186,8 @@ test("ONB-LIM-05 todo drafts come in batches of 50 materials, a long one in part
   const files = [await stageContextFile(dir, id, "long.md", Buffer.from("# Long\n" + "预算等小李确认。\n".repeat(15_000)))];
   for (let i = 0; i < 99; i++) files.push(await stageContextFile(dir, id, `m-${i}.md`, Buffer.from(`# 邮件 ${i}\n\n${MAIL}`)));
   selectContextSources(dir, id, { sources: [{ kind: "files", selected: true, files: files.map(file => ({ path: file.path, staged: file.staged })) }] });
-  const summarize = async (input: PromptCall) => input.prompt_id === "onboarding.notes"
-    ? onboardingText("要点") : onboardingProposal("新版方案", "要点", ["S1"]);
   const signals: AbortSignal[] = [], titles: string[] = [];
-  const run = { ...ports, model: async () => ({ completeText: summarize }), take: async (home: string, projectId: string, definition: ActionDefinition, signal?: AbortSignal): Promise<BoundActionClient> => {
+  const run = { ...ports, take: async (home: string, projectId: string, definition: ActionDefinition, signal?: AbortSignal): Promise<BoundActionClient> => {
     if (definition.capability_id !== "todo.onboarding.draft") return ports.take(home, projectId, definition, signal);
     signals.push(signal!);
     const client = await ports.take(home, projectId, definition, signal!);
@@ -205,7 +202,7 @@ test("ONB-LIM-05 todo drafts come in batches of 50 materials, a long one in part
   } };
   startContextJourney(dir, id, run);
   const ready = await waitContextJourney(dir, id);
-  assert.equal(ready.phase, "review", ready.error ?? "");
+  assert.equal(ready.phase, "arranging", ready.error ?? "");
   assert.equal(ready.drafts?.status, "ready", ready.drafts?.error ?? "");
   assert.equal(ready.drafts!.total, 3); assert.equal(ready.drafts!.batches.length, 3);
   // Decision 70 (D-30): every batch receives the caller's cancellation signal with no artificial per-batch wall-clock cap.
@@ -217,7 +214,7 @@ test("ONB-LIM-05 todo drafts come in batches of 50 materials, a long one in part
   const snapshots = ready.drafts!.batches.map(batch => batch.snapshot!);
   const kept = snapshots.flatMap(batch => batch.candidates.filter(candidate => candidate.selected).map(candidate => candidate.candidate_id));
   assert.ok(snapshots.every(batch => batch.candidates.some(candidate => candidate.selected)), "every batch has drafts to keep");
-  const adopted = await adoptContextJourney(dir, id, { title: "新版方案", body: ready.summary!.body, keep: [...kept, "not-a-draft"] }, run);
+  const adopted = await adoptContextJourney(dir, id, { adoption_id: await ports.land("新版方案"), keep: [...kept, "not-a-draft"] }, run);
   assert.equal(adopted.phase, "complete", adopted.error ?? "");
   assert.equal(adopted.drafts?.added?.length, kept.length, "the kept drafts of every batch are added");
   assert.deepEqual(adopted.adoption!.keep, kept, "only this round's drafts can be kept");
@@ -256,9 +253,7 @@ async function journeyOver(t: TestContext, files: [name: string, text: string][]
   for (const [name, text] of files) { const file = await stageContextFile(dir, id, name, Buffer.from(text)); staged.push({ path: file.path, staged: file.staged }); }
   selectContextSources(dir, id, { sources: [{ kind: "files", selected: true, files: staged }] });
   const sent: { title: string; text: string }[] = [];
-  const summarize = async (input: PromptCall) => input.prompt_id === "onboarding.notes"
-    ? onboardingText("要点") : onboardingProposal("新版方案", "要点", ["S1"]);
-  const run = { ...ports, model: async () => ({ completeText: summarize }), take: async (home: string, projectId: string, definition: ActionDefinition, signal?: AbortSignal): Promise<BoundActionClient> => {
+  const run = { ...ports, take: async (home: string, projectId: string, definition: ActionDefinition, signal?: AbortSignal): Promise<BoundActionClient> => {
     if (definition.capability_id !== "todo.onboarding.draft") return ports.take(home, projectId, definition, signal);
     const client = await ports.take(home, projectId, definition, signal!);
     return fakeBoundActionClient({
@@ -271,7 +266,7 @@ async function journeyOver(t: TestContext, files: [name: string, text: string][]
   } };
   startContextJourney(dir, id, run);
   const ready = await waitContextJourney(dir, id);
-  assert.equal(ready.phase, "review", ready.error ?? "");
+  assert.equal(ready.phase, "arranging", ready.error ?? "");
   return { dir, id, run, ready, sent };
 }
 
@@ -310,12 +305,12 @@ test("RAC-1855 pages parts stay counted in UTF-16 units and back off a pair the 
   // Pages limits what a body encodes to, so its parts are 400,000 units, not characters. The text Pages gets is a 29-unit lead (原标题：long, 来源：long.md ·
   // 版本 1, and their blank lines) and 250,000 🟢: 500,029 units, 250,014 characters. Unit 400,000 is half of a 🟢, so the first part ends one unit before it.
   // Counted in characters it would be one part of 500,029 units.
-  const { dir, id, run, ready } = await journeyOver(t, [["long.md", "🟢".repeat(250_000)]]);
-  const adopted = await adoptContextJourney(dir, id, { title: "Pages parts", body: ready.summary!.body, keep: [] }, run);
+  const { dir, id, run } = await journeyOver(t, [["long.md", "🟢".repeat(250_000)]]);
+  const adopted = await adoptContextJourney(dir, id, { adoption_id: await run.land("Pages parts"), keep: [] }, run);
   assert.equal(adopted.phase, "complete", adopted.error ?? "");
   const pages = openPagesStore(dir, adopted.project_id);
   try {
-    const parts = pages.list().filter(document => document.id !== adopted.summary_open!.id).sort((a, b) => a.title.localeCompare(b.title, "en", { numeric: true }));
+    const parts = pages.list().sort((a, b) => a.title.localeCompare(b.title, "en", { numeric: true }));
     assert.deepEqual(parts.map(part => part.title.replace(/^\[S\d+\] /u, "")), ["long · 第 1 / 2 部分", "long · 第 2 / 2 部分"]);
     const body = parts.map(part => JSON.stringify(pages.get(part.id).body)).join("");
     assert.equal(body.split("🟢").length - 1, 250_000, "no 🟢 is split between the parts");
@@ -371,7 +366,7 @@ async function draftsFailing(t: TestContext, thrown: unknown) {
     return fakeBoundActionClient({ discover: () => client.discover(), invoke: async () => { throw thrown; } });
   } });
   const ready = await waitContextJourney(dir, id);
-  assert.equal(ready.phase, "review", ready.error ?? "");
+  assert.equal(ready.phase, "arranging", ready.error ?? "");
   assert.equal(ready.drafts?.status, "failed");
   return ready.drafts!;
 }
@@ -409,7 +404,7 @@ test("onboarding keeps an adopted dependency across choices 80 and 81", { timeou
   const candidates = ready.drafts!.batches[0]!.snapshot!.candidates;
   assert.equal(candidates.length, 81);
   assert.deepEqual(candidates.slice(79).map(c => c.title), ["发送新版方案", "等待小李确认预算"]);
-  const adopted = await adoptContextJourney(dir, id, { title: "分次采用", body: ready.summary!.body, keep: candidates.map(c => c.candidate_id) }, ports);
+  const adopted = await adoptContextJourney(dir, id, { adoption_id: await ports.land("分次采用"), keep: candidates.map(c => c.candidate_id) }, ports);
   assert.equal(adopted.phase, "complete", adopted.error ?? "");
   await adoptContextJourney(dir, id, { title: "重试" }, ports);
   const reopened = openTodoStore(dir, undefined, adopted.project_id);

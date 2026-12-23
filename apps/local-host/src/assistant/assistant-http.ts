@@ -29,7 +29,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { agentSubagentCommandSchema, type AgentSubagentCommand } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { ASSISTANT_INSTALL_ID, type AssistantControl, type AssistantTakeBack, type AssistantHandover, type AssistantPageCardInput, type AssistantSendInput } from "@molis-ai/molis-work-contracts/services/assistant";
-import { hostLog, pageLocale, readText } from "@molis-ai/molis-work-host-base";
+import { homeBinding, hostLog, pageLocale, readText } from "@molis-ai/molis-work-host-base";
 import type { WebLocale } from "../web-locale.js";
 import { lastUsedLocale, rememberUiLocale, runBackgroundWorkIn } from "../product-home.js";
 import { existingPartitionPluginHost } from "../partition-plugin-hosts.js";
@@ -136,6 +136,15 @@ function watchTaskReports(ports: AssistantHttpPorts, tableOf: (projectId: string
     } });
   reports.start();
   return reports;
+}
+
+/** The Assistant of the Home this process serves, for the entries that speak to it outside its own panel (the arranging conversation). */
+const homeAssistants = homeBinding<() => AssistantService>("assistant-service");
+export const bindHomeAssistant = (home: string, assistant: () => AssistantService): (() => void) => homeAssistants.bind(home, assistant);
+export function homeAssistant(home: string): AssistantService {
+  const assistant = homeAssistants.get(home);
+  if (!assistant) throw assistantErrors.executor_unavailable("Assistant not serving this Home", { key: "common.error.unavailable" });
+  return assistant();
 }
 
 /** One Assistant per Home. Its store is opened once and lives as long as the Host that serves it. */

@@ -8,11 +8,11 @@ import { resolveProjectRuntime, type AgentRuntimeDescriptor } from "@molis-ai/mo
 import { characterErrors, type CharacterContent, type CharacterContentReadInput, type CharacterDefaultSelection, type CharacterImportCandidate,
   type CharacterImportRuntimeId, type CharacterImportSnapshot, type CharacterMemberAddInput, type CharacterMemberSaveInput,
   type CharacterMemberSectionInput, type CharacterMemberStateInput, type CharacterRecord, type CharacterRoleReadInput, type CharacterRoleResolveInput,
-  type CharacterTemplateAdoptionInput, type PersonalCharacterRef, type PluginRoleTemplate, type PluginRoleTemplateRef,
+  type CharacterTemplateAdoptionInput, type CharacterTemplateRevertInput, type CharacterTemplateRevertResult, type PersonalCharacterRef, type PluginRoleTemplate, type PluginRoleTemplateRef,
   type ProjectCharacterMemberRef } from "@molis-ai/molis-work-contracts/modules/characters";
 import { pageCaller, searchEntriesPage, subjectContextPage, inspectCharacterTemplateAdoption } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { charactersActions, type CharacterCreateInput, type CharacterExecutionInput, type CharacterImportFileInput, type CharacterImportInput,
+import { charactersActions, type CharacterCreateInput, type CharacterDeleteInput, type CharacterExecutionInput, type CharacterImportFileInput, type CharacterImportInput,
   type CharacterLaunchInput, type CharacterRunsInput, type CharacterSourceFileInput, type CharacterStateInput, type CharacterUpdateInput } from "./actions.js";
 import type { CharacterNativeRun } from "./open.js";
 import type { CharactersService } from "./service.js";
@@ -202,6 +202,11 @@ function roleHandlers(drafts: CharactersService, projectId: string, write: Write
         return roles.adopt(requireProject(projectId), adopted, content => drafts.insertSaved(content));
       }, "create");
     },
+    revertTemplate: async (input: CharacterTemplateRevertInput): Promise<CharacterTemplateRevertResult> => {
+      const { found, role } = roles.createdBy(projectId, input);
+      if (!role) return { outcome: found ? "kept" : "missing", role: null };
+      return write(() => roles.revertAdoption(projectId, input, id => { drafts.setState(id, "tombstoned"); }), role.kind === "personal" ? role.character_id : role.member_id);
+    },
     fromTemplate: async (input: CharacterTemplateAdoptionInput) => {
       if (inspectCharacterTemplateAdoption(input).length) throw characterErrors.invalid("Invalid character template for adoption", { key: "workbench.characters.error.template-invalid" });
       const target = input.selection.kind === "reuse"
@@ -243,7 +248,12 @@ export function createCharactersActionHandlers(ports: CharactersActionPorts, run
     ...recordHandlers(drafts),
     create: (input: CharacterCreateInput) => write(() => ({ character: characterBrowserPreview(drafts.create(input)) }), "create"),
     update: ({ id, ...patch }: CharacterUpdateInput) => write(() => ({ character: characterBrowserPreview(drafts.update(id, patch)) }), id),
-    state: ({ id, state }: CharacterStateInput) => write(() => ({ character: characterBrowserPreview(drafts.setState(id, state)) }), id),
+    state: ({ id, state }: CharacterStateInput) => write(() => {
+      const previous_state = drafts.get(id)?.state ?? "active";
+      return { character: characterBrowserPreview(drafts.setState(id, state)), previous_state };
+    }, id),
+    restoreState: ({ id, state }: CharacterStateInput) => write(() => ({ character: characterBrowserPreview(drafts.setState(id, state)) }), id),
+    delete: ({ id }: CharacterDeleteInput) => write(() => ({ character: characterBrowserPreview(drafts.setState(id, "tombstoned")) }), id),
     ...roleHandlers(drafts, runtime.projectId, write, ports.pluginTemplates),
     actions: async () => ({ actions: [...await agentActionCatalog(runtime.agent)] }),
     execution: (input: CharacterExecutionInput) => imports().execution(drafts.requireActive(input.character_id)),
@@ -316,10 +326,13 @@ export function bindCharactersActions(actorId: string, handlersFor: (caller: Act
     own(a.pluginTemplates, h => h.pluginTemplates()),
     own(a.adoptPluginTemplate, (h, input) => h.adoptPluginTemplate(input)),
     own(a.fromTemplate, (h, input) => h.fromTemplate(input)),
+    own(a.revertTemplate, (h, input) => h.revertTemplate(input)),
     own(a.actions, h => h.actions()),
     own(a.create, (h, input) => h.create(input)),
     own(a.update, (h, input) => h.update(input)),
     own(a.state, (h, input) => h.state(input)),
+    own(a.restoreState, (h, input) => h.restoreState(input)),
+    own(a.delete, (h, input) => h.delete(input)),
     own(a.runs, (h, input) => h.runs(input)),
     own(a.discover, (h, input) => h.discover(input)),
     own(a.importFile, (h, input) => h.importFile(input)),

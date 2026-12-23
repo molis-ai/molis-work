@@ -205,11 +205,10 @@ function collectRoundEntries(node: HTMLElement, round: Round, view: View | null)
     if (((key === "materials" && !round.folder) || key?.startsWith("sources:")) && !round.materials?.length) child.remove();
     if (key && (key.startsWith("t:") || key.startsWith("copy:") || key.startsWith("sources:") || key.startsWith("fold:t:") || key.startsWith("receipt:")) && !current.has(key)) child.remove();
   }
-  const stepsShown = Boolean(round.steps && round.steps.length);
   const activity = assistantChildActivity(round, view?.sdk_subtasks?.children ?? []);
   const choosingFolder = round.awaiting_input.some(question => question.answerable && folderQuestion(question.questions));
   activity.forEach((item, index) => {
-    if (stepsShown && item.verb === "todo" || choosingFolder && item.verb === "ask" && item.state === "started") return;
+    if (choosingFolder && item.verb === "ask" && item.state === "started") return;
     entries.push({ key: "a:" + item.call_id, order: item.sequence ?? (1000 + index), item });
   });
   entries.sort((a, b) => a.order - b.order);
@@ -280,6 +279,8 @@ function createCardRenderer(
         const next = await api<Card>("/works/" + encodeURIComponent(work.work_id) + "/cards/" + encodeURIComponent(card.card_id) + "/" + (run ? "run" : id), "POST", run ? { revision: card.revision, values: approved || client.read() } : {});
         if (id === "redo") { await reload(); poll(); return; }
         if (session.view && session.view.work.work_id === work.work_id) session.view.cards = session.view.cards.map((one) => one.card_id === next.card_id ? next : one);
+        // A card that changed nothing and answered with a place was only the way there.
+        if (run && next.status === "done" && next.effect === "read" && next.presentation?.link) { location.assign(next.presentation.link.href); return; }
         if (next.status === "done") window.dispatchEvent(new CustomEvent("molis:assistant-effect", { detail: { work_id: work.work_id, capability_id: next.capability_id } }));
         if (session.curId === work.work_id) { render(); void reload(); }
         const to = hadFocus && session.curId === work.work_id ? (node.isConnected ? node.querySelector<HTMLElement>("[data-ix-action], [data-ix-operation]") : (neighbour && neighbour.isConnected && neighbour.querySelector("button")) || input) : null;

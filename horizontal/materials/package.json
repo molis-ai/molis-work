@@ -36,7 +36,7 @@
     "@molis-ai/molis-work-service-agent-host": "workspace:*",
     "@molis-ai/molis-work-storage": "workspace:*",
     "fflate": "0.8.3",
-    "mammoth": "1.11.0",
+    "mammoth": "1.12.3",
     "officeparser": "8.1.1",
     "pdfjs-dist": "6.3.289"
   }

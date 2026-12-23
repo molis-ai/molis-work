@@ -1,0 +1,20 @@
+{
+  "format_version": 1,
+  "owner": "0703d68c-0142-494e-aff9-f44cd9b7cb65",
+  "locale": "ja",
+  "messages": {
+    "usual-three.title": "よく使う 3 つ",
+    "usual-three.audience": "用途を決める前に、まず使い始めたい人",
+    "usual-three.work": "Pages、ToDo、Jelly を開いて、文章を書き、やることを記録し、時間を計画します。",
+    "usual-three.inputs": "準備は不要です",
+    "usual-three.outputs": "3 つのプラグインを開いたスペース",
+    "usual-three.first-result": "書き続けられる文書",
+    "usual-three.plugin.pages": "Pages",
+    "usual-three.plugin.todo": "ToDo",
+    "usual-three.plugin.jelly": "Jelly",
+    "usual-three.step": "3 つを開く",
+    "usual-three.task.title": "最初の作業を始める",
+    "usual-three.task.input": "今日やることを整理して、1 ページにまとめてください。",
+    "usual-three.task.location": "Pages の新しい文書"
+  }
+}

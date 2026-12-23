@@ -11,6 +11,8 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { scrollChildIntoView } from "./floating.js";
 import type { Node } from "prosemirror-model";
 import { commentAt, insertImage } from "./commands.js";
+import { picturesFor } from "./editor-pictures.js";
+import type { PagesPictures } from "./editor-pictures.js";
 import { pagesSchema, safePagesColumnShare, safePagesColumnWidth } from "./schema.js";
 import { nudgeColumnShare } from "./commands-containers.js";
 import { setImageWidth } from "./commands-blocks.js";
@@ -88,6 +90,8 @@ export interface PagesEditorMountOptions {
    * when there is no toolbar to show it (a whole-document action started from the Assistant), and the editor shows it itself.
    */
   openPanel?: (panel: { node: HTMLElement | null; label?: string; onClose?: () => void; keep?: boolean }) => boolean;
+  /** Where the document's pictures are kept. */
+  pictures?: PagesPictures;
   /** Extra ProseMirror plugins from the embedding surface, added after the editor's own. */
   plugins?: readonly Plugin[];
 }
@@ -192,7 +196,8 @@ type ImageCommit = (state: EditorState, src: string, anchor: Anchor) => Transact
 
 /** The file stays attached to its mapped insertion anchor; a new document ends both the read and the callback. */
 export function readPagesImage(view: EditorView, file: File, range?: Anchor, commit?: ImageCommit): void {
-  if (view.isDestroyed || !acceptedImageFile(file)) return;
+  if (view.isDestroyed) return;
+  if (!acceptedImageFile(file)) { picturesFor(view)?.refused(file.name); return; }
   const selection = view.state.selection;
   const token = crypto.randomUUID();
   if (!freezePagesFocus(view, token, range ?? { from: selection.from, to: selection.to }, true)) return;

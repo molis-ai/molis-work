@@ -463,6 +463,50 @@ function composerFoldRules(scope: string): string {
 }
 
 /**
+ * Dictation (120-2, docs/design/whole-product `mic-first`…`voice-fail`). While the person speaks one row stands where their words are, with
+ * the bar's end beside it; afterwards a line above the words; a small card over the microphone where something is said or chosen first.
+ * The same parts in a strip of their own (`--strip`) serve a field that is not the shared input.
+ */
+const VOICE_STYLES = `
+  .mw-voice { font-size: 13px; line-height: 20px; color: var(--ink); }
+  .mw-voice--row, .mw-voice--strip[data-voice=row] { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .mw-voice--line, .mw-voice--strip[data-voice=line] { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+  .mw-voice--line { padding: 8px 10px 0 12px; animation: craft-rise var(--dur-move) var(--ease-quint); }
+  .mw-voice__state { min-width: 0; overflow-wrap: anywhere; }
+  .mw-voice__state[role=alert] { color: var(--ink); }
+  .mw-voice__route { flex: none; font-size: 12px; font-weight: 650; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .mw-voice__bars { display: flex; align-items: center; gap: 3px; flex: none; height: 24px; }
+  .mw-voice__bars > i { width: 3px; border-radius: 2px; background: var(--ink-soft); }
+  .mw-voice__note { flex: 1; min-width: 0; color: var(--muted); font-size: 12px; text-align: end; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mw-voice__note[data-ending] { color: var(--tone-attention); }
+  .mw-voice__acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .mw-voice--row > .mw-voice__acts, .mw-voice--strip[data-voice=row] > .mw-voice__acts { flex: none; flex-wrap: nowrap; gap: 6px; margin-inline-start: auto; }
+  .mw-voice--card, .mw-voice--strip { border-radius: var(--r-card, 12px); background: var(--popover, var(--paper)); box-shadow: 0 0 0 1px var(--line), var(--lift-2); }
+  .mw-voice--card { position: absolute; z-index: 6; right: 0; bottom: calc(100% + 6px); box-sizing: border-box; width: min(328px, 100%); padding: 12px; animation: craft-rise-from-bar var(--dur-move) var(--ease-quint); }
+  .mw-voice--strip { position: fixed; inset: auto; margin: 0; box-sizing: border-box; width: min(420px, calc(100vw - 16px)); padding: 8px 10px; border: 0; }
+  .mw-voice--strip[data-voice=card] { width: min(328px, calc(100vw - 16px)); padding: 12px; }
+  .mw-voice__title { display: block; font-size: 13px; font-weight: 650; }
+  .mw-voice p { margin: 4px 0 12px; color: var(--ink-soft); text-wrap: pretty; overflow-wrap: anywhere; }
+  .mw-voice .mw-menu { width: 100%; min-width: 0; margin-block-start: 6px; padding: 0; border: 0; box-shadow: none; background: transparent; animation: none; }
+  /* While the person speaks there is one row, with the two things they can do next. */
+  .mw-composer__box[data-dictating] {
+    align-items: center;
+    > :not(.mw-voice--row) { display: none; }
+    > .mw-voice--row { min-height: 44px; padding-inline: 14px 8px; }
+  }
+  /* The microphone waits while the line above says how the last recording is doing. */
+  .mw-composer:has(.mw-voice--line) [data-composer-voice] { display: none; }
+  @container mw-composer (max-width: 480px) {
+    .mw-voice--row { gap: 8px; }
+    .mw-voice--row .mw-voice__bars > i:nth-last-child(n + 7) { display: none; }
+    .mw-voice--row .mw-voice__note:not([data-ending]) { visibility: hidden; }
+  }
+  @media (max-width: 480px) { .mw-voice--strip .mw-voice__bars > i:nth-last-child(n + 7) { display: none; } }
+  @media (pointer: coarse) { .mw-voice .mw-btn { min-height: 44px; } }
+  @media (prefers-reduced-motion: reduce) { .mw-voice--card, .mw-voice--line { animation: none; } }
+`;
+
+/**
  * The unified input's shell (specs/unified-input-voice/implementation-plan.md §3.6, K1's specimen rules), served in the workbench
  * sheet from K2 on with the patterns it is built from. The home bar's one-line capsule grown to rows (`--r-composer`, `--lift-1`,
  * `--line-strong` on focus). States are one attribute on `.mw-composer`, `data-state`: `sending`, `running`, `failed`, `unknown`
@@ -474,7 +518,7 @@ function composerFoldRules(scope: string): string {
  *
  * At rest on a phone or in a short window (≤ 600px wide, ≤ 560px tall; user 2026-11-08) it is one row, `composerRestRules()`.
  */
-export const COMPOSER_STYLES = /* @__PURE__ */ (() => `${COMPOSER_PATTERN_STYLES}${COMPOSER_PICTURES_STYLES}${COMPOSER_CHIP_STYLES}
+export const COMPOSER_STYLES = /* @__PURE__ */ (() => `${COMPOSER_PATTERN_STYLES}${COMPOSER_PICTURES_STYLES}${COMPOSER_CHIP_STYLES}${VOICE_STYLES}
   .mw-source-preview {
     position: fixed; z-index: 60; overflow: auto; overflow-wrap: anywhere; color: var(--ink);
     &:not([data-positioned]) { visibility: hidden; }

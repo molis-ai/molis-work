@@ -200,7 +200,6 @@ html body.immersive-workbench[data-assistant-max] {
       & .mw-composer__start > .mw-compose__anchor { grid-area:7/2; margin:0 }
       & .mw-composer__start .mw-compose__menu:has([data-composer-control]) { right:auto; left:0 }
       & .mw-composer__to { grid-area:7/3 }
-      & .work-item-pill { grid-area:7/4 }
       & .mw-composer__more { grid-area:7/6 }
       & .mw-composer__end { grid-area:7/7/8/-1; margin-left:var(--capsule-gap) }
     }

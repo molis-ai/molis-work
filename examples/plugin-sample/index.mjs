@@ -125,7 +125,7 @@ function sampleNotes(storage, projectDatabase, pluginId) {
   };
   const write = async (context, mutate) => {
     if (projectDatabase) {
-      return await projectDatabase.transaction(() => context?.beforeEffect?.() ?? Promise.resolve(), tx => {
+      return await projectDatabase.transaction(tx => {
         const row = tx.get("SELECT revision, notes_json FROM sample_notes_state WHERE id = 1");
         const state = row ? { revision: Number(row.revision ?? 0), notes: JSON.parse(String(row.notes_json ?? "[]")) } : { revision: 0, notes: [] };
         const outcome = mutate(state);

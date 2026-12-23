@@ -12,7 +12,7 @@ const comment = objectSchema({ id: str, body: { type: "string" } });
 const search = serviceAction("jira.task.search", {
   title: "Jira · Search tasks", description: "Search Jira issues using JQL.",
   title_text: { key: "jira.task.search" }, description_text: { key: "jira.task.search.help" },
-  account: reader, effect: "read", input: objectSchema({ jql: str, cursor }, ["jql"]),
+  account: reader, effect: "read", finds: true, input: objectSchema({ jql: str, cursor }, ["jql"]),
   output: objectSchema({ items: arraySchema(task), next_cursor: cursor }),
 }, async ({ jql }, { request, cursor }) => {
   const params = new URLSearchParams({ jql, fields: "summary,status" });

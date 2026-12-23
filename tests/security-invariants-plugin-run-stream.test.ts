@@ -140,7 +140,6 @@ test("streaming text-delta does not resend unchanged fact collections or empty l
     offer: { offer_id, title: `Offer ${offer_id}`, action: { capability_id: "notes.create", provider_id: "p", version: 1 }, input: {}, digest: `digest-${offer_id}` },
   });
 
-  emit!({ type: "todo-changed", items: [{ id: "t1", text: "Step 1", state: "in-progress" }] });
   emit!({ type: "turn-changes", turn: 1, changes: [{ path: "a.ts", byteLength: 10, digest: "d1", checkpointId: "cp1" }] });
   emit!({ type: "tool-call", call: { id: "offer-call-1", name: "molis-suggest-scope" } });
   emit!({ type: "tool-result", callId: "offer-call-1", name: "molis-suggest-scope", outcome: "returned", text: offerPayload("o1") });
@@ -157,7 +156,6 @@ test("streaming text-delta does not resend unchanged fact collections or empty l
   let publishedBefore!: AgentRunView;
   const stopPeek = adapter.observe(run, v => { publishedBefore = v; });
   stopPeek();
-  assert.ok(Object.isFrozen(publishedBefore.todo));
   assert.ok(Object.isFrozen(publishedBefore.turn_changes));
   assert.ok(Object.isFrozen(publishedBefore.offers));
   assert.ok(Object.isFrozen(publishedBefore.skill_reads));
@@ -183,13 +181,12 @@ test("streaming text-delta does not resend unchanged fact collections or empty l
   await waitForFrame(() => frames.length > beforeDelta2);
   const deltaPatch = frames[beforeDelta2]!;
   assert.equal(deltaPatch.type, "patch");
-  assert.equal(deltaPatch.fields, undefined, "populated todo/turn_changes/offers/skill_reads/model_switch/command_outputs/awaiting_input are not resent on text-delta");
+  assert.equal(deltaPatch.fields, undefined, "populated turn_changes/offers/skill_reads/model_switch/command_outputs/awaiting_input are not resent on text-delta");
   assert.equal(deltaPatch.removed, undefined);
   assert.equal(deltaPatch.activity, undefined);
   assert.equal(deltaPatch.turns?.entries.at(-1)?.text, "hello world");
 
   // Mutating every previously frozen fact collection/object must not throw and must not alter publishedBefore.
-  emit!({ type: "todo-changed", items: [{ id: "t1", text: "Step 1", state: "done" }, { id: "t2", text: "Step 2", state: "in-progress" }] });
   emit!({ type: "turn-changes", turn: 2, changes: [{ path: "b.ts", byteLength: 20, digest: "d2", checkpointId: "cp2" }] });
   emit!({ type: "tool-call", call: { id: "offer-call-2", name: "molis-suggest-scope" } });
   emit!({ type: "tool-result", callId: "offer-call-2", name: "molis-suggest-scope", outcome: "returned", text: offerPayload("o2") });
@@ -205,7 +202,6 @@ test("streaming text-delta does not resend unchanged fact collections or empty l
 
   const finalView = current();
   assert.equal(finalView.phase, "completed");
-  assert.equal(finalView.todo?.length, 2);
   assert.equal(finalView.turn_changes?.length, 2);
   assert.equal(finalView.offers?.length, 2);
   assert.equal(finalView.skill_reads?.length, 2);
@@ -213,7 +209,6 @@ test("streaming text-delta does not resend unchanged fact collections or empty l
   assert.equal(finalView.command_outputs?.length, 2);
   assert.equal(finalView.awaiting_input.length, 2);
   assert.equal(finalView.retry_wait, undefined);
-  assert.equal(publishedBefore.todo?.length, 1, "earlier frozen view retains its original todo snapshot");
   assert.equal(publishedBefore.turn_changes?.length, 1);
   assert.equal(publishedBefore.offers?.length, 1);
   assert.equal(publishedBefore.skill_reads?.length, 1);

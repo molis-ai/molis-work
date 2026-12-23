@@ -272,7 +272,7 @@ async function toolsOf(work: StoredWork, ports: SurroundingsPorts, setup: Promis
   if (work.executor.kind === "plugin") return setup ? executorTools(setup) : { executor: "plugin", callable: [], unavailable: [] };
   try {
     const authority = await ports.authority(work);
-    const { offered, unavailable } = agentActions(authority.actions ? await (await authority.actions(RUNTIME)).discover() : [], Number.MAX_SAFE_INTEGER);
+    const { offered, unavailable } = agentActions(authority.actions ? await (await authority.actions(RUNTIME)).discover() : []);
     const counts = new Map<string, number>();
     for (const view of offered) counts.set(view.provider.title, (counts.get(view.provider.title) ?? 0) + 1);
     return { executor: "assistant", callable: [...counts].map(([provider, count]) => ({ provider, count })),

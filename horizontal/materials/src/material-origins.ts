@@ -13,6 +13,7 @@ import {
 import { isDirectHuman, permissionSubjectOf, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { MATERIAL_ORIGIN_NOTES, MATERIAL_ORIGINS_COMPARE, type MaterialOrigin, type MaterialOriginAnswer, type MaterialOriginQuery, type MaterialPin, type MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { pageSize, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { MATERIAL_FILE_MAX_BYTES } from "@molis-ai/molis-work-contracts/services/materials";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import type { PluginOriginalFileKey } from "@molis-ai/molis-work-plugin-runtime";
 import { createInFlightCoalescer, pageCursor } from "@molis-ai/molis-work-plugin-sdk";
@@ -49,9 +50,8 @@ export const ORIGINAL_FILES_HOME_TABLES: HomeTables = {
   },
 };
 
-/** The most one read returns, the same bound the Shelf has kept for one file; a request may only lower it. */
-export const ORIGINAL_FILE_MAX_BYTES = 32 * 1024 * 1024;
-const ORIGINAL_CHUNK = 1024 * 1024;
+const MEBIBYTE = 1024 * 1024;
+const ORIGINAL_CHUNK = MEBIBYTE;
 /** The most one part of a ranged read returns (the sandbox's broker asks for far less: its channel carries a few hundred kilobytes). */
 export const ORIGINAL_RANGE_MAX_BYTES = 1024 * 1024;
 
@@ -129,14 +129,14 @@ async function openRegisteredOriginal(home: string, key: PluginOriginalFileKey, 
 
 /**
  * The bytes of the registered file, or why not. Read-only: it opens the registered path without following a link, checks that it is
- * a regular file of at most `maxBytes` (never above 32 MiB), reads it, and checks again that the path and the file are what they were.
+ * a regular file of at most `maxBytes` (never above `MATERIAL_FILE_MAX_BYTES`), reads it, and checks again that the path and the file are what they were.
  */
 export async function readOriginalFile(home: string, key: PluginOriginalFileKey, options: { maxBytes?: number; signal?: AbortSignal } = {}): Promise<Buffer> {
-  const maxBytes = options.maxBytes ?? ORIGINAL_FILE_MAX_BYTES;
-  if (!Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > ORIGINAL_FILE_MAX_BYTES) throw materialOriginalErrors.invalid_limit("Invalid original file byte limit", { key: "common.error.invalid" });
+  const maxBytes = options.maxBytes ?? MATERIAL_FILE_MAX_BYTES;
+  if (!Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > MATERIAL_FILE_MAX_BYTES) throw materialOriginalErrors.invalid_limit("Invalid original file byte limit", { key: "common.error.invalid" });
   const { handle, registered, opened } = await openRegisteredOriginal(home, key, options.signal);
   try {
-    if (opened.size > maxBytes) throw materialOriginalErrors.too_large("Original file exceeds read limit", { key: "workbench.material.error.original-large", args: { limit: Math.floor(maxBytes / 1024 / 1024) || 1 } });
+    if (opened.size > maxBytes) throw materialOriginalErrors.too_large("Original file exceeds read limit", { key: "workbench.material.error.original-large", args: { limit: Math.floor(maxBytes / MEBIBYTE) || 1 } });
     const chunks: Buffer[] = [];
     let total = 0;
     for (;;) {
@@ -145,7 +145,7 @@ export async function readOriginalFile(home: string, key: PluginOriginalFileKey,
       const { bytesRead } = await handle.read(chunk, 0, chunk.length, null);
       if (!bytesRead) break;
       total += bytesRead;
-      if (total > maxBytes) throw materialOriginalErrors.too_large("Original file exceeds read limit", { key: "workbench.material.error.original-large", args: { limit: Math.floor(maxBytes / 1024 / 1024) || 1 } });
+      if (total > maxBytes) throw materialOriginalErrors.too_large("Original file exceeds read limit", { key: "workbench.material.error.original-large", args: { limit: Math.floor(maxBytes / MEBIBYTE) || 1 } });
       chunks.push(chunk.subarray(0, bytesRead));
     }
     await assertRegisteredPath(registered);
@@ -167,12 +167,12 @@ const revisionOf = (file: Stats) => createHash("sha256").update(`${file.dev}:${f
 export async function readOriginalRange(home: string, key: PluginOriginalFileKey,
   options: { offset: number; length: number; revision?: string; signal?: AbortSignal }): Promise<{ bytes: Buffer; size: number; revision: string }> {
   const { offset, length } = options;
-  if (!Number.isSafeInteger(offset) || offset < 0 || offset > ORIGINAL_FILE_MAX_BYTES) throw materialOriginalErrors.invalid_range("Invalid original file offset", { key: "common.error.invalid" });
+  if (!Number.isSafeInteger(offset) || offset < 0 || offset > MATERIAL_FILE_MAX_BYTES) throw materialOriginalErrors.invalid_range("Invalid original file offset", { key: "common.error.invalid" });
   if (!Number.isSafeInteger(length) || length < 1 || length > ORIGINAL_RANGE_MAX_BYTES) throw materialOriginalErrors.invalid_range("Invalid original file range length", { key: "common.error.invalid" });
   if (options.revision !== undefined && (typeof options.revision !== "string" || !/^[0-9a-f]{32}$/u.test(options.revision))) throw materialOriginalErrors.invalid_range("Invalid original file revision", { key: "common.error.invalid" });
   const { handle, registered, opened } = await openRegisteredOriginal(home, key, options.signal);
   try {
-    if (opened.size > ORIGINAL_FILE_MAX_BYTES) throw materialOriginalErrors.too_large("Original file exceeds 32 MiB", { key: "workbench.material.error.original-large", args: { limit: 32 } });
+    if (opened.size > MATERIAL_FILE_MAX_BYTES) throw materialOriginalErrors.too_large("Original file exceeds the size limit", { key: "workbench.material.error.original-large", args: { limit: MATERIAL_FILE_MAX_BYTES / MEBIBYTE } });
     const revision = revisionOf(opened);
     if (options.revision !== undefined && options.revision !== revision) throw materialOriginalErrors.path_changed("Original file revision changed between reads", { key: "workbench.material.error.original-changed" });
     const wanted = Math.max(0, Math.min(length, opened.size - offset)), bytes = Buffer.allocUnsafe(wanted);

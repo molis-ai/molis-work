@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { JudgmentRuleCredentialSource } from "@molis-ai/molis-work-contracts/modules/functions";
-import { TEXT_MODEL_API_FORMATS, inspectPromptCacheChoice, type ModelProviderRecord, type ModelRecord } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { TEXT_MODEL_API_FORMATS, isTranscriptionModelApiFormat, inspectPromptCacheChoice, type ModelProviderRecord, type ModelRecord } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
 import type { ConnectorConnectionRecord } from "@molis-ai/molis-work-contracts/services/connector-host";
@@ -141,6 +141,22 @@ export function configuredTextModelSnapshot(home: string, store: ModelProviderSt
   const selected = store && selectConfiguredTextModel(home, store, selection);
   return selected && { ...selected, credential_snapshot: selected.provider.auth_mode === "none" ? null
     : runWithMolisWorkHome(home, () => peekSealedEntry(selected.provider.credential_ref)) };
+}
+
+/** The transcription models that can be used now: their service is on, has its key and an address that may be sent to. */
+export function configuredTranscriptionModels(home: string): readonly (ConfiguredTextModel & { readonly credential_snapshot: string | null })[] {
+  const opened = openConfiguredModels(home);
+  if (!opened) return [];
+  try {
+    return opened.store.list().flatMap(provider => {
+      if (!provider.enabled || !isTranscriptionModelApiFormat(provider.api_format)) return [];
+      try { validateTextModelUrl(provider.base_url); } catch { return []; }
+      const { available, connection_id } = providerAvailability(home, provider);
+      if (!available) return [];
+      const credential_snapshot = provider.auth_mode === "none" ? null : runWithMolisWorkHome(home, () => peekSealedEntry(provider.credential_ref));
+      return provider.models.filter(model => model.enabled).map(model => ({ provider, model, connection_id, credential_snapshot }));
+    });
+  } finally { opened.storage.close(); }
 }
 
 export function configuredTypeSafeProvider(home: string) {

@@ -236,6 +236,7 @@ export function attachMolisWorkComputerSocket(core: WebCoreAttachments, controlT
       if (authority && !authority.valid()) { ws.close(); return; }
       let message: ComputerClientMessage;
       try { message = JSON.parse(raw.toString("utf8")) as ComputerClientMessage; } catch { return; }
+      if (!message) return;
       if (!authed) {
         if (message.type !== "auth" || !bindAuthority(message.token)) {
           return refuse(new ActionError("actions.unauthenticated", "Computer socket authentication failed", { text_key: "workbench.computer.error.authentication" }));

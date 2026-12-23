@@ -782,7 +782,7 @@ const DIRECTORY = [agent.listRuntimes, agent.availableRoles, agent.listActions];
 const MCP = [agent.listMcp, agent.saveMcp, agent.controlMcp];
 const LIBRARY = "fixture-library";
 const READER = { roles: [{ role_id: "reader", name: "Reader", execution: "read-only" as const, prompts: ["reader"], host_tools: [] }], mcp: true };
-const server = (id: string) => ({ id, connection_identity: id, version: 1, label: id, enabled: true, transport: "http" as const, timeout_ms: 1000, credential: "none" as const, health: "connected" as const, tools: [], resources: [] });
+const server = (id: string) => ({ id, connection_identity: id, version: 1, label: id, enabled: true, transport: "http" as const, connect_timeout_ms: 1000, idle_timeout_ms: 1000, credential: "none" as const, health: "connected" as const, tools: [], resources: [] });
 
 async function librarySetup(t: TestContext, home = false) {
   const directory = await mkdtemp(join(tmpdir(), "agent-host-library-"));
@@ -866,7 +866,7 @@ test("C-09: the registered MCP save and control give their owner the original ac
     t.mock.method(library, "control", async (...[, , , lifetime]: Parameters<typeof library.control>) => commit(lifetime));
     const options = { signal: controller.signal, beforeEffect: async () => {} };
     const pending = method === "control" ? actions.invoke(agent.controlMcp, [LIBRARY, "s1", "remove"], options)
-      : actions.invoke(agent.saveMcp, [LIBRARY, { expected_version: 0, label: "notes", enabled: true, timeout_ms: 1000, transport: "http", endpoint: "https://example.test/", auth: { kind: "none" } }], options);
+      : actions.invoke(agent.saveMcp, [LIBRARY, { expected_version: 0, label: "notes", enabled: true, connect_timeout_ms: 1000, idle_timeout_ms: 1000, transport: "http", endpoint: "https://example.test/", auth: { kind: "none" } }], options);
     const lifetime = await Promise.race([entered.promise, pending.then(() => assert.fail("action bypassed its owner"))]);
     const refused = assert.rejects(pending, { code: "actions.cancelled" });
     controller.abort(new ActionError("actions.cancelled", "page closed", { text_key: "" }));
@@ -883,7 +883,7 @@ test("C-09: the registered MCP save and control give their owner the original ac
 test("113 P 0a PW-6 S-15 running a local program needs the caller's own declaration: agent.mcp.save and agent.mcp.control refuse a same-space plugin that does not declare `agent.mcp`, writing nothing, and Coding's declaration reaches them", async t => {
   const { seen, bystander, coder, methodOwner } = await librarySetup(t);
   const named = (name: string) => seen.filter(([what]) => what === name).map(([, owner]) => owner);
-  const http = { expected_version: 0, label: "notes", enabled: true, timeout_ms: 1000, transport: "http" as const, endpoint: "http://127.0.0.1:1/mcp", auth: { kind: "none" as const } };
+  const http = { expected_version: 0, label: "notes", enabled: true, connect_timeout_ms: 1000, idle_timeout_ms: 1000, transport: "http" as const, endpoint: "http://127.0.0.1:1/mcp", auth: { kind: "none" as const } };
   // The permission service lets a same-space plugin reach the action; the declaration it holds is what keeps an undeclared one out.
   await assert.rejects(bystander.actions(PROJECT).invoke(agent.saveMcp, [LIBRARY, http]), { code: "agent.capability_unavailable" });
   await assert.rejects(bystander.actions(PROJECT).invoke(agent.controlMcp, [LIBRARY, "s1", "connect"]), { code: "agent.capability_unavailable" });
@@ -941,7 +941,7 @@ test("RAC-184 MCP servers are the caller's own; a list republishes the caller's 
   assert.deepEqual(mcpRegistrations, [`${consumer.id}#mcp:s1`, `${other.id}#mcp:s1`]);
   await actions.invoke(agent.listMcp, [LIBRARY]);
   assert.equal(mcpRegistrations.length, 2, "an unchanged list is idempotent");
-  const http = { expected_version: 0, label: "notes", enabled: true, timeout_ms: 1000, transport: "http" as const, endpoint: "http://127.0.0.1:1/mcp", auth: { kind: "none" as const } };
+  const http = { expected_version: 0, label: "notes", enabled: true, connect_timeout_ms: 1000, idle_timeout_ms: 1000, transport: "http" as const, endpoint: "http://127.0.0.1:1/mcp", auth: { kind: "none" as const } };
   assert.equal((await actions.invoke(agent.saveMcp, [LIBRARY, http])).id, "s1");
   assert.deepEqual(named("mcp.save"), [methodOwner(consumer)]);
   await actions.invoke(agent.controlMcp, [LIBRARY, "s1", "disconnect"]);

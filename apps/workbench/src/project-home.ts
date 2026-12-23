@@ -50,7 +50,7 @@ function renderFirstRunCard({ resume }: FirstRunCard): string {
           <h2 id="home-first-run-title">${escapeHtml(title)}</h2><p>${uiText(why)}</p>
           <div class="home-first-run__ways">${
     renderButton({ label: uiText.text(resume ? "workbench.first-run.resume" : "workbench.first-run.start"), href: resume ? `/onboarding?journey=${encodeURIComponent(resume.id)}` : "/onboarding", attrs: { "data-first-run-start": true } })}${
-    renderButton({ label: uiText.text("workbench.first-run.own"), variant: "secondary", href: "/onboarding?mode=new-project&start=blank" })}${
+    renderButton({ label: uiText.text("workbench.first-run.own"), variant: "secondary", href: "/onboarding?mode=new-project" })}${
     renderButton({ label: uiText.text("workbench.first-run.later"), variant: "ghost", attrs: { "data-first-run-later": true } })}</div>
           <p class="home-first-run__error" data-first-run-error role="alert" hidden></p>
         </section>`;

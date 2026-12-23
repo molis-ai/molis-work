@@ -14,7 +14,7 @@ const find = { path: "/graphql", parameters: ["term", "after"],
 const search = serviceAction("linear.task.search", {
   title: "Linear · Search tasks", description: "Find Linear issues matching the search text.",
   title_text: { key: "linear.task.search" }, description_text: { key: "linear.task.search.help" },
-  account: { ...account, post: find }, effect: "read",
+  account: { ...account, post: find }, effect: "read", finds: true,
   input: objectSchema({ query: { ...str, maxLength: 1024 }, cursor }, ["query"]),
   output: objectSchema({ items: arraySchema(task), next_cursor: cursor }),
 }, async ({ query }, { request, cursor, refuse }) => {

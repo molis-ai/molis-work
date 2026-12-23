@@ -6,7 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { readMaterialLocalPage, readOriginalFile, readOriginalRange, registerOriginalFile, releaseOriginalFile } from "@molis-ai/molis-work-service-materials";
-import { ORIGINAL_FILE_MAX_BYTES, ORIGINAL_RANGE_MAX_BYTES } from "@molis-ai/molis-work-service-materials/testing";
+import { MATERIAL_FILE_MAX_BYTES } from "@molis-ai/molis-work-contracts/services/materials";
+import { ORIGINAL_RANGE_MAX_BYTES } from "@molis-ai/molis-work-service-materials/testing";
 import { trackHostPort } from "@molis-ai/molis-work-host-base";
 import { ActionError, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createPluginMaterialsClient, type PluginMaterialsPort } from "@molis-ai/molis-work-plugin-runtime";
@@ -226,7 +227,7 @@ test("S-65 RAC-366 the Host re-checks the file on every part: a path that now le
   rmSync(pipe); execFileSync("mkfifo", [pipe]);
   await r.refused("a pipe at the path", "material.original.not_file", "readOriginalRange", ["pipe", 0, 10, null]);
   // A file past the Host's cap is not read in parts either.
-  const huge = r.file("huge.bin", ""); truncateSync(huge, ORIGINAL_FILE_MAX_BYTES + 1);
+  const huge = r.file("huge.bin", ""); truncateSync(huge, MATERIAL_FILE_MAX_BYTES + 1);
   await claim("huge", huge);
   await r.refused("past 32 MiB", "material.original.too_large", "readOriginalRange", ["huge", 0, 10, null]);
   // A hard link is the same file: the Host reads what was registered and the registration is by real path.
@@ -242,7 +243,7 @@ test("S-65 RAC-367 a part is bounded: a length inside the Host's cap, a start in
   const INVALID = "material.original.invalid_range";
   const part = (...args: unknown[]) => r.refused(JSON.stringify(args).slice(0, 60), INVALID, "readOriginalRange", args);
   await part("k"); await part("k", 0); await part("k", -1, 10, null); await part("k", 1.5, 10, null); await part("k", "0", 10, null);
-  await part("k", ORIGINAL_FILE_MAX_BYTES + 1, 10, null); await part("k", 0, 0, null); await part("k", 0, ORIGINAL_RANGE_MAX_BYTES + 1, null); await part("k", 0, 1.5, null); await part("k", 0, "10", null);
+  await part("k", MATERIAL_FILE_MAX_BYTES + 1, 10, null); await part("k", 0, 0, null); await part("k", 0, ORIGINAL_RANGE_MAX_BYTES + 1, null); await part("k", 0, 1.5, null); await part("k", 0, "10", null);
   await part("k", 0, 10, ""); await part("k", 0, 10, "not-a-revision"); await part("k", 0, 10, "A".repeat(32)); await part("k", 0, 10, 7);
   for (const key of [7, ""]) await r.refused(`key ${JSON.stringify(key)}`, "plugin.materials_original_key_invalid", "readOriginalRange", [key, 0, 10, null]);
   // The longest part crosses.

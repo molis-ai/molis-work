@@ -3,7 +3,7 @@ import test from "node:test";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { bindActionClient, pinProvider } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
+import { callStores } from "./fixtures/call-stores.js";
 import { createFormActionHandlers, createFormPlugin, formActions, type FormStore } from "@molis-ai/molis-work-plugin-form";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
@@ -20,12 +20,12 @@ async function firstDraft(t: test.TestContext) {
     async start(context) {
       const services = context.services!, database = services.database!;
       return plugin.start({ ...context, services: { ...services, database: { ...database,
-        transaction: (beforeEffect, write) => database.transaction(async () => {
-          await beforeEffect();
+        transaction: (write, options) => database.transaction(write, { before: async () => {
+          await options?.before?.();
           const run = beforeSave;
           beforeSave = undefined;
           await run?.();
-        }, write),
+        } }),
       } } });
     },
   };
@@ -140,25 +140,24 @@ for (const [scenario, description] of [
     prompt_bodies: { [prompt.prompt_id]: plugin.prompt_bodies![prompt.prompt_id]! },
     async start(context) {
       const model = context.services!.model!;
-      const stores = ownPartitionStores<FormStore>(run => run(store));
+      const { stores, within } = callStores<FormStore>(run => run(store));
       const handlers = createFormActionHandlers({
         ...stores,
         modelAvailability: () => model.availability(),
         complete: model.complete.bind(model),
-        async write(caller, run) {
+        async write(run) {
           if (afterWriteError && !failedAtSave) {
-            await caller.beforeEffect();
             failedAtSave = true;
             throw new Error("Temporary storage failure");
           }
           const change = switchBeforeWrite;
           switchBeforeWrite = undefined;
           await change?.();
-          return stores.write(caller, run);
+          return stores.write(run);
         },
       });
       const handler = handlers.find(item => item.capability_id === draft.capability_id)!;
-      return { views: [], actions: [{ ...handler, capability_id: action.capability_id }] };
+      return { views: [], actions: [{ ...within(handler), capability_id: action.capability_id }] };
     },
   };
   const f = await openTestHome(t, { host: { completeText: undefined, pluginFixtures: { project: [fixture] } }, catalogPolicy: false });

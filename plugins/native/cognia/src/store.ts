@@ -1,4 +1,3 @@
-import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PartitionPluginDatabaseDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { parseJsonTupleCursor } from "@molis-ai/molis-work-plugin-sdk";
@@ -46,7 +45,7 @@ export interface CogniaSql {
 }
 export interface CogniaStores {
   read<T>(run: (store: CogniaStore) => T): T;
-  write<T>(caller: Pick<ActionExecutionContext, "beforeEffect">, run: (store: CogniaStore) => T): Promise<T>;
+  write<T>(run: (store: CogniaStore) => T): Promise<T>;
 }
 
 const invalidCursor = (message = "Invalid page cursor"): never => {

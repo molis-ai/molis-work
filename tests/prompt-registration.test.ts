@@ -78,6 +78,10 @@ const LOW_LEVEL_MODEL_CALL_ALLOWLIST: Readonly<Record<string, { sites: readonly 
     sites: ["generate -> resolvePrologueInference", "generate -> .generateImages"],
     reason: "Host 生图模型传输端口，转发用户或插件的生图请求",
   },
+  "apps/local-host/src/voice/voice-transcription.ts": {
+    sites: ["transcribe -> resolvePrologueInference"],
+    reason: "语音转写的传输端口，只发送本人的录音，不带任何提示词",
+  },
   "apps/local-host/src/typesafe-prologue.ts": {
     sites: ["createPrologueTypeSafeProvider -> .evaluateTypeSafe"],
     reason: "TypeSafe 判断服务提供方工厂，调用方题面由 TYPESAFE_CALLERS 单独审计",
@@ -617,20 +621,15 @@ test("unregistered agent tasks, handoff prompts and invented declarations must a
 // Retirement defers rewriting a body only. All normal registration, delivery and access checks still apply.
 const RETIRING_BODIES = [
   ["115-2A", "plugins/native/coding", "coding.history-summary"],
-  ["118-2", "apps/local-host", "onboarding.notes"],
-  ["118-2", "apps/local-host", "onboarding.proposal"],
 ] as const;
 const RETIRING_GUARDS = [["116-2", "horizontal/memory/src/text.ts", "INSTRUCTION_SHAPES"]] as const;
 
 test("remove a retirement entry when the named source is no longer in service", () => {
   const registered = registeredPrompts();
-  const owners = builtinRegistrations();
   for (const [batch, directory, id] of RETIRING_BODIES) {
     const path = `${directory}/prompts/${id}.md`;
     const message = `${batch}: check whether ${path} has retired and remove its entry`;
-    const owner = directory === "apps/local-host"
-      ? owners.find(item => item.prompts.some(prompt => prompt.prompt_id === id))?.owner_id
-      : SHIPPED_PARTS.find(part => relative(ROOT, part.directory) === directory)?.manifest.plugin_uuid;
+    const owner = SHIPPED_PARTS.find(part => relative(ROOT, part.directory) === directory)?.manifest.plugin_uuid;
     assert.ok(owner && existsSync(join(ROOT, path)), message);
     assert.equal(registered.get(`${owner}/${id}`)?.body.trim(), read(path).trim(), message);
   }

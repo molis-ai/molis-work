@@ -657,7 +657,11 @@ test("a Home with no project opens on the personal space and offers to begin the
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
   await navigate(() => command("Page.navigate", { url: origin + "/onboarding" }, sessionId));
-  await navigate(() => click("#cx-exit"));
+  // The opening is no step to pass over; the way past the guide is there from its first question on.
+  await waitFor("!!document.querySelector('.opening.is-ready') && document.querySelector('.arrival-bar .bar-end button')?.checkVisibility()");
+  await click(".arrival-bar .bar-end button");
+  await waitFor("document.querySelector('#cx-skip').checkVisibility()");
+  await navigate(() => click("#cx-skip"));
   // Leaving the first run goes back to the person's own space with its card; only 「以后再说」 puts it off, and then the way in is the chooser.
   assert.equal(await evaluate("location.pathname"), "/projects/personal/");
   await click("[data-first-run-later]");
@@ -671,7 +675,6 @@ test("a Home with no project opens on the personal space and offers to begin the
   await assertLayoutClean(evaluate, "an empty Home at 1440");
   await navigate(() => click("#chooser-detail .brief-none__actions a:last-child"));
   assert.equal(await evaluate("location.pathname"), "/onboarding");
-  assert.equal(await evaluate("new URLSearchParams(location.search).get('start')"), "blank");
   assert.equal(await evaluate("document.body.dataset.onboardingMode"), "new_project");
 });
 

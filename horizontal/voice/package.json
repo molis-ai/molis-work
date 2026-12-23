@@ -1,0 +1,31 @@
+{
+  "name": "@molis-ai/molis-work-service-voice",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Voice input the Host offers: one dictation from its first sound to its words, on this computer or through a transcription service the person chose, and the recording it holds in memory meanwhile.",
+  "type": "module",
+  "license": "SEE LICENSE IN LICENSE",
+  "engines": {
+    "node": ">=24"
+  },
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@molis-ai/molis-work-contracts": "workspace:*",
+    "@molis-ai/molis-work-host-base": "workspace:*"
+  }
+}

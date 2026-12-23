@@ -16,11 +16,12 @@ import type { SkillRef } from "../services/agent-definitions.js";
 export type AgentRoleExecution = "read-only" | "text-edit" | "operate";
 
 /**
- * Tools that work on the conversation itself and need no folder: asking the person, the round's todo list, looking up deferred
- * tool schemas, the context room left, taking up, adding and revising cells of the conversation's board (`board-open`,
- * `board-plan`, `board-revise`), and registering a wait on the round's cell (`board-wait`).
+ * Tools that work on the conversation itself and need no folder: asking the person, looking up deferred
+ * tool schemas, the context room left, keeping the steps of the conversation's board (`board-read`, `board-plan`, `board-revise`,
+ * `board-open` to take one up and `board-report` to say how it goes: the next can be taken up only once the last is reported), and
+ * registering a wait on the round's step (`board-wait`).
  */
-export const CONVERSATION_HOST_TOOLS = ["ask-user", "update-todo", "find-tools", "context-remaining", "board-open", "board-plan", "board-revise", "board-wait"] as const;
+export const CONVERSATION_HOST_TOOLS = ["ask-user", "find-tools", "context-remaining", "board-read", "board-open", "board-plan", "board-revise", "board-report", "board-wait"] as const;
 /** Only a top-level run can park its step. Children may plan and revise below their own step. */
 export const CONVERSATION_CHILD_HOST_TOOLS = CONVERSATION_HOST_TOOLS.filter(tool => tool !== "board-wait");
 /** Handing sub-tasks to child roles: only a role the Manifest names as a parent of children may hold these. */

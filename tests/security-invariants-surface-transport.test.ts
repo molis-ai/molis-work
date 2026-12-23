@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { setImmediate } from "node:timers/promises";
 import { browserTransport, helperTransport } from "./fixtures/surface-transport.js";
 
 test("APR-07/08: helper rejects after ensure before a frame, request id or response timer exists", { timeout: 15_000 }, async t => {
@@ -32,8 +31,7 @@ test("APR-07/08: navigation refuses after page startup without changing the dest
 });
 
 test("APR-07/08: a refused file handoff preserves the original chooser for a later explicit user selection", { timeout: 15_000 }, async t => {
-  const f = await browserTransport(t), denial = new Error("upload revoked"); await f.page.ensure(); f.chooser();
-  for (let n = 0; !f.page.snapshot().file_chooser && n < 1000; n++) await setImmediate();
+  const f = await browserTransport(t), denial = new Error("upload revoked"); await f.page.ensure(); await f.chooser();
   const chooser = f.page.snapshot().file_chooser; assert.ok(chooser);
   await assert.rejects(f.page.chooseFiles(chooser.id, ["/private/never-send.txt"], () => { throw denial; }), error => error === denial);
   await assert.rejects(f.page.chooseFiles(chooser.id, [], async () => {}), { code: "actions.async_required" });

@@ -6,7 +6,7 @@ import { materialFormats, type MaterialDocumentFormat, type MaterialFormat, type
 import { CONVERSATION_ATTACHMENT_IMAGE_TYPES, type ConversationAttachment, type ConversationAttachmentContent, type ConversationAttachmentImageType, type MaterialCoverageStatus } from "./conversation-attachments.js";
 
 export { documentExtensions, materialFormats, type MaterialAttachmentClass, type MaterialFormat, type MaterialType } from "./material-formats.js";
-export { CONVERSATION_ATTACHMENT_LIMITS } from "./conversation-attachments.js";
+export { CONVERSATION_ATTACHMENT_LIMITS, MATERIAL_FILE_MAX_BYTES } from "./conversation-attachments.js";
 
 export { CONVERSATION_ATTACHMENT_IMAGE_TYPES, type ConversationAttachment, type ConversationAttachmentContent, type ConversationAttachmentImageType, type MaterialCoverageStatus };
 

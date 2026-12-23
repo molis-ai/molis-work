@@ -96,6 +96,7 @@ test("Images uses the chosen Connector credential for each generation and surviv
     completeTextResult: async () => { throw new Error("Unexpected text inference"); },
     evaluateTypeSafe: async () => { throw new Error("Unexpected TypeSafe inference"); },
     probeModel: async () => { throw new Error("Unexpected probeModel"); },
+    transcribe: async () => { throw new Error("Unexpected transcription"); },
     generateImages: async input => {
       seen.push(`Bearer ${await input.resolveCredential(input.credential_ref)}`);
       assert.equal(input.endpoint, "https://images.example/v1/images/generations");

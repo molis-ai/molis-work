@@ -428,6 +428,8 @@ export interface PluginManifest {
   background?: { jobs: readonly import("./plugin-capability-specs.js").PluginJobDeclaration[] };
   /** Stable setting entries and the declaring owner’s read and write actions. */
   settings_entries?: import("./settings.js").SettingsDeclaration;
+  /** The content of a scene this plugin takes, each type with its own actions to adopt, read back and undo it. */
+  adopts?: readonly import("./blueprints.js").AdoptsDeclaration[];
   /** A content pack's Blueprint files. The default is blueprint.json; this lists the translated editions. */
   blueprint?: { locales: string[] };
   /** Complete, callable capabilities registered with the system action service. */

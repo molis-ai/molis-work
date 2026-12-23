@@ -10,35 +10,31 @@ import { PROMPT_COMMAND_LIMITS, PROMPT_COMMAND_LOCATIONS, type PromptCommandFile
 import { readPromptCommand } from "@molis-ai/molis-work-plugin-sdk";
 import type { AsideMaterial, PrologueSavedHistoryPort } from "@molis-ai/molis-work-service-agent-host";
 import { materialPrompt, preparePrompt, promptRequest } from "./agent-definitions/instructions.js";
-import { ONBOARDING_OWNER } from "./agent-definitions/system-prompts.js";
+import { SESSIONS_ORGANIZE } from "./agent-definitions/system-prompts.js";
 import { openConfiguredModels, selectConfiguredTextModel } from "./configured-models.js";
-import { homeBinding, readWorkbenchText } from "@molis-ai/molis-work-host-base";
+import { homeBinding } from "@molis-ai/molis-work-host-base";
 import { hostTextGeneration, hostTextOrigin, observeHostTextUsage, textModelRequired, type HostTextCommitResult, type HostTextObservationOrigin, type HostTextOptions, type HostTextRequestOptions } from "./host-complete-text.js";
 import { draftMaterials } from "./model-draft.js";
 import { CONVERSATION_ASIDE } from "./prologue-inference-host.js";
 
-// ---- Onboarding configured text model port ----
-
-export const onboardingTextModelMissing = () => readWorkbenchText("workbench.context-onboarding.text-model-missing");
-
-export type OnboardingModelAnswer = HostTextCommitResult;
+// ---- The external-session review's text model ----
 
 export interface TextModelPort {
   runtimeLabel?: string;
-  unavailableReason?: string;
-  completeText?: (prompt: PromptCall, options?: Pick<HostTextRequestOptions, "signal" | "beforeDispatch" | "structured">) => Promise<OnboardingModelAnswer>;
+  completeText?: (prompt: PromptCall, options?: Pick<HostTextRequestOptions, "signal" | "beforeDispatch" | "structured" | "text_materials">) => Promise<HostTextCommitResult>;
 }
 
-export async function onboardingTextModel(homeDirectory: string, injected?: (home: string) => Promise<TextModelPort>): Promise<TextModelPort> {
+/** The person's own text model for the review of chosen external sessions; no `completeText` when none is set up. */
+export async function sessionReviewModel(homeDirectory: string, injected?: (home: string) => Promise<TextModelPort>): Promise<TextModelPort> {
   if (injected) return injected(homeDirectory);
   const catalog = openConfiguredModels(homeDirectory);
   try {
     const selected = catalog && selectConfiguredTextModel(homeDirectory, catalog.store);
-    if (!selected) return { unavailableReason: onboardingTextModelMissing() };
+    if (!selected) return {};
     const complete = hostTextGeneration({ homeDirectory, selection: { provider_id: selected.provider.provider_id, model_id: selected.model.model_id } });
     return { runtimeLabel: `Prologue · ${selected.provider.display_name} · ${selected.model.model_id}`,
       ...(complete ? { completeText: (prompt, request) => {
-        const sent = preparePrompt(homeDirectory, { material_notice_offsets: [0], owner_id: ONBOARDING_OWNER, prompt_id: prompt.prompt_id, data: prompt.data, caller: ONBOARDING_OWNER });
+        const sent = preparePrompt(homeDirectory, { material_notice_offsets: [0], owner_id: SESSIONS_ORGANIZE.owner_id, prompt_id: prompt.prompt_id, data: prompt.data, caller: SESSIONS_ORGANIZE.owner_id });
         const onReceipt = observeHostTextUsage(homeDirectory, hostTextOrigin(), prompt.prompt_id);
         return complete(sent.user, promptRequest(sent, { ...request, ...(onReceipt ? { onReceipt } : {}) }));
       } } : {}),

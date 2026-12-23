@@ -1,4 +1,5 @@
 import type {
+  AddProjectGuidanceResult,
   ProjectGuidanceEntryRecord as Entry,
   ProjectGuidanceView,
   DecideProjectGuidanceProposalResult as Result,
@@ -15,6 +16,7 @@ function copyGuidanceReceipt(mode: string | null) {
   return globalThis.t.text("workbench.settings.project-guidance-was-added-will-be-used-all");
 }
 
+/** The writes that put the entry back as it was, in order. An edit also puts a switched-off entry in force, so its undo switches it off again. */
 function guidanceUndoFor(
   guidancePath: (id?: string) => string,
   applied: string | null,
@@ -22,16 +24,18 @@ function guidanceUndoFor(
   before?: Entry | null,
 ) {
   if (!entry) return null;
-  if (applied === "add" || applied === "restore")
-    return { path: guidancePath(entry.guidance_id), body: { action: "deactivate" } };
-  if (applied === "deactivate") return { path: guidancePath(entry.guidance_id), body: { action: "restore" } };
-  if (applied === "edit" && before)
-    return {
-      path: guidancePath(entry.guidance_id),
-      body: { action: "edit", kind: before.kind, content: before.content },
-    };
+  const path = guidancePath(entry.guidance_id);
+  if (applied === "add" || applied === "restore") return { path, steps: [{ action: "deactivate" }] };
+  if (applied === "deactivate") return { path, steps: [{ action: "restore" }] };
+  if (applied === "edit" && before) {
+    const edit = { action: "edit", kind: before.kind, content: before.content };
+    return { path, steps: before.active ? [edit] : [edit, { action: "deactivate" }] };
+  }
   return null;
 }
+
+/** What a button's write returns: an entry's own change, or the answer to a proposal. */
+type GuidanceActResult = Result & Partial<Pick<UpdateProjectGuidanceResult, "changed">>;
 
 interface GuidanceCtx {
   scope: SettingsContainer;
@@ -51,7 +55,8 @@ interface GuidanceCtx {
   guidancePath(id?: string): string;
   remember(text: string, undo: ReturnType<typeof guidanceUndoFor>): Promise<void>;
   openEditor(mode: "add" | "edit", guidanceId?: string, trigger?: HTMLElement | null): void;
-  act(button: HTMLButtonElement, path: string, body: object, done: (result: Result) => Promise<void>): Promise<void>;
+  /** Sends the writes in order and hands `done` the last one's result. */
+  act(button: HTMLButtonElement, path: string, steps: readonly object[], done: (result: GuidanceActResult) => Promise<void>): Promise<void>;
 }
 
 function bindGuidanceSubmit(ctx: GuidanceCtx) {
@@ -86,12 +91,14 @@ function bindGuidanceSubmit(ctx: GuidanceCtx) {
     try {
       const isAdd = mode === "add";
       const before = entries.find((item) => item.guidance_id === guidanceId) || null;
-      const result = await molisWorkRequest<UpdateProjectGuidanceResult>(ctx.guidancePath(isAdd ? "" : guidanceId), {
+      const result = await molisWorkRequest<AddProjectGuidanceResult | UpdateProjectGuidanceResult>(ctx.guidancePath(isAdd ? "" : guidanceId), {
         method: "POST",
         body: { action: isAdd ? undefined : mode, kind: kindInput.value, content, reason },
         fallback: globalThis.t.text("workbench.settings.could-not-save-project-guidance-check-input-try"),
       });
-      await ctx.remember(copyGuidanceReceipt(mode), guidanceUndoFor(ctx.guidancePath, mode, result.entry, before));
+      await (result.changed
+        ? ctx.remember(copyGuidanceReceipt(mode), guidanceUndoFor(ctx.guidancePath, mode, result.entry, before))
+        : ctx.remember(globalThis.t.text("workbench.project-guidance.unchanged"), null));
     } catch (error) {
       molisWorkRequest.show(errorBox, error);
       errorBox.hidden = false;
@@ -168,7 +175,7 @@ function restoreGuidanceReceipt(ctx: GuidanceCtx, receiptKey: string) {
       if (undoButton && saved.undo) {
         undoButton.hidden = false;
         undoButton.addEventListener("click", () =>
-          ctx.act(undoButton, saved.undo.path, saved.undo.body, () =>
+          ctx.act(undoButton, saved.undo.path, saved.undo.steps, () =>
             ctx.remember(globalThis.t.text("workbench.project-guidance.undone"), null),
           ),
         );
@@ -196,8 +203,8 @@ function bindGuidanceControls(ctx: GuidanceCtx, state: ProjectGuidanceView, clos
     const mode = button.dataset.guidanceAction!,
       guidanceId = button.dataset.guidanceId;
     button.addEventListener("click", () =>
-      ctx.act(button, ctx.guidancePath(guidanceId), { action: mode }, (result) =>
-        ctx.remember(copyGuidanceReceipt(mode), guidanceUndoFor(ctx.guidancePath, mode, result.entry, null)),
+      ctx.act(button, ctx.guidancePath(guidanceId), [{ action: mode }], (result) =>
+        ctx.remember(copyGuidanceReceipt(mode), result.changed === false ? null : guidanceUndoFor(ctx.guidancePath, mode, result.entry, null)),
       ),
     );
   });
@@ -210,13 +217,15 @@ function bindGuidanceControls(ctx: GuidanceCtx, state: ProjectGuidanceView, clos
       ctx.act(
         button,
         routePrefix + "/api/project-guidance/proposals/" + encodeURIComponent(proposalId),
-        { decision },
+        [{ decision }],
         (result) =>
           ctx.remember(
-            decision === "accept"
-              ? copyGuidanceReceipt(result.applied)
-              : globalThis.t.text("workbench.project-guidance.proposal-dismissed"),
-            decision === "accept" ? guidanceUndoFor(ctx.guidancePath, result.applied, result.entry, before) : null,
+            decision !== "accept"
+              ? globalThis.t.text("workbench.project-guidance.proposal-dismissed")
+              : result.applied
+                ? copyGuidanceReceipt(result.applied)
+                : globalThis.t.text("workbench.project-guidance.unchanged"),
+            guidanceUndoFor(ctx.guidancePath, result.applied, result.entry, before),
           ),
       ),
     );
@@ -302,7 +311,8 @@ export function mount(scope: SettingsContainer, options: { search?: string } = {
       ctx.modeInput.value = mode;
       ctx.idInput.value = guidanceId;
       title.textContent = copy.title;
-      description.textContent = copy.description;
+      description.textContent =
+        entry && !entry.active ? globalThis.t.text("workbench.project-guidance.edit-restores") : copy.description;
       ctx.submit.textContent = copy.submit;
       ctx.errorBox.hidden = true;
       ctx.kindInput.value = entry ? entry.kind : trigger?.dataset.guidanceKind || "context";
@@ -314,19 +324,21 @@ export function mount(scope: SettingsContainer, options: { search?: string } = {
       editor.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
       focusTimer = setTimeout(() => { if (!editor.hidden) ctx.contentInput.focus(); }, reduceMotion ? 0 : 220);
     },
-    async act(button, path, body, done) {
+    async act(button, path, steps, done) {
       if (ctx.saving || button.disabled) return;
       ctx.saving = true;
       button.disabled = true;
       const problem = scope.querySelector<HTMLElement>("[data-guidance-proposal-error]") || receipt;
       try {
-        await done(
-          await molisWorkRequest<Result>(path, {
+        let result!: GuidanceActResult;
+        for (const body of steps) {
+          result = await molisWorkRequest<GuidanceActResult>(path, {
             method: "POST",
             body,
             fallback: globalThis.t.text("workbench.settings.could-not-save-project-guidance-check-input-try"),
-          }),
-        );
+          });
+        }
+        await done(result);
         if (button.isConnected && !ctx.saving) button.disabled = false;
       } catch (error) {
         ctx.saving = false;

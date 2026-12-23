@@ -154,7 +154,6 @@ function bounded(snapshot: ComposerSnapshot): ComposerSnapshot | null {
       controls: list(raw.controls).map(controlOf), commands: list(raw.commands).map(commandOf), commandMenu: commandMenuOf(raw.commandMenu), chip: chipOf(raw.chip),
       ...(next ? { newDraftOnSend: { restore: text(next.restore), returnToDraft: text(next.returnToDraft), checking: text(next.checking) } } : {}),
       attachments: attachments ? { ...(flag(attachments.release) ? { release: true } : {}), ...optional("accept", maybe(attachments.accept)), ...picturesOf(attachments.pictures) } : null,
-      ...optional("voice", maybe(raw.voice)),
       near: near ? { kind: text(near.kind), id: text(near.id) } as ComposerSnapshot["near"] : null,
       required: required && typeof required !== "string" ? { text: text(required.text), label: text(required.label) } : required,
       notice: noticeOf(raw.notice), hold: raw.hold === null ? null : text(raw.hold), running: raw.running === true,
@@ -193,7 +192,7 @@ const uploadOf = (raw: unknown): ComposerCalls["upload"][1] => {
 };
 
 const shape = (snapshot: ComposerSnapshot) => JSON.stringify([snapshot.entry, snapshot.stop, snapshot.mentions,
-  snapshot.newDraftOnSend, snapshot.attachments && { accept: snapshot.attachments.accept, release: snapshot.attachments.release, pictures: Boolean(snapshot.attachments.pictures) }, snapshot.sources, snapshot.voice, snapshot.submitKeys, snapshot.draft, snapshot.held]);
+  snapshot.newDraftOnSend, snapshot.attachments && { accept: snapshot.attachments.accept, release: snapshot.attachments.release, pictures: Boolean(snapshot.attachments.pictures) }, snapshot.sources, snapshot.submitKeys, snapshot.draft, snapshot.held]);
 
 function outcomeOf(value: BridgedOutcome, check: (key: number) => Promise<ComposerCalls["check"][1]>): ComposerOutcome {
   return !value || typeof value !== "object" ? { state: "failed", message: "" }
@@ -236,7 +235,7 @@ function buildReceiverOptions(
   drafts.set(mine, draft);
   const at = now();
   return {
-    kind: "ai", entry: at.entry, labels: at.labels as MwComposerAiLabels, sources: at.sources, ...(at.voice ? { voice: at.voice } : {}),
+    kind: "ai", entry: at.entry, labels: at.labels as MwComposerAiLabels, sources: at.sources,
     ...(at.submitKeys ? {} : { submitKeys: false as const }), ...(at.draft ? { draft: { adapter: draft } } : {}),
     receiver: () => { const named = now().receiver; return named ? { ...named, icon: named.icon as PluginIconName | undefined, choose: (key: string) => act(mine, "receiver", key) } : null; },
     delivery: () => now().delivery ?? { "next-boundary": { available: true }, interrupt: { available: true }, "after-run": { available: true } },

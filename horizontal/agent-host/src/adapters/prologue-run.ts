@@ -467,7 +467,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
         tryUiText("workbench.agent-host.wait.started-without-waiting") ?? "You started this turn without waiting"))
         throw agentErrors.queue_given_up("The queued round was given up or already started", { key: "workbench.agent-host.error.wait-given-up" });
     }
-    const binding = await roundBinding(deps, index, session, onBoard);
+    const binding = await roundBinding(deps, index, session, onBoard, input.background_wait_id);
     if (input.background_wait_id) {
       const continuation = binding?.requestKey && binding.node
         ? runtime.boards.get({ kind: "task-board", id: binding.board, revision: 1 }).nodes.find(node => node.id === binding.node)?.continuation : undefined;

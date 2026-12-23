@@ -13,11 +13,11 @@ const nullableText = { type: ["string", "null"] } as const;
 export const admitInput = {
   type: "object",
   properties: {
-    text: { type: "string", title: "文字", description: textBuffer }, title: { type: "string", title: "标题" },
-    filename: { type: "string", maxLength: 500, title: "文件名" }, bytes_base64: { type: "string", maxLength: 128 * 1024 * 1024, title: "文件内容（Base64）" }, mime: { type: "string", maxLength: 200, title: "文件类型" },
-    sensitive: { type: "boolean", title: "敏感文件标记" },
-    reference_only: { type: "boolean", title: "仅保存引用" },
-    size_bytes: { type: "integer", minimum: 0, title: "文件大小（字节）" },
+    text: { type: "string", title: "Text", title_text: { key: "shelf.field.text" }, description: textBuffer }, title: { type: "string", title: "Title", title_text: { key: "shelf.field.title" } },
+    filename: { type: "string", maxLength: 500, title: "File name", title_text: { key: "shelf.field.filename" } }, bytes_base64: { type: "string", maxLength: 128 * 1024 * 1024, title: "File content (Base64)", title_text: { key: "shelf.field.bytes" } }, mime: { type: "string", maxLength: 200, title: "File type", title_text: { key: "shelf.field.mime" } },
+    sensitive: { type: "boolean", title: "Marked as sensitive", title_text: { key: "shelf.field.sensitive" } },
+    reference_only: { type: "boolean", title: "Keep a reference only", title_text: { key: "shelf.field.reference-only" } },
+    size_bytes: { type: "integer", minimum: 0, title: "File size (bytes)", title_text: { key: "shelf.field.size" } },
   },
   required: [],
 } as const;

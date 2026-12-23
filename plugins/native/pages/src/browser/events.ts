@@ -9,6 +9,7 @@ import { pageTail } from "./page.js";
 import type { PagesPage } from "./page.js";
 import { stop } from "./dom.js";
 import type { DocumentAnswer, PagesRecord } from "./dom.js";
+import type { PagesRemovedFolder } from "../contract.js";
 import type { ContextActionChosen } from "@molis-ai/molis-work-contracts/services/contextual";
 import { bindListKeyboard, listFailed, pickTo, renderList, toggleFolder } from "./list.js";
 import { readTeamPage } from "./shared.js";
@@ -157,11 +158,12 @@ async function menuClick(page: PagesPage, event: MouseEvent, hit: Hit): Promise<
   if (folderDelete) {
     stop(event);
     const id = folderDelete.dataset.pagesFolderDelete!;
-    const ok = await ask(page, uiText.text("pages.folder.delete-confirm"), uiText.text("pages.action.delete"), async () => {
-      if (page.sel?.folder_id === id) await saveOpen(page, page.sel.id);
-      await page.api("POST", "/folders/" + encodeURIComponent(id) + "/delete", {});
-    });
-    if (!ok) return true;
+    if (page.sel?.folder_id === id) await saveOpen(page, page.sel.id);
+    const { removed } = await page.api<{ removed: PagesRemovedFolder }>("POST", "/folders/" + encodeURIComponent(id) + "/delete", {});
+    page.host.showToast?.(uiText.text("pages.folder.deleted", { title: removed.title }), { undo: () => {
+      void page.host.invokeAction({ capability_id: "pages.folders.restore" }, { folder: removed }).then(() => loadList(page))
+        .catch((error) => noteFailure(page, error, uiText.text("pages.error.request")));
+    } });
     await loadList(page);
     return true;
   }
@@ -286,12 +288,12 @@ async function documentClick(page: PagesPage, event: MouseEvent, hit: Hit): Prom
   const exported = hit("[data-pages-export]");
   if (exported && page.sel) {
     closeMore(page);
-    exportDocument(page, exported.dataset.pagesExport || "html");
+    await exportDocument(page, exported.dataset.pagesExport || "html");
     return;
   }
   if (hit("[data-pages-print]") && page.sel) {
     closeMore(page);
-    printDocument(page);
+    await printDocument(page);
     return;
   }
   if (hit("[data-pages-delete]") && page.sel) {

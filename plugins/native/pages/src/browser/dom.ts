@@ -68,7 +68,7 @@ export type PagesEditorApi = typeof EditorModule;
 export type PagesEditor = EditorModule.PagesEditorHandle;
 
 /** What the workbench hands the Pages client: the shared host fields it uses, and the page frame's own messages and lifetime. */
-export interface PagesHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "root" | "side" | "messages" | "drafts" | "realtime" | "onRefresh" | "route" | "pluginRoute" | "pluginId" | "projectId" | "readRefusal" | "confirmBox" | "invokeAction" | "download" | "printDocument" | "recordSelected"> {
+export interface PagesHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "root" | "side" | "messages" | "drafts" | "realtime" | "onRefresh" | "route" | "pluginRoute" | "pluginId" | "projectId" | "readRefusal" | "confirmBox" | "showToast" | "invokeAction" | "download" | "printDocument" | "loadMedia" | "recordSelected"> {
   readonly surfaceFor?: UiPluginClientHost<HTMLElement, HTMLDialogElement>["surfaceFor"];
   readonly mountPluginClient?: (root: HTMLElement) => PagesLifetime | null;
 }

@@ -383,10 +383,6 @@ const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, wh
   ${ASSIST} .assistant-subtask .assistant-side-action { position: relative; z-index: 1; }
   /* 步骤: a checklist on the path; the step in hand reads stronger, one set aside is struck through. */
   ${ASSIST} span.assistant-subtask-name { cursor: default; }
-  ${ASSIST} .assistant-step-item:not(.is-attention):hover { background: transparent; }
-  ${ASSIST} .assistant-step-item.is-current .assistant-subtask-name { font-weight: 500; }
-  ${ASSIST} .assistant-step-item.is-abandoned .assistant-subtask-name { color: var(--muted); text-decoration: line-through; }
-  ${ASSIST} .assistant-step-item .assistant-subtask-mark.is-done + .assistant-subtask-name { color: var(--ink-soft); }
   /* The memories an answer was given, folded under it like its steps. */
   ${ASSIST} .assistant-memory { display: flex; align-items: baseline; gap: 6px; }
   ${ASSIST} .assistant-memory-scope { flex: none; padding: 0 5px; border-radius: 5px; box-shadow: 0 0 0 1px var(--line); color: var(--muted); font-size: 11px; line-height: 17px; }

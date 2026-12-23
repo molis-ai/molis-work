@@ -37,6 +37,7 @@ test("B42-F01 HostCompleteText hands back the complete model and usage receipt o
     async generateImages() { assert.fail("text inference must not generate images"); },
     async evaluateTypeSafe() { assert.fail("text inference must not invoke TypeSafe"); },
     async probeModel() { assert.fail("text inference must not probe models"); },
+    async transcribe() { assert.fail("text inference must not transcribe"); },
   }) })!;
   const receipts: HostTextReceipt[] = [];
   const onReceipt = (receipt: HostTextReceipt) => { receipts.push(receipt); };
@@ -326,6 +327,7 @@ test("D8 host text inference has no 120s wall-clock cutoff during >130s streamin
       async generateImages() { assert.fail("unused"); },
       async evaluateTypeSafe() { assert.fail("unused"); },
       async probeModel() { assert.fail("unused"); },
+      async transcribe() { assert.fail("unused"); },
     }),
   })!;
 

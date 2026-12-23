@@ -137,7 +137,7 @@ export function subtaskComposer(root: HTMLElement, source: SubtaskConversationSo
     if (current?.view.target !== view.target) {
       close();
       root.innerHTML = renderComposer({ kind: "ai", labels, placeholder: labels.input, add: Boolean(options.attachments || options.sources !== false || options.commands?.length),
-        receiver: { label: view.title }, controls: options.controls, voice: options.voice });
+        receiver: { label: view.title }, controls: options.controls });
       let ready!: () => void;
       const loaded = new Promise<void>(resolve => { ready = resolve; });
       const mounted: Mounted = { view, options, words: labels, loaded, ready }; current = mounted;

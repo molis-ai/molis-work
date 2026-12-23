@@ -81,7 +81,7 @@ test("every built-in Agent is registered: its prompts named for the roles that u
   const assistant = prompts.find(prompt => prompt.key === `${ASSISTANT_PLUGIN_ID}/assistant-base`)!;
   assert.equal(assistant.source.kind, "system");
   assert.equal(assistant.layer, "base");
-  assert.deepEqual(assistant.used_by, ["个人工作助理", "后台任务的汇报", "定时办的事", "委派的子任务"], "a conversation, a background task's report, a time's conversation and a delegated work run on the same base");
+  assert.deepEqual(assistant.used_by, ["个人工作助理", "后台任务的汇报", "整理空间", "定时办的事", "委派的子任务"], "a conversation, a background task's report, an arranging conversation, a time's conversation and a delegated work run on the same base");
   assert.deepEqual(prompts.find(prompt => prompt.key === `${ASSISTANT_PLUGIN_ID}/assistant-work`)!.used_by, ["个人工作助理"], "delegating and memory are the person's own work's layer (read-only reports carry only the base)");
   assert.deepEqual(prompts.find(prompt => prompt.key === `${ASSISTANT_PLUGIN_ID}/assistant-delegated`)!.used_by, ["委派的子任务"], "being delegated is that role's own layer");
   assert.equal(assistant.effective, "default");
@@ -182,7 +182,7 @@ test("119-2 over HTTP: with no judgment service connected the person's default t
   const sent: { prompt: string; structured?: { schema: { properties: Record<string, { enum: string[] }> } } }[] = [];
   let pick: string = counter.key;
   const unexpected = async (): Promise<never> => { throw new Error("unexpected model call"); };
-  const inference = { completeText: unexpected, generateImages: unexpected, probeModel: unexpected, evaluateTypeSafe: unexpected,
+  const inference = { completeText: unexpected, generateImages: unexpected, transcribe: unexpected, probeModel: unexpected, evaluateTypeSafe: unexpected,
     completeTextResult: async (input: { prompt: string; model: string; structured?: never; beforeDispatch?(): void | Promise<void>; onReceipt?(receipt: unknown): void }) => {
       await input.beforeDispatch?.();
       sent.push(input);
@@ -228,7 +228,7 @@ test("over HTTP: what the person saved in 设置 › 提示词 for the selection
   const asked: Record<string, unknown>[] = [];
   const credentials: (string | null)[] = [];
   const unexpected = async (): Promise<never> => { throw new Error("unexpected model call"); };
-  const inference: PrologueInferenceClient = { completeText: unexpected, completeTextResult: unexpected, generateImages: unexpected, probeModel: unexpected,
+  const inference: PrologueInferenceClient = { completeText: unexpected, completeTextResult: unexpected, generateImages: unexpected, transcribe: unexpected, probeModel: unexpected,
     evaluateTypeSafe: async input => { credentials.push(await input.resolveCredential(input.credential_ref)); await input.beforeDispatch?.(); asked.push(input.questions); return { answers: { next: { choice: counter.key, probabilities: { [counter.key]: 0.6 }, confidence: 0.7 }, surface: { choice: "none" } } }; } };
   const unbind = bindPrologueInference(home, inference);
   const actions = { discover: async () => views, invoke: async () => ({ offers: [] }) };
@@ -457,7 +457,7 @@ test("a run starts with the person's version of a registered prompt, and its rec
 test("PMAT-25 PMAT-30 how to search project knowledge is one method, project-materials, that the Assistant's and Coding's working roles carry; their base keeps only the rule to read the original", () => {
   const carries = (role: { skills?: readonly { source: { plugin_id: string }; skill_id: string }[] }) =>
     role.skills?.some(ref => ref.source.plugin_id === ASSISTANT_PLUGIN_ID && ref.skill_id === "project-materials") ?? false;
-  assert.deepEqual(ASSISTANT_AGENT.roles.filter(role => !carries(role)).map(role => role.role_id), ["thread-reply"], "every Assistant role that works with materials carries it");
+  assert.deepEqual(ASSISTANT_AGENT.roles.filter(role => !carries(role)).map(role => role.role_id), ["thread-reply", "assistant-arrange"], "every Assistant role that works with project materials carries it");
   assert.deepEqual(codingManifest.agent!.roles.filter(role => !carries(role)).map(role => role.role_id), [], "every Coding role carries it");
   assert.ok(HOST_METHOD_OWNERS.some(owner => owner.methods.some(method => method.skill_id === "project-materials")), "the platform registers it");
   for (const id of ["assistant-work", "assistant-delegated"]) assert.doesNotMatch(ASSISTANT_PROMPTS.find(prompt => prompt.prompt_id === id)!.body, /project materials/iu, "not repeated in a role prompt");

@@ -251,7 +251,7 @@ test("Web first-run onboarding can be skipped without creating a project or Runt
     const card = fresh.slice(fresh.indexOf("data-first-run"), fresh.indexOf("data-jot-text"));
     assert.match(card, /从哪件事开始？/);
     assert.match(card, /href="\/onboarding"/);
-    assert.match(card, /href="\/onboarding\?mode=new-project&amp;start=blank"/);
+    assert.match(card, /href="\/onboarding\?mode=new-project"/);
     assert.match(card, /data-first-run-later/);
     // A round left part-way is what the card takes up.
     const journey = withContextJourneys(homeDirectory, store => store.save({ ...store.create(randomUUID()), phase: "review", summary: { title: "周六的放映会", body: "", truncated: false, references: [] } }));
@@ -262,19 +262,17 @@ test("Web first-run onboarding can be skipped without creating a project or Runt
     const allProjects = /<a class="mw-menu__item" href="\/"( data-first-run-after hidden)?>/u;
     assert.ok(allProjects.exec(fresh)?.[1]);
     // Asking for a new project outright is not the first run, though it still stands.
-    assert.match(await (await webFetch(`${origin}/onboarding?mode=new-project&start=blank`)).text(), /data-onboarding-mode="new_project"/);
+    assert.match(await (await webFetch(`${origin}/onboarding?mode=new-project`)).text(), /data-onboarding-mode="new_project"/);
 
     const onboarding = await (await webFetch(`${origin}/onboarding`)).text();
     assertInlineScriptsCompile(onboarding);
-    assert.match(onboarding, /从你正在做的事/);
-    assert.match(onboarding, /workbench\.context-onboarding\.bring-existing-materials/);
-    assert.match(onboarding, /workbench\.context-onboarding\.mail-provider-not-set-up/);
+    assert.match(onboarding, /workbench\.arrange\.ask\.first/);
     // The journey browser test presses the secondary Skip button and creates the blank project.
     assert.ok(onboarding.includes(CONTEXT_ONBOARDING_CLIENT), "the first run carries the complete journey script");
     assert.match(onboarding, /api\/onboarding\/context/);
     // The first run is the arrival frame too: the same titlebar and bar as the chooser, and a way out of the journey.
     assert.match(onboarding, /<body class="arrival-page immersive-workbench" data-arrival="onboard" data-onboarding-mode="first_run"/);
-    assert.match(onboarding, /id="cx-exit"/);
+    assert.match(onboarding, /id="cx-skip"[^>]*aria-label="跳过，直接进工作台"/);
     assert.doesNotMatch(onboarding, /data-onboarding-form|name="intent_frame"|data-onboarding-runtime-frame/);
 
     const dismissed = await webFetch(`${origin}/api/onboarding/dismiss`, {
@@ -290,14 +288,13 @@ test("Web first-run onboarding can be skipped without creating a project or Runt
     // Having put the first run off, a person is not a new person again: a new project starts at the sources.
     const again = await (await webFetch(`${origin}/onboarding?mode=new-project`)).text();
     assert.match(again, /data-onboarding-mode="new_project"/);
-    assert.match(again, /id="cx-exit" aria-label="回个人空间"/, "with no project there is none to go back to");
+    assert.match(again, /id="cx-skip"[^>]*aria-label="跳过，建个空项目"/, "and can be passed over with an empty one");
 
     const projectIndex = await webFetch(`${origin}/`, { redirect: "manual" });
     assert.equal(projectIndex.status, 200);
     const page = await projectIndex.text();
     assert.match(page, /从一个真实项目开始/);
-    assert.match(page, /带入材料新建/);
-    assert.match(page, /\/onboarding\?mode=new-project&amp;start=blank|\/onboarding\?mode=new-project&start=blank/);
+    assert.match(page, /\/onboarding\?mode=new-project"/);
     assert.match(page, /进入个人空间/);
   } finally {
     await new Promise<void>((resolve, reject) =>

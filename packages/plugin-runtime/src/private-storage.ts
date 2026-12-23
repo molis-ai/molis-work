@@ -12,6 +12,7 @@ import type {
 import {
   assertPluginActionCurrent,
   assertPluginReadCurrent,
+  awaitPluginEffect,
   currentPluginInvocation,
   inPluginInstance,
   pluginInvocationReadOnly,
@@ -230,7 +231,8 @@ export function createPluginOwnerFilesClient(manifest: PluginManifest, declarati
       const scope = currentPluginInvocation();
       const authorize = () => check(scope, declaration.write_permission, true);
       authorize();
-      if (scope && "definition" in scope) { await scope.caller.beforeEffect(); authorize(); }
+      await awaitPluginEffect();
+      authorize();
       return runWriter(run, authorize);
     },
   }) };

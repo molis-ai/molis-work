@@ -23,6 +23,9 @@
     "clickup.task.update": "ClickUp · タスクを更新",
     "clickup.task.update.help": "名前、状態、担当者または期限を変更します。期限は Unix 時間のミリ秒で指定します。",
     "clickup.task.comment": "ClickUp · タスクにコメント",
-    "clickup.task.comment.help": "テキストでコメントし、タスクの作成者に通知するかを選びます。"
+    "clickup.task.comment.help": "テキストでコメントし、タスクの作成者に通知するかを選びます。",
+    "clickup.does.things": "タスク",
+    "clickup.does.writes": "作成・変更・コメント",
+    "clickup.does.watches": "タスクの更新"
   }
 }

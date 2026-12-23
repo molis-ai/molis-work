@@ -1,7 +1,7 @@
 import { CONTENT_TAGS, NON_TEXT_TAGS } from "../browser.js";
 import { escapeHtml } from "../ui/html.js";
 import { BLOCK_TAG_PATTERN, HELD_CR } from "../rich-text/reading.js";
-import { safeExternalHref } from "../ui/html.js";
+import { mailHref, safeExternalHref } from "../ui/html.js";
 import { frameReading } from "../rich-text/reading.js";
 import { citationHtml, citationOf, type Citation } from "../ui/citations.js";
 import type { RichTextOptions } from "../rich-text.js";
@@ -9,7 +9,7 @@ import type { UiFrameBlock } from "@molis-ai/molis-work-contracts/platform/ui";
 
 declare global {
   /** Shared unprivileged GFM Markdown parser loaded by plugin frames from `/assets/molis-work-rich-text.js` (3C #34). */
-  var molisFrameMarkdown: ((value: string) => string) | undefined;
+  var molisFrameMarkdown: ((value: string, reading?: { as_written?: boolean; links?: boolean }) => string) | undefined;
 }
 
 const allowed = new Set<string>(CONTENT_TAGS);
@@ -17,14 +17,14 @@ const nonText = new Set<string>(NON_TEXT_TAGS);
 // C-05 / parity with server sanitizeHtml nestingLimit (packages/plugin-sdk/src/rich-text.ts).
 const NESTING_LIMIT = 30;
 
-function cleanAttributes(element: Element, tag: string): void {
+function cleanAttributes(element: Element, tag: string, asWritten?: boolean): void {
   for (const attribute of Array.from(element.attributes)) {
     const { name, value } = attribute;
-    if (name === "title" && tag === "a" || name === "open" && tag === "details") continue;
+    if (name === "title" && tag === "a" || name === "open" && tag === "details" || name === "start" && tag === "ol") continue;
     if (tag === "code" && name === "class" && /^language-\S+$/.test(value)) continue;
     if ((tag === "th" || tag === "td") && ["colspan", "rowspan", "align"].includes(name)) continue;
     if (tag === "a" && name === "href") {
-      const href = safeExternalHref(value);
+      const href = safeExternalHref(value) ?? (asWritten ? mailHref(value) : null);
       if (href) { element.setAttribute("href", href); continue; }
     }
     element.removeAttributeNode(attribute);
@@ -44,7 +44,7 @@ function cite(element: Element, cited: Citation, label: string): void {
 }
 
 /** Parse in an inert template. Only content vocabulary may enter the live page. */
-function clean(fragment: DocumentFragment, citations: RichTextOptions["citations"]): void {
+function clean(fragment: DocumentFragment, { citations, as_written, link }: RichTextOptions): void {
   // Iterative post-order traversal strips comments/PIs, drops non-text subtrees, and enforces NESTING_LIMIT without deep JS recursion.
   const stack: Array<{ node: Node; depth: number; visited: boolean }> = [{ node: fragment, depth: 0, visited: false }];
   while (stack.length > 0) {
@@ -73,7 +73,13 @@ function clean(fragment: DocumentFragment, citations: RichTextOptions["citations
       }
       const cited = citations && tag === "a" ? citationOf(element.getAttribute("href") ?? "", citations.sources) : null;
       if (cited) { cite(element, cited, citations!.label(cited)); continue; }
-      cleanAttributes(element, tag);
+      if (link && tag === "a") {
+        const drawn = document.createElement("template");
+        drawn.innerHTML = link(element.getAttribute("href") ?? "", element.innerHTML);
+        element.replaceWith(...Array.from(drawn.content.childNodes));
+        continue;
+      }
+      cleanAttributes(element, tag, as_written);
     }
   }
 }
@@ -85,8 +91,8 @@ export function renderRichText(value: string | null | undefined, options: RichTe
   if (typeof parse !== "function") return `<p>${escapeHtml(source)}</p>`;
   const template = document.createElement("template");
   try {
-    template.innerHTML = parse(source).replaceAll(HELD_CR, "&#13;");
-    clean(template.content, options.citations);
+    template.innerHTML = parse(source, { as_written: options.as_written, links: Boolean(options.link) }).replaceAll(HELD_CR, "&#13;");
+    clean(template.content, options);
     return template.innerHTML.replaceAll("\r", "&#13;");
   } catch {
     return `<p>${escapeHtml(source)}</p>`;

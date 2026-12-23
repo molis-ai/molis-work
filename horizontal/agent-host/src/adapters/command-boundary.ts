@@ -9,11 +9,17 @@ import { resolveModelHostname } from "./node-model-dns.js";
  * proxy addresses resolved by `resolveModelHostname`. A command reads and runs the whole disk except protected files, and beyond its
  * workspace and temporary directory writes only the package managers' caches (decision 99 ⑧). `commandHosts` is read for every command and
  * every connection, so the person's network switch (`prologue-network.ts`) closes it at once.
+ *
+ * `commandLocalPorts` (115-2) says for each command whether it may open and reach this Mac's own ports, for development servers and the
+ * tests that start one; the same switch closes them. A command could then call Molis Work's own local service, so `privatePaths` names
+ * where the Homes keep their credentials: neither a command nor a file tool gets in there.
  */
-export function commandBoundary(storageRoot: string, commandHosts: NonNullable<NodeHostOptions["network"]>["commandHosts"], env: NodeJS.ProcessEnv = process.env) {
+export function commandBoundary(storageRoot: string, { commandHosts, commandLocalPorts, privatePaths = () => [] }:
+  Pick<NonNullable<NodeHostOptions["network"]>, "commandHosts" | "commandLocalPorts"> & { readonly privatePaths?: () => readonly string[] }, env: NodeJS.ProcessEnv = process.env) {
   return {
     resolveHost: resolveModelHostname,
-    network: { env, commandHosts },
+    network: { env, commandHosts, commandLocalPorts },
+    privatePaths,
     ...commandCaches({ path: env.PATH, storageRoot }),
   };
 }

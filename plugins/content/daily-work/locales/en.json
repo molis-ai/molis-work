@@ -1,0 +1,19 @@
+{
+  "format_version": 1,
+  "owner": "d2e673f9-2677-4066-8adb-057019be3090",
+  "locale": "en",
+  "messages": {
+    "daily-work.directory.name": "Reports and picking up work",
+    "daily-work.directory.summary": "Write daily, weekly and stage reports, and see where open work stands and what to continue first. Reports only changes it can trace, and says what it could not read.",
+    "daily-work.skill.work-report.name": "Daily and weekly reports",
+    "daily-work.skill.work-report.description": "Turn what really changed over a period into a short report: results, decisions, what is still open or waiting, and what you could do next. Covers daily, weekly, monthly and stage reports and recaps of recent days, for one project or your personal space.",
+    "daily-work.skill.work-report.when-to-use": "For a daily or weekly report, a brief, a recap of the last hours or days, a stage review, or a comparison with an earlier period.",
+    "daily-work.skill.work-report.when-not-to-use": "When you only want the status of one item, meeting minutes, a plan for new work, or help choosing what to do now.",
+    "daily-work.skill.work-report.argument-hint": "Period, scope or reader, all optional",
+    "daily-work.skill.resume-work.name": "Pick up where you left off",
+    "daily-work.skill.resume-work.description": "See where each unfinished matter really stands, which one is most worth continuing first, and why. When you say to continue, it carries on from the latest version.",
+    "daily-work.skill.resume-work.when-to-use": "When you ask where you were or what to do first, want to continue yesterday’s work, come back after a break, or have several open matters competing for attention.",
+    "daily-work.skill.resume-work.when-not-to-use": "When you want a report on a period, need a new goal broken down, or have said exactly what to do and it does not continue earlier work.",
+    "daily-work.skill.resume-work.argument-hint": "The matter to continue or the time you have, optional"
+  }
+}

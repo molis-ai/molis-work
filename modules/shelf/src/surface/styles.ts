@@ -3,7 +3,7 @@ export const SHELF_STYLES = `
   [data-shelf-material-dialog] { width: min(720px, calc(100vw - 32px)); }
   .shelf-material-body { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 45vh; overflow: auto; color: var(--ink); }
   [data-shelf-material-status] { white-space: pre-wrap; overflow-wrap: anywhere; }
-  [data-shelf-chrome] { flex-wrap: wrap; height: auto; min-height: 44px; }
+  [data-shelf-chrome] { flex-wrap: wrap; }
 
   [data-shelf] {
     --da-side: var(--content-side);
@@ -273,13 +273,13 @@ export const SHELF_STYLES = `
   [data-shelf] .shelf-stage.is-result .shelf-tools { display: flex; }
   [data-shelf] .plugin-stage-workspace > .shelf-chrome {
     display: flex; flex: none; align-items: center; gap: 8px;
-    min-height: 32px; height: 32px; padding: 0 12px 0 8px;
+    min-height: 32px; padding: 0 12px 0 8px;
     border-bottom: 1px solid var(--da-line);
     font-size: 12px; color: var(--da-text); background: var(--da-panel);
   }
   [data-shelf] .plugin-stage-workspace > .shelf-chrome[hidden] { display: none; }
   [data-shelf] .shelf-chrome-title {
-    min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    min-width: 72px; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
   [data-shelf] .shelf-chrome-tag {
     margin-left: auto; flex: none; font-size: 11px; color: var(--da-muted);
@@ -604,6 +604,7 @@ export const SHELF_STYLES = `
   }
   @media (pointer: coarse) {
     [data-shelf] :is(button, .shelf-row, .shelf-stage-chrome, .shelf-stage-chrome .shelf-search, summary, select) { min-height: 44px; min-width: 44px; }
+    [data-shelf] .shelf-tools { height: auto; }
     [data-shelf] .shelf-row:is(:hover, :focus-within, .is-on):not(.is-child) { padding-right: 136px; }
     [data-shelf] .shelf-side-menu { top: 100%; }
   }

@@ -103,7 +103,9 @@ export function createMemoryWrites(ports: MemoryWritesPorts) {
   const moves = createMemoryMoves({ backend: ports.backend, ledger: ports.ledger, operations: ports.operations, scopes: ports.scopes,
     preferences: ports.preferences, date: ports.date, bindTarget: ports.bindChangeTarget,
     purge: (caller, target, version, movedTo) => purge(caller, target, version, undefined, movedTo),
-    record: (caller, target, kind) => ports.recordChange(caller, { kind: kind === "move" ? "moved" : "edited", scope: target.scope, owner: target.owner,
+    record: (caller, target, kind, original) => !target ? ports.recordChange(caller, { kind: "removed", scope: original.scope, owner: original.owner,
+      project_id: original.scope === "character" ? caller.project_id : null, memory_id: original.entry.memory_id, text: "", by: memoryActor(caller), rule: null, reason: null, undo: null })
+      : ports.recordChange(caller, { kind: kind === "move" ? "moved" : "edited", scope: target.scope, owner: target.owner,
       project_id: target.project ?? null, memory_id: target.entry.memory_id, text: target.entry.text, applied_version: target.entry.version,
       by: kind === "move" ? "person" : memoryActor(caller), rule: null,
       reason: kind === "erase"

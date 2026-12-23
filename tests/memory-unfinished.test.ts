@@ -69,6 +69,69 @@ test("clearing a session cut short after the decision is finished at the next st
   assert.deepEqual([await f.left(), (await service.sessionClear.clear(who)).complete], [[], true]);
 });
 
+test("an erase finished later stays the Assistant's own, and leaves the copy as the person has it by then", async t => {
+  const f = await fixture(t), memory = (await f.write(TEXT, "write")).memory!, work = { work_id: "work", title: "Release" };
+  const stopped = new MemoryService({ ledger: f.ledger(), backend: observeMemoryBackend(f.raw(), bound => ({ ...bound, ...cutShort })), bindEditTargets() {} });
+  await assert.rejects(stopped.change({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "assistant", by: "assistant", work, operation_id: "decided" },
+    { action: "erase", passage: "full smoke test", memory_id: memory.memory_id, expected_version: memory.version }), { code: "memory.unavailable" });
+  const copy = (await f.service().list(person(), { scope: "project" })).items[0]!;
+  await f.service().change(person("edit"), { action: "update", memory_id: copy.memory_id, text: "Deploys wait for the tests" });
+  const service = await f.reopen();
+  assert.deepEqual(await service.resumeUnfinished(person(), ["project-a"]), { finished: 1, waiting: 0, failures: [] });
+  assert.deepEqual([await f.left(), await f.waiting()], [["Deploys wait for the tests"], []]);
+  const erased = (await service.changes(person(), { scope: "project" })).find(change => change.memory_id === copy.memory_id && change.by === "assistant")!;
+  assert.deepEqual([erased.kind, erased.text, erased.work], ["edited", "Deploys wait for the ••••", work]);
+  assert.deepEqual(await f.storedBodies(memory.memory_id), []);
+});
+
+test("one damaged plan keeps nothing else waiting, and what was being cleared in a deleted project goes with it", async t => {
+  const f = await fixture(t), memory = (await f.write(TEXT, "write")).memory!, at = new Date().toISOString();
+  await assert.rejects(f.stopping(() => cutShort).change(person("decided"), { action: "remove", memory_id: memory.memory_id, expected_version: memory.version }), { code: "memory.unavailable" });
+  f.ledger().saveTask("scope-clear", LOCAL_PERSON_ACTOR_ID, "no-parts", { ...project, started: true }, at);
+  f.ledger().saveTask("batch", LOCAL_PERSON_ACTOR_ID, "no-binding", { ...project, groups: [], action: "disable", started: true, complete: false, binding: "{" }, at);
+  const seen: unknown[] = [];
+  await f.service().upkeep(person("tonight"), { projects: ["project-a"], onUnfinished: error => seen.push(error) });
+  assert.deepEqual([await f.left(), seen.length], [[], 2]);
+  f.ledger().forgetScopes({ scopes: [project], project_id: "project-a", prefs_keys: [], signal_prefixes: [] });
+  assert.deepEqual(await f.service().resumeUnfinished(person("start", null), []), { finished: 0, waiting: 0, failures: [] });
+});
+
+test("an edit Prologue took just before the stop gets its line at the next start, and the same request sent again adds nothing", async t => {
+  const f = await fixture(t), memory = (await f.write(TEXT, "write")).memory!, request = { action: "update" as const, memory_id: memory.memory_id, text: "Deploys wait for the tests" };
+  const line = t.mock.method(f.ledger(), "saveChange", () => { throw new Error("stopped before the line was written"); });
+  await assert.rejects(f.service().change(person("edit"), request), /stopped before the line/);
+  line.mock.restore();
+  const shown = async (service: MemoryService) => (await service.changes(person(), { scope: "project" })).map(change => [change.kind, change.text, change.by]);
+  assert.deepEqual(await shown(f.service()), [["kept", TEXT, "person"]], "the edit is in effect and nothing says so");
+  const service = await f.reopen();
+  assert.deepEqual(await service.resumeUnfinished(person(), ["project-a"]), { finished: 0, waiting: 0, failures: [] });
+  const lines = [["edited", request.text, "person"], ["kept", TEXT, "person"]];
+  assert.deepEqual(await shown(service), lines);
+  assert.deepEqual((await service.history(person(), memory.memory_id)).revisions.map(revision => [revision.version, revision.by]), [[1, "person"], [2, "person"]]);
+  assert.equal((await service.change(person("edit"), request)).memory!.version, 2);
+  assert.deepEqual(await shown(service), lines);
+});
+
+test("a finished request keeps no row of its own; one that recorded no change is cleared a month later", async t => {
+  const f = await fixture(t), rows = () => f.ledger().tasks("operation", LOCAL_PERSON_ACTOR_ID).map(row => row.id);
+  const memory = (await f.write(TEXT, "write")).memory!;
+  await f.service().change(person("edit"), { action: "update", memory_id: memory.memory_id, text: "Deploys wait for the tests" });
+  await f.service().change(person("pause"), { action: "disable", memory_id: memory.memory_id });
+  const other = (await f.write("Nobody deploys on a Friday", "other")).memory!;
+  await f.service().change(person("forget"), { action: "remove", memory_id: other.memory_id });
+  assert.deepEqual(rows(), []);
+  assert.equal((await f.service().change(person("edit"), { action: "update", memory_id: memory.memory_id, text: "Deploys wait for the tests" }).catch(error => error)).code, "STORAGE_CONFLICT", "an old request still answers for the version it was about");
+  assert.equal((await f.write("Deploys wait for the tests", "again")).outcome, "duplicate");
+  assert.deepEqual(rows(), ["again"]);
+  const now = Date.now();
+  t.mock.timers.enable({ apis: ["Date"], now: now + 29 * 86_400_000 });
+  await f.service().upkeep(person("day-29"), { projects: ["project-a"] });
+  assert.deepEqual(rows(), ["again"]);
+  t.mock.timers.setTime(now + 31 * 86_400_000);
+  await f.service().upkeep(person("day-31"), { projects: ["project-a"] });
+  assert.deepEqual(rows(), []);
+});
+
 test("a clear the person confirmed but nothing accepted is left for them; a started pause is finished", async t => {
   const f = await fixture(t), memory = (await f.write(TEXT, "write")).memory!, items = [{ memory_id: memory.memory_id, expected_version: memory.version }];
   const accept = t.mock.method(f.ledger().forgetting, "accept", () => { throw new Error("disk full"); });
@@ -114,15 +177,20 @@ test("a suggestion the person turned down comes back neither from the assistant 
   let service = await f.open();
   const assistant = (operation_id: string): MemoryCaller => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "assistant", current_scene: "assistant", operation_id });
   const suggestion = { scope: "project" as const, text: TEXT, kind: "convention" as const, basis: "inferred" as const, why: "Seen in the release work", from: "work" as const };
-  const first = await service.propose(assistant("propose"), suggestion);
+  const said = sources.add("said", TEXT);
+  const first = await service.propose(assistant("propose"), suggestion, { sources: [{ event_id: said.event_id, version: said.version }] });
   await service.discard(person("no"), first.candidate_id);
   await f.close(); service = await f.open();
   await assert.rejects(service.propose(assistant("propose-again"), { ...suggestion, text: ` ${TEXT} ` }), { code: "memory.invalid", text_key: "workbench.memory.error.already-suggested" });
-  const said = sources.add("said", TEXT);
   model.set([{ scope: "project", text: TEXT, kind: "convention", basis: "explicit", quote: TEXT }]);
   const learned = await service.learnFromWork({ ...assistant("learn"), work: { work_id: "work", title: "Release" } }, { said: [said.text], sources: [said] });
   assert.deepEqual(learned.learned.map(item => [item.outcome, item.candidate_id]), [["skipped", first.candidate_id]]);
   assert.deepEqual(await service.candidates(person()), []);
+  // Forgetting something else that came from the same message does not make it new again.
+  const other = await service.propose(assistant("propose-other"), { ...suggestion, text: "Nobody deploys on a Friday" }, { sources: [{ event_id: said.event_id, version: said.version }] });
+  const kept = (await service.accept(person("yes"), other.candidate_id)).memory!;
+  await service.change(person("forget-other"), { action: "remove", memory_id: kept.memory_id });
+  await assert.rejects(service.propose(assistant("propose-once-more"), suggestion), { code: "memory.invalid", text_key: "workbench.memory.error.already-suggested" });
   assert.equal((await service.write(person("say"), { scope: "project", text: TEXT, kind: "convention" })).outcome, "written");
 });
 

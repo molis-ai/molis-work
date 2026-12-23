@@ -30,29 +30,30 @@ export function createMemoryResume(ports: {
     const decisions = ledger.forgetting.read().decisions.filter(one => one.actor_id === actor), planned = new Set<string>();
     const accepted = (ids: readonly string[]) => { for (const id of ids) planned.add(id); return ids.some(id => decisions.some(one => one.operation_id === id)); };
     const person = (operation_id: string, project_id: string | null): MemoryCaller => ({ actor_id: actor, project_id, consumer: "ui", person: true, purpose: "management", operation_id, ...optSignal(caller.signal) });
-    const attempt = async (work: () => Promise<boolean>, counted = true) => {
+    /** One item that cannot be finished, or even read, never keeps the others waiting. `null`: nothing to do for it. */
+    const attempt = async (work: () => Promise<boolean | null>) => {
       caller.signal?.throwIfAborted();
       const done = await work().catch(error => { caller.signal?.throwIfAborted(); result.failures.push(error); return false; });
-      if (done && counted) result.finished += 1; else if (!done) result.waiting += 1;
+      if (done) result.finished += 1; else if (done === false) result.waiting += 1;
     };
-    for (const row of ledger.tasks("batch", actor)) {
+    for (const row of ledger.tasks("batch", actor)) await attempt(async () => {
       const plan = row.body as BatchPlan, begun = accepted(plan.groups.map(group => group.preview.operation_id));
-      if (!plan.started || plan.complete || plan.action === "remove" && !begun) continue;
+      if (!plan.started || plan.complete || plan.action === "remove" && !begun) return null;
       const [, project_id, consumer, current_scene, memory_session] = JSON.parse(plan.binding) as [string, string | null, MemoryCaller["consumer"], string, MemoryCaller["memory_session"]?];
-      await attempt(async () => (await ports.batch({ ...person(row.id, project_id), consumer, current_scene,
-        ...(memory_session ? { memory_session, session_id: memory_session.session.session_id } : {}) }, { scope: plan.scope, action: plan.action, items: plan.selection })).complete);
-    }
-    for (const row of ledger.tasks("scope-clear", actor)) {
+      return (await ports.batch({ ...person(row.id, project_id), consumer, current_scene,
+        ...(memory_session ? { memory_session, session_id: memory_session.session.session_id } : {}) }, { scope: plan.scope, action: plan.action, items: plan.selection })).complete;
+    });
+    for (const row of ledger.tasks("scope-clear", actor)) await attempt(async () => {
       const plan = row.body as MemoryClearPlan;
-      if (!accepted(plan.parts.map(part => part.operation_id)) || plan.complete) continue;
-      await attempt(async () => (await ports.clearScope(person(row.id, plan.scope === "project" ? plan.owner : null), plan.scope)).complete);
-    }
-    for (const row of ledger.tasks("session-clear", actor)) {
+      if (!accepted(plan.parts.map(part => part.operation_id)) || plan.complete) return null;
+      return (await ports.clearScope(person(row.id, plan.scope === "project" ? plan.owner : null), plan.scope)).complete;
+    });
+    for (const row of ledger.tasks("session-clear", actor)) await attempt(async () => {
       const plan = row.body;
-      if (!isMemorySessionClearPlan(plan) || !accepted(plan.groups.map(group => group.operation_id)) || plan.complete) continue;
-      await attempt(async () => (await ports.clearSession({ ...person(row.id, plan.binding.target.project_id), current_scene: plan.binding.current_scene,
-        session_id: plan.binding.session.session_id, memory_session: plan.binding })).complete);
-    }
+      if (!isMemorySessionClearPlan(plan) || !accepted(plan.groups.map(group => group.operation_id)) || plan.complete) return null;
+      return (await ports.clearSession({ ...person(row.id, plan.binding.target.project_id), current_scene: plan.binding.current_scene,
+        session_id: plan.binding.session.session_id, memory_session: plan.binding })).complete;
+    });
     const projectOf = (one: Pick<MemoryForgettingDecision, "scope" | "owner">) => one.scope === "project" ? one.owner
       : one.scope === "character" ? projects.find(id => ledger.owners(id).some(owner => owner.scope === "character" && owner.owner === one.owner)) ?? null : null;
     for (const decision of decisions) {
@@ -76,7 +77,7 @@ export function createMemoryResume(ports: {
     // An edit Prologue took just before the stop has no line in the log yet.
     const places = new Map(ledger.tasks("operation", actor).flatMap(row => Object.values((row.body as OperationRow).steps))
       .filter(step => step.phase === "pending" && step.memory_id).map(step => [placeTaskId(step), { scope: step.scope, owner: step.owner }]));
-    for (const where of places.values()) await attempt(async () => { await ports.recordMissed(person(randomUUID(), projectOf(where)), where); return true; }, false);
+    for (const where of places.values()) await attempt(async () => { await ports.recordMissed(person(randomUUID(), projectOf(where)), where); return null; });
     return result;
   };
 }

@@ -164,8 +164,10 @@ export function createMemoryForgetting(ports: {
     for (const candidate_id of new Set([...sdk.keys(), ...projected.keys()])) {
       const entry = sdk.get(candidate_id), note = projected.get(candidate_id);
       const refs = [...entry?.sources ?? [], ...note?.source_refs ?? []];
-      if (!entireScope && !(ids.has(candidate_id) || note?.memory_id && ids.has(note.memory_id)
-        || note?.supersedes && ids.has(note.supersedes) || refs.some(one => sources.has(one.event_id)))) continue;
+      const about = ids.has(candidate_id) || !!note?.memory_id && ids.has(note.memory_id) || !!note?.supersedes && ids.has(note.supersedes);
+      // One the person turned down only shares a message with it: its words are gone already, and that they said no stays known.
+      const turnedDown = !entry && note?.state === "discarded";
+      if (!entireScope && !about && (turnedDown || !refs.some(one => sources.has(one.event_id)))) continue;
       selected.push({ candidate_id, version: entry?.version ?? note!.version });
       associated.push(...refs.map(one => one.event_id));
     }

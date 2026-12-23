@@ -297,8 +297,8 @@ const LOOK_MS = 100, UNSEEN_MS = 500;
 const LOOK_EVERY = { waiting: { x: 60, y: 14 }, press: { x: 12, y: 10 } }, LOOK_INSET = 5;
 /** Drawn: a layer that has faded out, or has not come in yet, hides nothing. */
 const drawn = (element: Element) => element.checkVisibility({ visibilityProperty: true, opacityProperty: true });
-/** The stage things cross the window on (`shell/spatial-transfer.ts`): always over everything, and nothing is drawn of it but what is on it. */
-const STAGE = ".mw-transfer-stage";
+/** Over everything, and nothing is drawn of them but what is on them: the stage things cross the window on (`shell/spatial-transfer.ts`), and what the dividers between two panes stand in. */
+const STAGE = ":is(.mw-transfer-stage, .tab-split)";
 /** A layer lies across the card, or, where the layer itself takes no room or is only a stage, something in it does. */
 const lies = (layer: Element, card: Rect): boolean => {
   if (!drawn(layer)) return false;

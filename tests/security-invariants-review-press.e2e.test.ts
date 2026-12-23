@@ -111,6 +111,15 @@ test("S-47 one press approves only a card that has been whole, uncovered and sti
   assert.equal(await pressed(enter), "decided", "the button had the focus to be seen with");
   await focus(); await page("visibility", "hidden"); await wait(700); await page("visibility", ""); await wait(100); await focus();
   assert.equal(await pressed(enter), "asked", "the focus stayed on a card nobody could see");
+
+  // Two pages side by side: the divider between them stands in a layer over both, which covers neither.
+  await browser.setViewport(1440, 900);
+  await frame.evaluate(`window.toHost({ type: 'ui', name: 'openBeside', args: [${JSON.stringify(builtinPluginUuid("diff"))}] })`);
+  await browser.waitFor(`document.querySelector('.tab-split')?.checkVisibility() && document.querySelector('${APPROVE}')?.checkVisibility({ visibilityProperty: true })`, 30_000); await wait(1500);
+  assert.equal(await pressed(), "decided", "beside another page");
+  await over(line); await wait(900);
+  assert.equal(await pressed(), "asked", "beside another page, with a line of it covered");
+  await bare();
   assert.equal(git("diff", "--cached", "--name-only"), "", "nothing was staged on the way");
 });
 

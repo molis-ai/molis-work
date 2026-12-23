@@ -9,7 +9,7 @@ import test from "node:test";
 import type { ShelfSnapshot } from "@molis-ai/molis-work-module-shelf/contract";
 import { createExtractablePdf, openShelfService } from "@molis-ai/molis-work-module-shelf";
 import { createShelfRouteHandlers, ShelfRouteJobRegistry, shelfStorePorts } from "@molis-ai/molis-work-module-shelf/surface";
-import { directShelfActions, openTestShelfFiles } from "./shelf-direct-actions.js";
+import { directShelfActions, openTestShelfFiles, platformReads } from "./shelf-direct-actions.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 
 const API = "/api/platform/shelf";
@@ -96,6 +96,7 @@ test("P1-11 / data-13 Shelf async POST /jobs returns own job_id immediately, can
     join(home, "plugin-files", "system.shelf"),
     openTestShelfFiles(home),
     {
+      reads: platformReads,
       extract: async (_source, options) => {
         const idx = ++starts;
         const gate = idx === 1 ? gate1 : gate2;

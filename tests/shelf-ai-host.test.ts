@@ -29,6 +29,7 @@ import { extractMaterial } from "@molis-ai/molis-work-service-materials";
 import { builtinRegistrations } from "../apps/local-host/dist/agent-definitions/builtin-agents.js";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ShelfJobOutcome, ShelfRunJobInput, ShelfTryRecipeInput } from "@molis-ai/molis-work-module-shelf/contract";
+import { pptx, rtf, wordDocument, xlsx } from "./fixtures/office-files.js";
 import { openTestShelfFiles, openTestShelfStore } from "./shelf-direct-actions.js";
 
 type Request = { model: string; messages: any[] };
@@ -414,6 +415,40 @@ test("the schema value drives the extracted file, a part-read material stays not
   const count = f.requests.length;
   await assert.rejects(store.runJob({ recipe: "summarize", item_id: unreadable.item_id }), { code: "shelf.materials_unusable", text_key: "shelf.use.folder-nothing-usable" });
   assert.equal(f.requests.length, count, "nothing to send, so the model is not asked");
+}));
+
+test("every format the Host's own readers take can be turned into text here and given to the model; one they do not is refused by name", async () => fixture(async f => {
+  const admit = async (filename: string, bytes: Uint8Array, mime?: string) =>
+    (await f.actions.invoke(a.admit, { filename, bytes_base64: Buffer.from(bytes).toString("base64"), ...(mime ? { mime } : {}) })).item;
+  const read = [
+    [await admit("报价.docx", wordDocument("东门进场，18:30 开门")), /东门进场，18:30 开门/u],
+    [await admit("名单.xlsx", xlsx([["姓名", "席位"], ["林岚", "A12"]])), /林岚[\s\S]*A12/u],
+    [await admit("介绍.pptx", pptx("第三季度回顾")), /第三季度回顾/u],
+    // Browsers send an RTF as text; its markup is not what the person wrote.
+    [await admit("旧稿.rtf", rtf("Bold part", "plain part"), "text/rtf"), /Bold part[\s\S]*plain part/u],
+    [await admit("存下的网页.html", Buffer.from("<h1>场地须知</h1><script>track()</script><p>禁止明火</p>"), "text/html"), /场地须知[\s\S]*禁止明火/u],
+  ] as const;
+  for (const [item, words] of read) {
+    const { result, job } = await f.actions.invoke(a.extract, { recipe: "extract_text", item_id: item.item_id });
+    const text = openTestShelfStore(f.home).readFile(result!.item_id).bytes.toString("utf8");
+    assert.equal(job.status, "succeeded"); assert.match(text, words, item.name); assert.doesNotMatch(text, /track\(\)|\\b |\{\\rtf/u, item.name);
+  }
+  assert.equal(f.requests.length, 0, "no model was asked");
+  await f.actions.invoke(a.generate, { recipe: "translate", item_id: read[0][0].item_id });
+  assert.match(JSON.stringify(f.requests.at(-1)!.messages), /东门进场，18:30 开门/u);
+
+  const table = await admit("数据.csv", Buffer.from("a,b\n1,2")), video = await admit("录像.mp4", Buffer.from([0, 0, 0, 24])), archive = await admit("打包.zip", Buffer.from([80, 75, 3, 4]));
+  const { materials } = await f.actions.invoke(a.snapshot, {}), readable = (id: string) => materials.find(item => item.item_id === id)!.readable;
+  assert.deepEqual([read[0][0], video, archive].map(item => readable(item.item_id)), [{ device: "yes", model: "yes" }, { device: "format", model: "format" }, { device: "format", model: "format" }]);
+  const asked = f.requests.length;
+  for (const item of [video, archive]) {
+    const refused = { code: "shelf.recipe_unavailable", text_key: "shelf.bar.format-unread", text_args: { name: item.name } };
+    await assert.rejects(f.actions.invoke(a.extract, { recipe: "extract_text", item_id: item.item_id }), refused);
+    await assert.rejects(f.actions.invoke(a.generate, { recipe: "summarize", item_id: item.item_id }), refused);
+  }
+  assert.equal(f.requests.length, asked);
+  await assert.rejects(f.actions.invoke(a.extract, { recipe: "extract_text", item_id: table.item_id }), { text_key: "shelf.recipe.unsupported-kind" }, "it is text already");
+  await f.actions.invoke(a.generate, { recipe: "summarize", item_id: table.item_id });
 }));
 
 // The content is checked once when the run starts; before each file only the cheap withdrawal checks run. Reads grow with the number of

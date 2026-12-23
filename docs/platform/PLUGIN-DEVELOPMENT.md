@@ -1150,7 +1150,8 @@ A handle (`BlobSource` in the SDK) has the file's size in `info.size` and its by
 | The plugin's own files | `services.ownerFiles.open(relative)`; `null` when there is no such file |
 | Bytes already in memory, such as a decoded upload | `blobFromBytes(bytes)` from the SDK |
 
-- `file_name` decides the reader by its suffix. The platform counts the bytes as they arrive and refuses more than `limits.maxBytes` (25 MiB by default, 32 MiB at most), whatever `info.size` says.
+- `file_name` decides the reader by its suffix. `services.materials.extractors({ path: file_name })` says beforehand who reads a file of that name: the platform's own readers have `plugin_uuid: null`. Among those, `documents` is what `readDocuments` takes (a ZIP of documents among them), and every other one is what `extract` reads. Use it to offer an action only on files it can read, and to say which file it cannot. The [sample's `notes.from-file`](../../examples/plugin-sample/index.mjs) does both.
+- The platform counts the bytes as they arrive and refuses more than `limits.maxBytes` (25 MiB by default, 32 MiB at most), whatever `info.size` says.
 - Pass a platform handle on as it is, without reading it first: the platform then reads its own file and the bytes never pass through the plugin. Do not wrap it in a `stream()` of your own: the ExtensionHost refuses that read (`extension_host.call_refused`). A `stream()` of your own hands out only bytes the plugin already holds.
 - A handle belongs to the call that opened it. Do not keep it for a later action.
 - An own file's handle names the content the file had when it was opened. When the file has changed since, the stream fails with `host.owner_file_changed`; open it again. Replacing it with `replaceFileAtomic` while it is being read leaves the running read on the old content.

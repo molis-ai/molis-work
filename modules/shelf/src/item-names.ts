@@ -54,6 +54,8 @@ export function classify(filename: string, mime: string): ShelfItemKind {
   if (mime === "text/x-shelf-website") return "website";
   if (mime === "text/uri-list" || mime === "text/x-uri" || filename.toLowerCase().endsWith(".url")) return "url";
   if (format?.document === "markdown" || mime === "text/markdown") return "markdown";
+  // Browsers call an RTF `text/rtf`: its bytes are markup, for the platform's reader to take the text out of.
+  if (format?.office) return "file";
   if (mime.startsWith("text/") || format?.document === "text") return "text";
   return "file";
 }

@@ -12,7 +12,9 @@
 
 **公开执行与模型选择：** `shelf.jobs.generate` 要求 `shelf:write` + `model:invoke`、成本 metered；`shelf.jobs.extract` 只需 `shelf:write`、成本 none。两者通过共同目录向 MCP、Workflow、Agent 暴露，仍需各自授权。原先的兼容入口 `shelf.jobs.run` 已删除（界面和内置调用方一直走这两个）；AI 分支的 `model:invoke` 现在写在 `shelf.jobs.generate` 的声明权限里，而不是处理器里临时查。设置的 `model_selection` 默认从可用模型目录选择，显式选择失效拒绝，不偷偷换模型。原图只发送到声明 vision 的模型。目录逐文件保留相对来源；读不了的二进制和图片格式记为没用上并写明原因（见「用上哪几份」），整次输入过长仍明确拒绝。
 
-**本机提取：** PDF 文字层和入库预览走公共 Host worker，图片走同一 Host 的 Vision 组件；都不调用 Agent、不上网。Shelf 保留中/英语言选择、逐行低置信度“待确认”和 32 MiB 入库，默认公共提取限制仍为 25 MiB。多选逐项处理，缺页/截断等不完整信息保留在输出，也记在结果上（见下条）。旧 `molis-work-ocr` 与 `MOLIS_WORK_OCR_BIN` 接线已移除，组件随 Local Host 安装并构建。
+**能不能读：** 快照给每件材料带一个 `readable`，写明本机能不能读、模型能不能读，不能读的写原因（格式不支持、这台机器没有本机文字识别、标为敏感、只记了位置）。答案来自平台自己的读取方（`services.materials.extractors`）；动作栏、做法的试用区和任务检查都读它，不再各按种类判断。`accepts` 只说一个做法给哪几类材料用。读不了的，做法点不了，动作栏上方写出是哪一份、为什么。已经是文字的不显示「提取文字」。标记只在快照里，不存盘、不同步。
+
+**本机提取：** PDF、Word、Excel、PowerPoint、OpenDocument、RTF、EPUB 和网页文件走公共 Host worker，图片走同一 Host 的 Vision 组件；都不调用 Agent、不上网。PDF 入库时先读一段文字作预览。Word、Excel 这类文件在打开时才读（`GET /items/:id/text`，走 `shelf.documents.read`，显示开头最多 20,000 字），不存进条目：条目只要 `shelf:read` 就能读，文档正文还要 `materials:read`。预览从不把文件的原始字节当文字显示。Shelf 保留中/英语言选择、逐行低置信度“待确认”和 32 MiB 入库，默认公共提取限制仍为 25 MiB。多选逐项处理，缺页/截断等不完整信息保留在输出，也记在结果上（见下条）。旧 `molis-work-ocr` 与 `MOLIS_WORK_OCR_BIN` 接线已移除，组件随 Local Host 安装并构建。
 
 **用上哪几份：** 选的材料里有一份读不出（没有文字、设了密码、格式不支持、太大、所选模型看不了图片），任务照样用其余的做完；能用上的少于这个动作要的份数才失败，这时不调用模型。结果条目的 `material_use` 给每份选中的材料记一行：用没用上、为什么；文件夹里没用上的文件各多一行。原因存词条编号，读的时候按读者的语言写，随条目同步。取消、撤权、原件变了、敏感文件、副本丢失和整批超过大小照旧整次停下。从页面发起的任务每读一份推一次刷新，进度只在内存里。
 

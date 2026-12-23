@@ -1,6 +1,6 @@
 import { contentHtml, isAbort, setContentHtml } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
-import { clipLabel } from "../../action-schema.js";
+import { clipLabel, editableFile } from "../../action-schema.js";
 import { SHELF_WRITE_BODY_BYTES } from "../../contract.js";
 import { escText, escapeAttr, post, readText, showFailure } from "./dom.js";
 import { usePane } from "./material-use.js";
@@ -141,6 +141,10 @@ function failedPane(item: Item): string {
     + escText(item.failure_reason || uiText.text("shelf.panes.the-job-failed")) + '</p><p class="muted">' + escText(uiText.text("shelf.panes.the-materials-are-still-on")) + "</p>" + usePane(item) + back + "</div>";
 }
 
+/** A file that is no text and no picture: what the platform reads out of it is shown (`fillReading`), never its bytes. */
+const isOpaque = (item: { kind: string; name: string }): boolean => item.kind === "file" && !editableFile(item.kind, item.name);
+const noPreview = (): string => '<p class="muted">' + escText(uiText.text("shelf.panes.no-preview")) + "</p>";
+
 function folderPane(page: ShelfPage, item: Item): string {
   const { selectedChild } = page;
   const child = selectedChild && selectedChild.item_id === item.item_id ? childOf(item, selectedChild.relative) : undefined;
@@ -149,6 +153,7 @@ function folderPane(page: ShelfPage, item: Item): string {
     const kicker = '<p class="shelf-kicker">' + escText(item.name + " / " + child.relative) + "</p>";
     if (child.kind === "image") return '<div class="shelf-preview-inner">' + kicker + '<img alt="' + escapeAttr(child.name) + '" data-shelf-media="' + url + '"></div>';
     if (child.kind === "pdf") return '<div class="shelf-preview-inner">' + kicker + '<iframe class="shelf-pdf-frame" title="' + escapeAttr(child.name) + '" data-shelf-media="' + url + '"></iframe></div>';
+    if (isOpaque(child)) return '<div class="shelf-preview-inner shelf-doc">' + kicker + '<h1 class="shelf-title">' + escText(child.name) + "</h1>" + noPreview() + "</div>";
     return '<div class="shelf-preview-inner shelf-doc" data-shelf-child-doc="' + escapeAttr(child.relative) + '">' + kicker + '<h1 class="shelf-title">' + escText(child.name) + '</h1><p class="muted">' + escText(uiText.text("shelf.panes.reading-this-file")) + "</p></div>";
   }
   const rows = (item.children || []).map((entry) => "<p>" + escText(entry.relative) + "</p>").join("");
@@ -166,6 +171,7 @@ function previewPane(page: ShelfPage, item: Item | null | undefined, kicker?: st
     return '<div class="shelf-preview-inner"><p class="shelf-kicker">' + escText(label) + '</p><iframe class="shelf-pdf-frame" title="' + escapeAttr(item.name) + '" data-shelf-media="' + fileUrl(page, item.item_id) + '"></iframe>' + text + "</div>";
   }
   if (item.kind === "image") return '<div class="shelf-preview-inner"><p class="shelf-kicker">' + escText(label) + '</p><img alt="' + escapeAttr(item.name) + '" data-shelf-media="' + fileUrl(page, item.item_id) + '"></div>';
+  if (isOpaque(item)) return '<div class="shelf-preview-inner shelf-doc" data-shelf-document="' + escapeAttr(item.item_id) + '"><p class="shelf-kicker">' + escText(label) + "</p>" + usePane(item) + '<div class="shelf-reading"><p class="muted">' + escText(uiText.text("shelf.panes.reading-this-file")) + "</p></div></div>";
   const text = page.textCache.get(item.item_id) ?? item.preview_text ?? "";
   return '<div class="shelf-preview-inner shelf-doc" data-shelf-read="' + escapeAttr(item.item_id) + '"><p class="shelf-kicker">' + escText(label) + "</p>" + usePane(item) + '<div class="shelf-reading">' + contentHtml(page.reading.render(item, text)) + "</div></div>";
 }
@@ -207,8 +213,21 @@ async function readFullText(page: ShelfPage, item: Item, beginEdit = false): Pro
   return text;
 }
 
+/** What a Word, Excel or other document says, read as it is opened. Not kept: the next look reads it again. */
+async function fillDocument(page: ShelfPage, node: HTMLElement): Promise<void> {
+  const body = node.querySelector<HTMLElement>(".shelf-reading")!, fallback = uiText.text("shelf.preview.could-not-read-this-copy");
+  try {
+    const { text, truncated } = await molisWorkRequest<{ text: string; truncated: boolean }>(page.api + "/items/" + encodeURIComponent(node.dataset.shelfDocument!) + "/text", { scope: page.lifetime, fallback });
+    if (!node.isConnected) return;
+    setContentHtml(body, text ? page.reading.markdown(text) + (truncated ? '<p class="muted">' + escText(uiText.text("shelf.panes.document-start")) + "</p>" : "") : noPreview());
+  } catch (error) {
+    if (!isAbort(error) && node.isConnected) molisWorkRequest.show(body, error, fallback, { retry: () => { void fillDocument(page, node); } });
+  }
+}
+
 function fillReading(page: ShelfPage): void {
   const { preview, host, reading } = page;
+  for (const node of preview.querySelectorAll<HTMLElement>("[data-shelf-document]")) void fillDocument(page, node);
   for (const node of preview.querySelectorAll<HTMLElement>("[data-shelf-media]")) {
     if (node instanceof HTMLImageElement) {
       const viewport = document.createElement("div");

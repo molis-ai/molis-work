@@ -13,6 +13,7 @@ import { clipLabel } from "../action-schema.js";
 import { SHELF_PLUGIN_ID, type ShelfItemRecord, type ShelfSnapshot, type ShelfTextMaterial } from "../contract.js";
 import { sha256 } from "../copy-tree.js";
 import { isEditableShelfItem, isShelfFailure, shelfErrors } from "../index.js";
+import { readerName } from "../readable.js";
 
 const CLIPBOARD_SEARCH_PARENTS = new Set<string>([
   searchActions.open.capability_id,
@@ -141,11 +142,9 @@ async function subjectText(item: ShelfItemRecord, readFile: ReadShelfFile, docum
   if (plain) return { text: copy.bytes.toString("utf8") };
   if (!documents?.extract) return { text: tryUiText("shelf.subject.unavailable") ?? "无法读取文字：提取服务不可用。" };
   const { extract, signal } = documents;
-  // Shelf also recognizes PDFs by MIME. The Host dispatches by filename.
-  const file_name = item.kind === "pdf" && format?.extractor !== "pdf" ? "source.pdf" : item.name;
   signal?.throwIfAborted();
   try {
-    const { text, coverage } = await extract({ file_name, blob: blobFromBytes(copy.bytes) }, { signal, limits: { maxBytes: copy.bytes.byteLength } });
+    const { text, coverage } = await extract({ file_name: readerName(item), blob: blobFromBytes(copy.bytes) }, { signal, limits: { maxBytes: copy.bytes.byteLength } });
     signal?.throwIfAborted();
     const truncated = coverage.truncated === true || coverage.processed_pages < coverage.total_pages || coverage.status === "partial";
     return { text: text.trim() ? text : tryUiText("shelf.subject.no-text") ?? "无法读取文字：文件中没有可提取的文字。", truncated };

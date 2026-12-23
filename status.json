@@ -1,6 +1,6 @@
 {
   "revision": "a81ad8cd14a24c7b69f878c6e13c985cce977934",
-  "generatedAt": "2026-12-23T04:48:14Z",
+  "generatedAt": "2026-12-23T04:52:13Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -6724,14 +6724,18 @@
       "condition": "",
       "group": "active",
       "prs": [
-        "3763"
+        "3763",
+        "3767",
+        "3768"
       ],
       "openPrs": [
-        "3763"
+        "3763",
+        "3767",
+        "3768"
       ],
       "parts": [],
       "who": "yijunw0212",
-      "note": "开放 PR：#3763 lane/118-3-scene-ask",
+      "note": "开放 PR：#3763 lane/118-3-scene-ask、#3767 lane/118-3-pages-home、#3768 lane/118-3-industry-watch",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -10170,6 +10174,14 @@
     {
       "number": 3766,
       "title": "fix(desktop): 机器忙时不再误弹账号弹窗，托盘启动后不再停在「读取中」"
+    },
+    {
+      "number": 3769,
+      "title": "评测房间：项目名不再写着答案，录好的失败按原类别到达模型"
+    },
+    {
+      "number": 3770,
+      "title": "feat(assistant): 对话里的文档最大 500 MB，边传边存，PDF 读到最后一页"
     }
   ]
 }

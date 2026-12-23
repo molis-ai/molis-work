@@ -154,16 +154,19 @@ function recordRowAt(target: Element | null, spec: FrameConfig["recordRow"]) {
   return { element: row, id, title: rowTitle(row) || id, control: !!control && control !== row && row.contains(control) };
 }
 const rowTitle = (row: HTMLElement) => row.getAttribute("data-frame-asset-title") || row.querySelector("strong")?.textContent?.trim() || row.getAttribute("aria-label");
-/** One of several picked in its list (`aria-selected`, on the row or around it) brings the others along. */
-function pickedWith(row: HTMLElement, spec: NonNullable<FrameConfig["recordRow"]>) {
+/** One of several picked in its list (`aria-selected`, on the row or around it) brings the others along. A list may draw one thing twice, in a group of its own and in its place. */
+export function pickedWith(row: HTMLElement, spec: NonNullable<FrameConfig["recordRow"]>) {
   const list = row.closest('[aria-multiselectable="true"]'), picked = (one: Element) => { const option = one.closest("[aria-selected]"); return option?.getAttribute("aria-selected") === "true" && !!list?.contains(option); };
+  const seen = new Set([row.dataset[spec.idDataset]]);
   return !list || !picked(row) ? [] : [...list.querySelectorAll<HTMLElement>(spec.selector)].flatMap(other => {
     const id = other.dataset[spec.idDataset];
-    return other !== row && picked(other) && id ? [{ id, title: rowTitle(other) || id }] : [];
+    if (!id || seen.has(id) || !picked(other)) return [];
+    seen.add(id);
+    return [{ id, title: rowTitle(other) || id }];
   });
 }
 /** The row the keyboard is on: the one it declares, or the only one it holds. */
-function rowWithFocus(target: EventTarget | null, spec: FrameConfig["recordRow"]) {
+export function rowWithFocus(target: EventTarget | null, spec: FrameConfig["recordRow"]) {
   if (!(target instanceof Element) || !spec) return null;
   const at = recordRowAt(target, spec);
   if (at) return at.element === target ? at : null;

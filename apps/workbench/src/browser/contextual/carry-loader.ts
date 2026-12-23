@@ -60,7 +60,7 @@ export function createCarrying(ports: CarryPorts) {
   const over = (at: CarryAt) => at.phase === "drop" || at.phase === "cancel";
   return {
     /** `null`: it turned out to be nothing that can be carried, which is said when it is let go (`nothing`). */
-    start(focus: SurfaceFocus | Promise<SurfaceFocus | null>, from: Element | null, at: CarryAt, nothing = "") {
+    start(focus: SurfaceFocus | Promise<SurfaceFocus | null>, from: Element | null, at: CarryAt, nothing = globalThis.t.text("workbench.carry.no-object")) {
       current?.step({ phase: "cancel" });
       current = null;
       const mine = waiting = { last: at };

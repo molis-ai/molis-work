@@ -750,7 +750,7 @@ test("a full pending upkeep slot refuses another scope without ledger or SDK wri
 
 test("a memory in use is not switched off as unused: its own uses count, and those of a duplicate merged into it", { timeout: 60_000 }, async t => {
   const clock = { now: new Date("2026-06-01T08:00:00.000Z") }, start = clock.now.getTime(), on = (day: number) => { clock.now = new Date(start + day * 86_400_000); };
-  const env = await memoryHome(t, clock), memory = await env.open(), used = (id: string) => noteUse(env.ledger(), id);
+  const env = await memoryHome(t, clock), memory = await env.open(), used = (id: string) => noteUse(env.ledger(), id, { at: clock.now.toISOString() });
   const own = await env.automatic(memory, "own", "project", "发布说明先写破坏性变更", "convention"), idle = await env.automatic(memory, "idle", "project", "评审至少两个人", "convention");
   const keep = await env.automatic(memory, "keep", "project", "发布前先跑全量回归", "convention"); on(1);
   const twin = await env.automatic(memory, "twin", "project", "发布之前先跑全量回归", "convention");

@@ -154,12 +154,12 @@ function memoryBackgroundWork(input: {
   /** The runtime's queue hangs tasks on a session: upkeep has its own, made once and kept in the ledger. */
   const upkeepSession = async (): Promise<string> => {
     assertBusiness();
-    const saved = ledger.marker(LOCAL_PERSON, "upkeep-session")?.body as { session_id?: string } | undefined;
+    const saved = ledger.task("upkeep-session", LOCAL_PERSON, "current")?.body as { session_id?: string } | undefined;
     if (saved?.session_id) return saved.session_id;
     const session = await ports.agentHost.adapter(RUNTIME).createSession({ project_id: MEMORY_PROVIDER_ID, plugin_id: MEMORY_PROVIDER_ID, install_id: MEMORY_PROVIDER_ID,
       actor_id: LOCAL_PERSON, role_id: "memory-upkeep", title: "记忆整理" });
     assertBusiness();
-    ledger.setMarker(LOCAL_PERSON, "upkeep-session", { session_id: session.session_id }, new Date().toISOString());
+    ledger.saveTask("upkeep-session", LOCAL_PERSON, "current", { session_id: session.session_id }, new Date().toISOString());
     return session.session_id;
   };
   /** Next upkeep: at four in the morning local time, or soon after start when the last one is more than a day old. */
@@ -197,7 +197,15 @@ function memoryBackgroundWork(input: {
   const pluginLearning = pluginMemoryLearning({ home: ports.homeDirectory, localHost: ports.localHost, service, ports: servicePorts,
     adapter: () => ports.agentHost.adapter(RUNTIME), store, ready: ports.ready, alive: businessAlive, attachQueue,
     projectReference: ports.projectReference, projectExists: ports.projectExists });
-  void ports.started?.().then(attachQueue).catch(() => undefined);
+  /** What the person decided to forget and a stop cut short is finished as soon as the store is there: until then its space is closed to reads. */
+  const resumeUnfinished = async () => {
+    const { failures } = await service.resumeUnfinished({ ...person, signal: shutdownSignal }, await ports.projects?.().catch(() => []) ?? []);
+    for (const error of failures) hostLog.warn("memory", "deletion_unfinished", error);
+  };
+  void ports.started?.().then(() => {
+    attachQueue();
+    void resumeUnfinished().catch(error => { if (businessAlive()) hostLog.warn("memory", "deletion_unfinished", error); });
+  }).catch(() => undefined);
   return { upkeepNow, pluginLearning,
     learnLater: async (request: AssistantMemoryLearningRequest) => {
       assertBusiness();

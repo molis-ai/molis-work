@@ -99,6 +99,7 @@ function startInput(request: AgentStartRequest, role: FrozenRole, persona: Retur
     ...(execution?.checkGoal ? { goal_check: execution.checkGoal } : {}),
     assertBeforeDispatch: execution?.assertBeforeDispatch,
     ...(execution?.revocationSignal ? { revocationSignal: execution.revocationSignal } : {}),
+    ...(execution?.readHeldText ? { readHeldText: execution.readHeldText } : {}),
     ...(execution?.delegation ? { delegation: structuredClone(execution.delegation) } : {}),
     disposeDispatch: execution?.disposeDispatch,
     provenance,

@@ -16,6 +16,7 @@ import { createMemoryForgetting, createMemoryPromotion, type MemoryForgettingApi
 import { createMemoryLearning } from "./formation.js";
 import { createMemoryOperations, type MemoryOperations } from "./operations.js";
 import { createMemoryPreferences, type AssistantMemoryPrefs, type MemoryPreferencesApi } from "./preferences.js";
+import { createMemoryResume, type MemoryResumeResult } from "./resume.js";
 import { createMemoryScopeCommands, type MemoryRunRecipe, type MemoryScopeCommandsApi } from "./scope-commands.js";
 import { createMemoryBatch, createMemorySessionClear, type MemorySessionClearApi } from "./session-clear.js";
 import { formatMemoryDate, memoryErrors, personOnly, projectOf, type MemoryCaller, type MemoryServicePorts } from "./support.js";
@@ -40,6 +41,8 @@ export class MemoryService {
   private readonly writes: ReturnType<typeof createMemoryWrites>;
   private readonly batch: ReturnType<typeof createMemoryBatch>;
   readonly sessionClear: MemorySessionClearApi;
+  /** Carries on with accepted deletions and started batches that a stop cut short (at start, and before each upkeep). */
+  readonly resumeUnfinished: (caller: MemoryCaller, projects: readonly string[]) => Promise<MemoryResumeResult>;
 
   constructor(private readonly ports: MemoryServicePorts) {
     const now = ports.now ?? (() => new Date());
@@ -71,7 +74,7 @@ export class MemoryService {
     this.preferences = createMemoryPreferences(ports.ledger);
     this.operations = createMemoryOperations(ports.ledger, newId, now);
     this.promotions = createMemoryPromotion({ ledger: ports.ledger, now, prefs: this.preferences.prefsFor });
-    this.forgetting = createMemoryForgetting({ ...ports, operations: this.operations, promotions: this.promotions });
+    this.forgetting = createMemoryForgetting({ ...ports, operations: this.operations });
     this.scopeCommands = createMemoryScopeCommands({
       beforeEffect: ports.beforeEffect, assertCurrent: ports.assertCurrent, backend: ports.backend, ledger: ports.ledger,
       preferences: this.preferences, operations: this.operations, forgetting: this.forgetting, now, newId,
@@ -125,6 +128,10 @@ export class MemoryService {
         return change.undoable ? change.change_id : undefined;
       },
     });
+    this.resumeUnfinished = createMemoryResume({
+      ledger: ports.ledger, operations: this.operations, change: this.writes.change, replaceAgain: this.writes.replaceAgain, undo: this.writes.undo,
+      batch: this.batch.change, clearScope: this.scopeCommands.clearScope, clearSession: this.sessionClear.clear,
+    });
     this.learning = createMemoryLearning({
       backend: ports.backend, ledger: ports.ledger, scopes: this.scopeCommands, operations: this.operations,
       now, beforeEffect: ports.beforeEffect, bindFormationSources: ports.bindFormationSources,
@@ -172,7 +179,10 @@ export class MemoryService {
   learnFromWork(caller: MemoryCaller, input: { said: readonly string[]; sources?: readonly AgentMemorySourceSnapshot[] }) { return this.learning.learn(caller, input); }
 
   signal(caller: MemoryCaller, report: MemorySignalReport): Promise<MemorySignalResult> { return this.writes.signal(caller, report); }
-  upkeep(caller: MemoryCaller, options: MemoryUpkeepOptions): Promise<MemoryUpkeepReport> { return this.maintenance.upkeep(caller, options); }
+  async upkeep(caller: MemoryCaller, options: MemoryUpkeepOptions): Promise<MemoryUpkeepReport> {
+    for (const error of (await this.resumeUnfinished(caller, options.projects)).failures) options.onUnfinished?.(error);
+    return this.maintenance.upkeep(caller, options);
+  }
   lastUpkeep(actorId: string): MemoryUpkeepReport | null { return this.maintenance.lastUpkeep(actorId); }
   pairs(caller: MemoryCaller, filter: { scope?: MemoryScope | "all" } = {}): Promise<MemoryPair[]> { return this.maintenance.pairs(caller, filter); }
   resolvePair(caller: MemoryCaller, pairId: string, keep: "a" | "b" | "both"): Promise<{ resolved: boolean }> { return this.maintenance.resolvePair(caller, pairId, keep); }

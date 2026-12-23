@@ -1,7 +1,8 @@
 import { pickedTextMaterial, promptBody, type PromptMaterial, SKILL_BINDINGS } from "@molis-ai/molis-work-service-agent-host";
-import { HANDBACK, ROUND_CONTEXT, ROUND_KNOWLEDGE, ROUND_METHODS, ROUND_SOURCES } from "./assistant-agent.js";
+import { HANDBACK, ROUND_CONTEXT, ROUND_EARLIER, ROUND_KNOWLEDGE, ROUND_METHODS, ROUND_SOURCES } from "./assistant-agent.js";
 import type { AssistantBudgets } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { choosableRoles, roleKey, readWorkSubject, whereNow, workPartition, workReference, type AssistantServicePorts, type RoundMaterials } from "./assistant-service-shared.js";
+import { earlierAttachments } from "./assistant-earlier-attachments.js";
 import { zonedTimestamp, questionDraftMaterial } from "@molis-ai/molis-work-plugin-sdk";
 import { methodKey, roundDirectory, roundMaterialId, type MethodHandoff, landingMaterials, formatPageContextLines, formatSentMaterialBlock, isExternalSessionObject, type ReadMaterial, chunked } from "./assistant-external-sessions.js";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
@@ -25,6 +26,9 @@ import { describeObjects } from "./assistant-present.js";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
 import type { AssistantMemoryBridge } from "./assistant-memory-bridge.js";
 import type { KnowledgeDispatchControl, PreparedKnowledgeCatalog } from "../knowledge-actions.js";
+import type { SpacePlugins } from "../plugin-directory.js";
+import { hostLog } from "@molis-ai/molis-work-host-base";
+import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { KNOWLEDGE_PROVIDER_ID, knowledgeActions, knowledgeCatalogText } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { directEligible } from "./assistant-round-actions.js";
@@ -201,6 +205,9 @@ export class AssistantRoundMaterials {
       previous_images: pictured, knowledge: knowledgeFact(this.ports, project, offered) };
     const situationMaterial = planTextMaterial({ material_id: "situation", title: "Current round", text: JSON.stringify(situation) }, budgets.untrustedChars);
     const semiStatic: AgentTextMaterial[] = [], dynamic: AgentTextMaterial[] = [];
+    // Text is listed by title and read when needed; an old attachment never goes whole into a later round.
+    const earlier = earlierAttachments(this.store, this.ports.attachments, this.actorId, work.work_id, zone);
+    if (earlier) dynamic.push(planTextMaterial(earlier.material, budgets.untrustedChars));
     if (work.handoff?.checks.length) {
       dynamic.push(planTextMaterial({ material_id: "handoff-checks", title: "Original writes from the previous conversation",
         text: JSON.stringify(await handoffChecks(work, await this.ports.host())) }, budgets.untrustedChars));
@@ -284,6 +291,10 @@ export class AssistantRoundMaterials {
       // delegate catalogs go by pointer and the round reads one when it needs it; whether an entry can still be used is checked
       // when it is used. The knowledge directory carries the person's material titles and briefs, so it stays a round material:
       // read through a tool it would live on in the conversation history after its source is archived.
+      // The space's own list comes in full: it is short, and it is what the model needs to choose where to look. A conversation that arranges
+      // a space reads that space through its own tool: a new project runs in the personal space, whose plugins are not the ones being arranged.
+      const space = work.arrangement ? undefined : spaceText(this.ports, workPartition(work), offered);
+      if (space) semiStatic.push(...chunked({ title: "What this space has" }, "space", space));
       const capabilities = capabilityDirectory(offered, unavailable, this.store.confirmAlways(this.actorId));
       if (capabilities) semiStatic.push(roundDirectory("capabilities", capabilities));
       const readers = subjectReaderDirectory(offered);
@@ -307,12 +318,13 @@ export class AssistantRoundMaterials {
       const roles = materials.filter(material => material.method?.kind === "role").map(item => rolePart(item, budgets.untrustedChars));
       const instructions = [ROUND_CONTEXT];
       if (materials.some(item => item.citation)) instructions.push(ROUND_SOURCES);
+      if (earlier) instructions.push(ROUND_EARLIER);
       if (handed.length) instructions.push(HANDBACK);
       if (methodRows.length || chosenCount) instructions.push(ROUND_METHODS);
       if (needsBindings) instructions.push(SKILL_BINDINGS);
       if (bindings) dynamic.push(planTextMaterial({ material_id: "skill-bindings", title: "Skill connections", text: bindings }, budgets.untrustedChars));
       if (directory.text) instructions.push(ROUND_KNOWLEDGE);
-      return { instructions, deliveredJobs, delegations, ...(resultChecks.length ? { assertResults: () => resultChecks.forEach(check => check()) } : {}), materials: [...semiStatic, situationMaterial, ...dynamic, ...sentMaterialParts(materials, budgets), ...roles], told,
+      return { instructions, deliveredJobs, delegations, ...(earlier ? { earlierText: earlier.read } : {}), ...(resultChecks.length ? { assertResults: () => resultChecks.forEach(check => check()) } : {}), materials: [...semiStatic, situationMaterial, ...dynamic, ...sentMaterialParts(materials, budgets), ...roles], told,
         ...(directory.control ? { knowledgeDispatch: directory.control } : {}), ...(skillHandles.size ? { skillHandles } : {}) };
     } catch (error) { directory.control?.dispose(); throw error; }
   }
@@ -459,6 +471,25 @@ export interface AssistantRoundFactPorts {
   knowledgeTally?(projectId: string, views: readonly ActionView[]): { total: number; sources: Array<{ plugin_title: string; count: number }> } | null;
   /** The project's catalog for that round (specs/project-knowledge §6.4): whole when small, otherwise the pieces related to `words`. */
   knowledgeCatalog?(projectId: string, views: readonly ActionView[], words: string): Promise<PreparedKnowledgeCatalog | null>;
+  /** The plugins on in the space and the ones the person could add, each with its author's one-line summary. */
+  spacePlugins?(projectId: string): SpacePlugins;
+}
+
+/**
+ * 「What this space has」, as data: what each plugin is for, and the provider id that lists its exact actions, for the plugins and for the
+ * platform's own services. With the id one lookup is enough; without it the model pages the whole capability directory to find one action.
+ * None when no plugin is on or could be added. One that cannot be read now costs this list, not the round: the capability directory still
+ * names what works.
+ */
+export function spaceText(ports: AssistantRoundFactPorts, projectId: PartitionId, offered: readonly ActionView[]): string | undefined {
+  try {
+    const space = ports.spacePlugins?.(projectId);
+    if (!space || !(space.in_use.length || space.can_be_added.length)) return;
+    const providers = new Map(offered.map(({ provider }) => [provider.plugin_id, provider.provider_id]));
+    return JSON.stringify({ in_use: space.in_use.map(({ plugin_id, name, summary }) => ({ name, summary, provider_id: providers.get(plugin_id) })),
+      can_be_added: space.can_be_added.map(({ name, summary }) => ({ name, summary })),
+      platform: [...new Set(offered.flatMap(({ provider }) => provider.kind === "system" ? [provider.provider_id] : []))].sort(compareCodeUnits) });
+  } catch (error) { hostLog.warn("assistant", "space_plugins_unreadable", error, { project_id: projectId }); return; }
 }
 
 /**

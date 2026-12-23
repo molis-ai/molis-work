@@ -15,7 +15,7 @@ import { BLUEPRINTS_HOME_TABLES } from "@molis-ai/molis-work-service-blueprints"
 import { EVALUATION_HOME_TABLES } from "@molis-ai/molis-work-service-evaluation";
 import { KNOWLEDGE_HOME_TABLES } from "@molis-ai/molis-work-service-knowledge";
 import { MAINLINE_HOME_TABLES } from "@molis-ai/molis-work-service-mainline";
-import { MEMORY_FORGETTING_HOME_STORE, MEMORY_LEDGER_HOME_TABLES } from "@molis-ai/molis-work-service-memory";
+import { MEMORY_LEDGER_HOME_TABLES } from "@molis-ai/molis-work-service-memory";
 import { OBSERVATION_HOLDS_HOME_TABLES, OBSERVATION_HOME_TABLES } from "@molis-ai/molis-work-service-observation";
 import { PERMISSIONS_HOME_TABLES } from "@molis-ai/molis-work-service-permissions";
 import { PROMPT_HOME_TABLES } from "@molis-ai/molis-work-service-prompts";
@@ -109,7 +109,6 @@ export function homeStores(homeDirectory?: string): HomeStoreRegistry {
     ...owned("horizontal/materials", CONVERSATION_ATTACHMENTS_HOME_STORE),
     // The 4 unified Home SQLite blocks: `home/home.db`, `observation/observation.db`, `search/search.db`, `sync/sync.db` (SLIM-05).
     ...owned("packages/storage", ...at(...HOME_BLOCKS, ASSET_BLOBS_DIRECTORY)),
-    ...owned("horizontal/memory", MEMORY_FORGETTING_HOME_STORE),
     ...owned("packages/storage", ...at(HOME_SECURITY_DIRNAME)),
     ...owned("modules/local-collab", DISCUSSION_HOME_STORE),
     ...owned("horizontal/appearance", ...at(UI_LOCALE_RELATIVE_PATH)),

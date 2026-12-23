@@ -1,4 +1,4 @@
-import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, recurrenceText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { TODO_PLUGIN_ID, type TodoChange, type TodoItem, type TodoLink, type TodoSource } from "../contract.js";
 import { iconSvg, isoDay, make, monthDay, weekday, type AssistantWork, type TodoPage } from "./page.js";
 
@@ -24,6 +24,7 @@ export function dateOf(page: TodoPage, name: string): { date: string; time: stri
   if (name === "due") return { date: page.field("due_date").value, time: page.field("due_time").value };
   if (name === "planned") return { date: page.field("planned_date").value, time: "" };
   if (name === "follow") return { date: page.field("waiting.follow_up_on").value, time: "" };
+  if (name === "since") return { date: page.field("waiting.since").value, time: "" };
   const [date = "", time = ""] = page.field("remind_at").value.split("T");
   return { date, time };
 }
@@ -97,6 +98,13 @@ export function paintDraft(page: TodoPage): void {
   page.$("[data-todo-waiting]").hidden = item.status !== "waiting";
   const follow = dateOf(page, "follow").date;
   page.$("[data-todo-follow-label]").textContent = follow ? uiText.text("todo.wait.follow-up", { when: nearDay(page, follow) }) : uiText.text("todo.field.follow-up");
+  const since = dateOf(page, "since").date;
+  page.$("[data-todo-since-label]").textContent = since ? uiText.text("todo.wait.since", { when: nearDay(page, since), count: Math.max(0, -page.dayDiff(since)) }) : uiText.text("todo.field.since");
+  const repeats = page.$("[data-todo-repeat-value]");
+  repeats.textContent = item.repeat ? recurrenceText(item.repeat.rule) : uiText.text("todo.repeat.none");
+  repeats.title = repeats.textContent;
+  repeats.classList.toggle("is-unset", !item.repeat);
+  page.$("[data-todo-repeat-here]").hidden = closed;
   for (const name of ["due", "planned", "remind"]) {
     const { date, time } = dateOf(page, name), node = page.$(`[data-todo-prop-value="${name}"]`);
     const label = date ? fullDay(page, date, time) : "";
@@ -109,7 +117,7 @@ export function paintDraft(page: TodoPage): void {
 interface Opens { readonly surface: string; readonly id: string }
 const FIELD_KEYS: Record<string, string> = {
   title: "todo.field.title-name", notes: "todo.field.notes", due_date: "todo.field.due-date", due_time: "todo.field.due-time",
-  planned_date: "todo.field.planned-date", remind_at: "todo.quick.remind", important: "todo.field.important", waiting: "todo.field.waiting",
+  planned_date: "todo.field.planned-date", remind_at: "todo.quick.remind", important: "todo.field.important", waiting: "todo.field.waiting", repeat: "todo.field.repeat",
 };
 const WORK_STATE_KEYS: Record<string, string> = {
   idle: "todo.work.idle", running: "todo.status.doing", "waiting-input": "todo.work.waiting-input", "waiting-review": "todo.work.waiting-review", paused: "todo.work.paused",
@@ -249,7 +257,9 @@ function describeChange(page: TodoPage, change: TodoChange): string {
   if (change.kind === "unarchive") return uiText.text("todo.history.restored", { actor });
   if (change.kind === "link") return after.link_added ? uiText.text("todo.history.linked", { actor, title: after.link_added.title }) : uiText.text("todo.history.unlinked", { actor });
   if (change.kind === "revert") return uiText.text("todo.history.reverted", { actor });
-  const names = Object.keys(change.after).map(key => (FIELD_KEYS[key] ? uiText.text(FIELD_KEYS[key]) : "")).filter(Boolean);
+  // The reminder each next todo starts with is kept in the repeat; only another rule is a change of the repeat to the person.
+  const ruleOf = (fields: Readonly<Record<string, unknown>> | null) => JSON.stringify((fields?.repeat as TodoItem["repeat"] | undefined)?.rule);
+  const names = Object.keys(change.after).filter(key => key !== "repeat" || ruleOf(change.before) !== ruleOf(change.after)).map(key => (FIELD_KEYS[key] ? uiText.text(FIELD_KEYS[key]) : "")).filter(Boolean);
   return uiText.text("todo.history.changed", { actor, fields: listArg([...new Set(names)]) });
 }
 

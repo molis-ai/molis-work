@@ -4,9 +4,12 @@ import { installDetail } from "./detail.js";
 import { listen } from "./events.js";
 import { VIEW_KEYS, installList, installReminders } from "./list-rows.js";
 import { todoPage, type TodoClientHost, type TodoPage } from "./page.js";
+import { installNudge } from "./nudge.js";
 import { installQuick } from "./quick.js";
+import { installRepeat } from "./repeat.js";
 import { installReview } from "./review.js";
 import { installSelect } from "./select.js";
+import { installSide } from "./side.js";
 
 const uiText = globalThis.t;
 
@@ -14,7 +17,7 @@ const STATUSES: Record<string, string> = { open: "todo.status.open", doing: "tod
 const STATUS_HINTS: Record<string, string> = { open: "todo.status.open-hint", doing: "todo.status.doing-hint", waiting: "todo.status.waiting-hint", done: "todo.status.done-hint", cancelled: "todo.status.cancelled-hint" };
 const STATUS_RINGS: Record<string, string> = { open: "idle", doing: "running", waiting: "waiting", done: "done", cancelled: "cancelled" };
 const RELATIONS: Record<string, string> = { blocked_by: "todo.relation.blocked-by", blocks: "todo.relation.blocks", related: "todo.relation.related" };
-const LIST_VIEWS = ["today", "waiting", "unscheduled", "upcoming", "all", "closed"] as const;
+const LIST_VIEWS = ["all", "today", "waiting", "unscheduled", "upcoming", "closed"] as const;
 
 const statusItem = (value: string) =>
   `<button class="mw-menu__item mw-menu__item--described" type="button" role="menuitemradio" aria-checked="false" tabindex="${value === "open" ? 0 : -1}" data-todo-status="${value}"><span class="todo-menu-ring" data-mw-state="${STATUS_RINGS[value]}" aria-hidden="true"></span><span data-slot="menu-item-label"><span>${uiText(STATUSES[value]!)}</span></span><span class="todo-menu-tick" aria-hidden="true">${icon("check")}</span><small class="mw-menu__desc">${uiText(STATUS_HINTS[value]!)}</small></button>`;
@@ -24,6 +27,7 @@ const prop = (name: string, glyph: Parameters<typeof icon>[0], label: string) =>
 const listPaneHtml = () => `
     <div class="plugin-stage-list mw-stage-list mw-stage-tree todo-list" data-todo="directory">
       <header class="todo-chrome">
+        <h1 class="todo-heading">${uiText("todo.page.title")}<span data-todo-total></span></h1>
         <nav class="mw-toggle-group todo-views" data-slot="toggle-group" aria-label="${uiText("todo.chrome.views-label")}">
           ${LIST_VIEWS.map((view, index) => `<button class="mw-toggle${index === 0 ? " is-current" : ""}" type="button" data-todo-view="${view}" aria-pressed="${index === 0}" data-todo-view-label="${uiText(VIEW_KEYS[view]!)}">${uiText(VIEW_KEYS[view]!)}</button>`).join("")}
           <button class="mw-toggle todo-review-toggle" type="button" data-todo-view="review" data-todo-view-label="${escapeHtml(uiText.text("todo.view.review"))}" aria-pressed="false" hidden>${uiText("todo.view.review")}</button>
@@ -111,7 +115,9 @@ const detailPaneHtml = () => `
               <div class="todo-wait">
                 <input class="mw-input" data-todo-field="waiting.who" aria-label="${uiText("todo.field.waiting-who")}" placeholder="${uiText("todo.wait.who-placeholder")}">
                 <input class="mw-input" data-todo-field="waiting.what" aria-label="${uiText("todo.field.waiting-what")}" placeholder="${uiText("todo.wait.what-placeholder")}">
-                <button class="mw-btn mw-btn--ghost" type="button" data-todo-pop-open="follow" aria-expanded="false">${icon("calendar")}<span data-todo-follow-label></span></button>
+                <input class="mw-input" type="email" data-todo-field="waiting.address" spellcheck="false" autocomplete="off" aria-label="${uiText("todo.field.address")}" placeholder="${uiText("todo.wait.address-placeholder")}">
+                <span class="todo-wait-days"><button class="mw-btn mw-btn--ghost" type="button" data-todo-pop-open="since" aria-expanded="false">${icon("clock")}<span data-todo-since-label></span></button>
+                <button class="mw-btn mw-btn--ghost" type="button" data-todo-pop-open="follow" aria-expanded="false">${icon("calendar")}<span data-todo-follow-label></span></button></span>
               </div>
             </section>
             <section class="todo-works" data-todo-works-section aria-label="${uiText("todo.link.work")}" hidden><div data-todo-works></div></section>
@@ -129,6 +135,7 @@ const detailPaneHtml = () => `
             <div class="todo-rail-group">
               <div class="todo-rail-label">${uiText("todo.rail.dates")}</div>
               ${prop("due", "calendar", "todo.prop.due")}${prop("planned", "target", "todo.prop.planned")}${prop("remind", "bell", "todo.prop.remind")}
+              <button class="todo-prop" type="button" data-todo-repeat-here>${icon("refresh")}<span class="todo-prop-name">${uiText("todo.field.repeat")}</span><span class="todo-prop-value" data-todo-repeat-value></span>${icon("chevron-right")}</button>
             </div>
             <div class="todo-rail-group">
               <div class="todo-rail-label">${uiText("todo.field.placement")}</div>
@@ -136,7 +143,7 @@ const detailPaneHtml = () => `
               <label class="todo-prop todo-prop--switch">${icon("flag")}<span class="todo-prop-name">${uiText("todo.field.important")}</span><span class="mw-switch" data-slot="switch"><input type="checkbox" role="switch" data-todo-field="important" aria-label="${uiText("todo.field.important")}"><span class="mw-switch__track" aria-hidden="true"></span></span></label>
             </div>
           </aside>
-          ${["due_date", "due_time", "planned_date", "remind_at", "waiting.follow_up_on"].map(name => `<input type="hidden" data-todo-field="${name}">`).join("")}
+          ${["due_date", "due_time", "planned_date", "remind_at", "waiting.follow_up_on", "waiting.since"].map(name => `<input type="hidden" data-todo-field="${name}">`).join("")}
         </div>
       </div>
       <div class="todo-pop-scrim" data-todo-pop-scrim hidden></div>
@@ -169,11 +176,17 @@ const detailPaneHtml = () => `
       <div class="todo-toast" data-todo-toast hidden><div class="mw-toast" data-slot="toast" role="status"><span data-todo-toast-text></span><button class="mw-toast__action" type="button" data-todo-undo hidden>${uiText("todo.action.undo")}</button></div></div>
     </div>`;
 
+const sidePaneHtml = () => `
+    <aside class="todo-side" data-todo-side aria-labelledby="todo-side-title" hidden>
+      <header class="todo-side-head"><h2 id="todo-side-title" data-todo-side-title></h2><button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-todo-side-close aria-label="${uiText("common.control.close")}" title="${uiText("common.control.close")}">${icon("x")}</button></header>
+      <div class="todo-side-body" data-todo-side-body></div>
+    </aside>`;
+
 function mountTodoWorkbench(root: HTMLElement): void {
   mountPluginStage(root, {
     label: uiText.text("todo.directory.view-todo"),
     dataset: "todo",
-    body: `${listPaneHtml()}${detailPaneHtml()}
+    body: `${listPaneHtml()}${detailPaneHtml()}${sidePaneHtml()}
     <dialog class="mw-dialog creative-confirm" data-todo-confirm>
       <form class="creative-confirm-form" method="dialog">
         <p data-confirm-text></p>
@@ -209,6 +222,9 @@ function installBatch(page: TodoPage): void {
 export function todoClient(host: TodoClientHost): void {
   mountTodoWorkbench(host.root);
   const page = todoPage(host, host.root);
+  installSide(page);
+  installRepeat(page);
+  installNudge(page);
   installList(page);
   installBatch(page);
   installSelect(page);

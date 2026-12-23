@@ -1,6 +1,6 @@
 {
   "revision": "5799a01c88c185c269118efcaa8c58b286462cec",
-  "generatedAt": "2026-12-23T07:51:04Z",
+  "generatedAt": "2026-12-23T07:56:45Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -6877,8 +6877,8 @@
       "batch": "119",
       "title": "置物架暂存、材料提取和输入框接入",
       "kind": "实现",
-      "status": "实施中",
-      "progressText": "实施中",
+      "status": "待评审",
+      "progressText": "待评审",
       "condition": "",
       "group": "active",
       "prs": [

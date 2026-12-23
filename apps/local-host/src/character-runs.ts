@@ -9,10 +9,17 @@ import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { openOwnPromptTexts } from "@molis-ai/molis-work-service-prompts";
 import { CHARACTER_EXTERNAL_RUN, CHARACTER_PACKAGE_GUIDE } from "./agent-definitions/system-prompts.js";
 import { folderBusyNotice } from "./directory-access.js";
+import { resolveConfiguredHome } from "./product-home.js";
 import { readWorkbenchText, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 
 /** The Home's Characters, with the prompt register's tables keeping what the roles are told. */
 export const charactersOwner = createCharactersOwner(openOwnPromptTexts);
+
+/** The plugins' roles the person turned off in this project, by `characterRefKey`: the Assistant's own list of them leaves these out, and the AI kit says so. */
+export function pluginRolesOff(homeDirectory: string | undefined, actorId: string, projectId: string): ReadonlySet<string> {
+  const handle = charactersOwner.open(resolveConfiguredHome(homeDirectory), actorId);
+  try { return handle.service.roles.pluginRolesOff(projectId); } finally { handle.close(); }
+}
 
 /** Interactive invocations deliberately preserve the original trust and permission prompts. */
 export function characterToolArgs(runtime: CharacterImportRuntimeId, cwd: string, prompt: string): string[] {

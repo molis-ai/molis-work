@@ -1,15 +1,17 @@
 import { codingErrors } from "./words.js";
-import { type CharacterImportedSkillEntry, type PersonalCharacterRef, type ProjectCharacterMemberRef, characterRoleActions, type CharacterRoleCatalog, type CharacterRoleUnavailable } from "@molis-ai/molis-work-contracts/modules/characters";
+import { characterRefKey, characterRoleActions, parseCharacterChoiceRef, type CharacterChoiceRef, type CharacterImportedSkillEntry, type CharacterRoleCatalog, type CharacterRoleUnavailable } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionError, type ActionExecutionContext, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 
-/** A role as a session keeps it: one of the person's originals or a member of this project, resolved when the round starts. */
-export type CodingRoleRef = PersonalCharacterRef | ProjectCharacterMemberRef;
+/** A role as a session keeps it: one of the person's originals, a member of this project or a role one of its plugins brings, resolved when the round starts. */
+export type CodingRoleRef = CharacterChoiceRef;
 
 /** A role the person may choose for a session, as the picker shows it, and whether it can be chosen now. */
 export interface CodingCharacterChoice {
   ref: CodingRoleRef;
   title: string;
+  /** The plugin that brings the role, by its own name; absent for the person's own roles. */
+  plugin_title?: string;
   host_tools: string[] | null;
   action_tools?: import("@molis-ai/molis-work-contracts/platform/actions").ExactActionReference[] | null;
   imported_skills?: CharacterImportedSkillEntry[];
@@ -17,14 +19,13 @@ export interface CodingCharacterChoice {
   reason?: string;
 }
 
-/** A choice the page sent: an original or a member by its id, or null for none. */
+/** A choice the page sent: an original, a member or a plugin's role by its ids, or null for none. */
 export function characterSelection(value: unknown): CodingRoleRef | null {
   if (value === null) return null;
   if (!value || typeof value !== "object" || Array.isArray(value)) throw codingErrors.invalid("Missing character choice", { key: "coding.server.character-choose" });
-  const ref = value as Record<string, unknown>, id = ref.kind === "personal" ? ref.character_id : ref.kind === "project" ? ref.member_id : undefined;
-  // R8 identifier length bound for a single character/member ID.
-  if (Object.keys(ref).length !== 2 || typeof id !== "string" || !id.trim() || id.length > 200) throw codingErrors.invalid("Invalid character reference", { key: "coding.server.character-reference" });
-  return ref.kind === "personal" ? { kind: "personal", character_id: id } : { kind: "project", member_id: id };
+  const ref = parseCharacterChoiceRef(value);
+  if (!ref) throw codingErrors.invalid("Invalid character reference", { key: "coding.server.character-reference" });
+  return ref;
 }
 
 /** What a session keeps: the stable choice and the title it had when chosen, so the page names it without asking again. */
@@ -63,6 +64,8 @@ export function savedCharacterSkills(context: PluginStartContext, sessionId: str
 const UNAVAILABLE_CHARACTER_REASON = {
   disabled: "coding.server.character-disabled",
   original_disabled: "coding.server.character-original-disabled",
+  plugin_stopped: "coding.server.character-plugin-stopped",
+  plugin_duplicate: "coding.server.character-plugin-duplicate",
 } as const satisfies Record<CharacterRoleUnavailable, string>;
 
 function unavailableCharacterError(reason: string | undefined): Error {
@@ -83,20 +86,22 @@ const members = (catalog: CharacterRoleCatalog): CodingCharacterChoice[] => cata
 const originals = (catalog: CharacterRoleCatalog): CodingCharacterChoice[] => catalog.originals.map(entry => ({ ref: entry.ref, title: entry.title, ...tools(entry),
   available: entry.availability.available, ...reason(entry.availability) }));
 
-/** What the picker offers: this project's members in a project, the person's originals in personal work. */
+const pluginRoles = (catalog: CharacterRoleCatalog): CodingCharacterChoice[] => catalog.plugin_roles.map(entry => ({ ref: entry.ref, title: entry.title,
+  plugin_title: entry.plugin_title, ...tools(entry), available: entry.availability.available, ...reason(entry.availability) }));
+
+/** What the picker offers: this project's members and its plugins' roles in a project, the person's originals in personal work. */
 function choicesOf(catalog: CharacterRoleCatalog): CodingCharacterChoice[] {
-  return catalog.in_project ? members(catalog) : originals(catalog);
+  return [...catalog.in_project ? members(catalog) : originals(catalog), ...pluginRoles(catalog)];
 }
 
 /**
- * A role named by its stable choice, looked up by its kind: a member among this project's members, an original among the person's.
+ * A role named by its stable choice, looked up by its kind: a member among this project's members, a plugin's role among its plugins', an original among the person's.
  * In a project the picker offers members only, but the person's own default still resolves to an original there (project → personal).
  */
 function lookup(catalog: CharacterRoleCatalog, ref: CodingRoleRef): CodingCharacterChoice | undefined {
-  return (ref.kind === "personal" ? originals(catalog) : members(catalog)).find(choice => same(choice.ref, ref));
+  const choices = ref.kind === "personal" ? originals(catalog) : ref.kind === "project" ? members(catalog) : pluginRoles(catalog);
+  return choices.find(choice => characterRefKey(choice.ref) === characterRefKey(ref));
 }
-
-const same = (a: CodingRoleRef, b: CodingRoleRef) => a.kind === "personal" ? b.kind === "personal" && a.character_id === b.character_id : b.kind === "project" && a.member_id === b.member_id;
 
 /**
  * The person's roles as Coding runs a round with them (role-service-design §5): read through Characters' public actions, one

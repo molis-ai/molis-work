@@ -6,7 +6,7 @@ import type { UiLanguageTag } from "@molis-ai/molis-work-contracts/platform/ui";
 import { actionErrorFromAvailability, actionViewFor, exactBoundActionView, requireSynchronous, type ActionReference, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { currentCharacterMatches } from "./run-prompts.js";
-import { characterMatchesSelection } from "@molis-ai/molis-work-contracts/modules/characters";
+import { characterMatchesSelection, parseCharacterChoiceRef } from "@molis-ai/molis-work-contracts/modules/characters";
 import { type AgentManifest, type AgentPromptText, type AgentRoleDeclaration, type AgentRoleExecution, SUBAGENT_HOST_TOOLS, SUBMIT_RESULT_TOOL, orderPromptsByLayer } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { PluginContextReader } from "@molis-ai/molis-work-contracts/platform/plugin-context";
 import type { AgentActionClient, AgentActionOffer, AgentFrozenCharacter, AgentFrozenRole, AgentFrozenSubagentRole, AgentMcpLibrary, AgentRunHandle, AgentRuntimeAdapter, AgentRoundSkill, AgentSessionView, AgentSkillOwner, AgentStartRequest, AgentSubagentWorkspace, AgentWorkingDirectory, AgentStartExecution, AgentFrozenStart } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -259,11 +259,10 @@ export function selectStartCharacter(role: AgentRoleDeclaration, request: AgentS
       || !declared.role_ids.includes(role.role_id) || !authority.resolveCharacter || !authority.readCharacter) {
       throw agentErrors.capability_unavailable("Caller or execution mode does not support character selection", { key: "workbench.agent-host.error.character-unsupported" });
     }
-    const id = choice.kind === "personal" ? (choice as { character_id?: unknown }).character_id : choice.kind === "project" ? (choice as { member_id?: unknown }).member_id : undefined;
-    if (typeof id !== "string" || !id.trim() || id.length > 200 || Object.keys(choice).length !== 2) throw agentErrors.capability_unavailable("Invalid character selection", { key: "common.error.invalid" });
+    if (!parseCharacterChoiceRef(choice)) throw agentErrors.capability_unavailable("Invalid character selection", { key: "common.error.invalid" });
     character = structuredClone(authority.resolveCharacter(choice, request.actor_id));
     if (!characterMatchesSelection(character.ref, choice)
-      || character.owner_actor_id !== request.actor_id || (character.ref.kind === "project" ? character.project_id !== request.project_id : character.project_id !== null)) {
+      || character.owner_actor_id !== request.actor_id || (character.ref.kind === "personal" ? character.project_id !== null : character.project_id !== request.project_id)) {
       throw agentErrors.capability_unavailable("Character source does not match the project, owner or selection", { key: "common.error.invalid" });
     }
     if (character.host_tools !== null) {

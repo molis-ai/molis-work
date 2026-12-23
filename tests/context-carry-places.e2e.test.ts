@@ -42,6 +42,14 @@ test("words let go on the Shelf or on a plugin are there at once, and taken back
   await back();
   await said("已撤销");
   assert.equal(documents(), before);
+
+  // The plugin's own tab is the same place.
+  const again = await take(title.slice(0, -2)), ear = await evaluate<{ x: number; y: number }>("(() => { const r = [...document.querySelectorAll('.tab-item[data-tab-kind=\"plugin\"]')].find(tab => tab.innerText.includes('Pages')).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()");
+  await carry(again, ear);
+  await waitFor("document.querySelector('.mw-carry')?.textContent.includes('存为文档')");
+  await mouse("mouseReleased", ear.x, ear.y);
+  await said("已存为文档");
+  assert.equal(documents(), before + 1);
 });
 
 test("a whole document goes into a work item and out again, and the Shelf says it takes words only", { timeout: 180_000 }, async t => {

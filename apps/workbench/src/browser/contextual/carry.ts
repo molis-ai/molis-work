@@ -36,6 +36,7 @@ function style() {
 .mw-carry-row [data-carry-more] span{display:none}
 .mw-carry-row [data-refused]{background:none;box-shadow:none;outline:1.5px dashed var(--line-strong,var(--line));outline-offset:-1.5px}
 .mw-carry-row [data-dropping]:not([data-refused]){background:var(--accent-soft,var(--surface));box-shadow:inset 0 0 0 1.5px var(--accent);color:var(--ink);font-weight:500}
+.is-carrying :is(.tab-item,[data-side-plugin],[data-side-block])[data-dropping]{outline:1.5px solid var(--accent);outline-offset:-1.5px}
 .mw-carry-ways{position:fixed;inset:auto;margin:0}`);
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, css];
 }
@@ -77,7 +78,7 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
     const light = place?.kind === "light" ? place.place : null, refused = !!light?.refused || !!answer && "refused" in answer;
     // Over the editor it came from the words are its own to move: the row waits until they leave it.
     row.show(place?.kind !== "surface" || !!answer && !("refused" in answer && !answer.refused));
-    const words = !place ? "" : light ? light.refused ?? (light === assistant ? globalThis.t.text("workbench.carry.to-assistant") : "")
+    const words = !place ? "" : light ? light.refused ?? (light === assistant ? globalThis.t.text("workbench.carry.to-assistant") : place!.element.closest(".mw-carry-row") ? "" : light.title)
       : !answer ? "" : "refused" in answer ? answer.refused : globalThis.t.text("workbench.carry.here");
     hint.textContent = words;
     hint.hidden = !words;

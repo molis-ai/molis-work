@@ -57,8 +57,8 @@ function workItem(focus: SurfaceFocus, ports: CarryPorts, pick: Pick): LightPlac
 }
 
 /** An entry a plugin declared for words (`intake`): made as they are, with no model, and taken back by its owner's own undo. */
-const entry = (focus: SurfaceFocus, { key, title, plugin_title, plugin_id, at_once }: Destination, ports: CarryPorts): LightPlace & { readonly from: string } => ({
-  id: key, title, from: plugin_title, face: face(`[data-bar-panel="plugins"] [data-plugin-id="${CSS.escape(plugin_id ?? "")}"]`, glyph("grid")), async put({ x, y }) {
+const entry = (focus: SurfaceFocus, { key, title, plugin_title, plugin_id, at_once }: Destination, ports: CarryPorts): LightPlace & { readonly from: string; readonly plugin?: string } => ({
+  id: key, title, from: plugin_title, plugin: plugin_id, face: face(`[data-bar-panel="plugins"] [data-plugin-id="${CSS.escape(plugin_id ?? "")}"]`, glyph("grid")), async put({ x, y }) {
     const shown = () => ports.make({ ...focus, screen: { rect: { left: x, top: y, right: x + 1, bottom: y + 1 } } }, key);
     // What cannot be taken back is not made by letting go: it is shown first, as from the bar.
     if (!at_once) { shown(); return; }
@@ -80,7 +80,9 @@ export const pluginPlaces = async (focus: SurfaceFocus, ports: CarryPorts) => wh
 const SHOWN = 2;
 /** The row itself. It stands where the message box is, and nothing in it moves once it is drawn: what comes later fills a place kept for it. */
 export function placesRow(focus: SurfaceFocus, ports: CarryPorts, pick: Pick, assistant: LightPlace) {
-  const row = document.createElement("div"), all = new Map<string, LightPlace>();
+  const row = document.createElement("div"), all = new Map<string, LightPlace>(), plugins = new Map<string, LightPlace>();
+  const nowhere: LightPlace = { id: "", title: "", face: "", refused: globalThis.t.text("workbench.carry.nowhere"), put: () => undefined };
+  let known = false;
   row.className = "mw-carry-row";
   row.setAttribute("aria-hidden", "true");
   row.hidden = true;
@@ -100,6 +102,8 @@ export function placesRow(focus: SurfaceFocus, ports: CarryPorts, pick: Pick, as
   row.append(...first.map(cell), ...kept);
   row.style.gridTemplateColumns = `repeat(${first.length + (kept.length ? SHOWN : 0)},minmax(0,1fr))${kept.length ? " 56px" : ""}`;
   void pluginPlaces(focus, ports).then(found => {
+    known = true;
+    for (const place of found) if (place.plugin && !plugins.has(place.plugin)) plugins.set(place.plugin, place);
     found.slice(0, SHOWN).forEach((place, index) => kept[index]!.replaceWith(cell(place)));
     const rest = found.slice(SHOWN), label = globalThis.t.text("workbench.carry.more");
     if (!rest.length) return;
@@ -118,8 +122,12 @@ export function placesRow(focus: SurfaceFocus, ports: CarryPorts, pick: Pick, as
       const width = Math.min(Math.max(box?.width ?? 0, 620), innerWidth - 20), middle = box?.width ? box.left + box.width / 2 : innerWidth / 2;
       Object.assign(row.style, { width: width + "px", left: Math.max(10, Math.min(middle - width / 2, innerWidth - width - 10)) + "px", bottom: Math.max(10, innerHeight - (box?.height ? box.bottom : innerHeight - 20)) + "px" });
     },
-    at: (hit: Element | null) => {
-      const element = hit?.closest<HTMLElement>("[data-carry-place]"), place = element && all.get(element.dataset.carryPlace!);
+    /** In the row, or where the same place stands in the workbench: the Shelf by its button or open beside the work, a plugin by its tab. */
+    at(hit: Element | null): { readonly element: HTMLElement; readonly place: LightPlace } | null {
+      const near = (selector: string) => hit?.closest<HTMLElement>(selector) ?? null;
+      const cell = near("[data-carry-place]"), station = near('[data-side-tools] [data-side-plugin^="system.shelf"], [data-side-panel] [data-side-block*="system.shelf"]'), ear = near('.tab-item[data-tab-kind="plugin"]');
+      const element = cell ?? station ?? ear;
+      const place = cell ? all.get(cell.dataset.carryPlace!) : station ? all.get("shelf") : ear ? plugins.get(ear.dataset.plugin!) ?? (known ? nowhere : undefined) : undefined;
       return element && place ? { element, place } : null;
     },
     remove: () => row.remove(),

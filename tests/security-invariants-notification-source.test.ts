@@ -36,14 +36,15 @@ test("S-notification-source a plugin page reads no notification and changes neit
   assert.deepEqual(kept().choices, levels, "the person's own page does it");
 });
 
-test("S-notification-source no Agent, plugin or outside client finds or calls what sets a level or what was seen; an Agent finds quiet times only", async t => {
+test("S-notification-source no Agent, plugin or outside client finds or calls what sets a level or what was seen", async t => {
   const home = mkdtempSync(join(tmpdir(), "notification-source-"));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const actions = new ActionService();
   actions.registerProvider(notificationsProvider(home, async () => ["home"]));
   const caller = (audience: "agent" | "plugin" | "mcp") => ({ actor_id: "web-user", project_id: null, audience, principal: { kind: "assistant" as const }, permissions: ["notifications:write"] });
-  const quiet = ["notifications.quiet.add", "notifications.quiet.list", "notifications.quiet.remove"];
-  assert.deepEqual((["agent", "plugin", "mcp"] as const).map(audience => actions.discover(caller(audience)).map(view => view.capability_id).sort()), [quiet, [], []]);
+  // The quiet times are found by the Assistant; a plugin is refused them by the permission service (`security-invariants-plugin-callers`).
+  const own = new Set(Object.values(notificationActions).map(({ definition }) => definition.capability_id));
+  for (const audience of ["agent", "plugin", "mcp"] as const) assert.deepEqual(actions.discover(caller(audience)).filter(view => own.has(view.capability_id)), [], audience);
   for (const audience of ["agent", "plugin", "mcp"] as const) for (const { definition } of Object.values(notificationActions))
     await assert.rejects(actions.invoke(caller(audience), definition as never, { levels: [{ owner_id: "system.platform", channel_id: "confirm", level: "off" }] } as never), { code: "actions.forbidden" }, `${audience} ${definition.capability_id}`);
   assert.deepEqual(withPersonNotices(home, true, ({ all }) => all.choices()), []);

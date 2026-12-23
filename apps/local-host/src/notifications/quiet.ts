@@ -76,9 +76,9 @@ export function removeQuiet(home: string, ruleId: string): NotificationQuietRule
 
 export const NOTIFICATIONS_PROVIDER = "system.notifications";
 const output = { type: "object", properties: { rules: { type: "array", title: "Current quiet times", items: { type: "object" } } }, required: ["rules"] } as const satisfies ActionSchema;
-/** The person's own, in the personal space. No plugin reaches them: one could keep another's banners from the person. */
+/** The person's own, in the personal space: the Host's permission service refuses them to a plugin calling as itself, whatever it holds (C-11). */
 const define = <const S extends ActionSchema>(capability: string, operation: ActionShape, title: string, description: string, input: S, answer: ActionSchema = output) => ({
-  ...createActionDefinition<InferActionInput<S>>(capability, operation, { title, description, scope: "home", space: "personal", audiences: ["user", "agent"], plugin: false, permissions: [], subject_kinds: [],
+  ...createActionDefinition<InferActionInput<S>>(capability, operation, { title, description, scope: "home", space: "personal", audiences: ["user", "agent"], permissions: [], subject_kinds: [],
     input_schema: input, output_schema: answer }), provider_id: NOTIFICATIONS_PROVIDER });
 
 /**

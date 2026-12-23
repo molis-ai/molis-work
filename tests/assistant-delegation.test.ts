@@ -2194,12 +2194,12 @@ test("SAI-03/04/05/07/08/10: Work child input binds the original execution; a lo
     await f.service.subtaskReports.idle();
     assert.equal(new Set(notices.map(one => one.notification_id)).size, 3, "original start, supplement and result each keep one envelope");
     assert.equal(f.store.rounds(parent.work.work_id).length, 2, "human continuation and stop never start the parent");
-    const results = toldNow(f.store.notices).filter(one => one.work_id === parent.work.work_id && one.channel_id === "done");
+    const results = toldNow(f.store.notices).filter(one => one.work_id === parent.work.work_id && "key" in one.text && one.text.key === "workbench.assistant-notice.subtask-result");
     assert.equal(results.length, 1, "the closed parent entry retains the child's new result");
     assert.match(noticeText(results[0]!), /起草.*新进展/u);
     f.store.notices.settle({ notice_id: results[0]!.notification_id }, "seen");
     f.restart(); await f.service.subtaskReports.idle();
-    assert.equal(toldNow(f.store.notices).filter(one => one.work_id === parent.work.work_id && one.channel_id === "done").length, 0, "replaying original reports does not replay read news");
+    assert.equal(toldNow(f.store.notices).filter(one => one.work_id === parent.work.work_id && "key" in one.text && one.text.key === "workbench.assistant-notice.subtask-result").length, 0, "replaying original reports does not replay read news");
     assert.equal(f.store.rounds(parent.work.work_id).length, 2, "restoring the result notice never restarts the parent");
     const parentNext = await f.service.send({ work_id: parent.work.work_id, text: "现在核对子任务更新", request_id: "req-b59-parent-explicit" }, { project_ref: f.project });
     await until(async () => (await f.service.read(parent.work.work_id)).rounds.some(round => round.run_id === parentNext.run_id && round.phase === "completed"), "explicit parent round completed");

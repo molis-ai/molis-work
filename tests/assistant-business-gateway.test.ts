@@ -3627,9 +3627,9 @@ test("P2-2d: gateway reviews emit structured value_text for oneOf/anyOf and arra
   const decisions = { approve: { available: true as const }, reject: { available: true as const } };
 
   for (const [locale, weekly, pause, failed, needsDecision, sep] of [
-    ["zh", "每周", "暂停提醒", "一轮失败", "需要你确认或回答", "，"],
-    ["en", "Weekly", "Pause notifications", "A turn failed", "Your decision or reply is needed", ", "],
-    ["ja", "毎週", "通知を一時停止", "実行が失敗したとき", "確認や回答が必要なとき", "、"],
+    ["zh", "每周", "暂停一会儿", "没办成", "待确认的事", "，"],
+    ["en", "Weekly", "Pause for a while", "Did not succeed", "Things to confirm", ", "],
+    ["ja", "毎週", "しばらく止める", "うまくいかなかった", "確認待ち", "、"],
   ] as const) {
     inAssistantPage(locale, () => {
       const surfaceHtml = renderAgentReviewSurface({ rows: [{ request, decisions }], primitives: reviewPrimitives });

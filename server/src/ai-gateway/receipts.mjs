@@ -7,6 +7,15 @@ import {
   requestedUnitsForCostMicro,
 } from './pricing.mjs';
 
+export const RECEIPT_TERMINAL_STATUSES = Object.freeze([
+  'succeeded',
+  'cancelled',
+  'insufficient_credits',
+  'forbidden',
+  'upstream_error',
+  'settle_failed',
+]);
+
 export class ReceiptValidationError extends Error {
   constructor(field, message) {
     super(message);
@@ -50,6 +59,14 @@ function optionalText(value, field, max) {
 function optionalId(value, field) {
   if (value === null || value === undefined) return null;
   return requireId(value, field);
+}
+
+function optionalTerminalStatus(value) {
+  if (value === null || value === undefined) return null;
+  if (typeof value !== 'string' || !RECEIPT_TERMINAL_STATUSES.includes(value)) {
+    fail('terminalStatus', `must be one of ${RECEIPT_TERMINAL_STATUSES.join(', ')}`);
+  }
+  return value;
 }
 
 function decimalField(input, key, field, fallback) {
@@ -173,6 +190,8 @@ export function normalizeBillingReceipt(input) {
     }
   }
   const faultReason = optionalText(input.faultReason, 'faultReason', 128);
+  const terminalStatus = optionalTerminalStatus(input.terminalStatus);
+  const errorCode = optionalText(input.errorCode, 'errorCode', 128);
   const ttftMs = normalizeTtft(input.ttftMs);
   const occurredAt = assertSafeTimestamp(input.occurredAt, 'occurredAt');
   const now = input.now === undefined ? Date.now() : assertSafeTimestamp(input.now, 'now');
@@ -214,6 +233,8 @@ export function normalizeBillingReceipt(input) {
     holdOverrunMicroCny,
     abortRiskMicroCny,
     faultReason,
+    terminalStatus,
+    errorCode,
     ttftMs,
     occurredAt,
     createdAt,
@@ -262,7 +283,7 @@ const RECEIPT_SELECT = `SELECT
   CAST(cost_micro_cny AS TEXT) AS cost_micro_cny,
   CAST(hold_overrun_micro_cny AS TEXT) AS hold_overrun_micro_cny,
   CAST(abort_risk_micro_cny AS TEXT) AS abort_risk_micro_cny,
-  fault_reason, ttft_ms, occurred_at, created_at, updated_at
+  fault_reason, terminal_status, error_code, ttft_ms, occurred_at, created_at, updated_at
 FROM ai_billing_receipts`;
 
 function rowToReceipt(row) {
@@ -299,6 +320,8 @@ function rowToReceipt(row) {
     holdOverrunMicroCny: row.hold_overrun_micro_cny,
     abortRiskMicroCny: row.abort_risk_micro_cny,
     faultReason: row.fault_reason ?? null,
+    terminalStatus: row.terminal_status ?? null,
+    errorCode: row.error_code ?? null,
     ttftMs: row.ttft_ms ?? null,
     occurredAt: row.occurred_at,
     createdAt: row.created_at,
@@ -342,13 +365,13 @@ export async function writeBillingReceipt(db, input) {
     estimated_input_tokens, estimated_output_tokens, input_hit_tokens, input_miss_tokens,
     output_tokens, reserved_units, requested_units, billed_units, released_units,
     cost_micro_cny, hold_overrun_micro_cny, abort_risk_micro_cny, fault_reason, ttft_ms,
-    occurred_at, created_at, updated_at
+    occurred_at, created_at, updated_at, terminal_status, error_code
   ) VALUES (
     ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18,
     CAST(?19 AS INTEGER), CAST(?20 AS INTEGER), CAST(?21 AS INTEGER), CAST(?22 AS INTEGER),
     CAST(?23 AS INTEGER), CAST(?24 AS INTEGER), CAST(?25 AS INTEGER), CAST(?26 AS INTEGER),
     CAST(?27 AS INTEGER), CAST(?28 AS INTEGER), CAST(?29 AS INTEGER), CAST(?30 AS INTEGER),
-    ?31, ?32, ?33, ?34, ?35
+    ?31, ?32, ?33, ?34, ?35, ?36, ?37
   )`).bind(
     receipt.attemptId, receipt.requestId, receipt.referenceId, receipt.holdId, receipt.env,
     receipt.ownerKind, receipt.ownerId, receipt.actorUserId, receipt.spaceKind, receipt.taskId,
@@ -359,6 +382,7 @@ export async function writeBillingReceipt(db, input) {
     receipt.billedUnits, receipt.releasedUnits, receipt.costMicroCny,
     receipt.holdOverrunMicroCny, receipt.abortRiskMicroCny, receipt.faultReason, receipt.ttftMs,
     receipt.occurredAt, receipt.createdAt, receipt.updatedAt,
+    receipt.terminalStatus, receipt.errorCode,
   ).run();
   const stored = await readBillingReceipt(db, receipt.attemptId);
   if (stored) {

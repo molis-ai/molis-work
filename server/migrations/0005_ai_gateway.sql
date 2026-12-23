@@ -148,6 +148,12 @@ CREATE TABLE IF NOT EXISTS ai_billing_receipts (
   hold_overrun_micro_cny      INTEGER NOT NULL DEFAULT 0 CHECK (hold_overrun_micro_cny >= 0),
   abort_risk_micro_cny        INTEGER NOT NULL DEFAULT 0 CHECK (abort_risk_micro_cny >= 0),
   fault_reason                TEXT,
+  -- Body-free terminal outcome persisted with the credential so crash recovery and
+  -- duplicate lookup reuse the real status instead of re-inferring it from counts.
+  terminal_status             TEXT CHECK (terminal_status IS NULL OR terminal_status IN (
+    'succeeded', 'cancelled', 'insufficient_credits', 'forbidden', 'upstream_error', 'settle_failed'
+  )),
+  error_code                  TEXT,
   ttft_ms                     INTEGER CHECK (ttft_ms IS NULL OR ttft_ms >= 0),
   occurred_at                 INTEGER NOT NULL CHECK (occurred_at >= 0),
   created_at                  INTEGER NOT NULL CHECK (created_at >= 0),

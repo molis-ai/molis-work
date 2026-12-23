@@ -552,6 +552,14 @@ test("an Agent's round is sent by the model a single call would use, by default 
   assert.deepEqual(pick(), ["c", ""], "a service without a key is used without one");
 }));
 
+test("an Agent's round keeps how its service reads a request", async () => fixture(async f => {
+  configure({ ...f, modelOrigin: "https://api.deepseek.com" }, "known");
+  const opened = openConfiguredModels(f.home)!;
+  try {
+    assert.deepEqual(configuredRunModel(f.home, opened.store)?.wire, { late_instructions: true, replay_reasoning: true });
+  } finally { opened.storage.close(); }
+}));
+
 test("discovery never decrypts; an explicit selection stays invalid rather than changing account", async t => fixture(async f => {
   const first = configure(f, "a"), second = configure(f, "b");
   const selection = { provider_id: "a", model_id: "a-model" };

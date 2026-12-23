@@ -110,7 +110,7 @@ test("what can be written stands where it goes, one at a time, and not where the
   const lost = { ...talking, sends: [{ ...send, state: "unknown" as const }] };
   assert.deepEqual(offered(lost, "reply", "check-send"), [["check-send", "s1", true]], "nothing is sent again before it is known");
   assert.match(words(drawn(lost)), /还不知道发出去没有/u);
-  const refused = { ...talking, sends: [{ ...send, state: "waiting" as const, problem: { text_key: "git.sends.not-sent" } }] };
+  const refused = { ...talking, sends: [{ ...send, state: "waiting" as const, problem: "not-sent" as const }] };
   assert.deepEqual(offered(refused, "reply", "check-send"), [["reply", "t1", true]]);
   assert.match(words(drawn(refused)), /没有发出去。写的还在/u);
   // A plain comment has no such state on GitHub: it is noted here, said so, and can be taken back. One's own needs no settling.

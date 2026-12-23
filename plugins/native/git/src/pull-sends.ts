@@ -21,7 +21,7 @@ class SendStore {
   #row(row: Record<string, unknown>): Row {
     const read = <T>(value: unknown): T | null => value === null ? null : JSON.parse(String(value)) as T;
     return { id: String(row.send_id), version: Number(row.version), repository: String(row.repository), number: row.number === null ? null : Number(row.number), kind: row.kind as Row["kind"], target: String(row.target), action: String(row.action),
-      input: JSON.parse(String(row.input)) as Fields, state: row.state as Row["state"], problem: read(row.problem), result: read(row.result), attempted_at: row.attempted_at === null ? null : String(row.attempted_at) };
+      input: JSON.parse(String(row.input)) as Fields, state: row.state as Row["state"], problem: row.problem as Row["problem"], result: read(row.result), attempted_at: row.attempted_at === null ? null : String(row.attempted_at) };
   }
   find(id: string): Row | null { const row = this.#db.get("SELECT * FROM git_pull_sends WHERE send_id = ?", [id]); return row ? this.#row(row) : null; }
   must(id: string): Row {
@@ -36,7 +36,7 @@ class SendStore {
   save(row: Row): Row {
     this.#db.run(`INSERT INTO git_pull_sends (send_id, version, repository, number, kind, target, action, input, state, problem, result, attempted_at, moved_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT (send_id) DO UPDATE SET version = excluded.version, action = excluded.action, input = excluded.input, state = excluded.state, problem = excluded.problem, result = excluded.result, attempted_at = excluded.attempted_at, moved_at = excluded.moved_at`,
-    [row.id, row.version, row.repository, row.number, row.kind, row.target, row.action, JSON.stringify(row.input), row.state, row.problem && JSON.stringify(row.problem), row.result && JSON.stringify(row.result), row.attempted_at, new Date().toISOString()]);
+    [row.id, row.version, row.repository, row.number, row.kind, row.target, row.action, JSON.stringify(row.input), row.state, row.problem, row.result && JSON.stringify(row.result), row.attempted_at, new Date().toISOString()]);
     return row;
   }
 }
@@ -63,10 +63,8 @@ const surelyNotSent = (error: unknown): boolean => {
   const { code, recovery } = error as { code?: unknown; recovery?: unknown };
   return typeof code === "string" && /^(?:service|actions)\./u.test(code) && !["actions.outcome_unknown", "actions.timeout", "actions.execution_failed"].includes(code) && recovery !== "check_result";
 };
-const problemOf = (error: unknown): Row["problem"] => {
-  const { text_key, text_args } = error as { text_key?: unknown; text_args?: Record<string, unknown> };
-  return { text_key: typeof text_key === "string" && /^(?:common|git)\./u.test(text_key) ? text_key : "git.sends.not-sent", ...(text_args && typeof text_key === "string" && /^(?:common|git)\./u.test(text_key) ? { text_args } : {}) };
-};
+const PROBLEMS: Readonly<Record<string, NonNullable<PullSend["problem"]>>> = { "service.invalid": "refused", "service.not_found": "refused", "service.forbidden": "signed-out", "service.reauth_required": "signed-out", "service.scope_required": "signed-out", "service.account_unavailable": "signed-out", "service.rate_limited": "busy" };
+const problemOf = (error: unknown) => PROBLEMS[String((error as { code?: unknown }).code)] ?? "not-sent";
 
 export function gitPullSends(platform: GitPlatform, pulls: Pulls) {
   const stores: PartitionStores<SendStore> = createPartitionStores(platform.services.database!, db => new SendStore(db), { label: "a send to GitHub" });
@@ -166,7 +164,7 @@ export function gitPullSends(platform: GitPlatform, pulls: Pulls) {
       const row = stores.read(store => store.must(id));
       if (row.state !== "unknown" && row.state !== "sending") return shown(row);
       const { there, result } = await arrived(row, workspaceId);
-      return shown(await move(row, there ? { state: "sent", result } : { state: "waiting", version: row.version + 1, problem: { text_key: "git.sends.not-there" } }));
+      return shown(await move(row, there ? { state: "sent", result } : { state: "waiting", version: row.version + 1, problem: "not-there" }));
     },
   };
 }

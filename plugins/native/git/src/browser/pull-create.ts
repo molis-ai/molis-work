@@ -6,6 +6,7 @@ import { rememberForm } from "./form-drafts.js";
 import { home } from "./list.js";
 import { currentResult, inFolder, request, selectResult, tell, type GitPage } from "./page.js";
 import { askAccount, showPull } from "./pulls.js";
+import { whyNot } from "./pull-writes-view.js";
 import { branchesOf, clearOutcome, finish, paintSource } from "./source.js";
 import { setOptions } from "./workbench.js";
 
@@ -77,7 +78,7 @@ async function look(page: GitPage): Promise<void> {
 /** The form is there to send from, unless it is not known whether the last one arrived: GitHub is asked first. */
 function settle(page: GitPage, now: Opening, send: PullSend | undefined): void {
   if (send?.state === "sending" || send?.state === "unknown") say(page, uiText.text("git.sends.unknown"), { label: uiText.text("git.sends.check"), go: () => void check(page, now, send.id) });
-  else { now.clear = true; say(page, send?.problem ? uiText.text(send.problem.text_key, send.problem.text_args as Record<string, string> | undefined) : ""); }
+  else { now.clear = true; say(page, send?.problem ? whyNot(send.problem) : ""); }
   paintPullRequest(page);
 }
 

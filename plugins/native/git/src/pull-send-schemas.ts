@@ -25,11 +25,11 @@ export const sendsInput = objectSchema({ workspace_id, number }, []);
 export const sendCheckInput = objectSchema({ workspace_id, id }, ["id"]);
 
 /**
- * `waiting`: ready on its card, `problem` saying why it did not go out before; `sending`: under way; `unknown`: it may have gone out, and
+ * `waiting`: ready on its card, `problem` saying why it is not there: GitHub refused it, does not know the account any more or had enough for now, it did not go out, or it was looked for and not found; `sending`: under way; `unknown`: it may have gone out, and
  * nothing is sent again before that is known; `sent`: GitHub took it.
  */
 const send = objectSchema({ id, number: nullableSchema(number), kind: { enum: ["comment", "reply", "line", "review", "settle", "rerun", "merge", "create"] }, target: text,
-  state: { enum: ["waiting", "sending", "unknown", "sent"] }, problem: nullableSchema(objectSchema({ text_key: id, text_args: { type: "object" } }, ["text_key"])),
+  state: { enum: ["waiting", "sending", "unknown", "sent"] }, problem: nullableSchema({ enum: ["refused", "signed-out", "busy", "not-sent", "not-there"] }),
   result: nullableSchema(objectSchema({ number: nullableSchema(number), url: nullableSchema(text) })) });
 export const sendOutput = objectSchema({ send });
 export const sendsOutput = objectSchema({ sends: arraySchema(send) });

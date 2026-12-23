@@ -26,6 +26,17 @@ export interface WritesState {
 const button = (name: string, label: string, { value = "", look = "ghost", glyph, disabled = false, pressed }: { value?: string; look?: "ghost" | "secondary" | "primary"; glyph?: PluginIconName; disabled?: boolean; pressed?: boolean } = {}) =>
   `<button type="button" class="mw-btn mw-btn--${look} mw-btn--sm" data-pull-do="${name}" data-value="${esc(value)}"${pressed === undefined ? "" : ` aria-pressed="${pressed}"`}${disabled ? " disabled" : ""}>${glyph ? icon(glyph) : ""}<span>${label}</span></button>`;
 
+/** Why something is not on GitHub. What was written is still there each time. */
+export function whyNot(problem: NonNullable<PullSend["problem"]>): string {
+  switch (problem) {
+    case "refused": return uiText("git.sends.refused");
+    case "signed-out": return uiText("git.sends.signed-out");
+    case "busy": return uiText("git.sends.busy");
+    case "not-there": return uiText("git.sends.not-there");
+    case "not-sent": return uiText("git.sends.not-sent");
+  }
+}
+
 /** The place one thing goes out from, named by what it is and what it is about, as the send it makes is. */
 export const placeOf = (kind: SendAsk["kind"], target = "") => target ? `${kind}:${target}` : kind;
 export const lineTarget = ({ path, line, side }: LinePlace) => `${path}:${side}:${line}`;
@@ -40,7 +51,7 @@ export function outgoing(state: WritesState, kind: SendAsk["kind"], target = "")
   const note = (said: string, act = "") => `<div class="git-note" role="status">${icon("alert")}<span>${said}</span>${act}</div>`, trouble = state.trouble?.place === place ? state.trouble.what : null;
   if (!send) return trouble === "card" ? note(uiText("git.sends.card-failed")) : "";
   if (send.state === "unknown" || send.state === "sending") return note(uiText(trouble === "check" ? "git.sends.check-failed" : "git.sends.unknown"), button("check-send", uiText(state.checking === send.id ? "git.sends.checking" : "git.sends.check"), { value: send.id, look: "secondary", disabled: state.checking !== null }));
-  return trouble === "card" ? note(uiText("git.sends.card-failed")) : send.problem ? note(uiText(send.problem.text_key, send.problem.text_args as Record<string, string> | undefined)) : "";
+  return trouble === "card" ? note(uiText("git.sends.card-failed")) : send.problem ? note(whyNot(send.problem)) : "";
 }
 /** Whether something more can be asked at a place: not over a card, and not while the last one is unknown. */
 const free = (state: WritesState, kind: SendAsk["kind"], target = "") => state.card?.place !== placeOf(kind, target) && !state.sends.some(one => one.kind === kind && one.target === target && one.state !== "waiting");

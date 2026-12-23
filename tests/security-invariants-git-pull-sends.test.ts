@@ -78,7 +78,7 @@ test("a refused send waits again with its reason, and one cut off is looked for 
   assert.deepEqual(await s.press(id, words), { decided: true });
   const [refused] = await s.waiting(18);
   assert.equal(refused!.state, "waiting");
-  assert.ok(refused!.problem);
+  assert.equal(refused!.problem, "refused");
   assert.equal((await s.read(id)).input.body, "Thanks", "what was written is still there");
 
   // The connection drops before it arrives: GitHub has nothing of it, so it can go again.
@@ -86,7 +86,7 @@ test("a refused send waits again with its reason, and one cut off is looked for 
   await s.press(id);
   assert.equal((await s.waiting(18))[0]!.state, "unknown");
   await assert.rejects(s.ask(comment), { code: "git.changed", text_key: "git.error.sends.unsettled" });
-  assert.deepEqual(await s.actions.invoke(gitActions.pullsCheckSend, { id }).then(({ send }) => [send.state, send.problem?.text_key]), ["waiting", "git.sends.not-there"]);
+  assert.deepEqual(await s.actions.invoke(gitActions.pullsCheckSend, { id }).then(({ send }) => [send.state, send.problem]), ["waiting", "not-there"]);
   // It drops after it arrived: found there, it is not sent again.
   s.world.nextWrite = "lost-after";
   await s.press(id);

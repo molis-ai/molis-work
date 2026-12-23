@@ -306,7 +306,7 @@ export async function redeemContribution(s: RuntimeState, definition: PluginDefi
   try {
     assertContributionMatchesManifest(definition.manifest, contribution);
     const manifest = offeredManifest(definition.manifest, contribution);
-    if ((manifest.actions?.length ?? 0) > 0 || (manifest.action_scenes?.length ?? 0) > 0) {
+    if ((manifest.actions?.length ?? 0) > 0 || (manifest.judgment_uses?.length ?? 0) > 0) {
       const actions = s.options.actions, activation = liveContext(s, record.install_id);
       if (!actions || !activation) throw pluginErrors.contribution_unredeemed("Action registration requires a live activation and registry", { key: "common.error.invalid" });
       const ownerActorId = executorActorId ?? actions.actor_id ?? activation.actor_id;

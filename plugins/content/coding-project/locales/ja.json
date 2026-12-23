@@ -1,0 +1,24 @@
+{
+  "format_version": 1,
+  "owner": "4c8f1a27-93be-4d65-8a10-6e2b7f50c9d4",
+  "locale": "ja",
+  "messages": {
+    "coding-project.title": "コードを書く",
+    "coding-project.audience": "このパソコンでコードを書く人",
+    "coding-project.work": "新しいコードでも既存のコードでも使えます。変更し、差分を確かめ、コミットし、残りは ToDo に記録します。",
+    "coding-project.inputs": "コードのフォルダー",
+    "coding-project.outputs": "確認済みでコミットできる変更と、記録した ToDo",
+    "coding-project.first-result": "このコードの理解と、最初にできること",
+    "coding-project.plugin.coding": "Coding",
+    "coding-project.plugin.git": "Git",
+    "coding-project.plugin.diff": "Diff",
+    "coding-project.plugin.todo": "ToDo",
+    "coding-project.connection": "GitHub などのコードホスティングのアカウント（アシスタントが Issue や PR を確認・対応するときに使います）",
+    "coding-project.step.understand": "コードを理解する",
+    "coding-project.step.change": "変更して差分を確かめる",
+    "coding-project.step.share": "プッシュして PR を開く",
+    "coding-project.task.title": "このコードを理解する",
+    "coding-project.task.input": "コードをひととおり読んで、最初にできることを 3 つ挙げてください。",
+    "coding-project.task.location": "Coding のセッション"
+  }
+}

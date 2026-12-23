@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LocalHost, LocalMcpServer, LocalProjectDatabase, MolisWorkLocalHost, molisWorkHostProjectReference, type LocalHostOptions } from "@molis-ai/molis-work-app-local-host";
 import { createActionMcpPorts, actionMcpToolName, handleMcpMessage } from "@molis-ai/molis-work-app-mcp";
-import type { ActionAvailability, ActionError, ActionCallContext, ActionDefinition, ActionSceneBinding, ActionSceneDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionAvailability, ActionError, ActionCallContext, ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { projectDirectoryActions, type ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { callAs, callerPlugin, issuedCaller, registerProbe, startPlugin } from "./fixtures/plugin-callers.js";
@@ -279,40 +279,6 @@ test("home actions share the directory, support nested calls, and close waits fo
     assert.equal(host.status().capabilities.length, 0);
     await assert.rejects(async () => client.discover(caller), { code: "host.closed" });
   } finally { release(); await host.close(); }
-});
-
-test("Host scene clients enforce current judgment and consumer policy before applying results", async () => {
-  let judgmentEnabled = true, consumerEnabled = true, consumed = 0;
-  let duringInvoke: (() => void) | undefined;
-  const host = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} },
-    actionAvailability: async () => judgmentEnabled ? { available: true } : { available: false, code: "fixture.judgment_revoked", reason: "revoked" },
-    sceneAvailability: async () => consumerEnabled ? { available: true } : { available: false, code: "fixture.consumer_revoked", reason: "revoked" },
-  });
-  const project = ref("scenes"), caller = context("scenes");
-  const fn = { ...counter, action: { ...counter.action, kind: "judgment" as const } };
-  const scene: ActionSceneDefinition = { scene_id: "fixture.changed", version: 1, title: "Consumer", description: "test consumer", trigger: "real event", scope: "project", subject_kinds: [],
-    input_schema: fn.action.input_schema, result_schema: fn.action.output_schema!, permissions: [] };
-  let saved: ActionSceneBinding | undefined;
-  host.actionRegistry(project).registerProvider({ provider: { provider_id: "fixture", title: "Fixture", kind: "plugin" }, definitions: [fn],
-    handlers: [{ ...fn, handle: () => { duringInvoke?.(); return 3; } }], scenes: [scene], scene_handlers: [{ ...scene,
-      bindings: () => saved ? [saved] : [], bind: (_caller, binding) => { saved = binding; }, consume: () => { consumed++; return "applied"; } }] });
-  try {
-    const client = host.sceneClient(project);
-    await client.bind(caller, { binding_id: "actual-binding", scene_id: scene.scene_id, scene_version: scene.version,
-      project_id: project.project_id, title: "saved consumer", function: fn, enabled: true });
-    assert.equal((await client.usages(caller))[0]!.availability.available, true);
-    await assert.rejects(async () => client.discoverScenes({ ...caller, project_id: "other" }), { code: "actions.scope_mismatch" });
-    duringInvoke = () => { judgmentEnabled = false; };
-    await assert.rejects(client.runScene(caller, scene, saved!.binding_id, { amount: 1 }), { code: "fixture.judgment_revoked" });
-    assert.equal((await client.usages(caller))[0]!.availability.available, false);
-    judgmentEnabled = true;
-    duringInvoke = () => { consumerEnabled = false; };
-    await assert.rejects(client.runScene(caller, scene, saved!.binding_id, { amount: 1 }), { code: "fixture.consumer_revoked" });
-    assert.equal(consumed, 0);
-    consumerEnabled = true; duringInvoke = undefined;
-    assert.equal(await client.runScene(caller, scene, saved!.binding_id, { amount: 1 }), "applied");
-    assert.equal(consumed, 1);
-  } finally { await host.close(); }
 });
 
 interface SettledRow { call_id: string; actor_id: string; capability_id: string; provider_id?: string; operation: string; title: string; provider_title: string;

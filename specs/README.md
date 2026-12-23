@@ -27,6 +27,8 @@
 
 - [Agent 执行质量、防走歪与流程控制总纲](agent-execution-governance/spec.md)：2026-12-03 用户弹窗拍板五项口径（[决定 79](post-anticorruption-roadmap/reference/decisions.md#decision-79)）、2026-12-04 增补短期工作记忆上下文压缩体系（[决定 81](post-anticorruption-roadmap/reference/decisions.md#decision-81)）与 2026-12-05 增补真实意图拆解/先探究后选手段及真诚版三明治异议沟通（[决定 83](post-anticorruption-roadmap/reference/decisions.md#decision-83)，验收 `AEG-01` ～ `AEG-16`）——确立反填表与宿主客观事实自动挂接、说人话/决策杠杆与真诚版三明治异议沟通、真实意图拆解（目标/硬约束/授权余地/候选手段）与非强制起步对齐、宏观微观分离治理（复用 `AGENTS.md` 与独立「项目指导」）、TaskBoard 极简骨架与 5 秒纠偏、父子攒批与空闲续跑短窗合流、过程账本黑板/日记/草稿三类分离、T0–T3 分类黑板＋局部时序＋Cache-Safe 同前缀融合快照压缩（含 `beforeCompaction` 预沉淀）、去同源盲视双镜头客观校验、`116` 记忆自然语言反填表校准，以及「声明式三挂口＋4 象限分诊＋翻车即样本＋随模型消融瘦身」低成本演进闭环；不新增独立批次，增量挂入既有批次 [127](post-anticorruption-roadmap/reference/batches/127.md)、[62](post-anticorruption-roadmap/reference/batches/62.md)、[115](post-anticorruption-roadmap/reference/batches/115.md)、[116](post-anticorruption-roadmap/reference/batches/116.md)、[117](post-anticorruption-roadmap/reference/batches/117.md) 与上游 Prologue 窗口 B。
 
+- [Git 插件的 PR、检查、评论和提交签名](git-pull-requests/spec.md)：第 115-9 步的方案，2026-12-23 用户确认（[决定 116](post-anticorruption-roadmap/reference/decisions.md#decision-116)），还没开工；样稿在 [`docs/design/git-pull-requests`](../docs/design/git-pull-requests/README.md)。
+
 - [空间传递动效平台能力（Spatial Transfer）](spatial-transfer/spec.md)：2026-12-03 用户拍板的平台级跨区域/跨插件/AI 协作飞入收纳动效能力——覆盖 7 大类 31 个场景（置物架、右侧栏、跨插件搬运、主线事项、统一输入框、后台新开标签 `openBehind` 与克制的 AI 跨插件协作）、三阶段「原样卡片/缩略图 → 软夹紧（`280–300px`）→ 收拢成小胶囊 → 吸入落点」纯合成层编排、跨 `srcdoc` iframe 安全快照（守 `C-05`/`C-10`）与 `host.transfer` / 12 类逻辑锚点降级链；路线书[第 128 批](post-anticorruption-roadmap/reference/batches/128.md)（`128-1`～`128-3`），排在 `91B-1` 之后、`128-1` 先在 `/__ui/catalog` 交付交互标本定样（[决定 80](post-anticorruption-roadmap/reference/decisions.md#decision-80)，验收 `STF-01` ～ `STF-15`）。
 
 - [组件板与颜色板改版](component-board-refresh/spec.md) · [组件板收口与设计 Skill（已归档）](archive/catalog-consolidation/spec.md)。通用设计要求见[设计指南](../docs/design/DESIGN.md)，正式页面的采用情况按对应任务核实。
@@ -54,7 +56,7 @@
 
 - [team-memory](team-memory/spec.md)：独立团队记忆需求（BL-022）；像持续在线的 PMO 观察获准项目、沟通和工作，积累决策、风险、知识、偏好及协作模式，减少人与人／人与 AI／AI 与 AI 的上下文交接，支持主动协作、工作习惯与交付质量改善。发布、收回与管理员维护见该需求第 2 节。形成、融合及使用仍待完整验收。需求维护 Codex，实现待分配；不改变现有记忆 P0 边界。
 
-- [IM 项目讨论](project-discussion/spec.md)（[132](post-anticorruption-roadmap/reference/batches/132.md)）覆盖个人一人群和本地项目的阅读、发言、公开话题、搜索、引用和结论。1.0 前按第 90 批验收，团队协作接续多人差异。[132-1 已定样](project-discussion/spec.md#im-01-sample)，产品实现待分配。
+- [IM 项目讨论](project-discussion/spec.md)（[132](post-anticorruption-roadmap/reference/batches/132.md)）覆盖个人一人群和本地项目的阅读、发言、公开话题、搜索、引用和结论。1.0 前按第 90 批验收，团队协作接续多人差异。[132-1 已定样](project-discussion/spec.md#im-01-sample)，132-2～4 已落到产品。
 
 - [team-collaboration](team-collaboration/spec.md)：团队协作按项目明确共享，首版需要多人实时共同编辑，整体参考 Codex Projects；2026-10-28 已定成员只访问获准项目内容，个人空间、其他项目与个人外部 AI 会话不自动公开；工作记录、简报与 AI 输出遵守相同边界。首版查看／编辑／管理三档、后续插件／资产粒度，以及成员发布／管理员管理团队记忆已定；团队记忆已另立需求，本需求保留身份与访问衔接；实时编辑、人与 AI 共同工作及恢复已纳入目标，协作协议、覆盖清单与细粒度规则待细化，尚未实现或验收。需求维护 Codex，实现待分配；阶段 1 与个人同步共同设计，阶段 2 验关键并发与恢复，阶段 3 收拢方案、阶段 4 完整实施。
 
@@ -64,6 +66,7 @@
 
 - [plugin-builder-upgrade](plugin-builder-upgrade/spec.md)：插件创作工作台整体升级；首要解决用户至今未跑通的端到端交付与整体体验，平台同时提供手动／个人助理共用的场景组装能力，保留新能力插件的创作，Alchemist 并为完整落地场景；2026-10-27 需求已整理，尚未实现。需求维护 Codex，实现待分配；与三项场景包／Onboarding 需求独立。
 
+- [content-origins](content-origins/spec.md)：AI 写的内容标明出处、改后撤标、导出干净，并能反查一份资料被哪些内容用过，是第 [123](post-anticorruption-roadmap/reference/batches/123.md) 批第 5 步的设计细节。2026-12-22 [决定 115](post-anticorruption-roadmap/reference/decisions.md#decision-115)本期暂停，方案和样稿留给恢复时用。
 - [memory-redesign](memory-redesign/spec.md)：记忆的需求、现有能力、存储与召回方案总览，是第 [116](post-anticorruption-roadmap/reference/batches/116.md) 批第 2～5 步的设计细节。2026-12-22 用户已定（决定 113），还没有开工。
 - [prologue-memory-strategy](prologue-memory-strategy/spec.md)：以记忆更精准、好用、省 token 为目标；App 自定义分类与读写策略矩阵、Prologue 多策略组合、首期质量闭环及 40 项验收。C0/Q0 已独立交付，Prologue C0 与 S1 已合并。Memory V0 按路线书决定 36 单独成批收口（[#2020](https://github.com/molis-ai/molis-work/pull/2020)）；Memory P1 已随第 31 批落地（有界历史/恢复、Molis 信封 v1 的 `state`/`applies.objects`、通用关联对象、单一写主人）；SDK Export v2/`maxEntries` 分批、显示副本与直接旧 SDK 降写三项边界见 [BL-memory-p1-residuals](backlog/BL-memory-p1-residuals.md)；原验收、历史失败及 BL-1071～BL-1077 的去向见正文。
 - [unified-input-voice](unified-input-voice/spec.md)：平台统一输入组件与本地语音；第 10 批已实现公共组件、首页与助理接入（#1991，2026-11-09 合入 main）；第 11 批 K4 Coding 与 K5「待办」来源随 #2016 合入（2026-11-11），框架页来源按 BL 留待 K6 灵光之前；其余入口与语音待后续批。10-27 已定整体体验归属、插件开放注册与补充／排队／打断操作。

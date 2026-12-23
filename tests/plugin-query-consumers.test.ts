@@ -1,12 +1,13 @@
 import { SHELF_PLUGIN_ID, builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
+import { JUDGMENT_RESULT_TYPE } from "@molis-ai/molis-work-contracts/platform/actions";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { feedInformationPlanAction, feedManifest, feedQueryActions, feedItemActions } from "@molis-ai/molis-work-plugin-feed";
-import { INBOX_PLUGIN_ID, inboxActions, inboxManifest, inboxNextScene, inboxSceneBindingId, INBOX_ACTION_PERMISSIONS, type InboxStageData } from "@molis-ai/molis-work-plugin-inbox";
+import { INBOX_PLUGIN_ID, inboxActions, inboxManifest, INBOX_ACTION_PERMISSIONS, type InboxStageData } from "@molis-ai/molis-work-plugin-inbox";
 import { scheduleActions } from "@molis-ai/molis-work-plugin-schedule";
 import { MolisWorkLocalHost, molisWorkHostProjectReference, recordInstallConsent, seedDemoBoard, DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host";
 import { catalogFixtureBoard } from "./fixtures/demo-seed.js";
@@ -302,7 +303,8 @@ test("RAC-2507 RAC-2509 a single-database fixture also reads the actual owners a
 test("T405-FULL17-A/B Inbox page and refresh read their saved judgment metadata without executing its handler", { timeout: 60_000 }, async t => {
   const rule: ActionDefinition = { capability_id: "metadata-fixture.inbox.judge", operation: "command", action: {
     title: "已保存的外部判断", description: "A separately installed judgment", kind: "judgment", effect: "local_write", scope: "project", audiences: ["user", "workflow"], permissions: ["metadata-fixture:judge"],
-    subject_kinds: ["inbox_entry"], input_schema: inboxNextScene.input_schema, output_schema: inboxNextScene.result_schema, output_type: inboxNextScene.result_type } };
+    subject_kinds: ["inbox_entry"], input_schema: { type: "object", properties: { content: { type: "string", minLength: 1 } }, required: ["content"] },
+    output_schema: { type: "object", properties: { status: { enum: ["ok", "needs_review"] }, suggested_behavior_ids: { type: "array", items: { enum: ["inbox.verify"] } } }, required: ["status", "suggested_behavior_ids"] }, output_type: JUDGMENT_RESULT_TYPE } };
   let executions = 0;
   const views: ActionCallContext[] = [], plugin: PluginDefinition = { manifest: {
     plugin_uuid: "db21bd8e-31ab-45c3-8c43-2a02c9dbf5fe", name: "判断元数据",
@@ -327,8 +329,8 @@ test("T405-FULL17-A/B Inbox page and refresh read their saved judgment metadata 
     return feed.ensureInboxEntryForFeedItem(one.project_id, item.item_id, "manual").entry;
   });
   await host.actionClient(one.reference).invoke(caller, inboxActions.readJudgment, {});
-  await host.sceneClient(one.reference).bind(caller, { binding_id: inboxSceneBindingId(one.project_id), scene_id: inboxNextScene.scene_id, scene_version: 1,
-    project_id: one.project_id, enabled: true, function: { capability_id: rule.capability_id }, title: "Inbox 下一步", href: base });
+  await host.actionClient(one.reference).invoke(caller, inboxActions.changeJudgmentSlot, { use_id: "inbox.next", slot_id: "inbox.next", enabled: true,
+    rule: { capability_id: rule.capability_id, provider_id: plugin.manifest.plugin_uuid } });
   const shell = await request(base);
   assert.equal(shell.status, 200);
   assert.doesNotMatch(await shell.text(), /已保存的外部判断/);
@@ -348,5 +350,5 @@ test("T405-FULL17-A/B Inbox page and refresh read their saved judgment metadata 
   const snapshot = await readPage();
   assert.equal(snapshot.judgments.length, 1, "stage recommendations retain the real saved binding, subject and revision filters");
   assert.equal(executions, 1, "reading the saved recommendation does not run the handler again");
-  for (const view of views) assert.equal(Object.hasOwn(view, "stage_scene_metadata"), false, "the judgment's availability and handler never receive the Host envelope");
+  assert.ok(views.length > 0);
 });

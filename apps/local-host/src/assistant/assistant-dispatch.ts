@@ -554,6 +554,7 @@ async function startFreshAssistantRound(deps: DispatchBaseDeps & {
     prepared = ready;
     deps.prepared(ready);
     titles.set(activityLocale(work), activityTitleMap);
+    if (ready.earlierText) authority = { ...authority, readHeldText: ready.earlierText };
     const knowledge = ready.knowledgeDispatch;
     if (knowledge) {
       const original = authority.beforeDispatch;

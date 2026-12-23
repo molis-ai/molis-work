@@ -1,10 +1,12 @@
-import { pageCaller, subjectContextPage, pageByKey, defineErrorCodes, definePlugin, pollingSource, defineAction, bindActionHandler, bindOwnerPluginAction, bindArtifactPreview, directoryList } from "@molis-ai/molis-work-plugin-sdk";
+import { blobFromBytes, pageCaller, subjectContextPage, pageByKey, defineErrorCodes, definePlugin, pollingSource, defineAction, bindActionHandler, bindOwnerPluginAction, bindArtifactPreview, directoryList } from "@molis-ai/molis-work-plugin-sdk";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { defineStateMachine } from "@molis-ai/molis-work-plugin-sdk/state-machine";
 import manifest from "./manifest.json" with { type: "json" };
 
 const GREETING_LIMIT = 80;
 const noteErrors = defineErrorCodes("notes", {
+  file_empty: "invalid",
+  file_unsupported: "invalid",
   not_found: "not_found",
   result_missing: "not_found",
   setting_invalid: "invalid",
@@ -58,7 +60,7 @@ export default definePlugin({
     const health = async () => ({ ok: true, status: "connected", message: "Local sample is ready" });
     // The declarations every plugin can make, the same as the built-in ones (batch 44 PEQ-05): a blank starting point, 「挂到…」 on its own
     // notes, a resume summary for outside Agents, a write the person confirms in the platform's decision, and a settings section.
-    const notes = sampleNotes(storage, services.database, manifest.plugin_uuid);
+    const notes = sampleNotes(storage, services.database, manifest.plugin_uuid, services.materials);
     // The machines this code runs; the platform checks them against the Manifest's state_machines before the plugin starts.
     return {
       views: [{
@@ -114,7 +116,7 @@ export default definePlugin({
 const NOTE = "sample_note";
 
 /** The sample's notes, kept in its project database (or private KV fallback): `{ id, title, bindings }`, with a revision that moves on every write. */
-function sampleNotes(storage, projectDatabase, pluginId) {
+function sampleNotes(storage, projectDatabase, pluginId, materials) {
   const read = () => {
     if (projectDatabase) {
       const row = projectDatabase.get("SELECT revision, notes_json FROM sample_notes_state WHERE id = 1");
@@ -144,9 +146,9 @@ function sampleNotes(storage, projectDatabase, pluginId) {
     storage.set("notes", JSON.stringify(state));
     return outcome;
   };
-  const add = async (context, titleOf) => {
+  const add = async (context, titleOf, text) => {
     const note = await write(context, state => {
-      const created = { id: "note-" + (state.revision + 1), title: titleOf(state), bindings: [] };
+      const created = { id: "note-" + (state.revision + 1), title: titleOf(state), bindings: [], ...(text ? { text } : {}) };
       state.notes.push(created);
       return created;
     });
@@ -173,9 +175,21 @@ function sampleNotes(storage, projectDatabase, pluginId) {
     "directory.list": (_caller, input) => directoryList([{ rows: read().notes.map(({ id, title }) => ({ id, title })) }], input.limit),
     "notes.read": (caller, input) => {
       const state = read(), note = find(state, input.subject_id);
-      return subjectContextPage({ subject: { kind: NOTE, id: note.id }, revision: String(state.revision), title: note.title, content: "", open: { surface: pluginId, id: note.id } }, input, caller);
+      return subjectContextPage({ subject: { kind: NOTE, id: note.id }, revision: String(state.revision), title: note.title, content: note.text ?? "", open: { surface: pluginId, id: note.id } }, input, caller);
     },
     "notes.create": context => add(context, state => t.text("notes.note.title", { number: state.notes.length + 1 })),
+    // The platform picks the reader by the file name's suffix, on this machine. `reads` says beforehand whether there is one: the platform's
+    // own readers have no `plugin_uuid`, and `documents` is what `readDocuments` takes. A picture also needs a machine that recognizes text. The bytes are in memory here, so the SDK makes the
+    // handle; a fixed version or an own file has one already (`fixedVersions.open`, `ownerFiles.open`), passed on without reading it.
+    "notes.from-file": async (context, { file_name, data_base64 }) => {
+      const reads = materials.extractors({ path: file_name }).some(reader => reader.plugin_uuid === null && reader.extractor !== "documents"
+        && (reader.extractor !== "image" || materials.imageTextAvailable?.()));
+      if (!reads) throw noteErrors.file_unsupported("No platform reader takes this file format", { key: "notes.error.file-unsupported", args: { name: file_name } });
+      const { text, coverage } = await materials.extract({ file_name, blob: blobFromBytes(Buffer.from(data_base64, "base64")) }, { signal: context.signal, textFormat: "markdown" });
+      if (!text.trim()) throw noteErrors.file_empty("The file has no text to read", { key: "notes.error.file-empty", args: { name: file_name } });
+      // Say so when only part of it was read (`coverage`); never pass a part off as the whole.
+      return { ...await add(context, () => file_name, text), partial: coverage.truncated || coverage.processed_pages < coverage.total_pages };
+    },
     "helper.write": (context, input) => add(context, () => input.title),
     // The plugin's own say on the helper's goal (`agent.conversation_board`), from what it keeps, never from what the model said.
     "helper.check": () => ({ status: read().notes.length ? "met" : "continue" }),

@@ -86,7 +86,7 @@ function world() {
   const database = standIn<PluginDatabase>({ get, all, transaction: async () => assert.fail("Feed opens no transaction of its own") });
   const ports = createFeedRuntimePorts({ projectId: PROJECT, database, attention, contextLedger });
   const created: string[] = [];
-  const app = assembleFeedApplication({ ...ports, outRules: new FeedOutRuleStore(ports.sql), subscribeInboxCreated: listener => ports.subscribeInboxCreated(entry => { created.push(entry.entry_id); listener(entry); }) });
+  const app = assembleFeedApplication({ ...ports, projectId: PROJECT, outRules: new FeedOutRuleStore(ports.sql), subscribeInboxCreated: listener => ports.subscribeInboxCreated(entry => { created.push(entry.entry_id); listener(entry); }) });
   const ingest = (module: FeedModule, externalId: string, withEntry = true) => module.commands.ingest({ project_id: PROJECT, source_id: "source", source_kind: "rss", source_label: "来源",
     external_id: externalId, title: `T ${externalId}`, summary: "", occurred_at: AT, ...withEntry ? { attention: { reason: "source_rule" as const } } : { attention: false as const } });
   const item = (module: FeedModule, externalId: string) => ingest(module, externalId, false).item;

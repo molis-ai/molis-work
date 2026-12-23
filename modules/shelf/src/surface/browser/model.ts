@@ -2,6 +2,7 @@ import type {} from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import type { TextRef, UiPluginClientHost, UiRequestScope } from "@molis-ai/molis-work-contracts/platform/ui";
 import { icon, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { editableFile, isConcealedClipboard } from "../../action-schema.js";
+import { unfit } from "../../readable.js";
 import type {
   ShelfAiStatus,
   ShelfClipboardRecord,
@@ -14,6 +15,7 @@ import type {
   ShelfRecipeId,
   ShelfSettingsPatch,
   ShelfShortcutAction,
+  ShelfSnapshotItem,
 } from "../../contract.js";
 import { SHELF_GLYPH } from "../glyphs.js";
 import { escText, escapeAttr, showFailure } from "./dom.js";
@@ -43,12 +45,11 @@ export interface ShelfHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDial
 }
 
 export interface Snapshot {
-  materials: readonly Item[];
-  results: readonly Item[];
+  materials: readonly ShelfSnapshotItem[];
+  results: readonly ShelfSnapshotItem[];
   clipboard: readonly Clip[];
   recipes: readonly ShelfRecipeAvailability[];
   current_clip_id: string | null;
-  image_text?: boolean;
   ai?: ShelfAiStatus;
   settings?: ShelfDeviceSettings;
   action_bar_revision?: string;
@@ -101,6 +102,10 @@ export interface ShelfPage {
   editDraft: string;
   editBase?: { id: string; hash: string; text: string };
   textCache: Map<string, string>;
+  /** The documents shown on this page, drawn: a document's copy never changes, so a refresh does not read it again. */
+  readonly documents: Map<string, string>;
+  /** Ends the document reads of the preview that is going away. */
+  documentReads: AbortController;
   textVersion: number;
   editTimer: number;
   arranging: boolean;
@@ -132,11 +137,11 @@ export const clockLabel = (stamp: string | undefined): string => {
   return when.getHours() + ":" + String(when.getMinutes()).padStart(2, "0");
 };
 
-export const items = (page: ShelfPage): Item[] => [...(page.snapshot.materials || []), ...(page.snapshot.results || [])];
+export const items = (page: ShelfPage): ShelfSnapshotItem[] => [...(page.snapshot.materials || []), ...(page.snapshot.results || [])];
 export const itemById = (page: ShelfPage, id: string | null | undefined): Item | undefined => items(page).find((item) => item.item_id === id);
 export const clipById = (page: ShelfPage, id: string): Clip | undefined => (page.snapshot.clipboard || []).find((clip) => clip.clip_id === id);
 export const stageBusy = (page: ShelfPage): boolean => ["is-confirm", "is-run", "is-fail"].some((name) => page.stage.classList.contains(name));
-export const batch = (page: ShelfPage): Item[] => page.selClip ? [] : items(page).filter((item) => page.selection.has(item.item_id));
+export const batch = (page: ShelfPage): ShelfSnapshotItem[] => page.selClip ? [] : items(page).filter((item) => page.selection.has(item.item_id));
 
 export const ai = (page: ShelfPage) => page.snapshot.ai || { available: false, reason: null, choices: [], selected: null };
 export const agentMissing = (page: ShelfPage): boolean => !ai(page).available;
@@ -229,14 +234,25 @@ function moreButton(page: ShelfPage): string {
     + escText(page.arranging ? uiText.text("shelf.bar.done-arranging") : uiText.text("shelf.bar.arrange-actions")) + '</button><a class="shelf-more-item" role="menuitem" href="/settings/system.shelf">' + escText(uiText.text("shelf.bar.edit-recipes")) + "</a></div></span>";
 }
 
-function chipTitle(page: ShelfPage, action: Shortcut | null, recipe: Recipe | null, enough: boolean, needsVision: boolean): string {
+/** What stands in the way of reading an item (`ShelfReadable`), in words. */
+export const UNREAD = {
+  sensitive: "shelf.bar.is-sensitive",
+  reference_only: "shelf.bar.is-reference",
+  no_ocr: "shelf.bar.this-mac-has-no-on",
+  format: "shelf.use.unsupported",
+} as const;
+type Unread = keyof typeof UNREAD;
+
+const cannotUse = (item: Item, reason: Unread): string => uiText.text("shelf.bar.cannot-use", { name: item.name, reason: uiText.text(UNREAD[reason]) });
+
+function chipTitle(page: ShelfPage, action: Shortcut | null, recipe: Recipe | null, enough: boolean, unread: string): string {
+  if (unread) return unread;
   if (!enough && recipe?.recipe === "combine") return uiText.text("shelf.bar.combine-needs-at-least-two");
-  if (needsVision) return uiText.text("shelf.bar.this-mac-has-no-on");
   if (action) return ai(page).available === true ? uiText.text("shelf.bar.run-on-a-copy-and") : ai(page).reason || uiText.text("shelf.bar.configure-an-ai-model-first");
   return recipe?.available === false ? recipe.reason ?? "" : recipe?.blurb ?? "";
 }
 
-function actionChip(page: ShelfPage, slot: string, picked: Item[], hidden: Set<string>): string {
+function actionChip(page: ShelfPage, slot: string, picked: ShelfSnapshotItem[], hidden: Set<string>): string {
   const action = shortcutFor(page, slot);
   const recipe = action ? null : recipeFor(page, slot);
   const spec = action
@@ -244,14 +260,17 @@ function actionChip(page: ShelfPage, slot: string, picked: Item[], hidden: Set<s
     : recipe ? { id: actIdFor(recipe.recipe), accepts: recipe.accepts || [], minimum: recipe.minimum_count || 1, tone: recipe.tone, label: recipe.short_title || recipe.label } : null;
   // With no model to run them, only the actions this machine does alone are on offer; the line above the bar says why.
   if (agentMissing(page) && !page.arranging && (action || recipe?.requires_agent)) return "";
-  if (!spec || !(picked.length > 0 && picked.every((item) => (spec.accepts as readonly string[]).includes(item.kind)))) return "";
+  if (!spec || !picked.length) return "";
+  const against = picked.map((item) => unfit({ accepts: spec.accepts, requires_agent: !recipe || recipe.requires_agent }, item, item.readable));
+  if (against.includes("kind")) return "";
+  const at = against.findIndex(reason => reason !== null), reason = against[at] as Unread | undefined;
+  const unread = !reason ? "" : picked.length > 1 ? cannotUse(picked[at]!, reason) : uiText.text(UNREAD[reason]);
   const enough = picked.length >= spec.minimum;
   if (hidden.has(slot)) {
     return page.arranging ? '<button type="button" class="shelf-act" data-shelf-restore-act="' + escapeAttr(slot) + '">' + recipeSvg(spec.id, spec.tone) + escText(uiText.text("shelf.bar.add-back-to-bar")) + "</button>" : "";
   }
-  const needsVision = recipe?.recipe === "extract_text" && picked.some((item) => item.kind === "image") && page.snapshot.image_text === false;
-  const available = action ? ai(page).available === true : recipe?.available !== false && !needsVision;
-  return actChip(page, spec.id, spec.label, available && enough && !stageBusy(page), chipTitle(page, action, recipe, enough, needsVision), spec.tone, slot, Boolean(action || wordsFor(page, slot)?.name));
+  const available = !unread && (action ? ai(page).available === true : recipe?.available !== false);
+  return actChip(page, spec.id, spec.label, available && enough && !stageBusy(page), chipTitle(page, action, recipe, enough, unread), spec.tone, slot, Boolean(action || wordsFor(page, slot)?.name));
 }
 
 function paintHint(page: ShelfPage, kind: BarKind): void {
@@ -263,9 +282,17 @@ function paintHint(page: ShelfPage, kind: BarKind): void {
     else showFailure(hint, page.stickyHint.error);
     return;
   }
+  const material = !["empty", "none", "result", "clipboard"].includes(kind);
+  // The one that turns the actions off is named: nothing here can read it, or no model can and only its text can be taken out.
+  const unread = material ? batch(page).filter(({ readable }) => readable.model !== "yes") : [], stuck = unread.find(({ readable }) => readable.device !== "yes");
+  if (stuck || (unread[0] && !agentMissing(page))) {
+    hint.hidden = false;
+    hint.textContent = stuck ? cannotUse(stuck, stuck.readable.model as Unread) : uiText.text("shelf.bar.device-only", { name: unread[0]!.name });
+    return;
+  }
   const reason = ai(page).reason;
   hint.innerHTML = escText(uiText.text("shelf.bar.actions-need-model")) + ' <a href="/settings/models"' + (reason ? ' title="' + escapeAttr(reason) + '"' : "") + ">" + escText(uiText.text("shelf.bar.choose-model")) + "</a>";
-  hint.hidden = kind === "empty" || kind === "none" || kind === "result" || kind === "clipboard" || !agentMissing(page);
+  hint.hidden = !material || !agentMissing(page);
 }
 
 function barActions(page: ShelfPage, kind: BarKind): string[] {

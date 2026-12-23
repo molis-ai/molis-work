@@ -9,6 +9,7 @@ import { SHELF_PREFERENCE_FIELDS, type ShelfAiPorts, type ShelfDeviceSettings, t
 import { mergeShelfSettings, normalizeShelfSettings, openShelfService, type ShelfService } from "@molis-ai/molis-work-module-shelf";
 import { createShelfActionHandlers, shelfManifest, shelfStorePorts, SHELF_ACTIONS, SHELF_OWNER_FILES, SHELF_PLUGIN_ID, type ShelfActionPorts, type ShelfPluginRouteHandler, type ShelfPluginRouteRequest } from "@molis-ai/molis-work-module-shelf/surface";
 import type { JsonValue } from "@molis-ai/molis-work-contracts/platform/json";
+import { materialExtractors } from "@molis-ai/molis-work-contracts/services/materials";
 import { shelfTestAi } from "./shelf-test-ai.js";
 
 /**
@@ -82,10 +83,14 @@ export function openTestShelfFiles(home: string): PluginOwnerFilesClient {
   });
 }
 
+/** The names the platform's own extractor reads, as `part.ts` asks the Host for them. */
+export const platformReads = (file_name: string): boolean =>
+  materialExtractors([], { path: file_name }).some(reader => reader.plugin_uuid === null && reader.extractor !== "documents");
+
 /** The Shelf of this Home over `openTestShelfFiles`, with the test's own material and AI ports. */
 export function openTestShelfStore(home: string, materials: ShelfMaterialPorts = {}, ai?: ShelfAiPorts): ShelfService {
   const files = openTestShelfFiles(home);
-  return openShelfService(files.rootPath(), files, materials, ai);
+  return openShelfService(files.rootPath(), files, { reads: platformReads, ...materials }, ai);
 }
 
 /** Browser boundary tests drive the plugin's own handlers over a fixture store; Host registration is covered by shelf-actions.test.ts. */

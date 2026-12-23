@@ -1,7 +1,9 @@
 import type { ImMessage, ImSearchPage } from "@molis-ai/molis-work-contracts/services/im";
+import { composing } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { cutTail } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { Reading } from "./reading.js";
 import { accessEnded, el, imApi, projectId, wordsOf, type DiscussionState, type Room, type Search, type Stop } from "./room.js";
-import { uncover, type Steps } from "./steps.js";
+import { showMessages, uncover, type Steps } from "./steps.js";
 
 const inputs = () =>
   document.querySelectorAll<HTMLInputElement>("[data-discussion-search], [data-discussion-dock-search]");
@@ -14,7 +16,7 @@ const backButton = () =>
 /** A long message starts a little before the words that were looked for. */
 function excerpt(body: string, text: string): string {
   const at = body.toLowerCase().indexOf(text.toLowerCase());
-  return at > 60 ? "…" + body.slice(at - 30).replace(/^[\uDC00-\uDFFF]/u, "") : body;
+  return at > 60 ? "…" + cutTail(body, body.length - at + 30) : body;
 }
 
 /**
@@ -54,6 +56,8 @@ export function createTrail(state: DiscussionState, reading: Reading, rooms: Roo
     ].find((button) => button.checkVisibility());
   const visit = async (threadId: string, messageId: string) => {
     steps().leave();
+    // What goes with the next message stays in view while the messages are folded away, and can be followed from there.
+    showMessages(state);
     uncover();
     await rooms.selectTarget(threadId, messageId, true);
     paint();
@@ -86,8 +90,12 @@ export function createTrail(state: DiscussionState, reading: Reading, rooms: Roo
     paint();
   };
   const returnTo = async (stop: Stop) => {
+    const from = document.activeElement;
     await rooms.returnTo(stop);
     paint();
+    // Reading it back can take a while: someone who has gone on to write or press something else keeps their place.
+    const now = document.activeElement;
+    if (now && now !== from && now !== document.body && now.checkVisibility()) return;
     const { message, act } = stop.from,
       row = message ? `[data-message="${CSS.escape(message)}"] ` : "",
       opener = act
@@ -235,7 +243,7 @@ export function createTrail(state: DiscussionState, reading: Reading, rooms: Roo
       input.addEventListener("input", () => look(input.value));
       const panel = input.parentElement!;
       panel.addEventListener("keydown", (event) => {
-        if (event.key !== "Escape" || event.isComposing || event.keyCode === 229) return;
+        if (event.key !== "Escape" || composing(event)) return;
         const drawer = panel.closest<HTMLElement>("[data-discussion-dock-drawer]");
         // One step at a time: back to where they were reading, then the words, then the drawer.
         if (state.origin) leaveResults();
@@ -245,6 +253,22 @@ export function createTrail(state: DiscussionState, reading: Reading, rooms: Roo
         event.preventDefault();
         event.stopPropagation();
         keepFocus(searchStart);
+      });
+    }
+    // Away from the lists too, Escape takes the last step back, while there is one, before it puts the discussion away.
+    for (const place of document.querySelectorAll<HTMLElement>(
+      "[data-discussion-dock], [data-discussion-bottom], [data-discussion-carried]",
+    )) {
+      if (place.dataset.backBound) continue;
+      place.dataset.backBound = "1";
+      place.addEventListener("keydown", (event) => {
+        if (event.key !== "Escape" || event.defaultPrevented || composing(event) || !backButton()) return;
+        // In a box it is the box's own, and what is open over a message closes first.
+        if ((event.target as Element).closest("input, textarea, dialog[open], [popover]:popover-open, .mw-presentation__more[open]"))
+          return;
+        event.preventDefault();
+        event.stopPropagation();
+        back();
       });
     }
     for (const list of lists()) {

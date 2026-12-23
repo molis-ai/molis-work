@@ -39,7 +39,7 @@ const forbidden = (error: unknown) => error instanceof ActionError && error.code
 
 test("C-11 only what the person started hands work over, and only through a plugin", async () => {
   const b = bench();
-  for (const caller of [{ principal: { kind: "external_mcp" } }, { principal: { kind: "plugin", plugin_uuid: FLOWS } }, { principal: { kind: "system" } }, { delegated_by: undefined }, { scene_binding: { scene: "any" } }] as unknown as Partial<ActionExecutionContext>[])
+  for (const caller of [{ principal: { kind: "external_mcp" } }, { principal: { kind: "plugin", plugin_uuid: FLOWS } }, { principal: { kind: "system" } }, { delegated_by: undefined }, { judgment_use: { use_id: "use-1" } }] as unknown as Partial<ActionExecutionContext>[])
     await assert.rejects(b.run(caller), forbidden, JSON.stringify(caller));
   assert.deepEqual([b.started.length, b.count()], [0, 0], "a refusal leaves nothing");
 });

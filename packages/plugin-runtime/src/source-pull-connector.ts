@@ -120,7 +120,7 @@ export function createPluginConnectorSourceClient(manifest: PluginManifest, port
   const slots = manifest.connections?.slots ?? [];
   const enter = (permissions: readonly string[], pulls: boolean) => {
     const scope = currentPluginInvocation();
-    if (!scope || !inPluginInstance(scope, gate) || "scene" in scope) throw errors.source_pull_connector_call_required("Account sources require an action or job of this plugin", { key: "common.error.forbidden" });
+    if (!scope || !inPluginInstance(scope, gate)) throw errors.source_pull_connector_call_required("Account sources require an action or job of this plugin", { key: "common.error.forbidden" });
     const missing = permissions.find(item => !manifest.permissions.some(p => p.permission === item) || !scope.caller.permissions.includes(item) || ("definition" in scope && !scope.definition.action.permissions.includes(item)));
     if (missing) throw errors.source_pull_connector_permission_undeclared(`Caller lacks a declared and granted ${missing} permission`, { key: "common.error.forbidden" });
     if (pulls && "definition" in scope && scope.definition.action.scheduling !== "concurrent") throw errors.source_pull_connector_action_not_concurrent("Pulling an account source requires a concurrent action", { key: "common.error.forbidden" });
@@ -302,14 +302,14 @@ function checkedEvent(value: unknown): ConnectorRawEvent {
 /**
  * The client a plugin's `services.sourcePull` is. Authority comes from the call the plugin's code is running in, never from an
  * argument (as `services.connections`): this installation's own action declaring the permission (and `scheduling: "concurrent"` to
- * pull), or one of its kept jobs. Outside every call, in a scene, from another installation, and in a read-only call for the
+ * pull), or one of its kept jobs. Outside every call, from another installation, and in a read-only call for the
  * methods that write, it refuses. The request is closed: a field the kind does not list is refused before anything leaves.
  */
 export function createPluginSourcePullClient(manifest: PluginManifest, port: PluginSourcePullPort, gate: PluginSourcePullGate): PluginSourcePullClient {
   const declared = (permission: string) => manifest.permissions.some(item => item.permission === permission);
   const enter = (permissions: readonly string[], writes: boolean, concurrent: boolean) => {
     const scope = currentPluginInvocation();
-    if (!scope || !inPluginInstance(scope, gate) || "scene" in scope) throw errors.source_pull_call_required("Source pulls and evidence reads require an action or job of this plugin", { key: "common.error.forbidden" });
+    if (!scope || !inPluginInstance(scope, gate)) throw errors.source_pull_call_required("Source pulls and evidence reads require an action or job of this plugin", { key: "common.error.forbidden" });
     const permission = permissions.find(item => scope.caller.permissions.includes(item) && ("definition" in scope ? scope.definition.action.permissions.includes(item) : true));
     if (!permission) throw errors.source_pull_permission_undeclared("Caller lacks a declared and granted source permission", { key: "common.error.forbidden" });
     if ("definition" in scope && concurrent && scope.definition.action.scheduling !== "concurrent") throw errors.source_pull_action_not_concurrent("Source pulls require a concurrent action", { key: "common.error.forbidden" });

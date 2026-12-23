@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { ActionError, SUBJECT_OFFERS_INPUT_TYPE, SUBJECT_OFFERS_OUTPUT_TYPE,
-  sceneMismatchTextKey, type ActionAvailability, type ActionSceneMismatch, type ActionReference, type ActionView, type ActionDefinition, type SubjectOfferChoice } from "@molis-ai/molis-work-contracts/platform/actions";
+  judgmentMismatchTextKey, type ActionAvailability, type JudgmentMismatch, type ActionReference, type ActionView, type ActionDefinition, type SubjectOfferChoice } from "@molis-ai/molis-work-contracts/platform/actions";
 
 /** Finite output choices are required so binding can validate every possible recommendation. */
 export function judgmentRecommendationKeys(definition: ActionDefinition): string[] | null {
@@ -10,7 +10,7 @@ export function judgmentRecommendationKeys(definition: ActionDefinition): string
 }
 
 /** Why a judgment's recommendations do not all name a subject offer the caller may use now; `undefined` when they do. */
-export function subjectOfferMismatch(definition: ActionDefinition, directory: readonly ActionView[]): ActionSceneMismatch | undefined {
+export function subjectOfferMismatch(definition: ActionDefinition, directory: readonly ActionView[]): JudgmentMismatch | undefined {
   const keys = judgmentRecommendationKeys(definition);
   if (!keys) return { code: "choices_undeclared" };
   const choices = subjectOfferChoices(directory);
@@ -23,9 +23,9 @@ export function subjectOfferMismatch(definition: ActionDefinition, directory: re
   return undefined;
 }
 
-/** A judgment that cannot serve a scene, as a refusal under `code`: `reason` for logs, the shared words (`common.scene-mismatch.*`) for the person. */
-export function sceneMismatchUnavailable(code: string, mismatch: ActionSceneMismatch): ActionAvailability {
-  return { available: false, code, reason: `scene mismatch: ${mismatch.code}`, text_key: sceneMismatchTextKey(mismatch), ...(mismatch.choice ? { text_args: { choice: mismatch.choice } } : {}) };
+/** A judgment that cannot serve a use, as a refusal under `code`: `reason` for logs, the shared words (`common.judgment-mismatch.*`) for the person. */
+export function judgmentMismatchUnavailable(code: string, mismatch: JudgmentMismatch): ActionAvailability {
+  return { available: false, code, reason: `judgment mismatch: ${mismatch.code}`, text_key: judgmentMismatchTextKey(mismatch), ...(mismatch.choice ? { text_args: { choice: mismatch.choice } } : {}) };
 }
 
 export interface SubjectOfferChoiceView extends SubjectOfferChoice {
@@ -37,7 +37,7 @@ export interface SubjectOfferChoiceView extends SubjectOfferChoice {
   readonly availability: ActionAvailability;
 }
 
-/** Fixed identity fits Jev's 64-character option key; titles and current object inputs are not identity. */
+/** Fixed identity fits a rule's 64-character option key; titles and current object inputs are not identity. */
 export function subjectOfferChoiceKey(source: ActionReference, choice: SubjectOfferChoice): string {
   if (!source.provider_id) throw new ActionError("actions.offer_invalid", "Offer choice lacks a provider ID", { text_key: "common.error.conflict" });
   return "offer." + createHash("sha256").update(JSON.stringify([source.provider_id, source.capability_id,

@@ -23,8 +23,6 @@ interface RegisteredCapability<Context> {
   availability?: (context: Context) => ActionAvailability;
   availabilityAsync?: (context: Context, ancestors?: ReadonlySet<string>) => ActionAvailability | Promise<ActionAvailability>;
   recheckSync?: (context: Context) => ActionAvailability | null;
-  metadataAvailability?: (context: Context) => ActionAvailability;
-  metadataAvailabilityAsync?: (context: Context, ancestors?: ReadonlySet<string>) => ActionAvailability | Promise<ActionAvailability>;
   synchronous?: boolean;
 }
 
@@ -98,8 +96,6 @@ export class CapabilityRegistry<Context> {
       availability?: (context: Context) => ActionAvailability;
       availabilityAsync?: (context: Context, ancestors?: ReadonlySet<string>) => ActionAvailability | Promise<ActionAvailability>;
       recheckSync?: (context: Context) => ActionAvailability | null;
-      metadataAvailability?: (context: Context) => ActionAvailability;
-      metadataAvailabilityAsync?: (context: Context, ancestors?: ReadonlySet<string>) => ActionAvailability | Promise<ActionAvailability>;
       synchronous?: boolean;
       homeOnly?: boolean;
     } = {},
@@ -217,24 +213,6 @@ export class CapabilityRegistry<Context> {
       return inDirectoryPass<ActionAvailability>(() => entry.availability?.(context) ?? { available: true });
     }
     return inDirectoryPassAsync(() => Promise.resolve(entry.availabilityAsync!(context, ancestors)));
-  }
-
-  /** Composition-only declaration eligibility; execution always uses the ordinary availability evaluator. */
-  metadataAvailability(context: Context, reference: RegistryReference): ActionAvailability {
-    const entry = this.entries.get(capabilityKey(reference));
-    return entry ? inDirectoryPass(() => (entry.metadataAvailability ?? entry.availability)?.(context) ?? { available: true })
-      : platformActionUnavailable("actions.missing", "Action not registered");
-  }
-
-  /** Non-blocking counterpart to `metadataAvailability`. */
-  metadataAvailabilityAsync(context: Context, reference: RegistryReference, ancestors?: ReadonlySet<string>): ActionAvailability | Promise<ActionAvailability> {
-    const entry = this.entries.get(capabilityKey(reference));
-    if (!entry) return platformActionUnavailable("actions.missing", "Action not registered");
-    const asyncFn = entry.metadataAvailabilityAsync ?? entry.availabilityAsync;
-    if (!asyncFn) {
-      return inDirectoryPass<ActionAvailability>(() => (entry.metadataAvailability ?? entry.availability)?.(context) ?? { available: true });
-    }
-    return inDirectoryPassAsync(() => Promise.resolve(asyncFn(context, ancestors)));
   }
 
   /** Ephemeral identity distinguishes a restarted provider with the same public contract. */

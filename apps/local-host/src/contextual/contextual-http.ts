@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { FUNCTIONS_DEFAULT_MODEL } from "@molis-ai/molis-work-contracts/modules/functions";
 import {
   ActionError, actionResultSubject, declaredUndo, isDeliveredIntake, takesSelectedText,
   type ActionReference, type ActionSubject, type ActionView, type FragmentActionOffer, type PersonIntake,
@@ -16,18 +15,15 @@ import { contextualCandidates, judgmentFraming, PLACE, UNSURE_KEY, UNSURE_OPTION
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import { modelDispatch, screenModelMaterial } from "@molis-ai/molis-work-service-agent-host";
+import { screenModelMaterial } from "@molis-ai/molis-work-service-agent-host";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { resolveActionLibraryWords } from "../action-words.js";
 import { platformPrompt, promptRevision } from "../agent-definitions/instructions.js";
 import { CONTEXTUAL_NEXT, CONTEXTUAL_SURFACE } from "../agent-definitions/system-prompts.js";
 import { directEligible } from "../assistant/assistant-round-actions.js";
 import { draftIntake, draftPorts, draftSeveral, type DraftInput, type DraftMaterial, type DraftPorts, type DraftTarget } from "../drafting/draft-service.js";
-import { typeSafeSource } from "../configured-models.js";
-import { hostTextGeneration } from "../host-complete-text.js";
-import { hostJudgment } from "../model-draft.js";
+import { askJudgment, judgmentAvailable } from "../judgment-model.js";
 import { modelRoundLocale } from "../product-home.js";
-import { resolvePrologueInference } from "../prologue-inference-host.js";
 import { readLocalWebBody as readBody, sendLocalWebJson as sendJson, sendLocalWebRefusal } from "../web-http.js";
 import {
   chosenCandidate, contextualErrors, draftReferenceActions, fragmentOffersInput, intakeKey, invalid, offerFor,
@@ -526,51 +522,20 @@ function createJudgmentService(home: string | undefined): ContextualJudgmentServ
   });
 }
 
-/**
- * Who answers the selection bar's questions: the person's default text model, or the judgment service they connected
- * (TypeSafe), which weighs every option instead of picking one. Both get the same wording and the same fenced material.
- */
-
 /** Whether anything can answer now. Unreadable model settings count as yes: asking then fails, and the bar says it failed. */
 function contextualModelReady(home: string): boolean {
-  if (typeSafeSource(home).source !== "none") return true;
-  try { return Boolean(hostTextGeneration({ homeDirectory: home })); } catch { return true; }
+  try { return judgmentAvailable(home); } catch { return true; }
 }
 
-const contextualEvaluator = (home: string): ContextualEvaluate =>
-  input => typeSafeSource(home).source === "none" ? askDefaultModel(home, input) : askTypeSafe(home, input);
-
-type Ask = (home: string, input: Parameters<ContextualEvaluate>[0]) => ReturnType<ContextualEvaluate>;
-
-/** One structured pick per question on the default text model, which may also say that nothing stands out. */
-const askDefaultModel: Ask = async (home, { state, questions, signal, recordUse }) => {
-  let model: string | undefined;
-  const asked = Object.fromEntries(Object.entries(questions).map(([name, { instructions, criteria }]) =>
-    [name, { instructions, options: name === "next" ? { ...criteria, [UNSURE_KEY]: UNSURE_OPTION.body } : criteria,
-      // Only the entry's slot hangs on it: an answer without it still ranks the actions.
-      ...(name === "place" ? { optional: true as const } : {}) }]));
-  const result = await hostJudgment(home)({ questions: asked, material: state, signal,
-    beforeDispatch: modelDispatch(() => signal.throwIfAborted(), recordUse), onReceipt: receipt => { model = receipt.configuredModel; } });
-  if (!result.answers) throw new ActionError("actions.output_invalid", `Judgment answer not usable: ${result.kept}`, { text_key: "common.error.unavailable" });
-  return { body: { answers: Object.fromEntries(Object.entries(result.answers).map(([name, choice]) => [name, { choice }])) }, ...(model ? { model } : {}) };
-};
-
-/** The connected judgment service, through the Home's Prologue inference; the key never leaves this process's memory. */
-const askTypeSafe: Ask = async (home, { state, questions, signal, recordUse }) => {
-  const selected = typeSafeSource(home);
-  const configuration = JSON.stringify(selected.configuration);
-  const inference = await resolvePrologueInference(home);
-  const credential_ref = "typesafe:contextual";
-  const body = await inference.evaluateTypeSafe({ endpoint: selected.endpoint, model: FUNCTIONS_DEFAULT_MODEL, state, questions,
-    credential_ref, signal, beforeDispatch: modelDispatch(() => signal.throwIfAborted(), recordUse),
-    // The connection may be changed while the question waits; an answer is only used from the one it was asked on.
-    resolveCredential: ref => {
-      if (ref !== credential_ref) return null;
-      const current = typeSafeSource(home);
-      return JSON.stringify(current.configuration) === configuration ? current.resolveCredential() : null;
-    } });
-  const model = (body as { model?: unknown }).model;
-  return { body, model: typeof model === "string" ? model : FUNCTIONS_DEFAULT_MODEL };
+/** The model the person has judgments made by, asked the bar's questions in one call; one that only picks may also say that nothing stands out. */
+const contextualEvaluator = (home: string): ContextualEvaluate => async ({ state, questions, signal, recordUse }) => {
+  const asked = Object.fromEntries(Object.entries(questions).map(([name, { instructions, criteria }]) => [name, { type: "choice" as const, instructions, options: criteria,
+    ...(name === "next" ? { unsure: UNSURE_OPTION.body } : {}),
+    // Only the entry's slot hangs on it: an answer without it still ranks the actions.
+    ...(name === "place" ? { optional: true as const } : {}) }]));
+  const { answers, model } = await askJudgment(home)({ questions: asked, state, signal, recordUse });
+  // A model that found nothing standing out says so in this module's own word for it.
+  return { model, body: { answers: Object.fromEntries(Object.entries(answers).map(([name, { choice, probabilities }]) => [name, { choice: choice ?? UNSURE_KEY, ...(probabilities ? { probabilities } : {}) }])) } };
 };
 
 /** Runs `work` with a signal that fires when the page stopped waiting for the answer (the person moved on). */

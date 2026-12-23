@@ -377,11 +377,14 @@ export function createAssistant(host: Host) {
   return {
     isOpen: () => Boolean(nodes.panel && !nodes.panel.hidden),
     fill: (text: string) => { mounted.composer.toAssistant(); mounted.starters.setWords(text); nodes.input.focus(); },
-    /** Words put in the input for the person. What they had written there and not sent stays instead. */
-    offer: async (text: string) => {
+    /** Words put in the input for the person. What they had written there and not sent stays instead. False when that could not be read, so nothing was put there. */
+    offer: async (text: string): Promise<boolean> => {
       mounted.composer.toAssistant();
-      if ((await mounted.composer.unsent())?.trim() === "") mounted.starters.setWords(text);
+      const written = await mounted.composer.unsent();
+      if (written === null) host.showToast?.(readText("workbench.assistant-send.draft-unread"), true);
+      else if (!written.trim()) mounted.starters.setWords(text);
       nodes.input.focus();
+      return written !== null;
     },
     ask: (text: string) => mounted.composer.say(text, {}),
     openEvent: mounted.heading.openEvent,

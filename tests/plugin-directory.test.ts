@@ -10,9 +10,10 @@ import { join } from "node:path";
 import nodeTest from "node:test";
 import type { PersonIntake } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, MolisWorkLocalHost, createPluginPlatform, ensureProjectPlugins, mergePluginDirectories, openProjectVersionStores, projectPluginPlatform, projectPluginPlatforms, pluginPackageText, installHostUiText, pagePluginDirectory, PREINSTALLED_LIST, releaseProjectPlugins, runningPluginDirectory, seedDemoBoard, BUILTIN_PLUGIN_IDS } from "@molis-ai/molis-work-app-local-host";
+import { watchPluginManifests, DEMO_PROJECT_ID, LocalProjectDatabase, MolisWorkLocalHost, createPluginPlatform, ensureProjectPlugins, mergePluginDirectories, openProjectVersionStores, projectPluginPlatform, projectPluginPlatforms, pluginPackageText, installHostUiText, pagePluginDirectory, PREINSTALLED_LIST, releaseProjectPlugins, runningPluginDirectory, seedDemoBoard, BUILTIN_PLUGIN_IDS } from "@molis-ai/molis-work-app-local-host";
 import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
-import { keptPluginDeclarations } from "../apps/local-host/dist/plugin-directory.js";
+import { keptPluginDeclarations, spacePlugins } from "../apps/local-host/dist/plugin-directory.js";
+import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { ownerUnavailableCard } from "../apps/local-host/dist/web-project-settings.js";
 import { homeSqlitePath, releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 import { writeFileSync } from "node:fs";
@@ -506,4 +507,31 @@ nodeTest("129-6 a plugin whose store cannot be opened is named alike, preinstall
   const generic = runWithLocale("en", () => [card(todo.plugin_uuid), card(fixture.manifest.plugin_uuid)]);
   assert.equal(generic[0], generic[1], "the same word for both");
   assert.ok(!generic.some(title => title.includes(todo.plugin_uuid) || title.includes(fixture.manifest.plugin_uuid)), "never a UUID");
+});
+
+test("what a round is told of a space follows the space's own switch: a plugin that is on and not running is never offered as one to add", async () => {
+  const home = mkdtempSync(join(tmpdir(), "space-plugins-"));
+  try {
+    // The first start puts the shipped plugins in the Home's list.
+    await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
+    const pages = builtinPluginUuid("pages"), todo = builtinPluginUuid("todo");
+    const [here, there] = await withMolisWorkProjectCatalog({ homeDirectory: home }, async catalog => {
+      const made = [await catalog.createProject({ display_name: "甲", actor_id: "owner" }), await catalog.createProject({ display_name: "乙", actor_id: "owner" })];
+      const only = (project_id: string, plugin_id: string) => {
+        for (const id of catalog.projectPluginMembershipWithRevision(project_id).plugins) if (id !== plugin_id) catalog.setProjectPlugin(project_id, "owner", { plugin_id: id, enabled: false });
+        catalog.addProjectPlugin({ project_id, plugin_id, actor_id: "owner" });
+      };
+      only(made[0]!.project_id, pages); only(made[1]!.project_id, todo);
+      return made.map(project => project.project_id) as [string, string];
+    });
+    const listed = (projectId: string) => { const { in_use, can_be_added } = spacePlugins(projectId, home); return { on: in_use.map(row => row.plugin_id), off: can_be_added.map(row => row.plugin_id) }; };
+    // A supervisor that holds the plugin and does not run it: it is starting, or its start failed.
+    const unwatch = watchPluginManifests({ project_id: here, alive: () => true, knownPluginIds: () => [pages], effectiveManifests: () => [] }, here, home);
+    try {
+      const one = listed(here), other = listed(there);
+      assert.ok(one.on.includes(pages) && !one.off.includes(pages), "still on in its space");
+      assert.ok(one.off.includes(todo) && !one.on.includes(todo));
+      assert.ok(other.on.includes(todo) && other.off.includes(pages), "another space answers for itself");
+    } finally { unwatch(); }
+  } finally { rmSync(home, { recursive: true, force: true }); }
 });

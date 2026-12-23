@@ -73,21 +73,8 @@ export { FEED_STYLES } from "./styles.js";
 
 export { feedContentActions, createFeedContentHandlers, feedSubjectAction, feedSourceSubjectAction } from "./content-actions.js";
 
-export {
-  createFeedCaptureSceneHandler,
-  createFeedCaptureTrigger,
-  createFeedSceneRuntime,
-  feedCaptureContent,
-  feedCaptureScene,
-  feedCaptureSubjectRevision,
-  feedRuleBinding,
-  feedRuntimeCaptureScene,
-  feedSceneBindingId,
-  type FeedCaptureScenePorts,
-  type FeedSceneHost,
-  type FeedSceneJudgmentInput,
-  type FeedSceneRuntimeOptions,
-} from "./scenes.js";
+export { createFeedJudgments, feedCaptureContent, feedCaptureSubjectRevision, feedCaptureUse, feedHomeJudgmentTrigger, HOME_JUDGMENT_EVALUATE, type FeedDirectoryJudgmentOptions, type FeedJudgmentOptions, type FeedJudgments } from "./judgments.js";
+export type { JudgmentAsked } from "./waiting-judgments.js";
 
 export { feedQueryActions, createFeedQueryHandlers, readLinkedFeedContext, type FeedDirectorySnapshot, type FeedStageData, type FeedReaderData } from "./query-actions.js";
 export { feedInformationPlanAction, feedInformationPlanContext, feedInformationPlanPrompt, checkedFeedInformationPlan, createFeedInformationPlanHandler, FEED_PLAN_DRAFT_TARGET, type FeedInformationPlan, type FeedInformationPlanState } from "./information-plan.js";
@@ -96,7 +83,7 @@ export {
   defaultFeedCaptureOptionIds,
   FEED_ARCHIVE_OPTION_ID,
   FEED_CAPTURE_DISPOSITION_IDS,
-  FEED_CAPTURE_SCENE_ID,
+  FEED_CAPTURE_USE_ID,
   FEED_CONTENT_LEDGER_BATCH,
   FEED_OPEN_OPTION_ID,
   FEED_PROMOTE_OPTION_ID,
@@ -107,7 +94,6 @@ export {
   visibleFeedDispositionIds,
   type FeedContentRelease,
 } from "./constants.js";
-export { feedHomeJudgmentTrigger, HOME_JUDGMENT_EVALUATE, type FeedHomeJudgmentOptions } from "./runtime-judgments.js";
 export { feedInboxActions, FEED_INBOX_ACTIONS, createFeedInboxHandlers, type FeedInboxActionPorts, type FeedAdmission, type FeedMaterial, type FeedContent, type FeedBriefs, type FeedAdmitted } from "./inbox-actions.js";
 
 export { createFeedPlugin } from "./plugin.js";

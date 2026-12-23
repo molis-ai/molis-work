@@ -1,4 +1,5 @@
-import { createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { composerKey, createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { markNoFiles, refuseFiles } from "../../no-files.js";
 import { createReading, type Reading } from "./reading.js";
 import { createObjectPicker, type ObjectPicker } from "./objects.js";
 import { createDrafts, type Drafts } from "./drafts.js";
@@ -11,7 +12,7 @@ import {
   type DiscussionState,
   type Room,
 } from "./room.js";
-import { createSteps, type Steps } from "./steps.js";
+import { createSteps, focusBox, type Steps } from "./steps.js";
 import { sortDiscussionTopics as sortTopics } from "./topics.js";
 import { createTrail, type Trail } from "./trail.js";
 import {
@@ -41,11 +42,13 @@ function bindDockComposer(
   dockInput.addEventListener("input", () => writeText(dockInput.value));
   dockInput.addEventListener("keydown", (event) => {
     if (ime.isActive(event)) return;
-    if (event.key === "Enter" && !event.shiftKey) {
-      event.preventDefault();
-      dockForm.requestSubmit();
-    }
+    if (composerKey(event) !== "send") return;
+    event.preventDefault();
+    dockForm.requestSubmit();
   });
+  const noFiles = globalThis.t.text("workbench.discussion.no-files");
+  refuseFiles(dockForm, () => true, () => window.molisToast?.(noFiles, { tone: "error" }));
+  markNoFiles(dockForm, noFiles);
   dockForm.addEventListener("submit", async (event) => {
     event.preventDefault();
     const text = dockInput.value,
@@ -114,6 +117,7 @@ function createBindings(
         state.quote = null;
         drafts.saveAttached();
         paintAll();
+        focusBox(state);
       });
     }
     for (const btn of document.querySelectorAll<HTMLElement>(

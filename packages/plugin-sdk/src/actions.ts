@@ -257,7 +257,7 @@ export function sha256Json(value: unknown): string {
   return createHash("sha256").update(json).digest("hex");
 }
 
-/** Assert that `caller` is the direct local person (never delegated, never a plugin/runtime/scene); throws `actions.forbidden` otherwise. */
+/** Assert that `caller` is the direct local person (never delegated, never a plugin/runtime/judgment call); throws `actions.forbidden` otherwise. */
 export function assertDirectLocalPerson(caller: LocalPersonCaller, refuse?: () => Error): void {
   if (!isDirectLocalPerson(caller)) {
     throw refuse

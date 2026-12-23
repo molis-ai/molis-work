@@ -376,6 +376,28 @@ export type ComposerOutcome =
   | { state: "failed"; message: string; feedback?: "page"; unreadable?: readonly { index: number; reason: string }[]; recovery?: ActionRecovery }
   | { state: "unknown"; check(): Promise<"sent" | "not-sent" | "unknown"> };
 
+/**
+ * Something handed to a box from elsewhere in the workbench (`ComposerHandle.put`). An upload is a file and comes in through `attach`; a
+ * `mention` is the page's own `@` and never comes from outside.
+ */
+export type ComposerReference = Extract<ComposerMaterial, { kind: "material" }> & {
+  /** Where it came from, in the person's language: the row's second line. Shown only, never sent. */
+  readonly from?: string;
+};
+/** What became of a `put`. */
+export interface ComposerPut {
+  /** How many went onto the strip. One already there (the same object, pin and range) is not put twice and not counted. */
+  readonly added: number;
+  /** Why nothing was taken, in the person's language: the page is on `hold`, or the draft this handle was mounted for is gone. Absent when it was. */
+  readonly refused?: string;
+  /**
+   * Takes back what this call added and nothing else: what was on the strip before, and what the person typed or added since, stays.
+   * While a send that carries it is under way, or its outcome is not known, this does nothing; it works again if that send comes back
+   * unsent. Once sent, or taken off by hand, there is nothing left to take back.
+   */
+  undo(): void;
+}
+
 /** What the page can tell of a file on the strip; a `File` is one. Across a frame it is these, not the file. */
 export type ComposerFileFact = Pick<File, "name" | "size" | "type" | "lastModified">;
 
@@ -400,6 +422,18 @@ export interface ComposerHandle {
    * Rows for the files in `replacing` go first: a picture the page shrank takes the place of the one that was too large.
    */
   attach(files: readonly File[], replacing?: readonly ComposerFileFact[]): void;
+  /**
+   * What the person brought from elsewhere in the workbench (let go over the box, or sent to it from the keyboard) goes onto the strip
+   * as if picked from `+`: a reference the target reads again when the person sends. It is never words in the text, which would make
+   * somebody else's words the person's own (S-13), and nothing is sent.
+   *
+   * It lands in the draft this handle was mounted for, also after the box has turned to another receiver: whoever has to save something
+   * first takes the handle at the drop and puts when the save is done. Like a pick, it is kept with that draft in this document.
+   *
+   * Only the workbench calls it, on the handle it mounted. It is there exactly where `sources` are offered; a framed page's own handle
+   * never has it, although the box drawn for that page does. Without it the box takes no references.
+   */
+  put?(references: readonly ComposerReference[]): ComposerPut;
   /** Read rows in strip order; none until loaded. A framed receiver sees only its own attachments here: parent source references arrive in submit after the person sends. */
   materials(): readonly ComposerMaterial[];
   /** The files on the strip now, read or not (a row the page refused included): a note about one goes once its row is gone. */

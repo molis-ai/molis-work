@@ -357,6 +357,41 @@ test("118-3 a scene that opens a plugin working in a code folder asks for one, a
   assert.equal(await evaluate(text("#ob-first-word")), "读一遍代码", "with a folder chosen there is a first task, and nothing is asked twice");
 });
 
+test("118-3 a plan of the Assistant's own choice asks for the code folder too, comes back to it, and has its first task with one or without", { timeout: 180_000 }, async t => {
+  const page = await openPage(t, { round: inOrder([propose({ understanding: "写一个只在本机用的小工具", title: "小工具", plugins: [builtinPluginUuid("coding"), todo], first_task: "先读一遍，再搭好目录" })]) });
+  if (!page) return;
+  const { go, waitFor, evaluate, write, press, setFiles, everyWidth, model } = page;
+  await go(NEW); await waitFor(on("ask"));
+  await write("#ob-wish", "写个小工具，别放 Git"); await press("Enter");
+  await waitFor(on("plan"), 20_000);
+  assert.deepEqual(await evaluate(`[${text("#ob-first-word")}, document.querySelector('.ob-plan').textContent.includes('还没有代码就不用选'), !!document.querySelector('.ob-plan [data-choose=directory]')]`), ["先读一遍，再搭好目录", true, true]);
+  await everyWidth("own-plan-no-folder");
+  const dir = await mkdtemp(join(tmpdir(), "molis-own-plan-")), folder = join(dir, "小工具"), asked = model.bodies.length; t.after(() => rm(dir, { recursive: true, force: true }));
+  await mkdir(folder); await writeFile(join(folder, "index.ts"), "export const seats = 48;\n");
+  await setFiles("#ob-pick-directory", [folder]);
+  await waitFor(on("materials"));
+  await evaluate("document.querySelector('[data-action=read]').click()");
+  await waitFor(on("plan"), 20_000);
+  assert.deepEqual([await evaluate(`[${text("#ob-title-word")}, ${text("#ob-first-word")}, !!document.querySelector('.ob-plan [data-choose=directory]')]`), model.bodies.length], [["小工具", "先读一遍，再搭好目录", false], asked], "the same plan, and nothing is asked of the model again");
+  await everyWidth("own-plan-folder");
+  await press("Enter"); await enter(page);
+  await waitFor("[...document.querySelectorAll('textarea')].some(field => field.value === '先读一遍，再搭好目录')", 20_000);
+});
+
+test("118-3 the coding scene is all set without a folder and without an account, and does not call either a failure", { timeout: 120_000 }, async t => {
+  const page = await openPage(t, { model: false });
+  if (!page) return;
+  const { go, waitFor, evaluate, click, press, everyWidth } = page;
+  await go(NEW); await waitFor(on("ask"));
+  await click(PICKED("4c8f1a27-93be-4d65-8a10-6e2b7f50c9d4")); await waitFor(on("asking"));
+  await press("Enter"); await waitFor(on("plan"));
+  await press("Enter"); await waitFor(`${on("adopting")} && !!document.querySelector('[data-action=land]')`, 20_000);
+  assert.deepEqual(await evaluate(`[${text("#ob-title")}, ${text(".ob-continue [data-slot=button-label]")}, /没成|没弄好/u.test(document.querySelector('#cx-app').textContent)]`), ["摆好了，进去看看吧。", "进去", false]);
+  await everyWidth("scene-coding-ready");
+  await enter(page);
+  assert.match(await evaluate<string>("location.pathname"), /^\/projects\/project-/u);
+});
+
 test("118-2 every step can be passed over: a new project starts empty, one the person has is left as it is, and the first run is kept for later", { timeout: 120_000 }, async t => {
   const page = await openPage(t, { mode: true });
   if (!page) return;

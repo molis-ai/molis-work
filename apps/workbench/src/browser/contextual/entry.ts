@@ -3,7 +3,7 @@ import { toastFailure } from "../browser-utils.js";
 import type { SurfaceFocus } from "@molis-ai/molis-work-contracts/services/contextual";
 import { createContextApi, visible, type ContextApi, type ContextHost, type InHand, type KnownSurface, type KnownSurfaces, type SelectionOnly, type ShowError, type SideFrame } from "./api.js";
 import { createBar, createBus, createLanding, tell, type Bar, type Bus, type Landing } from "./bus.js";
-import { filesFromOutside, isCarriedItem, isCarryStep, isDroppedFiles, putIn, reportCarry, rowOf, stepIn, type CarriedItem, type CarriedRow, type CarryDetail, type CarryStep, type DroppedFiles } from "./carry-source.js";
+import { atEdge, CARRY_EDGE_EVENT, filesFromOutside, isCarriedItem, isCarryStep, isDroppedFiles, putIn, reportCarry, rowOf, stepIn, type CarriedItem, type CarriedRow, type CarryDetail, type CarryStep, type DroppedFiles } from "./carry-source.js";
 import { createCarrying, loadCarry, type CarryClient, type CarryPorts, type Carrying } from "./carry-loader.js";
 import { createCards, createChoices, focusFor, listenToIntake, listenToNew, listenToStarters, type Cards, type Choices } from "./choices.js";
 import { listenToSelection, observeObjects, type MakeToolbar } from "./view.js";
@@ -52,9 +52,14 @@ const objectOf = (route: ContextHost["route"], known: KnownSurfaces, { plugin, m
 
 /** What is dragged is what its own document last said is in hand; a step from anywhere else is not this drag. */
 function listenToCarry(route: ContextHost["route"], bus: Bus, bar: Bar, landing: Landing, carrying: Carrying, known: KnownSurfaces, ports: CarryPorts) {
-  let aside = false, watch = 0;
+  let aside = false, watch = 0, origin: Element | null = null, edged = false;
   const go = (step: CarryStep) => {
-    if (step.phase === "drop" || step.phase === "cancel") clearInterval(watch);
+    if (step.phase === "drop" || step.phase === "cancel") { clearInterval(watch); origin = null; }
+    // Once each time it gets there: a page that hands over files takes it on from here, as the system's own drag.
+    else if (edged !== atEdge(step) && (edged = !edged) && origin) {
+      if (origin.matches("iframe[data-side-frame]")) tell(origin as HTMLIFrameElement, { type: "workbench-context-edge" });
+      else origin.dispatchEvent(new CustomEvent(CARRY_EDGE_EVENT));
+    }
     carrying.step(step);
     // Put back, it is in hand as before, and so is the bar beside it.
     if (aside && step.phase !== "move") { aside = false; bar.stepBack(step.phase === "cancel"); }
@@ -62,6 +67,8 @@ function listenToCarry(route: ContextHost["route"], bus: Bus, bar: Bar, landing:
   /** A page that is put away, or taken down, while something is dragged from it says no more: the drag ends with it. */
   const from = (source: EventTarget | null) => {
     clearInterval(watch);
+    origin = source instanceof Element ? source : null;
+    edged = false;
     if (source instanceof Element) watch = window.setInterval(() => { if (!visible(source)) go({ phase: "cancel" }); }, 250);
   };
   document.addEventListener("molis:context-carry", event => {

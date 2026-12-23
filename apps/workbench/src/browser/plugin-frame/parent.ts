@@ -352,7 +352,9 @@ function createFrameHandlers(ctx: {
     value => { if (!businessScope.visible || !value || value !== ctx.getPasted()) return false; ctx.setPasted(null); return true; });
   const terminal = frameTerminal(port, scope, grant.page_id);
   const interactionGate = createFrameInteractionGate({ frame, port, scope });
-  const contextMessage = frameContext(port, scope, root, frame, pack.plugin_id, grant.page_id, { canFlushPlacement: () => !staticFrame && ctx.childReady(), consumeGesture: interactionGate.consume });
+  const contextMessage = frameContext(port, scope, root, frame, pack.plugin_id, grant.page_id, { canFlushPlacement: () => !staticFrame && ctx.childReady(), consumeGesture: interactionGate.consume,
+    // Only the desktop app has somewhere else to go with it.
+    heldPress: () => Boolean(nativeFileInvoke()) && interactionGate.held() });
   const characterRun = pageCharacterRun(port, scope, root, !staticFrame && !slot && !host.side && !settingsSlot);
   const toolbar = pageToolbarActions({ root, port, scope, pack: effectivePack, pageId: grant.page_id, route, ready: ctx.childReady });
   const drafts = pageDrafts(port, scope, storagePrefix, grant.team_drafts ? body => molisWorkRequest(route("/api/host/plugin-page-drafts"), { body, scope, headers: { "x-molis-context-page": grant.page_id } }) : undefined);

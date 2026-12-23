@@ -8,11 +8,13 @@ const words = pageText("zh", "pages"), PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCA
 const OWNER = '[data-side-body^="plugin:system.shelf/"] iframe[data-side-frame]';
 
 /** The two pages side by side, and the Shelf open on the right with what the test puts on it. */
-async function withShelf(t: Parameters<typeof sideBySide>[0], items: readonly object[]) {
+async function withShelf(t: Parameters<typeof sideBySide>[0], items: readonly object[], desktop = false) {
   const b = await sideBySide(t);
   if (!b) return;
   const { evaluate, mouse } = b;
   for (const item of items) await evaluate(`molisWorkRequest('/api/platform/shelf/${"entries" in item ? "folders" : "items"}', { body: ${JSON.stringify(item)} }).then(() => true)`);
+  // The desktop app's way to its shell, in the window's own page; what it is asked is kept.
+  if (desktop) await evaluate("(() => { globalThis.invoked = []; globalThis.__TAURI__ = { core: { invoke: (name, input) => { invoked.push([name, input]); return Promise.resolve(null); } } }; return true; })()");
   await evaluate("document.querySelector('[data-side-tools] [data-side-plugin^=\"system.shelf\"]').click()");
   const side = await pluginFrameBrowser(t, b, undefined, OWNER), row = (name: string) => `[...document.querySelectorAll('[data-shelf-entry]')].find(item => item.dataset.shelfName === ${JSON.stringify(name)})`;
   await side.waitFor(`document.querySelectorAll('[data-shelf-entry]').length >= ${items.length}`);
@@ -120,4 +122,29 @@ test("text on the Shelf goes into the document beside it as text, shown there fi
   await right.waitFor(`document.querySelector('.ProseMirror').textContent.includes(${JSON.stringify(body)})`);
   assert.equal(await evaluate(taken), 0);
   assert.ok(projectId && row);
+});
+
+test("in the desktop app a row goes where the workbench takes it, and at the edge of the window it goes on as the system's own drag of the file", { timeout: 180_000 }, async t => {
+  const b = await withShelf(t, [file("集合说明.md", "东门十七点半开放。"), picture], true);
+  if (!b) return;
+  const { side, row, press, strip, pick, evaluate, waitFor, mouse, carry, chip, box } = b, out = () => evaluate<[string, { paths: string[]; itemIds: string[] }][]>("invoked.filter(([name]) => name === 'files_drag_out')");
+  assert.equal(await side.evaluate("document.querySelectorAll('[data-shelf-entry][draggable]').length"), 0);
+  await carry(await press("平面图.png"), box);
+  await chip("放给助理，先不发出");
+  await mouse("mouseReleased", box.x, box.y);
+  await waitFor(`${clean} && ${strip}.join() === '平面图.png'`);
+  assert.deepEqual(await out(), [], "in the window it is the workbench that carries it");
+
+  // Out of the window: every one that was picked goes along, once, and nothing is let go in here.
+  await pick("集合说明.md");
+  await pick("平面图.png");
+  const ids = await side.evaluate<string[]>(`[${row("集合说明.md")}, ${row("平面图.png")}].map(item => item.dataset.shelfItem)`), edge = { x: 1439, y: 420 };
+  await carry(await press("集合说明.md"), edge);
+  await waitFor("invoked.some(([name]) => name === 'files_drag_out')");
+  await waitFor(clean);
+  const [[, given]] = await out() as [[string, { paths: string[]; itemIds: string[] }]];
+  assert.deepEqual([given.itemIds.toSorted(), given.paths.length, given.paths.every(path => !path.startsWith("/"))], [ids.toSorted(), 2, true], "named by what the page holds, never by where it lies on the disk");
+  await carry(edge, box);
+  await mouse("mouseReleased", box.x, box.y);
+  assert.deepEqual([(await out()).length, await evaluate(strip)], [1, ["平面图.png"]]);
 });

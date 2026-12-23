@@ -1,3 +1,4 @@
+import { SURFACE_CARRY_OUT_EVENT, type SurfaceCarryOut } from "@molis-ai/molis-work-contracts/services/contextual";
 import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { admitFiles, copyShelfItem, joinClips, makeClipCurrent, shelveClipboard, showAdmissionError } from "./admit.js";
 import { listKey, pick, selectChild, selectClip, selectItem } from "./controls.js";
@@ -140,17 +141,14 @@ async function directoryDoubleClick(page: ShelfPage, event: Event): Promise<void
   }
 }
 
-/** A drag out of the list on the desktop: a real AppKit drag, so Finder and upload fields take the file itself. In a browser the workbench carries the row. */
-function directoryDragStart(page: ShelfPage, event: Event): void {
-  const row = closest(event, "[data-shelf-item]");
-  if (!row) return;
-  const id = row.dataset.shelfItem || "";
-  const dragged = page.selection.has(id) && page.selection.size > 1 ? items(page).filter((item) => page.selection.has(item.item_id)) : items(page).filter((item) => item.item_id === id);
-  const takeaway = dragged.filter(hasFile);
-  // A failed run has nothing to hand over; springing back beats a broken drop.
+/** Rows dragged to the edge of the window go on as a real AppKit drag, so Finder and upload fields take the files themselves. */
+function carryOut(page: ShelfPage, event: Event): void {
+  const native = page.host.nativeFiles, ids = new Set((event as CustomEvent<SurfaceCarryOut>).detail.items.map((item) => item.id));
+  const takeaway = native ? items(page).filter((item) => ids.has(item.item_id) && hasFile(item)) : [];
+  // A failed run has nothing to hand over: the row stays in the workbench's hand.
+  if (!native || !takeaway.length) return;
   event.preventDefault();
-  if (!takeaway.length) return;
-  page.host.nativeFiles?.drag(takeaway.map((item) => item.relative_path), takeaway.map((item) => item.item_id))
+  native.drag(takeaway.map((item) => item.relative_path), takeaway.map((item) => item.item_id))
     .catch((error) => { if (!isAbort(error)) page.stickyHint = { error }; renderBar(page, page.lastBarKind); });
 }
 
@@ -172,7 +170,7 @@ export function installDirectory(page: ShelfPage): void {
   const { lifetime, directory, search } = page;
   lifetime.listen(directory, "click", (event) => directoryClick(page, event));
   lifetime.listen(directory, "dblclick", (event) => directoryDoubleClick(page, event));
-  lifetime.listen(directory, "dragstart", (event) => directoryDragStart(page, event));
+  lifetime.listen(directory, SURFACE_CARRY_OUT_EVENT, (event) => carryOut(page, event));
   lifetime.listen(directory, "keydown", (event) => {
     const key = event as KeyboardEvent;
     listKey(page, key);

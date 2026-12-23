@@ -1,5 +1,5 @@
 import { SURFACE_LANDING_AT_EVENT, SURFACE_PUT_EVENT, type ContextActionChosen, type SurfaceLanding, type SurfaceLandingAt, type SurfacePut } from "@molis-ai/molis-work-contracts/services/contextual";
-import { filesFromOutside, filesOf, isCarryStep, isDroppedFiles, putIn, reportCarry, stepIn, type CarryDetail, type CarryStep } from "../contextual/carry-source.js";
+import { CARRY_EDGE_EVENT, filesFromOutside, filesOf, isCarryStep, isDroppedFiles, putIn, reportCarry, stepIn, type CarryDetail, type CarryStep } from "../contextual/carry-source.js";
 import { playToEditor } from "./editor-playback.js";
 import { fallbackGestureCheck, type FrameGestureCheck, type TakeInteractionCredential } from "./interaction-credential.js";
 import { createPortRpc, errorMessage, plainRecord } from "./port-rpc.js";
@@ -229,6 +229,7 @@ export type ContextDown = { type: "context-choice"; choice: string; value: Omit<
   | { type: "context-result"; id: number; value?: unknown; error?: string }
   | { type: "context-tool"; value: unknown } | { type: "context-flash" } | { type: "context-return" }
   | { type: "context-landing-at"; id: number; point: SurfaceLandingAt["point"] }
+  | { type: "context-edge" }
   | { type: "context-effect" | "context-placement"; value: unknown }
   | { type: "context-placement-flush"; id: number; mode: string; object: Record<string, unknown> };
 
@@ -255,7 +256,7 @@ export function frameContext(
   frame: HTMLIFrameElement,
   pluginId: string,
   pageId: string,
-  options?: { readonly canFlushPlacement?: () => boolean; readonly consumeGesture?: FrameGestureCheck },
+  options?: { readonly canFlushPlacement?: () => boolean; readonly consumeGesture?: FrameGestureCheck; /** The press that began the drag, which is held down still, stands for one thing more. False where nothing more can be done with it. */ readonly heldPress?: () => boolean },
 ) {
   let chosen: { id: string; value: ContextActionChosen; reply(taken: boolean): void; pending: Partial<Record<"prepare" | "run", Promise<unknown>>> } | undefined;
   let flushSequence = 0;
@@ -293,11 +294,12 @@ export function frameContext(
   scope.listen(root, "molis:context-tool-invoke", event => send({ type: "context-tool", value: (event as CustomEvent).detail }));
   scope.listen(root, "molis:surface-landing-flash", () => send({ type: "context-flash" }));
   /** A drag of the person's from this page is under way. It ends with the page. */
-  let carrying = false;
+  let carrying: "words" | "row" | false = false;
   scope.own(() => {
     if (carrying) root.dispatchEvent(new CustomEvent<CarryStep>("molis:context-carry", { bubbles: true, detail: { phase: "cancel" } }));
     carrying = false;
   });
+  scope.listen(root, CARRY_EDGE_EVENT, () => { if (carrying === "row" && scope.visible && options?.heldPress?.()) send({ type: "context-edge" }); });
   // A drag asks as it moves: only the last question still wants its answer.
   let asked = 0, answer: SurfaceLandingAt["answer"] | undefined;
   scope.own(() => { answer = undefined; });
@@ -354,7 +356,7 @@ export function frameContext(
       if (!isCarryStep(message.step)) return;
       const { phase } = message.step;
       // Letting go writes for the person: a drag begins with a press of theirs in this page (C-05, C-08), and nothing else a page says is one.
-      if (phase === "start") carrying = scope.visible && (options?.consumeGesture ?? fallbackGestureCheck)(message.credential, { requirePress: true });
+      if (phase === "start") carrying = scope.visible && (options?.consumeGesture ?? fallbackGestureCheck)(message.credential, { requirePress: true }) && ("row" in message.step && message.step.row ? "row" : "words");
       if (!carrying) return;
       if (phase === "drop" || phase === "cancel" || !scope.visible) carrying = false;
       // Out of sight meanwhile: it ends there, and what began is not left behind.
@@ -440,7 +442,7 @@ export function childContext(port: MessagePort, scope: FrameScope, root: HTMLEle
     tools = event.target instanceof Element ? event.target : null;
     send({ type: "context-report", report: "tools", value: (event as CustomEvent).detail });
   });
-  reportCarry(step => { const credential = step.phase === "start" ? takeCredential?.() : undefined; send({ type: "context-carry", step, ...(credential ? { credential } : {}) }); }, scope.signal, (start, editor) => inHand ? playToEditor(start, editor) : null,
+  const carried = reportCarry(step => { const credential = step.phase === "start" ? takeCredential?.() : undefined; send({ type: "context-carry", step, ...(credential ? { credential } : {}) }); }, scope.signal, (start, editor) => inHand ? playToEditor(start, editor) : null,
     target => { const row = recordRowAt(target, rows); return row && !row.control ? { ...row, more: pickedWith(row.element, rows!) } : null; });
   // The keyboard's way (DESIGN: every drag has one): M on the row itself asks where it can go. A page that uses the key keeps it.
   const put = (items: SurfacePut["items"], to: SurfacePut["to"], from: Element) => {
@@ -489,6 +491,7 @@ export function childContext(port: MessagePort, scope: FrameScope, root: HTMLEle
       window.dispatchEvent(chosen);
       send({ type: "context-taken", choice: message.choice, taken: chosen.defaultPrevented });
     } else if (message.type === "context-tool") (tools ?? root).dispatchEvent(new CustomEvent("molis:context-tool-invoke", { bubbles: true, detail: message.value }));
+    else if (message.type === "context-edge") carried.edge();
     else if (message.type === "context-flash") landing?.dispatchEvent(new CustomEvent("molis:surface-landing-flash"));
     else if (message.type === "context-landing-at") {
       const { id, point } = message;

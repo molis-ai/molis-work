@@ -176,6 +176,16 @@ export interface SurfacePut {
   readonly to?: "assistant" | "page";
 }
 
+/**
+ * In the desktop app: a row the person drags has reached the edge of the window (119-5). Raised on the row, bubbling and cancelable. A page
+ * that hands over files cancels it and starts the system's own drag at once (`host.nativeFiles.drag`), which goes on into any other app; one
+ * that does not leaves the row in the workbench's hand. Only the page's own objects are named, as it reported them.
+ */
+export const SURFACE_CARRY_OUT_EVENT = "molis:surface-carry-out";
+
+/** `detail` of `SURFACE_CARRY_OUT_EVENT`. */
+export type SurfaceCarryOut = Pick<SurfacePut, "items">;
+
 /** Letters a tool may show as its face, besides an icon name from the design system. */
 export type ContextToolGlyph = "B" | "I" | "U" | "S" | "H1" | "H2" | "H3" | "A";
 

@@ -1,4 +1,4 @@
-import type { SurfacePut } from "@molis-ai/molis-work-contracts/services/contextual";
+import { SURFACE_CARRY_OUT_EVENT, type SurfaceCarryOut, type SurfacePut } from "@molis-ai/molis-work-contracts/services/contextual";
 
 /**
  * The hand's side of a drag (119-4). The page and every plugin frame run it; a side tool hands on what the frame inside it says. It says only
@@ -33,6 +33,10 @@ export interface OwnPlace {
   put(given: { readonly object: { readonly kind: string; readonly id: string; readonly title?: string } } | { readonly files: readonly File[] }): void;
 }
 export interface OwnPlaceAsked { readonly what: "words" | "object" | "files"; answer(place: OwnPlace): void }
+
+/** Raised on what a drag came from once it is at the edge of the window: in the desktop app its page may take it on into other apps. */
+export const CARRY_EDGE_EVENT = "molis:carry-edge";
+export const atEdge = ({ x, y }: { readonly x: number; readonly y: number }) => x <= 0 || y <= 0 || x >= innerWidth - 1 || y >= innerHeight - 1;
 
 /** A drag an editor started with its own words, gone on with by the workbench. It keeps its own selection. */
 export interface OwnDrag {
@@ -128,10 +132,10 @@ export function pointerReader() {
 
 /**
  * `from`, with the first step: what was pressed. `own` takes over what an editor drags; without it, or when it gives nothing, that drag stays the browser's.
- * `rowAt`: the object the page lists where it was pressed.
+ * `rowAt`: the object the page lists where it was pressed. Gives back `edge`: the drag has come to the edge of the window.
  */
 export function reportCarry(say: (step: CarryStep, from?: Element) => void, signal?: AbortSignal, own?: (start: DragEvent, editor: Element) => OwnDrag | null, rowAt?: (target: Element) => (CarriedRow & { readonly element: Element }) | null) {
-  let pressed: PointerEvent | null = null, moved = false;
+  let pressed: PointerEvent | null = null, moved = false, edge: (() => void) | null = null;
   const always = { capture: true, signal };
   // A plugin's scripts share this document. Only the person's own pointer drags, and it is listened to by what was here before them.
   const listen = window.addEventListener.bind(window) as typeof window.addEventListener, where = pointerReader();
@@ -193,6 +197,7 @@ export function reportCarry(say: (step: CarryStep, from?: Element) => void, sign
     const finish = (step: CarryStep, let_go?: MouseEvent) => {
       if (held.signal.aborted) return;
       held.abort();
+      edge = null;
       style.setProperty("-webkit-user-select", was);
       const now = drag ? null : getSelection();
       if (chosen?.startContainer.isConnected && now && String(now) !== String(chosen)) { now.removeAllRanges(); now.addRange(chosen); }
@@ -204,6 +209,10 @@ export function reportCarry(say: (step: CarryStep, from?: Element) => void, sign
       tell(step);
     };
     const cancel = () => finish({ phase: "cancel" });
+    if (row) edge = () => {
+      const items = [{ id: row.id, title: row.title }, ...row.more ?? []];
+      if (!from.dispatchEvent(new CustomEvent<SurfaceCarryOut>(SURFACE_CARRY_OUT_EVENT, { bubbles: true, cancelable: true, detail: { items } }))) cancel();
+    };
     try { root.setPointerCapture(pointer); } catch { return; }
     style.setProperty("-webkit-user-select", "none");
     const { x, y } = where(start);
@@ -236,4 +245,5 @@ export function reportCarry(say: (step: CarryStep, from?: Element) => void, sign
     window.addEventListener("pagehide", cancel, during);
     signal?.addEventListener("abort", cancel, { once: true, signal: held.signal });
   }
+  return { edge: () => edge?.() };
 }

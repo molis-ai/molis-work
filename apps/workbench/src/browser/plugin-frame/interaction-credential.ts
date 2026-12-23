@@ -20,6 +20,8 @@ export interface FrameInteractionGate {
   consume: FrameGestureCheck;
   /** Handle a child's authenticated `interaction-claim` after verifying frame focus and bootstrap secret. */
   onClaim(secret?: unknown, claimId?: unknown): void;
+  /** A credential more for a press in this frame that is held down still, as the workbench follows it: a drag goes on into another app. */
+  held(): boolean;
   /** Immediately revoke any outstanding credential for this frame. */
   revoke(): void;
 }
@@ -212,6 +214,11 @@ export function createFrameInteractionGate(options: {
         return;
       }
       mint(claimId, true);
+    },
+    held(): boolean {
+      if (!isFrameLive()) return false;
+      mint(undefined, true);
+      return true;
     },
     revoke,
   };

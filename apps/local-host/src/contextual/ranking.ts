@@ -2,7 +2,7 @@ import { fencedMaterials, internalPrompt, type OwnedPrompt } from "@molis-ai/mol
 import { createHash, randomUUID } from "node:crypto";
 import {
   FRAGMENT_ANY_OBJECT, FRAGMENT_INTENTS, FRAGMENT_OFFERS_INPUT_TYPE, FRAGMENT_OFFERS_OUTPUT_TYPE,
-  isIrreversible, isSubjectReader, takesSelectedText,
+  attachTakes, isIrreversible, isSubjectReader, takesSelectedText,
   type ActionAvailability, type EffectClass, type ActionView, type FragmentGranularity, type FragmentIntent, type FragmentOfferChoice, type FragmentRole,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
@@ -471,9 +471,11 @@ export function destinationCandidates(directory: readonly ActionView[], focus: S
     const found: ContextualCandidate[] = [];
     const own = ownerOf(view) === focus.plugin_id;
     if (intake && takesSelectedText(intake) && here(intake.places)) found.push(candidateOf("intake", view, intake, intake.intake_id, own));
-    if (attach && landing && (place !== "main" || letGoElsewhere) && landing.object.kind === attach.item_kind && landing.plugin_id === ownerOf(view) && here(attach.places)
+    const object = attach && attachTakes(attach) === "object";
+    // A whole object goes in as a reference, never into itself.
+    if (attach && landing && (!object || focus.granularity === "object" && !(landing.object.kind === focus.object.kind && landing.object.id === focus.object.id)) && (place !== "main" || letGoElsewhere) && landing.object.kind === attach.item_kind && landing.plugin_id === ownerOf(view) && here(attach.places)
       && (attach.positions ? landing.position !== "object" && attach.positions.includes(landing.position) : landing.position === "object")) {
-      found.push(candidateOf("attach", view, attach, attach.attach_id, false, landing.position));
+      found.push({ ...candidateOf("attach", view, attach, attach.attach_id, false, landing.position), ...(object ? { takes: "object" as const } : {}) });
     }
     return found;
   });

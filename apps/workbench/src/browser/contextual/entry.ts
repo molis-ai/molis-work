@@ -36,7 +36,7 @@ function listenToCarryKey(bus: Bus, bar: Bar, landing: Landing, ports: CarryPort
 }
 
 /** What is dragged is what its own document last said is in hand; a step from anywhere else is not this drag. */
-function listenToCarry(bus: Bus, bar: Bar, carrying: Carrying, known: KnownSurfaces, ports: CarryPorts) {
+function listenToCarry(bus: Bus, bar: Bar, landing: Landing, carrying: Carrying, known: KnownSurfaces, ports: CarryPorts) {
   let aside = false;
   document.addEventListener("molis:context-carry", event => {
     const step = (event as CustomEvent<CarryDetail>).detail, current = bus.current();
@@ -44,7 +44,7 @@ function listenToCarry(bus: Bus, bar: Bar, carrying: Carrying, known: KnownSurfa
       const { plugin, id, title } = step.item;
       const object = known().then(all => all[plugin] ? focusFor({ plugin_id: all[plugin].plugin_id, object: { kind: all[plugin].kind, id, title } }) : null);
       if (step.phase !== "put") carrying.start(object, null, step);
-      else void Promise.all([loadCarry(), object]).then(([client, focus]) => focus && client.places(focus, null, ports, document.querySelector(`.tab-item[data-item-id="${CSS.escape(id)}"]`) ?? document.body)).catch(ports.failed);
+      else void Promise.all([loadCarry(), object]).then(([client, focus]) => focus && client.places(focus, landing.placeFor(focus), ports, document.querySelector(`.tab-item[data-item-id="${CSS.escape(id)}"]`) ?? document.body)).catch(ports.failed);
       return;
     }
     if (step.phase === "put") return;
@@ -123,7 +123,7 @@ export function mount(host: ContextHost | SelectionOnly, makeToolbar: MakeToolba
   listenToNew(api, cards, error);
   listenToStarters(host.records, api, bus, bar, choices, error);
   const ports = carryPorts(host.route, api, landing, cards, error);
-  listenToCarry(bus, bar, createCarrying(ports), known, ports);
+  listenToCarry(bus, bar, landing, createCarrying(ports), known, ports);
   listenToCarryKey(bus, bar, landing, ports);
   listenToFiles(ports);
   listenToSideViews(sideFrame, bus, bar, choices);

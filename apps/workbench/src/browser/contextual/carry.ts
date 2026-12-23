@@ -42,8 +42,9 @@ function style() {
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, css];
 }
 
+/** A whole object goes into a page only as a reference: its title alone would pass for its words. */
 const waysAt = async (focus: SurfaceFocus, landing: SurfaceLanding, ports: CarryPorts) =>
-  (await ports.api.candidates({ pane_id: "carry", focus, landing })).plan.candidates.filter(item => item.origin === "attach" && item.available);
+  (await ports.api.candidates({ pane_id: "carry", focus, landing })).plan.candidates.filter(item => item.origin === "attach" && item.available && (focus.granularity !== "object" || item.takes === "object"));
 const focusOn = (element: Element | null) => { if (element instanceof HTMLElement && element.isConnected) element.focus({ preventScroll: true }); };
 
 function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
@@ -67,6 +68,7 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
   };
   let place: Place | null = null, answer: Answer | null = null, asked = 0, frame = 0, spoken = "";
   let dropped: ((answer: Answer | null) => void) | null = null;
+  const takers = new Map<string, Promise<boolean>>();
 
   const ask = (element: Element, point: SurfaceLandingAt["point"], reply: SurfaceLandingAt["answer"]) =>
     element.dispatchEvent(new CustomEvent<SurfaceLandingAt>(SURFACE_LANDING_AT_EVENT, { bubbles: true, cancelable: true, detail: { point, answer: reply } }));
@@ -98,9 +100,16 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
       say();
       dropped?.(answer);
     };
-    // A whole object goes into a page as a reference, which no page takes yet: its title alone would pass for its words.
-    if (focus.granularity === "object") { settle({ refused: globalThis.t.text("workbench.carry.nowhere") }); return; }
-    const pending = !ask(place.under, { x, y }, (landing, refused) => settle(landing ? { landing: { ...landing, aimed: true } } : { refused: refused ?? globalThis.t.text("workbench.carry.nowhere") }));
+    const pending = !ask(place.under, { x, y }, (landing, refused) => {
+      if (!landing) { settle({ refused: refused ?? globalThis.t.text("workbench.carry.nowhere") }); return; }
+      const found: Answer = { landing: { ...landing, aimed: true } };
+      if (focus.granularity !== "object") { settle(found); return; }
+      // A page with a place for words may take no objects: asked once for each page, and what fails is said when it is let go.
+      const page = landing.plugin_id + " " + landing.object.id + " " + landing.position;
+      const taken = takers.get(page) ?? waysAt(focus, found.landing, ports).then(ways => ways.length > 0, () => true);
+      takers.set(page, taken);
+      void taken.then(yes => settle(yes ? found : { refused: globalThis.t.text("workbench.carry.nowhere") }));
+    });
     // Nobody took the question: this page has nowhere to put things.
     if (!pending && mine === asked && !answer) settle({ refused: globalThis.t.text("workbench.carry.nowhere") });
   };

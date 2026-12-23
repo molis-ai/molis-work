@@ -599,8 +599,18 @@ export function takesSelectedText(intake: ActionIntake): intake is PersonIntake 
   return !isDeliveredIntake(intake) && intakeAccepts(intake).some(material => material.kind === "text");
 }
 
+/**
+ * What goes into an existing Item: the selected text, or a whole object of any plugin (119-4). An object goes in as a reference, never as
+ * its words: `material_field` receives `{ kind, id, title }` (`AttachedObject`), and the Item keeps a way back to it (`objectLink`).
+ */
+export type AttachMaterial = { readonly kind: "text" } | { readonly kind: "object" };
+/** A whole object as the action that takes it receives it; `title` is what its own page called it at that moment. */
+export type AttachedObject = ActionSubject & { readonly title: string };
+
 /** This action puts material into an existing Item of the provider's own kind. */
 export interface ActionAttach extends DestinationDeclaration {
+  /** What it takes; omitted, the selected text. One, since one field receives it: an Item that takes both declares two actions. */
+  readonly accepts?: readonly [AttachMaterial];
   /** Stable and unique among this provider's attaches; same alphabet and length as an intake id. */
   readonly attach_id: string;
   /** A kind the same provider owns (it has an object reader for it): nobody writes into another plugin's objects. */
@@ -613,3 +623,6 @@ export interface ActionAttach extends DestinationDeclaration {
    */
   readonly find?: true;
 }
+
+/** The material an attach takes, with the default made explicit: the selected text. */
+export const attachTakes = (attach: Pick<ActionAttach, "accepts">): AttachMaterial["kind"] => attach.accepts?.[0]?.kind ?? "text";

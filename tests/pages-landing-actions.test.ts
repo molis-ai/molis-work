@@ -33,7 +33,7 @@ async function fixture(run: (f: { client: ReturnType<MolisWorkLocalHost["actionC
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
 }
 
-test("Pages declares four attaches on its own documents, each taken back by pages.revert", async () => {
+test("Pages declares five attaches on its own documents, each taken back by pages.revert", async () => {
   await fixture(async ({ client, caller }) => {
     const pages = (await client.discover(caller)).filter(row => row.capability_id.startsWith("pages."));
     const attaches = pages.filter(row => row.action.attach).map(row => [row.capability_id, row.action.attach!.attach_id, row.action.attach!.positions, row.action.attach!.item_kind, row.action.undo?.capability_id]);
@@ -41,6 +41,7 @@ test("Pages declares four attaches on its own documents, each taken back by page
       // On the document itself, found by its name (119-2): there is no position in it.
       ["pages.landing.append", "append", undefined, "pages_document", "pages.revert"],
       ["pages.landing.insert", "insert", ["cursor", "end"], "pages_document", "pages.revert"],
+      ["pages.landing.link", "link", ["cursor", "end"], "pages_document", "pages.revert"],
       ["pages.landing.quote", "quote", ["cursor", "end"], "pages_document", "pages.revert"],
       ["pages.landing.replace", "replace", ["selection"], "pages_document", "pages.revert"],
     ]);
@@ -65,6 +66,37 @@ test("insert, replace and quote write at the reported positions, and pages.rever
     assert.deepEqual(texts((await bound.invoke(actions.get, { id: document.id })).document.body), ["Hello bold", "New line world", "Second"]);
     // An earlier write is not taken back over a later one, the same rule as an agent's update.
     await assert.rejects(bound.invoke(actions.revert, { change_id: inserted.change_id }), { code: "pages.conflict" });
+  });
+});
+
+test("119-4: a whole object goes into a document as a link back to it, once its owner says the person may use it", async () => {
+  await fixture(async ({ client, caller, bound }) => {
+    const { document } = await bound.invoke(actions.create, { title: "Notes", body: doc("Hello world") });
+    const link = (await client.discover(caller)).find(view => view.capability_id === "pages.landing.link")!;
+    const focus = { context_id: "carry:1", plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", activity: "selecting", granularity: "object", place: "side",
+      object: { kind: "goal", id: "V1/甲", title: "开放东门" }, targets: [{ kind: "object", role: "object", text: "开放东门" }] };
+    const at = { pane_id: "p", plugin_id: link.provider.plugin_id ?? link.provider.provider_id, position: "cursor", version: document.version,
+      object: { kind: "pages_document", id: document.id, title: "Notes" }, targets: [{ kind: "text_range", role: "paragraph", text: "", anchor: 6, head: 6 }] };
+    let gone = "goal";
+    const asked: unknown[] = [];
+    const ports = { scope: "a", actor_id: "user", actions: () => ({ discover: async () => client.discover(caller), invoke: (reference: ActionReference, input: unknown) => client.invoke(caller, reference, input) }),
+      confirmReferences: async (picked: readonly { kind: string; id: string }[]) => { asked.push(picked); return picked.map(one => one.kind !== gone); } };
+    const server = createServer((request, response) => { void handleContextualHttp(request, response, new URL(request.url!, "http://local"), ports); });
+    await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+    const post = async (path: string, body: unknown) => {
+      const response = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/contextual/${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      return { status: response.status, body: await response.json() as { code?: string; plan?: { candidates: { key: string; takes?: string }[] } } };
+    };
+    const stored = async () => (await bound.invoke(actions.get, { id: document.id })).document.body;
+    try {
+      const key = (await post("candidates", { pane_id: "p", focus, landing: at, request_id: "r1" })).body.plan!.candidates.find(item => item.takes === "object")!.key;
+      assert.equal((await post("attach", { pane_id: "p", focus, landing: at, key, request_id: "r2" })).body.code, "contextual.reference_unavailable");
+      assert.deepEqual([asked, texts(await stored())], [[[{ kind: "pages_document", id: document.id }, { kind: "goal", id: "V1/甲" }]], ["Hello world"]], "nothing written");
+      gone = "";
+      assert.equal((await post("attach", { pane_id: "p", focus, landing: at, key, request_id: "r3" })).status, 200);
+      assert.deepEqual((((await stored()) as Block).content![0]!.content as (Block & { marks?: unknown })[]).map(node => [node.text, node.marks]), [["Hello", undefined],
+        ["开放东门", [{ type: "link", attrs: { href: "/projects/a/?openObject=goal&openItem=V1%2F%E7%94%B2" } }]], [" world", undefined]]);
+    } finally { server.close(); }
   });
 });
 

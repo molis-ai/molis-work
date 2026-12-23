@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { clean, sideBySide, taken } from "./fixtures/carry-browser.js";
+import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { openPagesStore, openTodoStore } from "./fixtures/plugin-home-stores.js";
 
 const cells = "[...document.querySelectorAll('.mw-carry-row [data-carry-place]')].map(cell => cell.innerText.replace(/\\s+/g, ' ').trim())";
@@ -77,6 +78,42 @@ test("a whole document goes into a work item and out again, and the Shelf says i
   await evaluate("[...document.querySelectorAll('.placement-toast button')].find(button => button.textContent === '撤销').click()");
   for (let turn = 0; turn < 50 && await held(); turn++) await new Promise(resolve => setTimeout(resolve, 40));
   assert.equal(await held(), 0, "taken back out");
+});
+
+test("a goal let go in a document beside the work goes in as a link that leads back to it", { timeout: 180_000 }, async t => {
+  const b = await sideBySide(t);
+  if (!b) return;
+  const { id, pages, homeDirectory, projectId, evaluate, waitFor, mouse, carry } = b;
+  const menu = async (tab: string, action: string) => {
+    await evaluate(`(() => { const tab = document.querySelector('${tab}'), r = tab.getBoundingClientRect(); tab.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + 10, clientY: r.top + 10 })); })()`);
+    await waitFor(`document.querySelector('[data-tab-menu-action="${action}"]')`);
+    await evaluate(`document.querySelector('[data-tab-menu-action="${action}"]').click()`);
+  };
+  const goalTab = ".tab-item[data-tab-kind=\"item\"]:not([data-item-id=\"" + id + "\"])", beside = `[data-side-panel] iframe[data-plugin-frame="${pages}"]`;
+  const goal = await evaluate<{ id: string; title: string }>(`(() => { const tab = document.querySelector('${goalTab}'); return { id: tab.dataset.itemId, title: tab.querySelector('.tab-item-trigger').textContent.trim() }; })()`);
+  // Without a pointer: the goal's own tab lists the open document.
+  await menu(goalTab, "put");
+  await waitFor("[...document.querySelectorAll('.mw-carry-ways [role=menuitem]')].some(item => item.textContent === '入场指引 · 放成链接')");
+  await evaluate("document.querySelector('.mw-carry-ways').hidePopover()");
+  await menu(`.tab-item[data-item-id="${id}"]`, "to-side");
+  const document_ = await pluginFrameBrowser(t, b, pages, undefined, beside);
+  await document_.waitFor("document.querySelectorAll('.ProseMirror p').length === 2 && innerWidth > 200");
+  const line = await document_.evaluate<{ x: number; y: number }>("(() => { const range = document.createRange(), words = document.querySelector('.ProseMirror p').firstChild; range.setStart(words, 2); range.setEnd(words, 3); const r = range.getBoundingClientRect(); return { x: r.left + 1, y: r.top + r.height / 2 }; })()");
+  const frame = await evaluate<{ left: number; top: number }>(`(() => { const { left, top } = document.querySelector('${beside}').getBoundingClientRect(); return { left, top }; })()`);
+  const from = await evaluate<{ x: number; y: number }>(`(() => { const r = document.querySelector('${goalTab} .tab-item-trigger').getBoundingClientRect(); return { x: r.left + 20, y: r.top + r.height / 2 }; })()`), to = { x: frame.left + line.x, y: frame.top + line.y };
+  await mouse("mousePressed", from.x, from.y);
+  await carry(from, to);
+  await b.chip("放在这里");
+  await mouse("mouseReleased", to.x, to.y);
+  await document_.waitFor("document.querySelector('.pages-landing-link')");
+  assert.equal(await document_.evaluate("document.querySelector('.pages-landing-link').textContent"), goal.title);
+  await document_.evaluate("document.querySelector('.pages-pop .mw-btn--primary').click()");
+  await document_.waitFor("document.querySelector('.ProseMirror p a')");
+  const store = openPagesStore(homeDirectory, projectId!);
+  try {
+    assert.deepEqual((store.get(id).body as unknown as { content: { content: unknown }[] }).content[0]!.content, [{ type: "text", text: "东门" },
+      { type: "text", marks: [{ type: "link", attrs: { href: `/projects/${projectId}/?openObject=goal&openItem=${encodeURIComponent(goal.id)}` } }], text: goal.title }, { type: "text", text: "开放。" }]);
+  } finally { store.close(); }
 });
 
 test("files from another app go where the bar says, each for itself, and a page with no use for them asks where", { timeout: 180_000 }, async t => {

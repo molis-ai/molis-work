@@ -57,8 +57,8 @@ const RULES = {
 };
 const KDEF = ["day", "wk2", "mlast", "q1", "yfeb"], KN = () => [L("天", "Day", "日"), L("周", "Week", "週"), L("月", "Month", "月"), L("季", "Quarter", "四半期"), L("年", "Year", "年")];
 const DAYOPT = { 2: ["mlast", "m31", "mfri"], 4: ["yfeb", "y29"] };
-const TIMES = () => ["09:00", "15:00", L("不定时间", "No set time", "時刻なし")], ENDS = () => [L("一直重复", "Forever", "ずっと"), L("到 2027 年 6 月 30 日", "Until June 30, 2027", "2027年6月30日まで"), L("一共 5 次", "5 times in all", "全部で 5 回")];
-const ITEM = () => ({ t3: [L("交场地费", "Pay the venue fee", "会場費の支払い"), L("待办", "To-do", "ToDo"), "yfeb"], t2: [L("续租投影仪", "Renew the projector rental", "プロジェクターのレンタル延長"), L("待办", "To-do", "ToDo"), "q1"], ev: [L("志愿者例会", "Volunteer meeting", "ボランティア定例会"), L("日历", "Calendar", "カレンダー"), "wk2"], tm1: [L("周一简报", "Monday brief", "月曜のブリーフ"), L("定时", "Scheduled", "スケジュール実行"), "day"] });
+const TIMES = () => F().rfor === "w8" ? [...new Set([F().w8.at, "09:00", "15:00"])] : ["09:00", "15:00", L("不定时间", "No set time", "時刻なし")], ENDS = () => [L("一直重复", "Forever", "ずっと"), L("到 2027 年 6 月 30 日", "Until June 30, 2027", "2027年6月30日まで"), L("一共 5 次", "5 times in all", "全部で 5 回")];
+const ITEM = () => ({ t3: [L("交场地费", "Pay the venue fee", "会場費の支払い"), L("待办", "To-do", "ToDo"), "yfeb"], t2: [L("续租投影仪", "Renew the projector rental", "プロジェクターのレンタル延長"), L("待办", "To-do", "ToDo"), "q1"], ev: [L("志愿者例会", "Volunteer meeting", "ボランティア定例会"), L("日历", "Calendar", "カレンダー"), "wk2"], tm1: [L("周一简报", "Monday brief", "月曜のブリーフ"), L("定时", "Scheduled", "スケジュール実行"), "day"], w8: [L("新报名先理一遍", "Go through new signups", "新しい申し込みを整理"), L("工作流", "Workflow", "ワークフロー"), "day"] });
 const ruleOf = k => RULES[F().rfor === k && F().rr ? F().rr : ITEM()[k]?.[2] || "yfeb"];
 const cyc = (k, opts, cur) => { const i = Math.max(0, opts.findIndex(o => o[0] === cur)), n = opts[(i + 1) % opts.length]; return `<button class="tok" data-a="set" data-v="${k}=${esc(n[0])}">${opts[i][1]}</button>`; };
 const RSAY = () => {

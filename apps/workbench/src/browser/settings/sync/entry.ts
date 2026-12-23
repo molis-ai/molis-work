@@ -310,6 +310,7 @@ function renderSyncState(ctx: SyncCtx, data: State) {
   ctx.status.classList.remove("mw-loading");
   ctx.root.querySelector<HTMLElement>("[data-sync-tools]")!.hidden = !data.available;
   ctx.root.querySelector<HTMLElement>("[data-sync-projects]")!.hidden = !data.available;
+  ctx.root.querySelector<HTMLElement>("[data-sync-login]")!.hidden = data.available || !("loginRequired" in data && data.loginRequired);
   if (!data.available) {
     ctx.listSnapshot = null;
     ctx.structure = null;

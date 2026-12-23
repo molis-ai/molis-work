@@ -45,8 +45,7 @@ import {
   publishedCopyId,
   subjectContextPage,
   type ActionShape,
-  type InferActionInput,
-} from "@molis-ai/molis-work-plugin-sdk";
+  type InferActionInput, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { IMAGE_JOB_TOPICS } from "./constants.js";
 import { IMAGE_JOB_FAILURES, IMAGES_PLUGIN_ID, type GeneratedImage, type ImageConnection, type ImageJob } from "./contract.js";
@@ -311,7 +310,7 @@ export const imagesActions = {
   // Only the person creates a new paid image service endpoint or changes a saved service's address (user decision 108 / A2 U-03).
   saveConnection: define<{ connection: ImageConnection }>()("connections.save", "保存生图服务", "Only the person can add or edit an image service, including its name, protocol, address and model. The person links the account separately in Settings.", "local_write", "project", connectionInput, object({ connection }), ["images:connections:write"], { invalidates: [] }),
   deleteConnection: define<{ deleted: true }>()("connections.delete", "删除生图服务", "Only the person can remove a saved image service and its account binding. Existing jobs and images are kept.", "destructive", "project", object({ id }), object({ deleted: { const: true } }), ["images:connections:write"], { invalidates: [] }),
-  list: define<Page<ImageJob>>()("jobs.list", "生成记录", "Page through this project's generation jobs and saved copies, newest first, with their status, prompts and image records. A saved copy is not a new generation.", "query", "project", pageRequest, historyPage, ["images:read"]),
+  list: withResultItems(define<Page<ImageJob>>()("jobs.list", "生成记录", "Page through this project's generation jobs and saved copies, newest first, with their status, prompts and image records. A saved copy is not a new generation.", "query", "project", pageRequest, historyPage, ["images:read"]), { list: "items", id: "id" }),
   get: role(define<{ job: ImageJob }>()("jobs.get", "读取生图任务", "Check the current status and results of a single image generation job without calling the provider again. Read-only.", "query", "project", object({ id }), changed, ["images:read"]), "generations.get"),
   start: role(define<{ job: ImageJob }>()("jobs.start", "生成图片", "Start a persistent, metered job with the original prompt and a known connection_id for an available service. Generation requires authorization and does not grant access to service settings. Reuse request_id on retry and check images.jobs.get. Disconnecting does not cancel the job.", "local_write", "project", generateInput, changed, ["images:generate", "model:invoke", IMAGES_FILES_WRITE], { execution: { cost: "metered" }, subject_kinds: ["image_job"], invalidates: [] }), "generate"),
   cancel: define<{ job: ImageJob }>()("jobs.cancel", "停止本机等待", "Stop waiting locally for the current job without restarting it. The provider may still generate the image or charge for it.", "local_write", "project", object({ id }), changed, ["images:generate"], { subject_kinds: ["image_job"], invalidates: [] }),

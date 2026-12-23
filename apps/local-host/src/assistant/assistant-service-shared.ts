@@ -52,6 +52,8 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
   attachments?: AssistantAttachmentPort;
   /** The person's own terminals in these conversations; absent where no page can show one. */
   terminals?: Pick<AssistantTerminals, "view">;
+  /** The default folder of a project or of the personal space, held for one round that names none; none where the Assistant may not read it. */
+  defaultFolder?: import("./assistant-hosted.js").HoldFolder;
   /** The Home's Agent Host, ready to run. */
   host(): Promise<AgentHost>;
   /** A draft in a Home whose runtime has been used can have a grant before its first round. */
@@ -296,16 +298,16 @@ export const startThreadInput = object({ target: threadTarget, message_id: threa
 export type StartThreadReply = InferActionInput<typeof startThreadInput>;
 
 /** The caller holds this exact membership for one send. Recheck before starting and before each runtime dispatch. */
-export function holdRoundFolder(read: (project: string, selected: string) => (import("@molis-ai/molis-work-contracts/services/assistant").AssistantFolder & { canonical_path?: string; directories?: import("@molis-ai/molis-work-service-agent-host").AgentStartAuthority["directories"] })[], project: string, id: string) {
+export function holdRoundFolder(read: (project: string, selected: string) => (import("@molis-ai/molis-work-contracts/services/assistant").AssistantFolder & { canonical_path?: string } & Pick<import("@molis-ai/molis-work-service-agent-host").AgentStartAuthority, "directories" | "prepareFolder">)[], project: string, id: string) {
   const current = () => {
     const row = typeof id === "string" && id && read(project, id).find(item => item.workspace_id === id);
     if (!row || !row.access || !row.canonical_path) throw assistantErrors.scope("Folder unavailable for this project", { key: "workbench.composer.folder-unavailable" });
     return { ...row, canonical_path: row.canonical_path };
   };
-  const { canonical_path, directories, ...folder } = current();
-  const readOnly = folder.access === "read";
+  const { canonical_path, directories, prepareFolder, workspace_id, name, access } = current();
+  const folder: import("@molis-ai/molis-work-contracts/services/assistant").AssistantFolder = { workspace_id, name, access }, readOnly = access === "read";
   return { folder, directory: { canonical_path, realpath_verified: true, ...(readOnly ? { read_only: true as const } : {}) },
-    authority: readOnly ? { readFolder: { canonical_path, workspace_id: id } } : { authorizedDirectories: [canonical_path], directories },
+    authority: { ...(prepareFolder ? { prepareFolder } : {}), ...(readOnly ? { readFolder: { canonical_path, workspace_id: id } } : { authorizedDirectories: [canonical_path], directories }) },
     assertCurrent() {
       const latest = current();
       if (latest.canonical_path !== canonical_path || latest.access !== folder.access) throw assistantErrors.stale("Project folder changed", { key: "workbench.composer.folder-unavailable" });

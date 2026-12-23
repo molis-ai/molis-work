@@ -1,6 +1,7 @@
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
 import { LocalMcpServer, composeAgentHost, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
@@ -98,6 +99,40 @@ test("S-acceptance-person-decides APR-15: only the person's own page call accept
   const elsewhere = (await host.actionClient(b).invoke(person(b.project_id), { capability_id: acceptanceActions.read.capability_id, provider_id: ACCEPTANCE_PROVIDER_ID }, { subjects: [SUBJECT] }) as AcceptanceReadResult).views[0]!;
   assert.deepEqual([elsewhere.requirements.length, elsewhere.version], [0, null]);
   await assert.rejects(call(person(a.project_id, { permissions: [] }), acceptanceActions.read, { subjects: [SUBJECT] }), code("actions.forbidden"));
+});
+
+test("S-acceptance-person-decides 119-4: only the person attaches evidence or takes it off, only an exact version this project can read, and it decides nothing", { timeout: 60_000 }, async t => {
+  const { home, a, b, host, call, read } = await rig(t);
+  await call(person(a.project_id), acceptanceActions.set, { subject: SUBJECT, requirements: REQUIREMENTS });
+  await call(agent(a.project_id), acceptanceActions.deliver, { subject: SUBJECT, version: "v1" });
+  const keep = (project: typeof a, title: string) => host.withProject(project, async ({ store }) => {
+    const release = installProducers(store.db, { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", artifact_types: ["io.molis.work.pages.document"] });
+    try {
+      return (await keepLibraryVersion(home, openProjectVersionStores(store).artifacts, { project_id: project.project_id, actor_id: LOCAL_PERSON_ACTOR_ID, artifact_id: title, version: 1,
+        artifact_type_id: "io.molis.work.pages.document", schema_version: 1, producer: { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", binding_signature: "official-pages-binding" },
+        payload: { title, body: { type: "doc", content: [] } }, ...pinnedArtifact(title, { kind: "document", id: title }) })).artifact.version_uuid;
+    } finally { release(); }
+  });
+  const here = await keep(a, "现场照片"), elsewhere = await keep(b, "另一个项目的"), evidence_id = randomUUID();
+  const reads = { permissions: [...ALL, "homebg:read", "artifacts:read"] };
+  const attach = (caller: ActionCallContext, object: { kind: string; id: string }, id = randomUUID()) => call(caller, acceptanceActions.attach, { subject: SUBJECT, requirement: { id: "r2", version: 1 }, evidence_id: id, object });
+  const before = await read();
+
+  for (const [name, caller] of Object.entries({ agent: agent(a.project_id, reads), workflow: person(a.project_id, { ...reads, audience: "workflow", principal: { kind: "workflow", workflow_id: "test-workflow" } }),
+    mcp: person(a.project_id, { ...reads, audience: "mcp", principal: { kind: "mcp_client", client_id: "test-client" } }), "a plugin's caller": person(a.project_id, { ...reads, calling_plugin_uuid: "bcc39075-2153-4938-be45-33b3797f1114" }),
+    "handed on by a plugin": person(a.project_id, { ...reads, delegated_by: "bcc39075-2153-4938-be45-33b3797f1114", delegated_audience: "user", delegated_from_person: true }) })) {
+    await assert.rejects(attach(caller, { kind: "artifact", id: here }), code("actions.forbidden", "actions.audience_denied", "actions.not_found", "host.plugin_caller_invalid", "acceptance.person_only"), name);
+  }
+  await assert.rejects(attach(person(a.project_id, reads), { kind: "artifact", id: elsewhere }), code("acceptance.evidence_unknown"), "a version of another project");
+  await assert.rejects(attach(person(a.project_id, reads), { kind: "artifact", id: "latest" }), code("acceptance.evidence_unknown"), "no exact version");
+  await assert.rejects(attach(person(a.project_id, reads), SUBJECT.subject), code("actions.subject_unavailable"), "an object nobody can fix a version of");
+  assert.deepEqual(await read(), before, "no refused call left anything");
+
+  const view = await attach(person(a.project_id, reads), { kind: "artifact", id: here }, evidence_id), r2 = view.requirements[1]!;
+  assert.deepEqual(r2.attached.map(item => [item.evidence_id, item.version_uuid, item.title]), [[evidence_id, here, "现场照片"]]);
+  assert.deepEqual([r2.person, r2.decision, r2.verified, r2.satisfied, view.counts], ["pending", null, false, false, before.counts], "it still waits for the person");
+  await assert.rejects(call(agent(a.project_id, reads), acceptanceActions.withdraw, { subject: SUBJECT, evidence_id }), code("actions.forbidden", "actions.audience_denied", "actions.not_found", "acceptance.person_only"));
+  assert.deepEqual((await call(person(a.project_id, reads), acceptanceActions.withdraw, { subject: SUBJECT, evidence_id })).requirements[1]!.attached, []);
 });
 
 test("D-35 PWA-144: checks record truthful reporter/method/outcome without platform tiers; person cannot report, and cited unverified receipts still report factual gaps", { timeout: 60_000 }, async t => {

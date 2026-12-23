@@ -16,14 +16,15 @@ import {
   renderProjectMonogram,
   renderWordmark,
   THEME_BOOTSTRAP_SCRIPT,
+  MOLIS_WORK_THEME_STORAGE_KEY,
 } from "@molis-ai/molis-work-design-system";
 import { renderAssistantDock } from "../assistant-dock.js";
 import { renderGlobalSearchOverlay } from "../immersive-shell.js";
 import { homePluginSideTabs } from "../side-view-document.js";
 import { renderSidePanel, renderSideTools, SIDE_PANEL_SCRIPT, SIDE_PANEL_STYLES } from "../side-panel.js";
 import { ACCOUNT_REGISTRATION_BODY, NO_FAVICON_LINK, renderShellEnvironmentBadge, renderWorkbenchDocument } from "../document-shell.js";
-import { createWorkbenchLocale } from "../i18n.js";
-import { renderInlinePageText, renderLanguageHead, type InlinePageText } from "../language-resource.js";
+import { createWorkbenchLocale, LOCALE_COOKIE } from "../i18n.js";
+import { renderInlinePageText, renderLanguageHead, WORKBENCH_LANGUAGES, type InlinePageText } from "../language-resource.js";
 import { appearanceClientTag, appearanceHead, type WorkbenchAppearance, type WorkbenchAppearancePorts, renderAppearanceNotice } from "../settings-appearance.js";
 import type { WebProjectNavigation } from "../settings-navigation.js";
 import { renderPluginDirectoryData, type PluginDirectory } from "../plugin-directory.js";
@@ -87,6 +88,7 @@ export interface ArrivalPrimitives extends ArrivalShellPrimitives {
 /** What the chooser remembers about this Home's projects. Presentation only; the Host reads it from `config/project-arrival.json`. */
 export interface ChooserArrival {
   eventCursor?: string;
+  space_kind?: "local" | "personal" | "team";
   now: string;
   /** The project last opened, preselected so Enter continues where the person was. */
   last_project_id: string | null;
@@ -311,12 +313,18 @@ const sameOrigin = readFileSync(new URL("../../dist/account-same-origin.js", imp
  * navigation to a fresh entry document with a fresh page proof, never a reuse of the one a failed attachment may have spent.
  */
 export function renderPersonalAccountEntry(controlToken: string, message?: string,
-  locale: Pick<ReturnType<typeof createWorkbenchLocale>, "htmlLang"> = createWorkbenchLocale(() => "zh"), nativeBootstrap = "", installationLogin = false, environmentName?: "dev" | "test", appearance?: WorkbenchAppearance): string {
+  locale: Pick<ReturnType<typeof createWorkbenchLocale>, "htmlLang"> = createWorkbenchLocale(() => "zh"), nativeBootstrap = "", installationLogin = false, environmentName?: "dev" | "test", appearance?: WorkbenchAppearance, methods?: readonly string[]): string {
+  const tools = installationLogin && !message ? `<span class="arrival-spacer"></span><nav class="arrival-tools" aria-label="${escapeHtml(uiText.text("workbench.account.appearance"))}">
+    <button type="button" class="mw-btn mw-btn--ghost" data-account-theme="${MOLIS_WORK_THEME_STORAGE_KEY}" aria-label="${escapeHtml(uiText.text("workbench.account.appearance"))}">${icon("sun")}</button>
+    <select class="mw-select" data-account-language="${LOCALE_COOKIE}" aria-label="${escapeHtml(uiText.text("workbench.i18n.language"))}">
+      ${WORKBENCH_LANGUAGES.languages.map(language => `<option value="${escapeHtml(language.tag)}" lang="${escapeHtml(language.html_lang)}"${language.html_lang === locale.htmlLang() ? " selected" : ""}>${escapeHtml(language.name)}</option>`).join("")}
+    </select>
+  </nav>` : "";
   return renderWorkbenchDocument({lang: locale.htmlLang(), title: "Molis Work",
-    body_attributes: {class: "arrival-page immersive-workbench", "data-arrival": "welcome", "data-account-entry": true},
+    body_attributes: {class: "arrival-page immersive-workbench", "data-arrival": "welcome", "data-account-entry": true, "data-login-methods": methods ? JSON.stringify(methods) : null},
     head_html: `<meta name="molis-work-page-session" content="${escapeHtml(controlToken)}"><script>${THEME_BOOTSTRAP_SCRIPT}${nativeBootstrap}</script><link rel="stylesheet" href="/assets/molis-work-arrival.css">${appearanceHead(appearance)}<style>${LOGIN_ENTRY_STYLES}</style>`,
     body_html: `${renderIconSprite()}<div class="arrival login-page" data-screen="welcome">
-      <header class="arrival-titlebar" data-region="titlebar" data-tauri-drag-region="deep"><span class="arrival-brand" data-tauri-drag-region="deep">${icon("brand")}</span></header>
+      <header class="arrival-titlebar" data-region="titlebar" data-tauri-drag-region="deep"><span class="arrival-brand" data-tauri-drag-region="deep">${icon("brand")}</span>${tools}</header>
       <main class="arrival-stage"><div class="stage-single"><div class="stage-sheet opening login-layout">
         <div class="opening-glow" aria-hidden="true"></div>
         <div class="opening-copy">
@@ -330,7 +338,7 @@ export function renderPersonalAccountEntry(controlToken: string, message?: strin
           <template data-login-mark="signup">${icon("mail")}</template>
           <template data-login-mark="phone">${icon("message")}</template>
           <template data-login-mark="submit">${icon("arrow")}${renderSpinner()}</template>
-          <p role="status" data-account-entry-status>${escapeHtml(message ?? uiText.text("workbench.shell.opening-sign-in"))}</p>
+          <p role="status" data-account-entry-status>${escapeHtml(message ?? (installationLogin ? "" : uiText.text("workbench.shell.opening-sign-in")))}</p>
           <button type="button" class="mw-btn mw-btn--secondary" data-account-entry-retry${message ? "" : " hidden"}>${escapeHtml(uiText.text("common.control.retry"))}</button>
           <button type="button" class="mw-btn mw-btn--primary" data-unified-account-link hidden>${uiText("workbench.account.sign")}</button>
         </div>

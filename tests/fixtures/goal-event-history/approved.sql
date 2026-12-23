@@ -59,6 +59,20 @@ CREATE TABLE acceptance_deliveries (
     UNIQUE (subject_no, round),
     UNIQUE (subject_no, version)
   );
+CREATE TABLE acceptance_evidence (
+    seq INTEGER PRIMARY KEY,
+    evidence_id TEXT NOT NULL,
+    subject_no INTEGER NOT NULL REFERENCES acceptance_subjects(subject_no),
+    requirement_id TEXT NOT NULL,
+    requirement_version INTEGER NOT NULL,
+    round INTEGER NOT NULL,
+    version_uuid TEXT NOT NULL,
+    title TEXT NOT NULL,
+    withdrawn INTEGER NOT NULL CHECK (withdrawn IN (0, 1)),
+    actor_id TEXT NOT NULL,
+    recorded_at TEXT NOT NULL,
+    UNIQUE (evidence_id, withdrawn, recorded_at)
+  );
 CREATE TABLE acceptance_replica_changes (seq INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL);
 CREATE TABLE acceptance_replica_conflicts (key TEXT PRIMARY KEY, event TEXT NOT NULL, reason TEXT NOT NULL, waiting INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE acceptance_replica_extras (key TEXT PRIMARY KEY, json TEXT NOT NULL);
@@ -1033,6 +1047,7 @@ CREATE INDEX artifacts_project_idx
     ON artifacts(project_id, visibility, created_at DESC, artifact_id);
 CREATE INDEX acceptance_checks_by_subject ON acceptance_checks (subject_no, requirement_id, clock);
 CREATE INDEX acceptance_decisions_by_subject ON acceptance_decisions (subject_no, requirement_id, clock);
+CREATE INDEX acceptance_evidence_by_subject ON acceptance_evidence (subject_no, recorded_at);
 CREATE INDEX acceptance_goal_idx ON acceptance_criteria(goal_id);
 CREATE INDEX acceptance_replica_changes_key ON acceptance_replica_changes(key);
 CREATE INDEX artifacts_replica_changes_key ON artifacts_replica_changes(key);
@@ -1143,6 +1158,11 @@ CREATE TRIGGER acceptance_deliveries_mark AFTER INSERT ON acceptance_deliveries 
 CREATE TRIGGER acceptance_deliveries_no_delete BEFORE DELETE ON acceptance_deliveries
   WHEN NOT EXISTS (SELECT 1 FROM acceptance_sync_resolving) BEGIN SELECT RAISE(ABORT, 'acceptance records are append-only'); END;
 CREATE TRIGGER acceptance_deliveries_no_update BEFORE UPDATE ON acceptance_deliveries
+  WHEN NOT EXISTS (SELECT 1 FROM acceptance_sync_resolving) BEGIN SELECT RAISE(ABORT, 'acceptance records are append-only'); END;
+CREATE TRIGGER acceptance_evidence_mark AFTER INSERT ON acceptance_evidence BEGIN INSERT INTO acceptance_replica_changes(key) SELECT (SELECT json_array(s.project_id,'acceptance',s.provider_id,s.subject_kind,s.subject_id) FROM acceptance_subjects s WHERE s.subject_no=NEW.subject_no) WHERE (SELECT applying FROM acceptance_replica_state WHERE id=1)=0 AND (1=1); END;
+CREATE TRIGGER acceptance_evidence_no_delete BEFORE DELETE ON acceptance_evidence
+  WHEN NOT EXISTS (SELECT 1 FROM acceptance_sync_resolving) BEGIN SELECT RAISE(ABORT, 'acceptance records are append-only'); END;
+CREATE TRIGGER acceptance_evidence_no_update BEFORE UPDATE ON acceptance_evidence
   WHEN NOT EXISTS (SELECT 1 FROM acceptance_sync_resolving) BEGIN SELECT RAISE(ABORT, 'acceptance records are append-only'); END;
 CREATE TRIGGER acceptance_requirements_mark AFTER INSERT ON acceptance_requirements BEGIN INSERT INTO acceptance_replica_changes(key) SELECT (SELECT json_array(s.project_id,'acceptance',s.provider_id,s.subject_kind,s.subject_id) FROM acceptance_subjects s WHERE s.subject_no=NEW.subject_no) WHERE (SELECT applying FROM acceptance_replica_state WHERE id=1)=0 AND (1=1); END;
 CREATE TRIGGER acceptance_requirements_no_delete BEFORE DELETE ON acceptance_requirements

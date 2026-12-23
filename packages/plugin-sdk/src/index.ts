@@ -82,7 +82,7 @@ export { askForRecord, judgmentNotAnswered, ruleStillServes } from "./judgments.
 export { definePublishedKind, publishedCopyId } from "./published-kind.js";
 export { localizeManifestActions, localizeManifestPermissions } from "./manifest-text.js";
 export { serviceAction, type ServiceCall } from "./actions.js";
-export { actionReferenceOf, assertDirectLocalPerson, callerProject, createActionDefinition, defineAction, definePrimaryPageContribution, hostBoundSession, sameActionReference, sha256Json, type ActionShape, type PrimaryPageContributionOptions } from "./actions.js";
+export { actionReferenceOf, assertDirectLocalPerson, callerProject, createActionDefinition, defineAction, definePrimaryPageContribution, hostBoundSession, sameActionReference, sha256Json, withResultItems, type ActionShape, type PrimaryPageContributionOptions } from "./actions.js";
 export { bindActionHandler, inputSchemaFor, type FlatUnion, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 /** The two binders: an HTTP route over an action, and an action over the local owner's personal state. A route answers a failure by its kind. */
 export { bindPluginActionRoute, bindOwnerPluginAction, createPluginRouteBinder, projectRouteFields, routeJsonObject, routePageQuery, type PluginRouteBinder, type PluginRouteBinderOptions } from "./routes.js";
@@ -105,7 +105,7 @@ export type {
 } from "@molis-ai/molis-work-contracts/platform/kit-report";
 export type { SubjectOffersInput, SubjectActionOffer, SubjectOfferChoice } from "@molis-ai/molis-work-contracts/platform/actions";
 /** Putting what the person has in hand somewhere: declare `intake` (this command creates an Item) or `attach` (it adds to one) on the command itself. */
-export type { ActionIntake, PersonIntake, DeliveredIntake, IntakeNeed, IntakeStart, ItemMaterial, PersonMaterial, DeliveredMaterial, ActionAttach, ItemAttachPosition } from "@molis-ai/molis-work-contracts/platform/actions";
+export type { ActionIntake, PersonIntake, DeliveredIntake, IntakeNeed, IntakeStart, ItemMaterial, PersonMaterial, DeliveredMaterial, ActionAttach, AttachedObject, AttachMaterial, ItemAttachPosition } from "@molis-ai/molis-work-contracts/platform/actions";
 export { defineWorkEventsAction, withinWorkEventWindow, assertWorkEventWindow } from "@molis-ai/molis-work-contracts/platform/actions";
 /** A project's background tasks: a read-only project query its panel and line ask; the Home reads `background_task` overview rows instead (V17). */
 export { defineBackgroundTasksAction, defineTaskServesAction, TASK_SERVES_RELATION } from "@molis-ai/molis-work-contracts/platform/actions";

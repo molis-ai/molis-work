@@ -147,7 +147,7 @@ test('PCSYNC-09/10 reservations and record writes share one atomic 100 MB accoun
 });
 
 test('BLIND-11 one object holds at most 24 parts of 4 MiB however high the account quota is set',async t=>{
-  const f=await cloudFixture(t,{quota:'1000000000'});await f.enable();
+  const f=await cloudFixture(t,{quota:1000000000});await f.enable();
   const max=24*4*1024*1024,digest=n=>String(n).repeat(64);
   const over=await reserve(f,{digest:digest(1),size:max+1});
   assert.deepEqual([over.status,(await over.json()).error],[400,'INVALID_BLOB_SIZE']);

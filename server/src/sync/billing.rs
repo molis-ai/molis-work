@@ -5,6 +5,23 @@ use worker::*;
 pub(super) const SEAT_UNCONFIRMED: Failure = Failure(503, "TEAM_SEAT_UNCONFIRMED");
 const UNAVAILABLE: Failure = Failure(503, "SYNC_BILLING_UNAVAILABLE");
 
+fn storage(data: &Value) -> ApiResult<i64> {
+    match (data["active"].as_bool(), data["seatAssigned"].as_bool()) {
+        (Some(false), _) | (Some(true), Some(false)) => return Ok(0),
+        (Some(true), Some(true)) => {}
+        _ => return Err(UNAVAILABLE),
+    }
+    let rights = &data["entitlements"];
+    match rights["syncEnabled"].as_bool() {
+        Some(false) => Ok(0),
+        Some(true) => rights["storageLimitBytes"]
+            .as_i64()
+            .filter(|n| (0..=9_007_199_254_740_991).contains(n))
+            .ok_or(UNAVAILABLE),
+        None => Err(UNAVAILABLE),
+    }
+}
+
 enum Operation {
     Entitlement,
     Balance,
@@ -13,6 +30,7 @@ enum Operation {
 async fn request(
     env: &Env,
     bearer: &str,
+    owner_kind: &str,
     owner_id: &str,
     operation: Operation,
 ) -> ApiResult<Value> {
@@ -37,7 +55,7 @@ async fn request(
     url.set_path(path);
     url.query_pairs_mut()
         .append_pair("product", "WORK")
-        .append_pair("ownerKind", "TENANT")
+        .append_pair("ownerKind", owner_kind)
         .append_pair("ownerId", owner_id);
     let headers = Headers::new();
     headers.set("Authorization", bearer)?;
@@ -66,6 +84,10 @@ async fn request(
         429 => Err(Failure(429, "SYNC_BILLING_UNAVAILABLE")),
         _ => Err(UNAVAILABLE),
     }
+}
+
+pub(super) async fn limit(env: &Env, bearer: &str, subject: &str) -> ApiResult<i64> {
+    storage(&request(env, bearer, "USER", subject, Operation::Entitlement).await?)
 }
 
 pub(super) struct TenantEntitlement {
@@ -144,12 +166,12 @@ impl TenantEntitlement {
 }
 
 pub(super) async fn tenant(env: &Env, bearer: &str, tenant: &str) -> ApiResult<TenantEntitlement> {
-    let data = request(env, bearer, tenant, Operation::Entitlement).await?;
+    let data = request(env, bearer, "TENANT", tenant, Operation::Entitlement).await?;
     TenantEntitlement::parse(&data, tenant)
 }
 
 pub(super) async fn credits(env: &Env, bearer: &str, tenant: &str) -> ApiResult<i64> {
-    let data = request(env, bearer, tenant, Operation::Balance).await?;
+    let data = request(env, bearer, "TENANT", tenant, Operation::Balance).await?;
     validate_owner(&data, tenant)?;
     data["available"]
         .as_i64()
@@ -191,5 +213,26 @@ mod tests {
         data["ownerKind"] = json!("USER");
         assert!(matches!(parse(&data), Err(UNAVAILABLE)));
         assert!(matches!(parse(&json!({"active":false})), Err(UNAVAILABLE)));
+    }
+
+    #[test]
+    fn no_fallback_or_truncation() {
+        let mut data = json!({"active":true,"seatAssigned":true,"entitlements":{"syncEnabled":true,"storageLimitBytes":5368709120_i64}});
+        assert_eq!(storage(&data), Ok(5368709120));
+        for invalid in [
+            json!(-1),
+            json!(0.5),
+            json!("42"),
+            json!(null),
+            json!(9007199254740992_i64),
+        ] {
+            data["entitlements"]["storageLimitBytes"] = invalid;
+            assert_eq!(storage(&data), Err(UNAVAILABLE));
+        }
+        data["entitlements"]["syncEnabled"] = json!(false);
+        assert_eq!(storage(&data), Ok(0));
+        assert_eq!(storage(&json!({"active":false})), Ok(0));
+        assert_eq!(storage(&json!({"active":true,"seatAssigned":false})), Ok(0));
+        assert_eq!(storage(&json!({})), Err(UNAVAILABLE));
     }
 }

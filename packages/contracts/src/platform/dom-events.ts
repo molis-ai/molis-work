@@ -540,12 +540,17 @@ export const DOM_EVENTS = [
   {
     name: "molis:context-carry", kind: "request", owner: "context-actions", on: "element", bubbles: true,
     detail: "{ phase: start | move | drop, x, y, item? } | { phase: cancel } | { phase: put, item }",
-    summary: "The thing in hand is being dragged, in the workbench's own viewport. Raised on the element that reported it in hand; a plugin frame's adapter and the side panel relay the pointer from their documents, never what is dragged. The workbench's own tabs and directory rows name theirs as an item ({ plugin, id, title }), on the document (119-4).",
+    summary: "The thing in hand is being dragged, in the workbench's own viewport. Raised on the element that reported it in hand; a plugin frame's adapter and the side panel relay the pointer from their documents, never what is dragged. The workbench's own tabs and directory rows name theirs as an item ({ plugin, id, title }), on the document; a row of a plugin's page (`record_row`, `search_row`) is named the same way, as an object of that plugin (119-4).",
   },
   {
     name: "molis:files", kind: "request", owner: "context-actions", on: "element", bubbles: true,
     detail: "{ files, x, y } | null",
     summary: "Files from another app are over a plugin's page (null, repeated while they are), or were let go in the workbench where nothing opens them: the person is shown where they can go (119-4).",
+  },
+  {
+    name: "molis-work:carry-place", kind: "request", owner: "context-actions", on: "element", bubbles: true,
+    detail: "OwnPlaceAsked (apps/workbench/src/browser/contextual/carry-source.ts)",
+    summary: "What is dragged is over a part of the workbench's own page that may take it, or the keyboard lists those in sight: the part answers with what letting go there means and how it is put there (119-4).",
   },
   {
     name: "molis:landing-at", kind: "request", owner: "surface-landing", on: "element", bubbles: true, cancelable: true,

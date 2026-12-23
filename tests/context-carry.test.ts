@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { SurfaceLandingAt } from "@molis-ai/molis-work-contracts/services/contextual";
 import { SURFACE_LANDING_AT_EVENT } from "@molis-ai/molis-work-contracts/services/contextual";
-import { filesFromOutside, filesOf, FOLDER, isCarryStep, type CarryStep } from "../apps/workbench/src/browser/contextual/carry-source.js";
+import { filesFromOutside, filesOf, FOLDER, isCarryStep, type CarryDetail, type CarryStep } from "../apps/workbench/src/browser/contextual/carry-source.js";
 import { createCarrying, type CarryPorts } from "../apps/workbench/src/browser/contextual/carry-loader.js";
 import { frameContext, type ContextDown, type ContextUp } from "../apps/workbench/src/browser/plugin-frame/navigation.js";
 import type { FrameScope } from "../apps/workbench/src/browser/plugin-frame/types.js";
@@ -65,18 +65,27 @@ test("only the last question gets an answer, a refusal keeps its reason, and mov
 });
 
 test("a frame reports only where the pointer is: hidden frames and anything that is not a step are dropped", async t => {
-  const { scope, root, receive, press } = openFrame(t), steps: CarryStep[] = [];
-  root.addEventListener("molis:context-carry", event => { steps.push((event as CustomEvent<CarryStep>).detail); });
+  const { scope, root, receive, press } = openFrame(t), steps: CarryDetail[] = [];
+  root.addEventListener("molis:context-carry", event => { steps.push((event as CustomEvent<CarryDetail>).detail); });
   await receive({ type: "context-carry", credential: "pressed", step: { phase: "start", x: 10, y: 20, focus: "forged", item: { plugin: "forged", id: "x", title: "x" } } as unknown as CarryStep });
   await receive({ type: "context-carry", step: { phase: "cancel" } });
   for (const bad of [{ phase: "start", x: "10", y: 20 }, { phase: "write", x: 1, y: 1 }, { phase: "move", x: Number.NaN, y: 1 }, null]) {
     assert.equal(isCarryStep(bad), false);
     await receive({ type: "context-carry", step: bad as unknown as CarryStep });
   }
+  // A row it lists is an object of its own plugin, whichever it names; only the first step says one.
+  press();
+  await receive({ type: "context-carry", credential: "pressed", step: { phase: "start", x: 1, y: 2, row: { id: "d1", title: "入场指引", plugin: "forged" } } as unknown as CarryStep });
+  await receive({ type: "context-carry", step: { phase: "move", x: 1, y: 2, row: { id: "d2", title: "预算" } } });
+  for (const row of [{ id: "", title: "x" }, { id: 3, title: "x" }, { id: "x" }, "d1", null]) {
+    press();
+    await receive({ type: "context-carry", credential: "pressed", step: { phase: "start", x: 1, y: 2, row } as unknown as CarryStep });
+  }
   scope.visible = false;
   press();
   await receive({ type: "context-carry", credential: "pressed", step: { phase: "start", x: 10, y: 20 } });
-  assert.deepEqual(steps, [{ phase: "start", x: 110, y: 70 }, { phase: "cancel" }]);
+  assert.deepEqual(steps, [{ phase: "start", x: 110, y: 70 }, { phase: "cancel" }, { phase: "start", x: 101, y: 52, item: { plugin: PAGES, id: "d1", title: "入场指引" } }, { phase: "move", x: 101, y: 52 },
+    ...Array.from({ length: 5 }, () => ({ phase: "start", x: 101, y: 52 }))]);
 });
 
 test("a frame says that files are over it, and hands on only files: anything else, and a hidden frame, are dropped", async t => {

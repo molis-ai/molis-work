@@ -144,6 +144,12 @@ export interface MemoryForgettingApi {
   accept(caller: MemoryCaller, where: Place, memories: Selection): Promise<MemoryForgettingDecision | undefined>;
   acceptExact(caller: MemoryCaller, where: Place, selected: Pick<Fixed, "memories" | "candidates">): Promise<MemoryForgettingDecision | undefined>;
   prepareProjectScope(caller: MemoryCaller, where: Place, memories: Selection, candidates?: readonly { candidate_id: string; version: number }[]): Promise<MemoryForgettingDecision | undefined>;
+  /**
+   * Removes everything one accepted decision names, without the request it came from: the rest of that may never have been accepted,
+   * and its project or session may be gone. `ask` is the identity Prologue was first asked under; `line` is committed with each memory.
+   * Whether anything was still there.
+   */
+  finish(caller: MemoryCaller, decision: MemoryForgettingDecision, ask: (id: string) => string, line: (memoryId: string) => void): Promise<boolean>;
 }
 
 /** A person's fixed deletion is durable before cleanup; the original SDK operations still own physical removal. */
@@ -345,6 +351,30 @@ export function createMemoryForgetting(ports: {
       candidates: [...selected.candidates].sort((a, b) => compareCodeUnits(a.candidate_id, b.candidate_id)), source_event_ids: [],
     }),
     prepareProjectScope: (caller, where, memories, candidates = []) => prepareSelection(caller, where, memories, true, candidates),
+    finish: async (caller, decision, ask, line) => {
+      const where = { scope: decision.scope, owner: decision.owner }, backend = ports.backend!.withCaller(caller);
+      // The suggestions that go with it.
+      if (decision.selection_mode === "related") await prepareSelection(caller, where, decision.memories, false);
+      const there = new Set((await backend.list(where.scope, where.owner)).map(entry => entry.memory_id));
+      let found = false;
+      const remove = async (id: string, version: number, close: () => void) => {
+        const own = ports.operations.find(caller, `purge:${id}`);
+        // A deletion of its own goes in two steps, and may have stopped between them.
+        if (own) await backend.remove({ ...where, memory_id: id, ...await ports.operations.tombstoneFirst(caller, where, id, { expected_version: own.expected_version!, operation_id: own.operation_id, ...optSignal(caller.signal) },
+          at => backend.tombstone({ ...where, memory_id: id, ...at })) });
+        else if (there.has(id)) await backend.remove({ ...where, memory_id: id, expected_version: version, operation_id: ask(id), ...optSignal(caller.signal) });
+        found ||= !!own || there.has(id);
+        await ports.beforeEffect?.(); caller.signal?.throwIfAborted(); ports.assertCurrent?.();
+        ports.ledger.transaction(close);
+      };
+      for (const { memory_id, version } of decision.memories) if (!ports.ledger.removed(memory_id))
+        await remove(memory_id, version, () => { ports.ledger.forget(memory_id, decision.selection_mode); line(memory_id); });
+      if (decision.selection_mode !== "exact-identities") return found;
+      for (const one of await backend.candidates.list(where.scope, where.owner)) there.add(one.candidate_id);
+      for (const { candidate_id, version } of decision.candidates) if (there.has(candidate_id) || ports.ledger.candidates(caller.actor_id).some(note => note.candidate_id === candidate_id))
+        await remove(candidate_id, version, () => ports.ledger.dropCandidate(candidate_id));
+      return found;
+    },
   };
 }
 

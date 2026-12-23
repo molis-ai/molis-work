@@ -1,3 +1,4 @@
+import { managedAccountLease, markManagedRetryClient, runManagedWithRetry } from "./managed-models.js";
 import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostPluginReach, HostProjects } from "./project-host-ports.js";
 import { executorDelivery } from "./assistant/assistant-action-policy.js";
 import { pluginPrompts } from "./plugin-instructions.js";
@@ -235,7 +236,7 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
   // Connected external MCP tools join the project directory; they follow every list, save and connection change.
   const externalMcp = createExternalMcpDirectory({ localHost: options.localHost, homeDirectory: options.homeDirectory });
   const unregister = registerAgentCompositionActions(options, agentHost, externalMcp, initialize, ownInference, () => prologue);
-  const inference = inferenceClient(initialize, () => prologue);
+  const inference = inferenceClient(initialize, () => prologue, options.homeDirectory ?? resolveConfiguredHome());
   const pluginReviews = createPluginReviewsPorts(options, agentHost, initialize, () => prologue);
   const restoreExternalMcp = (reference: LocalHostProjectReference) => disposed ? Promise.resolve()
     : externalMcp.restore(reference, async runtimeId => { await initialize(); return agentHost.adapter(runtimeId).mcpLibrary; });
@@ -699,16 +700,17 @@ export function workspaceRefFor(
   return chosen ? { workspace_id: chosen.workspace_id, canonical_path: chosen.canonical_path, realpath_verified: chosen.realpath_verified, display_name: chosen.display_name } : null;
 }
 
-function inferenceClient(initialize: () => Promise<void>, current: () => Awaited<ReturnType<typeof createPrologueNodeAdapter>> | undefined): PrologueInferenceClient {
+function inferenceClient(initialize: () => Promise<void>, current: () => Awaited<ReturnType<typeof createPrologueNodeAdapter>> | undefined, homeDirectory: string): PrologueInferenceClient {
   const get = async () => { await initialize(); const adapter = current(); if (!adapter) throw hostErrors.inference_unavailable("Prologue inference service not configured", { key: "common.error.unavailable" }); return adapter.inference; };
-  return {
-    completeText: async input => (await get()).completeText(input),
-    completeTextResult: async input => (await get()).completeTextResult(input),
+  const retry = { lease: () => managedAccountLease(homeDirectory) };
+  return markManagedRetryClient({
+    completeText: input => runManagedWithRetry(input, async attempt => (await get()).completeText(attempt), retry),
+    completeTextResult: input => runManagedWithRetry(input, async attempt => (await get()).completeTextResult(attempt), retry),
     generateImages: async input => (await get()).generateImages(input),
     transcribe: async input => (await get()).transcribe(input),
     evaluateTypeSafe: async input => (await get()).evaluateTypeSafe(input),
     probeModel: async input => (await get()).probeModel(input),
-  };
+  });
 }
 
 /**

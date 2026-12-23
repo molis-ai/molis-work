@@ -326,45 +326,40 @@ test("118-3 a ready-made scene asks its one thing without a model, keeps the ans
   assert.ok((await evaluate<string[]>(offered)).includes(uuid));
 });
 
-test("118-3 a scene that opens a plugin working in a code folder asks for one, and starts nothing without it", { timeout: 180_000 }, async t => {
+test("118-3 a scene that opens a plugin working in a code folder goes into the default one, and the person can choose theirs from the plan", { timeout: 180_000 }, async t => {
   const page = await openPage(t, { model: false });
   if (!page) return;
-  const { go, waitFor, evaluate, click, press, setFiles, everyWidth } = page, uuid = "6e1d3f4b-7a2c-4b66-8b1f-3a9a6b5c8d21";
+  const { go, waitFor, evaluate, click, setFiles, everyWidth } = page, uuid = "6e1d3f4b-7a2c-4b66-8b1f-3a9a6b5c8d21";
   await installScene(page, { uuid, name: "写程序", plugins: [builtinPluginUuid("coding"), todo], first: "读一遍代码" });
   await go(NEW); await waitFor(on("ask"));
-  await click(PICKED(uuid)); await waitFor(on("asking"));
-  assert.deepEqual(await evaluate(`[${text("#ob-title")}, ${text(".ob-continue [data-slot=button-label]")}]`), ["代码在哪个文件夹？", "先不选"]);
-  await everyWidth("scene-folder");
-  await press("Enter"); await waitFor(on("plan"));
-  assert.deepEqual(await evaluate("[!!document.querySelector('#ob-first-word'), document.querySelector('.ob-plan').textContent.includes('还差一个代码文件夹'), document.querySelector('[data-where]').textContent]"), [false, true, "一个新项目"]);
+  await click(PICKED(uuid)); await waitFor(on("plan"));
+  assert.deepEqual(await evaluate(`[${text("#ob-first-word")}, document.querySelector('.ob-plan').textContent.includes('代码放在默认文件夹里'), document.querySelector('[data-where]').textContent]`), ["读一遍代码", true, "一个新项目"]);
   await everyWidth("scene-no-folder");
 
   const dir = await mkdtemp(join(tmpdir(), "molis-scene-code-")), folder = join(dir, "放映站"); t.after(() => rm(dir, { recursive: true, force: true }));
   await mkdir(folder); await writeFile(join(folder, "README.md"), "# 放映站\n"); await writeFile(join(folder, "index.ts"), "export const seats = 48;\n");
-  await click("[data-action=back]"); await waitFor(on("ask"));
-  await click(PICKED(uuid)); await waitFor(on("asking"));
   await setFiles("#ob-pick-directory", [folder]);
   await waitFor(on("materials"));
-  // Taken off again, the scene starts without it, and its plan has a way to choose one.
+  // Taken off again, the scene goes back to the default one, and its plan still has the way to choose.
   await click("[data-action=back]"); await waitFor(on("ask"));
   await click("[data-remove=directory]"); await waitFor("!document.querySelector('[data-remove=directory]')");
-  await click(PICKED(uuid)); await waitFor(on("asking")); await press("Enter"); await waitFor(on("plan"));
+  await click(PICKED(uuid)); await waitFor(on("plan"));
   assert.equal(await evaluate("Boolean(document.querySelector('.ob-plan [data-choose=directory]'))"), true);
   await setFiles("#ob-pick-directory", [folder]);
   await waitFor(on("materials"));
   await click("[data-action=read]");
   await waitFor(on("plan"), 20_000);
-  assert.equal(await evaluate(text("#ob-first-word")), "读一遍代码", "with a folder chosen there is a first task, and nothing is asked twice");
+  assert.deepEqual(await evaluate(`[${text("#ob-first-word")}, !!document.querySelector('.ob-plan [data-choose=directory]')]`), ["读一遍代码", false]);
 });
 
-test("118-3 a plan of the Assistant's own choice asks for the code folder too, comes back to it, and has its first task with one or without", { timeout: 180_000 }, async t => {
+test("118-3 a plan of the Assistant's own choice takes a code folder too, comes back to it, and has its first task with one or without", { timeout: 180_000 }, async t => {
   const page = await openPage(t, { round: inOrder([propose({ understanding: "写一个只在本机用的小工具", title: "小工具", plugins: [builtinPluginUuid("coding"), todo], first_task: "先读一遍，再搭好目录" })]) });
   if (!page) return;
   const { go, waitFor, evaluate, write, press, setFiles, everyWidth, model } = page;
   await go(NEW); await waitFor(on("ask"));
   await write("#ob-wish", "写个小工具，别放 Git"); await press("Enter");
   await waitFor(on("plan"), 20_000);
-  assert.deepEqual(await evaluate(`[${text("#ob-first-word")}, document.querySelector('.ob-plan').textContent.includes('还没有代码就不用选'), !!document.querySelector('.ob-plan [data-choose=directory]')]`), ["先读一遍，再搭好目录", true, true]);
+  assert.deepEqual(await evaluate(`[${text("#ob-first-word")}, document.querySelector('.ob-plan').textContent.includes('代码放在默认文件夹里'), !!document.querySelector('.ob-plan [data-choose=directory]')]`), ["先读一遍，再搭好目录", true, true]);
   await everyWidth("own-plan-no-folder");
   const dir = await mkdtemp(join(tmpdir(), "molis-own-plan-")), folder = join(dir, "小工具"), asked = model.bodies.length; t.after(() => rm(dir, { recursive: true, force: true }));
   await mkdir(folder); await writeFile(join(folder, "index.ts"), "export const seats = 48;\n");
@@ -383,12 +378,12 @@ test("118-3 the coding scene is all set without a folder and without an account,
   if (!page) return;
   const { go, waitFor, evaluate, click, press, everyWidth } = page;
   await go(NEW); await waitFor(on("ask"));
-  await click(PICKED("4c8f1a27-93be-4d65-8a10-6e2b7f50c9d4")); await waitFor(on("asking"));
-  await press("Enter"); await waitFor(on("plan"));
+  await click(PICKED("4c8f1a27-93be-4d65-8a10-6e2b7f50c9d4")); await waitFor(on("plan"));
   await press("Enter"); await waitFor(`${on("adopting")} && !!document.querySelector('[data-action=land]')`, 20_000);
-  assert.deepEqual(await evaluate(`[${text("#ob-title")}, ${text(".ob-continue [data-slot=button-label]")}, /没成|没弄好/u.test(document.querySelector('#cx-app').textContent)]`), ["摆好了，进去看看吧。", "进去", false]);
+  assert.deepEqual(await evaluate(`[${text("#ob-title")}, ${text(".ob-continue [data-slot=button-label]")}, /没成|没弄好/u.test(document.querySelector('#cx-app').textContent)]`), ["摆好了。第一件事我放在输入框里，回车就开始。", "进去", false]);
   await everyWidth("scene-coding-ready");
   await enter(page);
+  await waitFor("[...document.querySelectorAll('textarea')].some(field => field.value.startsWith('看一遍代码'))", 20_000);
   assert.match(await evaluate<string>("location.pathname"), /^\/projects\/project-/u);
 });
 

@@ -5,7 +5,7 @@ import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { runBusy } from "./browser-utils.js";
 import {
   escapeHtml as e, icon, renderButton, t as uiText,
-  type MainlineContentEntryView, type MainlineSourceView, type WorkItemChangedDetail, type WorkItemSummary,
+  type MainlineContentEntryView, type MainlineSourceView, type WorkItemChangedDetail, type WorkItemSummary, showUndoOrToast,
 } from "./mainline-ui.js";
 import { requestTransfer } from "./shell/spatial-transfer.js";
 
@@ -37,12 +37,6 @@ export interface WorkItemContentsHost {
   openBeside(surface: string, id?: string, title?: string): void;
   openObject(subject: ActionSubject): Promise<boolean>;
   refreshMainline(): Promise<unknown>;
-}
-
-function showUndoOrToast(msg: string, onUndo: () => void, showToast: (message: string | unknown, isError?: boolean) => void): void {
-  const card = (globalThis as typeof globalThis & PlacementToastGlobal).molisPlacement?.card;
-  if (card) card(msg, "", [{ label: uiText.text("workbench.mainline.undo"), run: onUndo }], "done");
-  else showToast(msg);
 }
 
 function plainLine(value: string): string {
@@ -125,32 +119,6 @@ function renderWorkItemPageHtml(
     + `</footer></article>`;
 }
 
-function confirmRemoveWorkItem(itemId: string, name: string, api: MainlineApi, host: WorkItemPageHost): void {
-  const dlg = document.createElement("dialog");
-  dlg.className = "mw-dialog ml-hold-dialog";
-  dlg.innerHTML = `<div class="ml-hold-shell"><h2>${e(uiText.text("workbench.mainline.remove-confirm-title", { name }))}</h2>`
-    + `<p>${e(uiText.text("workbench.mainline.remove-confirm-body"))}</p><div class="ml-hold-foot">`
-    + renderButton({ variant: "secondary", size: "sm", label: uiText.text("common.control.cancel"), attrs: { "data-rem-cancel": "" } })
-    + renderButton({ variant: "danger", size: "sm", label: uiText.text("workbench.mainline.remove-item"), attrs: { "data-rem-ok": "" } })
-    + `</div></div>`;
-  document.body.append(dlg);
-  dlg.addEventListener("close", () => dlg.remove());
-  dlg.addEventListener("click", (ev) => {
-    const el = ev.target instanceof Element ? ev.target : null;
-    if (el?.closest("[data-rem-cancel]")) { dlg.close(); return; }
-    const okBtn = el?.closest<HTMLElement>("[data-rem-ok]");
-    if (!okBtn) return;
-    void runBusy(okBtn, async () => {
-      await api("/api/mainline/items/remove", { item_id: itemId });
-      dlg.close();
-      document.dispatchEvent(new CustomEvent("molis-work:system-view-close", { detail: { owner: WORK_ITEM_SYSTEM_OWNER, id: itemId } }));
-      await host.refreshMainline();
-      host.showToast(uiText.text("workbench.mainline.removed-toast"));
-    }).catch((err) => host.showToast(err, true));
-  });
-  dlg.showModal();
-}
-
 function handleWorkItemPageClick(
   event: MouseEvent, root: HTMLElement, host: WorkItemPageHost, api: MainlineApi,
   items: readonly WorkItemSummary[], sources: readonly MainlineSourceView[],
@@ -195,12 +163,23 @@ function handleWorkItemPageClick(
       document.dispatchEvent(new CustomEvent("molis-work:system-view-close", { detail: { owner: WORK_ITEM_SYSTEM_OWNER, id } }));
       showUndoOrToast(uiText.text("workbench.mainline.completed-toast", { name: itemName }), () => {
         void api("/api/mainline/items/complete", { item_id: id, completed: false }).then(() => host.refreshMainline()).catch((err) => host.showToast(err, true));
-      }, (m, err) => host.showToast(m, err));
+      }, host.showToast);
     }).catch((err) => host.showToast(err, true));
     return;
   }
   const remBtn = target.closest<HTMLElement>("[data-item-page-remove]");
-  if (remBtn?.dataset.itemPageRemove) { confirmRemoveWorkItem(remBtn.dataset.itemPageRemove, items.find((i) => i.item_id === remBtn.dataset.itemPageRemove)?.name ?? "", api, host); return; }
+  if (remBtn?.dataset.itemPageRemove) {
+    const id = remBtn.dataset.itemPageRemove;
+    void runBusy(remBtn, async () => {
+      await api("/api/mainline/items/remove", { item_id: id });
+      document.dispatchEvent(new CustomEvent("molis-work:system-view-close", { detail: { owner: WORK_ITEM_SYSTEM_OWNER, id } }));
+      await host.refreshMainline();
+      showUndoOrToast(uiText.text("workbench.mainline.removed-toast"), () => {
+        void api("/api/mainline/items/restore", { item_id: id }).then(() => host.refreshMainline()).catch((err) => host.showToast(err, true));
+      }, host.showToast);
+    }).catch((err) => host.showToast(err, true));
+    return;
+  }
   const evBtn = target.closest<HTMLElement>("[data-item-page-event]");
   if (evBtn?.dataset.itemPageEvent) {
     if (evBtn.closest<HTMLElement>("[data-work-item-page]")?.dataset.workItemPage !== currentItemId || lineRoute !== host.route("/api/attention")) return;
@@ -497,7 +476,7 @@ function handleContentsClick(
       showUndoOrToast(uiText.text("workbench.mainline.taken-out-toast"), () => {
         void api("/api/mainline/holds/bind", { subject: entry.subject, target: { kind: "work_item", id: itemId } })
           .then(() => host.refreshMainline()).catch((err) => host.showToast(err, true));
-      }, (m, err) => host.showToast(m, err));
+      }, host.showToast);
     }).catch((err) => host.showToast(err, true));
   }
 }

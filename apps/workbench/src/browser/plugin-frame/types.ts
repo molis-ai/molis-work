@@ -13,6 +13,7 @@ import type { frameAssets } from "./frame-assets.js";
 import type { AppearanceProjection } from "../appearance-view.js";
 import type { FrameLanguage } from "./appearance.js";
 import type { ComposerDown, ComposerUp } from "./composer-bridge.js";
+import type { VoiceDown, VoiceUp } from "./voice.js";
 import type { OpenRecordAsk } from "./view.js";
 
 export type Translate = UiClientTranslate;
@@ -200,6 +201,7 @@ export type PlacementDown =
   | { type: "placement-material-created"; targetKind: string; targetId: string; kind: string; id: string; title: string };
 
 export type FrameUp =
+  | VoiceUp
   | { type: "refresh-subscribe"; active: boolean } | { type: "invalidate"; target?: InvalidateTarget }
   | { type: "task-open"; id: number; input: Readonly<Record<string, string>> }
   | { type: "task-close" }
@@ -266,6 +268,7 @@ export type FrameUp =
 export type FrameReadError = { message: string } & Partial<Pick<UiRequestFailure, "code" | "status" | "callId" | "recovery">>;
 
 export type FrameDown =
+  | VoiceDown
   | { type: "refresh"; trigger: RefreshTrigger; target?: InvalidateTarget } | { type: "refresh-revoke" }
   | { type: "task-opened"; id: number; error?: string }
   /** What the page's 「说一句就建」 control asked for was made. */

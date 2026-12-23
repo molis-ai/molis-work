@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
+import { pressReadLost } from "@molis-ai/molis-work-test-kit/browser";
 import { CODING_BOX, CODING_COMPOSER, CODING_OPEN, CODING_READONLY_READY, CODING_SEND, codingControl } from "./fixtures/coding-composer.js";
 import { openConversation } from "./fixtures/coding-conversation.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
@@ -123,7 +124,10 @@ test("words displaced by newer ones survive a reload: refused ones come back exa
   const reload = async () => {
     await page.evaluate("window.beforeReload=true");
     await page.command("Page.reload");
-    await page.wait(`!window.beforeReload && document.readyState==='complete'`, { timeoutMs: 60_000 });
+    // A wait begun in the page that is leaving ends with it: begin it again in the one that came.
+    const arrived = (): Promise<void> => page.wait(`!window.beforeReload && document.readyState==='complete'`, { timeoutMs: 60_000 })
+      .catch(error => { if (pressReadLost(error)) return arrived(); throw error; });
+    await arrived();
     await frame.waitFor(`document.querySelector('[data-coding-session="${id}"]')?.checkVisibility()`, 60_000);
     if (!await page.evaluate(CODING_OPEN)) await frame.click(`[data-coding-session="${id}"]`);
     await page.wait(CODING_OPEN, { timeoutMs: 60_000 });

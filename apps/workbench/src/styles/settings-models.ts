@@ -1,4 +1,4 @@
-import { SERVICE_CONNECTION_ITEM_STYLES, SERVICE_CONNECTION_PROGRESS_STYLES, SERVICE_CONNECTION_USES_STYLES } from "../service-connection-parts.js";
+import { SERVICE_CONNECTION_PROGRESS_STYLES } from "../service-connection-parts.js";
 
 /**
  * Layout only: controls, colours and focus treatments remain Design System owned. The first key's step progress is the
@@ -179,43 +179,22 @@ const MODEL_SETTINGS_BODY = `
 export const MODEL_SETTINGS_STYLES = /* @__PURE__ */ (() => MODEL_SETTINGS_BODY + SERVICE_CONNECTION_PROGRESS_STYLES)();
 
 /**
- * 设置 › 服务连接 (plan A of §13.1): one column of service rows that open in place, the account's four rows in a card, the folded 高级.
- * The rows are the component board's part (`SERVICE_CONNECTION_ITEM_STYLES`, without the card where a connection is missing, which
- * this page does not draw); their step progress comes once, with the model settings' sheet that both settings sheets carry.
+ * A service's own part on 设置 › 外部连接, in its dialog or under the box: the account's four rows in a card, the ways to connect and the
+ * folded 高级. The page's lines are `connection-page.ts`; the step progress comes once, with the model settings' sheet that both settings
+ * sheets carry.
  */
-const CONNECTOR_ITEM_ROW = "[data-connectors-settings] .settings-connection-item > .settings-connection-row";
 const CONNECTOR_EXPERIENCE_BODY_0 = /* @__PURE__ */ (() => `
   .mcp-permissions { display: grid; gap: 6px; overflow-wrap: anywhere; }
   .mcp-permissions h4 { margin: 12px 0 0; font: inherit; font-weight: var(--weight-control); }
   .mcp-permissions small { color: var(--muted); }
   .mcp-permissions [data-mcp-saved] > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .mcp-permissions .mw-well { padding: 12px; border-radius: var(--r-row); }
-  .settings-connector-tools { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 12px 16px; }
-  .settings-connector-tools > .settings-connector-search { flex: 1 1 240px; }
-  .settings-connector-tools > .settings-connector-view { margin-inline-start: auto; }
-  .settings-connector-uses { display: grid; gap: 12px; min-width: 0; }
-  .settings-connector-uses__lead { margin: 0; color: var(--muted); font-size: 13px; }
   [data-connectors-settings] [hidden] { display: none !important; }
-  [data-connectors-settings] { --connector-width: 760px; }
-  [data-connectors-settings] .settings-connector-catalog { display: grid; gap: 32px; padding-top: 0; max-width: var(--connector-width); }
-  .settings-connector-search { max-width: 360px; }
-  .settings-connector-empty { display: flex; align-items: center; gap: 12px; margin: 0; color: var(--muted); font-size: 13px; }
   [data-connectors-settings] .mw-input { min-width: 0; width: 100%; min-height: 42px; }
   [data-connectors-settings] .mw-btn:not(.mw-settings-help-btn) { min-height: 40px; max-width: 100%; white-space: normal; }
   [data-connectors-settings] a { text-underline-offset: 3px; }
   [data-connectors-settings] :is(button, a, input, select, textarea, summary):focus-visible { outline: var(--focus-stroke); outline-offset: 1px; }
   [data-connectors-settings] .settings-state { line-height: 1.5; }
-  [data-connectors-settings] .settings-connector-subgroup h3 { font-size: 12px; font-weight: 600; color: var(--muted); margin: 0 0 4px; }
-  /* A service row says its name, what it is for and one state, each on one line: what does not fit ends in an ellipsis. */
-  ${CONNECTOR_ITEM_ROW} { padding-block: 14px; }
-  /* The workbench's phone sheet ends just outside the input. Keep the hover wash inside it. */
-  @media (max-width: 760px) {
-    .settings-stage ${CONNECTOR_ITEM_ROW}, .settings-stage [data-connectors-settings] .settings-connection-item__clip { margin-inline: 0; padding-inline: 0; }
-  }
-  ${CONNECTOR_ITEM_ROW} .settings-connection-row__identity :is(strong, small) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
-  ${CONNECTOR_ITEM_ROW} .settings-connection-row__identity small { font-size: 12px; }
-  ${CONNECTOR_ITEM_ROW} > :is(.settings-state, .mw-status) { max-width: 24ch; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  ${CONNECTOR_ITEM_ROW} > .mw-status > span:last-child { overflow: hidden; text-overflow: ellipsis; }
   .settings-connector-panel { display: grid; gap: 16px; min-width: 0; }
   .settings-connector-source { margin: 0; }
   .settings-connector-source small { color: var(--muted); font-size: 12px; }
@@ -326,14 +305,12 @@ const CONNECTOR_EXPERIENCE_BODY_1 = /* @__PURE__ */ (() => `  .settings-connecto
   [data-connectors-settings] .settings-connection-row__actions { border-top: 0; padding-top: 4px; }
   @media (max-width: 760px) {
     [data-connectors-settings] .mw-btn:not(.mw-settings-help-btn), [data-connectors-settings] summary { min-height: 44px; }
-    .settings-connector-search { max-width: none; }
     .settings-connector-copy { align-items: start; flex-direction: column; }
     .settings-connector-copy--line { align-items: center; flex-direction: row; }
     .settings-connector-alternative > summary small { display: block; margin: 4px 0 8px 16px; }
     [data-connectors-settings] .settings-connector-steps > li { padding-left: 24px; }
-    [data-connectors-settings] .settings-connection-row:not(.settings-connection-item > *) { grid-template-columns: 40px minmax(0, 1fr); }
-    [data-connectors-settings] .settings-connection-row:not(.settings-connection-item > *) > .settings-state { grid-column: 2; justify-self: start; }
-    ${CONNECTOR_ITEM_ROW} > :is(.settings-state, .mw-status) { max-width: 100%; }
+    [data-connectors-settings] .settings-connection-row { grid-template-columns: 40px minmax(0, 1fr); }
+    [data-connectors-settings] .settings-connection-row > .settings-state { grid-column: 2; justify-self: start; }
     .connection-facts .mw-card__panel { padding: 0 12px; }
     .settings-connection-switch, .settings-connection-manage { padding: 12px; }
   }
@@ -344,8 +321,7 @@ const CONNECTOR_EXPERIENCE_BODY_1 = /* @__PURE__ */ (() => `  .settings-connecto
     .connection-facts .mw-setting-row__copy { flex: none; }
     .connection-facts .mw-setting-row__control { max-width: 100%; justify-content: flex-start; text-align: start; }
   }`)();
-const CONNECTOR_EXPERIENCE_BODY = /* @__PURE__ */ (() => CONNECTOR_EXPERIENCE_BODY_0 + CONNECTOR_EXPERIENCE_BODY_1 + "\n")();
-export const CONNECTOR_EXPERIENCE_STYLES = /* @__PURE__ */ (() => SERVICE_CONNECTION_ITEM_STYLES + SERVICE_CONNECTION_USES_STYLES + CONNECTOR_EXPERIENCE_BODY)();
+export const CONNECTOR_EXPERIENCE_STYLES = /* @__PURE__ */ (() => CONNECTOR_EXPERIENCE_BODY_0 + CONNECTOR_EXPERIENCE_BODY_1 + "\n")();
 
 export const CAPABILITIES_STYLES = `
   /* The standalone section and the cover's current panel put scrolling inside the editor. */

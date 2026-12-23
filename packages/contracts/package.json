@@ -14,6 +14,10 @@
       "types": "./dist/platform/recurrence.d.ts",
       "import": "./dist/platform/recurrence.js"
     },
+    "./platform/mcp-connection": {
+      "types": "./dist/platform/mcp-connection.d.ts",
+      "import": "./dist/platform/mcp-connection.js"
+    },
     "./platform/timer": {
       "types": "./dist/platform/timer.d.ts",
       "import": "./dist/platform/timer.js"
@@ -226,6 +230,10 @@
       "types": "./dist/platform/ui-transfer.d.ts",
       "import": "./dist/platform/ui-transfer.js"
     },
+    "./services/arrangement": {
+      "types": "./dist/services/arrangement.d.ts",
+      "import": "./dist/services/arrangement.js"
+    },
     "./services/agent-host": {
       "types": "./dist/services/agent-host.d.ts",
       "import": "./dist/services/agent-host.js"
@@ -285,6 +293,10 @@
     "./services/connector-host": {
       "types": "./dist/services/connector-host.d.ts",
       "import": "./dist/services/connector-host.js"
+    },
+    "./services/voice": {
+      "types": "./dist/services/voice.d.ts",
+      "import": "./dist/services/voice.js"
     },
     "./services/web-search": {
       "types": "./dist/services/web-search.d.ts",

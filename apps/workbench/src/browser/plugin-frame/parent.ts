@@ -16,6 +16,7 @@ import { createFrameInteractionGate } from "./interaction-credential.js";
 import { downloadFrameFile, downloadPageBlob, printPageDocument } from "./links.js";
 import { pageMessages, pagePresentation, pageReturns } from "./messaging.js";
 import { copyFromPage, handoffPageFiles, nativeFileInvoke, pageFilePicker } from "./native-files.js";
+import { pageVoice } from "./voice.js";
 import { frameContext, pageCharacterRun, pageNavigation } from "./navigation.js";
 import { embeddedView, pageEmbeds, pageModal } from "./over-frame.js";
 import { pagePackageInstall } from "./package-install.js";
@@ -134,7 +135,7 @@ interface MessageRouterDeps {
     surfaceSlot: ReturnType<typeof pageSurfaceSlots>; returns: ReturnType<typeof pageReturns>;
     connectionNeed: ReturnType<typeof pageConnectionNeed>; letter: ReturnType<typeof pageLetter>; packageInstall: ReturnType<typeof pagePackageInstall>;
     refresh: { subscribe(active: boolean): void; setVisible(shown: boolean): void; invalidate(target?: Parameters<ReturnType<typeof pageRefreshTransport>["invalidate"]>[0]): void };
-    connectionSlot: ReturnType<typeof pageConnectionSlot>; pickFile: ReturnType<typeof pageFilePicker>;
+    connectionSlot: ReturnType<typeof pageConnectionSlot>; pickFile: ReturnType<typeof pageFilePicker>; voice: ReturnType<typeof pageVoice>;
     pickMaterials: ReturnType<typeof pageMaterialsPicker>; pickSkill: ReturnType<typeof pageSkillPicks>;
     composerSourcePicker: ReturnType<typeof pageComposerSourcePicker>; composer: ReturnType<typeof pageComposer>;
     openRecord: ReturnType<typeof pageOpenRecords>; assets: ReturnType<typeof pageFrameAssets>;
@@ -261,6 +262,7 @@ function createFrameMessageRouter(d: MessageRouterDeps, slot: ReturnType<typeof 
     }
     if (message.type === "native-files") { void handoffPageFiles(port, scope, grant.page_id, route, message, h.interactionGate.consume); return; }
     if (message.type === "native-file-pick") { void h.pickFile(message); return; }
+    if (message.type === "voice-open" || message.type === "voice-box" || message.type === "voice-inserted" || message.type === "voice-close") { h.voice(message); return; }
     if (message.type === "composer-picker-open" || message.type === "composer-picker-close") { h.composerSourcePicker(message); return; }
     if (message.type.startsWith("composer-")) { h.composer(message as Extract<FrameUp, { type: `composer-${string}` }>); return; }
     if (message.type === "knowledge-pick") { h.pickMaterials(message); return; }
@@ -379,6 +381,7 @@ function createFrameHandlers(ctx: {
     surface => location.assign(route("") + "/?openSurface=" + encodeURIComponent(surface)), () => returns.link(new URL(route("/settings/plugins"), location.origin)));
   const connectionSlot = pageConnectionSlot(port, scope, frame, grant.page_id, route);
   const pickFile = pageFilePicker(port, scope, frame, grant.page_id, route, interactionGate.consume);
+  const voice = pageVoice(port, scope, frame, visible, interactionGate.consume);
   const pickMaterials = pageMaterialsPicker(port, scope, grant.page_id, route, text => host.showToast?.(text, true), interactionGate.consume);
   const pickSkill = pageSkillPicks(port, scope, frame, grant.page_id, interactionGate.consume);
   const composerSourcePicker = pageComposerSourcePicker(port, scope, frame, pack, grant.page_id, route, visible, interactionGate.consume);
@@ -394,7 +397,7 @@ function createFrameHandlers(ctx: {
     handlers: {
       contextMessage, characterRun, toolbar, drafts, navigation, pageMessage, interactionGate, makeIntake, makeNew, placement,
       presentation, embed, workspaces, modal, reviews, network, surfaceSlot, returns, connectionNeed, letter, packageInstall, refresh,
-      connectionSlot, pickFile, pickMaterials, pickSkill, composerSourcePicker, composer, openRecord, assets,
+      connectionSlot, pickFile, voice, pickMaterials, pickSkill, composerSourcePicker, composer, openRecord, assets,
       frameAssetsConsumer, projectReview, tasks, transfer, terminal, requests, pasteDialog,
     },
   };

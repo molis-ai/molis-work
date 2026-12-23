@@ -43,6 +43,8 @@
     "feishu.import.error.too-large": "文書が取り込み上限の {limit} MB を超えています。分割してから個別に取り込んでください。",
     "feishu.import.error.network": "文書サービスに接続できませんでした。ネットワークを確認してからもう一度お試しください。",
     "feishu.import.error.empty": "取り込める本文がありません。文書の内容と閲覧権限を確認してください。",
-    "feishu.import.error.unsupported": "この種類の文書は直接取り込めません。Markdown、プレーンテキスト、HTML のいずれかで書き出してから取り込んでください。"
+    "feishu.import.error.unsupported": "この種類の文書は直接取り込めません。Markdown、プレーンテキスト、HTML のいずれかで書き出してから取り込んでください。",
+    "feishu.does.things": "チャットとドキュメント",
+    "feishu.does.writes": "送信・返信・ドキュメントの作成"
   }
 }

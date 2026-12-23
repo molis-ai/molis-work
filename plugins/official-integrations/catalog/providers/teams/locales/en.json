@@ -32,6 +32,9 @@
     "teams.channel.send": "Post to a Teams channel",
     "teams.channel.send.help": "Start a conversation in a Teams channel with a text message.",
     "teams.channel.reply": "Reply in a Teams channel",
-    "teams.channel.reply.help": "Send a text reply to a specific Teams channel post."
+    "teams.channel.reply.help": "Send a text reply to a specific Teams channel post.",
+    "teams.does.things": "channels, chats and messages",
+    "teams.does.writes": "sending or replying",
+    "teams.does.watches": "the chat list"
   }
 }

@@ -61,7 +61,6 @@ interface Clients {
   assistant: typeof import("./assistant/entry.js");
   prompts: typeof import("./prompts.js");
   diagnostics: typeof import("./diagnostics.js");
-  webSearch: typeof import("./web-search.js");
   plugins: typeof import("./plugins/entry.js");
   guidance: typeof import("./project/guidance.js");
   project: typeof import("./project/entry.js");

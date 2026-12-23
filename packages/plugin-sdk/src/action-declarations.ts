@@ -221,6 +221,11 @@ function referenceProblems(key: string, a: ActionBody): string[] {
   if (a.description_text !== undefined && !validActionTextRef(a.description_text)) {
     problems.push(`Action ${key} description_text must be a single-line text reference without args`);
   }
+  if (a.finds !== undefined && (a.finds !== true || a.effect !== "read")) problems.push(`Action ${key} finds may only be true, on an action whose effect is read`);
+  const fields = isRecord(a.input_schema) && isRecord(a.input_schema.properties) ? Object.entries(a.input_schema.properties) : [];
+  for (const [field, declared] of fields) {
+    if (isRecord(declared) && declared.title_text !== undefined && !validActionTextRef(declared.title_text)) problems.push(`Action ${key} input ${field} title_text must be a single-line text reference without args`);
+  }
   if (Array.isArray(a.fragment_offer_choices)) for (const choice of a.fragment_offer_choices) {
     if (!isRecord(choice)) continue; // The fragment declaration check reports malformed choices.
     for (const field of ["title_text", "hint_text"]) {
@@ -236,6 +241,7 @@ function referenceProblems(key: string, a: ActionBody): string[] {
   if (a.execution !== undefined && !validActionExecutionPolicy(a.execution)) {
     problems.push(`Action ${key} execution policy is invalid`);
   }
+  if (a.agent_session !== undefined && a.agent_session !== "arrangement") problems.push(`Action ${key} names no known agent_session`);
   if (a.required_scene !== undefined && (!isRecord(a.required_scene) || !isId(a.required_scene.scene_id) || !isVersion(a.required_scene.version))) {
     problems.push(`Action ${key} required_scene dependency is invalid`);
   }

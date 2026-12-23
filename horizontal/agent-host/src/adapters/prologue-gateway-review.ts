@@ -1,8 +1,8 @@
 import { feedbackFor, type GatewayFeedback } from "../gateway-prompts.js";
 import { GATEWAY_TOOLS } from "../gateway-prompts.js";
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import { listArg, recurrenceValueText, textArgs, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { isIrreversible, ActionError, type ServiceSelection, type COMMON_ACTION_FIELD_KEYS, actionFieldChoiceTextRef, actionFieldItemsSchema, actionFieldLabelSource, actionFieldOptions, actionFieldValue, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { listArg, providerTextOwner, recurrenceValueText, textArgs, tryOwnedTextRef, tryUiText, type TextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { isIrreversible, ActionError, type ServiceSelection, type ActionFieldWords, COMMON_ACTION_FIELD_KEYS, actionFieldChoiceTextRef, actionFieldItemsSchema, actionFieldLabelSource, actionFieldOptions, actionFieldValue, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { reviewField, reviewText } from "../review-decisions.js";
 import type { AgentActionOffer, AgentReviewWords, AgentToolOperationReviewDocument, AgentToolReviewField } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -20,7 +20,7 @@ export function offerWords(args: Record<string, unknown>, feedback: GatewayFeedb
   return { title: text(args.title, "title", 40), summary: text(args.summary, "summary", 600), ...(editable?.length ? { editable } : {}), ...(missing?.length ? { missing } : {}) };
 }
 
-interface ReadableProperty { title?: string; description?: string; properties?: Record<string, ReadableProperty> }
+interface ReadableProperty extends ActionFieldWords { properties?: Record<string, ReadableProperty> }
 
 interface ValuePresentation {
   readonly words: AgentReviewWords;
@@ -61,46 +61,10 @@ function valueWords(value: unknown, declared?: unknown): ValuePresentation | und
 const reviewValue = (key: string, value: unknown, declared?: unknown) =>
   recurrenceValueText(declared, value) ?? (actionFieldValue(key, value, declared, tryUiText) || JSON.stringify(value) || "");
 
-const INPUT_KEYS = {
-  title: "workbench.assistant-review.field.title",
-  name: "workbench.assistant-review.field.name",
-  text: "workbench.assistant-review.field.text",
-  body: "workbench.assistant-review.field.body",
-  content: "workbench.assistant-review.field.content",
-  notes: "workbench.assistant-review.field.notes",
-  note: "workbench.assistant-review.field.note",
-  description: "workbench.assistant-review.field.description",
-  summary: "workbench.assistant-review.field.summary",
-  kind: "workbench.assistant-review.field.kind",
-  type: "workbench.assistant-review.field.type",
-  status: "workbench.assistant-review.field.status",
-  priority: "workbench.assistant-review.field.priority",
-  category_id: "workbench.assistant-review.field.category_id",
-  tags: "workbench.assistant-review.field.tags",
-  url: "workbench.assistant-review.field.url",
-  date: "workbench.assistant-review.field.date",
-  start_date: "workbench.assistant-review.field.start_date",
-  end_date: "workbench.assistant-review.field.end_date",
-  due_date: "workbench.assistant-review.field.due_date",
-  start_time: "workbench.assistant-review.field.start_time",
-  end_time: "workbench.assistant-review.field.end_time",
-  time_zone: "workbench.assistant-review.field.time_zone",
-  starts_at: "workbench.assistant-review.field.starts_at",
-  ends_at: "workbench.assistant-review.field.ends_at",
-  remind_at: "workbench.assistant-review.field.remind_at",
-  expected_revision: "workbench.assistant-review.field.expected_revision",
-  expected_version: "workbench.assistant-review.field.expected_version",
-  id: "workbench.assistant-review.field.id",
-  item: "workbench.assistant-review.field.item",
-  markdown: "workbench.assistant-review.field.markdown",
-  folder_id: "workbench.assistant-review.field.folder_id",
-  project_id: "workbench.assistant-review.field.project_id",
-  starred: "workbench.assistant-review.field.starred",
-} as const satisfies Record<keyof typeof COMMON_ACTION_FIELD_KEYS, `workbench.assistant-review.field.${string}`>;
-
-function inputField(key: string, value: unknown, declared?: ReadableProperty): AgentToolReviewField {
+function inputField(key: string, value: unknown, declared: ReadableProperty | undefined, owner: TextOwner | null): AgentToolReviewField {
   const label = actionFieldLabelSource(key, declared), presented = valueWords(value, declared);
-  const label_text = [label.defaultKey ? reviewText(INPUT_KEYS[label.defaultKey]) : label.label];
+  const own = label.title_text && owner && tryOwnedTextRef(label.title_text, owner);
+  const label_text: AgentReviewWords = [label.defaultKey ? { owner: "workbench", key: COMMON_ACTION_FIELD_KEYS[label.defaultKey] } : own ? { ...own, fallback: label.label } : label.label];
   if (presented?.structuredChoice) return { key: label.defaultKey ?? key, label_text, value_text: presented.words };
   return { key: label.defaultKey ?? key, label_text,
     value: cutWithEllipsis(reviewValue(key, value, declared), 4000, { prefixLength: 4000 }),
@@ -111,7 +75,7 @@ function inputField(key: string, value: unknown, declared?: ReadableProperty): A
 const BOOKKEEPING_FIELDS = new Set(["idempotency_key", "user_confirmed"]);
 
 /** The input as a person reads it: each field by its declared title, text as text; the exact JSON stays a field of its own. */
-export function inputFields(schema: Record<string, unknown>, input: unknown): AgentToolReviewField[] {
+export function inputFields(schema: Record<string, unknown>, input: unknown, owner: TextOwner | null = null): AgentToolReviewField[] {
   if (!input || typeof input !== "object" || Array.isArray(input)) {
     const presented = valueWords(input, schema);
     if (presented?.structuredChoice) return [reviewField("content", { value_text: presented.words })];
@@ -125,9 +89,9 @@ export function inputFields(schema: Record<string, unknown>, input: unknown): Ag
     if (value && typeof value === "object" && !Array.isArray(value) && (value as { type?: unknown }).type !== "doc" && recurrenceValueText(properties[key], value) === null) {
       const children = Object.entries(value);
       if (children.length) return children.flatMap(([child, inner]) => inner === undefined || BOOKKEEPING_FIELDS.has(child)
-        ? [] : [inputField(child, inner, properties[key]?.properties?.[child])]);
+        ? [] : [inputField(child, inner, properties[key]?.properties?.[child], owner)]);
     }
-    return [inputField(key, value, properties[key])];
+    return [inputField(key, value, properties[key], owner)];
   });
 }
 
@@ -153,7 +117,7 @@ export function actionToolReview(view: ActionView, tool: string, sent: unknown, 
     ...delivery ? [
       reviewField("site", { value: [delivery.method + " " + delivery.url, ...Object.entries(delivery.headers ?? {}).map(([key, value]) => key + ": " + value)].join("\n"), format: "exact" }),
       reviewField("content", { value: typeof delivery.content === "string" ? delivery.content : JSON.stringify(delivery.content, null, 2), format: "exact" }),
-    ] : inputFields(view.action.input_schema, sent),
+    ] : inputFields(view.action.input_schema, sent, providerTextOwner(view.provider)),
     reviewField("exact-arguments", { value: JSON.stringify(sent, null, 2), format: "exact" }),
     reviewField("capability", { value: `${view.action.description} (${view.capability_id}, ${view.provider.provider_id})`, format: "exact" }),
   ] } satisfies AgentToolOperationReviewDocument;

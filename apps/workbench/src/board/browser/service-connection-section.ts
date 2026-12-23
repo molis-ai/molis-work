@@ -1,12 +1,10 @@
-import { foldConnectionCard, mountConnectionItems, startConnectionCard, updateConnectionProgress, type ConnectionProgressState } from "../../browser/service-connection-item.js";
+import { foldConnectionCard, startConnectionCard, updateConnectionProgress, type ConnectionProgressState } from "../../browser/service-connection-item.js";
 
 /**
  * The program of the board's 服务连接 section (apps/workbench/src/service-connection-specimens.ts). What changes on the page is the
  * parts' own program (src/browser/service-connection-item.ts); this only drives the two 试一下 specimens on timers — a sample of
  * a connection, nothing signs in.
  */
-mountConnectionItems();
-
 const demo = document.querySelector<HTMLElement>("[data-conn-progress-demo]");
 const demoProgress = demo?.querySelector<HTMLElement>("[data-connection-progress]");
 if (demo && demoProgress) {

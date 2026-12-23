@@ -33,7 +33,7 @@ async function judgeWith(t: TestContext, answer: (input: PrologueTextInput) => P
       input.onReceipt?.(receipt);
       return result;
     },
-    completeText: unexpected, generateImages: unexpected, evaluateTypeSafe: unexpected, probeModel: unexpected,
+    completeText: unexpected, generateImages: unexpected, transcribe: unexpected, evaluateTypeSafe: unexpected, probeModel: unexpected,
   }) as never }));
   return { judge, sent };
 }
@@ -142,6 +142,7 @@ test("63-1: hostJudgment records agent.usage once whether or not the caller supp
       generateImages: async () => assert.fail("unexpected"),
       evaluateTypeSafe: async () => assert.fail("unexpected"),
       probeModel: async () => assert.fail("unexpected"),
+      transcribe: async () => assert.fail("unexpected"),
     }) as never,
   }));
 

@@ -177,13 +177,6 @@ const BROWSER_BUNDLES = [
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/runtime-panel.ts"], outfile: "dist/runtime-panel-client.js" },
   {
     ...DEFAULT_BROWSER,
-    entryPoints: ["src/browser/onboarding-recovery-primitives.ts"],
-    target: "es2022",
-    legalComments: "none",
-    outfile: "dist/onboarding-recovery-primitives.js",
-  },
-  {
-    ...DEFAULT_BROWSER,
     entryPoints: ["src/browser/language-entry.ts"],
     target: "es2022",
     outfile: "dist/language-client.js",

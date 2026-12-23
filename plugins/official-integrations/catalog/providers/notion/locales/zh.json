@@ -44,6 +44,9 @@
     "notion.import.error.network": "没能连上文档服务，请检查网络后重试。",
     "notion.import.error.empty": "没有读到可导入的正文，请检查文档内容和读取权限。",
     "notion.import.error.page-missing": "找不到这个页面，请检查链接或回收站。",
-    "notion.import.error.incomplete": "只读到了部分正文。请检查子页面的共享权限，或拆分文档后重试。"
+    "notion.import.error.incomplete": "只读到了部分正文。请检查子页面的共享权限，或拆分文档后重试。",
+    "notion.does.things": "页面和数据源",
+    "notion.does.writes": "新建、追加、修改、评论",
+    "notion.does.watches": "页面更新"
   }
 }

@@ -233,6 +233,7 @@ export interface MainlineItemRenameRequest { item_id: string; name: string }
 export interface MainlineItemMoveRequest { item_id: string; group_id: string; index: number; pinned?: boolean }
 export interface MainlineItemCompleteRequest { item_id: string; completed: boolean }
 export interface MainlineItemRemoveRequest { item_id: string }
+export interface MainlineItemRemoveResult extends MainlineResult { removed_item_id: string }
 export type MainlineGroupEditRequest =
   | { op: "add"; name: string; index?: number }
   | { op: "rename"; group_id: string; name: string }
@@ -413,8 +414,13 @@ export const mainlineItemActions = {
   complete: { capability_id: "mainline.items.complete", operation: "command", action: { ...writes,
     title: "Complete or reopen a work item", description: "Mark an item complete and move it to Completed, or undo completion and restore its original group. This only changes the mainline. Source and contained objects keep their states. Missing items are refused.",
     input_schema: inputSchemaFor<MainlineItemCompleteRequest>()(arranged({ completed: { type: "boolean" } }, ["completed"])), output_schema: MAINLINE_RESULT_SCHEMA } } as ActionDefinition<MainlineItemCompleteRequest, MainlineResult>,
-  remove: { capability_id: "mainline.items.remove", operation: "command", action: { ...writes, effect: "destructive",
-    title: "Remove a work item", description: "Remove the item and its containment links from the person's mainline. Keep its source and every contained object intact. Missing items are refused.",
+  remove: { capability_id: "mainline.items.remove", operation: "command", action: { ...writes,
+    title: "Remove a work item", description: "Remove the item and its containment links from the person's mainline. Keep its source and every contained object intact. It can be put back with mainline.items.restore. Missing items are refused.",
+    input_schema: inputSchemaFor<MainlineItemRemoveRequest>()(arranged({}, [])),
+    output_schema: { type: "object", properties: { mainline: MAINLINE_SCHEMA, removed_item_id: ITEM_ID_SCHEMA }, required: ["mainline", "removed_item_id"] },
+    undo: { capability_id: "mainline.items.restore", input: { item_id: "removed_item_id" } } } } as ActionDefinition<MainlineItemRemoveRequest, MainlineItemRemoveResult>,
+  restore: { capability_id: "mainline.items.restore", operation: "command", action: { ...writes,
+    title: "Put a work item back", description: "Put back an item removed in the last 30 days, in its former group and with the objects it contained. Refused when its source is another item by now, or the removal expired.",
     input_schema: inputSchemaFor<MainlineItemRemoveRequest>()(arranged({}, [])), output_schema: MAINLINE_RESULT_SCHEMA } } as ActionDefinition<MainlineItemRemoveRequest, MainlineResult>,
   groups: { capability_id: "mainline.groups.edit", operation: "command", action: { ...writes,
     title: "Edit groups", description: "Use op to add, rename, remove or move a mainline group. Removing it merges its items into an adjacent group without losing objects. Reject missing groups, exceeding the group limit or removing the last group.",

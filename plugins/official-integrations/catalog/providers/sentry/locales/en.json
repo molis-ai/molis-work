@@ -20,6 +20,9 @@
     "sentry.permission.connections.reason": "Use the account you choose to read source updates and run actions you request",
     "sentry.permission.secret.reason": "Use your securely stored Sentry connection credentials",
     "sentry.issue.status": "Sentry · Change issue status",
-    "sentry.issue.status.help": "Resolve, ignore or reopen a Sentry issue."
+    "sentry.issue.status.help": "Resolve, ignore or reopen a Sentry issue.",
+    "sentry.does.things": "errors",
+    "sentry.does.writes": "changing an error's status",
+    "sentry.does.watches": "the error list"
   }
 }

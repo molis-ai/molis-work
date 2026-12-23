@@ -22,6 +22,9 @@
     "cloudflare.permission.connections.reason": "選択したアカウントでソースの更新を読み取り、リクエストした操作を実行します",
     "cloudflare.permission.secret.reason": "安全に保存された Cloudflare の接続資格情報を使用します",
     "cloudflare.cache.purge": "Cloudflare · ゾーンのキャッシュを消去",
-    "cloudflare.cache.purge.help": "指定した Cloudflare ゾーンのキャッシュをすべて消去します。"
+    "cloudflare.cache.purge.help": "指定した Cloudflare ゾーンのキャッシュをすべて消去します。",
+    "cloudflare.does.things": "ドメインと Workers",
+    "cloudflare.does.writes": "キャッシュの削除",
+    "cloudflare.does.watches": "ドメイン一覧"
   }
 }

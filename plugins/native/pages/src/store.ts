@@ -8,10 +8,11 @@ import { createCreationTokenStore, isActionError, sha256Json } from "@molis-ai/m
 import type { ActionError } from "@molis-ai/molis-work-plugin-sdk";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { outwardDocument } from "./outward.js";
+import { keepPicture, keepPictures, missingPictures, readPicture, sweepPictures, wholePictures } from "./pictures.js";
 import { pagesNodeJSON } from "./schema.js";
 import { sameCarriedRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PlacementExport, PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PagesBody, PagesCommentThread, PagesFolder, PagesRecord } from "./contract.js";
+import type { PagesBody, PagesCommentThread, PagesFolder, PagesRecord, PagesRemovedFolder } from "./contract.js";
 import { pagesTemplateById } from "./templates.js";
 import type { PluginSqlRow } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -20,7 +21,7 @@ import type { PresentationValuesInput } from "@molis-ai/molis-work-contracts/pla
 export { PAGES_DATABASE };
 
 /** The SQL the store runs: its own connection, or the library the Runtime gives the plugin, read or inside one write transaction. */
-export type PagesSqlValue = string | number | null;
+export type PagesSqlValue = string | number | Uint8Array | null;
 type SqlRow = Readonly<Record<string, unknown>>;
 export interface PagesSql {
   get(sql: string, parameters?: readonly PagesSqlValue[]): SqlRow | null | undefined;
@@ -167,6 +168,30 @@ export class PagesStore extends PagesGenerationStore {
     return { ...fromPageRow(row, this.partition, this.fixedOrdinals([id]).get(id) ?? 0), ...templateKey(kept && String(kept.template_key)) };
   }
 
+  /**
+   * A document as it leaves this library: its pictures carried whole instead of referred to. While a teammate's picture is still on its way
+   * here the document is not handed over without it, unless `partial` only looks at what is here.
+   */
+  whole(id: string, { partial = false } = {}): PagesRecord {
+    const record = this.get(id);
+    return { ...record, body: wholePictures(this.db, record.body, partial ? undefined : () => {
+      throw pagesErrors.unavailable("A picture of the document has not arrived in this library", { key: "pages.error.picture-pending" });
+    }) };
+  }
+
+  keepPicture(src: string): string { return this.atomically(() => keepPicture(this.db, src)); }
+
+  /** One kept picture, by its reference in a body. */
+  picture(ref: string): { readonly media_type: string; readonly bytes: Uint8Array } {
+    const found = readPicture(this.db, ref);
+    if (!found) throw pagesErrors.not_found("Picture not found in this library", { key: "pages.error.picture-missing" });
+    return found;
+  }
+
+  missingPictures(refs: readonly string[]): string[] { return missingPictures(this.db, refs); }
+
+  sweepPictures(): void { this.atomically(() => sweepPictures(this.db)); }
+
   /** A template by the id `pages.templates` gives it: a built-in one, or a document kept as one here. */
   private template(id: string): Pick<PagesRecord, "title" | "body"> | undefined {
     return pagesTemplateById(id) ?? (this.db.get("SELECT 1 FROM page_templates WHERE page_id = ?", [id]) ? this.get(id) : undefined);
@@ -181,7 +206,7 @@ export class PagesStore extends PagesGenerationStore {
     if (input.template_id && !template) throw pagesErrors.invalid("Document template not found", { key: "pages.error.template-not-found" });
     const folder_id = normalizeFolderId(input.folder_id, this);
     const rawBody = input.body ?? template?.body ?? { type: "doc", content: [...(EMPTY_PAGES_BODY.content ?? [])] };
-    const written = stampBody(null, parsePagesBody(JSON.parse(JSON.stringify(rawBody))), 1);
+    const written = stampBody(null, keepPictures(this.db, parsePagesBody(JSON.parse(JSON.stringify(rawBody)))), 1);
     const record: PagesRecord = {
       id: crypto.randomUUID(),
       project_id: this.partition,
@@ -243,7 +268,7 @@ export class PagesStore extends PagesGenerationStore {
     const current = this.get(id);
     const version = current.version + 1;
     const stored = this.stampedBody(id, current.body);
-    const body = patch.body === undefined ? stored : mergeBody(stored, parsePagesBody(patch.body), patch.read_version, patch.edited_blocks, version);
+    const body = patch.body === undefined ? stored : mergeBody(stored, keepPictures(this.db, parsePagesBody(patch.body)), patch.read_version, patch.edited_blocks, version);
     const next: PagesRecord = {
       ...current,
       title: patch.title !== undefined ? patch.title.trim() : current.title,
@@ -282,7 +307,7 @@ export class PagesStore extends PagesGenerationStore {
    * Goal and pinned versions only mean something here, so the record does not carry them.
    */
   exportRecord(id: string): PlacementExport {
-    const current = this.get(id);
+    const current = this.whole(id);
     const comments = this.db.all("SELECT body FROM page_comments WHERE page_id = ? ORDER BY created_at, thread_id", [id]).map(row => String(row.body));
     return { subject: { kind: PAGES_DOCUMENT_KIND, id }, revision: String(current.version),
       record: { title: current.title, body: current.body, starred: current.starred, created_at: current.created_at, updated_at: current.updated_at,
@@ -308,7 +333,7 @@ export class PagesStore extends PagesGenerationStore {
         throw pagesErrors.conflict("Destination already has a different copy of this document", { key: "pages.error.destination-conflict" });
       }
       this.db.run("DELETE FROM page_comments WHERE page_id = ?", [targetId]);
-      const written = stampBody(null, carried.body, carried.version);
+      const written = stampBody(null, keepPictures(this.db, carried.body), carried.version);
       this.db.run("INSERT INTO pages (id, title, body_json, block_stamps_json, folder_id, starred, goal_id, created_at, updated_at, version) VALUES (?, ?, ?, ?, '', ?, '', ?, ?, ?)",
         [targetId, carried.title.trim(), JSON.stringify(written.body), JSON.stringify(written.stamps), carried.starred ? 1 : 0, carried.created_at, carried.updated_at, carried.version]);
       if (carried.template_key) this.keepTemplate(targetId, carried.template_key);
@@ -443,14 +468,30 @@ export class PagesStore extends PagesGenerationStore {
     return next;
   }
 
-  deleteFolder(id: string): void {
-    this.atomically(() => {
-      this.getFolder(id);
+  deleteFolder(id: string): PagesRemovedFolder {
+    return this.atomically(() => {
+      const { title } = this.getFolder(id);
       const moved = this.db.all("SELECT id FROM pages WHERE folder_id = ?", [id]);
       this.db.run("UPDATE pages SET folder_id = '', version = version + 1, updated_at = ? WHERE folder_id = ?", [new Date().toISOString(), id]);
       this.db.run("DELETE FROM folders WHERE id = ?", [id]);
       for (const row of moved) this.changed?.("document", String(row.id));
       this.changed?.("folder", id);
+      return { id, title, document_ids: moved.map(row => String(row.id)) };
+    });
+  }
+
+  /** Takes a folder's deletion back: the same folder, holding those of its documents nobody filed elsewhere since. */
+  restoreFolder(removed: PagesRemovedFolder): PagesFolder {
+    return this.atomically(() => {
+      if (this.db.get("SELECT 1 FROM folders WHERE id = ?", [removed.id])) throw pagesErrors.conflict("Folder is already there", { key: "common.error.conflict" });
+      const now = new Date().toISOString();
+      this.db.run("INSERT INTO folders (id, title, created_at, updated_at) VALUES (?, ?, ?, ?)", [removed.id, removed.title, now, now]);
+      for (const id of removed.document_ids) {
+        const moved = this.db.run("UPDATE pages SET folder_id = ?, version = version + 1, updated_at = ? WHERE id = ? AND folder_id = ''", [removed.id, now, id]);
+        if (moved.changes) this.changed?.("document", id);
+      }
+      this.changed?.("folder", removed.id);
+      return this.getFolder(removed.id);
     });
   }
 }

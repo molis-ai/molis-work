@@ -31,6 +31,9 @@
     "gitlab.setup.create-gitlab-personal-access-token": "GitLab Personal Access Token を作成",
     "gitlab.permission.network.reason": "GitLab のアカウントデータを読み、承認された外部操作を実行します",
     "gitlab.permission.connections.reason": "選択したアカウントでソースの更新を読み取り、リクエストした操作を実行します",
-    "gitlab.permission.secret.reason": "安全に保存された GitLab の接続資格情報を使用します"
+    "gitlab.permission.secret.reason": "安全に保存された GitLab の接続資格情報を使用します",
+    "gitlab.does.things": "Issue・MR・リポジトリのファイル",
+    "gitlab.does.writes": "Issue の作成・コメント・状態の変更",
+    "gitlab.does.watches": "Issue と MR"
   }
 }

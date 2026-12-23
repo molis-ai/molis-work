@@ -15,6 +15,7 @@
     "linkedin.setup.open-linkedin-developer-dashboard": "Open LinkedIn developer dashboard",
     "linkedin.permission.network.reason": "Read your LinkedIn profile and, with your confirmation, publish public posts",
     "linkedin.permission.connections.reason": "Use the account you choose to run actions you request",
-    "linkedin.permission.secret.reason": "Use your securely stored LinkedIn connection credentials"
+    "linkedin.permission.secret.reason": "Use your securely stored LinkedIn connection credentials",
+    "linkedin.does.writes": "posting"
   }
 }

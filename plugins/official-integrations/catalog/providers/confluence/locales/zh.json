@@ -27,6 +27,9 @@
     "confluence.page.comment": "评论 Confluence 页面",
     "confluence.page.comment.description": "在所选 Confluence 页面下方发表评论。",
     "confluence.page.update": "修改 Confluence 页面",
-    "confluence.page.update.help": "page_id 和 id 填同一页面编号，提交下一版本号、标题和存储格式的完整正文。"
+    "confluence.page.update.help": "page_id 和 id 填同一页面编号，提交下一版本号、标题和存储格式的完整正文。",
+    "confluence.does.things": "页面",
+    "confluence.does.writes": "建页面、修改、评论",
+    "confluence.does.watches": "页面更新"
   }
 }

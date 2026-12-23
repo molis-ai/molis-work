@@ -276,6 +276,8 @@ export interface ContentPackageInput {
   locales?: PluginLocalesDeclaration;
   /** Locale JSON files keyed by the package-relative paths declared in ui.locales. */
   localeFiles?: ReadonlyMap<string, Uint8Array>;
+  /** The scene the package carries: `blueprint.json`, and one file for each language whose bodies differ. */
+  blueprint?: { readonly locales: readonly string[]; readonly files: Iterable<[string, Uint8Array]> };
   publisher: PluginManifest["publisher"];
   /** `home`: installed for the person, not in a project (`runtime: { scope: "home" }`). */
   scope?: "home" | "project";
@@ -297,9 +299,10 @@ export function contentPackageDraft(input: Omit<ContentPackageInput, "publisher"
     entrypoints: [], permissions: [],
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
     ui: { contributions: [], ...(input.locales !== undefined ? { locales: input.locales } : {}) },
-    methods: input.skills.map(skill => skill.declaration),
+    ...(input.skills.length || !input.blueprint ? { methods: input.skills.map(skill => skill.declaration) } : {}),
+    ...(input.blueprint ? { blueprint: { locales: [...input.blueprint.locales] } } : {}),
     ...(input.scope === "home" ? { runtime: { scope: "home" } } : {}) } satisfies Omit<PluginPackagePayload["manifest"], "publisher">;
   const files = input.skills.flatMap(skill => [...skill.files]);
-  for (const entry of input.localeFiles ?? []) files.push(entry);
+  for (const entry of [...(input.localeFiles ?? []), ...(input.blueprint?.files ?? [])]) files.push(entry);
   return { manifest, files: files.map(([path, bytes]) => ({ path, content_base64: Buffer.from(bytes).toString("base64") })) };
 }

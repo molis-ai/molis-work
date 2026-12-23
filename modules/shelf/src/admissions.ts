@@ -2,6 +2,7 @@ import path from "node:path";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import type { PluginOwnerFilesWriter } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
+import { MATERIAL_FILE_MAX_BYTES } from "@molis-ai/molis-work-contracts/services/materials";
 import { blobFromBytes } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { clipLabel, isConcealedClipboard, isHttpUrl, type ShelfClipboardOptions } from "./action-schema.js";
@@ -27,12 +28,10 @@ import {
   shelfFolderDigest,
   within,
 } from "./copy-tree.js";
-import { readShelfCopy, shelfErrors } from "./errors.js";
+import { readShelfCopy, shelfErrors, shelfFileTooLarge } from "./errors.js";
 import { captureWebsite, createExtractablePdf, extractionText, SAMPLE_PDF_TEXT, WEBSITE_MIME, websiteFilename } from "./extract.js";
 import { classify, diskName, itemName, mimeFor, previewFor, safeRelative } from "./item-names.js";
 
-/** A folder comes in whole, up to the same 32 MB as one file: its copies travel to Shelf in one request. */
-export const SHELF_FOLDER_MAX_BYTES = 32 * 1024 * 1024;
 /** R8: Shelf bounds the file entries materialized and copied in one folder admission. */
 const SHELF_FOLDER_MAX_ENTRIES = 10_000;
 /** R8 product preset (#2866, CQ §4.5): bounded clipboard history, newest first. */
@@ -94,14 +93,14 @@ export async function admitFileCopy(access: CatalogAccess, materials: ShelfMater
   }
   const raw = input.bytes;
   if (!raw?.byteLength) throw shelfErrors.empty_file("File has no content", { key: "shelf.preview.empty-file" });
-  if (raw.byteLength > SHELF_FOLDER_MAX_BYTES) throw shelfErrors.too_large("File exceeds the 32 MB limit", { key: "workbench.shelf.error.file-too-large", args: { limit: 32 } });
+  if (raw.byteLength > MATERIAL_FILE_MAX_BYTES) throw shelfFileTooLarge();
   await beforeShelfEffect(control);
   const sensitive = input.sensitive === true || isCredentialPath(input.filename);
   let preview: string | undefined;
   if (!sensitive && classify(input.filename, input.mime ?? "") === "pdf" && materials.extract) {
     try {
       const extracted = await materials.extract({ file_name: "preview.pdf", blob: blobFromBytes(raw) },
-        { signal: control?.signal, pdfMode: "text", limits: { maxBytes: SHELF_FOLDER_MAX_BYTES, maxCharacters: 20_000 } });
+        { signal: control?.signal, pdfMode: "text", limits: { maxBytes: MATERIAL_FILE_MAX_BYTES, maxCharacters: 20_000 } });
       preview = extracted.text ? extractionText(extracted) : undefined;
     } catch { control?.signal?.throwIfAborted(); /* A preview failure does not reject the person's original copy. */ }
   }
@@ -140,7 +139,7 @@ export function admitCopy(access: CatalogAccess, input: ShelfAdmitInput, prepare
     if (!input.bytes) throw shelfErrors.empty_file("File has no content", { key: "shelf.preview.empty-file" });
     const bytes = Buffer.from(input.bytes);
     if (!bytes.byteLength) throw shelfErrors.empty_file("File has no content", { key: "shelf.preview.empty-file" });
-    if (bytes.byteLength > SHELF_FOLDER_MAX_BYTES) throw shelfErrors.too_large("File exceeds the 32 MB limit", { key: "workbench.shelf.error.file-too-large", args: { limit: 32 } });
+    if (bytes.byteLength > MATERIAL_FILE_MAX_BYTES) throw shelfFileTooLarge();
     return publicItem(shelveItem(writer, catalog, input, name, bytes, preparedPreview));
   });
 }
@@ -174,7 +173,8 @@ export async function admitFolderCopy(access: CatalogAccess, input: ShelfAdmitFo
     if (dirs.has(rel)) throw shelfErrors.invalid("Folder path is too long or conflicts with another entry", { key: "workbench.shelf.error.folder-conflict" });
   }
   const total = entries.reduce((sum, entry) => sum + entry.bytes.byteLength, 0);
-  if (total > SHELF_FOLDER_MAX_BYTES) throw shelfErrors.too_large("Folder exceeds the 32 MB limit", { key: "workbench.desktop-shelf.folder-too-large" });
+  // A folder comes in whole, up to the same size as one file: its copies travel to Shelf in one request.
+  if (total > MATERIAL_FILE_MAX_BYTES) throw shelfErrors.too_large("Folder exceeds the size limit", { key: "workbench.desktop-shelf.folder-too-large" });
   const itemId = newId("item");
   const relative = `files/${itemId}/${diskName(folderName)}`;
   return access.files.write((writer) => {

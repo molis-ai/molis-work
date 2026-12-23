@@ -68,7 +68,7 @@ function childSnapshot(ai: Extract<ComposerOptions, { kind: "ai" }>, field: HTML
     chip: bridgedChip(ai.chip?.() ?? null),
     ...(ai.newDraftOnSend ? { newDraftOnSend: { ...ai.newDraftOnSend } } : {}),
     mentions: Boolean(ai.mentions), attachments: ai.attachments ? { ...(ai.attachments.release ? { release: true } : {}), ...(ai.attachments.accept ? { accept: ai.attachments.accept } : {}), ...(ai.attachments.pictures ? { pictures: { ...ai.attachments.pictures } } : {}) } : null,
-    sources: ai.sources ?? true, near: ai.near?.() ?? null, ...(ai.voice ? { voice: ai.voice } : {}),
+    sources: ai.sources ?? true, near: ai.near?.() ?? null,
     required: required && typeof required !== "string" ? { text: required.text, label: required.label } : required,
     notice: bridgedNotice(ai.notice?.() ?? null), submitKeys: ai.submitKeys !== false,
     draft: ai.draft && "adapter" in ai.draft && ai.draft.adapter.serializesWrites ? "owner" : Boolean(ai.draft), ...(ai.draft && "adapter" in ai.draft && ai.draft.adapter.held ? { held: true as const } : {}), running, hold,

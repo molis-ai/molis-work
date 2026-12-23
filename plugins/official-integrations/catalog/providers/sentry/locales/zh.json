@@ -20,6 +20,9 @@
     "sentry.permission.connections.reason": "使用你选择的账号读取来源更新，并执行你请求的操作",
     "sentry.permission.secret.reason": "使用已安全保存的 Sentry 连接凭据",
     "sentry.issue.status": "Sentry · 修改报错状态",
-    "sentry.issue.status.help": "将 Sentry 报错标为已解决、忽略或重新打开。"
+    "sentry.issue.status.help": "将 Sentry 报错标为已解决、忽略或重新打开。",
+    "sentry.does.things": "错误",
+    "sentry.does.writes": "改错误状态",
+    "sentry.does.watches": "错误列表"
   }
 }

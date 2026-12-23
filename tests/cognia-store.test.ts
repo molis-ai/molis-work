@@ -38,6 +38,8 @@ test("Obsidian metadata, URL encoded relative links, aliases, attachments and am
   store.commit(preview(store, [text("missing.md", "other source")], "local:/other").id);
   const material = store.materials().find(m => m.path === "a/start.md")!; assert.equal(material.body, body); assert.equal(material.title, "标题"); assert.deepEqual(material.tags, ["知识", "测试"]); assert.deepEqual(material.aliases, ["别名"]);
   const links = linksFor(material, store.materials()); assert.equal(links.length, 5); assert.equal(links.find(l => l.target === "missing")?.status, "missing"); assert.equal(links.find(l => l.target === "same")?.status, "ambiguous"); assert.equal(links.filter(l => l.status === "resolved").length, 3);
+  const spelled = linksFor({ ...material, body: "[x](<../b/中文 note.md>) [y](../_resources/pic.png 'Pic') [[../x/same\\|第一份]] [z](a(1).md)" }, store.materials());
+  assert.deepEqual(spelled.map(l => [l.target, l.label, l.status]).sort(), [["../_resources/pic.png", "y", "resolved"], ["../b/中文 note.md", "x", "resolved"], ["../x/same", "第一份", "resolved"], ["a(1).md", "z", "missing"]], "a link is found however Markdown lets it be written");
   const target = store.materials().find(m => m.path === "b/中文 note.md")!; assert.equal(store.detail(target.id).incoming[0]?.id, material.id);
   const attachment = store.materials().find(m => m.role === "attachment")!; assert.deepEqual(store.download(attachment.id).bytes, Buffer.from([0, 1, 2]));
 }));

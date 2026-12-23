@@ -424,6 +424,7 @@ export function actionSchemaForModel(schema: ActionSchema): ActionSchema {
     if (Array.isArray(value)) { value.forEach(visit); return; }
     const node = value as Record<string, unknown>;
     delete node.title;
+    delete node.title_text;
     delete node.$comment;
     for (const key of ["properties", "patternProperties", "dependentSchemas", "dependencies", "$defs", "definitions"]) {
       const children = node[key];

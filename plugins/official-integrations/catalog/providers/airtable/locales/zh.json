@@ -22,6 +22,9 @@
     "airtable.record.create": "Airtable · 新建记录",
     "airtable.record.create.help": "在指定的 Airtable 表中按给定字段新建一条记录。",
     "airtable.record.update": "Airtable · 修改记录",
-    "airtable.record.update.help": "只修改指定 Airtable 记录中给出的字段。"
+    "airtable.record.update.help": "只修改指定 Airtable 记录中给出的字段。",
+    "airtable.does.things": "表格和记录",
+    "airtable.does.writes": "新增、修改记录",
+    "airtable.does.watches": "表格更新"
   }
 }

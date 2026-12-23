@@ -1,9 +1,11 @@
 import type { SearchReferencesResponse } from "@molis-ai/molis-work-contracts/services/search";
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { readClientPluginDirectory } from "../../client-directory.js";
 import type { Host, Subject } from "../assistant/types.js";
 import { createAssistant } from "../assistant/island.js";
 import { mount as mountContext } from "../contextual/entry.js";
+import { takeFirstTask } from "../first-task.js";
 import { materialsReader } from "../materials/reader.js";
 import { mountMaterialsStage } from "../materials/reader.js";
 import type { FrameScope } from "../plugin-frame/types.js";
@@ -36,6 +38,7 @@ import { createDeferredClients } from "./plugin-clients.js";
 import { workRecordsFactory } from "./plugin-event-recovery.js";
 import { bindPluginRestart, createMembership, createOpenObject } from "./plugin-membership.js";
 import { createPluginWorkbench } from "./plugin-workbench.js";
+import { installVoicePort } from "../voice-port.js";
 import type { DeferredHost, Records, Route, ShellUi } from "./ports.js";
 import { createSettingsDirectory } from "./settings-directory.js";
 import { installSpatialTransfer } from "./spatial-transfer.js";
@@ -227,6 +230,7 @@ function mountHomeAndDeferred(
     picker: () => setTimeout(() => barMenus.open("plugins")),
     write: () => refs.assistantIsland?.toNow(),
     settingsHref: (section) => route("/settings/" + section),
+    ...(project.project_id && project.project_id !== PERSONAL_SPACE_PROJECT_ID ? { arrangeHref: "/onboarding?mode=new-project&project=" + encodeURIComponent(project.project_id) } : {}),
     offers: (offerHost) => createHomeOffers({ ...offerHost, records: refs.workRecords ?? undefined }),
     projectKey: project.project_id,
     translate: readText,
@@ -396,6 +400,9 @@ function mountAssistantAndSurfaces(
     onExecutors: (partitionId, offers) => refs.pluginWorkbench?.syncExecutors?.(partitionId, offers),
     teamComposerDrafts: document.body.hasAttribute("data-team-composer-drafts"),
   });
+  // A space that was just set up opens with its first task written in the input. Sending it stays the person's.
+  const firstTask = takeFirstTask(project.project_id);
+  if (firstTask) void refs.assistantIsland?.offer(firstTask);
   mountContext(
     {
       translate: readText,
@@ -696,6 +703,7 @@ export function mountShell(ui: ShellUi) {
     executors: () => refs.assistantIsland?.executors?.() ?? null,
   });
   bindNavigation();
+  installVoicePort();
   const barMenus = createBarMenus(document.querySelector<HTMLElement>("[data-work-bar]")!);
   mountPluginPanel(barMenus, {
     membership: pluginMembership,

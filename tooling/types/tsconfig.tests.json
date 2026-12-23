@@ -23,7 +23,6 @@
     "../../apps/workbench/src/browser/kit/entry.ts",
     "../../apps/workbench/src/browser/kit/loader.ts",
     "../../apps/workbench/src/browser/language-entry.ts",
-    "../../apps/workbench/src/browser/onboarding-recovery-primitives.ts",
     "../../apps/workbench/src/browser/personal-account.ts",
     "../../apps/workbench/src/browser/plugin-frame/types.ts",
     "../../apps/workbench/src/browser/sessions/entry.ts",

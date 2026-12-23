@@ -31,6 +31,7 @@ type LineFit = { overflow: number; left: number; right: number; vw: number; tool
 const KINDS: Record<string, string> = {
   "[data-assistant-composer] .mw-composer__input": "assistant input",
   "[data-assistant-composer] [data-composer-add]": "assistant attach",
+  "[data-assistant-composer] [data-composer-voice]": "voice input",
   "[data-assistant-composer] [data-composer-send]": "assistant send",
   "[data-assistant-composer] [data-composer-receiver]": "assistant receiver",
   "[data-bar-menu=plugins]": "plugin switcher",

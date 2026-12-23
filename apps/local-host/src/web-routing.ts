@@ -1,3 +1,4 @@
+import type { VoiceHelperPort } from "@molis-ai/molis-work-service-voice";
 import fs from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
@@ -41,6 +42,8 @@ export interface WebServerOptions {
   accountRegistration?: boolean;
   /** Trusted embedding/test port. Production uses the shared system directory chooser. */
   chooseDirectory?: DirectorySelection;
+  /** Trusted embedding/test port: what records the person's dictation. Production starts the macOS voice helper. */
+  voiceHelper?: VoiceHelperPort;
   /** In-process fixture input. The public Web command always starts from the Molis Work project catalog. */
   databasePath?: string;
   projectId?: string;

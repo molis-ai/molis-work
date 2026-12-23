@@ -158,7 +158,7 @@ export interface ShelfItemRecord {
   readonly children: readonly ShelfFolderChild[];
   /** True when the file matched a C-03 credential path (D12): kept for the person, unreadable to plugins and AI. */
   readonly sensitive?: boolean;
-  /** True when an oversized file (>32 MiB) was admitted by reference only without copying its bytes into Shelf (D12). */
+  /** True when a file over `MATERIAL_FILE_MAX_BYTES` was admitted by reference only without copying its bytes into Shelf (D12). */
   readonly reference_only?: boolean;
 }
 

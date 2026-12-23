@@ -4,14 +4,14 @@ import { type ActionCallContext, ActionError, type ActionView } from "@molis-ai/
 import { type IntegrationKind, type PluginConnectionCardDeclaration, type PluginConnectionServiceDeclaration, connectorRequestServiceFrom } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
-import { CONNECTOR_USES, type ConnectorCardView, type ConnectorConnectionRecord, type ConnectorDirectoryEntry, type ConnectorUse, connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
+import { CONNECTOR_USES, type ConnectorCardView, type ConnectorConnectionRecord, type ConnectorDirectoryEntry, type ConnectorDoes, type ConnectorUse, connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
 import type { PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
 import { listConnectorConnectionViews } from "./access-sources.js";
 import { connectorMethodsOf } from "./agent-connector-ports.js";
 import { connectorCli } from "./cli.js";
 import { connectorHost, type ConnectorIntegrations } from "./connector-host.js";
 import { connectorMcpProviderId } from "./connector-permissions.js";
-import { acceptsAccounts, connectorLinks, type ConnectorWordReader, type IntegrationDeclarationsView, PLATFORM_OWNER } from "./integration-declarations.js";
+import { acceptsAccounts, connectorLinks, type ConnectorWordReader, type IntegrationDeclarationsView, PLATFORM_OWNER, type RegisteredConnectionService } from "./integration-declarations.js";
 import type { StoredMcpConfiguration } from "./mcp-pool.js";
 import { connectorAuthorizationInitiator, connectorAuthorizationStatus } from "./oauth-authorization.js";
 import { withConnectorConnections, withConnectorObservations, withConnectorProtocols } from "./store-lifecycle.js";
@@ -64,7 +64,7 @@ function directoryEntry(declaration: PluginConnectionServiceDeclaration, word: C
   };
 }
 
-function cardView({ purpose, provider, client_note, credential, ...shape }: PluginConnectionCardDeclaration, word: ConnectorWordReader): ConnectorCardView {
+function cardView({ purpose, provider, client_note, credential, does: _does, ...shape }: PluginConnectionCardDeclaration, word: ConnectorWordReader): ConnectorCardView {
   return { ...shape, ...(purpose === undefined ? {} : { purpose: word(purpose) }), ...(provider === undefined ? {} : { provider: word(provider) }),
     ...(client_note === undefined ? {} : { client_note: word(client_note) }),
     ...(credential === undefined ? {} : { credential: { ...credential, fields: credential.fields.map(field => ({ ...field, label: word(field.label) })) } }) };
@@ -80,6 +80,13 @@ function connectorUses(kinds: ReadonlySet<IntegrationKind> | undefined, declarat
     category: Boolean(declaration.categories?.length),
   };
   return { uses: CONNECTOR_USES.filter(use => has[use]), ...(declaration.categories?.length ? { categories: [...declaration.categories] } : {}) };
+}
+
+function connectorDoes({ declaration, verbs, word }: RegisteredConnectionService, uses: readonly ConnectorUse[] | undefined): ConnectorDoes {
+  const said = declaration.card?.does;
+  return { verbs: [...verbs, ...(uses?.includes("source_pull") ? ["watch" as const] : [])],
+    ...(said?.things === undefined ? {} : { things: word(said.things) }), ...(said?.writes === undefined ? {} : { writes: word(said.writes) }),
+    ...(said?.watches === undefined ? {} : { watches: word(said.watches) }) };
 }
 
 /** Only services with an account have a connection card. */
@@ -105,6 +112,7 @@ export function connectorDirectory(declarations: IntegrationDeclarationsView & P
     return {
       ...entry,
       ...uses,
+      ...(owner === PLATFORM_OWNER ? {} : { does: connectorDoes(service, uses.uses) }),
       generation: service.generation,
       method_options,
       setup_links: entry.setup_links?.length ? entry.setup_links : method_options.flatMap((method) => method.links),

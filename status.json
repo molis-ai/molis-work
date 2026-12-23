@@ -1,9 +1,9 @@
 {
   "revision": "dca9166be8d5f1688b075229be921028615dff4f",
-  "generatedAt": "2026-12-23T04:28:44Z",
+  "generatedAt": "2026-12-23T04:35:57Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 6,
+    "active": 5,
     "next": 4,
     "ready": 5,
     "design": 1,
@@ -12,7 +12,6 @@
   },
   "groups": {
     "active": [
-      "117-3",
       "119-4",
       "124-2",
       "124-3",
@@ -6657,19 +6656,17 @@
       "batch": "117",
       "title": "日报与接续工作的技能包",
       "kind": "实现",
-      "status": "待评审",
-      "progressText": "待评审",
+      "status": "已合入",
+      "progressText": "已合入",
       "condition": "",
-      "group": "active",
+      "group": "merged",
       "prs": [
         "3739"
       ],
-      "openPrs": [
-        "3739"
-      ],
+      "openPrs": [],
       "parts": [],
-      "who": "yijunw0212",
-      "note": "开放 PR：#3739 lane/117-3-report-skills",
+      "who": "",
+      "note": "日报与周报、接着做两个系统技能、三语文字、7 道试用题和两轮真实模型试用已完成。最后一稿正文没有用真实模型跑过；来源读不到那题开着技能两轮都没有回复，见 BL-assistant-source-finding。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -7678,8 +7675,8 @@
       "batch": "132",
       "title": "IM · 话题、查找与来源定位",
       "kind": "实现",
-      "status": "实施中",
-      "progressText": "实施中",
+      "status": "待评审",
+      "progressText": "待评审",
       "condition": "",
       "group": "active",
       "prs": [
@@ -8649,7 +8646,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 117-2、118-3 等 8 项",
+      "condition": "等 117-2、118-3 等 7 项",
       "group": "personal",
       "prs": [],
       "openPrs": [],
@@ -8661,7 +8658,6 @@
         "118-3",
         "118-4",
         "117-4",
-        "117-3",
         "120-3",
         "121-2",
         "122-2"
@@ -8807,7 +8803,7 @@
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 117-3、117-4",
+      "condition": "等 117-4",
       "group": "proactive",
       "prs": [],
       "openPrs": [],
@@ -8815,7 +8811,6 @@
       "who": "",
       "note": "",
       "waiting": [
-        "117-3",
         "117-4"
       ],
       "partial": [],
@@ -9485,7 +9480,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 57、73-B 等 75 项",
+      "condition": "等 57、73-B 等 74 项",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -9524,7 +9519,6 @@
         "116-4",
         "116-5",
         "117-2",
-        "117-3",
         "117-4",
         "117-5",
         "117-6",
@@ -10150,24 +10144,8 @@
       "title": "fix: 合并 2026-12-20 每日审查全部 19 项修复（安全底线、工作台/助理、SDK/门禁、单插件与文档同步）"
     },
     {
-      "number": 3742,
-      "title": "fix(materials): 取消网页读取时关掉没建好的代理连接"
-    },
-    {
-      "number": 3751,
-      "title": "概览刷新不再为每一行重新问一次时区名合不合法"
-    },
-    {
-      "number": 3756,
-      "title": "平台收敛 · 助理的进度写在人看得见的步骤上"
-    },
-    {
       "number": 3757,
       "title": "助理看得懂能力目录：写明插件名字和每个来源读什么"
-    },
-    {
-      "number": 3759,
-      "title": "docs(backlog): 结清 BL-043，工作流能把查询当一步"
     },
     {
       "number": 3760,

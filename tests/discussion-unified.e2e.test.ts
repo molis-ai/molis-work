@@ -2621,3 +2621,45 @@ test("IM-02 IM-11 at the bottom a conclusion takes the place of the box, folding
   await page.wait(`${bottomNotice}.textContent.includes('Desktop ships Friday.')`);
   assert.equal(await page.evaluate(`document.querySelector('${below} ${noteText}').value`), "Mobile waits.");
 });
+
+test("IM-11 IM-12 the newest version of each conclusion is found under the topics, open questions too, and leads there and back to the list", { timeout: 150_000 }, async t => {
+  const page = await discussion(t), kim = await colleague(t, page), f = homes.get(page)!;
+  await page.viewport(1440, 900);
+  const { topic, tested, asked } = await decided(page, kim);
+  const group = `${rail} [data-discussion-conclusions]`, listed = `[...document.querySelectorAll('${group} [data-discussion-conclusion-list] .mw-disc-result')].map(row => row.innerText)`;
+  await page.click("[data-discussion-dock-topics-toggle]");
+  await page.wait("document.querySelector('[data-discussion-dock-topics]').checkVisibility()");
+  assert.equal(await page.evaluate(`document.querySelector('${group}').checkVisibility()`), false, "nothing is said while there is none");
+  const record = (route: string, body: string, source: string, more = "") => page.evaluate<string>(`imRequest(roomPath + '${route}/conclusions', {body:{client_id:crypto.randomUUID(),body:'${body}',open:${more.includes("open") ? "true" : "false"},source_ids:['${source}']${more.replace(",open", "")}}}).then(r => r.message.id)`);
+  const first = await record("/threads/" + topic, "Desktop ships Friday.", tested);
+  const question = await record("", "Do we change the poster?", asked, ",open");
+  const second = await record("/threads/" + topic, "Mobile follows on Tuesday.", tested, `,revises_id:'${first}'`);
+  await page.evaluate("molisWorkDiscussion.ensureReady()");
+  await live(page);
+  await page.click("[data-discussion-dock-topics-toggle]");
+  await page.wait(`${listed}.length === 2`);
+  const rows = await page.evaluate<string[]>(listed);
+  assert.match(rows[0]!, /Mobile follows on Tuesday\.[^]*Mobile/);
+  assert.match(rows[1]!, /Do we change the poster\?/);
+  assert.equal(await page.evaluate(`${listed}[1].includes(t.text('workbench.discussion.question-label')) && !${listed}[0].includes(t.text('workbench.discussion.question-label'))`), true);
+  // To the conclusion, and back to the list and the row it was opened from.
+  await page.fill(railInput, "still writing");
+  await page.evaluate(`document.querySelector('${group} [data-discussion-act="conclusion-${second}"]').click()`);
+  await page.wait(`molisWorkDiscussion.target().threadId === '${topic}' && ${highlighted(side)} === '${second}' && !document.querySelector('${group}').checkVisibility()`);
+  await page.click(`${rail} [data-discussion-back]`);
+  await page.wait(`!molisWorkDiscussion.target().threadId && document.activeElement?.dataset.discussionAct === 'conclusion-${second}' && document.querySelector('${group}').checkVisibility()`);
+  assert.equal(await page.evaluate(`document.querySelector('${railInput}').value`), "still writing");
+  // One saved elsewhere joins the list that is open.
+  await record("/threads/" + topic, "Mobile is out.", tested, `,revises_id:'${second}'`);
+  await page.wait(`${listed}.length === 2 && ${listed}[0].includes('Mobile is out.')`);
+  assert.ok(question);
+  // A project that has none says nothing, and nothing of the last one stays.
+  const { project_id } = await f.project("Another", []);
+  await page.command("Page.navigate", { url: f.origin + "/projects/" + project_id + "/" });
+  await page.wait(`document.body?.dataset.projectId === '${project_id}' && globalThis.molisWorkDiscussion`);
+  await page.evaluate("molisWorkDiscussion.dockRight()");
+  await page.wait("molisWorkDiscussion.memberCount() === 1");
+  await page.click("[data-discussion-dock-topics-toggle]");
+  await page.wait("document.querySelector('[data-discussion-dock-topics]').checkVisibility()");
+  assert.deepEqual(await page.evaluate(`[document.querySelector('${group}').checkVisibility(), ${listed}]`), [false, []]);
+});

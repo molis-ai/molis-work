@@ -80,6 +80,8 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts, nat
       say();
       dropped?.(answer);
     };
+    // A whole object goes into a page as a reference, which no page takes yet: its title alone would pass for its words.
+    if (focus.granularity === "object") { settle({ refused: globalThis.t.text("workbench.carry.nowhere") }); return; }
     const pending = !ask(place.under, { x, y }, (landing, refused) => settle(landing ? { landing: { ...landing, aimed: true } } : { refused: refused || globalThis.t.text("workbench.carry.nowhere") }));
     // Nobody took the question: this page has nowhere to put things.
     if (!pending && mine === asked && !answer) settle({ refused: globalThis.t.text("workbench.carry.nowhere") });

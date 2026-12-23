@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { pageCursor } from "@molis-ai/molis-work-plugin-sdk";
 import type {
-  MemoryCandidateRecord, MemoryChangeRequest, MemoryDisabledReason, MemoryForgettingDecision, MemoryForgettingSelection,
+  MemoryActor, MemoryCandidateRecord, MemoryChangeRequest, MemoryDisabledReason, MemoryForgettingDecision, MemoryForgettingSelection,
   MemoryLedgerPort, MemoryOperationsPage, MemoryOperationsQuery, MemoryPendingOperation, MemoryScope, MemorySource,
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { isErrorCode, memoryErrors, optSignal, type MemoryCaller } from "./support.js";
@@ -23,6 +23,8 @@ export interface OperationIdentity {
   /** Original fixed, body-free selection; pending here never means the independent decision was accepted. */
   session_binding?: NonNullable<MemoryCaller["memory_session"]>;
   forgetting?: Pick<MemoryForgettingSelection, "selection_mode" | "memories" | "candidates" | "source_event_ids">;
+  /** Who asked for a move or an erase, and in which work: it may be finished later without them. */
+  by?: MemoryActor; work?: MemoryCaller["work"];
   /** The memories the caller named, when `forgetting` also takes the duplicates merged into them. */
   asked?: MemoryForgettingSelection["memories"];
 }

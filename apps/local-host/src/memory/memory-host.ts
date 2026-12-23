@@ -199,7 +199,7 @@ function memoryBackgroundWork(input: {
     projectReference: ports.projectReference, projectExists: ports.projectExists });
   /** What the person decided to forget and a stop cut short is finished as soon as the store is there: until then its space is closed to reads. */
   const resumeUnfinished = async () => {
-    const { failures } = await service.resumeUnfinished({ ...person, signal: shutdownSignal }, await ports.projects?.() ?? []);
+    const { failures } = await service.resumeUnfinished({ ...person, signal: shutdownSignal }, await ports.projects?.().catch(() => []) ?? []);
     for (const error of failures) hostLog.warn("memory", "deletion_unfinished", error);
   };
   void ports.started?.().then(() => {

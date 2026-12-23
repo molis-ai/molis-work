@@ -180,7 +180,7 @@ export class MemoryService {
 
   signal(caller: MemoryCaller, report: MemorySignalReport): Promise<MemorySignalResult> { return this.writes.signal(caller, report); }
   async upkeep(caller: MemoryCaller, options: MemoryUpkeepOptions): Promise<MemoryUpkeepReport> {
-    await this.resumeUnfinished(caller, options.projects);
+    for (const error of (await this.resumeUnfinished(caller, options.projects)).failures) options.onUnfinished?.(error);
     return this.maintenance.upkeep(caller, options);
   }
   lastUpkeep(actorId: string): MemoryUpkeepReport | null { return this.maintenance.lastUpkeep(actorId); }

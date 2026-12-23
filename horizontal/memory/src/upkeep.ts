@@ -12,7 +12,7 @@ import {
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { MemoryCandidatesApi } from "./candidates.js";
 import { mergedReason } from "./change-content.js";
-import { fromEntryMeta, isExpired, pairKey, toEntryMeta } from "./facts.js";
+import { fromEntryMeta, isExpired, isMergedAway, pairKey, toEntryMeta } from "./facts.js";
 import type { MemoryPromotionApi } from "./forgetting.js";
 import type { MemoryOperations } from "./operations.js";
 import { MEMORY_UPKEEP_POLICY, MEMORY_UPKEEP_VERSION, memoryUpkeepRuleText } from "./policy.js";
@@ -42,6 +42,8 @@ const authorityOf = (caller: MemoryCaller): Step["authority"] => ({ actor_id: ca
 export interface MemoryUpkeepOptions {
   projects: readonly string[];
   tidy?: (entries: Array<{ memory_id: string; text: string; kind: MemoryFormalKind; source: MemorySource }>, project_id: string | null) => Promise<{ duplicates: Array<[string, string]>; conflicts: Array<{ a: string; b: string; why: string }> } | null>;
+  /** Told why a deletion decided earlier still could not be finished. */
+  onUnfinished?: (error: unknown) => void;
   objectState?: (ref: { kind: string; id: string; project_id: string | null }) => Promise<"ok" | "missing" | "unknown">;
 }
 
@@ -144,6 +146,19 @@ export function createMemoryUpkeep(ports: {
     recordStep(caller, step, entry, twin);
     return entry;
   };
+  /**
+   * The memory has changed since: this step will never apply. A duplicate it had already switched off comes back first, as
+   * nothing else would remember which memory took it in.
+   */
+  const giveUp = async (caller: MemoryCaller, step: Step): Promise<void> => {
+    const drop = step.drop, backend = ports.backend.withCaller(caller);
+    const twin = drop && (await backend.list(step.scope, step.owner)).find(entry => entry.memory_id === drop.memory_id);
+    if (twin && isMergedAway(twin) && !ports.ledger.forgetting.read().decisions.some(one => one.memories.some(item => item.memory_id === twin.memory_id))) {
+      const back = await backend.resume({ ...conditionOf(step, caller), memory_id: twin.memory_id, expected_version: twin.version, operation_id: `${drop!.operation_id}:back` });
+      for (const version of [twin.version, back.version]) ports.ledger.addRevision(twin.memory_id, { version, change: "edited", by: "maintenance", at: step.at });
+    }
+    saveStep(caller, { ...step, phase: "closed" });
+  };
   const setState = async (caller: MemoryCaller, one: Located, count: Exclude<Count, "merged">, action: StateAction,
     reason: string, change: MemoryChangeKind, undo: Step["undo"], lastUsedAt?: string | null): Promise<boolean> => {
     assertCapacity(caller);
@@ -212,8 +227,8 @@ export function createMemoryUpkeep(ports: {
           if (step.scope !== where.scope || step.owner !== where.owner) continue;
           try { await applyStep(holder, step); }
           catch (error) {
-            // The memory has changed since: this step will never apply. It is given up, so that only this run stops at it.
-            if (isErrorCode(error, "STORAGE_CONFLICT") || isErrorCode(error, "memory.conflict")) saveStep(holder, { ...step, phase: "closed" });
+            // Only this run stops at it.
+            if (isErrorCode(error, "STORAGE_CONFLICT") || isErrorCode(error, "memory.conflict")) await giveUp(holder, step);
             throw error;
           }
           report[step.count] += 1;

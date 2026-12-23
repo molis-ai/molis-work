@@ -239,6 +239,8 @@ function createMemoryLedgerRetention(db: DatabaseSync, transaction: MemoryLedger
       for (const item of input.scopes) {
         db.prepare("DELETE FROM memory_owners WHERE scope=? AND owner=?").run(item.scope, item.owner);
         db.prepare("DELETE FROM memory_tasks WHERE kind='tidy' AND id=?").run(placeId(item));
+        // Whatever was being cleared there went with it.
+        db.prepare("DELETE FROM memory_tasks WHERE kind IN ('scope-clear', 'batch') AND json_extract(body, '$.scope')=? AND json_extract(body, '$.owner')=?").run(item.scope, item.owner);
       }
       db.prepare("DELETE FROM memory_owners WHERE project_id=?").run(input.project_id);
       for (const key of input.prefs_keys) {

@@ -121,7 +121,7 @@ const fieldInput = {
 export const statusInput = { ...status, title_text: { key: "todo.field.status" } } as const;
 const sourceInput = object({ ...provenance, title: text, excerpt: text, reason: text,
   subject: nullable(subject), open: nullable(open) }, ["plugin_id", "label_ref", "title"]);
-const linkInput = object({ kind: { ...linkKind, title_text: { key: "todo.field.link-kind" } }, subject: { ...subject, title: "Linked to", title_text: { key: "todo.field.link-subject" } }, title: { ...text, title: "Title", title_text: { key: "todo.field.title-name" } },
+const linkInput = object({ kind: { ...linkKind, title_text: { key: "todo.field.link-kind" } }, subject: { ...subject, title: "Linked to", title_text: { key: "todo.field.link-subject" } }, title: text,
   relation: { ...nullable(relation), title: "Relation", title_text: { key: "todo.field.link-relation" } }, outcome: { ...nullable(outcome), title: "Outcome status", title_text: { key: "todo.field.link-outcome" } }, open: { ...nullable(open), title: "Where it opens", title_text: { key: "todo.field.link-open" } } }, ["kind", "subject", "title"]);
 /** The to-dos an action works on, by id. */
 export const idsInput = { ...array(id), minItems: 1, uniqueItems: true, title: "To-dos", title_text: { key: "todo.field.items" } } as const;

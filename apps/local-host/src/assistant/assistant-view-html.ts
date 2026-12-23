@@ -9,7 +9,7 @@ import { escapeHtml, renderSkillLine, say as uiSay, say as stored } from "@molis
 import { factualQuestion } from "@molis-ai/molis-work-service-agent-host";
 import { agentQuestionHtml } from "../agent-question-card.js";
 import { interactionNextSteps, type NextStep, type NextStepSay, NEXT_STEP, cardOutcomeSteps, CARD_RESULT_OPEN } from "../agent-question-card.js";
-import { drawReviewWords } from "../ui-text-provider.js";
+import { drawReviewWords, drawWithPluginWords } from "../ui-text-provider.js";
 import { assistantReviewDisplay, shownInQueue } from "./assistant-present.js";
 import { activeLocale } from "@molis-ai/molis-work-host-base";
 import type { AgentInputQuestion, AgentQueuedInput, AgentTurnSteer } from "@molis-ai/molis-work-contracts/services/agent-inputs";
@@ -394,7 +394,7 @@ function roundOutcome<Word>(view: AssistantWorkView, say: NextStepSay<Word>): Ne
  * the page only binds its buttons. What the card's controls send back is turned into the strings its input takes here, beside the
  * card that drew them.
  */
-export const cardView = (card: StoredCard): AssistantCard => actionCardView(card);
+export const cardView = (card: StoredCard): AssistantCard => drawWithPluginWords(card.text_owner?.owner, () => actionCardView(card));
 
 const EFFECT = { read: "workbench.assistant-card-view.reads-only-changes-nothing", local_write: "workbench.assistant-card-view.changes-data-can-be-taken-back",
   exec: "workbench.assistant-card-view.runs-a-program", external_send: "workbench.assistant-card-view.sends-out-cannot-be-undone",

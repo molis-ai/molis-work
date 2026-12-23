@@ -9,6 +9,9 @@ import type { AssistantPendingReview } from "@molis-ai/molis-work-contracts/serv
 import type { UiLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
 import { createTodoPlugin, TODO_ACTIONS, TODO_PLUGIN_ID } from "@molis-ai/molis-work-plugin-todo";
 import { installTextForTest, pluginTextOwner, say } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { StoredCard } from "../apps/local-host/dist/assistant/assistant-store.js";
+import { cardView } from "../apps/local-host/dist/assistant/assistant-view-html.js";
+import { projectReviewForTask } from "../apps/local-host/dist/agent-review-http.js";
 import { projectAssistantReview } from "../apps/local-host/dist/assistant/assistant-present.js";
 import { actionToolReview, inputFields } from "../horizontal/agent-host/dist/adapters/prologue-gateway-review.js";
 
@@ -68,6 +71,21 @@ test("the Host words the card from Todo's own package, outside any running plugi
     assert.match(review.html, /data-assistant-review-copy="[^"]*workbench\.assistant-review\./u, "the platform's own words can still be read again");
     assert.doesNotMatch(review.html, /data-assistant-review-copy="[^"]*todo\./u);
   }
+});
+
+test("a background task's review and the Assistant's suggestion card read the same dictionary", () => {
+  installHostUiText();
+  const document = actionToolReview(view("todo.items.create"), "change-capability", written);
+  const row = { request: { review_id: "r", reference: { owner: { kind: "agent-review" }, version: "1" }, document }, receipt: null,
+    decisions: { approve: { available: true }, reject: { available: true } } } as unknown as Parameters<typeof projectReviewForTask>[0];
+  const at = "2026-12-23T00:00:00Z";
+  const suggest = (capability: string, input: unknown) => cardView({ card_id: "c", work_id: "w", revision: 1, run_id: null, title: "", summary: "", provider: "", capability_title: "", effect: "local_write",
+    reference: { capability_id: capability, provider_id: TODO_PLUGIN_ID }, input, input_schema: view(capability).action.input_schema, text_owner: owner, editable: [], missing: [], status: "ready", created_at: at, updated_at: at } as StoredCard).fields.map(field => field.label);
+  for (const [locale, reminder, title, linked] of [["zh", "提醒时间", "标题", "关联对象"], ["en", "Reminder time", "Title", "Linked to"], ["ja", "リマインダー日時", "タイトル", "関連付ける対象"]] as const) runWithLocale(locale, () => {
+    assert.ok(projectReviewForTask(row)?.review_html?.includes(reminder), locale);
+    assert.deepEqual(suggest("todo.items.create", { title: "x", remind_at: written.remind_at }), [title, reminder]);
+    assert.deepEqual(suggest("todo.items.link", { add: { subject: { kind: "goal", id: "g" }, title: "x" } }), [linked, title]);
+  });
 });
 
 interface Declared { readonly properties?: Record<string, Declared>; readonly anyOf?: readonly Declared[]; readonly oneOf?: readonly Declared[] }

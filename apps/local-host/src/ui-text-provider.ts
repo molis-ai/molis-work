@@ -218,13 +218,21 @@ export function pluginIdText(pluginId: string, home = scopedMolisWorkHome()): Pl
 }
 
 /**
- * Draws a review of an action with the dictionary of the plugin that names its fields (`inputFields`) in hand, beside the platform's: the
- * page or list it is drawn in is not that plugin's, so its words are read from the package its installation runs.
+ * Draws a card about a plugin's action with that plugin's dictionary in hand, beside the platform's: the page it is drawn in is not that
+ * plugin's, so its words are read from the package its installation runs.
+ */
+export function drawWithPluginWords<T>(pluginId: string | undefined, draw: () => T): T {
+  const reader = pluginId === undefined ? null : pluginIdText(pluginId);
+  return reader ? runWithRegisteredText(reader, draw) : draw();
+}
+
+/**
+ * Draws a review of an action with the dictionary of the plugin that names its fields (`inputFields`) in hand
+ * (`drawWithPluginWords`).
  */
 export function drawReviewWords<T>(labels: readonly AgentReviewWords[], draw: () => T): T {
   const named = labels.flat().find(word => typeof word === "object" && "key" in word && word.owner !== workbenchPlatformText.owner);
-  const reader = typeof named === "object" && "owner" in named ? pluginIdText(named.owner) : null;
-  return reader ? runWithRegisteredText(reader, draw) : draw();
+  return drawWithPluginWords(typeof named === "object" && "owner" in named ? named.owner : undefined, draw);
 }
 
 /** Read the Workbench's own selected display words from its registered language files. */

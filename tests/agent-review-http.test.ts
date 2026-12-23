@@ -18,6 +18,7 @@ import type { AgentReviewRequest, AgentReviewDecisions, AgentReviewBatchResult, 
 
 import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
+import { TODO_PLUGIN_ID } from "@molis-ai/molis-work-plugin-todo";
 import { deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 
@@ -90,6 +91,19 @@ test("review history keeps person, personal-space and unfiltered reads distinct 
   assert.deepEqual(await ids("?project="), []);
   assert.deepEqual(await ids("?project=" + other.project_id), ["other-agent-review"]);
   assert.deepEqual(await ids(""), [...own, "other-agent-review"].sort());
+});
+
+test("the review list names an action's fields from the dictionary of the plugin that declares it", async () => {
+  const item = await fixture();
+  try {
+    item.agentHost.reviews.request({ ...pending("todo-review"), kind: "tool-operation", document: { kind: "tool-operation", tool: "change-capability", summary_text: ["Todo"],
+      fields: [{ key: "remind_at", label_text: [{ owner: TODO_PLUGIN_ID, key: "todo.field.remind-at", fallback: "Reminder time (with offset)" }], value: "2026-12-24" }] } });
+    for (const [language, word] of [["zh", "提醒时间"], ["ja", "リマインダー日時"]] as const) {
+      const { html } = await (await fetch(`${item.base}/api/agent/reviews`, { headers: { "accept-language": language } })).json() as { html: string };
+      assert.ok(html.includes(word), language);
+      assert.doesNotMatch(html, /Reminder time/);
+    }
+  } finally { item.server.close(); }
 });
 
 test("待审列表读得到，批准之后回执说「还没发生」", async () => {

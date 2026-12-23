@@ -1,6 +1,6 @@
 import type { MemoryLedgerPort } from "@molis-ai/molis-work-contracts/services/memory";
 
-type Step = Record<string, unknown> & { phase: string; expected_version?: number };
+type Step = { phase?: string; expected_version?: number; [name: string]: unknown };
 type Row = { by: unknown; steps: Record<string, Step> };
 const rowOf = (ledger: MemoryLedgerPort, actor: string, operation: string) => ledger.task("operation", actor, operation)?.body as Row | undefined;
 const stepsOf = (ledger: MemoryLedgerPort, actor: string, operation: string) =>

@@ -271,7 +271,8 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
   const backend = prologueMemoryBackend(store);
   // A session's memory page and clear include what was learned from what the person said in it (the source names its Runtime session).
   const sourceSession = (ref: AgentMemorySourceRef) => readMemoryInputSource(ref)?.session_id;
-  const servicePorts = { backend, ledger, startedAt: new Date().toISOString(), sourceSession, ...(ports.projectTitle ? { projectTitle: ports.projectTitle } : {}) };
+  const servicePorts = { backend, ledger, startedAt: new Date().toISOString(), sourceSession, ...(ports.projectTitle ? { projectTitle: ports.projectTitle } : {}),
+    ...(ports.projectExists ? { projectExists: (id: string) => ports.projectExists!(id).catch(() => null) } : {}) };
   const projection = new MemoryService(servicePorts);
   const service = controlledMemoryService(servicePorts, control => prologueMemoryBackend(store, control),
     { beforeEffect: async () => assertBusiness(), assert_current: assertBusiness });

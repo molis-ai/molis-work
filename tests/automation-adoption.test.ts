@@ -477,6 +477,7 @@ test("AUT-08 undo leaves on a skill that a scene adopted since still uses", { ti
   assert.equal((await named()).state, "auto");
   await user.invoke(blueprintActions.revert, { adoption_id: adopted.applied.adoption_id, request_id: "let-go" });
   assert.equal(uses(), false);
+  assert.equal((await named()).state, "auto", "the suggestion was taken back already and the scene had written nothing, so the skill stays on: the reason said where to turn it off");
 });
 
 test("AUT-08 undo turns off a skill the person had turned off since the scene, which the suggestion turned on again", { timeout: 60_000 }, async t => {

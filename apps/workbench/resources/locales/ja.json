@@ -1595,6 +1595,7 @@
     "workbench.plugin-vcs.error.symlink": "パスにシンボリックリンクが含まれています。元のファイルやフォルダーを直接選んでください。",
     "workbench.plugin-vcs.error.timeout": "時間切れのため、操作を停止しました。",
     "workbench.plugin-vcs.error.unreviewed-file": "今回の承認に含まれていないファイルがあります。ファイルの一覧をもう一度確認してください。",
+    "workbench.plugin-vcs.error.commit-under-way": "リポジトリでマージ、チェリーピック、リバートのいずれかが途中です。先にコミットするか中止してください",
     "workbench.plugin-vcs.error.worktree-missing": "作業ツリーのフォルダーが見つからないか、置き換えられています。元の場所を確認してください。",
     "workbench.plugin-vcs.error.worktree-name-taken": "作業ツリーのフォルダー名はすでに使われています。別の名前を選んでください。",
     "workbench.plugin-vcs.error.worktree-parent": "作業ツリーの親が通常のフォルダーではありません。リンクに置き換わっていないか確認してください。",

@@ -58,6 +58,8 @@ const operationSchema = { oneOf: [
   // Write one conflicted file as resolved (no markers left) and stage it.
   objectSchema({ action: { const: "resolve" }, path: limited(1000), content: sText }),
   objectSchema({ action: { const: "merge-abort" } }),
+  // Commit these files as they are now, whatever else is staged, and push the branch to `remote`: one review for both.
+  objectSchema({ action: { const: "commit-push" }, paths: { type: "array", minItems: 1, maxItems: 200, items: { ...limited(1000), minLength: 1 } }, message: sText, remote: limited(200) }),
 ] } as const;
 export type GitOperation = InferActionInput<typeof operationSchema>;
 const operationInput = objectSchema({ workspace_id: sId, revision: sId, operation_id: sOperationId, operation: operationSchema });

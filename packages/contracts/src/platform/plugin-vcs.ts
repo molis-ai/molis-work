@@ -78,6 +78,10 @@ export interface PluginVcsRunInput {
   /** Text for the program's standard input, for the subcommands the allow-list lets read it (`commit -F -`, `hash-object --stdin`, `update-index -z --index-info`). */
   readonly stdin?: string;
   readonly presets?: readonly PluginVcsPreset[];
+  /**
+   * The index the run works on in place of the repository's own. `commit` takes one that holds the last commit and, over it, every file of the
+   * approved `file-changes` review exactly as the review shows it, and nothing else; what is staged in the repository stays as it is.
+   */
   readonly scratch_index?: PluginVcsScratchIndex;
   /** Stream `cat-file blob` or `merge-file -p` stdout to a new file in this call's scratch area instead of returning it in memory. */
   readonly stdout_to?: { readonly scratch_id: string; readonly name: string };
@@ -96,8 +100,8 @@ export interface PluginVcsScratch {
   readonly scratch_id: string;
   write(name: string, text: string): Promise<void>;
   read(name: string): Promise<string>;
-  /** An index file in this area, copied from the directory's live index or empty. */
-  index(input: { readonly directory: PluginVcsDirectory; readonly from: "live" | "empty"; readonly name: string }): Promise<PluginVcsScratchIndex>;
+  /** An index file in this area: a copy of the directory's live index, what its last commit holds (`head`), or empty. */
+  index(input: { readonly directory: PluginVcsDirectory; readonly from: "live" | "head" | "empty"; readonly name: string }): Promise<PluginVcsScratchIndex>;
 }
 
 /** A text file read through the platform from a derived directory or a run's frozen place. */

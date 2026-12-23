@@ -1595,6 +1595,7 @@
     "workbench.plugin-vcs.error.symlink": "路径中有符号链接。请直接选择实际的文件或文件夹。",
     "workbench.plugin-vcs.error.timeout": "操作超时，已停止。",
     "workbench.plugin-vcs.error.unreviewed-file": "有文件不在这次批准的范围内。请重新核对文件列表。",
+    "workbench.plugin-vcs.error.commit-under-way": "仓库里还有没做完的合并、拣选或还原，先把它提交或放弃",
     "workbench.plugin-vcs.error.worktree-missing": "工作树的文件夹已不存在或被替换。请检查原来的位置。",
     "workbench.plugin-vcs.error.worktree-name-taken": "工作树的文件夹名称已被占用。请换个名称。",
     "workbench.plugin-vcs.error.worktree-parent": "工作树的上级文件夹不是普通文件夹。请检查它是否被替换成了链接。",

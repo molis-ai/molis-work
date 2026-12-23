@@ -1613,6 +1613,7 @@
     "workbench.plugin-vcs.error.symlink": "This path contains a symbolic link. Select the original file or folder directly.",
     "workbench.plugin-vcs.error.timeout": "The operation timed out and was stopped.",
     "workbench.plugin-vcs.error.unreviewed-file": "Some files weren’t covered by this approval. Review the file list again.",
+    "workbench.plugin-vcs.error.commit-under-way": "A merge, cherry-pick or revert is still under way in this repository. Commit or abandon it first",
     "workbench.plugin-vcs.error.worktree-missing": "The worktree folder is missing or has been replaced. Check its original location.",
     "workbench.plugin-vcs.error.worktree-name-taken": "The worktree folder name is already taken. Choose another name.",
     "workbench.plugin-vcs.error.worktree-parent": "The worktree’s parent isn’t a regular folder. Check whether it was replaced by a link.",

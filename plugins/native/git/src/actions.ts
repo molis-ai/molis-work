@@ -78,7 +78,7 @@ async function prepareOperationReview(platform: GitPlatform, input: GitOperation
   const authorship = await gitSigning(platform).authorship(client, input.workspace_id, input.operation.action);
   const prepared = await prepareGitOperation(platform.readContext(client), input.workspace_id, input.revision, input.operation, authorship);
   await beforeWrite();
-  const kind = prepared.document ? "git-index" : "git-operation";
+  const kind = prepared.kind ?? (prepared.document ? "git-index" : "git-operation");
   const metaKey = operationMetaKey(kind, input.operation_id);
   const document = prepared.document ?? {
     shape: "operation" as const, action_text: prepared.action_text,
@@ -108,7 +108,7 @@ async function prepareOperationReview(platform: GitPlatform, input: GitOperation
 async function readOperations(platform: GitPlatform, workspaceId: string, request: GitOperationsInput): Promise<Page<GitOperationRecord>> {
   const meta = platform.readJson<OperationMeta>(GIT_OPERATION_META_KEY), details = platform.readJson<OwnedTextRef>(DETAILS);
   const records = await platform.reviews().list({ workspace_id: workspaceId });
-  const page = pageByKey(records.filter(record => (record.kind === "git-operation" || record.kind === "git-index")
+  const page = pageByKey(records.filter(record => (["git-operation", "git-index", "git-commit-push"].includes(record.kind))
     && (request.operation_id === undefined || record.operation_id === request.operation_id)), request, reviewKey, "descending");
   return {
     ...page,
@@ -117,7 +117,7 @@ async function readOperations(platform: GitPlatform, workspaceId: string, reques
       const own = meta[key], detail = details[key], staging = record.kind === "git-index" && !isResolve(record);
       return {
         operation_id: record.operation_id, review_id: record.review_id,
-        tool: own?.tool ?? (staging ? `git-${indexAction(record)}` : record.kind === "git-index" ? "git-resolve" : "git-operation"),
+        tool: own?.tool ?? (staging ? `git-${indexAction(record)}` : record.kind === "git-index" ? "git-resolve" : record.kind),
         ...(staging && record.document.shape === "file-changes" ? { paths: record.document.files.map(file => file.path) } : {}),
         summary_text: own?.action_text ?? record.document.action_text, outcome: record.outcome,
         ...(record.outcome === "succeeded" && detail ? { detail_text: detail } : {}), ...(record.failure ? { failure: record.failure } : {}),
@@ -197,6 +197,7 @@ function gitOperation(input: GitOperation): GitOperation {
     case "pull": return { action: "pull" };
     case "resolve": return { action: "resolve", path: limited(input.path, 1000), content: input.content };
     case "merge-abort": return { action: "merge-abort" };
+    case "commit-push": return { action: "commit-push", paths: input.paths.map(path => limited(path, 1000)), message: input.message, remote: limited(input.remote, 200) };
   }
 }
 

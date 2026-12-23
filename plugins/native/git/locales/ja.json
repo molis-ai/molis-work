@@ -82,6 +82,8 @@
       }
     },
     "git.host.done-commit": "{head} をコミットしました",
+    "git.host.done-commit-push": "{commit} をコミットし、{name} の「{branch}」にプッシュしました",
+    "git.host.done-commit-push-staged": "{commit} をコミットし、{name} の「{branch}」にプッシュしました。ステージ領域を合わせて更新できなかったため、これらのファイルが逆向きの変更として表示されます。もう一度ステージすると直ります。",
     "git.host.done-create": "ブランチ「{name}」を作成しました",
     "git.host.done-create-switch": "「{name}」を作成して切り替えました",
     "git.host.done-merge": "「{branch}」を「{into}」にマージしました",
@@ -99,6 +101,7 @@
         "other": "ステージ済みの {count} 件をコミット"
       }
     },
+    "git.host.sum-commit-push": "{count} 件のファイルをコミットして {name} の「{branch}」にプッシュ",
     "git.host.sum-create-switch": "ブランチ「{name}」を作成して切り替え",
     "git.host.sum-merge": "「{branch}」を「{into}」にマージ",
     "git.host.sum-pull": "{upstream} からプルして「{branch}」へマージ",
@@ -190,10 +193,12 @@
     "git.permission.artifact-write.reason": "ワークツリーの固定差分と確定済みの Git 操作結果を保存します。",
     "git.permission.review-git-index.reason": "ステージ・ステージ解除の承認レビューを作成します。あなたが承認した場合のみステージング領域が変更されます。",
     "git.permission.review-git-operation.reason": "コミット、ブランチ、プッシュ、マージ、プル、競合解決の承認レビューを作成します。あなたが承認した場合のみ実行されます。",
+    "git.permission.review-git-commit-push.reason": "各ファイルを見せて承認を求めてから、そのファイルだけをコミットしてプッシュする",
     "git.permission.storage-private.reason": "選択した固定差分、コミットメッセージの下書き、競合解決の下書きをこの端末に保存します。",
     "git.permission.workspace-read.reason": "プロジェクトに紐づけたフォルダーの Git 状態、ブランチ概要、差分、競合ファイルを読み取ります。",
     "git.review.git-index.title": "ステージングの変更",
     "git.review.git-operation.title": "Git 操作",
+    "git.review.git-commit-push.title": "コミットしてプッシュ",
     "git.review.source-directory": "元のフォルダー",
     "git.review.source-base": "元のブランチと起点",
     "git.review.destination-directory": "書き込み先フォルダー",
@@ -203,6 +208,8 @@
     "git.review.index-boundary": "ステージングエリアだけを変更し、ワークスペースのファイルは変更しません",
     "git.review.index-before": "現在のステージ内容",
     "git.review.index-after": "承認後のステージ内容",
+    "git.review.commit-before": "前回のコミットの内容",
+    "git.review.commit-after": "コミットする内容",
     "git.permission.vcs-run.reason": "プロジェクトに紐づけたフォルダーで、プラットフォームが定めた範囲に限って git を実行し、ほかのプログラムは起動しません",
     "git.permission.review-git-worktree.reason": "独立した worktree を作成する承認を依頼します。承認後にのみフォルダを作成して許可します",
     "git.permission.review-git-integration.reason": "サブタスク、または独立したワークツリーで実行したセッションのファイル変更をメインワークスペースへ適用する承認を依頼します。承認後にのみ書き込みます",
@@ -264,6 +271,7 @@
       }
     },
     "git.review.value.commits-new-branch": "ブランチ全体（リモートにはまだこのブランチがありません）",
+    "git.review.value.commits-with": "このコミットと、まだプッシュしていない {count} 件",
     "git.review.value.behind": {
       "plural_arg": "count",
       "forms": {
@@ -271,6 +279,7 @@
       }
     },
     "git.review.boundary.commit": "ステージ済みの内容だけをコミットし、ステージしていない変更はそのまま残します。リポジトリに Git フックがあれば実行します。リモートへはプッシュしません。",
+    "git.review.boundary.commit-push": "下の {count} 件のファイルだけをコミットします。ステージ済みの内容やほかの変更はそのままです。このコンピューターの Git 認証情報でプッシュし、強制プッシュはしません。リポジトリに Git フックがあれば実行します。",
     "git.review.boundary.branch-create-switch": "現在のコミットからブランチを作成して切り替えます。未コミットの変更は新しいブランチへそのまま持ち込まれ、失われません。リモートへはプッシュしません。",
     "git.review.boundary.branch-create": "ブランチを作成するだけで、切り替えもプッシュもしません。",
     "git.review.boundary.merge": "ローカルでマージします。早送りできる場合は早送りし、できない場合はマージコミットを作成します。競合があれば止まり、競合したファイルはパネルで 1 つずつ解決できるよう残します。リモートへはプッシュしません。",
@@ -324,6 +333,13 @@
     "git.error.push-detached": "切り離された HEAD ではプッシュできません。先にブランチを作ってください",
     "git.error.push-no-commits": "まだコミットがないため、プッシュする内容がありません",
     "git.error.push-nothing": "プッシュするコミットはありません",
+    "git.error.commit-files.partial": "{files} は一部だけステージされています。先に全部ステージするか、全部取り消してください",
+    "git.error.commit-files.none": "これらのファイルにコミットする変更はもうありません。更新して確認してください",
+    "git.error.commit-files.unfit": "{files} はここで内容を確かめてコミットできません（テキストではない、大きすぎる、パスワードや鍵を含む、またはリポジトリの設定で書き換えられる）。ターミナルでコミットしてください",
+    "git.error.commit-files.behind": "リモートの「{branch}」のほうが新しいです。先にプルしてからコミットしてプッシュしてください",
+    "git.error.commit-files.refused": "コミットもプッシュもしていません。リポジトリのチェックか Git が拒否しました：{why}",
+    "git.error.commit-files.crossed": "{commit} としてコミットしましたが、同時に別のプログラムもコミットしたため、互いに打ち消している可能性があります。プッシュはしていません。先に履歴を確認してください。",
+    "git.error.commit-files.not-pushed": "{commit} としてコミットしましたが、{name} へのプッシュを確認できませんでした。リモートを見て、まだなければ「プッシュ」を押してください。",
     "git.error.push-config-changed": "レビュー中にリモートの追跡設定が変わったため、操作は実行されていません",
     "git.error.resolution-filtered": "Git の内容変換でレビューした本文が変わるため、書き込んでいません。エディターで対応してください",
     "git.error.uncertain-branch-create": "ブランチ作成の結果を確認できていません。やり直す前にリポジトリの状態を確認してください。",

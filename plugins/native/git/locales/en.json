@@ -96,6 +96,8 @@
       }
     },
     "git.host.done-commit": "Committed {head}",
+    "git.host.done-commit-push": "Committed {commit} and pushed it to {branch} on {name}",
+    "git.host.done-commit-push-staged": "Committed {commit} and pushed it to {branch} on {name}. The staging area could not be updated with it, so these files show as reversed changes; stage them once more to put that right.",
     "git.host.done-create": "Created the branch “{name}”",
     "git.host.done-create-switch": "Created “{name}” and switched to it",
     "git.host.done-merge": "Merged “{branch}” into “{into}”",
@@ -112,6 +114,13 @@
       "forms": {
         "one": "Commit the {count} staged file",
         "other": "Commit the {count} staged files"
+      }
+    },
+    "git.host.sum-commit-push": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Commit {count} file and push to {branch} on {name}",
+        "other": "Commit {count} files and push to {branch} on {name}"
       }
     },
     "git.host.sum-create-switch": "New branch “{name}”, then switch to it",
@@ -211,10 +220,12 @@
     "git.permission.artifact-write.reason": "Save pinned worktree diffs and confirmed Git operation results",
     "git.permission.review-git-index.reason": "Create approval reviews for staging or unstaging changes; the staging area updates only after you approve",
     "git.permission.review-git-operation.reason": "Create approval reviews for commit, branch, push, merge, pull, and conflict resolution; runs only after you approve",
+    "git.permission.review-git-commit-push.reason": "Request approval, showing each file, before committing only those files and pushing them",
     "git.permission.storage-private.reason": "Store your pinned diff selection, commit message drafts, and conflict resolution drafts locally",
     "git.permission.workspace-read.reason": "Read Git status, branch summary, diffs, and conflict files in linked project folders",
     "git.review.git-index.title": "Staging changes",
     "git.review.git-operation.title": "Git operation",
+    "git.review.git-commit-push.title": "Commit and push",
     "git.review.source-directory": "Source folder",
     "git.review.source-base": "Source branch and base",
     "git.review.destination-directory": "Destination folder",
@@ -224,6 +235,8 @@
     "git.review.index-boundary": "Changes only the staging area, not the files in the workspace",
     "git.review.index-before": "Currently staged",
     "git.review.index-after": "Staged after approval",
+    "git.review.commit-before": "In the last commit",
+    "git.review.commit-after": "To be committed",
     "git.permission.vcs-run.reason": "Run git only in linked project folders, within the limits the platform sets, and nothing else",
     "git.permission.review-git-worktree.reason": "Request a review to create an isolated worktree; the folder is created and authorized only after you approve",
     "git.permission.review-git-integration.reason": "Request a review to apply file changes from a sub-task, or from a session that ran in its own worktree, back to the main workspace; files are written only after you approve",
@@ -287,6 +300,13 @@
       }
     },
     "git.review.value.commits-new-branch": "The whole branch (the remote doesn’t have this branch yet)",
+    "git.review.value.commits-with": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "This one, and {count} more here that was not pushed yet",
+        "other": "This one, and {count} more here that were not pushed yet"
+      }
+    },
     "git.review.value.behind": {
       "plural_arg": "count",
       "forms": {
@@ -295,6 +315,13 @@
       }
     },
     "git.review.boundary.commit": "Commits only what’s staged; unstaged changes stay as they are. Runs the repository’s Git hooks, if any. Doesn’t push.",
+    "git.review.boundary.commit-push": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Commits only the file below; what is staged and your other changes stay as they are. Pushes with the Git credentials on this computer, never by force. Runs the repository’s Git hooks, if any.",
+        "other": "Commits only the {count} files below; what is staged and your other changes stay as they are. Pushes with the Git credentials on this computer, never by force. Runs the repository’s Git hooks, if any."
+      }
+    },
     "git.review.boundary.branch-create-switch": "Creates the branch from the current commit and switches to it; uncommitted changes come along to the new branch and aren’t lost. Doesn’t push.",
     "git.review.boundary.branch-create": "Only creates the branch; doesn’t switch to it or push.",
     "git.review.boundary.merge": "Merges locally: fast-forwards when it can, otherwise makes a merge commit. Stops on conflicts and leaves the conflicted files for you to resolve one by one in the panel. Doesn’t push.",
@@ -348,6 +375,13 @@
     "git.error.push-detached": "A detached HEAD cannot push. Create a branch first",
     "git.error.push-no-commits": "There are no commits yet, so there is nothing to push",
     "git.error.push-nothing": "There are no commits to push",
+    "git.error.commit-files.partial": "{files} is staged only in part. Stage or unstage all of it first",
+    "git.error.commit-files.none": "These files hold no changes to commit any more. Refresh to see",
+    "git.error.commit-files.unfit": "{files} cannot be checked and committed here (not text, too large, holds passwords or keys, or the repository’s settings would rewrite it). Commit it in a terminal",
+    "git.error.commit-files.behind": "{branch} on the remote is newer than here. Pull first, then commit and push",
+    "git.error.commit-files.refused": "Nothing was committed or pushed. The repository’s checks or Git refused: {why}",
+    "git.error.commit-files.crossed": "Committed as {commit}, but another program committed at the same moment and one may have undone the other. Nothing was pushed; look at the history first.",
+    "git.error.commit-files.not-pushed": "Committed as {commit}, but the push to {name} could not be confirmed. Look at the remote, and press Push if it is not there.",
     "git.error.push-config-changed": "The remote’s tracking settings changed during the review, so the operation did not run",
     "git.error.resolution-filtered": "Git’s content conversion would change the reviewed text, so nothing was written. Handle it in your editor",
     "git.error.uncertain-branch-create": "The branch may have been created. Check the branch list before trying again.",

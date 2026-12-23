@@ -4,40 +4,19 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
-import { bindActionClient, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { gitActions } from "@molis-ai/molis-work-plugin-git";
-import { definePlugin } from "@molis-ai/molis-work-plugin-sdk";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { pluginBindingScope } from "@molis-ai/molis-work-service-connectors/testing";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { CODER, coder } from "./fixtures/coder-plugin.js";
 import { fakeGithub, NEXT } from "./fixtures/github-pulls.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
 import { setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
 import { openTestHome } from "./fixtures/test-home.js";
-import { EXECUTOR_MODES, roleDefinitions, roleOfCapability } from "./fixtures/work-executor-fake.js";
 
 // 115-9 ④: "fix it" on one's own pull request. Git says what is to be fixed and gives it to read; the plugin that changes files does it, as a
 // conversation of its own; Git is told how it goes. GitHub and that plugin are stand-ins; everything between them is the product's.
-const CODER = "e55dc738-7398-4f4e-b097-8b5e031a354c", PREFIX = "example.coder";
-
-/** A plugin that works in the project's folder, and what it was given. */
-function coder() {
-  const world = { workspace_id: null as string | null, given: [] as Record<string, any>[], runs: [] as Record<string, any>[], stops: [] as unknown[] };
-  const definitions = roleDefinitions(PREFIX, "example_session");
-  const handle = (role: string, input: Record<string, any>): unknown => {
-    if (role === "state") return { modes: EXECUTOR_MODES, default_mode: "execute", images: false, workspace_id: world.workspace_id };
-    if (role === "session.open") return { session_id: `session-${world.given.length + 1}` };
-    if (role === "session.read") return { session_id: input.session_id, title: "", mode: null, runs: world.runs, runtime_session_id: null, recovery: null };
-    if (role === "run.start") { world.given.push(input); const run_id = `run-${world.given.length}`; world.runs = [{ ref: { session_id: "r", run_id }, phase: "running", turns: [], activity: [] }]; return { run_id }; }
-    if (role === "run.control") { world.stops.push(input); world.runs = world.runs.map(run => ({ ...run, phase: "stopped" })); return { accepted: true }; }
-    return {};
-  };
-  const definition = definePlugin({ manifest: { plugin_uuid: CODER, name: "Coder", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], permissions: [], capabilities: { provides: [] },
-    artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: definitions },
-    async start() { return { actions: definitions.map(entry => ({ ...entry, handle: async (_context: ActionExecutionContext, input: unknown) => handle(roleOfCapability(PREFIX, entry.capability_id), input as Record<string, any>) })) }; } });
-  return { world, definition };
-}
-
 async function shop(t: TestContext) {
   const { world: coding, definition } = coder(), s = await openTestHome(t, { host: { pluginFixtures: { project: [definition] } } }), git = builtinPluginUuid("git");
   await homeIntegrationRegistry(s.home);

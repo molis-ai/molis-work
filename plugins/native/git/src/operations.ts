@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { parseFilePath } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import type { PluginFileChangesReviewDocument, PluginReviewField } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
-import type { PluginVcsClient, PluginVcsWriteClient } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
+import type { PluginVcsClient, PluginVcsScratchIndex, PluginVcsWriteClient } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { GitFileMode, GitIndexInput, GitOperation, WorkspaceGitSummary } from "./action-definitions.js";
@@ -243,14 +243,7 @@ export async function prepareGitIndex(context: GitReadContext, intent: GitIndexI
       await unchanged(writer);
       const scratch = await writer.scratch();
       const index = await scratch.index({ directory: where, from: original === null ? "empty" : "live", name: "index" });
-      const oidLength = (await runGit(writer, where, ["rev-parse", "--show-object-format"])).trim() === "sha256" ? 64 : 40;
-      let records = "";
-      for (const file of files) {
-        const oid = file.after_text === null ? "0".repeat(oidLength)
-          : (await runGit(writer, where, ["hash-object", "-w", "--stdin"], { stdin: file.after_text, scratch_index: index })).trim();
-        records += `${file.after_mode ?? "0"} ${oid}\t${file.path}\0`;
-      }
-      await runGit(writer, where, ["update-index", "-z", "--index-info"], { stdin: records, scratch_index: index, presets: ["no-hooks", "no-content-filters"] });
+      await putFiles(writer, intent.workspace_id, index, files);
       await writer.publishIndex({ directory: where, scratch_index: index, expected: original });
     },
   };
@@ -336,6 +329,8 @@ export interface PreparedGitOperation {
   check(client?: PluginVcsClient): Promise<void>;
   execute(vcs: PluginVcsWriteClient): Promise<OwnedTextRef>;
   document?: PluginFileChangesReviewDocument;
+  /** The review's kind, where the document alone does not say it. */
+  kind?: "git-commit-push";
 }
 
 const field = (label: string, value: string): PluginReviewField => ({ label_text: gitText(label), value });
@@ -343,7 +338,7 @@ const worded = (label: string, value_text: OwnedTextRef): PluginReviewField => (
 
 const ACTION_TOOL: Record<GitOperation["action"], string> = {
   commit: "git-commit", "branch-create": "git-branch-create", "branch-switch": "git-branch-switch", push: "git-push",
-  merge: "git-merge", pull: "git-pull", resolve: "git-resolve", "merge-abort": "git-merge-abort",
+  merge: "git-merge", pull: "git-pull", resolve: "git-resolve", "merge-abort": "git-merge-abort", "commit-push": "git-commit-push",
 };
 
 /** A conflicted file as it stands, markers included, with the two sides' names. Reads only. */
@@ -368,7 +363,7 @@ async function mergeOutcome(context: GitReadContext, workspaceId: string, run: (
   }
 }
 
-async function runLocalGitOperation(context: GitReadContext, workspaceId: string, summary: WorkspaceGitSummary, run: () => Promise<OwnedTextRef>, uncertainKey: string): Promise<OwnedTextRef> {
+async function runLocalGitOperation<T>(context: GitReadContext, workspaceId: string, summary: WorkspaceGitSummary, run: () => Promise<T>, uncertainKey: string): Promise<T> {
   try { return await run(); }
   catch (error) {
     if (wasNotDispatched(error)) throw error;
@@ -427,6 +422,7 @@ export async function prepareGitOperation(context: GitReadContext, workspaceId: 
     case "pull": return preparePull(env);
     case "resolve": return prepareResolve(env, operation);
     case "merge-abort": return prepareMergeAbort(env);
+    case "commit-push": return prepareCommitPush(env, operation);
   }
 }
 
@@ -570,17 +566,14 @@ function prepareMergeAbort({ context, workspaceId, summary, where, check }: Oper
   };
 }
 
-/** A push goes through the platform's pinned alias of the reviewed remote, never through a URL or a configuration Git builds itself. */
-async function preparePush({ context, workspaceId, summary, where, check }: OperationEnv, operation: Extract<GitOperation, { action: "push" }>): Promise<PreparedGitOperation> {
+/** Where the branch goes, as reviewed, and the push: through the platform's pinned alias of that remote, never through a URL or a configuration Git builds itself. */
+async function pushRoute({ context, workspaceId, summary, check }: OperationEnv, name: string, asked: boolean) {
   const { vcs } = context, dir = folder(workspaceId);
-  const targets = summary.remotes.filter(item => item.name === operation.remote);
-  if (!targets.length) throw gitRefusal("Push remote does not exist", { key: "git.error.remote-missing", args: { remote: operation.remote } });
+  const targets = summary.remotes.filter(item => item.name === name);
+  if (!targets.length) throw gitRefusal("Push remote does not exist", { key: "git.error.remote-missing", args: { remote: name } });
   if (!summary.branch) throw gitRefusal("Cannot push detached HEAD", { key: "git.error.push-detached" });
-  if (!summary.head_commit) throw gitRefusal("Branch has no commit to push", { key: "git.error.push-no-commits" });
-  const sameTarget = summary.upstream === `${operation.remote}/${summary.branch}`;
-  if (sameTarget && summary.ahead === 0) throw gitRefusal("No commits ahead of the push target", { key: "git.error.push-nothing" });
-  const name = operation.remote, branch = summary.branch, commit = summary.head_commit;
-  const setUpstream = operation.set_upstream || !summary.upstream;
+  const branch = summary.branch, sameTarget = summary.upstream === `${name}/${branch}`;
+  const setUpstream = asked || !summary.upstream;
   const fetch = await configured(vcs, workspaceId, `remote.${name}.fetch`);
   const branchRemote = await configured(vcs, workspaceId, `branch.${branch}.remote`), branchMerge = await configured(vcs, workspaceId, `branch.${branch}.merge`);
   const checkPush = async (client: PluginVcsClient = vcs) => {
@@ -588,13 +581,9 @@ async function preparePush({ context, workspaceId, summary, where, check }: Oper
     if (await configured(client, workspaceId, `remote.${name}.fetch`) !== fetch) throw gitChanged("Remote fetch configuration changed during review", { key: "git.error.push-config-changed" });
   };
   return {
-    tool: "git-push", action_text: gitText("git.host.sum-push", { branch, name }),
-    boundary_text: gitText(setUpstream ? "git.review.boundary.push-set-upstream" : "git.review.boundary.push", { commit: commit.slice(0, 12) }), check: checkPush,
-    fields: [...where, worded("git.review.field.remote", gitText("git.review.value.remote", { remote: name, urls: targets.map(target => target.url).join("\n") })),
-      worded("git.review.field.commits", sameTarget && summary.upstream ? gitText("git.review.value.commits-ahead", { count: summary.ahead, upstream: summary.upstream }) : gitText("git.review.value.commits-new-branch")),
-      ...(sameTarget && summary.behind ? [worded("git.review.field.note", gitText("git.review.value.behind", { count: summary.behind }))] : [])],
-    async execute(writer) {
-      await checkPush(writer);
+    branch, sameTarget, setUpstream, check: checkPush,
+    remote: worded("git.review.field.remote", gitText("git.review.value.remote", { remote: name, urls: targets.map(target => target.url).join("\n") })),
+    async push(writer: PluginVcsWriteClient, commit: string): Promise<OwnedTextRef> {
       let out;
       // `pinned_push_remote`: the platform builds an alias from this remote's own configuration (S-git-plugin-command-scope 7).
       try {
@@ -618,6 +607,120 @@ async function preparePush({ context, workspaceId, summary, where, check }: Oper
       return gitText("git.host.done-push", { name, ref: (out.stderr.split("\n").find(line => /->/.test(line)) ?? branch).trim() });
     },
   };
+}
+
+async function preparePush(env: OperationEnv, operation: Extract<GitOperation, { action: "push" }>): Promise<PreparedGitOperation> {
+  const { summary, where } = env, name = operation.remote, route = await pushRoute(env, name, operation.set_upstream), commit = summary.head_commit;
+  if (!commit) throw gitRefusal("Branch has no commit to push", { key: "git.error.push-no-commits" });
+  if (route.sameTarget && summary.ahead === 0) throw gitRefusal("No commits ahead of the push target", { key: "git.error.push-nothing" });
+  return {
+    tool: ACTION_TOOL.push, action_text: gitText("git.host.sum-push", { branch: route.branch, name }),
+    boundary_text: gitText(route.setUpstream ? "git.review.boundary.push-set-upstream" : "git.review.boundary.push", { commit: commit.slice(0, 12) }), check: route.check,
+    fields: [...where, route.remote,
+      worded("git.review.field.commits", route.sameTarget && summary.upstream ? gitText("git.review.value.commits-ahead", { count: summary.ahead, upstream: summary.upstream }) : gitText("git.review.value.commits-new-branch")),
+      ...(route.sameTarget && summary.behind ? [worded("git.review.field.note", gitText("git.review.value.behind", { count: summary.behind }))] : [])],
+    async execute(writer) {
+      await route.check(writer);
+      return route.push(writer, commit);
+    },
+  };
+}
+
+// --- Committing some files, whatever is staged, and pushing them (115-9) ---
+
+/**
+ * What a commit of only these files holds: each from the last commit to what it is now. One that cannot be shown whole stops all of it: the others
+ * alone may not be what the person means. A file with one part staged and another not is theirs to sort out first.
+ */
+async function filesToCommit(context: GitReadContext, workspaceId: string, asked: readonly string[]): Promise<GitIndexFile[]> {
+  const { vcs } = context, names = [...new Set(asked.map(name => parseFilePath(name.split("/")).join("/")))];
+  const status = parsePorcelainStatus({ stdout: await statusWithoutHelpers(vcs, workspaceId, ["--porcelain=v1", "-z", "--untracked-files=all"]) });
+  const holding = (changes: readonly { path: readonly string[] }[]) => { const paths = new Set(changes.map(change => change.path.join("/"))); return names.filter(name => paths.has(name)); };
+  const staged = holding(status.staged), loose = holding([...status.unstaged, ...status.untracked]), partial = staged.filter(name => loose.includes(name));
+  if (partial.length) throw gitRefusal("A file is staged in part", { key: "git.error.commit-files.partial", args: { files: listArg(partial) } });
+  if (!staged.length && !loose.length) throw gitRefusal("None of the files holds a change", { key: "git.error.commit-files.none" });
+  const read = async (side: "index" | "worktree", paths: readonly string[]) => {
+    if (!paths.length) return [];
+    const reads = await readDiffs(context, workspaceId, side, paths.map(name => name.split("/")));
+    if (!Array.isArray(reads)) throw readRefusal(reads);
+    return reads.map((one, index) => ({ name: paths[index]!, one }));
+  };
+  // What is staged already is what Git keeps; the rest has to go in as the bytes on the card.
+  const [reads, converted] = await Promise.all([Promise.all([read("index", staged), read("worktree", loose)]).then(both => both.flat()), convertedStaging(vcs, workspaceId, loose)]);
+  const files: GitIndexFile[] = [], unfit: string[] = [];
+  let size = 0;
+  for (const { name, one } of reads) {
+    if (one.outcome !== "diff" || one.previous_path || converted.has(name) || (size += one.before.length + one.after.length) > REVIEW_TEXT) { unfit.push(name); continue; }
+    files.push({ path: name, before_text: one.before_exists ? one.before : null, after_text: one.after_exists ? one.after : null, before_mode: one.before_mode, after_mode: one.after_mode });
+  }
+  if (unfit.length) throw gitRefusal("A file cannot be committed as text shown on the card", { key: "git.error.commit-files.unfit", args: { files: listArg(unfit) } });
+  return files.sort((one, other) => one.path < other.path ? -1 : 1);
+}
+
+async function prepareCommitPush(env: OperationEnv, op: Extract<GitOperation, { action: "commit-push" }>): Promise<PreparedGitOperation> {
+  const { context, workspaceId, summary, where, authorship } = env, dir = folder(workspaceId), message = op.message.trim(), name = op.remote;
+  if (!message) throw gitRefusal("Commit message is empty", { key: "git.error.commit-message-missing" });
+  if (summary.merging) throw gitRefusal("Another merge is in progress", { key: "git.error.merge-in-progress" });
+  const route = await pushRoute(env, name, false), { branch } = route;
+  if (route.sameTarget && summary.behind) throw gitRefusal("The branch is behind its remote", { key: "git.error.commit-files.behind", args: { branch } });
+  const files = await filesToCommit(context, workspaceId, op.paths), action_text = gitText("git.host.sum-commit-push", { count: files.length, branch, name });
+  const check = async (client: PluginVcsClient = context.vcs) => {
+    await route.check(client);
+    if (JSON.stringify(await filesToCommit({ ...context, vcs: client }, workspaceId, op.paths)) !== JSON.stringify(files)) throw gitChanged("A file changed during review", { key: "git.error.changed-during-review" });
+  };
+  const boundary_text = gitText("git.review.boundary.commit-push", { count: files.length });
+  return {
+    tool: ACTION_TOOL["commit-push"], kind: "git-commit-push", action_text, boundary_text, fields: [], check,
+    document: {
+      shape: "file-changes", action_text, boundary_text, before_label_text: gitText("git.review.commit-before"), after_label_text: gitText("git.review.commit-after"),
+      fields: [...where, field("git.review.field.message", message), ...authorship.fields, route.remote,
+        ...(route.sameTarget && summary.ahead ? [worded("git.review.field.commits", gitText("git.review.value.commits-with", { count: summary.ahead }))] : route.sameTarget ? [] : [worded("git.review.field.commits", gitText("git.review.value.commits-new-branch"))])],
+      files,
+    },
+    async execute(writer) {
+      await check(writer);
+      const scratch = await writer.scratch(), only = await scratch.index({ directory: dir, from: "head", name: "commit" });
+      await putFiles(writer, workspaceId, only, files);
+      const commit = await runLocalGitOperation({ ...context, vcs: writer }, workspaceId, summary, async () => {
+        await runGit(writer, dir, ["commit", "--cleanup=verbatim", "-F", "-"], { stdin: message, scratch_index: only });
+        return (await runGit(writer, dir, ["log", "-1", "--format=%H %P"])).trim().split(" ");
+      }, "git.error.uncertain-commit").catch((error: unknown) => {
+        // Most often a hook of the repository's own, which says what it wants on its last lines.
+        const why = runFailure(error)?.stderr.trim().split("\n").slice(-6).join("\n");
+        throw why ? gitRefusal("The repository refused the commit", { key: "git.error.commit-files.refused", args: { why } }, gitErrors.run_failed) : error;
+      });
+      const [id, ...parents] = commit, short = id!.slice(0, 8);
+      // Someone else committed in the same moment: this commit took their files back, and it stays here for the person to look at.
+      if (parents.join() !== (summary.head_commit ?? "")) throw uncertainGitResult("Another commit was made during this one", { key: "git.error.commit-files.crossed", args: { commit: short } }, null);
+      const followed = await followCommit(writer, workspaceId, files.map(file => file.path)).then(() => true, () => false);
+      try { await route.push(writer, id!); }
+      catch (error) { throw uncertainGitResult("Committed, and the push is unconfirmed", { key: "git.error.commit-files.not-pushed", args: { commit: short, name } }, error); }
+      return gitText(followed ? "git.host.done-commit-push" : "git.host.done-commit-push-staged", { commit: short, name, branch });
+    },
+  };
+}
+
+/** The reviewed texts, or their absence, written over what a scratch index holds. */
+async function putFiles(writer: PluginVcsWriteClient, workspaceId: string, index: PluginVcsScratchIndex, files: readonly GitIndexFile[]): Promise<void> {
+  const where = folder(workspaceId), oidLength = (await runGit(writer, where, ["rev-parse", "--show-object-format"])).trim() === "sha256" ? 64 : 40;
+  let records = "";
+  for (const file of files) {
+    const oid = file.after_text === null ? "0".repeat(oidLength) : (await runGit(writer, where, ["hash-object", "-w", "--stdin"], { stdin: file.after_text, scratch_index: index })).trim();
+    records += `${file.after_mode ?? "0"} ${oid}\t${file.path}\0`;
+  }
+  await runGit(writer, where, ["update-index", "-z", "--index-info"], { stdin: records, scratch_index: index, presets: ["no-hooks", "no-content-filters"] });
+}
+/** The repository's own index still holds these files as they were before a commit that was made beside it: it takes what the commit holds, a hook's changes included. */
+async function followCommit(writer: PluginVcsWriteClient, workspaceId: string, names: readonly string[]): Promise<void> {
+  const where = folder(workspaceId), { checksum } = await writer.indexState({ directory: where }), index = await (await writer.scratch()).index({ directory: where, from: "live", name: "live" });
+  const kept = new Map<string, string>();
+  for (const batch of inBatches(names)) for (const record of (await runGit(writer, where, ["ls-tree", "-z", "--end-of-options", "HEAD", "--", ...batch])).split("\0").filter(Boolean)) {
+    const [entry, name] = [record.slice(0, record.indexOf("\t")), record.slice(record.indexOf("\t") + 1)], [mode, , oid] = entry.split(" ");
+    kept.set(name, `${mode} ${oid}`);
+  }
+  const none = `0 ${"0".repeat((await headCommit(writer, workspaceId))!.length)}`;
+  await runGit(writer, where, ["update-index", "-z", "--index-info"], { stdin: names.map(name => `${kept.get(name) ?? none}\t${name}\0`).join(""), scratch_index: index, presets: ["no-hooks", "no-content-filters"] });
+  await writer.publishIndex({ directory: where, scratch_index: index, expected: checksum });
 }
 
 /**

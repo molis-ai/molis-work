@@ -61,7 +61,8 @@ test("proposal intake preserves symbols and internal whitespace and replays the 
   await memory.discard(person, first.candidate_id, first.version);
   await assert.rejects(propose("lower", "Alert when x < 10"), { code: "MEMORY_NOT_ACCEPTED" });
   assert.equal(env.ledger().candidates(person.actor_id).find(one => one.candidate_id === first.candidate_id)?.state, "discarded");
-  assert.deepEqual(env.ledger().candidates(person.actor_id).map(one => one.text).sort(), ["Alert when x  < 10", "Alert when x < 10", "Alert when x > 10"].sort());
+  assert.deepEqual((await memory.candidates(person)).map(one => one.text).sort(), ["Alert when x  < 10", "Alert when x > 10"].sort());
+  assert.deepEqual(env.ledger().candidates(person.actor_id).map(one => one.text), ["", "", ""], "the notes of all three hold none of their words");
 });
 
 test("concurrent proposals with distinct operation IDs admit an exact text once", async t => {

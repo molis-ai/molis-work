@@ -367,7 +367,7 @@ test("RAC-105-S-10 S-07: a committed business WAL invalidates the preview before
   assert.deepEqual(await snapshotBusinessFingerprint(f.home), before);
   assert.equal(existsSync(service.receiptPath), false);
   const ledger = openMemoryLedger({ homeDirectory: f.home });
-  try { assert.deepEqual(ledger.marker(LOCAL_PERSON_ACTOR_ID, "purge-preview-business-change")?.body, { value: "committed after preview" }); }
+  try { assert.deepEqual(ledger.task("tidy", LOCAL_PERSON_ACTOR_ID, "purge-preview-business-change")?.body, { value: "committed after preview" }); }
   finally { ledger.close(); }
 });
 

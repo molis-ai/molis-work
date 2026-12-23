@@ -140,12 +140,17 @@ export function createChoosers({
     else return;
     paintAim(); paintSum();
   });
-  /** The open menu owns its read. No previous conversation or grant supplies a role. */
+  /**
+   * The roles the 「发给」 menu lists beside the conversations: the person's own, and a plugin's role only while it is the one in use. Every
+   * plugin's role is in the role picker; here they would push the conversations out of reach. The open menu owns its read. No previous
+   * conversation or grant supplies a role.
+   */
   const characterChoices = async (signal: AbortSignal) => {
     const { catalog, role_tools } = await taskRoles(selectedPartition(), getWork()?.work_id, AbortSignal.any([signal, session.signal]));
     if (!catalog) return [];
     const rows = roleRows(catalog, catalog.in_project ? "project" : "personal");
-    return rows.filter(one => one.availability.available && (one.host_tools === null || one.host_tools.every(tool => role_tools.includes(tool))))
+    const using = roleKey(chosenCharacter()?.ref);
+    return rows.filter(one => (one.ref.kind !== "plugin" || roleKey(one.ref) === using) && one.availability.available && (one.host_tools === null || one.host_tools.every(tool => role_tools.includes(tool))))
       .map(({ ref, title, character_id }): AssistantCharacter => ({ ref, title, character_id }));
   };
   const projectExecutors = () => executorsReady && executorsFor && session.project && executorsFor === session.project.id ? executors : null;

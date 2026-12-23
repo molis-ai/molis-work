@@ -26,8 +26,8 @@ export interface WritesState {
   trouble: { readonly place: string; readonly what: "card" | "check" } | null;
   /** A push came in while a card was open: the page goes on from it once the card is closed. */
   behind: boolean;
-  /** When the last review from here went out. */
-  posted: string | null;
+  /** The last review that went out from here. */
+  posted: PullSend | null;
   /** How far the computer that sends is ahead of this page's clock, in milliseconds. */
   clock: number;
   review: ReviewDraft;
@@ -98,8 +98,8 @@ export function threadActs(state: WritesState, thread: PullThread, inFile: boole
 /** A plain comment cannot be settled on GitHub; the person can note here that they are done with it. */
 export const commentActs = (state: WritesState, comment: PullTalk["comments"][number]) => comment.mine ? "" : `<div class="pr-acts">${button("handle", uiText(comment.handled ? "git.pulls.reopen-thread" : "git.pulls.settle"), { value: comment.id, disabled: state.card !== null })}</div>`;
 
-/** Comments on lines that GitHub has not confirmed, told here as well: their file may be closed, or their line gone from the change. */
-export const lineSends = (state: WritesState) => state.sends.filter(send => send.kind === "line" && (send.problem !== null || send.state !== "waiting")).map(send => { const { path, line } = lineOf(send.target)!; return `<div class="pr-stray"><p class="pr-hint" title="${esc(path)}" translate="no">${esc(baseName(path))}:${line}</p>${outgoing(state, "line", send.target)}</div>`; }).join("");
+/** Comments on lines that GitHub has not confirmed, told here as well: their file may be closed, or their line gone from the change. Not one whose card is open: that stands under its line. */
+export const lineSends = (state: WritesState) => state.sends.filter(send => send.kind === "line" && placeOf("line", send.target) !== state.card?.place && (send.problem !== null || send.state !== "waiting")).map(send => { const { path, line } = lineOf(send.target)!; return `<div class="pr-stray"><p class="pr-hint" title="${esc(path)}" translate="no">${esc(baseName(path))}:${line}</p>${outgoing(state, "line", send.target)}</div>`; }).join("");
 
 export const commentPart = (state: WritesState) => outgoing(state, "comment") + (free(state, "comment") ? `<div class="pr-acts">${button("comment", uiText("git.pulls.comment"), { glyph: "message", disabled: state.card !== null })}</div>` : "");
 

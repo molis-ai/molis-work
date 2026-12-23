@@ -199,7 +199,9 @@ export function withKeptEdits(kept: { readonly from: Readonly<Record<string, unk
     const before = kept.from[name], edited = kept.input[name], now = given[name];
     if (alike(before, now)) return edited;
     if (!Array.isArray(before) || !Array.isArray(now) || !Array.isArray(edited) || before.length !== edited.length) return now;
-    return now.map((entry: unknown) => { const at = before.findIndex(one => alike(one, entry)); return at < 0 ? entry : edited[at] as unknown; });
+    // Two entries that say the same are two: each keeps what was changed in its own.
+    const taken = new Set<number>();
+    return now.map((entry: unknown) => { const at = before.findIndex((one, index) => !taken.has(index) && alike(one, entry)); taken.add(at); return at < 0 ? entry : edited[at] as unknown; });
   };
   return Object.fromEntries([...new Set([...Object.keys(given), ...Object.keys(kept.input)])].map(name => [name, value(name)]).filter(([, one]) => one !== undefined));
 }

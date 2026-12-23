@@ -9,7 +9,7 @@ const SCHEMA = `
   CREATE TABLE git_pull_sends (
     send_id TEXT PRIMARY KEY, version INTEGER NOT NULL, repository TEXT NOT NULL, number INTEGER, kind TEXT NOT NULL, target TEXT NOT NULL,
     action TEXT NOT NULL, asked TEXT NOT NULL, input TEXT NOT NULL, state TEXT NOT NULL CHECK (state IN ('waiting', 'sending', 'unknown', 'sent')),
-    problem TEXT, result TEXT, attempted_at TEXT, moved_at TEXT NOT NULL
+    problem TEXT, result TEXT, attempted_at TEXT, lost_at TEXT, moved_at TEXT NOT NULL
   );
   CREATE INDEX git_pull_sends_pull ON git_pull_sends (repository, number);
   CREATE TABLE git_pull_handled (comment_id TEXT PRIMARY KEY);

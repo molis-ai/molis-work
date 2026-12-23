@@ -31,7 +31,10 @@ export const sendCheckInput = objectSchema({ id, absent: { const: true } }, ["id
  */
 const send = objectSchema({ id, number: nullableSchema(number), kind: { enum: ["comment", "reply", "line", "review", "settle", "rerun", "merge", "create"] }, target: text,
   state: { enum: ["waiting", "sending", "unknown", "sent"] }, problem: nullableSchema({ enum: ["refused", "signed-out", "busy", "not-sent", "not-there", "soon", "unsure"] }), place_url: text, attempted_at: nullableSchema(text),
-  result: nullableSchema(objectSchema({ number: nullableSchema(number), url: nullableSchema(text) })) });
+  result: nullableSchema(objectSchema({ number: nullableSchema(number), url: nullableSchema(text) })),
+  /** A review that is there: what the page gave for it, to tell what is left of a draft it still holds. */
+  wrote: objectSchema({ summary: text, notes: arraySchema(objectSchema({ ...line, text })) }) },
+["id", "number", "kind", "target", "state", "problem", "place_url", "attempted_at", "result"]);
 export const sendOutput = objectSchema({ send });
 /** `now`: by this computer's clock, which `attempted_at` is told by too; the page may be open on another device. */
 export const sendsOutput = objectSchema({ sends: arraySchema(send), now: text });

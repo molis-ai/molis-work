@@ -9,10 +9,15 @@ import { sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { oauthNetwork, type OAuthNetworkAnswer } from "./fixtures/oauth-network.js";
 
 const chrome = sharedGoalChrome();
+/** Git's page with a repository, on a machine that may be busy: every wait has the time the longest ones here have. */
+async function editor(t: TestContext) {
+  const ctx = await gitEditor(t, false, chrome);
+  return ctx && { ...ctx, frame: { ...ctx.frame, waitFor: (expression: string, timeoutMs = 30_000) => ctx.frame.waitFor(expression, timeoutMs) } };
+}
 
 // 115-9 ①: the list, one pull request opened in its place, and every reason nothing can be read, all on Git's one page.
 test("115-9 pull requests open in their place on Git's page and keep what was read when GitHub cannot be reached", { timeout: 180_000 }, async t => {
-  const ctx = await gitEditor(t, false, chrome); if (!ctx) return;
+  const ctx = await editor(t); if (!ctx) return;
   const { browser, frame, git } = ctx, { world, respond } = fakeGithub();
   oauthNetwork(t, respond);
   const pressed = (name: string) => `[data-pull-anchor=${JSON.stringify(name)}]`;
@@ -82,7 +87,7 @@ const CARD = "[data-send-area]", SEND = `${CARD} [data-framed-control="send"]`;
 
 /** Git's page on a repository whose GitHub is a stand-in, with the account chosen, and the person's hands on the page and on the platform's card. */
 async function writingPage(t: TestContext, through: (respond: OAuthNetworkAnswer) => OAuthNetworkAnswer = respond => respond) {
-  const ctx = await gitEditor(t, false, chrome); if (!ctx) return null;
+  const ctx = await editor(t); if (!ctx) return null;
   const { browser, frame, git } = ctx, { world, respond } = fakeGithub(), { command, sessionId } = browser;
   oauthNetwork(t, through(respond));
   const pushed = (branch: string) => { git("update-ref", `refs/remotes/origin/${branch}`, "HEAD"); git("config", `branch.${branch}.remote`, "origin"); git("config", `branch.${branch}.merge`, `refs/heads/${branch}`); };

@@ -3395,6 +3395,10 @@ test("IM-05 two windows say the same of one message, and one that this device co
 
 test("IM-06 IM-11 a conclusion refused after the person went to another topic is said there too", { timeout: 120_000 }, async t => {
   const page = await discussion(t), kim = await colleague(t, page), { agreed, topic } = await decided(page, kim);
+  // The topic was made behind the page's back: read again, it is among the ones the page knows.
+  await reload(page);
+  await page.evaluate(`molisWorkDiscussion.openInBottom('${topic}').then(() => molisWorkDiscussion.dockRight())`);
+  await page.wait(`${said(side, agreed)}?.checkVisibility()`);
   await page.evaluate(`globalThis.refusing = true; ${holdAnswer}`);
   await write(page, agreed, "Desktop ships Friday.");
   await page.click(`${rail} ${noteSave}`);

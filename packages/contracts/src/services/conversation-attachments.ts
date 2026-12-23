@@ -14,8 +14,13 @@ export const MATERIAL_FILE_MAX_BYTES = 32 * 1024 * 1024;
 export const CONVERSATION_ATTACHMENT_LIMITS = {
   /** A picture: what the model providers take in one image. */
   image_bytes: 5 * 1024 * 1024,
-  /** A document read for its text (PDF, Office, text, a picture's words). */
-  document_bytes: 25 * 1024 * 1024,
+  /**
+   * A document read for its text (PDF, Office, text, a picture's words). It is written to disk as it arrives and read from there, so its size
+   * costs disk, not memory; the bound stops a file of many gigabytes dropped by mistake (the user's decision, 2026-12-23).
+   */
+  document_bytes: 500 * 1024 * 1024,
+  /** A document handed over inside a call, as base64: held whole in memory (L5-16). Also the most text kept of one document. */
+  inline_bytes: 25 * 1024 * 1024,
   /** A name as the person sees it. */
   title_chars: 200,
 } as const;

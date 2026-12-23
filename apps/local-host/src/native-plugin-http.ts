@@ -41,6 +41,8 @@ export interface NativePluginJsonResult {
   readonly body?: unknown;
   readonly headers?: Readonly<Record<string, string>>;
   readonly bytes?: Uint8Array;
+  /** A file on this device the Host sends as it reads it, instead of `bytes`. */
+  readonly file?: string;
   readonly filename?: string;
   readonly mime?: string;
 }
@@ -100,10 +102,6 @@ export async function readNativePluginJsonBody(
     throw new ActionError("actions.input_invalid", "Expected a JSON object", { kind: "invalid", text_key: "common.error.invalid" });
   }
   return body as Record<string, unknown>;
-}
-
-export function readNativePluginBytes(request: IncomingMessage, maxBytes: number): Promise<Buffer> {
-  return readRequestBytes(request, maxBytes);
 }
 
 export function writeNativePluginJsonResponse(response: ServerResponse, result: NativePluginJsonResult): void {

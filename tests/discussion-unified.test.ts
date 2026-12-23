@@ -79,6 +79,8 @@ class FakeNode {
   children: FakeNode[] = [];
   append(...items: FakeNode[]) { this.children.push(...items); }
   prepend(...items: FakeNode[]) { this.children.unshift(...items); }
+  get firstElementChild() { return this.children[0] ?? null; }
+  focus() {}
   replaceChildren(...items: FakeNode[]) { this.children = items; }
   toggleAttribute() {} remove() {}
   add(option: FakeNode) { this.options.push(option); }
@@ -87,7 +89,7 @@ class FakeNode {
 const settle = async () => { for (let i = 0; i < 5; i += 1) await new Promise(resolve => setImmediate(resolve)); };
 
 /** Mount the shipped bundle and exercise its public API and rendered controls, independent of local symbol names. */
-async function openDiscussion(body: string, typed: string | null, search?: () => Promise<unknown>) {
+async function openDiscussion(body: string, search?: () => Promise<unknown>) {
   installHostUiText();
   const asked: Array<{ path: string; body: unknown }> = [];
   const closed: string[] = [];
@@ -115,12 +117,12 @@ async function openDiscussion(body: string, typed: string | null, search?: () =>
   });
   const page = {
     document, window, t, CustomEvent, AbortController,
+    CSS: { escape: (id: string) => id },
     ResizeObserver: class { observe() {} },
     Notification: class { constructor() { assert.fail("the discussion never requests an OS notification"); } },
     localStorage: { getItem: (key: string) => storage.get(key), setItem: (key: string, value: string) => storage.set(key, value), removeItem: (key: string) => storage.delete(key) },
     setTimeout: (fn: () => void) => queueMicrotask(fn), clearTimeout() {},
     crypto: { randomUUID: () => "c-" + ++nextId },
-    molisWorkPagePrompt: async () => typed,
     molisWorkSubscribeShellEvents() {
       const id = project.projectId;
       return { close: () => closed.push(id) };
@@ -142,14 +144,14 @@ async function openDiscussion(body: string, typed: string | null, search?: () =>
   browserModule("side-tools/discussion/entry", page).mountDiscussion(search ? () => ({ search, update() {} }) : undefined);
   const api = (page as typeof page & { molisWorkDiscussion: {
     dockRight(): Promise<void>; openInSide(): Promise<void>; ensureReady(): Promise<boolean>; syncPrimaryYield(): void;
-    send(text: string): Promise<{ state: string }>; draftKey(): string;
+    send(text: string): Promise<{ state: string }>; draftKey(): string; target(): { threadId: string };
   } }).molisWorkDiscussion;
   assert.equal(await api.ensureReady(), true);
   return { page, window, document, storage, project, api, created, asked, elements, empty, send, status, dockStatus, closed };
 }
 
 test("a confirmed message retires its receipt even when the shared draft changed in flight", async () => {
-  const { page, api, storage } = await openDiscussion("hi", null);
+  const { page, api, storage } = await openDiscussion("hi");
   const posted = Promise.withResolvers<void>(), ack = Promise.withResolvers<void>();
   const ids: string[] = [];
   const request = page.molisWorkRequest;
@@ -175,7 +177,7 @@ test("a confirmed message retires its receipt even when the shared draft changed
 });
 
 test("words typed while the project's room is still opening stay in the box, beside what was saved before", async () => {
-  const { page, project, api, elements, storage } = await openDiscussion("hi", null);
+  const { page, project, api, elements, storage } = await openDiscussion("hi");
   const subjects = [{ kind: "goal", id: "g-1", label: "Launch" }];
   project.projectId = "two";
   storage.set(api.draftKey(), JSON.stringify({ text: "saved before", subjects }));
@@ -201,7 +203,7 @@ test("words typed while the project's room is still opening stay in the box, bes
 
 test("BLIND-25 a failed object search shows a retry in place and the dock flushes the active draft", async () => {
   let searches = 0;
-  const { document, elements, api, storage } = await openDiscussion("hi", null, async () => {
+  const { document, elements, api, storage } = await openDiscussion("hi", async () => {
     if (++searches === 1) throw Error("offline");
     return { items: [] };
   });
@@ -227,7 +229,7 @@ test("BLIND-25 a failed object search shows a retry in place and the dock flushe
 });
 
 test("BLIND-25: discussion yields the primary action, closes old subscriptions and shows errors in both views instead of an empty state", async () => {
-  const { window, project, api, elements, empty, send, status, dockStatus, closed } = await openDiscussion("hello", null);
+  const { window, project, api, elements, empty, send, status, dockStatus, closed } = await openDiscussion("hello");
   assert.equal(send.dataset.primaryYielded, "false");
   const approval = new FakeNode({ hidden: true });
   elements.set("[data-work-stack] .work-stack-card .mw-btn--primary", approval);
@@ -259,7 +261,7 @@ test("BLIND-25: discussion yields the primary action, closes old subscriptions a
 });
 
 test("IM-12 a connection answered after the person changed project opens nothing for the project left behind", async () => {
-  const { page, project, api } = await openDiscussion("hello", null);
+  const { page, project, api } = await openDiscussion("hello");
   const session = Promise.withResolvers<void>(), request = page.molisWorkRequest, rooms: string[] = [];
   page.molisWorkRequest = Object.assign(async (path: string, options?: { body?: unknown }) => {
     const from = project.projectId;
@@ -279,20 +281,30 @@ test("IM-12 a connection answered after the person changed project opens nothing
 
 // 决定 91: a topic takes the person's title and refers to the whole message by id.
 test("a topic started from a message takes the name the person writes and links the message, however long", async () => {
-  const start = async (typed: string | null, body: string) => {
-    const { created, asked } = await openDiscussion(body, typed);
+  const start = async (typed: string, body: string, leave = false) => {
+    const place = new FakeNode(), host = place.querySelector("[data-discussion-step]");
+    const { created, asked, elements, api } = await openDiscussion(body);
+    elements.set("[data-discussion-bottom]", place);
     assert.equal(created.find(node => node.className === "mw-disc-msg-body")?.textContent, body);
     const topic = created.find(node => node.dataset.discussionAct === "topic");
     assert.ok(topic);
     topic.dispatch("click");
     await settle();
-    return asked;
+    const form = host.children[0]!, title = created.find(node => "discussionTopicTitle" in node.dataset)!;
+    title.value = typed;
+    form.dispatch("input");
+    if (leave) created.find(node => node.textContent === t.text("common.control.cancel"))!.dispatch("click");
+    else for (let press = 0; press < 2; press += 1) form.dispatch("submit");
+    await settle();
+    return { asked, api };
   };
   const long = "第一句话。" + "很长的一段原话".repeat(5000);
-  assert.deepEqual(await start("  预算讨论  ", long), [{ path: "/im/api/rooms/room-1/threads", body: { client_id: "c-1", title: "预算讨论", source_message_id: "m-1" } }],
-    "the title is what the person wrote; the message goes by its id, so nothing of it is cut");
-  assert.deepEqual(await start(null, long), [], "cancelled: no topic is made");
-  assert.deepEqual(await start("   ", long), [], "an empty name makes no topic");
+  const { asked, api } = await start("  预算讨论  ", long);
+  assert.deepEqual(asked, [{ path: "/im/api/rooms/room-1/threads", body: { client_id: "c-1", title: "预算讨论", source_message_id: "m-1" } }],
+    "the title is what the person wrote; the message goes by its id, so nothing of it is cut, and pressing twice asks once");
+  assert.equal(api.target().threadId, "t-1", "the person is taken to the topic");
+  assert.deepEqual((await start("   ", long)).asked, [], "an empty name makes no topic");
+  assert.deepEqual((await start("预算讨论", long, true)).asked, [], "cancelled: no topic is made");
 });
 
 /** Runs the shipped authorization page script on a fake page for one project whose rule save answers with `save`. */

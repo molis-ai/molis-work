@@ -52,7 +52,7 @@ const define = <O>() => <const S extends ActionSchema>(name: string, title: stri
 /** Owner-bound: originals and members belong to the person who wrote them; the Host's provider redeems each action (action-handlers.ts). */
 export const charactersActions = {
   /** The roles (role-service-design §3), defined in the contracts where the Assistant, Coding and plugins find them. */
-  pluginTemplates: characterRoleActions.pluginTemplates,
+  pluginRoleState: characterRoleActions.pluginRoleState,
   adoptPluginTemplate: characterRoleActions.adoptPluginTemplate,
   fromTemplate: characterRoleActions.fromTemplate,
   revertTemplate: characterRoleActions.revertTemplate,

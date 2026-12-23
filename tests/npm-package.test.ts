@@ -210,8 +210,8 @@ test("npm connector disclosures identify the pinned dependency and risks in both
   const pinned = (JSON.parse(await text("horizontal/connectors/package.json")) as { dependencies: Record<string, string> }).dependencies[dependency];
   assert.ok(pinned && /^\d+\.\d+\.\d+$/.test(pinned));
   const published = async (file: string) => readMarkdown((await text(file)).replace(/<!--[\s\S]*?-->/gu, "")).lines.join("\n");
-  const risks = [dependency, "GHSA-c475-qrg2-pj4r", "basic-ftp", "keytar", "lark-mcp-nodejs", "overrides", "bundledDependencies"];
-  const state = ["encryption-key", "Application Support/lark-mcp-nodejs", "Logs/lark-mcp-nodejs", "MOLIS_WORK_HOME"];
+  const risks = [dependency, "GHSA-c475-qrg2-pj4r", "basic-ftp", "keytar", "overrides", "bundledDependencies"];
+  const state = ["mcp-programs/own/", "MOLIS_WORK_HOME"];
   const guides = ["docs/installation.md", "docs/installation.en.md"];
   for (const file of guides) {
     const notes = await published(file);
@@ -220,7 +220,7 @@ test("npm connector disclosures identify the pinned dependency and risks in both
     for (const target of ["docs/system/HOME-DATA.md", "docs/releases/CHECKLIST.md"]) assert.ok(links.includes(target), `${file} links to ${target}`);
   }
   const home = await published("docs/system/HOME-DATA.md");
-  for (const fact of [...state, dependency, "keytar", "--purge-user-data"]) assert.ok(home.includes(fact), `Home and uninstall inventory must cover ${fact}`);
+  for (const fact of [...state, dependency, "--purge-user-data"]) assert.ok(home.includes(fact), `Home and uninstall inventory must cover ${fact}`);
   const checklist = await published("docs/releases/CHECKLIST.md");
   // One review item may span multiple lines. Headings, surrounding tasks, and prose in any language can move.
   const tasks = checklist.split(/(?=^[ \t]*[-*+]\s+\[[ xX]\]\s|^#{1,6}\s)/mu).filter(item => /^\s*[-*+]\s+\[ \]\s/u.test(item));

@@ -6,11 +6,11 @@ import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissio
 import { MATERIAL_FILE_MAX_BYTES } from "@molis-ai/molis-work-contracts/services/materials";
 import type {
   ShelfClipboardRecord, ShelfDeviceSettings, ShelfItemRecord, ShelfJobOutcome, ShelfJobRecord, ShelfSnapshot,
-  ShelfWebsiteReceipt, ShelfAdmitFolderInput, ShelfAdmitInput, ShelfRunJobInput, ShelfExecutionControl, ShelfAdmitActionInput, ShelfMaterialPorts,
+  ShelfWebsiteReceipt, ShelfAdmitFolderInput, ShelfAdmitInput, ShelfRecipeTrial, ShelfRunJobInput, ShelfTryRecipeInput, ShelfExecutionControl, ShelfAdmitActionInput, ShelfMaterialPorts,
 } from "../contract.js";
-import { clipInput, id, jobInput, type ShelfClipboardOptions } from "../action-schema.js";
+import { clipInput, id, jobInput, tryInput, type ShelfClipboardOptions } from "../action-schema.js";
 import { SHELF_ADMIT_ACTION } from "../contract.js";
-import { isHttpUrl, shelfErrors, shelfFileTooLarge, SHELF_BUTTONS } from "../index.js";
+import { isHttpUrl, ITEM_KINDS, METHOD_RECIPES, shelfErrors, shelfFileTooLarge } from "../index.js";
 import { assertSensitiveReadable, createShelfSearchHandlers, isDirectShelfHuman, shelfClipboardSearchEntriesAction, shelfDocumentsReadAction, shelfFileContentAction, shelfFileEntriesAction, shelfSearchEntriesAction, shelfSubjectAction, shelfTextMaterial } from "./search.js";
 
 const text = { type: "string" } as const;
@@ -41,6 +41,7 @@ const ACTION_TEXT = {
   "items.edit": ["shelf.action.items-edit.title", "shelf.action.items-edit.description"],
   "jobs.generate": ["shelf.action.jobs-generate.title", "shelf.action.jobs-generate.description"],
   "jobs.extract": ["shelf.action.jobs-extract.title", "shelf.action.jobs-extract.description"],
+  "recipe.try": ["shelf.action.recipe-try.title", "shelf.action.recipe-try.description"],
   "jobs.cancel": ["shelf.action.jobs-cancel.title", "shelf.action.jobs-cancel.description"],
   "settings.read": ["shelf.action.settings-read.title", "shelf.action.settings-read.description"],
   "clipboard.add": ["shelf.action.clipboard-add.title", "shelf.action.clipboard-add.description"],
@@ -61,13 +62,16 @@ const define = <O>() => <const S extends ActionSchema>(name: keyof typeof ACTION
     space: "home" });
 };
 
+const metered = <Input, Output>(definition: ActionDefinition<Input, Output>): ActionDefinition<Input, Output> =>
+  ({ ...definition, action: { ...definition.action, execution: { cost: "metered" } } });
+
 function jobDefinition<const S extends ActionSchema>(name: keyof typeof ACTION_TEXT, title: string, description: string, input: S,
   cost: "none" | "metered", permissions: readonly string[]): ActionDefinition<InferActionInput<S>, ShelfJobOutcome> {
   const definition = define<ShelfJobOutcome>()(name, title, description, "local_write", input,
     object({ job, result: { anyOf: [item, { type: "null" }] }, origin_hash: text }), permissions, SHARED);
   return { ...definition, action: { ...definition.action, execution: { cost } } };
 }
-const AI_RECIPES = [...SHELF_BUTTONS.filter(button => button.requires_agent).map(button => button.recipe), "shortcut"] as const;
+const AI_RECIPES = [...METHOD_RECIPES, "shortcut"] as const;
 
 export type { ShelfAdmitActionInput };
 export interface ShelfTextView { item_id: string; title: string; text: string; content_hash: string; fingerprint: string }
@@ -105,6 +109,9 @@ export const shelfActions = {
     object({ item_id: id, text, expected_content_hash: { type: "string", pattern: "^[a-f0-9]{64}$" } }, ["item_id", "text"]), object({ item, content_hash: text }), write, SHARED),
   generate: jobDefinition("jobs.generate", "用 AI 处理 Shelf 材料", "Process Shelf materials with the configured model. This may incur model costs. No terminal command is run.", jobInput(AI_RECIPES), "metered", [...write, "model:invoke", "materials:read", "materials:original"]),
   extract: jobDefinition("jobs.extract", "在本机提取 Shelf 文字", "Extract text from a PDF or image locally without network access or a model call.", jobInput(["extract_text"]), "none", [...write, "materials:read", "materials:original"]),
+  tryRecipe: metered(define<ShelfRecipeTrial>()("recipe.try", "拿材料试一下做法", "用编辑中的说明处理选中的材料，只把结果显示在本机界面，不建条目、不留作业记录；会调用模型", "query",
+    tryInput(ITEM_KINDS, METHOD_RECIPES), object({ text, material_use: { type: "array", items: record(["item_id", "source", "used"]) }, output_truncated: { const: true } }, ["text", "material_use"]),
+    [...read, "model:invoke", "materials:read", "materials:original"], LOCAL)),
   cancelJob: define<{ job: ShelfJobRecord }>()("jobs.cancel", "取消 Shelf 任务", "Stop a running job and mark it canceled. Return an already finished job unchanged.", "local_write", object({ job_id: id }), object({ job }), write, SHARED),
   settings: define<ShelfDeviceSettings>()("settings.read", "读取 Shelf 设置", "读取本机快捷键、动作排序与模型选择", "query", object({}), { type: "object" }, read, LOCAL),
   clip: define<{ clip: ShelfClipboardRecord | null }>()("clipboard.add", "记录剪贴板",
@@ -148,6 +155,7 @@ export interface ShelfActionPorts {
   hide(itemId: string): void | Promise<void>;
   deleteCopy(itemId: string): void | Promise<void>;
   runJob(input: ShelfRunJobInput, control?: ShelfExecutionControl): Promise<ShelfJobOutcome>;
+  tryRecipe(input: ShelfTryRecipeInput, control?: ShelfExecutionControl): Promise<ShelfRecipeTrial>;
   cancelJob(jobId: string, control?: ShelfExecutionControl): ShelfJobRecord | Promise<ShelfJobRecord>;
   useAsMaterial(itemId: string): ShelfItemRecord | Promise<ShelfItemRecord>;
   addClipboard(body: string, extra?: ShelfClipboardOptions): ShelfClipboardRecord | null | Promise<ShelfClipboardRecord | null>;
@@ -166,8 +174,8 @@ async function resolveItem(ports: ShelfActionPorts, itemId: string): Promise<She
 }
 
 export function createShelfActionHandlers(ports: ShelfActionPorts): ActionHandlerBinding[] {
-  const runJob = async (input: ShelfRunJobInput, caller: ActionExecutionContext) => {
-    const targetIds = input.item_ids?.length ? [...input.item_ids] : input.item_id ? [input.item_id] : [];
+  /** The control of a run that reads materials, once none of them is known to be sensitive (C-03). */
+  const runControl = async (targetIds: readonly string[], caller: ActionExecutionContext): Promise<ShelfExecutionControl> => {
     for (const targetId of targetIds) {
       const target = await resolveItem(ports, targetId);
       if (target?.sensitive) {
@@ -176,8 +184,11 @@ export function createShelfActionHandlers(ports: ShelfActionPorts): ActionHandle
     }
     const beforeEffect = () => caller.beforeEffect();
     await beforeEffect();
-    return ports.runJob(input, { signal: caller.signal, beforeEffect, assertCurrent: () => caller.assert_authority_current?.() });
+    return { signal: caller.signal, beforeEffect, assertCurrent: () => caller.assert_authority_current?.() };
   };
+  const runJob = async (input: ShelfRunJobInput, caller: ActionExecutionContext) =>
+    ports.runJob(input, await runControl(input.item_ids?.length ? input.item_ids : input.item_id ? [input.item_id] : [], caller));
+  const aiReady = ports.aiAvailability ? { availability: (caller: ActionCallContext) => actionAvailabilityForCaller(caller, ports.aiAvailability!()) } : undefined;
   const MAX_BASE64_LENGTH = 45_000_000;
   const MAX_FOLDER_ENTRIES = 10_000;
   const bytes = (encoded: string) => {
@@ -277,7 +288,11 @@ export function createShelfActionHandlers(ports: ShelfActionPorts): ActionHandle
       const edited = await ports.writeCopy(input.item_id, input.text, input.expected_content_hash);
       return { item: edited, content_hash: shelfTextMaterial(ports.readFile(input.item_id)).payload.content_hash };
     }),
-    bindActionHandler(shelfActions.generate, runJob, ports.aiAvailability ? { availability: caller => actionAvailabilityForCaller(caller, ports.aiAvailability!()) } : undefined),
+    bindActionHandler(shelfActions.generate, runJob, aiReady),
+    bindActionHandler(shelfActions.tryRecipe, async (input, caller) => {
+      if (!isDirectShelfHuman(caller)) throw shelfErrors.forbidden("Only the owner can try an action", { key: "common.error.forbidden" });
+      return ports.tryRecipe(input, await runControl(input.item_ids, caller));
+    }, aiReady),
     bindActionHandler(shelfActions.extract, runJob),
     bindActionHandler(shelfActions.cancelJob, async (input, caller) => ({
       job: await ports.cancelJob(input.job_id, { signal: caller.signal, beforeEffect: () => caller.beforeEffect(), assertCurrent: () => caller.assert_authority_current?.() }),

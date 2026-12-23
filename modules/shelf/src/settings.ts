@@ -5,6 +5,7 @@ import type {
   ShelfDeviceSettings,
   ShelfHotKeys,
   ShelfItemKind,
+  ShelfMethodRecipe,
   ShelfPanelKeyChord,
   ShelfPanelKeys,
   ShelfPanelKeySlot,
@@ -100,9 +101,11 @@ function parsePanelKeysPatch(raw: unknown): { ok: Partial<ShelfPanelKeys> } | { 
   return { ok: patch as Partial<ShelfPanelKeys> };
 }
 
-const ITEM_KINDS: readonly ShelfItemKind[] = [
+export const ITEM_KINDS: readonly ShelfItemKind[] = [
   "pdf", "image", "text", "markdown", "url", "website", "file", "folder",
 ];
+
+export const METHOD_RECIPES: readonly ShelfMethodRecipe[] = SHELF_BUTTONS.flatMap(button => button.requires_agent ? [button.recipe] : []);
 
 /** Default action bar: the recipes, in DropAgent's order. */
 export function defaultActionOrder(): string[] {
@@ -224,7 +227,8 @@ function normalizeStrings(raw: unknown): string[] {
 }
 
 function normalizeOrder(raw: unknown, shortcuts: readonly ShelfShortcutAction[]): string[] {
-  const wanted = [...defaultActionOrder(), ...shortcuts.map((action) => shortcutSlotId(action.id))];
+  // Words that stand in for a built-in action use its slot.
+  const wanted = [...defaultActionOrder(), ...shortcuts.filter((action) => !action.replaces).map((action) => shortcutSlotId(action.id))];
   const listed = normalizeStrings(raw).filter((slot) => wanted.includes(slot));
   for (const slot of wanted) {
     if (!listed.includes(slot)) listed.push(slot);
@@ -245,16 +249,21 @@ function parseShortcuts(raw: unknown): { ok: ShelfShortcutAction[] } | { error: 
     const record = entry as Record<string, unknown>;
     const name = String(record.name ?? "").trim();
     const prompt = String(record.prompt ?? "").trim();
-    if (!name) return { error: shelfErrors.invalid("Shortcut name is empty", { key: "workbench.shelf.error.shortcut-name-required" }) };
+    const replaces = record.replaces === undefined ? undefined : METHOD_RECIPES.find(recipe => recipe === record.replaces);
+    if (record.replaces !== undefined && (!replaces || out.some(action => action.replaces === replaces))) {
+      return { error: shelfErrors.invalid("Shortcut replaces an unknown action, or one already replaced", { key: "common.error.invalid" }) };
+    }
+    if (!name && !replaces) return { error: shelfErrors.invalid("Shortcut name is empty", { key: "workbench.shelf.error.shortcut-name-required" }) };
     if (!prompt) return { error: shelfErrors.invalid("Shortcut instructions are empty", { key: "workbench.shelf.error.shortcut-prompt-required" }) };
-    const kinds = Array.isArray(record.kinds)
+    const kinds = !replaces && Array.isArray(record.kinds)
       ? record.kinds.map(String).filter((kind): kind is ShelfItemKind => (ITEM_KINDS as readonly string[]).includes(kind))
       : [];
     out.push({
       id: String(record.id ?? "").trim() || newId("shortcut"),
       name,
-      kinds: kinds.length ? kinds : DEFAULT_SHORTCUT_KINDS,
+      kinds: kinds.length || replaces ? kinds : DEFAULT_SHORTCUT_KINDS,
       prompt,
+      ...(replaces ? { replaces } : {}),
     });
   }
   return { ok: out };

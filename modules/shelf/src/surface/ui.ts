@@ -136,9 +136,10 @@ export function renderShelfWorkbench(model: ShelfListModel): string {
           <button type="button" class="shelf-primary" data-shelf-run>${uiText("shelf.confirm.start-extraction")}</button>
         </div>
         <p class="shelf-run-line" data-shelf-run-line hidden>${uiText("shelf.run.extracting-selectable-text-from-the")}</p>
+        <p class="shelf-kept" data-shelf-kept>${uiText("shelf.panes.the-materials-are-still-on")}</p>
       </div>
       <div class="shelf-bar-wrap">
-        <p class="shelf-bar-hint" data-shelf-bar-hint hidden>${uiText("shelf.ui.configure-an-ai-model-in")}</p>
+        <p class="shelf-bar-hint" data-shelf-bar-hint hidden></p>
         <div class="shelf-bar" data-shelf-bar></div>
       </div>
       ${renderDropOverlay()}

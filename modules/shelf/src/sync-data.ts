@@ -7,8 +7,10 @@ import type { ShelfArtifactSource, ShelfItemRecord, ShelfJobRecord } from "./con
 import { sha256, shelfFolderDigest } from "./copy-tree.js";
 import { shelfErrors } from "./errors.js";
 import { diskName } from "./item-names.js";
+import { validMaterialUse, type StoredMaterialUse } from "./material-use.js";
 
-export type ShelfPortableRecord = Omit<ShelfItemRecord, "relative_path" | "artifact_source" | "failure_reason"> & {
+export type ShelfPortableRecord = Omit<ShelfItemRecord, "relative_path" | "artifact_source" | "failure_reason" | "material_use"> & {
+  material_use?: readonly StoredMaterialUse[];
   copy_hash: string;
   artifact_source?: Omit<ShelfArtifactSource, "project_path">;
 };
@@ -21,6 +23,8 @@ export const SHELF_PORTABLE_ITEM_FIELDS = [
   "item_id", "group", "kind", "name", "mime", "size_bytes", "origin_hash", "copy_hash", "hidden", "created_at",
   "source_item_id", "source_item_ids", "job_id", "preview_text", "status", "children",
 ] as const;
+/** What a run left on its result; a material, and a result from before, has none. */
+export const SHELF_PORTABLE_RUN_FIELDS = ["material_use", "output_truncated"] as const;
 export const SHELF_PORTABLE_JOB_FIELDS = [
   "job_id", "recipe", "status", "item_id", "item_ids", "option_id", "result_item_id", "created_at", "finished_at",
 ] as const;
@@ -54,7 +58,6 @@ const ids = (value: unknown): value is string[] => Array.isArray(value) && value
 const size = (value: unknown, max = MATERIAL_FILE_MAX_BYTES): value is number => Number.isSafeInteger(value) && Number(value) >= 0 && Number(value) <= max;
 const stamp = (value: unknown): boolean => text(value, 100) && isIsoTimestamp(value);
 const isDigest = (value: unknown): value is string => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
-const coverage = (value: unknown): boolean => value === undefined || (Array.isArray(value) && value.length <= 10000 && value.every(row => text(row, 2000)));
 
 export function shelfSyncKey(key: string): { kind: "item" | "job"; id: string } {
   let value: unknown;
@@ -77,7 +80,7 @@ function validatePortableRecord(input: unknown): ShelfPortableRecord {
     || !text(row.name, 1000) || !row.name || !text(row.mime, 200) || !size(row.size_bytes) || typeof row.hidden !== "boolean"
     || !stamp(row.created_at) || !nullableId(row.source_item_id) || !ids(row.source_item_ids) || !nullableId(row.job_id)
     || !(row.preview_text === null || text(row.preview_text, MATERIAL_FILE_MAX_BYTES)) || !["done", "failed"].includes(String(row.status))
-    || !coverage(row.material_coverage)
+    || !validMaterialUse(row.material_use) || !(row.output_truncated === undefined || row.output_truncated === true)
     || !Array.isArray(row.children) || row.children.length > 10000) return invalid();
   const empty = row.status === "failed" && row.size_bytes === 0;
   if (!(isDigest(row.origin_hash) || (empty && row.origin_hash === "")) || !(isDigest(row.copy_hash) || (empty && row.copy_hash === ""))) return invalid();
@@ -107,7 +110,7 @@ function validateJob(input: unknown): ShelfPortableJob {
   if (!id(row.job_id) || !recipes.includes(String(row.recipe)) || !["succeeded", "failed", "cancelled"].includes(String(row.status))
     || !id(row.item_id) || !ids(row.item_ids) || !row.item_ids.includes(row.item_id)
     || !(row.option_id === null || text(row.option_id, 500)) || !nullableId(row.result_item_id)
-    || !stamp(row.created_at) || !stamp(row.finished_at) || !coverage(row.material_coverage)) return invalid();
+    || !stamp(row.created_at) || !stamp(row.finished_at)) return invalid();
   return row as ShelfPortableJob;
 }
 
@@ -170,11 +173,11 @@ export function shelfExtras(value: ShelfPortableContent): ShelfExtras | undefine
   const found: ShelfExtras = {
     content: rest(value, CONTENT_FIELDS),
     ...(item ? {
-      entry: rest(item, ENTRY_FIELDS), record: rest(item.record, [...SHELF_PORTABLE_ITEM_FIELDS, "artifact_source", "material_coverage"]),
+      entry: rest(item, ENTRY_FIELDS), record: rest(item.record, [...SHELF_PORTABLE_ITEM_FIELDS, ...SHELF_PORTABLE_RUN_FIELDS, "artifact_source"]),
       children: byRelative(item.record.children, SHELF_PORTABLE_CHILD_FIELDS), files: byRelative(item.files, FILE_FIELDS),
     } : {}),
     ...(source ? { source: rest(source, SOURCE_FIELDS), reference: rest(source.reference, REFERENCE_FIELDS) } : {}),
-    ...(job ? { job: rest(job, [...SHELF_PORTABLE_JOB_FIELDS, "material_coverage"]) } : {}),
+    ...(job ? { job: rest(job, SHELF_PORTABLE_JOB_FIELDS) } : {}),
   };
   const kept = Object.fromEntries(Object.entries(found).filter(([, fields]) => Object.keys(fields).length > 0));
   return Object.keys(kept).length ? kept : undefined;

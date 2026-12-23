@@ -1,18 +1,17 @@
 import { createHash, randomUUID } from "node:crypto";
 import { isIP } from "node:net";
 import type { OAuthDiscoveryState } from "@modelcontextprotocol/sdk/client/auth.js";
-import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { ResourceListChangedNotificationSchema, ToolListChangedNotificationSchema, type RequestId } from "@modelcontextprotocol/sdk/types.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { MCP_DEFAULT_WAITS, type McpWaits } from "@molis-ai/molis-work-contracts/platform/mcp-connection";
 import { declaredMcpMethod, type PluginMcpMethodDeclaration, type PluginMcpStdioDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
+import { McpClientError, type McpSession } from "@molis-ai/molis-work-contracts/services/mcp-client";
 import { homeKey } from "@molis-ai/molis-work-storage";
 import { type PublicLookup, publicAddress, sendPublicHttpsResponse } from "@molis-ai/molis-work-host-base";
 import { connectorHost, type ConnectorIntegrations, type McpServiceOwner } from "./connector-host.js";
 import { CUSTOM_MCP_SERVICE } from "./connector-permissions.js";
-import { businessMcpRequestId, type LocalMcpConfiguration, type McpDispatch, type McpDispatchWatch, type McpInspection } from "./mcp-local.js";
+import { isBusinessMcpRequest, type LocalMcpConfiguration, type McpDispatch, type McpDispatchWatch, type McpInspection } from "./mcp-local.js";
 import { connectorAuthorizationPending, submitConnectorActivation } from "./oauth-authorization.js";
 import { mcpEndpointFor, mcpServerFor } from "./oauth-declarations.js";
 import { mcpOAuthOrigins } from "./service-records.js";
@@ -33,9 +32,6 @@ export interface McpServerConfiguration {
   loopback?: true;
 }
 
-/** R8 L5-16: bounds one JSON answer or one SSE event held in Host memory by the MCP SDK. */
-export const MCP_MESSAGE_MAX_BYTES = 16 * 1024 * 1024;
-
 export interface McpConfiguration extends ConnectorProtocolConfiguration {
   protocol: "mcp";
   endpoint: string;
@@ -43,7 +39,7 @@ export interface McpConfiguration extends ConnectorProtocolConfiguration {
   redirectUri: string;
   sessionId: string;
   mode: "oauth" | "bearer" | "none";
-  transport: "http" | "sse";
+  transport: "http";
   /** The header the saved sign-in is sent in as it is; without one it goes out as a bearer token. */
   signInHeader?: string;
   /** Set by the person for an address they typed. */
@@ -139,7 +135,7 @@ export function mcpConnectionIdentity(config: StoredMcpConfiguration) {
 
 function mcpOperationTarget(config: StoredMcpConfiguration) {
   return [config.serviceId, config.transport, config.mode, config.transport === "stdio"
-    ? config.launch : [config.endpoint, config.tokenScheme ?? null]];
+    ? { ...config.launch, isolation: undefined } : [config.endpoint, config.tokenScheme ?? null]];
 }
 
 /** Persistent stable pins are checked once before this operation captures its current generation. */
@@ -273,17 +269,15 @@ export interface McpOperationControl extends McpDispatchWatch {
   beforeDispatch?(): void | Promise<void>;
   retired?(): void;
 }
-export interface McpConnectionBinding { control: McpOperationControl }
+/** What an open session hears from outside: whose operation it carries now, and what the server or its end told it. */
+export interface McpConnectionBinding { control: McpOperationControl; changed(): void; ended(): void }
 export interface OpenedMcpConnection {
-  client: Client;
+  session: McpSession;
   prepare?(): Promise<void>;
-  pushChannel?(): number | undefined;
-  ended?(error: unknown): boolean;
-  close(): Promise<void>;
 }
 export interface McpListingStart { readonly generation: number; readonly channel: number | undefined }
 export interface PooledMcpConnection {
-  readonly client: Client;
+  readonly session: McpSession;
   readonly inspection?: McpInspection;
   listing(): McpListingStart;
   remember(inspection: McpInspection, since: McpListingStart): void;
@@ -306,7 +300,6 @@ interface PoolEntry extends McpSessionOwner {
   readonly fingerprint: string;
   readonly binding: McpConnectionBinding;
   opened?: Promise<OpenedMcpConnection>;
-  connection?: OpenedMcpConnection;
   pooled?: PooledMcpConnection;
   busy: number;
   turn: Promise<void>;
@@ -328,22 +321,19 @@ const afterQuietSpell: McpIdleRelease = (release, idleMs) => {
   return () => clearTimeout(timer);
 };
 
-function pooledConnection(entry: PoolEntry, opened: OpenedMcpConnection, now: () => number, retire: (entry: PoolEntry) => Promise<void>): PooledMcpConnection {
+const dropped = (error: unknown) => error instanceof McpClientError && error.failure === "ended" && error.http_status === 404;
+
+function pooledConnection(entry: PoolEntry, { session }: OpenedMcpConnection, now: () => number, retire: (entry: PoolEntry) => Promise<void>): PooledMcpConnection {
   let generation = 0;
   let kept: { inspection: McpInspection; channel: number; at: number } | undefined;
-  const forget = () => { generation++; kept = undefined; };
-  opened.client.setNotificationHandler(ToolListChangedNotificationSchema, forget);
-  opened.client.setNotificationHandler(ResourceListChangedNotificationSchema, forget);
-  const onclose = opened.client.onclose;
-  opened.client.onclose = () => { onclose?.(); void retire(entry); };
-  const channel = () => opened.pushChannel?.();
+  entry.binding.changed = () => { generation++; kept = undefined; };
+  entry.binding.ended = () => { void retire(entry); };
   return {
-    client: opened.client,
-    get inspection() { return kept && kept.channel === channel() && now() - kept.at < MCP_LISTING_MAX_AGE_MS ? kept.inspection : undefined; },
-    listing: () => ({ generation, channel: channel() }),
+    session,
+    get inspection() { return kept && kept.channel === session.hearing() && now() - kept.at < MCP_LISTING_MAX_AGE_MS ? kept.inspection : undefined; },
+    listing: () => ({ generation, channel: session.hearing() }),
     remember(inspection, since) {
-      const announces = opened.client.getServerCapabilities()?.tools?.listChanged === true;
-      kept = announces && since.generation === generation && since.channel !== undefined && since.channel === channel() ? { inspection, channel: since.channel, at: now() } : undefined;
+      kept = session.offers.announces_tools && since.generation === generation && since.channel !== undefined && since.channel === session.hearing() ? { inspection, channel: since.channel, at: now() } : undefined;
     },
   };
 }
@@ -372,7 +362,7 @@ export function createMcpConnectionPool(options: { idleRelease?: McpIdleRelease;
     if (entries.get(key) === entry) entries.delete(key);
     entry.cancelIdle?.();
     entry.binding.control = closedControl(entry);
-    entry.closed = entry.opened ? entry.opened.then(opened => opened.close(), () => {}).catch(() => {}) : Promise.resolve();
+    entry.closed = entry.opened ? entry.opened.then(opened => opened.session.close(), () => {}).catch(() => {}) : Promise.resolve();
     unwatchIdleHome(entry.home);
     return entry.closed;
   }
@@ -398,7 +388,7 @@ export function createMcpConnectionPool(options: { idleRelease?: McpIdleRelease;
     let entry = entries.get(key);
     if (entry && entry.fingerprint !== target.fingerprint) { await retire(entry); entry = undefined; }
     if (!entry) {
-      entry = { home: name, id: target.id, project: target.project, subject: target.subject, delegator: target.delegator, fingerprint: target.fingerprint, binding: { control: IDLE }, busy: 0, turn: Promise.resolve() };
+      entry = { home: name, id: target.id, project: target.project, subject: target.subject, delegator: target.delegator, fingerprint: target.fingerprint, binding: { control: IDLE, changed: () => {}, ended: () => {} }, busy: 0, turn: Promise.resolve() };
       entries.set(key, entry);
       watchHome(name);
     }
@@ -414,7 +404,6 @@ export function createMcpConnectionPool(options: { idleRelease?: McpIdleRelease;
       current.binding.control = control;
       const reused = Boolean(current.opened);
       current.opened ??= open(current.binding).then(opened => {
-        current.connection = opened;
         current.pooled = pooledConnection(current, opened, now, retire);
         return opened;
       });
@@ -424,7 +413,7 @@ export function createMcpConnectionPool(options: { idleRelease?: McpIdleRelease;
       if (reused) await opened.prepare?.();
       return await run(current.pooled!);
     } catch (error) {
-      outcome.ended = current.connection?.ended?.(error) === true;
+      outcome.ended = dropped(error);
       if (outcome.ended || !current.pooled || current.closed || !keep(error)) await retire(current);
       throw current.withdrawal ?? error;
     } finally {
@@ -449,7 +438,7 @@ export function createMcpConnectionPool(options: { idleRelease?: McpIdleRelease;
 }
 
 // ---------------------------------------------------------------------------
-// Public-HTTPS / SSE fetch & size guard for remote MCP transports
+// Public-HTTPS fetch guard for remote MCP servers
 // ---------------------------------------------------------------------------
 
 async function readMcpFetchBody(input: Parameters<typeof fetch>[0], init?: RequestInit): Promise<Uint8Array | undefined> {
@@ -471,44 +460,6 @@ function publicMcpTarget(url: URL): void {
 
 export function checkMcpOrigin(url: URL, oauthOrigins?: readonly string[], resourceOrigin?: string): void {
   if (oauthOrigins && !oauthOrigins.includes(url.origin) && url.origin !== resourceOrigin) throw connectorErrors["connector.mcp.authorization"]("Unconfirmed MCP authorization origin", { key: "workbench.connectors.error.authorization-origin" });
-}
-
-/** Bounds each message of an HTTP/SSE MCP response to `maxBytes` (L5-16). */
-export function limitMcpMessages(response: Response, maxBytes: number): Response {
-  if (!response.body) return response;
-  const events = /^text\/event-stream\b/iu.test(response.headers.get("content-type") ?? ""), reader = response.body.getReader();
-  let size = 0, lineStart = true, afterCarriageReturn = false;
-  const over = (chunk: Uint8Array): boolean => {
-    if (!events) return (size += chunk.byteLength) > maxBytes;
-    for (const byte of chunk) {
-      if (byte === 0x0a && afterCarriageReturn) { afterCarriageReturn = false; continue; }
-      afterCarriageReturn = byte === 0x0d;
-      if (byte === 0x0a || byte === 0x0d) {
-        if (lineStart) size = 0;
-        lineStart = true;
-        continue;
-      }
-      lineStart = false;
-      if (++size > maxBytes) return true;
-    }
-    return false;
-  };
-  const body = new ReadableStream<Uint8Array>({
-    async pull(controller) {
-      try {
-        const { done, value } = await reader.read();
-        if (done) { controller.close(); return; }
-        if (over(value)) {
-          void reader.cancel().catch(() => {});
-          controller.error(connectorErrors["connector.mcp.provider"]("MCP message exceeds the size limit", { key: "workbench.connectors.error.response-limit", args: { limit: maxBytes / 1024 / 1024 } }));
-          return;
-        }
-        controller.enqueue(value);
-      } catch (error) { controller.error(error); }
-    },
-    cancel(reason) { return reader.cancel(reason); },
-  });
-  return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
 }
 
 function isEventStreamRequest(method: string, headers: Headers): boolean {
@@ -536,19 +487,19 @@ export function guardConnectorMcpFetch(config: McpConfiguration, { server, oauth
     await beforeDispatch?.();
     current();
     init?.signal?.throwIfAborted();
-    let pendingBusinessId: RequestId | undefined;
+    let business = false;
     if (dispatch && method === "POST" && typeof init?.body === "string" && /^application\/json(?:\s*;|$)/iu.test(mergedHeaders.get("content-type") ?? "")) {
-      pendingBusinessId = businessMcpRequestId(JSON.parse(init.body));
+      business = isBusinessMcpRequest((JSON.parse(init.body) as { method?: unknown }).method);
     }
     const markDispatched = () => {
-      if (pendingBusinessId !== undefined && dispatch && !dispatch.dispatched()) dispatch.send(pendingBusinessId);
+      if (business) dispatch?.send();
     };
     const requestSignal = AbortSignal.any([...(init?.signal ? [init.signal] : []), ...(signal ? [signal] : [])]);
     if (permittedLocal) {
       markDispatched();
       const response = await fetch(input, { ...init, redirect: "error", signal: requestSignal });
       current();
-      return limitMcpMessages(response, MCP_MESSAGE_MAX_BYTES);
+      return response;
     }
     const body = await readMcpFetchBody(input, init);
     const response = await sendPublicHttpsResponse({
@@ -556,7 +507,7 @@ export function guardConnectorMcpFetch(config: McpConfiguration, { server, oauth
       ...(body !== undefined ? { body } : {}),
       signal: requestSignal,
       ...(lookup ? { lookup } : {}),
-      ...(beforeDispatch || pendingBusinessId !== undefined ? { beforeEffect: async () => { await beforeDispatch?.(); current(); markDispatched(); } } : {}),
+      ...(beforeDispatch || business ? { beforeEffect: async () => { await beforeDispatch?.(); current(); markDispatched(); } } : {}),
       current,
       redirect: oauthOrigins ? "manual" : { check: publicMcpTarget, credentials: config.signInHeader ? [config.signInHeader] : [] },
       failure: (reason, _detail, outcome) => {
@@ -567,29 +518,6 @@ export function guardConnectorMcpFetch(config: McpConfiguration, { server, oauth
       },
     });
     current();
-    return limitMcpMessages(response, MCP_MESSAGE_MAX_BYTES);
+    return response;
   };
-}
-
-export function watchEventStream(fetchFn: typeof fetch): { fetch: typeof fetch; channel(): number | undefined } {
-  let opened = 0, open = false;
-  const watched: typeof fetch = async (input, init) => {
-    const response = await fetchFn(input, init);
-    const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
-    if (method !== "GET" || !response.ok || !response.body || !/^text\/event-stream\b/iu.test(response.headers.get("content-type") ?? "")) return response;
-    const stream = ++opened, reader = response.body.getReader();
-    open = true;
-    const ended = () => { if (opened === stream) open = false; };
-    const body = new ReadableStream<Uint8Array>({
-      async pull(controller) {
-        try {
-          const { done, value } = await reader.read();
-          if (done) { ended(); controller.close(); } else controller.enqueue(value);
-        } catch (error) { ended(); controller.error(error); }
-      },
-      cancel(reason) { ended(); return reader.cancel(reason); },
-    });
-    return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
-  };
-  return { fetch: watched, channel: () => open ? opened : undefined };
 }

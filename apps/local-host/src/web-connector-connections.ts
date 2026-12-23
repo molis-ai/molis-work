@@ -18,7 +18,7 @@ import {
   listConnectorConnectionViews, listConnectorSettingsCards, managementErrors, mcpEndpointFor, mcpServerFor, mcpSourcePin, normalizeConnectorTokenInput,
   type OAuthConfiguration, oauthEndpointFingerprint, pollDeviceOAuth, preparedCliRequest, readConnectorMcpSeen, rememberCandidateCheck,
   saveConnectorAuthorizationPresentation, startApiOAuth, startCliLogin, startConnectorSetupSubmission, startDeviceOAuth, startMcpConnection,
-  type StartMcpConnectionInput, type StoredMcpConfiguration, submitLocalMcpSetup, verifyEnabledConnection, withConnectorConnections, withConnectorProtocols,
+  type StartMcpConnectionInput, type StoredMcpConfiguration, setLocalMcpIsolation, submitLocalMcpSetup, verifyEnabledConnection, withConnectorConnections, withConnectorProtocols,
 } from "@molis-ai/molis-work-service-connectors";
 import { oauthReturnLocation, requestedOAuthReturn } from "./onboarding-sign-in.js";
 import { homeIntegrationRegistry, integrationRegistryFor } from "./integration-registry.js";
@@ -175,6 +175,11 @@ async function patchConnectorConnection(
   assertCurrent();
   const body = await readLocalWebBody(request);
   assertCurrent();
+  if (typeof body.isolated === "boolean") {
+    setLocalMcpIsolation(homeDirectory, connectionId, body.isolated);
+    sendJson(response, 200, { connection_id: connectionId });
+    return;
+  }
   if (typeof body.confirm_addresses === "string" && typeof body.revision === "string") {
     sendJson(response, 200, { connection: confirmAddresses(homeDirectory, connectionId, body.revision, body.confirm_addresses) });
     return;
@@ -307,10 +312,10 @@ export async function handleConnectorLocalHttp(
   try {
     if (request.method !== "POST") { sendJson(response, 405, { error: "Method not allowed" }); return true; }
     const body = await readLocalWebBody(request);
-    if (typeof body.setup_id !== "string" || !body.environment || typeof body.environment !== "object" || Array.isArray(body.environment) || Object.keys(body).some(key => !["setup_id", "environment"].includes(key))) {
+    if (typeof body.setup_id !== "string" || !body.environment || typeof body.environment !== "object" || Array.isArray(body.environment) || Object.keys(body).some(key => !["setup_id", "environment", "isolated"].includes(key)) || body.isolated !== undefined && typeof body.isolated !== "boolean") {
       throw connectorErrors["connector.mcp.configuration"]("Invalid local setup submission", { key: "workbench.connectors.error.submit-local" });
     }
-    sendJson(response, 200, await submitLocalMcpSetup(home, body.setup_id, body.environment as Record<string, string>, remember, { beforeEffect }));
+    sendJson(response, 200, await submitLocalMcpSetup(home, body.setup_id, body.environment as Record<string, string>, remember, { beforeEffect }, body.isolated !== false));
   } catch (error) { sendLocalWebRefusal(response, error); }
   return true;
 }
@@ -465,7 +470,6 @@ export async function handleConnectorMethodsHttp(request: IncomingMessage, respo
           displayName: typeof body.display_name === "string" ? body.display_name : "",
           endpoint: typeof body.endpoint === "string" ? body.endpoint : undefined,
           authentication: (body.authentication || undefined) as StartMcpConnectionInput["authentication"],
-          transport: (body.transport || undefined) as StartMcpConnectionInput["transport"],
           signInHeader: typeof body.sign_in_header === "string" ? body.sign_in_header : undefined,
           waits: body.connect_timeout_ms === undefined && body.idle_timeout_ms === undefined ? undefined
             : { connect_timeout_ms: Number(body.connect_timeout_ms), idle_timeout_ms: Number(body.idle_timeout_ms) },

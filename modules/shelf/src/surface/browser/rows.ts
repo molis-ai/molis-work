@@ -1,7 +1,9 @@
 import { clipLabel, splitDisplayFilename } from "../../action-schema.js";
 import { emptyMaterials, glyphForKind, SHELF_GLYPH, toneForKind } from "../glyphs.js";
 import { escText, escapeAttr, read } from "./dom.js";
-import { batch, clipById, clockLabel, hasFile, isFailed, itemById, items, type Child, type Clip, type Item, type ShelfPage, type Snapshot } from "./model.js";
+import { chordLabel } from "../../hotkeys.js";
+import { useNote } from "./material-use.js";
+import { batch, clipById, clockLabel, hasFile, isFailed, itemById, items, useOf, type Child, type Clip, type Item, type ShelfPage, type Snapshot } from "./model.js";
 import { paintPreview, syncShelfStage } from "./preview.js";
 
 const uiText = globalThis.t;
@@ -16,13 +18,26 @@ function yieldName(name: string): string {
   return '<span class="shelf-name"><span class="shelf-name__stem">' + escText(split[0]) + '</span><span class="shelf-name__ext">' + escText(split[1]) + "</span></span>";
 }
 
-function itemHtml(item: Item, on: boolean, locked: boolean): string {
+/** The ways in, while nothing is here yet. The keys belong to the desktop app, which is the one that hears them. */
+function waysIn(page: ShelfPage): string {
+  const keys = page.host.nativeFiles ? page.snapshot.settings?.hotkeys : undefined;
+  const ways: [string, string][] = [[uiText.text("shelf.rows.way-drag"), uiText.text("shelf.rows.way-drag-what")]];
+  if (keys) {
+    ways.push([uiText.text("shelf.rows.way-open"), chordLabel(keys.toggle)], [uiText.text("shelf.rows.way-page"), chordLabel(keys.capture)],
+      [uiText.text("shelf.rows.way-files"), chordLabel(keys.files)]);
+  }
+  return '<li><dl class="shelf-ways">' + ways.map(([way, how]) => "<div><dt>" + escText(way) + "</dt><dd>" + escText(how) + "</dd></div>").join("") + "</dl></li>";
+}
+
+function itemHtml(page: ShelfPage, item: Item, on: boolean, locked: boolean): string {
   const lock = locked ? ' aria-disabled="true"' : "";
   const failed = isFailed(item);
+  const line = item.group === "material" ? useOf(page, item) : undefined, note = line ? useNote(line) : "";
   const copyOp = hasFile(item) ? op("copy", uiText.text("shelf.rows.copy"), "copy") : "";
-  return '<li class="shelf-row' + (on ? " is-on" : "") + (failed ? " is-failed" : "") + '" data-shelf-item="' + escapeAttr(item.item_id) + '" data-shelf-kind="' + escapeAttr(item.kind) + '" data-shelf-group="' + escapeAttr(item.group) + '" data-shelf-name="' + escapeAttr(item.name) + '" role="option" tabindex="-1" aria-label="' + escapeAttr(item.name) + '" aria-selected="' + String(on) + '" draggable="' + String(hasFile(item)) + '">'
+  return '<li class="shelf-row' + (on ? " is-on" : "") + (failed ? " is-failed" : "") + '" data-shelf-item="' + escapeAttr(item.item_id) + '" data-shelf-kind="' + escapeAttr(item.kind) + '" data-shelf-group="' + escapeAttr(item.group) + '" data-shelf-name="' + escapeAttr(item.name) + '" role="option" tabindex="-1" aria-label="' + escapeAttr(item.name) + '"' + (note ? ' aria-description="' + escapeAttr(note) + '"' : "") + ' aria-selected="' + String(on) + '" draggable="' + String(hasFile(item)) + '">'
     + '<span class="shelf-glyph tone-' + toneForKind(item.kind, item.group) + '">' + glyphForKind(item.kind) + "</span>"
     + yieldName(item.name)
+    + (note ? '<span class="shelf-use-note" data-shelf-use-note title="' + escapeAttr(note) + '">' + escText(note) + "</span>" : "")
     + (item.group === "result" && !failed ? '<span class="shelf-when">' + escText(clockLabel(item.created_at)) + "</span>" : "")
     + (failed ? '<span class="shelf-status" role="img" data-mw-state="failed" title="' + uiText.text("shelf.rows.failed") + '" aria-label="' + uiText.text("shelf.rows.failed") + '"></span>' : "")
     + '<span class="shelf-ops">' + copyOp + op("hide", uiText.text("shelf.rows.hide-from-list-keep-the"), "hide", lock) + op("delete", uiText.text("shelf.rows.delete-copy"), "trash", lock, true) + "</span></li>";
@@ -59,7 +74,7 @@ function fill(page: ShelfPage, group: "materials" | "results" | "clipboard", ent
   const query = (page.search?.value || "").trim().toLowerCase();
   const visible = entries.filter((entry) => !query || String("name" in entry ? entry.name : entry.body).toLowerCase().includes(query));
   if (!visible.length && group === "materials" && !query) {
-    list.innerHTML = emptyMaterials(uiText("shelf.ui.drop-files-here-or-press"));
+    list.innerHTML = emptyMaterials(uiText("shelf.ui.drop-files-here-or-press")) + waysIn(page);
   } else if (!visible.length) {
     const empty = query ? uiText.text("shelf.rows.no-match") : group === "clipboard" ? uiText.text("shelf.rows.clipboard-is-empty") : uiText.text("shelf.rows.no-results-yet");
     list.innerHTML = '<li class="shelf-empty-line" data-shelf-empty>' + escText(empty) + "</li>";
@@ -67,7 +82,7 @@ function fill(page: ShelfPage, group: "materials" | "results" | "clipboard", ent
     const busyId = page.selected && !page.selClip && ["is-confirm", "is-run", "is-fail"].some((name) => page.stage.classList.contains(name)) ? page.selected.item_id : "";
     const html = group === "clipboard"
       ? (visible as Clip[]).map((clip) => clipHtml(page, clip))
-      : withChildren(page, visible as Item[]).map(({ row, child }) => child ? childHtml(page, row, child) : itemHtml(row, page.selection.has(row.item_id) && !page.selectedChild, busyId === row.item_id));
+      : withChildren(page, visible as Item[]).map(({ row, child }) => child ? childHtml(page, row, child) : itemHtml(page, row, page.selection.has(row.item_id) && !page.selectedChild, busyId === row.item_id));
     list.replaceChildren(...html.map((markup) => {
       const node = document.createElement("template");
       node.innerHTML = markup;
@@ -80,6 +95,7 @@ function fill(page: ShelfPage, group: "materials" | "results" | "clipboard", ent
 
 export function paintLists(page: ShelfPage): void {
   const { directory, snapshot } = page;
+  if (page.selected?.group === "result") page.shownResult = page.selected.item_id;
   const clips = snapshot.clipboard || [];
   const shown = page.search?.value.trim() || page.clipExpanded || clips.length <= CLIP_PREVIEW ? clips : clips.slice(0, CLIP_PREVIEW);
   fill(page, "materials", snapshot.materials || [], (snapshot.materials || []).length);

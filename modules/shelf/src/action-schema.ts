@@ -1,7 +1,7 @@
 import type { InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { materialFormatOf } from "@molis-ai/molis-work-contracts/services/materials";
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import type { ShelfClipboardRecord, ShelfRecipeId } from "./contract.js";
+import type { ShelfClipboardRecord, ShelfItemKind, ShelfMethodRecipe, ShelfRecipeId } from "./contract.js";
 
 export const id = { type: "string", minLength: 1, maxLength: 200 } as const;
 /** Shared physical limit for text intake, in Unicode code points. */
@@ -30,6 +30,17 @@ export const jobInput = <const R extends readonly ShelfRecipeId[]>(recipes: R) =
     option_id: nullableText, shortcut_id: nullableText },
   required: ["recipe"], anyOf: [{ required: ["item_id"] }, { required: ["item_ids"] }],
 } as const);
+/** What the person has in the editor, saved or not, and the materials to run it on. */
+export const tryInput = <const K extends readonly ShelfItemKind[], const M extends readonly ShelfMethodRecipe[]>(kinds: K, methods: M) => ({
+  type: "object",
+  properties: {
+    prompt: { type: "string", minLength: 1 }, name: { type: "string" }, replaces: { type: "string", enum: methods },
+    kinds: { type: "array", items: { type: "string", enum: kinds } },
+    item_ids: { type: "array", minItems: 1, maxItems: 50, items: id }, option_id: nullableText,
+  },
+  required: ["prompt", "item_ids"],
+} as const);
+export type ShelfTryRecipeInput = InferActionInput<ReturnType<typeof tryInput<readonly ShelfItemKind[], readonly ShelfMethodRecipe[]>>>;
 export type ShelfRunJobInput = InferActionInput<ReturnType<typeof jobInput>>;
 
 export const clipInput = {

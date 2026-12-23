@@ -6,7 +6,8 @@ import { objectLinkTemplate } from "@molis-ai/molis-work-contracts/platform/obje
 import type { MaterialExtractor, MaterialWebsiteReader } from "@molis-ai/molis-work-contracts/services/materials";
 import type { PluginOwnerFilesReader } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { admitInput } from "./action-schema.js";
-export type { ShelfAdmitActionInput, ShelfRunJobInput } from "./action-schema.js";
+import type { StoredMaterialUse } from "./material-use.js";
+export type { ShelfAdmitActionInput, ShelfRunJobInput, ShelfTryRecipeInput } from "./action-schema.js";
 
 export const SHELF_PLUGIN_ID = "system.shelf" satisfies typeof PLATFORM_RECEIVE_STATION;
 
@@ -16,6 +17,8 @@ export const SHELF_WRITE_BODY_BYTES = 3_000_000;
 /** Execution authority is supplied by the Host, never by a serialized Shelf request. */
 /** The result of fetching a website. Only the item is stored in the shelf catalog. */
 export interface ShelfWebsiteReceipt { item: ShelfItemRecord; status?: number }
+/** How far a run is: reading its materials one by one, then waiting for the model, which gets them all in one request. */
+export type ShelfRunProgress = { readonly phase: "reading"; readonly at: number; readonly total: number } | { readonly phase: "writing" };
 export interface ShelfExecutionControl { signal?: AbortSignal; beforeEffect?(): void | Promise<void>; assertCurrent?(): void }
 /**
  * The platform's material readers, as Shelf's store uses them. The original-file three are the platform's register of the file the
@@ -40,10 +43,16 @@ export type ShelfAiStatus = ({ readonly available: true; readonly reason: null }
 export interface ShelfAiPorts {
   status(selection?: ShelfModelSelection | null): ShelfAiStatus;
   generate(input: {
-    recipe: Exclude<ShelfRecipeId, "extract_text">; option_id: string | null; shortcut_prompt?: string;
+    recipe: Exclude<ShelfRecipeId, "extract_text">; option_id: string | null;
+    /** The person's own words for this run, and the built-in action they stand in for, if any. */
+    shortcut?: Pick<ShelfShortcutAction, "prompt" | "replaces">;
     selection: ShelfModelSelection; files: PluginOwnerFilesReader;
-    sources: readonly { relative_path: string; name: string; kind: ShelfItemKind; mime: string }[];
-  }, control: ShelfExecutionControl): Promise<{ text: string; execution?: BoundedInferenceReceipt; coverage?: readonly string[] }>;
+    sources: readonly { item_id: string; relative_path: string; name: string; kind: ShelfItemKind; mime: string }[];
+    /** Fewer usable materials than this and the model is not asked. */
+    minimum_count: number;
+    /** Told once the materials are read and before the model is asked, so a run that then fails can still say which ones it could use. */
+    used?(lines: readonly StoredMaterialUse[]): void;
+  }, control: ShelfExecutionControl): Promise<{ text: string; execution?: BoundedInferenceReceipt; truncated?: boolean }>;
 }
 
 /** Provenance of an explicitly imported personal copy, never an execution authority. */
@@ -117,6 +126,8 @@ export type ShelfRecipeId =
   | "combine"
   /** A user's own action: one sentence, run on the copy. */
   | "shortcut";
+/** The built-in actions that follow a method, which the person may put their own words in place of. */
+export type ShelfMethodRecipe = Exclude<ShelfRecipeId, "extract_text" | "shortcut">;
 
 /** A result row is `failed` when the run broke; it may then carry no file at all. */
 export type ShelfItemStatus = "done" | "failed";
@@ -129,8 +140,27 @@ export interface ShelfFolderChild {
   readonly size_bytes: number;
 }
 
+/** Dictionary words, kept as a key so each reader gets them in their own language. */
+export interface ShelfUseReason { readonly text_key: string; readonly text_args?: ActionError["text_args"] }
+
+/**
+ * What became of one picked material in the run that made a result. Every pick has a line; a file inside a picked folder has one of its
+ * own (`inside`) only when it was left out or not read whole.
+ */
+export interface ShelfMaterialUse {
+  readonly item_id: string;
+  /** The material's name, or `folder/file`. */
+  readonly source: string;
+  readonly inside?: true;
+  readonly used: boolean;
+  /** Why it was left out, or why only part of it was read. */
+  readonly reason: string | null;
+}
+
 export interface ShelfItemRecord {
-  readonly material_coverage?: readonly string[];
+  readonly material_use?: readonly ShelfMaterialUse[];
+  /** The model stopped at its length limit, so the end may be missing. */
+  readonly output_truncated?: true;
   readonly item_id: string;
   readonly artifact_source?: ShelfArtifactSource;
   /**
@@ -167,7 +197,6 @@ export type ShelfJobFailure = Pick<ActionError, "code" | "text_key" | "text_args
 
 export interface ShelfJobRecord {
   readonly execution?: BoundedInferenceReceipt;
-  readonly material_coverage?: readonly string[];
   readonly job_id: string;
   readonly recipe: ShelfRecipeId;
   readonly status: ShelfJobStatus;
@@ -256,9 +285,23 @@ export const DEFAULT_SHORTCUT_KINDS: readonly ShelfItemKind[] = ["pdf", "markdow
 
 export interface ShelfShortcutAction {
   readonly id: string;
+  /** Empty only with `replaces`: the built-in action then keeps its own name, in each reader's language. */
   readonly name: string;
+  /** Empty with `replaces`: the built-in action's own kinds hold. */
   readonly kinds: readonly ShelfItemKind[];
   readonly prompt: string;
+  /**
+   * The built-in action these words stand in for when the person runs it from the Shelf. It keeps that action's place on the bar, its
+   * choices, its minimum and its output file. An Agent, a Workflow or an MCP client asking for that action still gets the built-in method.
+   */
+  readonly replaces?: ShelfMethodRecipe;
+}
+
+/** One run of an action's words on real materials that files nothing: no item, no job row. */
+export interface ShelfRecipeTrial {
+  readonly text: string;
+  readonly material_use: readonly ShelfMaterialUse[];
+  readonly output_truncated?: true;
 }
 
 /** In-panel keys. Unlike the global chords these may be bare keys. */

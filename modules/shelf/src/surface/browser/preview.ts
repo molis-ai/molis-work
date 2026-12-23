@@ -1,9 +1,9 @@
 import { contentHtml, isAbort, setContentHtml } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
 import { clipLabel } from "../../action-schema.js";
 import { SHELF_WRITE_BODY_BYTES } from "../../contract.js";
 import { escText, escapeAttr, post, readText, showFailure } from "./dom.js";
+import { usePane } from "./material-use.js";
 import { cap, childOf, childUrl, comparisonSources, fileUrl, hasFile, isEditable, isFailed, itemById, renderBar, stageBusy, type Item, type Reading, type ShelfPage, type SnapshotAnswer } from "./model.js";
 
 const uiText = globalThis.t;
@@ -138,7 +138,7 @@ function failedPane(item: Item): string {
     ? '<div class="shelf-cta"><button type="button" class="shelf-primary" data-shelf-retry>' + escText(uiText.text("shelf.panes.back-to-materials-then-retry")) + "</button></div>"
     : "";
   return '<div class="shelf-preview-inner shelf-doc"><p class="shelf-kicker tone-clay">' + escText(uiText.text("shelf.panes.this-action-did-not-finish")) + '</p><h1 class="shelf-title">' + escText(item.name) + "</h1><p>"
-    + escText(item.failure_reason || uiText.text("shelf.panes.the-job-failed")) + '</p><p class="muted">' + escText(uiText.text("shelf.panes.the-materials-are-still-on")) + "</p>" + back + "</div>";
+    + escText(item.failure_reason || uiText.text("shelf.panes.the-job-failed")) + '</p><p class="muted">' + escText(uiText.text("shelf.panes.the-materials-are-still-on")) + "</p>" + usePane(item) + back + "</div>";
 }
 
 function folderPane(page: ShelfPage, item: Item): string {
@@ -167,8 +167,7 @@ function previewPane(page: ShelfPage, item: Item | null | undefined, kicker?: st
   }
   if (item.kind === "image") return '<div class="shelf-preview-inner"><p class="shelf-kicker">' + escText(label) + '</p><img alt="' + escapeAttr(item.name) + '" data-shelf-media="' + fileUrl(page, item.item_id) + '"></div>';
   const text = page.textCache.get(item.item_id) ?? item.preview_text ?? "";
-  const coverage = item.material_coverage?.length ? '<p class="settings-hint" data-shelf-coverage>' + uiText("shelf.panes.material-coverage", { items: listArg(item.material_coverage) }) + "</p>" : "";
-  return '<div class="shelf-preview-inner shelf-doc" data-shelf-read="' + escapeAttr(item.item_id) + '"><p class="shelf-kicker">' + escText(label) + "</p>" + coverage + '<div class="shelf-reading">' + contentHtml(page.reading.render(item, text)) + "</div></div>";
+  return '<div class="shelf-preview-inner shelf-doc" data-shelf-read="' + escapeAttr(item.item_id) + '"><p class="shelf-kicker">' + escText(label) + "</p>" + usePane(item) + '<div class="shelf-reading">' + contentHtml(page.reading.render(item, text)) + "</div></div>";
 }
 
 function editorHtml(page: ShelfPage, item: Item): string {
@@ -275,7 +274,7 @@ export function expandShelfStage(page: ShelfPage, expanded: boolean): void {
   const chrome = page.bench.querySelector<HTMLElement>("[data-shelf-chrome]");
   if (chrome && expanded) chrome.hidden = false;
 }
-export const syncShelfStage = (page: ShelfPage): void => expandShelfStage(page, Boolean(page.selected || page.selClip || page.composingAction));
+export const syncShelfStage = (page: ShelfPage): void => expandShelfStage(page, Boolean(page.selected || page.selClip));
 
 function syncChrome(page: ShelfPage): void {
   const { bench, selected, selClip } = page;
@@ -360,7 +359,7 @@ function paintComparison(page: ShelfPage, selected: Item): void {
 
 export function paintPreview(page: ShelfPage): void {
   const { stage, bench, preview, snapshot, selected, selClip } = page;
-  if (!page.lifetime.alive || page.composingAction) return;
+  if (!page.lifetime.alive) return;
   page.zooms.splice(0).forEach(zoom => zoom.dispose());
   stage.classList.remove("is-confirm", "is-run", "is-fail");
   const line = bench.querySelector<HTMLElement>("[data-shelf-run-line]");

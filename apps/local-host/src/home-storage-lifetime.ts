@@ -4,7 +4,6 @@ import path from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { acquireStorageOwner, assertStorageOwner, readStorageSpace, releaseHeldHomeSqlite, type StorageOwner, type StorageSpace } from "@molis-ai/molis-work-storage";
 import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
-import { endLeftoverMcpProcessGroups } from "@molis-ai/molis-work-service-connectors";
 import { hostErrors, hostLog, releaseHomeTables } from "@molis-ai/molis-work-host-base";
 
 /**
@@ -109,7 +108,6 @@ export function acquireHomeOwner(home: string, beforeAcquire?: (home: string) =>
   try {
     const stored = expected ? readStorageSpace(home) : null;
     if (stored && JSON.stringify(stored) !== JSON.stringify(expected)) throw new Error("SPACE_OWNERSHIP_MISMATCH");
-    void endLeftoverMcpProcessGroups(home);
     return owner;
   } catch (error) { owner.release(); throw error; }
 }

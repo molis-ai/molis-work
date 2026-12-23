@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
+import type { CarryPorts } from "../apps/workbench/src/browser/contextual/carry-loader.js";
 import { assistantBox, messageBox } from "../apps/workbench/src/browser/contextual/carry-box.js";
 import { carryBox as setup, HOSTILE, passage, whole } from "./fixtures/carry-box.js";
 
@@ -66,9 +67,9 @@ test("who it goes to is named as the box names them", t => {
 interface Drawn { textContent: string; className: string; readonly dataset: Record<string, string>; readonly marks: Set<string>; readonly children: Drawn[] }
 /** The least of a page that a drag needs: one element under the pointer, the message box, and what the drag draws. */
 function drawn(t: TestContext) {
-  const node = (): Drawn => { const marks = new Set<string>(), children: Drawn[] = [], made = { textContent: "", className: "", innerHTML: "", hidden: false, style: {}, dataset: {} as Record<string, string>, offsetWidth: 100, offsetHeight: 40, marks, children,
+  const node = (): Drawn => { const marks = new Set<string>(), children: Drawn[] = [], dataset: Record<string, string> = {}, made: Drawn & Record<string, unknown> = { textContent: "", className: "", innerHTML: "", hidden: false, style: {}, dataset, offsetWidth: 100, offsetHeight: 40, marks, children,
     get childNodes() { return children; }, append: (...nodes: Drawn[]) => { children.push(...nodes); }, replaceChildren: (...nodes: Drawn[]) => { children.splice(0, children.length, ...nodes); }, remove: () => undefined,
-    getBoundingClientRect: () => ({ top: 700 }), closest: () => null, setAttribute: (name: string) => { marks.add(name); }, removeAttribute: (name: string) => { marks.delete(name); },
+    getBoundingClientRect: () => ({ top: 700 }), closest: (selector: string): Drawn | null => selector === "[data-carry-place]" && dataset.carryPlace ? made : null, setAttribute: (name: string) => { marks.add(name); }, removeAttribute: (name: string) => { marks.delete(name); },
     toggleAttribute: (name: string, on: boolean) => { if (on) marks.add(name); else marks.delete(name); } }; return made; };
   const made: Drawn[] = [], box = node();
   const kept = { sheet: globalThis.CSSStyleSheet, cancel: globalThis.cancelAnimationFrame, window: globalThis.window, width: globalThis.innerWidth, height: globalThis.innerHeight };
@@ -78,7 +79,7 @@ function drawn(t: TestContext) {
   Object.assign(globalThis.document.body, { append: () => undefined });
   Object.assign(globalThis, { CSSStyleSheet: class { replaceSync() { /* no styles here */ } }, cancelAnimationFrame: () => undefined, window: {}, innerWidth: 1000, innerHeight: 800 });
   const cells = () => made.find(one => one.className === "mw-carry-row")!.children.filter(cell => cell.dataset.carryPlace).map(cell => cell.children.map(part => part.textContent).join(" ") + (cell.marks.has("data-refused") ? " ✕" : ""));
-  return { cells, /** The words beside the pointer. */ hint: () => made[2]!.textContent };
+  return { cells, places: () => made.find(one => one.className === "mw-carry-row")!.children, /** The words beside the pointer. */ hint: () => made[2]!.textContent };
 }
 
 test("the page in front takes the box over while the thing is held over it: it is said at once, and it goes to that page", async t => {
@@ -136,12 +137,30 @@ test("a box that turns to one that takes nothing says that and nothing before it
   assert.deepEqual([s.refused, s.opened], [["carry.not-discussion"], []]);
 });
 
+test("files let go on the very words of a place that has just gone to another page go to that page", async t => {
+  const s = setup(t, { receiver: "page" }), { places } = drawn(t), heard = new Map<string, (event: object) => void>(), given: string[] = [];
+  const takes = (name: string) => ({ ...s.page, key: name, options: { ...s.page.options, attachments: {}, receiver: () => ({ label: name }) }, box: () => boxes[name]! });
+  const boxes: Record<string, object> = Object.fromEntries(["A", "B"].map(name => [name, { alive: () => true, handle: { attach: (files: File[]) => { given.push(name + ":" + files.map(file => file.name).join()); } } }]));
+  Object.assign(globalThis.window, { addEventListener: (type: string, run: (event: object) => void) => { heard.set(type, run); }, setTimeout });
+  s.now.page = takes("A");
+  await import("../apps/workbench/src/browser/contextual/carry.js");
+  globalThis.molisWorkCarry!.files({ ...s.ports, route: () => "/api/contextual/destinations" } as CarryPorts);
+  const cell = places()[0]!, words = cell.children[0]!, page = takes("B");
+  assert.equal(words.textContent, "carry.give-to:A");
+  s.now.page = page;
+  let stopped = false;
+  heard.get("drop")!({ type: "drop", target: { closest: (selector: string) => selector === "[data-carry-place]" && cell.children.includes(words) ? cell : null }, clientX: 1, clientY: 1,
+    preventDefault: () => { stopped = true; }, stopImmediatePropagation: () => undefined, dataTransfer: { items: [{ kind: "file", getAsFile: () => new File(["x"], "登录页.png", { type: "image/png" }) }] } });
+  await s.settled();
+  assert.deepEqual([stopped, given], [true, ["B:登录页.png"]]);
+});
+
 test("said to the Assistant while a page has the box, the box turns to it; files go to whoever has it", async t => {
   const s = setup(t, { receiver: "page" }), attached: File[][] = [];
   await assistantBox(passage, s.ports).put();
   assert.deepEqual([s.opened[0]!.ask, s.opened[0]!.open, s.given], [true, false, []]);
   const file = { name: "登录页.png" } as File;
-  assert.equal(await messageBox("files", s.ports).refuses(), "carry.not-taken:修登录页", "a page that reads no files");
+  assert.equal(await messageBox("files", s.ports).refuses(), "carry.no-files", "a page that reads no files");
   Object.assign(s.page.options, { attachments: {} });
   Object.assign(s.page.box()!.handle, { attach: (files: File[]) => { attached.push(files); } });
   const box = messageBox("files", s.ports);

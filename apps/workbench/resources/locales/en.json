@@ -6526,6 +6526,7 @@
     "workbench.carry.give-to": "To {name}",
     "workbench.carry.not-taken": "{name} can't take this yet",
     "workbench.carry.not-discussion": "The discussion can't take this yet",
+    "workbench.carry.no-files": "Can't take files",
     "workbench.carry.receiver-gone": "{name} is no longer there, so nothing was added",
     "workbench.carry.already-there": "It's already there",
     "workbench.carry.checking": "Checking whether it can go here…",

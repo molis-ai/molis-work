@@ -41,7 +41,7 @@ const refusing = (name: string, title: string, why: string, current: () => boole
 
 export function messageBox(carried: Carried, ports: CarryPorts): MessageBox {
   const receiver = receiverNow();
-  if (receiver === "discussion") return refusing(globalThis.t.text("workbench.discussion.main-title"), globalThis.t.text("workbench.discussion.main-title"), globalThis.t.text("workbench.carry.not-discussion"), () => receiverNow() === "discussion", ports);
+  if (receiver === "discussion") return refusing(globalThis.t.text("workbench.discussion.main-title"), globalThis.t.text("workbench.discussion.main-title"), globalThis.t.text(carried === "files" ? "workbench.carry.no-files" : "workbench.carry.not-discussion"), () => receiverNow() === "discussion", ports);
   if (receiver !== "page") return assistantBox(carried, ports);
   const page = globalThis.molisBarReceivers?.front(), box = page?.box?.();
   // The box still says a page's while the workbench turns to another one: what is let go then is nobody else's.
@@ -75,7 +75,7 @@ export function assistantBox(carried: Carried, ports: CarryPorts): MessageBox {
 /** The page in front, whose own box this one is. What it may read is asked with its authority, so a refusal comes before it is let go. */
 function pageBox(page: BarReceiver, box: ReturnType<NonNullable<BarReceiver["box"]>>, carried: Carried, ports: CarryPorts): MessageBox {
   const name = (page.options.kind === "ai" && page.options.receiver?.()?.label) || "", files = carried === "files", objects = carried === "files" ? null : objectsOf(carried), pageId = page.root.dataset.pluginPage;
-  const missing = globalThis.t.text("workbench.carry.not-taken", { name }), why = (error: unknown) => molisWorkRequest.text(error, missing) || missing;
+  const missing = files ? globalThis.t.text("workbench.carry.no-files") : globalThis.t.text("workbench.carry.not-taken", { name }), why = (error: unknown) => molisWorkRequest.text(error, missing) || missing;
   const takes = Boolean(files ? box && page.options.attachments : box?.handle.put && (objects ? pageId : page.options.excerpts));
   let asked: Promise<ComposerReference[]> | undefined;
   const references = () => asked ??= Promise.all(objects!.map(object => referenceTo(object, pageId!)));

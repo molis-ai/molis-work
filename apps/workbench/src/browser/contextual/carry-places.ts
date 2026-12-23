@@ -18,7 +18,7 @@ export interface LightPlace { readonly id: string; readonly title: string; reado
 export interface Given { readonly file: File; readonly inside?: FileSystemDirectoryEntry }
 /** One a plugin declared, by the name of the plugin. */
 type PluginPlace = LightPlace & { readonly from: string; readonly plugin?: string };
-/** `refused`: it stands in the list with its reason, and choosing it says so. */
+/** `refused`: it stands in the list with its reason, and cannot be chosen. */
 export interface Choice { readonly title: string; readonly hint?: string; readonly refused?: boolean; run(): void }
 /** The place whoever has the message box is given things at. */
 export const BOX = "box";

@@ -6100,6 +6100,7 @@
     "workbench.carry.give-to": "{name}へ",
     "workbench.carry.not-taken": "{name}はまだこれを受け取れません",
     "workbench.carry.not-discussion": "ディスカッションはまだこれを受け取れません",
+    "workbench.carry.no-files": "ファイルは不可",
     "workbench.carry.receiver-gone": "{name}がなくなったため、追加していません",
     "workbench.carry.already-there": "すでに入っています",
     "workbench.carry.checking": "置けるか確認しています…",

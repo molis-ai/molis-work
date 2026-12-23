@@ -34,6 +34,10 @@ function style() {
 .mw-carry-row svg{flex:none;width:16px;height:16px}
 .mw-carry-row span{display:-webkit-box;overflow:hidden;line-height:16px;-webkit-box-orient:vertical;-webkit-line-clamp:2}
 .mw-carry-row small{flex:none;font-size:12px}
+.mw-carry-row [data-carry-place=box]:has(small){display:grid;grid-template-columns:16px minmax(0,1fr);align-content:center;gap:0 8px}
+.mw-carry-row [data-carry-place=box]:has(small) svg{grid-row:1/3}
+.mw-carry-row [data-carry-place=box]:has(small) span{-webkit-line-clamp:1}
+.mw-carry-row [data-carry-place=box] small{overflow:hidden;grid-column:2;text-overflow:ellipsis;white-space:nowrap}
 .mw-carry-row [data-carry-more] span{display:none}
 .mw-carry-row [data-refused]{background:none;box-shadow:none;outline:1.5px dashed var(--line-strong,var(--line));outline-offset:-1.5px}
 .mw-carry-row [data-dropping]:not([data-refused]){background:var(--accent-soft,var(--surface));box-shadow:inset 0 0 0 1.5px var(--accent);color:var(--ink);font-weight:500}
@@ -203,7 +207,7 @@ function pick(label: string, choices: readonly Choice[], at: { readonly x: numbe
     item.type = "button"; item.className = "mw-menu__item"; item.textContent = choice.title; item.title = choice.hint ?? "";
     item.setAttribute("role", "menuitem");
     if (choice.refused) item.setAttribute("aria-disabled", "true");
-    item.addEventListener("click", () => { chosen = true; menu.hidePopover(); choice.run(); });
+    item.addEventListener("click", () => { if (choice.refused) return; chosen = true; menu.hidePopover(); choice.run(); });
     menu.append(item);
   }
   const items = [...menu.querySelectorAll("button")];
@@ -223,7 +227,7 @@ function pick(label: string, choices: readonly Choice[], at: { readonly x: numbe
   menu.showPopover();
   menu.style.left = Math.max(8, Math.min(at.x, innerWidth - menu.offsetWidth - 8)) + "px";
   menu.style.top = Math.max(8, Math.min(at.y, innerHeight - menu.offsetHeight - 8)) + "px";
-  items[0]!.focus();
+  (items.find(item => !item.ariaDisabled) ?? items[0]!).focus();
 }
 
 /**
@@ -233,7 +237,7 @@ function pick(label: string, choices: readonly Choice[], at: { readonly x: numbe
 function theBox(carried: SurfaceFocus | "files", ports: CarryPorts, changed: (place: LightPlace) => void) {
   const text = globalThis.t.text;
   let box = messageBox(carried, ports), no = "", asking = false, over = false, told = "";
-  // Beside the pointer there is room for the whole reason. Files from outside have no such words: theirs stand on the place.
+  // Beside the pointer there is room for the whole reason. Files from outside have no words there: theirs is short, and stands on the place.
   const now = (): LightPlace => ({ id: BOX, title: box.title, face: glyph("message"), put: (_at, given) => box.put(given?.map(one => one.file)),
     ...(!no ? { said: text("workbench.carry.to-receiver", { name: box.name }) } : { refused: no, ...(carried === "files" ? {} : { note: asking ? "…" : text("workbench.carry.nowhere") }) }) });
   /** Only what is news is said. */
@@ -293,8 +297,10 @@ const files: CarryClient["files"] = (ports, dropped) => {
   const end = () => { boxes.end(); clearTimeout(over); life.abort(); light(null); row.remove(); holding = null; };
   holding = { beat() { clearTimeout(over); over = window.setTimeout(end, 1000); } };
   for (const type of ["dragover", "drop"] as const) window.addEventListener(type, event => {
+    // The place first: what it says can be drawn anew just now, and with it the very words the pointer is on.
+    const cell = row.at(event.target as Element)?.element ?? null;
     boxes.look();
-    const place = row.at(event.target as Element);
+    const place = row.at(cell);
     light(place?.element ?? null);
     if (place) {
       event.preventDefault(); event.stopImmediatePropagation();

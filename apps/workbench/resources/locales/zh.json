@@ -6150,6 +6150,7 @@
     "workbench.carry.give-to": "放给{name}",
     "workbench.carry.not-taken": "{name}还收不了这个",
     "workbench.carry.not-discussion": "讨论还收不了拖来的内容",
+    "workbench.carry.no-files": "收不了文件",
     "workbench.carry.receiver-gone": "{name}已经不在了，没有放进去",
     "workbench.carry.already-there": "已经放过了",
     "workbench.carry.checking": "正在看能不能放…",

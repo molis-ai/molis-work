@@ -29,7 +29,7 @@ export function carryBox(t: TestContext, options: CarryBoxSetup) {
     document: { querySelector: (selector: string) => selector.includes("mw-composer__to") ? now.named ? { textContent: now.named } : null : selector === "[data-assistant-island]" ? island : null, body: { dataset: { routePrefix: "/projects/p1" } }, dispatchEvent: (event: CustomEvent) => { opened.push(event.detail as Record<string, unknown>); return true; } },
     t: { text: (key: string, args?: Record<string, string>) => key.replace("workbench.", "") + (args ? ":" + Object.values(args).join(",") : "") },
     molisBarReceivers: { front: () => now.page }, requestAnimationFrame: (run: () => void) => { run(); return 0; },
-    molisWorkRequest: Object.assign(async (url: string, init: { body: unknown; headers: Record<string, string> }) => { if (url === "/api/contextual/destinations") return { destinations: [] }; asked.push({ url, ...init }); return (options.read ?? (() => ({ revision: "9", title: "嘉宾名单" })))(init.body); },
+    molisWorkRequest: Object.assign(async (url: string, init: { body: unknown; headers: Record<string, string> }) => { if (url === "/api/contextual/destinations") return { destinations: [], places: [] }; asked.push({ url, ...init }); return (options.read ?? (() => ({ revision: "9", title: "嘉宾名单" })))(init.body); },
       { text: (error: unknown, fallback: string) => (error as { shown?: string }).shown ?? fallback }),
   });
   const ports = { said: (message: string, undo: () => void) => { said.push(message); undone.push(undo); }, refused: (message: string) => { refused.push(message); }, failed: (reason: unknown) => { throw reason; }, route: (path: string) => path } as unknown as CarryPorts;

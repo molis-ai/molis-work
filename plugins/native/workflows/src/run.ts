@@ -35,8 +35,12 @@ export interface RunStep {
   readonly changed?: true;
   /** What tells the things in the list it read apart, as its action declared it then (`result_items`). */
   readonly items_by?: { readonly list: string; readonly id: string; readonly title?: string };
-  /** For an `EachStep`: how many things it was given, and how many of them there were to do. */
-  readonly found?: { readonly total: number; readonly todo: number };
+  /** For an `EachStep`: how many things it was given, how many of them there were to do, and how many could not be told apart and were left. */
+  readonly found?: { readonly total: number; readonly todo: number; readonly unknown?: number };
+  /** For an `EachStep` one thing of which is done again: what the run stood at, for it to stand at again. */
+  readonly back?: RunState;
+  /** How often a send was shown here before this step began again: an older card never sends the new one. */
+  readonly shown?: number;
   /** For an `EachStep`: what the things it did are remembered under. An id counts within one account only. */
   readonly known_as?: string;
   /** For an `EachStep`: things that were there before it ever ran on them. The person says whether they are done too. */
@@ -114,7 +118,10 @@ export const runOf = (run: WorkflowRun, step: EachStep, item: RunItem): Workflow
 export const isSettled = (item: Pick<RunItem, "state">): boolean => item.state === "done" || item.state === "ended" || item.state === "skipped";
 /** It is not done again by a later run: it came to its end, or something was already changed for it. */
 export const countsAsDone = (item: Pick<RunItem, "state" | "steps">): boolean => isSettled(item) || item.steps.some(step => step.changed);
-export const beganAgain = (step: EachStep, item: RunItem): RunItem => ({ ...item, state: "queued", steps: queued(step.steps) });
+export const beganAgain = (step: EachStep, item: RunItem): RunItem => ({ ...item, state: "queued", steps: queued(step.steps).map((one, index) => {
+  const shown = item.steps[index]?.send?.version ?? item.steps[index]?.shown;
+  return shown === undefined ? one : { ...one, shown };
+}) });
 
 /** One thing when its run is stopped: what is on its way is to be checked, what was half done says so, and what changed nothing begins again next time. */
 export function stoppedItem(run: WorkflowRun): RunItem {
@@ -154,13 +161,15 @@ export function endedAt(run: WorkflowRun, index: number, verdict: Verdict, at: s
 }
 
 /**
- * The run after one thing in it was answered: it goes on at the step done for each. Stopped before, the steps below are to be done once more when
- * all is settled; over already, they stay as they are.
+ * The run after one thing of this step was answered: it goes on at that step. If the run was stopped while the step was at it, what comes below is to
+ * be done after it, once all is settled. If the step was behind it, only the one thing is done, and the run then stands where it stood.
  */
-export function goesOn(run: WorkflowRun): WorkflowRun {
-  const index = laneSteps(run.definition).findIndex((step, at) => step.type === "each" && !!run.steps[at]!.found), stopped = run.state === "stopped";
-  if (index < 0) return run;
-  return { ...run, state: "running", steps: run.steps.map((step, at) => at === index ? { ...step, state: "running" } : stopped && at > index && step.state === "skipped" ? { step_id: step.step_id, state: "queued" } : step) };
+export function goesOn(run: WorkflowRun, stepId: string): WorkflowRun {
+  const index = run.steps.findIndex(step => step.step_id === stepId), step = run.steps[index];
+  if (!step) return run;
+  const behind = step.state === "done", cutShort = !behind && !step.back && !OPEN_RUN_STATES.includes(run.state);
+  return { ...run, state: "running", steps: run.steps.map((one, at) => at === index ? { ...one, state: "running", ...(behind ? { back: run.state } : {}) }
+    : cutShort && at > index ? { step_id: one.step_id, state: "queued" } : one) };
 }
 
 /** There was nothing to do: what comes after a step done for each thing is not done either. */

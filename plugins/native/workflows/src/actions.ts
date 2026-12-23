@@ -116,6 +116,7 @@ export const workflowPublication = definePublishedKind<PublishedDefinition>({
 export const WORKFLOWS_ACTIONS: readonly ActionDefinition[] = [...Object.values(workflowsActions), ...workflowPublication.actions];
 export const WORKFLOWS_ACTION_PERMISSIONS = [...new Set(WORKFLOWS_ACTIONS.flatMap(definition => definition.action.permissions))];
 
+const decoded = (text: string): string => { try { return decodeURIComponent(text); } catch { return movedOn(); } };
 const movedOn = (): never => { throw workflowsErrors.conflict("Workflow run moved on", { key: "workflows.error.run-changed" }); };
 
 /** A step as a list names it: what it does, or for an AI step the first words it was asked with. */
@@ -168,22 +169,17 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
       const small = standingItem(store, stored, step, one), { id, title } = one, state = one.state === "queued" || one.state === "skipped" ? one.state : small.state;
       return state === "waiting" || state === "checking" || state === "held" ? { id, title, state, steps: small.steps, whole: true } : { id, title, state, steps: small.steps.map(({ step_id, state }) => ({ step_id, state })) };
     })]])) }));
-  const goOn = (runId: string) => ports.write(store => { const stored = store.run(runId), on = goesOn(stored); return on === stored ? stored : store.saveRun(stored, on); });
-  /** After one thing was answered the run goes on, whatever it stood at: it waited, was stopped, or was over. One that runs takes the thing up by itself. */
-  const takeUp = async (runId: string): Promise<WorkflowRun> => {
-    if (active.has(runId)) return ports.read(store => store.run(runId));
-    await carryOn(await goOn(runId));
-    return ports.read(store => store.run(runId));
-  };
+  const goOn = (runId: string, stepId: string) => ports.write(store => { const stored = store.run(runId); return store.saveRun(stored, goesOn(stored, stepId)); });
 
-  /** Whether a run that only waits can go on by itself: something in it can, or nothing in it is left to wait for. */
-  const left = (runId: string): boolean => ports.read(store => {
+  /** The step at which a run nothing carries on can go on by itself: something in it can, or it only waited for things that are all settled now. */
+  const left = (runId: string): string | undefined => ports.read(store => {
     const stored = store.run(runId);
-    return stored.state === "waiting" && stored.definition.some(step => {
-      if (step.type !== "each" || stored.steps.find(one => one.step_id === step.step_id)?.state !== "waiting") return false;
-      const items = store.items(runId, step.step_id), going = items.filter(one => active.has(keyOf(runId, step.step_id, one.id)));
-      return items.some(one => (one.state === "queued" || one.state === "running") && !going.includes(one)) || items.length > 0 && !going.length && items.every(one => isSettled(one) || one.state === "stopped");
-    });
+    return stored.definition.find(step => {
+      if (step.type !== "each") return false;
+      const items = store.standings(runId, step.step_id), going = items.filter(one => active.has(keyOf(runId, step.step_id, one.id)));
+      return items.some(one => (one.state === "queued" || one.state === "running") && !going.includes(one))
+        || stored.state === "waiting" && stored.steps.find(one => one.step_id === step.step_id)?.state === "waiting" && items.length > 0 && !going.length && items.every(one => isSettled(one) || one.state === "stopped");
+    })?.step_id;
   });
 
   /** Goes on in the background with this call's own authority. A run is carried on once at a time. */
@@ -197,7 +193,7 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
         try {
           let run = await executor.advance(control, stored.run_id);
           // Something was answered after the last look at the things: it is taken up before this ends, for no other call would.
-          while (left(stored.run_id)) { await goOn(stored.run_id); run = await executor.advance(control, stored.run_id); }
+          for (let at = left(stored.run_id); at; at = left(stored.run_id)) { await goOn(stored.run_id, at); run = await executor.advance(control, stored.run_id); }
           return run;
         }
         // Said while this work may still speak: a run left as running with nothing carrying it on is shown as cut off from now on.
@@ -308,9 +304,8 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
       return view(started);
     }),
     bind(workflowsActions.answer, async input => {
-      const answered = await ports.write(store => {
-        store.assertOwnRun(input.id);
-        const stored = placeOf(store, input), at = new Date().toISOString();
+      const answerIn = (store: WorkflowsStore, stored: WorkflowRun): WorkflowRun => {
+        const at = new Date().toISOString();
         if (input.answer === "skip" || input.answer === "redo") {
           const { run, step, item: one } = stored.outer ?? movedOn(), over = isSettled(one), stands = stored.steps[currentStep(stored)]?.state;
           // What may have been sent is looked into first, and what goes on just now is let be.
@@ -336,8 +331,18 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
         return store.mergeRun(stored, step.send ? withStep(stored, index, { state: "waiting", send: { ...step.send, version: step.send.version + 1 } }, ["attempted_at", "problem"])
           // Work that ended without an answer is handed over anew; work only lost from sight is followed on.
           : withStep(stored, index, { state: "queued" }, ["attempted_at", "problem", "started_at", ...(step.state === "failed" ? ["conversation"] as const : [])]));
+      };
+      const { answered, on } = await ports.write(store => {
+        store.assertOwnRun(input.id);
+        const stored = placeOf(store, input), answered = answerIn(store, stored), run = store.run(input.id);
+        // The run goes on with this one, whatever it stood at: it waited, was stopped, or was over. One that is being carried on takes it up by itself.
+        return { answered, on: stored.outer && !active.has(input.id) ? store.saveRun(run, goesOn(run, stored.outer.step.step_id)) : undefined };
       });
-      if (answered.outer) return view(await takeUp(input.id));
+      if (answered.outer) {
+        executor.answered(input.id);
+        if (on) await carryOn(on);
+        return view(ports.read(store => store.run(input.id)));
+      }
       if (answered.state === "running") await carryOn(answered);
       return view(answered);
     }),
@@ -347,7 +352,7 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
     })),
     bind(workflowsActions.sendReview, async input => ports.read(store => {
       // `run:step`, and `run:step:thing` for one of many, as the page and a followed task name it.
-      const [runId = "", stepId = "", named] = input.request_id.split(":"), of = named === undefined ? {} : { item: decodeURIComponent(named) }, stored = placeOf(store, { id: runId, step: stepId, ...of }), index = stepToAnswer(stored, stepId, ["waiting"]), send = stored.steps[index]!.send;
+      const [runId = "", stepId = "", named] = input.request_id.split(":"), of = named === undefined ? {} : { item: decoded(named) }, stored = placeOf(store, { id: runId, step: stepId, ...of }), index = stepToAnswer(stored, stepId, ["waiting"]), send = stored.steps[index]!.send;
       if (!send) throw workflowsErrors.conflict("Workflow run moved on", { key: "workflows.error.run-changed" });
       const edited = input.draft?.input, content = edited && typeof edited === "object" && !Array.isArray(edited) ? edited as Record<string, unknown> : send.input;
       return {
@@ -381,7 +386,14 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
       }
       // Whoever asks from here on finds the run over, standing, or already carried on below: never as cut off.
       finally { active.delete(key); ports.moved(stored); }
-      if (sent.outer) return view(await takeUp(input.id));
+      if (sent.outer) {
+        const { run: before, step } = sent.outer;
+        executor.answered(input.id);
+        // Stopped while this was on its way: it stays stopped (C-09). One that was stopped before is what the person picked this out of.
+        const on = await ports.write(store => { const run = store.run(input.id); return active.has(input.id) || run.state === "stopped" && before.state !== "stopped" ? undefined : store.saveRun(run, goesOn(run, step.step_id)); });
+        if (on) await carryOn(on);
+        return view(ports.read(store => store.run(input.id)));
+      }
       if (sent.state === "running") await carryOn(sent);
       return view(sent);
     }),

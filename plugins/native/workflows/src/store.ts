@@ -2,7 +2,7 @@ import { PAGE_REQUEST_PROPERTIES, compareTupleKeys, finishMappedPage, pageOutput
 import type { PartitionPluginDatabaseDeclaration, PluginWriteOptions } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { workflowsErrors } from "./errors.js";
-import { countsAsDone, mergedRun, newRun, nextUpdatedAt, OPEN_RUN_STATES, runOf, stoppedItem, stoppedRun, type RunItem, type RunState, type RunStep, type Workflow, type WorkflowRun } from "./run.js";
+import { countsAsDone, isSettled, mergedRun, newRun, nextUpdatedAt, OPEN_RUN_STATES, runOf, stoppedItem, stoppedRun, type RunItem, type RunState, type RunStep, type Workflow, type WorkflowRun } from "./run.js";
 import { parseSteps, type EachStep, type WorkflowStep } from "./steps.js";
 
 /** The workflow store's one current schema (repository-anti-corruption §4.1). */
@@ -217,6 +217,17 @@ export class WorkflowsStore {
   items(runId: string, stepId: string): RunItem[] {
     return this.rows<ItemRow>("SELECT * FROM workflow_run_items WHERE run_id = ? AND step_id = ? ORDER BY position", [runId, stepId]).map(itemOf);
   }
+  /** Where each of them stands, without what they hold. */
+  standings(runId: string, stepId: string): { readonly id: string; readonly state: RunItem["state"] }[] {
+    return this.rows<{ item_id: string; state: string }>("SELECT item_id, state FROM workflow_run_items WHERE run_id = ? AND step_id = ? ORDER BY position", [runId, stepId]).map(row => ({ id: row.item_id, state: row.state as RunItem["state"] }));
+  }
+  /** The things another run of this workflow, still open here, has taken up from the same account and not come to the end of. */
+  takenElsewhere(run: WorkflowRun, stepId: string, knownAs: string): ReadonlySet<string> {
+    const others = this.rows<{ run_id: string }>(`SELECT run_id FROM workflow_runs WHERE workflow_id = ? AND run_id <> ? AND state IN (${OPEN_RUN_STATES.map(() => "?").join(", ")})
+      AND run_id NOT IN (SELECT run_id FROM workflow_imported_runs)`, [run.workflow_id, run.run_id, ...OPEN_RUN_STATES]);
+    return new Set(others.filter(other => this.run(other.run_id).steps.some(one => one.step_id === stepId && one.known_as === knownAs))
+      .flatMap(other => this.standings(other.run_id, stepId).filter(one => !isSettled(one) && one.state !== "stopped").map(one => one.id)));
+  }
   item(runId: string, stepId: string, itemId: string): RunItem {
     const row = this.rows<ItemRow>("SELECT * FROM workflow_run_items WHERE run_id = ? AND step_id = ? AND item_id = ?", [runId, stepId, itemId])[0];
     if (!row) throw workflowsErrors.not_found("Nothing like this in the run", { key: "workflows.error.run-changed" });
@@ -234,7 +245,10 @@ export class WorkflowsStore {
     const { changes } = this.db.run("UPDATE workflow_run_items SET state = ?, steps_json = ?, updated_at = ? WHERE run_id = ? AND step_id = ? AND item_id = ? AND updated_at = ?",
       [next.state, JSON.stringify(next.steps), updated_at, run.run_id, step.step_id, next.id, previous.updated_at]);
     if (Number(changes) !== 1) throw workflowsErrors.conflict("Workflow run changed before save", { key: "workflows.error.run-changed" });
-    if (countsAsDone(next)) this.know(run.workflow_id, run.steps.find(one => one.step_id === step.step_id)?.known_as ?? step.step_id, [next.id], true);
+    const known_as = run.steps.find(one => one.step_id === step.step_id)?.known_as ?? step.step_id;
+    if (countsAsDone(next)) this.know(run.workflow_id, known_as, [next.id], true);
+    // It was refused, and nothing had been changed for this one after all.
+    else if (!isSettled(previous) && countsAsDone(previous)) this.db.run("UPDATE workflow_known_items SET done = 0 WHERE workflow_id = ? AND step_id = ? AND item_id = ?", [run.workflow_id, known_as, next.id]);
     return { ...next, updated_at };
   }
   private mergeItem(previous: WorkflowRun, next: WorkflowRun, { run, step, item }: NonNullable<WorkflowRun["outer"]>): WorkflowRun {

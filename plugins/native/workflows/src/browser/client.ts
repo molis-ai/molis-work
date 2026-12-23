@@ -348,8 +348,8 @@ async function start(page: WorkflowsPage): Promise<void> {
   await act(page, () => page.api<RunView>(`/${encodeURIComponent(flow.workflow_id)}/runs`, {}));
 }
 
-/** What is known of one thing: whole while it waits for the person, else what was read when it was opened. */
-const shownItem = (page: WorkflowsPage, id: string) => Object.values(page.ui.run?.items ?? {}).flat().find(one => one.id === id && one.whole) ?? page.ui.opened?.whole;
+/** What is known of the thing that is open: whole while it waits for the person, else what was read when it was opened. */
+const openedItem = ({ ui }: WorkflowsPage) => ui.opened && (ui.run?.items[ui.opened.step]?.find(one => one.id === ui.opened!.item && one.whole) ?? ui.opened.whole);
 /** Opens or folds one thing. What it went through is read when it is opened, and again when it moved on. */
 function openItem(page: WorkflowsPage, step: string, item: string): void {
   const { ui } = page, closes = ui.opened?.step === step && ui.opened.item === item, one = ui.run?.items[step]?.find(one => one.id === item);
@@ -400,7 +400,7 @@ const CHANGES: ReadonlySet<string> = new Set(["word", "step-menu", "add", "split
 function pressed(page: WorkflowsPage, button: HTMLElement): unknown {
   const { ui, nav } = page, { wf, step = "", item } = button.dataset, menu = ui.menu, about = { step, ...(item === undefined ? {} : { item }) };
   /** The run a step stands in: the whole, or the small one of the thing that is open. */
-  const place = item === undefined ? ui.run?.run : shownItem(page, item);
+  const place = item === undefined ? ui.run?.run : openedItem(page);
   if (button.getAttribute("aria-disabled") === "true") return;
   // While a run is shown the steps are only read, from the keyboard too.
   if ((ui.past || isLive(ui)) && CHANGES.has(wf ?? "")) return;
@@ -418,7 +418,7 @@ function pressed(page: WorkflowsPage, button: HTMLElement): unknown {
     case "each-answer": return run(answer(page, { ...about, answer: button.dataset.answer }));
     case "each-fold": { const key = foldKey(step, item); ui.folds = { ...ui.folds, [key]: !ui.folds[key] }; return drawRun(page); }
     case "item": return openItem(page, step, item!);
-    case "read": return run(answer(page, { ...about, answer: "read", text: page.view.querySelector<HTMLTextAreaElement>(`[data-wf-read="${CSS.escape(step)}"]`)?.value ?? "" }));
+    case "read": return run(answer(page, { ...about, answer: "read", text: page.view.querySelector<HTMLTextAreaElement>(`[data-wf-read="${CSS.escape(step)}"]${item === undefined ? "" : `[data-item="${CSS.escape(item)}"]`}`)?.value ?? "" }));
     case "undo-step": case "undo-step-again": return run(act(page, () => page.api<RunView>(`/runs/${encodeURIComponent(ui.run!.run.run_id)}/undo-step`, { ...about, ...(wf === "undo-step-again" ? { again: true } : {}) })));
     case "open-made": { const made = place?.steps.find(one => one.step_id === step)?.subject; if (made) page.host.openItem(made.owner, made.id); return; }
     case "talk": { const work_id = place?.steps.find(one => one.step_id === step)?.conversation; if (work_id) document.dispatchEvent(new CustomEvent("molis:assistant-open", { detail: { work_id } })); return; }

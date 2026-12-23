@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionError, bindActionHandler, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { assistantHandedActions, type AssistantHandedRunInput, type AssistantHandedWork } from "@molis-ai/molis-work-contracts/services/assistant-handed";
 import { withTrustedDecision } from "@molis-ai/molis-work-kernel";
 import { createActionDefinition, objectSchema as object, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
 import { parseSteps, workflowsActions as w, WORKFLOWS_PLUGIN_ID, type RunView, type WorkflowsActionPorts } from "@molis-ai/molis-work-plugin-workflows";
@@ -11,24 +12,25 @@ import { memoryWorkflowsStore, workflowsTestService } from "./fixtures/workflows
 test.after(installTextForTest({ locale: "zh", packs: [shippedPagePack("workflows", "zh"), shippedPagePack("workbench", "zh")] }));
 
 const PROJECT = "project-1", FORM = "9b1c2f0e-6a55-4a0e-9e53-2a7f7d0a5b11", POST = "0d3f8a52-1f0b-4c1c-8a51-7f7c9e1d2b33";
-const person: ActionCallContext = { actor_id: "person", principal: { kind: "human", entry: "workbench" }, audience: "user", project_id: PROJECT, permissions: ["workflows:read", "workflows:write", "model:invoke"], source: { entry: "workbench", person_present: true } } as never;
+const person: ActionCallContext = { actor_id: "person", principal: { kind: "human", entry: "workbench" }, audience: "user", project_id: PROJECT, permissions: ["workflows:read", "workflows:write", "model:invoke", "agent:run"], source: { entry: "workbench", person_present: true } } as never;
 const text = { type: "string" } as const;
 const define = <I, O>(id: string, effect: "query" | "local_write" | "external_send", input: object, output: object) => createActionDefinition<I, O>(id, effect,
   { title: id, description: id, scope: "project", audiences: ["user", "agent", "workflow"], permissions: [], subject_kinds: ["row"], scheduling: "concurrent", input_schema: input as never, output_schema: output as never });
 
 interface Signup { readonly id: string; readonly name: string; readonly note: string }
 /** A form whose answers come two at a time, a list that rows are added to, and a letter box that sends. */
-function world(options: { complete?: WorkflowsActionPorts["complete"]; send?: (name: string) => void | Promise<void>; add?: (name: string) => void | Promise<void>; knownById?: boolean; store?: ReturnType<typeof memoryWorkflowsStore> } = {}) {
+function world(options: { complete?: WorkflowsActionPorts["complete"]; send?: (name: string) => void | Promise<void>; add?: (name: string) => void | Promise<void>; knownById?: boolean; /** The input that asks for the next page; null when there is none. */ next?: string | null; store?: ReturnType<typeof memoryWorkflowsStore> } = {}) {
   const store = options.store ?? memoryWorkflowsStore(), sent: string[] = [], added: string[] = [], reads: unknown[] = [];
   let people: Signup[] = [], failing = Infinity;
   const { service, settled } = workflowsTestService(store, PROJECT, () => person, { textModel: { available: true }, complete: options.complete
     ?? (async prompt => ({ text: "", validateResult() {}, value: { title: "回信", text: `写给${(prompt.materials as { content: string }[])[0]!.content}` } })) });
-  const plain = define<{ cursor?: string | null }, { items: Signup[]; next_cursor: string | null }>("form.answers", "query", object({ cursor: { type: ["string", "null"] }, group: text, account: text }, []),
+  const next = options.next === undefined ? "cursor" : options.next, turns = next === null ? {} : { [next]: { type: ["string", "null"] } };
+  const plain = define<Record<string, string | null>, { items: Signup[]; next_cursor: string | null }>("form.answers", "query", object({ ...turns, group: text, account: text }, []),
     object({ items: { type: "array", items: object({ id: text, name: text, note: text }) }, next_cursor: { type: ["string", "null"] } }));
-  const answers = options.knownById === false ? plain : withResultItems(plain, { list: "items", id: "id", title: "name" });
+  const answers = options.knownById === false ? plain : withResultItems(plain, { list: "items", id: "id", title: "name", ...(next && next !== "cursor" ? { next } : {}) });
   const add = define<{ name: string }, { row: { id: string } }>("list.add", "local_write", object({ name: text }), object({ row: object({ id: text }) }));
   service.registerProvider({ provider: { provider_id: FORM, plugin_id: FORM, title: "报名表", kind: "plugin", project_id: PROJECT }, definitions: [answers, add], handlers: [
-    bindActionHandler(answers, async ({ cursor }) => { if (reads.length >= failing) throw new Error("line went dead"); reads.push(cursor ?? null); const at = Number(cursor ?? 0); return { items: people.slice(at, at + 2), next_cursor: at + 2 < people.length ? String(at + 2) : null }; }),
+    bindActionHandler(answers, async input => { const cursor = next === null ? null : input[next]; if (reads.length >= failing) throw new Error("line went dead"); reads.push(cursor ?? null); const at = Number(cursor ?? 0); return { items: people.slice(at, at + 2), next_cursor: at + 2 < people.length ? String(at + 2) : null }; }),
     bindActionHandler(add, async ({ name }) => { await options.add?.(name); added.push(name); return { row: { id: `row-${added.length}` } }; })] });
   const letter = define<{ to: string; text: string }, { id: string }>("letters.send", "external_send", object({ to: text, text }), object({ id: text }));
   service.registerProvider({ provider: { provider_id: POST, plugin_id: POST, title: "信箱", kind: "plugin", project_id: PROJECT }, definitions: [letter], handlers: [
@@ -43,9 +45,9 @@ function world(options: { complete?: WorkflowsActionPorts["complete"]; send?: (n
   const now = (id: string) => call(w.run, { id });
   const answer = async (id: string, input: Record<string, unknown>) => { await call(w.answer, { id, ...input } as never); await settled(); return now(id); };
   /** Presses Send on what one person's letter shows. */
-  const sendTo = async (view: RunView, id: string) => {
-    const send = view.items[EACH]!.find(one => one.id === id)!.steps.find(step => step.send)!.send!;
-    await press({ id: view.run.run_id, step: LETTER, item: id, version: send.version, action: send.action, input: send.input }); await settled(); return now(view.run.run_id);
+  const sendTo = async (view: RunView, id: string, each = EACH) => {
+    const send = view.items[each]!.find(one => one.id === id)!.steps.find(step => step.send)!.send!;
+    await press({ id: view.run.run_id, step: view.items[each]!.find(one => one.id === id)!.steps.find(step => step.send)!.step_id, item: id, version: send.version, action: send.action, input: send.input }); await settled(); return now(view.run.run_id);
   };
   return { store, service, settled, call, press, start, now, answer, sendTo, sent, added, reads, people: (...next: Signup[]) => { people = next; }, failFrom: (reading: number) => { failing = reading; } };
 }
@@ -80,7 +82,7 @@ test("the first run by hand asks what becomes of what was there before; counted 
 
 test("things take their own paths; one that fails or waits keeps none back, and what comes after waits until each has come to its end", async () => {
   let broken = true;
-  const s = world({ add: name => { if (broken && name === "人3") throw new ActionError("form.closed", "closed", { kind: "conflict" }); } });
+  const s = world({ add: name => { if (broken && name === "人3") throw new ActionError("form.closed", "closed", { kind: "conflict", text_key: "" }); } });
   s.people(who("1"), who("2", true), who("3"), who("4"), who("5", true));
   const { workflow } = await s.call(w.create, { title: "", steps: flow() as never }), asked = await s.start(workflow.workflow_id), id = asked.run.run_id;
   const stands = await s.answer(id, { step: EACH, answer: "all" });
@@ -226,4 +228,103 @@ test("a step done for each thing is refused where it cannot stand, and says what
   assert.deepEqual(await gaps([flow()[0]!, { step_id: EACH, type: "each", uses: [{ step: READ, path: "items" }], steps: [] }]), { [EACH]: "还没写每一条要做什么" });
   const outside = flow() as { input?: object }[]; outside[2]!.input = { name: item("name") };
   assert.deepEqual(Object.keys(await gaps(outside)), [AFTER], "the thing at hand is only there inside");
+});
+
+const add = (step_id: string, name: object) => ({ step_id, type: "ability", title: "加一行", group: "报名表", action: { capability_id: "list.add", provider_id: FORM }, input: { name } });
+const letter = (step_id: string, to: object) => ({ step_id, type: "ability", title: "发信", group: "信箱", action: { capability_id: "letters.send", provider_id: POST }, input: { to, text: { text: ["你好"] } } });
+const begin = async (s: ReturnType<typeof world>, steps: object[]) => { const { workflow } = await s.call(w.create, { title: "", steps: steps as never }), run = await s.start(workflow.workflow_id); return { flow: workflow.workflow_id, run, id: run.run.run_id }; };
+
+test("with two such steps each goes on at its own: answering in the second never goes back to the first, stopped in between or not", async () => {
+  const second = "step-each2", of = (path: string) => ({ step: second, path: `item.${path}` });
+  const steps = [flow()[0]!, { step_id: EACH, type: "each", all: true, uses: [{ step: READ, path: "items" }], steps: [letter("step-first-letter", item("name"))] },
+    { step_id: second, type: "each", all: true, uses: [{ step: READ, path: "items" }], steps: [letter("step-next-letter", of("id"))] }, add(AFTER, { text: ["完"] })];
+  const s = world(); s.people(who("1"), who("2"));
+  const { run, id } = await begin(s, steps);
+  const past = await s.sendTo(await s.sendTo(run, "1"), "2");
+  assert.deepEqual([main(past), s.sent], [["waiting", ["done", "done", "waiting", "queued"]], ["人1", "人2"]]);
+  await s.sendTo(past, "1", second);
+  await s.call(w.stop, { id });
+  assert.deepEqual((await s.now(id)).items[second]!.map(one => one.state), ["done", "stopped"]);
+  const redone = await s.answer(id, { step: second, item: "1", answer: "redo" });
+  assert.deepEqual([main(redone), redone.items[EACH]!.map(one => one.state)], [["waiting", ["done", "done", "waiting", "queued"]], ["done", "done"]]);
+  assert.deepEqual([main(await s.sendTo(redone, "1", second)), s.sent, s.added], [["stopped", ["done", "done", "skipped", "skipped"]], ["人1", "人2", "1", "1"], []], "what was not picked is for the next run, and so is what comes after");
+});
+
+test("one thing done again leaves everything after it as it was: the path not taken, and a letter that waits for the person", async () => {
+  const steps = [...flow({ all: true }).slice(0, 2), { step_id: "step-which", type: "judge", uses: [{ step: EACH, path: "done" }], test: { operator: "at_least", than: 9 }, paths: [
+    { path_id: "path-many1", when: ["yes"], steps: [add("step-many1", { text: ["很多"] })] }, { path_id: "path-few-1", when: ["no"], steps: [letter("step-tell-1", { text: ["组长"] })] }] }];
+  const s = world(); s.people(who("1"), who("2"));
+  const { run, id } = await begin(s, steps), told = run.run.steps.find(step => step.send)!;
+  assert.deepEqual([main(run), s.added], [["waiting", ["done", "done", "done", "skipped", "waiting"]], ["人1", "人2"]]);
+  const redone = await s.answer(id, { step: EACH, item: "2", answer: "redo" });
+  assert.deepEqual([main(redone), s.added, redone.run.steps.find(step => step.send)], [main(run), ["人1", "人2", "人2"], told], "the letter is the one that waited, and still goes out once");
+  await s.press({ id, step: told.step_id, version: told.send!.version, action: told.send!.action, input: told.send!.input }); await s.settled();
+  const over = await s.answer(id, { step: EACH, item: "1", answer: "redo" });
+  assert.deepEqual([main(over), s.sent, s.added], [["done", ["done", "done", "done", "skipped", "done"]], ["组长"], ["人1", "人2", "人2", "人1"]]);
+});
+
+test("two runs of one workflow at once do not both do the same thing; what the first leaves, a later one takes up", async () => {
+  const s = world(); s.people(who("1", true));
+  const { flow: workflow, id } = await begin(s, flow());
+  await s.answer(id, { step: EACH, answer: "all" });
+  s.people(who("1", true), who("2"));
+  const other = await s.start(workflow);
+  assert.deepEqual([main(other), states(other), s.added], [["done", ["done", "done", "done"]], { 2: "done" }, ["人2", "做完 1，跳过 0"]]);
+  await s.call(w.stop, { id });
+  assert.deepEqual(states(await s.start(workflow)), { 1: "waiting" });
+});
+
+test("a run stopped while one thing's letter is on its way stays stopped when the answer comes", async () => {
+  let go: (() => void) | undefined;
+  const s = world({ send: () => new Promise<void>(done => { go = done; }) }); s.people(who("1", true), who("2", true));
+  const { run, id } = await begin(s, flow({ all: true })), send = run.items[EACH]![0]!.steps.find(step => step.send)!.send!;
+  const sending = s.press({ id, step: LETTER, item: "1", version: send.version, action: send.action, input: send.input }).catch(() => undefined);
+  while (!go) await new Promise(resolve => setImmediate(resolve));
+  await s.call(w.stop, { id }); go(); await sending; await s.settled();
+  const over = await s.now(id);
+  assert.deepEqual([over.run.state, states(over)[2], s.added], ["stopped", "stopped", []]);
+});
+
+test("one thing's conversation that waits for the person lets the others go on, and is gone on with once they answered there", async () => {
+  const s = world(), works: { id: string; input: AssistantHandedRunInput; state: AssistantHandedWork["state"]; reply: string | null }[] = [];
+  s.service.registerProvider({ provider: { provider_id: "system.assistant.rules", title: "助理", kind: "system" }, definitions: Object.values(assistantHandedActions), handlers: [
+    bindActionHandler(assistantHandedActions.run, async input => { const first = !works.length; works.push({ id: `work-${works.length + 1}`, input, state: first ? "waiting" : "succeeded", reply: first ? null : "办好了" }); return { work_id: works.at(-1)!.id }; }),
+    bindActionHandler(assistantHandedActions.read, async input => { const { state, reply } = works.find(one => one.id === input.work_id)!; return { state, reply }; }),
+    bindActionHandler(assistantHandedActions.stop, async () => ({ stopped: true as const }))] });
+  s.people(who("1"), who("2"));
+  const { workflow } = await s.call(w.create, { title: "", steps: [flow()[0]!, { step_id: EACH, type: "each", all: true, uses: [{ step: READ, path: "items" }], steps: [
+    { step_id: WRITE, type: "ai", how: "work", instructions: "去问问", uses: [item("name")] }, add(ADD, { step: WRITE, path: "text" })] }] as never });
+  const { run } = await s.call(w.start, { id: workflow.workflow_id });
+  while (s.added.length < 1 || (await s.now(run.run_id)).run.state !== "waiting") await new Promise(resolve => setTimeout(resolve, 20));
+  assert.deepEqual(states(await s.now(run.run_id)), { 1: "waiting", 2: "done" });
+  Object.assign(works[0]!, { state: "succeeded", reply: "第一条也好了" });
+  await s.settled();
+  assert.deepEqual([(await s.now(run.run_id)).run.state, s.added, works.length], ["done", ["办好了", "第一条也好了"], 2]);
+});
+
+test("what was refused outright was not done: the next run does it", async () => {
+  let closed = true;
+  const s = world({ add: name => { if (closed && name === "人2") throw new ActionError("form.closed", "closed", { kind: "conflict", text_key: "" }); } }); s.people(who("1"), who("2"));
+  const { flow: workflow, id } = await begin(s, flow());
+  assert.deepEqual(states(await s.answer(id, { step: EACH, answer: "all" })), { 1: "done", 2: "held" });
+  assert.deepEqual(states(await s.call(w.stop, { id })), { 1: "done", 2: "stopped" });
+  closed = false;
+  assert.deepEqual([states(await s.start(workflow)), s.added], [{ 2: "done" }, ["人1", "人2", "做完 1，跳过 0"]]);
+});
+
+test("a list that names the input for its next page is read to its end; one that cannot be read further is not taken for a whole one", async () => {
+  const s = world({ next: "after" }); s.people(who("1"), who("2"), who("3"));
+  assert.deepEqual([main((await begin(s, flow({ all: true }))).run), s.reads], [["done", ["done", "done", "done"]], [null, "2"]]);
+  const short = world({ next: null }); short.people(who("1"), who("2"), who("3"));
+  const { run } = await begin(short, flow({ all: true }));
+  assert.deepEqual([main(run), run.run.steps[0]!.problem, short.added], [["held", ["failed", "queued", "queued"]], { owner: WORKFLOWS_PLUGIN_ID, key: "workflows.each.unread" }, []]);
+});
+
+test("what has no number of its own, or one that another has, is counted and left; a list with none at all is not gone through", async () => {
+  const s = world(); s.people(who("1"), who(""), who("1"), who("2"));
+  const { run } = await begin(s, flow({ all: true }));
+  assert.deepEqual([run.run.steps[1]!.found, s.added], [{ total: 4, todo: 2, unknown: 2 }, ["人1", "人2", "做完 2，跳过 0"]]);
+  const none = world(); none.people(who(""), who(""));
+  const held = (await begin(none, flow({ all: true }))).run;
+  assert.deepEqual([main(held), held.run.steps[1]!.problem], [["held", ["done", "failed", "queued"]], { owner: WORKFLOWS_PLUGIN_ID, key: "workflows.each.no-ids" }]);
 });

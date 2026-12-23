@@ -81,7 +81,7 @@ function textResult(page: WorkflowsPage, run: WorkflowRun, index: number): strin
   const parts = definition.type === "ai" ? (definition.parts ?? []).map(part => `<p><b>${esc(part.title)}</b> ${esc((step.output as Record<string, unknown> | null)?.[part.id] ?? "")}</p>`).join("") : "";
   // Once a later step shows it, the words fold to one line: the same text is not read twice down the page.
   const used = run.steps.slice(index + 1).some(later => later.state !== "queued"), shown = ui.folds[foldKey(step.step_id, run.outer?.item.id)] ?? !used;
-  const head = used ? `<button type="button" class="wf-fold" data-wf="fold" data-step="${esc(step.step_id)}" aria-expanded="${shown}">${icon(shown ? "chevron-down" : "chevron-right")}<span>${t("workflows.result.written", { title: title || asText(text).slice(0, 60) })}</span></button>` : "";
+  const head = used ? `<button type="button" class="wf-fold" data-wf="fold" data-step="${esc(step.step_id)}"${run.outer ? ` data-item="${esc(run.outer.item.id)}"` : ""} aria-expanded="${shown}">${icon(shown ? "chevron-down" : "chevron-right")}<span>${t("workflows.result.written", { title: title || asText(text).slice(0, 60) })}</span></button>` : "";
   const flags = step.flags?.truncated ? note(t("workflows.result.cut")) : step.flags?.json_invalid ? note(t("workflows.result.untidy")) : "";
   return head + (shown ? `<div class="wf-box wf-text">${title ? `<b>${esc(title)}</b>` : ""}<p>${esc(text ?? "")}</p>${parts}</div>` : "") + flags + (step.conversation ? note(talk(run, step)) : "");
 }
@@ -91,7 +91,7 @@ const sendPlace = (run: WorkflowRun, step: RunStep): string => `${step.problem ?
 
 function reviewCard(run: WorkflowRun, step: RunStep, definition: ReviewStep): string {
   const { text } = written(step.output);
-  return `<div class="wf-card" role="group" aria-label="${t("workflows.step.review")}"><textarea class="mw-input" data-fit data-wf-read="${esc(definition.step_id)}" aria-label="${t("workflows.value.text")}">${esc(asText(text))}</textarea>
+  return `<div class="wf-card" role="group" aria-label="${t("workflows.step.review")}"><textarea class="mw-input" data-fit data-wf-read="${esc(definition.step_id)}"${run.outer ? ` data-item="${esc(run.outer.item.id)}"` : ""} aria-label="${t("workflows.value.text")}">${esc(asText(text))}</textarea>
     <div class="wf-go">${button(t("workflows.review.go-on"), "read", at(run, step), "primary")}${run.outer ? skip(run) : button(t("workflows.review.end"), "stop", {}, "ghost")}</div></div>`;
 }
 
@@ -171,13 +171,13 @@ export const needsPerson = (one: Pick<ItemView, "state">) => one.state === "wait
 export const isOver = (one: Pick<ItemView, "state">) => one.state === "done" || one.state === "ended" || one.state === "skipped";
 const SHOWN = 30;
 
-function itemHtml(drawing: Drawing, step: EachStep, one: ItemView): string {
+function itemHtml(drawing: Drawing, step: EachStep, one: ItemView, position: number): string {
   const { page: { ui }, run } = drawing, opened = ui.opened?.step === step.step_id && ui.opened.item === one.id, whole = one.whole ? one : opened ? ui.opened!.whole : undefined;
   const mark = needsPerson(one) ? "you" : one.state === "running" ? "running" : one.state === "done" || one.state === "ended" ? "done" : "", ids = { step: step.step_id, item: one.id };
-  const inside = !opened ? "" : one.state === "stopped" ? note(t("workflows.each.not-begun")) : !whole ? note(t("workflows.page.loading"))
+  const inside = !opened ? "" : one.state === "queued" ? note(t("workflows.each.in-turn")) : one.state === "stopped" ? note(t("workflows.each.not-begun")) : !whole ? note(t("workflows.page.loading"))
     : listHtml({ ...drawing, lane: step.steps, run: smallRun(run!, step, { ...whole, state: one.state }), locked: true }, step.steps) + (isOver(one) && !ui.run!.imported ? `<div class="wf-go">${button(t("workflows.each.redo"), "each-answer", { ...ids, answer: "redo" }, "link")}</div>` : "");
   return `<li class="wf-item" data-wf-item="${esc(one.id)}"><button type="button" class="wf-item__row" data-wf="item" data-step="${esc(step.step_id)}" data-item="${esc(one.id)}" aria-expanded="${opened}"><span class="wf-node"${mark ? ` data-mark="${mark}"` : ""} aria-hidden="true">${mark === "done" ? icon("check") : ""}</span>`
-    + `<span class="wf-item__title">${esc(one.title || t.text("workflows.each.nth", { position: one.id }))}</span><span class="wf-item__state"${needsPerson(one) ? " data-you" : ""}>${esc(itemWords(one))}</span></button>${inside ? `<div class="wf-item__inside">${inside}</div>` : ""}</li>`;
+    + `<span class="wf-item__title">${esc(one.title || t.text("workflows.each.nth", { position }))}</span><span class="wf-item__state"${needsPerson(one) ? " data-you" : ""}>${esc(itemWords(one))}</span></button>${inside ? `<div class="wf-item__inside">${inside}</div>` : ""}</li>`;
 }
 
 /** What is done for each thing: the steps themselves, and beside a run one line for each thing, opened to see where it stands. */
@@ -190,8 +190,8 @@ function eachHtml(drawing: Drawing, step: EachStep): string {
   const items = ui.run.items[id] ?? [], all = ui.folds[foldKey(id, "items")] ?? false, first = new Set((all ? items : items.filter((one, index) => !isOver(one) || index < SHOWN || ui.opened?.item === one.id)).map(one => one.id)), rest = items.length - first.size;
   const shown = ui.folds[foldKey(id, "what")] ?? false, fold = `<button type="button" class="wf-fold" data-wf="each-fold" data-step="${esc(id)}" data-item="what" aria-expanded="${shown}">${icon(shown ? "chevron-down" : "chevron-right")}<span>${t("workflows.each.steps")}</span></button>${shown ? what : ""}`;
   const own = stands.state === "held" || stands.state === "failed" ? problem(words(stands.problem) || t("workflows.run.step-failed"), isLive(ui) ? button(t("workflows.page.try-again"), "again", { step: id }) + button(t("workflows.page.stop"), "stop", {}, "ghost") : "") : "";
-  return (stands.found ? note(stands.found.todo ? t("workflows.each.found", { total: stands.found.total, count: stands.found.todo }) : t("workflows.each.nothing")) : "") + own
-    + (items.length ? `<ol class="wf-items">${items.filter(one => first.has(one.id)).map(one => itemHtml(drawing, step, one)).join("")}</ol>` : "")
+  return (stands.found ? note(stands.found.todo ? t("workflows.each.found", { total: stands.found.total, count: stands.found.todo }) : t("workflows.each.nothing")) : "") + (stands.found?.unknown ? note(t("workflows.each.left-out", { count: stands.found.unknown })) : "") + own
+    + (items.length ? `<ol class="wf-items">${items.map((one, index) => first.has(one.id) ? itemHtml(drawing, step, one, index + 1) : "").join("")}</ol>` : "")
     + (rest ? `<button type="button" class="wf-split" data-wf="each-fold" data-step="${esc(id)}" data-item="items">${t("workflows.each.more", { count: rest })}</button>` : "") + fold;
 }
 
@@ -284,7 +284,7 @@ function keyOf(element: HTMLElement): string | undefined {
   const { wf, step, item, about, wfAsk, wfRead, after, inside, answer, run } = element.dataset;
   if (element.hasAttribute("data-wf-title")) return "[data-wf-title]";
   if (wfAsk) return attribute("data-wf-ask", wfAsk);
-  if (wfRead) return attribute("data-wf-read", wfRead);
+  if (wfRead) return attribute("data-wf-read", wfRead) + (item ? attribute("data-item", item) : "");
   if (!wf) return undefined;
   return attribute("data-wf", wf) + (step ? attribute("data-step", step) : "") + (about ? attribute("data-about", about) : "") + (after ? attribute("data-after", after) : "") + (inside ? attribute("data-inside", inside) : "") + (item ? attribute("data-item", item) : "") + (answer ? attribute("data-answer", answer) : "") + (run ? attribute("data-run", run) : "");
 }

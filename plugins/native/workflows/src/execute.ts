@@ -136,6 +136,11 @@ const requestOf = (run: WorkflowRun, stepId: string) => [run.run_id, ...(run.out
 /** Where in what `stepId` hands on the list is that a step of this run goes through thing by thing. */
 const listGoneThrough = (run: WorkflowRun, stepId: string) => run.definition.find((step): step is EachStep => step.type === "each" && step.uses[0]?.step === stepId)?.uses[0]?.path;
 
+/** As long as an id can be for the platform to keep and sync it. */
+const ITEM_ID_CHARACTERS = 2_000;
+/** What a step done for each thing hands on: how many went which way. */
+const counts = (items: readonly Pick<RunItem, "state">[]) => { const skipped = items.filter(item => item.state === "skipped").length; return { done: items.length - skipped, skipped }; };
+
 const pathFor = (step: JudgeStep, answer: string) => step.paths?.find(path => path.when.includes(answer))?.path_id;
 
 export function createExecutor(ports: ExecutionPorts) {
@@ -164,20 +169,16 @@ export function createExecutor(ports: ExecutionPorts) {
 
   /** Every page of a list that is gone through thing by thing: one left out unread would pass for a thing that is not there. */
   const wholeList = async (control: PluginExecutionControl, reach: ActionReach, view: ActionView, input: Record<string, unknown>, first: unknown, list: string): Promise<unknown> => {
-    const pages = [first], seen = new Set<unknown>(), nextOf = (page: unknown) => page && typeof page === "object" ? (page as { next_cursor?: unknown }).next_cursor : undefined;
-    const takes = (view.action.input_schema?.properties ?? {}) as Record<string, unknown>, paged = !!takes.cursor, listOf = (page: unknown) => { const items = actionDotPathValue(page, list); return Array.isArray(items) ? items : []; };
+    const takes = (view.action.input_schema?.properties ?? {}) as Record<string, unknown>, field = view.action.result_items?.next ?? (takes.cursor ? "cursor" : undefined);
+    const nextOf = (page: unknown) => page && typeof page === "object" ? (page as { next_cursor?: unknown }).next_cursor : undefined, goes = (next: unknown): next is string | number => typeof next === "number" || typeof next === "string" && !!next;
+    const pages = [first], seen = new Set<unknown>(), listOf = (page: unknown) => { const items = actionDotPathValue(page, list); return Array.isArray(items) ? items : []; };
+    const more = async (asks: Record<string, unknown>) => { control.signal?.throwIfAborted(); pages.push(await reach.invoke({ capability_id: view.capability_id, provider_id: view.provider.provider_id }, { ...input, ...asks })); };
+    if (field) for (let next = nextOf(first); goes(next) && !seen.has(next); next = nextOf(pages.at(-1))) { seen.add(next); await more({ [field]: next }); }
     // One that counts instead goes on until a page brings nothing.
-    if (!paged && takes.offset) for (let from = Number(input.offset ?? 0) + listOf(first).length; listOf(pages.at(-1)).length; from += listOf(pages.at(-1)).length) {
-      control.signal?.throwIfAborted();
-      pages.push(await reach.invoke({ capability_id: view.capability_id, provider_id: view.provider.provider_id }, { ...input, offset: from }));
-    }
-    for (let next = nextOf(first); paged && typeof next === "string" && next && !seen.has(next); next = nextOf(pages.at(-1))) {
-      control.signal?.throwIfAborted(); seen.add(next);
-      pages.push(await reach.invoke({ capability_id: view.capability_id, provider_id: view.provider.provider_id }, { ...input, cursor: next }));
-    }
+    else if (takes.offset) for (let from = Number(input.offset ?? 0) + listOf(first).length; listOf(pages.at(-1)).length; from += listOf(pages.at(-1)).length) await more({ offset: from });
+    else if (goes(nextOf(first))) throw workflowsErrors.not_ready("The rest of the list cannot be read", { key: "workflows.each.unread" });
     if (pages.length === 1) return first;
-    const all = pages.flatMap(listOf);
-    return { ...withListAt(first as Record<string, unknown>, list.split("."), all), next_cursor: null };
+    return { ...withListAt(first as Record<string, unknown>, list.split("."), pages.flatMap(listOf)), next_cursor: null };
   };
 
   const ability = async (control: PluginExecutionControl, reach: ActionReach, run: WorkflowRun, index: number, step: AbilityStep): Promise<Moved> => {
@@ -186,7 +187,7 @@ export function createExecutor(ports: ExecutionPorts) {
     const input = inputOf(step, known!, run);
     if (asksPerson(view!)) {
       // Nothing leaves this computer from here: the step waits with what it would send, and only `workflows.runs.send` sends it.
-      const send = { action: step.action, input, version: (run.steps[index]!.send?.version ?? 0) + 1 };
+      const send = { action: step.action, input, version: (run.steps[index]!.send?.version ?? run.steps[index]!.shown ?? 0) + 1 };
       return { run: await save(control, run, withStep(run, index, { state: "waiting", send }, ["problem", "attempted_at"])), go: false };
     }
     return { run: await perform(control, reach, run, index, view!, input), go: true };
@@ -207,10 +208,11 @@ export function createExecutor(ports: ExecutionPorts) {
       // What was accepted, or may have been, is not started a second time by trying again: the person looks first.
       const unsure = endedBadly.has(error as object) ? false : asksPerson(view) ? answered || !surelyNotSent(view, error) : view.action.effect !== "read" && (answered || mayHaveHappened(error));
       if (unsure) return save(control, marked, withStep(marked, index, { state: "checking" }, ["problem"]));
-      const back = asksPerson(view) ? { state: "waiting" as const, problem: problemOf(error) } : undefined;
-      if (!back) throw error;
+      // Refused before anything happened: this step changed nothing, whatever was noted before it was called.
+      const gone = ["attempted_at", ...(run.steps[index]!.changed ? [] : ["changed" as const])] as const;
+      if (!asksPerson(view)) { if (marked !== run) await save(control, marked, withStep(marked, index, { state: "running" }, gone)); throw error; }
       const sent = marked.steps[index]!.send!;
-      return save(control, marked, withStep(marked, index, { ...back, send: { ...sent, version: sent.version + 1 } }, ["attempted_at"]));
+      return save(control, marked, withStep(marked, index, { state: "waiting", problem: problemOf(error), send: { ...sent, version: sent.version + 1 } }, gone));
     }
     const presentation = presentActionResult(view.action.result_view, output, control.project_id ?? undefined), made = actionResultSubject(view.action, input, output);
     const declared = declaredUndo(view, output), command = declared ? await reach.find(declared.reference) : undefined;
@@ -238,6 +240,8 @@ export function createExecutor(ports: ExecutionPorts) {
       if (state === "succeeded") return { run: await save(control, run, finish(run, index, { output: { text: reply ?? "" } })), go: true };
       if (state === "failed" || state === "gone") throw workflowsErrors.unavailable("Handed work did not finish", { key: state === "gone" ? "workflows.work.gone" : "workflows.work.failed" });
       if (run.steps[index]!.state !== state) run = await save(control, run, withStep(run, index, { state }));
+      // One thing of many that waits for the person lets the others go on; `each` looks again whether they said something there.
+      if (run.outer && state === "waiting") return { run, go: false };
       await pause(wait, control.signal);
     }
   };
@@ -287,22 +291,30 @@ export function createExecutor(ports: ExecutionPorts) {
     const use = step.uses[0]!, list = readValue(use, resultsOf(run)), by = run.steps.find(one => one.step_id === use.step)?.items_by;
     if (!Array.isArray(list)) throw workflowsErrors.not_ready("Nothing to go through", { key: "workflows.ready.no-list" });
     const found = new Map<string, Pick<RunItem, "id" | "title" | "value">>();
+    let unknown = 0;
     list.forEach((value: unknown, at) => {
       const id = by ? asText(actionDotPathValue(value, by.id)) : String(at + 1);
-      if (id && !found.has(id)) found.set(id, { id, title: asText(by?.title ? actionDotPathValue(value, by.title) : typeof value === "object" ? "" : value), value });
+      // Without an id, or with one that another has or that is no id at all, nothing could say later whether it was done.
+      if (!id || id.length > ITEM_ID_CHARACTERS || found.has(id)) { unknown++; return; }
+      found.set(id, { id, title: asText(by?.title ? actionDotPathValue(value, by.title) : typeof value === "object" ? "" : value), value });
     });
+    if (unknown && !found.size) throw workflowsErrors.not_ready("Nothing in the list can be told apart", { key: "workflows.each.no-ids" });
     const from = run.definition.find(one => one.step_id === use.step), range = from?.type === "ability" ? JSON.stringify([from.action, from.input]) : use.step, all = step.all || !by, said = run.steps[index]!.answer;
     const account = from?.type === "ability" ? from.input.account : undefined, known_as = account && "value" in account && typeof account.value === "string" ? `${step.step_id}@${account.value}` : step.step_id;
+    const counted = (todo: number) => ({ total: list.length, todo, ...(unknown ? { unknown } : {}) });
     const next = await ports.write((store: WorkflowsStore) => {
       control.signal?.throwIfAborted();
-      const known = store.known(run.workflow_id, known_as), todo = [...found.values()].filter(item => all || !known.get(item.id)), ids = todo.map(item => item.id);
-      if (!all && !said && ids.some(id => !known.has(id)) && !store.knowsRange(run.workflow_id, known_as, range)) return store.mergeRun(run, withStep(run, index, { state: "waiting", asks: ids.length, found: { total: found.size, todo: ids.length } }, ["problem"]));
+      const known = store.known(run.workflow_id, known_as), taken = all ? new Set<string>() : store.takenElsewhere(run, step.step_id, known_as), open = [...found.values()].filter(item => all || !known.get(item.id) && !taken.has(item.id));
+      // What was there before this list was ever gone through; what an earlier run left is gone on with, without asking.
+      const old = all ? [] : open.filter(item => !known.has(item.id)).map(item => item.id);
+      if (!said && old.length && !store.knowsRange(run.workflow_id, known_as, range)) return store.mergeRun(run, withStep(run, index, { state: "waiting", asks: old.length, found: counted(open.length) }, ["problem"]));
       if (!all) store.setRange(run.workflow_id, known_as, range);
-      if (said === "none") store.know(run.workflow_id, known_as, ids, true);
-      if (!ids.length || said === "none") return store.mergeRun(run, nothingToDo(run, index, { total: found.size, todo: 0 }, now()));
-      store.know(run.workflow_id, known_as, ids, false);
+      if (said === "none") store.know(run.workflow_id, known_as, old, true);
+      const todo = said === "none" ? open.filter(item => !old.includes(item.id)) : open;
+      if (!todo.length) return store.mergeRun(run, nothingToDo(run, index, counted(0), now()));
+      store.know(run.workflow_id, known_as, todo.map(item => item.id), false);
       store.addItems(run, step, todo.map(item => newItem(step, item, now())));
-      return store.mergeRun(run, withStep(run, index, { state: "running", known_as, found: { total: found.size, todo: ids.length } }, ["problem", "asks", "answer"]));
+      return store.mergeRun(run, withStep(run, index, { state: "running", known_as, found: counted(todo.length) }, ["problem", "asks", "answer"]));
     });
     ports.moved(next);
     return { run: next, go: next.state === "running" };
@@ -312,22 +324,41 @@ export function createExecutor(ports: ExecutionPorts) {
   const each = async (control: PluginExecutionControl, reach: ActionReach, given: WorkflowRun, index: number, step: EachStep): Promise<Moved> => {
     let run = given;
     if (!run.steps[index]!.found || run.steps[index]!.asks !== undefined) { const begun = await gather(control, run, index, step); if (!begun.go) return begun; run = begun.run; }
-    const items = () => ports.read((store: WorkflowsStore) => store.items(run.run_id, step.step_id)), load = (id: string) => () => ports.read((store: WorkflowsStore) => runOf(store.run(run.run_id), step, store.item(run.run_id, step.step_id, id)));
-    for (;;) {
+    const at = (id: string) => ports.read((store: WorkflowsStore) => runOf(store.run(run.run_id), step, store.item(run.run_id, step.step_id, id))), standings = () => ports.read((store: WorkflowsStore) => store.standings(run.run_id, step.step_id));
+    const stands = async (state: "running" | "waiting") => { if (run.steps[index]!.state !== state) run = await save(control, run, withStep(run, index, { state }, ["problem"])); };
+    for (let wait = 1_000; ;) {
       control.signal?.throwIfAborted();
-      const next = items().find(item => (item.state === "queued" || item.state === "running") && !ports.sending?.(run.run_id, step.step_id, item.id));
-      if (!next) break;
-      const small = runOf(run, step, next), at = currentStep(small);
-      // Nothing carries it on any more, and it had called something that changes things: the person looks first.
-      if (small.steps[at]?.attempted_at) await save(control, small, withStep(small, at, { state: "checking" }));
-      else await follow(control, reach, load(next.id));
+      const next = standings().find(item => (item.state === "queued" || item.state === "running") && !ports.sending?.(run.run_id, step.step_id, item.id));
+      if (next) {
+        const small = at(next.id), stood = currentStep(small);
+        await stands("running");
+        // Nothing carries it on any more, and it had called something that changes things: the person looks first.
+        if (small.steps[stood]?.attempted_at) await save(control, small, withStep(small, stood, { state: "checking" }));
+        else await follow(control, reach, () => at(next.id));
+        wait = 1_000;
+        continue;
+      }
+      // A conversation that waits for the person goes on there, not here: it is asked after until it moves, or something else can go on.
+      const talks = standings().filter(item => item.state === "waiting").map(item => at(item.id)).filter(small => small.steps[currentStep(small)]?.conversation);
+      if (!talks.length) break;
+      await stands("waiting");
+      await pauseFor(run.run_id, wait, control.signal); wait = Math.min(wait * 2, 15_000);
+      for (const { outer } of talks) {
+        const small = at(outer!.item.id), stood = currentStep(small), talk = small.steps[stood];
+        if (talk?.state !== "waiting" || !talk.conversation) continue;
+        // What cannot be read here is asked for once more by the thing's own step, which then says what is wrong with it.
+        const state = await reach.invoke(assistantHandedActions.read, { work_id: talk.conversation }).then(work => (work as AssistantHandedWork).state, () => undefined);
+        if (state !== "waiting") { await save(control, small, withStep(small, stood, { state: "running" })); wait = 1_000; }
+      }
     }
-    const ended = items();
+    const ended = standings();
     if (ended.some(item => !isSettled(item) && item.state !== "stopped")) return { run: await save(control, run, withStep(run, index, { state: "waiting" }, ["problem"])), go: false };
+    // One thing was done again in a run that was past this: it stands where it stood.
+    const { back } = run.steps[index]!;
+    if (back) return { run: await save(control, run, { ...run, state: back, steps: finish(run, index, { output: counts(ended) }).steps.map(({ back: _back, ...one }) => one) }), go: false };
     // It was stopped before, and only what the person picked out went on: the rest is for the next run, and so is what comes after.
-    if (ended.some(item => item.state === "stopped")) return { run: await save(control, run, { ...run, state: "stopped", steps: run.steps.map((one, at) => at === index ? { ...one, state: "skipped", ended_at: now() } : at > index && one.state === "queued" ? { ...one, state: "skipped" } : one) }), go: false };
-    const skipped = ended.filter(item => item.state === "skipped").length;
-    return { run: await save(control, run, finish(run, index, { output: { done: ended.length - skipped, skipped } })), go: true };
+    if (ended.some(item => item.state === "stopped")) return { run: await save(control, run, { ...run, state: "stopped", steps: run.steps.map((one, place) => place === index ? { ...one, state: "skipped", ended_at: now() } : place > index && one.state === "queued" ? { ...one, state: "skipped" } : one) }), go: false };
+    return { run: await save(control, run, finish(run, index, { output: counts(ended) })), go: true };
   };
 
   const step = (control: PluginExecutionControl, reach: ActionReach, run: WorkflowRun, index: number): Promise<Moved> => {
@@ -363,16 +394,21 @@ export function createExecutor(ports: ExecutionPorts) {
     }
   }
 
-  return { save, perform, finish,
+  /** Waits, unless something of this run is answered meanwhile. */
+  const waits = new Map<string, () => void>();
+  const pauseFor = (runId: string, milliseconds: number, signal?: AbortSignal) => pause(milliseconds, signal, done => waits.set(runId, done)).finally(() => waits.delete(runId));
+
+  return { save, perform, finish, answered: (runId: string) => waits.get(runId)?.(),
     advance: (control: PluginExecutionControl, runId: string): Promise<WorkflowRun> => follow(control, ports.reach(control), () => ports.read((store: WorkflowsStore) => store.run(runId))) };
 }
 export type Executor = ReturnType<typeof createExecutor>;
 
-/** Waits, and stops waiting when the run is stopped. */
-function pause(milliseconds: number, signal?: AbortSignal): Promise<void> {
+/** Waits, and stops waiting when the run is stopped. What `early` is given ends the wait at once. */
+function pause(milliseconds: number, signal?: AbortSignal, early?: (done: () => void) => void): Promise<void> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(done, milliseconds);
-    function done() { signal?.removeEventListener("abort", stop); resolve(); }
+    early?.(done);
+    function done() { clearTimeout(timer); signal?.removeEventListener("abort", stop); resolve(); }
     function stop() { clearTimeout(timer); reject(signal!.reason); }
     signal?.addEventListener("abort", stop, { once: true });
   });

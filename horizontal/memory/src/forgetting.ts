@@ -12,7 +12,7 @@ import {
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { fromEntryMeta, isMergedAway, mergedInto } from "./facts.js";
-import { createMemoryOperations, type MemoryOperations } from "./operations.js";
+import { createMemoryOperations, recordingBackend, type MemoryOperations } from "./operations.js";
 import { automaticMemoryHold, callerClassAllowed, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, memoryGateRuleText } from "./policy.js";
 import { formationAllowed, projectPrefsKey } from "./preferences.js";
 import { theirWords } from "./spoken.js";
@@ -241,6 +241,8 @@ export function createMemoryForgetting(ports: {
       if (fixed.selection_mode !== (exact?.selection_mode ?? "related") || exact && !isDeepStrictEqual(fixed, selection([])))
         throw memoryErrors.conflict("Forgetting operation cannot change its selection", { key: "workbench.memory.error.selection-changed" });
       ports.operations.begin(caller, "forget-selection", { kind: "forget-selection", ...where, forgetting: fixed, ...(twins.length ? { asked } : {}) });
+      // What this request takes is settled now: sent again after something related changed, it is refused.
+      ports.operations.flush();
     }
     const { candidates, source_event_ids } = fixed;
     await ports.beforeEffect?.();
@@ -383,9 +385,10 @@ async function purgeScope(backend: MemoryBackendPort, ledger: MemoryLedgerPort, 
 
 /** Delete all memories, waiting candidates and ledger rows belonging to a deleted project and its Characters. */
 export async function purgeProjectMemories(ports: { backend: MemoryBackendPort | null; ledger: MemoryLedgerPort; caller?: MemoryCaller }, projectId: string): Promise<{ removed: number }> {
-  const { backend, ledger } = ports;
+  const { ledger } = ports;
   if (!ports.caller?.operation_id) throw memoryErrors.forbidden("Project memory deletion requires owner authority and an operation ID", { key: "common.error.forbidden" });
   const caller = ports.caller, now = () => new Date(), operations = createMemoryOperations(ledger, randomUUID, now);
+  const backend = ports.backend && recordingBackend(ports.backend, operations.flush);
   const scopePlan = readTask(ledger, "project-clear", caller.actor_id, caller.operation_id!) as { scopes: Place[]; complete?: boolean } | undefined;
   if (scopePlan?.complete) return { removed: 0 };
   let scopes = scopePlan?.scopes;

@@ -406,7 +406,7 @@
 | `memory_uses` | `memory_log`，每条记忆加每件工作一行，只留最近 20 件，只收 `response-observed`。「跨多次任务被用到」「照它起的名字」「近期频繁带上」都从这里算（MEM-72）。单次回答用了哪些由 Run 自己的记录回答；`used` 状态没有写入方，连同 `assistant-memory-bridge.ts:151` 的读取一起删 |
 | `memory_candidates` 待认可 | 正文、依据在 Prologue。现在的列表只遍历本地行，缺正式到期日时不能认可，所以这一行不能省。`memory_tasks` 留工作、暂不生效的原因（词条键）、正式到期日、角色所属项目 |
 | `memory_candidates` 已拒绝 | `memory_tasks` 留指纹：范围、归属和去掉首尾空白后的正文一起做散列，「要替换哪条」单独记。和现在一样，拒绝过的正文，换成新增再提也要挡住。提建议和自动学习都要查。116-3 改范围时，指纹和「不再学」的键一起改成不带范围，否则旧键全对不上 |
-| `memory_candidates` 已认可、已过期 | 2a 先留着不带原文的一行：同一次认可重试时要靠它答出第一次的结果。2b 再看能不能不留 |
+| `memory_candidates` 已认可、已过期 | 留着不带原文的一行。已认可的要用来认出「这句提过了」，那条记忆后来改了也认得；已过期的不影响再提 |
 | `memory_pairs` | `memory_tasks`，去掉两段正文副本，「都留」的决定保留 |
 | `memory_signal_events` | `memory_log`，仍是每个事件一行。去重和「在几个不同场合」都靠逐条事件，合成一行会数错。116-3 在它之外加改写样本 |
 | `memory_owners` | 116-2 不动；116-3 删 |
@@ -414,7 +414,7 @@
 | 标记 `memory-forgotten:*` | `memory_log` 的删除行，永不清 |
 | 标记 `memory-source-links:*` | 实际做成 `memory_log` 的 `source` 行，每条记忆每句原话一行，忘掉时一起清。没放进 `meta.evidence`：那里只留最近 6 条依据，改掉上限会动到给人看的「依据」 |
 | 标记 `memory-source-forgotten:*`、`memory-forgetting.json` | `memory_tasks` 的「忘掉」行。「不再学」不另存一份：查的就是这些决定里的原话。保留两种选法：`related` 封住原话，`exact-identities`（会话清除）不封 |
-| 标记 `memory-operation:*` | 单条写入靠 SDK 的操作号和 `memory_log.operation_id`；移动、抹掉一段、合并、导入、清空、批量留在 `memory_tasks` |
+| 标记 `memory-operation:*` | 每次操作在 `memory_tasks` 只有一行，写着每一步问了 Prologue 什么；第一次改动 Prologue 之前落盘。做完后这些步骤并进记事那一行，待办里的行删掉，同一请求重发时从记事答。没有记事行的（比如「已经记过了」）留 30 天，由整理清掉：删得太早，忘掉之后迟到的重发会把它写回来 |
 | 标记 `memory-clear`、`memory-batch`、`memory-session-clear`、`memory-project-clear`、`memory-project-delete` | `memory_tasks`，保留原来的选择和进度 |
 | 标记 `tidy:*`、`upkeep`、`upkeep-session` | `memory_tasks` 的整理状态 |
 

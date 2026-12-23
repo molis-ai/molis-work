@@ -4,6 +4,7 @@ import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/a
 import { MEMORY_FORMAL_KINDS, MEMORY_KINDS, type MemoryChangeRequest, type MemoryFormalKind } from "@molis-ai/molis-work-contracts/services/memory";
 import { MemoryService, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
 import { memoryServiceHome, observeMemoryBackend } from "./fixtures/memory-service-home.js";
+import { operationStep } from "./fixtures/memory-operation-steps.js";
 
 const START = Date.parse("2026-11-04T08:00:00Z"), DAY = 86_400_000;
 const caller = (operation_id: string, extra: Partial<MemoryCaller> = {}): MemoryCaller => ({ actor_id: LOCAL_PERSON_ACTOR_ID,
@@ -196,8 +197,8 @@ test("a correction cancelled after its real SDK lookup leaves no new operation m
   } }));
   const service = new MemoryService({ ledger: f.ledger(), backend });
   await assert.rejects(service.change(caller("late-cancel", { signal: control.signal }), target(saved.memory_id, saved.version)), { name: "AbortError" });
-  assert.equal(f.ledger().task("operation", LOCAL_PERSON_ACTOR_ID, "late-cancel:change-request"), null);
-  assert.equal(f.ledger().task("operation", LOCAL_PERSON_ACTOR_ID, `late-cancel:change:${saved.memory_id}`), null);
+  assert.equal(operationStep(f.ledger(), LOCAL_PERSON_ACTOR_ID, "late-cancel:change-request"), null);
+  assert.equal(operationStep(f.ledger(), LOCAL_PERSON_ACTOR_ID, `late-cancel:change:${saved.memory_id}`), null);
   assert.equal((await f.raw().list("project", "project-a"))[0]!.version, saved.version);
   assert.equal(f.ledger().changesOf(saved.memory_id).filter(item => item.kind === "edited").length, 0);
 });

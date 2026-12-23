@@ -6,7 +6,7 @@ import {
   type MemoryBatchRequest, type MemoryBatchResult, type MemoryChangeKind, type MemoryEvidence, type MemoryLedgerPort, type MemoryScope,
   type MemorySessionBinding, type MemorySessionPurgeTarget, type MemoryTaskKind, type MemoryUndoPlan, type MemoryUpkeepReport,
 } from "@molis-ai/molis-work-contracts/services/memory";
-import type { OperationMark } from "./operations.js";
+import type { OperationRow } from "./operations.js";
 import { sdkScope } from "./support.js";
 
 /**
@@ -14,8 +14,8 @@ import { sdkScope } from "./support.js";
  * forget, suggestions and pairs are in the same table behind their own ledger methods.
  */
 export interface MemoryTaskBodies {
-  /** One step of a write, move, erase or removal, kept so that a retry asks Prologue exactly what the first attempt asked. */
-  operation: OperationMark | { parent_operation_id: string; step: string; operation_id: string };
+  /** One write, edit, move, erase, undo or decision under way: what each of its steps asked Prologue. Its steps join the change it records. */
+  operation: OperationRow;
   "scope-clear": MemoryClearPlan;
   batch: BatchPlan;
   "session-clear": MemorySessionClearPlan;

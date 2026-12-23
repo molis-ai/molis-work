@@ -314,6 +314,8 @@ const lies = (layer: Element, card: Rect): boolean => {
  */
 export function watchDecisions(scope: FrameScope, root: HTMLElement, frame: HTMLIFrameElement, visible: () => boolean) {
   const view = (root.ownerDocument.defaultView ?? window) as Window & typeof globalThis, geom = createAreaGeometry(root, frame, view);
+  /** A side view is a document of its own, and what the window outside it draws over it cannot be seen from in here: a card there is always asked about. */
+  const aside = view.parent !== view;
   /**
    * Something else lies across the card: beside the slot in this page, beside any page it stands in, or over the whole workbench, as a toast does whose
    * words are the page's own. Gone through by where it is and not by what a press would meet: such a layer lets the pointer through. The page
@@ -336,7 +338,7 @@ export function watchDecisions(scope: FrameScope, root: HTMLElement, frame: HTML
   /** At the press itself every layer is met, also one that lets the pointer through and stands where `crossed` does not look. */
   const bare = (card: Element, box: Rect): boolean => {
     const page = root.ownerDocument, met = new view.CSSStyleSheet();
-    met.replaceSync(`:not(${STAGE}) { pointer-events: auto !important }`);
+    met.replaceSync(`:not(${STAGE}), :not(${STAGE})::before, :not(${STAGE})::after { pointer-events: auto !important }`);
     page.adoptedStyleSheets = [...page.adoptedStyleSheets, met];
     // The list is the document's own, live: this sheet alone is taken out again.
     try { return uncovered(card, box, LOOK_EVERY.press); } finally { page.adoptedStyleSheets = page.adoptedStyleSheets.filter(sheet => sheet !== met); }
@@ -347,7 +349,7 @@ export function watchDecisions(scope: FrameScope, root: HTMLElement, frame: HTML
     const words = new MutationObserver(() => { changedAt = performance.now(); });
     words.observe(content, { subtree: true, childList: true, characterData: true });
     const whole = (card: HTMLElement): Rect | null => {
-      if (!scope.visible || !visible() || root.ownerDocument.hidden || !card.checkVisibility({ visibilityProperty: true }) || !frame.checkVisibility({ visibilityProperty: true })) return null;
+      if (aside || !scope.visible || !visible() || root.ownerDocument.hidden || !drawn(card) || !drawn(frame)) return null;
       const shown = rect(card.getBoundingClientRect()), slot = rect(holder.getBoundingClientRect());
       return slot.right - slot.left >= FRAMED_AREA_MIN_WIDTH && within(shown, geom.measureFrame().clip) && within(shown, slot) && !crossed(holder, shown) && uncovered(card, shown, LOOK_EVERY.waiting) ? shown : null;
     };

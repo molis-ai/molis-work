@@ -38,10 +38,10 @@ async function lab(t: TestContext) {
   for (let n = 1; n <= 8; n++) await writeFile(join(root, `part-${n}.txt`), `part ${n}\n${filler}\n${inside(n)}\n${filler}\nend of part ${n}\n`);
   const main: string[] = [], sides: string[] = [], facts: ObservationFactInput[] = [];
   /** Set to hold the model's next summary, or its next answer to a round. */
-  const held: { summary?: Promise<void>; answer?: Promise<void> } = {};
+  const held: { summary?: Promise<void>; answer?: Promise<void>; status?: number } = {};
   let steps: Step[] = [], ids = 0, onRequest: ((n: number) => void) | undefined;
   const endpoint = await loopbackModel(t, async (_url, init) => {
-    if (compactionAnswer(JSON.parse(init.body)) !== undefined) { sides.push(init.body); await held.summary; return cogniaModelResponse(`Snapshot number ${sides.length}.`); }
+    if (compactionAnswer(JSON.parse(init.body)) !== undefined) { sides.push(init.body); await held.summary; if (held.status) return new Response("{}", { status: held.status }); return cogniaModelResponse(`Snapshot number ${sides.length}.`); }
     main.push(init.body);
     onRequest?.(main.length);
     const step = steps.shift();
@@ -55,9 +55,9 @@ async function lab(t: TestContext) {
     resolveCredential: () => "test", observeRun: () => ({ record: fact => { facts.push(fact); } }) });
   t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
   const session = await adapter.createSession({ ...owner, title: "Long work" });
-  const round = async (task: string, wanted: Step[], above_tokens = compaction.above_tokens, live?: (n: number) => void, commands = false, more: { execution?: AgentStartExecution; actions?: { tools: ActionView[]; client: AgentActionClient } } = {}) => {
+  const round = async (task: string, wanted: Step[], above_tokens = compaction.above_tokens, live?: (n: number) => void, commands = false, more: { execution?: AgentStartExecution; actions?: { tools: ActionView[]; client: AgentActionClient }; session?: typeof session } = {}) => {
     steps = [...wanted]; onRequest = live;
-    const handle = await adapter.start({ ...owner, session, directory: { canonical_path: root, realpath_verified: true }, role_id: "reader", task,
+    const handle = await adapter.start({ ...owner, session: more.session ?? session, directory: { canonical_path: root, realpath_verified: true }, role_id: "reader", task,
       model_selection: { provider_id: "p", model_id: "first" },
       ...(more.actions && { action_tools: more.actions.tools.map(({ capability_id, provider }) => ({ capability_id, provider_id: provider.provider_id })) }),
       role: { role_id: "reader", ...(commands ? { execution: "operate", host_tools: ["read-file", "run-command", "edit-file"] } : { execution: "read-only", host_tools: ["read-file"] }), prompts: [],
@@ -162,6 +162,44 @@ test("asked while the last answer is being written, the conversation is compacte
   assert.ok(main.at(-1)!.includes("Snapshot number 1.") && !main.at(-1)!.includes(inside(1)));
 });
 
+test("an ask that comes to nothing after the round says so, until the next round; one that its asker gives up is still done for the other", { timeout: 60_000 }, async t => {
+  const { adapter, session, sides, held, round, compact } = await lab(t);
+  held.status = 400;
+  let asked: Promise<unknown> | undefined;
+  const answer = Promise.withResolvers<void>();
+  t.after(() => answer.resolve());
+  await round("Read every part.", reads(4), 50_000, n => { if (n !== 5) return; held.answer = answer.promise; asked = compact().finally(answer.resolve); });
+  assert.deepEqual(await asked, { status: "requested" });
+  held.answer = undefined;
+  for (const deadline = Date.now() + 10_000; !(await adapter.readSession(session)).compact_missed; await new Promise(resolve => setTimeout(resolve, 5))) assert.ok(Date.now() < deadline, "the conversation says it was not compacted");
+  const missed = await adapter.readSession(session);
+  assert.deepEqual([missed.compacting, missed.compactions?.after_run], [undefined, undefined]);
+  held.status = undefined;
+  await round("Go on.", [], 50_000);
+  assert.equal((await adapter.readSession(session)).compact_missed, undefined);
+
+  const summary = Promise.withResolvers<void>(), first = new AbortController(), before = sides.length;
+  t.after(() => summary.resolve());
+  held.summary = summary.promise;
+  const mine = compact({ signal: first.signal }), other = compact();
+  const refused = assert.rejects(mine, { code: "CANCELLED" });
+  while (sides.length === before) await new Promise(resolve => setTimeout(resolve, 5));
+  first.abort();
+  await refused;
+  summary.resolve();
+  assert.deepEqual(await other, { status: "compacted" });
+});
+
+test("a round that is refused as it starts leaves an ask waiting for it to the idle conversation", { timeout: 60_000 }, async t => {
+  const { adapter, session, round, compact } = await lab(t);
+  await round("Read every part.", reads(4), 50_000);
+  let asked: Promise<unknown> | undefined;
+  const gone = Object.assign(new Error("refused"), { code: "test.refused" });
+  await assert.rejects(round("Go on.", [], 50_000, undefined, false, { execution: { beforeStart: async () => { asked ??= compact(); await new Promise(resolve => setTimeout(resolve, 20)); throw gone; } } }), gone);
+  assert.deepEqual(await asked, { status: "compacted" });
+  assert.equal((await adapter.readSession(session)).compactions?.calls, 1);
+});
+
 test("a caller withdrawn before the summary is asked for sends nothing; one withdrawn meanwhile keeps nothing (C-09)", { timeout: 60_000 }, async t => {
   const { adapter, session, main, sides, facts, held, round, compact } = await lab(t);
   await round("Read every part.", reads(4), 50_000);
@@ -186,7 +224,7 @@ test("a caller withdrawn before the summary is asked for sends nothing; one with
 });
 
 test("an earlier step is read back whole, and an action's answer only while the round may still use that action", { timeout: 60_000 }, async t => {
-  const { main, round, compact } = await lab(t);
+  const { adapter, session, main, round, compact } = await lab(t);
   const offered = (provider_id: string, capability_id: string): ActionView => ({ capability_id, operation: "query", provider: { provider_id, kind: "system", title: provider_id }, availability: { available: true },
     action: { title: capability_id, description: "Reads a sample.", kind: "operation", effect: "read", scope: "project", audiences: ["agent"], permissions: [], subject_kinds: [], input_schema: { type: "object" } } } as unknown as ActionView);
   const notes = offered("system.sample-notes", "sample.notes.read"), skill = offered(SKILLS_PROVIDER_ID, "skills.body.read");
@@ -201,8 +239,8 @@ test("an earlier step is read back whole, and an action's answer only while the 
   assert.ok(!main.at(-1)!.includes("line 1500 of the log"), "a long output is shown by its two ends");
   assert.equal((await compact()).status, "compacted");
 
-  const readBack = async (id: string, offset = 0) => {
-    await round("Read it back.", [{ name: "read-round-text", input: { id, offset } }], 50_000, undefined, true, { actions: { tools, client } });
+  const readBack = async (id: string, offset = 0, from = session) => {
+    await round("Read it back.", [{ name: "read-round-text", input: { id, offset } }], 50_000, undefined, true, { actions: { tools, client }, session: from });
     const { content } = (JSON.parse(main.at(-1)!) as { messages: { content: { type: string; content?: unknown }[] }[] }).messages.at(-1)!;
     return JSON.stringify(content.find(part => part.type === "tool_result")?.content);
   };
@@ -210,6 +248,10 @@ test("an earlier step is read back whole, and an action's answer only while the 
   assert.match(await readBack("call-3", 33_000), /line 1600 of the log/, "the middle of the output is there");
   assert.match(await readBack("call-2"), /read a Skill/);
   assert.doesNotMatch(await readBack("call-2"), /ANSWER of/, "the Skill catalog decides who reads a Skill, not the record of having read it");
+  // A branch sees the rounds it carried over, and reads their steps back the same way.
+  const branch = await adapter.conversation!.fork(session);
+  assert.match(await readBack("call-3", 33_000, branch), /line 1600 of the log/);
+  assert.match(await readBack("call-1", 0, branch), /ANSWER of sample\.notes\.read/);
   tools = [skill];
   const refused = await readBack("call-1");
   assert.match(refused, /may not use now/); assert.doesNotMatch(refused, /ANSWER of/);

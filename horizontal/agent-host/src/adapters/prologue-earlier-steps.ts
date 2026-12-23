@@ -9,6 +9,7 @@ import { ACTION_TOOL_PREFIX, actionToolRefs } from "./prologue-action-tools.js";
 import { CALLING_TOOLS } from "./prologue-effects.js";
 import { originalRunEvents, READ_ROLE_PROMPT } from "./prologue-model-switch.js";
 import type { RunDeps } from "./prologue-node-port.js";
+import type { SessionIndex } from "./prologue-session-index.js";
 import { matchCommandReceipts, readCommandReceipt } from "./prologue-run-store.js";
 
 /**
@@ -22,11 +23,21 @@ import { matchCommandReceipts, readCommandReceipt } from "./prologue-run-store.j
 export function earlierStepReader(deps: Pick<RunDeps, "runtime" | "index" | "state">, session: Session, client: AgentActionClient | undefined,
   feedback: GatewayFeedback, signal?: AbortSignal): (callId: string, runId?: string) => Promise<string | undefined> {
   const refuse = (key: Parameters<GatewayFeedback>[0]) => toolFeedback(new ActionError("actions.forbidden", feedback(key), { text_key: "common.error.forbidden" }));
+  /** The session that ran the round: this one, or the one this conversation branched off with that round. */
+  const indexOf = async (runId: string) => {
+    const seen = new Set<string>();
+    for (let id: string | undefined = session.ref.id; id && !seen.has(id);) {
+      seen.add(id);
+      const index: SessionIndex | undefined = await deps.index.read(id);
+      if (index?.attempts.some(attempt => attempt.run_id === runId)) return index;
+      id = index?.forked_from?.session;
+    }
+    return undefined;
+  };
   const actionOf = async (runId: string, name: string, input: Record<string, unknown> | undefined): Promise<ExactActionReference | undefined> => {
     if (CALLING_TOOLS.has(name)) return { provider_id: String(input?.provider_id), capability_id: String(input?.capability_id) };
     if (!name.startsWith(ACTION_TOOL_PREFIX)) return undefined;
-    const index = await deps.index.read(session.ref.id), frozen = index?.attempts.find(attempt => attempt.run_id === runId)?.frozen;
-    const ref = actionToolRefs(frozen?.action_tools ?? []).get(name);
+    const ref = actionToolRefs((await indexOf(runId))?.attempts.find(attempt => attempt.run_id === runId)?.frozen.action_tools ?? []).get(name);
     if (!ref) throw refuse("stepWithdrawn");
     return ref;
   };
@@ -46,10 +57,10 @@ export function earlierStepReader(deps: Pick<RunDeps, "runtime" | "index" | "sta
         const view = client && await exactBoundActionView(client, action);
         if (!view?.availability.available || !view.action.audiences.includes("agent")) throw refuse("stepWithdrawn");
       }
-      const receipt = events.some(event => event.type === "command-receipt" && event.callId === callId)
-        ? (await matchCommandReceipts(deps, session.ref.id, run.id, new Set([callId]))).get(callId) : undefined;
+      const ran = events.some(event => event.type === "command-receipt" && event.callId === callId) ? await indexOf(run.id) : undefined;
       // A receipt that cannot be read leaves what the step showed at the time.
-      const output = receipt && await readCommandReceipt(deps.runtime, run.id, receipt).catch(() => undefined);
+      const output = ran && await matchCommandReceipts(deps, ran.ref.id, run.id, new Set([callId]))
+        .then(found => { const match = found.get(callId); return match ? readCommandReceipt(deps.runtime, run.id, match) : undefined; }).catch(() => undefined);
       return JSON.stringify({ tool: result.name, ...(input && { input }), outcome: result.outcome ?? "unknown", ...(result.errorCode && { error_code: result.errorCode }),
         ...(output ? { exit_code: output.exit_code, stdout: output.stdout, stderr: output.stderr, ...(output.stop_reason && { stop_reason: output.stop_reason }),
           ...(output.truncated && { output_truncated: true }) } : { result: result.text }) }, null, 1);

@@ -13,6 +13,8 @@ export interface UsageData {
   readonly compacted?: true;
   /** It is being compacted now, with no round running. */
   readonly compacting?: true;
+  /** An ask that outlived the latest round came to nothing. */
+  readonly compact_missed?: true;
 }
 
 /** The run the meter reads the context of. */
@@ -171,6 +173,8 @@ export function usageMeter(ports: UsageMeterPorts): UsageMeter {
   // (the palette's 「上下文与用量」); screen-polish §6.3.
   const show = () => { root.hidden = !view?.run || (quiet && panel.hidden); root.dataset.available = String(Boolean(view?.run)); };
   const asked = new Set<string>();
+  /** Sessions with an ask nobody here waits for, by how many rounds they had then. */
+  const outliving = new Map<string, number>();
   const compacting = () => asked.has(current()) || Boolean(view?.data.compacting);
   /** An idle session's compaction waits for the model, so the page says so meanwhile; a session left since hears nothing. */
   const compact = async () => {
@@ -184,6 +188,7 @@ export function usageMeter(ports: UsageMeterPorts): UsageMeter {
     say(uiText.text("coding.meter.compact-doing"));
     try {
       const done = await api<{ status: AgentConversationCompactStatus }>("/sessions/" + encodeURIComponent(id) + "/compact", "POST", {});
+      if (done.status === "requested" && view && current() === id) outliving.set(id, view.data.run_count);
       if (current() === id) await refresh();
       say(uiText.text(done.status === "requested" ? "coding.meter.compact-requested" : done.status === "compacted" ? "coding.meter.compact-done" : "coding.meter.compact-nothing"));
     } catch (error) {
@@ -260,16 +265,17 @@ export function usageMeter(ports: UsageMeterPorts): UsageMeter {
   });
   return {
     render(data, run) {
-      const before = owner === current() ? view?.data : undefined;
       if (owner !== current()) {
         owner = current();
         warned = "";
         open(false);
       }
       view = { data, run };
-      // One that ran after a round had nobody waiting for its answer: what came of it is said here.
-      if (before?.compacting && !data.compacting && !asked.has(owner) && before.run_count === data.run_count) {
-        status(uiText.text(data.compacted ? "coding.meter.compact-done" : "coding.meter.compact-missed"));
+      // An ask that outlives its round has nobody waiting for the answer: what came of it is said here, once.
+      if (data.compacting && !asked.has(owner)) outliving.set(owner, data.run_count);
+      else if (outliving.has(owner) && (data.compacted || data.compact_missed || outliving.get(owner) !== data.run_count)) {
+        if (outliving.get(owner) === data.run_count) status(uiText.text(data.compacted ? "coding.meter.compact-done" : "coding.meter.compact-missed"));
+        outliving.delete(owner);
       }
       // Nothing streams while no round runs: a conversation being compacted is read again until it is done.
       if (data.compacting && !rereading && !asked.has(owner)) {

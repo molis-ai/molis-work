@@ -17,7 +17,7 @@ import { closeInterruptedPrologueStream, replaceActivity } from "./prologue-stre
 /** Restore only immutable observations. SDK reads and active execution stay with their existing owners. */
 function restoredSessionRecords(restored: PrologueRestoredSession, readCall?: PrologueRuntimePort["unexecutedApprovalCall"]): { session: SessionRecord; records: RunRecord[] } {
   const session: SessionRecord = { title: restored.title, owner: restored.owner, runs: [], ...(restored.continues ? { continues: restored.continues } : {}), ...(restored.forked_from ? { forked_from: restored.forked_from } : {}),
-    ...(restored.recovery ? { recovery: restored.recovery } : {}), ...(restored.compactions ? { compactions: restored.compactions } : {}) };
+    ...(restored.recovery ? { recovery: restored.recovery } : {}) };
   const records: RunRecord[] = [];
   for (const saved of restored.runs) {
     const { state, phase, endedAt } = restorePrologueRun(saved, waiting => readCall?.(saved.ref, waiting), Boolean(saved.frozen.action_gateway || saved.frozen.action_tools?.length));
@@ -107,7 +107,6 @@ export interface SessionRecord {
   runs: AgentRunRef[];
   owner: AgentSessionView["owner"];
   recovery?: AgentSessionView["recovery"];
-  compactions?: AgentSessionView["compactions"];
 }
 
 export interface RunRecord {

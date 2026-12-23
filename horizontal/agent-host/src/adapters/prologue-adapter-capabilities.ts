@@ -2,11 +2,12 @@ import { isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase } from "@molis-
 import { agentErrors } from "../errors.js";
 import type {
   AgentCheckpointsCapability,
-  AgentRunView,
   AgentRecoveryCapability,
   AgentRunRef,
+  AgentRunView,
   AgentRuntimeCapabilityMatrix,
   AgentRuntimeDescriptor,
+  AgentSessionView,
   AgentSubagentsCapability,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentConversationCapability, AgentConversationCompactResult } from "@molis-ai/molis-work-contracts/services/agent-conversations";
@@ -135,28 +136,29 @@ export function guardedCheckpoints(store: PrologueRunStore, checkpoints: AgentCh
  * Compacting because the person asked. A round on its way is let in first and then asked, as a running one is. A round that ends without
  * another model call never took the ask up, so the conversation is compacted right after it, under the same authority.
  */
-export function guardedCompaction(store: PrologueRunStore, compactSession: NonNullable<PrologueRuntimePort["conversation"]>["compact"],
+export function guardedCompaction(store: PrologueRunStore, port: Pick<NonNullable<PrologueRuntimePort["conversation"]>, "compact" | "compactions">,
   observe: (run: AgentRunRef, listener: (view: AgentRunView) => void) => () => void) {
-  const working = new Map<string, Promise<AgentConversationCompactResult>>(), asked = new Set<string>();
+  const working = new Map<string, { work: Promise<AgentConversationCompactResult>; signal?: AbortSignal }>(), asked = new Set<string>();
+  /** Conversations whose ask outlived its round, and the round after which one came to nothing. */
+  const following = new Set<string>(), missed = new Map<string, string>();
   const taken = (view: AgentRunView) => view.activity.filter(item => item.name === "compaction").length;
   const compact: AgentConversationCapability["compact"] = async (session, compaction, execution = {}) => {
-    const id = session.session_id, held = await store.loadSession(id);
+    const id = session.session_id;
     await store.released(id);
+    const run = (await store.loadSession(id)).runs.at(-1), before = run && taken(store.current(store.requireRun(run.run_id)));
     execution.signal?.throwIfAborted();
-    const run = held.runs.at(-1), before = run && taken(store.current(store.requireRun(run.run_id)));
-    // Two asks for one idle conversation are one piece of work.
-    const work = working.get(id) ?? compactSession(session, compaction, execution, () => store.startingSessions.has(id)).then(({ status, compactions }) => {
-      if (compactions) held.compactions = compactions;
-      return { status };
-    });
-    working.set(id, work);
+    // Two asks for one idle conversation are one piece of work, unless the one who began it gives it up.
+    const other = working.get(id);
+    if (other) return other.work.catch(error => { if (other.signal?.aborted) return compact(session, compaction, execution); throw error; });
+    const mine = { work: port.compact(session, compaction, execution, () => store.startingSessions.has(id)), signal: execution.signal };
+    working.set(id, mine);
     try {
-      const result = await work;
+      const result = await mine.work;
       if (result.status === "requested" && run) afterRound(run, before!, () => compact(session, compaction, { ...execution, signal: undefined }));
       return result;
-    } finally { if (working.get(id) === work) working.delete(id); }
+    } finally { working.delete(id); }
   };
-  const afterRound = (run: AgentRunRef, before: number, again: () => Promise<unknown>) => {
+  const afterRound = (run: AgentRunRef, before: number, again: () => Promise<AgentConversationCompactResult>) => {
     if (asked.has(run.run_id)) return;
     asked.add(run.run_id);
     let settled = false, stop: (() => void) | undefined;
@@ -166,10 +168,18 @@ export function guardedCompaction(store: PrologueRunStore, compactSession: NonNu
       if (taken(view) > before) { settle(); return; }
       if (!isTerminalAgentPhase(view.phase)) return;
       settle();
-      // Nobody waits for this one: the conversation says whether it was compacted. One that failed leaves it as it was.
-      void again().catch(() => undefined);
+      // Nobody waits for this one: the conversation itself says it is under way, and what came of it.
+      following.add(run.session_id);
+      void again().then(({ status }) => status !== "nothing", () => false)
+        .then(done => { if (done) missed.delete(run.session_id); else missed.set(run.session_id, run.run_id); following.delete(run.session_id); });
     });
     if (settled) stop();
   };
-  return { compact, running: (sessionId: string) => working.has(sessionId) };
+  return { compact,
+    /** Where a conversation stands with it, for its session view. */
+    standing(sessionId: string, latest: string | undefined): Pick<AgentSessionView, "compactions" | "compacting" | "compact_missed"> {
+      const compactions = port.compactions(sessionId);
+      return { ...(compactions ? { compactions } : {}), ...(working.has(sessionId) || following.has(sessionId) ? { compacting: true as const } : {}),
+        ...(latest !== undefined && missed.get(sessionId) === latest ? { compact_missed: true as const } : {}) };
+    } };
 }

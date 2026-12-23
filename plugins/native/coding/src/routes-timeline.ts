@@ -205,7 +205,7 @@ const ROUTES: RouteMaker[] = [
           run_count: snapshot.runs.length, runs_offset: offset,
           ...(size === undefined ? {} : { earlier_fingerprint: earlierFingerprint, ...(request.query?.earlier === earlierFingerprint ? {} : { earlier }) }),
           usage_total: codingSessionUsage([...earlier.map(summary => summary.usage), ...runs.map(run => run.usage)], snapshot.compactions),
-          ...(last && snapshot.compactions?.after_run === last.ref.run_id ? { compacted: true as const } : {}), ...(snapshot.compacting ? { compacting: true as const } : {}),
+          ...(last && snapshot.compactions?.after_run === last.ref.run_id ? { compacted: true as const } : {}), ...(snapshot.compacting ? { compacting: true as const } : {}), ...(snapshot.compact_missed ? { compact_missed: true as const } : {}),
           ...(snapshot.recovery ? { recovery_required: true, error: snapshot.recovery.reason } : {}) };
       } catch (error) {
         rethrowIfCancelledOrDenied(error);

@@ -1,7 +1,7 @@
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { DEFAULT_MODEL_IDLE_MINUTES } from "@molis-ai/molis-work-contracts/modules/model-providers";
-import type { AgentCompactionChoice, AgentCompactionExecution } from "@molis-ai/molis-work-contracts/services/agent-conversations";
+import type { AgentCompactionChoice, AgentCompactionExecution, AgentConversationCompactResult } from "@molis-ai/molis-work-contracts/services/agent-conversations";
 import type { AgentSessionRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { type ContextCompactor, DEFAULT_CONTEXT_WINDOW_TOKENS } from "@prologue/sdk";
 import { agentErrors } from "../errors.js";
@@ -10,7 +10,7 @@ import { modelIdleMsOf, runModelParams } from "./prologue-common.js";
 import { recordIdleCompaction } from "./prologue-effects.js";
 import { effectiveCompactionAboveTokens, effectiveContextWindow } from "./prologue-frozen.js";
 import { markManagedCredentialRef } from "./prologue-managed-metadata.js";
-import type { DispatchControl, PrologueCompactionOutcome } from "./prologue-node-kit.js";
+import type { DispatchControl } from "./prologue-node-kit.js";
 import type { RunDeps } from "./prologue-node-port.js";
 import { createPrologueCompactor } from "./prologue-round-lifecycle.js";
 import { conversationCharacterId } from "./prologue-round-setup.js";
@@ -26,7 +26,7 @@ import { sessionOpeningReader } from "./prologue-session-index.js";
  * round's is: the caller's authority is asked just before it is sent and before anything is kept, and a caller withdrawn meanwhile ends it.
  */
 export async function compactConversation(deps: RunDeps, { session_id }: AgentSessionRef, compaction: AgentCompactionChoice,
-  execution: AgentCompactionExecution, starting: () => boolean): Promise<PrologueCompactionOutcome> {
+  execution: AgentCompactionExecution, starting: () => boolean): Promise<AgentConversationCompactResult> {
   const { runtime, state } = deps;
   for (const [run, session] of state.runSessions) {
     const active = session === session_id ? state.activeRuns.get(run) : undefined;
@@ -72,16 +72,14 @@ export async function compactConversation(deps: RunDeps, { session_id }: AgentSe
   const settle = async (outcome: "compacted" | "nothing" | "failed", code?: string) => {
     try { recordIdleCompaction(deps.options.observeRun?.({ owner: index.owner }), session_id, { provider: model.protocol, model_id: model.model }, outcome, receipts, code); }
     catch { /* A record that cannot be made never changes what happened. */ }
-    if (!receipts.length) return undefined;
-    try { signal.throwIfAborted(); assertCurrent(); } catch { return undefined; }
+    if (!receipts.length) return;
+    try { signal.throwIfAborted(); assertCurrent(); } catch { return; }
     const spent = (side: "input" | "output") => receipts.reduce((sum, { receipt }) => sum + (receipt[side].tokens ?? 0), 0);
-    let total: PrologueCompactionOutcome["compactions"];
     await deps.index.update(session_id, saved => {
       const { calls, tokens, after_run } = saved.compactions ?? { calls: 0, tokens: { input: 0, output: 0 } };
-      total = saved.compactions = { calls: calls + receipts.length, tokens: { input: tokens.input + spent("input"), output: tokens.output + spent("output") },
+      saved.compactions = { calls: calls + receipts.length, tokens: { input: tokens.input + spent("input"), output: tokens.output + spent("output") },
         ...(outcome === "compacted" ? { after_run: last.run_id! } : after_run ? { after_run } : {}) };
     });
-    return total;
   };
   let status: "compacted" | "nothing";
   try {
@@ -104,8 +102,8 @@ export async function compactConversation(deps: RunDeps, { session_id }: AgentSe
     if (receipts.length) await settle("failed", code).catch(() => undefined);
     throw code === "SESSION_RUN_ACTIVE" || code === "SESSION_RECOVERY_BUSY" ? busy() : error;
   } finally { done.abort(); }
-  const compactions = await settle(status);
-  return { status, ...(compactions && { compactions }) };
+  await settle(status);
+  return { status };
 }
 
 const busy = () => agentErrors.session_busy("The conversation started working again", { key: "workbench.prologue.error.session-busy" });

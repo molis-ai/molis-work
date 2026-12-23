@@ -101,6 +101,7 @@ for (const summary of ["error", "empty"] as const) {
     assert.ok(compacted.body.error, "with a reason in the person's words");
     assert.ok(summaries.length >= 1);
     assert.equal(after.compacted, undefined);
+    if (summary === "empty") assert.ok(after.usage_total.compactions!.calls >= 1, "what the try cost is counted all the same");
     assertCarried(opening);
     assert.ok(opening.includes(FILE_TAIL), "nothing was taken out");
   });

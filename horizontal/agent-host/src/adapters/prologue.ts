@@ -161,8 +161,9 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
     if (runtime.background) this.background = runtime.background;
     if (runtime.conversationBoard) this.conversationBoard = this.#boards(runtime.conversationBoard);
     if (runtime.conversation) {
-      this.#compaction = guardedCompaction(this.#store, runtime.conversation.compact, (run, listener) => this.observe(run, listener));
-      this.conversation = { ...runtime.conversation, compact: this.#compaction.compact };
+      const { compact: compactSession, compactions, ...conversation } = runtime.conversation;
+      this.#compaction = guardedCompaction(this.#store, { compact: compactSession, compactions }, (run, listener) => this.observe(run, listener));
+      this.conversation = { ...conversation, compact: this.#compaction.compact };
     }
     if (runtime.schedule) this.schedule = runtime.schedule;
     if (runtime.memory) this.memory = runtime.memory;
@@ -212,7 +213,7 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
       runs: record.runs.map((ref) => ({ ...ref })),
       checkpoint_busy: this.#runtime.checkpoints?.busy?.(session) ?? false,
       latest_run: view,
-      ...(record.compactions ? { compactions: structuredClone(record.compactions) } : {}), ...(this.#compaction?.running(session.session_id) ? { compacting: true as const } : {}),
+      ...this.#compaction?.standing(session.session_id, latest?.run_id),
       ...(record.recovery ? { recovery: { ...record.recovery } } : {}), ...(queued ? { queued_inputs: queued } : {}),
     };
   }

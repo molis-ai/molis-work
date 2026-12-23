@@ -472,7 +472,9 @@ export interface PrologueRuntimePort {
   conversation?: Omit<import("@molis-ai/molis-work-contracts/services/agent-conversations").AgentConversationCapability, "compact"> & {
     /** `starting`: whether a round of this session is on its way. It is asked just before the compaction takes hold. */
     compact(session: import("@molis-ai/molis-work-contracts/services/agent-host").AgentSessionRef, compaction: import("@molis-ai/molis-work-contracts/services/agent-conversations").AgentCompactionChoice,
-      execution: import("@molis-ai/molis-work-contracts/services/agent-conversations").AgentCompactionExecution, starting: () => boolean): Promise<PrologueCompactionOutcome>;
+      execution: import("@molis-ai/molis-work-contracts/services/agent-conversations").AgentCompactionExecution, starting: () => boolean): Promise<import("@molis-ai/molis-work-contracts/services/agent-conversations").AgentConversationCompactResult>;
+    /** What compacting a session between its rounds came to, as its index has it. */
+    compactions(sessionId: string): import("@molis-ai/molis-work-contracts/services/agent-conversations").AgentConversationCompactions | undefined;
   };
   recovery?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecoveryCapability;
   /** The runtime's durable local queue for timed work. */
@@ -536,13 +538,8 @@ export interface PrologueRuntimePort {
   shutdown(): Promise<unknown>;
 }
 
-/** What one ask came to, with the session's total once something was spent. */
-export type PrologueCompactionOutcome = import("@molis-ai/molis-work-contracts/services/agent-conversations").AgentConversationCompactResult & {
-  compactions?: import("@molis-ai/molis-work-contracts/services/agent-conversations").AgentConversationCompactions };
-
 export interface PrologueRestoredSession {
   title: string;
-  compactions?: import("@molis-ai/molis-work-contracts/services/agent-conversations").AgentConversationCompactions;
   /** The session this one took its conversation over from, by id. */
   continues?: string;
   forked_from?: { session: string; run?: string };

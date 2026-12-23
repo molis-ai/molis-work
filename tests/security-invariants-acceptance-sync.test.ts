@@ -236,7 +236,7 @@ test("119-4 what the person attached travels both ways and comes off on every de
 });
 
 test("119-4 the same evidence taken off on two devices before they meet is taken off, not a conflict", t => {
-  const clocks = [{ at }, { at }] as const, a = device(t, clocks[0]), b = device(t, clocks[1]), revision = { value: 0 }, one = randomUUID();
+  const clocks: [{ at: string }, { at: string }] = [{ at }, { at }], a = device(t, clocks[0]), b = device(t, clocks[1]), revision = { value: 0 }, one = randomUUID();
   a.service.set(PROVIDER, { subject: SUBJECT, requirements: [{ id: "r1", statement: "能打开", requires_person: true }] });
   a.service.attach(PERSON, { subject: SUBJECT, requirement: { id: "r1", version: 1 }, evidence_id: one, version_uuid: randomUUID(), title: "照片" });
   send(a, b, revision);

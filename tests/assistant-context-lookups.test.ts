@@ -17,8 +17,8 @@ const archive: ActionDefinition = { capability_id: "fixture.archive.read", opera
 const read = (page: number) => ({ name: "read-capability", input: { capability_id: archive.capability_id, provider_id: ARCHIVE, input: { page } } });
 
 /** The Assistant with an archive whose pages add up to far more than the window. Every page says which one it is and how often it was read. */
-async function reading(t: TestContext, script: Parameters<typeof assistantGateway>[1]) {
-  const f = await assistantGateway(t, script), served: number[] = [];
+async function reading(t: TestContext, script: Parameters<typeof assistantGateway>[1], options?: Parameters<typeof assistantGateway>[2]) {
+  const f = await assistantGateway(t, script, options), served: number[] = [];
   const stop = f.local.actionRegistry(f.project).registerProvider({ provider: { provider_id: ARCHIVE, kind: "plugin", title: "Archive" }, definitions: [archive],
     handlers: [{ ...archive, handle(_context, input) {
       const { page } = input as { page: number };
@@ -51,6 +51,20 @@ test("a round that reads far more than the model's window compacts its older loo
     const kept = results(last);
     assert.match(kept.at(-1)!, new RegExp(`reading[^0-9]+${pages + 1}[^0-9]`, "u"), "the newest read is whole and fresh");
     assert.ok(JSON.stringify(last).length < pages * PAGE_BYTES / 2, "the older pages left the context");
+  } finally { await f.close(); }
+});
+
+// The Assistant compacts at 40% of a stated window: past a whole default window (120,000 tokens) its lookups stay, below it the older ones go.
+for (const [window, whole] of [[1_000_000, 12], [200_000, 4]] as const) test(`twelve lookups in a window of ${window} tokens leave ${whole === 12 ? "every one" : "only the recent ones"} whole`, { timeout: 90_000 }, async t => {
+  const pages = 12;
+  const f = await reading(t, [...Array.from({ length: pages }, (_, page) => () => reply(read(page))), () => reply(undefined, "All pages are read.")], { contextTokens: window });
+  try {
+    const sent = await f.service.send({ text: "Read the whole archive, then say so.", request_id: "roomy-0001" }, { project_ref: f.project });
+    await until(async () => over((await f.service.read(sent.work.work_id)).work.state), "the round's end");
+    const kept = results(f.requests.at(-1)!).filter(result => result.length > PAGE_BYTES);
+    assert.equal(kept.length, whole);
+    assert.ok(kept.at(-1)!.includes(`page ${pages - 1}. `), "the newest is among them");
+    if (whole === pages) for (const [page, result] of kept.entries()) assert.ok(result.includes(`page ${page}. `), `page ${page} is still whole`);
   } finally { await f.close(); }
 });
 

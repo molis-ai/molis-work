@@ -6,7 +6,6 @@ import { ROLE_POINTER } from "../run-prompts.js";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { DEFAULT_MODEL_IDLE_MINUTES } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { modelIdleMsOf } from "./prologue-common.js";
-import { readTextRange } from "@molis-ai/molis-work-contracts/text-range";
 import { resultSubmissionTool } from "./prologue-round-lifecycle.js";
 import { roundTextReader } from "./prologue-common.js";
 import { bindChildGateway, attachChildTail, childSetup, limitRolelessTools } from "./prologue-round-children.js";
@@ -51,7 +50,7 @@ import type { RunDeps, Session, ChildRole, ChildMaterials, ChildDispatches, Star
 import { roundCharacter, roundChecks, hostSystemTools, roundMaterials, roundSurface, roundBinding, roundFocus, systemTools, stageMaterials } from "./prologue-round-setup.js";
 import { watchChild } from "./prologue-round-children.js";
 import { watchRoundLifecycle, roundReminders, attachStartedRound, roundHandle } from "./prologue-round-lifecycle.js";
-import { RUN_MATERIAL_BYTES, addMaterialBytes } from "./prologue-frozen.js";
+import { RUN_MATERIAL_BYTES, addMaterialBytes, observationRetention } from "./prologue-frozen.js";
 import { markDispatchRefusal } from "../inference.js";
 
 /**
@@ -182,7 +181,7 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
       // The repository's own instruction files come in only when the Host trusted the project (S-project-instructions-trust).
       ...(input.project_trusted ? { projectTrusted: true } : {}),
       // A failed early compaction does not end a round whose history still fits the window (the person chose this).
-      ...(input.compaction ? { compactAboveTokens: input.compaction.above_tokens, continueWhenCompactionFails: true } : {}),
+      ...(input.compaction ? { compactAboveTokens: input.compaction.above_tokens, continueWhenCompactionFails: true, ...observationRetention(input.compaction.above_tokens, input.provenance.frozen.model_context?.window_tokens) } : {}),
       ...(input.provenance.frozen.model_context ? { windowTokens: input.provenance.frozen.model_context.window_tokens } : {}),
     } } : {}),
     ...(input.compaction ? {
@@ -443,7 +442,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       runDone.signal.throwIfAborted();
       fence();
       if (text !== undefined) {
-        const page = readTextRange(text, offset, length);
+        const page = gateway.results.page(text, offset, length, {});
         const start = offset - (original?.header ?? past?.header ?? 0), end = start + page.text.length;
         if (original) input.materialDispatch?.select(id === input.provenance.paged_task?.id ? null : id, start, end);
         if (past) input.materialDispatch?.replay(past.spans, start, end);

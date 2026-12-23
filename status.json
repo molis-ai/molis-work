@@ -1,6 +1,6 @@
 {
   "revision": "8012f6754ec817a22baae5211fcafc6fdd766eb7",
-  "generatedAt": "2026-12-23T12:49:25Z",
+  "generatedAt": "2026-12-23T13:00:57Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 1,
@@ -10065,6 +10065,10 @@
     {
       "number": 3808,
       "title": "132-4 收尾 · 讨论里的小问题、重复代码和死代码"
+    },
+    {
+      "number": 3809,
+      "title": "docs(roadmap): 126-2 自定义外观本期暂停，后续批次不再等它（决定 117）"
     }
   ]
 }

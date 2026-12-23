@@ -63,7 +63,7 @@ export function problemOf(error: unknown): OwnedTextRef {
  */
 const surelyNotSent = (view: ActionView, error: unknown): boolean => {
   const code = asCodedError(error)?.code;
-  return !!view.action.account?.send && !!code && code !== "actions.outcome_unknown" && code !== "actions.execution_failed";
+  return !!view.action.account?.send && !!code && code !== "actions.execution_failed" && !mayHaveHappened(error);
 };
 
 /** Work a step started that its owner says did not succeed: known, so it can be tried again. */

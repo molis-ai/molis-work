@@ -2,7 +2,7 @@ import type { HostActionClients, HostActionDirectory, HostHomeParts } from "../p
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { workReference, workPartition } from "./assistant-service-shared.js";
 import { ARRANGEMENT_SESSION } from "@molis-ai/molis-work-contracts/services/arrangement";
-import { actionCancelledBeforeDispatch, boundReferenceKinds, namedSkills, roundAnswered, type AgentStartAuthority, type ReferenceKindProblem } from "@molis-ai/molis-work-service-agent-host";
+import { actionCancelledBeforeDispatch, boundReferenceKinds, namedSkills, onRoundStopped, type AgentStartAuthority, type ReferenceKindProblem } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentActionOffer, AgentDelegation, AgentDelivery, AgentMemoryTools, AgentActionReviewAuthority, AgentDelegationTargetOwner } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { SkillRef, SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { SKILLS_PROVIDER_ID, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
@@ -303,10 +303,9 @@ function createRoundActionCatalog(
         throw assistantErrors.action_revoked("Assistant action disabled or unavailable", { key: "workbench.assistant.error.action-unavailable" });
       }
     };
-    const over = () => { if (!roundAnswered(signal!)) ended.abort(signal!.reason); };
-    if (signal?.aborted) over(); else signal?.addEventListener("abort", over, { once: true });
+    const unfollow = signal && onRoundStopped(signal, reason => ended.abort(reason));
     reach();
-    return Object.assign(async () => { reach(); }, { assertCurrent: reach, signal: ended.signal, dispose: () => signal?.removeEventListener("abort", over),
+    return Object.assign(async () => { reach(); }, { assertCurrent: reach, signal: ended.signal, dispose: () => unfollow?.(),
       forTargets: (targets: readonly ActionReference[], options?: { readonly permissions?: readonly string[] }): RetainedActionAuthority => { reach(); return goingOn(signal, sessionId)(targets, options?.permissions); } });
   };
   const service = () => localHost.actionClient(reference);

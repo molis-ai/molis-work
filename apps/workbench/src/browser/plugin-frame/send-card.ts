@@ -50,11 +50,10 @@ export function pageSendCard(port: MessagePort, scope: FrameScope, areas: PageFr
     if (own.failure) { const note = part.querySelector("[data-send-note]"); if (note) molisWorkRequest.show(note, own.failure, own.note); }
     if (held) part.querySelector<HTMLElement>(`[data-framed-control="${CSS.escape(held)}"]`)?.focus({ preventScroll: true });
     for (const field of own.area.surface!.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("[data-send-field]")) field.readOnly = own.stage === "sending";
-    fit(own);
   };
-  const say = (own: Entry, stage: SendCardStage, note = "", failure?: unknown) => { Object.assign(own, { stage, note, failure }); if (entry === own) foot(own); };
+  const say = (own: Entry, stage: SendCardStage, note = "", failure?: unknown) => { Object.assign(own, { stage, note, failure }); if (entry === own) { foot(own); fit(own); } };
   const draw = (own: Entry) => {
-    own.area.redraw(sendCardHtml(t, own)); fill(own); foot(own);
+    own.area.redraw(sendCardHtml(t, own)); fill(own); foot(own); fit(own);
     // The fields take the height of their words once they are laid out; then the page brings the whole card into view, buttons included.
     requestAnimationFrame(() => {
       if (entry !== own) return;
@@ -81,6 +80,7 @@ export function pageSendCard(port: MessagePort, scope: FrameScope, areas: PageFr
       const { accounts } = content, account = accounts?.some(row => row.account === content.input.account) ? content.input.account : accounts?.[0]?.account;
       Object.assign(own, { content: account === undefined ? content : { ...content, input: { ...content.input, account } }, stage: "ready", note: "", failure: undefined, key: undefined });
       draw(own);
+      own.area.unread();
     } catch (error) { if (entry === own && (error as { name?: string }).name !== "AbortError") say(own, "gone", t("workbench.send-card.unread"), error); }
   };
   const deliver = async (own: Entry) => {
@@ -128,6 +128,8 @@ export function pageSendCard(port: MessagePort, scope: FrameScope, areas: PageFr
       });
       surface.innerHTML = sendCardHtml(t, own);
       fill(own); foot(own);
+      // It has no width yet, and its words no height to go by.
+      requestAnimationFrame(() => { if (entry === own) fit(own); });
     } });
     const change = (own: Entry, name: string, value: string) => {
       own.content = { ...own.content!, input: { ...own.content!.input, [name]: value } }; own.key = undefined;

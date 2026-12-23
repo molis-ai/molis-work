@@ -299,9 +299,12 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
       const sending = new AbortController(), control = controlOf(caller);
       active.set(stored.run_id, sending);
       let sent: WorkflowRun;
-      try { sent = await executor.perform({ ...control, signal: control.signal ? AbortSignal.any([control.signal, sending.signal]) : sending.signal }, reach, agreed, index, target, input.input as Record<string, unknown>); }
+      try {
+        sent = await executor.perform({ ...control, signal: control.signal ? AbortSignal.any([control.signal, sending.signal]) : sending.signal }, reach, agreed, index, target, input.input as Record<string, unknown>);
+        await ports.report(sent, index, sent.steps[index]!.state === "done" ? "succeeded" : "failed");
+      }
+      // Whoever asks from here on finds the run over, standing, or already carried on below: never as cut off.
       finally { active.delete(stored.run_id); ports.moved(stored); }
-      await ports.report(sent, index, sent.steps[index]!.state === "done" ? "succeeded" : "failed");
       if (sent.state === "running") await carryOn(sent);
       return view(sent);
     }),

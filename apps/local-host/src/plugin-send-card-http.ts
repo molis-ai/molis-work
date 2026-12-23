@@ -62,7 +62,8 @@ export async function pageSendCard(context: WebRequestContext, reference: LocalH
   const pending = await readPendingSend(host, project, { ...lookup, draft: { input: shown.input } }, { caller: person, assertCurrent });
   if (!same({ action: pending.action, input: pending.input }, shown)) throw new ActionError("actions.conflict", "What waits to be sent changed", { text_key: "workbench.project.error.review-changed" });
   await page.beforeEffect();
-  await decideFromSendCard({ host, project, request, ...(serverOptions.cloudImLease ? { lease: serverOptions.cloudImLease } : {}), assertCurrent }, shown,
+  await decideFromSendCard({ host, project, request, ...(serverOptions.cloudImLease ? { lease: serverOptions.cloudImLease } : {}),
+    ...(serverOptions.assertAccountCurrent ? { accountCurrent: serverOptions.assertAccountCurrent } : {}), pageCurrent: page.assertCurrent }, shown,
     { reference: pending.reference, choice_id: pending.choice_id, request_key: body.request_key });
   return { decided: true };
 }

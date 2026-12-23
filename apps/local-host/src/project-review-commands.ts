@@ -25,6 +25,8 @@ export interface ProjectReviewCommit {
   readonly actor_id: string;
   readonly entry: ProjectTrustedDecision["source"]["entry"];
   readonly row?: TrustedReviewRow;
+  /** Told when the decision joins the owner's transaction, and again if that is rolled back. */
+  readonly onSaved?: (saved: boolean) => void;
 }
 
 /**
@@ -55,10 +57,12 @@ export function projectReviewCommitControl(instance: PluginInstance) {
     submit: () => {
       markTrustedDecisionSubmitted(original.caller);
       if (original.definition.action.trusted_send && original.checked) recorded.add(original.checked);
+      reservations.get(original.caller)?.onSaved?.(true);
     },
     rolledBack: () => {
       markTrustedDecisionRolledBack(original.caller);
       if (original.checked) recorded.delete(original.checked);
+      reservations.get(original.caller)?.onSaved?.(false);
     },
   };
 }
@@ -181,6 +185,7 @@ export interface SendShown { readonly action: ExactActionReference; readonly inp
 export interface ProtectedReviewEntry {
   /** What the platform's own card showed when the person pressed Send there; only a command that sends (`trusted_send`) needs it, and only that card gives it. */
   readonly shown?: SendShown;
+  readonly onSaved?: ProjectReviewCommit["onSaved"];
   readonly caller: ActionCallContext;
   readonly action: ActionUserAction & { readonly source: "web" | "management" };
   readonly vote?: (team: string, ballot: TeamApprovalBallot, signal?: AbortSignal) => Promise<number>;
@@ -334,7 +339,7 @@ export async function decideProjectReview(host: HostActionClients & HostActionDi
     return record;
   };
   const attachExecution = bindProjectReview({
-    command, decisionId, frozenChoice, rulesRevision: held.rulesRevision, actor_id: caller.actor_id,
+    command, decisionId, frozenChoice, rulesRevision: held.rulesRevision, actor_id: caller.actor_id, ...(entry.onSaved ? { onSaved: entry.onSaved } : {}),
     entry: { ...entry.action, ...(wholeSubject ? { whole_confirmation_prompted: true, prompted_subject_id: wholeSubject } : {}) },
     review: {
       review: coverage,

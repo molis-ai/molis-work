@@ -24,7 +24,15 @@ test("S-plugin-send-card the person reads and changes the send on the platform's
   await browser.navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${WORKFLOWS_PLUGIN_ID}&openItem=${workflow.workflow_id}` }, sessionId));
   await browser.surfaceReady(WORKFLOWS_PLUGIN_ID);
   await page.waitFor("document.querySelector('[data-wf=start]')");
-  await page.click("[data-wf=start]");
+  const note = () => browser.evaluate<string>(`document.querySelector('${CARD} [data-send-note]').textContent`);
+  // The words come long after the card, which then does not move: a press the moment Send can be pressed is not one of somebody who has read them.
+  await browser.evaluate(`(() => { const ask = window.fetch; window.fetch = async (...given) => { if (String(given[0]?.url ?? given[0]).includes("plugin-page-send")) await new Promise(resolve => setTimeout(resolve, 900)); return ask(...given); }; })()`);
+  const [early] = await Promise.all([browser.evaluate<{ x: number; y: number; at: number }>(`new Promise(resolve => { const look = () => { const send = document.querySelector('${SEND}:not([disabled])'); if (!send) return requestAnimationFrame(look);
+    // Two frames on the card has drawn its last, and the press reaches the button that stays.
+    requestAnimationFrame(() => requestAnimationFrame(() => { const box = document.querySelector('${SEND}').getBoundingClientRect(); resolve({ x: box.x + box.width / 2, y: box.y + box.height / 2, at: performance.timeOrigin + performance.now() }); })); }; look(); })`), page.click("[data-wf=start]")]);
+  await command("Input.dispatchMouseEvent", { type: "mousePressed", x: early.x, y: early.y, button: "left", clickCount: 1, timestamp: early.at / 1000 }, sessionId);
+  await command("Input.dispatchMouseEvent", { type: "mouseReleased", x: early.x, y: early.y, button: "left", clickCount: 1 }, sessionId);
+  await until(note, text => text === "刚移动过，请再点一次", "the early press is refused");
   const ready = () => browser.waitFor(`document.querySelector('${SEND}') && !document.querySelector('${SEND}').disabled && !document.querySelector('${CARD}').hasAttribute("data-unready")`, 30_000), words = `document.querySelector('${CARD} [data-send-field="title"]')`;
   await ready();
   assert.equal(await browser.evaluate(`${words}.value`), "<b>周六见</b>", "the words themselves, never read as markup");
@@ -34,6 +42,14 @@ test("S-plugin-send-card the person reads and changes the send on the platform's
   await browser.click(`${CARD} [data-send-field="title"]`);
   await browser.evaluate(`${words}.select()`);
   await command("Input.insertText", { text: "周日见" }, sessionId);
+  await ready();
+  assert.equal(sent.length, 0);
+  // Something of the workbench lies over the card's head: what is sent does not show whole, and Send does nothing.
+  const at = await browser.evaluate<{ x: number; y: number }>(`(() => { const head = document.querySelector('${CARD} [data-framed-area-head]').getBoundingClientRect(), over = document.body.appendChild(document.createElement("div")), send = document.querySelector('${SEND}').getBoundingClientRect();
+    over.id = "over-the-card"; over.style.cssText = \`position:fixed;z-index:2147483647;left:\${head.left}px;top:\${head.top}px;width:\${head.width}px;height:\${head.height}px\`; return { x: send.x + send.width / 2, y: send.y + send.height / 2 }; })()`);
+  for (const type of ["mousePressed", "mouseReleased"]) await command("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1 }, sessionId);
+  await until(note, text => text === "请先让这一块完整显示", "the covered card is refused");
+  await browser.evaluate("document.getElementById('over-the-card').remove()");
   await ready();
   assert.equal(sent.length, 0);
   await browser.click(SEND);

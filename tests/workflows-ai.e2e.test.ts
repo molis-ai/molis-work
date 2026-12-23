@@ -112,6 +112,18 @@ test("a workflow is put together by hand: search what can be done, say what AI s
   assert.equal((await web.get<{ total: number }>(`${path}/${(await saved()).workflow_id}/runs`)).total, 0);
   assert.equal(await evaluate("document.querySelectorAll('[data-wf-step]').length"), 1);
 
+  // The workflow is renamed somewhere else while the menu of one of its words is open: the page is drawn again, and closing the menu still leads back to that word.
+  await click(".wf-word[data-wf]");
+  await waitFor("document.querySelector('[data-wf-pop]').matches(':popover-open')");
+  const word = await evaluate<string>("(() => { const word = document.querySelector('.wf-word[data-open]'); return word.dataset.wf + ' ' + (word.dataset.about ?? ''); })()");
+  await web.post(`${path}/${(await saved()).workflow_id}`, { title: "周报（改名）" });
+  await waitFor("document.querySelector('[data-wf-open]')?.textContent.includes('改名')", 15_000);
+  await new Promise(resolve => setTimeout(resolve, 400));
+  for (const type of ["rawKeyDown", "keyUp"]) await frameCommand("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+  await waitFor("!document.querySelector('[data-wf-pop]').matches(':popover-open')");
+  await waitFor("document.activeElement?.matches('.wf-word')");
+  assert.equal(await evaluate("(() => { const word = document.activeElement; return word.dataset.wf + ' ' + (word.dataset.about ?? ''); })()"), word);
+
   // A step that could not be done says why where it stands, and the person tries it again there; the run goes on in the same run.
   const { workflow } = await web.post<{ workflow: Workflow }>(path, { title: "读一篇", steps: [
     { step_id: "step-read1", type: "ability", title: "读取", group: "Pages", action: { capability_id: "pages.content.read", provider_id: PAGES_PLUGIN_ID }, input: { item_id: { value: "00000000-0000-4000-8000-000000000000", label: "没了的一篇" } } }] });

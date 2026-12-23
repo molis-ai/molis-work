@@ -3,7 +3,7 @@ import { artifactReadCallers } from "./plugin-callers.js";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { isDeepStrictEqual } from "node:util";
-import { ActionError, delegationPersonEntry, requireSynchronous, withControlChecks, type ActionView, type ActionCallContext, type ActionClient, type ActionReference, type ExactActionReference, type RetainedActionAuthority } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, delegationPersonEntry, requireSynchronous, withControlChecks, type ActionView, type ActionCallContext, type ActionClient, type ActionReference, type ExactActionReference, type RetainedActionAuthority, serviceOutcomeUnknown } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginActionDirectory, PluginExecutionControl, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { assertActionInput, pluginPrincipalCall } from "@molis-ai/molis-work-kernel";
 import { assertCapturedPluginActionCurrent, currentPluginAction, inPluginInstance, enclosingPluginsOf, pluginInvocationOpen } from "@molis-ai/molis-work-plugin-runtime";
@@ -487,7 +487,9 @@ export function pluginActionDirectory(context: PluginStartContext, manifest: Plu
         await shared.check();
         const reviewed_account = effect && approvedSend(scope, { reference: pinned, effect }, input);
         const result = await options.client.invoke(reviewed_account ? { ...shared.caller, reviewed_account, delegated_from_person: true } : shared.caller, pinned, input);
-        await shared.verifyPostAwait();
+        try { await shared.verifyPostAwait(); }
+        // An approved send that was answered has gone out, whatever changed about its caller or its target meanwhile (C-08).
+        catch (cause) { throw reviewed_account ? serviceOutcomeUnknown() : cause; }
         return result as Output;
       } finally { shared.finish(); }
     },

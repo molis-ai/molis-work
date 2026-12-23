@@ -154,7 +154,13 @@ export function drawFlow(page: WorkflowsPage): void {
 
 export const sameSteps = (left: readonly WorkflowStep[], right: readonly WorkflowStep[]) => JSON.stringify(left) === JSON.stringify(right);
 
-const bare = (node: Element) => node.cloneNode() as Element;
+/** Every attribute a drawing of this page has ever carried. One it never writes (the mark of an open menu's word, one the shell adds) is not its to compare or take away. */
+const drawn = new Set<string>();
+function bare(node: Element): Element {
+  const copy = node.cloneNode() as Element;
+  for (const name of copy.getAttributeNames()) if (!drawn.has(name)) copy.removeAttribute(name);
+  return copy;
+}
 /** The platform's card stands over this very place: it stays while the same send waits. */
 const samePlace = (old: Node, next: Node) => old instanceof HTMLElement && next instanceof HTMLElement && !!old.dataset.wfSend && old.dataset.wfSend === next.dataset.wfSend && old.dataset.version === next.dataset.version;
 /** Makes `shown` what `next` is and leaves alone every part that did not change, so a press under way on it still lands. `stays` is not touched where `at` stands for it. */
@@ -175,6 +181,10 @@ function redraw(view: HTMLElement, html: string): void {
   const active = document.activeElement, typing = active instanceof HTMLElement && view.contains(active) ? active : null;
   const key = typing && keyOf(typing), next = document.createElement("template");
   next.innerHTML = html;
+  for (const node of next.content.querySelectorAll("*")) for (const name of node.getAttributeNames()) drawn.add(name);
+  // The word whose menu is open keeps its mark even when it now says something else, so closing the menu leads back to it.
+  const opened = view.querySelector<HTMLElement>("[data-open]"), again = opened && keyOf(opened);
+  if (again) queueMicrotask(() => { if (!opened.isConnected) view.querySelector(again)?.setAttribute("data-open", ""); });
   if (typing && key && (typing.isContentEditable || typing instanceof HTMLInputElement || typing instanceof HTMLTextAreaElement)) {
     const place = next.content.querySelector(key);
     // The very node stays: moving it keeps its selection, which writing its text again would lose.

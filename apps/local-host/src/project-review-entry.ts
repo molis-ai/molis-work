@@ -25,6 +25,7 @@ interface Entry {
   readonly project: LocalHostProjectReference;
   readonly vote?: ProtectedReviewEntry["vote"];
   readonly shown?: SendShown;
+  readonly onSaved?: ProtectedReviewEntry["onSaved"];
 }
 const door = webEntryDoor<Entry>("project:approvals");
 
@@ -58,13 +59,13 @@ async function goingOn(entry: Entry, controls: ProtectedReviewEntry): Promise<Pr
   return { ...controls, caller: { ...controls.caller, retain_background_authority: retain } };
 }
 
-async function controls({ host, project, vote, shown }: Entry, exposed: ActionExecutionContext): Promise<ProtectedReviewEntry> {
+async function controls({ host, project, vote, shown, onSaved }: Entry, exposed: ActionExecutionContext): Promise<ProtectedReviewEntry> {
   const assertCurrent = () => { exposed.signal?.throwIfAborted(); requireSynchronous(exposed.assert_authority_current?.()); };
   const action = exposed.user_action;
   if (action?.source !== "web") throw new ActionError("actions.forbidden", "Original approval entry closed", { text_key: "workbench.project.error.review-expired" });
   const caller = await projectReviewPerson({ host, project }, exposed.signal, assertCurrent);
   // A nested dispatch must carry the identical audit locator that the protected entry originally issued.
-  return { caller, action: action as ProtectedReviewEntry["action"], assertCurrent, vote, ...(shown ? { shown } : {}) };
+  return { caller, action: action as ProtectedReviewEntry["action"], assertCurrent, vote, ...(shown ? { shown } : {}), ...(onSaved ? { onSaved } : {}) };
 }
 
 /**
@@ -170,11 +171,18 @@ const workbenchVote = (lease: PersonalAccountLease | undefined, assertCurrent: (
 
 /**
  * Decides a command that sends, for the person's press on the platform's own card (`plugin-send-card-http.ts`, which has checked that the shell asks):
- * `shown` is what that card had on it.
+ * `shown` is what that card had on it. Until the decision is saved `pageCurrent` is asked too: the card has to be there still. From then on the letter
+ * is on its way, and leaving the page neither takes it back nor loses what came of it (C-08): the session, the account and this Host are asked alone.
  */
-export function decideFromSendCard({ host, project, request, lease, assertCurrent }: { host: HostPersonEntry; project: LocalHostProjectReference; request: IncomingMessage; lease?: PersonalAccountLease; assertCurrent(): void },
+export function decideFromSendCard({ host, project, request, lease, accountCurrent, pageCurrent }: { host: HostPersonEntry; project: LocalHostProjectReference; request: IncomingMessage; lease?: PersonalAccountLease; accountCurrent?(): void; pageCurrent(): void },
   shown: SendShown, command: TrustedReviewCommand) {
-  return door.invoke({ host, request, reference: project, entry: { host, project, shown, vote: workbenchVote(lease, assertCurrent) }, assertCurrent }, projectReviewEntryActions.decide.definition, command);
+  let saved = false;
+  const assertCurrent = () => {
+    accountCurrent?.();
+    if (host.lifecycle() !== "running") throw new ActionError("actions.host_closed", "Host is closing", { text_key: "common.error.unavailable" });
+    if (!saved) pageCurrent();
+  };
+  return door.invoke({ host, request, reference: project, entry: { host, project, shown, onSaved: now => { saved = now; }, vote: workbenchVote(lease, assertCurrent) }, assertCurrent }, projectReviewEntryActions.decide.definition, command);
 }
 
 /** The resident management transport has verified Home, project, origin, token and one-time key. */

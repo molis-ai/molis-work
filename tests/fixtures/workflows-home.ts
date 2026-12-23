@@ -52,8 +52,8 @@ export async function openWorkflowsHome(t: TestContext, options: { targets?: rea
   };
   /** What the shell asks for the platform's send card on the page of Workflows (`x-molis-context-page`), or what any other headers get. */
   let page: Promise<string> | undefined;
-  const card = async (body: unknown, headers?: Record<string, string>, project_id = projectId) => {
-    const post = (path: string, sent: unknown, more: Record<string, string> = {}) => fetch(served.origin + path, { method: "POST", body: JSON.stringify(sent), headers: { origin: served.origin, "content-type": "application/json",
+  const card = async (body: unknown, headers?: Record<string, string>, project_id = projectId, signal?: AbortSignal) => {
+    const post = (path: string, sent: unknown, more: Record<string, string> = {}) => fetch(served.origin + path, { method: "POST", body: JSON.stringify(sent), ...(signal ? { signal } : {}), headers: { origin: served.origin, "content-type": "application/json",
       "x-molis-work-control-token": served.controlToken, "x-molis-work-idempotency-key": randomUUID(), ...more } });
     page ??= post(`/projects/${projectId}/api/host/plugin-pages`, { plugin_id: WORKFLOWS_PLUGIN_ID }).then(async response => (await response.json() as { page_id: string }).page_id);
     const page_id = await page, answer = await post(`/projects/${project_id}/api/host/plugin-page-send`, body, Object.fromEntries(Object.entries(headers ?? { "x-molis-context-page": "" }).map(([name, value]) => [name, value || page_id])));

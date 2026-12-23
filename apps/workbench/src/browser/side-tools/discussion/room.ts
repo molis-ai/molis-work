@@ -94,6 +94,7 @@ export const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, t
   if (text !== undefined && text !== null) node.textContent = text;
   return node;
 };
+export const formatTime = (iso: string) => (iso ? globalThis.format.date(String(iso), "time") : "");
 export const errorText = (error: unknown) =>
   molisWorkRequest.text(error, globalThis.t.text("workbench.discussion.request-failed"));
 export const imApi = <T>(path: string, body?: unknown) =>

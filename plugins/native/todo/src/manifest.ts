@@ -5,6 +5,7 @@ import { localizeManifestActions, skillBodyPath } from "@molis-ai/molis-work-plu
 import { TODO_ACTIONS, TODO_ACTION_PERMISSIONS, todoPublication } from "./actions.js";
 import { TODO_PLUGIN_ID } from "./contract.js";
 import { methodBody } from "./native-markdown.js";
+import { todoPresentation } from "./presentation.js";
 import { todoSync } from "./replication.js";
 import { TODO_DATABASE } from "./store-support.js";
 import { TODO_UI_CONTRIBUTION_ID } from "./ui.js";
@@ -101,6 +102,8 @@ const ACTION_TEXT = {
   "todo.dates.read": ["todo.actions.dates-read.title", "todo.actions.dates-read.description"],
   "todo.nudge.draft": ["todo.actions.nudge-draft.title", "todo.actions.nudge-draft.description"],
   "todo.nudge.record": ["todo.actions.nudge-record.title", "todo.actions.nudge-record.description"],
+  "todo.presentation.values": ["todo.actions.presentation-values.title", "todo.actions.presentation-values.description"],
+  "todo.presentation.overview": ["todo.actions.presentation-overview.title", "todo.actions.presentation-overview.description"],
 } as const;
 
 const TODO_BODY_BYTES = 1_000_000;
@@ -126,6 +129,7 @@ export const todoManifest: PluginManifest = {
   artifacts: { produces: [todoPublication.produces], consumes: [] },
   push: { kinds: [todoPublication.push] },
   actions: localizeManifestActions(TODO_ACTIONS, ACTION_TEXT), sync: todoSync,
+  presentation: todoPresentation,
   read_groups: [{ group_id: "todo", title: "待办", title_text: { key: "todo.read-group.todo.title" },
     description: "待办事项、它们的日期与到期提醒", description_text: { key: "todo.read-group.todo.description" },
     actions: ["todo.items.list", "todo.items.get", "todo.item.subject.read", "todo.search.entries", "todo.reminders.due", "todo.events"] }],

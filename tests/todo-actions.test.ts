@@ -8,11 +8,13 @@ import { join } from "node:path";
 import { PERSONAL_SPACE_PROJECT_ID, actionFieldOptions, isIrreversible, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { HOST_ASSISTANT_WORK_CHANGED_EVENT } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { parsePluginManifest, ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
+import { parsePluginManifest, ownPartitionStores, readPresentationOverview } from "@molis-ai/molis-work-plugin-sdk";
+import { presentationFormFields, presentationOverviewProblems, validatePresentationDeclaration } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { installTextForTest, pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { TODO_DATABASE, TODO_ACTIONS as TODO_ALL_ACTIONS, TODO_ACTION_PERMISSIONS, createTodoActionHandlers, readQuickDates, resolveTodoDate, todoDateActions, todoDateExpression, todoActions as actions, todoDue, todoManifest, todoSearchActions, type TodoListResult } from "@molis-ai/molis-work-plugin-todo";
+import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
+import { TODO_DATABASE, TODO_ACTIONS as TODO_ALL_ACTIONS, TODO_PLUGIN_ID, TODO_ACTION_PERMISSIONS, createTodoActionHandlers, readQuickDates, resolveTodoDate, todoDateActions, todoDateExpression, todoActions as actions, todoDue, todoManifest, todoPresentationActions, todoSearchActions, type TodoListResult } from "@molis-ai/molis-work-plugin-todo";
 import { openTodoStore, partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
 
 import { simulatedPrincipal } from "./fixtures/principals.js";
@@ -90,7 +92,7 @@ test("113-B2 Todo publishes only committed changes, with their subjects and affe
   const { item } = await f.me.invoke(actions.create, create);
   const subject = { kind: "todo_item", id: item.id };
   const take = () => f.notices.splice(0).map(({ topics, subjects }) => ({ topics: [...topics!].sort(), subjects }));
-  assert.deepEqual(take(), [{ topics: ["mainline", "overview", "search", "self"], subjects: [subject] }]);
+  assert.deepEqual(take(), [{ topics: ["home", "mainline", "overview", "search", "self"], subjects: [subject] }]);
 
   await f.me.invoke(actions.create, create);
   await f.me.invoke(actions.status, { id: item.id, status: "open" });
@@ -102,20 +104,20 @@ test("113-B2 Todo publishes only committed changes, with their subjects and affe
 
   const other = (await f.me.invoke(actions.create, { title: "等回复" })).item;
   const otherSubject = { kind: "todo_item", id: other.id };
-  assert.deepEqual(take(), [{ topics: ["overview", "search", "self"], subjects: [otherSubject] }]);
+  assert.deepEqual(take(), [{ topics: ["home", "overview", "search", "self"], subjects: [otherSubject] }]);
   await assert.rejects(f.me.invoke(actions.batch, { ids: [item.id, "missing"], change: { status: "done" } }), { code: "todo.not_found" });
   assert.equal((await f.me.invoke(actions.get, { id: item.id })).item.status, "open");
   assert.deepEqual(take(), []);
   await f.me.invoke(actions.link, { id: item.id, add: { kind: "todo", subject: otherSubject, title: other.title, relation: "related", open: null, outcome: null } });
-  assert.deepEqual(take(), [{ topics: ["overview", "search", "self"], subjects: [subject, otherSubject] }]);
+  assert.deepEqual(take(), [{ topics: ["home", "overview", "search", "self"], subjects: [subject, otherSubject] }]);
   await f.me.invoke(actions.batch, { ids: [item.id, other.id], change: { status: "done" } });
-  assert.deepEqual(take(), [{ topics: ["overview", "search", "self"], subjects: [subject, otherSubject] }]);
+  assert.deepEqual(take(), [{ topics: ["home", "overview", "search", "self"], subjects: [subject, otherSubject] }]);
   await f.inA.invoke(actions.create, { title: "另一个分区" });
   assert.deepEqual(take(), []);
   const dated = (await f.me.invoke(actions.create, { title: "撤掉日期项", planned_date: TODAY })).item;
   take();
   await f.me.invoke(actions.remove, { id: dated.id });
-  assert.deepEqual(take(), [{ topics: ["mainline", "overview"], subjects: [{ kind: "todo_item", id: dated.id }] }]);
+  assert.deepEqual(take(), [{ topics: ["home", "mainline", "overview"], subjects: [{ kind: "todo_item", id: dated.id }] }]);
   await f.me.invoke(actions.remove, { id: other.id });
   assert.deepEqual(take(), [], "for a closed item the delete action's declared self and search topics suffice");
 });
@@ -833,4 +835,81 @@ test("the active calendar sets week boundaries and keeps automatically created s
     assert.equal(source.title, "", "creator locale is never frozen into stored source.title");
     assert.deepEqual(source.label_ref, { owner: todoManifest.plugin_uuid, key: "todo.source.manual" });
   }
+});
+
+/** Todo alone in one project, read the way the home reads it: every page of the overview, checked against what the Manifest declares. */
+function todoOnHome(t: { after(fn: () => void): void }) {
+  let at = Date.parse("2026-09-28T10:30:00+08:00");
+  const f = fixture(t, () => new Date(at += 1000)), handlers = createTodoActionHandlers({ ...ownPartitionStores(run => run(f.storeA)), today: () => TODAY });
+  const reader: ActionCallContext = { actor_id: "web-user", project_id: "project-a", audience: "user", principal: simulatedPrincipal("user"), permissions: ["todo:read"] };
+  const { actions: client, boundActions } = createIsolatedPluginHarness({ defaultCaller: reader, plugins: [{ id: TODO_PLUGIN_ID,
+    actions: TODO_ALL_ACTIONS.map(action => ({ ...action, provider: { provider_id: TODO_PLUGIN_ID, plugin_id: TODO_PLUGIN_ID, kind: "plugin", title: "Todo" }, availability: { available: true } })),
+    invoke: (ref, input, caller) => handlers.find(handler => handler.capability_id === ref.capability_id)!.handle({ ...caller, beforeEffect: async () => {} }, input) }] });
+  const titleOf = new Map<string, string>();
+  return { client, reader, boundActions,
+    async add(title: string, fields: Omit<Parameters<typeof f.storeA.create>[0], "title"> = {}) {
+      const { item } = await f.inA.invoke(actions.create, { ...fields, title } as never);
+      titleOf.set(item.id, title);
+      return item;
+    },
+    change: f.inA,
+    async home() {
+      const answer = await readPresentationOverview(page => boundActions.invoke(todoPresentationActions.overview, page), new AbortController().signal);
+      assert.deepEqual(presentationOverviewProblems(todoManifest.presentation!.overview!, answer), []);
+      return { answer, titles: answer.subjects.map(subject => titleOf.get(subject.id)) };
+    } };
+}
+
+test("118-3 the home gets today's to-dos, then those due within a week, then undated ones, five in all, with the page's own counts", async t => {
+  const f = todoOnHome(t);
+  assert.deepEqual(validatePresentationDeclaration(todoManifest), []);
+  await f.add("undated"); await f.add("undated, important", { important: true });
+  // None of these is for now: planned later, due further off, or with someone else and no day to follow up.
+  await f.add("planned later", { planned_date: "2026-10-02" }); await f.add("due next month", { due_date: "2026-10-20" });
+  await f.add("their turn", { waiting: { who: "Lee", what: "the list", follow_up_on: null } });
+  await f.add("closed", { due_date: TODAY, status: "done" });
+  await f.add("due Thursday", { due_date: "2026-10-01" });
+  assert.deepEqual((await f.home()).titles, ["due Thursday", "undated, important", "undated"], "the three views follow each other");
+  await f.add("due today", { due_date: TODAY }); await f.add("overdue", { due_date: "2026-09-25" });
+  // Under way and due soon answers two views and is listed once.
+  const both = await f.add("under way", { status: "doing", due_date: "2026-09-30" });
+  const { answer, titles: shown } = await f.home();
+  assert.deepEqual(shown, ["overdue", "due today", "under way", "due Thursday", "undated, important"]);
+  const { counts } = await f.change.invoke(actions.list, { view: "today" });
+  assert.deepEqual(answer.summary, { key: "todo.presentation.summary", args: [["today", counts.today], ["overdue", 1], ["upcoming", counts.upcoming]].map(([name, number]) => ({ name, kind: "number", number })) });
+  assert.deepEqual(answer.start, [], "a to-do needs its title, so nothing starts from empty input");
+  await f.change.invoke(actions.status, { id: both.id, status: "done" });
+  assert.equal((await f.home()).titles.includes("under way"), false);
+  // The page draws its overdue group first, so however many important ones are planned for today, the home does not hide what is late.
+  for (const n of [1, 2, 3, 4, 5]) await f.add(`important ${n}`, { important: true, planned_date: TODAY });
+  assert.deepEqual((await f.home()).titles, ["overdue", "important 1", "important 2", "important 3", "important 4"]);
+});
+
+test("118-3 a space that sets no dates still shows its to-dos; with none to do now the home gets nothing", async t => {
+  const f = todoOnHome(t);
+  const nothing = await f.home();
+  assert.deepEqual([nothing.titles, nothing.answer.summary], [[], { key: "todo.empty.today-title" }]);
+  await f.add("later", { planned_date: "2026-10-02" });
+  assert.deepEqual(await f.home(), nothing);
+  await f.add("one"); await f.add("two");
+  const { titles: shown, answer } = await f.home();
+  assert.deepEqual([shown, answer.summary], [["one", "two"], { key: "todo.summary.unscheduled", args: [{ name: "count", kind: "number", number: 2 }] }]);
+});
+
+test("118-3 a to-do's row carries its title, status and due time, never its notes; without todo:read there is neither row nor overview", async t => {
+  const f = todoOnHome(t);
+  const timed = await f.add("call back", { due_date: TODAY, due_time: "16:30", notes: "secret", status: "doing" }), dated = await f.add("send it", { due_date: TODAY });
+  const undated = await f.add("someday"), gone = await f.add("gone", { status: "done" });
+  await f.change.invoke(actions.archive, { id: gone.id, archived: true });
+  const subjects = [timed, dated, undated, gone, { id: "missing" }].map(({ id }) => ({ kind: "todo_item", id }));
+  const { fields } = presentationFormFields(todoManifest.presentation!.objects[0]!, "row")!;
+  const { items } = await f.boundActions.invoke(todoPresentationActions.presentation, { subjects, fields: [...fields, "notes"] });
+  assert.deepEqual(items.map(item => [item.state, item.values]), [["ok", { title: "call back", status: "doing", due_at: `${TODAY}T16:30` }],
+    ["ok", { title: "send it", status: "open", due_at: TODAY }], ["ok", { title: "someday", status: "open" }], ["deleted", undefined], ["deleted", undefined]]);
+  assert.deepEqual(items.map(item => item.revision), ["1", "1", "1", "0", "0"]);
+  const many = Array.from({ length: 51 }, (_, at) => ({ kind: "todo_item", id: `t${at}` }));
+  await assert.rejects(f.change.invoke(todoPresentationActions.presentation, { subjects: many, fields: ["title"] }), { code: "actions.input_invalid" });
+  const stranger = { ...f.reader, permissions: ["todo:write"] };
+  await assert.rejects(f.client.invoke(stranger, todoPresentationActions.overview, {}), { code: "actions.forbidden" });
+  await assert.rejects(f.client.invoke(stranger, todoPresentationActions.presentation, { subjects: [subjects[0]!], fields: ["title"] }), { code: "actions.forbidden" });
 });

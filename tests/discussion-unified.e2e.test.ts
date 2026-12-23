@@ -2784,8 +2784,15 @@ test("IM-02 IM-11 what others say while a conclusion is written is seen or count
   const inView = (id: string) => `(box => { const at = ${said(side, id)}.getBoundingClientRect(); return at.top >= box.top - 1 && at.bottom <= box.bottom + 1; })(document.querySelector('${side}').getBoundingClientRect())`;
   await page.wait(`${said(side, lines[69]!)} && ${inView(lines[69]!)}`);
   const latest = "document.querySelector('[data-discussion-dock-latest]')";
-  // What can be done with a message comes over its line: however long a name is, no message is a line taller for it.
-  assert.equal(await page.evaluate(`(row => { const { height } = row.getBoundingClientRect(); row.querySelector('.mw-disc-msg-author').textContent = 'Alexandra Montgomery'; return row.getBoundingClientRect().height - height; })(${said(side, lines[60]!)})`), 0);
+  // What can be done with a message comes over its line: no message is a line taller for buttons that are not in view, however long the name.
+  assert.equal(await page.evaluate(`(row => {
+    row.querySelector('.mw-disc-msg-author').textContent = 'Alexandra Montgomery';
+    const { height } = row.getBoundingClientRect(), acts = row.querySelector('.mw-disc-msg-acts');
+    acts.style.display = 'none';
+    const bare = row.getBoundingClientRect().height;
+    acts.style.display = '';
+    return height - bare;
+  })(${said(side, lines[60]!)})`), 0);
   // From the newest one: what comes next is followed.
   await write(page, lines[69]!, "Desktop ships Friday.");
   await page.wait(inView(lines[69]!));
@@ -2865,39 +2872,44 @@ test("IM-11 IM-12 the newest version of each conclusion is found under the topic
   assert.equal(await page.evaluate(`${listed}[1].includes(t.text('workbench.discussion.question-label')) && !${listed}[0].includes(t.text('workbench.discussion.question-label'))`), true);
   // To the conclusion, and back to the list and the row it was opened from.
   await page.fill(railInput, "still writing");
-  await page.evaluate(`document.querySelector('${group} [data-discussion-act="conclusion-${second}"]').click()`);
+  await page.evaluate(`document.querySelector('${group} [data-discussion-act="conclusion-${first}"]').click()`);
   await page.wait(`molisWorkDiscussion.target().threadId === '${topic}' && ${highlighted(side)} === '${second}' && !document.querySelector('${group}').checkVisibility()`);
   await page.click(`${rail} [data-discussion-back]`);
-  await page.wait(`!molisWorkDiscussion.target().threadId && document.activeElement?.dataset.discussionAct === 'conclusion-${second}' && document.querySelector('${group}').checkVisibility()`);
+  await page.wait(`!molisWorkDiscussion.target().threadId && document.activeElement?.dataset.discussionAct === 'conclusion-${first}' && document.querySelector('${group}').checkVisibility()`);
   assert.equal(await page.evaluate(`document.querySelector('${railInput}').value`), "still writing");
   // One saved elsewhere joins the list that is open.
   const third = await record("/threads/" + topic, "Mobile is out.", tested, `,revises_id:'${second}'`);
   await page.wait(`${listed}.length === 2 && ${listed}[0].includes('Mobile is out.')`);
   // A long list is read page by page. Whoever asked for more goes on from the first of what came.
   await page.evaluate(`(async () => { for (let at = 0; at < 12; at++) await imRequest(roomPath + '/conclusions', {body:{client_id:crypto.randomUUID(),body:'Settled ' + at,open:false,source_ids:['${asked}']}}); })()`);
+  // What had been read stays in the list however many came. Opened anew, it starts with one page.
+  await page.wait(`${listed}.length === 14 && ${listed}[0].includes('Settled 11')`);
+  await live(page);
+  await page.click("[data-discussion-dock-topics-toggle]");
   await page.wait(`${listed}.length === 12 && ${listed}[0].includes('Settled 11')`);
   const last = `document.querySelector('${group} [data-discussion-conclusion-list] > :last-child')`, on = (id: string) => `document.activeElement?.dataset.discussionAct === 'conclusion-${id}'`;
   await page.evaluate(`${last}.focus()`);
   await press(page, "Enter");
-  await page.wait(`${listed}.length === 14 && ${on(third)}`);
+  await page.wait(`${listed}.length === 14 && ${on(first)}`);
   // One saved while they read on keeps as many, and the row they are at.
   await record("", "We keep the poster.", asked, `,revises_id:'${question}'`);
   await page.wait(`${listed}.length === 14 && ${listed}[0].includes('We keep the poster.')`);
-  assert.equal(await page.evaluate(on(third)), true);
+  assert.equal(await page.evaluate(on(first)), true);
   // What was read stays when reading it again fails, and says so.
   await page.evaluate("globalThis.molisWorkRequest = Object.assign(async (path, options) => { if (path.includes('/conclusions?')) throw Error('offline'); return imRequest(path, options); }, imRequest)");
   await record("", "Tickets open on Monday.", asked);
   await page.wait(`${last}.getAttribute('role') === 'alert' && ${listed}.length === 14`);
   await page.evaluate(`globalThis.molisWorkRequest = imRequest; ${last}.querySelector('button').click()`);
-  await page.wait(`${listed}[0].includes('Tickets open on Monday.') && !document.querySelector('${group} [role=alert]')`);
+  // One more than before: the last row is still there.
+  await page.wait(`${listed}.length === 15 && ${listed}[0].includes('Tickets open on Monday.') && ${listed}[14].includes('Mobile is out.') && !document.querySelector('${group} [role=alert]')`);
   // At the bottom it is the same list, and leads there and back the same way.
   await returnToBottom(page);
   const under = "[data-discussion-side] [data-discussion-conclusions]";
-  await page.wait(`document.querySelector('${under}').checkVisibility() && document.querySelector('${under} [data-discussion-act="conclusion-${third}"]')`);
-  await page.evaluate(`document.querySelector('${under} [data-discussion-act="conclusion-${third}"]').click()`);
+  await page.wait(`document.querySelector('${under}').checkVisibility() && document.querySelector('${under} [data-discussion-act="conclusion-${first}"]')`);
+  await page.evaluate(`document.querySelector('${under} [data-discussion-act="conclusion-${first}"]').click()`);
   await page.wait(`molisWorkDiscussion.target().threadId === '${topic}' && ${highlighted(bottom)} === '${third}'`);
   await page.click(`${below} [data-discussion-back]`);
-  await page.wait(`!molisWorkDiscussion.target().threadId && ${on(third)} && document.querySelector('${under}').checkVisibility()`);
+  await page.wait(`!molisWorkDiscussion.target().threadId && ${on(first)} && document.querySelector('${under}').checkVisibility()`);
   // Access that ends takes it away, and so does another project that has none.
   await page.evaluate("molisWorkDiscussion.dockRight()");
   const gone = `document.querySelector('${group}').hidden && !document.querySelector('${group} [data-discussion-conclusion-list]').childElementCount`;

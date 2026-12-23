@@ -223,13 +223,12 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
       view.paintAll();
     },
     saved: ({ conclusion, id, thread_id }) => {
-      if (conclusion && (state.conclusions?.get(conclusion.conclusion_id)?.version ?? 0) < conclusion.version)
-        state.conclusions?.set(conclusion.conclusion_id, {
-          conclusion_id: conclusion.conclusion_id,
-          version: conclusion.version,
-          message_id: id,
-          thread_id,
-        });
+      const heads = state.conclusions;
+      if (!conclusion || !heads || (heads.get(conclusion.conclusion_id)?.version ?? 0) >= conclusion.version) return;
+      const { conclusion_id, version } = conclusion;
+      heads.delete(conclusion_id);
+      // Last saved first, as the room gives them.
+      state.conclusions = new Map([[conclusion_id, { conclusion_id, version, message_id: id, thread_id }], ...heads]);
     },
     recheck: room.scheduleRefresh,
     leaveStep: () => steps.leave(),

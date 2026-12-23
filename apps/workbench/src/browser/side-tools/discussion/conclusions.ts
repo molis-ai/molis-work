@@ -29,10 +29,11 @@ export function createConclusionList(state: DiscussionState, rooms: Pick<Room, "
     const { room } = state,
       now = heads(),
       project = projectId(),
-      // One was saved since: the list is read again from its start, as far as it had been read, so no row in view leaves.
+      // One was saved since: the list is read again from its start, down to the last one read before, so no row leaves it.
       cursor = listed?.heads === now ? from : null,
       before = cursor ? listed : null,
-      size = before ? PAGE : Math.max(PAGE, listed?.items.length ?? 0),
+      order = [...(state.conclusions?.keys() ?? [])],
+      size = before ? PAGE : Math.max(PAGE, ...(listed?.items ?? []).map(({ conclusion }) => order.indexOf(conclusion!.conclusion_id) + 1)),
       mine = now + (cursor ?? "");
     if (!room || asking === mine) return;
     asking = mine;
@@ -57,7 +58,8 @@ export function createConclusionList(state: DiscussionState, rooms: Pick<Room, "
     const row = el("button", "mw-disc-topic-item mw-disc-result"),
       thread = message.thread_id || "";
     row.type = "button";
-    row.dataset.discussionAct = "conclusion-" + message.id;
+    // The same row whichever version it shows: the way back finds it after a revision too.
+    row.dataset.discussionAct = "conclusion-" + message.conclusion!.conclusion_id;
     row.append(
       el("span", "mw-disc-result-text", wordsOf(message)),
       el(

@@ -364,6 +364,33 @@ test("PCSYNC-15: Shelf browser draft typed over a newer owner write is kept in t
   assert.equal(shelf.readFile(item.item_id).bytes.toString("utf8"), "UNSAVED_BROWSER_DRAFT");
 });
 
+test("an edit asked for and left before its text was read does not begin behind the list, and never writes one material into another", { timeout: 35_000 }, async t => {
+  const browser = await openShelfBrowser(t); if (!browser) return;
+  const { shelf, evaluate, waitFor, requests, delayFile } = browser, [first] = shelf.snapshot().materials;
+  const second = await shelf.admit({ filename: "第二份.md", bytes: Buffer.from("第二份原文"), mime: "text/markdown" });
+  await evaluate("window.dispatchEvent(new CustomEvent('molis:shelf-refresh'))");
+  const row = (id: string) => `document.querySelector('[data-shelf-item="${id}"]')`;
+  const pick = (id: string) => evaluate(`${row(id)}.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, metaKey: true }))`);
+  await waitFor(row(second.item_id));
+  await evaluate(`${row(first!.item_id)}.click()`);
+  await waitFor("document.querySelector('[data-shelf-edit]')?.checkVisibility()");
+  const reading = delayFile(); t.after(() => reading.release());
+  await evaluate("document.querySelector('[data-shelf-edit]').click()");
+  await reading.started;
+  // Back to the list, and the same one picked there without opening it.
+  await evaluate("document.querySelector('[data-shelf-collapse]').click()");
+  await waitFor(`${row(first!.item_id)}?.checkVisibility()`);
+  await pick(first!.item_id);
+  reading.release();
+  await waitFor("!document.querySelector('[data-shelf-edit]').disabled");
+  assert.equal(await evaluate("Boolean(document.querySelector('[data-shelf-editor]'))"), false, "no editor behind the list");
+  await pick(second.item_id);
+  await evaluate(`${row(second.item_id)}.click()`);
+  await waitFor("document.querySelector('[data-shelf-preview]').textContent.includes('第二份原文')");
+  assert.equal(shelf.readFile(second.item_id).bytes.toString("utf8"), "第二份原文");
+  assert.ok(!requests.some(request => request.startsWith("POST ") && request.endsWith("/edit")));
+});
+
 test("Shelf leaves an uneditable copy readable and explains the JSON capacity before opening the editor", { timeout: 35_000 }, async t => {
   const browser = await openShelfBrowser(t); if (!browser) return;
   const { shelf, requests, evaluate, waitFor } = browser;

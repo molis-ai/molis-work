@@ -231,12 +231,17 @@ function open(request: MakeRequest): void {
     saving = true; failure = ""; draw();
     try {
       const added = await api.put(focus, target);
-      made = true; saving = false;
-      request.done({ title: uiText.text("workbench.context-bus.done-verb", { verb: target.verb }), detail: target.title, made: [added] });
+      made = true;
+      // 「改放到」: what it replaces goes now. One changed since stays with its owner, and the card says so.
+      let stays = false;
+      for (const token of request.instead ?? []) await api.undo(token).catch(() => { stays = true; });
+      saving = false;
+      request.done({ title: uiText.text("workbench.context-bus.done-verb", { verb: target.verb }),
+        detail: [target.title, stays ? uiText.text("workbench.make.first-stays") : ""].filter(Boolean).join(" · "), made: [added] });
       close("focus");
     } catch (error) {
       saving = false;
-      if (signal.aborted) { request.failed(uiText.text("workbench.make.not-made", { what: target.title }), error); return; }
+      if (signal.aborted) { if (!made) request.unused?.(); request.failed(uiText.text("workbench.make.not-made", { what: target.title }), error); return; }
       say(error); draw();
     }
   }
@@ -365,7 +370,7 @@ function open(request: MakeRequest): void {
     const plain = rows.every(row => row.draft.basis !== "model") && (!!drafting || !!fallback);
     const label = rows.length > 1 ? uiText.text("workbench.make.make-n", { n: chosen.length }) : uiText.text(plain ? "workbench.make.make-plain" : "workbench.make.make");
     return `${button("make", label, "primary", { disabled: saving || !chosen.length || chosen.some(incomplete) })}${
-      several ? button("one", uiText.text("workbench.make.as-one")) : current?.multiple || page && rows[0]!.draft.kept.includes("\n") ? button("split", uiText.text("workbench.make.split")) : ""}${
+      several ? button("one", uiText.text("workbench.make.as-one")) : Boolean(current?.multiple || rows[0]?.draft.multiple) ? button("split", uiText.text("workbench.make.split")) : ""}${
       focus && !several ? button("attach", uiText.text("workbench.make.attach")) : ""}`;
   }
 

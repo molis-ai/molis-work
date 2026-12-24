@@ -5,6 +5,7 @@ import { pageText, pageTextScript } from "./fixtures/page-text.js";
 import { assistantModule } from "./fixtures/assistant-browser-module.js";
 import { runInNewContext } from "node:vm";
 import { isConnectionLoginUrl } from "../apps/workbench/dist/connection-need-card.js";
+import { NATIVE_DESKTOP_BOOTSTRAP_SCRIPT } from "@molis-ai/molis-work-app-desktop";
 import { assistantWorkFixture } from "./fixtures/assistant-browser-contract.js";
 import type { AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
 import { LOGIN_URLS_OPENED, LOGIN_URLS_REFUSED } from "./fixtures/connection-login-urls.js";
@@ -1273,4 +1274,121 @@ test("in a team space a draft keeps what the person typed over, also when a clos
   await last.capture("next words", "next");
   await last.write("Team text: mine too!!"); await last.held.drop("send-1");
   assert.deepEqual(entries(), [["Team text: mine too!!", "Team text: "]]);
+});
+
+test("P1-14: Edge Wheel handoff and molis:assistant-open with files or materials detach a bound page receiver cleanly", async () => {
+  const doc = Object.assign(new EventTarget(), {
+    activeElement: null,
+    body: new MiniElement("body"),
+    documentElement: { dataset: {}, style: { setProperty: noop } },
+    querySelector: () => null,
+  });
+  const win = Object.assign(new EventTarget(), {
+    molisComposer: () => ({
+      attach: (chosen: File[]) => attachedFiles.push(...chosen),
+      files: () => [],
+      materials: () => [],
+      refresh: noop,
+      setRunning: noop,
+      destroy: noop,
+    }),
+    dispatchEvent: (event: Event) => doc.dispatchEvent(event),
+  });
+  const boundPage = { key: "coding:tab1", placeholder: "Ask Coding", options: { kind: "ai", labels: { input: "Coding" } }, itemTabId: () => "tab1", bind: noop };
+  let activeReceiver: typeof boundPage | null = boundPage;
+  const attachedFiles: File[] = [];
+  const toasts: string[] = [];
+  const requests: string[] = [];
+  let panelOpen = false;
+  const session = { signal: new AbortController().signal, works: [], curId: null, project: null };
+  const editorState: { boundPage: typeof boundPage | null; declined: typeof boundPage | null; sending: number; mountedEditor: string | null; draftRestoredMount: string | null } = {
+    boundPage: null, declined: null, sending: 0, mountedEditor: null, draftRestoredMount: null,
+  };
+  const tray = { files: [] as Array<{ title?: string; text?: string }>, materialRevision: 0, sel: null };
+  const globals: Record<string, unknown> = {
+    URL, Response, File, CustomEvent, document: doc, window: win, navigator: { platform: "Mac" },
+    crypto, TextEncoder, innerWidth: 1000, innerHeight: 700, console: { warn: noop },
+    location: { href: "http://127.0.0.1:4173/", origin: "http://127.0.0.1:4173" },
+    t,
+    molisBarReceivers: { front: () => activeReceiver },
+    molisWorkNativeDesktop: true,
+    molisWorkRequest: Object.assign(async (path: string, init?: { body?: { text?: string } }) => {
+      const route = path.replace("/api/platform/shelf/", "");
+      requests.push(route + (init?.body?.text ? "=" + init.body.text : ""));
+      if (!route) return { materials: [{ item_id: "f1", name: "spec.txt", words: true }], results: [] };
+      if (route === "items/f1/file") return new Response("file-bytes", { headers: { "content-type": "text/plain", "content-disposition": "inline; filename*=UTF-8''spec.txt" } });
+      return {};
+    }, { text: (error: Error) => error.message, toast: (_target: unknown, _error: unknown, said: string) => toasts.push(said) }),
+    __TAURI__: { core: { invoke: async () => ({}) }, window: { getCurrentWindow: () => ({ isFullscreen: async () => false, onResized: async () => noop }) } },
+  };
+  const composer = assistantModule("composer", globals).createComposer({
+    api: async () => ({}), permissions: { needsPermission: () => false, requirement: () => "" }, refreshDiscussion: noop,
+    switchTo: async () => {}, scopeLabel: () => "", info: { paintSum: noop }, targeting: { nextScope: "personal", nextExec: "assistant", nextMode: "" },
+    choices: { executorChoices: () => [], modeOffer: () => null, allowsCharacter: () => false, selectedPartition: () => "personal" },
+    openSendTo: noop, newDraftKey: () => "new-draft", heading: { drawHead: noop, eventOf: () => null, startNew: async () => {} },
+    paintAim: noop, drafts: { draftFor: () => ({ read: async () => "", write: async () => {} }), draftAdapters: new Map(), noteLeft: noop, going: new Map(), later: new Map(), sending: () => noop },
+    catalog: { commands: () => [] }, control: async () => {}, closeSendTo: noop, isLive: () => false, paintItemPill: noop,
+    sender: { checkingReceipt: () => false, previousReceipt: () => undefined, sendContext: () => "", post: async () => ({ consumed: true }) },
+    starters: { setWords: noop }, showError: noop, host: { showToast: (text: string) => toasts.push(text) },
+    readText: t.text, getWork: () => null, reload: async () => {}, poll: noop, session, editorState,
+    compose: new MiniElement("div"), workNav: null, setWorks: noop, worksToggle: null,
+    materials: { paintMats: noop, bindDraft: noop, pageToAdd: () => null, pageObject: () => null, includedSelection: () => null, sendMaterials: () => [], hasPicks: () => false, visible: () => false },
+    attention: { pop: null, close: noop, trigger: null }, layout: { spacious: () => true, setSide: noop }, sideToggle: null,
+    panel: null, display: { discussionMode: false }, island: new MiniElement("div"), setPanel: (open: boolean) => { panelOpen = open; },
+    input: Object.assign(new MiniElement("textarea"), { value: "", readOnly: false, placeholder: "" }),
+  });
+  assistantModule("page-messages", globals).createPageMessages({
+    threadReply: { tidyThread: () => null }, display: {}, editorState, getWork: () => null, choices: { ensureExecutors: async () => {} },
+    readText: t.text, host: { showToast: (text: string) => toasts.push(text) }, targeting: {}, paintAim: noop, composer,
+    listing: { loadWorks: async () => {}, problem: () => null }, switchTo: async () => {}, heading: { startNew: async () => {} },
+    setPanel: (open: boolean) => { panelOpen = open; }, info: { detailsPane: null, paintSum: noop },
+    input: Object.assign(new MiniElement("textarea"), { value: "", focus: noop }),
+    tray, materials: { paintMats: noop }, reload: async () => {}, refresh: async () => {}, poll: noop, api: async () => ({}),
+    session, adoptView: () => true, showWorkError: noop,
+  });
+
+  // 1. Direct molis:assistant-open with files (even without ask: true) detaches the bound page and attaches the file.
+  const rebindPage = () => {
+    editorState.declined = null;
+    panelOpen = false;
+    composer.syncComposer();
+    assert.equal(editorState.boundPage, boundPage, "page receiver must be bound before handoff");
+  };
+  rebindPage();
+  const directFileEvent = new CustomEvent("molis:assistant-open", { cancelable: true, detail: { files: [new File(["a"], "direct.txt")] } });
+  doc.dispatchEvent(directFileEvent);
+  assert.equal(directFileEvent.defaultPrevented, true);
+  assert.equal(editorState.boundPage, null, "boundPage must detach when files arrive for Assistant");
+  assert.equal(attachedFiles.at(-1)?.name, "direct.txt");
+  assert.deepEqual(toasts, []);
+
+  // 2. Direct molis:assistant-open with materials (even without ask: true) detaches the bound page.
+  rebindPage();
+  const directMatEvent = new CustomEvent("molis:assistant-open", { cancelable: true, detail: { materials: [{ title: "Snippet", text: "from selection" }] } });
+  doc.dispatchEvent(directMatEvent);
+  assert.equal(directMatEvent.defaultPrevented, true);
+  assert.equal(editorState.boundPage, null, "boundPage must detach when materials arrive for Assistant");
+  assert.equal(tray.files.at(-1)?.text, "from selection");
+  assert.deepEqual(toasts, []);
+
+  // 3. Real Edge Wheel molisWorkTellAssistant (text & file) detaches the bound page without contradiction toasts or Shelf fallback.
+  runInNewContext(NATIVE_DESKTOP_BOOTSTRAP_SCRIPT, globals);
+  const tell = globals.molisWorkTellAssistant as (drop: unknown) => Promise<void>;
+
+  rebindPage();
+  await tell({ text: "drop from edge wheel" });
+  assert.equal(editorState.boundPage, null, "text handoff detaches bound page receiver");
+  assert.equal(panelOpen, true);
+  assert.equal(tray.files.at(-1)?.text, "drop from edge wheel");
+  assert.deepEqual(requests, [], "text taken by Assistant must not fall back onto Shelf");
+  assert.deepEqual(toasts, []);
+
+  rebindPage();
+  await tell({ item_ids: ["f1"], transit: true });
+  assert.equal(editorState.boundPage, null, "file handoff detaches bound page receiver");
+  assert.equal(panelOpen, true);
+  assert.equal(attachedFiles.at(-1)?.name, "spec.txt");
+  assert.deepEqual(requests, ["", "items/f1/file", "items/f1/delete"], "transit file leaves Shelf once attached");
+  assert.deepEqual(toasts, [], "no contradictory error toast on bound page handoff");
+  activeReceiver = null;
 });

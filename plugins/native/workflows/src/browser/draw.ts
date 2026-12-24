@@ -127,7 +127,7 @@ function result(page: WorkflowsPage, run: WorkflowRun, index: number): string {
   const stop = !here ? "" : run.outer ? skip(run) : button(t("workflows.page.stop"), "stop", {}, "ghost");
   if (step.state === "done") return doneResult(page, run, index);
   if (step.conversation && (step.state === "running" || step.state === "waiting")) return problem(step.state === "waiting" ? t("workflows.work.waiting") : t("workflows.work.running"), talk(run, step));
-  if (step.state === "running") return definition.type === "ai" ? `<div class="wf-box wf-text wf-writing" aria-live="off"><span></span></div>` : note(t("workflows.result.working"));
+  if (step.state === "running") return definition.type === "ai" ? `<div class="wf-box wf-text wf-writing" aria-live="off"><span></span></div>` : note(t("workflows.result.working"), "data-working");
   if (step.state === "waiting" && here) return definition.type === "ability" ? sendPlace(run, step) : definition.type === "review" ? reviewCard(run, step, definition) : definition.type === "judge" ? lookCard(run, step, definition) : "";
   if (step.state === "checking") return `<div class="wf-box wf-unsure" role="group"><b>${step.send ? t("workflows.check.sent-title") : t("workflows.check.done-title")}</b><p>${step.send ? t("workflows.check.sent-hint") : t("workflows.check.done-hint")}</p>
     ${here ? `<div class="wf-go">${button(step.send ? t("workflows.check.was-sent") : t("workflows.check.was-done"), "settled", at(run, step))}${button(step.send ? t("workflows.check.not-sent") : t("workflows.check.not-done"), "again", at(run, step))}</div>` : ""}</div>`;
@@ -231,7 +231,7 @@ export const sameSteps = (left: readonly WorkflowStep[], right: readonly Workflo
 /** Every attribute a drawing of this page has ever carried. One it never writes (the mark of an open menu's word, one the shell adds) is not its to compare or take away. */
 const drawn = new Set<string>();
 /** How a part stands, never which part it is: a run that begins or ends by itself puts these on and takes them off, and what is inside stays. */
-const MARKS = ["data-locked", "data-done", "data-skipped", "data-aside"];
+const MARKS = ["data-locked", "data-done", "data-skipped", "data-aside", "data-you"];
 function bare(node: Element): Element {
   const copy = node.cloneNode() as Element;
   for (const name of copy.getAttributeNames()) if (!drawn.has(name) || MARKS.includes(name)) copy.removeAttribute(name);

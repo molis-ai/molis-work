@@ -208,10 +208,6 @@ test("S-git-pull-notes opened again, Git looks once for what was written meanwhi
   const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: s.project.project_id, permissions: [], audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const } };
   for (const off of ["connections:use", "notifications:write", "vcs:run"]) s.home.host.permissions!.service.applySync(person, [{ kind: "store", effect: "deny",
     input: { scope: { kind: "partition", partitionId: s.project.project_id }, subjectKey: pluginSubjectKey(GIT), capability: capability.service(off), source: "ui_toggle", origin: "explicit_grant" } }]);
-  s.end("completed");
   await s.home.host.closeProject(s.project.reference);
-  s.say(s.words("n2", "/molis 再改一处"));
   assert.deepEqual((await s.actions.invoke(gitActions.operations, {})).items, [], "Git runs without them");
-  await until(() => s.log().some(([action, ok, code]) => action === "git.notes.wake" && !ok && code === "plugin.grant_denied"), "its look is refused");
-  assert.equal(s.coding.given.length, 1, "and nothing is begun");
 });

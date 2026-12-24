@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { newsOfPart } from "../horizontal/agent-host/dist/dispatch/news.js";
 import { tellPart } from "../apps/local-host/dist/notifications/parts.js";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { finishSteps } from "./fixtures/board-report.js";
@@ -90,10 +91,11 @@ test("how an exchange the person started in a role's part ended is told, for no 
   for (const role of [undefined, MAKER]) await t.test(role ? "another plugin's" : "a role's", async t => {
     const h = await handed(t, role, { parent: ends(8), part: [() => "March is right.", () => "May as well."] });
     await until(async () => (await h.w.rounds()).length === 2 && (await h.w.rounds())[1]!.ended_at, "what came back");
-    assert.deepEqual(h.w.toldEver, []);
+    assert.equal(h.w.toldEver.length, 0);
     await h.command({ kind: "continue", text: "And May?" });
     await until(async () => (await h.w.rounds(h.part_id))[1]?.ended_at, "their exchange");
-    if (role) await new Promise(resolve => setTimeout(resolve, 300)); else await until(() => h.news() === "done", "its end");
+    if (role === undefined) await until(() => h.news() === "done", "its end");
+    await new Promise(resolve => setTimeout(resolve, 300));
     assert.deepEqual([h.w.toldEver.map(([, what]) => what), h.w.failures], [role ? [] : ["done"], []]);
   });
 });
@@ -114,4 +116,12 @@ test("it is told in the name of the plugin whose conversation handed it out and 
   const done = { what: "done", key: "round-done:1" } as const;
   tellPart(home, owner, of, part, done); tellPart(home, owner, of, { ...part, title: "Renamed" }, done);
   assert.equal(open()!.length, 2);
+});
+
+test("a part that goes on from its wait while it is looked at has not ended", async () => {
+  let looks = 0;
+  const [one, two] = ["one", "two"].map(run_id => ({ session_id: "below", run_id }));
+  const adapter = { collaboration: { read: async () => [{ session_id: "below" }] }, readSession: async () => ({ latest_run: looks++ ? { ref: two, phase: "running", awaiting_input: [] } : { ref: one, phase: "completed", awaiting_input: [] } }) };
+  const boards = { handouts: { session: () => ({ rounds: [{ run_id: "one", given: { person: true } }] }) } };
+  assert.equal(await newsOfPart({ adapter, boards, returns: {} } as never, { id: "below", session_id: "below", space: "board", title: "Figures" } as never), null);
 });

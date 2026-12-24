@@ -434,7 +434,7 @@ export class PluginDispatches {
     void told.finally(() => { if (this.#telling.get(id) === told) this.#telling.delete(id); });
   }
   /** A round that was told what a part asks is over: what it left unanswered is the person's. */
-  #afterTurn(id: string, told: AgentHandedBack): void {
+  #afterTurn(id: string, told: HandedBackNow): void {
     const run_id = this.dispatches.scene.latestRun(this.#conversation(id)!);
     if (!run_id || !told.delivered.some(one => one.startsWith("question:"))) return;
     const off = this.#adapter.observe({ session_id: id, run_id }, ({ phase }) => {

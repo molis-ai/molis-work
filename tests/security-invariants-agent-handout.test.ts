@@ -604,3 +604,34 @@ test("what a helper asks that only the person may answer wakes no round, while a
   await new Promise(resolve => setTimeout(resolve, 400));
   assert.equal((await w.rounds()).length, 2);
 });
+
+test("what a helper asks is still to come after a round the person started in a mode that uses no helpers: only what a round was told is taken as heard", { timeout: 60_000 }, async t => {
+  const role = Promise.withResolvers<void>(), helper = Promise.withResolvers<void>(), heard: boolean[] = [];
+  t.after(() => role.resolve());
+  const hears = (body: Body) => { heard.push(/subtask-questions[^]*Which month/u.test(said(body))); return "I do not know that."; };
+  const w = await world(t, { parent: [() => step, () => handOut(), () => ({ name: "delegate-work", input: { subagent: { instruction: "CHECK_THE_FIGURES: find the month", idempotencyKey: "month", background: true } } }), () => "Both are out.", hears, hears],
+    part: Array.from({ length: 4 }, () => async (body: Body) => {
+      if (!said(body).includes("find the month")) { await role.promise; return "Two figures have no source."; }
+      await helper.promise; return { name: "ask-user", input: { purpose: "information", why: "Which month?" } };
+    }) });
+  const { ref } = await w.start("WRITE_THE_REPORT");
+  await w.ended(ref);
+  // It may start no round by itself while the question comes in, so the person's is the first.
+  w.letStart(false); helper.resolve();
+  const asked = await until(async () => (await w.subtasks().list(ref)).find(one => one.subagent_id.startsWith("sub-")));
+  await until(async () => (await w.subtasks().conversation!(ref, asked.subagent_id)).questions.length);
+  w.asks({ role_id: "talker" });
+  await w.ended((await w.start("WRITE_THE_REPORT: let us talk first.")).ref);
+  w.asks({});
+  await w.ended((await w.start("WRITE_THE_REPORT now.")).ref);
+  assert.deepEqual(heard, [false, true]);
+});
+
+test("a round reads the past of its conversation for nothing when it waits for nobody: it asks only what its helpers ask now", { timeout: 60_000 }, async t => {
+  const w = await world(t, { parent: [() => step, () => handOut(), () => "Handed out.", ...Array.from({ length: 6 }, () => (body: Body) => finishSteps(body.messages as never) ?? "Ready.")], part: [() => "All are right."] });
+  await w.start("WRITE_THE_REPORT");
+  await until(async () => { const all = await w.rounds(); return all.length === 2 && all[1]!.ended_at; });
+  const { boards } = w.adapter.collaboration!, returned = t.mock.method(boards!, "returned"), asking = t.mock.method(boards!, "asking");
+  await w.ended((await w.start("WRITE_THE_REPORT once more.")).ref);
+  assert.deepEqual([returned.mock.callCount(), asking.mock.callCount()], [0, 1]);
+});

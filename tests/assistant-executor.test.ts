@@ -70,7 +70,8 @@ function fakeExecutor(pluginId = PLUGIN, kind = KIND, onStart?: () => Promise<vo
 function fixture(executors: Array<ReturnType<typeof fakeExecutor>> = [fakeExecutor()], ports: Partial<ConstructorParameters<typeof AssistantService>[1]> = {}) {
   const exec = executors[0]!;
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const host = { adapter: () => ({ readSession: async () => ({}), read: async () => null }), reviews: { list: () => [] } };
+  // The rounds of that plugin's sessions run in the one runtime, which says itself whether one is still open.
+  const host = { adapter: () => ({ readSession: async ({ session_id }: { session_id: string }): Promise<object> => { const run = exec.sessions.get(session_id.replace("runtime-", ""))?.runs.at(-1); return run ? { latest_run: run } : {}; }, read: async () => null }), reviews: { list: () => [] } };
   // The project's whole directory and a call routed to the provider it names, as the person's bound client does.
   const actions: BoundActionClient = fakeBoundActionClient({ discover: async () => (await Promise.all(executors.map(row => row.actions.discover()))).flat(),
     invoke: async <In, Out>(definition: ActionDefinition<In, Out>, input: In, control?: unknown) => {
@@ -911,6 +912,16 @@ test("SAI-06: an executor's explicit answer refusal cannot become an answered re
   assert.equal(accepted, 0);
   assert.equal(exec.controls().at(-1)!.input.continue_after_answer, false);
   assert.equal(exec.started.length, 1, "an answer-only refusal starts no next round");
+});
+
+test("what a work asks of a part begins a round of its own: it is refused, not steered in, when the person has one going on there by then", async t => {
+  const { service, exec, store, caller, plugin, project } = fixture();
+  t.after(() => service.continuations.close());
+  const { work: { work_id } } = await service.send({ executor: plugin, scope: project, text: "改标题", request_id: randomUUID() }, caller);
+  [...exec.sessions.values()][0]!.runs[0]!.phase = "running";
+  await assert.rejects(service.dispatcher.dispatch(store.get("web-user", work_id), "再深一点", [], null, undefined, "assistant", undefined, undefined, undefined, { byHost: true, event: { source: "delegation", brief: "再深一点" } }),
+    { text_key: "workbench.agent-host.error.handout-running" });
+  assert.deepEqual([exec.controls().length, exec.started.length], [0, 1]);
 });
 
 test("a plugin's explicit refusal never confirms stopping, pausing, resuming or withdrawing", async t => {

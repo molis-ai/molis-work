@@ -77,13 +77,14 @@ const reading = (call: CodingActionCall, sessionId: string, window: number) =>
   call.routed("coding.read-session", { method: "GET", params: { sessionId }, query: { window: String(window) }, body: {} }) as Promise<SessionRead>;
 
 /** Where the whole conversation stands: a round that ended is not its end while the session waits to go on from it. */
-async function standing(a: CodingActivation, { session: { session_id }, runs, recovery_required }: SessionRead): Promise<WorkExecutorSessionState> {
+async function standing(a: CodingActivation, { session: { session_id, queued }, runs, recovery_required }: SessionRead): Promise<WorkExecutorSessionState> {
   const phase = runs.at(-1)?.phase;
   if (phase === "awaiting-input" || phase === "awaiting-review" || phase === "paused") return "waiting-person";
   if (recovery_required || phase === "reconcile-required") return "needs-check";
   if (phase && !isTerminalAgentPhase(phase)) return "running";
   const wait = await a.waits.openWaitOf(a.execution.sessions.get(a.projectId, session_id));
-  return wait ? holdReason(wait) === undefined ? "waiting" : "waiting-person" : phase ? "ended" : "idle";
+  // The read looked at what it waits for before the rounds: one it named that is gone by now is where the next round begins.
+  return wait ? holdReason(wait) === undefined ? "waiting" : "waiting-person" : queued ? "waiting" : phase ? "ended" : "idle";
 }
 
 /** The session's next-round settings as Coding keeps them, or null when none were chosen. */

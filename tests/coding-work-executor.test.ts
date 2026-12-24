@@ -346,7 +346,9 @@ test("the session says where the whole conversation stands: a turn that ended wh
   assert.deepEqual(waiting.runs.map(run => [run.ref.run_id, run.phase]), [[run_id, "completed"]]);
   assert.match(told[0]!, /BLUE_IS_DONE/u, "each of its turns is told what counts as done");
   held.resolve();
-  const ended = await state("ended");
+  // Looked at without a pause: in no moment between its wait and the round it goes on in is it over.
+  let ended = await read();
+  for (const end = Date.now() + 60_000; ended.state !== "ended"; ended = await read()) assert.ok(Date.now() < end, ended.state);
   assert.deepEqual([ended.runs.length, told.at(-1)!.includes("BLUE_IS_DONE")], [2, true], "what goes on from it is told the same");
   const input_id = randomUUID(), text = "PAINT_THE_BUTTON 标题也改", { plugin_install_id } = (await client.discover(owner)).find(view => view.capability_id === roles["run.start"].capability_id)!.provider;
   await client.invoke({ ...owner, original_input: { input_id, text, written_by: "person", occurred_at: new Date().toISOString(), install_id: plugin_install_id!, action: roles["run.start"] } }, roles["run.start"], { session_id, task: text });

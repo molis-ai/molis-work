@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { heldForPerson, queuedByPerson, type AgentCollaborationSessionView } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import { heldForPerson, openWaits, queuedByPerson, type AgentCollaborationSessionView } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { AgentRunRef, AgentRuntimeAdapter, AgentSessionOwner, AgentTurnChanges } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { PluginDispatches } from "@molis-ai/molis-work-service-agent-host";
 import { stopOriginalRun } from "./assistant-work-permissions.js";
@@ -41,7 +41,7 @@ export async function handedConversation(runtime: ConversationRuntime, projectId
   const owner = first && (await (runtime.readSessionStatus?.(at) ?? runtime.readSession(at))).owner;
   if (!first || owner?.plugin_id !== pluginId) return undefined;
   // A round the person queued there themselves is theirs.
-  const own = (view: AgentCollaborationSessionView | undefined, ids?: ReadonlySet<string>) => [...view?.wait ? [{ wait: view.wait, ...(view.continuation ? { continuation: view.continuation } : {}) }] : [], ...view?.waits ?? []].find(({ wait }) => !queuedByPerson(wait) && (!ids || ids.has(wait.run_id!)));
+  const own = (view: AgentCollaborationSessionView | undefined, ids?: ReadonlySet<string>) => openWaits(view).find(({ wait }) => !queuedByPerson(wait) && (!ids || ids.has(wait.run_id!)));
   // In this order: a round that begins meanwhile has let go of the wait, and then is still being started or is the latest.
   const view = own(first), starting = runtime.sessionTransitionPending?.(at) === true, rounds = await graphs?.lastStarted(sessionId);
   const came = async (runId: string) => (await graphs?.lastStarted(sessionId, runId))?.started === handedRun;

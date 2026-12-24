@@ -22,7 +22,9 @@ import { TAKER, workTaker } from "./work-taker.js";
 
 export const OWNER = { project_id: "space", plugin_id: "7d0f2f0e-5f0e-4c7d-9f1f-1c2a3b4c5d6e", install_id: "install", actor_id: "person" };
 const HANDS = ["dispatch-subagent", "await-subagents", "steer-subagent"], BOARD = ["board-read", "board-open", "board-plan", "board-revise", "board-report", "board-wait"];
-const MANIFEST: AgentManifest = { roles: [{ role_id: "editor", name: "Editor", execution: "operate", prompts: ["editor"], host_tools: ["ask-user", ...BOARD, "read-file", "write", ...HANDS] }] };
+const MANIFEST: AgentManifest = { roles: [{ role_id: "editor", name: "Editor", execution: "operate", prompts: ["editor"], host_tools: ["ask-user", ...BOARD, "read-file", "write", ...HANDS] },
+  // One to talk things over with: it hands nothing out.
+  { role_id: "talker", name: "Talker", execution: "read-only", prompts: ["editor"], host_tools: ["ask-user", "board-read", "read-file"] }] };
 const EDITOR = { ref: { kind: "personal" as const, character_id: "checker" }, title: "Fact checker" }, AWAY = { ref: { kind: "personal" as const, character_id: "away" }, title: "Away" };
 
 export type Call = { name: string; input: object };

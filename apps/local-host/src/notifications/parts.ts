@@ -11,11 +11,11 @@ export const NEWS = { asks: ["confirm", "workbench.assistant-notice.waiting-inpu
  * name of the plugin whose conversation handed it out, and opened there, like an approval. Each once; null: what was told of it is over.
  */
 export function tellPart(home: string, { plugin_id, project_id }: { readonly plugin_id: string; readonly project_id: string }, of: { readonly title: string; readonly session_id: string | null }, part: { readonly id: string; readonly title: string }, news: WorkExecutorNews | null): void {
-  const prefix = `part:${part.id}:`, [kind, key] = news ? NEWS[news.what] : [], once = news && prefix + news.key;
+  const prefix = `part:${part.id}:`, once = news && prefix + news.key, kind = news && NEWS[news.what][0];
   withPersonNotices(home, news !== null, notices => {
     notices.over("confirm", prefix, kind === "confirm" ? once! : undefined);
     // An end is told once. A question is the conversation's, which the person knows; an exchange of their own in a part is that part's.
-    if (kind && (kind === "confirm" || !notices.told(project_id, once!))) notices.raise(kind, project_id, { by: plugin_id, open: { surface: plugin_id, project_id }, ...(of.session_id ? { place: of.session_id } : {}),
-      text: { owner: "workbench", key: key!, args: textArgs({ title: kind === "confirm" ? of.title : part.title }) } }, once!);
+    if (news && kind && (kind === "confirm" || !notices.told(project_id, once!))) notices.raise(kind, project_id, { by: plugin_id, open: { surface: plugin_id, project_id }, ...(of.session_id ? { place: of.session_id } : {}),
+      text: { owner: "workbench", key: NEWS[news.what][1], args: textArgs({ title: kind === "confirm" ? of.title : part.title }) } }, once!);
   });
 }

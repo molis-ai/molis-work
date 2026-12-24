@@ -38,9 +38,10 @@ export class AssistantWorkSubtasks {
   constructor(private readonly store: AssistantStore, private readonly ports: AssistantServicePorts, private readonly actor: string, private readonly link: Links) {}
 
   private async latest(work: StoredWork) {
-    if (work.executor.kind === "plugin") return work.executor.session_id
-      ? (await (await this.link.executorOf(work)).read(work.executor.session_id, 1)).runs.at(-1) : undefined;
-    return work.session_id ? (await (await this.ports.host()).adapter(RUNTIME).readSession(sessionRef(work))).latest_run : undefined;
+    const { executor } = work, there = executor.kind === "plugin" ? executor.runtime_session_id : undefined;
+    // One the person began on that plugin's own page and had not run yet is known by nobody else.
+    if (executor.kind === "plugin" && !there) return executor.session_id ? (await (await this.link.executorOf(work)).read(executor.session_id, 1)).runs.at(-1) : undefined;
+    return there || work.session_id ? (await (await this.ports.host()).adapter(RUNTIME).readSession(there ? { runtime_id: RUNTIME, session_id: there } : sessionRef(work))).latest_run : undefined;
   }
 
   async observe(binding: AssistantSubtaskBinding) {
@@ -112,7 +113,8 @@ export class AssistantWorkSubtasks {
         }
         const graph = await this.observe(binding);
         dispose = graph.dispose;
-        await this.assert(binding, outcome === "stopped" ? "send" : undefined);
+        // One another plugin does can wait after its round, and is stopped then too.
+        await this.assert(binding, outcome === "stopped" && binding.executor.kind === "assistant" ? "send" : undefined);
         const assertCurrent = () => { caller?.assertCurrent(); graph.assertCurrent(); };
         assertCurrent();
         handed = true;

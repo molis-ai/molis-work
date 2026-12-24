@@ -19,7 +19,7 @@ import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { handOut, OWNER, said, step, world, type Body } from "./fixtures/dispatch-world.js";
 import { MAKER, TAKER } from "./fixtures/work-taker.js";
-import { takenFor } from "@molis-ai/molis-work-service-agent-host";
+import { openThere, standingThere, stopThere, takenFor } from "@molis-ai/molis-work-service-agent-host";
 import { mayHandWork } from "../horizontal/agent-host/dist/review-decisions.js";
 
 const executorRoles = codingManifest.actions!.filter(row => workExecutorRoleOf(row.action));
@@ -160,6 +160,42 @@ test("S-agent-handover C-11 S-51 the six actions are closed to every Agent, and 
   const second = await h.say("把登录页按钮改成蓝色");
   await h.settled(second, 1);
   assert.deepEqual([(await h.read(second)).reviews, await h.parts(second)], [[], []], "nobody is asked for what cannot be done, and it is not done here instead");
+});
+
+for (const whose of ["the Assistant's AI handed over", "the person gave it"] as const) test(`S-agent-handover once Coding is turned off, what ${whose} and it finished long ago keeps no conversation from being stopped, put away or deleted with its project`, { timeout: 180_000 }, async t => {
+  const given = whose === "the person gave it", replying = Promise.withResolvers<void>(), reply = Promise.withResolvers<string>(), done = Promise.withResolvers<string>();
+  t.after(() => reply.resolve("太晚了。"));
+  const h = await chain(t, given ? { assistant: [], coding: [] } : { assistant: [() => hand(), () => "交给 Coding 了。", () => "收到。", () => { replying.resolve(); return reply.promise; }], coding: [() => done.promise] });
+  let id: string;
+  if (given) {
+    id = (await h.api<AssistantSendResult>("/api/assistant/send", { text: "把登录页按钮改成蓝色", request_id: randomUUID(), scope: h.project_id, executor: { kind: "plugin", plugin_id: CODING } })).work.work_id;
+    await h.settled(id, 1);
+  } else {
+    id = await h.say("把登录页按钮改成蓝色");
+    await h.card(id);
+    await h.decide(id, "approve");
+    await h.settled(id, 1);
+    done.resolve("按钮改成蓝色了。");
+    await h.settled(id, 2);
+  }
+  const client = h.f.host.actionClient(molisWorkHostProjectReference({ databasePath: h.f.project.database_path, projectId: h.project_id }));
+  await client.invoke({ actor_id: "web-user", project_id: h.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...PLUGIN_INSTALL_PERMISSIONS], user_action: { source: "management", conversation_ref: "off", message_ref: "off" } }, { capability_id: pluginControlActions.disable.capability_id }, { plugin_id: CODING });
+  if (!given) {
+    await h.say("再写一段长的", id);
+    await replying.promise;
+    await h.api(`/api/assistant/works/${id}/control`, { kind: "stop" });
+    await until(async () => (await h.read(id)).rounds.at(-1)!.phase === "stopped");
+    assert.deepEqual((await h.parts(id)).map(part => part.state), ["completed"], "what was done there stands");
+  }
+  await h.api(`/api/assistant/works/${id}/archive`, { archived: true });
+  const { origin, controlToken } = h.f, idempotency_key = randomUUID();
+  const left = async () => {
+    const answer = await fetch(`${origin}/api/settings/projects/${h.project_id}/delete`, { method: "POST", headers: { origin, "content-type": "application/json", "x-molis-work-control-token": controlToken, "x-molis-work-idempotency-key": randomUUID() }, body: JSON.stringify({ delete_confirmed: true, idempotency_key }) });
+    const { deletion } = await answer.json() as { deletion?: { owner_steps: { owner_id: string; state: string; error: string | null }[] } };
+    return deletion?.owner_steps.filter(step => step.state !== "complete");
+  };
+  let pending: unknown = "not asked";
+  await until(async () => { const steps = await left(); pending = steps; return steps?.length === 0; }, () => pending);
 });
 
 // The rest is the platform's own, whichever plugin hands out and whichever takes: here neither is the Assistant nor Coding.
@@ -338,13 +374,13 @@ test("S-agent-handover the AI does not choose among folders: the card asks, begi
   const w = await world(t, { parent: [() => step, () => inFolder("attic"), body => { assert.match(last(body), /handout_invalid/u); return inFolder("docs"); }, () => inFolder("docs"), () => handOut(MAKER), () => "Handed over."], part: [() => "One.", () => "Two.", () => "Three."] }, { taker: true });
   w.taker.folders = [{ workspace_id: "main", name: "main" }, { workspace_id: "docs-id", name: "docs" }];
   const { ref } = await w.start("WRITE_THE_REPORT");
-  const asked = async (chosen: string) => { const { document, reference } = await card(w); assert.ok(document.kind === "tool-operation"); assert.deepEqual([document.folders, document.fields.some(field => field.key === "hand-folder")], [{ chosen, items: w.taker.folders }, false]); return reference.lasting_grant !== undefined; };
-  await asked("docs-id");
+  const asked = async (chosen: string) => { const { document, remember_tool } = await card(w); assert.ok(document.kind === "tool-operation"); assert.deepEqual([document.folders, document.fields.some(field => field.key === "hand-folder")], [{ chosen, items: w.taker.folders }, false]); return remember_tool === true; };
+  assert.ok(await asked("docs-id"));
   await assert.rejects(answer(w, "approve", { folder: "attic" }), { code: "agent.answer_invalid" });
   assert.deepEqual([w.queue.list(OWNER.project_id, "pending").length, w.taker.opened], [1, []], "the card is still theirs to answer");
   await answer(w, "approve", { folder: "main", remember: "permanent" });
   await until(async () => w.taker.opened.length === 1);
-  await asked("docs-id");
+  assert.ok(!await asked("docs-id"), "what is let for good already is not offered again");
   await answer(w, "approve");
   await until(async () => w.taker.opened.length === 2);
   await asked("main");
@@ -530,4 +566,41 @@ test("S-agent-handover C-09 what is held there for the person waits no more once
   await until(async () => { const open = await waits(); return open && heldForPerson(open); });
   await w.dispatches.end(w.session.session_id, mayPutAway);
   assert.equal(await waits(), undefined);
+});
+
+/** What the page of a plugin takes for the end of a sub-task (Coding's `changeCodingSessionLifecycle`, `stopSubtasks`): all else keeps a conversation from being put away, and is stopped with the others. */
+const OVER = ["completed", "failed", "cancelled", "tripped"];
+for (const how of ["works", "waits for its turn", "waits for something of its own", "needs a check"] as const) test(`S-agent-handover a part another plugin took that ${how} is at work for the conversation above like any other: its page says so, and stopping it there ends it`, { timeout: 120_000 }, async t => {
+  const held = Promise.withResolvers<void>(), own = how === "waits for something of its own";
+  t.after(() => held.resolve());
+  const w = await world(t, { parent: [() => step, () => handOut(MAKER), () => "Handed over."], part: own ? [() => ({ name: "delegate-work", input: { subagent: { instruction: "CHECK_THE_FIGURES: find the sources", idempotencyKey: "sources", background: true } } }),
+    ...Array.from({ length: 3 }, () => async (body: Body) => { if (body.tools!.some(tool => tool.name === "delegate-work")) return "The helper is looking."; await held.promise; return "Sources listed."; })]
+    : [async () => { await held.promise; return "Too late."; }] }, { taker: true, limit: how === "waits for its turn" ? 0 : 3 });
+  const { ref: from } = await w.start("WRITE_THE_REPORT");
+  await answer(w, "approve", { remember: "permanent" });
+  await w.ended(from);
+  const { part_id } = (await w.parts())[0]!, shown = async () => (await w.subtasks().list(from))[0]!;
+  if (own) await until(async () => openWait((await w.adapter.collaboration!.read(OWNER.project_id, part_id))[0]));
+  else if (how !== "waits for its turn") await until(async () => w.seen.part.length);
+  if (how === "needs a check") t.mock.method(w.takers, "read", async () => ({ session_id: `made:${part_id}`, title: "", mode: null, runs: [], runtime_session_id: part_id, recovery: null, for_caller: null, state: "needs-check" }) as never);
+  const at_work = await shown();
+  assert.deepEqual([OVER.includes(at_work.state), at_work.state === "reconcile-required", at_work.queued ?? false], [false, how === "needs a check", how === "waits for its turn"]);
+  t.mock.restoreAll();
+  assert.equal((await w.subtasks().command!(from, part_id, { kind: "stop", ...(at_work.child_run ? { child_run: at_work.child_run } : {}), request_id: "stop" } as never, { actor_id: OWNER.actor_id, execution: {} } as never)).state, "applied");
+  await until(async () => OVER.includes((await shown()).state));
+  assert.equal(openWait((await w.adapter.collaboration!.read(OWNER.project_id, part_id))[0]), undefined);
+});
+
+test("S-agent-handover a round that begins there while it is looked at is seen: a conversation that goes on from its wait is never taken for one that is over, nor left running by a stop", async () => {
+  const [one, two] = ["one", "two"].map(run_id => ({ session_id: "there", run_id })), wait = { wait_id: "w", session_id: "there", by: "agent", state: "waiting", reason: "", mode: "any", conditions: [] };
+  // Whatever is asked first sees it wait after its first round; by the next question it has gone on.
+  const looked = () => { let looks = 0; return {
+    collaboration: { read: async () => looks++ ? [{ session_id: "there" }] : [{ session_id: "there", wait }], control: async () => ({}) },
+    readSession: async () => ({ recovery: null, latest_run: looks++ ? { ref: two, phase: "running" } : { ref: one, phase: "completed" } }),
+    withEffect: async (_control: unknown, work: () => unknown) => work() } as never; };
+  assert.deepEqual(await openThere(looked(), "space", "there"), { run: two });
+  assert.equal(await standingThere(looked(), "space", "there"), "running");
+  const stopped: string[] = [], takers = { control: async (_space: string, _taken: unknown, run_id: string) => { stopped.push(run_id); } };
+  assert.equal(await stopThere(looked(), { takers, actor_id: "web-user" }, { space: "space", session_id: "there" }, mayPutAway), "round");
+  assert.deepEqual(stopped, ["two"]);
 });

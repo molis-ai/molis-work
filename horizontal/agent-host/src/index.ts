@@ -609,7 +609,8 @@ export class AgentHost implements AgentHostApi {
     const back = new Map([...checkReturn?.parts ?? [], ...handing?.returned ?? []].map(part => [part.child_run.run_id, part]));
     const questions: ChildInformation | undefined = back.size && subagents?.length && hostTools.includes("dispatch-subagent")
       ? await childInformation(this, authority, session, [...back.values()]) : undefined;
-    const heard = [...authority.delivered_questions ?? [], ...(handing ? askedNow(handing) : [])];
+    // Each question wakes the conversation once, so a round it goes on with by itself has heard all of them. One the person starts has heard what it is told: in a mode that uses no helpers, the question is still to come.
+    const heard = [...authority.delivered_questions ?? [], ...(handing ? askedNow(handing) : []).filter(id => authority.startedBy !== "person" || questions?.works.some(({ information }) => information.pending_id === id))];
     if (questions) resolvedTextMaterials.push(planTextMaterial({
       material_id: `subtask-questions-${randomUUID()}`, title: "Subtask information requests",
       text: JSON.stringify({ source: "subtask-questions", works: questions.works }),

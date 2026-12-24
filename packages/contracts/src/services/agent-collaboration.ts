@@ -93,11 +93,16 @@ export interface AgentCollaborationSessionView {
   waits?: AgentCollaborationOpenWait[];
 }
 
-/** What a session still waits for or is held at after its last round, when there is any: what it read last may be a wait that is over and gone on from. */
-export const openWait = (view: AgentCollaborationSessionView | undefined): (AgentCollaborationSessionView & { readonly wait: AgentCollaborationWait }) | undefined => {
-  if (!view?.wait) return undefined;
-  const held = view.continuation && ["armed", "eligible", "claimed", "blocked", "needs-reconciliation"].includes(view.continuation.state);
-  return view.wait.state === "waiting" || held ? { ...view, wait: view.wait } : undefined;
+/** All a session still waits for or is held at after its last round, newest first: what it read last may be a wait that is over and gone on from. */
+export const openWaits = (view: AgentCollaborationSessionView | undefined): Array<AgentCollaborationOpenWait & { readonly session_id: string }> => {
+  const { session_id, wait, continuation, waits } = view ?? {};
+  return (waits ?? (wait ? [{ wait, ...(continuation ? { continuation } : {}) }] : [])).flatMap(one => one.wait.state === "waiting"
+    || one.continuation && ["armed", "eligible", "claimed", "blocked", "needs-reconciliation"].includes(one.continuation.state) ? [{ session_id: session_id!, ...one }] : []);
+};
+/** The one it would go on from first. */
+export const openWait = (view: AgentCollaborationSessionView | undefined) => {
+  const all = openWaits(view);
+  return all.find(one => one.wait.wait_id === view!.wait?.wait_id) ?? all[0];
 };
 
 /** Whether a session goes on from its wait only by the person's word: it failed, was refused, or may not by itself. */
@@ -367,6 +372,8 @@ export interface AgentConversationBoardPort {
   goOn(taskboard_id: string, node_id: string, check: () => void): Promise<void>;
   /** The sub-tasks of the work's latest round that came back, or ask, and that no round was told of: the Host's wait on the root leaves them none of their own. */
   returned(taskboard_id: string): Promise<AgentSubagentReturn[]>;
+  /** Of these, only those that ask: no past round is read for it. */
+  asking(taskboard_id: string): Promise<AgentSubagentReturn[]>;
   /** The person stopped the work, or put the conversation away: the waits the Host armed for its parts end, and what may go on from them is held for the person. */
   hold(input: { taskboard_id: string; note: string }): Promise<void>;
   /**

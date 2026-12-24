@@ -127,7 +127,7 @@ export class DispatchReturns {
   /** What was handed back since its latest round began, as a material of the round that starts now. */
   async material(parent: DispatchConversation, checks: Array<() => void>, told: HandedBackNow): Promise<AgentTextMaterial[]> {
     if (parent.handed_on || !parent.board) return [];
-    told.returned.push(...await (await boardsOf(this.scene)).boards.returned(parent.board));
+    told.returned.push(...await (await boardsOf(this.scene)).boards.asking(parent.board));
     const latest = await this.latest(parent), back = await this.back(parent, true, latest);
     // What the round before read by itself is receipted with this round: from here on the receipts alone say what was handed back.
     told.delivered.push(...this.readItself(parent, latest));

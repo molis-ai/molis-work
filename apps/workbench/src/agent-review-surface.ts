@@ -81,7 +81,7 @@ export const AGENT_REVIEW_STYLES = `
 .agent-review-doc dd { margin:0; }
 .agent-review-fields dd { white-space:pre-wrap; max-height:220px; overflow:auto; }
 .agent-review-text > summary { cursor:pointer; }
-.agent-review-text__body { margin-top:var(--space-1); max-height:320px; overflow:auto; white-space:pre-wrap; }
+.agent-review-text__body { margin-top:4px; max-height:320px; overflow:auto; white-space:pre-wrap; }
 .agent-review-target { color:var(--ink); }
 .agent-review-meta { color:var(--muted); margin:4px 0 0; }
 .agent-review-concurrent { margin:8px 0 0; padding:8px 8px; border-radius:6px; color:var(--ink); background:color-mix(in srgb, var(--amber) 14%, transparent); }

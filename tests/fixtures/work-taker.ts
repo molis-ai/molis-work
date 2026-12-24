@@ -16,7 +16,7 @@ type Start = Parameters<DispatchTakers["start"]>[2];
 
 export function workTaker(at: () => { readonly host: AgentHost; readonly adapter: AgentRuntimeAdapter }, home: string, person: { readonly project_id: string; readonly actor_id: string }) {
   const owner = { ...person, plugin_id: TAKER, install_id: "taker" }, runtimeOf = (id: string) => ({ runtime_id: "prologue" as const, session_id: id.slice("made:".length) });
-  const taker = { on: true, folders: [{ workspace_id: "main", name: "main" }], opened: [] as Array<{ place: Omit<DispatchPlace, "plugin_id" | "title">; given: { title: string; done_when: string } }>, started: [] as string[], /** What each round was asked to leave to whoever started it. */ tells: [] as string[][], /** How many times it is held up now. */ up: 0,
+  const taker = { on: true, folders: [{ workspace_id: "main", name: "main" }], opened: [] as Array<{ place: Omit<DispatchPlace, "plugin_id" | "title">; given: { title: string; done_when: string } }>, started: [] as string[], /** What each round was asked to leave to whoever started it. */ tells: [] as string[][], /** How many times it is held up now. */ up: 0, /** Why none of its conversations goes on by itself, for good: the runtime holds it for the person. */ refuses: "",
     /** Told right before it opens or starts anything: a test changes the world there. */
     before: async (_what: "open" | "start"): Promise<void> => {} };
   const standing = () => { if (!taker.on) throw new ActionError("actions.unavailable", "It takes no work now", { text_key: "common.error.unavailable" }); };
@@ -61,7 +61,7 @@ export function workTaker(at: () => { readonly host: AgentHost; readonly adapter
     await adapter.control(run, given as never);
     // An answer to a question its turn no longer waits on starts the next one, unless the caller does that.
     const queued = parked && continue_after_answer !== false && (await adapter.readSession(runtimeOf(id))).queued_inputs?.find(one => one.key === `answer.${given.pending_id}`);
-    if (queued) await start(id, { task: "Go on with the answer.", caller_tells: told.get(run_id), resume_answer: { run_id, pending_id: given.pending_id!, queued_input_id: queued.input_id } }, check);
+    if (queued) await start(id, { task: "Go on with the answer.", caller_tells: [...told.get(run_id) ?? []], resume_answer: { run_id, pending_id: given.pending_id!, queued_input_id: queued.input_id } }, check);
   };
 
   const takers: DispatchTakers = {
@@ -88,5 +88,5 @@ export function workTaker(at: () => { readonly host: AgentHost; readonly adapter
   } } as unknown as BoundActionClient;
   return { taker, takers, client, owner, authority, slots,
     /** One of its conversations goes on by itself: the runtime asks, and it starts the round like the last. */
-    goOn: (request: Parameters<typeof goOn>[1]) => goOn(at().host, request, owner, { ...authority(), startedBy: "job" }) };
+    goOn: async (request: Parameters<typeof goOn>[1]) => taker.refuses ? { refused: { code: taker.refuses } } : goOn(at().host, request, owner, { ...authority(), startedBy: "job" }) };
 }

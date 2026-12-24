@@ -214,7 +214,8 @@ for (const whole of [false, true]) test(`a part that waits for something of its 
   const { work_id } = await until(() => b.part(id), "the part");
   await until(async () => (await b.waits(work_id)).some(wait => wait.state === "waiting"), "its own wait");
   await b.ended(id, 1);
-  await b.service.control(whole ? id : work_id, { kind: "stop" });
+  // As the page sends it: for a part, with the round it shows.
+  await b.service.control(whole ? id : work_id, { kind: "stop", ...(whole ? {} : { request_id: randomUUID(), subtask: await binding(b, work_id) }) });
   await until(async () => (await b.part(id))!.state === "stopped", "its end");
   held.resolve();
   await new Promise(resolve => setTimeout(resolve, 300));
@@ -284,4 +285,30 @@ test("what the person has going on in a conversation that was taken is theirs: t
   assert.deepEqual([rounds.length, JSON.stringify(rounds).includes("ASSISTANT_SAYS")], [2, false]);
   // What it asks is the work's to tell; how it ended is that plugin's, for an exchange the person began.
   assert.deepEqual(b.taker.tells, [["asks", "end"], ["asks"]]);
+});
+
+test("a part held there for the person, which goes on only by their word, waits no more once they stop it here", { timeout: 90_000 }, async t => {
+  const held = Promise.withResolvers<void>();
+  const b = await bench(t, { assistant: [() => HAND, () => "交出去了。"], maker: [() => ({ name: "delegate-work", input: { subagent: { instruction: "MIX_THE_PAINT", idempotencyKey: "paint", background: true } } }), ...Array.from({ length: 3 }, () => async (said: string) => { if (!said.includes("PAINT_THE_BUTTON")) await held.promise; return "先等颜料。"; })] });
+  const id = await b.say("把按钮改成蓝色");
+  await b.allow(id);
+  const { work_id } = await until(() => b.part(id), "the part");
+  await until(async () => (await b.waits(work_id)).some(wait => wait.state === "waiting"), "its own wait");
+  await b.ended(id, 1);
+  b.taker.refuses = "agent.auto_round_cap"; held.resolve();
+  await until(async () => (await b.part(id))!.state === "waiting-input", "what is held");
+  await b.service.control(work_id, { kind: "stop", request_id: randomUUID(), subtask: await binding(b, work_id) });
+  await until(async () => (await b.part(id))!.state === "stopped", "its end");
+  assert.deepEqual([await b.waits(work_id), (await b.read(work_id)).rounds.length], [[], 1]);
+});
+
+test("a part that is over is taken back also while its plugin is off", { timeout: 90_000 }, async t => {
+  const b = await bench(t, { assistant: [() => HAND, () => "交出去了。", () => "收到。"], maker: [() => "蓝色好了。"] });
+  const id = await b.say("把按钮改成蓝色");
+  await b.allow(id);
+  await b.ended(id, 2);
+  const { work_id } = (await b.part(id))!, subtask = await binding(b, work_id);
+  b.taker.on = false;
+  await b.service.takeBack(work_id, { subtask, request_id: randomUUID() });
+  assert.ok(b.store.get("web-user", work_id).delegated_by!.taken_back_at);
 });

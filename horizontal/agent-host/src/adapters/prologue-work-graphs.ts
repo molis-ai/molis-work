@@ -205,7 +205,7 @@ export function createWorkWaits(runtime: Runtime, root: string, again: Continuat
   });
   // A step has one wait. When the Host armed it for a part the SDK cannot also arm
   // its own background wait. Use the original child's board attempt and open Pending to wake that same step.
-  const nativeBack = async (graph: string, at: string) => {
+  const nativeBack = async (graph: string, at: string, asking = false) => {
     const board = runtime.boards.get(boardRef(graph)), parent = board.nodes.find(node => node.id === at);
     const last = parent?.attempts.at(-1);
     if (parent?.assignee?.kind !== "session" || !last?.run || last.session.id !== parent.assignee.id) return [];
@@ -216,7 +216,7 @@ export function createWorkWaits(runtime: Runtime, root: string, again: Continuat
         || child.queued || child.unstartedRun === child.run.id || child.state === "cancelled" || child.state === "reconcile-required") continue;
       const step = board.nodes.find(node => node.id === child.authority!.node), attempt = step?.attempts.at(-1);
       if (step?.parent !== at || attempt?.run?.id !== child.run.id || attempt.session.id !== child.session.id) continue;
-      if (child.state !== "running") settled.set(child.run.id, subagentReturn(child));
+      if (child.state !== "running") { if (!asking) settled.set(child.run.id, subagentReturn(child)); }
       else {
         const pendings = runtime.effects.pendings.openOf(child.session.id)
           .filter(item => item.origin?.run === child.run.id && item.kind !== "effect-approval"
@@ -326,7 +326,7 @@ export function createWorkWaits(runtime: Runtime, root: string, again: Continuat
     }),
     goOn,
     /** What the sub-tasks of a work brought back or ask that its round has not heard; of any other conversation, those of each of its steps. */
-    returned: async (graph: string) => stepOf(graph, root) ? nativeBack(graph, root) : (await Promise.all(runtime.boards.get(boardRef(graph)).nodes.map(({ id }) => nativeBack(graph, id)))).flat(),
+    returned: async (graph: string, asking?: boolean) => stepOf(graph, root) ? nativeBack(graph, root, asking) : (await Promise.all(runtime.boards.get(boardRef(graph)).nodes.map(({ id }) => nativeBack(graph, id, asking)))).flat(),
     /** A round of the conversation is over, or its owner is back: a sub-task that came back meanwhile moves it on. */
     look: wakeMixed,
     hold: (input => serially(input.taskboard_id, async () => {
@@ -646,7 +646,7 @@ export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boa
     async read(graphId) { return runtime.boards.get(boardRef(graphId)).nodes.map(node => view(graphId, node)); },
     watch(graphId, listener) { return runtime.boards.subscribe(event => { if (event.board === graphId) listener(runtime.boards.get(boardRef(graphId)).nodes.map(node => view(graphId, node))); }); },
     goOn: waits.goOn,
-    returned: waits.returned,
+    returned: graph => waits.returned(graph), asking: graph => waits.returned(graph, true),
     hold: waits.hold,
     follow: jobs.follow,
     onJobEnded: jobs.onJobEnded,

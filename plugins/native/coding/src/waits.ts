@@ -8,7 +8,7 @@ import { rethrowIfCancelledOrDenied } from "./errors.js";
 import { ActionError, pluginMayNameTextKey } from "@molis-ai/molis-work-contracts/platform/actions";
 import { joinMaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginContinuation, PluginJobControl, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { AGENT_ROUNDS_ALONE, agentCollaborationActions as collaboration, openWait, queuedByPerson, type AgentCollaborationSessionView, type AgentCollaborationWait, type AgentContinuationStartAnswer } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import { AGENT_ROUNDS_ALONE, agentCollaborationActions as collaboration, openWait, openWaits, queuedByPerson, type AgentCollaborationSessionView, type AgentCollaborationWait, type AgentContinuationStartAnswer } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { agentHostCapabilities as agent, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { codingActions, codingActionControl, codingJobWrite, type CodingBeforeWrite } from "./route-entry.js";
@@ -129,18 +129,8 @@ export function codingWaits<Execution>(deps: CodingWaitDeps<Execution>) {
   const openWaitOf = async (record: CodingSessionRecord) => record.runtime_session_id
     ? openWait((await hostActions().invoke(collaboration.read, { runtime_id: record.runtime_id, session_id: record.runtime_session_id })).sessions[0]) : undefined;
   /** Every open wait on the session, including older waits beneath a newer wait. */
-  const openWaitsOf = async (record: CodingSessionRecord): Promise<CodingWaitView[]> => {
-    if (!record.runtime_session_id) return [];
-    const view = (await hostActions().invoke(collaboration.read, { runtime_id: record.runtime_id, session_id: record.runtime_session_id })).sessions[0];
-    if (!view) return [];
-    const items = view.waits?.length
-      ? view.waits.map(entry => ({ session_id: view.session_id, wait: entry.wait, ...(entry.continuation ? { continuation: entry.continuation } : {}) }))
-      : [view];
-    return items.flatMap(entry => {
-      const one = openWait(entry);
-      return one ? [one] : [];
-    });
-  };
+  const openWaitsOf = async (record: CodingSessionRecord): Promise<CodingWaitView[]> => record.runtime_session_id
+    ? openWaits((await hostActions().invoke(collaboration.read, { runtime_id: record.runtime_id, session_id: record.runtime_session_id })).sessions[0]) : [];
   return {
     openWaitOf,
     openWaitsOf,

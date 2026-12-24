@@ -536,7 +536,7 @@ test("a part that may go to another plugin is asked in the words for it on both 
   const review = row(), words = (key: string, literal: string) => ({ key, label_text: [{ owner: "workbench", key: `workbench.assistant-review.field.${key}` }], value: literal });
   review.request.remember_tool = true;
   review.request.document = { kind: "tool-operation", tool: "delegate-work", summary_text: [{ owner: "workbench", key: "workbench.assistant-review.hand-over", args: textArgs({ title: "按钮", plugin: "Coding" }) }],
-    fields: [words("hand-way", "执行"), words("hand-task", "把按钮改成蓝色")], folders: { chosen: "main", items: [{ workspace_id: "main", name: "官网" }, { workspace_id: "docs", name: "<文档>" }] } } as never;
+    fields: [words("hand-way", "执行"), words("hand-task", "把按钮改成蓝色"), { ...words("hand-material", "先看这句\n<b>再看这句</b>"), opens: "备注" }, { ...words("hand-material", "就一句"), opens: "补充" }], folders: { chosen: "main", items: [{ workspace_id: "main", name: "官网" }, { workspace_id: "docs", name: "<文档>" }] } } as never;
   const pending = projectAssistantReview(review.request, () => null, review.decisions);
   pending.remember_tool = true;
   assert.equal(pending.fields.at(-1)!.value, "官网", "where nothing can be picked, the card says which folder a yes means");
@@ -546,6 +546,8 @@ test("a part that may go to another plugin is asked in the words for it on both 
     const at = ["把按钮改成蓝色", 'value="main" selected>官网', 'value="docs">&lt;文档&gt;', "这次可以", "以后都行", "不行"].map(part => card.indexOf(part));
     assert.ok(at.every((place, index) => place > (at[index - 1] ?? -1)), JSON.stringify(at));
     assert.doesNotMatch(card, /跳过这次|允许执行|这个工具以后/u);
+    assert.match(card, /<details[^>]*><summary[^>]*>备注 · 先看这句<\/summary><div[^>]*>先看这句\n&lt;b&gt;再看这句&lt;\/b&gt;<\/div><\/details>/u, "a long text says its title and how it begins, and opens in full where it stands");
+    assert.match(card, /<span[^>]*>补充 · 就一句<\/span>/u);
   }
   assert.doesNotMatch(deck, /data-deck-more-body/u, "what goes there stands on the card, not behind it");
   assert.deepEqual(agentReviewDeckDecisions([{ review_id: "a", version: "1", choice: "always", folder: "docs" }, { review_id: "b", version: "1", choice: "skip", folder: "docs" }], true).items,

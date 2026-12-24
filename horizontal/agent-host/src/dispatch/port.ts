@@ -14,7 +14,7 @@ import type { DispatchSlots } from "./slots.js";
  * what that plugin takes work with (`DispatchTakers`); everything else about it is the same.
  */
 
-/** What the materials a round opens with say of the endings and questions behind them, by receipt. `returned`: its own helpers that came back or ask while it waits for a part. */
+/** What the materials a round opens with say of the endings and questions behind them, by receipt. `returned`: its own helpers that ask while it waits for a part. */
 export interface HandedBackNow extends AgentHandedBack { returned: AgentSubagentReturn[] }
 /** Each question such a helper asks wakes the conversation once: the runtime keeps with the round it was started with (`delivered_questions`). */
 export const askedNow = ({ returned }: { readonly returned: readonly AgentSubagentReturn[] }): string[] => returned.flatMap(({ asks }) => asks ?? []);

@@ -8,8 +8,8 @@ import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-ho
 import { characterRoleActions } from "@molis-ai/molis-work-contracts/modules/characters";
 import { partitionPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionDefinition, type ActionExecutionContext, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
-import { type Blueprint, type BlueprintProposal } from "@molis-ai/molis-work-contracts/platform/blueprints";
-import { blueprintActions as a, type BlueprintSource } from "@molis-ai/molis-work-contracts/services/blueprints";
+import type { Blueprint, BlueprintProposal, BlueprintSource } from "@molis-ai/molis-work-contracts/platform/blueprints";
+import { blueprintActions as a, type BlueprintAdoptionApplyResult, type BlueprintAdoptionPreviewResult } from "@molis-ai/molis-work-contracts/services/blueprints";
 import { skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { blueprintProvider, type AdoptionAccess, type ContentOwner } from "@molis-ai/molis-work-service-blueprints";
 import { workflowsActions } from "@molis-ai/molis-work-plugin-workflows";
@@ -20,7 +20,7 @@ import { hostWithProject, states } from "./fixtures/scene-adoption.js";
 
 const pages = builtinPluginUuid("pages"), risk = builtinPluginUuid("risk"), workflows = builtinPluginUuid("workflows");
 type Hosted = Awaited<ReturnType<typeof hostWithProject>>;
-type Served = Pick<Hosted, "host" | "home" | "withCatalog"> & { readonly user: Pick<BoundActionClient, "invoke"> };
+type Served = Pick<Hosted, "host" | "home" | "withCatalog" | "web"> & { readonly user: Pick<BoundActionClient, "invoke"> };
 
 async function inSpace({ host, home, withCatalog }: Pick<Served, "host" | "home" | "withCatalog">, projectId: string) {
   const { database_path: databasePath } = await withCatalog({ homeDirectory: home }, catalog => catalog.getProject(projectId));
@@ -46,15 +46,13 @@ async function arranged(t: TestContext) {
 }
 const kinds = (blueprint: Blueprint) => blueprint.parts.map(({ proposal }) => proposal.kind === "plugin" ? proposal.plugin_uuid : proposal.kind === "role" ? proposal.template.title : proposal.kind === "skill" ? proposal.state : proposal.kind === "content" ? proposal.name : proposal.kind);
 
-/** Taken whole into a new project the way the setup page does: the project first, then its parts from inside it. */
+/** Taken whole into a new project by the pages' own requests: the project first, then its parts from inside it, in one press. */
 async function startFrom(served: Served, source: BlueprintSource, part_ids: readonly string[], display_name: string) {
-  const preview = await served.user.invoke(a.preview, { source, target: { kind: "new_project", display_name }, part_ids: [...part_ids] });
-  const request = { preview_id: preview.preview_id, part_ids: [...part_ids], request_id: randomUUID() }, made = await served.user.invoke(a.apply, request);
+  const { web } = served, { preview_id } = await web.post<BlueprintAdoptionPreviewResult>("/api/blueprints/preview", { source, target: { kind: "new_project", display_name }, part_ids });
+  const request = { preview_id, part_ids, request_id: randomUUID() }, made = await web.post<BlueprintAdoptionApplyResult>("/api/blueprints/apply", request);
   assert.ok(made.target.kind === "project");
-  const inside = await inSpace(served, made.target.project_id), opened = await inside.invoke(a.apply, request);
-  // What a plugin opened just now takes waits for a call made after it opened; the pages' own route makes that one by itself.
-  const { steps, adoption_id } = opened.steps.some(step => step.state === "not_started") ? await inside.invoke(a.apply, request) : opened;
-  return { inside, steps, adoption_id };
+  const { steps, adoption_id } = await web.post<BlueprintAdoptionApplyResult>(`/projects/${made.target.project_id}/api/blueprints/apply`, request);
+  return { inside: await inSpace(served, made.target.project_id), steps, adoption_id };
 }
 
 test("118-4 a project is read as it stands, saved under a name, and another project starts from it with the same plugins, Skill, role and workflow", { timeout: 120_000 }, async t => {
@@ -99,7 +97,7 @@ test("118-4 what is saved is the person's: renamed, copied, deleted and put back
   const { handlers } = blueprintProvider({ home, locale: () => "zh", access: async () => assert.fail("keeping a setup asks nobody"), packs: () => [], projectExists: async () => true, ensureProject: async () => {}, notify() {} });
   const as = (actor_id: string, more: object = {}) => ({ invoke: async (action: ActionDefinition<never, never>, input: unknown) => handlers.find(handler => handler.capability_id === action.capability_id)!.handle(
     { actor_id, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: null, permissions: [], async beforeEffect() {}, assert_authority_current() {}, ...more } as unknown as ActionExecutionContext, input) }) as unknown as BoundActionClient;
-  const me = as(LOCAL_PERSON_ACTOR_ID), other = as("somebody-else");
+  const me = as(LOCAL_PERSON_ACTOR_ID), other = as("somebody-else"), notThem = { code: "actions.forbidden" };
   const setup = (title: string, proposal: BlueprintProposal = { kind: "plugin", plugin_uuid: pages, name: { literal: "Pages" } }): Blueprint => ({ title: { literal: title }, parts: [{ part_id: "one", required: false, layer: "project", proposal }], steps: [] });
   const names = async (who: BoundActionClient) => (await who.invoke(a.library, {})).packs.flatMap(pack => pack.source.kind === "saved" && "literal" in pack.title ? [pack.title.literal] : []);
 
@@ -110,20 +108,22 @@ test("118-4 what is saved is the person's: renamed, copied, deleted and put back
   assert.deepEqual([renamed.previous?.blueprint.title, renamed.setup.source], [{ literal: "放映活动" }, first.source]);
   assert.deepEqual(await names(me), ["读书会", "放映活动 二"], "a new name does not move it");
 
-  await assert.rejects(names(other), "nobody else reads what the person kept");
-  for (const action of [a.setupRead, a.setupDelete]) await assert.rejects(other.invoke(action, { setup_id }));
-  await assert.rejects(other.invoke(a.setupSave, { setup_id, blueprint: setup("我的了") }));
+  await assert.rejects(names(other), notThem, "nobody else reads what the person kept");
+  for (const action of [a.setupRead, a.setupDelete]) await assert.rejects(other.invoke(action, { setup_id }), notThem);
+  await assert.rejects(other.invoke(a.setupSave, { setup_id, blueprint: setup("我的了") }), notThem);
   await assert.rejects(me.invoke(a.setupRead, { setup_id: "gone" }), /not found/u);
-  await assert.rejects(as(LOCAL_PERSON_ACTOR_ID, { audience: "agent", principal: { kind: "assistant" } }).invoke(a.setupSave, { blueprint: setup("助理存的") }), "only the person saves one");
+  await assert.rejects(as(LOCAL_PERSON_ACTOR_ID, { audience: "agent", principal: { kind: "assistant" } }).invoke(a.setupSave, { blueprint: setup("助理存的") }), notThem, "only the person saves one");
 
   const gone = await me.invoke(a.setupDelete, { setup_id });
   assert.deepEqual(await names(me), ["读书会"]);
   await me.invoke(a.setupSave, { setup_id, blueprint: gone.blueprint });
   assert.deepEqual([await names(me), (await me.invoke(a.setupRead, { setup_id })).blueprint], [["读书会", "放映活动 二"], gone.blueprint], "put back where it stood");
 
-  await assert.rejects(me.invoke(a.setupSave, { blueprint: setup("  ") }));
-  await assert.rejects(me.invoke(a.setupSave, { blueprint: { ...setup("空的"), parts: [] } }));
-  await assert.rejects(me.invoke(a.setupSave, { blueprint: setup("带账号", { kind: "connection", category: "mail", purpose: { literal: "收信" } } as never) }));
+  const refused = { code: "actions.input_invalid" };
+  await assert.rejects(me.invoke(a.setupSave, { blueprint: setup("  ") }), refused);
+  await assert.rejects(me.invoke(a.setupSave, { blueprint: { ...setup("空的"), parts: [] } }), refused);
+  await assert.rejects(me.invoke(a.setupSave, { setup_id: "one two", blueprint: setup("同步不了的编号") }), refused);
+  await assert.rejects(me.invoke(a.setupSave, { blueprint: setup("带账号", { kind: "connection", category: "mail", purpose: { literal: "收信" } } as never) }), refused);
 });
 
 test("118-4 an owner that fails or answers badly is named as missing, and the rest is still there to save", async t => {

@@ -6460,8 +6460,6 @@
     "workbench.setups.renamed": "改名为「{name}」",
     "workbench.arrange.or-folder": "或者打开一个文件夹",
     "workbench.arrange.packs": "或者挑一套我备好的",
-    "workbench.arrange.open-folder": "打开一个文件夹",
-    "workbench.arrange.open-folder-note": "里面有什么就连什么",
     "workbench.arrange.resume": "上次说到一半的还在。",
     "workbench.arrange.resume-named": "上次说到一半的「{title}」还在。",
     "workbench.arrange.resume-go": "接着弄",

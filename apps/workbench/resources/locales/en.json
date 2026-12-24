@@ -6853,8 +6853,6 @@
     "workbench.setups.renamed": "Renamed to “{name}”",
     "workbench.arrange.or-folder": "Or open a folder",
     "workbench.arrange.packs": "Or pick one I've prepared",
-    "workbench.arrange.open-folder": "Open a folder",
-    "workbench.arrange.open-folder-note": "Start from what is inside",
     "workbench.arrange.resume": "Your unfinished setup is still here.",
     "workbench.arrange.resume-named": "Your unfinished setup “{title}” is still here.",
     "workbench.arrange.resume-go": "Pick it up",

@@ -126,7 +126,7 @@ function ticksOf(host: PlanHost, preview: BlueprintAdoptionPreviewResult): Tick[
     // An account that is not connected is nothing to carry out here: the plan says it can wait.
     const mine = preview.parts.filter(part => chosen.has(part.part_id) && kinds.includes(part.proposal.kind) && part.decision !== "needs_connection" && steps.get(part.part_id)?.state !== "needs_connection");
     if (!mine.length) return [];
-    const states = mine.map(part => steps.get(part.part_id)?.state), over = state !== "scene" || states.every(one => one && one !== "not_started");
+    const states = mine.map(part => steps.get(part.part_id)?.state), over = state !== "scene" || states.every(one => one && one !== "not_started" && one !== "pending_verification");
     const now: Tick["state"] = over ? states.every(one => one === "applied") ? "done" : "failed" : running ? "running" : "waiting";
     if (!over) running = false;
     return [{ label, state: now, words: words[now] }];

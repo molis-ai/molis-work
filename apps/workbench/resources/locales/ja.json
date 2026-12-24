@@ -6410,8 +6410,6 @@
     "workbench.setups.renamed": "「{name}」に変更しました",
     "workbench.arrange.or-folder": "またはフォルダーを開く",
     "workbench.arrange.packs": "または用意したセットから",
-    "workbench.arrange.open-folder": "フォルダーを開く",
-    "workbench.arrange.open-folder-note": "中身から始める",
     "workbench.arrange.resume": "前回の続きがあります。",
     "workbench.arrange.resume-named": "前回の続き「{title}」があります。",
     "workbench.arrange.resume-go": "続ける",

@@ -311,7 +311,8 @@ export async function handleBlueprintHttp(request: IncomingMessage, response: Se
   if (pluginPageRequest(request) || !webManagementAuthenticated(request)) { refuseLocalWebRequest(response); return true; }
   const session = captureWebSessionAuthority();
   const assertCurrent = () => { session(); assertAccount?.(); };
-  const client = bindLocalWebActions(host, reference, LOCAL_OWNER_PERMISSIONS, { signal: responseAbortSignal(response), assertCurrent });
+  // One client is one call's authority, settled when it is first used.
+  const enter = () => bindLocalWebActions(host, reference, LOCAL_OWNER_PERMISSIONS, { signal: responseAbortSignal(response), assertCurrent }), client = enter();
   const path = url.pathname.slice(prefix.length);
   try {
     assertCurrent();
@@ -334,7 +335,7 @@ export async function handleBlueprintHttp(request: IncomingMessage, response: Se
       else {
         let result = await client.invoke(action, input);
         // A plugin opened by this adoption is reached by a call made after it opened: the same press, asked once more, does what is left.
-        if (action === a.apply && reference && leftInSpace(result as BlueprintAdoptionApplyResult, reference.project_id)) result = await client.invoke(action, input);
+        if (action === a.apply && reference && leftInSpace(result as BlueprintAdoptionApplyResult, reference.project_id)) result = await enter().invoke(action, input);
         if (!response.destroyed) sendLocalWebJson(response, 200, result);
         else if (!response.writableEnded) {
           response.statusCode = 200;

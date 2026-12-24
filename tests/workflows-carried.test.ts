@@ -75,13 +75,14 @@ test("a workflow goes to another project: roles by name, one that is missing is 
   assert.deepEqual(results.map(result => result.kind === "proposal" ? result.candidates.map(one => one.subject.id) : result.kind === "missing" ? "missing" : result.current.state), [[made.subject.id], "present", "missing", "present", "missing"]);
   assert.deepEqual((await adopt(mine.body, "adoption-2:content-1", { kind: "reuse", subject: made.subject, expected_revision: made.revision })).outcome, "reused");
 
+  const refused = { code: "workflows.invalid" };
   // What it refuses: a body that brings along what stays behind, or steps that are none.
-  await assert.rejects(adopt({ title: "带着对象", steps: [{ ...(mine.body.steps[0] as object), input: { id: { value: "note-9", label: "别人的" } } } as never] }, "adoption-3:content-1"));
-  await assert.rejects(adopt({ title: "坏的", steps: [{ type: "nothing" } as never] }, "adoption-3:content-2"));
+  await assert.rejects(adopt({ title: "带着对象", steps: [{ ...(mine.body.steps[0] as object), input: { id: { value: "note-9", label: "别人的" } } } as never] }, "adoption-3:content-1"), refused);
+  await assert.rejects(adopt({ title: "坏的", steps: [{ type: "nothing" } as never] }, "adoption-3:content-2"), refused);
 
   const revert = (subject: typeof made.subject, expected_revision: typeof made.revision) => there.invoke(workflowsActions.carriedRevert, { adopt_request_id: "adoption-1:content-1", request_id: "undo-1", subject, expected_revision } as never);
   await there.invoke(workflowsActions.update, { id: made.subject.id, title: "我改过" });
-  await assert.rejects(revert(made.subject, made.revision), "one the person changed is theirs");
+  await assert.rejects(revert(made.subject, made.revision), { code: "workflows.conflict" }, "one the person changed is theirs");
   assert.equal((await revert(bare.subject, bare.revision)).outcome, "restored");
   assert.equal((await revert(bare.subject, bare.revision)).outcome, "detached");
 });

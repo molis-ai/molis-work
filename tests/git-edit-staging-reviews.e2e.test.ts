@@ -330,3 +330,38 @@ test("SLIM-15 Git blocks unresolved default and custom markers in the shipped ed
   assert.equal(await disabled(), false);
   assert.equal(await readFile(join(root, "one.txt"), "utf8"), disk, "choosing a side only edits the draft");
 });
+
+test("a file picked while Git reads how a commit ended stays open, and one that went with the commit leads back to the list", { timeout: 180_000 }, async t => {
+  const ctx = await gitEditor(t, false, chrome); if (!ctx) return;
+  const { browser, frame, root, git } = ctx;
+  await browser.setViewport(1440, 1000);
+  for (const file of ["one.txt", "two.txt"]) await writeFile(join(root, file), `changed ${file}\n`);
+  await frame.evaluate("{const request = molisWorkRequest; window.stateGate = Promise.resolve(); window.molisWorkRequest = Object.assign(async (url, options) => { const value = await request(url, options); if (String(url).includes('/state') || options?.body?.reference?.capability_id === 'git.state') { window.stateHeld = true; await window.stateGate; } return value; }, request);}");
+  /** Commits the one file, and picks a file, as the directory does, before the page has read the folder after it. */
+  const commitAndPick = async (committed: string, picked: string) => {
+    git("add", committed);
+    await frame.click("[data-git-refresh]"); await ctx.show();
+    const id = await frame.evaluate<string>(`document.querySelector('[data-git-browser] [data-git-path][title="${picked}"]').dataset.gitPath`);
+    await edit(ctx, "commit-message", `Commit ${committed}`);
+    await frame.waitFor("!document.querySelector('[data-git-commit]').disabled", 30_000);
+    await frame.click("[data-git-commit]");
+    await frame.waitFor("document.querySelector('[data-git-results]').dataset.kind === 'review' && !document.querySelector('[data-git-refresh]').disabled", 30_000);
+    await frame.evaluate("{window.stateHeld = false; window.stateGate = new Promise(resolve => { window.openGate = resolve; });}");
+    try {
+      await decide(ctx, "approve");
+      await frame.waitFor("window.stateHeld === true", 30_000);
+      await frame.evaluate(`document.querySelector('[data-git-browser]').closest('[data-work-surface]').dispatchEvent(new CustomEvent('molis-work:select-item', { cancelable: true, detail: { itemId: ${JSON.stringify(id)}, intent: 'open' } }))`);
+    } finally { await frame.evaluate("window.openGate()"); }
+    assert.equal(git("log", "-1", "--format=%s"), `Commit ${committed}`);
+  };
+  await commitAndPick("one.txt", "two.txt");
+  await frame.waitFor(readable("two.txt"), 30_000);
+  // Nothing that was to be opened again is left to take its place at the next reading.
+  await frame.click("[data-git-refresh]");
+  await frame.waitFor("!document.querySelector('[data-git-refresh]').disabled", 30_000);
+  assert.equal(await frame.evaluate("document.querySelector('[data-git-title]').textContent"), "two.txt");
+
+  await toList(frame);
+  await commitAndPick("two.txt", "two.txt");
+  await frame.waitFor("document.querySelector('[data-git-browser]').checkVisibility() && !document.querySelector('[data-git-results]').checkVisibility() && !document.querySelector('[data-git-refresh]').disabled", 30_000);
+});

@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { SCHEDULE_PLUGIN_ID, scheduleActions, scheduledOperationActions, scheduleRunsActions } from "@molis-ai/molis-work-plugin-schedule";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, actionReachesAudience, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionService } from "@molis-ai/molis-work-kernel";
+import { SCHEDULE_PLUGIN_ID, scheduleActions, scheduleManifest, scheduledOperationActions, scheduleRunsActions } from "@molis-ai/molis-work-plugin-schedule";
 import { dateArg, installTextForTest, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { chinesePagePacks } from "./fixtures/page-text-packs.js";
-import { daily, OWNER, scheduleBench, weekly } from "./fixtures/schedule-bench.js";
+import { daily, OWNER, PROJECT, scheduleBench, weekly } from "./fixtures/schedule-bench.js";
 
 test.after(installTextForTest({ locale: "zh", packs: chinesePagePacks("schedule") }));
 
@@ -246,7 +247,38 @@ test("125-4b only a person of this project decides about an unknown run, and onl
   bench.world.operation = async () => { throw new ActionError("actions.outcome_unknown", "Lost the answer", { text_key: "" }); };
   await bench.at("2026-12-14T15:00:00.000Z");
   const input = { operation_id: scheduleId, decision: "skip" };
-  assert.ok(!scheduleActions.recover.action.audiences.includes("plugin"));
+  assert.deepEqual(scheduleActions.recover.action.audiences, ["user"]);
+  assert.equal(scheduleActions.recover.action.plugin, false);
+  assert.equal(actionReachesAudience(scheduleActions.recover.action, "user"), true);
+  for (const audience of ["agent", "mcp", "workflow", "plugin"] as const) {
+    assert.equal(actionReachesAudience(scheduleActions.recover.action, audience), false, `recover must not reach ${audience}`);
+  }
+  const service = new ActionService();
+  service.registerProvider({
+    provider: { provider_id: "schedule-install", title: "定时", kind: "plugin", plugin_id: SCHEDULE_PLUGIN_ID, plugin_install_id: "schedule-install", project_id: PROJECT },
+    definitions: scheduleManifest.actions!,
+    handlers: bench.handlers(),
+  });
+  const recoverRef = { capability_id: scheduleActions.recover.capability_id, provider_id: "schedule-install" };
+  const nonUserCallers: ReadonlyArray<readonly [string, ActionCallContext]> = [
+    ["agent", { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: PROJECT, audience: "agent", principal: { kind: "assistant" }, permissions: ["schedule:read", "schedule:write"] }],
+    ["mcp", { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: PROJECT, audience: "mcp", principal: { kind: "mcp_client", client_id: "mcp-1" }, permissions: ["schedule:read", "schedule:write"] }],
+    ["workflow", { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: PROJECT, audience: "workflow", principal: { kind: "workflow", workflow_id: "wf-1" }, permissions: ["schedule:read", "schedule:write"] }],
+    ["plugin", { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: PROJECT, audience: "plugin", principal: { kind: "plugin", plugin_uuid: OWNER }, permissions: ["schedule:read", "schedule:write"] }],
+  ];
+  for (const [label, caller] of nonUserCallers) {
+    assert.equal(service.discover(caller).some(view => view.capability_id === scheduleActions.recover.capability_id), false, `${label} must not discover recover`);
+    await assert.rejects(service.invoke(caller, recoverRef, input), refused("actions.forbidden", "common.error.forbidden"), `ActionService must refuse ${label}`);
+    // Defense-in-depth: direct handler check also rejects non-person callers.
+    await assert.rejects(bench.call(scheduleActions.recover, input, caller), refused("actions.forbidden", "common.error.forbidden"), `handler must refuse ${label}`);
+  }
+  for (const [label, caller] of [
+    ["delegated user", { delegated_by: OWNER }],
+    ["plugin-marked user", { plugin_install_id: "owner-install" }],
+    ["non-local actor", { actor_id: "other-user" }],
+  ] as const) {
+    await assert.rejects(bench.call(scheduleActions.recover, input, caller), refused("actions.forbidden", "common.error.forbidden"), `handler must refuse ${label}`);
+  }
   await assert.rejects(bench.call(scheduleActions.recover, input, { project_id: "another" }), refused("actions.scope_mismatch", "common.error.forbidden"));
   bench.world.authority = () => { throw new ActionError("actions.forbidden", "Withdrawn", { text_key: "common.error.forbidden" }); };
   await assert.rejects(bench.call(scheduleActions.recover, input), refused("actions.forbidden", "common.error.forbidden"));
@@ -256,6 +288,11 @@ test("125-4b only a person of this project decides about an unknown run, and onl
   for (const principal of [{ kind: "plugin", plugin_uuid: OWNER }, { kind: "human", entry: "workbench" }] as const)
     await assert.rejects(bench.call(wake, time, { audience: "plugin", principal }), refused("actions.forbidden", "common.error.forbidden"));
   assert.equal(bench.works.size, 1);
+  // Direct local person can still recover through real ActionService dispatch.
+  const directUser: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: PROJECT, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["schedule:read", "schedule:write"] };
+  assert.equal(service.discover(directUser).some(view => view.capability_id === scheduleActions.recover.capability_id), true);
+  const recovered = await service.invoke(directUser, recoverRef, input) as { item: { state: string } };
+  assert.equal(recovered.item.state, "on");
 });
 
 test("125-4b the last time of a rule that ends is carried out, whatever else is written before its turn", async t => {

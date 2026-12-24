@@ -13,8 +13,10 @@ export const CODING_TELL_JOB = "tell";
 type Run = Pick<AgentRunView, "ref" | "phase" | "awaiting_input" | "stop_reason_code">;
 type Host = Pick<PluginStartContext, "services">;
 
-const about = (session: CodingSessionRecord, key: `coding.notice.${string}`) =>
-  ({ title: { key, args: textArgs({ title: sessionTitleFor(session) }) }, open: { surface: CODING_PLUGIN_ID, id: session.session_id } });
+const about = (session: CodingSessionRecord, key: `coding.notice.${string}`) => {
+  const title = sessionTitleFor(session);
+  return { title: { key, args: textArgs({ title }) }, open: { surface: CODING_PLUGIN_ID, id: session.session_id, title } };
+};
 
 /** The question a round is stopped on, while the session itself is marked as waiting for an answer. */
 function question(session: CodingSessionRecord, run: Run): PluginNotificationPost | undefined {

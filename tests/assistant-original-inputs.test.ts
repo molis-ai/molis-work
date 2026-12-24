@@ -247,7 +247,7 @@ test("a question asked again, a round done again and what the Host goes on with 
   assert.deepEqual((await settled(7)).rounds.at(-1)!.folder, venue);
   await send({ text: "Now the title" }); assert.deepEqual((await settled(8)).rounds.at(-1)!.folder, back);
   await send(again({ goes_on_run: chosen.run_id })); assert.deepEqual((await settled(9)).rounds.at(-1)!.folder, back, "and it says that the round done again was in another");
-  await assert.rejects(send({ text: "Mine", goes_on_run: asked!.run_id }), /400/u);
+  await assert.rejects(send({ text: "Mine", goes_on_run: asked!.run_id }), { status: 400 });
   // Only the workbench's own entry may bring a folder along: the same request from anywhere else goes on without one.
   await service.send({ work_id, request_id: randomUUID(), text: "Start the site", written_by: "page", goes_on_run: asked!.run_id! }, {});
   assert.equal((await settled(10)).rounds.at(-1)!.folder, undefined);
@@ -327,7 +327,7 @@ test("the Assistant has no command of its own; a check the person set to run aft
   const sent = await home.web.post<AssistantSendResult>(api + "/assistant/send", { text: "Start the script", request_id: randomUUID() }), path = api + "/assistant/works/" + sent.work.work_id;
   const seen = new Set<string>(), next = () => untilSetup(async () => {
     const view = await home.web.get<AssistantWorkView>(path);
-    assert.notEqual(view.work.state, "completed", `ended without asking: ${JSON.stringify(model.requests.at(-1)?.messages).slice(-600)}`);
+    assert.notEqual(view.work.state, "completed", `ended without asking: ${JSON.stringify([view.rounds, model.requests.map(request => request.messages)]).slice(-3000)}`);
     return view.reviews.find(review => !seen.has(review.review_id));
   }, "a change to approve");
   const approve = async () => { const review = await next(), kind = system.agentHost.reviews.get(review.review_id)?.document.kind; seen.add(review.review_id); await home.web.post(`${path}/reviews/${review.review_id}`, { decision: "approve", version: review.version }); return kind; };

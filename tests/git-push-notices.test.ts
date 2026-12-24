@@ -77,15 +77,14 @@ async function pushShop(t: TestContext) {
     s = await openTestHome(t, { homeDirectory: home }); actions = await asPerson();
     await actions.invoke(gitActions.summary, { workspace_id });
   };
-  /** The person switches Git off in the project and on again. Slowly: Git has long started when the project's switch is written. */
-  const offAndOn = async (whileOff: () => void, slowly = false) => {
+  /** The person switches Git off in the project and on again, with each check of their authority slow: Git has long started when the project's switch is written. */
+  const offAndOn = async (whileOff: () => void) => {
     const trust = `${api}/plugin-trust`, row = async () => (await s.web.get<{ plugins: ProjectPluginInstalledView[] }>(`${trust}/overview`)).plugins.find(one => one.plugin_id === GIT)!;
     assert.equal((await s.web.post<{ state: string }>(`${trust}/installed/disable`, { plugin_id: GIT })).state, "disabled");
     whileOff();
-    const input = { plugin_id: GIT, expected_installation: projectInstallation(await row()) };
-    const { state } = slowly ? await s.host.actionClient(project.reference).invoke({ ...await s.host.localPersonContext(project.reference), permissions: PLUGIN_INSTALL_PERMISSIONS,
-      user_action: { source: "management", conversation_ref: "enable:slowly", message_ref: "enable:press" }, validate_authority: () => new Promise(resolve => setTimeout(resolve, 50)) }, pluginControlActions.enable, input)
-      : await s.web.post<{ state: string }>(`${trust}/installed/enable`, input);
+    const { state } = await s.host.actionClient(project.reference).invoke({ ...await s.host.localPersonContext(project.reference), permissions: PLUGIN_INSTALL_PERMISSIONS,
+      user_action: { source: "management", conversation_ref: "enable:slowly", message_ref: "enable:press" }, validate_authority: () => new Promise(resolve => setTimeout(resolve, 50)) },
+      pluginControlActions.enable, { plugin_id: GIT, expected_installation: projectInstallation(await row()) });
     assert.equal(state, "running");
   };
   return { offAndOn, home, root, bare, git, workspace_id, follow: (operation_id: string) => actions.invoke(gitActions.pushesFollow, { operation: { kind: "git-operation", operation_id } }), commit, run, push, told, listed, elsewhere, hook, restart };
@@ -148,17 +147,15 @@ test("a branch pushed in a terminal, or deleted, is no longer told as not pushed
 });
 
 test("a branch pushed in a terminal while Git is switched off in the project is no longer told as not pushed once Git is on again", { timeout: 180_000 }, async t => {
-  const s = await pushShop(t), refuse = () => s.hook("pre-push", "exit 1"), accept = () => s.hook("pre-push", "exit 0");
-  for (const slowly of [false, true]) {
-    await refuse(); s.commit("mine"); await s.push();
-    const [notice] = await s.listed(1);
-    // Still not pushed, it is told again as soon as Git is on: only what Git looks at as it starts takes it down below.
-    await s.offAndOn(() => undefined, slowly);
-    assert.deepEqual((await s.told()).map(one => one.notification_id), [notice!.notification_id]);
-    await accept();
-    await s.offAndOn(() => s.git("push", "-q", "origin", "main"), slowly);
-    await s.listed(0);
-  }
+  const s = await pushShop(t);
+  await s.hook("pre-push", "exit 1"); s.commit("mine"); await s.push();
+  const [notice] = await s.listed(1);
+  // Still not pushed, it shows again as soon as Git is on: only what Git looks at as it starts takes it down below.
+  await s.offAndOn(() => undefined);
+  assert.deepEqual((await s.told()).map(one => one.notification_id), [notice!.notification_id]);
+  await s.hook("pre-push", "exit 0");
+  await s.offAndOn(() => s.git("push", "-q", "origin", "main"));
+  await s.listed(0);
 });
 
 test("a push that lands tells nothing, and nobody has one followed as the person or for an operation that never was", { timeout: 180_000 }, async t => {

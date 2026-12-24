@@ -1,6 +1,6 @@
 {
   "revision": "25a1a6fd4b7f438bfdf73f185c7c6de3bbaebd8e",
-  "generatedAt": "2026-12-24T05:09:59Z",
+  "generatedAt": "2026-12-24T05:11:42Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 1,
@@ -10115,6 +10115,10 @@
     {
       "number": 3924,
       "title": "132 审查补修 · 选词回车不断行，点正文后 Esc 有用，横屏能写结论"
+    },
+    {
+      "number": 3925,
+      "title": "115-9 ⑤ · 在 GitHub 上留话就去修"
     }
   ]
 }

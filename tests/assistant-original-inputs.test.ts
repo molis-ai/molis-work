@@ -7,7 +7,7 @@ import { join } from "node:path";
 import type { ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { randomUUID } from "node:crypto";
-import { RUN_PROMPTS } from "@molis-ai/molis-work-service-agent-host";
+import { RUN_PROMPTS, type createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { MolisWorkLocalHost, assistantServiceFor, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
 import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ASSISTANT_INSTALL_ID, type AssistantFolder, type AssistantHandoffPreview, type AssistantSendResult, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -18,7 +18,7 @@ async function owner(home: Awaited<ReturnType<typeof openTestHome>>) {
   const system = ensureSystemAgentService(home.host, home.home); await system.ready;
   const assistant = assistantServiceFor({ localHost: home.host, homeDirectory: home.home, projectReference: testProjectReference(home.host, home.home), agentHost: system.agentHost, agentReady: () => system.ready,
     projectTitle: async () => null, });
-  return { ...assistant, system, adapter: system.agentHost.adapter("prologue") };
+  return { ...assistant, system, adapter: system.agentHost.adapter("prologue") as Awaited<ReturnType<typeof createPrologueNodeAdapter>> };
 }
 const finished = (home: Awaited<ReturnType<typeof serveTestHost>>, id: string) => untilSetup(async () => {
   const view = await home.web.get<AssistantWorkView>(`/api/assistant/works/${id}`);
@@ -220,15 +220,18 @@ test("a question asked again, a round done again and what the Host goes on with 
   const send = (body: Record<string, unknown>) => home.web.post(api + "/assistant/send", { work_id, request_id: randomUUID(), ...body });
   const [asked] = (await settled(1, "waiting-input")).rounds, own = asked!.folder;
   assert.equal(own?.default, true);
+  // Stopped, its question is closed; the person lets the work go on again, as they would before pressing for anything in it.
   await home.web.post(path + "/control", { kind: "stop" }); await settled(1, "stopped");
+  const { service, store, adapter } = await owner(home), ended = (await adapter.delegations.list()).find(row => row.subject.kind === "work" && row.subject.work.id === work_id)!;
+  await adapter.delegations.reopen(ended.subject, { expected_version: ended.storage_version, mode: "confirm", expires_at: null, scopes: [] }, { async beforeEffect() {}, assertCurrent() {} });
   const again = (body: Record<string, unknown>) => ({ written_by: "page", text: "Start the site", ...body });
-  const cases: [Record<string, unknown>, typeof own][] = [
-    [again({ reask: { run_id: asked!.run_id, pending_id: asked!.awaiting_input[0]!.pending_id } }), own],
-    [again({ goes_on_run: asked!.run_id }), own],
-    [again({}), undefined],
+  const cases: [Record<string, unknown>, boolean][] = [
+    [again({ reask: { run_id: asked!.run_id, pending_id: asked!.awaiting_input[0]!.pending_id } }), true],
+    [again({ goes_on_run: asked!.run_id }), true],
+    [again({}), false],
   ];
-  for (const [at, [body, folder]] of cases.entries()) {
-    const from = model.requests.length;
+  for (const [at, [body, kept]] of cases.entries()) {
+    const from = model.requests.length, folder = kept ? own : undefined;
     await send(body);
     const view = await settled(at + 2);
     assert.deepEqual([view.rounds.at(-1)!.folder, folderToolsOf(model.requests[from])], [folder, folder ? FOLDER_TOOLS : []]);
@@ -240,7 +243,6 @@ test("a question asked again, a round done again and what the Host goes on with 
   await send(again({ goes_on_run: chosen.run_id }));
   assert.deepEqual((await settled(6)).rounds.at(-1)!.folder, venue);
   // What the Host goes on with by itself is there too. Once the person has spoken again, that round done again is back in the default folder.
-  const { service, store } = await owner(home);
   await service.dispatcher.dispatch(store.get("web-user", work_id), "", [], null, undefined, "host", undefined, undefined, undefined, { byHost: true, event: { source: "handback", results: ["Done"], pending: 0 } });
   assert.deepEqual((await settled(7)).rounds.at(-1)!.folder, venue);
   await send({ text: "Now the title" }); assert.deepEqual((await settled(8)).rounds.at(-1)!.folder, back);
@@ -296,7 +298,7 @@ test("a sub-task with no file tools is not said to share the folder, and goes on
     return { name: "delegate-work", input: { subagent: { instruction: "CHILD_TASK: draft one sentence.", tools: [], idempotencyKey: "child-1" } } };
   }, home.withCatalog);
   const sent = await home.web.post<AssistantSendResult>(api + "/assistant/send", { text: "Have it drafted", request_id: randomUUID() }), path = api + "/assistant/works/" + sent.work.work_id;
-  const child = await untilSetup(async () => { const view = await home.web.get<AssistantWorkView>(path), [one] = view.sdk_subtasks?.children ?? []; return view.work.state === "completed" && one?.state === "completed" ? one : undefined; }, "the sub-task done");
+  const child = await untilSetup(async () => { const view = await home.web.get<AssistantWorkView>(path), tasks = view.sdk_subtasks, one = tasks && "children" in tasks ? tasks.children[0] : undefined; return view.work.state === "completed" && one?.state === "completed" ? one : undefined; }, "the sub-task done");
   const first = JSON.stringify(model.requests[0]), says = (id: string) => first.includes(JSON.stringify(RUN_PROMPTS.find(prompt => prompt.prompt_id === id)!.body).slice(1, -1));
   assert.deepEqual([says("children.shared"), says("children.no-folder")], [false, true]);
   await home.web.post(folders, { change: "set_default", input: { workspace_path: root, expected_revision: before.revision } });
@@ -323,7 +325,11 @@ test("the Assistant has no command of its own; a check the person set to run aft
     checkers: [{ checker_id: "node", display_name: "Node", executable: "node", args: ["--check", "{file}"], applies_to: [".js"] }] });
   const model = await connectorAssistantModel(t, home.home, (_body, turn) => turn === 1 ? { name: "write", input: { path: "seats.js", text: "const seats = 48;\n" } } : "Done.", home.withCatalog);
   const sent = await home.web.post<AssistantSendResult>(api + "/assistant/send", { text: "Start the script", request_id: randomUUID() }), path = api + "/assistant/works/" + sent.work.work_id;
-  const seen = new Set<string>(), next = () => untilSetup(async () => (await home.web.get<AssistantWorkView>(path)).reviews.find(review => !seen.has(review.review_id)), "a change to approve");
+  const seen = new Set<string>(), next = () => untilSetup(async () => {
+    const view = await home.web.get<AssistantWorkView>(path);
+    assert.notEqual(view.work.state, "completed", `ended without asking: ${JSON.stringify(model.requests.at(-1)?.messages).slice(-600)}`);
+    return view.reviews.find(review => !seen.has(review.review_id));
+  }, "a change to approve");
   const approve = async () => { const review = await next(), kind = system.agentHost.reviews.get(review.review_id)?.document.kind; seen.add(review.review_id); await home.web.post(`${path}/reviews/${review.review_id}`, { decision: "approve", version: review.version }); return kind; };
   assert.deepEqual([await approve(), await approve()], ["text-edit", "command"]);
   assert.equal((model.requests[0]!.tools as { name: string }[]).some(tool => tool.name === "run-command"), false);

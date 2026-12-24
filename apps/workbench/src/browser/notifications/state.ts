@@ -186,17 +186,21 @@ export function createNotifications({ host, session, display, panel, openWork, o
    */
   const offerBanners = async () => {
     if (document.hidden) return;
-    const due = read.items.filter(one => (one.banner || system && one.held && !behind()) && one.unseen && !offered.has(arrival(one)));
-    if (!due.length) return;
-    const away = due.filter(one => one.banner && !inFront(one)), here = due.filter(one => !away.includes(one));
+    const news = read.items.filter(one => one.unseen && !offered.has(arrival(one))), due = news.filter(one => one.banner), held = system && !behind() ? news.filter(one => one.held) : [];
+    if (!due.length && !held.length) return;
+    const away = due.filter(one => !inFront(one));
     for (const one of due) offered.add(arrival(one));
     try {
       const delivery = await systemDelivery();
-      if (delivery === "on") { if (here.length) await change({ banners: here.map(one => one.notification_id) }); }
+      if (delivery === "on") {
+        const here = [...due.filter(one => !away.includes(one)), ...held];
+        for (const one of held) offered.add(arrival(one));
+        if (here.length) await change({ banners: here.map(one => one.notification_id) });
+      }
       // Whatever they answer, it is offered again while it is news: the system may not show it after all.
       else if (delivery === "unasked" && behind()) for (const one of away) offered.delete(arrival(one));
       else if (away.length) await (await view()).banners(away);
-    } catch { for (const one of due) offered.delete(arrival(one)); }
+    } catch { for (const one of [...due, ...held]) offered.delete(arrival(one)); }
   };
   /** Goes to the one the person pressed outside the app, once it is known here. One already seen elsewhere is among the earlier ones. */
   const goToPressed = async () => {

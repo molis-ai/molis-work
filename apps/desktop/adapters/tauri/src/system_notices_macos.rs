@@ -101,9 +101,10 @@ fn register_buttons(center: &UNUserNotificationCenter) {
     center.setNotificationCategories(&NSSet::from_retained_slice(&[category()]));
 }
 
-pub(crate) fn delivery() -> Delivery {
+/// Fails when the system did not say in time.
+pub(crate) fn delivery() -> Result<Delivery, String> {
     let Some(center) = center() else {
-        return Delivery::None;
+        return Ok(Delivery::None);
     };
     let (answer, answered) = sync_channel(1);
     let settings = RcBlock::new(move |settings: NonNull<UNNotificationSettings>| {
@@ -114,7 +115,9 @@ pub(crate) fn delivery() -> Delivery {
         ));
     });
     center.getNotificationSettingsWithCompletionHandler(&settings);
-    answered.recv_timeout(ANSWER_WAIT).unwrap_or(Delivery::None)
+    answered
+        .recv_timeout(ANSWER_WAIT)
+        .map_err(|_| "no answer about notification settings".into())
 }
 
 fn delivery_of(status: UNAuthorizationStatus, style: UNAlertStyle) -> Delivery {
@@ -265,7 +268,7 @@ mod tests {
 
     #[test]
     fn a_bare_program_gives_the_system_nothing() {
-        assert_eq!(delivery(), Delivery::None);
+        assert_eq!(delivery(), Ok(Delivery::None));
         take_down_all_but(Vec::new());
     }
 

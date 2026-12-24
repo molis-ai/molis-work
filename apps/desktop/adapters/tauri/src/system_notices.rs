@@ -46,16 +46,21 @@ static ASKED: AtomicBool = AtomicBool::new(false);
 #[cfg(not(target_os = "macos"))]
 mod system {
     use super::Delivery;
-    pub(super) fn delivery() -> Delivery {
-        Delivery::None
+    pub(super) fn delivery() -> Result<Delivery, String> {
+        Ok(Delivery::None)
     }
     pub(super) fn ask(_answered: impl Fn(bool) + 'static) {}
     pub(super) fn post_sample() {}
 }
 
 /// Waits for the system's answer: not for the main thread.
-pub(crate) fn delivery() -> Delivery {
-    said(system::delivery(), ASKED.load(Ordering::Acquire))
+pub(crate) fn delivery() -> Result<Delivery, String> {
+    system::delivery().map(|delivery| said(delivery, ASKED.load(Ordering::Acquire)))
+}
+
+/// For a page: it shows its own banners while the system does not say.
+fn delivery_now() -> Delivery {
+    delivery().unwrap_or(Delivery::None)
 }
 
 fn said(delivery: Delivery, asked: bool) -> Delivery {
@@ -103,7 +108,7 @@ pub(crate) fn system_notice_pressed() -> Option<String> {
 
 #[tauri::command]
 pub(crate) async fn system_notices() -> Delivery {
-    tauri::async_runtime::spawn_blocking(delivery)
+    tauri::async_runtime::spawn_blocking(delivery_now)
         .await
         .unwrap_or(Delivery::None)
 }
@@ -113,7 +118,7 @@ pub(crate) async fn system_notices() -> Delivery {
 #[tauri::command]
 pub(crate) async fn system_notices_try() -> Delivery {
     tauri::async_runtime::spawn_blocking(|| {
-        let delivery = delivery();
+        let delivery = delivery_now();
         match delivery {
             Delivery::On => system::post_sample(),
             Delivery::Unasked => ask(|granted| {

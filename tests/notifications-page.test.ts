@@ -159,6 +159,11 @@ test("where the system shows the banners, the window takes only those the person
   assert.equal(never.asked, 1);
   never.windowActive(true); await settled();
   assert.equal(never.asked, 2, "back at the window it is offered again, whatever they answered");
+
+  const off = openPage(t, { system: { state: async () => { off.asked++; return "off"; } } });
+  off.windowActive(true); off.read([{ ...quiet, held: true }]); await settled();
+  off.read([{ ...quiet, held: undefined, banner: true }]); await settled();
+  assert.deepEqual([off.asked, off.sent], [2, []], "held back on that page only: it is offered on the next one");
 });
 
 test("a notification pressed outside the app opens once it is known here, or from the earlier ones, and only once", async t => {

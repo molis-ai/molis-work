@@ -6,10 +6,11 @@ use crate::host_port;
 use crate::loopback_http::{self, ShellCall};
 use crate::native_card_macos::{self, Card};
 use crate::native_language::{text, words};
+use crate::personal_session::signed_in;
 use crate::shelf_http::{get_json, post_json};
 use crate::system_notices::{self, Delivery};
 use crate::system_notices_macos as system;
-use crate::web_service::{web_healthy, WebServiceState};
+use crate::web_service::WebServiceState;
 use serde::Deserialize;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::Mutex;
@@ -90,7 +91,8 @@ fn listen(app: &AppHandle, heard: &Sender<Heard>) {
             })
             .map_err(|failure| format!("{failure:?}"))
         });
-        if matches!(answered, Ok(401 | 403)) {
+        // A Host that has just started refuses too: what it showed before stands until it says that there is nobody.
+        if matches!(answered, Ok(401 | 403)) && signed_in() == Ok(false) {
             let _ = heard.send(Heard::SignedOut);
         }
         if crate::sleep_unless_shutting_down(app.state::<WebServiceState>().inner(), RECONNECT) {
@@ -180,7 +182,7 @@ fn show_badge(app: &AppHandle, count: i64) {
 
 /// Each banner is shown by whoever claims it first, a window or the system. While the system would not show it, it is left to the windows.
 fn show_banners(due: &[Banner]) -> Result<(), String> {
-    match system_notices::delivery() {
+    match system_notices::delivery()? {
         Delivery::On => {
             let claimed = claim(due)?;
             due.iter()
@@ -225,12 +227,10 @@ fn claim(due: &[Banner]) -> Result<Vec<String>, String> {
 pub(crate) fn later(app: &AppHandle, notification_id: String, partition_id: Option<String>) {
     let app = app.clone();
     thread::spawn(move || {
-        let asked = Instant::now();
-        while !web_healthy() && asked.elapsed() < HOST_WAIT {
-            thread::sleep(Duration::from_millis(500));
-        }
         let body = serde_json::json!({ "until": system::in_an_hour(), "notification_id": notification_id, "partition_id": partition_id });
-        let Err(error) = post_json(CHANGES, &body) else {
+        let Err(error) = until_it_works(HOST_WAIT, || {
+            signed_in().and_then(|_| post_json(CHANGES, &body))
+        }) else {
             return;
         };
         eprintln!("notice not put off: {error}");
@@ -243,6 +243,20 @@ pub(crate) fn later(app: &AppHandle, notification_id: String, partition_id: Opti
             });
         });
     });
+}
+
+/// Tries until `wait` has passed, and answers with the last failure.
+fn until_it_works<T>(
+    wait: Duration,
+    mut attempt: impl FnMut() -> Result<T, String>,
+) -> Result<T, String> {
+    let begun = Instant::now();
+    loop {
+        match attempt() {
+            Err(_) if begun.elapsed() < wait => thread::sleep(Duration::from_millis(500)),
+            answer => return answer,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -289,6 +303,22 @@ mod tests {
             RETRY,
             "a later failure starts over"
         );
+    }
+
+    #[test]
+    fn what_a_starting_host_refuses_is_tried_again_and_not_for_ever() {
+        let mut tries = 0;
+        let worked = until_it_works(Duration::from_secs(5), || {
+            tries += 1;
+            if tries < 2 {
+                Err("starting".into())
+            } else {
+                Ok(tries)
+            }
+        });
+        assert_eq!(worked, Ok(2));
+        let refused = until_it_works(Duration::ZERO, || Err::<(), _>("refused".to_string()));
+        assert_eq!(refused, Err("refused".into()));
     }
 
     #[test]

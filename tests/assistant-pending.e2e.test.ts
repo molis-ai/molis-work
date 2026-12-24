@@ -340,7 +340,10 @@ for (const later of ["", "later words"]) test(`CUI-18: another window's new draf
   // The other window is loaded again without another edit: only what is stored can bring its words back.
   await second.evaluate("window.beforeReload = true");
   await second.command("Page.reload");
-  await second.wait(`!window.beforeReload && ${ready} && ${field}.value === "B words"`);
+  await second.wait(`!window.beforeReload && ${ready}`);
+  // Windows share the conversation last opened, so this one comes back on the one just founded.
+  await second.evaluate("document.dispatchEvent(new CustomEvent('molis:assistant-open', { detail: { new: true } }))");
+  await second.wait(`document.querySelector('[data-assistant-head]')?.dataset.about === 'new' && ${field}.value === "B words"`);
 });
 
 test("CUI-18: a first message refused while the discussion has the box comes back beside later words, both after a reload too", { timeout: 90_000 }, async t => {

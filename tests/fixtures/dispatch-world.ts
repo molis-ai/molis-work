@@ -84,7 +84,7 @@ export async function world(t: TestContext, script: { parent: Array<(body: Body)
   t.after(async () => { dispatches.close(); await adapter.close(); slots.close(); await rm(home, { recursive: true, force: true }); });
   const session = await host.createSession("prologue", { ...OWNER, title: "Report", role_id: "editor" }, await authority());
   const parts = async () => { const { boards } = adapter.collaboration!; await boards!.handouts.load(session.session_id); return boards!.handouts.of(session.session_id); };
-  return { script, seen, failures, taker, slots, session, start: (task: string, at = session) => start(at, task), parts, queue,
+  return { script, seen, failures, taker, takers, slots, session, start: (task: string, at = session) => start(at, task), parts, queue,
     get adapter() { return adapter; }, get dispatches() { return dispatches; }, asks(more: Partial<AgentStartRequest>) { asks = more; }, holds(more: Partial<AgentStartAuthority>) { extra = more; }, choose(yes: boolean) { chosen = yes; }, subtasks: () => withParts(adapter.subagents, adapter, dispatches),
     async restart() { dispatches.close(); await adapter.close(); await open(); },
     stopPlugin() { active = false; stop.abort(new Error("stopped")); },

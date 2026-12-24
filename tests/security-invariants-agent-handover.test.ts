@@ -191,6 +191,49 @@ test("S-agent-handover any plugin's Agent hands a part to any plugin that takes 
   assert.deepEqual([w.failures, await lasting(w)], [[], []]);
 });
 
+for (const tier of ["cautious", "workspace-auto"] as const) test(`S-agent-handover C-08 a round that runs with nobody there hands nothing to another plugin before the person said yes themselves, in a project that is ${tier}`, { timeout: 120_000 }, async t => {
+  const w = await world(t, { parent: [() => step, () => handOut(MAKER), body => { assert.match(last(body), /handout_scope/u); return "Not handed over."; }], part: [() => "Two figures have no source."] }, { taker: true });
+  await w.queue.permissions.setProjectTrustTier(person, OWNER.project_id, tier);
+  w.holds({ startedBy: "job", sidePanel: undefined });
+  const { ref } = await w.start("WRITE_THE_REPORT"), { document } = await card(w);
+  assert.equal(document.kind === "tool-operation" && document.tool, "delegate-work");
+  // It stands and waits: nothing answers it but them.
+  await new Promise(resolve => setTimeout(resolve, 200));
+  assert.deepEqual([(await w.adapter.read(ref)).phase, w.queue.list(OWNER.project_id, "pending").length, w.taker.opened, w.seen.part.length, await lasting(w)], ["awaiting-review", 1, [], 0, []]);
+  await answer(w, "reject");
+  await w.ended(ref);
+  assert.deepEqual([w.taker.opened, w.seen.part.length, w.failures], [[], 0, []]);
+  // Once they let this plugin's AI do it for good, such a round hands over as well.
+  w.script.parent.splice(0, Infinity, () => ({ name: "board-open", input: { id: "again", title: "Again", onFailure: "block-for-human" } }), () => handOut(MAKER), () => "Handed over.", ...Array.from({ length: 6 }, () => (body: Body) => finishSteps(body.messages as never) ?? "Ready."));
+  await w.start("WRITE_THE_REPORT again");
+  await answer(w, "approve", { remember: "permanent" });
+  await until(() => w.seen.part.length);
+  assert.deepEqual([w.taker.opened.length, (await lasting(w)).length], [1, 1]);
+});
+
+for (const how of ["works", "asks", "waits for its turn", "waits for something of its own"] as const) test(`S-agent-handover C-09 what another plugin took stops with the conversation that handed it out, while it ${how}, and nothing starts`, { timeout: 120_000 }, async t => {
+  const held = Promise.withResolvers<void>(), own = how === "waits for something of its own";
+  t.after(() => held.resolve());
+  const w = await world(t, { parent: [() => step, () => handOut(MAKER), () => "Handed over."], part: how === "asks" ? [() => ({ name: "ask-user", input: { purpose: "person", why: "Which month counts?" } })]
+    : own ? [() => ({ name: "delegate-work", input: { subagent: { instruction: "CHECK_THE_FIGURES: find the sources", idempotencyKey: "sources", background: true } } }), ...Array.from({ length: 4 }, () => async (body: Body) => { if (!body.tools!.some(tool => tool.name === "delegate-work")) await held.promise; return "The helper is looking."; })]
+      : [async () => { await held.promise; return "Too late."; }] }, { taker: true, limit: how === "waits for its turn" ? 0 : 3 });
+  const { ref } = await w.start("WRITE_THE_REPORT");
+  await answer(w, "approve", { remember: "permanent" });
+  await w.ended(ref);
+  const { part_id, node_id } = (await w.parts())[0]!, session_id = `made:${part_id}`, there = async () => (await w.takers.read(OWNER.project_id, { plugin_id: TAKER, session_id })).state;
+  if (how === "works") await until(async () => w.seen.part.length);
+  if (how === "asks") await until(async () => await there() === "waiting-person");
+  if (own) await until(async () => await there() === "waiting");
+  await w.dispatches.end(w.session.session_id, { beforeEffect: async () => {}, assertCurrent: () => {} });
+  const { boards } = w.adapter.collaboration!;
+  await until(async () => (await boards!.read(boards!.handouts.session(w.session.session_id)!.board!)).find(node => node.node_id === node_id)!.state === "cancelled" && ["idle", "ended"].includes(await there()));
+  held.resolve();
+  w.allow(3);
+  await new Promise(resolve => setTimeout(resolve, 300));
+  assert.deepEqual((await w.rounds(part_id)).map(round => round.phase), how === "waits for its turn" ? [] : [own ? "completed" : "stopped"]);
+  assert.deepEqual([(await w.rounds()).length, w.slots.reserved(part_id), w.slots.waiting(part_id), w.failures], [1, false, false, []]);
+});
+
 test("S-agent-handover C-09 「以后都行」 taken back between the yes and the opening, or before the start, lets nothing more out", { timeout: 120_000 }, async t => {
   for (const at of ["open", "start"] as const) await t.test(at, async t => {
     const w = await world(t, { parent: [() => step, () => handOut(MAKER), body => { assert.match(last(body), /handout_scope/u); return "Not handed over."; }], part: [] }, { taker: true });

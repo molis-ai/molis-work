@@ -149,7 +149,7 @@ function buildMethodsDirectory(methods: readonly AssistantMethod[], materials: r
       resource: skillCatalogActions.readResource.capability_id, resource_input: { ref: "<handle>", path: "<path>" } },
     role: { provider_id: ASSISTANT_METHOD_ACTIONS.read.provider_id, read: ASSISTANT_METHOD_ACTIONS.read.capability_id, read_input: { plugin_id: "<plugin_id>", role_id: "<role_id>" } },
   };
-  const methodRows: object[] = [], names: string[] = [];
+  const methodRows: object[] = [], names: { skills: Record<string, string>; roles: string[] } = { skills: {}, roles: [] };
   const skillHandles = new Map<string, SkillSelection>();
   let needsBindings = hasBindings, counted = 0;
   for (const method of methods) {
@@ -162,16 +162,16 @@ function buildMethodsDirectory(methods: readonly AssistantMethod[], materials: r
       const { ref: _ref, ...choice } = skillChoiceRow(method.skill);
       skillHandles.set(handle, structuredClone(method.skill.ref));
       needsBindings ||= Boolean(choice.resources || method.skill.connector_categories.length);
-      names.push(`${handle} ${choice.name}`);
-      methodRows.push({ kind: "skill", handle, ...choice, provider_id: method.skill.pack.plugin_id,
+      names.skills[handle] = choice.name;
+      methodRows.push({ kind: "skill", handle, ...choice, pack: method.skill.pack.title,
         ...(named ? { selected: true, material_id: named } : {}) });
     } else {
-      names.push(method.name);
+      names.roles.push(method.name);
       methodRows.push({ kind: method.kind, plugin_id: method.plugin_id, role_id: method.role_id, name: method.name, purpose: method.summary });
     }
   }
-  // Every name stands at the start. A model often reads only the first few thousand characters and stops there, and what it never saw it never
-  // used: in 27 live reports (2026-12-23) the Skill for it, last by name, was used in all 18 that reached its row and in none of the 9 that did not.
+  // Every name stands at the start: a model often reads only the first few thousand characters, and a method past them was never used. A row says
+  // which package it is from by title. Its id stood there as `provider_id`, and models called the read with that instead of the header's.
   const methodsEntry = methodRows.length ? roundDirectory("methods", `${JSON.stringify({ ...methodsHeader, names })}\n${JSON.stringify(methodRows)}`) : undefined;
   return { skillHandles, needsBindings, methodsEntry };
 }

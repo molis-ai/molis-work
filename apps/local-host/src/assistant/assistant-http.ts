@@ -324,7 +324,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     awake: (project, pluginId) => outsidePluginAction(() => startPartitionPeer(ports.homeDirectory, project.project_id, pluginId)),
     takenBack: (project, id, ended) => unattendedTakenBack(homePermissionServiceFor(ports.homeDirectory), project.project_id, id, ended),
     standing: (project, pluginId, id) => unattendedGrant(homePermissionServiceFor(ports.homeDirectory), project.project_id, pluginId, id)?.createdAt ?? null,
-    conversation: async (project, sessionId) => { await ports.agentReady(); return handedConversation(ports.agentHost.adapter(RUNTIME), project.project_id, sessionId, WEB_ACTOR); } });
+    conversation: async (project, pluginId, sessionId) => { await ports.agentReady(); return handedConversation(ports.agentHost.adapter(RUNTIME), project.project_id, pluginId, sessionId, WEB_ACTOR); } });
   const executorActions = executorHandedRegistration(handedWorks);
   letGoHanded = handedWorksOf.bind(ports.homeDirectory, handedWorks);
   const threadActions = assistantThreadRegistration(threads), relatedActions = assistantRelatedRegistration(() => relatedSource(service)), lineActions = assistantLineRegistration(() => assistantLineSource(store, taskTable, service, WEB_ACTOR,

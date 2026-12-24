@@ -63,8 +63,8 @@ export interface ExecutorHandedPorts {
   takenBack(project: LocalHostProjectReference, id: string, ended: AbortSignal): AbortSignal;
   /** Since when they let that plugin's work run; null when they do not now. */
   standing(project: LocalHostProjectReference, pluginId: string, id: string): string | null;
-  /** The conversation as the platform holds it; none when the rounds are not run by the platform. */
-  conversation(project: LocalHostProjectReference, sessionId: string): Promise<HandedConversation | undefined>;
+  /** That plugin's conversation as the platform holds it; none when its rounds are not run by the platform. */
+  conversation(project: LocalHostProjectReference, pluginId: string, sessionId: string): Promise<HandedConversation | undefined>;
 }
 
 /**
@@ -156,10 +156,13 @@ export class ExecutorHandedWorks {
   }
   /** Only what came of the round that was handed over: what the person went on with in that conversation is theirs. */
   async #halt(project: LocalHostProjectReference, request: Request): Promise<void> {
+    let up: { release(): void } | undefined;
     try {
-      const handed = this.#find(request), found = handed && await this.#look(project, handed);
+      const handed = this.#find(request);
+      if (handed) up = await this.ports.awake(project, handed.executor);
+      const found = handed && await this.#look(project, handed);
       if (found?.own ? found.going : found?.rounds[0] && !isTerminalAgentPhase(found.rounds[0].phase)) await this.#end(request, handed!, found!, found!.own ? found!.rounds : found!.rounds.slice(0, 1));
-    } catch (error) { hostLog.warn("assistant", "handed_work_not_stopped", error); }
+    } catch (error) { hostLog.warn("assistant", "handed_work_not_stopped", error); } finally { up?.release(); }
   }
   /** It was stopped before it had come to its end: whatever comes of the rest, it goes on by itself no more. */
   #stopped({ by, project_id, request_id }: Request): void {
@@ -226,7 +229,7 @@ export class ExecutorHandedWorks {
   async #look(project: LocalHostProjectReference, handed: Kept, control?: ExecutorControl): Promise<Found> {
     const executor = await WorkExecutor.bind(this.ports.person(project), handed.executor, control);
     const { runs, recovery } = await executor.read(handed.session_id, READ_ROUNDS).catch(deleted), from = runs.findIndex(run => run.ref.run_id === handed.run_id), last = runs.at(-1);
-    const conversation = last && await this.ports.conversation(project, last.ref.session_id), own = conversation ? conversation.started === handed.run_id : from === runs.length - 1;
+    const conversation = last && await this.ports.conversation(project, handed.executor, last.ref.session_id), own = conversation ? conversation.started === handed.run_id : from === runs.length - 1;
     // It can be further back than is read, with nothing but what came of it since.
     const rounds = from >= 0 ? runs.slice(from) : own ? runs : [], latest = rounds.at(-1), over = !latest || isTerminalAgentPhase(latest.phase);
     // Another than was read is the latest now: it began since.
@@ -281,19 +284,19 @@ export function executorHandedRegistration(works: ExecutorHandedWorks): { defini
 
 /** What was handed over in each Home, for whoever has a plugin's conversation go on by itself there. */
 export const handedWorksOf = homeBinding<ExecutorHandedWorks>("executor-handed");
-/** The request a round was begun for, when it was handed over. */
-const requestOf = (home: string, project_id: string, runId: string): Request | undefined => withHomeDatabase<Request | undefined>(home, EXECUTOR_HANDED_HOME_TABLES, ({ writer }) =>
-  writer.prepare("SELECT handed_by AS \"by\", project_id, request_id FROM executor_handed WHERE project_id = ? AND run_id = ?").get(project_id, runId) as unknown as Request | undefined);
+/** The request a round of that plugin's was begun for, when it was handed over. */
+const requestOf = (home: string, project_id: string, pluginId: string, runId: string): Request | undefined => withHomeDatabase<Request | undefined>(home, EXECUTOR_HANDED_HOME_TABLES, ({ writer }) =>
+  writer.prepare("SELECT handed_by AS \"by\", project_id, request_id FROM executor_handed WHERE project_id = ? AND executor = ? AND run_id = ?").get(project_id, pluginId, runId) as unknown as Request | undefined);
 
 /** Has a plugin's conversation go on by itself, as far as what was handed over there may still go on. A round the person queued there is theirs. */
-export async function goOnHanded(home: string, runtime: Pick<AgentRuntimeAdapter, "collaboration">, { project_id, session_id, wait_id }: AgentContinuationStartRequest,
+export async function goOnHanded(home: string, runtime: Pick<AgentRuntimeAdapter, "collaboration">, { project_id, owner, session_id, wait_id }: AgentContinuationStartRequest,
   start: () => Promise<AgentContinuationStartAnswer>): Promise<AgentContinuationStartAnswer> {
   // The Host is only starting, or closing: nobody can say yet whether it may.
   const works = handedWorksOf.get(home), unknown: AgentContinuationStartAnswer = { later: { code: "agent.continuation_no_starter", again: true } };
   let request: Request | undefined, project: LocalHostProjectReference | undefined;
   try {
     const [view] = await runtime.collaboration?.read(project_id, session_id, wait_id) ?? [], rounds = view?.wait?.by === "app" ? undefined : await runtime.collaboration?.lastStarted(session_id);
-    request = rounds && requestOf(home, project_id, rounds.started);
+    request = rounds && requestOf(home, project_id, owner.plugin_id, rounds.started);
     project = request && await works?.ports.project(project_id);
   } catch { return unknown; }
   if (!request) return start();

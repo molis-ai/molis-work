@@ -4,7 +4,7 @@ import type { AgentRunRef, AgentRuntimeAdapter } from "@molis-ai/molis-work-cont
 import { stopOriginalRun } from "./assistant-work-permissions.js";
 import { RUNTIME } from "./assistant-service-shared.js";
 
-type ConversationRuntime = Pick<AgentRuntimeAdapter, "background" | "collaboration" | "control" | "observe" | "read" | "sessionTransitionPending" | "subagents" | "withEffect">;
+type ConversationRuntime = Pick<AgentRuntimeAdapter, "background" | "collaboration" | "control" | "observe" | "read" | "readSession" | "readSessionStatus" | "sessionTransitionPending" | "subagents" | "withEffect">;
 
 /** What the platform itself holds of a conversation a plugin's rounds run in, whichever plugin that is (S-continuation-start). */
 export interface HandedConversation {
@@ -23,15 +23,16 @@ const held = ({ continuation }: AgentCollaborationSessionView): boolean => !!con
 /** The person took it back or stopped it: nobody else is asked. */
 const DECIDED = { beforeEffect: async () => {}, assertCurrent: () => {} };
 
-/** None when the platform holds no such conversation: that plugin's rounds are its own to stop. */
-export async function handedConversation(runtime: ConversationRuntime, projectId: string, sessionId: string, actorId: string): Promise<HandedConversation | undefined> {
+/** None when the platform holds no such conversation of that plugin's: its rounds are its own to stop, and it can name nobody else's. */
+export async function handedConversation(runtime: ConversationRuntime, projectId: string, pluginId: string, sessionId: string, actorId: string): Promise<HandedConversation | undefined> {
   const { collaboration: graphs, subagents, background } = runtime;
   const read = async () => (await graphs?.read(projectId, sessionId))?.[0], first = await read();
-  if (!first) return undefined;
+  const at = { runtime_id: RUNTIME, session_id: sessionId };
+  if (!first || (await (runtime.readSessionStatus?.(at) ?? runtime.readSession(at))).owner.plugin_id !== pluginId) return undefined;
   // A round the person queued there themselves (`app`) is theirs.
   const own = (view: AgentCollaborationSessionView | undefined) => view?.wait?.by === "agent" ? { ...view, wait: view.wait } : undefined, waiting = async () => own(await read());
   // In this order: a round that begins meanwhile has let go of the wait, and then is still being started or is the latest.
-  const view = own(first), starting = runtime.sessionTransitionPending?.({ runtime_id: RUNTIME, session_id: sessionId }) === true, rounds = await graphs?.lastStarted(sessionId);
+  const view = own(first), starting = runtime.sessionTransitionPending?.(at) === true, rounds = await graphs?.lastStarted(sessionId);
   return {
     next: starting ? "running" : !view ? null : held(view) ? "waiting" : "running", started: rounds?.started, latest: rounds?.latest,
     async end(rounds) {

@@ -76,7 +76,7 @@ test("C-09 S-unattended-work a round begun with nobody there stops when what the
   b.world.runs = [round("run-1", "running"), round("run-2", "running")];
   first.taken.abort();
   await untied();
-  assert.deepEqual([stops(), b.watched, b.awake], [[["stop", "run-1"]], [], [`+${CODER}`, `-${CODER}`]]);
+  assert.deepEqual([stops(), b.watched, b.awake], [[["stop", "run-1"]], [], [`+${CODER}`, `+${CODER}`, `-${CODER}`, `-${CODER}`]]);
 
   // One that ended by itself holds nothing, and taking it back later stops nothing.
   const second = work("w2");

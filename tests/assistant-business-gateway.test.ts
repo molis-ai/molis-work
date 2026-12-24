@@ -1997,10 +1997,36 @@ test("a refusal under an owner's own code reaches the model with the sort its ow
     return Promise.resolve(executors["read-capability"]!({ args: { capability_id: view.capability_id, provider_id: view.provider.provider_id, input: {} } } as never)).then(() => assert.fail("refused"), (thrown: Error) => thrown.message);
   };
   const text_key = "common.error.internal";
-  assert.equal(await answer(new ActionError("notes.shut", "private diagnostic", { kind: "forbidden", text_key })), "notes.shut: forbidden");
+  const hint = GATEWAY_FEEDBACK.readDenied.body;
+  assert.equal(await answer(new ActionError("notes.shut", "private diagnostic", { kind: "forbidden", text_key })), `notes.shut: forbidden. ${hint}`);
   assert.equal(await answer(new ActionError("notes.busy", "private diagnostic", { kind: "unavailable", text_key })), "notes.busy: unavailable");
-  // A platform code already says it.
-  assert.equal(await answer(new ActionError("actions.forbidden", "private diagnostic", { text_key })), "actions.forbidden");
+  assert.equal(await answer(new ActionError("actions.forbidden", "private diagnostic", { text_key })), `actions.forbidden: ${hint}`);
+  assert.equal(await answer(new ActionError("actions.plugin_disabled", "private diagnostic", { text_key })), "actions.plugin_disabled");
+  assert.equal(await answer(new ActionError("notes.expired", "private diagnostic", { kind: "forbidden", text_key, recovery: "reconnect" })), "notes.expired: forbidden");
+  assert.equal(await answer(new ActionError("notes.try_later", "private diagnostic", { kind: "forbidden", text_key, recovery: "retry" })), "notes.try_later: forbidden");
+  assert.equal(await answer(new ActionError("notes.denied", "public explanation", { kind: "forbidden", text_key: "" })), "notes.denied: public explanation");
+});
+
+test("a denied read explains the gap only on that call, keeping other sources and restored access usable", async () => {
+  const sources = ["north", "south"].map(provider_id => ({ ...count, provider: { provider_id, kind: "plugin", title: provider_id },
+    availability: { available: true } } as ActionView));
+  const selected: string[] = [], called: string[] = [];
+  let allowed = false;
+  const { executors } = prologueActionGateway({ operate: true, feedback: feedbackFor(part => { selected.push(part.prompt_id); return undefined; }),
+    client: { discover: async () => sources, invoke: async ({ provider_id }) => {
+      called.push(provider_id);
+      if (provider_id === "north" && !allowed) throw new ActionError("notes.private", "internal diagnostic", { kind: "forbidden", text_key: "common.error.forbidden" });
+      return { count: 0 };
+    } } });
+  const read = (provider_id: string) => Promise.resolve(executors["read-capability"]!({
+    callId: `read-${called.length}`, args: { capability_id: count.capability_id, provider_id, input: {} },
+  } as never));
+  await assert.rejects(read("north"), { message: `notes.private: forbidden. ${GATEWAY_FEEDBACK.readDenied.body}` });
+  assert.deepEqual(JSON.parse(await read("south") as string), { count: 0 });
+  allowed = true;
+  assert.deepEqual(JSON.parse(await read("north") as string), { count: 0 });
+  assert.deepEqual(called, ["north", "south", "north"]);
+  assert.deepEqual(selected, [GATEWAY_FEEDBACK.readDenied.prompt_id]);
 });
 
 test("a dispatched change still waits after a minute and reports an unknown outcome if the runtime stops it", async t => {

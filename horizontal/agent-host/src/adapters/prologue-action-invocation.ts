@@ -245,6 +245,16 @@ const SYSTEM_REFUSAL_FEEDBACK: Readonly<Record<string, keyof typeof GATEWAY_FEED
  * Keep the exact refusal code. An outside provider can supply its own reason without a UI key.
  * Never turn an unclassified failure after sending a change into permission to retry it. */
 export function actionClientFailure(view: ActionView, error: unknown, dispatched = false, say: GatewayFeedback = feedbackFor()): unknown {
+  // A refused read supplies no content. Keep specific platform reasons, review instructions,
+  // explicit recovery and an external owner's public explanation on their own paths.
+  if (dispatched && error instanceof ActionError && actionReads(view) && !error.recovery && !(TOOL_FEEDBACK in error)
+    && (error.text_key || view.provider.kind === "system") && error.code !== "service.review_required") {
+    const ownerDenied = error.kind === "forbidden" && !platformErrorKind(error.code);
+    if (ownerDenied || error.code === "actions.forbidden") {
+      const message = (ownerDenied ? `${error.kind}. ` : "") + say("readDenied");
+      return toolFeedback(Object.assign(codeForModel(error), { message }));
+    }
+  }
   if (view.provider.kind !== "system" || error instanceof UnknownSkillHandle || isPrologueError(error)) return error;
   if (error instanceof ActionError) {
     const feedback = Object.hasOwn(SYSTEM_REFUSAL_FEEDBACK, error.code) ? SYSTEM_REFUSAL_FEEDBACK[error.code] : undefined;

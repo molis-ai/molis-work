@@ -8,7 +8,7 @@ import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 
 const chrome = sharedGoalChrome();
 import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
-import { cardStands } from "./fixtures/review-card.js";
+import { cardStandsUntilPressed } from "./fixtures/review-card.js";
 
 // Installed before `startChild` calls `hardenFramePort(port)` (BLIND-22 / C-05) so the test can deterministically
 // hold and release `review-layout` or `review-*` messages without weakening production MessagePort hardening.
@@ -61,13 +61,22 @@ for (const holdLayout of [false, true]) test(`SYS-15-U10 S-47 Git's reviews show
     assert.equal(await child.evaluate("document.body.hidden"), true, "closing only the directory keeps the Git page covered");
     await browser.click("[data-cover-close]");
   };
-  /** The person reads the card, which stands still, and presses once: the Host asks nothing more. */
+  /**
+   * The person reads the card, which stands still, and presses once: the Host asks nothing more. Only where the page stalled or drew the card anew
+   * right before the press is it right to ask; the person says no there, reads the card and presses again.
+   */
   const pressCard = async (button: string) => {
-    const control = `document.querySelector('[data-host-review-slot] ${button}')`;
-    await browser.waitFor(`${control}?.checkVisibility({ visibilityProperty: true }) && !${control}.disabled`);
-    await cardStands(browser, `[data-host-review-slot] ${button}`);
-    await browser.click(`[data-host-review-slot] ${button}`);
-    assert.equal(await browser.evaluate("!!document.querySelector('[data-page-dialog=confirm]')"), false, "one press on the whole card is the decision");
+    const at = `[data-host-review-slot] ${button}`, control = `document.querySelector('${at}')`, asked = "[data-page-dialog=confirm]";
+    for (let presses = 1; ; presses++) {
+      await browser.waitFor(`${control}?.checkVisibility({ visibilityProperty: true }) && !${control}.disabled`);
+      const stood = await cardStandsUntilPressed(browser, at);
+      await browser.click(at);
+      if (!await browser.evaluate(`!!document.querySelector('${asked}')`)) return;
+      assert.equal(await stood(), false, "one press on the whole card is the decision");
+      assert.ok(presses < 5, "the page never left the card alone for one press");
+      await browser.click(`${asked} [type=button]`);
+      await browser.waitFor(`!document.querySelector('${asked}')`);
+    }
   };
   let indexPreparations = 0, commitPreparations = 0;
   browser.server.on("request", request => {

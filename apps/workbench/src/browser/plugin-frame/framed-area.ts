@@ -225,15 +225,15 @@ export function pageFramedAreas(scope: FrameScope, root: HTMLElement, frame: HTM
     updateCrampedState(entry, dom, shown, now);
     if (entry.cramped) return { reason: "cramped" };
     const geometry = geom.measureFrame();
-    // On its way in it hangs a little out of its own place, which cuts that edge off: that it does not show whole yet is because it moves.
-    const arriving = surface.getAnimations().some(({ playState }) => playState !== "finished");
+    // On its way in it hangs a little out of the place it comes to stand in, which cuts that edge off. If nothing else is wrong it is refused because it moves.
+    const place = rect(holder.getBoundingClientRect()), arriving = surface.getAnimations().some(({ playState }) => playState !== "finished") && place.bottom - place.top > shown.bottom - shown.top - .5;
     if (entry.crossed || holder.hidden || holder.inert || !scope.visible || !visible() || !surface.checkVisibility({ visibilityProperty: true })
-      || !frame.checkVisibility({ visibilityProperty: true }) || !within(shown, geometry.clip)) return arriving ? { reason: "moved" } : { reason: "partial", reveal: true };
+      || !frame.checkVisibility({ visibilityProperty: true }) || !within(shown, geometry.clip)) return arriving && within(place, geometry.clip) ? { reason: "moved" } : { reason: "partial", reveal: true };
     if (!geom.controlInView(surface, control)) return { reason: "partial", reveal: false };
     const over = ![control, surface.querySelector("[data-framed-area-head]"), surface.querySelector("[data-framed-area-foot]")].every(part => geom.onTop(surface, part)) || covered(holder, surface, shown, true);
     // The close look is the longest: it has only ended now.
     entry.looked = performance.now();
-    if (over) { entry.movedAt = entry.looked; readiness(); return arriving ? { reason: "moved" } : { reason: "covered" }; }
+    if (over) { entry.movedAt = entry.looked; readiness(); return arriving && !covered(holder, surface, meet(shown, place), true) ? { reason: "moved" } : { reason: "covered" }; }
     if (!same(shown, entry.shown) || !same(rect(geometry.owner), lastOwner)) { entry.movedAt = now; schedule(); return { reason: "moved" }; }
     return moving || unplaced || entry.box?.pending ? { reason: "moved" } : shown;
   };

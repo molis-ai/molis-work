@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { modelProviderSwitch } from "@molis-ai/molis-work-app-local-host";
+import { modelProviderSwitch } from "@molis-ai/molis-work-service-models";
 import { ActionError, actionReachesAudience, type ActionAudience, type ActionCallContext, type ActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { CONNECTOR_USAGES_SWITCH_INPUT_TYPE, CONNECTOR_USAGES_SWITCH_OUTPUT_TYPE, defineConnectorUsagesSwitchAction } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { assertActionInput, compileActionSchema } from "@molis-ai/molis-work-kernel";

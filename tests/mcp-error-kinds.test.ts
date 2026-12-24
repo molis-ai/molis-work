@@ -35,7 +35,7 @@ test("RAC-2713 every declared mcp code raises with its declared kind, and no thr
     assert.deepEqual({ code: error.code, kind: error.kind }, { code: `mcp.${reason}`, kind }, reason);
   }
   const sources: { path: string; text: string }[] = [];
-  for (const root of ["apps/local-host/src", "apps/mcp/src"]) {
+  for (const root of ["apps/local-host/src", "horizontal/models/src", "horizontal/sessions/src", "apps/mcp/src"]) {
     const walk = (dir: string): void => {
       for (const name of readdirSync(dir, { withFileTypes: true })) {
         const path = join(dir, name.name);

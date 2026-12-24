@@ -270,6 +270,35 @@ export class EvaluationRounds {
     });
   }
 
+  /**
+   * What these runs were scored by: each fixed check's revision and the judge's instructions. A question nobody answered was scored by none,
+   * and a run that cannot be read says nothing here: it must not keep the page from opening.
+   */
+  private scoredBy(run_ids: readonly string[]): ReadonlyMap<string, ReadonlySet<string>> {
+    const by = new Map<string, Set<string>>(), add = (key: string, revision: string) => by.set(key, (by.get(key) ?? new Set()).add(revision));
+    for (const run_id of run_ids) {
+      let run: EvaluationRunView | null;
+      try { run = this.options.store.getRun(run_id); }
+      catch (error) { if ((error as { code?: unknown }).code === "evaluation.record_unreadable") continue; throw error; }
+      for (const result of run?.expectation_results ?? []) {
+        if (result.source === "deterministic" && !result.unknown_reasons.includes("not_answered")) add(result.rule_id, result.rule_version);
+        if (result.judge) add("judge", result.judge.prompt_hash);
+      }
+    }
+    return by;
+  }
+
+  /** Whether a question both rounds did was scored by another revision of a fixed check or of the judge's instructions: its verdict may then differ though the Assistant did the same. */
+  private rulesChanged(pairs: readonly (readonly [EvaluationRoundQuestion, EvaluationRoundQuestion])[]): boolean {
+    return pairs.some(([after, was]) => {
+      const before = this.scoredBy(was.run_ids);
+      return [...this.scoredBy(after.run_ids)].some(([key, now]) => {
+        const then = before.get(key);
+        return then !== undefined && (then.size !== now.size || [...now].some(revision => !then.has(revision)));
+      });
+    });
+  }
+
   private compare(round: StoredRound, questions: readonly EvaluationRoundQuestion[], other: StoredRound) {
     const before = new Map(this.questions(other).map(question => [question.sample_id, question]));
     const pairs = questions.flatMap(after => {
@@ -285,6 +314,10 @@ export class EvaluationRounds {
         ...(round.model.provider_id !== other.model.provider_id || round.model.model_id !== other.model.model_id ? ["model" as const] : []),
         ...(round.times !== other.times ? ["times" as const] : []),
         ...((round.judge?.trials ?? 1) !== (other.judge?.trials ?? 1) || (round.judge?.swap_order ?? false) !== (other.judge?.swap_order ?? false) || !sameJudgeModel ? ["judge" as const] : []),
+        ...(this.rulesChanged(questions.flatMap(after => {
+          const was = before.get(after.sample_id);
+          return was && was.sample_version === after.sample_version ? [[after, was] as const] : [];
+        })) ? ["rules" as const] : []),
         ...(sameQuestions ? [] : ["questions" as const]),
       ],
       changed: pairs.filter(pair => pair.before !== pair.after).map(({ set_id: _, ...pair }) => pair),

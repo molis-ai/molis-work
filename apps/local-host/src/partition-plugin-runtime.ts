@@ -4,7 +4,7 @@ import { OVERVIEW_REFRESH_ENTRY_KEY, type PluginDueReminder, type PluginManifest
 import { currentCallId, newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { installIdentity, registerPluginOffHere, resolveActionProviderId } from "@molis-ai/molis-work-plugin-runtime";
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { ownedTextRef, pluginTextOwner, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { DueEntryRecord } from "@molis-ai/molis-work-service-scheduler";
 import type { OverviewLibrary } from "@molis-ai/molis-work-service-search";
 import { onAttentionChangeOf } from "./attention-reader.js";
@@ -14,6 +14,7 @@ import { isHomePluginStoreRefusal, openHomePluginStore } from "./home-plugin-sto
 import { hostLog, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import { hasPackage, isAvailableInstallState } from "./installed-release.js";
 import { storedPluginFailureText } from "./installed-stage-identity.js";
+import { declaredChannel } from "./notifications/plugins.js";
 import {
   ATTENTION_OVERVIEW_SOURCE, attentionOverviewLibrary, forgetInstallationPlatformRecords,
   type OverviewInstallation, partitionIdsOnDisk, PartitionPlatformServices, partitionOverviewLibraries,
@@ -38,7 +39,6 @@ import {
   installationSwitchedOff, type PartitionPluginMembers, type ProjectPluginRefreshResult, partitionPluginMembers,
 } from "./project-plugin-state.js";
 import type { ProjectPluginPorts } from "./project-plugins.js";
-import { pluginDisplayName } from "./ui-text-provider.js";
 
 /** A started instance: its own platform, which serves its actions, routes and pages; nothing else runs on it. */
 export interface PartitionPluginInstance {
@@ -268,7 +268,9 @@ async function deliverDue(state: PartitionHostState, entry: DueEntryRecord): Pro
   if (!reminder) return false;
   await tellPartitionReminder(state.host.home, {
     partition_id: entry.partition_id, plugin_id: entry.plugin_id, install_id: entry.install_id, entry_key: entry.entry_key,
-    due_at: entry.due_at, late, source_title: pluginDisplayName(manifest, null), title: reminder.title, open: reminder.open ?? null,
+    due_at: entry.due_at, late, source: entry.source, title: reminder.title, open: reminder.open ?? null,
+    ...(entry.source === "overview" && reminder.channel_id === undefined ? {} : { channel: declaredChannel(manifest, reminder.channel_id) }),
+    ...(reminder.body === undefined ? {} : { body: ownedTextRef(reminder.body, pluginTextOwner(manifest)) }),
     ...(reminder.interrupted ? { interrupted: true } : {}),
   });
   return true;

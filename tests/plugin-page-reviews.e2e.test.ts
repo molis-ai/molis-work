@@ -8,6 +8,7 @@ import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 
 const chrome = sharedGoalChrome();
 import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
+import { cardBroke, cardStands } from "./fixtures/review-card.js";
 
 // Installed before `startChild` calls `hardenFramePort(port)` (BLIND-22 / C-05) so the test can deterministically
 // hold and release `review-layout` or `review-*` messages without weakening production MessagePort hardening.
@@ -46,11 +47,12 @@ const REVIEW_MESSAGE_GATE = `(() => {
 
 // GITREF-02 QEA-133: real Host confirmation, refusal, index and commit, including an already prepared review through two Settings covers.
 // Batch 109-2: the review kinds and the Git operations are the Git plugin's (`services.vcs`, plugin review kinds); the card is still drawn
-// only in the Host's slot, never in the plugin's frame, and only the person's real click in the Host's own dialog decides it.
-for (const holdLayout of [false, true]) test(`SYS-15-U10 S-47 Git's reviews show only in the Host's slot and require a real Host confirmation${holdLayout ? " (T405-GIT-04 show before layout)" : ""}`, { timeout: 120_000 }, async t => {
+// only in the Host's slot, never in the plugin's frame. The person's real press on a card that shows whole and stands still decides it (115-9,
+// decision 116 ⑥); on any other card the Host asks again in its own dialog, and only a real press there decides.
+for (const holdLayout of [false, true]) test(`SYS-15-U10 S-47 Git's reviews show only in the Host's slot, and only a real press on the whole card, or in the Host's own box, decides one${holdLayout ? " (T405-GIT-04 show before layout)" : ""}`, { timeout: 120_000 }, async t => {
   const browser = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, { chrome, projectPlugins: ["git", "diff"] }); if (!browser) return;
   // At this width the settings directory covers the title bar until dismissed.
-  await browser.setViewport(780, 493);
+  await browser.setViewport(780, 900);
   await pluginFrameInitScript(t, browser, REVIEW_MESSAGE_GATE);
   const child = await pluginFrameBrowser(t, browser, builtinPluginUuid("git"));
   const closeSettings = async () => {
@@ -58,6 +60,38 @@ for (const holdLayout of [false, true]) test(`SYS-15-U10 S-47 Git's reviews show
     await browser.waitFor("document.querySelector('[data-workspace][data-directory=closed] [data-cover-close]')?.checkVisibility({ visibilityProperty: true })");
     assert.equal(await child.evaluate("document.body.hidden"), true, "closing only the directory keeps the Git page covered");
     await browser.click("[data-cover-close]");
+  };
+  /** The person reads the card, which stands still, and presses once: the Host asks nothing more. */
+  const pressCard = async (button: string) => {
+    const control = `document.querySelector('[data-host-review-slot] ${button}')`;
+    await browser.waitFor(`${control}?.checkVisibility({ visibilityProperty: true }) && !${control}.disabled`);
+    await cardStands(browser, `[data-host-review-slot] ${button}`);
+    await browser.click(`[data-host-review-slot] ${button}`);
+    if (await browser.evaluate("!!document.querySelector('[data-page-dialog=confirm]')")) assert.fail(`one press on the whole card is the decision: ${await cardBroke(browser)}`);
+  };
+  // How long a card may go unlooked at is counted between the Host's looks (S-47): a page that stands still while the button is down was seen by
+  // nobody and is asked about, and the looks themselves, which take that long on a slow computer, are no reason to ask.
+  const APPROVE = "[data-host-review-slot] [data-agent-review-approve]", asked = () => browser.evaluate<boolean>("!!document.querySelector('[data-page-dialog=confirm]')");
+  const pressStalled = async () => {
+    await cardStands(browser, APPROVE);
+    await browser.evaluate(`void document.querySelector('${APPROVE}').addEventListener("pointerdown", () => { for (const end = performance.now() + 700; performance.now() < end;); }, { once: true })`);
+    await browser.click(APPROVE);
+    assert.equal(await asked(), true, "a card nobody could see until the press is asked about");
+    await browser.click("[data-page-dialog=confirm] [type=button]");
+    await browser.waitFor("!document.querySelector('[data-page-dialog=confirm]')");
+  };
+  const pressLookedAtSlowly = async () => {
+    await browser.waitFor(`document.querySelector('${APPROVE}')?.disabled === false`);
+    await cardStands(browser, APPROVE);
+    // The wide look at the press, and the close one, which adds a sheet of its own.
+    await browser.evaluate(`void (() => { const real = Document.prototype.elementFromPoint, sheets = document.adoptedStyleSheets.length, slow = window.slowLooks = { wide: 0, close: 0 };
+      window.addEventListener("pointerdown", () => { Document.prototype.elementFromPoint = function (...at) {
+        const look = this.adoptedStyleSheets.length > sheets ? "close" : "wide";
+        if (!slow[look]) { slow[look]++; for (const end = performance.now() + 700; performance.now() < end;); }
+        if (slow.close) Document.prototype.elementFromPoint = real;
+        return real.apply(this, at); }; }, { capture: true, once: true }); })()`);
+    await browser.click(APPROVE);
+    assert.deepEqual([await asked(), await browser.evaluate("window.slowLooks")], [false, { wide: 1, close: 1 }], "the Host's own looks are no time the card went unseen");
   };
   let indexPreparations = 0, commitPreparations = 0;
   browser.server.on("request", request => {
@@ -114,11 +148,20 @@ for (const holdLayout of [false, true]) test(`SYS-15-U10 S-47 Git's reviews show
   await browser.evaluate("document.querySelector('[data-agent-review-approve]').click()");
   assert.equal(await browser.evaluate("!!document.querySelector('[data-page-dialog=confirm]')"), false);
   assert.equal(git("diff", "--cached", "--name-only"), "", "a synthetic click cannot stage anything");
+  // Something of the workbench lies over a corner of the card: what is approved does not show whole, so the press alone is not enough.
+  await browser.evaluate(`(() => { const card = document.querySelector('[data-host-review-slot] [data-agent-review-item]').getBoundingClientRect(), over = document.body.appendChild(document.createElement("div"));
+    over.id = "over-the-card"; over.style.cssText = \`position:fixed;z-index:2147483000;left:\${card.left}px;top:\${card.top}px;width:40px;height:40px\`; })()`);
   await browser.click("[data-host-review-slot] [data-agent-review-approve]");
   await browser.waitFor("document.querySelector('[data-page-dialog=confirm]')?.textContent.includes('note.md')");
   await browser.evaluate("document.querySelector('[data-page-dialog=confirm] [type=submit]').click();document.querySelector('[data-page-dialog=confirm] form').requestSubmit()");
   assert.equal(git("diff", "--cached", "--name-only"), "", "scripted dialog submission is not approval");
-  await browser.click("[data-page-dialog=confirm] [type=submit]");
+  await browser.click("[data-page-dialog=confirm] [type=button]");
+  await browser.waitFor("!document.querySelector('[data-page-dialog=confirm]')");
+  await browser.evaluate("document.getElementById('over-the-card').remove()");
+  assert.equal(git("diff", "--cached", "--name-only"), "", "taking the question back decides nothing");
+  await pressStalled();
+  assert.equal(git("diff", "--cached", "--name-only"), "", "nor does a press the page slept through");
+  await pressLookedAtSlowly();
   await child.waitFor("[...document.querySelectorAll('[data-git-path]')].some(node=>node.textContent.includes('note.md'))");
   await browser.waitFor("!document.querySelector('[data-host-review-slot] [data-agent-review-approve]')");
   // Batch 109-2: the review is Git's own kind, and Git publishes the index after the person's decision settles it, so the card can leave
@@ -131,8 +174,7 @@ for (const holdLayout of [false, true]) test(`SYS-15-U10 S-47 Git's reviews show
   await child.waitFor("!document.querySelector('[data-git-refresh]').disabled && document.querySelector('[data-git-index-action]').textContent==='取消暂存' && !document.querySelector('[data-git-index-action]').hidden && !document.querySelector('[data-git-index-action]').disabled");
   try { await child.click("[data-git-index-action]"); } catch(error){t.diagnostic(await child.evaluate("document.querySelector('[data-git-notice]').textContent"));throw error;}
   await browser.waitFor("document.querySelector('[data-host-review-slot] [data-agent-review-reject]')?.getClientRects().length");
-  await browser.click("[data-host-review-slot] [data-agent-review-reject]");
-  await browser.click("[data-page-dialog=confirm] [type=submit]");
+  await pressCard("[data-agent-review-reject]");
   await browser.waitFor("!document.querySelector('[data-host-review-slot] [data-agent-review-reject]')");
   assert.equal(git("diff", "--cached", "--name-only").trim(), "note.md", "rejecting the unstage request preserves the index");
   await child.waitFor("document.querySelector('[data-git-results]').dataset.kind==='diff'");
@@ -186,8 +228,7 @@ for (const holdLayout of [false, true]) test(`SYS-15-U10 S-47 Git's reviews show
   await browser.waitFor(visibleApprove);
   assert.equal(commitPreparations, 1, "showing the existing review never prepares another commit");
   assert.equal(git("log", "-1", "--format=%s").trim(), "first", "the original commit is unchanged before confirmation");
-  await browser.click("[data-host-review-slot] [data-agent-review-approve]");
-  await browser.click("[data-page-dialog=confirm] [type=submit]");
+  await pressCard("[data-agent-review-approve]");
   await child.waitFor("document.querySelector('[data-git-commit-message]').value===''");
   assert.equal(git("log", "-1", "--format=%s").trim(), "reviewed commit", "only a settled commit clears its draft");
   assert.equal(git("rev-list", "--count", "HEAD").trim(), "2");

@@ -2,7 +2,10 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contrac
 import { hasStorageBusinessFiles } from "@molis-ai/molis-work-storage";
 import { prologueModelConfiguration, type AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { createAgentConnectorPorts } from "@molis-ai/molis-work-service-connectors";
-import { MANAGED_CREDENTIAL_REF, MANAGED_PROVIDER_ID, isManagedModelId, managedAccountLease, managedModelRecord, managedModelRetryControl, managedPreferences, recordManagedRuntimeResponse } from "./managed-models.js";
+import {
+  MANAGED_CREDENTIAL_REF, managedAccountLease, managedModelRetryControl, recordManagedRuntimeResponse, savedModelIdleMinutes, configuredRunModel,
+  openConfiguredModels, type ModelProviderStore, bindPrologueInference,
+} from "@molis-ai/molis-work-service-models";
 import { homePrompts } from "./agent-definitions/instructions.js";
 import { flushPendingOfferedSkills, withSkillToolAttempt } from "./agent-definitions/skill-catalog-host.js";
 import { composeAgentHost, workspaceRefFor, type AgentHostComposition, type AgentHostCompositionOptions } from "./agent-host-composition.js";
@@ -11,19 +14,16 @@ import { hostBoardPermission } from "./board-permission.js";
 import { browserSurfacesFor } from "./browser/browser-http.js";
 import { projectOrNull } from "./catalog-lookup.js";
 import { computerSurfacesFor } from "./computer/computer-http.js";
-import { openConfiguredModels } from "./configured-models.js";
 import { hostErrors } from "@molis-ai/molis-work-host-base";
 import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
 import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import { memoryRuntime, recordMemoryUsage, registerMemoryHost } from "./memory/memory-host.js";
 import { preflightMemoryHome, prepareMemoryHome } from "./memory/memory-plugin-scene.js";
-import type { ModelProviderStore } from "./model-provider-store.js";
 import { pluginStudioAgentPort, pluginStudioSandboxFor, registerPluginStudioAgent } from "./plugin-studio-sandbox.js";
 import { resolveConfiguredHome } from "./product-home.js";
 import { ProjectDeletedDeferred, projectDeletedRegistrar } from "./project-deleted-hooks.js";
 import { AGENT_SESSIONS_OWNER, agentSessionsOwnerWithoutService } from "./project-deletion-service.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
-import { bindPrologueInference } from "./prologue-inference-host.js";
 import { bindSavedHistory } from "./configured-text-port.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 
@@ -152,7 +152,7 @@ export function ensureSystemAgentService(localHost: MolisWorkLocalHost, homeDire
         },
         resolveMcpConnection: connectors.resolveMcpConnection, saveMcpConnection: connectors.saveMcpConnection,
         subscribeMcpConnections: connectors.subscribeMcpConnections,
-        modelIdleMinutes: () => localHost.assistantStore?.().preferences.modelIdleMinutes(LOCAL_PERSON_ACTOR_ID),
+        modelIdleMinutes: () => savedModelIdleMinutes(storageHome),
         // The person's execution reminder switches, for every Agent's rounds (62-4B-1f).
         executionReminders: () => localHost.assistantStore?.().preferences.executionReminders(LOCAL_PERSON_ACTOR_ID),
         // Managed agent-runtime model calls share managed-models.ts retry control and bounded response metadata capture
@@ -160,16 +160,8 @@ export function ensureSystemAgentService(localHost: MolisWorkLocalHost, homeDire
         managedModelRetry: managedModelRetryControl(),
         observeManagedModelResponse: snapshot => recordManagedRuntimeResponse(storageHome, snapshot),
         modelConfiguration: selection => models(store => {
-          if (!store) return null;
-          const preferences = managedPreferences(store);
-          const explicitManaged = selection?.provider_id === MANAGED_PROVIDER_ID;
-          if (explicitManaged || preferences.active_track === "managed") {
-            const modelId = explicitManaged && isManagedModelId(selection?.model_id) ? selection.model_id : preferences.model_id;
-            const managed = managedModelRecord(storageHome, modelId);
-            // Never silently fall back to BYOK when the managed track is selected or explicitly requested.
-            return managed ? prologueModelConfiguration({ provider: managed.provider, model: managed.model, api_key: "" }, { managedResponseMetadata: true }) : null;
-          }
-          return prologueModelConfiguration(store.resolveConfiguration(selection));
+          const chosen = store ? configuredRunModel(storageHome, store, selection) : null;
+          return prologueModelConfiguration(chosen, chosen?.managed ? { managedResponseMetadata: true } : {});
         }),
         // Work delegations and board access both ask the Host's one unified permission service (batch 113 P3b / P1-05).
         permissions: (() => {

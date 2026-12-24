@@ -145,7 +145,22 @@ export async function memoryServiceHome(t: Pick<TestContext, "after" | "mock">, 
       return await Promise.all(rows.map(async (record: { id: string }) => new TextDecoder().decode(await store.readSecure({ kind: "memories", id: record.id }))));
     } finally { await host?.closeStorage(); readOwner.release(); }
   };
-  return { home, open, close, seedUnclassified, storedBodies, ledger: () => ledger!, adapter: () => adapter!, memory: () => adapter!.memory!, raw: (caller = person) => backend().withCaller(caller) };
+  /** Damages one memory's stored row, so that its body no longer reads as a memory. */
+  const damage = async (scope: "user" | "project", ownerId: string, id: string): Promise<MemoryService> => {
+    await close();
+    const requireSdk = createRequire(new URL("../../horizontal/agent-host/package.json", import.meta.url));
+    const { createNodeHost } = await import(requireSdk.resolve("@prologue/sdk/node"));
+    const damageOwner = acquireStorageOwner(join(home, "agent-runtime"));
+    let host: ReturnType<typeof createNodeHost> | undefined;
+    try {
+      host = createNodeHost({ storageRoot: join(home, "agent-runtime") });
+      const store = appStore(host, "io.molis.work"), key = { kind: "memories", id: memoryRowId(`${scope}-${encodeURIComponent(ownerId).replaceAll("%", "_")}`, id) };
+      const row = await store.get(key);
+      await store.commit({ ...key, expectedVersion: row.version, metadata: row.metadata, secureBody: new TextEncoder().encode(JSON.stringify({ id, damaged: true })) });
+    } finally { await host?.closeStorage(); damageOwner.release(); }
+    return open();
+  };
+  return { home, open, close, seedUnclassified, storedBodies, damage, ledger: () => ledger!, adapter: () => adapter!, memory: () => adapter!.memory!, raw: (caller = person) => backend().withCaller(caller) };
 }
 
 /** Fault injection wraps the same bound backend the Service actually uses. It cannot replace caller authority. */

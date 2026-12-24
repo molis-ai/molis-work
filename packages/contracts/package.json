@@ -58,9 +58,9 @@
       "types": "./dist/modules/functions.d.ts",
       "import": "./dist/modules/functions.js"
     },
-    "./modules/model-providers": {
-      "types": "./dist/modules/model-providers.d.ts",
-      "import": "./dist/modules/model-providers.js"
+    "./services/models": {
+      "types": "./dist/services/models.d.ts",
+      "import": "./dist/services/models.js"
     },
     "./modules/private-work-context": {
       "types": "./dist/modules/private-work-context.d.ts",
@@ -262,6 +262,10 @@
       "types": "./dist/services/assistant-handed.d.ts",
       "import": "./dist/services/assistant-handed.js"
     },
+    "./services/executor-handed": {
+      "types": "./dist/services/executor-handed.d.ts",
+      "import": "./dist/services/executor-handed.js"
+    },
     "./services/assistant-scheduled": {
       "types": "./dist/services/assistant-scheduled.d.ts",
       "import": "./dist/services/assistant-scheduled.js"
@@ -325,6 +329,10 @@
     "./services/runtime-host": {
       "types": "./dist/services/runtime-host.d.ts",
       "import": "./dist/services/runtime-host.js"
+    },
+    "./services/notifications": {
+      "types": "./dist/services/notifications.d.ts",
+      "import": "./dist/services/notifications.js"
     },
     "./services/scheduler": {
       "types": "./dist/services/scheduler.d.ts",
@@ -481,6 +489,10 @@
     "./platform/plugin-onboarding": {
       "types": "./dist/platform/plugin-onboarding.d.ts",
       "import": "./dist/platform/plugin-onboarding.js"
+    },
+    "./platform/notifications": {
+      "types": "./dist/platform/notifications.d.ts",
+      "import": "./dist/platform/notifications.js"
     },
     "./platform/plugin-attention": {
       "types": "./dist/platform/plugin-attention.d.ts",

@@ -5,7 +5,7 @@ export { createTodoPlugin } from "./plugin.js";
 export { TODO_ORGANIZER_ROLE, TODO_PLUGIN_ID, todoAgentManifest, todoManifest, todoPrompts, todoSkills } from "./manifest.js";
 export { TodoStore, TODO_DATABASE } from "./store.js";
 export { todoPresentationActions } from "./presentation.js";
-export { todoDue, todoOverviewRow } from "./store-support.js";
+export { todoDue } from "./reminders.js";
 export { todoSync, todoCollection } from "./replication.js";
 export type { TodoAccess, TodoBatchChange, TodoCreateInput, TodoFields, TodoLinkInput, TodoSql, TodoSqlValue, TodoStores } from "./store.js";
 export { addDays, isTodoDate, isTodoInstant, isTodoTime, localDate, todoErrors } from "./action-schema.js";

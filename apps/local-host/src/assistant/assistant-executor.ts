@@ -9,6 +9,7 @@ import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/age
 import type { AssistantExecutorOffer } from "@molis-ai/molis-work-contracts/services/assistant";
 import { PROJECT_WORKSPACE_PROVIDER_ID, projectPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { consentRevision } from "../entry-user-action.js";
+import { onModelProvidersChanged } from "@molis-ai/molis-work-service-models";
 import { onPlatformChange } from "../platform-sync-catalog.js";
 import { pluginManifestRevision } from "../partition-plugin-scope.js";
 import { identity } from "./assistant-relations.js";
@@ -236,6 +237,8 @@ export function invalidateExecutorOffers(homeDirectory?: string, projectId?: str
   held.projects.delete(projectId);
   if (held.projects.size === 0) dropObservedHome(home);
 }
+
+onModelProvidersChanged(invalidateExecutorOffers);
 
 onHeldHomeSqliteReleased(covers => {
   for (const home of [...observedOffers.keys()]) {

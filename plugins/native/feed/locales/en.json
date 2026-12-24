@@ -439,6 +439,7 @@
     "feed.run.not-rss-atom": "This URL didn’t return readable RSS or Atom. Your existing messages are safe — use the subscription URL provided by the website.",
     "feed.run.unusable-response": "This source returned a response we couldn’t read. Your existing messages are safe — check the source settings.",
     "feed.run.source-unavailable": "The source is temporarily unavailable. Your existing messages are safe — try again in a moment.",
+    "feed.run.search-quota": "The built-in search had used up its free quota at the time of this pull. Your existing items are still there. In Settings › External connections, connect a search service with your own key or choose another search source, then pull again.",
     "feed.factory.list-refresh-failed-input-kept": "Couldn’t refresh the list. What you entered is still here.",
     "feed.sources.pull-failed-reason": "Pull failed. {reason}",
     "feed.sources.source-added": "The source was added.",
@@ -580,8 +581,6 @@
     "feed.actions.briefs-read.description": "Reads titles, source names, and summaries by ID for display labels without loading full bodies.",
     "feed.actions.items-admit.title": "Admit item to Inbox",
     "feed.actions.items-admit.description": "Adds a Feed item to Inbox (reopening it if already handled) and runs the active next-step rule.",
-    "feed.actions.notifications-receive.title": "Receive plugin notifications",
-    "feed.actions.notifications-receive.description": "Receives plugin notifications into the Plugin notifications source and runs active rules, keeping the message even if evaluation fails.",
     "feed.actions.subject-read.title": "Read Feed item and links",
     "feed.actions.subject-read.description": "Reads a Feed item’s current text, version, and links for accurate reference.",
     "feed.actions.source-subject-read.title": "Read source status and links",
@@ -659,7 +658,6 @@
     "feed.hand-in.workflow.name": "Workflows",
     "feed.hand-in.workflow.description": "Items handed to Feed or Inbox by workflows",
     "feed.hand-in.other.name": "Added items",
-    "feed.hand-in.other.description": "Items added to Feed or Inbox through placement, the floating bar, the assistant, or MCP",
-    "feed.notification.source-description": "Notifications sent by plugins"
+    "feed.hand-in.other.description": "Items added to Feed or Inbox through placement, the floating bar, the assistant, or MCP"
   }
 }

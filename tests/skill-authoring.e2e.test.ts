@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
-import type { HostTextRequestOptions } from "@molis-ai/molis-work-app-local-host";
+import type { HostTextRequestOptions } from "@molis-ai/molis-work-service-models";
 import { SKILL_AUTHORED_PLUGIN_UUIDS, type SkillAuthoredSource, type SkillCase, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
 import { shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";

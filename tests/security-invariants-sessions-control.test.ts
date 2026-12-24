@@ -8,6 +8,7 @@ import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-w
 import type { ExternalSessionControlState, ExternalSessionControlView } from "@molis-ai/molis-work-contracts/services/sessions";
 import { createHostSessionsPorts } from "@molis-ai/molis-work-app-local-host";
 import { SessionsService } from "@molis-ai/molis-work-service-sessions";
+import { PRODUCT_VERSION } from "../apps/local-host/dist/product-version.js";
 import { writeSessionTools } from "./fixtures/session-tools.js";
 
 const PERSON: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
@@ -62,6 +63,11 @@ for (const [entry, resting] of [["claude-code", "idle"], ["codex", "unknown"]] a
     assert.ok(run, "it ran where the session lives");
     assert.equal(run.nested, null, "the tool is not told it runs inside another session");
     assert.equal(run.launch, null, "code that would load before the tool is not passed on");
+    if (entry === "codex") {
+      const clients = (await lines("clients")).map(line => JSON.parse(line) as { version: string; cwd: string });
+      assert.deepEqual([...new Set(clients.map(client => client.version))], [PRODUCT_VERSION], "Codex is told the product's version, by a read and by a run alike");
+      assert.deepEqual([...new Set(clients.map(client => client.cwd))].sort(), [s.folder, s.user].sort(), "a read starts in the person's home, a run in the session's folder");
+    }
     const record = await readFile(entry === "codex" ? path.join(s.user, "thread.json") : path.join(s.user, ".claude/projects/p", `${s.id}.jsonl`), "utf8");
     assert.ok(record.includes(JSON.stringify("  Fit it at 320 px too.\n")), "sent exactly as typed");
     assert.equal((await send("  Fit it at 320 px too.\n", id)).delivered, id);

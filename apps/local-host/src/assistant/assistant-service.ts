@@ -46,12 +46,10 @@ import { randomUUID } from "node:crypto";
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { ASSISTANT_WORK_TITLE } from "../agent-definitions/system-prompts.js";
 import { materialPrompt, promptRequest } from "../agent-definitions/instructions.js";
-import { hostTextGeneration, type HostTextGeneration } from "../host-complete-text.js";
-import { hostTextOrigin, observeHostTextUsage } from "../host-complete-text.js";
+import { hostTextGeneration, type HostTextGeneration, hostTextOrigin, observeHostTextUsage } from "@molis-ai/molis-work-service-models";
 
 export type { AssistantServicePorts, AssistantCaller } from "./assistant-service-shared.js";
 
-export { holdingRule } from "./assistant-notices.js";
 
 export { spokenTurns, stopInWords, presentActivity, TOOL_ACTIVITY_VERBS } from "./assistant-present.js";
 
@@ -98,7 +96,7 @@ export class AssistantService {
   readonly continuations: AssistantContinuations;
   /** Background work this person's works started, followed on their graphs. */
   readonly jobs: AssistantJobs;
-  /** The reminders, timed rounds and attention rules of this person. */
+  /** The reminders, and timed rounds of this person. */
   readonly followUps: AssistantFollowUps<StoredWork>;
   /** Conversations opened when a time a plugin keeps came (`assistant.scheduled.run`). */
   readonly scheduled: AssistantScheduledWorks;
@@ -366,7 +364,7 @@ function wireAssistantCollaborators(
     unconfirmed: id => !delegations.capacity.waiting(id) && !delegations.capacity.reserved(id),
     host: () => ports.host(),
     ...(ports.onProgress ? { onProgress: ports.onProgress } : {}),
-    notify: (work, text, key) => void store.raiseNotice(actorId, { kind: "needs-decision", work_id: work.work_id, work_title: work.title, text }, key),
+    notify: (work, text, key) => void store.notices.raise("stuck", workPartition(work), { work_id: work.work_id, text }, key),
     start: (work, wait, current, continued_from) => hostStarted(() => service.dispatcher.dispatch(work, wait.reason, [], null, undefined, "host", current, undefined, undefined,
       { byHost: true, resume_wait: wait.background_subtasks ? "subtask-update" : "explicit", continued_from })),
     changed: async (work, alive) => { const current = store.get(actorId, work.work_id), state = await service.reads.stateSafely(current); if (alive() && store.get(actorId, work.work_id).revision === current.revision) service.notices.notice(current, state); void delegations.roundEnded(current).catch(() => undefined); } });
@@ -376,7 +374,7 @@ function wireAssistantCollaborators(
     readSubject: (work, subject) => materials.readSubject(work, subject), authority: (work, round) => ports.authority(work, { source: "card" }, undefined, undefined, undefined, undefined, round), jobs, personRan: (work, view, input, output) => service.outcomes.recordResult(work, view, input, output, false),
     createWork: async (title, scope, context, caller) => w.createWork(title, context, caller, await service.partitionOf(caller.project_ref, scope), undefined) });
   const followUps = new AssistantFollowUps<StoredWork>({ actorId, records: store.followUps, now, ...(ports.timeZone ? { timeZone: ports.timeZone } : {}),
-    work: workId => store.get(actorId, workId), notify: (notice, dedupe) => store.raiseNotice(actorId, notice, dedupe) !== null,
+    work: workId => store.get(actorId, workId), tellMissed: (work, text, key) => void store.notices.raise("stuck", workPartition(work), { work_id: work.work_id, text }, key),
     holdWork: async work => {
       const local = store.permissionTransitions.holdWorkInput(work.work_id);
       try {
@@ -385,7 +383,6 @@ function wireAssistantCollaborators(
       } catch (error) { local.release(); throw error; }
     },
     setting: key => store.setting(actorId, key), setSetting: (key, value) => store.setSetting(actorId, key, value),
-    rules: () => store.rules(actorId), setRules: rules => store.setRules(actorId, rules), pages: () => ports.pages(),
     host: () => ports.host(), state: (host, work) => service.reads.stateFor(host, work), executorGone: work => service.reads.executorGone(work), due: ports.due ?? NO_DUE,
     send: (work, { label, text }, request_id, stillCurrent) => hostStarted(() =>
       service.send({ work_id: work.work_id, text, request_id }, { schedule_label: label }, "host", stillCurrent)) });
@@ -408,7 +405,7 @@ function wireAssistantCollaborators(
       const actions = await (await ports.authority(work)).actions?.(RUNTIME);
       return actions ? { invoke: async (action, input) => await actions.invoke({ capability_id: action.capability_id, provider_id: ACCEPTANCE_PROVIDER_ID }, input, signal) as never } : undefined;
     },
-    notify: (work, text, key) => void store.raiseNotice(actorId, { kind: "needs-decision", work_id: work.work_id, work_title: work.title, text }, key),
+    notify: (work, text, key) => void store.notices.raise("stuck", workPartition(work), { work_id: work.work_id, text }, key),
     // A start the Host writes happens once per key: a repeated settle finds it claimed.
     dispatch: async (work, event, materialsList, writtenBy, request, stillCurrent) => {
       const text = event.source === "delegation" ? event.brief : event.results.join("\n");
@@ -643,7 +640,7 @@ async function executeAssistantSend(deps: SendDeps, input: AssistantSendInput, c
     assertInput();
     const beforeStart = async () => { await caller.beforeStart?.(); if (input.subtask && !accepted) await service.workSubtasks.assert(input.subtask.binding, input.subtask.operation); };
     const assertBeforeStart = () => { assertInput!(); if (input.subtask) assertSubtaskWork(store, actorId, input.subtask.binding); };
-    const result = await service.dispatcher.dispatch(work, text, methods.chosen, context, input.work_id ? undefined : input.mode, author, stillCurrent, beforeStart, assertBeforeStart, { id: input.request_id, folder, ...(own && !folder ? { default_folder: true as const } : {}), submission_id: input.submission_id, ...(writtenBy === "host" && caller.schedule_label ? { schedule_label: caller.schedule_label } : {}), ...(input.reask !== undefined ? { reask: true as const } : {}), subtask: input.subtask, handed: () => { handed = true; },
+    const result = await service.dispatcher.dispatch(work, text, methods.chosen, context, input.work_id ? undefined : input.mode, author, stillCurrent, beforeStart, assertBeforeStart, { id: input.request_id, folder, ...(own && !folder ? { default_folder: true as const } : {}), ...(caller.holdFolder && (input.reask || input.goes_on_run) ? { goes_on_run: input.reask?.run_id ?? input.goes_on_run } : {}), submission_id: input.submission_id, ...(writtenBy === "host" && caller.schedule_label ? { schedule_label: caller.schedule_label } : {}), ...(input.reask !== undefined ? { reask: true as const } : {}), subtask: input.subtask, handed: () => { handed = true; },
       delivered: (run_id, outcome) => {
         delivered = { run_id, outcome };
         // A round already running keeps what it started with; what its next message brings of the terminal is kept with it here.

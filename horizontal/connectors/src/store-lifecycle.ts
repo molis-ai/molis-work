@@ -271,8 +271,15 @@ export function hasConnectorPluginBindings(homeDirectory: string, scopeId: strin
   return readConnectorsStore(homeDirectory, false, db => hasPluginBindings(db, scopeId, pluginId));
 }
 
+/**
+ * The one installation a call is of. A send the person approved on the platform's card runs as theirs, so it is named by the Host beside the
+ * proof of that approval (`reviewed_account`), and by nothing a plugin says.
+ */
+const callingInstall = (caller: ActionCallContext) => caller.host_plugin ? { plugin_id: caller.host_plugin.plugin_id, install_id: caller.host_plugin.install_id }
+  : caller.reviewed_account && caller.delegated_by && caller.plugin_install_id ? { plugin_id: caller.delegated_by, install_id: caller.plugin_install_id } : undefined;
+
 function callerBindings(home: string, caller: ActionCallContext, connectionId: string) {
-  const install = caller.host_plugin?.install_id;
+  const install = callingInstall(caller)?.install_id;
   if (install === undefined) return [];
   return withConnectorConnections(home, store => store.pluginBindings(connectionId)
     .filter(row => row.install_id === install && (row.project_id === undefined || row.project_id === caller.project_id)), true) ?? [];
@@ -296,7 +303,7 @@ export function connectionAccess(home: string, service: Pick<UnifiedPermissionSe
     return caller.audience === "plugin" ? undefined : [];
   }
   const bindings = callerBindings(home, caller, connectionId);
-  if (participants.length === 1 && caller.host_plugin?.plugin_id === participants[0] && bindings.length > 0) return bindings;
+  if (participants.length === 1 && callingInstall(caller)?.plugin_id === participants[0] && bindings.length > 0) return bindings;
   for (const pluginUuid of participants) {
     if (!personalSpacePluginAllowed(service, { pluginUuid, projectId: caller.project_id, callId: caller.call_id }, capabilityId, "tick_shared")) {
       return undefined;

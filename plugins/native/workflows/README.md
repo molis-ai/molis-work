@@ -7,20 +7,26 @@ A workflow is an ordered list of steps. The person starts it once and it goes on
 | `ability` | Runs one catalog action, its input filled from fixed values and earlier results | The action's output |
 | `ai`, `how: "write"` | Has the text model write from chosen results (`prompts/workflows.write.md`), in the way of the role it names | `title`, `text`, and each further part the person named |
 | `ai`, `how: "work"` | Hands the request to the Assistant or a role chosen for it (the person's, or one a plugin brings): a conversation that works with its own tools | `text`, its answer |
-| `judge` | Goes on or ends the run, by a published judgment rule or a plain comparison | `choice`, `passed` |
+| `judge` | Decides how the run goes on, by a published judgment rule or a plain comparison: on, ended, or by the path its answer is on | `choice`, `passed` |
+| `each` | Does its own steps for each thing in a list, one after another | `done`, `skipped`: how many went which way |
 | `review` | Waits for the person to read, and change, a text | `text` as they left it |
 
 ## Where things are
 
 - `shape.ts`, `steps.ts`: the steps, reading a value by path (`rows[].email`), filling a blank, reading saved or received steps.
+- `tree.ts`: steps inside steps. Walking, finding and changing them, which steps surely ran before one, and how one is named by number (`3.1`, counted on from path to path).
 - `catalog.ts`: abilities, their blanks and what they hand on, the objects a person can pick, judgment rules. Everything is read from the caller's own directory.
 - `run.ts`: a run and how a step changes it. `execute.ts`: carries a run on, one step after another.
 - `actions.ts`, `store.ts`, `search.ts`, `replication.ts`: the actions, one library per partition, search and sync.
-- `browser/`: the page. `words.ts` is how a step reads as a sentence, `picker.ts` what opens under a word, `draw.ts` the page, `client.ts` what a press does.
+- `auto.ts`: what the person agreed to when they let a workflow start by itself, as one line for each thing it does and on which way. `auto-actions.ts`: turning that on and off, its times, and what comes of them.
+- `browser/`: the page. `start.ts` is its first line: when the workflow starts, and whether it may do so by itself. `words.ts` is how a step reads as a sentence, `picker.ts` what opens under a word, `draw.ts` the page, `client.ts` what a press does.
 
 ## Rules
 
-- **Steps run as the person or client that started the run**, through `actions:delegate`, checked again before every step. The plugin's own identity runs nothing.
+- **Steps run as whoever started the run**: the person, a client, or the workflow itself. They go through `actions:delegate`, checked again before every step. The plugin's own identity runs nothing.
+- **It starts by itself only where the person turned that on**, on this computer, on the platform's own card (`host.grantCard`, [S-unattended-work](../../../docs/system/security-invariants/S-unattended-work.md)). Anyone who edits a workflow may write down when it starts (`start`); that turns nothing on. A run that started this way (`by`) goes as the workflow itself: it reaches what the card listed and nothing else, a letter and work with tools wait for the person. Their press does that one step as them; everything after it goes on as the workflow again. What the person edits is weighed against what they agreed to (`agreementOf`, `beyond`): doing more, or taking out what held back the steps after it (a judge, a text to read first, a step done for each new thing), stops it until they have looked. Once it is off, what they take up again of a run it had begun is theirs (`by.taken`) and goes on as them.
+- **An edit that adds nothing leaves it on.** The person's own words, order, time and steps taken away do not matter; a new thing to do, another answer, another object or another query stops it until they have looked, and taking the addition away puts it back. An edit by the Assistant, an outside tool or another computer turns it off.
+- **A time that passed is not made up**, and one that comes while the last run is not over is let go; both are said on the workflow's page. A run cut off while nobody was there is found at the next start of the Host (`OVERVIEW_REFRESH_ENTRY_KEY`). Each time such a run comes to stand still the person is told once.
 - **A run goes on in the background** (`services.background.start`) from `runs.start`, `runs.answer` and `runs.send`. Each declares `background_job`, and `runs.get` declares `job_report`, so a run started in a conversation is on that conversation's task board under its own name, with its steps below it.
 - **Nothing is sent without the person** ([S-irreversible-callers](../../../docs/system/security-invariants/S-irreversible-callers.md)). An `external_send` step saves what it would send and waits. `runs.send` needs the platform's protected decision, which the person makes on the platform's own send card (`host.sendCard`, [S-plugin-send-card](../../../docs/system/security-invariants/S-plugin-send-card.md)): the page only keeps the place for it, and one call with exactly those words is let through (`trusted_send`). Deletions cannot be steps.
 - **Work with tools is a conversation** (`assistant.handed.*`), one per attempt. The run keeps its id, waits when it waits, goes on with what it answers, and stops it when the run is stopped. What the role wants to change or send is asked in that conversation.
@@ -28,6 +34,11 @@ A workflow is an ordered list of steps. The person starts it once and it goes on
 - **A draft saves unfinished.** `get` answers `gaps`, what keeps each step from running as it stands; `runs.start` refuses while there is one.
 - **The last save of a workflow wins** and hands back what stood before. A run is saved only over the run it was computed from (`updated_at`).
 - **A run keeps the steps it started with.** Editing the workflow does not change it.
+- **A judge step can hold paths** (`JudgeStep.paths`): for each answer, the steps done before the run goes on below. A run keeps one state for every step, those inside paths too, in the order they stand on the page (`flatSteps`); the steps of the paths not taken are `skipped`. An answer on no path ends the run, or with `otherwise: "show"` waits for the person to look first.
+- **A step reads only what has surely run** (`stepsBefore`): the steps before it in its own list and around it, never what is inside a path beside or above it.
+- **A step can be done for each thing** (`EachStep`). Each thing is a small run of its own (`RunItem`, `runOf`), kept in its own row and under the same rules as a run, so one that waits or failed keeps none of the others back, and a send of one goes out while the rest go on. What comes after waits until each has come to its end. One thing done again in a step the run is past (`RunStep.back`) is done beside whatever the run stands at and moves nothing else.
+- **Nothing is done twice for the same thing.** What was finished, ended or left out by the person, and whatever already changed something, is remembered by the id its list declares (`result_items`), within the account it was read with. Only a plain refusal says that nothing was changed; one the person has done again is still to be done until it is. The first run on a list, and the first after its query changed, asks what becomes of what was there before. What another open run of the same workflow has taken up is left to that run. A thing with no id, or with one another has, is counted and left out; if that is all of them, the step fails. A list that declares no id is done whole every time, and the page says so. That memory is this computer's own and is not synced.
+- **A list is read to its end before anything is done with it**, page after page; one that cannot be is a failed step, never a shorter list.
 - **A run synced from another computer can only be read.** A run still open here is never replaced by another computer's copy.
 - Text is never cut on its way to the model, to the next step or into a send.
 - Each step is reported to the work records (`<plugin_uuid>.step`); a report that fails changes nothing.
@@ -44,5 +55,5 @@ A workflow is an ordered list of steps. The person starts it once and it goes on
   - Every step reaches its target as whoever started the run, asked again before each one ([S-43](../../../docs/system/security-invariants/S-43.md)), and is never the person's own act ([S-99](../../../docs/system/security-invariants/S-99.md)).
   - Canceled or revoked work writes nothing further (`C-09`); what may have happened is checked by the person, not repeated.
   - A step that stands still keeps the platform's or this plugin's words (`errors.ts`), never another plugin's.
-- Run after a change: `tests/workflows-run.test.ts`, `tests/workflows-delegation.test.ts`, `tests/workflows-plugin.test.ts`, `tests/workflows-assistant-board.test.ts`, `tests/security-invariants-send-card.test.ts`; for the page, `tests/workflows-ai.e2e.test.ts` and `tests/security-invariants-send-card.e2e.test.ts`.
+- Run after a change: `tests/workflows-run.test.ts`, `tests/workflows-delegation.test.ts`, `tests/workflows-plugin.test.ts`, `tests/workflows-assistant-board.test.ts`, `tests/security-invariants-send-card.test.ts`, `tests/workflows-auto.test.ts`, `tests/security-invariants-unattended.test.ts`; for the page, `tests/workflows-ai.e2e.test.ts` and `tests/security-invariants-send-card.e2e.test.ts`.
 - Related handbooks: [plugin development](../../../docs/platform/PLUGIN-DEVELOPMENT.md), [models and Agents](../../../docs/platform/PROLOGUE-AI.md), [call chains](../../../docs/system/CALL-CHAINS.md).

@@ -23,8 +23,8 @@ export interface MemoryTaskBodies {
   "project-clear": { scopes: Array<{ scope: MemoryScope; owner: string }>; complete?: boolean } | ProjectClearSelection;
   "project-delete": { operation_id: string; complete: boolean };
   "upkeep-step": UpkeepStep;
-  /** The last daily upkeep, the session its queued tasks hang on, and what tidying last saw in a space. */
-  upkeep: MemoryUpkeepReport;
+  /** The last daily upkeep and when this Home began its log, the session its queued tasks hang on, and what tidying last saw in a space. */
+  upkeep: MemoryUpkeepReport & { since: string };
   "upkeep-session": { session_id: string };
   tidy: { fingerprint: string };
 }
@@ -48,7 +48,7 @@ export interface UpkeepStep {
   drop?: { memory_id: string; expected_version: number; operation_id: string };
   phase: "pending" | "committed" | "closed";
 }
-/** Upkeep's own steps that are begun and not finished: at most one, as each is committed before the next begins. */
+/** Upkeep's own steps that are begun and not finished: at most one for each memory, and none beside one the run can still finish. */
 export const pendingUpkeepSteps = (ledger: MemoryLedgerPort, actorId: string): UpkeepStep[] =>
   ledger.tasks("upkeep-step", actorId, { state: "pending" }).map(row => row.body as UpkeepStep);
 

@@ -200,7 +200,9 @@ export const AGENT_REVIEW_CLIENT_FACTORY_SCRIPT = `(host) => {
     if(row.hasAttribute('data-deck-card'))return;
     const id=row.dataset.agentReviewItem,hasFeedback=Boolean(row.querySelector('[data-agent-review-feedback]')?.value.trim());
     row.querySelectorAll('[data-agent-review-approve],[data-agent-review-reject],[data-agent-review-inspect]').forEach(button=>{button.disabled=busy.has(id) || hasFeedback && button.hasAttribute('data-agent-review-approve');});
-    const reject=row.querySelector('[data-agent-review-reject]');if(reject)reject.textContent=hasFeedback?globalThis.t.text("workbench.agent-review.reject-feedback"):globalThis.t.text(reject.hasAttribute('data-agent-review-fix')?"workbench.agent-review.checks-fix-first":"workbench.agent-review.reject");
+    const reject=row.querySelector('[data-agent-review-reject]'),word=reject && (hasFeedback?globalThis.t.text("workbench.agent-review.reject-feedback"):globalThis.t.text(reject.hasAttribute('data-agent-review-fix')?"workbench.agent-review.checks-fix-first":"workbench.agent-review.reject"));
+    // Only a new word is written: over a plugin's page, words that change restart the time a card has to stand still.
+    if(reject && reject.textContent!==word)reject.textContent=word;
     const input=row.querySelector('[data-agent-review-feedback]');if(input)input.disabled=busy.has(id);
   };
   const current=(state,control)=>state.lifetime.alive && control.lifetime.alive && control.lifetime.visible && !control.signal?.aborted && state.control.lifetime===control.lifetime && state.control.signal===control.signal;
@@ -249,7 +251,7 @@ export const AGENT_REVIEW_CLIENT_FACTORY_SCRIPT = `(host) => {
     }
     lifetime.assertCurrent(body?undefined:signal);return data;
   };
-  // scope.runSession lists every run of one runtime session; scope.limit keeps open items plus that much settled history.
+  // scope.runSession lists every run of one runtime session; scope.limit keeps open items plus that much settled history; 0 keeps the open ones alone and offers no older.
   const show=async(container,refs,sessionId,workspaceId,scope,control) => {
     if(!container || !control.lifetime.visible || control.signal?.aborted) return;
     let state=mounts.get(container);
@@ -497,7 +499,7 @@ export const AGENT_REVIEW_CLIENT_FACTORY_SCRIPT = `(host) => {
     if(!refs.length && !sessionId && !workspaceId && !scope?.runSession) {container.hidden=true;return;}
     try {
       const query=new URLSearchParams();if(sessionId)query.set('session_id',sessionId);if(workspaceId)query.set('workspace_id',workspaceId);refs.forEach(ref=>query.append('run_id',ref.run_id));
-      if(scope?.runSession)query.set('run_session_id',scope.runSession);if(scope?.limit)query.set('limit',String(scope.limit+state.more));
+      if(scope?.runSession)query.set('run_session_id',scope.runSession);if(scope?.limit!==undefined)query.set('limit',String(scope.limit+state.more));
       const data=await read('/api/agent/reviews?'+query,undefined,control);
       if(!current(state,control) || ticket!==state.ticket || key!==state.key) return;
       container.hidden=data.reviews.length===0;
@@ -543,7 +545,8 @@ export const AGENT_REVIEW_CLIENT_FACTORY_SCRIPT = `(host) => {
       container.querySelectorAll('[data-agent-review-deck]').forEach(hydrateDeck);
       // Older settled history is one click away rather than resent on every refresh.
       let more=container.querySelector(':scope > [data-review-more]');
-      if(data.omitted>0){if(!more){more=document.createElement('button');more.type='button';more.className='mw-btn mw-btn--ghost';more.dataset.reviewMore='';}container.append(more);more.textContent=globalThis.t.text("workbench.agent-review.older", { count: data.omitted });}
+      // As in syncActions: what is there already is left alone, or a list read again with nothing new in it would restart the time a card has to stand still.
+      if(data.omitted>0 && scope?.limit!==0){const word=globalThis.t.text("workbench.agent-review.older", { count: data.omitted });if(!more){more=document.createElement('button');more.type='button';more.className='mw-btn mw-btn--ghost';more.dataset.reviewMore='';}if(more!==container.lastElementChild)container.append(more);if(more.textContent!==word)more.textContent=word;}
       else more?.remove();
     } catch(error) {
       if(!current(state,control) || ticket!==state.ticket) return;

@@ -234,6 +234,12 @@ export const cliAccountUncertain: UncertainDelivery = stage =>
 /** The same for the MCP process, whose reply the model reads. */
 export const modelAccountUncertain = modelUncertainDelivery("Reconnect the current account explicitly.");
 
+/**
+ * How long a new process waits for a workbench that listens but does not answer yet, as on a busy computer, before it says that none runs. With
+ * nothing listening it says so at once.
+ */
+const RESIDENT_ANSWER_MS = 10_000;
+
 /** A new OS process explicitly attaches to the installation owner's current account once; never follows later switches. */
 export async function connectResidentAccount(
   homeDirectory: string,
@@ -262,7 +268,7 @@ export async function connectResidentAccount(
   }
   // A directly selected Home already has its scope. Only an installation owns the native capability and may choose an account.
   if (!nativeSession) return { homeDirectory, controlToken, installation: false };
-  const health = await probeMcpResident(homeDirectory, origin, signal);
+  const health = await probeMcpResident(homeDirectory, origin, signal, RESIDENT_ANSWER_MS);
   if (health !== "ready") {
     throw new ActionError("actions.service_unavailable", "Workbench is not running or signed in", { text_key: "workbench.mcp-access.error.sign-in" });
   }

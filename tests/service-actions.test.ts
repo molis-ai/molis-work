@@ -51,7 +51,7 @@ test("GitHub worker selects only a usable account, pins pagination and classifie
     keys.push(init.headers.authorization!);
     if (status !== 200) return new Response("private upstream details", { status, headers: status === 429 ? { "retry-after": "8" } : {} });
     return Response.json({ total_count: 27, incomplete_results: false, items: [
-      { number: 7, title: "Readme", state: "open", html_url: "https://github.com/example/docs/issues/7", body: "long data" },
+      { node_id: "I_7", number: 7, title: "Readme", state: "open", html_url: "https://github.com/example/docs/issues/7", body: "long data" },
     ] }, { headers: { link: '<https://other.example.org/page>; rel="next"' } });
   });
   await assert.rejects(search(), { code: "service.account_required" });

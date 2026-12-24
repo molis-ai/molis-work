@@ -4,7 +4,7 @@ import type { InvalidateTopic, Page } from "@molis-ai/molis-work-contracts/platf
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ARTIFACT_PIN_INPUT_SCHEMA, type ArtifactPinResult, actionAvailabilityForCaller, actionAvailabilityReason, ACTION_REFERENCE_SCHEMA, ActionError, bindActionHandler, bindArtifactCompare, bindArtifactContinue, bindArtifactPreview, bindWorkflowContentHandlers, defineArtifactCompareAction, defineArtifactContinueAction, defineArtifactPinAction, defineArtifactPreviewAction, defineFileEntriesAction, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, defineSearchEntriesAction, defineSubjectContextAction, defineWorkflowContentActions, isFixedArtifact, objectOrMissing, retainActionAuthority, sameArtifactFields, searchText, type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionSchema, type InferActionInput, type WorkflowPictures } from "@molis-ai/molis-work-contracts/platform/actions";
-import { arraySchema as array, bindDirectoryListHandler, bindFileEntriesHandler, bindSearchEntriesHandler, callerProject, collectPagesSync, compareTupleKeys, createActionDefinition, finishMappedPage, isActionError, modelAvailabilityOf, objectSchema as object, PAGE_REQUEST_PROPERTIES, pageWindow, subjectContextPage, workflowStartPage, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import { arraySchema as array, bindDirectoryListHandler, bindFileEntriesHandler, bindSearchEntriesHandler, callerProject, collectPagesSync, compareTupleKeys, createActionDefinition, finishMappedPage, isActionError, modelAvailabilityOf, objectSchema as object, PAGE_REQUEST_PROPERTIES, pageWindow, subjectContextPage, workflowStartPage, type ActionShape, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
 import { t, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { buildPptx, pptxFilename, PPTX_MIME_TYPE } from "./pptx.js";
 import { choiceOf, sameFigures, type ChartReading, type PptCharts } from "./charts.js";
@@ -182,7 +182,8 @@ const outlineInput = { ...object({ ...identity, read_version: version, text: { .
 } as const;
 /** Exactly one source: pasted text, or a document read with the caller's own authority. */
 type OutlineInput = InferActionInput<typeof outlineInput>;
-const recordChange = { invalidates: indexedTopics, result_subject: { id: "presentation.id", revision: "presentation.version" } };
+const deckResult = { result_subject: { id: "presentation.id", revision: "presentation.version" } } as const;
+const recordChange = { invalidates: indexedTopics, ...deckResult }, deckChange = { ...afterWrite, ...deckResult };
 const pageRequest = object(PAGE_REQUEST_PROPERTIES, []);
 /** One table column a chart can use, and the choice of table a chart is drawn from. */
 const tableChoice = { provider_id: id, item_id: id, group_by: id, value: { type: ["string", "null"], minLength: 1 } } as const;
@@ -191,7 +192,9 @@ const documentPage = object({ next_cursor: PAGE_REQUEST_PROPERTIES.cursor, items
 const forPeople = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I, O> => ({ ...definition, action: { ...definition.action, audiences: ["user", "workflow"] } });
 const commandRefresh: Readonly<Record<string, Pick<ActionDefinition["action"], "invalidates" | "result_subject">>> = {
   create: recordChange, outline: recordChange, outline_ai: recordChange,
-  update: afterWrite, delete: afterWrite, "images.add": afterWrite, "charts.set": afterWrite, "charts.refresh": afterWrite,
+  update: deckChange, "images.add": deckChange, "charts.set": deckChange, delete: afterWrite,
+  // The same figures read again leave the deck as it was: a refresh says a new version only when it wrote one.
+  "charts.refresh": { ...afterWrite, result_subject: { id: "presentation.id", revision: "revision" } },
 };
 /** They wait for a model, another plugin or the version store, so they do not hold the project's queue. */
 const CONCURRENT = new Set(["outline", "outline_ai", "charts.set", "charts.refresh"]);
@@ -212,8 +215,8 @@ export const pptActions = {
   artifactCompare: defineArtifactCompareAction("ppt.artifacts.compare", "演示稿", read),
   /** 「从这一版继续」 (A4b): a new 演示稿 with the content of a pinned version; the version itself is unchanged. */
   artifactContinue: refreshMetadata(defineArtifactContinueAction("ppt.artifacts.continue", "演示稿", write, { item_kind: PPT_SUBJECT_KIND, artifact_types: [{ artifact_type_id: PPT_ARTIFACT_TYPE_ID, schema_version: PPT_ARTIFACT_SCHEMA_VERSION }] }), afterWrite),
-  list: define<Page<PptRecord & { fixed_ordinal: number }> & { ai_available: boolean; ai_unavailable_reason: string | null }>()("list", "演示稿列表", "Page through presentations and their latest fixed version numbers. Check whether AI outlines are available. A fixed_ordinal of zero means no fixed version.", "query", object(PAGE_REQUEST_PROPERTIES, []),
-    object({ items: array(object({ ...recordFields, fixed_ordinal: fixedOrdinal })), next_cursor: PAGE_REQUEST_PROPERTIES.cursor, ai_available: { type: "boolean" }, ai_unavailable_reason: { type: ["string", "null"] } })),
+  list: withResultItems(define<Page<PptRecord & { fixed_ordinal: number }> & { ai_available: boolean; ai_unavailable_reason: string | null }>()("list", "演示稿列表", "Page through presentations and their latest fixed version numbers. Check whether AI outlines are available. A fixed_ordinal of zero means no fixed version.", "query", object(PAGE_REQUEST_PROPERTIES, []),
+    object({ items: array(object({ ...recordFields, fixed_ordinal: fixedOrdinal })), next_cursor: PAGE_REQUEST_PROPERTIES.cursor, ai_available: { type: "boolean" }, ai_unavailable_reason: { type: ["string", "null"] } })), { list: "items", id: "id", title: "title" }),
   get: define<{ presentation: PptRecord; fixed_ordinal: number }>()("get", "读取演示稿", "Read a presentation’s slides, colors and edit version. The separate fixed_ordinal identifies the latest fixed version, or zero if none.", "query", object({ id }), object({ presentation: record, fixed_ordinal: fixedOrdinal })),
   create: define<{ presentation: PptRecord }>()("create", "新建演示稿", "Create a presentation with one blank slide.", "local_write", createInput, changed),
   update: define<{ presentation: PptRecord }>()("update", "编辑演示稿", "Update specific fields or replace the slides. A slide keeps its picture and chart when image and chart are left out; null removes them. Supply read_version and the IDs of edited slides to keep concurrent changes. When both sides edited a slide, keep both copies. With read_version alone, every difference counts as an edit.", "local_write", updateInput, changed),
@@ -246,8 +249,8 @@ export const pptActions = {
     object({ ...identity, slide_id: id, ...tableChoice, title: text }, ["id", "slide_id", "provider_id", "item_id", "group_by"]), changed),
   checkCharts: define<{ charts: { slide_id: string; state: PptChartState }[] }>()("charts.check", "核对图表数据", "Compare every chart of a deck with its table without changing the deck. current: they agree. changed: the table has newer figures. missing: the table or a column is gone. stopped: its plugin cannot be asked. unread: reading failed. detached: the chart came from a fixed version or a copy without its table.", "query",
     object({ id }), object({ charts: array(object({ slide_id: text, state: { enum: ["current", "changed", "missing", "stopped", "unread", "detached"] } })) }), read),
-  refreshCharts: define<{ presentation: PptRecord }>()("charts.refresh", "刷新图表数据", "Read the latest figures for one slide's chart, or for every chart of the deck without slide_id. Titles, words and layout stay. Fixed versions keep the figures they were fixed with.", "local_write",
-    object({ ...identity, slide_id: id }, ["id"]), changed),
+  refreshCharts: define<{ presentation: PptRecord; revision?: number }>()("charts.refresh", "刷新图表数据", "Read the latest figures for one slide's chart, or for every chart of the deck without slide_id. Titles, words and layout stay. Fixed versions keep the figures they were fixed with.", "local_write",
+    object({ ...identity, slide_id: id }, ["id"]), object({ presentation: record, revision: { ...version, description: "The deck's new version. Absent when the figures were the same." } }, ["presentation"])),
   /**
    * Where a deck lives (specs/archive/work-placement): each partition keeps its own library, so placement carries a deck across
    * (export here, put there, then remove here for a move); the platform rolls the carry back if a step fails.
@@ -441,7 +444,11 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
         // The same figures read again leave the slide, and what is fixed from it, as they are.
         if (!sameFigures(now, chart)) fresh.set(id, { chart: titled(now, chart.title), expected: chart });
       }
-      return fresh.size ? changedWrite(store => ({ presentation: store.setCharts(deckId, fresh) })) : { presentation: deck };
+      return fresh.size ? changedWrite(store => {
+        // A chart changed while its figures were read keeps that change, so nothing may be written.
+        const before = store.get(deckId).version, presentation = store.setCharts(deckId, fresh);
+        return { presentation, ...(presentation.version === before ? {} : { revision: presentation.version }) };
+      }) : { presentation: deck };
     }),
     withAuthority(pptActions.outline, async (input, caller) => {
       const { asked, source } = await prepareOutline(input, caller);

@@ -9,7 +9,7 @@ import { fencedMaterialText, joinMaterialText, MATERIALS_NOTICE } from "@molis-a
 import { appliedSupplements, steerNotice } from "./prologue-subagents.js";
 import { CHILD_RETRY, PARKED_ANSWER, ROLE_POINTER } from "../run-prompts.js";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
-import { DEFAULT_MODEL_IDLE_MINUTES } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { DEFAULT_MODEL_IDLE_MINUTES } from "@molis-ai/molis-work-contracts/services/models";
 import { modelIdleMsOf, pushUniqueReceipt } from "./prologue-common.js";
 import { isTerminalEventType, type ExactRef, type SessionOpeningReader, type SubagentHandle } from "@prologue/sdk";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
@@ -33,6 +33,7 @@ import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/
 import { sameRef, type DispatchControl, type DispatchGuard } from "./prologue-node-kit.js";
 import { sameSessionOwner, type ChildAttemptOpening, type SessionIndex } from "./prologue-session-index.js";
 import type { PortDeps } from "./prologue-node-port.js";
+import { worksInFolder } from "../tool-catalog.js";
 
 /** Going on with a subtask after its first attempt: whose directory and grant it still holds, how its next attempt opens, and the port that lists, asks and stops subtasks. */
 
@@ -153,20 +154,22 @@ async function prepareContinuationWorkspace(deps: PortDeps, { child, parentRun, 
   const childIndex = await deps.index.read(child.session.id);
   const baseFrozen = childIndex?.attempts[0]?.frozen;
   const directory = continuationDirectory(child, attempt);
+  // A child with no tool that works in a folder takes nothing from it, so it goes on also when its parent's folder is no longer the project's.
+  const held = role.host_tools.some(worksInFolder) ? directory : undefined;
   if (childIndex && (!sameRef(childIndex.ref, child.session) || !sameSessionOwner(childIndex.owner, parent.owner)
       || childIndex.parent_run?.session_id !== parentRun.session_id || childIndex.parent_run.run_id !== parentRun.run_id
-      || directory !== baseFrozen?.directory?.canonical_path)) {
+      || held !== undefined && held !== baseFrozen?.directory?.canonical_path)) {
     throw agentErrors.directory_unauthorized("Cannot verify subtask ownership or workspace", { key: "common.error.invalid" });
   }
   const currentRoot = child.root && deps.runtime.workspace.get(child.root);
   const renew = child.root !== undefined && !sameRef(currentRoot?.ref, child.root);
   if (renew && (!directory || actorId !== parent.owner.actor_id)) throw agentErrors.directory_unauthorized("Caller cannot renew the subtask directory grant", { key: "workbench.prologue.error.folder-renewal" });
   const directoryProof = renew ? await holdRenewalDirectory(deps, parent.owner.project_id, directory!, child.workspace?.id) : undefined;
-  if (directory && !directoryProof) await assertContinuationDirectory(deps, parent.owner, directory);
+  if (held && !directoryProof) await assertContinuationDirectory(deps, parent.owner, held);
   const writes = role.execution === "operate" || role.execution === "text-edit";
   const canWrite = child.envelope?.sandbox === "workspace-write" || child.envelope?.sandbox === "danger-full-access";
   const renewed = renew ? await renewContinuationDirectory(deps, directory!, writes && canWrite ? "workspace-write" : "read-only") : undefined;
-  return { childIndex, baseFrozen, directory, directoryProof, rootRef: renewed?.ref ?? currentRoot?.ref, renewedRoot: renewed ? { previous: child.root!, current: renewed.ref } : undefined };
+  return { childIndex, baseFrozen, directory: held, directoryProof, rootRef: renewed?.ref ?? currentRoot?.ref, renewedRoot: renewed ? { previous: child.root!, current: renewed.ref } : undefined };
 }
 
 function childAttempt({ queued, text, source, baseTask, attemptNumber, reason, reservation }: ChildContinuation,
@@ -247,7 +250,7 @@ async function continueSubagentAttempt(
   if (gatewayParent) {
     if (!execution?.subagentGateway || !execution.beforeDispatch) throw agentErrors.capability_unavailable("Subtask continuation lacks gateway authority", { key: "common.error.invalid" });
     const gateway = await execution.subagentGateway(role, { runtime_id: PROLOGUE_RUNTIME_ID, session_id: child.session.id }).catch(error => { work?.release(); throw error; });
-    const effects = await bindChildGateway(deps, child.session, role, gateway, child.tools ?? [], { selectPrompt: dispatch?.select, assertCurrent, stopping: authority.stopping, work,
+    const effects = await bindChildGateway(deps, child.session, role, gateway, child.tools ?? [], { selectPrompt: dispatch?.select, assertCurrent, stopping: authority.stopping, parentRun: parentRun.run_id, work,
       ...(parentAttempt.frozen.model_context ? { windowTokens: parentAttempt.frozen.model_context.window_tokens } : {}) }, reader).catch(error => { work?.release(); throw error; });
     labels.set(child.session.id, effects);
     const scope = state.replyScopes.get(child.session.id);

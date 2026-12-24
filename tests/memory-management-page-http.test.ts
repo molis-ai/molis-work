@@ -48,6 +48,27 @@ test("overview and filtered HTTP pages share the real bounded Action and never f
   assert.ok(fullLists > 0, "only the explicit pair query retains its existing full-read behavior");
 });
 
+test("the overview counts every memory only when asked to", { timeout: 20_000 }, async t => {
+  const env = await serveHomeRuntime(t), client = bindActionClient(env.host.homeActionClient(), () => person(MEMORY_PERMISSIONS));
+  for (const text of ["Answer in short sentences", "Keep a formal tone in letters"]) await client.invoke(memoryActions.write, { scope: "personal", text, kind: "preference" });
+  const counts = async (query: string) => (await (await env.request(`/api/memory/overview?scope=personal${query}`)).json() as { counts?: { personal: number; project: number } }).counts;
+  assert.deepEqual([(await counts("&counts=1"))?.personal, await counts("")], [2, undefined]);
+});
+
+test("one unreadable memory does not take the memory page down", { timeout: 20_000 }, async t => {
+  const env = await serveHomeRuntime(t), client = bindActionClient(env.host.homeActionClient(), () => person(MEMORY_PERMISSIONS)), ids: string[] = [];
+  for (const text of ["Answer in short sentences", "Keep a formal tone in letters"]) ids.push((await client.invoke(memoryActions.write, { scope: "personal", text, kind: "preference" }) as MemoryWriteResult).memory!.memory_id);
+  const system = ensureSystemAgentService(env.host, env.home); await system.ready;
+  const memory = system.agentHost.adapter("prologue").memory!, bind = memory.withCaller.bind(memory);
+  const damaged = (bound: AgentMemoryCapability): AgentMemoryCapability => ({ ...bound, withCaller: caller => damaged(bound.withCaller(caller)),
+    ...(bound.withExecution ? { withExecution: control => damaged(bound.withExecution!(control)) } : {}),
+    history: async input => { if (input.memory_id === ids[0]) throw Object.assign(new Error("That stored memory does not match its identity or shape."), { code: "MEMORY_NOT_ACCEPTED" }); return bound.history(input); } });
+  t.mock.method(memory, "withCaller", (caller: Parameters<AgentMemoryCapability["withCaller"]>[0]) => damaged(bind(caller)));
+  const response = await env.request("/api/memory/overview?scope=personal"), shown = await response.json() as { changes: Array<{ memory_id: string; text: string; text_unreadable?: true }> };
+  assert.equal(response.status, 200, JSON.stringify(shown));
+  assert.deepEqual(shown.changes.map(change => [change.memory_id, change.text, change.text_unreadable]), [[ids[1], "Keep a formal tone in letters", undefined], [ids[0], "", true]]);
+});
+
 test("page Action denies a non-person before the Service, drops an injected owner and rejects invalid cursor changes", { timeout: 20_000 }, async t => {
   const env = await serveHomeRuntime(t); let calls = 0; const page = MemoryService.prototype.page;
   t.mock.method(MemoryService.prototype, "page", function(this: MemoryService, ...args: Parameters<MemoryService["page"]>) { calls++; return page.apply(this, args); });
@@ -122,4 +143,34 @@ test("B4 selected batch and discovery use the actual protected HTTP Actions and 
   assert.equal(operations.status, 200); assert.equal(JSON.stringify(await operations.json()).includes(saved.text), false);
   const agent = bindActionClient(env.host.homeActionClient(), () => ({ ...person(MEMORY_PERMISSIONS), audience: "agent", principal: { kind: "assistant" } }));
   await assert.rejects(agent.invoke(memoryActions.operations, { scope: "personal" }), { code: "actions.forbidden" });
+});
+
+// MR-11, C-02: the store's own code never reaches a page, so an edit it refuses for a provider's key is told apart from a write whose outcome is unknown.
+test("an edit carrying a provider's key is refused in words over HTTP and leaves nothing behind; a changed retry is not called refused", { timeout: 30_000 }, async t => {
+  const env = await serveHomeRuntime(t), client = bindActionClient(env.host.homeActionClient(), () => person(MEMORY_PERMISSIONS));
+  const key = ["sk-proj-", "abcdefghijklmnopqrstu12345"].join(""); // Put together here, so that this file holds no key shape itself.
+  const saved = (await client.invoke(memoryActions.write, { scope: "personal", text: "Answer in short sentences", kind: "preference" }) as MemoryWriteResult).memory!;
+  const change = async (body: object) => {
+    const response = await env.request("/api/memory/change", { method: "POST", body: { memory_id: saved.memory_id, expected_version: saved.version, ...body } });
+    return { status: response.status, body: await response.json() as { code?: string; text_key?: string; error?: string; details?: { outcome?: string } } };
+  };
+  const state = async () => ({ page: (await client.invoke(memoryActions.page, { scope: "personal" })).items, history: await client.invoke(memoryActions.history, { memory_id: saved.memory_id }),
+    changes: await client.invoke(memoryActions.changes, { scope: "personal" }), waiting: await client.invoke(memoryActions.operations, { scope: "personal" }) }), before = await state();
+  const steps = () => { const ledger = openMemoryLedger({ homeDirectory: env.home }); try { return ledger.tasks("operation", LOCAL_PERSON_ACTOR_ID); } finally { ledger.close(); } };
+  const started = steps(), kept = { text: saved.text, kind: "preference" as const }, classification = { scenes: ["common"], lifecycle: "long-term" as const };
+  for (const edit of [{ action: "update", text: `Answer with ${key}` }, { action: "reclassify", ...kept, classification, text: `Answer with ${key}` },
+    { action: "update", ...kept, applies: { task: `calling with ${key}` } }, { action: "reclassify", ...kept, classification, applies: { task: `calling with\n${key}` } },
+    { action: "update", ...kept, applies: { object_kinds: [key] } }, { action: "update", ...kept, applies: { objects: [{ plugin_id: "plugin", kind: "page", id: key }] } }]) {
+    const refused = await change({ ...edit, operation_id: crypto.randomUUID() });
+    assert.deepEqual([refused.status, refused.body.code, refused.body.text_key, refused.body.details], [400, "memory.invalid", "workbench.memory.refused.vendor-key", { outcome: "refused" }], JSON.stringify(edit));
+    assert.equal(JSON.stringify(refused.body).includes(key), false);
+  }
+  assert.deepEqual([await state(), steps()], [before, started]);
+
+  const operation_id = crypto.randomUUID(), text = "Answer in one sentence";
+  assert.equal((await change({ action: "update", text, operation_id })).status, 200);
+  const retried = await change({ action: "update", text: "Answer in two sentences", operation_id });
+  assert.notEqual(retried.status, 200);
+  assert.notEqual(retried.body.code, "memory.invalid"); assert.notEqual(retried.body.text_key, "workbench.memory.refused.vendor-key"); assert.equal(retried.body.details?.outcome, undefined);
+  assert.deepEqual((await state()).page.map(item => item.text), [text]);
 });

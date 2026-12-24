@@ -166,11 +166,14 @@ test('WUA-32 WUA-35 logout clears account browser caches while preserving unrela
     const shellKey = 'molis-work-notebook-selection:board';
     const frameKey = `molis-plugin-page:home:${builtinPluginUuid("pages")}:board:selection`;
     const otherShellKey = 'molis-account-cache:another-lease:' + shellKey;
+    const replyKey = 'mw.composer.draft:home:workbench:external-session:codex%3Asynthetic', readReply = `JSON.parse(localStorage.getItem(${JSON.stringify(replyKey)})??'null')?.text`;
     const readSelections = `[localStorage.getItem(${JSON.stringify(shellKey)}), sessionStorage.getItem(${JSON.stringify(frameKey)})]`;
     await page.evaluate(`(async()=>{
       localStorage.setItem('molis-work-plugin-records:board', JSON.stringify({secret:'account-A-only'}));
       localStorage.setItem(JSON.stringify(['molis-work-events', 'session-a', '/api/events']), 'epoch-a:7');
       sessionStorage.setItem('molis-review-feedback:/api/agent/reviews:synthetic', 'account-A-feedback');
+      localStorage.setItem(${JSON.stringify(replyKey)}, JSON.stringify({text:'account-A-reply',at:1}));
+      localStorage.setItem('molis.discussion.draft:personal:main', JSON.stringify({text:'account-A-discussion'}));
       localStorage.setItem(${JSON.stringify(shellKey)}, 'shell selection');
       sessionStorage.setItem(${JSON.stringify(frameKey)}, 'frame selection');
       localStorage.setItem('molis-work:theme', 'dark');
@@ -206,6 +209,11 @@ test('WUA-32 WUA-35 logout clears account browser caches while preserving unrela
     assert.ok((await (await request('/api/personal/status')).json()).identity,'cancel preserves the current account');
     assert.deepEqual(await page.evaluate(readSelections), ['shell selection', 'frame selection'], 'cancelling keeps both plugin selections');
     assert.equal(await page.evaluate(`sessionStorage.getItem('molis-review-feedback:/api/agent/reviews:synthetic')`),'account-A-feedback');
+    assert.equal(await page.evaluate(readReply),'account-A-reply','cancelling keeps the unsent reply');
+    const draftPrefix = await page.evaluate<string>("'molis-account-cache:'+document.querySelector('meta[name=molis-work-page-session]').content.split('.')[3]+':'");
+    assert.notEqual(draftPrefix, previousPrefix, 'the reply is kept by person and space, not by the page scope');
+    assert.ok(await page.evaluate(`localStorage.getItem(${JSON.stringify(draftPrefix + replyKey)})!==null`));
+    assert.ok(await page.evaluate(`localStorage.getItem(${JSON.stringify(draftPrefix + 'molis.discussion.draft:personal:main')})!==null`),'so is what is written in a discussion');
     assert.equal(await page.evaluate(`(async()=>{const cache=await caches.open('molis-plugin-page:synthetic-account-A:drafts');return await(await cache.match('/.molis-draft/synthetic')).text();})()`),'account-A-draft');
     await page.evaluate(`window.pageConfirmAnswer=()=>{window.draftConfirmations++;return true;};`);
     stage='confirmed logout discards browser-only drafts';
@@ -232,6 +240,7 @@ test('WUA-32 WUA-35 logout clears account browser caches while preserving unrela
     assert.equal(retained.local,null,'old account record cache must be removed on logout');
     assert.equal(retained.sseCursor,null,'ui-02: old account SSE cursor must be removed on logout');
     assert.equal(retained.session,null,'old account feedback must be removed on logout');
+    assert.ok(!await page.evaluate(`Object.keys(localStorage).some(key=>key.includes('mw.composer.draft:')||key.includes('molis.discussion.draft:'))`),'an unsent reply the person gave up on leaving is deleted, although the Host revokes the page before its sign-out returns');
     assert.ok(!retained.idbs.some(name=>name.startsWith('molis-account-cache:')&&!name.startsWith('molis-account-cache:another-lease:')),'ui-02: old account onboarding IndexedDB must be deleted on logout');
     assert.ok(!retained.idbs.includes('molis-onboarding-uploads'),'ui-02: unpartitioned onboarding IndexedDB must never be created');
     assert.ok(retained.idbs.includes('molis-account-cache:another-lease:molis-onboarding-uploads'),'ui-02: other account onboarding IndexedDB stays intact');
@@ -358,11 +367,13 @@ test('WUA-32 leaving past the deadline leaves a tombstone the next page clears; 
     localStorage.setItem('molis-account-retired-scopes',JSON.stringify(['orphan-scope']));
     await (await caches.open('molis-plugin-page:tombstone:drafts')).put('/.molis-draft/stale',new Response('left behind'));
     sessionStorage.setItem('molis-review-feedback:tombstone','account copy');
+    localStorage.setItem('mw.composer.draft:home:workbench:external-session:unasked','not sent yet');
+    localStorage.setItem('molis.discussion.draft:home:main',JSON.stringify({text:'not sent there either'}));
     holdNextPut();void (await caches.open('molis-plugin-page:tombstone:drafts')).put('/.molis-draft/stuck',new Response('never lands'));
     const started=performance.now();
     await molisWorkAccountTransition.invalidate();
     return {elapsed:performance.now()-started,tombstone:JSON.parse(localStorage.getItem('molis-account-retired-scopes')),
-      storage:[...Object.keys(localStorage),...Object.keys(sessionStorage)].filter(key=>key.startsWith(${JSON.stringify(own)})),
+      storage:[...Object.keys(localStorage),...Object.keys(sessionStorage)].filter(key=>key.startsWith(${JSON.stringify(own)})&&!key.includes('mw.composer.draft:')&&!key.includes('molis.discussion.draft:')),
       stale:(await caches.keys()).includes(${JSON.stringify(own)}+'molis-plugin-page:tombstone:drafts')};
   })()`},sessionId,30_000);
   assert.ok(left.elapsed>=9_000&&left.elapsed<20_000,'leaving waits for the stuck write no longer than the deadline: '+left.elapsed);
@@ -379,6 +390,10 @@ test('WUA-32 leaving past the deadline leaves a tombstone the next page clears; 
   await navigate(()=>command('Page.navigate',{url:projectPage},sessionId));
   await waitFor("Boolean(window.molisWorkAccountTransition) && !document.body.hasAttribute('data-account-registering')");
   await command('Page.removeScriptToEvaluateOnNewDocument',{identifier:heldDelete},sessionId);
+  assert.equal(await evaluate(`localStorage.getItem('mw.composer.draft:home:workbench:external-session:unasked')`),'not sent yet',
+    'nobody was asked about the unsent reply, so it is there on the next page although the scope was cleared');
+  assert.equal(await evaluate(`JSON.parse(localStorage.getItem('molis.discussion.draft:home:main')).text`),'not sent there either','nor about what was written in a discussion');
+  await evaluate(`['mw.composer.draft:home:workbench:external-session:unasked','molis.discussion.draft:home:main'].forEach(key=>localStorage.removeItem(key))`);
   const swept=await evaluate<{orphan:string|null;live:string|null;own:string[];drafts:boolean;landed:boolean}>(`(async()=>{
     const drafts=await molisWorkAccountTransition.hasDrafts();
     window.freshDraft=caches.open('molis-plugin-page:tombstone:drafts').then(cache=>cache.put('/.molis-draft/fresh',new Response('kept'))).then(()=>{window.freshLanded=true;});

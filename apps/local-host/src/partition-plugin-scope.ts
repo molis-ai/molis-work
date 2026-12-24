@@ -3,7 +3,9 @@ import { EventEmitter } from "node:events";
 import { existsSync, lstatSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { NotificationChannelDeclaration } from "@molis-ai/molis-work-contracts/platform/notifications";
 import type { PluginDueReminder } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { partitionRoot, ProjectsModule } from "@molis-ai/molis-work-module-projects";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { LocalSqliteStorage, pluginLibraryFile, realPathThroughExisting, resolveHomeDirectory } from "@molis-ai/molis-work-storage";
@@ -135,8 +137,8 @@ export function assertOwnPartitionFile(home: string, partitionId: string, candid
 
 /**
  * A reminder a per-partition plugin's due entry raised (batch 108): its overview table's reminder time, or an entry it registered, fell due,
- * the platform woke only that plugin in that partition, and this is what the person is told. The Assistant takes it and tells it once, under
- * the person's notice rules, as it told the reminders it once asked the plugins for.
+ * the platform woke only that plugin in that partition, and this is what the person is told, once
+ * (`notifications/reminders.ts`).
  */
 export interface PartitionReminder extends Pick<PluginDueReminder, "interrupted"> {
   readonly partition_id: string;
@@ -146,9 +148,12 @@ export interface PartitionReminder extends Pick<PluginDueReminder, "interrupted"
   readonly due_at: string;
   /** Reached well after its time: the Host was off or asleep. */
   readonly late: boolean;
-  /** The plugin's name, which the notice says it came from. */
-  readonly source_title: string;
+  /** Whether the time is a row's of its overview table or an entry it registered itself. */
+  readonly source: "overview" | "plugin";
+  /** The declared kind it is told under; without it, the platform's reminder kind. */
+  readonly channel?: Pick<NotificationChannelDeclaration, "channel_id" | "recommended">;
   readonly title: string;
+  readonly body?: OwnedTextRef;
   readonly open: { readonly surface: string; readonly id: string } | null;
 }
 
@@ -158,11 +163,11 @@ export const REMINDER_LATE_MS = 10 * 60 * 1000;
 type Listener = (reminder: PartitionReminder) => void | Promise<void>;
 const listeners = homeListeners<Listener>("partition-reminders");
 
-/** The Assistant of this Home takes the reminders from now on; answers how to stop. */
+/** Whoever tells the person takes this Home's reminders from now on; answers how to stop. */
 export const onPartitionReminder = (home: string, listener: Listener): (() => void) => listeners.add(home, listener);
 
 /**
- * Hands a reminder to whoever takes them here. Refused while nobody does (the Assistant is not attached yet): the due entry stays and is
+ * Hands a reminder to whoever takes them here. Refused while nobody does (the Host is still starting): the due entry stays and is
  * tried again, so a reminder that fell due while the Host was starting is not lost.
  */
 export async function tellPartitionReminder(home: string, reminder: PartitionReminder): Promise<void> {

@@ -333,7 +333,7 @@ export class AssistantDispatch {
       return this.result(work, outcome, latest.ref.run_id, stillCurrent, intent?.draftCurrent);
     }
     // Only a round that starts now takes it: words for a round under way go to that round as they always did.
-    intent = this.inDefaultFolder(work, intent, writtenBy);
+    intent = this.inFolder(work, intent, writtenBy);
     return startFreshAssistantRound({
       store: this.store, ports: this.ports, actorId: this.actorId, now: this.now,
       starting: this.starting, titles: this.titles, chosenMemory: this.chosenMemory,
@@ -355,16 +355,27 @@ export class AssistantDispatch {
   }
 
   /**
-   * A round the person starts in the workbench without naming a folder works in the default one (user decision 2026-12-23), and so does what
-   * the Host goes on with of a round that did. It is held and checked like one they chose. A page's words take none, and a folder the person
-   * chose stays with its own round (S-assistant-round-folder).
+   * The folder a round works in when its start named none (user decisions 2026-12-23). What the person says themselves in the workbench works
+   * in the default one. What the Host goes on with, by itself or because the person had it asked or done again, stays with the round it goes on
+   * with: in the default folder, as the person has it set now, or in the one they chose for it, until they speak again. It is held and checked
+   * anew each time; one that cannot be used now is said, never swapped for another, and may be used again by what goes on from there. A plugin
+   * page's words take none (S-assistant-round-folder).
    */
-  private inDefaultFolder(work: StoredWork, intent: SendIntent | undefined, writtenBy: StoredRound["written_by"]): SendIntent | undefined {
-    if (intent?.folder || intent?.report_only || assistantRoleOf(work) !== ASSISTANT_ROLE_ID) return intent;
-    const [last] = intent?.default_folder || writtenBy !== "host" ? [] : this.store.rounds(work.work_id, 1);
-    if (!intent?.default_folder && !(last?.folder?.default && !last.report_only)) return intent;
-    const folder = this.ports.defaultFolder?.(ownerOf(work));
-    return folder ? { ...intent, folder } : intent;
+  private inFolder(work: StoredWork, intent: SendIntent | undefined, writtenBy: StoredRound["written_by"]): SendIntent | undefined {
+    if (intent?.report_only || assistantRoleOf(work) !== ASSISTANT_ROLE_ID || !this.ports.defaultFolder) return intent;
+    const rounds = this.store.rounds(work.work_id), at = intent?.goes_on_run ? rounds.findIndex(round => round.run_id === intent.goes_on_run) : writtenBy === "host" ? rounds.length - 1 : -1;
+    const from = rounds[at];
+    let held = intent?.folder;
+    if (!held) {
+      const had = intent?.default_folder || from?.report_only ? undefined : from?.folder ?? from?.no_folder;
+      if (!intent?.default_folder && !had) return intent;
+      const chosen = had && !had.default && !rounds.slice(at + 1).some(round => !round.written_by) ? had : undefined;
+      held = chosen ? this.ports.chosenFolder?.(ownerOf(work), chosen.workspace_id) : this.ports.defaultFolder(ownerOf(work));
+      if (!held) return { ...intent, no_folder: chosen ? { workspace_id: chosen.workspace_id, name: chosen.name } : { default: true } };
+    }
+    // Paths said so far may be in another folder: that of the round done again, or of the last round that had one.
+    const { folder } = held, before = [from?.folder, rounds.filter(round => round.folder).at(-1)?.folder].find(one => one && one.workspace_id !== folder.workspace_id);
+    return { ...intent, folder: before ? { ...held, folder: { ...folder, before: before.name } } : held };
   }
 
   /** Every action this scope offers to agents, by whether it can run now. The Host re-checks each one at start and at dispatch. */
@@ -563,7 +574,7 @@ async function startFreshAssistantRound(deps: DispatchBaseDeps & {
     const { offered, unavailable } = await deps.actionTools(authority);
     if (!work.thread_round) materials = sourceMaterials(materials);
     const [ready, activityTitleMap]: [RoundMaterials, CapabilityTitles] = await Promise.all([
-      work.thread_round ? threadReplyMaterials(work.thread_round) : link.roundMaterials(work, materials, context, offered, unavailable, previousWaitWithdrawn, autoSkills, intent?.bindings),
+      work.thread_round ? threadReplyMaterials(work.thread_round) : link.roundMaterials(work, materials, context, offered, unavailable, previousWaitWithdrawn, autoSkills, intent?.bindings, intent?.folder?.folder ?? (intent?.no_folder ? { unavailable: intent.no_folder.default ? "the default folder" : intent.no_folder.name } : undefined)),
       activityTitles(ports, work, offered),
     ]);
     prepared = ready;
@@ -597,7 +608,7 @@ async function startFreshAssistantRound(deps: DispatchBaseDeps & {
       if (event) directives.push(event.prompt);
       if (intent?.schedule_label) directives.push(intent.report_only ? SCHEDULED_CONVERSATION : SCHEDULED_REQUEST);
       const task = intent?.reask ? { text: QUESTION_REASK.task } : event ? fencedMaterialText(event.event, "EVENT_" + randomUUID()) : { text };
-      const started = await host.start(RUNTIME, roundStartInput(work, { directory: intent?.folder?.directory, maxTurns: store.preferences.budgets(actorId).roundTurns, history: "session", actor_id: actorId, session: sessionRef(work), role_id: role, task, reask: intent?.reask, text_materials: ready.materials, materials, original_input, continued_from: intent?.continued_from, resume_answer: intent?.resume_answer,
+      const started = await host.start(RUNTIME, roundStartInput(work, { directory: intent?.folder?.directory, maxTurns: store.preferences.budgets(actorId).roundTurns, actor_id: actorId, session: sessionRef(work), role_id: role, task, reask: intent?.reask, text_materials: ready.materials, materials, original_input, continued_from: intent?.continued_from, resume_answer: intent?.resume_answer,
         ...(!autoSkills ? { auto_skills: false as const } : {}),
         ...((intent?.subtask || intent?.parent_answer) && intent.resume_answer ? { queued: [intent.resume_answer.queued_input_id] }
           : intent?.event?.source === "delegation" || intent?.event?.source === "handback" || intent?.resume_wait === "subtask-update" ? { queued: "leave" as const } : {}),
@@ -623,7 +634,7 @@ async function startFreshAssistantRound(deps: DispatchBaseDeps & {
   deps.accepted();
   const persisted = stripExternalSessionPersistence(materials, context);
   store.markTold(actorId, prepared.told);
-  store.addRound(work.work_id, { ...(intent?.submission_id ? { submission_id: intent.submission_id } : {}), run_id: handle.ref.run_id, ...(intent?.folder ? { folder: intent.folder.folder } : {}), ...(prepared.deliveredJobs?.length ? { delivered_jobs: prepared.deliveredJobs } : {}),
+  store.addRound(work.work_id, { ...(intent?.submission_id ? { submission_id: intent.submission_id } : {}), run_id: handle.ref.run_id, ...(intent?.folder ? { folder: intent.folder.folder } : intent?.no_folder ? { no_folder: intent.no_folder } : {}), ...(prepared.deliveredJobs?.length ? { delivered_jobs: prepared.deliveredJobs } : {}),
     ...(prepared.delegations?.delivered.length ? { delivered_delegations: prepared.delegations.delivered } : {}), ...(prepared.delegations?.unread.length ? { unread_delegations: prepared.delegations.unread } : {}), text, materials: persisted.materials, context: persisted.context, started_at: startedAt, ...(writtenBy ? { written_by: writtenBy } : {}), opening: opening(intent, work.title), ...(intent?.report_only ? { report_only: true as const } : {}), ...(work.character ? { character: { ...work.character } } : {}) });
   clearPending();
   link.continuations.watch(work, handle.ref);

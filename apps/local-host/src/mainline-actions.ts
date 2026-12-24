@@ -6,7 +6,7 @@ import { isDirectHuman, isDirectLocalPerson } from "@molis-ai/molis-work-contrac
 import type { PresentationValues, PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { AgentReviewRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MAINLINE_PROVIDER_ID, mainlineActions, mainlineErrors, mainlineItemActions, type BackgroundTaskHeldReview } from "@molis-ai/molis-work-contracts/services/mainline";
-import { activeLocale, webSurfaceSession } from "@molis-ai/molis-work-host-base";
+import { activeLocale, runWithRegisteredText, webSurfaceSession } from "@molis-ai/molis-work-host-base";
 import { resolveActionProviderId } from "@molis-ai/molis-work-plugin-runtime";
 import { isPresentationValuesReader, presentationFormFields } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { pluginTextOwner, renderPresentationForm, stateRingFamily } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -20,7 +20,7 @@ import {
 } from "@molis-ai/molis-work-service-mainline";
 import { readSurfaceValues, startSurfaceRead } from "@molis-ai/molis-work-service-surfaces";
 import { resolveActionLibraryWords } from "./action-words.js";
-import { isReviewDocumentReadable, projectReviewForTask } from "./agent-review-http.js";
+import { projectReviewForTask } from "./agent-review-http.js";
 import type { ComputerRoundHolder } from "@molis-ai/molis-work-service-computer";
 import { hasProtectedWebAction } from "./installed-stage-identity.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
@@ -150,8 +150,7 @@ export function mainlineHeldReviews(queueFor: () => Promise<AgentReviewQueue | u
         caller.signal?.throwIfAborted();
         requireSynchronous(caller.assert_authority_current?.());
         source.authority.assertCurrent();
-        if (!reviewMatches(request, owner, review.sessionId) || request.reference.version !== review.version
-          || ((review.role === "approve" || request.document.kind !== "text-edit") && !isReviewDocumentReadable(request.document))) throw changed();
+        if (!reviewMatches(request, owner, review.sessionId) || request.reference.version !== review.version) throw changed();
       };
       assertCurrent(queue.get(review.id));
       await queue.refresh(owner.project_id);
@@ -240,7 +239,9 @@ export async function mainlinePresentations(
         actionWords.providers.get(action)
         ?? (install.manifest ? kitPluginWords(install, locale ?? undefined).name : undefined)
         ?? action.provider.title;
-      const markup = renderPresentationForm(object, "row", { locale, ownerDisplay: { name: ownerName }, read });
+      // The markup is made here, so the owner's words are read here, from this very installation.
+      const words = install.readLocalePacks(), draw = () => renderPresentationForm(object, "row", { locale, ownerDisplay: { name: ownerName }, read });
+      const markup = words ? runWithRegisteredText(words, draw) : draw();
       rows.set(subject.kind + ":" + subject.id, { markup, done: Boolean(ring && stateRingFamily(ring) === "done") });
     }
     return rows;

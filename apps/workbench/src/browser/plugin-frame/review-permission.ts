@@ -5,6 +5,7 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { exactParameterView } from "../settings/exact-parameters.js";
 import { pageDialogs } from "./dialogs.js";
 import { fallbackGestureCheck, type FrameGestureCheck, type TakeInteractionCredential } from "./interaction-credential.js";
+import { watchDecisions } from "./framed-area.js";
 import { frameLayout, overFrame } from "./over-frame.js";
 import { checkPageGrant, createPortRpc, isSafePositiveId, plainRecord, validBox } from "./port-rpc.js";
 import type { FrameBox, FrameDown, FrameHost, FrameScope, FrameUp } from "./types.js";
@@ -119,28 +120,29 @@ function validReviewQuery(query: UiPageReviewQuery): boolean {
   return Boolean(query && Array.isArray(query.runIds) && query.runIds.length <= 1000
     && query.runIds.every(id => typeof id === "string" && id.length <= 256)
     && [query.sessionId, query.workspaceId, query.runSession].every(id => id == null || typeof id === "string" && id.length <= 256)
-    && (query.limit === undefined || Number.isSafeInteger(query.limit) && query.limit > 0 && query.limit <= 1000));
+    && (query.limit === undefined || Number.isSafeInteger(query.limit) && query.limit >= 0 && query.limit <= 1000));
 }
 
 export function pageReviews(port: MessagePort, scope: FrameScope, root: HTMLElement, frame: HTMLIFrameElement,
   pageId: string, route: (path: string) => string, host: FrameHost, visible: () => boolean) {
   type Slot = { holder: HTMLDivElement; content: HTMLDivElement; lifetime: FrameScope; signal: AbortSignal;
-    show: ReturnType<typeof molisFrameReviews>; reportSize(): void };
+    show: ReturnType<typeof molisFrameReviews>; reportSize(): void; watch: ReturnType<ReturnType<typeof watchDecisions>> };
   const slots = new Map<number, Slot>(), boxes = new Map<number, FrameBox | null>();
   const queries = new Map<number, { query: UiPageReviewQuery; nonce: number }>();
   const waiting = new Map<number, (shown: boolean) => void>();
-  const dialogs = pageDialogs(scope, uiText.text, true);
+  const dialogs = pageDialogs(scope, uiText.text, true), watch = watchDecisions(scope, root, frame, visible);
   let wasShown = visible();
   const wait = (id: number) => new Promise<boolean>(resolve => { waiting.set(id, shown => { waiting.delete(id); resolve(shown); }); });
   const layout = frameLayout(scope, slots, {
     anchors: () => [frame],
-    measure() {
+    measure(moving) {
       const owner = frame.getBoundingClientRect();
       for (const [id, entry] of slots) {
         const box = boxes.get(id);
-        if (!visible() || !validBox(box)) { entry.holder.style.visibility = "hidden"; continue; }
+        if (!visible() || !validBox(box)) { entry.holder.style.visibility = "hidden"; entry.watch.moved(moving); continue; }
         entry.holder.style.removeProperty("visibility");
         overFrame(root, owner, entry.holder, entry.content, box, false);
+        entry.watch.moved(moving);
       }
     },
   });
@@ -159,7 +161,7 @@ export function pageReviews(port: MessagePort, scope: FrameScope, root: HTMLElem
   const sync = (shown: boolean) => {
     if (shown === wasShown) return;
     wasShown = shown;
-    if (!shown) { for (const entry of slots.values()) entry.holder.style.visibility = "hidden"; return; }
+    if (!shown) { for (const entry of slots.values()) { entry.holder.style.visibility = "hidden"; entry.watch.moved(true); } return; }
     for (const wake of [...waiting.values()]) wake(true);
     layout();
     for (const [id, entry] of slots) {
@@ -193,8 +195,11 @@ export function pageReviews(port: MessagePort, scope: FrameScope, root: HTMLElem
         content.style.cssText = "position:absolute;background:var(--surface);width:320px";
         holder.append(content); root.append(holder);
         const lifetime = host.mountPluginClient(holder); if (!lifetime) throw new Error("Review view unavailable");
+        const watched = watch(holder, content, lifetime.signal);
         const show = molisFrameReviews({ mountPluginClient: host.mountPluginClient, route,
-          headers: () => ({ "x-molis-context-page": pageId }), confirm: text => dialogs.confirm(text),
+          headers: () => ({ "x-molis-context-page": pageId }),
+          // A press on a card the person had whole before them is the decision. Any other is asked about in the Host's own box.
+          confirm: async text => watched.take() || await dialogs.confirm(text),
           permission: (trigger, reviewId, version) => openReviewPermission(trigger, reviewId, version, lifetime, route, () => ({ "x-molis-context-page": pageId })),
           onDecision: ({ receipt, error }) => {
             const outcome = error ? "unavailable" : receipt?.effect_uncertain ? "uncertain" : receipt?.status === "rejected" ? "rejected"
@@ -211,7 +216,7 @@ export function pageReviews(port: MessagePort, scope: FrameScope, root: HTMLElem
         };
         const observer = new ResizeObserver(reportSize);
         observer.observe(content); lifetime.own(() => observer.disconnect());
-        entry = { holder, content, lifetime, show, signal: lifetime.signal, reportSize };
+        entry = { holder, content, lifetime, show, signal: lifetime.signal, reportSize, watch: watched };
         slots.set(id, entry);
         const active = entry; lifetime.whenVisible(signal => { active.signal = signal; });
       }

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import { MODEL_FAILURE_TEXT_KEYS } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { MODEL_FAILURE_TEXT_KEYS } from "@molis-ai/molis-work-contracts/services/models";
 import { assistantGateway, until } from "./fixtures/assistant-gateway.js";
 import { cogniaScriptedResponse as reply } from "./fixtures/cognia-model-response.js";
 import { userBlocks } from "./fixtures/compaction.js";
@@ -32,7 +32,7 @@ const results = (body: { messages: unknown }) => userBlocks(body).filter(block =
 const over = (state: string) => state !== "running" && state !== "waiting-review";
 
 test("a round that reads far more than the model's window compacts its older lookups and finishes", { timeout: 90_000 }, async t => {
-  const pages = 14;
+  const pages = 24;
   const f = await reading(t, [
     () => reply({ name: "find-capabilities", input: {} }),
     ...Array.from({ length: pages }, (_, page) => () => reply(read(page))),
@@ -54,8 +54,9 @@ test("a round that reads far more than the model's window compacts its older loo
   } finally { await f.close(); }
 });
 
-// The Assistant compacts at 40% of a stated window: past a whole default window (120,000 tokens) its lookups stay, below it the older ones go.
-for (const [window, whole] of [[1_000_000, 12], [200_000, 4]] as const) test(`twelve lookups in a window of ${window} tokens leave ${whole === 12 ? "every one" : "only the recent ones"} whole`, { timeout: 90_000 }, async t => {
+// From the default window (120,000 tokens) up, lookups stay until the round's own compaction, which goes by their size; twelve of these do
+// not fill one. A smaller window gives the older ones back by turns.
+for (const [window, whole] of [[200_000, 12], [100_000, 4]] as const) test(`twelve lookups in a window of ${window} tokens leave ${whole === 12 ? "every one" : "only the recent ones"} whole`, { timeout: 90_000 }, async t => {
   const pages = 12;
   const f = await reading(t, [...Array.from({ length: pages }, (_, page) => () => reply(read(page))), () => reply(undefined, "All pages are read.")], { contextTokens: window });
   try {
@@ -69,7 +70,7 @@ for (const [window, whole] of [[1_000_000, 12], [200_000, 4]] as const) test(`tw
 });
 
 test("the next message of a conversation larger than the window is sent after its history is compacted", { timeout: 90_000 }, async t => {
-  const f = await reading(t, [...Array.from({ length: 16 }, (_, page) => () => reply(read(page))), () => reply(undefined, "All pages are read."),
+  const f = await reading(t, [...Array.from({ length: 24 }, (_, page) => () => reply(read(page))), () => reply(undefined, "All pages are read."),
     () => reply(undefined, "Written up.")]);
   try {
     const first = await f.service.send({ text: "Read the whole archive.", request_id: "next-0001" }, { project_ref: f.project });
@@ -80,7 +81,7 @@ test("the next message of a conversation larger than the window is sent after it
     assert.match(JSON.stringify(view.rounds.at(-1)?.turns), /Written up\./u);
     const last = f.requests.at(-1)!;
     assert.ok(userBlocks(last).some(block => block.text?.includes(text)), "the person's words go out as written");
-    assert.ok(JSON.stringify(last).length < 16 * PAGE_BYTES / 2, "the first round's pages were summarized");
+    assert.ok(JSON.stringify(last).length < 24 * PAGE_BYTES / 2, "the first round's pages were summarized");
   } finally { await f.close(); }
 });
 

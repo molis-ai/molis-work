@@ -1,4 +1,4 @@
-import type { ImageModelTemplate } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import type { ImageModelTemplate } from "@molis-ai/molis-work-contracts/services/models";
 import type { UiClientScope, UiFailureSteps, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
 import { isAbort, pluginRequest, readStoredJson, requiredQuery, writeStoredJson } from "@molis-ai/molis-work-plugin-sdk/browser";

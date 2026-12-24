@@ -409,10 +409,15 @@ function mountEditingWorkspace(
           headers: () => molisWorkControlHeaders(),
           words: (text, signal) =>
             globalThis.molisWorkSurfaceText?.install(page.route("/api/ui/locales"), text, signal) ?? Promise.resolve(),
+          keepWords: (text, signal) =>
+            globalThis.molisWorkSurfaceText?.keep(page.route("/api/ui/locales"), text, signal) ?? Promise.resolve(),
         }),
       returned: () => page.workRecords?.returned(),
       discussionObjects: (container) =>
-        page.projectPositions?.discussion(container, (path, body, signal) => molisWorkRequest(path, { body, signal })),
+        page.projectPositions?.discussion(container, (path, body, signal) =>
+          // Looking at an object or opening it is asked with a body too. Only what changes one may leave it open whether that was done.
+          molisWorkRequest(path, { body, signal, readOnly: !("correct" in body || "offer" in body) }),
+        ),
       publishing: () => page.publishing,
       showToast,
       route: page.route,

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { homePrompts, rememberUiLocale, replyLanguage } from "@molis-ai/molis-work-app-local-host";
+import { bindActionHandler } from "@molis-ai/molis-work-contracts/platform/actions";
+import { homePrompts, molisWorkHostProjectReference, rememberUiLocale, replyLanguage, type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import { WORKFLOWS_PLUGIN_ID, type RunView, type Workflow } from "@molis-ai/molis-work-plugin-workflows";
 import { composePrompt, replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
@@ -15,6 +16,7 @@ import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { directCallOf, pluginPromptBody } from "./fixtures/prompt-body.js";
 import { recordingTextModel } from "./fixtures/recording-text-model.js";
+import { deskAction, DESK_PROVIDER, deskStep } from "./fixtures/workflows-home.js";
 
 const words = (locale: string) => pageTextForPacks(locale, [shippedPagePack("workflows", locale)]);
 
@@ -70,7 +72,7 @@ test("a workflow started on its page writes with what an earlier step read, wait
     const [task, ...materials] = call!.user.split("\n"), fenced = extractFencedMaterials(materials.join("\n"));
     assert.deepEqual(JSON.parse(task!), { instructions });
     assert.equal(materials.join("\n"), fenced?.block);
-    assert.partialDeepStrictEqual(fenced!.data, [{ from_step: 1, part: "body", content: markdown }]);
+    assert.partialDeepStrictEqual(fenced!.data, [{ from_step: "1", part: "body", content: markdown }]);
     assert.ok(!boundaries.has(fenced!.boundary)); boundaries.add(fenced!.boundary);
     assert.ok(!raw.includes("PRIVATE_FLOW") && !raw.includes(document.id));
     const uses = register.uses(key), notices = register.uses(`${MATERIALS_NOTICE.owner_id}/${MATERIALS_NOTICE.prompt_id}`).filter(row => row.caller === WORKFLOWS_PLUGIN_ID);
@@ -137,4 +139,135 @@ test("a workflow is put together by hand: search what can be done, say what AI s
   await click("[data-wf=again]");
   for (const end = Date.now() + 15_000; (await runs())[0]!.updated_at === first!.updated_at; await new Promise(resolve => setTimeout(resolve, 50))) assert.ok(Date.now() < end, "the step is tried again");
   assert.deepEqual((await runs()).map(run => run.run_id), [first!.run_id], "the same run, not a new one");
+});
+
+test("a judge step is split into paths by hand, a step is put on one, and a run shows the path it took and leaves the other alone", { timeout: 120_000 }, async t => {
+  const browser = await openGoalBrowser(t, "user", seedBoard, undefined, undefined, undefined, { projectPlugins: ["workflows", "pages"] });
+  if (!browser) return;
+  const { origin, projectId, web, navigate, command, sessionId } = browser, base = `/projects/${projectId}/api/plugins`, path = `${base}/${WORKFLOWS_PLUGIN_ID}/workflows`;
+  await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
+  const { document } = await web.post<{ document: { id: string } }>(`${base}/${PAGES_PLUGIN_ID}/pages`, { title: "场地通知", markdown: "从东门进场。" });
+  const { workflow } = await web.post<{ workflow: Workflow }>(path, { title: "看一眼通知", steps: [
+    { step_id: "step-read1", type: "ability", title: "读取", group: "Pages", action: { capability_id: "pages.content.read", provider_id: PAGES_PLUGIN_ID }, input: { item_id: { value: document.id, label: "场地通知" } } },
+    { step_id: "step-judge", type: "judge", uses: [{ step: "step-read1", path: "body" }], test: { operator: "contains", than: "东门" } }] });
+  const { click, waitFor, evaluate } = await pluginFrameBrowser(t, browser, WORKFLOWS_PLUGIN_ID), saved = async () => (await web.get<{ workflow: Workflow }>(`${path}/${workflow.workflow_id}`)).workflow.steps[1] as Extract<Workflow["steps"][number], { type: "judge" }>;
+  const { workflow: other } = await web.post<{ workflow: Workflow }>(path, { title: "另一个", steps: [] });
+  await browser.setViewport(390, 900);
+  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${WORKFLOWS_PLUGIN_ID}&openItem=${workflow.workflow_id}` }, sessionId));
+  await browser.surfaceReady(WORKFLOWS_PLUGIN_ID);
+  await waitFor("document.querySelector('[data-wf=split]')");
+  await click("[data-wf=split]");
+  await waitFor("document.querySelectorAll('.wf-path').length === 2");
+  await click(".wf-path:nth-child(1) > [data-wf=add]");
+  await waitFor("document.querySelector('[data-wf-pop] [data-wf=choose-own][data-own=review]')");
+  await click("[data-wf-pop] [data-wf=choose-own][data-own=review]");
+  await waitFor("document.querySelector('.wf-path .wf-step')");
+  for (const end = Date.now() + 15_000; !(await saved()).paths?.[0]?.steps.length; await new Promise(resolve => setTimeout(resolve, 50))) assert.ok(Date.now() < end, "the step on the path is saved");
+  const { paths } = await saved();
+  assert.deepEqual([paths!.map(one => one.when), paths![0]!.steps.map(step => step.type === "review" && step.uses)], [[["yes"], ["no"]], [[{ step: "step-read1", path: "title" }]]], "it reads what ran before the judge step");
+  assert.ok(await evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), "nothing slides sideways at a phone's width");
+  // The run is already at the person's step when the answer to Start comes back: the page did not follow it meanwhile, and still shows where it stands.
+  const late = browser.on("Fetch.requestPaused", async event => {
+    for (const end = Date.now() + 15_000; (await web.get<{ items: { state: string }[] }>(`${path}/${workflow.workflow_id}/runs`)).items[0]?.state !== "waiting" && Date.now() < end; await new Promise(resolve => setTimeout(resolve, 50)));
+    await command("Fetch.continueRequest", { requestId: String(event.requestId) }, sessionId);
+  });
+  await command("Fetch.enable", { patterns: [{ urlPattern: `*/workflows/${workflow.workflow_id}/runs`, requestStage: "Response" }] }, sessionId);
+  await click("[data-wf=start]");
+  await waitFor("document.querySelector('.wf-path [data-wf-read]')", 20_000);
+  late();
+  await command("Fetch.disable", {}, sessionId);
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('.wf-path')].map(one => one.hasAttribute('data-aside'))"), [false, true]);
+  assert.equal(await evaluate("document.querySelector('.wf-path .wf-word').matches('[data-locked] *') && !document.querySelector('[data-wf=add], [data-wf=step-menu]')"), true, "nothing is edited while it runs");
+  await click("[data-wf=read]");
+  await waitFor("!document.querySelector('[data-wf-read]')", 20_000);
+  const { items: [last] } = await web.get<{ items: { run_id: string }[] }>(`${path}/${workflow.workflow_id}/runs`);
+  assert.equal((await web.get<RunView>(`${path}/runs/${last!.run_id}`)).run.state, "done");
+  // A path taken off goes with the steps on it; the toast brings it back as it was.
+  await click(".wf-path:nth-child(1) [data-about^='answers:']");
+  await waitFor("document.querySelector('[data-wf-pop] [data-wf=path-off]')");
+  await click("[data-wf-pop] [data-wf=path-off]");
+  await waitFor("!document.querySelector('.wf-path .wf-step')");
+  // The keyboard stays where the path was.
+  await waitFor("document.activeElement.matches('[data-wf=path-add]')");
+  await browser.waitFor("document.querySelector('[data-toast-action]')");
+  await browser.click("[data-toast-action]");
+  await waitFor("document.querySelector('.wf-path:nth-child(1) .wf-step')");
+  for (const end = Date.now() + 15_000; (await saved()).paths?.length !== 2; await new Promise(resolve => setTimeout(resolve, 50))) assert.ok(Date.now() < end, "what came back is saved");
+  assert.deepEqual((await saved()).paths, paths);
+  // The same from another workflow: the toast outlives the page the path stood on.
+  await click(".wf-path:nth-child(1) [data-about^='answers:']");
+  await click("[data-wf-pop] [data-wf=path-off]");
+  await waitFor("!document.querySelector('.wf-path .wf-step')");
+  await evaluate(`document.querySelector('[data-plugin-client="${WORKFLOWS_PLUGIN_ID}"], [data-assistant-context]').dispatchEvent(new CustomEvent("molis-work:select-item", { cancelable: true, detail: { itemId: ${JSON.stringify(other.workflow_id)} } }))`);
+  await waitFor("document.querySelector('[data-wf-title]')?.textContent === '另一个'");
+  await browser.click("[data-toast-action]");
+  for (const end = Date.now() + 15_000; (await saved()).paths?.length !== 2; await new Promise(resolve => setTimeout(resolve, 50))) assert.ok(Date.now() < end, "it comes back where it was");
+  assert.deepEqual((await saved()).paths, paths);
+  // What is typed while another workflow is still being read belongs to the one on the page.
+  const titles = async () => Promise.all([other, workflow].map(async one => (await web.get<{ workflow: Workflow }>(`${path}/${one.workflow_id}`)).workflow.title));
+  const held: string[] = [], go = (requestId: string) => command("Fetch.continueRequest", { requestId }, sessionId);
+  let holds = true;
+  const off = browser.on("Fetch.requestPaused", event => { if (holds) held.push(String(event.requestId)); else void go(String(event.requestId)); });
+  const asked = async (count = 1) => { for (const end = Date.now() + 15_000; held.length < count; await new Promise(resolve => setTimeout(resolve, 20))) assert.ok(Date.now() < end, "a request is on its way"); };
+  await command("Fetch.enable", { patterns: [{ urlPattern: `*/${WORKFLOWS_PLUGIN_ID}/workflows/*`, requestStage: "Request" }] }, sessionId);
+  await evaluate(`document.querySelector('[data-assistant-context]').dispatchEvent(new CustomEvent("molis-work:select-item", { cancelable: true, detail: { itemId: ${JSON.stringify(workflow.workflow_id)} } }))`);
+  await asked();
+  await evaluate("(() => { const title = document.querySelector('[data-wf-title]'); title.focus(); title.textContent = '另一个，改过'; title.dispatchEvent(new InputEvent('input', { bubbles: true })); })()");
+  // The first answers are in and the last is not: the save of what was typed goes out in between.
+  await Promise.all(held.splice(0).map(go));
+  await asked(2);
+  holds = false;
+  await Promise.all(held.splice(0).map(go));
+  await waitFor("document.querySelector('.wf-path .wf-step') && document.querySelector('[data-wf-title]').textContent === '看一眼通知'", 20_000);
+  for (const end = Date.now() + 15_000; (await titles())[0] !== "另一个，改过"; await new Promise(resolve => setTimeout(resolve, 50))) assert.ok(Date.now() < end, "it is saved: " + JSON.stringify(await titles()));
+  assert.deepEqual(await titles(), ["另一个，改过", "看一眼通知"]);
+  off();
+  await command("Fetch.disable", {}, sessionId);
+});
+
+test("a run of before stays on the page while a step of it is taken back, and the one after it is left alone", { timeout: 120_000 }, async t => {
+  const browser = await openGoalBrowser(t, "user", seedBoard, undefined, undefined, undefined, { projectPlugins: ["workflows", "pages"] });
+  if (!browser) return;
+  const { origin, projectId, web, navigate, command, sessionId } = browser, path = `/projects/${projectId}/api/plugins/${WORKFLOWS_PLUGIN_ID}/workflows`;
+  const { workflow } = await web.post<{ workflow: Workflow }>(path, { title: "记一页", steps: [
+    { step_id: "step-make1", type: "ability", title: "新建", group: "Pages", action: { capability_id: "pages.create", provider_id: PAGES_PLUGIN_ID }, input: { title: { value: "记下来" } } }] });
+  const run = async () => {
+    const { run: { run_id } } = await web.post<RunView>(`${path}/${workflow.workflow_id}/runs`, {});
+    for (const end = Date.now() + 15_000; (await web.get<RunView>(`${path}/runs/${run_id}`)).run.state !== "done"; await new Promise(resolve => setTimeout(resolve, 50))) assert.ok(Date.now() < end, "the run ends");
+    return run_id;
+  };
+  const first = await run(), second = await run(), { click, waitFor, evaluate } = await pluginFrameBrowser(t, browser, WORKFLOWS_PLUGIN_ID);
+  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${WORKFLOWS_PLUGIN_ID}&openItem=${workflow.workflow_id}` }, sessionId));
+  await browser.surfaceReady(WORKFLOWS_PLUGIN_ID);
+  await waitFor(`document.querySelector('[data-wf=run][data-run="${first}"]')`);
+  await click(`[data-wf=run][data-run="${first}"]`);
+  await waitFor("document.querySelector('.wf-past') && document.querySelector('[data-wf=undo-step]')");
+  await click("[data-wf=undo-step]");
+  await waitFor("!document.querySelector('[data-wf=undo-step]')");
+  const undone = async (id: string) => !!(await web.get<RunView>(`${path}/runs/${id}`)).run.steps[0]!.undone_at;
+  assert.deepEqual([await undone(first), await undone(second), await evaluate("!!document.querySelector('.wf-past')")], [true, false, true]);
+});
+
+test("a run of before that still waits for a send shows what would go out as soon as it is opened", { timeout: 120_000 }, async t => {
+  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["workflows", "pages"] });
+  if (!browser) return;
+  const { origin, projectId, web, navigate, command, sessionId } = browser, path = `/projects/${projectId}/api/plugins/${WORKFLOWS_PLUGIN_ID}/workflows`;
+  const letter = deskAction("letter", [], { effect: "external_send" }), host = (browser as unknown as { localHost: MolisWorkLocalHost }).localHost;
+  t.after(host.actionRegistry(molisWorkHostProjectReference({ projectId: projectId!, databasePath: browser.databasePath })).registerProvider({ provider: { provider_id: DESK_PROVIDER, title: "台面", kind: "system" }, definitions: [letter],
+    handlers: [bindActionHandler(letter as never, async () => ({ note: "发了" }) as never)] }));
+  const { workflow } = await web.post<{ workflow: Workflow }>(path, { title: "发一封", steps: [deskStep(letter, "周六见")] });
+  const run = async (state: string) => {
+    const { run: { run_id } } = await web.post<RunView>(`${path}/${workflow.workflow_id}/runs`, {});
+    for (const end = Date.now() + 15_000; (await web.get<RunView>(`${path}/runs/${run_id}`)).run.state !== state; await new Promise(resolve => setTimeout(resolve, 50))) assert.ok(Date.now() < end, `the run is ${state}`);
+    return run_id;
+  };
+  const waits = await run("waiting");
+  await web.post(`${path}/${workflow.workflow_id}`, { steps: [{ step_id: "step-make1", type: "ability", title: "新建", group: "Pages", action: { capability_id: "pages.create", provider_id: PAGES_PLUGIN_ID }, input: { title: { value: "记下来" } } }] });
+  await run("done");
+  const { click, waitFor } = await pluginFrameBrowser(t, browser, WORKFLOWS_PLUGIN_ID);
+  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${WORKFLOWS_PLUGIN_ID}&openItem=${workflow.workflow_id}` }, sessionId));
+  await browser.surfaceReady(WORKFLOWS_PLUGIN_ID);
+  await waitFor(`document.querySelector('[data-wf=run][data-run="${waits}"]')`);
+  await click(`[data-wf=run][data-run="${waits}"]`);
+  await browser.waitFor("document.querySelector('[data-send-area] [data-send-field=\"0\"]')?.value === '周六见'", 15_000);
 });

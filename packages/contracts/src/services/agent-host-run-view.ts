@@ -1,6 +1,6 @@
 import { inputSchemaFor } from "../platform/action-types-meta.js";
 import type { ActionDefinition, ExactActionReference } from "../platform/actions.js";
-import type { ModelProviderCheckReason } from "../modules/model-providers.js";
+import type { ModelProviderCheckReason } from "./models.js";
 import type { AgentRunRef, AgentRunPhase, AgentSessionRef, AgentStopCategory, AgentStepBoard } from "./agent-host-runtime.js";
 import type { AgentFrozenStart, AgentSessionOwner } from "./agent-host-start.js";
 import type { AgentAnswerControl, AgentPendingQuestion } from "./agent-interaction.js";
@@ -565,6 +565,12 @@ export interface AgentSessionView {
   forked_from?: import("./agent-conversations.js").AgentForkOrigin;
   runs: AgentRunRef[];
   latest_run: AgentRunView | null;
+  /** What compacting it between its rounds came to. Absent: it never was. */
+  compactions?: import("./agent-conversations.js").AgentConversationCompactions;
+  /** It is being compacted now, with no round running. */
+  compacting?: true;
+  /** An ask to compact it that outlived its latest round came to nothing: everything earlier is still there. */
+  compact_missed?: true;
   /**
    * Supplements waiting for the next round, read only while no round is live (ended, or stopped for checking) (specs/ai-input-receipts
    * D31). Absent: not read this time, so nothing is known; `[]`: read, and none wait.

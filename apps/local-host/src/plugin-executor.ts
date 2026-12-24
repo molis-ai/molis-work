@@ -1,3 +1,4 @@
+import { withPersonNotices } from "./notifications/person-notices.js";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import type { ArtifactsApplicationApi, ProcessItemsApplicationApi } from "@molis-ai/molis-work-contracts/modules/artifacts";
@@ -70,6 +71,7 @@ export function forgetRetainedInstallationRecords(home: string, projectId: strin
   const scope: InstallScope = projectId ? { kind: "project", project_id: projectId } : { kind: "home" };
   const excludeScopes = [scope];
   observationPluginDataCleared(home, record, projectId ?? undefined);
+  withPersonNotices(home, false, notices => notices.all.forgetInstallation(record.install_id, projectId));
   forgetInstallationRules(home, record, projectId, holders, excludeScopes);
   if (projectId) {
     forgetInstallJudgmentsIn(home, record.install_id, projectId);

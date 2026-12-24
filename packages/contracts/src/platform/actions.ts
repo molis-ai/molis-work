@@ -17,7 +17,7 @@ export * from "./judgment-uses.js";
 export { ACTION_RESULT_SUMMARY_KEYS, type ActionResultPresentation, type ActionResultSummaryKey, type ActionResultSummaryRef, type ActionResultView, presentActionResult, validActionResultSummaryRef, validActionResultView } from "./action-types-meta.js";
 export { actionDotPathValue, declaredUndo, type DeclaredUndo } from "./action-types-meta.js";
 export { bindActionHandler, type DeepReadonly, type FlatUnion, type InferActionInput, inputSchemaFor } from "./action-types-meta.js";
-export { actionFieldChoiceKey, actionFieldChoiceTextRef, actionFieldInput, actionFieldItemsSchema, actionFieldLabel, actionFieldLabelKey, actionFieldLabelSource, actionFieldOptions, actionFieldValue, ACTION_FIELD_CHOICE_KEYS, COMMON_ACTION_FIELD_KEYS, type ActionFieldChoiceKey, type ActionFieldTextReader, type ActionFieldWords } from "./action-presentation.js";
+export { actionFieldChild, actionFieldChoiceKey, actionFieldChoiceTextRef, actionFieldChoiceWords, actionFieldInput, actionFieldItemsSchema, actionFieldLabel, actionFieldLabelKey, actionFieldLabelSource, actionFieldOptions, actionFieldValue, ACTION_FIELD_CHOICE_KEYS, COMMON_ACTION_FIELD_KEYS, type ActionFieldChoiceKey, type ActionFieldTextReader, type ActionFieldWords } from "./action-presentation.js";
 export { type ActionExecutionPolicy, validActionExecutionPolicy } from "./action-types-meta.js";
 export { requireSynchronous, type ActionClient, type ActionClientControl, actionErrorFromAvailability, type ActionInvokeTransport, type ActionProgressEvent, actionViewFor, bindActionClient, type BoundActionClient, exactActionView, exactBoundActionView, pinProvider, retainActionAuthority, type SyncActionClient, withControlChecks } from "./action-errors-and-client.js";
 export type { ActionDelegationTarget, ActionDelegationOperation, ActionDelegationDeclaration, ActionDelegationEffect, ActionDelegationExtraction } from "./action-types-meta.js";
@@ -183,6 +183,12 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
   readonly runtime_session_missing?: true;
   /** Authenticated user-operation provenance supplied only by a protected Host entry (PG-029); see `ActionUserAction`. */
   readonly user_action?: ActionUserAction;
+  /**
+   * Host only: a round of the Host's own Agent, which puts what it changes before the person first. An action the permission service answers
+   * "ask" for (a send out, a deletion: C-08) may then be found, checked and put on a card. The call that runs it carries this only with the
+   * person's approval of exactly that call. It means nothing on any other caller, and nothing the action goes on to call carries it.
+   */
+  readonly asks_person?: true;
   readonly project_id: string | null;
   readonly audience: ActionAudience;
   /**
@@ -367,6 +373,8 @@ export interface ActionAccount {
     readonly path: string;
     readonly origin?: string;
     readonly encoding?: "rfc5322";
+    /** One fixed mutation. The other fields go out as its variables, so the person reads fields and never the document. */
+    readonly graphql?: string;
     readonly upload?: {
       readonly field: string;
       readonly content_type: string;
@@ -397,6 +405,8 @@ export interface ActionMetadata {
   readonly description: string;
   /** Localized display description (single-line, no arguments/plurals, max 400 chars). Falls back to `description` when omitted. */
   readonly description_text?: TextRef;
+  /** The word on the button that does it, on the platform's card for a send (`host.sendCard`), when “send” is not what it does: “Merge”. */
+  readonly press_text?: TextRef;
   /** Stable name inside this provider. Consumers resolve it within one plugin, then invoke the exact public reference. */
   readonly local_id?: string;
   readonly kind: "query" | "judgment" | "operation" | "navigation";
@@ -461,6 +471,14 @@ export interface ActionMetadata {
    * else the command calls gets that. Only with `requires_trusted_decision` (S-irreversible-callers, S-plugin-send-card).
    */
   readonly trusted_send?: { readonly action: string; readonly input: string };
+  /**
+   * This protected decision lets a piece of the plugin's work run with nobody there: the dot paths in this command's input to its id, its name, the
+   * version of it the person agrees to, and what it uses (`UnattendedUse[]`). The person decides on the platform's own card alone
+   * (`UiRenderHost.grantCard`), which lists each action as its owner declares it. Once the command succeeded the Host records the grant
+   * (`capability.runsByItself`), and the plugin runs the work through `services.unattended`. Only with `requires_trusted_decision`
+   * (S-unattended-work).
+   */
+  readonly trusted_grant?: { readonly id: string; readonly title: string; readonly version: string; readonly uses: string };
   /** Exact row and version check for a command whose project writer is a sandbox process. */
   readonly trusted_decision_row?: import("../services/project-approvals.js").TrustedReviewRow;
   readonly input_schema: ActionSchema;
@@ -519,6 +537,14 @@ export interface ActionMetadata {
    * undeclared, `actionResultSubject` reads the result by the rule written in its comment.
    */
   readonly result_subject?: { readonly id: string; readonly revision?: string };
+  /**
+   * On a query that answers with a list of things: `list` is the dot path to that list in this query's output, `id` and `title` the dot paths
+   * inside one item to what tells it from every other (a text or a number) and to its name, which may be empty, e.g.
+   * `{ list: "items", id: "id", title: "title" }`. The id stays the same for the same thing in every answer. A caller that handles each thing once (a workflow that does its steps for each) goes by it; without
+   * this declaration it cannot tell what was already done. Several paths in `id` tell a thing apart only together (a kind and an id, a channel and a time).
+   * An answer that says `more: true` and has no way to ask for the rest is taken for a list that was cut, not for a whole one. `next` is the input that takes the answer's `next_cursor`, where that is not `cursor`.
+   */
+  readonly result_items?: { readonly list: string; readonly id: string | readonly string[]; readonly title?: string; readonly next?: string };
   /**
    * A command that starts background work (a research run, a generation job): how a caller follows it to its end.
    * `id` is the dot path to the job id in this command's output; the `status` query, declared in the same registration and scope,

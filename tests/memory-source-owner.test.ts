@@ -6,9 +6,8 @@ import { createServer } from "node:http";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import {
-  ensureSystemAgentService, hostTextGeneration, memoryExtractor, memoryRuntimePolicy, type MemorySourceOwner, memorySources, prologueMemoryBackend,
-} from "@molis-ai/molis-work-app-local-host";
+import { hostTextGeneration } from "@molis-ai/molis-work-service-models";
+import { ensureSystemAgentService, memoryExtractor, memoryRuntimePolicy, type MemorySourceOwner, memorySources, prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MemoryService, type MemoryCaller, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
@@ -21,6 +20,7 @@ import { untilSetup } from "./fixtures/connector-assistant-model.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { titleReply } from "./fixtures/background-calls.js";
 import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
+import { memoryServiceHome, originalMemorySources, scriptedMemoryExtraction } from "./fixtures/memory-service-home.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 
@@ -522,4 +522,28 @@ test("MEM-V0-A4-L a finished source frame cannot revive when its old callback re
   release.resolve(); await new Promise<void>(resolve => setImmediate(resolve));
   const entries = await f.adapter.memory!.withCaller({ ...f.caller, consumer: "ui", person: true }).candidates.list("user", actor);
   assert.deepEqual(entries.map(({ candidate_id, version }) => ({ candidate_id, version })), [{ candidate_id: fresh.candidate_id, version: fresh.version }]);
+});
+
+// MR-13: clearing what a conversation taught is tidying up; only forgetting seals the words it came from.
+for (const how of ["clear", "forget"] as const) test(`the same words ${how === "clear" ? "can be learned again after the conversation's memories were cleared" : "are not learned again once what they taught was forgotten"}`, async t => {
+  const text = "Deploys wait for the full smoke test", plugin_id = "4195638c-0ef3-4d89-9f95-e97baad5e8c8", sources = originalMemorySources(["project-a"]), model = scriptedMemoryExtraction();
+  // As the Host's own sources do: words that were sealed are neither read nor vouched for.
+  const open = (caller: AgentMemoryCaller, target: { scope: string; owner: string }, refs: readonly AgentMemorySourceRef[]): boolean =>
+    service.sourceAllowed(caller.actor_id, target.scope === "user" ? "personal" : target.scope as "project", target.owner, refs);
+  const f = await memoryServiceHome(t, { projects: ["project-a"], generate: model.generate, sourceSession: ref => ref.event_id.split("|")[1], sources: {
+    resolve: async (caller, request) => open(caller, request.target, request.refs) ? sources.port.resolve(caller, request) : [],
+    check: async (caller, request) => open(caller, request.target, request.identities) && sources.port.check(caller, request),
+  } });
+  const service: MemoryService = await f.open();
+  const session = await f.adapter().createSession({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", plugin_id, install_id: "coding", role_id: "coding", title: "Business" });
+  const person: MemoryCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "ui", person: true, purpose: "management" }, said = sources.add(`said|${session.session_id}`, text);
+  model.set([{ scope: "project", text, kind: "convention", basis: "explicit", quote: text }]);
+  const learn = async (work_id: string) => (await service.learnFromWork({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "assistant", current_scene: "assistant", operation_id: work_id, work: { work_id, title: work_id } }, { said: [text], sources: [said] })).learned[0];
+  const first = await learn("one"), memory_id = first!.memory_id ?? (await service.accept({ ...person, operation_id: "yes" }, first!.candidate_id!)).memory!.memory_id;
+  if (how === "forget") await service.change({ ...person, operation_id: "forget" }, { action: "remove", memory_id });
+  else assert.equal((await service.sessionClear.clear({ ...person, operation_id: "clear", session_id: session.session_id, current_scene: "coding",
+    memory_session: { session, current_scene: "coding", target: { kind: "coding", id: "business", project_id: "project-a", plugin_id, provider_id: plugin_id } } })).complete, true);
+  assert.deepEqual(await f.raw().list("project", "project-a"), [], "gone either way");
+  const again = await learn("two").catch((error: { code?: string }) => error.code);
+  assert.equal(typeof again === "object" && (again.outcome === "candidate" || again.outcome === "written"), how === "clear", JSON.stringify(again));
 });

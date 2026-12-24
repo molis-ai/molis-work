@@ -6,6 +6,7 @@
 
 | 编号 | 处置 | 依据 / 替代 |
 | --- | --- | --- |
+| BL-memory-contract-residues | 已清完并删除 | 2026-12-23，第 116-2 批：合同里的旧字段说明和 `used` 状态都已去掉，剩下两处注释改成现在的说法。 |
 | BL-342 | 已取消 | 2026-12-20 一骏决定，Coding 不增加答题模式，助理移除该模式。聊天框始终发消息，问卷在卡内填写。见[交互 AC-03](../specs/ai-interaction-experience/spec.md)。 |
 | BL-312 | 已补回归并删除 | 2026-12-20，[Coding 报告终态回归](../tests/coding-report-terminal-inputs.test.ts)用真实 SDK 跑撤回、更正和停止三轮，核对运行记录、模型请求和重新打开的固定版本报告。[3d-1](../specs/ai-input-receipts/stage-validation.md#coding-回执3d) 已区分生命周期五态和报告三态。 |
 | BL-313 | 已补回归并删除 | 2026-12-20，[Coding 报告跨会话回归](../tests/coding-material-consumption.test.ts)通过公开路由保存带围栏的补充并在新会话引用报告。模型收到完整报告和固定版本，报告原文、摘要中的引文和版本号都留在不可信材料区，系统提示与用户任务保持不变。 |
@@ -66,6 +67,7 @@
 | BL-330 | 已完成并删除 | 2026-12-21，[119-2 实现记录](../specs/post-anticorruption-roadmap/reference/batches/119.md#batch-119-2-record)：插件页的按钮写 `data-context-new`，在「建」面板里说一句、先看再建；Todo、Pages、Inbox 已接。 |
 | BL-331 | 已完成并删除 | 2026-12-21，[119-2 实现记录](../specs/post-anticorruption-roadmap/reference/batches/119.md#batch-119-2-record)：`attach.find` 用系统搜索取候选，放在末尾；Pages「追加到文档」已接。 |
 | BL-332 | 已完成并删除 | 2026-12-21，[119-2 实现记录](../specs/post-anticorruption-roadmap/reference/batches/119.md#batch-119-2-record)：`multiple` 的入口可拆成几条，逐条去掉、逐条请求号、逐条撤销；Todo 已声明。 |
+| BL-336 | 已完成并删除 | 2026-12-23，[119-5 方案与记录](../specs/post-anticorruption-roadmap/reference/batches/119.md#batch-119-5-plan)：置物架的动作在共同动作目录里；架子上的行能拖进输入框、文稿和插件，多选能「一起交给助理」，桌面版到窗口边上转成系统拖放；讨论输入框收带出处的外部引文，联验归 132-6。 |
 | BL-333 | 已完成并删除 | 2026-12-21，[119-2 实现记录](../specs/post-anticorruption-roadmap/reference/batches/119.md#batch-119-2-record)：「放进 Inbox」是 `inbox.capture`，与工作流交接走同一条接收路径；`passageDraft` 由 Pages 与 Inbox 共用。 |
 | BL-1018 | 逐项复核后删除（非本轮产品修复） | 2026-12-09，复核 main `45e1e46db8`：①AST扫描确有限，但contracts/platform/ui.ts:483-485及运行时贡献入口拒spread后plugin_id，未发现冒名漏洞；②plugin-host-executor.test.ts:123-137已有拒绝不覆盖；③placement/index.ts:441,790,856-880拒多提供方；④artifacts/artifact-actions.ts:150-194已返回通用plugins/other；⑤artifact-pins.ts:226-236的title无业务上限，browser-ui.ts:221-222按owner标题安全显示。剩余只是扫描/证据范围，未声称视觉已验收。 |
 | BL-623 | 逐项复核后删除（非本轮产品修复） | 2026-12-09，复核 main `45e1e46db8`：同一W4-01探针走完全部生命周期只是补验收组合；probe-plugin-installed.test.ts:32仍只覆盖安装/发现/调用/重启，但security-invariants-plugin-lifecycle.test.ts:60,79,156,191-241已有升级/停用跨重启/卸载/主体拒绝，plugin-trust-http.test.ts:94有BL623-08。无已定位行为失败，不宣称本轮测试或本人验收。 |

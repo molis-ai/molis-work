@@ -3,7 +3,7 @@ import { type Run, isPrologueError, type PrologueErrorCode, DEFAULT_CONTEXT_WIND
 import { agentErrors } from "../errors.js";
 import { ACTION_ERROR_TEXT_KEYS, ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { acquireStorageOwner, borrowStorageOwner, type StorageOwner } from "@molis-ai/molis-work-storage";
-import { isModelIdleMinutes, MILLISECONDS_PER_MINUTE, type ModelThinking } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { isModelIdleMinutes, MILLISECONDS_PER_MINUTE, type ModelThinking } from "@molis-ai/molis-work-contracts/services/models";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { SelectPrompt } from "../model-dispatch.js";
@@ -98,7 +98,7 @@ const THINKING_OUTPUT_TOKENS = 32_768;
 const ANSWER_TOKENS = 4_096;
 
 /** Whether `@prologue/sdk`'s protocol adapter declares support for a given model knob. */
-export function protocolSupportsKnob(protocol: string | undefined, knob: "thinking" | "thinkingOff" | "reasoningEffort"): boolean {
+export function protocolSupportsKnob(protocol: string | undefined, knob: "thinking" | "thinkingOff" | "reasoningEffort" | "reasoningReplay" | "dynamicSystem"): boolean {
   if (!protocol) return false;
   return listBuiltInProtocols().some(entry => entry.protocol === protocol && entry.supports.includes(knob));
 }

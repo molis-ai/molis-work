@@ -55,6 +55,22 @@ export interface AssistantActivity {
   sequence?: number;
 }
 
+/** An object one round created or changed, kept with that round as the change succeeded. How it stands now is the owner's to say (`AssistantWorkView.objects`). */
+export interface AssistantRoundResult {
+  subject: { kind: string; id: string };
+  /** Its name in the change's own answer; absent when the answer names none. */
+  title?: string;
+  /** The latest revision of it that a step of this round answered with; null when none did. */
+  revision: string | null;
+  /** `created`: the action declares that it creates one (`intake`). `updated`: the call named this object and the action answers with its new
+   * revision. Absent when neither is declared: a delete, a snapshot or a run started from it names the object too. */
+  change?: "created" | "updated";
+  /** The steps this entry speaks for, in order (`AssistantActivity.call_id`); a subtask's step is named here too and is not among the round's own.
+   * With `change`, only those that created or changed it: one that deleted, published or ran it as well is left out, so a page lets that step say
+   * so itself (a subtask's cannot: it is not in this round). Without `change`, every step that answered with it, and none of them is said by this entry. */
+  call_ids: string[];
+}
+
 /** Join a round's child steps to the authorised subtask list. A later continuation
  * or retry has its own receipt and cannot rewrite the first attempt's outcome. */
 export function assistantChildActivity(round: Pick<import("./assistant.js").AssistantRound, "run_id" | "activity">,

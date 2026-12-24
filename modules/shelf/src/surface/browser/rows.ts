@@ -34,7 +34,7 @@ function itemHtml(page: ShelfPage, item: Item, on: boolean, locked: boolean): st
   const failed = isFailed(item);
   const line = item.group === "material" ? useOf(page, item) : undefined, note = line ? useNote(line) : "";
   const copyOp = hasFile(item) ? op("copy", uiText.text("shelf.rows.copy"), "copy") : "";
-  return '<li class="shelf-row' + (on ? " is-on" : "") + (failed ? " is-failed" : "") + '" data-shelf-item="' + escapeAttr(item.item_id) + '" data-shelf-kind="' + escapeAttr(item.kind) + '" data-shelf-group="' + escapeAttr(item.group) + '" data-shelf-name="' + escapeAttr(item.name) + '" role="option" tabindex="-1" aria-label="' + escapeAttr(item.name) + '"' + (note ? ' aria-description="' + escapeAttr(note) + '"' : "") + ' aria-selected="' + String(on) + '" draggable="' + String(hasFile(item)) + '">'
+  return '<li class="shelf-row' + (on ? " is-on" : "") + (failed ? " is-failed" : "") + '" data-shelf-item="' + escapeAttr(item.item_id) + '" data-shelf-kind="' + escapeAttr(item.kind) + '" data-shelf-group="' + escapeAttr(item.group) + '" data-shelf-name="' + escapeAttr(item.name) + '" role="option" tabindex="-1" aria-label="' + escapeAttr(item.name) + '"' + (note ? ' aria-description="' + escapeAttr(note) + '"' : "") + ' aria-selected="' + String(on) + '" aria-keyshortcuts="m" data-shelf-entry>'
     + '<span class="shelf-glyph tone-' + toneForKind(item.kind, item.group) + '">' + glyphForKind(item.kind) + "</span>"
     + yieldName(item.name)
     + (note ? '<span class="shelf-use-note" data-shelf-use-note title="' + escapeAttr(note) + '">' + escText(note) + "</span>" : "")
@@ -117,6 +117,8 @@ export function updateFoot(page: ShelfPage): void {
     const picked = page.clipSelection.size || batch(page).length;
     foot.textContent = picked > 1 ? uiText.text("shelf.rows.count-selected", { count: picked }) : uiText.text("shelf.rows.working-copies");
   }
+  const all = page.directory.querySelector<HTMLElement>("[data-shelf-put=assistant]"), keys = page.directory.querySelector<HTMLElement>("[data-shelf-foot-right]");
+  if (all && keys) { all.hidden = batch(page).length < 2; keys.hidden = !all.hidden; }
 }
 
 export function setMultiMode(page: ShelfPage, on: boolean): void {
@@ -146,6 +148,8 @@ function followSelection(page: ShelfPage, selectId: string): void {
 function keepSelection(page: ShelfPage): void {
   const now = items(page);
   if (page.selected) page.selected = itemById(page, page.selected.item_id) || null;
+  // An editor goes with its item.
+  if (!page.selected) page.editing = false;
   page.selection = new Set([...page.selection].filter((id) => now.some((item) => item.item_id === id)));
   if (page.selected && !page.selection.has(page.selected.item_id)) page.selection.add(page.selected.item_id);
   if (page.selClip) page.selClip = clipById(page, page.selClip.clip_id) || null;

@@ -266,6 +266,23 @@ test("a change older than the versions Prologue keeps says so, and is not taken 
   assert.ok((await f.service().changes(person(), { scope: "project", limit: 50 })).every(change => change.text === "" && change.text_expired === undefined));
 });
 
+test("one memory whose record cannot be read leaves the recent changes of the others whole", async t => {
+  const f = await fixture(t), kept = await f.seed(KEPT), other = await f.seed(OLDEST);
+  await f.close();
+  const service = await f.damage("project", "project-a", kept), changes = await service.changes(person(), { scope: "project" });
+  assert.deepEqual(changes.map(change => [change.memory_id, change.text, change.text_unreadable, change.undoable]).sort(), [[kept, "", true, false], [other, OLDEST, undefined, changes.find(change => change.memory_id === other)!.undoable]].sort());
+  assert.deepEqual((await service.page(person(), { scope: "project" })).items.map(item => item.text), [OLDEST]);
+});
+
+test("a merge whose duplicate cannot be read any more is not offered to be undone", async t => {
+  const f = await fixture(t), kept = await f.seed(KEPT), twin = await f.seed(TWIN);
+  await f.merge(f.service(), [kept, twin]);
+  const merge = (service: MemoryService) => service.changes(person(), { scope: "project" }).then(changes => changes.find(change => change.kind === "merged")!);
+  assert.equal((await merge(f.service())).undoable, true);
+  const change = await merge(await f.damage("project", "project-a", twin));
+  assert.deepEqual([change.text, change.undoable], [KEPT, false]);
+});
+
 test("the memory log keeps no words of a memory; recent changes read them back from the version each one applied", async t => {
   const f = await fixture(t), first = "Deploys wait for the smoke test", second = "Deploys wait for the full smoke test";
   const said = "Please remember: deploys wait for the smoke test";
@@ -285,4 +302,23 @@ test("the memory log keeps no words of a memory; recent changes read them back f
   assert.deepEqual(changes.map(change => [change.kind, change.text]), [["disabled", second], ["edited", second], ["edited", first], ["kept", said]]);
   assert.match(changes.at(-1)!.reason!, /You said: "Please remember: deploys wait for the smoke test"/);
   for (const change of changes) for (const field of ["content", "merged", "applied_version", "operation_id", "undo"]) assert.equal(field in change, false, `${field} stays inside the service`);
+});
+
+test("what the person took back out of a merge is asked about, not merged into something else the next night", async t => {
+  const f = await fixture(t), oldest = await f.seed(OLDEST), kept = await f.seed(KEPT), twin = await f.seed(TWIN), service = f.service();
+  assert.equal((await f.merge(service, [oldest, kept], [oldest, twin])).merged, 2);
+  for (const change of (await service.changes(person(), { scope: "project" })).filter(one => one.kind === "merged")) await service.undo(person(), change.change_id);
+  assert.deepEqual(await f.texts(), [OLDEST, KEPT, TWIN].sort());
+
+  const report = await f.merge(service, [oldest, kept], [kept, twin]);
+  assert.deepEqual([report.merged, report.pairs], [0, 1], "the pair it took apart is left alone, the new one is a question");
+  assert.deepEqual(await f.texts(), [OLDEST, KEPT, TWIN].sort());
+  assert.deepEqual((await service.pairs(person(), { scope: "project" })).map(pair => [pair.kind, [pair.a.memory_id, pair.b.memory_id].sort()]), [["duplicate", [kept, twin].sort()]]);
+});
+
+test("a contradiction with a duplicate merged the same night is asked about with the memory that stayed", async t => {
+  const f = await fixture(t), kept = await f.seed(KEPT), twin = await f.seed(TWIN), other = await f.seed("Release notes start with the fixes"), service = f.service();
+  const report = await service.upkeep(person(), { projects: ["project-a"], tidy: async () => ({ duplicates: [[kept, twin]], conflicts: [{ a: twin, b: other, why: "Which comes first" }, { a: kept, b: twin, why: "The same memory by now" }] }) });
+  assert.deepEqual([report.merged, report.pairs], [1, 1]);
+  assert.deepEqual((await service.pairs(person(), { scope: "project" })).map(pair => [pair.kind, pair.a.memory_id, pair.b.memory_id, pair.why]), [["conflict", kept, other, "Which comes first"]]);
 });

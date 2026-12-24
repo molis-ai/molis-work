@@ -56,7 +56,7 @@ test("Salesforce uses the selected instance, searches and saves exactly the revi
   });
   const account = await authorize({ organization_id: "org", user_id: "u1", preferred_username: "ada" });
   assert.deepEqual(await call("salesforce.record.search", { object: "Account", query: row.Name, fields: ["Name"] }),
-    { items: [row], next_cursor: null, incomplete: false });
+    { items: [row], next_cursor: null, more: false });
   assert.deepEqual(await call("salesforce.record.read", { object: "Account", id: Id }), row);
   const record = { attributes: { type: "Account" }, Name: "A  B\n原文" };
   const create = { records: [record] }, change = { records: [{ ...record, Id, Name: "New" }] };
@@ -108,7 +108,7 @@ test("HubSpot keeps grants separate by object and checks the update receipt", as
   assert.equal(sent.length, 1);
   const page = await call("hubspot.contact.search", { query }) as { next_cursor: string };
   assert.deepEqual(await call("hubspot.contact.search", { query, cursor: page.next_cursor }),
-    { items: [contact], next_cursor: null, incomplete: false, total: 11 });
+    { items: [contact], next_cursor: null, more: false, total: 11 });
   assert.deepEqual(await call("hubspot.deal.create", create), { id: "19" });
   const update = { inputs: [{ id: "19", properties: { dealname: "Renewal" } }] };
   assert.deepEqual(await call("hubspot.deal.update", update), { id: "19" });
@@ -134,7 +134,7 @@ test("X reads long posts, binds pagination and sends the approved reply once", a
     if (target.pathname === "/2/tweets/17") return Response.json({ data });
     assert.equal(target.pathname, "/2/tweets/search/recent");
     return Response.json(target.searchParams.get("next_token") === "next&value" ? { meta: { result_count: 0 } }
-      : { data: [data], meta: { result_count: 1, next_token: "next&value" } });
+      : { data: [{ ...data, edit_history_tweet_ids: ["12", "17"] }], meta: { result_count: 1, next_token: "next&value" } });
   });
   const input = { text: "是的。\n  Let's go!", reply: { in_reply_to_tweet_id: "17" } };
   await assert.rejects(call("x.post.publish", { account: cli(), ...input }), { code: "service.method_unsupported" });
@@ -144,7 +144,7 @@ test("X reads long posts, binds pagination and sends the approved reply once", a
   assert.deepEqual(await call("x.post.read", { id: "17" }), { id: "17", text });
   const query = "from:ada";
   const page = await call("x.post.search", { query }) as { next_cursor: string; items: unknown[] };
-  assert.deepEqual(page.items, [{ id: "17", text }]);
+  assert.deepEqual(page.items, [{ id: "17", text, first_id: "12" }], "an edited post keeps the id it was first published with");
   assert.deepEqual(await call("x.post.search", { query, cursor: page.next_cursor }), { items: [], next_cursor: null });
   await authorize(identity, { connectionId, additionalScopes: ["tweet.write"] });
   assert.deepEqual(await call("x.post.publish", input), { id: "18" });
@@ -154,7 +154,7 @@ test("X reads long posts, binds pagination and sends the approved reply once", a
 test("Stripe pages payments without exposing private fields, and filters customers and invoices", async t => {
   const payment = { id: "pi_1", customer: "cus_1", status: "succeeded", amount: 500, amount_received: 500, currency: "usd" };
   const customer = { id: "cus_1", name: null, email: "a+b@example.org" };
-  const invoice = { id: "in_1", customer: "cus_1", status: "paid", amount_due: 500, amount_paid: 500, currency: "usd" };
+  const invoice = { id: "in_1", number: null, customer: "cus_1", status: "paid", amount_due: 500, amount_paid: 500, currency: "usd" };
   const { call, token } = await setup(t, "stripe", (url, init) => {
     assert.equal(init.method, "GET");
     const target = new URL(url);

@@ -1,8 +1,11 @@
 import { composerKey, createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { markNoFiles, refuseFiles } from "../../no-files.js";
 import { createReading, type Reading } from "./reading.js";
+import type { DiscussionIntake } from "./given.js";
 import { createObjectPicker, type ObjectPicker } from "./objects.js";
-import { createDrafts, type Drafts } from "./drafts.js";
+import { createDrafts, sweepDrafts, type Drafts } from "./drafts.js";
+import { createConclusionList } from "./conclusions.js";
+import { createNotes } from "./notes.js";
 import { createOutgoing, createSender, type Sender } from "./outgoing.js";
 import {
   createRoom,
@@ -12,7 +15,7 @@ import {
   type DiscussionState,
   type Room,
 } from "./room.js";
-import { createSteps, focusBox, setDrawer, type Steps } from "./steps.js";
+import { createSteps, focusBox, onPhone, setDrawer, type Steps } from "./steps.js";
 import { sortDiscussionTopics as sortTopics } from "./topics.js";
 import { createTrail, type Trail } from "./trail.js";
 import {
@@ -39,6 +42,8 @@ function bindDockComposer(
   const ime = createImeGuard();
   ime.bind(dockInput);
   const taking = new Set<string>();
+  // Kept as it is typed, unfinished words of an input method too. So nothing is left to save when the page is about to reload, and an
+  // older copy in this window never goes over what another one wrote since.
   dockInput.addEventListener("input", () => writeText(dockInput.value));
   dockInput.addEventListener("keydown", (event) => {
     if (ime.isActive(event)) return;
@@ -55,7 +60,7 @@ function bindDockComposer(
       target = state.target,
       key = draftKey();
     // Pressed again before the room has opened: still the same message.
-    if (taking.has(key) || (!text.trim() && !state.subjects.length)) return;
+    if (taking.has(key) || (!text.trim() && !state.subjects.length && !state.excerpts.length)) return;
     taking.add(key);
     let taken = false;
     const out = await sendMessage(text, () => {
@@ -81,6 +86,7 @@ function createBindings(
 ) {
   const { paintAll, setError, emitState } = view;
   const { ensureReady } = room;
+  let naming = false;
 
   return function bindDom() {
     for (const prefix of ["", "dock-"])
@@ -95,16 +101,36 @@ function createBindings(
       form.dataset.bound = "1";
       form.addEventListener("submit", async (event) => {
         event.preventDefault();
-        const name = String(form.querySelector("input")?.value || "").trim();
-        if (!name) return;
+        const field = form.querySelector("input"),
+          name = String(field?.value || "").trim();
+        if (naming) return;
+        if (!name) {
+          setError(globalThis.t.text("workbench.discussion.name-first"));
+          return field?.focus();
+        }
+        naming = true;
         try {
           setError("");
-          await imApi("/session", { display_name: name, client_id: crypto.randomUUID() });
+          // The form may have stood here while the person came in from another browser or the desktop app: ask again who they are.
           state.booted = false;
           await ensureReady();
+          if (state.booted && !state.member) {
+            await imApi("/session", { display_name: name, client_id: crypto.randomUUID() });
+            state.booted = false;
+            await ensureReady();
+          }
           paintAll();
+          // The name is given and its field is gone: on to what they came to write.
+          if (state.member && !document.activeElement?.closest("input, textarea")?.checkVisibility()) focusBox(state);
+          // Not reached: the form waits behind the way to try again.
+          else if (!state.member && !form.checkVisibility())
+            [...document.querySelectorAll<HTMLElement>("[data-discussion-status] button, [data-discussion-dock-status] button")]
+              .find((button) => button.checkVisibility())
+              ?.focus();
         } catch (error) {
           setError({ cause: error });
+        } finally {
+          naming = false;
         }
       });
     }
@@ -178,24 +204,27 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
     loadNewer: () => room.loadNewer(),
     openLatest: () => room.openLatest(),
     ended: () => {
-      state.origin = null;
+      trail.end(notes.away());
+      // Written where they are, it no longer has anything behind it to go back to.
+      notes.paint();
     },
   });
   const view = createView(
     state,
     drafts,
     {
-      selectTarget: (id) => room.selectTarget(id),
       roomPath: () => room.roomPath(),
       settle: () => sender.settle,
       steps: () => steps,
       trail: () => trail,
+      notes: () => notes,
+      conclusions: () => conclusions,
     },
     reading,
     discussionObjects,
   );
   const room = createRoom(state, drafts, view, reading);
-  const sender = createSender(state, drafts, createOutgoing(state), view, reading, room);
+  const sender: Sender = createSender(state, drafts, createOutgoing(state, () => sender.recheck()), view, reading, room);
   const trail = createTrail(state, reading, room, () => steps);
   const steps = createSteps(state, drafts, {
     submit: sender.submit,
@@ -204,12 +233,37 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
     selectTarget: room.selectTarget,
     setError: view.setError,
     paintNotices: () => view.paintNotices(),
+    leaveNote: () => notes.leave(),
   });
+  const notes = createNotes(state, drafts, {
+    submit: sender.submit,
+    selectTarget: room.selectTarget,
+    roomPath: room.roomPath,
+    follow: trail.follow,
+    setError: view.setError,
+    paintNotices: () => view.paintNotices(),
+    yieldPrimary: () => view.syncPrimaryYield(),
+    hold: ({ id, sequence }, offset) => {
+      reading.resume({ id, sequence, offset, passed: 0 }, true);
+      view.paintAll();
+    },
+    saved: ({ conclusion, id, thread_id }) => {
+      const heads = state.conclusions;
+      if (!conclusion || !heads || (heads.get(conclusion.conclusion_id)?.version ?? 0) >= conclusion.version) return;
+      const { conclusion_id, version } = conclusion;
+      heads.delete(conclusion_id);
+      // Last saved first, as the room gives them.
+      state.conclusions = new Map([[conclusion_id, { conclusion_id, version, message_id: id, thread_id }], ...heads]);
+    },
+    recheck: room.scheduleRefresh,
+    leaveStep: () => steps.leave(),
+  });
+  const conclusions = createConclusionList(state, room, () => trail);
   const objects = createObjectPicker(state, drafts.saveAttached, view, room.ensureReady);
   const bindDom = createBindings(state, drafts, view, room, reading, sender, steps, trail, objects);
   const { draftKey, draftAdapter } = drafts;
   const { ensureReady, selectTarget, refreshMessages, closeEvents } = room;
-  const { syncPrimaryYield, emitState, paintAll, activeTitle, totalUnreadCount } = view;
+  const { syncPrimaryYield, emitState, paintAll, activeTitle, totalUnreadCount, markLists } = view;
   const show = async () => {
     try {
       if (await ensureReady()) await refreshMessages();
@@ -217,6 +271,16 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
     } catch (error) {
       room.readFailed(error);
     }
+  };
+  // On the list of projects another one can be chosen while the last one's room is still held: none of that is said of this one.
+  const held = () => state.projectId === projectId();
+  /** The bottom hears this and goes back to the assistant with its own draft. */
+  const goRight = () => {
+    bindDom();
+    state.dockedRight = true;
+    if (!state.bottomActive) return;
+    state.bottomActive = false;
+    emitState();
   };
   const api = {
     bind: () => {
@@ -237,20 +301,21 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
       emitState();
     },
     dockRight: async () => {
-      bindDom();
-      state.bottomActive = false;
-      state.dockedRight = true;
+      goRight();
       document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: "discussion" } }));
+      // What was being written has moved here, and so has whoever writes it. A conclusion takes the place of the box.
+      if (onPhone()) setDrawer(false);
+      notes.paint();
+      const note = document.querySelector<HTMLElement>("[data-discussion-dock] [data-discussion-note-text]");
+      if (note) note.focus();
+      else {
+        drafts.bringCaret();
+        focusBox(state);
+      }
       await show();
     },
     openInSide: async () => {
-      bindDom();
-      state.dockedRight = true;
-      if (state.bottomActive) {
-        // The bottom hears this and goes back to the assistant with its own draft.
-        state.bottomActive = false;
-        emitState();
-      }
+      goRight();
       await show();
     },
     closeEvents,
@@ -262,12 +327,16 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
       }),
     addObject: objects.open,
     /** Something is attached that goes with the next message, with or without words. */
-    carrying: () => state.subjects.length > 0,
-    activeTitle,
-    memberCount: () => state.members.length,
-    topics: () => sortTopics(state.threads, state.unread),
-    unread: () => state.unread,
+    carrying: () => state.subjects.length + state.excerpts.length > 0,
+    /** For what is brought from outside the discussion into the open conversation's draft (`given.ts`). */
+    intake: { state, drafts, view, ensureReady } satisfies DiscussionIntake,
+    activeTitle: () => (held() ? activeTitle() : globalThis.t.text("workbench.discussion.main-title")),
+    memberCount: () => (held() ? state.members.length : 0),
+    topics: () => (held() ? sortTopics(state.threads, state.unread) : []),
+    unread: () => (held() ? state.unread : {}),
     totalUnread: totalUnreadCount,
+    /** Spread over the page, the assistant's panel has a button of its own for the lists, which comes and goes with that. */
+    markLists,
     target: () => state.target,
     draftKey,
     draftAdapter,
@@ -283,5 +352,6 @@ export function mountDiscussion(discussionObjects?: DiscussionObjects) {
     if (projectId()) {
       bindDom();
     }
+    void sweepDrafts();
   }
 }

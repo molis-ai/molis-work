@@ -126,9 +126,13 @@ export interface WorkTasks {
   unplaced(): string;
   decisions(subject: ActionSubject): { html: string; hasChanges: boolean };
   subjects(subject: ActionSubject): { provider_id: string; subject: ActionSubject }[];
+  /** The tasks that ask the person for something: this one, when it is a task, and those that serve it. */
+  asking(subject: ActionSubject): BackgroundTaskRow[];
   waiting(): { key: string; provider: string; title: string; event: WorkLineEvent }[];
   loose(): BackgroundTaskRow[];
   unreadable(): ReadonlySet<string>;
+  /** The tasks, by id, whose own state could not be read this time. */
+  unread(): string[];
   questions(of: ActionSubject | BackgroundTaskRow): { task: string; id: string; ask: string; answers: BackgroundTaskRow["decisions"][number]["answers"][number]["role"][]; hasChanges: boolean; busy: boolean }[];
   open(id: string): void;
   close(): boolean;
@@ -287,8 +291,10 @@ export function installTasks(host: WorkBarHost, line: TaskPanelLine): WorkTasks 
     waiting: () => st[0].filter(taskAsks).flatMap(task => { const event = servedBy(task); return event ? [{ key: `${keyOf(task.subject)}|${task.decisions[0]?.id ?? ""}`, provider: task.source.provider_id, title: task.title, event }] : []; }),
     loose: () => orderedTasks(st[0].filter(task => taskAsks(task) && !taskEnded(task) && !servedBy(task))),
     unreadable: () => unread,
+    unread: () => st[0].filter(task => task.state === "unavailable").map(task => task.subject.id),
     questions: of => ("subject" in of ? [of] : orderedTasks(serving(of)).filter(taskAsks))
       .flatMap(task => task.decisions.map(decision => ({ task: task.id, id: decision.id, ask: decision.ask, answers: decision.answers.map(answer => answer.role), hasChanges: decisionHasChanges(decision), busy: answers.busy(task, decision.id) }))),
+    asking: subject => st[0].filter(task => taskAsks(task) && !taskEnded(task) && [task.subject, ...task.serves].some(one => keyOf(one) === keyOf(subject))),
     subjects: subject => serving(subject).map(task => ({ provider_id: task.source.provider_id, subject: task.subject })),
     place(subject) { const now = st[0].find(task => keyOf(task.subject) === keyOf(subject)); if (now) open(now.id, true); else { wanted = keyOf(subject); again(); } },
     open: id => open(id),

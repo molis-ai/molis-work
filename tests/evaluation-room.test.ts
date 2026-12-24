@@ -13,7 +13,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { EvaluationSampleView } from "@molis-ai/molis-work-contracts/services/evaluation";
 import type { ObservationFailureClass } from "@molis-ai/molis-work-contracts/services/observation";
 import { ACCEPTANCE_PROVIDER_ID } from "@molis-ai/molis-work-contracts/modules/acceptance";
-import { answerInRoom, evaluationBench, webSearchActions, type RoomModel } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, answerInRoom, evaluationBench, webSearchActions, type RoomModel } from "@molis-ai/molis-work-app-local-host";
 import { EvaluationBenchFailure } from "@molis-ai/molis-work-service-evaluation";
 import { isolatedEvalHome } from "@molis-ai/molis-work-service-evaluation/harness";
 import { scriptedModelServer, type ScriptedCall } from "./fixtures/connector-assistant-model.js";
@@ -128,6 +128,33 @@ test("a question's title never reaches the model, and a recorded refusal reaches
   for (const request of requests) assert.ok(!JSON.stringify(request).includes(asked.title), "the title says what is scored");
   assert.match(told, /recorded_capability\.forbidden/u);
   assert.doesNotMatch(told, /unavailable/u);
+});
+
+test("a Home that will not close takes away neither the answer in hand nor the error that ended the question", { timeout: 120_000 }, async t => {
+  const { base } = await scriptedModelServer(t, () => "本周 12 万。"), given = await model(t), room = isolatedEvalHome(), other = isolatedEvalHome();
+  t.after(() => { room.remove(); other.remove(); });
+  const close = MolisWorkLocalHost.prototype.close;
+  t.mock.method(MolisWorkLocalHost.prototype, "close", async function (this: MolisWorkLocalHost) { await close.call(this); throw new Error("Home close timed out"); });
+  const asked: EvaluationSampleView = { ...sample, sample_id: "own-slow-close", task: { turns: ["本周收了多少？"] } }, answering = { ...given, provider: { ...given.provider, base_url: base } };
+  const unclosed: string[] = [], hear = (error: unknown) => { unclosed.push((error as Error).message); };
+  assert.equal((await answerInRoom(room.home, asked, answering, undefined, hear)).answer.reply, "本周 12 万。");
+  await assert.rejects(answerInRoom(other.home, { ...asked, task: { turns: ["本周收了多少？"], setup: [{ capability_id: "no.such.action", provider_id: "nobody", input: {} }] } }, answering, undefined, hear),
+    { code: "evaluation_host.outside_room" });
+  assert.deepEqual(unclosed, ["Home close timed out", "Home close timed out"]);
+});
+
+test("a recorded source that refused refuses again when read again, and is never told as one with nothing kept", { timeout: 120_000 }, async t => {
+  const told: string[] = [];
+  const { base } = await scriptedModelServer(t, (body, turn) => {
+    if (turn > 1) told.push(JSON.stringify((body.messages as Array<{ content: unknown }>).at(-1)?.content));
+    return turn <= 2 ? readCash : "这周的数读不到。";
+  });
+  const given = await model(t), room = isolatedEvalHome();
+  t.after(() => room.remove());
+  const done = await answerInRoom(room.home, failing("forbidden"), { ...given, provider: { ...given.provider, base_url: base } });
+  assert.equal(told.length, 2);
+  for (const result of told) assert.match(result, /recorded_capability\.forbidden/u);
+  assert.deepEqual(done.work.records.filter(record => record.fact === "action.call").map(record => record.outcome), ["failed", "failed"]);
 });
 
 test("an action refused before it reached its owner is on record only as the tool call that named it", { timeout: 120_000 }, async t => {

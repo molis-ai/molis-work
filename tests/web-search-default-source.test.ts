@@ -10,7 +10,7 @@ import {
 } from "@molis-ai/molis-work-app-local-host";
 import { homeConnectorDirectory, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionAudience } from "@molis-ai/molis-work-contracts/platform/actions";
-import { WEB_SEARCH_BUILTIN_SOURCE, type WebSearchSettingsView, type WebSearchQueryResponse } from "@molis-ai/molis-work-contracts/services/web-search";
+import { WEB_SEARCH_BUILTIN_SOURCE, WEB_SEARCH_QUOTA_EXHAUSTED, type WebSearchSettingsView, type WebSearchQueryResponse } from "@molis-ai/molis-work-contracts/services/web-search";
 import { connectorControl } from "./fixtures/connector-control.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
 import { integrationPackage } from "./fixtures/home-upgrade-source.js";
@@ -20,6 +20,9 @@ import { defineSettingsActions } from "@molis-ai/molis-work-plugin-sdk";
 import { openTestHome } from "./fixtures/test-home.js";
 import { fixture, operationsOf, person, ref } from "./fixtures/home-sandbox.js";
 import { scriptAnysearchNetwork } from "./fixtures/source-network.js";
+import { readWorkbenchText, runWithLocale } from "@molis-ai/molis-work-host-base";
+import { actionClientFailure, modelActionFailure } from "../horizontal/agent-host/dist/adapters/prologue-action-invocation.js";
+import { renderWebSearchSentence } from "../apps/workbench/dist/settings-connection-lines.js";
 
 /**
  * The default web search source (specs/assistant-service-connections §13.7; ASC-54, ASC-55). The three search services are reached
@@ -115,6 +118,92 @@ test("ASC-54 D5-05: the built-in source answers with one AnySearch search and th
     // A call whose authority is gone is refused as it is, before anything is sent, not reported as AnySearch failing.
     await assert.rejects(search.query({ query: "interview evidence" }, "agent", () => { throw new ActionError("actions.forbidden", "withdrawn", { text_key: "" }); }), { code: "actions.forbidden" });
     assert.deepEqual(seen.calls, ["search"], "nothing more was sent");
+  } finally {
+    await host.close();
+    if (before === undefined) delete process.env.MOLIS_WORK_HOME; else process.env.MOLIS_WORK_HOME = before;
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+const QUOTA_ANSWER = "Free quota exhausted. A valid API key is required to continue. Please configure your API key, or register at https://www.anysearch.com/login?mode=signUp to get one.";
+
+test("the built-in search says its free quota is used up, and stops saying so once it answers again", async t => {
+  const home = await mkdtemp(join(tmpdir(), "molis-work-web-search-"));
+  const before = process.env.MOLIS_WORK_HOME;
+  process.env.MOLIS_WORK_HOME = home;
+  const seen = scriptAnysearchNetwork(t, { system: "1.1.1.1", proxy: false, text: QUOTA_ANSWER });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  try {
+    const search = searchActions(host);
+    const builtin = async () => { const view = await search.settings(); return { ...view.sources.find(source => source.source_id === WEB_SEARCH_BUILTIN_SOURCE)!, default_unusable: view.default_unusable }; };
+    const refused = await search.query({ query: "interview evidence" }).then(() => assert.fail("expected a refusal"), (error: unknown) => error);
+    assert.ok(refused instanceof ActionError);
+    assert.deepEqual([refused.code, refused.kind, refused.text_key, refused.recovery],
+      [WEB_SEARCH_QUOTA_EXHAUSTED, "unavailable", "workbench.connectors.error.search-free-quota", "reconnect"]);
+    for (const [locale, words] of [["zh", /免费额度用完了.*外部连接/u], ["en", /free quota.*External connections/u], ["ja", /無料枠.*外部接続/u]] as const) {
+      assert.match(runWithLocale(locale, () => readWorkbenchText(refused.text_key!)), words);
+    }
+    const system = { provider: { kind: "system" } } as Parameters<typeof actionClientFailure>[0];
+    const forModel = modelActionFailure(actionClientFailure(system, refused, true) as ActionError);
+    assert.ok(forModel.startsWith(`${WEB_SEARCH_QUOTA_EXHAUSTED}: `));
+    assert.match(forModel, /Stop searching.*own key.*External connections/u);
+    assert.ok("HOST_RESPONSE_INVALID: ".length + forModel.indexOf("External connections") + "External connections".length <= 240, "the runtime may keep only the first 240 characters");
+    const plugin = { provider: { kind: "plugin" } } as Parameters<typeof actionClientFailure>[0];
+    assert.equal(modelActionFailure(actionClientFailure(plugin, refused) as ActionError), `${WEB_SEARCH_QUOTA_EXHAUSTED}: unavailable`, "a plugin's error never carries the platform's instructions");
+
+    const spent = await builtin();
+    assert.deepEqual([spent.state, spent.default_unusable], ["quota_exhausted", true]);
+    assert.ok(Number.isFinite(Date.parse(spent.refused_at!)));
+    const settings = await search.settings();
+    assert.match(runWithLocale("en", () => renderWebSearchSentence(settings, [])), /is-needed.*used up its free quota.*data-state="quota_exhausted"/su, "Settings says why searches fail");
+    assert.equal((await search.choose(WEB_SEARCH_BUILTIN_SOURCE)).default_source, WEB_SEARCH_BUILTIN_SOURCE, "it can still be chosen: the quota may come back");
+
+    seen.text = JSON.stringify({ results: [{ url: "https://research.example/quota", title: "Free quota exhausted", snippet: "Free quota exhausted" }] });
+    assert.equal((await search.query({ query: "quota" })).results.length, 1, "a result about quotas is a result");
+    const back = await builtin();
+    assert.deepEqual([back.state, back.default_unusable, back.refused_at], ["ready", false, undefined]);
+  } finally {
+    await host.close();
+    if (before === undefined) delete process.env.MOLIS_WORK_HOME; else process.env.MOLIS_WORK_HOME = before;
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+test("the used-up notice goes away once the person chooses another source, and a search still out does not bring it back", async t => {
+  const home = await mkdtemp(join(tmpdir(), "molis-work-web-search-"));
+  const before = process.env.MOLIS_WORK_HOME;
+  process.env.MOLIS_WORK_HOME = home;
+  const seen = scriptAnysearchNetwork(t, { system: "1.1.1.1", proxy: false, hold: true, text: QUOTA_ANSWER });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  host.configurePersonalPlanning(home, withMolisWorkProjectCatalog);
+  try {
+    await homeIntegrationRegistry(home);
+    const search = searchActions(host), other = connect(home, "tavily", "tvly-test-key");
+    const builtin = async () => { const view = (await search.settings()).sources.find(source => source.source_id === WEB_SEARCH_BUILTIN_SOURCE)!; return [view.state, view.refused_at !== undefined]; };
+    /** Sends a search, does `meanwhile` before AnySearch answers it, and returns what the search was refused with. */
+    const refusedAfter = async (meanwhile?: () => Promise<unknown>) => {
+      const sent = seen.calls.length;
+      let ended = false;
+      const outcome = search.query({ query: "interview evidence" }).then(() => "answered", (error: { code?: string }) => error.code).finally(() => { ended = true; });
+      while (seen.calls.length === sent && !ended) await new Promise(resolve => setImmediate(resolve));
+      assert.equal(ended, false, "the search went out before it was answered");
+      await meanwhile?.();
+      seen.answer();
+      return outcome;
+    };
+    assert.equal(await refusedAfter(), WEB_SEARCH_QUOTA_EXHAUSTED);
+    assert.deepEqual(await builtin(), ["quota_exhausted", true]);
+    const left = await search.choose(other);
+    assert.deepEqual(await builtin(), ["ready", false], "no search asks it any more, so nothing would ever take the notice back");
+    assert.doesNotMatch(runWithLocale("en", () => renderWebSearchSentence(left, [])), /quota/u, "Settings stops saying it too");
+
+    await search.choose(WEB_SEARCH_BUILTIN_SOURCE);
+    assert.equal(await refusedAfter(() => search.choose(other)), WEB_SEARCH_QUOTA_EXHAUSTED, "the search that was out still says why it failed");
+    assert.deepEqual(await builtin(), ["ready", false], "and leaves no notice on a source the person has left");
+
+    await search.choose(WEB_SEARCH_BUILTIN_SOURCE);
+    assert.equal(await refusedAfter(), WEB_SEARCH_QUOTA_EXHAUSTED);
+    assert.deepEqual(await builtin(), ["quota_exhausted", true], "chosen again, its next search says how it stands");
   } finally {
     await host.close();
     if (before === undefined) delete process.env.MOLIS_WORK_HOME; else process.env.MOLIS_WORK_HOME = before;

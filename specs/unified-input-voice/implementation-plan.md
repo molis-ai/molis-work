@@ -151,6 +151,7 @@ type ComposerMaterial =
 
 **平台草稿存在本机浏览器存储**（`localStorage`，桌面壳的 WebView 跨重启保留），键由组件拼成 `mw.composer.draft:<project_id>:<install_id>:<entry>:<conversation>`，其中项目与安装取自页面上下文，插件只给 `entry` 和 `conversation`；不在项目里时（Home 级插件、个人助理的主对话）项目一段固定写 `home`。键名不带版本：现在不留版本兼容，以后形状要变按 [CONTRACT-CHANGES](../../docs/system/CONTRACT-CHANGES.md) 走，不读旧键。草稿本身已有主人存储的入口用 `draft.adapter` 接主人的读写，组件不另存一份：助理（宿主按工作存）、Coding（服务端按会话存，`routes-sessions.ts` 的 `draft:<session_id>`，统筹 11-04 定，不改成浏览器存储）。浏览器存储只给还没有主人草稿的入口。
 
+- **跟着本人和空间走**（2026-12-23）：键存在「本人＋空间」自己的分区里，别人读不到，同一个团队的其他成员也读不到；重启、更新或重新登录后还在。切换账号、切换空间或退出登录前会问，确认后清掉当前空间的；别的空间里没问到的留着，本人回到那个空间还在。没问过就不删。本地空间没有账号，谁打开都是同一份，和它的其他内容一样。
 - **删项目、卸载插件后不留**：组件启动时按页面上下文里的项目与安装列表，清掉不在其中的键；删除与卸载若有页面事件，也即时清。验收 UIC-10。
 - **存储读写失败**（满了、被禁用）：在状态行就地写明「草稿没能保存在本机」，输入框里的字不动、照常能发；恢复后下一次编辑再写。验收 UIC-11。
 
@@ -205,7 +206,7 @@ type ComposerMaterial =
 - 规则已搬：`packages/design-system/src/composer-styles.ts` 的 `COMPOSER_STYLES`（含 `catalog-patterns.ts` 拆出的 `COMPOSER_PATTERN_STYLES`：`mw-mark`、`mw-btn-group`、`mw-tag`、`mw-uploads`）进工作台样式表，插件框架链接同一张；`COMPOSER_BOARD_STYLES` 只剩组件板自己的排版。
 - `stopTitle` 是停止钮的 `title`（悬停与读屏的补充说明，如「停止这一轮」），`stop` 是钮上的字；两者都在 `MwComposerAiLabels` 里，同一套标签给首屏与客户端。
 - 框里的菜单挂在整个 `.mw-composer` 之上（`bottom: calc(100% + 6px)`），不压住「发给」行；390 宽时也一样，菜单不超出窗口。容器窄于 480px 时场景控件收进「更多」，展开成框上方的浮层。
-- 本机草稿的键是 `mw.composer.draft:<项目>:<安装>:<入口>:<会话>`（每段 `encodeURIComponent`，没有项目时写 `home`），安装段取挂载点所在的 `[data-plugin-owner]`，框架里取插件 id，工作台自己的写 `workbench`；框架里的 `localStorage` 由父页面按安装加前缀，两层合起来不串写。清理（UIC-10）在工作台文档自己的脚本里（`browser/composer-sweep.ts`）：启动时把本机草稿键（不带正文）发给宿主一次（`POST /api/composer/drafts/sweep`），宿主按目录的项目列表与 `projectPluginReach` 回答哪些键已无主，没有草稿不发请求；插件当场移出项目时按 `molis-work:plugins-changed` 即时清。删项目后页面转到目录（新文档），由启动清扫清掉，删项目一处不另调全局。
+- 本机草稿的键是 `mw.composer.draft:<项目>:<安装>:<入口>:<会话>`（每段 `encodeURIComponent`，没有项目时写 `home`），安装段取挂载点所在的 `[data-plugin-owner]`，框架里取插件 id，工作台自己的写 `workbench`；框架里的 `localStorage` 由父页面按安装加前缀，两层合起来不串写。清理（UIC-10）在工作台文档自己的脚本里（`browser/composer-sweep.ts`）：启动时把本机草稿键（不带正文）发给宿主一次（`POST /api/composer/drafts/sweep`），宿主按目录的项目列表与 `projectPluginReach` 回答哪些键已无主（回收站里的项目还能还原，它的草稿留着；项目列表读不出来时拒绝，一份也不清），没有草稿不发请求；插件当场移出项目时按 `molis-work:plugins-changed` 即时清。删项目后页面转到目录（新文档），由启动清扫清掉，删项目一处不另调全局。
 - 组件的程序是一份共享资源 `/assets/molis-work-composer.js`（用户 2026-11-08 弹窗定）：`workbench.js` 与插件框架脚本里只有 `window.molisComposer` 的小入口（`browser/composer-loader.ts`），文档里第一次挂载时取这份文件、浏览器缓存；在它到之前，页面画好的 `renderComposer()` 首屏留着、能打字，句柄的调用排队；取不到时首屏留着，状态行写「{输入框名} 现在用不了」，发送停住，下一次挂载再试。插件框架的 CSP 列出这份文件，只有页面挂了输入框才去取。
 - `@` 是组件自己的系统搜索（`/api/search/query`，与搜索面板同一请求），每个挂载页一样：空格后打 @，后面的词停顿后查，命中写所在插件，选中把「@词」拿掉、资料进附件条；只打 @ 不查。来源选取（`/api/composer/pick`）带上请求的中断，页面放下的选取在来源处就停（N42～N56）。
 - 插件框架里的输入框不列来源、没有 `@`：查来源要走工作台路由，框架的页面权限只放行插件自己的路由（S-composer-source-call 第 5 条）。要在框里选别的主人的资料，需要父页面代选的通道，留给以后。

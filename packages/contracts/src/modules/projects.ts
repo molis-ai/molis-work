@@ -266,7 +266,7 @@ export interface ProjectDirectoryPage {
  * access and grants, so a folder set read-only, revoked or removed is refused at once. Not `placement`, which names the partition an object is in.
  */
 export interface RunDirectories {
-  /** A writable folder in this round still requires a fresh approval for each file change. */
+  /** A writable folder in this round still requires a fresh approval for each file change, and for each run of the check set to follow it. */
   review_each_change?: true;
   /** The `ProjectDirectories.revision` read when the run started. */
   directories_revision: string;
@@ -487,7 +487,7 @@ export const projectDirectoryActions = {
     operation: "query",
     action: { title: "Project directory", description: "List directories linked to the current project with read-only or read-write access and identify the default workspace. Do not change these settings.", kind: "query", effect: "read", scope: "project", audiences: ["user", "plugin", "agent", "workflow", "mcp"],
       permissions: [], subject_kinds: ["project"], input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {} }),
-      output_schema: PROJECT_DIRECTORIES_SCHEMA, output_type: "project.directories" },
+      output_schema: PROJECT_DIRECTORIES_SCHEMA, output_type: "project.directories", result_items: { list: "directories", id: "workspace_id", title: "display_name" } },
   } as ActionDefinition<Record<string, never>, ProjectDirectories>,
   add: directoryCommand<AddDirectory>("projects.directories.add", "Link a folder",
     "Link a local folder to this project with read and write access by default or read-only access on request. A folder can be shared by several projects. Reject unverifiable paths.",

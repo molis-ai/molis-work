@@ -1,3 +1,4 @@
+import "./fixtures/own-home.js";
 import { inAssistantPage } from "./fixtures/assistant-saved-text.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
@@ -104,6 +105,7 @@ test("S-directory-read-only SSC-15 Git does not commit in a folder that is read-
   assert.deepEqual(h.reviews.list(h.projectId), [], "no review was prepared");
   assert.equal(h.git("input", "rev-parse", "HEAD"), head, "nothing is committed");
   h.git("output", "add", "README.md");
+  for (const [name, value] of [["user.name", "Fixture"], ["user.email", "fixture@example.invalid"]]) h.git("output", "config", name!, value!);
   const prepared = await h.actions.invoke(gitActions.prepareOperation, commit(h.ids.output!, await h.summary("output"), "commit-output-1"));
   assert.equal(h.reviews.receipt(prepared.review_id)?.status, "pending");
 });

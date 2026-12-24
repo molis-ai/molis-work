@@ -22,7 +22,7 @@ export const pageRequestKey = async (id: string) => {
 
 type Incoming = Omit<AssistantPluginMessage, "executor"> & { executor?: string };
 type OpenMaterial = PageMessage["materials"][number] & { ref?: MaterialRef; subject?: Subject };
-type Open = Pick<Incoming, "source" | "object" | "work_id"> & { new?: boolean; open?: boolean; materials?: OpenMaterial[]; files?: File[]; /** Called with the way to take what came back out, while it is still unsent. */ placed?: (undo: () => void) => void };
+type Open = Pick<Incoming, "source" | "object" | "work_id"> & { new?: boolean; open?: boolean; /** The box turns to the Assistant when a page has it. */ ask?: boolean; materials?: OpenMaterial[]; files?: File[]; /** Called with the way to take what came back out, while it is still unsent, and how much of it was new. */ placed?: (undo: () => void, added: number) => void };
 
 interface Options {
   threadReply: ReturnType<typeof createThreadReply>; display: Display; editorState: Editor;
@@ -52,7 +52,7 @@ function appendOpenMaterials(tray: Tray, detail: Partial<Open>, source: ReturnTy
   brought.forEach((item) => {
     if (item.ref) { const { kind, id } = item.ref.subject; tray.files.push({ material_id: "mat-" + uuid(), kind: "object", title: item.title, explicit: true, reference: { material: item.ref }, object: { kind, id, title: item.title }, ...(source ? { source } : {}) }); }
     else if (item.subject) { const { kind, id } = item.subject; tray.files.push({ material_id: "kn-" + uuid(), kind: "object", title: item.title, explicit: true, reference: { subject: { kind, id } }, object: { kind, id, title: item.title }, ...(source ? { source } : {}) }); }
-    else tray.files.push({ material_id: "open-" + uuid(), kind: "text", title: item.title, text: item.text, explicit: true, ...(source ? { source } : {}), ...(object ? { object } : {}) });
+    else tray.files.push({ material_id: "open-" + uuid(), kind: "text", title: item.title, text: item.text, explicit: true, ...(webAddress(item.url) ? { url: item.url } : {}), ...(source ? { source } : {}), ...(object ? { object } : {}) });
   });
   return brought.length;
 }
@@ -128,17 +128,21 @@ export function createPageMessages(options: Options) {
     const raw = (event as CustomEvent<Open>).detail, detail: Partial<Open> = raw && typeof raw === "object" ? raw : {}, before = document.activeElement;
     const named = typeof detail.work_id === "string" && detail.work_id ? detail.work_id : "";
     if (named) { if (!listed(named) && !await findWork(named)) return; composer.toAssistant(); composer.askAssistant(); if (named === session.curId) void reload().then(poll); else void switchTo(named); }
-    else { composer.toAssistant(); if (detail.new === true) void heading.startNew(); }
+    else { composer.toAssistant(); if (detail.ask) composer.askAssistant(); if (detail.new === true) void heading.startNew(); }
     const source = tidySource(detail.source);
     const held = tray.files.length, count = appendOpenMaterials(tray, detail, source, tidyMessage);
-    if (count && typeof detail.placed === "function") {
-      const put = tray.files.slice(held);
-      detail.placed(() => { for (const one of put) { const at = tray.files.indexOf(one); if (at >= 0) tray.files.splice(at, 1); } materials.paintMats(); });
-    }
+    const put = tray.files.slice(held);
     if (count) tray.sel = null; materials.paintMats();
     // The message box reads files like any given to it; only this window itself can hand one over. Cancelling says it has what came.
-    const attached = Array.isArray(detail.files) && detail.files.length > 0 && composer.addFiles(detail.files);
+    const files = Array.isArray(detail.files) ? detail.files : [], placed = typeof detail.placed === "function" ? detail.placed : null;
+    const brought = placed && files.length ? composer.bringFiles(files) : null, attached = placed ? !!brought?.added : files.length > 0 && composer.addFiles(files);
     if (count || attached) event.preventDefault();
+    // Said also when nothing of it was new: what was let go is in the message already.
+    if (count || brought || detail.materials?.length) placed?.(() => {
+      for (const one of put) { const at = tray.files.indexOf(one); if (at >= 0) tray.files.splice(at, 1); }
+      brought?.undo();
+      materials.paintMats();
+    }, count + (brought?.added ?? 0));
     if (count && source?.surface !== "knowledge") requestTransfer({ to: { kind: "assistant-composer" }, count });
     if (detail.open !== false) setPanel(true);
     if (detail.open !== false && (document.activeElement === before || document.activeElement === document.body) && (!info.detailsPane || info.detailsPane.hidden || !info.detailsPane.contains(document.activeElement))) typeableOrCap(input, session.signal);

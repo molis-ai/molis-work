@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentMemoryMeta, AgentMemorySourceRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import {
   MEMORY_FORMAL_KINDS, MEMORY_KINDS, memoryAppliesText,
@@ -113,6 +114,9 @@ export function createMemoryWrites(ports: MemoryWritesPorts) {
         : target.scope === "personal"
           ? tryUiText("workbench.memory.change.moved-to-personal") ?? "Moved to personal memory"
           : tryUiText("workbench.memory.change.moved-to-project") ?? "Moved to project memory", undo: null }) });
+
+  const carriesVendorKey = async (caller: MemoryCaller, texts: readonly unknown[]): Promise<boolean> =>
+    (await Promise.all(texts.map(one => typeof one === "string" && one !== "" ? ports.backend.withCaller(caller).screen?.(one) : undefined))).some(one => one?.vendor_key);
 
   const policyCandidate = async (caller: MemoryCaller, candidateId: string | undefined, where: { scope: MemoryScope; owner: string },
     step: "promote" | "policy-settle"): Promise<MemoryBackendCandidate | undefined> => {
@@ -266,8 +270,7 @@ export function createMemoryWrites(ports: MemoryWritesPorts) {
       return refused(tryUiText("workbench.memory.refused.form-off") ?? "Saving memories is turned off, so this was not saved or suggested");
     const screened = await ports.backend.withCaller(caller).screen?.(text) ?? null;
     const screenedSaid = input.said ? await ports.backend.withCaller(caller).screen?.(input.said) ?? null : null;
-    const stored = [input.origin, input.applies.task, ...input.evidence.map(item => item.text)].filter((one): one is string => typeof one === "string" && one !== "");
-    const storedKey = (await Promise.all(stored.map(one => ports.backend.withCaller(caller).screen?.(one)))).some(one => one?.vendor_key);
+    const storedKey = await carriesVendorKey(caller, [input.origin, input.applies.task, ...input.evidence.map(item => item.text)]);
     if (screened?.vendor_key || screenedSaid?.vendor_key || storedKey)
       return refused(tryUiText("workbench.memory.refused.vendor-key") ?? "This content matches a secret key or token format and was not saved to memory");
     if (caller.consumer === "plugin" && !caller.plugin_id) throw memoryErrors.forbidden("Plugin memory write lacks a verified plugin identity", { key: "common.error.forbidden" });
@@ -357,6 +360,10 @@ export function createMemoryWrites(ports: MemoryWritesPorts) {
     const { scope, owner, project } = located;
     ports.bindChangeTarget?.({ scope, owner, project: project ?? null });
     if (request.action !== "remove") ports.preferences.assertEnabled(caller.actor_id, located);
+    // The store refuses such an edit under this code, as it does much else (C-02): asked first, everything of the edit it would keep, so that the reason is known.
+    if ((request.action === "update" || request.action === "reclassify") && await carriesVendorKey(caller, [request.text, ...(request.classification?.scenes ?? []),
+      request.applies?.task, ...(request.applies?.plugin_ids ?? []), ...(request.applies?.object_kinds ?? []), ...(request.applies?.objects ?? []).flatMap(one => [one.plugin_id, one.kind, one.id])]))
+      throw new ActionError("MEMORY_NOT_ACCEPTED", "Edit carries a provider key", { kind: "invalid", text_key: "workbench.memory.refused.vendor-key", details: { outcome: "refused" } });
     caller.signal?.throwIfAborted();
     ports.operations.changeRequest(caller, request, { scope, owner, version: located.entry.version });
     if (!caller.person && request.expected_version !== undefined && request.expected_version !== located.entry.version && !ports.operations.find(caller, `change:${located.entry.memory_id}`))
@@ -523,7 +530,6 @@ export function createMemoryWrites(ports: MemoryWritesPorts) {
             ports.ledger.addRevision(memoryId, { version: entry.version, change: "edited", by: memoryActor(holder), at: ports.now().toISOString() });
             ports.recordChange(holder, { kind: "disabled", scope: located.scope, owner: located.owner, project_id: located.project ?? record.project_id ?? null, memory_id: memoryId, text: entry.text,
               applied_version: entry.version, by: memoryActor(holder), rule: null, reason: null, undo: null });
-            ports.ledger.saveChange({ ...record, state: "undone", undone_by: memoryActor(holder), undoable: false });
           });
         } else await applyChange(holder, { memory_id: memoryId, action: plan.action, expected_version: undoMark!.expected_version }, true);
       }

@@ -567,17 +567,17 @@ export type PersonMaterial =
   | { readonly kind: "artifact"; readonly artifact_types: readonly { readonly artifact_type_id: string; readonly schema_version: number }[]; readonly file?: ArtifactFileDeclaration };
 
 /**
- * What the platform delivers. `handoff`: a workflow's content (a station's `receive`); `notification`: the platform's notifications;
+ * What the platform delivers. `handoff`: a workflow's content (a station's `receive`);
  * `code_root`, `documents`, `drafts`: onboarding's (§2.5); `documents` also takes a project's automation report. `drafts` names its `get` and `keep` actions of the same Manifest.
  */
 export type DeliveredMaterial =
-  | { readonly kind: "handoff" } | { readonly kind: "notification" } | { readonly kind: "code_root" } | { readonly kind: "documents" }
+  | { readonly kind: "handoff" } | { readonly kind: "code_root" } | { readonly kind: "documents" }
   | { readonly kind: "drafts"; readonly get: Pick<ActionReference, "capability_id">; readonly keep: Pick<ActionReference, "capability_id"> };
 
 /** What a declaration takes (contract-design §2.1). Omitted, it is `[{ kind: "text" }]`: what the person has selected. */
 export type ItemMaterial = PersonMaterial | DeliveredMaterial;
 export type DeliveredMaterialKind = DeliveredMaterial["kind"];
-export const DELIVERED_MATERIAL_KINDS: readonly DeliveredMaterialKind[] = ["handoff", "notification", "code_root", "documents", "drafts"];
+export const DELIVERED_MATERIAL_KINDS: readonly DeliveredMaterialKind[] = ["handoff", "code_root", "documents", "drafts"];
 
 /** Whether an intake takes what the platform delivers (and so has no words for a person). */
 export function isDeliveredIntake(intake: ActionIntake): intake is DeliveredIntake {

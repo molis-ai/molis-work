@@ -26,6 +26,12 @@ const summary = {
   can_merge: flag, standing,
 } as const;
 const pull = objectSchema(summary);
+/**
+ * The open pull request of the branch a folder is on, for a page that works in that folder: where it stood when Git last read it from GitHub, and
+ * whether more was pushed on top of the commit that was read. `surface` and `item_id`: what Git's page opens it by.
+ */
+export const pullHereOutput = objectSchema({ pull: nullableSchema(objectSchema({ surface: text, item_id: text, number, title: text, branch: text, state: standing.properties.state, checks: nullableSchema(checks), checks_unreadable: flag, open_threads: count, moved: flag, read_at: text })) });
+export type PullHere = NonNullable<InferActionInput<typeof pullHereOutput>["pull"]>;
 const repository = objectSchema({ owner: text, name: text });
 
 /** `ready` is what GitHub answered; every other state is why there is nothing to list, for the page to say in one line. */
@@ -47,7 +53,11 @@ const pullOutput = objectSchema({
   rules: arraySchema(text),
   reviewers: arraySchema(objectSchema({ name: text, state: text, current: flag })),
   commits_total: count, commits: arraySchema(objectSchema({ sha: text, title: text, at: text, signature: { enum: ["verified", "unverified", "none"] } })),
-  check_rows: arraySchema(objectSchema({ id: text, kind: { enum: ["run", "status"] }, name: text, state: checkState, required: flag, seconds: nullableSchema(count), url: optional, note: optional })), checks_total: count,
+  check_rows: arraySchema(objectSchema({ id: text, kind: { enum: ["run", "status"] }, name: text, state: checkState, required: flag, seconds: nullableSchema(count), url: optional, note: optional,
+    /** A GitHub Actions job, which can be run again. */
+    job_id: nullableSchema(count) })), checks_total: count,
+  /** The ways this repository lets it be merged, the account's usual one first. */
+  merge_methods: arraySchema({ enum: ["merge", "squash", "rebase"] } as const),
   deployments: arraySchema(objectSchema({ environment: text, state: text, url: optional, sha: text })), read_at: text,
 });
 
@@ -57,13 +67,17 @@ const message = {
   outside: flag,
 } as const;
 const talkOutput = objectSchema({ head_sha: text,
-  threads: arraySchema(objectSchema({ id: text, path: text, line: nullableSchema(count), start_line: nullableSchema(count), side: { enum: ["before", "after"] }, resolved: flag, outdated: flag, hunk: text, comments: arraySchema(objectSchema(message)), comments_total: count })),
-  comments: arraySchema(objectSchema(message)), reviews: arraySchema(objectSchema({ ...message, verdict: text })),
+  /** By GitHub's own clock, as every `at` here. */
+  read_at: optional, threads: arraySchema(objectSchema({ id: text, comment_id: nullableSchema(count), path: text, line: nullableSchema(count), original_line: nullableSchema(count), start_line: nullableSchema(count), side: { enum: ["before", "after"] }, resolved: flag, outdated: flag, can_reply: flag, can_resolve: flag, hunk: text, comments: arraySchema(objectSchema(message)), comments_total: count })),
+  /** `handled`: the person is done with it. Kept on this computer: GitHub has no such state for a plain comment. */
+  comments: arraySchema(objectSchema({ ...message, handled: flag })), reviews: arraySchema(objectSchema({ ...message, verdict: text })),
   /** GitHub has more than Git reads at once: the rest is on its page. */
   more: flag });
 const fileOutput = objectSchema({ path: text, change: text, additions: count, deletions: count, patch: optional, previous_path: optional });
 const checkOutput = objectSchema({ id: text, name: text, state: checkState, title: optional, summary: optional, text: optional, url: optional, failed_steps: arraySchema(text),
   places: arraySchema(objectSchema({ path: optional, line: nullableSchema(count), level: text, title: optional, message: text })), places_total: count });
+
+export const pullHandleInput = objectSchema({ comment_id: { type: "string", minLength: 1 }, handled: flag }), pullHandleOutput = objectSchema({ handled: flag });
 
 export const pullOutputs = { list: pullsOutput, read: pullOutput, talk: talkOutput, file: fileOutput, check: checkOutput };
 export type PullsAnswer = InferActionInput<typeof pullsOutput>;
@@ -72,6 +86,6 @@ export type PullStanding = PullSummary["standing"];
 export type PullDetail = InferActionInput<typeof pullOutput>;
 export type PullTalk = InferActionInput<typeof talkOutput>;
 export type PullThread = PullTalk["threads"][number];
-export type PullMessage = PullTalk["comments"][number];
+export type PullMessage = PullThread["comments"][number];
 export type PullFile = InferActionInput<typeof fileOutput>;
 export type PullCheck = InferActionInput<typeof checkOutput>;

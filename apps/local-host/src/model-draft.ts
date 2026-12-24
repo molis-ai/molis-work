@@ -9,13 +9,8 @@ import {
 } from "@molis-ai/molis-work-service-agent-host";
 import { preparePrompt, promptRequest } from "./agent-definitions/instructions.js";
 import {
-  hostTextGeneration,
-  hostTextOrigin,
-  mergeHostTextReceipts,
-  observeHostTextUsage,
-  textModelRequired,
-  type HostTextGeneration,
-} from "./host-complete-text.js";
+  hostTextGeneration, hostTextOrigin, mergeHostTextReceipts, observeHostTextUsage, textModelRequired, type HostTextGeneration,
+} from "@molis-ai/molis-work-service-models";
 
 /** Texts for one call: a short one goes in as it is, a long one whole as a material the model reads on demand. */
 export function draftMaterials() {

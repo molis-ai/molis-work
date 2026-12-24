@@ -41,6 +41,8 @@ export const pluginErrors = /* @__PURE__ */ defineErrorCodes("plugin", {
   integration_declaration_conflict: "conflict",
   integration_unavailable: "unavailable",
   manifest_invalid: "invalid",
+  /** A plugin said something under a kind its Manifest's `notifications.channels` does not declare. */
+  notification_channel_not_declared: "invalid",
   package_invalid: "invalid",
   /** The package an installation names is not in the package store: no bundle, or no entry file (BL-915). Not the same as one there and not valid. */
   package_missing: "not_found",
@@ -378,6 +380,11 @@ export interface PluginManifest {
   home?: { readonly refresh?: PluginRefreshPolicy };
   mainline?: { readonly refresh?: PluginRefreshPolicy };
   badges?: { readonly refresh?: PluginRefreshPolicy };
+  /**
+   * The kinds of notification this plugin sends; the person chooses how each one reaches them (`platform/notifications`). Settings ›
+   * Notifications lists them, and `services.notifications` and `onDue` take no other.
+   */
+  notifications?: import("./notifications.js").PluginNotificationsDeclaration;
   /** Facts this plugin reports to the observation layer, collected into the coverage plan (specs S22; replaces the registration field). */
   observation?: { readonly coverage?: readonly import("./plugin-registration.js").PluginObservationCoverageDeclaration[] };
   /** Optional file extensions / MIME types this plugin can preview, import, or export (S07). */

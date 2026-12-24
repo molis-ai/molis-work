@@ -23,7 +23,6 @@ export const unavailableInFixture: Record<string, string> = {
   // Git's repository read: the Host's projects.workspace.git.inspect, registered only with folder wiring, is the Git plugin's since 109-2.
   "git.inspect": "actions.dependency_missing",
   "git.operations": "actions.dependency_missing",
-  "git.pr-support": "actions.dependency_missing",
   "git.results": "actions.dependency_missing",
   "git.state": "actions.dependency_missing",
   "git.summary": "actions.dependency_missing",
@@ -32,6 +31,8 @@ export const unavailableInFixture: Record<string, string> = {
   // Memory V0: both answer for the memory session the caller's own entry is bound to, which comes from the call context and never from input
   // (trusted identity, AGENTS.md); a person's read from no session must name a scope, and a session clear has nothing to clear.
   "memory.operations.list": "memory.invalid",
+  // Answers a plugin that hands the person's work over (`delegated_by`, C-11), never a direct call; covered in security-invariants-executor-handed.
+  "executors.handed.takers": "actions.forbidden",
 };
 
 // WUA-16 / WUA-26: local and restored fixtures lack central account configuration.

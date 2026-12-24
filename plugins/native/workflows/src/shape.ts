@@ -1,5 +1,6 @@
 import type { CharacterTaskSelection } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { EntityRef, ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { RecurrenceTiming } from "@molis-ai/molis-work-contracts/platform/recurrence";
 
 /** What a workflow is made of: steps in order, each one a thing to do. Shapes and the few rules the page shares with the actions: nothing here needs a runtime. */
 
@@ -39,17 +40,38 @@ export interface AiStep extends StepBase {
 }
 export const TEST_OPERATORS = ["empty", "not_empty", "equals", "contains", "at_least", "at_most"] as const;
 export type TestOperator = (typeof TEST_OPERATORS)[number];
-/** Decides whether the run goes on: by a published judgment rule and the answers that let it through, or by a plain comparison. */
+/** What a plain comparison answers. */
+export const TEST_ANSWERS = ["yes", "no"] as const;
+/** One way on from a judge step: the answers that take it, and what is done on it before the run goes on below the judge step. */
+export interface JudgePath { readonly path_id: string; readonly when: readonly string[]; readonly steps: readonly WorkflowStep[] }
+/**
+ * Decides how the run goes on, by a published judgment rule or by a plain comparison. Either the answers in `pass` let it through (a comparison
+ * that holds always does), or `paths` says what each answer leads to. An answer with no way on ends the run; beside `paths`, `otherwise: "show"`
+ * stops for the person to look first.
+ */
 export interface JudgeStep extends StepBase {
   readonly type: "judge";
   readonly uses: readonly StepValue[];
   readonly rule?: ExactActionReference & { readonly title: string };
   readonly pass?: readonly string[];
   readonly test?: { readonly operator: TestOperator; readonly than?: string | number };
+  readonly paths?: readonly JudgePath[];
+  readonly otherwise?: "show";
 }
 /** Stops for the person to read, and change, what a step wrote. Its result is `{ text }`, as the person left it. */
 export interface ReviewStep extends StepBase { readonly type: "review"; readonly uses: readonly StepValue[] }
-export type WorkflowStep = AbilityStep | AiStep | JudgeStep | ReviewStep;
+/**
+ * Does its own steps once for each thing in a list an earlier step handed on (`uses`, one value), one thing after another. Inside,
+ * `{ step: <this one>, path: "item.…" }` reads the thing at hand; after it, `done` and `skipped` say how many went which way. What an earlier run
+ * did is left out, told by the id the list's action declares (`result_items`), unless `all`. It stands only in the workflow's own list.
+ */
+export interface EachStep extends StepBase { readonly type: "each"; readonly uses: readonly StepValue[]; readonly all?: true; readonly steps: readonly WorkflowStep[] }
+export type WorkflowStep = AbilityStep | AiStep | JudgeStep | ReviewStep | EachStep;
+
+/** When a workflow starts besides the person's own press. Anyone who edits it may write this down; only the person turns it on (`workflows.auto.open`). */
+export interface WorkflowStart { readonly time?: RecurrenceTiming }
+/** What started a run that nobody pressed for. */
+export interface StartedBy { readonly kind: "time"; readonly at: string; /** The person took it up once the workflow was off: from then on it goes on as them, and no longer as the workflow. */ readonly taken?: true }
 
 export const isStepValue = (source: ValueSource | string): source is StepValue => typeof source === "object" && "step" in source;
 
@@ -71,6 +93,7 @@ export const OWN_VALUES: Record<Exclude<WorkflowStep["type"], "ability">, readon
   ai: [{ path: "text", key: "workflows.value.text", type: "text" }],
   review: [{ path: "text", key: "workflows.value.text", type: "text" }],
   judge: [{ path: "choice", key: "workflows.value.choice", type: "text" }],
+  each: [{ path: "done", key: "workflows.value.done", type: "number" }, { path: "skipped", key: "workflows.value.skipped", type: "number" }],
 };
 
 /**

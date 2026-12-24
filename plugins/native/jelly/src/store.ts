@@ -56,12 +56,14 @@ function writeJellyOverview(db: OverviewRowsWriter, item: JellyItem, id = overvi
 const removeJellyOverview = (db: OverviewRowsWriter, id: string): void => overviewRows(db).remove("event", overviewId(id));
 const removeJellySeriesOverview = (db: OverviewRowsWriter, id: string): void => overviewRows(db).removePrefix("event", seriesPrefix(id));
 
+/** How long a repeating entry's past dates keep their row, once they had one: as long as what a reminder told is news. Without it, it is taken down. */
+const PAST_DAYS = 2;
 /** Expand in civil dates; the calendar owner already handles deleted, moved, completed and multi-day occurrences. */
 function writeJellySeriesOverview(db: OverviewRowsWriter, series: JellySeries, nowMs = Date.now()): void {
   const start = localDate(new Date(nowMs), series.time_zone ?? undefined);
   const prefix = seriesPrefix(series.id);
   // User 12-06 §5.3 ("错过的定时任务不补"): project from today forward only; missed reminders during shutdown are not caught up.
-  const occurrences = jellyOccurrences([], [series], start, jellyAddDays(start, JELLY_OVERVIEW.event_window_days - 1))
+  const occurrences = jellyOccurrences([], [series], jellyAddDays(start, -PAST_DAYS), jellyAddDays(start, JELLY_OVERVIEW.event_window_days - 1))
     .filter(item => item.end_date >= start || Boolean(db.get(`SELECT 1 AS found FROM ${OVERVIEW_TABLE} WHERE kind = 'event' AND row_id = ?`, [prefix + item.original_date])));
   removeJellySeriesOverview(db, series.id);
   for (const item of occurrences) writeJellyOverview(db, item, prefix + item.original_date);

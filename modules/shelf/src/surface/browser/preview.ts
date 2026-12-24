@@ -152,6 +152,9 @@ function failedPane(item: Item): string {
     + escText(item.failure_reason || uiText.text("shelf.panes.the-job-failed")) + '</p><p class="muted">' + escText(uiText.text("shelf.panes.the-materials-are-still-on")) + "</p>" + usePane(item) + back + "</div>";
 }
 
+/** A finished result is most often for the page it was made beside. */
+const nextStep = (item: Item): string => item.group === "result" && !item.sensitive && hasFile(item) ? '<div class="shelf-next"><button type="button" class="shelf-paper" data-shelf-put="page">' + escText(uiText.text("shelf.put.page")) + "</button></div>" : "";
+
 /** A file that is no text and no picture: what the platform reads out of it is shown (`fillReading`), never its bytes. */
 const isOpaque = (item: { kind: string; name: string }): boolean => item.kind === "file" && !editableFile(item.kind, item.name);
 const muted = (words: string): string => '<p class="muted">' + escText(words) + "</p>";
@@ -188,7 +191,7 @@ function previewPane(page: ShelfPage, item: Item | null | undefined, kicker?: st
   if (item.kind === "image") return '<div class="shelf-preview-inner"><p class="shelf-kicker">' + escText(label) + '</p><img alt="' + escapeAttr(item.name) + '" data-shelf-media="' + fileUrl(page, item.item_id) + '"></div>';
   if (isOpaque(item)) return '<div class="shelf-preview-inner shelf-doc" data-shelf-document="' + escapeAttr(item.item_id) + '"><p class="shelf-kicker">' + escText(label) + "</p>" + usePane(item) + '<div class="shelf-reading">' + contentHtml(page.documents.get(item.item_id) ?? muted(uiText.text("shelf.panes.reading-this-file"))) + "</div></div>";
   const text = page.textCache.get(item.item_id) ?? item.preview_text ?? "";
-  return '<div class="shelf-preview-inner shelf-doc" data-shelf-read="' + escapeAttr(item.item_id) + '"><p class="shelf-kicker">' + escText(label) + "</p>" + usePane(item) + '<div class="shelf-reading">' + contentHtml(page.reading.render(item, text)) + "</div></div>";
+  return '<div class="shelf-preview-inner shelf-doc" data-shelf-read="' + escapeAttr(item.item_id) + '"><p class="shelf-kicker">' + escText(label) + "</p>" + usePane(item) + nextStep(item) + '<div class="shelf-reading">' + contentHtml(page.reading.render(item, text)) + "</div></div>";
 }
 
 function editorHtml(page: ShelfPage, item: Item): string {
@@ -334,6 +337,8 @@ function syncButtons(page: ShelfPage): void {
   }
   const useBtn = on("[data-shelf-use-material]");
   if (useBtn) useBtn.hidden = !(selected?.group === "result" && hasFile(selected)) || Boolean(selClip);
+  const putBtn = on("[data-shelf-put='']");
+  if (putBtn) putBtn.hidden = !selected || Boolean(selClip);
   const materialBtn = on("[data-shelf-project-material]");
   if (materialBtn) {
     materialBtn.hidden = !projectPrefix || !selected || Boolean(selClip) || !hasFile(selected);
@@ -468,9 +473,9 @@ export async function saveCopy(page: ShelfPage, id: string | undefined, text: st
 
 export async function flushEdit(page: ShelfPage): Promise<void> {
   if (page.editTimer) { page.lifetime.clearTimeout(page.editTimer); page.editTimer = 0; }
-  if (!page.editing || !page.selected) return;
+  if (!page.editing || !page.editBase) return;
   const editor = page.preview.querySelector<HTMLTextAreaElement>("[data-shelf-editor]");
-  if (editor) await saveCopy(page, page.selected.item_id, editor.value);
+  if (editor) await saveCopy(page, page.editBase.id, editor.value);
 }
 
 export async function stopEdit(page: ShelfPage): Promise<void> {
@@ -487,7 +492,8 @@ export async function startEdit(page: ShelfPage): Promise<void> {
   if (button) button.disabled = true;
   try {
     const text = await readFullText(page, item, true);
-    if (page.selected?.item_id !== item.item_id || page.selClip) return;
+    // Back in the list meanwhile, picking it there does not open it: an editor nobody sees would save over whatever is picked next.
+    if (page.selected?.item_id !== item.item_id || page.selClip || page.bench.dataset.expanded !== "true") return;
     editBody(text, page.editBase?.hash ?? "");
     page.editDraft = text;
     page.editing = true;

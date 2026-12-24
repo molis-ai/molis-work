@@ -379,6 +379,7 @@
     "feed.run.not-rss-atom": "这个地址返回的内容读不成 RSS 或 Atom，已有消息都保留着。请换用网站提供的订阅地址。",
     "feed.run.unusable-response": "这个来源返回的内容暂时无法读取，已有消息都保留着。请检查来源设置。",
     "feed.run.source-unavailable": "来源暂时连不上，已有消息都保留着，请稍后再试。",
+    "feed.run.search-quota": "拉取时，自带搜索的免费额度已经用完；已有内容都保留着。请到「设置 › 外部连接」接上一个用自己密钥的搜索服务，或换一个搜索来源，再回来拉取。",
     "feed.factory.list-refresh-failed-input-kept": "列表暂时没能更新，你填的内容都保留着。",
     "feed.sources.pull-failed-reason": "拉取失败。{reason}",
     "feed.sources.source-added": "来源已添加。",
@@ -520,8 +521,6 @@
     "feed.actions.briefs-read.description": "按编号读取消息标题、来源名称和摘要，用于显示名称，不含正文。",
     "feed.actions.items-admit.title": "收入 Inbox",
     "feed.actions.items-admit.description": "把一条消息加入 Inbox（已处理过的重新打开），并按当前规则判断下一步。",
-    "feed.actions.notifications-receive.title": "接收系统通知",
-    "feed.actions.notifications-receive.description": "把插件发来的通知收进 Feed 的「插件发送的通知」来源并按规则判断；即使判断失败，通知仍会留下。",
     "feed.actions.subject-read.title": "读取 Feed 消息正文与关联",
     "feed.actions.subject-read.description": "读取 Feed 消息的当前正文、版本和关联信息，方便在其他地方准确引用。",
     "feed.actions.source-subject-read.title": "读取来源状态与关联",
@@ -599,7 +598,6 @@
     "feed.hand-in.workflow.name": "工作流",
     "feed.hand-in.workflow.description": "工作流交给 Feed 或 Inbox 的内容",
     "feed.hand-in.other.name": "放进来的内容",
-    "feed.hand-in.other.description": "经放置、浮条、助理或 MCP 放进 Feed 或 Inbox 的内容",
-    "feed.notification.source-description": "插件发送的通知"
+    "feed.hand-in.other.description": "经放置、浮条、助理或 MCP 放进 Feed 或 Inbox 的内容"
   }
 }

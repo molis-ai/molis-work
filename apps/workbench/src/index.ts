@@ -1,4 +1,4 @@
-export { renderMolisWorkPluginBaseStylesheet, renderMolisWorkRichTextClientScript, workbenchClientSource, renderMolisWorkMainlineClientScript, renderMolisWorkPublishingClientScript, renderMolisWorkCarryClientScript, renderMolisWorkMakeClientScript, platformSurfaceClientScript, renderMolisWorkAssistantSubtasksClientScript } from "./page-assets.js";
+export { renderMolisWorkPluginBaseStylesheet, renderMolisWorkRichTextClientScript, workbenchClientSource, renderMolisWorkMainlineClientScript, renderMolisWorkPublishingClientScript, renderMolisWorkCarryClientScript, renderMolisWorkNoteClientScript, renderMolisWorkMakeClientScript, platformSurfaceClientScript, renderMolisWorkAssistantSubtasksClientScript } from "./page-assets.js";
 export type { WorkbenchAppearancePorts } from "./settings-appearance.js";
 export type { SideViewDocumentInput } from "./side-view-document.js";
 export { renderHomePluginPage } from "./home-plugin-page.js";
@@ -26,15 +26,14 @@ export {
 } from "./ui-composition.js";
 export type { ProjectSettingsFoldId } from "./project-settings-folds.js";
 export { createWorkbenchRenderer, type WorkbenchRendererPorts, type WorkbenchRenderer, renderOwnerUnavailablePage } from "./renderer.js";
-export { renderAssistantNoticeText, renderAssistantSavedText } from "./assistant-text-html.js";
+export { renderAssistantSavedText } from "./assistant-text-html.js";
 export { hostSurfaceDirectory, pluginMarketCards, pluginTabTitles, islandEntries, railEntries, settingsEntries, sideOpenedPlugins, sideOpenedItemPlugins, sidePlaces, pluginDirectoryFor, extendPluginIds } from "./plugin-catalog.js";
 export { HOST_FRAMED_SURFACES } from "./host-surfaces.js";
 export { clientPluginDirectory, renderPluginDirectoryData, renderPluginTabTitlesData, sanitizePluginDirectory, scriptJson, type PluginDirectoryEntry, pluginFrameDeclarations } from "./plugin-directory.js";
 export { viewContributionId, stageContributionId, stageOpeningView, stageDataAction, stageObjectAction, stageSurfaceDescriptors, stageDataInput, renderStagePage, type RenderedStagePage, renderPluginFrameClientScript, renderSandboxPreviewClientScript, renderPlatformFrameSurface, renderPluginFrameSurface } from "./declared-stages.js";
-export { renderAgentReviewRecovery, reviewDiffFields } from "./agent-review-diff.js";
+export { refusedAsUnreadable, renderAgentReviewRecovery, reviewDiffFields } from "./agent-review-diff.js";
 export {
   isDecidable,
-  isReviewDocumentReadable,
   leakedMarkup,
   renderAgentReviewDocument,
   renderAgentReviewSurface,
@@ -47,7 +46,6 @@ export {
   formatContext,
   renderModelSettingsDocument,
   type ModelSettingsModel,
-  type ModelTemplateChoice,
   type ModelSettingsPrimitives,
 } from "./settings-models.js";
 
@@ -76,7 +74,7 @@ export { hostSettingsSectionLabel } from "./settings-navigation.js";
 export { renderPickerExtend, renderPluginMarket, renderPluginRail } from "./immersive-shell.js";
 export { artifactReferenceUiContribution, artifactBrowserUiContribution } from "./artifacts/index.js";
 
-export { accountCacheOwner, ACCOUNT_CACHE_SCOPE_MISSING, pageSessionScope } from "./account-cache-key.js";
+export { accountCacheOwner, ACCOUNT_CACHE_SCOPE_MISSING, pageDraftScope, pageSessionScope } from "./account-cache-key.js";
 
 export { SYNC_SETTINGS_CLIENT_SCRIPT } from './settings-sync.js';
 

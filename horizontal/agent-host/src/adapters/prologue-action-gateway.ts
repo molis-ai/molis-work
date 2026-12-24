@@ -16,11 +16,11 @@ import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/age
 import type { AgentActionClient, AgentDelegatedWork, AgentFrozenRole, AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { ToolFailureRecords } from "./prologue-stream-helpers.js";
 import type { PrologueActionReviews } from "./prologue-action-reviews.js";
-import { actionClientFailure, assertPinnedMaterialResult, modelActionFailure, resolveSkillHandleInput, runActionTool, toolFeedback, unavailableAction, UnknownSkillHandle, withPinnedKnowledgeRevision, type ActionToolExecution, type RoundReadResults } from "./prologue-action-invocation.js";
-import { accountPostQuery, actionDescription, actionReads, identityKey, offeredKey, mayRunDirect, ROUND_REPORT_TOOL, CAPABILITY_PARAMETERS, declaredCapabilities, SUGGEST_PARAMETERS } from "./prologue-action-invocation.js";
+import { actionClientFailure, assertPinnedMaterialResult, modelActionFailure, resolveSkillHandleInput, runActionTool, takesSkillHandle, toolFeedback, unavailableAction, UnknownSkillHandle, withPinnedKnowledgeRevision, type ActionToolExecution, type RoundReadResults } from "./prologue-action-invocation.js";
+import { accountPostQuery, maySuggest, actionDescription, actionReads, identityKey, offeredKey, mayRunDirect, ROUND_REPORT_TOOL, CAPABILITY_PARAMETERS, declaredCapabilities, SUGGEST_PARAMETERS } from "./prologue-action-invocation.js";
 import { STEP_PROGRESS_TOOL } from "../tool-catalog.js";
 import { type CapabilityArgs, gatewayInput, parseCapability, capabilityInput } from "./prologue-action-invocation.js";
-import { offerWords } from "./prologue-gateway-review.js";
+import { offerWords, roundOfferRecord } from "./prologue-gateway-review.js";
 
 /** A child of a gateway round gets the ordinary capability tools under its own execution, never Work/delegation/memory closures. */
 export function childGatewayTools(parentNames: readonly string[], execution: string): string[] {
@@ -46,7 +46,7 @@ function lookupPage(args: Record<string, unknown>): PageRequest {
 
 export const isGatewayChange = (name: string) => name === GATEWAY_TOOLS.change || name === GATEWAY_TOOLS.direct;
 
-type Gateway = NonNullable<AgentFrozenRole["action_gateway"]> & { meet?(view: ActionView): void; declare?(view: ActionView): void; feedback?: GatewayFeedback };
+type Gateway = NonNullable<AgentFrozenRole["action_gateway"]> & { meet?(view: ActionView): void; declare?(view: ActionView): void; drop?(reference: ExactActionReference): void; feedback?: GatewayFeedback; suggests?: boolean };
 
 const describe = (view: ActionView, direct = false) => {
   const identity = {
@@ -72,7 +72,7 @@ const memoryToolOffered = (name: string, memory: AgentActionClient["memory"]): b
     && (name !== MEMORY_TOOLS.erase || !!memory.erase) && (name !== MEMORY_TOOLS.propose || !!memory.propose));
 
 /** Whether a round of this gateway may call the tool: each is offered only where the caller gave what it calls into. */
-const toolOffered = (name: string, gateway: Gateway): boolean => Boolean((name !== GATEWAY_TOOLS.suggest || gateway.client.offer) && (name !== GATEWAY_TOOLS.direct || (gateway.operate && gateway.client.direct))
+const toolOffered = (name: string, gateway: Gateway): boolean => Boolean((name !== GATEWAY_TOOLS.suggest || maySuggest(gateway)) && (name !== GATEWAY_TOOLS.direct || (gateway.operate && gateway.client.direct))
   && (name !== GATEWAY_TOOLS.change || gateway.operate)
   && (!(Object.values(DELEGATION_TOOLS) as string[]).includes(name) || gateway.client.delegate) && (name !== DELIVERY_TOOLS.report || gateway.client.deliver) && memoryToolOffered(name, gateway.client.memory));
 
@@ -151,6 +151,16 @@ function memoryExecutors(reader: string, given: AgentActionClient["memory"], gua
   };
 }
 
+/**
+ * What a Skill read takes in a round that names Skills by handle, as the round can give it: the contract with a handle where it asks for a whole
+ * reference. Shown the contract itself, a model that looked the read up put a reference together from what it had, and was refused. A whole
+ * reference still passes, as the round lists one for a role's own Skills, so its fields are not spelled out.
+ */
+function handleInput(schema: ActionView["action"]["input_schema"], handle: string): ActionView["action"]["input_schema"] {
+  const { refs, ref, ...rest } = (schema.properties ?? {}) as Record<string, Record<string, unknown>>, given = { type: ["string", "object"], description: handle };
+  return { ...schema, properties: { ...(refs ? { refs: { ...refs, items: given } } : {}), ...(ref ? { ref: given } : {}), ...rest } } as ActionView["action"]["input_schema"];
+}
+
 function capabilityDirectory(items: readonly ActionView[], total: number, next_cursor: string | null, gateway: Gateway, feedback: GatewayFeedback, provider_id?: string) {
   const capabilities: ReturnType<typeof describe>[] = [];
   const candidates = new Map<string, {
@@ -160,7 +170,9 @@ function capabilityDirectory(items: readonly ActionView[], total: number, next_c
     summary?: string;
     capabilities: Array<{ capability_id: string; available: boolean }>;
   }>();
-  for (const view of items) {
+  for (const found of items) {
+    const view = gateway.client.skillHandles && takesSkillHandle(actionRefOf(found))
+      ? { ...found, action: { ...found.action, input_schema: handleInput(found.action.input_schema, feedback("handleField")) } } : found;
     const item = describe(view, mayRunDirect(view, gateway.client.direct?.(view)));
     capabilities.push(item);
     let group = candidates.get(view.provider.provider_id);
@@ -191,7 +203,7 @@ function capabilityDirectory(items: readonly ActionView[], total: number, next_c
 }
 
 /** Stay inside this round's actual SDK observation limit. A cursor continues the same ordered catalog.
- * Do not declare tools while sizing a page: the model has not received those entries yet. */
+ * Do not note an entry as met while sizing a page: the model has not received it yet. */
 function findCapabilityPage(views: readonly ActionView[], args: Record<string, unknown>, reader: string,
   gateway: Gateway, feedback: GatewayFeedback, results?: RoundReadResults) {
   const provider_id = args.provider_id == null ? undefined : requireText(feedback, args.provider_id, "provider_id");
@@ -340,6 +352,7 @@ export function withRoundSkillHandles(client: AgentActionClient, handles: Readon
   const frozen = new Map<string, SkillSelection>([...handles].map(([handle, ref]) => [handle, structuredClone(ref)]));
   return {
     ...client,
+    skillHandles: true,
     ...(client.check ? { check: (reference, input) => client.check!(reference, resolveSkillHandleInput(reference, input, frozen)) } : {}),
     invoke: (reference, input, ...args) => client.invoke(reference, resolveSkillHandleInput(reference, input, frozen), ...args),
   };
@@ -439,6 +452,7 @@ export function prologueActionGateway(
   const current = async (args: CapabilityArgs, write: boolean): Promise<ActionView> => {
     const view = await exactBoundActionView(gateway.client, { capability_id: args.capability_id, provider_id: args.provider_id });
     if (!view || !view.action.audiences.includes("agent")) {
+      declared.drop(args);
       const views = await gateway.client.discover();
       throw notOffered(feedback, views, args, offered);
     }
@@ -453,7 +467,7 @@ export function prologueActionGateway(
     [GATEWAY_TOOLS.find]: guarded(async args => {
       const page = findCapabilityPage(await gateway.client.discover(), args, reader, gateway, feedback, results);
       for (const view of page.items) {
-        known.add(view.capability_id).add(view.provider.provider_id); offered.add(offeredKey(view)); declared.declare(view);
+        known.add(view.capability_id).add(view.provider.provider_id); offered.add(offeredKey(view)); declared.meet(view);
       }
       return page.text;
     }),
@@ -461,9 +475,11 @@ export function prologueActionGateway(
       const parsed = parseCapability(feedback, args);
       return invokeGatewayAction(feedback, gateway.client, parsed, await current(parsed, false), execution, undefined, pinnedRevisions, results);
     }),
-    // A proposal for the person: recorded by the caller, checked against the capability as it is now; runs nothing.
+    // A proposal for the person: any capability this round may use, checked against it as it is now; runs nothing. The caller keeps it where
+    // it has a place for suggestions of its own, else the run does.
     [GATEWAY_TOOLS.suggest]: guarded(async (args, { signal, dispatchWrite }) => {
-      if (!gateway.client.offer) throw toolFeedback(new ActionError("actions.forbidden", feedback("noOffer"), { text_key: "common.error.forbidden" }));
+      const keep = gateway.client.offer;
+      if (!maySuggest(gateway)) throw toolFeedback(new ActionError("actions.forbidden", feedback("noOffer"), { text_key: "common.error.forbidden" }));
       // The button's own words sit beside the identity; anything else there is refused with the capability's contract.
       const { title: _title, summary: _summary, editable: _editable, missing: _missing, ...call } = args;
       const parsed = parseCapability(feedback, call);
@@ -475,9 +491,13 @@ export function prologueActionGateway(
         throw toolFeedback(new ActionError("actions.unavailable", feedback("offerGone"), { text_key: "common.error.unavailable" }));
       }
       try {
-        const offer = { ...offerWords(args, feedback),
-          reference: actionRefOf(view), input: gatewayInput(view, parsed) };
-        const recorded = await dispatchWrite(GATEWAY_TOOLS.suggest, () => gateway.client.offer!(offer, signal))
+        const words = offerWords(args, feedback), reference = actionRefOf(view), input = gatewayInput(view, parsed);
+        if (!keep) {
+          await gateway.client.check?.(reference, input);
+          signal.throwIfAborted();
+          return roundOfferRecord(view, words, input, feedback);
+        }
+        const recorded = await dispatchWrite(GATEWAY_TOOLS.suggest, () => keep({ ...words, reference, input }, signal))
           .catch(error => { throw actionClientFailure(view, error); });
         return JSON.stringify({ offered: recorded.offer_id, note: feedback("offered") });
       } catch (error) {
@@ -519,7 +539,7 @@ export function prologueActionGateway(
   // Each executor still enforces its own role restrictions.
   const roundTools: readonly RoundTool[] = tools.filter(one => toolOffered(one.registration.name, gateway));
   const names = roundTools.map(one => one.registration.name);
-  return { tools: roundTools, executors, names, known, offered, effects: declared.effects, meet: declared.meet, declare: declared.declare, parameterBranches: declared.parameterBranches };
+  return { tools: roundTools, executors, names, known, offered, effects: declared.effects, meet: declared.meet, declare: declared.declare, drop: declared.drop, parameterBranches: declared.parameterBranches };
 }
 
 /** What a sub-task's result must satisfy, item by item (specs/proactive-assistant §7.3.1): hung on the sub-task's own object where the work has a project. */
@@ -703,6 +723,7 @@ export async function gatewayProblem(gateway: Gateway, toolName: string, input: 
   const view = listed ? actionViewFor(listed, parsed) : await exactBoundActionView(gateway.client, { capability_id: parsed.capability_id, provider_id: parsed.provider_id });
   if (!view || !view.action.audiences.includes("agent")) {
     report?.("unavailable");
+    gateway.drop?.(parsed);
     const views = listed ?? (offered?.has(identityKey(parsed)) ? [] : await gateway.client.discover());
     const gone = notOffered(feedback, views, parsed, offered ?? new Set());
     return refusal(gone.code, gone.message);
@@ -728,7 +749,6 @@ export async function gatewayProblem(gateway: Gateway, toolName: string, input: 
       if (["assistant.action_revoked", "actions.missing"].includes(error.code)) report?.("unavailable");
       return { code: error.code, why: modelActionFailure(error) };
     }
-    if (error instanceof UnknownSkillHandle) return refusal(error.code, feedback("skillHandle"));
     const kind = sent === null ? "null" : Array.isArray(sent) ? "array" : typeof sent;
     // What arrived, briefly, so the next attempt corrects the shape instead of repeating it.
     const excerpt = cutCharacters(JSON.stringify(sent) ?? "undefined", 160);
@@ -743,8 +763,12 @@ export async function gatewayProblem(gateway: Gateway, toolName: string, input: 
     const named = at && found !== undefined ? ` ${JSON.stringify(at)} — ${feedback("sent", { kind: Array.isArray(found) ? "array" : typeof found })} ${cutCharacters(JSON.stringify(found), 120)}.` : "";
     const received = placement ?? `(${feedback("sent", { kind })}: ${excerpt}).${named}`;
     const fields = cause instanceof ActionError ? refusedFields(cause) : undefined;
-    // The model got the shape wrong without it: from the next request on it stands on the tool itself.
-    gateway.declare?.(view);
+    // The contract asks for a whole Skill reference, which this round's list leaves out: shown it, the model would put one together itself.
+    if (error instanceof UnknownSkillHandle || gateway.client.skillHandles && takesSkillHandle(parsed))
+      return { ...refusal("actions.input_invalid", `${feedback("invalidInput")} ${received} ${feedback("skillHandle")}`), ...(fields?.length ? { fields } : {}) };
+    // The lookup's text was not enough for this model: from the next request on the shape stands on the tool itself.
+    // A check that failed for a reason of its own says nothing about the shape.
+    if (error instanceof ActionError) gateway.declare?.(view);
     return { ...refusal("actions.input_invalid",
       `${feedback("invalidInput")} ${received} ${feedback("schema")}: ${JSON.stringify(actionSchemaForModel(view.action.input_schema))}`), ...(fields?.length ? { fields } : {}) };
   }

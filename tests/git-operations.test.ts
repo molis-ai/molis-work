@@ -2,18 +2,17 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { mkdtemp, writeFile, readFile, rm, realpath, chmod, mkdir, rename, symlink, lstat, readdir } from "node:fs/promises";
+import { mkdtemp, writeFile, readFile, rm, realpath, mkdir, rename, symlink, lstat, readdir } from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import { constants, promises as fs } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { readGitSummary as summaryOf, prepareGitOperation as prepareOf, readPullRequestSupport as prSupportOf, readConflictFile as conflictOf, readStatusOrDiff } from "@molis-ai/molis-work-plugin-git";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { readGitSummary as summaryOf, prepareGitOperation as prepareOf, readConflictFile as conflictOf, readStatusOrDiff } from "@molis-ai/molis-work-plugin-git";
 import type { PluginVcsWriteClient } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import { gatedWriter, workspaceContext } from "./fixtures/test-vcs.js";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { PluginReviewField } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
-import { installTextForTest, say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { installTextForTest, say } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 // Git words its cards and records as keys of its own language files; the assertions read them as a Chinese viewer would.
 const gitZh = new URL("../plugins/native/git/locales/zh.json", import.meta.url);
@@ -27,7 +26,6 @@ const valueOf = (field: PluginReviewField) => field.value_text ? said(field.valu
 // operation executes with the writing client a review's execution gets (the same stand-in unless a test gates it).
 type Workspace = { workspace_id: string; canonical_path: string };
 const readGitSummary = (workspace: Workspace) => summaryOf(workspaceContext(workspace), workspace.workspace_id);
-const readPullRequestSupport = (workspace: Workspace) => prSupportOf(workspaceContext(workspace), workspace.workspace_id);
 const readConflictFile = (workspace: Workspace, file: string) => conflictOf(workspaceContext(workspace), workspace.workspace_id, file);
 async function prepareGitOperation(workspace: Workspace, revision: string, operation: Parameters<typeof prepareOf>[3]) {
   const context = workspaceContext(workspace), prepared = await prepareOf(context, workspace.workspace_id, revision, operation);
@@ -78,16 +76,15 @@ test("decision 91: a commit message goes to Git as written, however long; only i
   assert.ok(raw.endsWith("\n\n" + message), "the commit holds exactly the message as written");
 });
 
-test("commit, branch, push and PR run only as reviewed, against the repository as it was when prepared", { timeout: 60_000 }, async () => {
-  const home = await realpath(await mkdtemp(path.join(tmpdir(), "git-operations-"))), root = path.join(home, "repo"), bare = path.join(home, "remote.git"), bin = path.join(home, "bin");
-  await mkdir(root); await mkdir(bin);
+test("commit, branch and push run only as reviewed, against the repository as it was when prepared", { timeout: 60_000 }, async () => {
+  const home = await realpath(await mkdtemp(path.join(tmpdir(), "git-operations-"))), root = path.join(home, "repo"), bare = path.join(home, "remote.git");
+  await mkdir(root);
   const git = (...args: string[]) => exec("git", args, { cwd: root });
   await exec("git", ["init", "-q", "--bare", bare]);
   await git("init", "-q", "-b", "main"); await git("config", "user.name", "Fixture"); await git("config", "user.email", "fixture@example.invalid");
   await writeFile(path.join(root, "a.txt"), "one\n"); await git("add", "."); await git("commit", "-qm", "base");
   await git("remote", "add", "origin", bare); await git("push", "-q", "-u", "origin", "main");
   const workspace = { workspace_id: "w", canonical_path: root, realpath_verified: true, display_name: "repo" } as never;
-  const originalPath = process.env.PATH;
   try {
     let summary = await readGitSummary(workspace);
     assert.equal(summary.branch, "main"); assert.match(summary.head_commit!, /^[0-9a-f]{40}$/); assert.equal(summary.upstream, "origin/main");
@@ -126,24 +123,81 @@ test("commit, branch, push and PR run only as reviewed, against the repository a
     await assert.rejects(prepareGitOperation(workspace, summary.revision, { action: "push", remote: "origin", set_upstream: false }), { code: "git.invalid", text_key: "git.error.push-nothing" });
     assert.equal((await exec("git", ["--git-dir", bare, "rev-parse", "feature/x"])).stdout.trim(), summary.head_commit);
 
-    // PR: a remote that is not on GitHub is said plainly; with a GitHub remote and a signed-in CLI the PR is opened.
-    const local = await readPullRequestSupport(workspace);
-    assert.deepEqual(local.local_remote, { name: "origin", url: bare });
-    assert.equal(local.message, uiText.text("git.error.pr-support.local", local.local_remote));
-    await assert.rejects(prepareGitOperation(workspace, summary.revision, { action: "pr-create", base: "main", title: "t", body: "", draft: false }),
-      { code: "git.invalid", text_key: "git.error.pr-support.local", text_args: local.local_remote });
-    await git("remote", "set-url", "origin", "https://github.com/acme/demo.git");
-    const calls = path.join(home, "gh-calls.txt");
-    await writeFile(path.join(bin, "gh"), `#!/bin/sh\necho "$@" >> "${calls}"\ncase "$1" in\n  --version) echo "gh version 2.0.0";;\n  auth) exit 0;;\n  pr) echo "https://github.com/acme/demo/pull/7";;\nesac\n`);
-    await chmod(path.join(bin, "gh"), 0o755); process.env.PATH = `${bin}${path.delimiter}${originalPath}`;
-    assert.equal((await readPullRequestSupport(workspace)).tool, "ready");
-    summary = await readGitSummary(workspace);
-    await assert.rejects(prepareGitOperation(workspace, summary.revision, { action: "pr-create", base: "feature/x", title: "t", body: "", draft: false }), { code: "git.invalid", text_key: "git.error.pr-base-current" });
-    const pr = await prepareGitOperation(workspace, summary.revision, { action: "pr-create", base: "main", title: "Add a second line", body: "Why and what", draft: true });
-    assert.equal(said(await pr.execute()), "已建 PR：https://github.com/acme/demo/pull/7");
-    // The executor takes gh's values only joined to their option (`--base=main`, S-git-plugin-command-scope allow-list), so a value is never read as an option.
-    assert.match(await readFile(calls, "utf8"), /pr create --base=main --head=feature\/x --title=Add a second line --body=Why and what --draft/);
-  } finally { process.env.PATH = originalPath; await rm(home, { recursive: true, force: true }); }
+  } finally { await rm(home, { recursive: true, force: true }); }
+});
+
+test("115-9 commit-push commits only the named files as the card shows them, leaves what else is staged alone, and pushes that commit", { timeout: 120_000 }, async t => {
+  const home = await realpath(await mkdtemp(path.join(tmpdir(), "git-commit-push-"))), root = path.join(home, "repo"), bare = path.join(home, "remote.git"), hooks = path.join(home, "hooks");
+  t.after(() => rm(home, { recursive: true, force: true }));
+  await mkdir(root); await mkdir(hooks);
+  const git = async (...args: string[]) => (await exec("git", args, { cwd: root })).stdout.trim(), write = (name: string, text: string) => writeFile(path.join(root, name), text);
+  await exec("git", ["init", "-q", "--bare", bare]);
+  await git("init", "-q", "-b", "feature"); for (const [key, value] of [["user.name", "Fixture"], ["user.email", "fixture@example.invalid"], ["core.hooksPath", hooks]]) await git("config", key!, value!);
+  for (const name of ["fix.txt", "gone.txt", "mine.txt", "other.txt"]) await write(name, "one\n");
+  await git("add", "."); await git("commit", "-qm", "base"); await git("remote", "add", "origin", bare); await git("push", "-q", "-u", "origin", "feature");
+  const workspace = { workspace_id: "w", canonical_path: root, realpath_verified: true, display_name: "repo" } as never, paths = ["new.txt", "gone.txt", "fix.txt"];
+  const ask = async (named = paths, message = "Fix it\n\nbecause") => prepareGitOperation(workspace, (await readGitSummary(workspace)).revision, { action: "commit-push", paths: named, message, remote: "origin" });
+  const refused = (text_key: string, code = "git.invalid") => (error: unknown) => { assert.deepEqual([(error as { code?: string }).code, (error as { text_key?: string }).text_key], [code, text_key]); return true; };
+  await assert.rejects(ask(), refused("git.error.commit-files.none"));
+
+  // The person's own work beside the fix: one file staged, one only changed.
+  await write("mine.txt", "mine\n"); await git("add", "mine.txt"); await write("other.txt", "other\n");
+  await write("fix.txt", "two\n"); await write("new.txt", "new\n"); await rm(path.join(root, "gone.txt"));
+  await assert.rejects(ask(paths, "  "), refused("git.error.commit-message-missing"));
+  await assert.rejects(ask(["fix.txt", "../out"]), /Invalid path segment/u, "a path out of the repository");
+  await git("add", "fix.txt"); await write("fix.txt", "three\n");
+  await assert.rejects(ask(), refused("git.error.commit-files.partial"));
+  await git("add", "fix.txt");
+  const card = await ask(), { files, fields } = card.document!;
+  assert.deepEqual(files.map(file => [file.path, file.before_text, file.after_text]), [["fix.txt", "one\n", "three\n"], ["gone.txt", "one\n", null], ["new.txt", null, "new\n"]], "whole, whether it was staged or not");
+  assert.deepEqual([said(card.action_text), valueOf(fields!.find(field => labelOf(field) === "提交说明")!)], ["提交 3 个文件，推送到 origin 的「feature」", "Fix it\n\nbecause"]);
+  await write("new.txt", "newer\n");
+  await assert.rejects(card.execute(), refused("git.error.changed-during-review", "git.changed"), "a file that changed after it was shown");
+  await write("new.txt", "new\n");
+
+  // A hook that refuses: nothing was committed, and it is known so.
+  const base = await git("rev-parse", "HEAD"), staged = await git("diff", "--cached", "--raw");
+  await writeFile(path.join(hooks, "pre-commit"), "#!/bin/sh\necho 'lint failed' >&2\nexit 1\n", { mode: 0o755 });
+  await assert.rejects(card.execute(), { code: "git.run_failed", text_key: "git.error.commit-files.refused", text_args: { why: "lint failed" } });
+  assert.deepEqual([await git("rev-parse", "HEAD"), await git("diff", "--cached", "--raw")], [base, staged]);
+
+  await writeFile(path.join(hooks, "pre-commit"), "#!/bin/sh\nprintf '%05000d' 0 >&2\nexit 1\n", { mode: 0o755 });
+  await assert.rejects(card.execute(), (error: unknown) => { assert.ok(JSON.stringify((error as { text_args?: unknown }).text_args).length < 700, "as much as is read at a glance"); return true; });
+
+  // A hook that tidies what is committed, as many do: the staging area takes the tidied file too, and shows nothing the other way round.
+  await writeFile(path.join(hooks, "pre-commit"), "#!/bin/sh\nprintf 'THREE\\n' > fix.txt && git add fix.txt\n", { mode: 0o755 });
+  assert.match(said(await (await ask()).execute()), /^已提交 [0-9a-f]{8}，并推送到 origin 的「feature」$/u);
+  assert.equal(await git("show", "--format=%s", "--name-status", "HEAD"), "Fix it\n\nM\tfix.txt\nD\tgone.txt\nA\tnew.txt");
+  assert.equal(await git("show", "HEAD:fix.txt"), "THREE");
+  assert.equal(await git("rev-parse", "HEAD^"), base);
+  assert.equal((await exec("git", ["--git-dir", bare, "rev-parse", "feature"])).stdout.trim(), await git("rev-parse", "HEAD"));
+  assert.equal(await git("status", "--porcelain"), "M  mine.txt\n M other.txt", "the person's own work is as they left it");
+
+  // A hook that commits whatever it finds: that is not what the card showed, so it goes no further than this computer.
+  const pushed = (await exec("git", ["--git-dir", bare, "rev-parse", "feature"])).stdout.trim();
+  await write("fix.txt", "five\n"); await write("notes.txt", "private\n");
+  await writeFile(path.join(hooks, "pre-commit"), "#!/bin/sh\ngit add -A\n", { mode: 0o755 });
+  await assert.rejects((await ask(["fix.txt"])).execute(), (error: unknown) => {
+    assert.ok(uncertain("git.error.commit-files.more")(error));
+    assert.deepEqual((error as { text_args: { count: number } }).text_args.count, 3, "what was staged, what was not, and the new file");
+    return true;
+  });
+  assert.equal((await exec("git", ["--git-dir", bare, "rev-parse", "feature"])).stdout.trim(), pushed, "nothing was pushed");
+  await git("reset", "-q", "--mixed", pushed); await rm(path.join(root, "notes.txt")); await git("add", "mine.txt"); await rm(path.join(hooks, "pre-commit"));
+
+  // A pick that is not finished would lend this commit its author.
+  await write("fix.txt", "picked\n"); await writeFile(path.join(root, ".git", "CHERRY_PICK_HEAD"), pushed + "\n");
+  await assert.rejects(ask(["fix.txt"]), refused("git.error.commit-files.under-way"));
+  await rm(path.join(root, ".git", "CHERRY_PICK_HEAD"));
+
+  // Pushed from elsewhere meanwhile: a commit here could not be pushed.
+  await write("fix.txt", "four\n"); await git("update-ref", "refs/remotes/origin/feature", await git("commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "theirs"));
+  await assert.rejects(ask(["fix.txt"]), refused("git.error.commit-files.behind"));
+  // The remote is newer and nobody here knows yet: it is committed, the push is refused there, and both are said.
+  await exec("git", ["--git-dir", bare, "update-ref", "refs/heads/feature", await git("rev-parse", "origin/feature")]).catch(() => undefined);
+  await git("push", "-q", "origin", "origin/feature:refs/heads/feature"); await git("update-ref", "refs/remotes/origin/feature", "HEAD");
+  await assert.rejects((await ask(["fix.txt"])).execute(), uncertain("git.error.commit-files.not-pushed"));
+  assert.equal(await git("show", "HEAD:fix.txt"), "four");
 });
 
 test("merge and pull stop on conflicts for the person to resolve file by file; resolving, finishing and aborting are each reviewed", { timeout: 60_000 }, async () => {
@@ -491,7 +545,7 @@ test("QEA-40 QEA-162 S-53: resolution refresh preserves other staged blobs and r
   await assert.rejects(readFile(hookRan), { code: "ENOENT" }, "publishing the reviewed index invokes no repository hook");
 });
 
-test("F-hc2-21: post-dispatch failures in commit and pr-create surface EFFECT_RECONCILE_REQUIRED", { timeout: 60_000 }, async t => {
+test("F-hc2-21: a failure after a commit was dispatched surfaces EFFECT_RECONCILE_REQUIRED", { timeout: 60_000 }, async t => {
   const f = await isolatedRepository(t);
   const hooks = path.join(f.directory, "failing-hooks");
   await mkdir(hooks);
@@ -501,32 +555,6 @@ test("F-hc2-21: post-dispatch failures in commit and pr-create surface EFFECT_RE
   await f.git("add", "nested/a.txt");
   const commit = await prepareGitOperation(f.workspace, (await readGitSummary(f.workspace)).revision, { action: "commit", message: "Hook fails after dispatch" });
   await assert.rejects(commit.execute(), uncertain("git.error.uncertain-commit"));
-
-  await f.git("config", "--unset", "core.hooksPath");
-  await f.git("commit", "-qm", "clean commit");
-  await f.git("switch", "-q", "-c", "pr-branch");
-  await f.git("push", "-q", "-u", "origin", "pr-branch");
-  await f.git("remote", "set-url", "origin", "https://github.com/acme/demo.git");
-  const bin = path.join(f.directory, "gh-bin");
-  await mkdir(bin);
-  await writeFile(path.join(bin, "gh"), `#!/bin/sh\ncase "$1" in\n  --version) echo "gh version 2.0.0";;\n  auth) exit 0;;\n  pr) echo "connection dropped" >&2; exit 1;;\nesac\n`, { mode: 0o755 });
-  const originalPath = process.env.PATH;
-  process.env.PATH = `${bin}${path.delimiter}${originalPath}`;
-  try {
-    const pr = await prepareGitOperation(f.workspace, (await readGitSummary(f.workspace)).revision, {
-      action: "pr-create", base: "main", title: "Dropped PR", body: "", draft: false,
-    });
-    await assert.rejects(pr.execute(), (error: unknown) => {
-      assert.ok(error instanceof Error && uncertain("git.error.uncertain-pr")(error));
-      assert.ok(error.cause instanceof ActionError);
-      assert.equal(error.cause.code, "git.run_failed");
-      assert.equal(error.cause.text_key, "git.error.command-failed");
-      assert.doesNotMatch([error.message, error.cause.message, JSON.stringify(error), JSON.stringify(error.cause)].join("\n"), /connection dropped/);
-      return true;
-    });
-  } finally {
-    process.env.PATH = originalPath;
-  }
 });
 
 test("PR-09 / P0-09: readStatusOrDiff refuses credential files on both index and worktree sides", async t => {

@@ -49,6 +49,20 @@ export const IM_SCHEMA_SQL = `
       thread_id TEXT NOT NULL REFERENCES im_threads(id), message_id TEXT NOT NULL REFERENCES im_messages(id),
       position INTEGER NOT NULL, PRIMARY KEY(thread_id, message_id)
     );
+    CREATE TABLE IF NOT EXISTS im_conclusions (
+      message_id TEXT PRIMARY KEY REFERENCES im_messages(id), conclusion_id TEXT NOT NULL REFERENCES im_messages(id),
+      version INTEGER NOT NULL, open INTEGER NOT NULL CHECK(open IN (0,1)), revises_id TEXT REFERENCES im_conclusions(message_id),
+      UNIQUE(conclusion_id, version)
+    );
+    CREATE TABLE IF NOT EXISTS im_conclusion_sources (
+      message_id TEXT NOT NULL REFERENCES im_conclusions(message_id), source_id TEXT NOT NULL REFERENCES im_messages(id),
+      position INTEGER NOT NULL, PRIMARY KEY(message_id, source_id)
+    );
+    CREATE TABLE IF NOT EXISTS im_message_excerpts (
+      message_id TEXT NOT NULL REFERENCES im_messages(id), position INTEGER NOT NULL, text TEXT NOT NULL,
+      source TEXT NOT NULL CHECK(source IN ('object','assistant','none')), subject_kind TEXT, subject_id TEXT,
+      CHECK((source='object')=(subject_kind IS NOT NULL AND subject_id IS NOT NULL)), PRIMARY KEY(message_id, position)
+    );
     CREATE TABLE IF NOT EXISTS im_receipts (
       session_id TEXT NOT NULL REFERENCES mw_sessions(id), client_id TEXT NOT NULL,
       fingerprint TEXT NOT NULL, result_json TEXT NOT NULL,
@@ -67,10 +81,11 @@ export const SERVER_DATABASE_BASELINE: SqliteBaseline = { version: 1, schema: SE
 /** Shared identity and event tables must already exist; IM never creates them. */
 export function createImSchema(db: Pick<SqliteDatabase, "exec">): void { db.exec(IM_SCHEMA_SQL); }
 export const sha256Hex = (value: string): string => createHash("sha256").update(value).digest("hex");
+export const serverDatabaseFile = (directory: string): string => join(directory, "server.sqlite");
 /** Public identity and transport facts only; never a replica of a private Home. */
 export function openServerDatabase(directory: string): LocalSqliteStorage {
   mkdirSync(directory, { recursive: true, mode: 0o700 });
-  const storage = new LocalSqliteStorage(join(directory, "server.sqlite"));
+  const storage = new LocalSqliteStorage(serverDatabaseFile(directory));
   try {
     chmodSync(storage.path, 0o600);
     applySqliteBaseline(storage.db, storage.path, SERVER_DATABASE_BASELINE);

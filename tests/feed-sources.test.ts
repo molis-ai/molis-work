@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { withMaterials, createTestSourcePull, completedSourcePull } from "./fixtures/source-pull.js";
+import { pageSource, servicePlugin, startFixture } from "./fixtures/integration-plugins.js";
 
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { accountSourceRecord } from "./fixtures/feed-account-source.js";
@@ -16,7 +17,7 @@ const gmailSource = (db: LocalProjectDatabase["db"], project_id = DEMO_PROJECT_I
 import { readRssHttpState } from "@molis-ai/molis-work-integration-catalog";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
-import { DEMO_PROJECT_ID, installHostUiText, pluginPackageText, recordProjectEnabledConsentAtHome, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, installHostUiText, IntegrationRegistry, pluginPackageText, recordProjectEnabledConsentAtHome, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
@@ -25,7 +26,8 @@ import { createLocalFeedSourceService, createLocalFeedApplication, pullLocalDueS
 import { readFeedFrame } from "./workbench-renderer-fixture.js";
 import { renderSourceWorkbench } from "../plugins/native/feed/dist/browser/workbench.js";
 import { buildFeedStageUiModel } from "../plugins/native/feed/dist/browser/stage-ui.js";
-import { feedManifest, feedRunsOverview } from "@molis-ai/molis-work-plugin-feed";
+import { createFeedInboxHandlers, feedInboxActions, feedManifest, feedRunsOverview, type FeedMaterial } from "@molis-ai/molis-work-plugin-feed";
+import { WEB_SEARCH_QUOTA_EXHAUSTED } from "@molis-ai/molis-work-contracts/services/web-search";
 import type { SourcePullResult } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
 
@@ -174,13 +176,13 @@ test("a web query source says which search last answered it, and nothing before 
   seedDemoBoard(databasePath);
   const store = new LocalProjectDatabase(databasePath);
   try {
-    let search: SourcePullResult["search"] = { source_id: "builtin:anysearch", title: "AnySearch" }, unread = false;
+    let search: SourcePullResult["search"] = { source_id: "builtin:anysearch", title: "AnySearch" }, unread = false, refusal = "connector.web_search.source_unusable";
     const service = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, () => {
       const client = createTestSourcePull();
       return withMaterials(client, async (request, options) => {
         const result = await completedSourcePull(client, request, options);
         const failed = (step: string, errorCode: string) => ({ ...result, outcome: "failed", requirement_met: false, receipts: [{ step, errorCode }] });
-        return !search ? failed("search", "connector.web_search.source_unusable") : unread ? { ...failed("page", "material.source.unavailable"), search } : { ...result, search };
+        return !search ? failed("search", refusal) : unread ? { ...failed("page", "material.source.unavailable"), search } : { ...result, search };
       });
     });
     const { source_id } = (await service.register({ kind: "web_query", query: "tides" })).source;
@@ -203,6 +205,10 @@ test("a web query source says which search last answered it, and nothing before 
     search = undefined;
     await service.sync(source_id, { idempotencyKey: "stopped" });
     assert.equal(shown(), "Tavily", "a pull no search answered leaves the last one that did");
+    refusal = WEB_SEARCH_QUOTA_EXHAUSTED;
+    const { source, run } = await service.sync(source_id, { idempotencyKey: "no-quota" });
+    assert.deepEqual([run.error_code, source.status, source.last_error_code], [WEB_SEARCH_QUOTA_EXHAUSTED, "error", WEB_SEARCH_QUOTA_EXHAUSTED]);
+    assert.match(line(), /used up its free quota.*href="\/settings\/connectors/su, "the source says why nothing comes in, beside the link to where the search is chosen");
     search = { source_id: "connection-2", title: "Brave Search" }; unread = true;
     await service.sync(source_id, { idempotencyKey: "unread" });
     assert.equal(shown(), "Brave Search", "a changed search shows even when none of its pages could be read");
@@ -218,16 +224,16 @@ test("custom RSS registration rejects private and catalog-shadowing URLs before 
     try {
       const service = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID);
       const refusal = async (run: () => unknown) => {
-        try { await run(); } catch (error) { const { status, body } = actionErrorResponse(error); return [body.code, status]; }
+        try { await run(); } catch (error) { const { status, body } = actionErrorResponse(error); return [body.code, status, body.text_key]; }
         return assert.fail("expected a refusal");
       };
-      assert.deepEqual(await refusal(() => service.register({ kind: "configured", integration_id: "custom-rss", values: { feed_url: "http://127.0.0.1/feed.xml" } })), ["host.source.configuration", 400]);
-      assert.deepEqual(await refusal(() => service.register({ kind: "configured", integration_id: "custom-rss", values: { feed_url: "https://www.youtube.com/feeds/videos.xml?channel_id=UCabcdefghijklmnopqrstuv" } })), ["host.source.configuration", 400]);
+      assert.deepEqual(await refusal(() => service.register({ kind: "configured", integration_id: "custom-rss", values: { feed_url: "http://127.0.0.1/feed.xml" } })), ["host.source.configuration", 400, "rss.error.address-invalid"]);
+      assert.deepEqual(await refusal(() => service.register({ kind: "configured", integration_id: "custom-rss", values: { feed_url: "https://www.youtube.com/feeds/videos.xml?channel_id=UCabcdefghijklmnopqrstuv" } })), ["host.source.configuration", 400, "rss.error.use-channel"]);
       const reddit = (await service.register({ kind: "configured", integration_id: "custom-rss", values: { feed_url: "https://www.reddit.com/r/news/.rss" } })).source;
       assert.equal((reddit.config.values as Record<string, string>).feed_url, "https://www.reddit.com/r/news/.rss");
-      assert.deepEqual(await refusal(() => service.register({ kind: "configured", integration_id: "youtube-channel", values: { channel_id: "not a channel" } })), ["host.source.configuration", 400]);
-      assert.deepEqual(await refusal(() => service.register({ kind: "web_query", query: "  " })), ["feed.source_query_invalid", 400]);
-      assert.deepEqual(await refusal(() => service.register({ kind: "configured", integration_id: "custom-rss", preset_id: "no-such-feed", values: {} })), ["host.source.configuration", 400]);
+      assert.deepEqual(await refusal(() => service.register({ kind: "configured", integration_id: "youtube-channel", values: { channel_id: "not a channel" } })), ["host.source.configuration", 400, "rss.error.channel-invalid"]);
+      assert.deepEqual(await refusal(() => service.register({ kind: "web_query", query: "  " })), ["feed.source_query_invalid", 400, "feed.error.query-required"]);
+      assert.deepEqual(await refusal(() => service.register({ kind: "configured", integration_id: "custom-rss", preset_id: "no-such-feed", values: {} })), ["host.source.configuration", 400, "common.error.invalid"]);
       const catalog = listTestFeedSourceCatalog()[0]!;
       await assert.rejects(
         () => service.register({ kind: "configured", integration_id: "custom-rss", values: { feed_url: catalog.feed_url } }),
@@ -240,7 +246,7 @@ test("custom RSS registration rejects private and catalog-shadowing URLs before 
       const typed = await service.register({ kind: "address", url: "https://feeds.example.com/by-address.xml", name: "Field notes" });
       assert.deepEqual([typed.registered, typed.source.name, typed.source.schedule], [true, "Field notes", { mode: "manual" }]);
       assert.equal((await service.register({ kind: "configured", integration_id: "custom-rss", values: { feed_url: "https://feeds.example.com/by-address.xml" } })).source.source_id, typed.source.source_id);
-      assert.deepEqual(await refusal(() => service.register({ kind: "address", url: "https://127.0.0.1/feed.xml" })), ["host.source.configuration", 400]);
+      assert.deepEqual(await refusal(() => service.register({ kind: "address", url: "https://127.0.0.1/feed.xml" })), ["host.source.configuration", 400, "rss.error.address-invalid"]);
       const custom = (await service.register({ kind: "configured", integration_id: "custom-rss", values: { feed_url: "https://feeds.example.com/first.xml" }, name: "Custom feed" })).source;
       service.feed.sources.upsert({
         ...custom,
@@ -276,6 +282,35 @@ test("custom RSS registration rejects private and catalog-shadowing URLs before 
   }
 });
 
+test("a feed known only by its address goes to the source that reads feeds, whatever else takes an address", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "molis-work-feed-address-"));
+  const databasePath = join(directory, "molis-work.sqlite");
+  seedDemoBoard(databasePath);
+  const store = new LocalProjectDatabase(databasePath);
+  try {
+    const registry = new IntegrationRegistry();
+    await startFixture(registry, pageSource());
+    const service = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, () => createTestSourcePull({ integrations: async () => registry }));
+    const add = () => service.register({ kind: "address", url: "https://feeds.example.com/by-address.xml" });
+    assert.deepEqual((await service.ports.sourcePull!.connector!.catalog()).map(entry => entry.integration_id), ["page-notes"]);
+    await assert.rejects(add(), { code: "feed.source_definition_unavailable" });
+    assert.deepEqual(service.feed.sources.stored(DEMO_PROJECT_ID).filter(source => source.kind === "page-notes"), []);
+
+    await startFixture(registry, servicePlugin("rss"));
+    assert.equal((await service.ports.sourcePull!.connector!.catalog())[0]!.integration_id, "page-notes", "the other source is still the first that takes an address");
+    const { source } = await add();
+    assert.deepEqual([source.kind, source.definition_id], ["rss", "custom-rss"]);
+
+    // Another source that reads feeds too, and comes first: an address already followed stays the source it is.
+    const both = new IntegrationRegistry();
+    await startFixture(both, pageSource(undefined, true)); await startFixture(both, servicePlugin("rss"));
+    const later = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, () => createTestSourcePull({ integrations: async () => both }));
+    const again = await later.register({ kind: "address", url: "https://feeds.example.com/by-address.xml" });
+    assert.deepEqual([again.registered, again.source.source_id], [false, source.source_id]);
+    assert.equal((await later.register({ kind: "address", url: "https://feeds.example.com/new.xml" })).source.definition_id, "page-notes");
+  } finally { store.close(); rmSync(directory, { recursive: true, force: true }); }
+});
+
 test("RSS sync persists feed identity and validators, then treats 304 as a successful empty pull", async () => {
   const directory = mkdtempSync(join(tmpdir(), "molis-work-feed-rss-http-"));
   const databasePath = join(directory, "molis-work.sqlite");
@@ -308,6 +343,8 @@ test("RSS sync persists feed identity and validators, then treats 304 as a succe
               <item><guid>https://example.com/posts/one</guid><title>One useful update</title>
               <link>https://example.com/posts/one</link><description>Evidence-rich summary.</description>
               <pubDate>Sat, 30 Aug 2026 08:00:00 GMT</pubDate><dc:creator>Author A</dc:creator></item>
+              <item><guid>https://example.com/posts/two</guid><title>Undated update</title>
+              <link>https://example.com/posts/two</link><description>Says no date.</description></item>
             </channel></rss>`, {
               status: 200,
               headers: {
@@ -323,7 +360,14 @@ test("RSS sync persists feed identity and validators, then treats 304 as a succe
         const failed = service.feed.sources.get(DEMO_PROJECT_ID, source.source_id);
         assert.fail(`first RSS sync failed with ${failed.last_error_code}: ${String(error)}`);
       });
-      assert.equal(first.created, 1);
+      assert.equal(first.created, 2);
+      const material = createFeedInboxHandlers(service.feed, DEMO_PROJECT_ID, { hydrate: item => item, authorize: async () => ({ authorized: true }) })
+        .find(handler => handler.capability_id === feedInboxActions.material.capability_id)!;
+      const dates = await Promise.all(service.feed.snapshot(DEMO_PROJECT_ID).feed_items.map(async ({ item_id }) => {
+        const read = await material.handle({ audience: "agent", project_id: DEMO_PROJECT_ID } as never, { item_id }) as FeedMaterial;
+        return [read.title, read.published_at];
+      }));
+      assert.deepEqual(Object.fromEntries(dates), { "One useful update": "2026-08-30T08:00:00.000Z", "Undated update": null });
       assert.equal(seenHeaders[0]!.get("if-none-match"), null);
       const firstState = readRssHttpState(first.source.cursor);
       assert.equal(firstState.etag, '"feed-v1"');
@@ -342,7 +386,7 @@ test("RSS sync persists feed identity and validators, then treats 304 as a succe
         final_url: listTestFeedSourceCatalog()[0]!.feed_url,
         validator: "etag",
       });
-      assert.equal(service.feed.snapshot(DEMO_PROJECT_ID).feed_items.length, 1);
+      assert.equal(service.feed.snapshot(DEMO_PROJECT_ID).feed_items.length, 2);
       assert.equal(readRssHttpState(second.source.cursor).feed_title, "Product Signals");
 
       // Delete → add again → sync: deleting with the local history and adding the source again pulls from the beginning, so the deleted
@@ -355,8 +399,8 @@ test("RSS sync persists feed identity and validators, then treats 304 as a succe
       assert.deepEqual(revived.source.schedule, { mode: "manual" });
       const third = await service.sync(source.source_id, { idempotencyKey: "rss-http-sync-0003" });
       assert.equal(seenHeaders[2]!.get("if-none-match"), null, "no validator of the deleted history is sent");
-      assert.equal(third.created, 1);
-      assert.equal(service.feed.snapshot(DEMO_PROJECT_ID).feed_items.length, 1);
+      assert.equal(third.created, 2);
+      assert.equal(service.feed.snapshot(DEMO_PROJECT_ID).feed_items.length, 2);
     } finally {
       store.close();
     }

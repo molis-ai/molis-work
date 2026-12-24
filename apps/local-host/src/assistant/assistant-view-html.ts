@@ -9,6 +9,7 @@ import { escapeHtml, renderSkillLine, say as uiSay, say as stored } from "@molis
 import { factualQuestion } from "@molis-ai/molis-work-service-agent-host";
 import { agentQuestionHtml } from "../agent-question-card.js";
 import { interactionNextSteps, type NextStep, type NextStepSay, NEXT_STEP, cardOutcomeSteps, CARD_RESULT_OPEN } from "../agent-question-card.js";
+import { drawReviewWords, drawWithPluginWords } from "../ui-text-provider.js";
 import { assistantReviewDisplay, shownInQueue } from "./assistant-present.js";
 import { activeLocale } from "@molis-ai/molis-work-host-base";
 import type { AgentInputQuestion, AgentQueuedInput, AgentTurnSteer } from "@molis-ai/molis-work-contracts/services/agent-inputs";
@@ -95,7 +96,10 @@ export function assistantStepRow(view: AssistantWorkView, say: NextStepSay, note
     .filter(question => question.answerable !== false)
     .map(question => Object.hasOwn(drafts, question.pending_id) ? { ...question, answerable: false } : question);
   const steps = interactionNextSteps(waitingQuestions, view.cards,
-    view.reviews.map(review => ({ review_id: review.review_id, title: readReviewWords(assistantReviewDisplay(review)?.summary ?? [review.summary], uiSay.text) })),
+    view.reviews.map(review => {
+      const summary = assistantReviewDisplay(review)?.summary ?? [review.summary];
+      return { review_id: review.review_id, title: drawReviewWords([summary], () => readReviewWords(summary, uiSay.text)) };
+    }),
     [...elsewhere, ...assistantOutcomeSteps(view, copy, note)], copy).map(projectNextStep);
   if (!steps.length) return { next_html: "", next_all_html: "", has_waiting_step: false };
   const label = say("workbench.assistant-view-html.next");
@@ -130,7 +134,11 @@ export function drawAssistantReply(body: unknown, ports: { say: (text: string, v
         if (draft) drafts[question.pending_id] = draft;
       }
       drawAssistantRounds(candidate.rounds, candidate.objects, ports.say, drafts, candidate.work.executor.kind !== "plugin");
-      for (const review of candidate.reviews) Object.assign(review, { html: assistantReviewHtml(review, ports.say, assistantReviewDisplay(review)) });
+      for (const review of candidate.reviews) {
+        const display = assistantReviewDisplay(review);
+        const words = display ? [display.summary, ...display.fields.flatMap(field => typeof field.value === "string" ? [field.label] : [field.label, field.value])] : [];
+        Object.assign(review, { html: drawReviewWords(words, () => assistantReviewHtml(review, ports.say, display)) });
+      }
       candidate.cards.forEach(drawCard);
       // The work's delivery note (receipts 3e-2a), worked out once for the row's outcome step and for the note itself: drawn here, placed after the rounds by the page; empty when there is none.
       const note = deliveryNote(candidate);
@@ -390,7 +398,7 @@ function roundOutcome<Word>(view: AssistantWorkView, say: NextStepSay<Word>): Ne
  * the page only binds its buttons. What the card's controls send back is turned into the strings its input takes here, beside the
  * card that drew them.
  */
-export const cardView = (card: StoredCard): AssistantCard => actionCardView(card);
+export const cardView = (card: StoredCard): AssistantCard => drawWithPluginWords(card.text_owner?.owner, () => actionCardView(card));
 
 const EFFECT = { read: "workbench.assistant-card-view.reads-only-changes-nothing", local_write: "workbench.assistant-card-view.changes-data-can-be-taken-back",
   exec: "workbench.assistant-card-view.runs-a-program", external_send: "workbench.assistant-card-view.sends-out-cannot-be-undone",

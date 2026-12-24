@@ -1,3 +1,4 @@
+import { toldNow } from "./fixtures/told-now.js";
 import type { AgentBoardTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { handoffFacts, openSteps, selectHandoff } from "../apps/local-host/dist/assistant/assistant-handoff.js";
 import { assistantGateway } from "./fixtures/assistant-gateway.js";
@@ -70,7 +71,7 @@ for (const path of ["question card", "chat pending receipt", "chat disconnected"
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host, authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "项目" }, "web-user");
+  const service = new AssistantService(store, { personalSpace, host: async () => host, authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "项目" }, "web-user");
   try {
     const sent = await service.send({ text: "帮我写一条笔记", request_id: "req-answers-1" }, { project_ref: project });
     const asking = await until(async () => { const view = await service.read(sent.work.work_id); return view.work.state === "waiting-input" ? view : undefined; }, "question");
@@ -370,8 +371,7 @@ test("S-partition-isolation AP-02 AssistantService rejects personal objects for 
   };
   const service = new AssistantService(store, {
     personalSpace,
-    pages: async () => ["home"],
-    host: async () => { throw new Error("unused"); },
+        host: async () => { throw new Error("unused"); },
     authority: async () => { throw new Error("unused"); },
     projectTitle: async () => null,
     scopeActions: async () => ({
@@ -489,7 +489,7 @@ test("CORE-02 AssistantService.control deferred stop settles remaining child del
 
   const service = new AssistantService(store, {
     personalSpace,
-    pages: async () => ["home"], host: async () => host,
+    host: async () => host,
     authority: async () => { throw new Error("unused"); }, projectTitle: async () => null,
   }, "web-user");
   try {
@@ -541,7 +541,7 @@ test("AssistantOutcomes.decide surfaces delivery_error instead of returning 200 
   });
   const service = new AssistantService(store, {
     personalSpace,
-    pages: async () => ["home"], host: async () => host,
+    host: async () => host,
     authority: async () => { throw new Error("unused"); }, projectTitle: async () => null,
   }, "web-user");
   try {
@@ -571,20 +571,20 @@ async function assistantJourney(t: import("node:test").TestContext, script: Arra
   const adapter = await createPrologueNodeAdapter({ questionTypes: ["text", "choice"], permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-folder-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
-  const store = new AssistantStore(new DatabaseSync(":memory:"));
+  const store = new AssistantStore(new DatabaseSync(":memory:")), gone = new Set<string>();
   const defaultFolder = (partition: string) => { const held = holdRoundFolder(() => [{ workspace_id: "own", name: "Own", access: "read_write", canonical_path: root }], partition, "own"); return { ...held, folder: { ...held.folder, default: true as const } }; };
-  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host, authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "项目",
-    ...(inDefault ? { defaultFolder } : {}) }, "web-user");
+  const service = new AssistantService(store, { personalSpace, host: async () => host, authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "项目",
+    ...(inDefault ? { defaultFolder, chosenFolder: (partition: string, id: string) => gone.has(id) ? undefined : holdRoundFolder(() => [{ workspace_id: id, name: "Venue", access: "read", canonical_path: root }], partition, id) } : {}) }, "web-user");
   const completed = (id: string) => until(async () => {
     const view = await service.read(id);
     if (view.work.state === "failed") throw new Error(JSON.stringify(view.problem ?? view.rounds.at(-1)?.stop_reason));
     return view.work.state === "completed" ? view : undefined;
   }, "completion");
   t.after(async () => { service.close(); service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); });
-  return { service, store, queue, adapter, root, project, requests, completed };
+  return { service, store, queue, adapter, root, project, requests, completed, gone };
 }
 
-test("a person brings a project folder by Send or by answering ask-user, for that round alone", { timeout: 60_000 }, async t => {
+test("a person brings a project folder by Send or by answering ask-user, and what they say next does not carry it on", { timeout: 60_000 }, async t => {
   const read = () => reply({ name: "read", input: { path: "seats.txt" } });
   const done = () => reply(undefined, "已核对。");
   const script = [read, done, done, () => reply({ name: "ask-user", input: { why: "需要核对座位", questions: [
@@ -636,15 +636,15 @@ test("a person brings a project folder by Send or by answering ask-user, for tha
   await assert.rejects(service.outcomes.answer(ask.work.work_id, { ...answer, workspace_id: "venue" }, caller), { code: "assistant.stale" });
 });
 
-test("the default folder is for what the person sends and what the Host goes on with of it; a page's words, a chosen folder's next step and a report take none", { timeout: 60_000 }, async t => {
+test("the default folder is for what the person sends, and what the Host goes on with stays where it was, a chosen folder included, until they speak again; a page's words and a report take none", { timeout: 60_000 }, async t => {
   const gate = Promise.withResolvers<void>();
   t.after(() => gate.resolve());
-  const { service, store, root, project, completed } = await assistantJourney(t, [async () => { await gate.promise; return reply(undefined, "好的。"); }], [], true);
+  const { service, store, root, project, completed, gone } = await assistantJourney(t, [async () => { await gate.promise; return reply(undefined, "好的。"); }], [], true);
   const caller = { project_ref: project, holdFolder: (partition: string, id: string) => holdRoundFolder(() => [{ workspace_id: "venue", name: "Venue", access: "read", canonical_path: root }], partition, id) };
   const send = (request_id: string, more: { workspace_id?: string; work_id?: string } = {}) => service.send({ text: "搭好页面", request_id, ...more }, { ...caller, original_input: {
     input_id: request_id, text: "搭好页面", written_by: "person", occurred_at: new Date().toISOString(), install_id: ASSISTANT_INSTALL_ID } });
   const goesOn = async (id: string, report_only?: true) => {
-    await service.dispatcher.dispatch(store.get("web-user", id), "", [], null, undefined, "host", undefined, undefined, undefined, { byHost: true, event: { source: "handback", results: ["好了"], pending: 0 }, ...(report_only ? { report_only } : {}) });
+    await service.dispatcher.dispatch(store.get("web-user", id), "", [], null, undefined, "host", undefined, undefined, undefined, { byHost: true, ...(report_only ? { report_only, event: { source: "report", tasks: [] } } : { event: { source: "handback", results: ["好了"], pending: 0 } }) });
     return (await completed(id)).rounds.at(-1)?.folder;
   };
   const own = { workspace_id: "own", name: "Own", access: "read_write", default: true };
@@ -654,11 +654,16 @@ test("the default folder is for what the person sends and what the Host goes on 
   gate.resolve();
   assert.deepEqual([(await completed(mine)).rounds[0]?.folder, await goesOn(mine)], [own, own]);
   const chosen = (await send("req-own-2", { workspace_id: "venue" })).work.work_id;
-  assert.deepEqual([(await completed(chosen)).rounds[0]?.folder?.workspace_id, await goesOn(chosen)], ["venue", undefined]);
+  assert.deepEqual([(await completed(chosen)).rounds[0]?.folder?.workspace_id, await goesOn(chosen), await goesOn(chosen)].map(folder => typeof folder === "object" ? folder.workspace_id : folder), ["venue", "venue", "venue"]);
+  // Gone for one round, it is not worked around; back again, the next one is in it.
+  gone.add("venue"); assert.equal(await goesOn(chosen), undefined);
+  gone.clear(); assert.equal((await goesOn(chosen))?.workspace_id, "venue");
   await send("req-own-3", { work_id: chosen });
-  assert.deepEqual((await completed(chosen)).rounds.at(-1)?.folder, own);
+  assert.deepEqual((await completed(chosen)).rounds.at(-1)?.folder, { ...own, before: "Venue" });
   const page = (await service.send({ text: "搭好页面", request_id: "req-own-4", written_by: "page" }, { project_ref: project })).work.work_id;
   assert.deepEqual([(await completed(page)).rounds[0]?.folder, await goesOn(page)], [undefined, undefined]);
+  const report = store.create({ actor_id: "web-user", title: "任务结束", scope: project.project_id, origin: null, project_ref: project }).work_id;
+  assert.equal(await goesOn(report, true), undefined);
 });
 
 test("a folder answer returns before completion and another question leaves the folder unused", { timeout: 30_000 }, async t => {
@@ -681,7 +686,7 @@ test("a folder answer returns before completion and another question leaves the 
   const sent = await service.send({ work_id: id, text: "Keep the time", request_id: "keep-time" }, caller);
   assert.equal(sent.run_id, accepted.rounds[0]!.run_id);
   gate.resolve(reply({ name: "ask-user", input: { why: "Which day?" } }));
-  await until(() => store.openNotices("web-user").find(item => "key" in item.text && item.text.key === "workbench.assistant-notice.folder-unused"), "folder notice");
+  await until(() => toldNow(store.notices).find(item => "key" in item.text && item.text.key === "workbench.assistant-notice.folder-unused"), "folder notice");
   const view = await service.read(id);
   assert.equal(view.work.state, "waiting-input");
   assert.equal(view.rounds.length, 1);

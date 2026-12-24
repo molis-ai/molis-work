@@ -1,13 +1,11 @@
-import { connectorChangeMark } from "@molis-ai/molis-work-service-connectors";
 import { TRANSCRIPTION_MAX_BYTES } from "@molis-ai/molis-work-service-agent-host";
 import { voiceErrors, type VoiceChoice } from "@molis-ai/molis-work-service-voice";
-import { modelEndpointUrl } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { modelEndpointUrl } from "@molis-ai/molis-work-contracts/services/models";
 import { capability, subjectKeyOf, type PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { VoiceServiceChoice } from "@molis-ai/molis-work-contracts/services/voice";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
-import { configuredTranscriptionModels } from "../configured-models.js";
+import { configuredTranscriptionModels, modelSendBinding, resolvePrologueInference } from "@molis-ai/molis-work-service-models";
 import { homePermissionServiceFor, onHomePermissionRevoked } from "../permission-host.js";
-import { resolvePrologueInference } from "../prologue-inference-host.js";
 
 /**
  * The transcription service the person chose for their dictation (S-voice-input). The choice is one lasting allow of the permission
@@ -62,9 +60,7 @@ export function chooseVoiceService(home: string, caller: PermissionCaller, wante
 function binding(home: string): { readonly grant_id: string; readonly key: string; readonly target: Usable } | null {
   const choice = agreed(home), target = choice && configuredTranscriptionModels(home).find(row => matches(asChoice(row), choice));
   if (!choice || !target) return null;
-  const { provider, model, connection_id, credential_snapshot } = target;
-  return { grant_id: choice.grant_id, target, key: JSON.stringify([choice.grant_id, provider.base_url, provider.auth_mode, provider.credential_ref, model.model_id, credential_snapshot,
-    connection_id, connection_id === null ? 0 : connectorChangeMark(home, connection_id)]) };
+  return { grant_id: choice.grant_id, target, key: JSON.stringify([choice.grant_id, modelSendBinding(home, { ...target, model_id: target.model.model_id })]) };
 }
 
 /** The choice as it is now. A recording made under it goes by it or nowhere, whatever is chosen before it is sent. */
@@ -73,12 +69,15 @@ export function voiceChoice(home: string): VoiceChoice {
   if (!agreement) return "device";
   const choice = chosenVoiceService(home);
   if (!choice) return "unavailable";
+  // One recording keeps this object through every try: once it was on its way, no later refusal may say that it was not sent.
+  const recorded = { sending: false };
   return { title: choice.title, host: new URL(choice.origin).host, max_bytes: TRANSCRIPTION_MAX_BYTES,
-    transcribe: (recording, language, signal) => transcribe(home, agreement.grant_id, recording, language, signal) };
+    transcribe: (recording, language, signal) => transcribe(home, agreement.grant_id, recorded, recording, language, signal) };
 }
 
-async function transcribe(home: string, agreement: string, recording: Uint8Array, language: string, signal: AbortSignal): Promise<string> {
-  const unavailable = () => voiceErrors.service_unavailable("The chosen transcription service changed before the recording was sent", { key: "common.voice.problem-service-unavailable" });
+async function transcribe(home: string, agreement: string, recorded: { sending: boolean }, recording: Uint8Array, language: string, signal: AbortSignal): Promise<string> {
+  const unavailable = () => voiceErrors.service_unavailable("The chosen transcription service changed since the recording was made",
+    { key: recorded.sending ? "common.voice.service-changed-sending" : "common.voice.problem-service-unavailable" });
   const before = binding(home);
   if (before?.grant_id !== agreement) throw unavailable();
   const { provider, model } = before.target, keyless = provider.auth_mode === "none";
@@ -88,9 +87,10 @@ async function transcribe(home: string, agreement: string, recording: Uint8Array
   const off = onHomePermissionRevoked(home, event => { if (event.capability === capability.voiceTranscription) withdrawn.abort(unavailable()); });
   try {
     const inference = await resolvePrologueInference(home);
+    // `beforeDispatch` is asked again once the service has answered: what was heard is only used from the connection it was sent on.
     return await inference.transcribe({
       protocol: provider.api_format, endpoint: modelEndpointUrl(provider), model: model.model_id, recording,
-      language: language.split("-")[0]!.toLowerCase(), signal: AbortSignal.any([signal, withdrawn.signal]), beforeDispatch: current,
+      language: language.split("-")[0]!.toLowerCase(), signal: AbortSignal.any([signal, withdrawn.signal]), beforeDispatch: () => { current(); recorded.sending = true; },
       credential_ref: keyless ? "" : provider.credential_ref,
       resolveCredential: () => { current(); return runWithMolisWorkHome(home, () => createFileSecretStore().get(provider.credential_ref))?.trim() ?? ""; },
     });

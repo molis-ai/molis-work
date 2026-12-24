@@ -4,9 +4,9 @@ import type { PluginUiClient } from "@molis-ai/molis-work-contracts/platform/plu
 import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
-import { arraySchema as array, bindDirectoryListHandler, bindSearchEntriesHandler, createActionDefinition, definePublishedKind, nullableSchema as nullable, objectSchema as object, subjectContextPage, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import { arraySchema as array, bindDirectoryListHandler, bindSearchEntriesHandler, createActionDefinition, definePublishedKind, nullableSchema as nullable, objectSchema as object, subjectContextPage, type ActionShape, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
 import { format, listArg, recurrenceText, tryUiText, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { batchChange, choices, createInput, date, id, instant, isTodoDate, itemFields, itemSchema, linkChangeInput, localDate, pageFields, pageOutput, relation, revertInput, revision, status, text, todoErrors, todoModelRequired, updateInput, waiting } from "./action-schema.js";
+import { batchChange, choices, createInput, date, id, idsInput, instant, isTodoDate, itemFields, itemSchema, linkChangeInput, localDate, pageFields, pageOutput, relation, revertInput, revision, statusInput, status, text, todoErrors, todoModelRequired, updateInput, waiting } from "./action-schema.js";
 import { TODO_PLUGIN_ID, TODO_SUBJECT_KIND, todoSourceRef, type TodoChange, type TodoEditableField, type TodoItem, type TodoView, type TodoWaitingPerson } from "./contract.js";
 import { createTodoDateHandlers, todoDateActions, type TodoModelCall } from "./date-reading.js";
 import { createTodoNudgeHandlers, todoNudgeActions } from "./nudge.js";
@@ -186,10 +186,10 @@ const onCommit = <I, O>(def: ActionDefinition<I, O>): ActionDefinition<I, O> => 
 const described = <I, O>(def: ActionDefinition<I, O>, description: string): ActionDefinition<I, O> => ({ ...def, action: { ...def.action, description } });
 
 export const todoActions = {
-  list: define<TodoListResult>()("items.list", "列出待办", "List to-dos in this personal space or project. Use today for today’s work, waiting for work pending others, unscheduled for unplanned items, upcoming for deadlines within seven days, all for active items, closed for done or cancelled items, and search across active and closed items. Continue with next_cursor.", "query",
+  list: withResultItems(define<TodoListResult>()("items.list", "列出待办", "List to-dos in this personal space or project. Use today for today’s work, waiting for work pending others, unscheduled for unplanned items, upcoming for deadlines within seven days, all for active items, closed for done or cancelled items, and search across active and closed items. Continue with next_cursor.", "query",
     object({ ...pageFields, view: viewSchema, query: text, archived: { type: "boolean" }, today: date,
       person: { ...text, description: "Only what this person is waited on for: a key from people. Lists the waiting view when no view is given." } }, []),
-    object({ today: date, ...pageOutput(listedSchema).properties, total: { type: "integer" }, people: array(personSchema), counts: object(Object.fromEntries(["today", "waiting", "unscheduled", "upcoming", "all", "closed"].map(key => [key, { type: "integer", minimum: 0 }]))) })),
+    object({ today: date, ...pageOutput(listedSchema).properties, total: { type: "integer" }, people: array(personSchema), counts: object(Object.fromEntries(["today", "waiting", "unscheduled", "upcoming", "all", "closed"].map(key => [key, { type: "integer", minimum: 0 }]))) })), { list: "items", id: "id", title: "title" }),
   get: define<{ item: TodoItem; flags: TodoFlag[]; history: Page<TodoChange>; related: Pick<TodoItem, "id" | "status">[]; backlinks: { item_id: string; title: string; relation: string | null }[] }>()("items.get", "读取待办", "Read a to-do with its reminder markers, linked items and their status, backlinks, and a page of its change history.", "query",
     object({ id, ...pageFields }, ["id"]), object({ item: itemSchema, flags: array(flagSchema), history: object({ ...pageOutput(changeSchema).properties, total: { type: "integer" } }), related: array(object({ id, status })), backlinks: array(object({ item_id: id, title: text, relation: nullable(relation) })) })),
   create: define<{ item: TodoItem; change_id: string; replayed: boolean }>()("items.create", "新建待办", "Create a to-do. Set dates only when explicitly given in the source or by the person. Reuse request_id when retrying the same request to avoid duplicates.", "local_write",
@@ -197,13 +197,13 @@ export const todoActions = {
   update: define<{ item: TodoItem; change_id: string | null }>()("items.update", "修改待办", "Update only the supplied fields. Include read_revision, read_title and read_notes from the original read. Concurrent notes merge by line. Conflicts keep your lines followed by the other edits, marked in notes_marks. A conflicting title goes in other_title until the next title edit. Omitting read_notes may restore deleted lines. Omitting read_revision intentionally replaces the supplied text without merging. Other fields take the supplied values. Undo with todo.changes.revert.", "local_write",
     updateInput, changedSchema, { invalidates: [], result_subject: resultSubject, input_subject: { id: "id", expected_revision: "read_revision" }, result_view: { summary: "已修改待办", title_pointer: "/item/title" }, undo: undoChange }),
   status: define<{ item: TodoItem; change_id: string | null; next: TodoItem | null }>()("items.status", "改待办状态", "Set a to-do to open, doing, waiting, done or cancelled only when explicitly asked to change status. Requests to advance, follow up or do the work do not imply a status change. Propose a change if needed and let the person decide. Mark done only when the person confirms completion. Completing a repeating to-do makes the next one, returned as next.", "local_write",
-    object({ id, status }, ["id", "status"]), statusChangedSchema, { invalidates: [], result_subject: resultSubject, result_view: { summary: "已改状态", title_pointer: "/item/title" }, undo: undoChange }),
+    object({ id, status: statusInput }, ["id", "status"]), statusChangedSchema, { invalidates: [], result_subject: resultSubject, result_view: { summary: "已改状态", title_pointer: "/item/title" }, undo: undoChange }),
   archive: define<{ item: TodoItem; change_id: string | null }>()("items.archive", "归档或取回待办", "Archives a completed or canceled to-do, or brings an archived one back without changing its status.", "local_write",
-    object({ id, archived: { type: "boolean" } }, ["id", "archived"]), changedSchema, { invalidates: [], result_subject: resultSubject, undo: undoChange }),
+    object({ id, archived: { type: "boolean", title: "Archived", title_text: { key: "todo.field.archived" } } }, ["id", "archived"]), changedSchema, { invalidates: [], result_subject: resultSubject, undo: undoChange }),
   remove: define<{ deleted: true; id: string }>()("items.delete", "删除待办", "Permanently deletes a to-do and its change history. This can’t be undone.", "destructive",
     object({ id }, ["id"]), object({ deleted: { const: true }, id }), { invalidates: deleteTopics }),
   batch: define<{ items: TodoItem[]; changed_count: number; batch_id: string | null }>()("items.batch", "批量处理待办", "Apply one change to selected to-dos atomically. Change status, planned date or deadline, defer by days, or archive. Count only actual changes. A batch_id for undo is returned only if something changed.", "local_write",
-    object({ ids: { ...array(id), minItems: 1, uniqueItems: true }, change: batchChange }, ["ids", "change"]),
+    object({ ids: idsInput, change: batchChange }, ["ids", "change"]),
     object({ items: array(itemSchema), changed_count: { type: "integer", minimum: 0 }, batch_id: nullable(id) }), { invalidates: [], undo: { capability_id: "todo.changes.revert", input: { batch_id: "batch_id" } } }),
   revert: define<{ items: TodoItem[]; removed_ids: string[] }>()("changes.revert", "撤销待办修改", "Undoes a single or batch change if nothing newer modified the item. Undoing a new item removes it.", "local_write",
     revertInput, object({ items: array(itemSchema), removed_ids: array(id) }), { invalidates: [] }),
@@ -212,7 +212,7 @@ export const todoActions = {
   dueReminders: define<Page<{ item: TodoItem; late: boolean }>>()("reminders.due", "到了时间的提醒", "List unfinished to-dos with unacknowledged reminders that have fallen due, however long ago. The late flag identifies reminders missed while nobody was watching.", "query",
     object(pageFields, []), pageOutput(object({ item: itemSchema, late: { type: "boolean" } }))),
   acknowledgeReminder: define<{ item: TodoItem }>()("reminders.acknowledge", "知道了", "Dismisses the current due reminder without changing the to-do or its reminder time.", "local_write",
-    object({ id, remind_at: { ...instant, format: "date-time" } }), object({ item: itemSchema }), { invalidates: [], result_subject: resultSubject }),
+    object({ id, remind_at: { ...instant, format: "date-time" } }), object({ item: itemSchema }), { invalidates: [], result_subject: { id: resultSubject.id } }),
   placementExport: described(defineObjectExportAction("todo.placement.export", [TODO_SUBJECT_KIND, TODO_BATCH_SUBJECT_KIND], "待办", TODO_READ),
     "Read a to-do with its history or a review batch for transfer to another personal space or project."),
   placementPut: described(onCommit(defineObjectPutAction("todo.placement.put", [TODO_SUBJECT_KIND, TODO_BATCH_SUBJECT_KIND], "待办", TODO_WRITE)),

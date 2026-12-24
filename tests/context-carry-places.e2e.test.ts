@@ -82,6 +82,15 @@ test("words dragged out of a page in the side panel go where they are let go, an
     await mouse("mousePressed", from.x, from.y);
     return from;
   };
+  // Without a pointer: M on the bar, which stands in the side tool's own document, lists the places in the workbench around it.
+  await side.evaluate(`(() => { const text = ${words}.firstChild; getSelection().setBaseAndExtent(text, 0, text, 4); })()`);
+  await waitFor(`document.querySelector('${owner}').contentDocument.querySelector('.mw-ctx:not([hidden]) button[data-key]')`);
+  await evaluate(`(() => { const owner = document.querySelector('${owner}'); owner.focus(); owner.contentDocument.querySelector('.mw-ctx:not([hidden]) button[data-key]').focus(); })()`);
+  await b.command("Input.dispatchKeyEvent", { type: "keyDown", key: "m", code: "KeyM", windowsVirtualKeyCode: 77 }, b.sessionId);
+  await waitFor("[...document.querySelectorAll('.mw-carry-ways [role=menuitem]')].some(item => item.textContent === '说给助理')");
+  await evaluate("document.querySelector('.mw-carry-ways').hidePopover()");
+  await side.evaluate("getSelection().removeAllRanges()");
+
   const from = await take(said), near = { x: from.x + 40, y: from.y + 160 };
   await carry(from, near);
   await waitFor("document.querySelector('.mw-carry')");
@@ -93,7 +102,7 @@ test("words dragged out of a page in the side panel go where they are let go, an
   const part = said.slice(0, -1);
   await carry(await take(part), box);
   await chip(part);
-  await waitFor("document.querySelector('[data-carry-place=\"assistant\"]')?.hasAttribute('data-dropping')");
+  await waitFor("document.querySelector('[data-carry-place=\"box\"]')?.hasAttribute('data-dropping')");
   await mouse("mouseReleased", box.x, box.y);
   await waitFor(`${taken} === 1 && ${clean}`);
   assert.deepEqual(await shelf(), kept);
@@ -205,7 +214,7 @@ test("a card in a plugin's page is the object it lists", { timeout: 180_000 }, a
   await mouse("mousePressed", from.x, from.y);
   await carry(from, box);
   await b.chip("入场指引");
-  await b.chip("放进输入框，先不发出");
+  await b.chip("放给助理，先不发出");
   await mouse("mouseReleased", box.x, box.y);
   await waitFor(`${taken} === 1 && ${clean}`);
   assert.equal(await list.evaluate(`Boolean(${row}?.getClientRects().length)`), true, "letting go is not a press on the card");
@@ -354,6 +363,20 @@ test("files from another app go where the bar says, each for itself, and a page 
   await letGo([join(from, "密钥")], "待办");
   await said("先留在 Shelf 里", "密钥");
   assert.deepEqual([todos(), await shelf()], [["资料"], ["密钥", "资料", "压缩.zip", ...kept]]);
+
+  // Between two of the places, or where there is nothing at all, it goes nowhere and stays the workbench's: left to the browser, the file would be opened instead of it.
+  await evaluate("window.addEventListener('dragover', event => { setTimeout(() => { window.overRow = [event.defaultPrevented, Boolean(event.target.closest('.mw-carry-row')), Boolean(event.target.closest('[data-carry-place]'))]; }); }, true)");
+  await drag("dragEnter", [zip], page);
+  await hold([zip], page, "document.querySelector('.mw-carry-row:not([hidden]) [data-carry-place]')");
+  const gap = await evaluate<{ x: number; y: number }>("(() => { const r = document.querySelector('.mw-carry-row').getBoundingClientRect(); return { x: r.left + 2, y: r.top + r.height / 2 }; })()");
+  // The first step onto another part only enters it; the ones after that are over it.
+  for (let turn = 0; turn < 50 && !await evaluate("Boolean(window.overRow?.[1])"); turn++) { await drag("dragOver", [zip], gap); await new Promise(resolve => setTimeout(resolve, 100)); }
+  assert.deepEqual(await evaluate("window.overRow"), [true, true, false]);
+  const corner = await evaluate<{ x: number; y: number }>("({ x: innerWidth - 3, y: innerHeight - 3 })");
+  for (let turn = 0; turn < 50 && await evaluate("window.overRow[1]"); turn++) { await drag("dragOver", [zip], corner); await new Promise(resolve => setTimeout(resolve, 100)); }
+  assert.deepEqual(await evaluate("window.overRow"), [true, false, false]);
+  await drag("dragCancel", [zip], gap);
+  await waitFor("!document.querySelector('.mw-carry-row')");
 
   await letGo([route], "说给助理");
   await waitFor("document.querySelector('[data-assistant-composer]').innerText.includes('路线.md')");

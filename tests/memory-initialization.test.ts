@@ -8,7 +8,8 @@ import { bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-co
 import { MEMORY_PERMISSIONS, memoryActions, type MemoryPrefs } from "@molis-ai/molis-work-contracts/services/memory";
 import { acquireStorageOwner, openHomeSqliteDatabase, homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { MemoryService, isCompletePrefs, type MemoryCaller, openMemoryLedger, MEMORY_LEDGER_STORE } from "@molis-ai/molis-work-service-memory";
-import { MolisWorkLocalHost, ensureSystemAgentService, prologueMemoryBackend, hostTextGeneration, ASSISTANT_STORE_NAME, AssistantStore } from "@molis-ai/molis-work-app-local-host";
+import { hostTextGeneration } from "@molis-ai/molis-work-service-models";
+import { MolisWorkLocalHost, ensureSystemAgentService, prologueMemoryBackend, ASSISTANT_STORE_NAME, AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import { createDesktopWebCore, MolisWorkServer, openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { prepareMemoryForInstall } from "../apps/local-host/dist/memory/memory-plugin-scene.js";
 import { homeBusinessTree, homeStorageTree } from "./fixtures/home-storage-files.js";
@@ -33,11 +34,11 @@ function scratch(t: TestContext) {
 }
 
 test("an installer cannot admit stores, files or links as its program directories", t => {
-  for (const name of ["home", "observation", "security", "notes.json", "run"]) {
+  for (const name of ["home", "observation", "security", "notes.json", "storage-space.json", "run"]) {
     const home = scratch(t);
     acquireStorageOwner(join(home, "agent-runtime")).release();
     if (name === "run") symlinkSync(join(home, "agent-runtime"), join(home, name));
-    else if (name === "notes.json") writeFileSync(join(home, name), "preserve");
+    else if (name.endsWith(".json")) writeFileSync(join(home, name), "preserve");
     else mkdirSync(join(home, name));
     assert.throws(() => prepareMemoryForInstall(home, () => true), { code: "memory.unavailable" }, name);
     assert.equal(existsSync(homeSqlitePath(home, MEMORY_LEDGER_STORE)), false, name);

@@ -146,7 +146,8 @@ export function validServiceAction(definition: ActionDefinition, services: reado
   if (send.encoding !== undefined && (send.encoding !== "rfc5322" || send.upload !== undefined ||
     !["to", "subject", "text"].every(field) || Object.hasOwn(properties, "raw") ||
     Object.values(properties).some(schema => !isRecord(schema) || schema.type !== "string"))) return false;
-  if (Object.keys(send).some(key => !["method", "path", "origin", "encoding", "upload", "definite_failures"].includes(key))) return false;
+  if (Object.keys(send).some(key => !["method", "path", "origin", "encoding", "graphql", "upload", "definite_failures"].includes(key))) return false;
+  if (send.graphql !== undefined && (send.method !== "POST" || send.encoding !== undefined || send.upload !== undefined || typeof send.graphql !== "string" || !/^mutation\b/u.test(send.graphql))) return false;
   const file = send.upload;
   if (file !== undefined && (!isRecord(file) || typeof file.field !== "string" || !field(file.field) || typeof file.content_type !== "string" ||
     !/^[\w.+-]+\/[\w.+-]+$/u.test(file.content_type) ||
@@ -748,7 +749,9 @@ function validSetup(value: unknown, origins: unknown, word: WordCheck): boolean 
   }
   if (target.transport !== "https") return false;
   if (typeof target.url_field === "string") {
-    if (!only(target, "transport", "url_field") || !fields.has(target.url_field)) return false;
+    if (!only(target, "transport", "url_field", "reads_feeds") || !fields.has(target.url_field)) return false;
+    // A feed's address is all its consumer knows: with another field to fill in, the source could not be added from it.
+    if (target.reads_feeds !== undefined && (target.reads_feeds !== true || fields.size !== 1)) return false;
   } else {
     if (!only(target, "transport", "url_template") || typeof target.url_template !== "string" || !declared(target.url_template)) return false;
     const template = target.url_template.replace(/([/=])\{([a-z0-9_]+)\}(?=[/?&]|$)/gu, (all, prefix, key) => fields.has(key) ? prefix + "x" : all);

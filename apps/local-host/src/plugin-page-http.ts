@@ -16,6 +16,7 @@ import { bindLocalWebActions, localWebActionContext } from "./local-web-actions.
 import type { PageActionRequest } from "./plugin-actions-client.js";
 import { pageConnectionNeed, pageConnectionSlot } from "./plugin-connection-slots-http.js";
 import { pageLetter } from "./plugin-letter-http.js";
+import { pageGrantCard } from "./plugin-grant-card-http.js";
 import { pageSendCard } from "./plugin-send-card-http.js";
 import { pageMountSelection, pluginPageRequest, pluginPagesFor } from "./plugin-page-authority.js";
 import { PAGE_INSTALL_MAX_BYTES, pagePackageInstall } from "./plugin-page-install-http.js";
@@ -446,7 +447,8 @@ export async function handlePluginPageHttp(context: WebRequestContext, project?:
   const letter = url.pathname === "/api/host/plugin-page-letter" && request.method === "POST";
   const install = url.pathname === "/api/host/plugin-page-install" && request.method === "POST";
   const sending = url.pathname === "/api/host/plugin-page-send" && request.method === "POST";
-  if (!realtime && !runStream && !boardStream && !drafts && !invalidate && !install && !slot && !need && !letter && !sending && !workspace && !files && !action && !check && !(url.pathname === "/api/host/plugin-pages" && request.method === "POST") && !(close && request.method === "DELETE")) return false;
+  const granting = url.pathname === "/api/host/plugin-page-grant" && request.method === "POST";
+  if (!realtime && !runStream && !boardStream && !drafts && !invalidate && !install && !slot && !need && !letter && !sending && !granting && !workspace && !files && !action && !check && !(url.pathname === "/api/host/plugin-pages" && request.method === "POST") && !(close && request.method === "DELETE")) return false;
   try {
     if (!serverOptions.homeDirectory) throw new ActionError("actions.unavailable", "Plugin pages require a Home", { text_key: "common.error.unavailable" });
     const pages = pluginPagesFor(serverOptions.homeDirectory);
@@ -464,6 +466,7 @@ export async function handlePluginPageHttp(context: WebRequestContext, project?:
       return true;
     }
     if (sending) { sendLocalWebJson(response, 200, await pageSendCard(context, project, body)); return true; }
+    if (granting) { sendLocalWebJson(response, 200, await pageGrantCard(context, project, body)); return true; }
     if (need) { sendLocalWebJson(response, 200, await pageConnectionNeed(context, project, body)); return true; }
     if (slot) { sendLocalWebJson(response, 200, await pageConnectionSlot(context, project, body)); return true; }
     if (letter) { sendLocalWebJson(response, 200, await pageLetter(context, project, body)); return true; }
@@ -528,7 +531,7 @@ export async function handlePluginPageHttp(context: WebRequestContext, project?:
       const person = (project?.project_id ?? null) === page.project_id
         ? () => pagePerson(context, project, page.signal) : undefined;
       const control = { project_id: page.project_id, signal: page.signal, assertCurrent: page.assertCurrent, beforeEffect, beforeBackgroundEffect, ...(person ? { person } : {}) };
-      const result = await page.invoke({ ...control, reference: body.reference as ActionReference, input: body.input, ...(availability ? { mode: "availability" } : {}) });
+      const result = await page.invoke({ ...control, reference: body.reference as ActionReference, input: body.input, changedNothing: () => markSyncUnchanged(response), ...(availability ? { mode: "availability" } : {}) });
       if (availability) markSyncUnchanged(response);
       sendLocalWebJson(response, 200, result); return true;
     }

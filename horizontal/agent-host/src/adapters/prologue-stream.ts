@@ -6,7 +6,7 @@ import { SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plug
 import { isTerminalAgentPhase, type AgentStopCategory } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { modelFailureReason, type PrologueUsageReceipt } from "../inference.js";
-import type { ModelProviderCheckReason } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import type { ModelProviderCheckReason } from "@molis-ai/molis-work-contracts/services/models";
 import type { AgentControlState, ModelEvent } from "@prologue/sdk";
 export type { PrologueUsageReceipt } from "../inference.js";
 import type {
@@ -19,7 +19,7 @@ import type {
   AgentTurnChanges,
   AgentTurnView,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { SUGGEST_TOOL_PREFIX } from "../gateway-prompts.js";
+import { GATEWAY_TOOLS, SUGGEST_TOOL_PREFIX } from "../gateway-prompts.js";
 import { agentToolActivityKind } from "../tool-catalog.js";
 import { skillReadCapability, skillReadHandles, rememberSkillReads, type SkillReadPages } from "./prologue-action-tools.js";
 import { noteInputEvent, shownHostInput, steerOf, type ShownHostInput } from "./prologue-inputs.js";
@@ -336,7 +336,7 @@ function noteToolResult(state: PrologueStreamState, event: Extract<PrologueEvent
     state.submission.accepted = event.outcome === "returned" && !event.errorCode;
   const listed = event.name === "surface-list" && rememberDesktopSurfaces(state, event);
   if (event.name === "surface-observe" && prior.surface === "desktop") rememberDesktopObservation(state, event);
-  if (event.name.startsWith(SUGGEST_TOOL_PREFIX) && event.outcome === "returned") rememberOffer(state, event.text);
+  if ((event.name === GATEWAY_TOOLS.suggest || event.name.startsWith(SUGGEST_TOOL_PREFIX)) && event.outcome === "returned") rememberOffer(state, event.text);
   const { sequence } = prior;
   const skill = sequence === undefined ? undefined : state.skill_read_calls.get(sequence);
   if (skill && sequence !== undefined) {

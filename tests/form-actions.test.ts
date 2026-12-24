@@ -15,7 +15,8 @@ import type { FormRecord } from "@molis-ai/molis-work-plugin-form/contract";
 import { createFormPlugin, formActions as actions, formContentActions, FORM_ACTION_PERMISSIONS, FORM_ANSWER_FORMAT, FORM_PLUGIN_ID } from "@molis-ai/molis-work-plugin-form";
 import { openFormStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 import { allowedEditor } from "./fixtures/agent-prompts.js";
-import { homeAgentDefinitions, hostCompleteText, rememberUiLocale, pluginPagesFor, type HostCompleteText, type MolisWorkProjectRuntime } from "@molis-ai/molis-work-app-local-host";
+import { hostCompleteText, type HostCompleteText } from "@molis-ai/molis-work-service-models";
+import { homeAgentDefinitions, rememberUiLocale, pluginPagesFor, type MolisWorkProjectRuntime } from "@molis-ai/molis-work-app-local-host";
 import { callerPlugin, projectPluginCaller, type CallerPlugin } from "./fixtures/plugin-callers.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { pageText } from "./fixtures/page-text.js";
@@ -114,7 +115,7 @@ test("Form actions share original data, six question types and snapshot-backed s
   try { foreign = elsewhere.create({}).id; assert.equal(store.listSubmissions(id).length, 1); } finally { store.close(); elsewhere.close(); }
   for (const definition of [actions.get, actions.results, actions.delete] as const) await assert.rejects(f.bound.invoke(definition as never, { id: foreign }), { code: "form.not_found", text_key: "form.error.not-found" });
   await f.host.closeProject(f.ref);
-  assert.deepEqual((await invoke("results", { id })).items[0], first);
+  assert.deepEqual((await invoke("results", { id })).items[0], { ...first, title: "第一份回答" }, "a list calls it by its first answer");
   assert.equal((await invoke("get", { id })).form.share_id, published.share_id);
   await invoke("delete", { id }); assert.deepEqual((await invoke("list")).items, []);
   const another = await fixture(t); assert.deepEqual((await another.bound.invoke(actions.list, {})).items, []);

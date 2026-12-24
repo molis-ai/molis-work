@@ -24,13 +24,13 @@ test("Manifest 通过解析，且端口与产出类型逐项对应", () => {
   assert.ok(!parsed.artifacts.consumes.some(entry => entry.artifact_type_id === "character.definition.v1"));
   assert.deepEqual(parsed.agent?.characters, { selection: "optional-role", scope: "owner", role_ids: ["reader", "planner", "reviewer", "writer", "builder"] });
 
-  // Only the run report is a 成果; plans, goal context, change sets and diagrams are process items (artifact-positioning A2).
+  // Only the run report is a 成果; plans, goal context, change sets, diagrams and passages from elsewhere are process items (artifact-positioning A2).
   assert.deepEqual(parsed.artifacts.produces.map((entry) => entry.artifact_type_id), ["coding.report.v1"]);
   const produced = [...parsed.artifacts.produces, ...parsed.process_items?.produces ?? []].map((entry) => entry.artifact_type_id).sort();
   assert.deepEqual(produced, [...CODING_ARTIFACT_TYPES].sort());
 
   const outputs = (parsed.ports?.outputs ?? []).map((port) => port.artifact_type_id).sort();
-  assert.deepEqual(outputs, produced.filter(type => type !== "coding.goal-context.v1" && type !== "coding.plan.v1"), "成果端口对应公开输出；目标输入快照只保留本轮来源");
+  assert.deepEqual(outputs, produced.filter(type => !["coding.goal-context.v1", "coding.plan.v1", "coding.text-excerpt.v1"].includes(type)), "成果端口对应公开输出；目标输入快照和摘录只保留本轮来源");
 
   // What a round takes from elsewhere is picked from project knowledge and read through knowledge.read (specs/project-knowledge
   // PMAT-18); Coding has no input ports to wire.

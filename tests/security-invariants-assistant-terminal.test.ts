@@ -6,6 +6,7 @@ import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { WebSocket } from "ws";
+import { AssistantTerminals } from "../apps/local-host/dist/assistant/assistant-terminal.js";
 import { connectorAssistantModel } from "./fixtures/connector-assistant-model.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { plainShell } from "./fixtures/plain-shell.js";
@@ -15,9 +16,9 @@ import { plainShell } from "./fixtures/plain-shell.js";
 
 const PAGES = "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891";
 const SECRET = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8";
-async function until<T>(read: () => T | Promise<T>, what: string): Promise<NonNullable<T>> {
+async function until<T>(read: () => T | Promise<T>, what: string | (() => string)): Promise<NonNullable<T>> {
   for (let i = 0; i < 500; i++) { const value = await read(); if (value) return value as NonNullable<T>; await new Promise(resolve => setTimeout(resolve, 20)); }
-  throw new Error(`Expected ${what} not reached`);
+  throw new Error(`Expected ${typeof what === "string" ? what : what()} not reached`);
 }
 
 async function open(t: TestContext, plugins: readonly string[] = []) {
@@ -50,8 +51,9 @@ async function open(t: TestContext, plugins: readonly string[] = []) {
       });
     });
     let count = 0;
-    /** One command, until the shell says it is done with it. */
-    return async (line: string) => { const mark = `done-${++count}`; socket.send(JSON.stringify({ type: "write", panelId, data: `${line}; echo d''one-${count}\r` })); await until(() => printed.includes(mark), `${mark} in ${JSON.stringify(printed)}`); };
+    const enter = async (line: string, mark: string) => { socket.send(JSON.stringify({ type: "write", panelId, data: `${line}\r` })); await until(() => printed.includes(mark), () => `${mark} in ${JSON.stringify(printed)}`); };
+    /** One command, until the shell says it is done with it; with `prints`, one that stays running, until it has printed that itself. */
+    return (line: string, prints?: string) => prints ? enter(line, prints) : enter(`${line}; echo d''one-${++count}`, `done-${count}`);
   };
   return { ...f, project, model, base, post, ok, read, say, command, typing, answerWith(next: typeof answer) { answer = next; } };
 }
@@ -154,14 +156,31 @@ test("S-assistant-terminal ④ · a plugin page neither opens, ends nor reads it
 
 test("S-assistant-terminal ⑤ · ending asks while something runs, and putting the conversation away ends it", { timeout: 60_000 }, async t => {
   const f = await open(t), { id } = await f.say("你好");
-  const first = (await f.command(id, { kind: "open" })).terminal!.panel_id, socket = await f.typing(first);
-  await socket("echo ready");
-  void socket("sleep 30").catch(() => {});
-  await until(async () => (await f.command(id, { kind: "end" })).terminal !== undefined, "the running program noticed");
-  assert.equal((await f.read(id)).terminal!.panel_id, first, "left as it is until the person says so");
-  assert.equal((await f.command(id, { kind: "end", stop: true })).terminal, undefined);
+  const start = async () => { const { panel_id } = (await f.command(id, { kind: "open" })).terminal!; return { panel_id, type: await f.typing(panel_id) }; };
+  // In front, each prints the note, then waits for more. Only once it has printed is it surely running: asked to end before that, an idle terminal rightly ends.
+  for (const [what, line, front] of [["another program", "cat note -", true], ["a script the same shell runs", "sh -c 'cat note; read more'", true],
+    ["what took the shell's place", "exec cat note -", true], ["a program in the background", "{ sleep 60 & }", false]] as const) {
+    const { panel_id, type } = await start();
+    await (front ? type(`echo still-r''unning > note; ${line}`, "still-running") : type(line));
+    assert.equal((await f.command(id, { kind: "end" })).terminal?.panel_id, panel_id, `${what} is noticed`);
+    assert.equal((await f.read(id)).terminal!.panel_id, panel_id, "left as it is until the person says so");
+    assert.equal((await f.command(id, { kind: "end", stop: true })).terminal, undefined);
+  }
+  await (await start()).type("echo ready");
+  assert.equal((await f.command(id, { kind: "end" })).terminal, undefined, "with nothing running it ends without asking");
   assert.ok((await f.command(id, { kind: "open" })).terminal);
   await f.ok(f.post(`/works/${id}/archive`, { archived: true }));
   assert.equal((await f.read(id)).terminal, undefined);
   assert.ok((await f.post(`/works/${id}/terminal`, { kind: "open" })).status >= 400, "none opens in a conversation put away");
+});
+
+test("S-assistant-terminal ⑤ · what ends is the terminal it was asked about, not one opened meanwhile", { timeout: 60_000 }, async t => {
+  const f = await open(t), store = new AssistantStore(new DatabaseSync(":memory:")), terminals = new AssistantTerminals(f.home, store, "me"); t.after(() => terminals.close());
+  const work = store.create({ actor_id: "me", title: "t", scope: f.project.project_id, origin: null, project_ref: f.project.reference }), id = work.work_id;
+  const control = (beforeEffect = async () => {}) => ({ beforeEffect, assertCurrent() {} });
+  await terminals.open(id, control());
+  await terminals.end(id, true, control(async () => { await terminals.end(id, true, control()); await terminals.open(id, control()); }));
+  assert.ok(terminals.view(work), "the new one goes on");
+  await terminals.end(id, true, control());
+  assert.equal(terminals.view(work), undefined);
 });

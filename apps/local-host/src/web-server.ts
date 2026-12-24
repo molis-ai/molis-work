@@ -13,7 +13,6 @@ import { handleActionGatewayHttp } from "./action-gateway-http.js";
 import { localEnvironmentName } from "./active-release-profile.js";
 import { workspaceRefFor } from "./agent-host-composition.js";
 import { bindHomeAssistant, assistantServiceFor } from "./assistant/assistant-http.js";
-import { installedPagesPort } from "./assistant/assistant-http-routes.js";
 import { attachMolisWorkBrowserSocket, handleBrowserHttp } from "./browser/browser-http.js";
 import { projectOrNull } from "./catalog-lookup.js";
 import { computerRoundStop } from "./computer/computer-http.js";
@@ -259,7 +258,7 @@ function createMolisWorkWebCore(platform: LocalWebPlatform, options: WebServerOp
     const { periodicTasks: periodic } = composition;
     resources.push(["contextual-undos", () => composition.contextualUndoLifetime.abort()], ["periodic", () => periodic.stop()], ["host-wake", onHostWake(() => periodic.wake())]);
     const storageResources = createWebStorageResources({
-      home: storageHome, cloudImLease: serverOptions.cloudImLease, onTeamRevoked: serverOptions.onTeamRevoked, teamReadOnly: serverOptions.teamReadOnly,
+      home: storageHome, cloudImLease: serverOptions.cloudImLease, accountName: serverOptions.accountName, onTeamRevoked: serverOptions.onTeamRevoked, teamReadOnly: serverOptions.teamReadOnly,
       localHost, withCatalog, fixture, periodic, webViewCache, resources, listening,
       ...(serverOptions.voiceHelper ? { voiceHelper: serverOptions.voiceHelper } : {}),
       endComputerRound: computerRoundStop({ ready: () => agents.ready, assistant: () => assistant(), runtime: () => agents.agentHost.adapter("prologue") }),
@@ -294,7 +293,6 @@ function createMolisWorkWebCore(platform: LocalWebPlatform, options: WebServerOp
       localHost, homeDirectory: storageHome, agentHost: agents.agentHost, agentReady: () => agents.ready,
       projectReference: async projectId => withCatalog({ homeDirectory: storageHome }, catalog => { const project = catalog.getProject(projectId); return molisWorkHostProjectReference({ databasePath: project.database_path, projectId }); }),
       projectTitle: async projectId => withCatalog({ homeDirectory: storageHome }, catalog => projectOrNull(catalog, projectId)?.display_name ?? null),
-      pages: installedPagesPort(withCatalog, storageHome),
     }).service;
     closed.signal.addEventListener("abort", bindHomeAssistant(storageHome, assistant), { once: true });
     attachWebAssistant(closed.signal, storageHome, assistant, agents, appearance.locale.lastUsed);

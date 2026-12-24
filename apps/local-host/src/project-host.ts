@@ -21,7 +21,7 @@ import { onAttentionChangeOf } from "./attention-reader.js";
 import { assertAutomationProject, automationCandidates, automationProjectSnapshot, projectDocumentTakers } from "./automation-adoption.js";
 import { automationRecommendationProvider, type AutomationOfferHooks, type RecommendationEntry } from "./automation-recommendations.js";
 import { AutomationRecommender } from "./automation-recommender/index.js";
-import { openConfiguredModels } from "./configured-models.js";
+import { openConfiguredModels } from "@molis-ai/molis-work-service-models";
 import {
   closeConnectorResources, type ConnectorMcpDirectory, createConnectorMcpDirectory, type ProjectMcpManagementPort, resolveActionAccount,
 } from "@molis-ai/molis-work-service-connectors";
@@ -76,7 +76,8 @@ import { ShelfPart } from "./shelf-part.js";
 import type { SurfaceHomeCatalogReader } from "./surface-home-directory.js";
 import { projectSurfaceHome } from "./surface-home-http.js";
 import type { SurfaceInstallRegistry } from "./surface-installation.js";
-import { projectSurfaceContext, projectSurfacePosition, projectSurfaceSearch } from "./surface-project-read.js";
+import { projectSurfaceContext, projectSurfaceNames, projectSurfacePosition, projectSurfaceSearch } from "./surface-project-read.js";
+import { projectSurfaceSources } from "./surface-sources.js";
 import { ensureSystemAgentService, releaseSystemAgentService } from "./system-agent-service.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import type { createWebCatalogAccess } from "./web-routing.js";
@@ -92,6 +93,8 @@ export class MolisWorkLocalHost implements HostActionClients, HostActionDirector
   readonly surfaceHome: ReturnType<typeof projectSurfaceHome>;
   readonly surfacePosition: ReturnType<typeof projectSurfacePosition>;
   readonly surfaceSearch: ReturnType<typeof projectSurfaceSearch>;
+  readonly surfaceNames: ReturnType<typeof projectSurfaceNames>;
+  readonly surfaceSources: ReturnType<typeof projectSurfaceSources>;
   readonly surfaceOperation: ReturnType<typeof projectSurfaceContext>;
   readonly projectCatalogActions: ReturnType<typeof registerHostPlatformProviders>;
   private stopShellEvents?: () => void;
@@ -230,10 +233,10 @@ export class MolisWorkLocalHost implements HostActionClients, HostActionDirector
       this.synchronization = projectSyncAccess(this.host);
       this.surfaceHome = projectSurfaceHome(this.host, this, home, readCatalog);
       const position = projectSurfaceContext(this.host, this, home, readCatalog);
-      this.surfaceOperation = position; this.surfacePosition = projectSurfacePosition(position); this.surfaceSearch = projectSurfaceSearch(position);
+      this.surfaceOperation = position; this.surfacePosition = projectSurfacePosition(position); this.surfaceSearch = projectSurfaceSearch(position); this.surfaceNames = projectSurfaceNames(position); this.surfaceSources = projectSurfaceSources(position);
       if (home) {
         const { pages, release } = retainHostPluginPages(home);
-        const unbind = pages.events.bindSubjectReader(shellSubjectReader(this));
+        const unbind = pages.events.bindSubjectReader(shellSubjectReader(this, home));
         const attention = onAttentionChangeOf(project => pages.events.attention(project));
         const platformChanges = onPlatformChange(home, topic => pages.events.platform(topic));
         this.stopShellEvents = () => { attention(); platformChanges(); unbind(); release(); };

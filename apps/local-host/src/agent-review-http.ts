@@ -1,6 +1,7 @@
+import { drawReviewDocument } from "./ui-text-provider.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { isDecidable, isReviewDocumentReadable, renderAgentReviewDocument, renderAgentReviewRecovery, renderAgentReviewSurface, reviewSourceSummary } from "@molis-ai/molis-work-app-workbench";
-export { isReviewDocumentReadable, reviewSourceSummary };
+import { isDecidable, renderAgentReviewDocument, renderAgentReviewRecovery, renderAgentReviewSurface, reviewSourceSummary } from "@molis-ai/molis-work-app-workbench";
+export { reviewSourceSummary };
 import { ActionError, PERSONAL_SPACE_PROJECT_ID, requireSynchronous, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import {
@@ -14,7 +15,7 @@ import {
 } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { BackgroundTaskHeldReview } from "@molis-ai/molis-work-contracts/services/mainline";
 import type { ProjectTrustedDecision } from "@molis-ai/molis-work-contracts/services/project-approvals";
-import { actionErrorKind, reviewTextChange } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorKind, isReviewDocumentReadable, reviewTextChange } from "@molis-ai/molis-work-plugin-sdk";
 import { escapeHtml, format, icon, say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { reviewProposalVersion, type AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { projectReviewDecisions } from "@molis-ai/molis-work-service-permissions";
@@ -63,15 +64,15 @@ export interface AgentReviewHttpPorts {
 type RowWords = (row: AgentReviewRow, draw: () => string) => string;
 
 /** Each asking installation's language files, read once for the rows drawn now: only the very installation that asked words its cards. */
-async function reviewRowWords(rows: readonly AgentReviewRow[], words: AgentReviewHttpPorts["pluginWords"]): Promise<RowWords | undefined> {
-  if (!words) return undefined;
+async function reviewRowWords(rows: readonly AgentReviewRow[], words: AgentReviewHttpPorts["pluginWords"]): Promise<RowWords> {
   const readers = new Map<string, PluginTextReader | null>();
-  for (const { request: { reference: { owner } } } of rows) {
+  if (words) for (const { request: { reference: { owner } } } of rows) {
     if (owner.kind !== "agent-review" || readers.has(owner.install_id)) continue;
     readers.set(owner.install_id, (await words({ plugin_id: owner.plugin_id, install_id: owner.install_id }))?.reader ?? null);
   }
   return (row, draw) => {
-    const owner = row.request.reference.owner;
+    const { document, reference: { owner } } = row.request;
+    if (document.kind === "tool-operation" && isReviewDocumentReadable(document)) return drawReviewDocument(document, draw);
     const reader = owner.kind === "agent-review" ? readers.get(owner.install_id) : null;
     return reader ? runWithRegisteredText(reader, draw) : draw();
   };
@@ -202,10 +203,11 @@ export function projectReviewForTask(row: AgentReviewRow): BackgroundTaskHeldRev
   const change = request.document.kind === "text-edit" ? reviewTextChange(request.document) : undefined;
   const readable = isReviewDocumentReadable(request.document, change);
   if (!isDecidable(row, readable)) return null;
-  const summary = reviewSourceSummary(row).title.trim();
+  const summary = drawReviewDocument(request.document, () => reviewSourceSummary(row)).title.trim();
   return { id: request.review_id, reference: request.reference, ask: summary || uiText.text("workbench.agent-review.tool"),
     ...(readable && !decisions.approve.available ? { why: say.text(decisions.approve.reason) } : {}),
-    changes: [], review_html: renderAgentReviewDocument(request.document, { escape: escapeHtml, icon }, change),
+    changes: [], review_html: drawReviewDocument(request.document,
+      () => renderAgentReviewDocument(request.document, { escape: escapeHtml, icon }, change)),
     answers: (["approve", "reject"] as const).filter(role => decisions[role].available && (role === "reject" || readable)).map(role => ({ role })) };
 }
 
@@ -328,7 +330,7 @@ async function handleReviewListHttp(request: IncomingMessage, response: ServerRe
   const sessionId = url.searchParams.get("session_id");
   const workspaceId = url.searchParams.get("workspace_id");
   const limitParam = url.searchParams.get("limit"), limit = limitParam === null ? undefined : Number(limitParam);
-  if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1 || limit > 1000)) {
+  if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 0 || limit > 1000)) {
     refuse(response, new ActionError("actions.input_invalid", "Invalid review limit", { text_key: "workbench.agent-review.bad-limit" }));
     return true;
   }
@@ -371,7 +373,7 @@ async function handleReviewListHttp(request: IncomingMessage, response: ServerRe
   const permissions = ports.host.permissions?.service;
   const tierOn = permissions !== undefined && storedCommandTier(permissions, projectId).tier === "workspace-auto";
   const html = renderAgentReviewSurface({ rows, primitives: {
-    escape: escapeHtml, icon, formatDate: value => format.date(value, "datetime-with-seconds"), ...(rowWords ? { rowWords } : {}),
+    escape: escapeHtml, icon, formatDate: value => format.date(value, "datetime-with-seconds"), rowWords,
     ...(tierOn ? { commandTierOn: true } : {}),
   } });
   sendLocalWebJson(response, 200, { reviews: rows, html, total: matched.length, omitted: matched.length - rows.length });
@@ -535,9 +537,9 @@ export async function handleAuthorizationManagementHttp(context: WebRequestConte
         platformTotal += part.total;
         platformRows.push(...part.rows);
       }
-      const rows = [...candidates.map(review => reviewSourceSummary({
+      const rows = [...candidates.map(review => drawReviewDocument(review.document, () => reviewSourceSummary({
         request: review, receipt: queue.receipt(review.review_id) ?? undefined,
-      })), ...platformRows]
+      }))), ...platformRows]
         .sort((a, b) => b.at.localeCompare(a.at)).slice(0, historyLimit);
       control.assertCurrent();
       sendLocalWebJson(response, 200, { rows, omitted: Math.max(candidates.length + platformTotal - rows.length, 0) });

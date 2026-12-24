@@ -77,7 +77,7 @@
 | `horizontal/kit` | 能力包与工作流报告组装 | 无 | 跨端多消费者（`local-host` + `workbench/src/browser/kit/*`）确认保留 |
 | `horizontal/knowledge` | 项目资料检索与读取 | 无（不存正文） | 删第二套 `knowledge.db` FTS5，统一并入 `search.db` |
 | `horizontal/mainline` | 事项线、后台任务总表（现读提供方） | 每人事项与排序 | 按 `(plugin_uuid, revision)` 切片缓存；去 500 条与 200ms 轮询 |
-| `horizontal/memory` | 记忆开关、写入门、召回、候选、撤销 | 正文在 Prologue。`src/storage/memory-ledger.ts` 现声明九张 `memory_*` 表，目标 4 张（决定 113）。包清单检查不核对表数 | 去 7 下拉矩阵；严守 `D-13` B |
+| `horizontal/memory` | 记忆开关、写入门、召回、候选、撤销 | 正文在 Prologue。`src/storage/memory-ledger.ts` 声明 4 张 `memory_*` 表（决定 113）。包清单检查不核对表数 | 去 7 下拉矩阵；严守 `D-13` B |
 | `horizontal/observation` | 工作记录采集、覆盖、保留 | `observation.db` | 按 `113.1` 决定 87 `A4-1` 删除 `20,000`/天硬顶，`L5-15` 仅保留 64 MiB 磁盘保护与 90 天滚动清理 |
 | `horizontal/permissions` | **唯一 `UnifiedPermissionService`**：`(scope, subjectKey, capability)` 长期授权单表、`check`/`recordGrant`/`onRevoked`；可信本人决定 | 全部授权记录（插件、目录、MCP、浏览器、桌面应用、跨空间、修改权）与本人决定 | 由 `horizontal/project-approvals` 改名升级，吸收全部碎片权限；`113.1` `A2` 回退 `U-01`/`U-03`，`A5-1` 放开个人空间外部代码包 |
 | `horizontal/placement` | 对象位置、作用域、关联、搬运与复制 | 放置关系 | 去 500 目标/200 字/2000 字截断 |

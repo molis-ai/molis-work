@@ -4,7 +4,7 @@ import type { InvalidateTarget } from "./refresh.js";
 import type { PluginArtifactClient, PluginProcessItemClient, PluginExecutionControl } from "./plugin-capability-specs.js";
 import type { PluginEventsClient } from "./plugin-events.js";
 import type { PluginInputsClient, PluginOutputsClient } from "./plugin-wiring.js";
-import type { ImageModelApiFormat, ImageModelTemplate, ModelProviderCheckReason } from "../modules/model-providers.js";
+import type { ImageModelApiFormat, ImageModelTemplate, ModelProviderCheckReason } from "../services/models.js";
 import type { ConnectorConnectionView } from "../services/connector-host.js";
 import type { InteractionOperationView, InteractionQuestionView, InteractionStepRow } from "./ui-surface-types.js";
 import type { AgentPendingQuestion } from "../services/agent-interaction.js";
@@ -101,8 +101,9 @@ export interface PluginHostServices {
     /** Only canonical saved sessions owned by this project and plugin; never executes or imports. */
     read(runtimeId:string,sessionId:string):Promise<string>;
   };
+  /** What this plugin tells the person, under the kinds its Manifest declares. */
+  readonly notifications?: import("./notifications.js").PluginNotificationClient;
   /** Public metadata of installations in this activation's scope. */
-  readonly notifications?: import("./plugin-capability-specs.js").PluginNotificationClient;
   readonly installations?: import("./plugin-core-specs.js").PluginInstallationClient;
   /** Whether project ids the plugin holds still exist (BL-680); present with `projects:exist`, answers yes or no per id passed and nothing else. */
   readonly projects?: import("./plugin-core-specs.js").PluginProjectsClient;
@@ -116,6 +117,8 @@ export interface PluginHostServices {
   readonly agents?: import("./plugin-capability-specs.js").PluginAgentClient;
   /** One finite continuation of an accepted action; business jobs and recovery remain plugin-owned. */
   readonly background?: import("./plugin-capability-specs.js").PluginBackgroundClient;
+  /** Work of this plugin the person let run with nobody there; present when the Manifest declares a command with `trusted_grant`. */
+  readonly unattended?: import("./plugin-capability-specs.js").PluginUnattendedClient;
   /** Host-bound entry to this Plugin's declared public actions; no arbitrary capability access. */
   readonly actions?: PluginActionClient;
   /** This installation's private key-value storage; every operation asks the permission service for `storage:private` (batch 113 P3). */

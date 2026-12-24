@@ -28,6 +28,9 @@ export { characterOwner, type MemoryBackendCandidate, type MemoryBackendEntry, t
 export { type MemoryLearned, type MemoryLearningResult, type MemoryProposal } from "./formation.js";
 export { SIGNAL_THRESHOLD } from "./writes.js";
 
+/** What a memory was last used for names a piece of work, which may be another project's: only the person is told. */
+const shownTo = (caller: MemoryCaller, item: MemoryItem): MemoryItem => caller.person ? item : { ...item, last_used: null };
+
 /** Platform memory service facade over the cohesive domain modules. */
 export class MemoryService {
   private readonly preferences: MemoryPreferencesApi;
@@ -68,8 +71,11 @@ export class MemoryService {
       if (existing && input.kind !== "cleared") return existing.content
         ? { ...existing, text: record.text, reason: record.reason, ...(record.trigger_evidence ? { trigger_evidence: record.trigger_evidence } : {}) } : existing;
       ports.ledger.transaction(() => {
+        // What an undo takes back is marked so with the undo's own line, not after it.
+        const undoing = caller.operation_id ? this.operations.undoing(caller) : undefined, undone = undoing ? ports.ledger.change(undoing) : null;
         const steps = this.operations.take(caller);
         ports.ledger.saveChange({ ...record, ...(steps ? { steps } : {}) });
+        if (undone) ports.ledger.saveChange({ ...undone, state: "undone", undone_by: record.by, undoable: false });
       });
       return record;
     };
@@ -110,7 +116,7 @@ export class MemoryService {
       backend: ports.backend, ledger: ports.ledger, operations: this.operations, promotions: this.promotions,
       beforeEffect: ports.beforeEffect, assertCurrent: ports.assertCurrent,
       scopes: this.scopeCommands, preferences: this.preferences, candidates: this.candidateFacts,
-      timeZone: ports.timeZone, startedAt: ports.startedAt, now, newId, recordChange,
+      timeZone: ports.timeZone, startedAt: ports.startedAt, now, newId, recordChange, projectExists: ports.projectExists,
       disableMemory: (caller, memoryId) => this.writes.change(caller, { memory_id: memoryId, action: "disable" }),
     });
     const recordRemoved = (caller: MemoryCaller, target: { scope: MemoryScope; owner: string; id: string }): void => {
@@ -137,7 +143,7 @@ export class MemoryService {
     });
     this.resumeUnfinished = createMemoryResume({
       ledger: ports.ledger, operations: this.operations, change: this.writes.change, replaceAgain: this.writes.replaceAgain, undo: this.writes.undo,
-      recordMissed: this.maintenance.recordMissed, batch: this.batch.change, clearScope: this.scopeCommands.clearScope, recordPaused: this.batch.recordPaused,
+      recordMissed: this.maintenance.recordMissed, clearScope: this.scopeCommands.clearScope, recordPaused: this.batch.recordPaused,
       finishDecision: this.forgetting.finish, recordRemoved, recordClear, projectExists: ports.projectExists,
     });
     this.learning = createMemoryLearning({
@@ -163,15 +169,24 @@ export class MemoryService {
   saveAssistantPrefs(actorId: string, input: Partial<AssistantMemoryPrefs>): AssistantMemoryPrefs { return this.preferences.saveAssistantPrefs(actorId, input); }
 
   page(caller: MemoryCaller, request: MemoryPageRequest = {}): Promise<MemoryPageResponse> { return this.scopeCommands.page(caller, request); }
-  list(caller: MemoryCaller, request: MemoryListRequest = {}): Promise<MemoryListResponse> { return this.scopeCommands.list(caller, request); }
+  async list(caller: MemoryCaller, request: MemoryListRequest = {}): Promise<MemoryListResponse> {
+    const found = await this.scopeCommands.list(caller, request);
+    return { ...found, items: found.items.map(item => shownTo(caller, item)) };
+  }
   history(caller: MemoryCaller, memoryId: string): Promise<MemoryHistoryResponse> { return this.scopeCommands.history(caller, memoryId); }
   recall(caller: MemoryCaller, request: MemoryRecallRequest = {}, options: { beforeEffect?: () => void | Promise<void>; readMode?: "explicit" | "task" } = {}): Promise<MemoryRecallResponse> { return this.scopeCommands.recall(caller, request, options); }
   settleUses(receipt: AgentMemoryUseReceipt): void { this.ports.ledger.noteUses(memoryUses(receipt)); }
   async forRun(caller: MemoryCaller, request: MemoryRecallRequest, options: { skip?: boolean; budgetTokens?: number } = {}): Promise<MemoryRunRecipe | null> { return this.scopeCommands.forRun(caller, request, options); }
 
-  write(caller: MemoryCaller, request: MemoryWriteRequest, options: { originals?: readonly string[]; sources?: readonly AgentMemorySourceRef[] } = {}): Promise<MemoryWriteResult> { return this.writes.write(caller, request, options); }
+  async write(caller: MemoryCaller, request: MemoryWriteRequest, options: { originals?: readonly string[]; sources?: readonly AgentMemorySourceRef[] } = {}): Promise<MemoryWriteResult> {
+    const result = await this.writes.write(caller, request, options);
+    return result.memory ? { ...result, memory: shownTo(caller, result.memory) } : result;
+  }
   offer(caller: MemoryCaller, input: { scope: MemoryScope; text: string; kind: MemoryKind; applies?: MemoryApplies; basis: MemoryBasis; why: string; evidence?: MemoryEvidenceInput[]; from: MemoryCandidate["from"]; supersedes?: string | null; candidate_id?: string; candidate_version?: number }): Promise<MemoryWriteResult> { return this.writes.offer(caller, input); }
-  change(caller: MemoryCaller, request: MemoryChangeRequest, undoing = false): Promise<MemoryChangeResult> { return this.writes.change(caller, request, undoing); }
+  async change(caller: MemoryCaller, request: MemoryChangeRequest, undoing = false): Promise<MemoryChangeResult> {
+    const result = await this.writes.change(caller, request, undoing);
+    return result.memory ? { ...result, memory: shownTo(caller, result.memory) } : result;
+  }
 
   candidates(caller: MemoryCaller, filter: { scope?: MemoryScope | "all"; work_id?: string; anywhere?: boolean } = {}): Promise<MemoryCandidate[]> { return this.candidateFacts.list(caller, filter); }
   propose(caller: MemoryCaller, input: ProposalInput, options: ProposalOptions = {}): Promise<MemoryCandidate> { return this.candidateFacts.propose(caller, input, options); }

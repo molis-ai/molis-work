@@ -99,6 +99,9 @@ export async function readEventStream(body: ReadableStream<Uint8Array>, events: 
   } finally { await reader.cancel(); }
 }
 
+/** How long a finger's or a pen's click may take to follow its release. One that was held down, or slid away, brings none. */
+const TAP_MS = 350;
+
 /**
  * Holds back drawings that would move or replace what the person is pressing. The browser sends a click only when a press and its
  * release reach the same element: a control that has moved from under a still pointer, or whose node was drawn again, gets none,
@@ -114,17 +117,18 @@ export function afterPress(inside: (target: Node) => boolean, signal?: AbortSign
     waiting.clear();
     if (!signal?.aborted) for (const draw of due) draw();
   };
-  // The click follows the release at once. What it changes is drawn there and then; what waited is drawn after it.
-  const over = () => {
+  // A mouse's click follows the release at once, a finger's only after the page has had other turns. What it changes is drawn there
+  // and then; what waited is drawn after it.
+  const over = (event?: Event) => {
     clearTimeout(timer);
-    timer = window.setTimeout(flush);
+    timer = window.setTimeout(flush, event?.type === "pointerup" && (event as PointerEvent).pointerType !== "mouse" ? TAP_MS : 0);
   };
   window.addEventListener("pointerdown", event => {
     clearTimeout(timer);
     if (event.target instanceof Node && inside(event.target)) held = true;
     else flush();
   }, { capture: true, signal });
-  window.addEventListener("click", () => { held = false; }, { capture: true, signal });
+  window.addEventListener("click", () => { held = false; over(); }, { capture: true, signal });
   for (const type of ["pointerup", "pointercancel"]) window.addEventListener(type, over, { capture: true, signal });
   window.addEventListener("blur", event => { if (event.target === window) over(); }, { signal });
   return draw => {
@@ -250,3 +254,7 @@ export function acceptedAnswers() {
   };
 }
 export type AcceptedAnswers = ReturnType<typeof acceptedAnswers>;
+
+/** The same file as the browser knows files: a second reading of it is a new object. */
+export const sameFile = (one: Pick<File, "name" | "size" | "type" | "lastModified">, other: Pick<File, "name" | "size" | "type" | "lastModified">) =>
+  one.name === other.name && one.size === other.size && one.type === other.type && one.lastModified === other.lastModified;

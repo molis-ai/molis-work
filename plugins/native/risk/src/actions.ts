@@ -1,7 +1,7 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { arraySchema as array, bindDirectoryListHandler, bindPresentationOverviewHandler, bindSearchEntriesHandler, createActionDefinition,
-  isActionError, nullableSchema, objectSchema as object, pageCaller, subjectContextPage, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+  isActionError, nullableSchema, objectSchema as object, pageCaller, subjectContextPage, type ActionShape, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
 import { ACTION_SUBJECT_SCHEMA, bindActionHandler, defineSearchEntriesAction, defineSubjectContextAction, searchText,
   type ActionCallContext, type ActionHandlerBinding, type ActionMetadata, type ActionReference, type ActionSchema,
   type ActionSubject, type ActionSubjectContext, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -59,7 +59,7 @@ const SEARCH_QUERY: ActionReference = { capability_id: searchActions.query.capab
 
 const statusSet = object({ risk, previous_status: status, review_paused: { type: "boolean" }, review_left: object({ task_id: nullableSchema(id) }) }, ["risk", "previous_status", "review_paused"]);
 
-type DefineOptions = { concurrent?: true; result?: "record" | "id"; undo?: ActionMetadata["undo"]; audiences?: ["user"]; invalidates?: readonly ("view:overview" | "view:record" | "home" | "search")[] };
+type DefineOptions = { concurrent?: true; /** `record`: the changed risk itself. `changed`: its id and new revision. `id`: its id alone, when the risk stays as it was. */ result?: "record" | "changed" | "id"; undo?: ActionMetadata["undo"]; audiences?: ["user"]; invalidates?: readonly ("view:overview" | "view:record" | "home" | "search")[] };
 
 /** `define<Output>()(…)`: the input type comes from the schema, so no handler below writes an input type of its own. */
 const define = <O>() => <const S extends ActionSchema>(capabilityId: string, title: string, description: string, operation: ActionShape,
@@ -69,16 +69,18 @@ const define = <O>() => <const S extends ActionSchema>(capabilityId: string, tit
     ...(operation === "query" ? {} : { invalidates: extra.invalidates ?? ["view:overview", "view:record", "home", "search"] }),
     permissions: operation === "query" ? RISK_READ : RISK_WRITE, ...(extra.concurrent ? { scheduling: "concurrent" as const } : {}),
     ...(extra.undo ? { undo: extra.undo } : {}),
-    ...(extra.result ? { result_subject: extra.result === "record" ? { id: "risk.risk_id", revision: "risk.revision" } : { id: "risk_id" } } : {}),
+    ...(extra.result ? { result_subject: extra.result === "record" ? { id: "risk.risk_id", revision: "risk.revision" }
+      : { id: "risk_id", ...(extra.result === "changed" ? { revision: "revision" } : {}) } } : {}),
+    ...(operation !== "query" && (input.properties as Readonly<Record<string, unknown>> | undefined)?.risk_id ? { input_subject: { id: "risk_id" } } : {}),
   });
 
 // --- Core risk actions --------------------------------------------------------------------------------------------------------
 
 export const riskActions = {
   directoryList: defineDirectoryListAction("risk.directory.list", RISK_READ),
-  list: define<Page<RiskRow> & { owners: string[] }>()("risk.list", "风险列表",
+  list: withResultItems(define<Page<RiskRow> & { owners: string[] }>()("risk.list", "风险列表",
     `List project risks. The default open filter includes mitigating and accepted risks. Filter by keyword in title, statement or treatment, by impact, owner, linked object (kind and id) or link presence (unlinked). Results include owner choices. Default page_size is ${RISK_PAGE_SIZE}. Use next_cursor for the next page.`,
-    "query", listInput, object({ items: array(row), owners: array(text), next_cursor: nullableSchema(text) })),
+    "query", listInput, object({ items: array(row), owners: array(text), next_cursor: nullableSchema(text) })), { list: "items", id: "risk_id", title: "title" }),
   get: define<{ risk: RiskRecord; links: RiskLink[]; events: RiskEvent[] }>()("risk.get", "读取风险",
     "Reads a risk’s details, linked items, and progress timeline with newest entries first.", "query", object({ risk_id: id }), object({ risk, links: array(link), events: array(event) })),
   create: define<{ risk: RiskRecord }>()("risk.create", "记一条风险",
@@ -95,13 +97,13 @@ export const riskActions = {
   restoreStatus: define<RiskStatusSet>()("risk.status.restore", "撤销风险状态的改动",
     "Take a status change back, using exactly what risk.status.set returned: put the previous status back, and resume the scheduled review when that change paused it. Report review_left if present: that review is still paused, usually because its time has passed, and needs a new time.",
     "local_write", object({ risk_id: id, status, resume_review: { type: "boolean" } }), statusSet, { concurrent: true, result: "record" }),
-  addLink: define<{ risk_id: string; links: RiskLink[] }>()("risk.links.add", "给风险关联内容",
+  addLink: define<{ risk_id: string; revision: number; links: RiskLink[] }>()("risk.links.add", "给风险关联内容",
     "Link any item with an owner-provided reader after checking it exists and is accessible. A repeated link is not duplicated.",
-    "local_write", object({ risk_id: id, subject }), object({ risk_id: id, links: array(link) }), { concurrent: true, result: "id" }),
-  removeLink: define<{ risk_id: string; links: RiskLink[] }>()("risk.links.remove", "取消风险的关联",
-    "Removes a linked item from a risk. Succeeds quietly if it wasn’t linked.", "local_write", object({ risk_id: id, subject }), object({ risk_id: id, links: array(link) }), { concurrent: true, result: "id" }),
-  addNote: define<{ risk_id: string; event: RiskEvent }>()("risk.notes.add", "记一笔风险进展",
-    "Record the person's exact words on the risk timeline.", "local_write", object({ risk_id: id, text }), object({ risk_id: id, event }), { result: "id" }),
+    "local_write", object({ risk_id: id, subject }), object({ risk_id: id, revision, links: array(link) }), { concurrent: true, result: "changed" }),
+  removeLink: define<{ risk_id: string; revision: number; links: RiskLink[] }>()("risk.links.remove", "取消风险的关联",
+    "Removes a linked item from a risk. Succeeds quietly if it wasn’t linked.", "local_write", object({ risk_id: id, subject }), object({ risk_id: id, revision, links: array(link) }), { concurrent: true, result: "changed" }),
+  addNote: define<{ risk_id: string; revision: number; event: RiskEvent }>()("risk.notes.add", "记一笔风险进展",
+    "Record the person's exact words on the risk timeline.", "local_write", object({ risk_id: id, text }), object({ risk_id: id, revision, event }), { result: "changed" }),
   findLinks: define<Page<RiskLinkCandidate>>()("risk.links.find", "查找可关联的内容",
     "Search accessible project items by keyword and optional kinds, with pagination. This is the person's picker for linking or filtering risks. Other callers use project search.",
     "query", object({ query: id, kinds: array(reference), ...pageFields }, ["query"]), object({ items: array(candidate), next_cursor: nullableSchema(text) }),
@@ -302,6 +304,8 @@ export function createRiskActionHandlers(ports: RiskActionPorts): ActionHandlerB
       throw error;
     }
   };
+  /** A risk's links after a change to them, with the revision that change left it at. */
+  const linksNow = (store: RiskStore, tx: PluginDatabaseTransaction, risk_id: string) => ({ risk_id, revision: store.get(risk_id, tx).revision, links: store.links(risk_id, tx) });
   // The status commits first. Schedule access is checked separately under the same caller. `reviews` is what then happens to them.
   const changeStatus = async (riskId: string, next: RiskStatus, note: string | null, reviews: "pause" | "resume" | undefined, actorId: string): Promise<RiskStatusSet> => {
     const { risk, previous_status } = await write((store, tx) => {
@@ -330,13 +334,16 @@ export function createRiskActionHandlers(ports: RiskActionPorts): ActionHandlerB
       if (linked.kind === RISK_KIND && linked.id === risk_id) throw riskErrors.invalid("A risk cannot link to itself", { key: "risk.error.link-self" });
       read(store => store.get(risk_id));
       await checkSubject(linked, caller);
-      return write((store, tx) => { store.link(tx, risk_id, linked, caller.actor_id, ports.now()); return { risk_id, links: store.links(risk_id, tx) }; });
+      return write((store, tx) => { store.link(tx, risk_id, linked, caller.actor_id, ports.now()); return linksNow(store, tx, risk_id); });
     }),
     bindActionHandler(riskActions.removeLink, ({ risk_id, subject: linked }, caller) => write((store, tx) => {
       store.unlink(tx, risk_id, linked, caller.actor_id, ports.now());
-      return { risk_id, links: store.links(risk_id, tx) };
+      return linksNow(store, tx, risk_id);
     })),
-    bindActionHandler(riskActions.addNote, ({ risk_id, text: note }, caller) => write((store, tx) => ({ risk_id, event: store.addNote(tx, risk_id, note, caller.actor_id, ports.now()) }))),
+    bindActionHandler(riskActions.addNote, ({ risk_id, text: note }, caller) => write((store, tx) => {
+      const event = store.addNote(tx, risk_id, note, caller.actor_id, ports.now());
+      return { risk_id, revision: store.get(risk_id, tx).revision, event };
+    })),
     // The pickers search as the person: a page's own call of search only sees the sources this plugin may read, the person sees all.
     bindActionHandler(riskActions.findLinks, async ({ query, kinds, cursor, page_size }) => {
       // search.query accepts at most 50 hits per call. Its cursor exposes every subsequent match.

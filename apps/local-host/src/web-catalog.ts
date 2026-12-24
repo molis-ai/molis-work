@@ -37,7 +37,7 @@ import type { LocalWebComposition } from "./web-composition.js";
 import { handleConnectorConnectionsHttp, handleConnectorMethodsHttp, handleLocalConnectorsSettingsHttp } from "./web-connector-connections.js";
 import { sendLocalWebJson as sendJson, sendLocalWebRefusal } from "./web-http.js";
 import { handleMcpActionSettingsHttp } from "./web-mcp-action-settings.js";
-import { handleModelSettingsHttp } from "./web-model-settings.js";
+import { handleModelPreferencesHttp, handleModelSettingsHttp } from "./web-model-settings.js";
 import type { SetProjectPluginFromWeb } from "./web-project-settings.js";
 import { dispatchWebRoutes, type WebRoute, type WebServerOptions } from "./web-routing.js";
 import { handleLocalRuntimeSettingsHttp, handleStorageUseHttp, serviceProcessId } from "./web-runtime-settings.js";
@@ -94,8 +94,15 @@ export const CATALOG_ROUTES: readonly WebRoute<CatalogRequestContext>[] = [
   ...HOME_PLATFORM_SURFACE_ROUTES,
   { id: "composer-sources", handle: ({ request, response, url, localHost }) => handleComposerSourcesHttp(request, response, url,
     signal => bindLocalWebActions(localHost, undefined, LOCAL_OWNER_PERMISSIONS, { signal }), runningHomePluginText(localHost)) },
-  { id: "composer-drafts", handle: ({ request, response, url, localHost, projects }) => handleComposerDraftsHttp(request, response, url,
-    { projects: () => projects.map(project => project.project_id), reach: project => localHost.projectPluginReach(project) }) },
+  { id: "composer-drafts", handle: ({ request, response, url, localHost, serverOptions, composition }) => handleComposerDraftsHttp(request, response, url, {
+    // Both read at once and here: a project restored meanwhile is never in neither, and the request's own list is empty when the catalog was refused.
+    standing: ids => composition.withCatalog({ homeDirectory: serverOptions.homeDirectory }, catalog => {
+      const live = catalog.existingPartitionIds(ids), standing = new Map<string, "live" | "recycled">();
+      for (const id of ids) if (live.has(id)) standing.set(id, "live"); else if (catalog.recycle.isRecycled(id)) standing.set(id, "recycled");
+      return standing;
+    }),
+    reach: project => localHost.projectPluginReach(project),
+  }) },
   { id: "placement", handle: ({ request, response, url, localHost }) => handlePlacementHttp(request, response, url, () => homeActions(localHost)) },
   { id: "observation-ui", handle: ({ request, response, url, localHost }) => handleObservationShellHttp(request, response, url, localHost) },
   { id: "observation-api", handle: ({ request, response, url, localHost }) => handleObservationHttp(request, response, url, localHost) },
@@ -107,7 +114,7 @@ export const CATALOG_ROUTES: readonly WebRoute<CatalogRequestContext>[] = [
   { id: "blueprints", handle: ({ request, response, url, serverOptions, localHost, controlToken, composition }) =>
     handleBlueprintHttp(request, response, url, localHost, controlToken, composition, undefined, serverOptions.assertAccountCurrent) },
   { id: "onboarding", handle: ({ request, response, url, serverOptions, projectCount, localHost, controlToken, composition }) =>
-    composition.handleOnboarding(request, response, url, serverOptions.homeDirectory, projectCount, localHost, controlToken, serverOptions.assertAccountCurrent) },
+    composition.handleOnboarding(request, response, url, serverOptions.homeDirectory, projectCount, localHost, controlToken, serverOptions.assertAccountCurrent, serverOptions.chooseDirectory) },
   { id: "component-board", handle: ({ request, response, url, composition }) => handleComponentBoardHttp(request, response, url, composition.PAGE_CSP, composition.appearance) },
   { id: "settings-home", handle: ({ request, response, url }) => {
     if (!(request.method === "GET" && url.pathname === "/settings")) return false;
@@ -115,6 +122,7 @@ export const CATALOG_ROUTES: readonly WebRoute<CatalogRequestContext>[] = [
     response.end();
     return true;
   } },
+  { id: "model-preferences", handle: ({ request, response, url, serverOptions, localHost }) => handleModelPreferencesHttp(request, response, url, localHost, serverOptions.assertAccountCurrent) },
   { id: "model-settings", handle: ({ request, response, url, serverOptions, localHost, composition }) => handleModelSettingsHttp(request, response, url, composition.withCatalog, serverOptions.homeDirectory, { assertAccountCurrent: serverOptions.assertAccountCurrent, host: localHost }) },
   { id: "settings-page", handle: handleSettingsPage },
   { id: "plugin-settings-page", handle: handlePluginSettingsPage },

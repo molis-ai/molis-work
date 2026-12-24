@@ -159,6 +159,7 @@ export const WORKSPACE_PACKAGES = [
       "@molis-ai/molis-work-service-connectors",
       "@molis-ai/molis-work-service-installer",
       "@molis-ai/molis-work-service-materials",
+      "@molis-ai/molis-work-service-models",
       "@molis-ai/molis-work-service-voice",
       "@molis-ai/molis-work-module-sync-replication",
       "@molis-ai/molis-work-service-prompts",
@@ -187,6 +188,7 @@ export const WORKSPACE_PACKAGES = [
       "@molis-ai/molis-work-service-blueprints",
       "@molis-ai/molis-work-service-runtime-host",
       "@molis-ai/molis-work-service-scheduler",
+      "@molis-ai/molis-work-service-notifications",
       "@molis-ai/molis-work-service-placement",
       "@molis-ai/molis-work-service-search",
       "@molis-ai/molis-work-service-observation",
@@ -438,6 +440,19 @@ export const WORKSPACE_PACKAGES = [
       "@larksuiteoapi/lark-mcp": "0.5.1"
     }
   }),
+  // The models the person set up; what they need of the Host is one port, handed over in apps/local-host/src/model-host.ts.
+  entry("horizontal/models", "@molis-ai/molis-work-contracts/services/models", {
+    maturity: "production",
+    extraWorkspaceDependencies: [
+      "@molis-ai/molis-work-host-base",
+      "@molis-ai/molis-work-kernel",
+      "@molis-ai/molis-work-plugin-sdk",
+      "@molis-ai/molis-work-service-agent-host",
+      "@molis-ai/molis-work-service-connectors",
+      "@molis-ai/molis-work-service-prompts",
+      "@molis-ai/molis-work-storage"
+    ]
+  }),
   // 62-4B-2e: installing and refreshing a Home's program, connecting coding tools, the web entry's background service, uninstalling and the
   // distribution packages; what they need of the Host is one port, handed over in apps/local-host/src/host-installer.ts.
   entry("horizontal/installer", "@molis-ai/molis-work-contracts/platform/app-host", {
@@ -517,6 +532,14 @@ export const WORKSPACE_PACKAGES = [
       "scheduler.wakeup.v1",
       "scheduler.due-registry.v1"
     ],
+    extraWorkspaceDependencies: [
+      "@molis-ai/molis-work-plugin-sdk",
+      "@molis-ai/molis-work-storage"
+    ]
+  }),
+  // 125-3a: what the person is told, whoever says it; who says what and when, and the pages, stay with the Host and the workbench.
+  entry("horizontal/notifications", "@molis-ai/molis-work-contracts/services/notifications", {
+    maturity: "slice",
     extraWorkspaceDependencies: [
       "@molis-ai/molis-work-plugin-sdk",
       "@molis-ai/molis-work-storage"
@@ -631,7 +654,9 @@ export const WORKSPACE_PACKAGES = [
     maturity: "slice",
     capabilities: ["sessions.list.v1", "sessions.history.v1", "sessions.scope.v1", "sessions.attribution.v1"],
     extraWorkspaceDependencies: [
+      "@molis-ai/molis-work-host-base",
       "@molis-ai/molis-work-plugin-sdk",
+      "@molis-ai/molis-work-service-runtime-host",
       "@molis-ai/molis-work-storage"
     ]
   }),

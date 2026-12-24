@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
 import test from "node:test";
 import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
 import { bindActionClient, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -8,6 +10,9 @@ import { remotePlace, standingOf } from "../plugins/native/git/dist/pulls.js";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { pluginBindingScope } from "@molis-ai/molis-work-service-connectors/testing";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
+import { pullShop } from "./fixtures/git-pull-shop.js";
+import { NEXT } from "./fixtures/github-pulls.js";
 import { gitHomeHost } from "./fixtures/git-home-host.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
 import { startProjectPlugins } from "./fixtures/plugin-callers.js";
@@ -42,6 +47,40 @@ test("whose turn a pull request is follows what stands before its merge", () => 
   ] as const) assert.deepEqual(standingOf(listed(more) as never), { turn, state }, JSON.stringify(more));
 });
 
+test("another page in the folder is told of its branch's pull request as Git's page has it, and only where pressing it leads there", { timeout: 180_000 }, async t => {
+  const s = await pullShop(t), { mine, run } = s, here = async (workspace_id: string) => { const { pull } = await s.actions.invoke(gitActions.pullsHere, { workspace_id }); return pull && [pull.state, pull.checks?.failed, pull.checks_unreadable, pull.open_threads, pull.moved]; };
+  await s.actions.invoke(gitActions.pullsList, {});
+  assert.deepEqual(await here(s.folder), ["failed", 1, false, 1, false]);
+  run("commit", "-q", "--allow-empty", "-m", "more");
+  assert.deepEqual(await here(s.folder), ["failed", 1, false, 1, false], "not pushed, it changes nothing about what GitHub has");
+  run("push", "-q", "origin", "feature/pickup");
+  assert.equal((await here(s.folder))?.at(-1), true, "what was read is of an older commit");
+  // GitHub is ahead of this folder: what was read is the newest there is, and nobody looks here for a commit that is not here.
+  mine.headRefOid = NEXT;
+  await s.actions.invoke(gitActions.pullsList, {});
+  assert.equal((await here(s.folder))?.at(-1), false);
+
+  // What is done on Git's page is read there in the one that is open, and told from then on.
+  mine.headRefOid = run("rev-parse", "HEAD"); mine.checks = mine.checks.map(check => ({ ...check, conclusion: "SUCCESS" })); mine.threads = mine.threads.map(thread => ({ ...thread, isResolved: true })); mine.reviewDecision = "CHANGES_REQUESTED";
+  await s.actions.invoke(gitActions.pullsRead, { number: 18 });
+  assert.deepEqual(await here(s.folder), ["changes", 0, false, 0, false], "every check passed, and it is not done all the same");
+  const at = async () => (await s.actions.invoke(gitActions.pullsHere, {})).pull!.read_at, read_at = await at();
+  await s.actions.invoke(gitActions.pullsRead, { number: 16 });
+  assert.equal(await at(), read_at, "another one read since is no news of this one");
+
+  // Git's page opens on the project's default folder: from any other one, the same number may be another repository's.
+  const id = s.project.project_id, other = join(s.s.home, "other");
+  await mkdir(other);
+  await setProjectDefaultFolder(s.s.web, id, other);
+  assert.equal(await here(s.folder), null);
+  await setProjectDefaultFolder(s.s.web, id, s.root);
+  assert.ok(await here(s.folder));
+
+  mine.state = "MERGED"; mine.mergedAt = "2026-12-23T02:00:00Z";
+  await s.actions.invoke(gitActions.pullsRead, { number: 18 });
+  assert.equal(await here(s.folder), null, "merged, there is nothing left to do in it");
+});
+
 const node = (more: object = {}) => ({ id: "PR_18", number: 18, title: "Pickup window", url: "https://github.com/corner/shop/pull/18", isDraft: false, state: "OPEN", updatedAt: "2026-12-23T01:00:00Z", mergedAt: null, viewerDidAuthor: true,
   author: { login: "linwan" }, headRefName: "pickup", headRefOid: "c".repeat(40), baseRefName: "main", isCrossRepository: false, mergeable: "MERGEABLE", mergeStateStatus: "BLOCKED", reviewDecision: null, viewerLatestReviewRequest: null, viewerLatestReview: null,
   reviewThreads: { nodes: [{ isResolved: false }, { isResolved: true }] }, ...more });
@@ -58,6 +97,7 @@ test("Git reads its folder's pull requests as itself, with the account the perso
   let answer: (call: (typeof sent)[number]) => Response = () => Response.json({});
   oauthNetwork(t, (url, init) => { const call = { url, authorization: init.headers.authorization, ...(init.body ? JSON.parse(init.body) : {}) }; sent.push(call); return answer(call); });
 
+  assert.deepEqual(await git.invoke(gitActions.pullsHere, {}), { pull: null }, "nothing was read yet");
   assert.deepEqual(await list(), { state: "none" }, "a repository with no remote has nothing to list");
   f.git("remote", "add", "origin", "git@gitlab.example.com:corner/shop.git");
   assert.deepEqual(await list(), { state: "elsewhere", host: "gitlab.example.com", alias: false });
@@ -71,6 +111,7 @@ test("Git reads its folder's pull requests as itself, with the account the perso
     { scope: { kind: "partition", partitionId: PERSONAL_SPACE_PROJECT_ID }, subjectKey: `space:${PERSONAL_SPACE_PROJECT_ID}`, capability: shared, enabled: true });
   assert.deepEqual(await list(), { state: "connect", repository });
   await assert.rejects(git.invoke(gitActions.pullsRead, { number: 18 }), { code: "git.account_required", text_key: "git.pulls.connect" });
+  assert.deepEqual(await git.invoke(gitActions.signingKnown, { public_key: "ssh-ed25519 AAAA" }), { known: null });
   assert.equal(sent.length, 0);
   const install = (await git.discoverOne(gitActions.pullsList))!.provider.plugin_install_id!;
   withConnectorConnections(f.home, store => store.bind({ scopeId: pluginBindingScope({ install_id: install }), pluginId: builtinPluginUuid("git"), slotId: "github", serviceId: "github", connectionId: chosen! }));
@@ -82,6 +123,16 @@ test("Git reads its folder's pull requests as itself, with the account the perso
   assert.deepEqual([read.viewer, read.open_total, sent[0]!.authorization, sent[0]!.variables], ["linwan", 1, "Bearer private-key-Work", { owner: "corner", repository: "shop" }]);
   assert.deepEqual(read.open.map(pull => [pull.number, pull.here, pull.open_threads, pull.checks, pull.standing]), [[18, true, 1, { total: 11, passed: 6, failed: 1, running: 2, skipped: 2 }, { turn: "you", state: "failed" }]]);
   assert.deepEqual(read.merged.map(pull => [pull.number, pull.here, pull.checks, pull.standing.state]), [[14, false, null, "merged"]]);
+  sent.length = 0;
+  const { sections } = await git.invoke(gitActions.directoryList, { limit: 9 });
+  assert.deepEqual([sections[0], sent.length], [{ title_text: { key: "git.pulls.your-turn" }, rows: [{ id: "pull:18", title: "Pickup window" }] }, 0], "the directory shows what was read, and asks GitHub nothing");
+  // Another plugin's page in the folder is told of the branch it is on, and only of that one.
+  const here = async () => (await git.invoke(gitActions.pullsHere, {})).pull, { read_at, ...pull } = (await here())!;
+  assert.deepEqual(pull, { surface: builtinPluginUuid("git"), item_id: "pull:18", number: 18, title: "Pickup window", branch: "pickup", state: "failed", checks: { total: 11, passed: 6, failed: 1, running: 2, skipped: 2 }, checks_unreadable: false, open_threads: 1, moved: false }, "a commit this folder does not have is newer than its own");
+  assert.equal(read_at, read.read_at);
+  f.git("checkout", "-q", "-");
+  assert.deepEqual([await here(), sent.length], [null, 0]);
+  f.git("checkout", "-q", "pickup");
 
   await t.test("a pull request, with what only its source shows named separately", async () => {
     sent.length = 0;
@@ -114,6 +165,14 @@ test("Git reads its folder's pull requests as itself, with the account the perso
     assert.deepEqual(talk.threads.map(row => [row.id, row.line, row.comments[0]!.outside]), [["T_1", 10, false], ["T_2", 10, false]]);
     assert.deepEqual(talk.comments.map(row => [row.author, row.outside, row.hidden]), [["fan88", true, [{ kind: "comment", text: "x" }]]], "one invisible character that came with a paste is not worth telling");
     assert.deepEqual([talk.reviews.map(row => row.verdict), talk.more], [["approved"], false]);
+    // GitHub has no such state for a plain comment: it is kept here, and GitHub is asked for nothing but the discussion.
+    const { id } = talk.comments[0]!, asked = sent.length;
+    for (const handled of [true, false]) {
+      await git.invoke(gitActions.pullsHandle, { comment_id: id, handled });
+      assert.equal((await git.invoke(gitActions.pullsDiscussion, { number: 18 })).comments[0]!.handled, handled);
+    }
+    assert.equal(sent.length, asked * 3);
+    sent.length = asked;
     assert.deepEqual(sent.map(call => call.variables), [{ owner: "corner", repository: "shop", number: 18, threads: true, comments: true }, { owner: "corner", repository: "shop", number: 18, threads: true, threadsAfter: "T1", comments: false }]);
   });
 
@@ -127,6 +186,15 @@ test("Git reads its folder's pull requests as itself, with the account the perso
     assert.deepEqual(await git.invoke(gitActions.pullsFile, { number: 18, path: "src/order.ts", position: 1 }), { path: "src/order.ts", change: "modified", additions: 1, deletions: 1, patch: "@@ -1 +1 @@\n-a\n+b", previous_path: null });
     assert.equal(sent.at(-1)!.url, "https://api.github.com/repos/corner/shop/pulls/18/files?per_page=1&page=1");
     await assert.rejects(git.invoke(gitActions.pullsFile, { number: 18, path: "src/other.ts", position: 1 }), { code: "git.changed", text_key: "git.error.pulls.moved" });
+  });
+
+  await t.test("whether the account lists a signing key, and that not being able to ask is not a no", async () => {
+    sent.length = 0;
+    answer = ({ url }) => Response.json(url.endsWith("/user") ? { login: "linwan" } : [{ id: 1, key: "ssh-ed25519 AAAAmine work laptop" }]);
+    const known = async (public_key: string) => (await git.invoke(gitActions.signingKnown, { public_key })).known;
+    assert.deepEqual([await known("ssh-ed25519 AAAAmine"), await known("ssh-ed25519 AAAAother")], [true, false]);
+    assert.deepEqual(sent.slice(0, 2).map(call => call.url), ["https://api.github.com/user", "https://api.github.com/users/linwan/ssh_signing_keys?per_page=100"]);
+    for (const status of [401, 403, 502]) { answer = () => new Response("", { status }); assert.equal(await known("ssh-ed25519 AAAAmine"), null, String(status)); }
   });
 
   await t.test("why nothing can be read is told apart from an empty list and from a failure", async () => {

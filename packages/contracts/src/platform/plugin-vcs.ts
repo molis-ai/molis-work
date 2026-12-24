@@ -14,7 +14,7 @@
 export const PLUGIN_VCS_PERMISSION = "vcs:run";
 
 /** The programs the executor knows. A Manifest names the ones it runs; anything else is refused when the Manifest is read. */
-export const PLUGIN_VCS_PROGRAMS = ["git", "gh"] as const;
+export const PLUGIN_VCS_PROGRAMS = ["git"] as const;
 export type PluginVcsProgram = (typeof PLUGIN_VCS_PROGRAMS)[number];
 
 /** Manifest `vcs`: which of the executor's programs this plugin runs. */
@@ -49,6 +49,21 @@ export type PluginVcsPreset =
   /** Push through an alias the platform builds from the repository's own configuration of this remote. */
   | { readonly pinned_push_remote: string };
 
+export interface PluginVcsIdentity { readonly name: string; readonly email: string }
+
+/** A key the person's ssh-agent holds, as `ssh-add -L` lists it: the public half and the name it was added under. No key file is read. */
+export interface PluginVcsSigningKey {
+  readonly public_key: string;
+  readonly name: string;
+  /** `SHA256:…`, as `ssh-keygen -l` and GitHub show it: two keys may carry one name. */
+  readonly fingerprint: string;
+}
+/** `git-too-old`: this machine's Git cannot sign with a key of the agent (before 2.35). `no-agent`: no ssh-agent answered. */
+export interface PluginVcsSigningKeys {
+  readonly keys: readonly PluginVcsSigningKey[];
+  readonly missing?: "git-too-old" | "no-agent";
+}
+
 /** An index file in this call's scratch area, the only place `GIT_INDEX_FILE` may point. */
 export interface PluginVcsScratchIndex {
   readonly scratch_id: string;
@@ -63,6 +78,10 @@ export interface PluginVcsRunInput {
   /** Text for the program's standard input, for the subcommands the allow-list lets read it (`commit -F -`, `hash-object --stdin`, `update-index -z --index-info`). */
   readonly stdin?: string;
   readonly presets?: readonly PluginVcsPreset[];
+  /**
+   * The index the run works on in place of the repository's own. `commit` takes one that holds the last commit and, over it, every file of the
+   * approved `file-changes` review exactly as the review shows it, and nothing else; what is staged in the repository stays as it is.
+   */
   readonly scratch_index?: PluginVcsScratchIndex;
   /** Stream `cat-file blob` or `merge-file -p` stdout to a new file in this call's scratch area instead of returning it in memory. */
   readonly stdout_to?: { readonly scratch_id: string; readonly name: string };
@@ -81,8 +100,8 @@ export interface PluginVcsScratch {
   readonly scratch_id: string;
   write(name: string, text: string): Promise<void>;
   read(name: string): Promise<string>;
-  /** An index file in this area, copied from the directory's live index or empty. */
-  index(input: { readonly directory: PluginVcsDirectory; readonly from: "live" | "empty"; readonly name: string }): Promise<PluginVcsScratchIndex>;
+  /** An index file in this area: a copy of the directory's live index, what its last commit holds (`head`), or empty. */
+  index(input: { readonly directory: PluginVcsDirectory; readonly from: "live" | "head" | "empty"; readonly name: string }): Promise<PluginVcsScratchIndex>;
 }
 
 /** A text file read through the platform from a derived directory or a run's frozen place. */
@@ -110,6 +129,13 @@ export interface PluginVcsClient {
    * lock (`index.lock`) now: an index being written is no evidence of what it holds.
    */
   indexState(input: { readonly directory: PluginVcsDirectory }): Promise<{ readonly checksum: string | null; readonly locked: boolean }>;
+  /** The keys a commit can be signed with now (a review's `commit_as`). */
+  signingKeys(): Promise<PluginVcsSigningKeys>;
+  /**
+   * Who Git would record here as the author and the committer of a new commit: as the person configured them, or `identity` as Git keeps it
+   * (it drops some punctuation at the edges of a name). `null` when Git has no name or address for either and would have to make one up.
+   */
+  commitIdentity(input: { readonly directory: PluginVcsDirectory; readonly identity?: PluginVcsIdentity }): Promise<{ readonly author: PluginVcsIdentity; readonly committer: PluginVcsIdentity } | null>;
 }
 
 /** One file of an approved review the platform writes, checked against the review document and the file as it was reviewed. */

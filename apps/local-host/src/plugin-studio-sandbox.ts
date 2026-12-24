@@ -669,7 +669,7 @@ export function pluginStudioAgentPort(ports: PluginStudioAgentPorts): StudioAgen
         : await ports.agentHost.createSession(runtimeId, { ...owner, title: round.title, role_id: PLUGIN_STUDIO_ROLE_ID }, held);
       const { agent } = round.settings;
       const handle = await ports.agentHost.start(runtimeId, {
-        ...owner, session, role_id: PLUGIN_STUDIO_ROLE_ID, directory, task: round.task, session_title: round.title, history: "session",
+        ...owner, session, role_id: PLUGIN_STUDIO_ROLE_ID, directory, task: round.task, session_title: round.title,
         action_tools: round.action_tools.map(tool => ({ ...tool })), text_materials: round.materials.map(material => ({ ...material })),
         budget: { max_turns: agent.max_turns },
         ...(agent.model ? { model_selection: { ...agent.model } } : {}), ...(agent.reasoning_effort ? { reasoning_effort: agent.reasoning_effort } : {}),

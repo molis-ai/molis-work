@@ -18,7 +18,8 @@ import { type PluginDefinition, type PluginHostServices, type PluginManifest, ty
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, MolisWorkLocalHost, createPluginPlatform, installHostUiText, molisWorkHostProjectReference, seedDemoBoard, type HostCompleteText, type HostTextRequestOptions } from "@molis-ai/molis-work-app-local-host";
+import type { HostCompleteText, HostTextRequestOptions } from "@molis-ai/molis-work-service-models";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, MolisWorkLocalHost, createPluginPlatform, installHostUiText, molisWorkHostProjectReference, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { startModelStandIn } from "./fixtures/model-stand-in.js";

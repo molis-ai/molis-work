@@ -26,10 +26,12 @@
  * the chat. POST .../messages, .../threads/:thread/messages and .../threads take
  * them; share does not. A blank one refuses the request, so none is dropped unseen;
  * with one or more, neither a body nor an object is needed. They are part of what a client_id stands for and of the
- * request's size. The sender must be able to read an `object` source at that moment.
- * Batch 119-5 step 6 brings this to the protected local project discussion only:
- * until a server reads them it drops them without a word, so a page offers excerpts
- * only where it knows they are read.
+ * request's size (IM_REQUEST_MAX_BYTES). The sender must be able to read an `object` source at that moment.
+ * Only the protected local project discussion takes them; any other room of this service
+ * refuses the request, and a server that does not read them drops them without a word, so a
+ * page offers excerpts only where it knows they are read. Where they came from is asked of
+ * the workbench: POST /rooms/:room/surfaces { excerpts: [{ message_id, part, excerpt }] }, or
+ * { sources: ActionSubject[] } for words not sent yet -> { sources: ImExcerptOrigin[] }, in that order.
  * POST /rooms/:room/conclusions and .../threads/:thread/conclusions take
  * ImRecordConclusionInput -> { message: ImMessage }: a new message at the end of that
  * conversation, holding the first version of a conclusion or the next one. Search,
@@ -38,11 +40,11 @@
  * GET /rooms/:room/conclusions?page_size=n&cursor=c -> ImConclusionPage: the newest
  * version of each conclusion in the room, the last saved first (default page_size 50).
  * These are routes of their own so that a server without them answers 404 instead of
- * keeping a conclusion as an ordinary message. Batch 132-5 step 1 brings them to the
- * local service; until then, and on any server without them, `conclusions` is absent
- * from ImRoomState, and a page offers recording only where it is present.
+ * keeping a conclusion as an ordinary message. The local service has them. On a server
+ * without them, the team's among them, `conclusions` is absent from ImRoomState, and a
+ * page offers recording only where it is present.
  * GET /rooms/:room/search?q=text&page_size=n&cursor=c -> ImSearchPage, matching
- * message bodies or topic titles within this room, newest first. The caller picks
+ * message bodies, quoted words or topic titles within this room, newest first. The caller picks
  * page_size (default 50); next_cursor, passed back as cursor, reads the next page.
  * GET /rooms/:room/read -> { positions, unread }, keyed by thread id or an empty
  * string for the main room. POST with message_id advances only that message's
@@ -91,6 +93,15 @@ export interface ImExcerptInput { text: string; source: ImExcerptSource }
  * only what they may read today, which may be nothing.
  */
 export interface ImExcerpt { text: string; source?: "assistant" }
+/**
+ * Where quoted words came from, as the person asking may read it now, told to the lasting owner of the project at the local workbench only.
+ * `gone`: there is a source, and it cannot be read now. `unread`: it was not read this time, and asking again may tell. `none`: there is
+ * nothing to look up.
+ */
+export type ImExcerptOrigin = { state: "read"; subject: ActionSubject; title: string } | { state: "gone" } | { state: "unread" } | { state: "none" };
+
+/** L5-16: the local service parses a whole JSON request in memory, words quoted from outside the chat included. */
+export const IM_REQUEST_MAX_BYTES = 64_000;
 
 /** Which version of which conclusion a message holds. The conclusion's words are the message's own `body`. */
 export interface ImConclusionVersion {

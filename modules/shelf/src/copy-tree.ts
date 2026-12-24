@@ -31,7 +31,7 @@ export function assertShelfTextBuffer(text: string): void {
   let characters = 0;
   for (let offset = 0; offset < text.length; offset += text.codePointAt(offset)! > 0xffff ? 2 : 1) {
     if (++characters > SHELF_TEXT_MAX_CHARACTERS) {
-      throw shelfErrors.too_large("Pasted text exceeds the Shelf character limit", { key: "workbench.shelf.error.text-too-long", args: { limit: SHELF_TEXT_MAX_CHARACTERS } }, { max_characters: SHELF_TEXT_MAX_CHARACTERS });
+      throw shelfErrors.too_large("Pasted text exceeds the Shelf character limit", { key: "shelf.error.text-too-long", args: { limit: SHELF_TEXT_MAX_CHARACTERS } }, { max_characters: SHELF_TEXT_MAX_CHARACTERS });
     }
   }
 }
@@ -88,6 +88,6 @@ export async function assertOriginsUntouched(
       if (ORIGINAL_GONE.has((error as { code?: unknown } | null)?.code as string)) return null;
       throw error;
     });
-    if (original && sha256(original.bytes) !== item.origin_hash) throw shelfErrors.origin_changed("Original file digest changed", { key: "workbench.shelf.error.original-changed" });
+    if (original && sha256(original.bytes) !== item.origin_hash) throw shelfErrors.origin_changed("Original file digest changed", { key: "shelf.error.original-changed" });
   }
 }

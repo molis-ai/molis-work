@@ -26,7 +26,7 @@ export interface GitRunFailure {
 // Held beside the error, not in its details: details reach whoever called the action, and a program's output stays with Git.
 const runFailures = new WeakMap<object, GitRunFailure>();
 
-/** A non-zero exit. Repository contents and credentials in program output stay in the private run record. */
+/** A non-zero exit. Repository contents and credentials in program output stay in the private run record; what a hook said last of a commit it refused is told to the person (`commit-push`). */
 export function gitRunFailed(failure: GitRunFailure): Error {
   const error = gitErrors.run_failed(`Git command exited with status ${failure.exit_code}`, { key: "git.error.command-failed" });
   runFailures.set(error, failure);
@@ -207,7 +207,7 @@ export type GitPlatform = ReturnType<typeof gitPlatform>;
 // --- Repository status and diff reads ---
 
 const TEXT_LIMIT = 256 * 1024;
-type ReadOutcome = Exclude<WorkspaceGitResult["outcome"], "status" | "diff" | "summary" | "pr-support" | "conflict-file">;
+type ReadOutcome = Exclude<WorkspaceGitResult["outcome"], "status" | "diff" | "summary" | "conflict-file">;
 
 /** A read that cannot be shown, in Git's words: `details.text` keeps the sentence's key, `details.outcome` what kind of read it was. */
 function failure(outcome: ReadOutcome, message: string, text: ActionErrorText): never {

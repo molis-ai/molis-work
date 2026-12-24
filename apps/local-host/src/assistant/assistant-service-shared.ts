@@ -43,8 +43,7 @@ export function pendingAssistantControl(work: StoredWork, state: AssistantWorkSt
   if (work.continuation_hold === "paused" && state !== "paused") return "pausing";
 }
 
-export interface AssistantServicePorts extends AssistantLandingPorts, AssistantRoundFactPorts, Pick<AssistantFollowUpPorts<StoredWork>, "pages"> {
-  reminderSourceName?(pluginId: string, installId: string): string | undefined;
+export interface AssistantServicePorts extends AssistantLandingPorts, AssistantRoundFactPorts {
   /** Withdraw only unfinished setup requests owned by this work's session. */
   cancelSetups?(sessionId: string): void;
   setupMaterial?(work: StoredWork, offered: readonly ActionView[], previousWaitWithdrawn: boolean): AgentTextMaterial | undefined;
@@ -54,6 +53,8 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
   terminals?: Pick<AssistantTerminals, "view">;
   /** The default folder of a project or of the personal space, held for one round that names none; none where the Assistant may not read it. */
   defaultFolder?: import("./assistant-hosted.js").HoldFolder;
+  /** A folder the person chose for an earlier round, held again for what goes on with that round; none where it cannot be used now. */
+  chosenFolder?: (project: string, workspaceId: string) => ReturnType<import("./assistant-hosted.js").HoldFolder>;
   /** The Home's Agent Host, ready to run. */
   host(): Promise<AgentHost>;
   /** A draft in a Home whose runtime has been used can have a grant before its first round. */
@@ -122,7 +123,7 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
 
 /** The page acting for this request, bound to its own partition. */
 export interface AssistantCaller {
-  /** Only the workbench's own Send / answer can hold a folder. */
+  /** Only the workbench's own Send / answer can hold a folder, or go on in the one an earlier round had. */
   holdFolder?(project: string, id: string): ReturnType<typeof holdRoundFolder>;
   readonly allowConnectionChoice?: boolean;
   /** Attested by the protected send owner, never read from a business input. */
@@ -255,29 +256,8 @@ export const roleInput = { type: "object", required: ["plugin_id", "role_id"], p
 export type RoleInput = InferActionInput<typeof roleInput>;
 
 /** Keep the option value literal for InferActionInput. Both title and $comment are standard JSON Schema annotations. */
-const option = <const T extends keyof typeof ACTION_FIELD_CHOICE_KEYS>(value: T, title: string) => ({ const: value, title,
+export const option = <const T extends keyof typeof ACTION_FIELD_CHOICE_KEYS>(value: T, title: string) => ({ const: value, title,
   $comment: "i18n:" + ACTION_FIELD_CHOICE_KEYS[value] } as const);
-
-const KINDS = [["failed", "turn failed"], ["needs-decision", "confirmation or answer required"], ["completed", "completed in your absence"], ["result", "plugin result"], ["material", "new material relevant to the work"], ["reminder", "reminder due"], ["connection", "connection needs attention (sign-in, denied credentials or repeated failures)"], ["plugin", "a plugin is no longer included with the app"]] as const;
-
-export const addRuleInput = { type: "object", required: ["kind", "label"], properties: {
-  kind: { type: "string", title: "Rule type", oneOf: [option("quiet", "Mute on selected pages"), option("pause", "Pause reminders until a time")], description: "quiet mutes selected pages. pause mutes until the specified time." },
-  surfaces: { type: "array", title: "Pages", maxItems: 20, items: { type: "string", pattern: "^(?:[a-z0-9][a-z0-9-]{0,80}|system\\.[a-z][a-z0-9-]{0,73})$" },
-    description: "Page IDs. Use home for project home and the sidebar surface ID for an installed plugin. Unknown pages are refused with the current list." },
-  except: { type: "array", title: "Still notify on", items: { type: "string", oneOf: KINDS.map(([id, name]) => option(id, name)) }, description: KINDS.map(([id, name]) => `${id}=${name}`).join(", ") },
-  until: { type: "string", format: "date-time", title: "Until", description: "Must be in the future. Required for pause. Omit to keep a quiet rule indefinitely." },
-  label: { type: "string", title: "Rule label", description: "Exact words, for example “Mute reminders while writing, except failures.”" },
-}, anyOf: [{ properties: { kind: { const: "quiet" } } }, { required: ["until"] }] } as const;
-
-/**
- * A rule as the person's settings page saves it: the action's own fields, and whether it is on. Its words are optional there, and it may
- * name every page installed, however many.
- */
-export const saveRuleInput = { type: "object", required: ["rule"], properties: {
-  rule: { type: "object", required: ["kind"], properties: { ...addRuleInput.properties,
-    surfaces: { type: "array", items: addRuleInput.properties.surfaces.items }, enabled: { type: "boolean" } } },
-  rule_id: { type: "string", minLength: 1, maxLength: 200 },
-} } as const;
 
 export const addFollowUpInput = { type: "object", required: ["text", "at", "label"], properties: {
   text: { type: "string", title: "Task instruction", pattern: "\\S" },
@@ -338,7 +318,7 @@ export function roundGetsSidePanel(work: Pick<StoredWork, "delegated_by" | "repl
  */
 export function roundStartInput(work: StoredWork, round: {
   maxTurns: number; actor_id: string; session: AgentSessionRef; role_id: string; task: MaterialText; text_materials: AgentTextMaterial[];
-  materials: readonly AssistantMaterial[]; reask?: true; history?: "session" | "digest";
+  materials: readonly AssistantMaterial[]; reask?: true;
   original_input?: Omit<HostOfferedOriginalInput, "action">; continued_from?: AgentRunRef;
   resume_answer?: AgentStartRequest["resume_answer"];
   queued?: AgentStartRequest["queued"];
@@ -363,7 +343,7 @@ export function roundStartInput(work: StoredWork, round: {
     // Pictures the person added: the Agent Host reads them from the platform's attachments and the runtime shows them to the model in this round (refused if the model cannot see).
     ...(materials.some(item => item.kind === "image") ? { image_materials: materials.filter(item => item.kind === "image" && item.image)
       .map(item => ({ material_id: item.material_id, title: item.title, attachment: structuredClone(item.image!.attachment), media_type: item.image!.media_type })) } : {}),
-    history: round.history ?? "session", queued: round.queued ?? "carry", budget: { max_turns: round.maxTurns }, skills: [], ...(round.auto_skills === false ? { auto_skills: false as const } : {}), session_title: work.title,
+    queued: round.queued ?? "carry", budget: { max_turns: round.maxTurns }, skills: [], ...(round.auto_skills === false ? { auto_skills: false as const } : {}), session_title: work.title,
     // The chosen role really carries the round: the Host pins its version (the session's earlier one for the same choice) or refuses.
     ...(work.character ? { character: work.character.ref } : {}),
   };

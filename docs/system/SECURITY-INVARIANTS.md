@@ -11,7 +11,7 @@ The local security boundaries are written as one table: each invariant states **
 
 ### Personal assistant runs and the task board
 
-The [subscription to the assistant's work stream](security-invariants/S-assistant-stream.md) is open only to the person's own workbench on the original account. It and [the plugin's own run stream](security-invariants/S-plugin-run-stream.md) check their UI entry points separately and reuse the same run and task facts. [The person's own terminal in a conversation](security-invariants/S-assistant-terminal.md) reaches the Assistant only with a message they send there.
+The [subscription to the assistant's work stream](security-invariants/S-assistant-stream.md) is open only to the person's own workbench on the original account. It and [the plugin's own run stream](security-invariants/S-plugin-run-stream.md) check their UI entry points separately and reuse the same run and task facts. [The person's own terminal in a conversation](security-invariants/S-assistant-terminal.md) reaches the Assistant only with a message they send there. [Work on the project's files that a plugin hands to another](security-invariants/S-executor-handed.md) starts only from the person's own call, and tells that plugin only how it goes.
 
 ### C-04 Who starts a material fetch
 
@@ -28,6 +28,8 @@ The approval card offers the full diff of the original proposal. A longer diff c
 ## 1. Independent records
 
 [Sources that need no account](security-invariants/S-97.md) and [repository snapshots](security-invariants/S-source-repository.md) share service registration and call authorization. The SDK checks declarations, fields and provider implementations (S-15, S-60, S-105); account binding, credentials and origin-site checks still follow S-57, S-69, S-71, S-95, S-104. HTTPS reads follow C-04 and S-10. For repository reads, the Host fixes the program and its arguments, credentials stay on this machine, and plugins have no command entry point (C-03, C-06, S-11, S-53, S-git-plugin-command-scope). Both sides recheck after waiting (C-09, C-11). Configuration, bindings, plans and cursors stay on this machine; outside material is treated as untrusted content; evidence bodies are encrypted in the Home and reclaimed according to holds (S-12, S-13, S-98, S-131, S-133).
+
+Who may read the person's notifications and set how they reach the person is in [S-notification-source](security-invariants/S-notification-source.md).
 
 What a plugin may learn of the person's current work, and where each field of a call may go, is in [S-plugin-context](security-invariants/S-plugin-context.md).
 

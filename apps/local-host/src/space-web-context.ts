@@ -22,11 +22,11 @@ import { PluginRealtimeRooms } from "./plugin-stage-data-http.js";
 import { resolveConfiguredHome } from "./product-home.js";
 import type { ProjectDeletionService } from "./project-deletion-service.js";
 import { sendTeamReadOnly } from "./space-sync-http.js";
-import { bindManagedAccount } from "./managed-models.js";
+import { bindManagedAccount } from "@molis-ai/molis-work-service-models";
 import { bindTeamAi } from "./team-ai.js";
 import { bindTeamCatalogAuthority } from "./team-spaces.js";
 import { markTeamRevoked, resumeTeamEvictions } from "./team-spaces.js";
-import { accountReplicaHome, accountSpace, listTeamSpaces, nextCachedTeam, prepareAccountReplicaHome, readTeamStatus, TeamAccessRevoked, TeamSeatUnconfirmed } from "./team-spaces.js";
+import { accountDraftOwner, accountReplicaHome, accountSpace, listTeamSpaces, nextCachedTeam, prepareAccountReplicaHome, readTeamStatus, TeamAccessRevoked, TeamSeatUnconfirmed } from "./team-spaces.js";
 import { localizeActionErrorResponse, readErrorWord, webPageScope, webSurfaceSession, type UpgradeHandler } from "@molis-ai/molis-work-host-base";
 import { requestHost, shouldNotifySync, writeLocalJson, type LocalMutationState } from "./web-http.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
@@ -225,6 +225,7 @@ function tokenForSpace(state: SpaceState, selected: SelectedSpace): string {
   prepareAccountReplicaHome(state.home, directory);
   const token = bootstrapSpace(directory, space, undefined, () => resolveWebControlToken({ homeDirectory: directory, renew: true }));
   state.credentials.set(space.spaceId, { signal: lease.signal, token });
+  state.options.webSessions?.nameDraftOwner(token, accountDraftOwner(lease, space));
   return token;
 }
 
@@ -370,6 +371,10 @@ function openSpaceSurface(state: SpaceState, selected: SelectedSpace): Surface {
     listener: { address: state.address },
     webServiceManager: state.options.webServiceManager, installationDiagnostics: state.options.installationDiagnostics,
     ...(surfaceLease && space.kind !== "local" ? { cloudImLease: surfaceLease } : {}),
+    ...(auth && initialLease ? { accountName: () => {
+      const person = auth.identity();
+      return person?.userId === initialLease.userId ? person.displayName : undefined;
+    } } : {}),
     ...(surfaceLease ? { isNativeAccountRequest: request => !!state.account.context(request, true), assertAccountCurrent } : {}),
     }));
   } catch (error) {

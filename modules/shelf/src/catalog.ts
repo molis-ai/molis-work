@@ -78,12 +78,12 @@ function createShelfFilesCatalog(files: PluginOwnerFilesClient, root: string, sy
       if (expected === undefined) throw shelfErrors.conflict("Missing Shelf catalog read precondition", { key: "common.error.conflict" });
       if (document) {
         document.update(current => {
-          if (JSON.stringify(current) !== expected) throw shelfErrors.conflict("Shelf catalog changed before save", { key: "workbench.shelf.error.catalog-changed" });
+          if (JSON.stringify(current) !== expected) throw shelfErrors.conflict("Shelf catalog changed before save", { key: "shelf.error.catalog-changed" });
           Object.assign(current, value);
         });
       } else {
         // D0338: the local owner applies the same observed-version precondition as the sync catalog.
-        if (JSON.stringify(readLocalShelfCatalog(writer)) !== expected) throw shelfErrors.conflict("Shelf catalog changed before save", { key: "workbench.shelf.error.catalog-changed" });
+        if (JSON.stringify(readLocalShelfCatalog(writer)) !== expected) throw shelfErrors.conflict("Shelf catalog changed before save", { key: "shelf.error.catalog-changed" });
         writer.replaceFileAtomic(CATALOG_FILE, Buffer.from(JSON.stringify({ ...value, replication: null })));
       }
     },
@@ -213,7 +213,7 @@ export function createDevicePreferences(access: CatalogAccess, ai?: ShelfAiPorts
             if ("error" in patch) throw patch.error;
             if (Object.keys(patch.ok).some(field => !(fields as readonly string[]).includes(field))) throw shelfErrors.invalid("Patch includes fields outside this preference", { key: "common.error.invalid" });
             const next = normalizeShelfSettings(mergeShelfSettings(catalog.settings, patch.ok));
-            if (canonicalJsonText(preferenceValueOf(next, key)) !== canonicalJsonText(value)) throw shelfErrors.invalid("Incomplete preference or unknown action", { key: "workbench.shelf.error.settings-incomplete" });
+            if (canonicalJsonText(preferenceValueOf(next, key)) !== canonicalJsonText(value)) throw shelfErrors.invalid("Incomplete preference or unknown action", { key: "shelf.error.settings-incomplete" });
             const problem = preferenceValueProblem(next, key, ai);
             if (problem && !restoringOriginal) throw actionErrorFromAvailability(problem);
             catalog.settings = next;
@@ -231,15 +231,19 @@ export function createDevicePreferences(access: CatalogAccess, ai?: ShelfAiPorts
 /** Read one file inside a staged folder. */
 export function readChildCopy(access: CatalogAccess, itemId: string, relative: string): { name: string; mime: string; bytes: Buffer } {
   const item = requireItem(access.read(), itemId);
-  if (item.kind !== "folder") throw shelfErrors.item_not_found("Shelf item is not a folder", { key: "workbench.shelf.error.not-folder" });
+  if (item.kind !== "folder") throw shelfErrors.item_not_found("Shelf item is not a folder", { key: "shelf.error.not-folder" });
   const child = item.children.find((entry) => entry.relative === relative);
-  if (!child) throw shelfErrors.item_not_found("Folder member not found", { key: "workbench.shelf.error.child-missing" });
+  if (!child) throw shelfErrors.item_not_found("Folder member not found", { key: "shelf.error.child-missing" });
   return { name: child.name, mime: mimeFor(child.kind, child.name), bytes: readShelfCopy(access.files, within(item.relative_path, child.relative)) };
 }
 
+/** A row without a copy: only the place of the original was kept, or the job behind it wrote no file. */
+const noCopy = (item: Pick<ShelfItemRecord, "reference_only">) => shelfErrors.missing_output("Shelf item has no copy",
+  { key: item.reference_only ? "shelf.error.reference-only" : "shelf.error.no-output" });
+
 export function readCopyFile(access: CatalogAccess, itemId: string): { item: ShelfItemRecord; bytes: Buffer } {
   const item = requireItem(access.read(), itemId);
-  if (!item.relative_path) throw shelfErrors.missing_output("Shelf item has no output file", { key: "workbench.shelf.error.no-output" });
+  if (!item.relative_path) throw noCopy(item);
   return { item: publicItem(item), bytes: readShelfCopy(access.files, item.relative_path) };
 }
 
@@ -250,8 +254,8 @@ export function hideCopy(access: CatalogAccess, itemId: string): Promise<void> {
 /** Registers the file the person handed in with this copy, so a job can compare it first. */
 export async function claimCopyOriginal(access: CatalogAccess, materials: ShelfMaterialPorts, itemId: string): Promise<void> {
   const item = requireItem(access.read(), itemId);
-  if (item.group !== "material" || item.kind === "folder") throw shelfErrors.invalid("Only a single admitted file can have an original", { key: "workbench.shelf.error.original-single-file" });
-  if (!materials.claimOriginal) throw shelfErrors.invalid("Original file registration unavailable", { key: "workbench.shelf.error.original-unavailable" });
+  if (item.group !== "material" || item.kind === "folder") throw shelfErrors.invalid("Only a single admitted file can have an original", { key: "shelf.error.original-single-file" });
+  if (!materials.claimOriginal) throw shelfErrors.invalid("Original file registration unavailable", { key: "shelf.error.original-unavailable" });
   await materials.claimOriginal(itemId);
 }
 
@@ -283,8 +287,8 @@ export async function writeShelfCopy(access: CatalogAccess, itemId: string, text
     const catalog = access.from(writer);
     const item = requireItem(catalog, itemId);
     if (item.hidden) throw shelfErrors.item_not_found("Shelf item not found", { key: "shelf.snapshot.this-material-is-no-longer" });
-    if (!isEditableShelfItem(item) || text.includes("\0")) throw shelfErrors.not_text("Shelf item is not editable text", { key: "workbench.shelf.error.not-editable" });
-    if (!item.relative_path) throw shelfErrors.missing_output("Shelf item has no output file", { key: "workbench.shelf.error.no-output" });
+    if (!isEditableShelfItem(item) || text.includes("\0")) throw shelfErrors.not_text("Shelf item is not editable text", { key: "shelf.error.not-editable" });
+    if (!item.relative_path) throw noCopy(item);
     // Single-user local edit applies directly (LWW; previous immutable bytes remain on disk under `versions/<hash>`).
     // Storage/sync multi-device concurrency (`S-139` / `C-12`) stays guarded by atomic `compareAndSet` in `saveCatalog`.
     const currentHash = sha256(readShelfCopy(writer, item.relative_path));

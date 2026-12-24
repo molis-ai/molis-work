@@ -291,6 +291,119 @@ export function pageFramedAreas(scope: FrameScope, root: HTMLElement, frame: HTM
 }
 export type PageFramedAreas = ReturnType<typeof pageFramedAreas>;
 
+/** How often a card that waits is looked at, and how long without a look says that nobody could see it either. */
+const LOOK_MS = 100, UNSEEN_MS = 500;
+/** How far apart the points of a card are that are looked at: while it waits, and at the press, when no character lies between two of them. */
+const LOOK_EVERY = { waiting: { x: 60, y: 14 }, press: { x: 12, y: 10 } }, LOOK_INSET = 5;
+/** Drawn: a layer that has faded out, or has not come in yet, hides nothing. */
+const drawn = (element: Element) => element.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+/** Over everything, and nothing is drawn of them but what is on them: the stage things cross the window on (`shell/spatial-transfer.ts`), and what the dividers between two panes stand in. */
+const STAGE = ":is(.mw-transfer-stage, .tab-split)";
+/** A layer lies across the card, or, where the layer itself takes no room or is only a stage, something in it does. */
+const lies = (layer: Element, card: Rect): boolean => {
+  if (!drawn(layer)) return false;
+  const box = rect(layer.getBoundingClientRect());
+  return box.right > box.left && box.bottom > box.top && !layer.matches(STAGE) ? crosses(box, card) : [...layer.children].some(part => lies(part, card));
+};
+
+/**
+ * Whether a decision was the person's own, on words they had before them: for the review cards, which take their height from what they say
+ * and so are no framed area. The page under a card places it, and can hide it, cut it off or put something of the platform's over it; so a card is
+ * looked at all the time it waits, and what counts is how long it has been whole, uncovered and in one place without a break. The press itself has
+ * to be a real one, begun on the same button. Anything less is no refusal: the caller asks the person again.
+ */
+export function watchDecisions(scope: FrameScope, root: HTMLElement, frame: HTMLIFrameElement, visible: () => boolean) {
+  const view = (root.ownerDocument.defaultView ?? window) as Window & typeof globalThis, geom = createAreaGeometry(root, frame, view);
+  /** A side view is a document of its own, and what the window outside it draws over it cannot be seen from in here: a card there is always asked about. */
+  const aside = view.parent !== view;
+  /**
+   * Something else lies across the card: beside the slot in this page, beside any page it stands in, or over the whole workbench, as a toast does whose
+   * words are the page's own. Gone through by where it is and not by what a press would meet: such a layer lets the pointer through. The page
+   * itself lies under its cards.
+   */
+  const crossed = (holder: HTMLElement, card: Rect): boolean => {
+    for (let node: HTMLElement = holder; node.parentElement && node !== root.ownerDocument.body; node = node.parentElement)
+      for (const other of node.parentElement.children) if (other !== node && other.localName !== "iframe" && lies(other, card)) return true;
+    return false;
+  };
+  const uncovered = (card: Element, box: Rect, every: { readonly x: number; readonly y: number }): boolean => {
+    const from = { x: box.left + LOOK_INSET, y: box.top + LOOK_INSET }, to = { x: box.right - LOOK_INSET, y: box.bottom - LOOK_INSET };
+    const across = Math.ceil((to.x - from.x) / every.x), down = Math.ceil((to.y - from.y) / every.y);
+    for (let row = 0; row <= down; row++) for (let column = 0; column <= across; column++) {
+      const hit = root.ownerDocument.elementFromPoint(from.x + (to.x - from.x) * column / across, from.y + (to.y - from.y) * row / down);
+      if (!hit || !card.contains(hit)) return false;
+    }
+    return true;
+  };
+  /** At the press itself every layer is met, also one that lets the pointer through and stands where `crossed` does not look. */
+  const bare = (card: Element, box: Rect): boolean => {
+    const page = root.ownerDocument, met = new view.CSSStyleSheet();
+    met.replaceSync(`:not(${STAGE}), :not(${STAGE})::before, :not(${STAGE})::after { pointer-events: auto !important }`);
+    page.adoptedStyleSheets = [...page.adoptedStyleSheets, met];
+    // The list is the document's own, live: this sheet alone is taken out again.
+    try { return uncovered(card, box, LOOK_EVERY.press); } finally { page.adoptedStyleSheets = page.adoptedStyleSheets.filter(sheet => sheet !== met); }
+  };
+  return (holder: HTMLElement, content: HTMLElement, signal: AbortSignal) => {
+    interface Seen { readonly at: Rect; readonly since: number; readonly looked: number }
+    let seen = new WeakMap<Element, Seen>(), changedAt = performance.now(), press: { shown: Rect; control: Element } | null = null, focus: { at: number; control: Element } | null = null, proof: Event | null = null;
+    const words = new MutationObserver(() => { changedAt = performance.now(); });
+    words.observe(content, { subtree: true, childList: true, characterData: true });
+    const whole = (card: HTMLElement): Rect | null => {
+      if (aside || !scope.visible || !visible() || root.ownerDocument.hidden || !drawn(card) || !drawn(frame)) return null;
+      const shown = rect(card.getBoundingClientRect()), slot = rect(holder.getBoundingClientRect());
+      return slot.right - slot.left >= FRAMED_AREA_MIN_WIDTH && within(shown, geom.measureFrame().clip) && within(shown, slot) && !crossed(holder, shown) && uncovered(card, shown, LOOK_EVERY.waiting) ? shown : null;
+    };
+    /**
+     * Looks at a card now. It is as steady as the time since it was last not whole, moved, said something else, or went unlooked at. How long the
+     * looking itself takes, as on a slow computer, is no time unlooked at.
+     */
+    const look = (card: HTMLElement): Seen | null => {
+      const from = performance.now(), shown = whole(card), now = performance.now(), before = seen.get(card);
+      if (!shown) { seen.delete(card); press = null; return null; }
+      const goesOn = before && same(before.at, shown) && from - before.looked <= UNSEEN_MS && before.since >= changedAt;
+      if (!goesOn) press = null;
+      const found: Seen = goesOn ? { ...before, looked: now } : { at: shown, since: now, looked: now };
+      seen.set(card, found);
+      return found;
+    };
+    const lookAll = () => { for (const card of content.querySelectorAll<HTMLElement>("[data-agent-review-item]")) if (card.querySelector("button:not([disabled])")) look(card); };
+    const timer = view.setInterval(lookAll, LOOK_MS);
+    signal.addEventListener("abort", () => { words.disconnect(); view.clearInterval(timer); }, { once: true });
+    /** The card a real press decides, once it has been there to be read for the steady time. */
+    const pressedOn = (event: Event): { control: HTMLButtonElement; card: HTMLElement; shown: Rect } | null => {
+      const control = (event.target as Element).closest("button"), card = control?.closest<HTMLElement>("[data-agent-review-item]");
+      const found = event.isTrusted && control && card && look(card);
+      if (!found || event.timeStamp - found.since < FRAMED_AREA_STEADY_MS || !geom.controlInView(card, control) || !bare(card, found.at)) return null;
+      // The close look is the longest: it has only ended now.
+      seen.set(card, { ...found, looked: performance.now() });
+      return { control, card, shown: found.at };
+    };
+    const options = { capture: true, signal };
+    holder.addEventListener("pointerdown", event => { const on = pressedOn(event); press = on && { shown: on.shown, control: on.control }; }, options);
+    holder.addEventListener("focusin", event => { focus = { at: event.timeStamp, control: event.target as Element }; }, options);
+    holder.addEventListener("focusout", () => { focus = null; }, options);
+    holder.addEventListener("click", event => {
+      proof = null;
+      const on = pressedOn(event), begun = press;
+      press = null;
+      if (!on) return;
+      // From the keyboard there is no place that was pressed: the button has held the focus long enough to be seen there.
+      const real = event.detail === 0 ? focus?.control === on.control && event.timeStamp - focus.at >= FRAMED_AREA_STEADY_MS : begun?.control === on.control && same(begun.shown, on.shown);
+      // A lasting allowance reaches past what this card says, so it is asked about once more.
+      const lasting = on.control.hasAttribute("data-agent-review-remember") || on.card.querySelector<HTMLInputElement>("input[data-agent-review-remember]")?.checked;
+      if (!real || lasting) return;
+      proof = event;
+      view.setTimeout(() => { if (proof === event) proof = null; });
+    }, options);
+    return {
+      /** Each layout, also one that hides the card. On its way somewhere, it has not been read. */
+      moved(moving: boolean): void { if (moving) { seen = new WeakMap(); press = null; } lookAll(); },
+      /** Good for the one decision being made in this very press. */
+      take(): boolean { const good = proof !== null; proof = null; return good; },
+    };
+  };
+}
+
 /* ─── Shared parent press gate & child slot request bridge for framed areas ─── */
 
 export function gateFramedAreaPress(

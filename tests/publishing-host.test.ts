@@ -1,4 +1,5 @@
 // Publishing a Pages document from the personal space into projects, through the real Host (batch 111-1).
+import { toldNow } from "./fixtures/told-now.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
@@ -204,7 +205,7 @@ test("what the Assistant publishes is told to the person, with the project by na
   const sent = await publish();
   assert.deepEqual(sent.targets.map(target => target.error_code), [null]);
   assert.equal((await me.invoke(publishingActions.references, { project_id: a.project_id })).references.length, 1);
-  const told = () => { const db = openHomeSqliteDatabase(home, ASSISTANT_STORE_NAME); try { return new AssistantStore(db).openNotices(LOCAL_PERSON_ACTOR_ID); } finally { db.close(); } };
+  const told = () => { const db = openHomeSqliteDatabase(home, ASSISTANT_STORE_NAME); try { return toldNow(new AssistantStore(db).notices); } finally { db.close(); } };
   for (let wait = 0; wait < 50 && !told().length; wait += 1) await new Promise(resolve => setTimeout(resolve, 20));
   const [notice] = told();
   assert.deepEqual(notice!.text, { owner: "workbench", key: "workbench.assistant-notice.published", args: [{ name: "title", kind: "text", text: "方案" }, { name: "project", kind: "text", text: "Project A" }] });

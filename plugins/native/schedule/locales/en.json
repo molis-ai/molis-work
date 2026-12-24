@@ -55,8 +55,7 @@
     "schedule.detail.with-model": "with your chosen model",
     "schedule.detail.after": "Afterwards",
     "schedule.detail.after-task": "Each run opens a conversation with the result. That unattended round only reads. To have it change something, continue there.",
-    "schedule.detail.after-inbox": "The result goes to your inbox, and so does a failure.",
-    "schedule.detail.after-quiet": "Only a failure goes to your inbox. Successful runs are listed below.",
+    "schedule.detail.after-quiet": "You are notified only when it fails. Successful runs are listed below.",
     "schedule.detail.runs": "Recent runs",
     "schedule.action.new": "Add",
     "schedule.action.change": "Change",
@@ -108,7 +107,6 @@
     "schedule.error.sync-task-active": "It is on at this computer. Turn it off before syncing",
     "schedule.notification.operation-succeeded": "{plugin}: {title}",
     "schedule.notification.operation-failed": "{plugin}: {title} did not finish",
-    "schedule.notification.operation-short": "A scheduled run from {plugin} has a result",
     "schedule.notification.operation-ended": "It finished and left no note",
     "schedule.read-group.tasks.title": "Scheduled runs",
     "schedule.read-group.tasks.description": "What is set to run in this project, the words written for the Assistant, and what other plugins run on schedule with what they are given",
@@ -128,7 +126,7 @@
     "schedule.permission.model-read.reason": "Check whether a usable model is chosen",
     "schedule.permission.plugins-read.reason": "Check that the plugin to run is still there",
     "schedule.permission.actions-invoke.reason": "Run the actions plugins scheduled in this project",
-    "schedule.permission.notifications-write.reason": "Put the results of plugins' scheduled runs in your inbox",
+    "schedule.permission.notifications-write.reason": "Tell you when a schedule finished, failed or was missed",
     "schedule.actions.tasks-list.title": "List scheduled runs",
     "schedule.actions.tasks-list.description": "List what is set to run in this project, soonest first, each with its last run. With an object, list only what is about it, with recent runs and the last reply.",
     "schedule.actions.tasks-get.title": "Read one scheduled run",
@@ -158,6 +156,20 @@
     "schedule.actions.runs-overview.title": "Overview of scheduled runs",
     "schedule.actions.runs-overview.description": "See what runs next. Missed runs are not made up.",
     "schedule.actions.runs-decide.title": "Settle a missed run",
-    "schedule.actions.runs-decide.description": "Missed runs are not made up, so there is nothing to settle."
+    "schedule.actions.runs-decide.description": "Missed runs are not made up, so there is nothing to settle.",
+    "schedule.detail.after-told": "You are notified when it finishes and when it fails.",
+    "schedule.notification.kind-done": "Finished",
+    "schedule.notification.kind-done-about": "Something scheduled has finished",
+    "schedule.notification.kind-failed": "Did not run",
+    "schedule.notification.kind-failed-about": "It failed at its time, or the time was missed",
+    "schedule.notification.task-failed": "“{title}” did not run",
+    "schedule.notification.missed": "“{title}” was missed",
+    "schedule.notification.missed-last": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Missed {count} time, at {at}",
+        "other": "Missed {count} times, last at {at}"
+      }
+    }
   }
 }

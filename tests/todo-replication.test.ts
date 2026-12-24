@@ -10,7 +10,7 @@ import type { SyncEvent } from "@molis-ai/molis-work-contracts/platform/sync-tra
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
-import {type TodoAccess, createTodoActionHandlers, todoActions, todoManifest, TODO_ACTION_PERMISSIONS, } from "@molis-ai/molis-work-plugin-todo";
+import {type TodoAccess, createTodoActionHandlers, createTodoPlugin, todoActions, todoManifest, TODO_ACTION_PERMISSIONS, } from "@molis-ai/molis-work-plugin-todo";
 
 const access: TodoAccess = { actor: "user", actorId: "alice" };
 
@@ -76,6 +76,30 @@ test("PCSYNC-TODO-UNDO-01: remote history is undoable through actions after reop
   assert.ok(a!.history(created.id, access).items.find(change => change.change_id === edited.change_id)?.reverted_by);
   assert.equal(f.replicas[0]!.next(), null);
   assert.equal(f.replicas[1]!.next(), null);
+});
+
+test("a day to follow up that came from another device rings here too, beside the person's own reminder, until the wait is over there", t => {
+  const f = fixture(t), [a, b] = f.stores, nine = (day: string) => new Date(`${day}T09:00:00`).toISOString();
+  t.mock.timers.enable({ apis: ["Date"], now: f.clock.now });
+  const db = b!.database(), own = new Map<string, string>();
+  const prepare = (sql: string) => ({ get: (...values: never[]) => db.get(sql, values), all: (...values: never[]) => db.all(sql, values), run: (...values: never[]) => db.run(sql, values) });
+  const due = { register: (entry: { entry_key: string; due_at: string }) => { own.set(entry.entry_key, entry.due_at); return entry; }, cancel: (key: string) => own.delete(key) };
+  const projection = createTodoPlugin().syncProjection!("todo_items", { projectId: "personal", spaceId: "", authorize() {}, database: db, due } as never);
+  const receive = () => {
+    const event = f.take(), { spaceId } = (event.value as { spaceId: string });
+    projection.records!.create({ prepare, exec() {} } as never, { spaceId, authorize() {}, project() {} } as never).apply(event.key, event.value);
+    projection.afterApply!();
+  };
+  const waiting = { who: "场地方", what: "", follow_up_on: "2026-10-25" };
+  const alone = a!.create({ title: "露台借用时间", waiting }, access).item;
+  receive();
+  assert.deepEqual([b!.overviewRemindAt(alone.id), own.size], [nine("2026-10-25"), 0]);
+  const both = a!.create({ title: "电源在哪一侧", waiting, remind_at: nine("2026-10-24") }, access).item;
+  receive();
+  assert.deepEqual([b!.overviewRemindAt(both.id), [...own]], [nine("2026-10-24"), [[`follow:${both.id}`, nine("2026-10-25")]]]);
+  a!.setStatus(both.id, "done", access);
+  receive();
+  assert.deepEqual([b!.overviewRemindAt(both.id), own.size], [null, 0]);
 });
 
 test("PCSYNC-TODO-UNDO-01: undoing creation on another device replicates deletion", t => {

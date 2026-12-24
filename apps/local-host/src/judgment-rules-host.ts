@@ -1,10 +1,11 @@
+import { judgmentAvailable } from "@molis-ai/molis-work-service-models";
 import { isDeepStrictEqual } from "node:util";
 import { fencedMaterialText, judgmentRulePrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { homePrompts, preparePrompt } from "./agent-definitions/instructions.js";
 import { effectivePluginManifests } from "./effective-plugin-manifests.js";
 import { resolveActionLibraryWords } from "./action-words.js";
 import { hasHostUiText } from "./ui-text-provider.js";
-import { askJudgment, judgmentAvailable } from "./judgment-model.js";
+import { askJudgment } from "./judgment-model.js";
 import { HOME_DOCK_USE_ID, SYSTEM_HOME_DOCK_FUNCTION_KEY, type JudgmentRuleRecord, type JudgmentProvider, type JudgmentRuleOptionMap } from "@molis-ai/molis-work-contracts/modules/functions";
 import { SUBJECT_OFFERS_INPUT_TYPE, SUBJECT_OFFERS_OUTPUT_TYPE, type ActionMetadata, type ActionProvider, type JudgmentUse, type JudgmentUseDefaultRule } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";

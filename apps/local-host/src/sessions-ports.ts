@@ -21,8 +21,12 @@ import { ProgramStopped, runProgram } from "@molis-ai/molis-work-host-base";
 import { inheritableEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { hostSearchPath, LOCAL_SEARCH_PATH_SYNTAX, resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
 import {
+  createCodexProtocolsPort,
+  createSessionControlPort,
+  createSessionFilesPort,
   identifySessionDirectory,
   identifySessionDirectoryAsync,
+  sourceFailure,
   type SessionAttributionSuggester,
   type SessionHandoffPort,
   type SessionCommandResult,
@@ -42,11 +46,9 @@ import {
   cliCall, connectorCli, ConnectorCliError, type ConnectorProtocolConfiguration, readCliIdentity, refreshRefused, withConnectorConnections,
   withConnectorProtocols,
 } from "@molis-ai/molis-work-service-connectors";
-import { hostTextGeneration, type HostTextGeneration } from "./host-complete-text.js";
-import { hostTextOrigin, observeHostTextUsage } from "./host-complete-text.js";
+import { hostTextGeneration, type HostTextGeneration, hostTextOrigin, observeHostTextUsage } from "@molis-ai/molis-work-service-models";
 import { homePermissionServiceFor, onHomePermissionRevoked } from "./permission-host.js";
-import { createHostCodexProtocolsPort, createHostSessionFilesPort, sourceFailure } from "./sessions-codex-rpc.js";
-import { createHostSessionControlPort } from "./sessions-control-port.js";
+import { PRODUCT_VERSION } from "./product-version.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 
 // R8 L5-16: execFile buffers the external tool session command's stdout/stderr whole in host memory before parsing.
@@ -456,7 +458,7 @@ export function createHostSessionsPorts(
   };
 
   const defaultPorts: SessionsPorts = {
-    files: createHostSessionFilesPort(homeRoot, sourceEnv),
+    files: createSessionFilesPort(homeRoot, sourceEnv),
     commands: {
       async run(entry: ExternalToolId, argv: readonly string[], signal: AbortSignal): Promise<SessionCommandResult> {
         const tool = findTool(entry);
@@ -466,15 +468,17 @@ export function createHostSessionsPorts(
         return runSessionCommand(binary, argv, homeRoot, env, signal);
       },
     },
-    protocols: createHostCodexProtocolsPort({
+    protocols: createCodexProtocolsPort({
       homeRoot,
       sourceEnv,
+      productVersion: PRODUCT_VERSION,
       resolveBinary: async (tool, envWithRoot, signal) =>
         resolveVerifiedToolBinary(tool, undefined, homeRoot, await searchPath(), envWithRoot, signal),
     }),
-    control: createHostSessionControlPort({
+    control: createSessionControlPort({
       homeRoot,
       sourceEnv,
+      productVersion: PRODUCT_VERSION,
       resolveBinary: async (tool, signal) => resolveVerifiedToolBinary(tool, undefined, homeRoot, await searchPath(), sourceEnv, signal),
     }),
     connections: createHostConnectionsPort(homeDirectory, homeRoot, searchPath, sourceEnv),

@@ -637,6 +637,7 @@ function observationNote(condition: WaitCondition, seen: HeldWait["observations"
   if (checker.id === ACTION_QUERY_CHECKER.id) {
     switch (seen.note) {
       case "unavailable": return tryUiText("workbench.agent-host.wait.action-unavailable") ?? "Action temporarily unavailable";
+      case "network_off": return tryUiText("workbench.agent-host.wait.action-network-off") ?? "The network is off; checking goes on once it is back on";
       case "missing_state": return tryUiText("workbench.agent-host.wait.action-missing-state") ?? "The action response does not contain this status";
       case "unlisted_state": return tryUiText("workbench.agent-host.wait.action-unlisted-state") ?? "The action response is not in the expected status list";
     }

@@ -1,7 +1,7 @@
-import { managedPreferences, managedSettingsView } from "./managed-models.js";
+import { managedPreferences, managedSettingsView, withModelChecks, modelTemplatePageData, modelAddressFromTemplate, modelKeyHint, modelTemplateIdForAddress, typeSafeSetup, judgmentModelOptions, judgmentModelStatus, selectConfiguredTextModel } from "@molis-ai/molis-work-service-models";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { manifestSettingsViews, platformSettingsAt, type CapabilitySection, type DynamicPluginSettingsNavItem, type MolisWorkSettingsView, type PlatformSettingsPage, type WebSettingsProject } from "@molis-ai/molis-work-app-workbench";
-import { TEXT_MODEL_API_FORMATS } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { TEXT_MODEL_API_FORMATS } from "@molis-ai/molis-work-contracts/services/models";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { WebSearchSettingsView } from "@molis-ai/molis-work-contracts/services/web-search";
@@ -17,16 +17,13 @@ import {
   readConnectorAuthorizationPresentation, withConnectorConnections,
 } from "@molis-ai/molis-work-service-connectors";
 import { bindLocalWebActions, LOCAL_OWNER_PERMISSIONS } from "./local-web-actions.js";
-import { withModelChecks } from "./model-provider-setup.js";
-import { modelTemplatePageData } from "./model-provider-setup.js";
-import { modelAddressFromTemplate, modelKeyHint, modelTemplateIdForAddress } from "./model-provider-store.js";
+import { notificationSettings } from "./notifications/http.js";
+import { installedPagesPort, pageChoices } from "./notifications/quiet-pages.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 import { pluginSlotRows } from "./plugin-connection-slots-http.js";
 import { mergePluginDirectories, pagePluginDirectory } from "./plugin-directory.js";
 import type { HostPersonEntry } from "./project-host-ports.js";
 import { readCatalogAccess } from "./team-spaces.js";
-import { typeSafeSetup } from "./configured-models.js";
-import { judgmentModelOptions, judgmentModelStatus } from "./judgment-model.js";
 import { withFunctionsService } from "./judgment-rules-host.js";
 import type { CatalogRequestContext } from "./web-catalog.js";
 import { responseAbortSignal } from "./web-entry-actions.js";
@@ -118,7 +115,7 @@ export const PLATFORM_SETTINGS_DATA: Readonly<Partial<Record<PlatformSettingsPag
     localHost.mountEvaluation();
     const draft = url.searchParams.get("draft");
     const models = await composition.withCatalog({ homeDirectory }, catalog => {
-      const first = catalog.models.resolveConfiguration();
+      const first = homeDirectory ? selectConfiguredTextModel(homeDirectory, catalog.models) : undefined;
       return catalog.models.list()
         .filter(provider => provider.enabled && TEXT_MODEL_API_FORMATS.includes(provider.api_format) && (provider.auth_mode === "none" || Boolean(provider.credential_ref)))
         .flatMap(provider => provider.models.filter(model => model.enabled).map(model => ({
@@ -128,6 +125,8 @@ export const PLATFORM_SETTINGS_DATA: Readonly<Partial<Record<PlatformSettingsPag
     });
     return { evaluation_models: models, ...(draft ? { evaluation_draft: draft } : {}) };
   },
+  notifications: async ({ ctx: { composition, serverOptions: { homeDirectory: home } } }) => home
+    ? { notifications: notificationSettings(home, pageChoices(await installedPagesPort(composition.withCatalog, home)(), home)) } : {},
   authorizations: ({ ctx: { url } }) => url.searchParams.get("view") === "project-rules" ? { show_project_approval_rules: true } : {},
   characters: charactersSettings,
   projects: async ({ ctx: { serverOptions: { homeDirectory } } }) => ({

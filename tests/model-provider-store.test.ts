@@ -1,9 +1,9 @@
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
-import { resolveModelPrice } from "../apps/local-host/dist/model-provider-setup.js";
+import { resolveModelPrice, ModelProviderStore, createModelProviderTables, type ModelSecretPort } from "@molis-ai/molis-work-service-models";
 import { UNMARKED_IMAGES } from "@molis-ai/molis-work-service-agent-host";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { ActionError, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { ModelRecord } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import type { ModelRecord } from "@molis-ai/molis-work-contracts/services/models";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
@@ -15,7 +15,6 @@ import { KeychainUnavailableError } from "@molis-ai/molis-work-storage";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { ISSUES_PLUGIN_ID, type Issue, type IssueListResult, type IssueNamed } from "@molis-ai/molis-work-plugin-issues";
 
-import { ModelProviderStore, createModelProviderTables, type ModelSecretPort } from "@molis-ai/molis-work-app-local-host";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { issueModel } from "./fixtures/issue-model.js";
 
@@ -48,6 +47,27 @@ test("补单价与打开的模型表单相隔不到一毫秒也会改变版本",
     assert.equal(priced.created_at, initial.created_at);
     assert.ok(priced.updated_at > initial.updated_at);
     assert.equal(store.get("fast")?.updated_at, priced.updated_at);
+  } finally {
+    item.db.close();
+    await rm(item.directory, { recursive: true, force: true });
+  }
+});
+
+test("一家服务怎么读请求，只对试过的那个地址和格式算数；同一种协议的别家不带", async () => {
+  const item = await fixture();
+  try {
+    item.secrets.entries.set(REF, "sk-example");
+    const wireOf = (base_url: string, api_format: "openai-chat-completions" | "anthropic-messages") => {
+      item.store.upsert({ provider_id: "one", display_name: "One", base_url, api_format, models: [{ model_id: "example", enabled: true }], credential_ref: REF });
+      return item.store.resolveConfiguration({ provider_id: "one" })?.wire;
+    };
+    const known = { late_instructions: true, replay_reasoning: true };
+    assert.deepEqual(wireOf("https://api.deepseek.com", "openai-chat-completions"), known);
+    assert.deepEqual(wireOf("https://api.deepseek.com/", "openai-chat-completions"), known);
+    assert.deepEqual(wireOf("https://api.deepseek.com/v1", "openai-chat-completions"), known);
+    for (const [address, format] of [["https://api.deepseek.com/anthropic", "anthropic-messages"], ["https://api.deepseek.com.example.net", "openai-chat-completions"], ["https://gateway.example.com/v1", "openai-chat-completions"]] as const) {
+      assert.equal(wireOf(address, format), undefined, address);
+    }
   } finally {
     item.db.close();
     await rm(item.directory, { recursive: true, force: true });
@@ -124,17 +144,17 @@ test("「有没有密钥」是问密钥库的，删掉密钥后状态立刻变",
 test("配置解析宁可返回 null，也不给一个填不全的配置", async () => {
   const item = await fixture();
   try {
-    assert.equal(item.store.resolveConfiguration(), null, "什么都没配时是 null");
+    assert.equal(item.store.resolveConfiguration({ provider_id: "minimax" }), null, "什么都没配时是 null");
 
     item.store.upsert({
       provider_id: "minimax", display_name: "minimax",
       base_url: "https://api.minimaxi.com/anthropic", api_format: "anthropic-messages",
       models: [{ model_id: "MiniMax-M3", enabled: true }], credential_ref: REF,
     });
-    assert.equal(item.store.resolveConfiguration(), null, "没密钥不算可用");
+    assert.equal(item.store.resolveConfiguration({ provider_id: "minimax" }), null, "没密钥不算可用");
 
     item.secrets.entries.set(REF, "sk-1");
-    const resolved = item.store.resolveConfiguration();
+    const resolved = item.store.resolveConfiguration({ provider_id: "minimax" });
     assert.equal(resolved?.model.model_id, "MiniMax-M3");
     assert.equal(resolved?.api_key, "sk-1");
     assert.equal(resolved?.provider.api_format, "anthropic-messages");
@@ -145,7 +165,7 @@ test("配置解析宁可返回 null，也不给一个填不全的配置", async 
       enabled: false,
       models: [{ model_id: "MiniMax-M3", enabled: true }],
     });
-    assert.equal(item.store.resolveConfiguration(), null, "关掉的供应商不参与");
+    assert.equal(item.store.resolveConfiguration({ provider_id: "minimax" }), null, "关掉的供应商不参与");
   } finally {
     item.db.close();
     await rm(item.directory, { recursive: true, force: true });
@@ -254,7 +274,7 @@ test("设置里配好的模型，能变成 Runtime 的启动配置", async () =>
   const item = await fixture();
   try {
     // 什么都没配时，端口返回 null —— adapter 会据此报 needs_setup，而不是拿空密钥去撞供应商
-    const port = createModelConfigurationPort({ resolve: () => item.store.resolveConfiguration() });
+    const port = createModelConfigurationPort({ resolve: () => item.store.resolveConfiguration({ provider_id: "minimax" }) });
     assert.equal(await port(), null);
 
     item.store.upsert({

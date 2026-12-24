@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { constants } from "node:fs";
 import { mkdtemp, open, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -17,8 +17,8 @@ import {
 } from "./plugin-vcs-files.js";
 import {
   GIT, NO_HOOKS, NO_SIGNATURES, VCS_MAX_FILE_BYTES, VCS_OUTPUT_LIMIT, type VcsCall, type VcsProcessResult, type VcsRuntimeCore,
-  exactKeys, gitIndexEntries, gitObjectFormat, gitPinnedRemote, gitRemotes, isVettingCurrent, plain, probeGit, recheckVcsPlace,
-  resolveVcsPlace, reusableVetting, topLevelOnlyVetting, vcsEnvironment, vetPlace, withVettingEffect,
+  NO_INVENTED_IDENTITY, agentSigningKeys, exactKeys, gitIndexEntries, gitObjectFormat, gitPinnedRemote, gitRemotes, identityConfiguration, isVettingCurrent, plain, probeGit,
+  recheckVcsPlace, resolveVcsPlace, reusableVetting, topLevelOnlyVetting, vcsEnvironment, vetPlace, withVettingEffect,
 } from "./plugin-vcs-process.js";
 import { credentialPathForbidden } from "./workspace-path-permission.js";
 
@@ -35,6 +35,25 @@ function presetsOf(value: unknown): { hooks: boolean; filters: boolean; pinned: 
     } else throw vcsErrors.value_invalid("Unsupported VCS preset", { key: "common.error.invalid" });
   }
   return chosen;
+}
+
+const MAKES_COMMITS: ReadonlySet<string> = new Set(["commit", "merge", "pull"]);
+/**
+ * Who a commit is by and how it is signed, as the approved review says (`commit_as`) and otherwise as the person configured it, for the
+ * subcommands that make one. Signing or not is written on the command line, which goes before `branch.<name>.mergeOptions`; an author too, or a
+ * picked commit keeps its first one. The key must be one the agent holds at this moment: one taken out since the review is refused before anything
+ * runs. `ssh-keygen` is named, so a repository's own `gpg.ssh.program` does not sign.
+ */
+async function applyAuthorship(core: VcsRuntimeCore, call: VcsCall, place: VcsPlace, plan: VcsPlan, argv: string[], configuration: Array<readonly [string, string]>): Promise<void> {
+  if (plan.mode !== "write" || !MAKES_COMMITS.has(plan.subcommand)) return;
+  const { signature, identity } = call.review?.commit_as ?? {};
+  configuration.push(...NO_INVENTED_IDENTITY, ...(identity ? identityConfiguration(identity) : []));
+  if (typeof signature === "object") {
+    if (!(await agentSigningKeys(core)).keys.some(key => key.public_key === signature.ssh)) throw vcsErrors.signing_key_missing("The ssh-agent does not hold the reviewed signing key", { key: "workbench.plugin-vcs.error.signing-key-missing" });
+    configuration.push(["gpg.format", "ssh"], ["gpg.ssh.program", "ssh-keygen"], ["user.signingKey", `key::${signature.ssh}`]);
+  }
+  const signs = signature === undefined ? (await probeGit(core, call, place, ["config", "--bool", "--get", "commit.gpgsign"])).stdout.trim() === "true" : signature !== "none";
+  argv.splice(1, 0, signs ? "--gpg-sign" : "--no-gpg-sign", ...(identity && plan.subcommand === "commit" ? [`--author=${identity.name} <${identity.email}>`] : []));
 }
 
 /** `branch.<b>.molisWorkOrigin`: exactly `{version:1, owner:<the read-write folder's real path>, base:<object id>}`. */
@@ -87,6 +106,44 @@ async function substituteRunPlan(
     if (key.endsWith(".remote") && !(await gitRemotes(core, call, place)).includes(value)) throw vcsErrors.config_refused("Branch remote is not configured", { key: "workbench.plugin-vcs.error.remote-missing" });
     if (key.endsWith(".molisWorkOrigin") && !validOrigin(value, place.output)) throw vcsErrors.config_refused("Invalid branch origin record", { key: "common.error.forbidden" });
   }
+}
+
+/** Under way in the repository: the next commit would conclude it, with parents or an author no review of a few files says. */
+const UNDER_WAY = ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD"];
+/**
+ * The index of a commit that takes only the reviewed files (S-git-plugin-command-scope ⑨, 115-9): the last commit, and over it every file of
+ * the approved `file-changes` review exactly as the review shows it, and nothing else. What is checked is a copy no run can name, and the commit is
+ * made from that copy.
+ */
+async function reviewedCommitIndex(core: VcsRuntimeCore, call: VcsCall, place: VcsPlace, scratchIndex: string, directory: string): Promise<string> {
+  const document = call.review?.document;
+  if (document?.shape !== "file-changes") throw vcsErrors.outside_review("A commit from a scratch index requires a review of its files", { key: "workbench.agent-review.error.approval-required" });
+  for (const name of UNDER_WAY) {
+    // Asked of Git, since a repository need not keep its references as files.
+    if ((await probeGit(core, call, place, ["rev-parse", "-q", "--verify", name])).exit_code === 0) {
+      throw vcsErrors.outside_review("A merge, pick or revert is under way", { key: "workbench.plugin-vcs.error.commit-under-way" });
+    }
+  }
+  const bytes = await indexBytes(scratchIndex);
+  if (!bytes) throw vcsErrors.scratch_invalid("Prepared scratch index is missing", { key: "common.error.invalid" });
+  const checked = path.join(directory, "index"), last = path.join(directory, "head");
+  await writeFile(checked, bytes, { flag: "wx", mode: 0o600 });
+  await headScratchIndex(core, call, place, last);
+  const [length, before, after] = await Promise.all([gitObjectFormat(core, call, place), gitIndexEntries(core, call, place, last, true), gitIndexEntries(core, call, place, checked, true)]);
+  const reviewed = new Map(document.files.map(file => [file.path, file]));
+  for (const file of new Set([...before.keys(), ...after.keys(), ...reviewed.keys()])) {
+    const now = (after.get(file) ?? []).join("\n"), shown = reviewed.get(file);
+    if (!shown && now !== (before.get(file) ?? []).join("\n")) throw vcsErrors.outside_review("Prepared commit changes an unreviewed path", { key: "workbench.plugin-vcs.error.unreviewed-file" }, { path: file.slice(0, 256) });
+    if (shown && now !== (shown.after_text === null ? "" : `${shown.after_mode} ${blobName(shown.after_text, length)} 0`)) {
+      throw vcsErrors.outside_review("Prepared commit does not hold a file as reviewed", { key: "workbench.plugin-vcs.error.unreviewed-file" }, { path: file.slice(0, 256) });
+    }
+  }
+  return checked;
+}
+/** The object name Git gives a file with this content. */
+function blobName(text: string, length: 40 | 64): string {
+  const content = Buffer.from(text);
+  return createHash(length === 64 ? "sha256" : "sha1").update(`blob ${content.length}\0`).update(content).digest("hex");
 }
 
 async function startVcsRunProcess(
@@ -147,6 +204,7 @@ async function startVcsRunProcess(
 
 export async function executeVcsRun(core: VcsRuntimeCore, call: VcsCall, input: unknown): Promise<PluginVcsRunResult> {
   const record = plain(input) ? input : {};
+  let commitArea: string | undefined;
   let plan: VcsPlan | undefined, started = false;
   try {
     core.alive(call);
@@ -171,8 +229,7 @@ export async function executeVcsRun(core: VcsRuntimeCore, call: VcsCall, input: 
     if (!(await core.available(plan.program))) throw vcsErrors.unavailable("VCS program is unavailable or too old", { key: "workbench.plugin-vcs.error.program-unavailable", args: { program: plan.program } });
     const writing = plan.mode === "write";
     const place = await resolveVcsPlace(core, call, input.directory, writing);
-    if (plan.program === "gh" && place.kind !== "workspace") throw vcsErrors.directory_denied("gh requires a project workspace", { key: "common.error.forbidden" });
-    const indexFile = core.scratchIndexPath(call, input.scratch_index);
+    let indexFile = core.scratchIndexPath(call, input.scratch_index);
     const argv = [...plan.argv];
     const configuration: Array<readonly [string, string]> = [];
     const presets = presetsOf(input.presets);
@@ -183,8 +240,13 @@ export async function executeVcsRun(core: VcsRuntimeCore, call: VcsCall, input: 
     // A write that may change configuration, work tree or HEAD; the three that only fill a scratch index and the object store change none.
     const effecting = writing && plan.scratchIndex !== "required";
     await substituteRunPlan(core, call, plan, place, argv, presets.pinned, configuration);
+    await applyAuthorship(core, call, place, plan, argv, configuration);
+    if (plan.subcommand === "commit" && indexFile) {
+      commitArea = await mkdtemp(path.join(tmpdir(), "molis-vcs-index-"));
+      indexFile = await reviewedCommitIndex(core, call, place, indexFile, commitArea);
+    }
     if (plan.stdin === "index-info") checkIndexInfo(stdin as string, await gitObjectFormat(core, call, place), call.review?.reviewed ?? new Set());
-    // The two S-53 checks (real top level, configured filters), once per call and place; a run that turns no filter off (gh, a write
+    // The two S-53 checks (real top level, configured filters), once per call and place; a run that turns no filter off (a write
     // without the preset) checks only the top level when nothing is vetted yet, as it always did.
     const vet = (fresh: boolean) => filtersOff ? vetPlace(core, call, place, fresh)
       : (fresh ? Promise.resolve(undefined) : reusableVetting(core, call, place)).then(known => known ?? topLevelOnlyVetting(core, call, place));
@@ -232,10 +294,17 @@ export async function executeVcsRun(core: VcsRuntimeCore, call: VcsCall, input: 
     const refusal = error instanceof ActionError ? error.code : "internal";
     core.record(call, { program: record.program, args: record.args, mode, outcome: refusal === "vcs.cancelled" || call.signal?.aborted ? "cancelled" : "refused", refusal });
     throw error;
-  }
+  } finally { if (commitArea) await rm(commitArea, { recursive: true, force: true }); }
 }
 
 // ── Scratch ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** What the last commit holds; a branch with no commit yet holds nothing. */
+async function headScratchIndex(core: VcsRuntimeCore, call: VcsCall, place: VcsPlace, target: string): Promise<void> {
+  if ((await probeGit(core, call, place, ["rev-parse", "-q", "--verify", "HEAD"])).exit_code !== 0) return emptyScratchIndex(core, call, place, target);
+  const result = await probeGit(core, call, place, ["read-tree", "HEAD"], { indexFile: target });
+  if (result.exit_code !== 0) throw vcsErrors.not_a_repository("Failed to read the last commit into a scratch index", { key: "common.error.unavailable" });
+}
 
 async function emptyScratchIndex(core: VcsRuntimeCore, call: VcsCall, place: VcsPlace, target: string): Promise<void> {
   const result = await probeGit(core, call, place, ["read-tree", "--empty"], { indexFile: target });
@@ -273,9 +342,9 @@ export async function createScratchArea(core: VcsRuntimeCore, call: VcsCall): Pr
         throw error;
       } finally { await handle.close(); }
     },
-    async index(input: { readonly directory: PluginVcsDirectory; readonly from: "live" | "empty"; readonly name: string }): Promise<PluginVcsScratchIndex> {
+    async index(input: { readonly directory: PluginVcsDirectory; readonly from: "live" | "head" | "empty"; readonly name: string }): Promise<PluginVcsScratchIndex> {
       core.alive(call);
-      if (!plain(input) || !exactKeys(input, ["directory", "from", "name"]) || !validScratchName(input.name) || (input.from !== "live" && input.from !== "empty")) {
+      if (!plain(input) || !exactKeys(input, ["directory", "from", "name"]) || !validScratchName(input.name) || !["live", "head", "empty"].includes(input.from)) {
         throw vcsErrors.scratch_invalid("Invalid scratch index request", { key: "common.error.invalid" });
       }
       const place = await resolveVcsPlace(core, call, input.directory, false);
@@ -284,7 +353,7 @@ export async function createScratchArea(core: VcsRuntimeCore, call: VcsCall): Pr
         const bytes = await indexBytes(path.join(place.gitdir, "index"));
         if (bytes) await writeFile(target, bytes, { mode: 0o600, flag: "w" });
         else await emptyScratchIndex(core, call, place, target);
-      } else await emptyScratchIndex(core, call, place, target);
+      } else await (input.from === "head" ? headScratchIndex : emptyScratchIndex)(core, call, place, target);
       return Object.freeze({ scratch_id: id, name: input.name });
     },
   });

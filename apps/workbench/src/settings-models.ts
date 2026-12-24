@@ -1,4 +1,4 @@
-import { type ModelPrice, type ModelApiFormat, type ModelProviderCheck, type ModelProviderHealth, type ModelProviderRecord, type ModelProviderStatus, type ModelPromptCacheMode, type ModelRecord, type ModelThinkingMode, TEXT_MODEL_API_FORMATS, ASSUMED_MODEL_WINDOW_TOKENS, COMPACT_AT_PERCENT, DEFAULT_PROMPT_CACHE_MODE, promptCacheIsClientControlled } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { type ModelPrice, type ModelApiFormat, type ModelProviderCheck, type ModelProviderHealth, type ModelProviderRecord, type ModelProviderStatus, type ModelPromptCacheMode, type ModelRecord, type ModelTemplateChoice, type ModelThinkingMode, TEXT_MODEL_API_FORMATS, ASSUMED_MODEL_WINDOW_TOKENS, COMPACT_AT_PERCENT, DEFAULT_PROMPT_CACHE_MODE, promptCacheIsClientControlled } from "@molis-ai/molis-work-contracts/services/models";
 import { escapeHtml, renderCollapsible as renderPriceCollapsible, t, format, listArg, t as uiText, renderButton, renderCard, renderChoice, renderSettingRow, renderSettingsSection, renderStatusMark, renderSwitch, type MwStatusTone, type PluginIconName, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderCollapsible, renderCombobox, renderDialog } from "@molis-ai/molis-work-design-system";
 import type { ConnectorConnectionView } from "@molis-ai/molis-work-contracts/services/connector-host";
@@ -98,23 +98,6 @@ export interface ModelSettingsPrimitives {
   readText(text: string, values?: Record<string, string | number>): string;
   escape(value: unknown): string;
   icon(name: PluginIconName): string;
-}
-
-/**
- * One provider choice the Host offers, as the page draws it. The Host owns the catalog (names, addresses, model names);
- * the page is told the name to show and what the template fills in, so it can say what is still missing, and never sees
- * an address.
- */
-export interface ModelTemplateChoice {
-  readonly template_id: string;
-  /** The Chinese wording is the key the page translates; a brand name with no Chinese is the same in every language. */
-  readonly display_name: string;
-  /** Whether choosing it fills the Base URL; the blank forms for a request shape do not. */
-  readonly fills_base_url: boolean;
-  /** Whether choosing it fills a model ID the provider keeps stable. */
-  readonly fills_model: boolean;
-  /** A model served on this machine, reached without a key (D-30): the form asks for none. */
-  readonly no_key?: true;
 }
 
 export interface ModelSettingsManagedModel {
@@ -336,7 +319,7 @@ function usableTextModels(model: ModelSettingsModel): Array<{ provider: ModelPro
 
 /**
  * 备用模型 (104-1): off unless the person picks one, and picking one asks them, on one screen, to confirm where their materials would
- * go. The script reads the saved choice and writes it through the assistant preferences; with fewer than two usable models there is
+ * go. The script reads the saved choice and writes it through the model preferences; with fewer than two usable models there is
  * nothing to fall back to, so there is no row.
  */
 function renderFallback(model: ModelSettingsModel): string {

@@ -137,7 +137,7 @@ test("62-4B-1: Coding shows the Host's recovery and omission facts in the curren
   for (const locale of ["en", "ja", "zh"]) {
     const words = ["workbench", "coding"].map(owner => shippedPagePack(owner, locale));
     const read = pageTextForPacks(locale, words);
-    const rendered = withPagePacks(locale, words, () => visible.map(turn => turnHtml(turn, false, text => text)));
+    const rendered = withPagePacks(locale, words, () => visible.map(turn => turnHtml(turn, text => text)));
     // Each is a plain sentence, drawn as one: names in it are text, never Markdown.
     assert.deepEqual(rendered, [`<p>${[
       read("common.agent.recovered.notice"),
@@ -146,7 +146,7 @@ test("62-4B-1: Coding shows the Host's recovery and omission facts in the curren
       read("common.agent.recovered.operation.not-dispatched", { summary: "write c" }),
       read("common.agent.recovered.operation.unknown", { summary: "check d" }),
     ].join("<br>")}</p>`, `<p>${read("common.agent.history.omitted", { count: 7 })}</p>`]);
-    const titled = withPagePacks(locale, words, () => turnHtml({ kind: "notice", text: "", notice: "session-message", other_session: { title: "**改** <b>" } }, false));
+    const titled = withPagePacks(locale, words, () => turnHtml({ kind: "notice", text: "", notice: "session-message", other_session: { title: "**改** <b>" } }));
     assert.ok(titled.includes("**改** &lt;b&gt;"), titled);
   }
 });

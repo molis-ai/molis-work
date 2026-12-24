@@ -23,6 +23,7 @@ import { agentReviewProvider } from "./agent-review-http.js";
 import { assistantDelegationProvider } from "./assistant/assistant-delegation-actions.js";
 import { assistantPanelProvider } from "./assistant/assistant-http.js";
 import { assistantSettingsProvider } from "./assistant/assistant-setting-records.js";
+import { modelSettingsProvider } from "@molis-ai/molis-work-service-models";
 import type { SharedAssistantStore } from "./assistant/assistant-store.js";
 import { authorizationManagementProvider } from "./authorization-management.js";
 import { automationAdoptionProvider } from "./automation-adoption.js";
@@ -31,6 +32,8 @@ import type { AutomationRecommender } from "./automation-recommender/index.js";
 import { hostBlueprints, scenePacks } from "./blueprint-http.js";
 import { commandTierProvider } from "./board-permission.js";
 import { agentNetworkProvider } from "./agent-network.js";
+import { notificationsProvider } from "./notifications/http.js";
+import { installedPagesPort } from "./notifications/quiet-pages.js";
 import { computerHolderFor } from "./computer/computer-http.js";
 import { type ConnectorMcpDirectory, type ProjectMcpManagementPort } from "@molis-ai/molis-work-service-connectors";
 import { connectionsActionProvider } from "./connector-actions.js";
@@ -181,6 +184,7 @@ export function buildHostPlatformProviders(parts: {
     actionUsagesProvider(callerClient, home ? () => localHost.permissions?.service : undefined),
     contextOnboardingProvider(),
     ...(home && recommendations ? [adoptionProvider(localHost, home, callerClient)] : []),
+    ...(home ? [notificationsProvider(home, async () => { const catalog = catalogRunner(); return catalog ? await installedPagesPort(catalog, home)() : []; })] : []),
     agentReviewProvider(), assistantPanelProvider(), authorizationManagementProvider(), projectApprovalsProvider(), pluginContextProvider(), commandTierProvider(), agentNetworkProvider(), voiceInputProvider(localHost),
     mainlineProvider(callerClient, home ? mainlineHost(home, plugins) : undefined, taskReviews),
     ...kitProviders({ clientFor: callerClient, library: async () => agents()?.mcpLibrary(), plugins, home, permissions: () => localHost.permissions?.service }),
@@ -196,6 +200,7 @@ export function buildHostPlatformProviders(parts: {
       acceptanceProvider(callerClient, localHost, resolveProject),
       pluginDataActionProvider({ homeDirectory: home, resolveProject }),
       appearanceForHome(home).provider(),
+      modelSettingsProvider(home),
       pluginStudioActionProvider(home, () => ownerFilesRoot(home, PERSONAL_SPACE_PROJECT_ID), { agent: () => pluginStudioAgentFor(localHost), sandbox: () => pluginStudioSandboxFor(home) }),
       skillCatalogProviderFor(home, plugins, options.systemSkillsDirectory, options.completeText),
       pluginConsentProvider(new HomeConsentLedger(home), home),

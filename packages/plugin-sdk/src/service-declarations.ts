@@ -104,7 +104,7 @@ export function localAccessDeclarationProblems(value: unknown): string[] {
 
 /**
  * Manifest `vcs` (batch 109-2): the executor's programs this plugin runs itself, only together with `vcs:run`. `vcs:run` alone is the person's
- * agreement that the plugin drives actions that run git or gh (another plugin's, such as Git's), with no service of its own (batch 113 #2627,
+ * agreement that the plugin drives actions that run git (another plugin's, such as Git's), with no service of its own (batch 113 #2627,
  * coordinator ruling 12-05, not the user's words).
  */
 export function vcsDeclarationProblems(value: unknown, permissions: ReadonlySet<string>): string[] {

@@ -70,6 +70,7 @@ export const shelfManifest: PluginManifest = {
       }],
     },
     contributions: [SHELF_UI_CONTRIBUTION_ID, SHELF_SETTINGS_UI_CONTRIBUTION_ID],
+    record_row: { selector: "[data-shelf-item][data-shelf-entry]", id_dataset: "shelfItem" },
     style_features: ["settings-document"],
     views: [
       { view_id: "side", slot: "side", title: "Shelf", contribution_id: SHELF_UI_CONTRIBUTION_ID, icon: "library", order: 0 },

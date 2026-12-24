@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
-import type { AssistantActivity, AssistantExecutorOffer, AssistantNotice, AssistantRecovery, AssistantRound, AssistantWork, AssistantWorkSurroundings, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantActivity, AssistantExecutorOffer, AssistantRecovery, AssistantRound, AssistantWork, AssistantWorkSurroundings, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { PersonNotification } from "@molis-ai/molis-work-contracts/services/notifications";
 import {
   COMPOSER_LOADER_CLIENT_SCRIPT, DROP_ZONE_CLIENT_SCRIPT, INPUT_RECEIPTS_CLIENT_SCRIPT,
   INTERACTION_CLIENT_SCRIPT_TYPED_DATES, THEME_BOOTSTRAP_SCRIPT, VISUAL_FOUNDATION_CLIENT_SCRIPT, renderIconSprite,
@@ -18,8 +19,8 @@ import { boardFrameParam, type BoardFrameParam } from "./condition-frame.js";
 /**
  * The shapes the component board's Assistant samples are built from (assistant-board-samples.ts), and its four lighter works:
  * waiting on an answer, failed, stopped and done, so the list and the tabs show every state a work can be in beside the two
- * carried ones; a work whose round was cut off and has to be checked, the sub-tasks the plan handed on, and the notices the
- * bell shows. Fixed sample content, in the contract's shapes (specs/visual-ui-experience VUX-39).
+ * carried ones; a work whose round was cut off and has to be checked, the sub-tasks the plan handed on, and the person's
+ * notifications. Fixed sample content, in the contract's shapes (specs/visual-ui-experience VUX-39).
  */
 const BOARD_PROJECT_ID = "board-sample";
 const SCOPE = { kind: "project", project_id: BOARD_PROJECT_ID } as const;
@@ -120,18 +121,27 @@ function boardInterruptedWork(word: SampleWord, at: Iso): { view: AssistantWorkV
   return { view, recovery, closed };
 }
 
-/** What the bell holds: a decision and a failure first, a reminder that came due, news folded below, one held by a rule. */
-function boardNotices(word: SampleWord, at: Iso): AssistantNotice[] {
-  const notice = (notice_id: string, kind: AssistantNotice["kind"], work_id: string | undefined, work_title: string, text: string, minutesAgo: number, more: Partial<AssistantNotice> = {}): AssistantNotice =>
-    ({ notice_id, kind, ...(work_id ? { work_id } : {}), work_title, text: { original: text }, created_at: at(minutesAgo), ...more });
-  return [
-    notice("n-plan", "needs-decision", "board-plan", word("workbench.catalog.assistant.plan", "workbench.catalog.assistant-mixed.plan"), word("workbench.catalog.assistant.notice-plan"), 4),
-    notice("n-digest", "failed", "board-digest", word("workbench.catalog.assistant.digest"), word("workbench.catalog.assistant.notice-digest"), 25),
-    notice("n-room", "reminder", undefined, "Checklist", word("workbench.catalog.assistant.notice-room"), 1, { open: { surface: "example-todo", id: "todo-room", title: word("workbench.catalog.assistant.reserve"), project_id: BOARD_PROJECT_ID } }),
-    notice("n-weekly", "completed", "board-weekly", word("workbench.catalog.assistant.weekly", "workbench.catalog.assistant-mixed.weekly"), word("workbench.catalog.assistant.notice-weekly"), 12),
-    notice("n-review", "material", "board-coding", word("workbench.catalog.assistant.coding"), word("workbench.catalog.assistant.notice-comment"), 9, { held: { rule_id: "rule-focus", kind: "quiet", label: word("workbench.catalog.assistant.focus") } }),
-  ];
+/** What the person's list holds: a decision and a reminder that interrupt, a failure not seen yet, and what came earlier. */
+export function boardNotifications(word: SampleWord, at: Iso = minutes => new Date(Date.now() - minutes * 60_000).toISOString()): { items: PersonNotification[]; earlier: PersonNotification[] } {
+  const own = (kind: "confirm" | "done" | "stuck" | "related") => ({ owner_id: "system.platform", channel_id: kind, from: uiText.text(kind === "related" ? "workbench.notification.owner-assistant" : "workbench.notification.owner-platform"), kind: uiText.text(KIND_WORD[kind]) });
+  const notice = (notification_id: string, minutesAgo: number, text: string, more: Pick<PersonNotification, "owner_id" | "channel_id" | "from" | "kind" | "level"> & Partial<PersonNotification>): PersonNotification =>
+    ({ notification_id, partition_id: BOARD_PROJECT_ID, unseen: true, arrived_at: at(minutesAgo), text: { literal: text }, banner: false, ...more });
+  return {
+    items: [
+      notice("n-room", 1, word("workbench.catalog.assistant.notice-room"), { owner_id: "example-todo", channel_id: "reminder", from: "Checklist", kind: uiText.text("workbench.notification.kind-reminder"), level: "strong",
+        open: { surface: "example-todo", id: "todo-room", title: word("workbench.catalog.assistant.reserve"), project_id: BOARD_PROJECT_ID } }),
+      notice("n-plan", 4, word("workbench.catalog.assistant.notice-plan"), { ...own("confirm"), level: "strong", waits: true, unseen: false, work_id: "board-plan" }),
+      notice("n-digest", 25, word("workbench.catalog.assistant.notice-digest"), { ...own("stuck"), level: "gentle", work_id: "board-digest" }),
+    ],
+    earlier: [
+      notice("n-review", 90, word("workbench.catalog.assistant.notice-comment"), { ...own("related"), level: "gentle", unseen: false, work_id: "board-coding" }),
+      notice("n-weekly", 60 * 26, word("workbench.catalog.assistant.notice-weekly"), { ...own("done"), level: "gentle", unseen: false, work_id: "board-weekly" }),
+    ],
+  };
 }
+const KIND_WORD = {
+  confirm: "workbench.notification.kind-confirm", done: "workbench.notification.kind-done", stuck: "workbench.notification.kind-stuck", related: "workbench.notification.kind-related",
+} as const;
 
 /** Sample executor id for the component board (never references a real plugin catalog entry). */
 const SAMPLE_EXECUTOR_PLUGIN_ID = "44207e40-2fa1-4779-868b-6789bfa5f4bf";
@@ -158,8 +168,8 @@ export interface AssistantBoardSamples {
   closed: Record<string, AssistantWorkView>;
   /** What an interrupted round really did, as the runtime's receipts show it. */
   recovery: Record<string, AssistantRecovery>;
-  /** What the bell holds when the frame opens. */
-  notices: AssistantNotice[];
+  /** What the person's list holds when the frame opens. */
+  notifications: { items: PersonNotification[]; earlier: PersonNotification[] };
 }
 
 /** Not about code: the Assistant planned a review and holds the calendar entry for the person's yes. */
@@ -284,7 +294,7 @@ export function assistantBoardSamples(now: number, text?: BoardSampleText): Assi
     answered: { [rest[0]!.work.work_id]: boardAnswered(word, at, rest[0]!) },
     closed: { [cut.view.work.work_id]: cut.closed },
     recovery: { [cut.view.work.work_id]: cut.recovery },
-    notices: boardNotices(word, at),
+    notifications: boardNotifications(word, at),
   };
   return { ...sample, executors: [{ plugin_id: SAMPLE_EXECUTOR_PLUGIN_ID, title: "Workshop", default_mode: "execute", session_kind: "example_workspace_session",
     modes, capability_ids: { "session.update": "example.workspace.session.update", "run.start": "example.workspace.run.start" } }] };

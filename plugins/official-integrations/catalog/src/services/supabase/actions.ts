@@ -9,7 +9,7 @@ const schema = objectSchema({ definitions: objectSchema({}) });
 const projects = serviceAction("supabase.project.list", {
   title: "Supabase · List projects", description: "List projects, regions and status by Supabase organization slug.",
   title_text: { key: "supabase.project.list" }, description_text: { key: "supabase.project.list.help" },
-  account: { ...account, scopes: ["projects:read"] }, effect: "read",
+  account: { ...account, scopes: ["projects:read"] }, effect: "read", result_items: { list: "items", id: "ref", title: "name" },
   input: objectSchema({ organization: { ...str, pattern: "^[a-z0-9-]+$" }, cursor }, ["organization"]),
   output: objectSchema({ items: arraySchema(project), next_cursor: cursor }),
 }, async ({ organization }, { request, cursor }) => {

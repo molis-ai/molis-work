@@ -293,7 +293,7 @@ TaskBoard 的相对工作量与整体预计进度按 R14 展示；进度达到 1
 
 ```sh
 node scripts/run-tests.mjs tests/workspace-directory-picker.test.ts tests/coding-actions.test.ts tests/assistant-executor.test.ts
-node scripts/run-tests.mjs tests/coding-history-summary-http.test.ts tests/model-thinking.test.ts tests/agent-budget-prologue.test.ts
+node scripts/run-tests.mjs tests/coding-history-requirements.test.ts tests/model-thinking.test.ts tests/agent-budget-prologue.test.ts
 node scripts/run-tests.mjs tests/coding-timeline.e2e.test.ts tests/coding-workbench.e2e.test.ts tests/dataset-actions.test.ts
 pnpm studio:replay
 pnpm studio:replay smoke

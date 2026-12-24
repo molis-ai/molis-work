@@ -8,11 +8,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
-import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { MODEL_FALLBACK_SETTING } from "@molis-ai/molis-work-contracts/services/models";
+import { keepModelSetting } from "./fixtures/model-settings.js";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createPrologueNodeAdapter, reportedPromptTotal } from "@molis-ai/molis-work-service-agent-host";
-import { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
-import { hostTextGeneration, type HostTextReceipt } from "../apps/local-host/dist/host-complete-text.js";
+import { hostTextGeneration, type HostTextReceipt } from "@molis-ai/molis-work-service-models";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { cachedAnswer } from "./fixtures/cached-model-answer.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
@@ -68,9 +68,7 @@ async function twoModels(t: TestContext, primaryReply: () => Reply, backupReply:
     app: { appId: "io.molis.fallback.test", appVersion: "1.0.0" }, storageRoot: join(home, "runtime"), modelConfiguration: async () => { throw new Error("unused"); } });
   t.after(() => adapter.close());
   const confirm = (origin: string) => {
-    const db = openHomeSqliteDatabase(home, "home");
-    try { new AssistantStore(db).preferences.set(LOCAL_PERSON_ACTOR_ID, "model_fallback", JSON.stringify({ provider_id: "b-backup", model_id: "m", confirmed_origin: origin })); }
-    finally { db.close(); }
+    keepModelSetting(home, MODEL_FALLBACK_SETTING, { provider_id: "b-backup", model_id: "m", confirmed_origin: origin });
   };
   const generate = (selection?: { provider_id: string; model_id: string }) =>
     hostTextGeneration({ homeDirectory: home, resolveInference: async () => adapter.inference, ...(selection ? { selection } : {}) })!;
@@ -78,9 +76,7 @@ async function twoModels(t: TestContext, primaryReply: () => Reply, backupReply:
     catalog.models.upsert({ ...catalog.models.get("b-backup")!, base_url });
   });
   const clearBackup = () => {
-    const db = openHomeSqliteDatabase(home, "home");
-    try { new AssistantStore(db).preferences.set(LOCAL_PERSON_ACTOR_ID, "model_fallback", JSON.stringify({})); }
-    finally { db.close(); }
+    keepModelSetting(home, MODEL_FALLBACK_SETTING, {});
   };
   const setModel = (id: string, fields: { vision?: boolean; context_tokens?: number; max_output_tokens?: number; thinking_off?: boolean }) =>
     withMolisWorkProjectCatalog({ homeDirectory: home }, catalog => {
@@ -197,9 +193,7 @@ test("same-provider primary/fallback (shared credential_ref) and keyless fallbac
   const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards,
     app: { appId: "io.molis.fallback.shared", appVersion: "1.0.0" }, storageRoot: join(home, "runtime"), modelConfiguration: async () => { throw new Error("unused"); } });
   t.after(() => adapter.close());
-  const db = openHomeSqliteDatabase(home, "home");
-  try { new AssistantStore(db).preferences.set(LOCAL_PERSON_ACTOR_ID, "model_fallback", JSON.stringify({ provider_id: "shared", model_id: "m-backup", confirmed_origin: origin })); }
-  finally { db.close(); }
+  keepModelSetting(home, MODEL_FALLBACK_SETTING, { provider_id: "shared", model_id: "m-backup", confirmed_origin: origin });
   const result = await hostTextGeneration({ homeDirectory: home, resolveInference: async () => adapter.inference })!("hello");
   assert.equal(result.value, "from shared backup");
   assert.deepEqual(seenModels, ["m-primary", "m-backup"]);

@@ -87,16 +87,17 @@ export const ACTION_FIELD_CHOICE_KEYS = {
   "none": "workbench.assistant-choice.once",
   "daily": "workbench.assistant-choice.daily",
   "weekly": "workbench.assistant-choice.weekly",
-  "quiet": "workbench.assistant-choice.quiet",
-  "pause": "workbench.assistant-choice.pause",
-  "failed": "workbench.assistant-choice.failed",
-  "needs-decision": "workbench.assistant-choice.needs-decision",
-  "completed": "workbench.assistant-choice.completed",
-  "result": "workbench.assistant-choice.result",
-  "material": "workbench.assistant-choice.material",
-  "reminder": "workbench.assistant-choice.reminder",
-  "connection": "workbench.assistant-choice.connection",
-  "plugin": "workbench.assistant-choice.plugin",
+  "places": "workbench.notification.quiet-places",
+  "pause": "workbench.notification.quiet-pause",
+  "hours": "workbench.notification.quiet-hours",
+  "confirm": "workbench.notification.kind-confirm",
+  "done": "workbench.notification.kind-done",
+  "stuck": "workbench.notification.kind-stuck",
+  "upkeep": "workbench.notification.kind-upkeep",
+  "directory-read": "workbench.notification.kind-directory-read",
+  "related": "workbench.notification.kind-related",
+  "message": "workbench.notification.kind-message",
+  "reminder": "workbench.notification.kind-reminder",
 } as const;
 export type ActionFieldChoiceKey = (typeof ACTION_FIELD_CHOICE_KEYS)[keyof typeof ACTION_FIELD_CHOICE_KEYS];
 const choiceKeys = Object.values(ACTION_FIELD_CHOICE_KEYS);
@@ -104,6 +105,8 @@ const choiceKeys = Object.values(ACTION_FIELD_CHOICE_KEYS);
 interface ParsedChoiceEntry {
   readonly value: string;
   readonly title?: string;
+  /** The declaring plugin's own word for it. */
+  readonly title_text?: TextRef;
   readonly key?: ActionFieldChoiceKey;
 }
 
@@ -118,9 +121,9 @@ function parseChoiceEntries(declared?: unknown): ParsedChoiceEntry[] | null {
   if (listed?.length && listed.every(item => item && typeof item === "object" && typeof (item as { const?: unknown }).const === "string")) {
     return listed.map(item => {
       // The explicit i18n annotation names a label. Other schema comments have no effect on presentation.
-      const { const: value, title, $comment } = item as { const: string; title?: unknown; $comment?: unknown };
+      const { const: value, title, title_text, $comment } = item as { const: string; title?: unknown; title_text?: TextRef; $comment?: unknown };
       const key: ActionFieldChoiceKey | undefined = typeof $comment === "string" ? choiceKeys.find(word => $comment === "i18n:" + word) : undefined;
-      return { value, ...(typeof title === "string" ? { title } : {}), ...(key ? { key } : {}) };
+      return { value, ...(typeof title === "string" ? { title } : {}), ...(title_text ? { title_text } : {}), ...(key ? { key } : {}) };
     });
   }
   if (!Array.isArray(schema.enum) || !schema.enum.length || !schema.enum.every(item => typeof item === "string")) return null;
@@ -155,16 +158,35 @@ export function actionFieldChoiceTextRef(value: string, declared?: unknown): Own
   return key ? { owner: "workbench", key } : undefined;
 }
 
+/** What a declaration says of one declared choice value for a person: its title, and `title_text`, a word of the declaring plugin. */
+export function actionFieldChoiceWords(value: string, declared?: unknown): { readonly title?: string; readonly title_text?: TextRef } | undefined {
+  const entry = parseChoiceEntries(declared)?.find(choice => choice.value === value);
+  return entry && { ...(entry.title ? { title: entry.title } : {}), ...(entry.title_text ? { title_text: entry.title_text } : {}) };
+}
+
+/** What a field says of one of its own fields, also where the object is nullable or one of several forms. */
+export function actionFieldChild<T extends object>(declared: T | undefined, child: string): T | undefined {
+  if (!declared) return undefined;
+  const { properties, anyOf, oneOf } = declared as { properties?: Record<string, T>; anyOf?: readonly T[]; oneOf?: readonly T[] };
+  if (properties && Object.hasOwn(properties, child)) return properties[child];
+  for (const form of [...anyOf ?? [], ...oneOf ?? []]) {
+    const found = actionFieldChild(form, child);
+    if (found) return found;
+  }
+  return undefined;
+}
+
 /**
- * Structured choices carry const, title and an optional text key. A plain enum keeps its values. Descriptions are prose.
+ * Structured choices carry const, title and an optional text key, or `title_text`, a word of the declaring plugin that `readTitle` reads. A plain
+ * enum keeps its values. Descriptions are prose.
  */
-export function actionFieldOptions(declared?: unknown, readText?: ActionFieldTextReader): Array<{ value: string; label: string }> | null {
+export function actionFieldOptions(declared?: unknown, readText?: ActionFieldTextReader, readTitle?: (title: TextRef) => string | undefined): Array<{ value: string; label: string }> | null {
   const entries = parseChoiceEntries(declared);
   if (!entries) return null;
   return entries.map(entry => {
     const key: ActionFieldChoiceKey | undefined = entry.key;
     const translated = key ? readText?.(key) : undefined;
-    return { value: entry.value, label: translated || entry.title || entry.value };
+    return { value: entry.value, label: translated || entry.title_text && readTitle?.(entry.title_text) || entry.title || entry.value };
   });
 }
 
@@ -191,9 +213,9 @@ const localMoment = (value: string): string | null => {
 };
 
 /** A field's value as a person reads it: a declared choice by its label, a moment in local time, rich text as its text, minutes-of-day as a time, the rest as it is. */
-export function actionFieldValue(key: string, value: unknown, declared?: unknown, readText?: ActionFieldTextReader): string {
+export function actionFieldValue(key: string, value: unknown, declared?: unknown, readText?: ActionFieldTextReader, readTitle?: (title: TextRef) => string | undefined): string {
   if (typeof value === "string" && actionFieldInput(declared) === "datetime") return localMoment(value) ?? value;
-  if (typeof value === "string") return actionFieldOptions(declared, readText)?.find(option => option.value === value)?.label ?? value;
+  if (typeof value === "string") return actionFieldOptions(declared, readText, readTitle)?.find(option => option.value === value)?.label ?? value;
   if (typeof value === "number" && /_time$/.test(key) && Number.isInteger(value) && value >= 0 && value < 1440) {
     return `${String(Math.floor(value / 60)).padStart(2, "0")}:${String(value % 60).padStart(2, "0")}`;
   }
@@ -204,7 +226,7 @@ export function actionFieldValue(key: string, value: unknown, declared?: unknown
     return ((value as { content?: unknown[] }).content ?? []).map(inline).join("\n");
   }
   if (Array.isArray(value) && value.every(item => typeof item === "string")) {
-    const options = actionFieldOptions(actionFieldItemsSchema(declared), readText);
+    const options = actionFieldOptions(actionFieldItemsSchema(declared), readText, readTitle);
     const labels = new Map(options?.map(option => [option.value, option.label]));
     const items = value.map(item => labels.get(item) ?? item);
     // A caller without a UI reader only has the runtime’s locale.

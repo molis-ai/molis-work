@@ -22,6 +22,9 @@ import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import { createLocalImServer } from "./im-server.js";
 import { LOCAL_OWNER_PERMISSIONS, localWebActionContext } from "./local-web-actions.js";
 import { onPartitionReminder } from "./partition-plugin-scope.js";
+import { withPersonNotices } from "./notifications/person-notices.js";
+import { bringBackWhenDue } from "./notifications/later.js";
+import { tellReminder } from "./notifications/reminders.js";
 import { createPeriodicTasks, type PeriodicTasks } from "./periodic-tasks.js";
 import type { PersonalAccountLease } from "./personal-auth.js";
 import type { MolisWorkProjectCatalog, MolisWorkProjectCatalogOptions } from "./project-catalog.js";
@@ -161,6 +164,7 @@ function homeShelf(localHost: HostPersonEntry): () => ComputerShelf {
 export function createWebStorageResources(options: {
   onTeamRevoked?: () => void;
   cloudImLease?: PersonalAccountLease;
+  accountName?: () => string | undefined;
   teamReadOnly?: () => boolean;
   home: string;
   localHost: MolisWorkLocalHost;
@@ -182,7 +186,7 @@ export function createWebStorageResources(options: {
   });
   resources.unshift(["project-schedules", () => projectSchedulers.stop()]);
   const endpoint = options.cloudImLease && cloudServiceEndpoint()?.endpoint;
-  const teamId = readStorageSpace(home)?.teamId ?? undefined;
+  const space = readStorageSpace(home), teamId = space?.teamId ?? undefined;
   const cloud = endpoint && options.cloudImLease
     ? new CloudImClient(home, endpoint, options.cloudImLease, teamId, options.teamReadOnly, options.onTeamRevoked)
     : undefined;
@@ -194,7 +198,7 @@ export function createWebStorageResources(options: {
       const project = projectOrNull(catalog, id);
       return project ? { id: project.project_id, title: project.display_name, reference: molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path }) } : null;
     });
-  }, localHost, cloud, Boolean(teamId));
+  }, localHost, cloud, Boolean(teamId), options.accountName && { name: options.accountName, own: space?.kind === "personal" });
   resources.push(["discussion", () => im.close()]);
   const browserHost = lazyBrowserHost(home, options.listening);
   resources.push(["browser", () => browserHost.current()?.close()]);
@@ -252,8 +256,11 @@ export function attachWebAssistant(closed: AbortSignal, home: string, assistant:
   const off = onAttentionChangeOf(project => { if (project !== null) void changed(project); });
   closed.addEventListener("abort", off, { once: true });
   void agents.started.then(() => changed()).catch(error => { if (!closed.aborted) hostLog.warn("assistant", "background_failed", error); });
-  const stopReminders = onPartitionReminder(home, reminder => look(async () => { assistant().followUps.tellReminder(reminder); }));
+  const stopReminders = onPartitionReminder(home, reminder => look(async () => { withPersonNotices(home, true, notices => tellReminder(notices, reminder)); }));
   closed.addEventListener("abort", stopReminders, { once: true });
+  closed.addEventListener("abort", bringBackWhenDue(home), { once: true });
+  try { withPersonNotices(home, false, notices => notices.all.prune()); }
+  catch (error) { hostLog.warn("notifications", "old_not_pruned", error); }
 }
 
 /** Deletions other processes left pending wait for owners only a Host has: the Agent runtime's memory and the search index. */

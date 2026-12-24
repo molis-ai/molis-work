@@ -94,15 +94,34 @@ test("development and task actions reach the provider through the selected accou
     await github.read("github.issue.read", { owner: "a", repository: "b", number: 9 }, [], [
       ["/repos/a/b/issues/9", issue], ["/repos/a/b/issues/9/comments?page=1", [{ ...comment, user: { id: 5 } }]],
     ], { ...issue, comments: [comment], next_cursor: null });
-    await github.send("github.issue.comment", "/graphql", "repo", { subjectId: "PR_9", body: "a  b\n".repeat(3000) },
-      { data: { result: { record: { id: "PR_9" } } } }, { id: "PR_9" }, "addComment");
+    // What a person sends to a pull request: every field but those in the path is the body, as it stood on the card.
+    const to = { owner: "a", repository: "b", number: 9 }, made = { node_id: "IC_1", html_url: "https://github.com/a/b/pull/9#1" }, written = { id: "IC_1", url: made.html_url }, long = "a  b\n".repeat(3000), commit_id = "c0";
+    await github.send("github.issue.comment", "/repos/a/b/issues/9/comments", "repo", { ...to, body: long }, made, written, { method: "POST", body: { body: long } });
+    await github.send("github.pull.reply", "/repos/a/b/pulls/9/comments/77/replies", "repo", { ...to, comment_id: 77, body: "Done" }, made, written, { method: "POST", body: { body: "Done" } });
+    const onLine = { path: "src/order.ts", line: 8, side: "RIGHT", body: "Close it" };
+    await github.send("github.pull.comment", "/repos/a/b/pulls/9/comments", "repo", { ...to, commit_id, ...onLine }, made, written, { method: "POST", body: { commit_id, ...onLine } });
+    const verdict = { commit_id, event: "REQUEST_CHANGES", body: "Two things", comments: [onLine] };
+    await github.send("github.pull.review", "/repos/a/b/pulls/9/reviews", "repo", { ...to, ...verdict }, made, written, { method: "POST", body: verdict });
+    const opened = { title: "Pickup", head: "pickup", base: "main", body: "", draft: false };
+    await github.send("github.pull.create", "/repos/a/b/pulls", "repo", { owner: "a", repository: "b", ...opened }, { ...made, number: 10 }, { ...written, number: 10 }, { method: "POST", body: opened });
+    await github.send("github.pull.merge", "/repos/a/b/pulls/9/merge", "repo", { ...to, sha: "c0", merge_method: "squash" }, { sha: "d1", merged: true, message: "" }, { id: "d1" }, { method: "PUT", body: { sha: "c0", merge_method: "squash" } });
+    // GitHub answers this one with nothing in it.
+    github.replies.push({});
+    assert.deepEqual(await github.invoke("github.check.rerun", { owner: "a", repository: "b", job_id: 55 }), { id: "55" });
+    assert.deepEqual(github.calls.splice(0), [{ method: "POST", url: "https://api.github.com/repos/a/b/actions/jobs/55/rerun", body: {} }]);
+    // The mutation is the action's own: the person reads and sends the thread alone.
+    const settled = { data: { result: { record: { id: "T_1" } } } };
+    for (const [id, name] of [["github.thread.resolve", "resolveReviewThread"], ["github.thread.unresolve", "unresolveReviewThread"]] as const)
+      await github.send(id, "/graphql", "repo", { thread_id: "T_1" }, settled, { id: "T_1" }, { method: "POST", body: { query: `mutation($thread_id:ID!){result:${name}(input:{threadId:$thread_id}){record:thread{id}}}`, variables: { thread_id: "T_1" } } });
+    for (const blank of [{ body: "" }, { body: " \n" }]) await github.invalid("github.issue.comment", { ...to, ...blank });
     // Pull requests: fixed queries, and what may not be read told apart from what is not there.
     const where = { owner: "a", repository: "b" };
     const pull = { id: "PR_9", number: 9, title: "Fix", url: "https://github.com/a/b/pull/9", isDraft: false, state: "OPEN", updatedAt: "2026-12-23T00:00:00Z", mergedAt: null, viewerDidAuthor: false, author: null, headRefName: "fix", headRefOid: "c0", baseRefName: "main",
       isCrossRepository: true, mergeable: "UNKNOWN", mergeStateStatus: "UNKNOWN", reviewDecision: "CHANGES_REQUESTED", viewerLatestReviewRequest: { id: "RR_1" }, viewerLatestReview: null, reviewThreads: { nodes: [] }, commits: { nodes: [{ commit: { statusCheckRollup: null } }] } };
     const row = { id: "PR_9", number: 9, title: "Fix", url: pull.url, state: "open", draft: false, updated_at: pull.updatedAt, merged_at: null, author: null, mine: false, head: "fix", head_sha: "c0", base: "main", from_fork: true, mergeable: "unknown", merge_state: "unknown",
       review: "changes_requested", review_requested: true, reviewed_sha: null, open_threads: 0, checks: null, checks_unreadable: false };
-    await github.query("github.pull.list", where, [], "/graphql", where, { viewer: { login: "me" }, repository: { open: { totalCount: 1, nodes: [pull] }, merged: { nodes: [] } } }, { viewer: "me", open: [row], open_total: 1, merged: [] });
+    await github.query("github.pull.list", where, [], "/graphql", where, { viewer: { login: "me" }, repository: { open: { totalCount: 1, nodes: [pull] }, merged: { nodes: [] } } }, { viewer: "me", open: [row], open_total: 1, more: false, merged: [] });
+    await github.query("github.pull.list", where, [], "/graphql", where, { viewer: { login: "me" }, repository: { open: { totalCount: 2, nodes: [pull] }, merged: { nodes: [] } } }, { viewer: "me", open: [row], open_total: 2, more: true, merged: [] });
     // The person's account cannot put its own query in place of the declared one.
     await assert.rejects(github.invoke("github.pull.list", { ...where, query: "{viewer{email}}" }), { code: "actions.input_invalid" });
     for (const [errors, code] of [[[{ type: "NOT_FOUND", path: ["repository"] }], "service.not_found"], [[{ type: "FORBIDDEN", path: ["repository"] }], "service.forbidden"], [[{ type: "RATE_LIMITED" }], "service.rate_limited"], [undefined, "service.upstream"]] as const) {
@@ -135,7 +154,7 @@ test("development and task actions reach the provider through the selected accou
         return Response.json({ account_id: "bb-1", display_name: "Ada", username: "ada" });
       }
       if (target.pathname === "/2.0/repositories/a/docs/pullrequests") {
-        return Response.json({ values: [{ id: 7, title: "Open", state: "OPEN" }] });
+        return Response.json({ values: [{ id: 7, title: "Open", state: "OPEN", links: { html: { href: "https://bitbucket.org/a/docs/pull-requests/7" } } }] });
       }
       throw new Error("unexpected URL: " + url);
     });
@@ -153,7 +172,7 @@ test("development and task actions reach the provider through the selected accou
     const bbId = activateConnectorConnection(home, { kind: "token", input: { serviceId: "bitbucket", displayName: "BB", token: "ada@example.org:secret" } }).connection_id;
     rememberCandidateCheck(home, bbId, bbCheck);
     assert.deepEqual(await client.invoke(person, { capability_id: "bitbucket.pull.list", provider_id: action("bitbucket.pull.list").provider.provider_id }, { account: bbId, workspace: "a", repository: "docs" }),
-      { items: [{ id: 7, title: "Open", state: "OPEN" }], next_cursor: null });
+      { items: [{ id: 7, title: "Open", state: "OPEN", url: "https://bitbucket.org/a/docs/pull-requests/7" }], next_cursor: null });
 
     // All 7 previously inverted services allow "token" on reads; Intercom writes disallow "oauth".
     for (const readId of [
@@ -181,8 +200,9 @@ test("development and task actions reach the provider through the selected accou
     const repo = { workspace: "a", repository: "docs" };
     const path = "/2.0/repositories/a/docs/pullrequests";
     const pull = { id: 3, title: "Ship", state: "OPEN" };
-    await bitbucket.read("bitbucket.pull.list", repo, ["pullrequest"], [[path + "?page=1", { values: [pull] }]],
-      { items: [pull], next_cursor: null });
+    const url = "https://bitbucket.org/a/docs/pull-requests/3";
+    await bitbucket.read("bitbucket.pull.list", repo, ["pullrequest"], [[path + "?page=1", { values: [{ ...pull, links: { html: { href: url } } }] }]],
+      { items: [{ ...pull, url }], next_cursor: null });
     await bitbucket.read("bitbucket.pull.read", { ...repo, id: 3 }, ["pullrequest"], [
       [path + "/3", { ...pull, description: "Ready" }],
       [path + "/3/activity?page=1", { values: [{ approval: {} }, { comment: { id: 5, content: { raw: "Good" } } }] }],
@@ -293,8 +313,8 @@ test("development and task actions reach the provider through the selected accou
     const jira = connect(context, "jira", "https://work.atlassian.net", "work.atlassian.net|user@example.org|private-test-jira-key");
     await jira.read("jira.task.search", { jql: "project = DEMO" }, ["read:jira-work"], [
       ["/rest/api/3/search/jql?jql=project+%3D+DEMO&fields=summary%2Cstatus",
-        { issues: [{ key: "DEMO-1", fields: { summary: "Ship", status: { name: "Ready" } } }] }],
-    ], { items: [{ key: "DEMO-1", summary: "Ship", status: "Ready" }], next_cursor: null });
+        { issues: [{ id: "10007", key: "DEMO-1", fields: { summary: "Ship", status: { name: "Ready" } } }] }],
+    ], { items: [{ id: "10007", key: "DEMO-1", summary: "Ship", status: "Ready" }], next_cursor: null });
     await jira.send("jira.task.create", "/rest/api/3/issue", "write:jira-work",
       { fields: { project: { id: "10001" }, issuetype: { id: "5" }, summary: "Review" } },
       { id: "6", key: "DEMO-2", self: "private" }, { id: "6", key: "DEMO-2" });
@@ -411,7 +431,11 @@ test("development and task actions reach the provider through the selected accou
       ]],
       ["github", "https://api.github.com", "repo", [
         ["github.issue.create", { repositoryId: "R_1", title: "T" }, true],
-        ["github.issue.comment", { subjectId: "PR_9", body: "hi" }, true],
+        ["github.issue.comment", { owner: "a", repository: "b", number: 9, body: "hi" }, false,
+          [[400, "actions.outcome_unknown"], [401, "service.reauth_required"], [403, "service.forbidden"], [404, "service.not_found"], [422, "service.invalid"], [502, "actions.outcome_unknown"]]],
+        ["github.pull.merge", { owner: "a", repository: "b", number: 9, sha: "c0", merge_method: "merge" }, false,
+          [[401, "service.reauth_required"], [404, "service.not_found"], [405, "service.invalid"], [409, "service.invalid"], [500, "actions.outcome_unknown"]]],
+        ["github.thread.resolve", { thread_id: "T_1" }, false, [[401, "service.reauth_required"], [403, "service.forbidden"], [500, "actions.outcome_unknown"]]],
         ["github.issue.close", { owner: "a", repository: "b", number: 9, state: "closed" }, false,
           [[400, "actions.outcome_unknown"], [401, "service.reauth_required"], [403, "actions.outcome_unknown"], [404, "service.not_found"], [422, "service.invalid"]]],
         ["github.issue.reopen", { id: "I_1" }, true],

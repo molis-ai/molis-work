@@ -1,3 +1,4 @@
+import { toldNow } from "./fixtures/told-now.js";
 import { runBackgroundWork, runWithLocale } from "@molis-ai/molis-work-host-base";
 import { attentionChanged, onAttentionChangeOf } from "../apps/local-host/dist/attention-reader.js";
 import { currentPluginTextCall, runInPluginAction } from "@molis-ai/molis-work-plugin-runtime";
@@ -158,8 +159,8 @@ test("PWA-155 PWA-157 the Assistant tells the person once and starts one round t
     assert.deepEqual(started.map(one => one.work), [opened[0]!.work_id]);
     assert.deepEqual(started[0]!.facts.map(({ title, outcome }) => [title, outcome]), [["整理周报", "done"]]);
     assert.match(started[0]!.text, /整理周报/);
-    const notices = () => (db.prepare("SELECT kind, work_id FROM assistant_notices").all() as Array<{ kind: string; work_id: string }>).map(one => [one.kind, one.work_id]);
-    assert.deepEqual(notices(), [["completed", opened[0]!.work_id]], "the notice opens the conversation the report is in");
+    const notices = () => (db.prepare("SELECT channel_id AS kind, work_id FROM notifications").all() as Array<{ kind: string; work_id: string }>).map(one => [one.kind, one.work_id]);
+    assert.deepEqual(notices(), [["done", opened[0]!.work_id]], "the notice opens the conversation the report is in");
     // A round that could not start yet: the report waits and nothing is marked told. The conversation opened for it stays as it was,
     // like any conversation whose first round did not start, and the retry goes on in it.
     const other: TaskReport = { project_id: "p", tasks: [{ row: row({ title: "核对发票", subject: { kind: "demo_task", id: "t9" } }), end: "failed" }] };
@@ -188,7 +189,7 @@ test("PWA-155 PWA-157 the Assistant tells the person once and starts one round t
 test("PWA-156 the Assistant opens each report's conversation and starts its round as the Host, with a round that only reports", async () => {
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
   const host = { adapter: () => ({ readSession: async () => ({ latest_run: null }) }) };
-  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host as never, authority: async () => { throw new Error("not reached"); } }, "user");
+  const service = new AssistantService(store, { personalSpace, host: async () => host as never, authority: async () => { throw new Error("not reached"); } }, "user");
   const intents: unknown[] = [];
   service.dispatcher.dispatch = async (...args: Parameters<typeof service.dispatcher.dispatch>) => { intents.push(args[9]); roundIn(store, args[0], args[1]); return {} as never; };
   try {
@@ -249,14 +250,15 @@ for (const [race, name] of [
   let { adapter, host } = await openRuntime();
   let db = openStore();
   const store = new AssistantStore(db);
-  const service: AssistantService = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
+  const service: AssistantService = new AssistantService(store, { personalSpace, host: async () => host,
     authority: async work => assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work)), projectTitle: async () => "项目" }, "user");
   try {
     const report: TaskReport = { project_id: "p", tasks: [{ row: row(), end: "done" }] };
     if (race !== "page" && race !== "ordinary turn" && race !== "none") {
       const speaks = race === "speaking" || race === "live";
       const missingRound = race === "round" || speaks;
-      const fault = t.mock.method(store, missingRound ? "addRound" : "raiseNotice", () => { throw new Error("report interrupted"); });
+      const interrupted = () => { throw new Error("report interrupted"); };
+      const fault = missingRound ? t.mock.method(store, "addRound", interrupted) : t.mock.method(store.notices, "raise", interrupted);
       try { await assert.rejects(service.reports.report(report, P), /report interrupted/u); }
       finally { fault.mock.restore(); }
       const [first] = store.list("user");
@@ -267,7 +269,7 @@ for (const [race, name] of [
       if (race === "live") await inReport.promise;
       else for (let i = 0; i < 300 && (await adapter.read(started.ref)).phase === "running"; i++) await new Promise(resolve => setTimeout(resolve, 20));
       assert.equal(store.rounds(first.work_id).length, missingRound ? 0 : 1);
-      assert.equal(store.openNotices("user").length, 0);
+      assert.equal(toldNow(store.notices).length, 0);
       const acceptedCalls = calls.length;
       if (race !== "live") {
         // Only a live handoff shares the running adapter. The remaining recoveries have to work from disk alone.
@@ -281,10 +283,10 @@ for (const [race, name] of [
         assert.equal(calls.length, acceptedCalls);
       }
       const again = new AssistantStore(db);
-      const restarted: AssistantService = new AssistantService(again, { personalSpace, pages: async () => ["home"], host: async () => host,
+      const restarted: AssistantService = new AssistantService(again, { personalSpace, host: async () => host,
         authority: async work => assistantRoundActions(local, work, () => new Set(), undefined, undefined, restarted.delegation(work)) }, "user");
       try {
-        const notices = () => db.prepare("SELECT work_id FROM assistant_notices WHERE dedupe LIKE 'task-report-%'").all().map(item => item.work_id).sort();
+        const notices = () => db.prepare("SELECT work_id FROM notifications WHERE key LIKE 'task-report-%'").all().map(item => item.work_id).sort();
         if (race === "archive") await restarted.archive(first.work_id, true);
         if (speaks) {
           const sent = await restarted.send({ work_id: first.work_id, text: "MY_NEXT_661", request_id: "report-later-person" }, { project_ref: P });
@@ -420,7 +422,7 @@ test("RRC-01 RRC-02 rounds that only report neither use up nor start again what 
   assert.equal(stored("report-2")?.report_only, true);
   let view: unknown;
   const host = { adapter: () => ({ readSession: async () => ({ latest_run: null }), collaboration: { read: async () => [view] } }) };
-  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host as never, authority: async () => { throw new Error("not reached"); } }, "user");
+  const service = new AssistantService(store, { personalSpace, host: async () => host as never, authority: async () => { throw new Error("not reached"); } }, "user");
   let runs = 0;
   service.dispatcher.dispatch = async (...args: Parameters<typeof service.dispatcher.dispatch>) => {
     const [on, text, , , , writtenBy] = args, runId = `run-${++runs}`;
@@ -437,7 +439,7 @@ test("RRC-01 RRC-02 rounds that only report neither use up nor start again what 
     const refused = await service.continuations.takeUp(store.get("user", work.work_id));
     assert.equal((refused as { refused?: { code: string } }).refused?.code, "assistant.auto_round_cap", "the next automatic round stops at the personal limit");
     assert.equal(runs, 1, "nothing started for it");
-    assert.ok(service.notices.notices(null).some(notice => notice.work_id === work.work_id && "original" in notice.text && notice.text.label?.key === "workbench.assistant-notice.handoff-blocked"), "the person is told why it stopped");
+    assert.ok(toldNow(store.notices).some(notice => notice.work_id === work.work_id && "key" in notice.text && notice.text.key === "workbench.assistant-notice.handoff-blocked"), "the person is told why it stopped");
     store.addRound(work.work_id, roundOf("person-again"));
     store.addRound(work.work_id, roundOf("report-after", { written_by: "host", report_only: true }));
     eligible("k10");
@@ -516,7 +518,7 @@ test("report recovery reuses the stored round and preserves the full task facts 
           started_at: new Date().toISOString(), written_by: "host", report_only: true, opening: { kind: "report", tasks: report } });
       },
     });
-    store.raiseNotice = () => { throw new Error("notice interrupted"); };
+    store.notices.raise = () => { throw new Error("notice interrupted"); };
     await assert.rejects(make(store).report(batch, P), /notice interrupted/);
     const restored = new AssistantStore(db);
     const reopened = make(restored);
@@ -528,7 +530,7 @@ test("report recovery reuses the stored round and preserves the full task facts 
     assert.equal(await reopened.report(batch, P), "noticed");
     assert.equal(await reopened.report(batch, P), "none");
     assert.equal(runs, 1);
-    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM assistant_notices").get()?.n, 1);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM notifications").get()?.n, 1);
   } finally { db.close(); }
 });
 
@@ -539,7 +541,7 @@ test("WRB-01 WRB-03 WRB-04 one round lists every result, a round that cannot sta
   const rounds = (on: AssistantStore) => new AssistantReportRounds({ firstRun: async () => assert.fail("no session created in this fixture"), store: on, actorId: "user", open: opener(on, opened),
     start: async (work, text, facts) => { if (refuse) throw refuse; roundIn(on, work, text); started.push({ work: work.work_id, text, facts }); }, followed: async () => new Set() });
   const reportRounds = rounds(store);
-  const notices = () => (db.prepare("SELECT work_id, body FROM assistant_notices ORDER BY created_at").all() as Array<{ work_id: string; body: string }>)
+  const notices = () => (db.prepare("SELECT work_id, content_json AS body FROM notifications ORDER BY arrived_at").all() as Array<{ work_id: string; body: string }>)
     .map(one => [one.work_id, [...one.body.matchAll(/任务[a-z]/gu)].at(-1)?.[0]]); // the task told, not the conversation it is in
   try {
     const both: TaskReport = { project_id: "p", tasks: [{ row: ended("a"), end: "done" }, { row: ended("b", { state: "failed", step: { text: "缺少权限" } }), end: "failed" }] };
@@ -641,8 +643,7 @@ test("WRB-05 followed scans beyond 50 works, opens graph on demand for pre-graph
   };
   const service = new AssistantService(store, {
     personalSpace,
-    pages: async () => ["home"],
-    host: async () => host as never,
+        host: async () => host as never,
     authority: async () => { throw new Error("not reached"); },
   }, "user");
   const started: string[] = [];
@@ -861,7 +862,7 @@ test("WRB-06 transient failures retry via pending, each project read stays toget
     },
     followed: async () => new Set(),
   });
-  const countNotices = () => (db.prepare("SELECT COUNT(*) AS n FROM assistant_notices").get() as { n: number }).n;
+  const countNotices = () => (db.prepare("SELECT COUNT(*) AS n FROM notifications").get() as { n: number }).n;
   try {
     const transientReport: TaskReport = { project_id: "p", tasks: [{ row: ended("transient"), end: "done" }] };
     startError = new Error("transient storage error");
@@ -882,8 +883,7 @@ test("WRB-06 transient failures retry via pending, each project read stays toget
     const host = { adapter: () => ({ readSession: async () => ({ latest_run: null }) }) };
     const service = new AssistantService(store, {
       personalSpace,
-      pages: async () => ["home"],
-      host: async () => host as never,
+            host: async () => host as never,
       authority: async () => { throw new Error("not reached"); },
     }, "user");
     const pluginWork = store.create({
@@ -934,7 +934,7 @@ test("WRB-07 notice-only overflow batches drain all 25 notices without stalling,
     await noticeWatcher.idle();
     noticeWatcher.close();
     assert.deepEqual(answers, [{ size: 25, answer: "noticed" }], "no second report is needed");
-    assert.equal((db.prepare("SELECT COUNT(*) AS n FROM assistant_notices").get() as { n: number }).n, 25, "all 25 notices raised");
+    assert.equal((db.prepare("SELECT COUNT(*) AS n FROM notifications").get() as { n: number }).n, 25, "all 25 notices raised");
   } finally {
     db.close();
   }
@@ -1005,9 +1005,9 @@ test("WRB-08 a report that cannot start leaves its conversation as it was and th
     assert.equal(await rounds(async () => { throw refuse; }).report({ project_id: "p", tasks: [{ row: row({ open }), end: "done" }] }, P), "noticed");
     assert.equal(opened.length, 1);
     assert.deepEqual(store.list("user").map(work => [work.work_id, store.rounds(work.work_id).length]), [[opened[0]!.work_id, 0]], "the conversation stays, nothing deleted");
-    const [notice] = db.prepare("SELECT work_id, body FROM assistant_notices").all() as Array<{ work_id: string | null; body: string }>;
+    const [notice] = db.prepare("SELECT work_id, content_json AS body FROM notifications").all() as Array<{ work_id: string | null; body: string }>;
     const told = JSON.parse(notice!.body);
-    assert.deepEqual([notice!.work_id, "work_id" in told, told.work_title, told.open], [null, false, "整理周报", { surface: "demo", id: "t1", title: "整理周报", project_id: "p" }],
+    assert.deepEqual([notice!.work_id, "work_id" in told, told.open], [null, false, { surface: "demo", id: "t1", title: "整理周报", project_id: "p" }],
       "told once by notice, about no conversation (no work_id at all), opening the task's own place");
 
     // After a restart the next report goes on in that same conversation, under what it reports now; a report conversation with a round,
@@ -1027,7 +1027,7 @@ test("WRB-08 a report that cannot start leaves its conversation as it was and th
 
 test("WRB-08 a report's round starts only in a conversation opened for it with no round yet: one someone has spoken in since is refused before anything is asked", async () => {
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
-  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => { throw new Error("asked the Host"); }, authority: async () => { throw new Error("asked the Host"); } }, "user");
+  const service = new AssistantService(store, { personalSpace, host: async () => { throw new Error("asked the Host"); }, authority: async () => { throw new Error("asked the Host"); } }, "user");
   const report = (work: StoredWork) => service.dispatcher.dispatch(work, "report", [], null, undefined, "host", undefined, undefined, undefined, { byHost: true, report_only: true });
   try {
     const spoken = store.update("user", (await opener(store)(P, "整理周报")).work_id, null, { session_id: "s-person" });
@@ -1133,8 +1133,7 @@ test("P1-05 action cards on graphless works open a work graph on demand, bind jo
   const store = new AssistantStore(db);
   service = new AssistantService(store, {
     personalSpace,
-    pages: async () => ["home"],
-    host: async () => host,
+        host: async () => host,
     projectTitle: async () => "项目",
     authority: async (work, origin) => assistantRoundActions(
       local,
@@ -1192,7 +1191,7 @@ test("P1-05 action cards on graphless works open a work graph on demand, bind jo
       return card && card.status !== "running" ? card : undefined;
     }, "page card settlement");
     assert.equal(settledCard.status, "done");
-    assert.ok(service.notices.notices(null).some(notice => notice.work_id === placed.work_id && notice.kind === "result"), "job completion notice raised for the card work");
+    assert.ok(toldNow(store.notices).some(notice => notice.work_id === placed.work_id && notice.channel_id === "done"), "job completion notice raised for the card work");
     assert.equal(await service.reports.report({ project_id: "p", tasks: [{ row: ended("job-1"), end: "done" }] }, P), "none", "already followed by card work: no duplicate general report");
 
     // 2. Starting the first conversation round on that work reuses the exact same session_id and taskboard_id without dropping the card's job node.

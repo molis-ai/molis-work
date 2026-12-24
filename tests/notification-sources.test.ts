@@ -1,0 +1,146 @@
+// 125-3a: who tells the person what. The approval queue says when something waits for them, whoever asked; others' words in a discussion
+// say so once each; the person's list asks the queue again before it shows that something waits.
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test, { type TestContext } from "node:test";
+import type { AgentReviewRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
+import { ASSISTANT_HOME_TABLES, AssistantStore } from "../apps/local-host/dist/assistant/assistant-store.js";
+import { personNotifications } from "../apps/local-host/dist/notifications/list.js";
+import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
+import { tellDirectoryRead } from "../apps/local-host/dist/plugin-directory-service.js";
+import { tellDiscussions } from "../apps/local-host/dist/notifications/platform-notices.js";
+import { tellReviews } from "../apps/local-host/dist/notifications/reviews.js";
+import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { openHomeBlockDatabase } from "@molis-ai/molis-work-storage";
+import { personalPartition } from "./fixtures/assistant-partition.js";
+import { reviewDecisionStorage } from "./fixtures/review-decision-storage.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
+
+installHostUiText();
+
+const PLUGIN = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
+const text = { kind: "text-edit", path: "a.txt", before_text: "a", after_text: "b" } as unknown as AgentReviewRequest["document"];
+const asked = (id: string, over: Partial<AgentReviewRequest> = {}): AgentReviewRequest => ({ review_id: id, project_id: "project", plugin_id: PLUGIN, kind: "file-write", document: text,
+  reference: { owner: { kind: "agent-review", project_id: "project", plugin_id: PLUGIN, install_id: PLUGIN }, id, version: "1" },
+  run: { runtime_id: "prologue", session_id: "session-1", run_id: "run-1" }, requested_at: new Date().toISOString(), ...over } as AgentReviewRequest);
+
+const shown = (home: string, queue: AgentReviewQueue) => personNotifications(home, null, ({ content: { place = "" } }) => { const asks = queue.awaitedAt(place); return asks.length ? { asks } : undefined; }).items;
+
+function setup(t: TestContext) {
+  const home = mkdtempSync(join(tmpdir(), "notification-sources-"));
+  const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store });
+  tellReviews(home, queue);
+  t.after(() => { queue.close(); rmSync(home, { recursive: true, force: true }); });
+  const ask = (request: AgentReviewRequest) => queue.request(request);
+  const listed = (from = queue) => shown(home, from);
+  return { home, queue, ask, listed };
+}
+
+test("one round that asks for several approvals is one notice, there until the last is settled; the next time it asks is another", t => {
+  const { queue, ask, listed } = setup(t);
+  ask(asked("r1")); ask(asked("r2"));
+  const [first, ...more] = listed();
+  assert.deepEqual([more.length, first?.channel_id, first?.level, first?.waits, first?.open, first?.asks], [0, "confirm", "strong", true, { surface: PLUGIN, project_id: "project" }, ["r1", "r2"]]);
+  queue.cancel("r1", null);
+  assert.deepEqual(listed().map(one => [one.notification_id, one.asks]), [[first!.notification_id, ["r2"]]], "one of the two still waits");
+  queue.cancel("r2", null);
+  assert.deepEqual(listed(), []);
+  ask(asked("r3"));
+  assert.equal(listed().length, 1);
+  assert.notEqual(listed()[0]!.notification_id, first!.notification_id);
+});
+
+test("an operation no round asked for is told in its plugin's own words, and is over once the person has decided", async t => {
+  const { queue, listed } = setup(t), own = (key: string) => ({ owner: PLUGIN, key: `example.${key}` });
+  queue.request(asked("op", { run: null, kind: "operation", operation: { kind: "example-write", operation_id: "op", workspace_id: "workspace", writes_workspace: true, directory: "/workspace", plugin_text: own("name") },
+    document: { kind: "operation", title_text: own("write"), action_text: own("write.action"), fields: [] } as unknown as AgentReviewRequest["document"] }), { plugin_id: PLUGIN, install_id: PLUGIN, kind: "example-write", holds: () => true });
+  queue.registerDecisionHandler("op", async (_input, commit) => await commit());
+  assert.deepEqual(listed().map(one => [one.text, one.asks]), [[own("write"), ["op"]]]);
+  await queue.respond({ review_id: "op", version: "1", decision: "reject", actor_id: LOCAL_PERSON_ACTOR_ID });
+  assert.deepEqual(listed(), []);
+});
+
+test("an approval that is answered by a standing permission, or withdrawn, leaves nothing for the person", async t => {
+  const { queue, listed } = setup(t);
+  queue.request(asked("auto"), undefined, undefined, true);
+  assert.deepEqual(listed(), [], "nobody has said yet that it needs the person");
+  queue.cancel("auto", null);
+  queue.awaitPerson("auto");
+  assert.deepEqual(listed(), [], "it was over before it reached them");
+  queue.request(asked("left"), undefined, undefined, true);
+  queue.awaitPerson("left");
+  assert.equal(listed().length, 1, "no automatic answer came");
+  queue.cancel("left", null);
+  assert.deepEqual(listed(), []);
+});
+
+test("an approval of the Assistant's opens its conversation, under the conversation's name", t => {
+  const { home, ask, listed } = setup(t), db = openHomeBlockDatabase(home, ASSISTANT_HOME_TABLES);
+  t.after(() => db.close());
+  const store = new AssistantStore(db), work = store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: "整理周报", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
+  store.update(LOCAL_PERSON_ACTOR_ID, work.work_id, null, { session_id: "session-1" });
+  ask(asked("r1"));
+  const [notice] = listed();
+  assert.deepEqual([notice?.work_id, notice?.text], [work.work_id, { owner: "workbench", key: "workbench.assistant-notice.waiting-review", args: [{ name: "title", kind: "text", text: "整理周报" }] }]);
+});
+
+test("what a sub-task waits for opens the conversation the person started, however deep it is", t => {
+  const { home, listed } = setup(t), db = openHomeBlockDatabase(home, ASSISTANT_HOME_TABLES);
+  t.after(() => db.close());
+  const store = new AssistantStore(db), work = store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: "整理周报", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
+  store.update(LOCAL_PERSON_ACTOR_ID, work.work_id, null, { session_id: "session-1" });
+  const parents: Record<string, string> = { grandchild: "child", child: "session-1" }, queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store });
+  t.after(() => queue.close());
+  tellReviews(home, queue, session => parents[session]);
+  queue.request(asked("r1", { run: { session_id: "grandchild", run_id: "run-1" } }));
+  assert.deepEqual(listed(queue).map(one => [one.work_id, one.open, one.asks]), [[work.work_id, undefined, ["r1"]]]);
+});
+
+test("the reads of a day through one grant are one notification, news again with each; another folder of the same name is another", t => {
+  const { home, listed } = setup(t), read = { grant_id: "a", plugin_name: "Notes", folder: "docs", at: "2026-12-23T10:00:00.000Z", origin: "background", outcome: "text" } as const;
+  tellDirectoryRead(home, read);
+  const [first] = listed();
+  withPersonNotices(home, false, notices => notices.settle({ notice_id: first!.notification_id }, "seen"));
+  assert.deepEqual(listed(), []);
+  tellDirectoryRead(home, { ...read, at: "2026-12-23T10:05:00.000Z" });
+  assert.deepEqual(listed().map(one => [one.notification_id, one.unseen]), [[first!.notification_id, true]], "each read is told");
+  tellDirectoryRead(home, { ...read, grant_id: "b" });
+  tellDirectoryRead(home, { ...read, outcome: "denied" });
+  assert.equal(listed().length, 3);
+});
+
+test("after a restart what waited is shown again only once the queue says it still waits, with what the person did about it kept", t => {
+  const { home, queue, ask, listed } = setup(t);
+  ask(asked("r1"));
+  const [{ notification_id } = assert.fail("nothing was told")] = listed();
+  withPersonNotices(home, false, notices => notices.settle({ notice_id: notification_id }, "seen"));
+  queue.close();
+  const again = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store });
+  t.after(() => again.close());
+  tellReviews(home, again);
+  const now = () => shown(home, again);
+  assert.deepEqual(now(), [], "the new queue holds nothing yet");
+  again.restoreDecision(asked("r1"), null);
+  assert.deepEqual(now().map(one => [one.notification_id, one.unseen]), [[notification_id, false]]);
+});
+
+test("others' words in a discussion are told once each, one notice for a discussion, and are over once read; they only mark the icon", t => {
+  const { home, listed } = setup(t);
+  const said = (message_id: string, body: string, thread_id: string | null = null) => ({ project_id: "project", title: "周会", thread_id, message_id, author: "林夏", body });
+  tellDiscussions(home, [said("m1", "好"), said("t1", "看这里", "topic")]);
+  assert.deepEqual(listed().map(one => [one.channel_id, one.level, one.open?.id, one.detail]).sort(), [["message", "silent", "topic", { literal: "看这里" }], ["message", "silent", undefined, { literal: "好" }]].sort());
+  const before = listed().map(one => one.notification_id).sort();
+  tellDiscussions(home, [said("m1", "好"), said("t1", "看这里", "topic")]);
+  assert.deepEqual(listed().map(one => one.notification_id).sort(), before, "looking again tells nothing new");
+  tellDiscussions(home, [said("m2", "好")]);
+  const [only, ...rest] = listed();
+  assert.deepEqual([rest.length, only?.detail, before.includes(only!.notification_id)], [0, { literal: "好" }, false], "the same words in another message are news; the topic was read");
+  withPersonNotices(home, false, ({ all }) => all.later(only!.notification_id, new Date(Date.now() - 1).toISOString()));
+  tellDiscussions(home, []);
+  withPersonNotices(home, false, ({ all }) => all.comeBackDue());
+  assert.deepEqual(listed(), [], "read meanwhile, it does not come back from where it was put off");
+});

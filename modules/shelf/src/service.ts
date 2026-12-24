@@ -22,7 +22,7 @@ import { sha256 } from "./copy-tree.js";
 import { shelfErrors } from "./errors.js";
 import { clearFormerJobFolders, type ShelfGarbageCollectionResult } from "./file-gc.js";
 import { cancelShelfJob, runShelfJob, tryShelfRecipe } from "./jobs.js";
-import { itemReadable } from "./readable.js";
+import { itemReadable, itemWords } from "./readable.js";
 import { normalizeShelfSettings } from "./settings.js";
 import { createShelfCatalog, shelfHomeReplica, type ShelfSyncOptions } from "./sync.js";
 import { shelfSyncKey } from "./sync-data.js";
@@ -63,7 +63,7 @@ export class ShelfService {
   snapshot(): ShelfSnapshot {
     const catalog = this.access.read();
     const visible = (group: StoredItem["group"]) => catalog.items.filter((item) => item.group === group && !item.hidden)
-      .map((item) => ({ ...publicItem(item), readable: itemReadable(item, this.materials) }));
+      .map((item) => ({ ...publicItem(item), readable: itemReadable(item, this.materials), words: itemWords(item) }));
     const settings = normalizeShelfSettings(catalog.settings);
     const state = this.ai?.status(settings.model_selection) ?? noAi;
     const ai = state.available ? state : { ...state, reason: tryUiText(state.text_key ?? "common.error.unavailable", state.text_args) ?? "" };
@@ -137,7 +137,7 @@ export function hashBytes(bytes: Uint8Array): string {
 function assertSyncIdle(catalog: CatalogFile, key: string, root: string): void {
   const identity = shelfSyncKey(key);
   if ((identity.kind !== "job" && itemInUse(identity.id, root)) || catalog.jobs.some(job => job.status === "running" && !isStaleJob(job, root) && (identity.kind === "job" ? job.job_id === identity.id : job.item_ids.includes(identity.id) || job.item_id === identity.id || job.result_item_id === identity.id))) {
-    throw shelfErrors.conflict("Running job blocks Shelf sync", { key: "workbench.shelf.error.sync-busy" }, { sync_waiting: true });
+    throw shelfErrors.conflict("Running job blocks Shelf sync", { key: "shelf.error.sync-busy" }, { sync_waiting: true });
   }
 }
 

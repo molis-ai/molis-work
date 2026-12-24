@@ -11,20 +11,17 @@ import type { StorageSpace } from "@molis-ai/molis-work-contracts/platform/stora
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   ModelProviderStore,
-  MolisWorkLocalHost,
   bindManagedAccount,
   clearManagedStatusCache,
   configuredModelChoices,
-  ensureSystemAgentService,
   hostCompleteText,
-  initializeCatalog,
-  managedChoiceList,
   managedModelRecord,
   managedSettingsView,
   readManagedPreferences,
   saveManagedPreferences,
   type HostTextOptions,
-} from "@molis-ai/molis-work-app-local-host";
+} from "@molis-ai/molis-work-service-models";
+import { MolisWorkLocalHost, ensureSystemAgentService, initializeCatalog } from "@molis-ai/molis-work-app-local-host";
 import { prepareMemoryHome } from "../apps/local-host/dist/memory/memory-plugin-scene.js";
 import { defaultPrefs, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -361,16 +358,17 @@ test("managed provider display name follows the active workbench locale", t => {
   withCloudOrigin(t);
   const home = makeHome(t);
   bindLease(home, t, "alice-locale");
+  saveManagedPreferences(home, { active_track: "managed" });
   const en = runWithLocale("en", () => ({
     record: managedModelRecord(home),
-    choices: managedChoiceList(home),
+    choices: configuredModelChoices(home),
   }));
   assert.equal(en.record?.provider.display_name, "Molis platform credits");
   assert.match(en.choices[0]?.label ?? "", /^Molis platform credits · /u);
 
   const zh = runWithLocale("zh", () => ({
     record: managedModelRecord(home),
-    choices: managedChoiceList(home),
+    choices: configuredModelChoices(home),
   }));
   assert.equal(zh.record?.provider.display_name, "Molis 平台积分");
   assert.match(zh.choices[0]?.label ?? "", /^Molis 平台积分 · /u);

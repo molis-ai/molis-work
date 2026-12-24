@@ -17,13 +17,16 @@ import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { CONTEXT_LEDGER_HOME_TABLES } from "@molis-ai/molis-work-module-context-ledger";
 import { AssistantRelations } from "./assistant-relations.js";
 import { AssistantUsageLedger } from "./assistant-usage-ledger.js";
-import type { AssistantCardChoice, AssistantCharacter, AssistantContextSnapshot, AssistantHandoffFact, AssistantHandoffPreview, AssistantUnsettledChange, AssistantNotice, AssistantRule, AssistantExecutor, AssistantMaterial, AssistantSurfaceRef, AssistantWork, AssistantUndoable } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantCardChoice, AssistantRoundResult, AssistantCharacter, AssistantContextSnapshot, AssistantHandoffFact, AssistantHandoffPreview, AssistantUnsettledChange, AssistantExecutor, AssistantMaterial, AssistantSurfaceRef, AssistantWork, AssistantUndoable } from "@molis-ai/molis-work-contracts/services/assistant";
 import { CONVERSATION_ATTACHMENT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/services/materials";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { eachListener } from "@molis-ai/molis-work-host-base";
 import { attentionChanged } from "../attention-reader.js";
+import { NOTIFICATION_HOME_TABLES } from "@molis-ai/molis-work-service-notifications";
+import { type NoticeChannel, type NoticeSource, PersonNotices } from "../notifications/person-notices.js";
 import { ASSISTANT_HOME_TABLES, ASSISTANT_STORE_BASELINE } from "../home-plugin-store.js";
+import type { TextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { InteractionValues } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { isDeepStrictEqual } from "node:util";
 
@@ -49,6 +52,8 @@ export interface StoredWork extends Omit<AssistantWork, "state" | "pending_contr
   pending_handover?: true;
   /** The plugin whose time opened this conversation (`assistant.scheduled.run`): only that plugin may ask how it went. */
   scheduled_by?: string;
+  /** That plugin's own kinds for how the round it asked for ends: the first. What the person starts there afterwards is told as in any conversation. */
+  told_as?: Pick<NoticeSource, "plugin_id" | "install_id"> & Readonly<Record<"done" | "stuck", NoticeChannel>>;
   /** The plugin that handed this conversation its work (`assistant.handed.run`): only that plugin may ask how it went, or stop it. */
   handed_by?: string;
   /** The Host binds executable works to the destination partition when it creates them. */
@@ -106,27 +111,11 @@ interface StoredUndo extends AssistantUndoable {
   told?: boolean;
 }
 
-/** A notice as stored: the public facts plus whether the person still has to see it. */
-export interface StoredNotice extends Omit<AssistantNotice, "held"> {
-  text: AssistantNotice["text"] & { failure?: SavedFailure };
-  state: "new" | "seen" | "dismissed" | "resolved";
-}
-
-/** Reads original notice receipts regardless of whether the person has already handled them. */
-function assistantNoticeReceipts(db: DatabaseSync) {
-  return {
-    has(actorId: string, dedupe: string): boolean {
-      return db.prepare("SELECT 1 FROM assistant_notices WHERE actor_id=? AND dedupe=?").get(actorId, dedupe) !== undefined;
-    },
-    keysOfKind(actorId: string, kind: StoredNotice["kind"]): ReadonlySet<string> {
-      return new Set(db.prepare("SELECT dedupe FROM assistant_notices WHERE actor_id=? AND kind=?").all(actorId, kind).map(row => String(row.dedupe)));
-    },
-  };
-}
-
 export interface StoredRound {
   submission_id?: string;
   folder?: import("@molis-ai/molis-work-contracts/services/assistant").AssistantFolder;
+  /** The folder it should have worked in and could not use then: what goes on from here tries it again. */
+  no_folder?: { default: true } | { default?: undefined; workspace_id: string; name: string };
   /** Graph node IDs of the endings included when this round started. Providers may reuse the same job ID. */
   delivered_jobs?: string[];
   /** What sub-tasks handed this round: endings whose results reached it (in its opening materials, or read by the round before) and the
@@ -153,7 +142,15 @@ export interface StoredRound {
   started_at: string;
   /** The Host started it only to report a task no conversation started (`reportOnlyAuthority`): the work did not go on in it. Rounds stored before the mark (2026-11-19) have none and count as they did. */
   report_only?: true;
+  /** What it created or changed, as each change succeeded (`AssistantRound.made`). */
+  made?: StoredRoundResult[];
 }
+
+/**
+ * A round's result as kept. `maybe_new`: the step that brought it in neither named it nor is a creation entry (`intake`), so it may have
+ * been made then. A later edit in the round does not say it was there before. Never shown.
+ */
+export type StoredRoundResult = AssistantRoundResult & { maybe_new?: true };
 
 /** A card as stored: the public view's facts plus the exact reference and input it runs. */
 export interface StoredCard {
@@ -169,6 +166,8 @@ export interface StoredCard {
   reference: { capability_id: string; provider_id: string };
   input: unknown;
   input_schema: Record<string, unknown>;
+  /** The plugin whose dictionary names the input's fields, as the card was drafted (`draftActionCard`). */
+  text_owner?: TextOwner;
   editable: string[];
   missing: Array<{ field: string; question: string }>;
   status: "ready" | "needs-input" | "running" | "done" | "failed" | "unknown" | "stale" | "dismissed";
@@ -312,44 +311,6 @@ class AssistantStoreEntries {
 
   setConfirmAlways(_actorId: string, key: string, on: boolean): void { this.policies.setConfirmAlways(key, on); }
 
-  /** Raise a notice once: the same dedupe key never raises a second (a repeated or retried event stays one notice). */
-  raiseNotice(actorId: string, notice: Omit<StoredNotice, "notice_id" | "state" | "created_at">, dedupe: string): StoredNotice | null {
-    const stored: StoredNotice = { ...notice, notice_id: randomUUID(), state: "new", created_at: this.now().toISOString() };
-    const changed = this.db.prepare("INSERT OR IGNORE INTO assistant_notices(notice_id,actor_id,work_id,kind,state,dedupe,created_at,body) VALUES (?,?,?,?,?,?,?,?)")
-      .run(stored.notice_id, actorId, stored.work_id ?? null, stored.kind, stored.state, dedupe, stored.created_at, JSON.stringify(stored)).changes;
-    if (changed) attentionChanged(null);
-    return changed ? stored : null;
-  }
-
-  /** Every open notice, newest first: the set stays small because notices that waited too long are settled when read. */
-  openNotices(actorId: string): StoredNotice[] {
-    return this.db.prepare("SELECT body, state FROM assistant_notices WHERE actor_id=? AND state='new' ORDER BY created_at DESC").all(actorId)
-      .map(row => ({ ...JSON.parse(String(row.body)) as StoredNotice, state: String(row.state) as StoredNotice["state"] }));
-  }
-
-  /** Mark notices seen, dismissed or resolved: one, or every open one of a work (optionally only of some kinds). */
-  settleNotices(actorId: string, target: { notice_id?: string; work_id?: string; kinds?: readonly string[] }, state: Exclude<StoredNotice["state"], "new">): number {
-    const kinds = target.kinds?.length ? target.kinds : null;
-    const settled = target.notice_id ? Number(this.db.prepare("UPDATE assistant_notices SET state=? WHERE actor_id=? AND notice_id=? AND state='new'").run(state, actorId, target.notice_id).changes)
-      : !target.work_id ? 0
-      : Number(this.db.prepare(`UPDATE assistant_notices SET state=? WHERE actor_id=? AND work_id=? AND state='new'${kinds ? ` AND kind IN (${kinds.map(() => "?").join(",")})` : ""}`)
-        .run(state, actorId, target.work_id, ...(kinds ?? [])).changes);
-    if (settled) attentionChanged(null);
-    return settled;
-  }
-
-  /**
-   * Settle the open notices raised under a dedupe key that starts with `prefix` (a notice that belongs to no work, such as a connection's:
-   * `connection:<id>:`), leaving those that start with `keep` when it is given. The keys stay, so a key already used never raises again.
-   */
-  settleNoticesByDedupe(actorId: string, prefix: string, state: Exclude<StoredNotice["state"], "new">, keep?: string): number {
-    const like = (value: string) => `${value.replace(/[\\%_]/g, character => `\\${character}`)}%`;
-    const settled = Number(this.db.prepare(`UPDATE assistant_notices SET state=? WHERE actor_id=? AND state='new' AND dedupe LIKE ? ESCAPE '\\'${keep ? " AND dedupe NOT LIKE ? ESCAPE '\\'" : ""}`)
-      .run(state, actorId, like(prefix), ...(keep ? [like(keep)] : [])).changes);
-    if (settled) attentionChanged(null);
-    return settled;
-  }
-
   /** Changes left running when a round ended, newest last; `untold` only those the next round has not been told of. */
   unsettled(actorId: string, workId: string, untold = false): StoredUnsettled[] {
     return this.db.prepare(`SELECT body FROM assistant_unsettled WHERE actor_id=? AND work_id=?${untold ? " AND told=0" : ""} ORDER BY rowid`).all(actorId, workId)
@@ -398,9 +359,6 @@ class AssistantStoreEntries {
     return local?.title ?? (rows.length ? String(rows[0]!.value) : null);
   }
 
-  rules(actorId: string): AssistantRule[] { return JSON.parse(this.setting(actorId, "attention_rules") ?? "[]") as AssistantRule[]; }
-
-  setRules(actorId: string, rules: readonly AssistantRule[]): void { this.setSetting(actorId, "attention_rules", JSON.stringify(rules)); }
 }
 
 export class AssistantStore extends AssistantStoreEntries {
@@ -416,7 +374,8 @@ export class AssistantStore extends AssistantStoreEntries {
   readonly followUps: AssistantFollowUpRecords;
   /** The state the Host last saw each work in. */
   readonly observed: AssistantObservedStates;
-  readonly noticeReceipts: ReturnType<typeof assistantNoticeReceipts>;
+  /** What the person is told of these works: their notifications, over this same connection. */
+  readonly notices: PersonNotices;
   readonly permissionTransitions = new AssistantPermissionTransitions();
 
   constructor(db: DatabaseSync, now = () => new Date(), permissions?: () => LocalPermissionService | undefined) {
@@ -426,7 +385,7 @@ export class AssistantStore extends AssistantStoreEntries {
     this.usage = new AssistantUsageLedger(db);
     this.followUps = new AssistantFollowUpRecords(db, workId => this.emitChange(workId));
     this.observed = new AssistantObservedStates(db);
-    this.noticeReceipts = assistantNoticeReceipts(db);
+    this.notices = new PersonNotices(db, now);
   }
 
   onChange(listener: WorkListener): () => void {
@@ -450,7 +409,7 @@ export class AssistantStore extends AssistantStoreEntries {
   }
 
   create(input: { handoff?: StoredWork["handoff"]; character?: AssistantCharacter; ask_each_step?: true; actor_id: string; title: string; scope: PartitionId; scope_title?: string; origin: AssistantSurfaceRef | null; project_ref: LocalHostProjectReference; executor?: AssistantExecutor;
-    report?: StoredWork["report"]; delegated_by?: StoredWork["delegated_by"]; work_item_id?: string; serves?: StoredWork["serves"]; line_event?: true; scheduled_by?: string; arrangement?: StoredWork["arrangement"]; handed_by?: string }): StoredWork {
+    report?: StoredWork["report"]; delegated_by?: StoredWork["delegated_by"]; work_item_id?: string; serves?: StoredWork["serves"]; line_event?: true; scheduled_by?: string; told_as?: StoredWork["told_as"]; arrangement?: StoredWork["arrangement"]; handed_by?: string }): StoredWork {
     const at = this.now().toISOString();
     if (input.project_ref.project_id !== input.scope) throw assistantErrors.scope("Work partition does not match project", { key: "common.error.forbidden" });
     const work: StoredWork = { work_id: `work-${randomUUID()}`, revision: 1, title: input.title, scope: { kind: "project", project_id: input.scope }, origin: input.origin ? structuredClone(input.origin) : null,
@@ -462,7 +421,7 @@ export class AssistantStore extends AssistantStoreEntries {
       session_id: input.handoff?.session_id ?? null, ...(input.handoff ? { handoff: input.handoff } : {}), draft: "", draft_revision: 1, created_at: at, updated_at: at, archived: false, actor_id: input.actor_id,
       project_ref: structuredClone(input.project_ref),
       ...(input.delegated_by ? { delegated_by: { ...input.delegated_by } } : {}), ...(input.work_item_id ? { work_item_id: input.work_item_id } : {}), ...(input.serves?.length ? { serves: input.serves.map(one => ({ ...one })) } : {}), ...(input.line_event ? { line_event: true as const } : {}),
-      ...(input.arrangement ? { arrangement: { id: input.arrangement.id } } : {}), ...(input.scheduled_by ? { scheduled_by: input.scheduled_by } : {}), ...(input.handed_by ? { handed_by: input.handed_by } : {}) };
+      ...(input.arrangement ? { arrangement: { id: input.arrangement.id } } : {}), ...(input.scheduled_by ? { scheduled_by: input.scheduled_by } : {}), ...(input.told_as ? { told_as: structuredClone(input.told_as) } : {}), ...(input.handed_by ? { handed_by: input.handed_by } : {}) };
     this.db.prepare("INSERT INTO assistant_works(work_id,actor_id,revision,updated_at,archived,predecessor_id,body) VALUES (?,?,?,?,0,?,?)")
       .run(work.work_id, work.actor_id, work.revision, work.updated_at, work.handoff?.source ?? null, JSON.stringify(work));
     this.emitChange(work.work_id);
@@ -532,8 +491,8 @@ export class AssistantStore extends AssistantStoreEntries {
   addRound(workId: string, round: StoredRound, order?: "restore-first"): void {
     // Ordinary positions start at 1. A report recovered after the person spoke still precedes their words.
     const position = order === "restore-first" ? 0 : Number((this.db.prepare("SELECT COALESCE(MAX(position),0)+1 AS next FROM assistant_rounds WHERE work_id=?").get(workId) as { next: number }).next);
-    const joined = this.joining.get(round.run_id); this.joining.delete(round.run_id);
-    this.db.prepare("INSERT INTO assistant_rounds(work_id,run_id,position,body) VALUES (?,?,?,?)").run(workId, round.run_id, position, JSON.stringify(roundWithAttachmentRefs(joined ? { ...round, materials: [...round.materials, ...joined] } : round)));
+    const joined = this.joining.get(round.run_id), made = this.making.get(round.run_id); this.joining.delete(round.run_id); this.making.delete(round.run_id);
+    this.db.prepare("INSERT INTO assistant_rounds(work_id,run_id,position,body) VALUES (?,?,?,?)").run(workId, round.run_id, position, JSON.stringify(roundWithAttachmentRefs({ ...round, ...(joined ? { materials: [...round.materials, ...joined] } : {}), ...(made ? { made } : {}) })));
     this.emitChange(workId, "round");
   }
 
@@ -544,6 +503,26 @@ export class AssistantStore extends AssistantStoreEntries {
     // The run is accepted a moment before its round is recorded: the round takes the material along then.
     if (!round) { this.joining.set(runId, [...this.joining.get(runId) ?? [], material]); return; }
     this.db.prepare("UPDATE assistant_rounds SET body=? WHERE work_id=? AND run_id=?").run(JSON.stringify({ ...round, materials: [...round.materials, material] }), workId, runId);
+    this.emitChange(workId, "round");
+  }
+
+  private readonly making = new Map<string, StoredRoundResult[]>();
+  /** An object a running round created or changed. One object is one entry of its round, at the latest revision told there; another round that changes it has its own. */
+  madeInRound(workId: string, runId: string, result: StoredRoundResult): void {
+    const round = this.round(workId, runId), made = round ? round.made ?? [] : this.making.get(runId) ?? [];
+    const same = made.find(one => one.subject.kind === result.subject.kind && one.subject.id === result.subject.id);
+    // Made and then edited in one round is still made in it: how the round came to it is its first step's to say. A later step that did something
+    // else to it (deleted it, published it) is not one the entry speaks for, and one that tells no revision does not unsay the last. An edit after
+    // steps that left it as it was (a snapshot, a run) turns the entry into that edit's alone.
+    const joined = (one: StoredRoundResult): StoredRoundResult => {
+      const { change, revision, call_ids, maybe_new: _new, ...named } = result, turned = !one.change && !one.maybe_new && change === "updated";
+      return { ...one, ...named, ...(turned ? { change } : {}), revision: revision ?? one.revision,
+        call_ids: turned ? call_ids : one.change && !change ? one.call_ids : [...one.call_ids, ...call_ids] };
+    };
+    const next = same ? made.map(one => one === same ? joined(one) : one) : [...made, result];
+    // As with a joined material: a step can succeed a moment before its round is recorded.
+    if (!round) { this.making.set(runId, next); return; }
+    this.db.prepare("UPDATE assistant_rounds SET body=? WHERE work_id=? AND run_id=?").run(JSON.stringify({ ...round, made: next }), workId, runId);
     this.emitChange(workId, "round");
   }
 
@@ -568,10 +547,11 @@ export class AssistantStore extends AssistantStoreEntries {
   discard(actorId: string, workId: string): void {
     if (this.rounds(workId).length) return;
     let gone = 0;
-    for (const table of ["works", "observed", "notices", "followups", "undos", "unsettled"]) {
+    for (const table of ["works", "observed", "followups", "undos", "unsettled"]) {
       const { changes } = this.db.prepare(`DELETE FROM assistant_${table} WHERE actor_id=? AND work_id=?`).run(actorId, workId);
       if (table === "works") gone = Number(changes);
     }
+    this.notices.settle({ work_id: workId }, "over");
     // The pages listing works hear it as they heard its creation (they no longer poll the list).
     if (gone) this.removing(workId);
   }
@@ -625,7 +605,7 @@ export function assistantStoreFor(home: string): SharedAssistantStore {
   let closed = false;
   const open = (() => {
     if (closed) throw new Error("Assistant store is closed");
-    return store ??= (registerHomeTables(CONTEXT_LEDGER_HOME_TABLES), new AssistantStore(openHomeBlockDatabase(home, ASSISTANT_HOME_TABLES), undefined, () => activePermissionService(home) ?? homePermissionServiceFor(home)));
+    return store ??= (registerHomeTables(CONTEXT_LEDGER_HOME_TABLES), registerHomeTables(NOTIFICATION_HOME_TABLES), new AssistantStore(openHomeBlockDatabase(home, ASSISTANT_HOME_TABLES), undefined, () => activePermissionService(home) ?? homePermissionServiceFor(home)));
   }) as SharedAssistantStore;
   open.close = () => {
     closed = true;

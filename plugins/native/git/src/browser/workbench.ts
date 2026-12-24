@@ -32,6 +32,7 @@ function head(manage: string): string {
         ${button("data-git-menu-pull", uiText("git.op.pull"), { glyph: "download" })}
         ${button("data-git-pr-open", uiText("git.pr.open"), { glyph: "share" })}
         ${button("data-git-history", uiText("git.history.title"), { glyph: "history" })}
+        ${button("data-git-signing-open", uiText("git.signing.open"), { glyph: "settings" })}
         <a class="mw-btn mw-btn--ghost" href="${manage}">${icon("folder-tree")}<span>${uiText("git.stage.manage")}</span></a>
       </div></details>
     </header>
@@ -88,6 +89,7 @@ function detail(): string {
       <div class="git-note" data-git-note hidden>${icon("alert")}<span data-git-notice role="status"></span><button type="button" class="mw-btn mw-btn--secondary mw-btn--sm" data-git-latest hidden>${uiText("git.diff.latest")}</button></div>
       <p class="git-say" data-git-reading data-git-for="diff" role="status"></p>
       <div data-git-for="diff" data-git-diff></div>
+      <div class="git-measure" data-git-for="review" data-git-signing-place>${button("data-git-signing-change", uiText("git.signing.change"), { small: true, hidden: true })}<div data-git-signing-said role="status"></div></div>
       <section class="git-measure" data-git-for="review" data-git-reviews aria-label="${uiText("git.result.reviews")}"></section>
       <div data-git-for="conflict">
         <div class="git-note" data-git-conflict-changed hidden>${icon("alert")}<span>${uiText("git.conflict.changed")}</span>${button("data-git-conflict-keep-edit", uiText("git.conflict.keep-edit"), { small: true })}${button("data-git-conflict-use-disk", uiText("git.conflict.use-disk"), { kind: "secondary", small: true })}</div>
@@ -96,11 +98,13 @@ function detail(): string {
         <textarea class="mw-textarea git-raw" data-git-conflict-text data-fit rows="14" spellcheck="false" disabled hidden aria-label="${uiText("git.conflict.text-label")}"></textarea>
       </div>
       <div class="git-measure git-pr" data-git-for="pr">
-        <div class="git-note" data-git-pr-note hidden>${icon("alert")}<span data-git-pr-support role="status"></span>${button("data-git-pr-check", uiText("git.pr.check"), { kind: "secondary", small: true })}</div>
+        <div class="git-note" data-git-pr-note hidden>${icon("alert")}<span data-git-pr-said role="status"></span>${button("data-git-pr-next", "", { kind: "secondary", small: true, hidden: true })}</div>
+        <div data-git-pr-account></div><div class="pr-card" data-git-pr-card hidden></div>
+        <div data-git-pr-form>
         <p class="git-into"><span data-git-pr-from translate="no"></span>${icon("arrow")}<select class="mw-select" data-git-pr-base aria-label="${uiText("git.pr.base-label")}"></select></p>
         <textarea class="mw-textarea git-title" rows="1" data-fit data-git-pr-title aria-label="${uiText("git.pr.title")}" placeholder="${uiText("git.pr.title")}"></textarea>
         <textarea class="mw-textarea git-text" rows="6" data-fit data-git-pr-body aria-label="${uiText("git.pr.body")}" placeholder="${uiText("git.pr.body-hint")}"></textarea>
-        <label class="mw-check-row"><input class="mw-check" type="checkbox" data-git-pr-draft><span>${uiText("git.pr.draft")}</span></label>
+        <label class="mw-check-row"><input class="mw-check" type="checkbox" data-git-pr-draft><span>${uiText("git.pr.draft")}</span></label></div>
       </div>
       <div class="git-measure" data-git-for="history"><ul class="git-log" data-git-operations></ul>${button("data-git-operations-more", uiText("git.history.older"), { small: true, hidden: true })}</div>
     </div>
@@ -115,6 +119,7 @@ export function renderGitStage(host: GitFactoryHost): void {
     body: `${list(manage)}${detail()}
       <div class="mw-popover git-pop" role="dialog" aria-label="${uiText("git.branch.title")}" data-git-branches hidden>
         <input class="mw-input" data-git-branch-name aria-label="${uiText("git.branch.find")}" placeholder="${uiText("git.branch.find")}" autocomplete="off" spellcheck="false"><div data-git-branch-list></div></div>
+      <div class="mw-popover git-pop git-signing" role="dialog" aria-label="${uiText("git.signing.title")}" data-git-signing hidden></div>
       <div class="mw-popover git-pop git-hop" role="dialog" aria-label="${uiText("git.pager.files")}" data-git-files hidden></div>
       <p class="mw-sr-only" data-git-heard role="status"></p>
       <div class="git-quiet" data-git-quiet><div class="mw-empty"><span class="mw-empty__mark" data-git-quiet-mark hidden>${icon("folder")}</span><strong data-git-status role="status" tabindex="-1"></strong><p data-git-quiet-help></p>

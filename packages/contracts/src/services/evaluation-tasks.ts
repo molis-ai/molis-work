@@ -1,6 +1,6 @@
 import { objectSchema } from "../platform/shared-helpers.js";
 import type { EffectClass } from "../platform/permissions.js";
-import type { ModelProviderCheckReason } from "../modules/model-providers.js";
+import type { ModelProviderCheckReason } from "./models.js";
 import type { AgentStopCategory } from "./agent-host-runtime.js";
 import type { OwnedTextRef } from "../platform/ui-surface-types.js";
 import type { ObservationFailureClass, ObservationOutcome } from "./observation.js";
@@ -198,7 +198,7 @@ export interface EvaluationRoundGetInput {
 }
 
 /** What keeps two rounds' numbers from being set side by side without saying so. */
-export const EVALUATION_ROUND_DIFFERENCES = ["model", "times", "judge", "questions"] as const;
+export const EVALUATION_ROUND_DIFFERENCES = ["model", "times", "judge", "rules", "questions"] as const;
 export type EvaluationRoundDifference = (typeof EVALUATION_ROUND_DIFFERENCES)[number];
 
 export interface EvaluationRoundComparison {

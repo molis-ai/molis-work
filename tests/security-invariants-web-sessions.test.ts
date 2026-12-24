@@ -6,7 +6,8 @@ import test from "node:test";
 import { EventEmitter, once } from "node:events";
 import { WebSocket } from "ws";
 import { authorizeLocalWebRequest } from "@molis-ai/molis-work-app-local-host";
-import { WebSessions, bindSocketAuthority, bindWebSocketAuthority, resolveActionErrorText, type AuthoritySocket } from "@molis-ai/molis-work-host-base";
+import { accountDraftOwner, accountSpace } from "../apps/local-host/dist/team-spaces.js";
+import { WebSessions, webPageScope, bindSocketAuthority, bindWebSocketAuthority, resolveActionErrorText, type AuthoritySocket } from "@molis-ai/molis-work-host-base";
 import { deferred, grantHomeProbe, homeProbe, serveHomeRuntime } from "./fixtures/home-runtime.js";
 
 const HEADER = "x-molis-work-page-session";
@@ -52,6 +53,39 @@ test("WAS-01 WAS-02 real workbench pages exclude Host credentials and require bo
   assert.equal((await request(valid, key)).status, 200);
   assert.deepEqual(await (await f.request("/api/browser/assistant")).json(), { enabled: true });
   assert.equal((await request(valid, key)).status, 409);
+});
+
+test("C-11 a page of the next start gets the same name for one person's unsent text in one space, and nobody else does; the name opens nothing", async t => {
+  // Every start and sign-in gives an account's space a new control token, so the page's scope is new each time (space-web-context.ts).
+  const page = async (home: string, control: string, space?: string) => {
+    const sessions = new WebSessions(home);
+    if (space) sessions.nameDraftOwner(control, space);
+    const server = createServer((request, response) => {
+      sessions.bind(request, control, response);
+      if (!authorizeLocalWebRequest(request, response, new URL(request.url!, "http://localhost"), control, new Map())) return;
+      response.setHeader("content-type", "text/html");
+      response.end('<meta name="molis-work-page-session" content="' + sessions.pageToken(request) + '">');
+    });
+    await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+    t.after(async () => { sessions.close(); await new Promise<void>(resolve => server.close(() => resolve())); });
+    const address = server.address(); assert.ok(address && typeof address === "object");
+    const origin = "http://127.0.0.1:" + address.port, opened = await readPage(origin);
+    const [, scope, , drafts] = opened.proof.split(".");
+    return { scope, drafts, asProof: async (proof: string) => (await fetch(origin + "/api/test", { headers: { cookie: opened.cookie, [HEADER]: proof } })).status, proof: opened.proof };
+  };
+  const member = (userId: string) => ({ userId, applicationId: "app", authOrigin: "https://auth.test", signal: new AbortController().signal, assertCurrent() {}, accessToken: async () => "" });
+  const owner = (userId: string, team?: string) => accountDraftOwner(member(userId), accountSpace(member(userId), team));
+  const first = await page("home", "control-token-of-the-first-start-0123456789", owner("alice", "team"));
+  const second = await page("home", "control-token-of-the-second-start-012345678", owner("alice", "team"));
+  const others = [await page("home", "control-token-of-another-member-0123456789", owner("bob", "team")), await page("home", "control-token-of-her-own-space-01234567890", owner("alice"))];
+  assert.equal(first.scope, webPageScope("control-token-of-the-first-start-0123456789"));
+  assert.notEqual(first.scope, second.scope);
+  assert.ok(first.drafts); assert.equal(first.drafts, second.drafts);
+  assert.equal(new Set([first.drafts, ...others.map(other => other.drafts)]).size, 3, "another member of the same team and the same person's other space have names of their own");
+  assert.ok(!first.proof.includes("alice"), "the page is told no account name");
+  assert.equal(await first.asProof(first.proof), 200);
+  assert.deepEqual([await first.asProof(first.drafts), await first.asProof(second.proof)], [403, 403]);
+  assert.equal((await page("home", "control-token-of-the-local-space-0123456789")).drafts, undefined, "the local space's scope never changes and names its drafts itself");
 });
 
 test("WAS-03 WAS-05 session issuer binds origin, rejects cross-site issuance and expires original credentials", { timeout: 30_000 }, async t => {

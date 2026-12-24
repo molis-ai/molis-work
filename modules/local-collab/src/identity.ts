@@ -7,6 +7,7 @@ export interface Member { id: string; display_name: string }
 export interface Session { id: string; member_id: string | null; expires_at: number }
 export type Role = "owner" | "editor" | "viewer";
 const AGE = 30 * 24 * 3600;
+const RENEW_AFTER_MS = 24 * 3600 * 1000;
 const ANONYMOUS_WINDOW_MS = 60_000;
 const ANONYMOUS_MAX_PER_WINDOW = 30;
 const ANONYMOUS_MAX_TRACKED_KEYS = 4096;
@@ -20,9 +21,13 @@ export class Identity {
   constructor(readonly db: ServerDatabase, private readonly now = Date.now) {
     this.cookieName = "molis_work_session_" + (db.prepare("SELECT cookie_suffix FROM mw_server_identity WHERE singleton=1").get() as {cookie_suffix:string}).cookie_suffix;
   }
-  session(request: IncomingMessage): Session | null {
+  private token(request: IncomingMessage): string | null {
     const token = request.headers.cookie?.split(";").map(v => v.trim()).find(v => v.startsWith(this.cookieName + "="))?.slice(this.cookieName.length + 1);
-    if (!token || !/^[A-Za-z0-9_-]{43}$/.test(token)) return null;
+    return token && /^[A-Za-z0-9_-]{43}$/.test(token) ? token : null;
+  }
+  session(request: IncomingMessage): Session | null {
+    const token = this.token(request);
+    if (!token) return null;
     return this.db.prepare("SELECT id,member_id,expires_at FROM mw_sessions WHERE token_hash=? AND revoked=0 AND expires_at>?").get(sha256Hex(token), this.now()) as Session ?? null;
   }
   active(session: Session): Session {
@@ -62,8 +67,23 @@ export class Identity {
     const token = randomBytes(32).toString("base64url");
     const session = { id: randomUUID(), member_id: memberId, expires_at: this.now() + AGE * 1000 };
     this.db.prepare("INSERT INTO mw_sessions(id,member_id,token_hash,label,expires_at) VALUES (?,?,?,?,?)").run(session.id, memberId, sha256Hex(token), label, session.expires_at);
-    response.setHeader("set-cookie", `${this.cookieName}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${AGE}${secure ? "; Secure" : ""}`);
+    response.setHeader("set-cookie", this.cookie(token, secure));
     return session;
+  }
+  private cookie(token: string, secure: boolean): string {
+    return `${this.cookieName}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${AGE}${secure ? "; Secure" : ""}`;
+  }
+  /**
+   * Starts a member's thirty days again while the device is in use, at most once a day. One that has expired or was revoked stays ended,
+   * and a request another site or local port made with the cookie is not use.
+   */
+  renew(request: IncomingMessage, response: ServerResponse, secure: boolean): void {
+    const site = request.headers["sec-fetch-site"];
+    if (site !== undefined && site !== "same-origin" && site !== "none") return;
+    const token = this.token(request), session = this.session(request), expires_at = this.now() + AGE * 1000;
+    if (!token || !session?.member_id || expires_at - session.expires_at < RENEW_AFTER_MS) return;
+    this.db.prepare("UPDATE mw_sessions SET expires_at=? WHERE id=?").run(expires_at, session.id);
+    response.appendHeader("set-cookie", this.cookie(token, secure));
   }
   /** Removes expired or revoked anonymous sessions that hold no receipts or invitation codes. */
   purgeExpiredAnonymousSessions(force = false): number {

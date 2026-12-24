@@ -1,3 +1,5 @@
+import { ACTION_RECOVERY_SETTINGS } from "@molis-ai/molis-work-contracts/platform/actions";
+import { WEB_SEARCH_QUOTA_EXHAUSTED } from "@molis-ai/molis-work-contracts/services/web-search";
 import type { AssistantActivity, AssistantRoundMemory } from "@molis-ai/molis-work-contracts/services/assistant";
 import { formatClock, type el, type keyed, type placer, type setText } from "./stage.js";
 import type { Put, Round } from "./types.js";
@@ -54,6 +56,9 @@ const VERB_GLYPH: Record<string, string> = { lookup: "search", "lookup-tools": "
   compact: "refresh", "browser-list": "globe", "browser-look": "globe", "browser-act": "globe", "computer-list": "system", "computer-look": "system", "computer-act": "system", approval: "alert" };
 const FAILURES: Record<string, string> = { invalid: "workbench.assistant-process.input-did-not-match-capability-s-contract", forbidden: "workbench.assistant-process.not-permitted-do", not_found: "workbench.assistant-process.what-needed-gone", conflict: "workbench.assistant-process.changed-meantime-needs-reading-again", too_large: "workbench.assistant-process.too-large",
   rate_limited: "workbench.assistant-process.too-many-requests-rate-limited", cancelled: "workbench.assistant-process.cancelled", timeout: "workbench.assistant-process.timed-out", unavailable: "workbench.assistant-process.capability-not-available-now", upstream: "workbench.assistant-process.service-relies-did-not-answer-completely", internal: "workbench.assistant-process.failed-while-running" };
+/** Refusals whose sort alone would not tell the person what to do: what the step says, and its link to External connections in Settings. */
+const FAILURE_CODES: Record<string, string> = { [WEB_SEARCH_QUOTA_EXHAUSTED]: "workbench.connectors.error.search-free-quota" };
+const CONNECTION_LINKS: Record<string, string> = { [WEB_SEARCH_QUOTA_EXHAUSTED]: "workbench.assistant-process.choose-search-source" };
 const RULES: Record<string, string> = { required: "workbench.assistant-process.something-required-missing", additionalProperties: "workbench.assistant-process.has-something-contract-does-not-include", type: "workbench.assistant-process.wrong-type", enum: "workbench.assistant-process.not-allowed-value" };
 
 const bare = (key: string) => globalThis.t.text(key);
@@ -93,7 +98,7 @@ function failureWords(item: AssistantActivity) {
     if (kind === "not_found") return globalThis.t.text("workbench.assistant-process.missing-source");
     if (kind === "forbidden") return globalThis.t.text("workbench.assistant-process.denied-source");
   }
-  return globalThis.t.text(FAILURES[kind] ?? "workbench.assistant-process.not-finished");
+  return globalThis.t.text(FAILURE_CODES[item.error_code!] ?? FAILURES[kind] ?? "workbench.assistant-process.not-finished");
 }
 
 function itemFacts(item: AssistantActivity) {
@@ -154,6 +159,11 @@ function renderProcessLine(
   if ((single || tag === "DETAILS") && node.dataset.facts !== signature) {
     node.dataset.facts = signature;
     const rows: HTMLElement[] = shown.map(([label, value, original]) => { const row = el("p"), content = el("span", "", value); if (original) content.translate = false; row.append(el("span", "assistant-activity-label", label), content); return row; });
+    if (item.failure && CONNECTION_LINKS[item.error_code!]) {
+      const link = el("a", "mw-btn mw-btn--secondary mw-btn--sm", globalThis.t.text(CONNECTION_LINKS[item.error_code!]));
+      // In a row of its own: the body around a step lays out what it holds directly, which would take the button's own padding or width.
+      const row = el("p"); link.href = ACTION_RECOVERY_SETTINGS.reconnect; row.append(link); rows.push(row);
+    }
     if (target) rows.unshift(el("p", "assistant-activity", target));
     for (const text of report) rows.push(el("div", "assistant-msg assistant-msg--note", text));
     if (aiPermitBlocked) {

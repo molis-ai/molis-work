@@ -1,7 +1,7 @@
 import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MODEL_FAILURE_TEXT_KEYS, type ModelProviderCheckReason } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { MODEL_FAILURE_TEXT_KEYS, type ModelProviderCheckReason } from "@molis-ai/molis-work-contracts/services/models";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PromptCall, PromptDefinition } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginDefinition, PluginModelClient, PluginModelSelection, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -13,15 +13,15 @@ import type { PreparedPrompt } from "@molis-ai/molis-work-service-prompts";
 import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { declaredMethods } from "./agent-definitions/agent-definitions.js";
 import { preparePrompt, promptRequest } from "./agent-definitions/instructions.js";
-import { configuredModelChoices, openConfiguredModels, selectConfiguredTextModel } from "./configured-models.js";
+import {
+  configuredModelChoices, openConfiguredModels, selectConfiguredTextModel, hostTextGeneration, type HostTextGenerationFailure, type HostTextReceipt,
+  type HostTextRequestOptions, isModelCallFailureCode, textModelAvailability, textModelRequired, textModelUnavailable, observeHostTextUsage,
+  resolvePrologueInference, readManagedPreferences,
+} from "@molis-ai/molis-work-service-models";
 import { outlivesCall } from "./extension-host/marshal.js";
 import type { PluginPlatformHome } from "./home-side.js";
-import { hostTextGeneration, type HostTextGenerationFailure, type HostTextReceipt, type HostTextRequestOptions, isModelCallFailureCode, textModelAvailability, textModelRequired, textModelUnavailable } from "./host-complete-text.js";
-import { observeHostTextUsage } from "./host-complete-text.js";
 import { pluginModelStructure, pluginModelValue } from "./plugin-callers.js";
 import { pluginPrompts } from "./plugin-instructions.js";
-import { resolvePrologueInference } from "./prologue-inference-host.js";
-import { readManagedPreferences } from "./managed-models.js";
 import { readTeamAiAccess, teamPluginModelHome } from "./team-ai.js";
 
 /** Only copied bytes enter this Host-owned source directory; the SDK owns its separate intake resources. */

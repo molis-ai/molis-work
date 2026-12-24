@@ -5,6 +5,7 @@
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { StateRingState, UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { BackgroundTaskRow, BackgroundTasksReadResult, MainlineIssue, WorkLineEvent, WorkLineReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
+import type { PersonNotifications } from "@molis-ai/molis-work-contracts/services/notifications";
 import { format, t as uiText, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {
   glyphOfEvent, renderLineEvent, renderLineUnreadable, renderReplyPlaced, renderReplyWaiting,
@@ -12,6 +13,7 @@ import {
   type LineEventState, type LineEventView, type LineOwnerView, type WorkListId,
 } from "../work-line-parts.js";
 import { afterPress } from "./browser-utils.js";
+import { createPutOffs, type Waiting, waitingOf } from "./notifications/put-offs.js";
 import { installAcceptance, installEventCards, type EventCardHandle, type EventCardOpen, type PositionViews } from "./work-acceptance.js";
 import { installLists, installStack, installWorkLineLayout, type StackItem } from "./work-line-layout.js";
 import { ASKS, FAILED, installTasks, type SubtaskRef, type WorkTasks } from "./work-tasks.js";
@@ -19,7 +21,7 @@ import { ASKS, FAILED, installTasks, type SubtaskRef, type WorkTasks } from "./w
 export { installLists, installStack };
 
 type WorkLineDisplay = Pick<WorkLineReadResult, "events" | "issues">;
-type AttentionDetail = { line?: WorkLineReadResult | null; tasks?: BackgroundTasksReadResult | null; started?: number; sequence?: number; sources?: BackgroundTaskRow["source"][] };
+type AttentionDetail = { notifications?: PersonNotifications | null; line?: WorkLineReadResult | null; tasks?: BackgroundTasksReadResult | null; started?: number; sequence?: number; sources?: BackgroundTaskRow["source"][] };
 
 export interface WorkBarHost {
   route(path: string): string;
@@ -161,14 +163,19 @@ function openEventPage(host: WorkBarHost, event: WorkLineEvent): void {
 
 function bindDialogDismissal(dialog: HTMLElement, host: WorkBarHost, onDialogToggle: () => void): void {
   const putAway = () => { if (!dialog.hidden) host.dialog?.(false); };
+  // On a phone the right side stands above the panel and comes down as it goes: what was pressed there gets its click first.
+  const settled = afterPress(() => true);
+  // What was pressed may be what opens it: then it stays.
+  let asked = false;
+  const leave = () => { if (!asked) putAway(); };
+  document.addEventListener("molis:assistant-open", event => { asked ||= (event as CustomEvent<{ open?: boolean } | null>).detail?.open !== false; });
   document.addEventListener("pointerdown", event => {
+    asked = false;
     const target = event.target instanceof Element ? event.target : null;
     if (target?.closest("[data-discussion-return-bottom], [data-side-files-preview][data-returnable]")) return;
     if (dialog.hasAttribute("data-max") && target?.closest("[data-directory-toggle], [data-workspace-history], [data-assistant-chrome], [data-side-reading] [data-side-block=files]")) return;
     if (dialog.hidden || !target?.closest("[data-tab-workspace], .immersive-titlebar, [data-side-panel]") || target.closest("[data-work-line], [data-work-task-float], [popover], dialog, .mw-menu, .mw-ctx, .mw-ctx-menu")) return;
-    const ended = new AbortController();
-    const end = () => { ended.abort(); setTimeout(putAway); };
-    for (const type of ["pointerup", "pointercancel"]) document.addEventListener(type, end, { capture: true, signal: ended.signal });
+    settled(leave);
   });
   window.addEventListener("molis:surface-interaction", putAway);
   const sheet = document.querySelector<HTMLElement>("[data-tab-workspace]");
@@ -195,9 +202,12 @@ function bindEventSystemPages(line: HTMLElement, cards: ReturnType<typeof instal
   });
 }
 
+const eventWaiting = (event: WorkLineEvent, tasks: WorkTasks) => waitingOf(event.subject, event.title, tasks.asking(event.subject), [event.state ?? "", event.summary]);
+const taskWaiting = (task: BackgroundTaskRow, tasks: WorkTasks) => waitingOf(task.subject, task.title, tasks.asking(task.subject));
+
 function buildStackItems(
-  dialog: HTMLElement, line: HTMLElement, focused: string, waiting: readonly WorkLineEvent[],
-  tasks: WorkTasks, look: number, other: number,
+  dialog: HTMLElement, line: HTMLElement, focused: string, waiting: readonly WorkLineEvent[], loose: readonly BackgroundTaskRow[],
+  tasks: WorkTasks, look: number, other: number, later: (one: Waiting) => NonNullable<StackItem["later"]>,
 ): StackItem[] {
   const decisionOf = (qs: ReturnType<WorkTasks["questions"]>) => {
     const ask = qs[0];
@@ -205,13 +215,13 @@ function buildStackItems(
     return direct ? { decision: { task: direct.task, id: direct.id, busy: direct.busy || line.hasAttribute("data-checking"), answers: direct.answers as ("approve" | "reject")[] } } : {};
   };
   return [
-    ...waiting.filter(event => dialog.hidden || keyOf(event.subject) !== focused).map(event => ({ id: event.id, draw: (more: number) => {
+    ...waiting.filter(event => dialog.hidden || keyOf(event.subject) !== focused).map(event => ({ id: event.id, later: later(eventWaiting(event, tasks)), draw: (more: number) => {
       const qs = tasks.questions(event.subject), said = viewOf(event, false, focused);
-      return renderStackCard({ id: event.id, title: event.title, owner: said.owner, more, ask: qs[0]?.ask ?? (said.stateLabel || event.summary || uiText.text("workbench.work-line.waiting-for-you")), ...decisionOf(qs) });
+      return renderStackCard({ id: event.id, title: event.title, owner: said.owner, more, ask: qs[0]?.ask ?? (said.stateLabel || event.summary || uiText.text("workbench.work-line.waiting-for-you")), later: true, ...decisionOf(qs) });
     } })),
-    ...tasks.loose().map(task => ({ id: `task:${task.id}`, draw: (more: number) => {
+    ...loose.map(task => ({ id: `task:${task.id}`, later: later(taskWaiting(task, tasks)), draw: (more: number) => {
       const qs = tasks.questions(task);
-      return renderStackCard({ id: `task:${task.id}`, title: task.title, owner: ownerOf(task.origin), more, ask: qs[0]?.ask ?? (task.step?.text || uiText.text("workbench.work-line.waiting-for-you")), ...decisionOf(qs) });
+      return renderStackCard({ id: `task:${task.id}`, title: task.title, owner: ownerOf(task.origin), more, ask: qs[0]?.ask ?? (task.step?.text || uiText.text("workbench.work-line.waiting-for-you")), later: true, ...decisionOf(qs) });
     } })),
     ...(look ? [{ id: "look", draw: (more: number) => renderStackLook({ n: look, more }) }] : []),
     ...(other ? [{ id: "other-items", draw: (more: number) => renderStackOtherItems({ n: other, more }) }] : []),
@@ -221,12 +231,14 @@ function buildStackItems(
 function bindWorkBarInteractions(
   host: WorkBarHost, getEvent: (id: string) => WorkLineEvent | undefined, tasks: WorkTasks,
   cardStack: ReturnType<typeof installStack>, toLook: () => ActionSubject[],
-  pressEvent: (pressed: WorkLineEvent, from: Element) => void, again: () => void,
+  pressEvent: (pressed: WorkLineEvent, from: Element) => void, again: () => void, takeBack: (id: string) => void,
 ): void {
   document.addEventListener("click", event => {
     const target = event.target instanceof Element ? event.target : null, within = target?.closest("[data-work-line],[data-work-lists],[data-parked-list]");
     if (!target || !within) return;
     if (target.closest("[data-work-line-retry]") || target.closest("[data-work-line-checking]")) { again(); return; }
+    const later = target.closest<HTMLElement>("[data-work-later-back]")?.dataset.workLaterBack;
+    if (later !== undefined) { takeBack(later); return; }
     const looked = target.closest<HTMLElement>("[data-work-stack-look]");
     if (looked) { host.openAttention?.(looked, toLook()); return; }
     if (target.closest("[data-work-stack-other]") || (!target.closest("button,a,input,textarea") && target.closest('[data-work-stack-card="other-items"]'))) {
@@ -319,11 +331,14 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
   const again = () => document.dispatchEvent(new CustomEvent("molis-work:attention-refresh"));
   const eventOf = (subject: ActionSubject) => eventOfSubject(events, subject);
   const wing = (id: WorkListId) => wingOf(events, id);
-  const waitingEvents = () => waitingEventsOf(events);
+  const askingEvents = () => waitingEventsOf(events);
+  const putOffs = createPutOffs(request, () => [...askingEvents().map(event => eventWaiting(event, tasks)), ...tasks.loose().map(task => taskWaiting(task, tasks))], () => { list.draw(); cardStack.paint(); }, again);
+  const waitingEvents = () => askingEvents().filter(event => !putOffs.has(eventWaiting(event, tasks)));
+  const looseTasks = () => tasks.loose().filter(task => !putOffs.has(taskWaiting(task, tasks)));
   const toLook = () => (host.attention?.() ?? []).filter(subject =>
     (!itemScope() || taskItems[keyOf(subject)]?.item_id === activeItemId)
-    && !waitingEvents().some(e => keyOf(e.subject) === keyOf(subject)) && !tasks.loose().some(t => keyOf(t.subject) === keyOf(subject)));
-  const waitingCount = () => waitingEvents().length + tasks.loose().length + (toLook().length ? 1 : 0);
+    && !askingEvents().some(e => keyOf(e.subject) === keyOf(subject)) && !tasks.loose().some(t => keyOf(t.subject) === keyOf(subject)));
+  const waitingCount = () => waitingEvents().length + looseTasks().length + (toLook().length ? 1 : 0);
   const renderIssues = () => [...new Set(issues.map(issue => issue.title))].map(renderLineUnreadable).join("");
   const openPressed = (ev: WorkLineEvent, showInfo = true) => {
     if (showInfo) list.show("info");
@@ -340,9 +355,9 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
   });
   const [getAsOf, checking] = createCheckingLabel(line, () => cardStack.paint());
   const cardStack = installStack({ state, stack, pop, overview }, {
-    settled, waiting: () => buildStackItems(dialog, line, focused, waitingEvents(), tasks, toLook().length, itemScope() && otherItemsWaiting > 0 ? otherItemsWaiting : 0),
+    settled, waiting: () => buildStackItems(dialog, line, focused, waitingEvents(), looseTasks(), tasks, toLook().length, itemScope() && otherItemsWaiting > 0 ? otherItemsWaiting : 0, putOffs.later),
     counted: () => paintWaiting(waitingCount()), checking: getAsOf, running: () => wing("now").length,
-    groups: () => (["now", "next", "done"] as const).map(id => ({ id, n: wing(id).length, rows: list.rows(id) })), issues: renderIssues,
+    groups: () => (["now", "next", "done"] as const).map(id => ({ id, n: wing(id).length, rows: list.rows(id) })), issues: renderIssues, later: putOffs.rows,
   });
 
   const paintExpand = bindWorkBarDialog(keys, dialog, host, () => {
@@ -403,9 +418,10 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
   bindWorkBarInteractions(host, id => events.get(id), tasks, cardStack, toLook, (pressed, from) => {
     if (from.closest("[data-work-pop]")) cardStack.close();
     openPressed(pressed, !from.closest("[data-work-lists]"));
-  }, again);
+  }, again, putOffs.back);
   document.addEventListener("molis-work:attention", event => {
-    const { line: read, tasks: table, started, sequence, sources } = (event as CustomEvent<AttentionDetail>).detail;
+    const { line: read, tasks: table, notifications, started, sequence, sources } = (event as CustomEvent<AttentionDetail>).detail;
+    const putOffChanged = putOffs.take(notifications, started);
     const before = read ? adopt(read) : events, wasChecking = line.hasAttribute("data-checking");
     let enteredChecking = false;
     if (read) {
@@ -417,10 +433,11 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
     if (table) tasksReady = true;
     const tasksChanged = table ? tasks.take(table, started ?? 0, sequence, sources) : false;
     const lineDrawn = read ? draw(read, before) : false;
-    if (!lineDrawn && (tasksChanged || resumed || (read && wasChecking) || enteredChecking)) {
-      if (tasksChanged || resumed || enteredChecking) list.draw();
+    if (!lineDrawn && (putOffChanged || tasksChanged || resumed || (read && wasChecking) || enteredChecking)) {
+      if (putOffChanged || tasksChanged || resumed || enteredChecking) list.draw();
       cardStack.paint();
     }
+    if (read && table && !tasks.unreadable().size) putOffs.release(!itemScope() && !issues.length, tasks.unread());
     cards.paint(); acceptance.refresh();
   });
   document.addEventListener("molis-work:attention-unreachable", event => {

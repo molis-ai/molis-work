@@ -18,7 +18,7 @@ import {
 import { rankTextCandidates } from "@molis-ai/molis-work-storage";
 import { materialPrompt, promptRequest } from "../agent-definitions/instructions.js";
 import { MEMORY_EXTRACT, MEMORY_RECALL, MEMORY_TIDY } from "../agent-definitions/system-prompts.js";
-import { hostTextGeneration, hostTextOrigin, mergeHostTextReceipts, observeHostTextUsage, type HostTextGeneration } from "../host-complete-text.js";
+import { hostTextGeneration, hostTextOrigin, mergeHostTextReceipts, observeHostTextUsage, type HostTextGeneration } from "@molis-ai/molis-work-service-models";
 import { LOCAL_OWNER_PERMISSIONS, localWebActionContext } from "../local-web-actions.js";
 import { createHostObservation } from "../observation-host.js";
 import { liveObservation } from "../observation-live.js";
@@ -168,6 +168,7 @@ export async function runUpkeep(service: MemoryService, input: { homeDirectory: 
   return service.upkeep(caller, {
     projects: input.projects,
     onUnfinished: error => hostLog.warn("memory", "deletion_unfinished", error),
+    onFailed: error => hostLog.warn("memory", "upkeep_incomplete", error),
     ...(generate ? { tidy: async (entries, project_id) => {
       signal?.throwIfAborted();
       await input.beforeDispatch?.();

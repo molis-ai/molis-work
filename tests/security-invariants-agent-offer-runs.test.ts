@@ -21,10 +21,13 @@ const offer: AgentRunOffer = { offer_id: "offer-1", offered_at: "2026-10-16T08:0
   input: { text: "会后发纪要" }, editable: ["text"], action_digest: actionDigest(WRITE) };
 
 /** `agent.offers.run` as the Host registers it, over a runtime holding one finished round with one suggestion. */
-function registered(options: { views?: ActionView[]; sessionOwner?: typeof owner; frozen?: ExactActionReference[] } = {}) {
+function registered(options: { views?: ActionView[]; sessionOwner?: typeof owner; frozen?: ExactActionReference[];
+  /** The round went through the capability gateway, as a Character with these actions when given. */
+  gateway?: { character?: ExactActionReference[] } } = {}) {
   const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }), handlers = new Map<string, (source: unknown, input: unknown, invocation: unknown) => Promise<unknown>>();
   const counts = { checked: 0, invoked: [] as Array<{ reference: ExactActionReference; input: unknown }> };
-  const run: Pick<AgentRunView, "offers"> & { frozen: Pick<AgentRunView["frozen"], "action_tools"> } = { offers: [offer], frozen: { action_tools: options.frozen ?? [refOf(WRITE), refOf(DELETE)] } };
+  const run: Pick<AgentRunView, "offers"> & { frozen: Pick<AgentRunView["frozen"], "action_tools" | "action_gateway"> & { character?: { action_tools: ExactActionReference[] } } } = { offers: [offer], frozen: options.gateway
+    ? { action_gateway: true, ...(options.gateway.character ? { character: { action_tools: options.gateway.character } } : {}) } : { action_tools: options.frozen ?? [refOf(WRITE), refOf(DELETE)] } };
   const adapter = { descriptor: { runtime_id: "fixture", display_name: "Fixture", provider_version: "1", capabilities: emptyCapabilityMatrix() },
     async readSession(ref: { runtime_id: string; session_id: string }) { return { session: ref, owner: options.sessionOwner ?? owner, title: "Owned", runs: [{ session_id: "own-session", run_id: "own-run" }], latest_run: null }; },
     async read() { return structuredClone(run) as AgentRunView; },
@@ -118,4 +121,16 @@ test("S-29 (D25) the offer's own action runs once with the person's input, under
   assert.deepEqual(await call(input, live()), { output: { saved: "ran" } });
   assert.deepEqual(counts.invoked, [{ reference: refOf(WRITE), input: { text: "会后发纪要，抄送小林" } }]);
   assert.equal(counts.checked, 1);
+});
+
+test("S-29 (D25) a gateway round's offer runs under the same checks: as its Character may act now, and only the action it named", async () => {
+  const { call, counts } = registered({ gateway: {} });
+  await assert.rejects(call({ ...input, reference: refOf(DELETE) }, live()), refusedWith("agent.offer_mismatch"));
+  assert.deepEqual(await call(input, live()), { output: { saved: "ran" } });
+  assert.deepEqual(counts.invoked, [{ reference: refOf(WRITE), input: { text: "会后发纪要，抄送小林" } }]);
+  const narrowed = registered({ gateway: { character: [refOf(DELETE)] } });
+  await assert.rejects(narrowed.call(input, live()), refusedWith("actions.missing"));
+  const gone = registered({ gateway: {}, views: [DELETE] });
+  await assert.rejects(gone.call(input, live()), refusedWith("actions.missing"));
+  assert.equal(narrowed.counts.invoked.length + gone.counts.invoked.length, 0);
 });

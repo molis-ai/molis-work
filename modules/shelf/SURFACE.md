@@ -66,7 +66,7 @@ pnpm test:run tests/shelf-plugin.test.ts tests/shelf-project-knowledge-http.test
   - URL 入库和剪贴板转材料必须将 Action signal / beforeEffect 传到 Module；抓取后复查再保存，源剪贴板已删除时不能生成迟到材料。
   - 本人直接抓取网页时，HTTP 回环页面经 `materials.readLocalPage` 读取（S-44），其他地址交给 `materials.readSource`。局域网地址、HTTPS 回环地址和宿主自己的端口只保留链接（PG-026-S2-2）。工作台粘贴入口经 `materials.readSource` 核对本次提交的确切 URL，可读取内网或本机文档并返回网站的 HTTP 状态（D-19）。代理配置导致无法读取时，界面显示修改代理的方法。
   - 用 AI 处理经 `services.model`（`src/ai.ts`），材料经 `services.materials` 提取；任务的冻结副本经 owner files 读，不把真实路径交给模型或外部工具。
-  - 置物架自己的拒绝用 [`shelfErrors`](src/errors.ts) 声明，路由由 SDK 按 `kind` 确定 HTTP 状态。任务失败时，响应体顶层的 `snapshot` 随 `error` 和 `code` 一起返回，面板据此重画失败记录。
+  - 置物架自己的拒绝用 [`shelfErrors`](src/errors.ts) 声明，词条写在自己的词典里（`shelf.*`；写成 `workbench.*` 会在出口换成通用句子），路由由 SDK 按 `kind` 确定 HTTP 状态。任务失败时，响应体顶层的 `snapshot` 随 `error` 和 `code` 一起返回，面板据此重画失败记录。
   - 生成动作沿用模型服务给出的可用性、错误码、词条和参数。没有可用文字模型时，动作目录和任务执行都用 `actions.model_required`（503），由平台提供打开模型设置的入口。
 - 改动后必跑：`node scripts/run-tests.mjs tests/shelf-plugin.test.ts tests/shelf-actions.test.ts tests/shelf-owner-files.test.ts tests/shelf-project-knowledge-http.test.ts tests/shelf-project-results-http.test.ts tests/shelf-jelly-cognia-images-error-model.test.ts tests/plugin-host-services.test.ts tests/shelf-coding-results.test.ts tests/shelf-coding-results-platform.test.ts tests/shelf-ai-host.test.ts`
 - 界面改动加跑（使用隔离测试浏览器）：`node scripts/run-tests.mjs tests/shelf-client-boundaries.e2e.test.ts`

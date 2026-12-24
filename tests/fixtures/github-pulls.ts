@@ -8,11 +8,11 @@ import type { OAuthNetworkAnswer } from "./oauth-network.js";
 export const HEAD = "a41f0c2".padEnd(40, "0"), NEXT = "b7214ce".padEnd(40, "0");
 const user = (login: string, kind = "User") => ({ login, __typename: kind });
 const check = (id: string, name: string, conclusion: string | null, seconds: number, more: object = {}) => ({ __typename: "CheckRun", id, name, status: conclusion ? "COMPLETED" : "IN_PROGRESS", conclusion, startedAt: "2026-12-23T01:00:00Z",
-  completedAt: conclusion ? new Date(Date.parse("2026-12-23T01:00:00Z") + seconds * 1000).toISOString() : null, detailsUrl: `https://github.com/corner-coffee/shop-site/actions/runs/1/job/${id}`, title: null, isRequired: true, ...more });
+  completedAt: conclusion ? new Date(Date.parse("2026-12-23T01:00:00Z") + seconds * 1000).toISOString() : null, detailsUrl: `https://github.com/corner-coffee/shop-site/actions/runs/1/job/${id}`, title: null, isRequired: true, databaseId: 9000 + Number(id.replace(/\D/gu, "")), checkSuite: { app: { slug: "github-actions" } }, ...more });
 type Check = ReturnType<typeof check>;
 const said = (id: string, login: string, association: string, body: string, at: string, more: object = {}) => ({ id, body, url: `https://github.com/corner-coffee/shop-site/pull/18#${id}`, createdAt: at, lastEditedAt: null, viewerDidAuthor: login === "linwan", author: user(login), authorAssociation: association, editor: null, isMinimized: false, ...more });
 const thread = (id: string, path: string, line: number, comments: object[], more: object = {}) => ({ id, isResolved: false, isOutdated: false, path, line, originalLine: line, startLine: null, diffSide: "RIGHT", viewerCanReply: true, viewerCanResolve: true,
-  comments: { totalCount: comments.length, nodes: comments.map(comment => ({ ...comment, diffHunk: ORDER_PATCH.split("\n").slice(0, 11).join("\n") })) }, ...more });
+  comments: { totalCount: comments.length, nodes: comments.map((comment: any) => ({ ...comment, databaseId: 1000 + Number(comment.id.replace(/\D/gu, "")), diffHunk: ORDER_PATCH.split("\n").slice(0, 11).join("\n") })) }, ...more });
 
 const ORDER_PATCH = ["@@ -1,10 +1,11 @@", " export function OrderPanel({ onSubmit }) {", "   const [note, setNote] = useState(\"\");", "-  const pickup = false;", "+  const [pickup, setPickup] = useState(false);", "   return (", "     <form onSubmit={onSubmit}>",
   "       <textarea value={note} onChange={event => setNote(event.target.value)} />", "-      <button>下单</button>", "+      <label><input type=\"checkbox\" checked={pickup} onChange={() => setPickup(!pickup)} />外带</label>",
@@ -23,7 +23,7 @@ type File = ReturnType<typeof file>;
 function pull(number: number, title: string, more: object = {}) {
   return { id: `PR_${number}`, number, title, url: `https://github.com/corner-coffee/shop-site/pull/${number}`, isDraft: false, state: "OPEN", updatedAt: "2026-12-23T01:10:00Z", mergedAt: null as string | null, viewerDidAuthor: true, author: user("linwan"),
     headRefName: `feature/${number}`, headRefOid: String(number).padEnd(40, "0"), baseRefName: "main", isCrossRepository: false, mergeable: "MERGEABLE", mergeStateStatus: "BLOCKED", reviewDecision: null as string | null, viewerLatestReviewRequest: null as object | null,
-    viewerLatestReview: null, body: "", checks: [] as Check[], files: [] as File[], threads: [] as ReturnType<typeof thread>[], comments: [] as object[], reviews: [] as object[], reviewers: [] as object[], latestReviews: [] as object[],
+    viewerLatestReview: null, body: "", checks: [] as Check[], files: [] as File[], /** More than GitHub gives at once. */ changedFiles: undefined as number | undefined, threads: [] as ReturnType<typeof thread>[], comments: [] as object[], reviews: [] as object[], reviewers: [] as object[], latestReviews: [] as object[],
     commits: [] as { oid: string; messageHeadline: string; committedDate: string; signature: { isValid: boolean } | null; deployments: { nodes: object[] } }[], ...more };
 }
 type Pull = ReturnType<typeof pull>;
@@ -35,6 +35,16 @@ export function fakeGithub() {
     offline: false,
     /** Replaces every answer while set. */
     answer: null as null | (() => Response),
+    /** What was written, in order. */
+    writes: [] as { readonly method: string; readonly path: string; readonly body: Record<string, any> }[],
+    /** What becomes of the next write: GitHub refuses it with this status, or the connection drops before it arrives or after it did. */
+    nextWrite: null as null | number | "lost-before" | "lost-after",
+    /** How far GitHub's clock is from this computer's, in milliseconds. */
+    clock: 0,
+    /** A discussion with more comments than are read at once. */
+    endless: false,
+    /** Public keys the account registered for signing. */
+    signingKeys: [] as string[],
     requests: [] as { readonly kind: string; readonly variables: Record<string, unknown> }[],
     pulls: [
       pull(18, "加上外带窗口", { headRefName: "feature/pickup", headRefOid: HEAD, body: "客人可以在下单时选「到窗口取」。菜单上标出哪些能外带。\n\n**怎么试**\n\n1. 打开下单页，勾上「外带」\n2. 按钮会变成「下单，到窗口取」\n\n<!-- 模板：删掉这一行 -->",
@@ -65,9 +75,41 @@ export function fakeGithub() {
     return one.checks.length ? { totalCount: one.checks.length, checkRunCountsByState: [...states].map(([state, count]) => ({ state, count })), statusContextCountsByState: [], nodes: one.checks } : null;
   };
   const row = ({ checks: _checks, files: _files, comments: _comments, threads, commits: _commits, reviews: _reviews, reviewers: _reviewers, latestReviews: _latest, ...one }: Pull, whole: Pull) => ({ ...one, reviewThreads: { nodes: threads.map(({ isResolved }) => ({ isResolved })) }, commits: { nodes: [{ commit: { statusCheckRollup: contexts(whole) && { contexts: contexts(whole) } } }] } });
+  /** GitHub takes what is written the way it would, so a later read finds it. */
+  const now = () => new Date(Date.now() + world.clock).toISOString();
+  const write = (url: string, init: Parameters<OAuthNetworkAnswer>[1]): Response | undefined => {
+    const path = new URL(url).pathname, body = init.body ? JSON.parse(init.body) as Record<string, any> : {}, settles = String(body.query ?? "").startsWith("mutation") ? String(body.variables.thread_id) : undefined;
+    if (init.method === "GET" || path === "/graphql" && settles === undefined) return undefined;
+    const fate = world.nextWrite;
+    world.nextWrite = null;
+    if (fate === "lost-before") throw new Error("socket hang up");
+    if (typeof fate === "number") return new Response("{}", { status: fate });
+    world.writes.push({ method: init.method, path, body });
+    const [, number, rest = ""] = /\/(?:pulls|issues)\/(\d+)\/(.*)$/u.exec(path) ?? [], one = world.pulls.find(each => each.number === Number(number)), id = "w" + world.writes.length, html_url = "https://github.com/corner-coffee/shop-site/pull/" + number + "#" + id;
+    const words = { ...said(id, "linwan", "OWNER", String(body.body ?? ""), now()), viewerDidAuthor: true, url: html_url };
+    // A comment on a line stands in a review of its own, without a word, and a review's comments are threads as any other.
+    const onLine = (at: Record<string, any>, name: string) => one!.threads.push({ ...thread(name, at.path, at.line, [{ ...words, id: name, body: at.body }]), diffSide: at.side }), silent = { ...words, body: "", state: "COMMENTED", submittedAt: words.createdAt };
+    let answer: object = { node_id: id, html_url };
+    if (settles !== undefined) { for (const each of world.pulls) for (const row of each.threads) if (row.id === settles) row.isResolved = body.query.includes("{result:resolve"); answer = { data: { result: { record: { id: settles } } } }; }
+    else if (rest === "merge") { if (one!.headRefOid !== body.sha) return new Response("{}", { status: 409 }); one!.state = "MERGED"; one!.mergedAt = now(); answer = { sha: "m".repeat(40), merged: true }; }
+    else if (rest === "reviews") {
+      for (const [index, each] of (body.comments ?? []).entries()) onLine(each, `${id}${index}`);
+      one!.reviews.push({ ...words, state: ({ APPROVE: "APPROVED", REQUEST_CHANGES: "CHANGES_REQUESTED" } as Record<string, string>)[body.event] ?? "COMMENTED", submittedAt: words.createdAt });
+    } else if (rest.endsWith("/replies")) { one!.threads.find(row => `comments/${row.comments.nodes[0].databaseId}/replies` === rest)!.comments.nodes.push(words); one!.reviews.push(silent); }
+    else if (path.endsWith("/comments") && path.includes("/issues/")) one!.comments.push(words);
+    else if (rest === "comments") { onLine(body, id); one!.reviews.push(silent); }
+    else if (path.endsWith("/pulls")) { const made = pull(40 + world.pulls.length, body.title, { headRefName: body.head.split(":").at(-1), isCrossRepository: body.head.includes(":"), body: body.body, isDraft: body.draft }); world.pulls.push(made); answer = { node_id: made.id, number: made.number, html_url: made.url }; }
+    else answer = {};
+    if (fate === "lost-after") throw new Error("socket hang up");
+    return Response.json(answer);
+  };
   const respond: OAuthNetworkAnswer = (url, init) => {
     if (world.offline) throw new Error("getaddrinfo ENOTFOUND api.github.com");
     if (world.answer) return world.answer();
+    const written = write(url, init);
+    if (written) return written;
+    if (url.endsWith("/user")) return Response.json({ login: "linwan" });
+    if (/\/users\/linwan\/ssh_signing_keys\?/u.test(url)) return Response.json(world.signingKeys.map(key => ({ key })));
     const list = /\/repos\/[^/]+\/[^/]+\/pulls\/(\d+)\/files\?per_page=1&page=(\d+)$/u.exec(url);
     if (list) {
       world.requests.push({ kind: "file", variables: { number: Number(list[1]), page: Number(list[2]) } });
@@ -80,10 +122,10 @@ export function fakeGithub() {
     if (kind === "PullList") return Response.json({ data: { viewer, repository: { open: { totalCount: world.pulls.filter(each => each.state === "OPEN").length, nodes: world.pulls.filter(each => each.state === "OPEN").map(each => row(each, each)) }, merged: { nodes: world.pulls.filter(each => each.state === "MERGED").map(each => row(each, each)) } } } });
     if (kind === "CheckRead") return Response.json({ data: { node: { id: variables.id, name: "check", detailsUrl: "https://github.com/corner-coffee/shop-site/actions/runs/1", ...world.checkDetail } } });
     if (!one) return Response.json({ data: { viewer, repository: { pullRequest: null } }, errors: [{ type: "NOT_FOUND", path: ["repository", "pullRequest"] }] });
-    if (kind === "PullRead") return Response.json({ data: { viewer, repository: { pullRequest: { ...row(one, one), body: one.body, headRepository: { nameWithOwner: "corner-coffee/shop-site" }, additions: one.files.reduce((sum, each) => sum + each.additions, 0), deletions: one.files.reduce((sum, each) => sum + each.deletions, 0), changedFiles: one.files.length,
+    if (kind === "PullRead") return Response.json({ data: { viewer, repository: { pullRequest: { ...row(one, one), body: one.body, headRepository: { nameWithOwner: "corner-coffee/shop-site" }, baseRepository: { viewerDefaultMergeMethod: "SQUASH", mergeCommitAllowed: true, squashMergeAllowed: true, rebaseMergeAllowed: false }, additions: one.files.reduce((sum, each) => sum + each.additions, 0), deletions: one.files.reduce((sum, each) => sum + each.deletions, 0), changedFiles: one.changedFiles ?? one.files.length,
       files: { nodes: one.files.map(({ patch: _patch, ...each }) => each) }, reviewRequests: { nodes: one.reviewers }, latestReviews: { nodes: one.latestReviews }, commits: { totalCount: one.commits.length, nodes: one.commits.map(each => ({ commit: each })) }, head: { nodes: [{ commit: { statusCheckRollup: contexts(one) && { contexts: contexts(one) } } }] } } } } });
     const end = { hasNextPage: false, endCursor: null };
-    return Response.json({ data: { repository: { pullRequest: { id: one.id, headRefOid: one.headRefOid, ...(variables.threads ? { reviewThreads: { pageInfo: end, nodes: one.threads } } : {}), ...(variables.comments ? { comments: { pageInfo: end, nodes: one.comments }, reviews: { nodes: one.reviews } } : {}) } } } });
+    return Response.json({ data: { repository: { pullRequest: { id: one.id, headRefOid: one.headRefOid, ...(variables.threads ? { reviewThreads: { pageInfo: end, nodes: one.threads } } : {}), ...(variables.comments ? { comments: { pageInfo: world.endless ? { hasNextPage: true, endCursor: "more" } : end, nodes: one.comments }, reviews: { nodes: one.reviews } } : {}) } } } }, { headers: { date: new Date(Date.now() + world.clock).toUTCString() } });
   };
   return { world, respond };
 }

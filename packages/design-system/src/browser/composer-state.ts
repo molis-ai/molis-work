@@ -1,10 +1,11 @@
 import { isActionRecovery, type ActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentSteerMode } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { ComposerMaterial, ComposerPickItem } from "@molis-ai/molis-work-contracts/platform/composer";
+import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import type { SearchHit } from "@molis-ai/molis-work-contracts/services/search";
 import type { ImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
-import type { ComposerChoiceMention, ComposerDraftAdapter, ComposerFileFact, ComposerHandle, ComposerHeldMessage, ComposerMention, ComposerOptions, ComposerOutcome } from "@molis-ai/molis-work-plugin-sdk/page-globals";
+import type { ComposerChoiceMention, ComposerDraftAdapter, ComposerFileFact, ComposerHandle, ComposerHeldMessage, ComposerMention, ComposerOptions, ComposerOutcome, ComposerPut, ComposerReference } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { formatMessage, type MwComposerLabels, type MwComposerStatus } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ComposerMenuSource, Fill } from "../composer-parts.js";
 import { composerDeliveries, composerDraft, composerDraftKey, composerGenerations, pickComposerDelivery, staleComposerDrafts } from "../composer-rules.js";
@@ -236,6 +237,21 @@ export type ComposerMount = (root: HTMLElement, options: ComposerOptions, memory
 export const replacesFile = (file: File, replacing: readonly ComposerFileFact[]) =>
   replacing.some(one => one === file || (one.name === file.name && one.size === file.size && one.type === file.type && one.lastModified === file.lastModified));
 
+/**
+ * Files off one draft again (`attach`'s `replacing`), also while the box is another receiver's. A message on its way keeps its own; one
+ * that came back unsent, and was put aside for newer words, lets go of the very files that were given.
+ */
+export function takeOff(state: Kept, replacing: readonly ComposerFileFact[]): void {
+  const off = (item: Item, given: (file: File) => boolean) => Boolean(item.file && given(item.file)) && !state.submitted?.items.includes(item);
+  const gone = [...state.items.filter(item => off(item, file => replacesFile(file, replacing))),
+    ...state.heldDrafts.flatMap(({ items }) => items.filter(item => off(item, file => replacing.includes(file))))];
+  if (!gone.length) return;
+  letGo(gone);
+  for (const draft of [state, ...state.heldDrafts]) draft.items = draft.items.filter(item => !gone.includes(item));
+  state.requestId = "";
+  state.current?.paint();
+}
+
 /** Clipboard and drop data are readable only during the event, even when the
  * shared program has not arrived. Text-only paste keeps its native undo. */
 export function composerFileEvents(box: HTMLElement, field: HTMLTextAreaElement, signal: AbortSignal, take: (files: File[]) => void) {
@@ -336,6 +352,36 @@ export function retainComposer(c: Composer, state: Kept) {
   };
 }
 export type ComposerRetained = ReturnType<typeof retainComposer>;
+
+/** What a reference names: the same one is not put on a strip twice. */
+export const referenceKey = ({ subject, pin, range }: MaterialRef) => JSON.stringify([subject.kind, subject.id, pin, range ?? null]);
+
+/**
+ * References from elsewhere in the workbench, onto the strip of one draft (`ComposerHandle.put`). It works on the draft's own state, so
+ * it lands there also while the box is another receiver's; `refused` says why the draft takes nothing now.
+ */
+export function putReferences(state: Kept, references: readonly ComposerReference[], refused?: string): ComposerPut {
+  const added: Item[] = [], there = new Set(state.items.flatMap(({ material }) => material && material.kind !== "attachment" ? [referenceKey(material.ref)] : []));
+  if (!refused) for (const { from, ...material } of references) {
+    const key = referenceKey(material.ref);
+    if (there.has(key)) continue;
+    there.add(key);
+    added.push({ key: itemKey(), title: material.title, state: "attached", ...(from ? { from } : {}), material });
+  }
+  const change = () => { state.requestId = ""; state.current?.paint(); };
+  if (added.length) { state.items = [...state.items, ...added]; change(); }
+  return {
+    added: added.length, ...(refused ? { refused } : {}),
+    undo() {
+      const mine = (item: Item) => added.includes(item) && !state.submitted?.items.includes(item);
+      if (![state, ...state.heldDrafts].some(({ items }) => items.some(mine))) return;
+      state.items = state.items.filter(item => !mine(item));
+      // A message that came back unsent, and was put aside for newer words, still carries them.
+      for (const held of state.heldDrafts) held.items = held.items.filter(item => !mine(item));
+      change();
+    },
+  };
+}
 
 /**
  * Drafts (specs/unified-input-voice/implementation-plan.md §3.4): the platform's on this machine, keyed by project, installation,

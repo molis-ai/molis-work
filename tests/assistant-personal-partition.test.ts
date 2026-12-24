@@ -63,7 +63,7 @@ async function fixture(t: TestContext) {
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   let asked = 0;
-  const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
+  const service: AssistantService = new AssistantService(store, { host: async () => host,
     authority: async work => assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work)), projectTitle: async () => "项目",
     personalSpace: async () => { asked++; return personal; },
     scopeActions: async () => ({ discover: async () => [], invoke: async () => ({ events: [], issues: [] }) }) }, "web-user");
@@ -103,7 +103,7 @@ test("a plugin in the personal space finds the result of a Home work, while the 
   await connectorAssistantModel(t, f.home, () => "完成。", f.host.configurePersonalPlanning(f.home, withMolisWorkProjectCatalog));
   const system = ensureSystemAgentService(f.host, f.home);
   const { service } = assistantServiceFor({ localHost: f.host, homeDirectory: f.home, projectReference: testProjectReference(f.host, f.home),
-    agentHost: system.agentHost, agentReady: () => system.ready, projectTitle: async () => null, pages: async () => ["home"] });
+    agentHost: system.agentHost, agentReady: () => system.ready, projectTitle: async () => null, });
   const work = await f.web.post<AssistantSendResult>("/api/assistant/send", { text: "整理这份文稿", request_id: "personal-result-01" });
   await service.outcomes.receiveResult(work.work.work_id, { object, source: { surface: "notes" } });
   for (const space of [await f.personal(), await f.project("Other project")]) {
@@ -173,7 +173,7 @@ test("the round keeps personal and project facts stable across display languages
   const db = new DatabaseSync(":memory:");
   const store = new AssistantStore(db);
   const at = "2026-12-10T12:34:00.000Z";
-  const service = new AssistantService(store, { personalSpace: async () => personal, pages: async () => [], timeZone: "UTC",
+  const service = new AssistantService(store, { personalSpace: async () => personal, timeZone: "UTC",
     host: async () => { throw new Error("unexpected run"); }, authority: async () => { throw new Error("unexpected round"); } }, "web-user", () => new Date(at));
   t.after(() => { service.continuations.close(); db.close(); });
   const work = store.create({ actor_id: "web-user", title: "Draft", scope: personal.project_id, project_ref: personal, origin: { surface: "notes", title: "Notes" } });
@@ -183,7 +183,7 @@ test("the round keeps personal and project facts stable across display languages
   for (const locale of ["en", "ja", "zh"] as const) {
     const round: RoundMaterials = await runWithLocale(locale, () => service["materials"].roundMaterials(work, [], null, [], [], false));
     const situation = JSON.parse(round.materials.find(item => item.material_id === "situation")!.text);
-    assert.deepEqual(situation, { timestamp: "2026-12-10T12:34:00+00:00", zone: "UTC", work: work.title,
+    assert.deepEqual(situation, { timestamp: "2026-12-10T12:34:00+00:00", zone: "UTC", weekday: "Thursday", work: work.title,
       scope: { kind: "personal" }, page: "Notes", previous_images: [picture] });
     const objects = describeObjects((["personal", "project"] as const).map(kind => ({
       relation: "material", subject: { kind: "note", id: kind }, title: "Draft", state: "moved", moved_to: { kind, title: "Atlas" },

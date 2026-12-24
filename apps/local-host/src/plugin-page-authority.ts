@@ -143,11 +143,15 @@ interface TextGrant {
   readonly project_id: string | null;
   readonly keys: ReadonlySet<string>;
   readonly owner: PageOwner;
+  /** Set on a grant for one read: when it was issued. It ends with that read, or unread after `TEXT_READ_MS`. */
+  readonly once?: number;
   assertCurrent(): void;
 }
 export interface SurfaceTextSource { readonly id: string; readonly manifest: PluginManifest; readonly reader: PluginTextReader | null; readonly keys: ReadonlySet<string> }
 /** Pages and word grants share one allowance per caller. */
 const OPEN_LIMIT = 256;
+/** The page reads an answer's words as soon as it has the answer. A page that dropped the answer never does, and must not use up the allowance. */
+const TEXT_READ_MS = 60_000;
 export type ReadShownProjectPlugins = () => Promise<readonly string[]>;
 type AssertPageScope = (shown?: ReadShownProjectPlugins) => Promise<void>;
 
@@ -240,7 +244,7 @@ function resolvePageBindingRoute(
   const draftChoice = teamDrafts && contextHeaderOnly && request.method === "POST" && pathname === "/api/host/plugin-page-drafts";
   const workspaceChoice = contextHeaderOnly && Boolean(page.project_id) && request.method === "POST" && pathname === "/api/host/plugin-page-workspaces";
   const slotChoice = contextHeaderOnly && request.method === "POST"
-    && (pathname === "/api/host/plugin-page-connection" || pathname === "/api/host/plugin-page-letter" || (Boolean(page.project_id) && (pathname === "/api/host/plugin-page-slot" || pathname === "/api/host/plugin-page-send")));
+    && (pathname === "/api/host/plugin-page-connection" || pathname === "/api/host/plugin-page-letter" || (Boolean(page.project_id) && (pathname === "/api/host/plugin-page-slot" || pathname === "/api/host/plugin-page-send" || pathname === "/api/host/plugin-page-grant")));
   // The platform's install sheet (S-package-install-sheet): the page only handed the shell a package, so any page of a project may have one.
   const installChoice = contextHeaderOnly && Boolean(page.project_id) && request.method === "POST" && pathname === "/api/host/plugin-page-install";
   const surfaceSlot = contextHeaderOnly && Boolean(page.project_id && page.selection?.surfaceSlotSource)
@@ -383,6 +387,7 @@ export class PluginPageAuthority {
     activation.assertCurrent();
     const manifest = activation.manifest;
     const view = resolveOpenView(manifest, selected, requestedViewId);
+    this.dropUnreadText();
     const id = randomUUID(), origin_page = randomUUID();
     const match = pluginRouteMatcher(manifest);
     const owner = this.slots.capture(() => this.close(id));
@@ -481,9 +486,11 @@ export class PluginPageAuthority {
   /**
    * Lets the trusted shell read, in another language, the words a protected home response showed from one exact running source (§14.6).
    * Taken from the request that composed it, after its last check; the response's own session and the source's own checks hold every read.
+   * With `once` it is good for a single read, for a page that keeps the words.
    */
   grantText(requester: string | null, source: { plugin_id: string; project_id: string | null; actor_id: string; install_id: string; installation_generation: string },
-    keys: ReadonlySet<string>, assertCurrent: () => void): string | undefined {
+    keys: ReadonlySet<string>, assertCurrent: () => void, once?: true): string | undefined {
+    this.dropUnreadText();
     const matches = [...this.activations].filter(item => item.manifest.plugin_uuid === source.plugin_id && item.project_id === source.project_id
       && item.actor_id === source.actor_id && item.install_id === source.install_id && item.instance?.installation_generation === source.installation_generation);
     const activation = matches.length === 1 ? matches[0]! : undefined;
@@ -492,8 +499,12 @@ export class PluginPageAuthority {
     const id = randomUUID();
     const owner = this.slots.capture(() => this.closeText(id));
     if (!owner) return undefined;
-    this.texts.set(id, { activation, project_id: requester, keys, owner, assertCurrent });
+    this.texts.set(id, { activation, project_id: requester, keys, owner, assertCurrent, ...(once ? { once: Date.now() } : {}) });
     return id;
+  }
+
+  private dropUnreadText(): void {
+    for (const [id, { once }] of this.texts) if (once !== undefined && Date.now() - once > TEXT_READ_MS) this.closeText(id);
   }
 
   private closeText(id: string): void {
@@ -515,6 +526,7 @@ export class PluginPageAuthority {
   async withPageText(request: IncomingMessage, ids: readonly string[], project: string | null, signal: AbortSignal,
     read: (sources: readonly PageTextSource[], texts: readonly SurfaceTextSource[]) => void, shown?: ReadShownProjectPlugins, textIds: readonly string[] = []): Promise<void> {
     if ((ids.length || textIds.length) && !webPageToken(request)) throw refused();
+    this.dropUnreadText();
     const entries = ids.map(id => {
       const page = this.pages.get(id);
       if (!page || page.project_id !== project) throw refused();
@@ -544,6 +556,7 @@ export class PluginPageAuthority {
     check();
     read(entries.flatMap(({ id, page }) => pageTextSources(id, page)), grants.map(({ id, grant: { activation, keys } }) => ({ id, manifest: activation.manifest,
       reader: activation.instance ? pluginTextReader(activation.instance) : null, keys })));
+    for (const { id, grant } of grants) if (grant.once !== undefined) this.closeText(id);
   }
 
   /** A terminal transport keeps this closure, never a caller-supplied installation or project. */

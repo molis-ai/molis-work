@@ -1,8 +1,9 @@
 export { WORKFLOWS_PLUGIN_ID, workflowsErrors } from "./errors.js";
-export { brokenValue, parseSteps, passesTest, valueAt, valuesOf, withFreshIds, type AbilityStep, type AiStep, type JudgeStep, type ReviewStep, type StepValue, type ValueSource, type WorkflowStep } from "./steps.js";
+export { brokenValue, flatSteps, numberOf, parseSteps, passesTest, stepsBefore, valueAt, valuesOf, withFreshIds, type AbilityStep, type AiStep, type JudgeStep, type ReviewStep, type StepValue, type ValueSource, type WorkflowStep } from "./steps.js";
 export { RUN_STATES, currentStep, interruptedRun, type RunState, type RunStep, type Workflow, type WorkflowRun } from "./run.js";
 export { abilitiesOf, abilityGap, judgeRulesOf, objectSourcesOf, type Ability, type AbilityField, type HandedValue, type JudgeRule, type ObjectSource } from "./catalog.js";
 export { createExecutor, type ActionReach, type ExecutionPorts } from "./execute.js";
+export type { AutoLook, AutoView } from "./auto-actions.js";
 export { WORKFLOWS_UI_CONTRIBUTION_ID, workflowsUiContribution } from "./ui.js";
 export { WORKFLOWS_STYLES } from "./styles.js";
 export { createWorkflowsPlugin } from "./plugin.js";

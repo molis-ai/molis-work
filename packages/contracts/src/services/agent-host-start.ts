@@ -6,7 +6,7 @@ import type { UiLanguageTag } from "../platform/ui-surface-types.js";
 import { ActionError } from "../platform/action-errors-and-client.js";
 import type { ActionSkillRound, ActionCallOrigin, ActionReference, ActionSubject, ExactActionReference, ActionView } from "../platform/actions.js";
 import type { ArtifactReference } from "../modules/artifacts.js";
-import type { ModelThinking } from "../modules/model-providers.js";
+import type { ModelThinking } from "./models.js";
 import type { MaterialRef } from "../platform/project-materials.js";
 import { WORKSPACE_FILE_SUBJECT_KIND, WORKSPACE_FOLDER_SUBJECT_KIND } from "../modules/workspace-artifacts.js";
 import type { CharacterRoleSnapshot, CharacterTaskSelection } from "../modules/characters.js";
@@ -445,8 +445,6 @@ interface AgentFrozenStartFields {
    * `compact_at_percent` is the person's compaction rate for this model, when they set one; it wins over the Agent's own line.
    */
   model_context?: { window_tokens: number; prompt_includes_cache: boolean; stated_window_tokens?: number; window_unknown?: true; compact_at_percent?: number };
-  /** Present when this Run started from the Host's digest of earlier rounds instead of their verbatim history. */
-  history?: "digest";
   /** Present when the model was asked to think before answering (the provider's setting when the Run started): adaptive, or a budget. */
   thinking?: ModelThinking;
   /** The reasoning effort every model call of this Run was sent with; absent when none was chosen. */
@@ -667,6 +665,9 @@ interface AgentRoundReport {
   submit(input: unknown, signal: AbortSignal): Promise<unknown>;
 }
 
+/** Which tool call an action is made for, and the round it belongs to, as the runtime has them: a subtask's call belongs to the round that started the subtask. `run_id` is absent when the runtime names no run. */
+export interface AgentActionStep { readonly call_id: string; readonly run_id?: string }
+
 export interface AgentActionClient {
   discover(): Promise<readonly ActionView[]>;
   /** Point-lookup of one action without listing the full directory. */
@@ -685,6 +686,8 @@ export interface AgentActionClient {
   offer?(offer: AgentActionOffer, signal?: AbortSignal): Promise<{ offer_id: string }>;
   /** Validate an input exactly as dispatch will, running nothing; throws the contract's own error. */
   check?(reference: ExactActionReference, input: unknown): Promise<void>;
+  /** This round names Skills by the handles its own list gives them, so a refused Skill read is explained by the handle and not by the contract. */
+  readonly skillHandles?: true;
   /** Pin the selected original registration and grant while forming a review, before waiting for a decision. */
   prepareReview?(view: ActionView, input: unknown, automaticPolicy?: "reversible"): Promise<AgentActionReviewAuthority>;
   /**
@@ -694,7 +697,7 @@ export interface AgentActionClient {
   direct?(view: ActionView): boolean;
   invoke(reference: ExactActionReference, input: unknown, signal?: AbortSignal,
     memorySelection?: { assert_current(): void }, review?: AgentActionReviewControl,
-    holdRead?: ActionSkillRound["hold_read"]): Promise<unknown>;
+    holdRead?: ActionSkillRound["hold_read"], step?: AgentActionStep): Promise<unknown>;
   /**
    * Trusted Host composition only: the frozen model's text budget for the `auto` Skills this round reads of its own choice
    * (`skillAutoChars` of its context window, user decision D-15). The client writes it into the `skill_round.auto_chars` of its
@@ -786,12 +789,6 @@ interface AgentStartInputFields extends MaterialNotices {
   /** The supplements waiting in this session that the round takes (agent-inputs); none when absent, unless the session says `auto`. */ queued?: import("./agent-inputs.js").AgentQueuedInputs;
   /** The session's name as the person sees it, for the project's list of work under way. */
   session_title?: string;
-  /**
-   * How earlier rounds of the session reach this one. Absent or `session` carries every earlier round verbatim, tool
-   * output included. `digest` starts without that raw history: the task itself carries the caller's digest of earlier
-   * rounds, which is how a long session keeps working once its history no longer fits the model's window.
-   */
-  history?: "session" | "digest";
   /** Selected child roots; the Host must independently verify every directory grant. */
   subagent_workspaces?: AgentSubagentWorkspace[];
   /**

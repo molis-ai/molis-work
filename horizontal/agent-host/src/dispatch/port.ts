@@ -45,8 +45,8 @@ export interface DispatchTaker {
   readonly plugin_id: string;
   /** Its name, as the person knows it. */
   readonly title: string;
-  /** The roles of its own that take work, by their id; none while it can take no work (no model, no folder, turned off). */
-  readonly roles: readonly string[];
+  /** Its own roles that take work, in the words it has for each; none while it can take no work (no model, no folder, turned off). */
+  readonly roles: readonly { readonly role_id: string; readonly title: string; readonly purpose?: string }[];
   /** The folders it can work in, and the one it works in when nobody says; none for one that works in no folder. */
   readonly folders: readonly { readonly workspace_id: string; readonly name: string }[];
   readonly folder: string | null;

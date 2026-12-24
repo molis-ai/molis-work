@@ -111,7 +111,7 @@ test("W5-01-CODING-71..76 the roles open, read and set a Coding session the page
     assert.equal(page.session.untitled, true);
     assert.deepEqual(page.configuration, { intent: "plan", provider_id: "", model_id: "", workspace_id: workspace.workspace_id });
     assert.deepEqual(await invoke<Session>("session.read", { session_id: planned.session_id }), { session_id: planned.session_id, title: "", state: "idle",
-      mode: "plan", runs: [], runtime_session_id: planned.runtime_session_id, recovery: null, workspace_id: workspace.workspace_id });
+      mode: "plan", runs: [], runtime_session_id: planned.runtime_session_id, queued_inputs: [], recovery: null, workspace_id: workspace.workspace_id });
     // Opened as one of its roles and in one of its folders it keeps both; a role and a mode, a role it has not, or a place that is not there open nothing.
     const built = await invoke<{ session_id: string }>("session.open", { title: "改按钮", role_id: "builder", workspace_id: workspace.workspace_id, done_when: "按钮是蓝色的" });
     assert.deepEqual((await own(built.session_id)).configuration, { intent: "execute", provider_id: "", model_id: "", workspace_id: workspace.workspace_id });

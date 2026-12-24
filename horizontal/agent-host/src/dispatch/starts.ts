@@ -38,7 +38,8 @@ export class DispatchStarts {
   /** Recheck the same two permissions at each asynchronous boundary, including cleanup. */
   async guard(parent: DispatchConversation, part: DispatchConversation, also: () => void = () => {}, renewed?: string) {
     const { scene } = this, issuer = await scene.permission(parent), recipient = await permissionOf(scene, part);
-    if (part.role) assertAssignedRole(await scene.roles?.(parent) ?? null, part.role);
+    // One in another plugin works as that plugin has it, which its own standing answers for.
+    if (part.role && !part.taken) assertAssignedRole(await scene.roles?.(parent) ?? null, part.role);
     const { boards } = await this.boards(parent);
     const check = (purpose?: "stop-record") => {
       // Only the runtime's personal stop receipt may outlive a stopped execution grant.

@@ -25,24 +25,21 @@ const refusal = {
 /** Who takes work where these conversations are. */
 const placesOf = async (scene: DispatchScene, of: DispatchConversation): Promise<RolePlaces> => ({ plugin_id: scene.plugin_id, takers: await scene.takers?.list(of.space) ?? [] });
 
-/** Read together for what a round may choose from. While it cannot be told who takes work, no role of another plugin is listed: it would be done in the wrong place. */
+/**
+ * Read together for what a round may choose from, who takes work first: asking wakes a plugin, and its roles are there from then on. While it
+ * cannot be told, no role of another plugin is listed: it would be done in the wrong place.
+ */
 export async function rolesFor(scene: DispatchScene, of: DispatchConversation): Promise<{ catalog: CharacterRoleCatalog; places?: RolePlaces } | undefined> {
-  const catalog = await scene.roles?.(of);
-  if (!catalog) return undefined;
-  try {
-    const places = await placesOf(scene, of);
-    scene.failures.worked(`takers:${of.space}`);
-    return { catalog, places };
-  } catch (error) {
-    scene.failures.failed(`takers:${of.space}`, error);
-    return { catalog: { ...catalog, plugin_roles: catalog.plugin_roles.filter(({ ref }) => ref.plugin_id === scene.plugin_id) } };
-  }
+  if (!scene.roles) return undefined;
+  const key = `takers:${of.space}`, places = await placesOf(scene, of).then(read => { scene.failures.worked(key); return read; }, error => { scene.failures.failed(key, error); return undefined; });
+  const catalog = await scene.roles(of);
+  return catalog ? places ? { catalog, places } : { catalog: { ...catalog, plugin_roles: catalog.plugin_roles.filter(({ ref }) => ref.plugin_id === scene.plugin_id) } } : undefined;
 }
 
 /** The role that was named, as it can be chosen now. Who takes work is read only for one another plugin brings. */
 export async function roleNamed(scene: DispatchScene, from: DispatchConversation, wanted: string): Promise<DispatchRole> {
-  const catalog = await scene.roles?.(from) ?? null, role = dispatchRole(catalog, wanted);
-  return role.ref.kind === "plugin" && role.ref.plugin_id !== scene.plugin_id ? dispatchRole(catalog, wanted, await placesOf(scene, from)) : role;
+  const places = wanted.startsWith("plugin:") && !wanted.startsWith(`plugin:${scene.plugin_id}/`) ? await placesOf(scene, from) : undefined;
+  return dispatchRole(await scene.roles?.(from) ?? null, wanted, places);
 }
 
 type Asked = { readonly title: string; readonly brief: string; readonly acceptance?: string; readonly role: string };
@@ -105,7 +102,7 @@ export async function holdPermit(scene: DispatchScene, from: DispatchConversatio
 
 /** Where a part with this permit is done, as the plugin that takes it is now. */
 export function placeOf(to: DispatchTaker | undefined, role_id: string, permit: AgentHandoutPermit): DispatchPlace {
-  if (!to || to.plugin_id !== permit.plugin_id || !to.roles.includes(role_id)) throw refusal.gone(to?.title ?? role_id);
+  if (!to || to.plugin_id !== permit.plugin_id || !to.roles.some(role => role.role_id === role_id)) throw refusal.gone(to?.title ?? role_id);
   if (permit.workspace_id !== null && !to.folders.some(folder => folder.workspace_id === permit.workspace_id)) throw refusal.folder();
   return { plugin_id: to.plugin_id, title: to.title, role_id, workspace_id: permit.workspace_id };
 }
@@ -146,9 +143,9 @@ export async function replyIn(adapter: Pick<AgentRuntimeAdapter, "read">, run: A
  * Hear each round of a conversation another plugin runs, whoever starts it there: it holds a step of `board`, which changes whenever a round
  * of it takes that up. The round it has now is told at once.
  */
-export function eachRound({ readSession }: Pick<AgentRuntimeAdapter, "readSession">, boards: Pick<AgentConversationBoardPort, "watch">, board: string, session_id: string, began: (run: AgentRunRef) => void, failed: (error: unknown) => void): () => void {
+export function eachRound(adapter: Pick<AgentRuntimeAdapter, "readSession">, boards: Pick<AgentConversationBoardPort, "watch">, board: string, session_id: string, began: (run: AgentRunRef) => void, failed: (error: unknown) => void): () => void {
   let seen: string | undefined, over = false;
-  const look = () => void readSession({ runtime_id: "prologue", session_id }).then(({ latest_run }) => {
+  const look = () => void adapter.readSession({ runtime_id: "prologue", session_id }).then(({ latest_run }) => {
     if (over || !latest_run || latest_run.ref.run_id === seen) return;
     seen = latest_run.ref.run_id;
     began(latest_run.ref);

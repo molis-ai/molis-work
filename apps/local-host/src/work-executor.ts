@@ -11,6 +11,7 @@ import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/age
 import type { AssistantExecutorOffer } from "@molis-ai/molis-work-contracts/services/assistant";
 import { PROJECT_WORKSPACE_PROVIDER_ID, projectPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { consentRevision } from "./entry-user-action.js";
+import { homeAgentDefinitions } from "./agent-definitions/instructions.js";
 import { onModelProvidersChanged } from "@molis-ai/molis-work-service-models";
 import { onPlatformChange } from "./platform-sync-catalog.js";
 import { pluginManifestRevision } from "./partition-plugin-scope.js";
@@ -338,11 +339,13 @@ export function workTakers({ localHost, homeDirectory, project }: WorkTakerPorts
   return {
     async list(space) {
       const actions = (await person(space)).client(), scope = { homeDirectory, projectId: space }, observed = observedExecutorOffers(scope), providers = executorProviders(await actions.discover());
+      // Each way in the plugin's own words for it, and what its role is for as the plugin's Manifest declares it.
+      const purposes = new Map(homeAgentDefinitions(homeDirectory).roles().map(({ owner_id, role_id, purpose }) => [`${owner_id}/${role_id}`, { purpose }]));
       const known = providers.map(provider => ({ provider, state: blockedRole(provider) ? null : recordedState(observed, provider) }));
       return (known.some(row => row.state === undefined) ? await readExecutors(actions, scope) : known).map(({ provider: { plugin_id, title }, state }) => {
         const folders = state?.workspaces?.map(({ workspace_id, name }) => ({ workspace_id, name })) ?? [];
         // One that works in folders and has none now takes no work.
-        return { plugin_id, title, roles: state && (folders.length || !state.workspaces) ? state.modes.map(mode => mode.role_id) : [], folders, folder: state?.workspace_id ?? null };
+        return { plugin_id, title, roles: state && (folders.length || !state.workspaces) ? state.modes.map(({ role_id, title }) => ({ role_id, title, ...purposes.get(`${plugin_id}/${role_id}`) })) : [], folders, folder: state?.workspace_id ?? null };
       });
     },
     async standing(space, plugin_id) {
@@ -353,12 +356,12 @@ export function workTakers({ localHost, homeDirectory, project }: WorkTakerPorts
     },
     open: async (space, { plugin_id, role_id, workspace_id }, { title, done_when }, check) => (await executor(space, plugin_id, check)).open(title, { role_id, done_when, ...(workspace_id ? { workspace_id } : {}) }),
     async start(space, { plugin_id, session_id }, { task, materials, resume_answer, original_input }, check) {
-      const { caller, client } = await person(space), { provider: { roles: { "run.start": { capability_id, provider } } } } = await WorkExecutor.bind(client(), plugin_id);
+      const { caller, client } = await person(space), { provider: taker } = await WorkExecutor.bind(client(), plugin_id), { capability_id, provider } = taker.roles["run.start"];
       // Whose words the round opens with is the Host's to say, for this one call of this installation's.
       const as = original_input && provider.plugin_install_id ? { ...caller, original_input: { input_id: original_input.input_id, text: original_input.text, written_by: original_input.written_by, occurred_at: original_input.occurred_at,
         install_id: provider.plugin_install_id, action: { capability_id, provider_id: provider.provider_id } } } : caller;
       const [only] = materials ?? [], brought = materials && materials.length > 1 ? materials : only;
-      return { run_id: await (await WorkExecutor.bind(client(as), plugin_id, { beforeEffect: async () => check(), assert_authority_current: check })).start(session_id, { text: task }, [], resume_answer,
+      return { run_id: await new WorkExecutor(client(as), taker, { beforeEffect: async () => check(), assert_authority_current: check }).start(session_id, { text: task }, [], resume_answer,
         brought && { material_id: "handed-over", title: only!.title, ...fencedMaterialText(brought) }) };
     },
     read: async (space, { plugin_id, session_id }) => (await executor(space, plugin_id, () => {})).read(session_id, 1),

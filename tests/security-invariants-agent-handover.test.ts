@@ -235,7 +235,7 @@ test("S-agent-handover C-09 whatever turns a plugin off here, asleep or not, has
   const boards = { handouts: { givers: async () => [owner, other, { ...owner, plugin_id: ASSISTANT_PLUGIN_ID }], parents: async (whose: typeof owner) => { asked.push(`${whose.project_id} ${whose.plugin_id}`); if (whose.project_id === project_id) await answers.promise; return []; } } };
   endPartsOfTurnedOff(f.home, { adapter: () => ({ collaboration: { boards } }) } as never, {} as never, over.signal);
   (await keepPluginUp(f.home, project_id, CODING))!.release();
-  assert.deepEqual(asked, [], "it is on");
+  assert.equal(asked.length, 0, "it is on");
   const turnOff = (of: { project_id: string; database_path: string }) => f.host.actionClient(molisWorkHostProjectReference({ databasePath: of.database_path, projectId: of.project_id }))
     .invoke({ actor_id: "web-user", project_id: of.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...PLUGIN_INSTALL_PERMISSIONS], user_action: { source: "management", conversation_ref: "off", message_ref: "off" } }, { capability_id: pluginControlActions.disable.capability_id }, { plugin_id: CODING });
   await turnOff(f.project);

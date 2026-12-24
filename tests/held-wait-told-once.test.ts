@@ -27,7 +27,7 @@ async function bench(t: TestContext, replies: Record<string, Array<string | Call
     return typeof next === "string" ? cogniaModelResponse(next) : cogniaScriptedResponse(next);
   }, { memoryExtractAside: true });
   const { project_id } = f.project, call = async <T>(path: string, body?: object) => { const answer = await f.call<T>(project_id, path, body); assert.equal(answer.status, 200, JSON.stringify(answer.body)); return answer.body; };
-  const told = async () => (await call<{ notifications: PersonNotifications }>("/api/attention")).notifications.items.map(({ from, text, open, work_id, count }) => ({ from, key: "key" in text ? text.key : text, id: open?.id, work_id, count }));
+  const told = async () => (await call<{ notifications: PersonNotifications }>("/api/attention")).notifications.items.map(({ from, text, open, work_id }) => ({ from, key: "key" in text ? text.key : text, id: open?.id, work_id }));
   return { f, project_id, call,
     session: async () => (await call<{ session: { session_id: string } }>(SESSIONS, {})).session.session_id,
     say: (session: string, task: string) => call(`${SESSIONS}/${session}/runs`, { task, original_input: { input_id: randomUUID(), text: task }, intent: "execute", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model" }),

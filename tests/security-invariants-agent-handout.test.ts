@@ -10,7 +10,7 @@ import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-
 import { AgentHost, partSteps } from "@molis-ai/molis-work-service-agent-host";
 import { boardReport, finishSteps } from "./fixtures/board-report.js";
 import { until } from "./fixtures/prologue-reviewed-tool.js";
-import { handOut, OWNER, said, step, world, type Body, type Call, type Reply } from "./fixtures/dispatch-world.js";
+import { handOut, OWNER, said, step, world, type Body, type Call } from "./fixtures/dispatch-world.js";
 
 test("S-agent-handout a plugin's round hands a part to a role: a conversation of its own on the round's step, whose result starts the next round", { timeout: 60_000 }, async t => {
   const w = await world(t, { parent: [() => step, () => handOut(), () => "Handed out.",

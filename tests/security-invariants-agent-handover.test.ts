@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
+import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { workExecutorRoleOf } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -24,6 +25,7 @@ import { openThere, standingThere, stopThere, takenFor, theirOwn } from "@molis-
 import { endPartsOfTurnedOff } from "../apps/local-host/dist/plugin-subagent-recovery.js";
 import { keepPluginUp } from "../apps/local-host/dist/partition-plugin-hosts.js";
 import { keptFor } from "../horizontal/agent-host/dist/dispatch/kept.js";
+import { roundOfPart } from "../horizontal/agent-host/dist/dispatch/parts.js";
 import { mayHandWork } from "../horizontal/agent-host/dist/review-decisions.js";
 
 const executorRoles = codingManifest.actions!.filter(row => workExecutorRoleOf(row.action));
@@ -200,6 +202,57 @@ for (const whose of ["the Assistant's AI handed over", "the person gave it"] as 
   };
   let pending: unknown = "not asked";
   await until(async () => { const steps = await left(); pending = steps; return steps?.length === 0; }, () => pending);
+});
+
+// Every round there is told from the others by its own start, never by the one before it: the Assistant's says that its words are not the person's.
+test("S-agent-handover S-surface-round what the Assistant hands Coding stays the Assistant's: its first round, a call-back after the person was at work there themselves, and what goes on from that have no side panel and hand nothing on; the person's own round has both, and so has what goes on from it", { timeout: 300_000 }, async t => {
+  const PERSONS = ["surface-list", "surface-observe", "surface-act", "check-delegated-work", "follow-up-delegated-work", "stop-delegated-work"], there: Array<{ said: string; tools: string[]; assigned: number }> = [];
+  const waits = (path: string): Call[] => [{ name: "board-open", input: { id: path.replace(".", "-"), title: `Wait for ${path}`, onFailure: "block-for-human" } }, { name: "board-wait", input: { on: [{ kind: "external", checker: "molis.file-present", params: { path } }], reason: path } }];
+  let id = "", part = "";
+  const assistant: Array<() => string | Call> = [() => hand({ materials: [{ title: "备注", text: NOTE }] }), () => "交给 Coding 了。", () => "收到。", () => ({ name: "follow-up-delegated-work", input: { work_id: part, text: "CALLED_BACK 再深一点" } }), () => "让它再改深一点。"];
+  // What is done before the round that asked is over is still taken up in it.
+  const done = Promise.withResolvers<string>(), replies: Array<string | Call | Promise<string>> = [done.promise, ...waits("theirs.txt"), "等 theirs。"];
+  const f = await codingProductHost(t, async request => {
+    const tools = request.tools?.map(tool => tool.name) ?? [], said = JSON.stringify(request.messages);
+    if (!tools.length) return cogniaModelResponse("{}");
+    const coding = tools.includes("run-command");
+    if (coding) there.push({ said, tools, assigned: said.split("scope the assigned task").length - 1 });
+    const next = coding ? await replies.shift() ?? finishSteps(request.messages as never) ?? "好了。" : assistant.shift()?.() ?? "好的。";
+    return typeof next === "string" ? cogniaModelResponse(next) : cogniaScriptedResponse(next);
+  }, { memoryExtractAside: true });
+  const { project_id } = f.project, call = async <T>(path: string, body?: unknown) => { const { status, body: answer } = await f.call<T>(project_id, path, body); assert.equal(status, 200, JSON.stringify(answer)); return answer; };
+  const read = () => call<AssistantWorkView>(`/api/assistant/works/${id}`), say = async (text: string) => (await call<AssistantSendResult>("/api/assistant/send", { text, request_id: randomUUID(), scope: project_id, ...(id ? { work_id: id } : {}) })).work.work_id;
+  const offered = () => { const { tools, assigned } = there.at(-1)!; return [PERSONS.filter(name => tools.includes(name)), assigned]; };
+  id = await say("把登录页按钮改成蓝色");
+  const card = await until(async () => (await read()).reviews[0]);
+  await call(`/api/assistant/works/${id}/reviews/${encodeURIComponent(card.review_id)}`, { decision: "approve", version: card.version, remember: "permanent" });
+  const settled = (count: number) => until(async () => { const { rounds, work } = await read(); return rounds.length === count && work.state === "completed"; }, async () => (await read()).rounds.map(round => round.phase));
+  await settled(1);
+  done.resolve("按钮改成蓝色了。");
+  await settled(2);
+  part = (await read()).delegated![0]!.work_id;
+  assert.deepEqual(offered(), [[], 1], "its first round");
+  const [session] = (await call<{ sessions: { session_id: string }[] }>(`/api/plugins/${CODING}/state`)).sessions, at = `/api/plugins/${CODING}/sessions/${session!.session_id}/runs`;
+  const runs = async () => (await call<{ runs: AgentRunView[] }>(at)).runs, over = (count: number) => until(async () => { const all = await runs(); return all.length === count && all.at(-1)!.ended_at; }, async () => (await runs()).map(run => run.phase));
+  await call(at, { task: "THEIR_OWN 标题也改", original_input: { input_id: randomUUID(), text: "THEIR_OWN 标题也改" }, intent: "execute", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model" });
+  await over(2);
+  assert.deepEqual(offered(), [PERSONS, 1], "the person's own");
+  await writeFile(join(f.directory, "theirs.txt"), "OK\n");
+  await over(3);
+  assert.deepEqual(offered(), [PERSONS, 1], "what goes on from the person's own");
+  // It stands on the step it was called back for, and waits on that.
+  const again = Promise.withResolvers<string>();
+  replies.push(waits("ours.txt")[1]!, again.promise, "改成深蓝了。");
+  await say("再深一点");
+  await settled(3);
+  again.resolve("等 ours。");
+  await over(4);
+  assert.deepEqual(offered(), [[], 2], "called back");
+  await writeFile(join(f.directory, "ours.txt"), "OK\n");
+  await over(5);
+  assert.deepEqual(offered(), [[], 2], "what goes on from the call-back");
+  assert.deepEqual((await call<AssistantWorkView>(`/api/assistant/works/${part}`)).rounds.map(round => round.text), ["把登录页按钮改成蓝色", "THEIR_OWN 标题也改", "", "CALLED_BACK 再深一点", ""], "one that goes on by itself repeats nobody's words on the page");
+  assert.ok(there.filter(({ said }) => said.includes("CALLED_BACK")).every(({ tools }) => !PERSONS.some(name => tools.includes(name))));
 });
 
 test("S-agent-handover an approval is told in the name of whoever's work asks for it: the Assistant's for a part of its work, Coding's for what the person has going on in that conversation themselves", { timeout: 300_000 }, async t => {
@@ -712,11 +765,14 @@ test("S-agent-handover what the person asks of the part from the page above is t
 });
 
 test("S-agent-handover whose a round there is falls to the part wherever the record does not say it is the person's, so that a stop still reaches it", () => {
-  const rounds = [{ run_id: "one", role_id: "", given: { text: "", person: false } }, { run_id: "mine", role_id: "", given: { text: "", person: true } }, { run_id: "on", role_id: "" }];
+  const rounds = [{ run_id: "one", role_id: "", given: { text: "", person: false } }, { run_id: "mine", role_id: "", given: { text: "", person: true } }, { run_id: "on", role_id: "", given: { text: "", person: true } }, { run_id: "silent", role_id: "" }];
   const boards = (more: { board?: string | null; step?: string; taken?: string; known?: boolean } = {}) => ({ stepOf: () => more.step, handouts: { conversationOf: () => "board" in more ? more.board ?? (more.board === null ? null : undefined) : "above",
     session: () => more.known === false ? undefined : { rounds, handed_from: { board: "b", ...("taken" in more ? {} : { taken_as: "there" }) } } } }) as never;
-  assert.deepEqual(["one", "mine", "on"].map(run => theirOwn(boards(), "there", run)), [false, true, true], "their round, and what goes on from it by itself");
-  assert.equal(theirOwn(boards(), "there"), true, "the latest, where none is named");
+  assert.deepEqual(["one", "mine", "on", "silent"].map(run => theirOwn(boards(), "there", run)), [false, true, true, false], "their round, and what goes on from it by itself; never one with no words on record, whatever was before it");
+  assert.equal(theirOwn(boards(), "there"), false, "the latest, where none is named");
+  const { handouts } = boards() as unknown as { handouts: Parameters<typeof roundOfPart>[0] }, starts = (opens: Parameters<typeof roundOfPart>[2]) => roundOfPart(handouts, "there", opens);
+  assert.deepEqual([starts({ original: { written_by: "person" } }), starts({ from: "mine" }), starts({ from: "on" })], [false, false, false], "the person's: in their words, or going on from those");
+  assert.deepEqual([starts({}), starts({ original: { written_by: "host" } }), starts({ original: { written_by: "host" }, from: "mine" }), starts({ from: "one" }), starts({ from: "silent" }), starts({ from: "unheard of" })], Array(6).fill(true), "the part's: all else");
   assert.deepEqual([boards({ known: false }), boards({ board: undefined }), boards({ step: "p-1.r1" }), boards({ taken: undefined })].map(at => theirOwn(at, "there", "mine")), [false, false, false, false],
     "a record that is not there, a board nobody is known to have, a step of the part, a conversation nobody took");
   assert.equal(theirOwn(boards(), "there", "unheard of"), false, "a round the record does not have");
@@ -846,4 +902,25 @@ test("S-agent-handover a part that is held there for the person is told to them 
   w.stopPlugin(true); w.taker.refuses = "agent.auto_round_cap"; held.resolve();
   await until(async () => w.told.get(part_id)?.what === "held");
   assert.deepEqual([w.giver.woken, w.giver.up, w.failures], [1, 0, []]);
+});
+
+for (const whose of ["the person's own round", "a round of the part"] as const) test(`S-agent-handover S-surface-round an answer to what ${whose} there asked before a restart goes on with that one, and is ${whose === "a round of the part" ? "the part's" : "theirs"} as it was`, { timeout: 120_000 }, async t => {
+  const own = whose !== "a round of the part", asks = () => ({ name: "ask-user", input: { purpose: "person", why: "Which month counts?" } });
+  const w = await world(t, { parent: [() => step, () => handOut(MAKER), () => "Handed over.", ...Array.from({ length: 6 }, () => (body: Body) => finishSteps(body.messages as never) ?? "Ready.")], part: own ? [() => "March is right.", asks, () => "March it is."] : [asks, () => "March it is."] }, { taker: true });
+  const { ref } = await w.start("WRITE_THE_REPORT");
+  await answer(w, "approve", { remember: "permanent" });
+  await w.ended(ref);
+  const { part_id } = (await w.parts())[0]!, at = own ? 1 : 0;
+  if (own) { await until(async () => (await w.rounds(part_id))[0]?.ended_at); await theyAsk(w, part_id, "CHECK_THE_FIGURES in the title too."); }
+  await until(async () => (await w.rounds(part_id))[at]?.phase === "awaiting-input");
+  await w.restart();
+  const asked = await until(async () => (await w.rounds(part_id))[at]?.awaiting_input[0]), before = w.seen.part.length;
+  assert.ok(asked.parked);
+  const { run_id } = (await w.rounds(part_id))[at]!.ref;
+  // The runtime may still be taking the conversation up again.
+  await until(() => w.takers.control(OWNER.project_id, { plugin_id: TAKER, session_id: `made:${part_id}` }, run_id, { kind: "answer", pending_id: asked.pending_id, pending_revision: asked.pending_revision ?? 1, text: "March" } as never, () => {})
+    .then(() => true, error => { if (error.code !== "agent.session_busy") throw error; return false; }));
+  await until(async () => (await w.rounds(part_id))[at + 1]?.ended_at);
+  assert.equal(w.seen.part[before]!.tools!.some(tool => tool.name === "follow-up-delegated-work"), own);
+  assert.equal(theirOwn(w.adapter.collaboration!.boards!, part_id), own);
 });

@@ -406,7 +406,7 @@ export class AgentHost implements AgentHostApi {
   async heldThere({ project_id: space, plugin_id }: Pick<import("@molis-ai/molis-work-contracts/services/agent-host").AgentSessionOwner, "project_id" | "plugin_id">, session: AgentSessionRef): Promise<void> {
     const boards = this.adapter(session.runtime_id).collaboration?.boards;
     await boards?.handouts.load(session.session_id);
-    if (!boards || !this.#parts || !roundOfPart(boards.handouts, session.session_id)) return;
+    if (!boards || !this.#parts || !roundOfPart(boards.handouts, session.session_id, { from: boards.handouts.session(session.session_id)?.rounds.at(-1)?.run_id })) return;
     (await keptFor(boards, this.#parts.keepUp, session.session_id, { space, plugin_id, part: true }))?.release();
   }
 
@@ -560,17 +560,20 @@ export class AgentHost implements AgentHostApi {
     const { delegation, childSlot } = sessionBinding(this, authority, session, role.role_id);
     const { character, hostTools: heldTools } = selectStartCharacter(role, request, authority);
     const characterTools = authority.one_call ? heldTools.filter(tool => tool !== "board-wait") : heldTools;
-    // A round of a plugin's conversation hands work to roles and is told what came back, whichever plugin it is (dispatch/plugin-scene.ts). One whose
-    // children each write in a directory of their own hands work to those alone; one that belongs to a single call has nobody to tell later.
-    const handouts = adapter.collaboration?.boards?.handouts, part = handouts !== undefined && roundOfPart(handouts, session.session.session_id, request.original_input);
-    // What another plugin's conversation handed over opens like what a role is handed (dispatch/plugin-scene.ts), whichever plugin starts it.
-    if (part && !lead && request.original_input?.written_by === "host") leadWith(ASSIGNMENT);
-    const handing = request.action_gateway ? await this.dispatches(session.owner)?.round(session.session, part, characterTools.some(handsOut) && !role.subagent_workspaces && !authority.one_call, () => questions) : undefined;
-    if (handing) resolvedTextMaterials.push(...handing.materials);
     if (request.background_wait_id && (request.queued !== "leave" || request.queued_wait_id || request.resume_answer || request.original_input || request.continued_from))
       throw agentErrors.capability_unavailable("A background return cannot take personal input", { key: "common.error.invalid" });
     const checkReturn = request.background_wait_id ? await backgroundReturnGuard(adapter, session, request.background_wait_id, childSlot) : undefined;
     if (checkReturn?.origin) request = { ...request, continued_from: checkReturn.origin };
+    // A round of a plugin's conversation hands work to roles and is told what came back, whichever plugin it is (dispatch/plugin-scene.ts). One whose
+    // children each write in a directory of their own hands work to those alone; one that belongs to a single call has nobody to tell later.
+    const { session_id } = session.session, handouts = adapter.collaboration?.boards?.handouts, asked_in = request.resume_answer?.run_id;
+    // In a conversation that was handed work, whose a round is goes by whose words are on record for it: one that takes up an answer goes on from the round that asked.
+    if (handouts?.session(session_id)?.handed_from && !request.original_input && !request.continued_from && session.runs.some(({ run_id }) => run_id === asked_in)) request = { ...request, continued_from: { session_id, run_id: asked_in! } };
+    const part = handouts !== undefined && roundOfPart(handouts, session_id, { original: request.original_input, from: request.continued_from?.run_id });
+    // What another plugin's conversation handed over opens like what a role is handed (dispatch/plugin-scene.ts), whichever plugin starts it.
+    if (part && !lead && request.original_input?.written_by === "host") leadWith(ASSIGNMENT);
+    const handing = request.action_gateway ? await this.dispatches(session.owner)?.round(session.session, part, characterTools.some(handsOut) && !role.subagent_workspaces && !authority.one_call, () => questions) : undefined;
+    if (handing) resolvedTextMaterials.push(...handing.materials);
     const { validateCharacter, assertBeforeStart: checkStart, beforeStart, beforeDispatch, assertBeforeDispatch } = startGuards(authority, character, request);
     const assertBeforeStart = () => { checkStart(); checkReturn?.check(); handing?.check(); };
     if (request.execution_plan && STEP_TOOLS.some(tool => !characterTools.includes(tool))) {

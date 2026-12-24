@@ -93,9 +93,12 @@ export const calledBy = ({ called_by, instruction_run, instruction_session }: Ag
 export const worksFor = ({ handouts }: Pick<AgentConversationBoardPort, "handouts">, session: string, handout: AgentHandout, upTo?: string): AgentRunRef | undefined =>
   (upTo !== undefined || !handout.pending) && openedByPerson(handouts.session(session)?.rounds ?? [], upTo) ? undefined : calledBy(handout);
 
-/** Whether the words the latest round goes by, its own or those it goes on from, are the person's (`upTo`: as of that round). */
-export const openedByPerson = (rounds: AgentHandoutSession["rounds"], upTo?: string): boolean =>
-  (upTo === undefined ? rounds : rounds.slice(0, rounds.findIndex(round => round.run_id === upTo) + 1)).filter(round => round.given).at(-1)?.given?.person === true;
+/**
+ * Whether a round (the latest, where none is named) goes by the person's words: it opened with them, or goes on from one that did, whose words are then
+ * its own on record (`continued_from`). It is read from that round alone. One with no words on record is not theirs, whatever was before it.
+ */
+export const openedByPerson = (rounds: AgentHandoutSession["rounds"], run_id?: string): boolean =>
+  (run_id === undefined ? rounds.at(-1) : rounds.find(round => round.run_id === run_id))?.given?.person === true;
 
 /**
  * Whether a round there (the latest, where none is named) is the person's own business and nothing of the part's: opened in their words, or gone on with
@@ -115,11 +118,11 @@ export function endedAs(steps: readonly AgentBoardCell[]): "completed" | "failed
 
 /**
  * Whether a round about to start in a conversation another plugin took is one for the part: what it was handed, a call-back, or what goes on
- * from those. One the person opens there in their own words is theirs, like any of that plugin's, and so is everything once the
- * conversation that handed it out is deleted. `original`: the words it opens with, where it opens with any.
+ * from those. It is the person's only as it opens with their own words (`original`), or goes on from a round that did (`from`): one that says neither is
+ * the part's, never what the last one was. So is everything theirs once the conversation that handed it out is deleted.
  */
-export function roundOfPart(handouts: AgentConversationBoardPort["handouts"], session: string, original?: Pick<AgentOriginalInputDraft, "written_by">): boolean {
+export function roundOfPart(handouts: AgentConversationBoardPort["handouts"], session: string, { original, from: goes_on }: { readonly original?: Pick<AgentOriginalInputDraft, "written_by">; readonly from?: string }): boolean {
   const at = handouts.session(session), from = at?.handed_from;
   if (!from?.taken_as || handouts.conversationOf(from.board) === null) return false;
-  return !(original ? original.written_by === "person" : openedByPerson(at!.rounds));
+  return !(original ? original.written_by === "person" : goes_on !== undefined && openedByPerson(at!.rounds, goes_on));
 }

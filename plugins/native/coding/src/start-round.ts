@@ -110,10 +110,10 @@ const follow = (a: CodingActivation, execution: CodingExecution, sessionId: stri
   };
 };
 
-/** A protected entry's exact raw words, before mentions; derived modes never create personal input. */
+/** A protected entry's exact raw words, before mentions; derived modes never create personal input. What the Host says it wrote itself stands however the task was put together from it, with materials say: it is nobody's personal input. */
 function originalForStart(body: Record<string, unknown>, beforeWrite: CodingBeforeWrite) {
   const original = beforeWrite.original_input;
-  if (!original || original.text !== body.task || body.material_notice_offsets !== undefined || body.repeat_run_id !== undefined || body.plan_revision !== undefined || body.plan_version_uuid !== undefined || body.reask !== undefined
+  if (!original || original.written_by === "person" && (original.text !== body.task || body.material_notice_offsets !== undefined) || body.repeat_run_id !== undefined || body.plan_revision !== undefined || body.plan_version_uuid !== undefined || body.reask !== undefined
     || body.continued_from !== undefined || body.continue_plan_of !== undefined || body.origin_task !== undefined || body.wait_for !== undefined || body.board_go_on !== undefined) return undefined;
   const { input_id, text, written_by, occurred_at } = original;
   return { input_id, text, written_by, occurred_at };

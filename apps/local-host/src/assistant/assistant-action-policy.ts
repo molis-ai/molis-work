@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostHomeParts, HostPersonEntry, HostPluginReach, HostProjects } from "../project-host-ports.js";
 import { activeLocale } from "@molis-ai/molis-work-host-base";
 import { projectActionLocaleReaders } from "../web-mcp-action-settings.js";
@@ -206,6 +207,8 @@ export interface ExecutorHanded {
   alone?: true;
   roles?: { start(): TaskPromptDelivery | undefined; uses: readonly PromptUse[] };
   original?: Omit<HostOfferedOriginalInput, "action">;
+  /** What the Assistant itself has a part do that another plugin took: its round there opens with these words, and they are not the person's (S-agent-handover). */
+  own_words?: string;
   /** Words a page wrote for the person, for the executor's steer: what its round shows instead of the text the model gets. */
   relayed?: RelayedWords;
   /** The delegating round's frozen named list (specs/capability-pack/contract-design.md §2.3, `from: "host"`). */
@@ -239,7 +242,7 @@ export function executorDelivery(caller?: HostPluginCaller) {
 /**
  * The person's client for one dispatch to the selected executor. The Host alone stamps, once each, what it hands over: a protected send's
  * personal original, or the words a page wrote for them, on the executor's steer (`run.control`), and the named Skills on its `run.start`, each bound to that executor's
- * installation and exact action. Every other call, and a second one, carries neither.
+ * installation and exact action. The `run.start` of a part the Assistant has go on by itself says that its words are the Host's. Every other call, and a second one, carries none of them.
  */
 export function executorInputActions(host: HostPersonEntry, project: LocalHostProjectReference, permissions: readonly string[],
   handed: ExecutorHanded, pluginId: string): BoundActionClient {
@@ -260,12 +263,14 @@ export function executorInputActions(host: HostPersonEntry, project: LocalHostPr
     discoverOne: async reference => client.discoverOne(await current, reference),
     invoke: async (definition, input, control, transport) => {
       const caller = await current, role = workExecutorRoleOf(definition.action);
-      if (role === "run.start" && (skills || handed.scheduled || handed.alone || handed.roles) && !used.start) {
+      if (role === "run.start" && (skills || handed.scheduled || handed.alone || handed.roles || handed.own_words !== undefined) && !used.start) {
         const install_id = await installOf(definition, "Round executor installation mismatch");
         if (used.start) throw new ActionError("actions.forbidden", "Executor already received this round", { text_key: "common.error.forbidden" });
         used.start = true;
         const named: ActionNamedSkills | undefined = skills && { install_id, action: exact(definition), from: "host", refs: skills };
-        const context: ExecutorCaller = { ...caller, ...(named ? { named_skills: named } : {}),
+        const written: HostOfferedOriginalInput | undefined = handed.own_words === undefined ? undefined
+          : { input_id: randomUUID(), text: handed.own_words, written_by: "host", occurred_at: new Date().toISOString(), install_id, action: exact(definition) };
+        const context: ExecutorCaller = { ...caller, ...(named ? { named_skills: named } : {}), ...(written ? { original_input: written } : {}),
           [delivery]: { install_id, role, capability_id: definition.capability_id, task: handed.roles?.start(),
             ...(handed.scheduled ? { scheduled: SCHEDULED_REQUEST } : {}), ...(handed.alone ? { alone: true as const } : {}) } };
         return bindActionClient(client, () => context).invoke(definition, input, control, transport);

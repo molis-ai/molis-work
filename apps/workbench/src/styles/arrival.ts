@@ -199,10 +199,10 @@ export const ARRIVAL_STYLES = String.raw`
   /* ───────── The project list: one plain ground, the names set like a film's credits (docs/design/whole-product, 项目入口) ─────────
      Its frame is the workbench's: the same strip, the same ground, the bar over the foot of the stage, so going in moves none of them. */
   html:has(> body.arrival-page[data-arrival="chooser"]), body.arrival-page[data-arrival="chooser"], .arrival[data-screen="chooser"] { background: var(--paper); }
-  body.arrival-page[data-arrival="chooser"] { --arrival-titlebar-h: 52px; --page: var(--paper); --credits-foot: 88px; }
+  body.arrival-page[data-arrival="chooser"] { --arrival-titlebar-h: 52px; --page: var(--paper); --credits-foot: 88px; --credits-line: 104px; }
   .arrival[data-screen="chooser"] > .arrival-stage { grid-row: 2 / -1; }
   .arrival[data-screen="chooser"] .arrival-tools { gap: 8px; }
-  .chooser { height: 100%; box-sizing: border-box; display: flex; flex-direction: column; width: min(680px, 100% - 44px); margin: 0 auto; padding-bottom: var(--credits-foot); }
+  .chooser { height: 100%; box-sizing: border-box; display: flex; flex-direction: column; width: min(680px, 100% - 44px); margin: 0 auto; padding-bottom: max(var(--credits-foot), var(--dock-h, 0px) - var(--credits-line)); }
   .credits { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; display: flex; flex-direction: column; }
   @media not (forced-colors: active) { .credits { scrollbar-width: none; } }
   .credits > :first-child { margin-top: auto; }
@@ -223,7 +223,7 @@ export const ARRIVAL_STYLES = String.raw`
   .credit-count[hidden] { display: none; }
   .credit-tail > .mw-kbd { min-height: 0; margin-left: 12px; padding: 2px 5px; border-radius: 5px; background: none; color: inherit; font-size: 12px; font-weight: 400; line-height: 1.2; vertical-align: .28em; opacity: 0; transition: opacity var(--dur-arrive) var(--ease-quint); }
   /* The subtitle: centred over the input, where it always is, however long the list. */
-  .credits-line { flex: none; min-height: 104px; box-sizing: border-box; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 7px; padding: 12px 0 20px; text-align: center; transition: opacity var(--dur-move) var(--ease-quint), visibility var(--dur-move); }
+  .credits-line { flex: none; min-height: var(--credits-line); box-sizing: border-box; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 7px; padding: 12px 0 20px; text-align: center; transition: opacity var(--dur-move) var(--ease-quint), visibility var(--dur-move); }
   .chooser .credits-say { display: flex; align-items: center; justify-content: center; gap: 10px; max-width: 44em; margin: 0; font-size: 15px; line-height: 1.6; letter-spacing: .02em; color: var(--ink-soft); overflow-wrap: anywhere; text-wrap: balance; .mw-btn { flex: none; } }
   .chooser .credits-say[data-aside] { flex-wrap: wrap; font-size: 12px; color: var(--muted); }
   .credits-reading .mw-skeleton { display: block; width: 190px; height: 10px; margin: 7px 0; }
@@ -237,7 +237,7 @@ export const ARRIVAL_STYLES = String.raw`
     &:is(:hover, :focus-visible) { background: var(--nav-hover); }
   }
   .chooser > .ob-error { justify-content: center; padding-bottom: 12px; }
-  /* What the person writes, and what the Assistant puts over the words, grow over the subtitle: it gives way. */
+  /* What the person writes, and what the Assistant puts over the words, grow over the subtitle: it gives way. Once they are taller than its place, the names move up. */
   .arrival:has(.mw-capsule > .assistant-composer > .mw-composer:not([data-rest]), .mw-capsule > .assistant-composer > .mw-composer > .mw-composer__context, .mw-capsule > :is(.assistant-context-strip, .assistant-next-row):not([hidden])) .credits-line { opacity: 0; visibility: hidden; }
   /* What was missed while Molis Work was not running (resident-runtime-design §4): above the names, each with 现在做 and 跳过. */
   .chooser > .runtime-panel { flex: none; width: min(460px, 100%); max-height: 40%; overflow: auto; margin: 0 auto; }
@@ -250,7 +250,7 @@ export const ARRIVAL_STYLES = String.raw`
   .assistant-send-to__note { margin: 0; padding: 4px 12px 6px; }
   /* The search opens under its key at the top and grows down, so the field stays where the person is writing. */
   html body.immersive-workbench.arrival-page[data-arrival="chooser"] dialog.global-search-dialog[open] { position: fixed; inset: min(15dvh, 132px) 0 auto 0; margin: 0 auto; width: min(600px, calc(100vw - 32px)); max-height: min(70dvh, 560px); }
-  .global-search-dialog [data-global-search-create] { display: inline-flex; margin: 0 12px 12px; }
+  .global-search-dialog [data-global-search-create] { display: inline-flex; max-width: calc(100% - 24px); margin: 0 12px 12px; [data-slot="button-label"] { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } }
   /* The opening waits for the page's program; if it never comes, the names come up on their own. */
   html[data-arriving] .chooser > :is(.credits, .credits-line) { opacity: 0; }
   @media (prefers-reduced-motion: no-preference) {
@@ -428,8 +428,8 @@ export const ARRIVAL_STYLES = String.raw`
   }
   /* A window short of height and not wide (a phone on its side): one row for the bar, and the names keep the rest. */
   @media (max-width: 900px) and (max-height: 560px) {
-    body.arrival-page[data-arrival="chooser"] { --credits-foot: 76px; }
-    .credits-line { min-height: 0; padding-block: 6px 10px; }
+    body.arrival-page[data-arrival="chooser"] { --credits-foot: 76px; --credits-line: 0px; }
+    .credits-line { padding-block: 6px 10px; }
     html body.immersive-workbench.arrival-page .arrival-bar[data-bar="chooser"] {
       grid-template-columns: auto minmax(0, 1fr) auto; padding-bottom: 10px;
       .bar-start { grid-column: 1; grid-row: 1; margin: 0 10px var(--capsule-pad) 10px; }

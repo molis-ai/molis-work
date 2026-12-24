@@ -48,7 +48,7 @@ function buildReceiverAndControls(opts: Options, leaveDiscussion: () => void, st
   const spaceNow = () => !input.value.trim() && !opts.editorState.sending ? null : opts.host.spaces?.().find(one => one.current) ?? null;
   const receiverNow = () => {
     const work = getWork();
-    const open = globalThis.molisBarReceivers?.front() || session.project ? openSendTo : openConversation;
+    const open = globalThis.molisBarReceivers?.front() || session.project || opts.host.spaces ? openSendTo : openConversation;
     if (display.discussionMode) {
       return { open, icon: "message" as const, label: globalThis.molisWorkDiscussion?.address() ?? readText("workbench.discussion.main-title"), reset: () => { leaveDiscussion(); input.focus(); }, resetLabel: readText("workbench.assistant-dock.ask-assistant-instead") };
     }

@@ -61,7 +61,7 @@ async function heldRound(t: TestContext) {
 }
 
 const notOrigin = (error: unknown) => (error as { code?: string }).code === "agent.input_not_origin";
-const insert = (input: string) => ({ kind: "insert" as const, after: "step-1", title: "覆盖注册接口", acceptance: "注册的测试通过", origin: input });
+const insert = (input: string) => ({ kind: "add" as const, title: "覆盖注册接口", origin: input });
 
 function unchanged(after: AgentRunView, before: AgentRunView, input: string): void {
   assert.equal(after.turns.find(turn => turn.steer?.id === input)?.steer?.state, "withdrawn");
@@ -80,7 +80,7 @@ test("RCPT-357 a supplement taken back while the person's step waits for the act
   const invocation = { consumer: "plugin", plugin: { ...owner, assertActive() {}, declaration: { manifest: {} } }, assertAuthorityCurrent() {},
     async beforeEffect() { if (++checks === 3) { await adapter.inputs!.withdraw!(handle.ref, input); withdrew = true; } } };
   const revise = handlers.get(agentCollaborationActions.revise.capability_id)!;
-  await assert.rejects(revise({}, { runtime_id: adapter.descriptor.runtime_id, ...handle.ref, amendment: insert(input) }, invocation), notOrigin);
+  await assert.rejects(revise({}, { runtime_id: adapter.descriptor.runtime_id, session_id: handle.ref.session_id, change: insert(input) }, invocation), notOrigin);
   // The runtime's own write for the withdrawal is checked too, inside the third wait; the handler refuses right after it.
   assert.equal(withdrew, true, "taken back during the handler's own wait");
   unchanged(await adapter.read(handle.ref), before, input);
@@ -90,6 +90,6 @@ test("RCPT-357 the runtime checks the round's own ledger again right before the 
   const { adapter, handle, input, before } = await heldRound(t);
   await adapter.inputs!.withdraw!(handle.ref, input);
   // Straight to the runtime, past the Host's check: the adapter refuses on its own record.
-  await assert.rejects(adapter.collaboration!.revise(handle.ref, insert(input), "user"), notOrigin);
+  await assert.rejects(adapter.collaboration!.revise(handle.ref.session_id, insert(input), "user"), notOrigin);
   unchanged(await adapter.read(handle.ref), before, input);
 });

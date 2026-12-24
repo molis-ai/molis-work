@@ -156,7 +156,6 @@ test("S-character-role-scope a Character can withhold the planner result tool", 
   t.after(() => f.close());
   const authority = f.authority("read-only", ["read-file", "submit-result"]);
   authority.manifest.roles[0]!.result_schema = { type: "object", properties: { title: { type: "string" } }, required: ["title"] };
-  authority.manifest.characters = { selection: "optional-role", scope: "owner", role_ids: ["writer"] };
   const character: AgentFrozenCharacter = { ref: { kind: "personal", character_id: "reader" }, character_id: "reader", title: "Reader",
     owner_actor_id: f.owner.actor_id, project_id: null, instructions: "Read the project.", saved_at: "2026-12-10T00:00:00Z", host_tools: ["read-file"] };
   authority.resolveCharacter = () => character;

@@ -34,3 +34,7 @@ export function compactionAnswer(request: Request, fact?: string, { context = fa
   }
   return "The task is in progress. Check outstanding work against the latest receipts.";
 }
+
+/** What a runtime of a test's own freezes of the compaction the Host gave the round, over the window it assumes. */
+export const frozenCompactionOf = (role: { readonly compaction?: { readonly prompt: { readonly prompt_id: string; readonly hash: string }; readonly window_ratio: number } } | undefined) =>
+  role?.compaction ? { compaction: { prompt_id: role.compaction.prompt.prompt_id, hash: role.compaction.prompt.hash, above_tokens: 120_000 * role.compaction.window_ratio } } : {};

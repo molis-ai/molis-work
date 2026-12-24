@@ -79,8 +79,7 @@ function characterAuthority() {
   let present = true;
   const character: AgentFrozenCharacter = { ref: { kind: "personal", character_id: "original" }, character_id: "original", title: "Analyst",
     instructions: "Use only the supplied evidence.", host_tools: [], project_id: null, owner_actor_id: owner.actor_id, saved_at: "2026-09-26T00:00:00Z" };
-  const granted: AgentStartAuthority = { ...authority, manifest: { ...authority.manifest,
-    characters: { selection: "optional-role", scope: "owner", role_ids: ["analyst", "reader"] } },
+  const granted: AgentStartAuthority = { ...authority,
     resolveCharacter() { if (!present) throw new Error("Character removed"); return structuredClone(character); },
     readCharacter() { if (!present) throw new Error("Character removed"); return structuredClone(character); } };
   return { granted, character, choice: { kind: "personal" as const, character_id: "original" }, remove(value: boolean) { present = !value; } };

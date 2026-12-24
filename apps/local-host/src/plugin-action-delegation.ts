@@ -396,6 +396,7 @@ function createSharedInvocation(pool: DelegationPool, context: PluginStartContex
     ...base,
     signal,
     ...(control?.query_only ? { query_only: true as const } : {}),
+    ...(control?.work ? { pieces_of_work: [...(original.pieces_of_work ?? []).filter(piece => piece.plugin_uuid !== manifest.plugin_uuid), { plugin_uuid: manifest.plugin_uuid, work: control.work }] } : {}),
     ...withControlChecks(checks, fence),
     validate_permissions: async permissions => {
       await requireLiveAsync(async participant => {

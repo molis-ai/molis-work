@@ -241,7 +241,7 @@ test("62-4B-1f: a reminder rides the conversation's tail after the write that se
       resolvedPrompt("base", "You keep the notes the person asks for.", { layer: "base" }),
       resolvedPrompt("guidance", "Project guidance: notes stay short.", { layer: "project" }),
       { ...resolvedPrompt("reply-language", "Reply in English."), position: "round_tail" }],
-      compaction: { above_tokens: 400, prompt: resolvedPrompt("compact", "Keep what the round still needs.", { layer: "base" }) } };
+      compaction: { window_ratio: 400 / 120_000, prompt: resolvedPrompt("compact", "Keep what the round still needs.", { layer: "base" }) } };
     // The Host's dispatch, as a round started through it has one: it is told which registered prompts each call used.
     const handle = await adapter.start({ ...owner, session, role_id: "writer", task: `Keep ${file}`, role },
       { beforeDispatch: modelDispatch(() => undefined, () => undefined, prompt => { selected.add(`${file}:${prompt.prompt_id}`); return undefined; }) });

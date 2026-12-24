@@ -41,10 +41,11 @@ export function memoryWorkflowsStore(db = new DatabaseSync(":memory:")): Workflo
  * from the background carries no proof that the person pressed anything, as the Runtime's background scope does not (`source`).
  */
 export function workflowsTestPorts(store: WorkflowsStore, service: ActionClient, caller: () => ActionCallContext, options: WorkflowsPortOptions = {}) {
-  const running = new Set<Promise<unknown>>(), background = new WeakSet<PluginExecutionControl>();
-  const itself = new WeakMap<PluginExecutionControl, ActionCallContext>();
-  const nested = (control: PluginExecutionControl): ActionCallContext => ({ ...(itself.get(control) ?? caller()), ...(control.signal ? { signal: control.signal } : {}), audience: "workflow",
-    delegated_by: workflowsManifest.plugin_uuid, delegated_audience: (itself.get(control) ?? caller()).audience, ...(background.has(control) || itself.has(control) ? {} : { delegated_from_person: true as const }) });
+  const running = new Set<Promise<unknown>>(), background = new WeakSet<object>();
+  // By what a control checks with, which stays the same on a copy that also says which work it is for.
+  const itself = new WeakMap<object, ActionCallContext>();
+  const nested = (control: PluginExecutionControl): ActionCallContext => ({ ...(itself.get(control.beforeEffect) ?? caller()), ...(control.signal ? { signal: control.signal } : {}), audience: "workflow",
+    delegated_by: workflowsManifest.plugin_uuid, delegated_audience: (itself.get(control.beforeEffect) ?? caller()).audience, ...(background.has(control.beforeEffect) || itself.has(control.beforeEffect) ? {} : { delegated_from_person: true as const }) });
   /** Set while the platform calls a command as a workflow the person turned on: what it starts goes on as that workflow. */
   let acting: ActionCallContext | undefined;
   const { auto } = options;
@@ -55,7 +56,7 @@ export function workflowsTestPorts(store: WorkflowsStore, service: ActionClient,
         acting = { actor_id: `workflow:${id}`, project_id: caller().project_id, audience: "workflow", principal: { kind: "workflow", workflow_id: id }, permissions: caller().permissions } as ActionCallContext;
         try { return await service.invoke(acting, command, input) as never; } finally { acting = undefined; }
       } },
-    due: { register: entry => { auto.times.set(entry.entry_key, entry.due_at); return entry; }, repeat: (entry_key, timing) => { auto.times.set(entry_key, timing); return { entry_key, due_at: "" }; }, cancel: key => auto.times.delete(key),
+    due: { register: entry => { auto.times.set(entry.entry_key, entry.due_at); return entry; }, repeat: (entry_key, timing) => { auto.times.set(entry_key, timing); return { entry_key, due_at: "" }; }, watch: (entry_key, watch) => { auto.times.set(entry_key, watch); }, cancel: key => auto.times.delete(key),
       list: () => ({ items: [], next_cursor: null }), missed: page => ({ items: auto.missed.filter(one => one.entry_key === page?.entry_key), next_cursor: null }) },
     notifications: { send: async input => { auto.notices.push(input); return { notification_id: input.key, outcome: "new" }; }, settle: async ({ id }) => { auto.settled.push(id); } },
   };
@@ -63,8 +64,8 @@ export function workflowsTestPorts(store: WorkflowsStore, service: ActionClient,
   const ports: WorkflowsActionPorts = { ...platform, ...own, ...(heard ? { write: async (run, more) => { const made = await own.write(run, more); await heard(); return made; } } : {}), fixedVersions: noFixedVersions,
     background: { async start(work, { signal } = {}) {
       const control: PluginExecutionControl = { ...(signal ? { signal } : {}), beforeEffect: async () => { signal?.throwIfAborted(); }, assert_authority_current: () => signal?.throwIfAborted() };
-      background.add(control);
-      if (acting) itself.set(control, acting);
+      background.add(control.beforeEffect);
+      if (acting) itself.set(control.beforeEffect, acting);
       const result = Promise.resolve().then(() => work(control));
       running.add(result); void result.finally(() => running.delete(result)).catch(() => undefined);
       return { result, cancel: () => undefined };

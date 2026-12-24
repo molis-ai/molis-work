@@ -8,6 +8,7 @@ import { bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-co
 import { MEMORY_PERMISSIONS, memoryActions, type MemoryPageResponse } from "@molis-ai/molis-work-contracts/services/memory";
 import { MemoryService } from "@molis-ai/molis-work-service-memory";
 import { ensureSystemAgentService, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { memoryHostFor } from "../apps/local-host/dist/memory/memory-host.js";
 import { person } from "./fixtures/home-runtime.js";
 import { openTestHome, serveTestHost } from "./fixtures/test-home.js";
 import { readFileSync } from "node:fs";
@@ -301,6 +302,8 @@ async function memoryPage(t: TestContext, name: string) {
   const idle = "document.querySelector('[data-memory-list]')?.getAttribute('aria-busy') === 'false' && !document.querySelector('[data-memory-list]').inert";
   const shows = (selector: string, words: string) => page.wait(`document.querySelector(${JSON.stringify(selector)})?.checkVisibility() && document.querySelector(${JSON.stringify(selector)}).textContent.includes(${JSON.stringify(words)})`);
   return { client, page, sent, shows,
+    suggest: (text: string) => memoryHostFor(env.host)!.service.propose({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, consumer: "ui", person: true, purpose: "management", operation_id: crypto.randomUUID() },
+      { scope: "project", text, kind: "convention", basis: "explicit", why: "说过两次", from: "work" }),
     open: async () => {
       await page.command("Page.navigate", { url: "about:blank" }); await page.wait("location.href === 'about:blank'");
       await page.command("Page.navigate", { url: env.origin + "/projects/" + project.project_id + "/settings/memory" });
@@ -351,6 +354,24 @@ test("a save the Host refuses keeps the words and says why, and one already kept
     await f.idle();
     assert.deepEqual([await f.page.evaluate("document.querySelector('[data-memory-new]').hidden"), await f.stored()], [true, [edited]]);
   }
+});
+
+test("a suggestion reworded with a provider's key says why it was not kept, keeps the words and can then be saved", { timeout: 90_000 }, async t => {
+  const f = await memoryPage(t, "改一下再记"), row = "[data-memory-candidates] [data-memory-candidate-id]", words = row + " textarea", save = row + " button[type=submit]", error = "[data-memory-error]";
+  await f.open();
+  await f.suggest("部署前先跑一遍测试");
+  await f.open();
+  const withKey = `部署前先跑一遍测试，用 ${KEY}`, plain = "部署前先跑一遍完整的测试";
+  await f.page.click(row + " .memory-actions > button:nth-child(2)");
+  await f.page.fill(words, withKey);
+  await f.page.click(save);
+  await f.shows(error, ZH["workbench.memory.refused.vendor-key"]!);
+  assert.deepEqual([await f.value(words), await f.retries(), await f.stored()], [withKey, 0, []], "the words stay, with nothing to retry and nothing kept");
+  await f.page.fill(words, plain);
+  await f.page.click(save);
+  await f.shows("[data-memory-list] .memory-text", plain);
+  await f.page.wait("document.querySelector('[data-memory-candidates-section]').hidden");
+  assert.deepEqual([await f.retries(), await f.stored()], [0, [plain]]);
 });
 
 test("words refused while memory is off are saved by the next Save; one whose reply was lost keeps its operation", { timeout: 90_000 }, async t => {

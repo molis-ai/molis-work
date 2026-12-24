@@ -41,20 +41,20 @@ export function fitsModelInput(contextTokens: number | undefined, outputTokens: 
   return messages.reduce((tokens, text) => tokens + counter.count(text).tokens, reserve) < window;
 }
 
-type CompactionContext = Pick<NonNullable<AgentRunView["frozen"]["model_context"]>, "window_tokens" | "window_unknown" | "compact_at_percent">;
+type CompactionContext = Pick<NonNullable<AgentRunView["frozen"]["model_context"]>, "window_tokens" | "compact_at_percent">;
 
 /**
- * The line before the reply is counted. The person's rate for the model comes first: that share of the window (the runtime's default
- * one while the model states none). Otherwise the Agent's declared share of a known window, or its fixed line.
+ * The line before the reply is counted: the person's rate for the model, else the Agent's share, of the window (the runtime's default one
+ * while the model states none).
  */
-export function declaredCompactionLine(compaction: { above_tokens: number; window_ratio?: number }, context: CompactionContext | undefined): number {
-  if (context?.compact_at_percent !== undefined) return Math.floor(context.window_tokens * context.compact_at_percent / 100);
-  return context && compaction.window_ratio !== undefined && !context.window_unknown ? Math.floor(context.window_tokens * compaction.window_ratio) : compaction.above_tokens;
+export function declaredCompactionLine(compaction: { window_ratio: number }, context: CompactionContext | undefined): number {
+  const window = context?.window_tokens ?? DEFAULT_CONTEXT_WINDOW_TOKENS;
+  return context?.compact_at_percent !== undefined ? Math.floor(window * context.compact_at_percent / 100) : Math.floor(window * compaction.window_ratio);
 }
 
 /** How much context a Run takes before its earlier part is compacted: the declared line, or less when the reply needs the room. */
 export function effectiveCompactionAboveTokens(
-  compaction: { above_tokens: number; window_ratio?: number },
+  compaction: { window_ratio: number },
   context: CompactionContext | undefined,
   reply?: { protocol?: string; thinking?: ModelThinking; max_output_tokens?: number; budget?: AgentRunBudget | null },
 ): number {
@@ -111,6 +111,8 @@ export function freezeRunStart(input: { request: AgentStartRequest; role: NonNul
       ...(prompt.user_revision !== undefined ? { user_revision: prompt.user_revision } : {}),
     })),
     skills: (role.skills ?? []).map(({ body: _body, ...skill }) => structuredClone(skill)),
+    ...(request.auto_skills === false ? { auto_skills: false as const } : {}),
+    ...(role.one_call ? { one_call: true as const } : {}),
     ...(role.reply_locale ? { reply_locale: role.reply_locale } : {}),
     ...(request.action_tools === undefined ? {} : { action_tools: structuredClone(request.action_tools) }),
     ...(role.action_gateway ? { action_gateway: true as const } : {}),

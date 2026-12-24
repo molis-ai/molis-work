@@ -666,7 +666,7 @@ test("WLN-43: the column opens by itself only for a conversation that came with 
   await evaluate(talkHelpers);
   const board = (tasks: string[]) => evaluate(`(() => { const session_id = sample.work.session_id, run_id = sample.rounds.at(-1).run_id;
     emitFrame({ type: "board", board: { type: "view", view: { session_id, version: Date.now(), tasks: ${JSON.stringify(tasks)}.map((title, at) => ({ id: "task-" + at, title, state: at ? "running" : "waiting", generation: 1, title_from: "ai",
-      holder: { kind: "session", relation: "self", session_id }, attempt: { session_id, run_id, commands: [], checkpoints: [] } })) } } }); })()`);
+      holder: { kind: "session", relation: "self", session_id }, attempt: { session_id, run_id } })) } } }); })()`);
   await board(["确认下周排期", "整理改进建议"]);
   await waitFor("shown('[data-task=task-0]')");
   const before = await evaluate("box()");

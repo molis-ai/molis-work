@@ -1,5 +1,5 @@
 import type { AgentBoardHolder, AgentBoardTask, AgentConversationBoardView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { conversationTaskLines, foldTaskLines, format, renderButton, renderTaskBoard, renderTaskGlance, t, taskIsLive, type ConversationBoardState, type TaskLine, type TaskWorker } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { boardHand, keepHand, conversationTaskLines, foldTaskLines, format, renderBoardFoot, renderButton, renderTaskBoard, renderTaskGlance, t, taskIsLive, type BoardHand, type ConversationBoardState, type TaskLine, type TaskWorker } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /**
  * The conversation's task board in Coding's words: the one the workbench's right column shows (side-board.ts) and the one a conversation
@@ -38,19 +38,20 @@ function folding(lines: readonly TaskLine[], opened: Readonly<Record<string, boo
 /** What the person opened or closed on a board by hand, by a stage's id. */
 export type OpenedStages = Record<string, boolean>;
 
-const lines = (view: AgentConversationBoardView, opened: OpenedStages, current: string | undefined): TaskLine[] => {
-  const all = conversationTaskLines(view, { words: { states: states(), elapsed }, worker, now: Date.now(), ...(current ? { current } : {}) });
+const lines = (view: AgentConversationBoardView, opened: OpenedStages, current: string | undefined, hand: BoardHand | undefined): TaskLine[] => {
+  const all = conversationTaskLines(view, { words: { states: states(), elapsed }, worker, now: Date.now(), ...(current ? { current } : {}), ...(hand ? { hand } : {}) });
   return foldTaskLines(folding(all, opened), { opened, finished: count => t.text("coding.tasks.finished", { count }), finishedLabel: states().done, finishedAttrs: () => ({ "data-task-fold": "" }) });
 };
 
-/** The board as markup, for each way it can stand: read, read before the connection dropped, not readable, or not read yet (nothing). */
-export function boardHtml(state: ConversationBoardState, opened: OpenedStages, current?: string): string {
+/** The board as markup, for each way it can stand: read, read before the connection dropped, not readable, or not read yet (nothing). Only one freshly read takes the person's `hand`. */
+export function boardHtml(state: ConversationBoardState, opened: OpenedStages, current?: string, hand?: BoardHand): string {
   if (state.kind === "loading") return "";
   const label = t.text("coding.tasks.label");
   if (state.kind === "unreadable") return renderTaskBoard({ label, lines: [], failure: { text: t.text("coding.tasks.unreadable"),
     action: renderButton({ label: t.text("coding.tasks.read-again"), variant: "secondary", attrs: { "data-tasks-read-again": "" } }) } });
-  const notice = state.offline ? t.text("coding.tasks.offline", { time: format.date(new Date(state.at).toISOString(), "time") }) : "";
-  return renderTaskBoard({ label, lines: lines(state.view, opened, current), ...(notice ? { notice, offline: true } : {}) });
+  const notice = state.offline ? t.text("coding.tasks.offline", { time: format.date(new Date(state.at).toISOString(), "time") }) : state.view.tasks.length ? "" : t.text("coding.tasks.none");
+  const taking = state.offline ? undefined : hand;
+  return renderTaskBoard({ label, lines: lines(state.view, opened, current, taking), ...(taking ? { foot: renderBoardFoot(taking, state.view.tasks) } : {}), ...(notice ? { notice } : {}), ...(state.offline ? { offline: true } : {}) });
 }
 
 /** A sealed attempt can be handed back to the parent during recovery and still own the same child record. */
@@ -142,26 +143,38 @@ export function paintBoard(place: HTMLElement, html: string): void {
   if (focused && place.ownerDocument.activeElement === place.ownerDocument.body) drawn.querySelector<HTMLElement>(`[data-task="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
 }
 
-/** What a click or a key on the board asks for. Arrow keys walk its lines; a stage folds, a task is opened by the caller. */
-export function boardActions(place: HTMLElement, opened: OpenedStages, does: { open(task: string, from: HTMLElement): void; redraw(): void; readAgain(): void }) {
-  const fold = (line: HTMLElement) => { opened[line.dataset.task!] = line.getAttribute("aria-expanded") !== "true"; does.redraw(); };
-  return {
-    click(event: Event) {
-      const button = (event.target as Element).closest<HTMLElement>("button");
-      if (!button || !place.contains(button)) return;
-      if (button.hasAttribute("data-tasks-read-again")) does.readAgain();
-      else if (button.hasAttribute("data-task-fold")) fold(button);
-      else if (button.dataset.task) does.open(button.dataset.task, button);
-    },
-    keydown(event: Event) {
-      const { key } = event as KeyboardEvent, rows = [...place.querySelectorAll<HTMLElement>("button[data-task]")], at = rows.indexOf(event.target as HTMLElement), row = rows[at];
-      if (!row) return;
-      const stage = row.hasAttribute("data-task-fold") && (key === "ArrowRight" || key === "ArrowLeft") ? key === "ArrowRight" : undefined;
-      const to = key === "ArrowDown" ? at + 1 : key === "ArrowUp" ? at - 1 : key === "Home" ? 0 : key === "End" ? rows.length - 1 : undefined;
-      if (stage === undefined && to === undefined) return;
-      event.preventDefault();
-      if (to !== undefined) rows[to]?.focus();
-      else if (String(stage) !== row.getAttribute("aria-expanded")) fold(row);
-    },
-  };
+/** Draws the board where the person changes it: what they are writing is seen to first (`keepHand`). `running`: whether a round runs in its conversation. */
+export function drawTasks(place: HTMLElement, state: ConversationBoardState, opened: OpenedStages, hand: BoardHand, running: boolean, current?: string): void {
+  keepHand(place, hand, state.kind === "board" && !state.offline ? state.view.tasks : undefined, running);
+  paintBoard(place, boardHtml(state, opened, current, hand));
+}
+
+/**
+ * What a click or a key on the board asks for, for as long as `scope` lasts. Arrow keys walk its lines; a stage folds, a step nobody has
+ * begun opens its changes under it, any other task is opened by the caller.
+ */
+export function boardActions(place: HTMLElement, scope: { readonly signal: AbortSignal }, opened: () => OpenedStages, hand: () => BoardHand, does: { open(task: string, from: HTMLElement): void; redraw(): void; readAgain(): void } & Omit<Parameters<typeof boardHand>[2], "redraw" | "explain">) {
+  const changes = () => boardHand(place, hand(), { change: does.change, goOn: does.goOn, redraw: does.redraw, explain: error => molisWorkRequest.text(error) });
+  const fold = (line: HTMLElement) => { opened()[line.dataset.task!] = line.getAttribute("aria-expanded") !== "true"; does.redraw(); };
+  const listen = (name: string, heard: (event: Event) => void) => place.addEventListener(name, heard, { signal: scope.signal });
+  listen("change", event => changes().choose(event));
+  listen("submit", event => changes().submit(event));
+  listen("click", event => {
+    const button = (event.target as Element).closest<HTMLElement>("button");
+    if (changes().click(event) || !button || !place.contains(button)) return;
+    if (button.hasAttribute("data-tasks-read-again")) does.readAgain();
+    else if (button.hasAttribute("data-task-fold")) fold(button);
+    else if (button.dataset.task) does.open(button.dataset.task, button);
+  });
+  listen("keydown", event => {
+    if (changes().keydown(event as KeyboardEvent)) return;
+    const { key } = event as KeyboardEvent, rows = [...place.querySelectorAll<HTMLElement>("button[data-task]")], at = rows.indexOf(event.target as HTMLElement), row = rows[at];
+    if (!row) return;
+    const stage = row.hasAttribute("data-task-fold") && (key === "ArrowRight" || key === "ArrowLeft") ? key === "ArrowRight" : undefined;
+    const to = key === "ArrowDown" ? at + 1 : key === "ArrowUp" ? at - 1 : key === "Home" ? 0 : key === "End" ? rows.length - 1 : undefined;
+    if (stage === undefined && to === undefined) return;
+    event.preventDefault();
+    if (to !== undefined) rows[to]?.focus();
+    else if (String(stage) !== row.getAttribute("aria-expanded")) fold(row);
+  });
 }

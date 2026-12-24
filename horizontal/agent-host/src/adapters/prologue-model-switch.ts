@@ -53,7 +53,7 @@ export async function switchRunModel(input: {
   }
   if (frozen.reasoning_effort && next.reasoning_effort !== true) throw agentErrors.capability_unavailable("Replacement model is not configured for reasoning effort", { key: "workbench.agent-host.error.switch-effort", args: { model: next.model } });
   if (start.prompt_cache === "required" && next.protocol !== start.protocol) throw agentErrors.capability_unavailable("Required prompt caching prevents a protocol change", { key: "workbench.agent-host.error.switch-cache" });
-  await control.switchModel({ protocol: next.protocol, endpoint: next.endpoint, model: next.model, credential_ref: next.credential_ref,
+  await control.switchModel({ provider_id: input.selection.provider_id, protocol: next.protocol, endpoint: next.endpoint, model: next.model, credential_ref: next.credential_ref,
     ...(next.managed_response_metadata === true ? { managed_response_metadata: true as const } : {}) }, () => input.requested(next.model));
 }
 

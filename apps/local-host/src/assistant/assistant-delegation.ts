@@ -1,4 +1,5 @@
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import { asHanded } from "./assistant-handed.js";
 import { delegatedQuestion, handedTo, questionReceipt, supplyFacts } from "./assistant-delegation-questions.js";
 import { assignmentAuthority, DelegationStarts, delegationRequest, WAITS_FOR_PARTS } from "./assistant-delegation-start.js";
 import type { DelegationEvent, HandBackEvent } from "./assistant-inputs.js";
@@ -546,7 +547,7 @@ function buildDelegationTools(
           ...(originCharacter ? { origin_character: originCharacter } : {}) },
         // Done for the event the round named; else, unless it is registered as an event of its own, for the event this work is (or is done for).
         ...(input.for_event ? { serves: [{ kind: input.for_event.kind, id: input.for_event.id }] } : input.track ? {} : { serves: eventBehind(parent) }),
-        ...(input.track ? { line_event: true as const } : {}) });
+        ...(input.track ? { line_event: true as const } : {}), handed_for: asHanded(store, parent, true).handed_for });
       // The texts a part is handed go whole: the part's round splits a long one into parts.
       const materials: AssistantMaterial[] = (input.materials ?? []).map((material, index) => ({ material_id: `delegated-${index + 1}`, kind: "text",
         title: material.title, text: material.text, explicit: true, source: { surface: "assistant", title: parent.title } }));

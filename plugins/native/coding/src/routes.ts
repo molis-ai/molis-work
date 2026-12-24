@@ -304,13 +304,11 @@ export function codingModels(context: PluginStartContext) {
      * are in use and cannot be, the person's own are listed to be picked, never taken by themselves.
      */
     starting: (): CodingModelChoice | null => service()?.availability().available ? list()[0] ?? null : null,
-    /** The same for a round that has to start now: with none, the platform's own reason is kept (which connection to restore, or that none is set up). */
-    requireStarting(): CodingModelChoice {
+    /** A round that names no model goes by the person's default. While there is none, the platform's own reason is kept: which connection to restore, or that none is set up. */
+    requireDefault(): void {
       const state = service()?.availability();
-      if (state && !state.available) throw actionErrorFromAvailability(state);
-      const model = state && list()[0];
-      if (!model) throw new ActionError("actions.model_required", "No model available for the round", { text_key: "common.error.model-required" });
-      return model;
+      if (!state) throw new ActionError("actions.model_required", "No model available for the round", { text_key: "common.error.model-required" });
+      if (!state.available) throw actionErrorFromAvailability(state);
     },
     /** A queued round and a round starting now use the same choice and keep the platform's refusal intact. */
     requireChoice(providerId: unknown, modelId: unknown): CodingModelChoice {

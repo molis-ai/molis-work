@@ -470,7 +470,7 @@ export function createExecutor(ports: ExecutionPorts) {
 
   /** Does just this step of a run, or of one thing in it, to its end: work with tools, for the person who pressed. */
   const pressed = async (control: PluginExecutionControl, runId: string, stepId: string, item?: { readonly step: EachStep; readonly id: string }): Promise<void> => {
-    const reach = ports.reach(control), stored: Stored = store => { const run = store.run(runId); return item ? runOf(run, item.step, store.item(runId, item.step.step_id, item.id)) : run; };
+    const reach = ports.reach({ ...control, work: runId }), stored: Stored = store => { const run = store.run(runId); return item ? runOf(run, item.step, store.item(runId, item.step.step_id, item.id)) : run; };
     for (let wait = 1_000; ;) {
       const place = await follow(control, reach, stored, stepId), stands = place.steps[currentStep(place)];
       if (stands?.step_id !== stepId || stands.state !== "waiting" || !stands.conversation) return;
@@ -481,7 +481,8 @@ export function createExecutor(ports: ExecutionPorts) {
 
   /** Carries a run on until nothing in it can go on without the person. */
   const advance = async (control: PluginExecutionControl, runId: string): Promise<WorkflowRun> => {
-    const reach = ports.reach(control);
+    // What its steps change is known as changed by this run: a workflow does not start again for what it did itself.
+    const reach = ports.reach({ ...control, work: runId });
     for (let wait = 1_000; ;) {
       const run = await follow(control, reach, store => store.run(runId));
       if (ports.read((store: WorkflowsStore) => ready(store, runId))) {

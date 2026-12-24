@@ -14,7 +14,7 @@ import { pluginPageActions } from "./plugin-actions-client.js";
 import { ActionError, type ActionInvokeTransport, type RetainedActionAuthority } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { BlobSource } from "@molis-ai/molis-work-contracts/platform/asset-ref";
-import { declaresOnly, pluginErrors, type PluginActionClient, type PluginActionDirectory, type PluginContextLedgerClient, type PluginDatabase, type PluginDefinition, type PluginExecutionControl, type PluginJobControl, type PluginManifest, type PluginModelClient, type PluginOwnerFilesClient, type PluginOwnerFilesReader, type PluginOwnerFilesWriter, type PluginPredecessorClient, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { declaresOnly, pluginErrors, type PluginActionClient, type PluginActionDirectory, type PluginContextLedgerClient, type PluginContinuation, type PluginDatabase, type PluginDefinition, type PluginExecutionControl, type PluginJobControl, type PluginManifest, type PluginModelClient, type PluginOwnerFilesClient, type PluginOwnerFilesReader, type PluginOwnerFilesWriter, type PluginPredecessorClient, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginSourcePullClient } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import type { PluginDirectoryService } from "@molis-ai/molis-work-contracts/platform/plugin-directory";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
@@ -45,7 +45,7 @@ import { pluginModelFor } from "./plugin-model-service.js";
 import { startPartitionPeer } from "./partition-plugin-hosts.js";
 import { activePermissionService } from "./permission-host.js";
 import { pluginUnattendedFor } from "./plugin-unattended.js";
-import { pluginDueFor, pluginPersonSettingsFor } from "./partition-platform-services.js";
+import { partitionObjectsChanged, pluginDueFor, pluginPersonSettingsFor } from "./partition-platform-services.js";
 import { pluginImageGenerationFor } from "./plugin-image-generation-service.js";
 import { pluginPageFiles } from "./plugin-owner-files.js";
 import { pluginOwnerFilesFor } from "./plugin-owner-files.js";
@@ -53,13 +53,14 @@ import { pluginMaterialsFor } from "./plugin-local-tools-service.js";
 import { pluginLocalToolsFor } from "./plugin-local-tools-service.js";
 import { pluginConnectionsFor } from "./plugin-local-tools-service.js";
 import { pluginSourcePullFor } from "./plugin-source-pull-service.js";
-import { pluginBackgroundFor } from "./plugin-agent-service.js";
+import { hasPluginBackground, pluginBackgroundFor } from "./plugin-agent-service.js";
 import { syncActivation, copyActivation } from "./sync-activation.js";
 import { directoryForHome, type DirectoryGrantService } from "./plugin-directory-service.js";
 import { DIRECTORY_READ_PERMISSION } from "./plugin-callers.js";
 import { servicesUntilStopped } from "./plugin-database-client.js";
 import { pluginTerminalFor } from "./plugin-terminal-service.js";
 import { createVcsWriteClient, pluginVcsFor, pluginVcsInstall } from "./plugin-vcs-service.js";
+import type { AgentContinuationStartAnswer } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { registerPluginText } from "@molis-ai/molis-work-ui-host";
 import { installedLocalePacks } from "./installed-code-definition.js";
 
@@ -69,8 +70,10 @@ export interface HostSession {
   readonly context: PluginStartContext;
   /** Runs the Plugin's `start()`: until it settles, the activation may keep its jobs outside every action (PG-038). */
   starting<T>(run: () => T): T;
-  /** Runs what the platform gives the running plugin as one of its declared jobs. */
+  /** Runs what the platform gives the running plugin as a job of its activation. */
   runJob<T>(job: string, work: (control: PluginJobControl) => Promise<T>): Promise<T>;
+  /** The platform's own start of a session's next round, for a plugin that brings no `onContinue`; called in the job `runJob` runs. */
+  goOn(session: PluginContinuation, control: PluginJobControl): Promise<AgentContinuationStartAnswer>;
   /** The plugin runs: what its Agent sessions left waiting for it goes on. */
   resumeAgents(): void;
   stopProjectJobs(projectId: string): Promise<void>;
@@ -98,13 +101,16 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
   const settingsLifetime = new AbortController();
   let active = true, stopped = false;
   const ui = createPluginUiClient(options.ui, context, definition.manifest,
-    { invalidate: target => {
+    { invalidate: said => {
       assertPluginActionCurrent(context);
       if (options.record && options.record(context.install_id)?.state !== "running") return;
       if (options.home) {
         const pages = pluginPagesFor(options.home.directory);
         const live = pages.refreshOwner(context.plugin_id, options.project_id);
-        if (live) pages.events.invalidate(live.owner, target, commandFromPluginPage(currentPluginInvocation()?.caller ?? {}, context.plugin_id)?.origin_page);
+        const caller = currentPluginInvocation()?.caller;
+        const { objects, ...target } = said ?? {};
+        if (live) pages.events.invalidate(live.owner, target, commandFromPluginPage(caller ?? {}, context.plugin_id)?.origin_page);
+        if (options.project_id && target.subjects?.length && objects !== "same") partitionObjectsChanged(options.home.directory, options.project_id, context.plugin_id, target.subjects, caller, objects === "gone");
       }
     }, active: () => active });
   let disposeArtifacts = () => {};
@@ -202,6 +208,11 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
         if (!background) throw new ActionError("actions.plugin_unavailable", "Plugin has no background execution", { text_key: "common.error.plugin-unavailable" });
         return background.runJob(job, work);
       },
+      goOn: async (session, control) => {
+        const agents = options.home && manifest.agent ? pluginAgentRuntime(options.home) : undefined;
+        if (!agents) throw new ActionError("actions.plugin_unavailable", "Plugin has no Agent to go on with", { text_key: "common.error.plugin-unavailable" });
+        return agents.goOn(pluginCaller, session, control);
+      },
       resumeAgents: () => {
         if (options.home && manifest.agent && pluginCaller.project_id) pluginAgentRuntime(options.home)?.resumeAgents(pluginCaller);
       },
@@ -268,7 +279,7 @@ function buildSessionParts(input: {
     sourcePull: pluginSourcePullFor(definition, context, assertActive, options.projectLibrary?.db,
       { partitionId: options.project_id, ...(options.sourcePullFetch ? { fetch: options.sourcePullFetch } : {}), ...(options.sourcePullGit ? { git: options.sourcePullGit } : {}), ...(options.sourcePullIntegrations ? { integrations: options.sourcePullIntegrations } : {}), ...(options.home ? { home: options.home.directory } : {}) }),
     evidence: pluginEvidenceFor(context, options.project_id, options.home?.directory, assertActive),
-    background: background?.client, directory: directory?.client, terminal: terminal?.client, vcs: vcs?.client,
+    background: hasPluginBackground(definition) ? background?.client : undefined, directory: directory?.client, terminal: terminal?.client, vcs: vcs?.client,
     // Person-reviewed operations of the plugin's own declared kinds (batch 109-2, S-50). An approved execution gets the writing executor
     // bound to that one execution (S-git-plugin-command-scope ⑩); the service closes it when it settles.
     reviews: !options.home && !options.reviewPorts ? undefined : pluginReviewsFor({ manifest, context, caller: pluginCaller, project_id: options.project_id,
@@ -455,7 +466,7 @@ function guardPluginControl(
     const {
       signal, beforeEffect, locale, assert_authority_current,
       retainBackgroundAuthority, query_only, assert_memory_sources_current,
-      project_id, project_title,
+      project_id, project_title, work,
     } = control;
     const guardedSignal = signal !== undefined ? bridgeSignal(signal) : undefined;
     return {
@@ -464,6 +475,7 @@ function guardPluginControl(
       ...(query_only !== undefined ? { query_only } : {}),
       ...(project_id !== undefined ? { project_id } : {}),
       ...(project_title !== undefined ? { project_title } : {}),
+      ...(typeof work === "string" && work ? { work } : {}),
       beforeEffect: typeof beforeEffect === "function" ? wrap(() => beforeEffect.call(control)) : beforeEffect,
       ...(typeof assert_authority_current === "function"
         ? { assert_authority_current: wrap(() => assert_authority_current.call(control)) }

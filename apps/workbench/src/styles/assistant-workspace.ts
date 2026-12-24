@@ -280,7 +280,7 @@ export const ASSISTANT_BOARD_STYLES = /* @__PURE__ */ (() => {
   ${PANEL} .assistant-side[data-details] :is(.assistant-board-tabs,.assistant-board,.assistant-terminal),
   ${PANEL} .assistant-side[data-task-list] .info-pane { display:none }
   .assistant-board { flex:1; min-height:0; padding:4px 8px 8px 14px; overflow:auto; overscroll-behavior:contain }
-  .assistant-board-tabs,.assistant-record-path { flex:none; min-width:0 }
+  .assistant-board-tabs,.assistant-record-path,.assistant-step-work { flex:none; min-width:0 }
   .assistant-board-tabs { margin:-2px 4px 2px }
   .assistant-board-tabs:not([hidden]):has([data-terminal-split]) { display:flex; align-items:center; justify-content:space-between }
   /* The terminal is only itself: no ground, frame, caption or ring. It stands on the page it is in. */
@@ -333,7 +333,7 @@ export const ASSISTANT_BOARD_STYLES = /* @__PURE__ */ (() => {
   .assistant-records .mw-record-tab { flex:none; max-width:min(160px,100%) }
   .assistant-records .mw-record-tab .mw-record-tab__close { margin-inline:0 }
   .assistant-records .mw-record-tab[data-current] button[role=tab]:not(:only-child) { padding-inline-end:0 }
-  .assistant-record-path,.assistant-record-message { margin:0 20px }
+  :is(.assistant-record-path,.assistant-record-message,.assistant-step-work) { margin:0 20px }
   .assistant-record-message { font-size:13px; color:var(--muted); padding-block:12px }
   ${PANEL}:is([data-record=board],[data-record=child],[data-record=missing]) .assistant-thread,
   ${PANEL}[data-record]:not([data-record=""]) :is(.assistant-strip,.assistant-jump),
@@ -358,7 +358,7 @@ export const ASSISTANT_BOARD_STYLES = /* @__PURE__ */ (() => {
     .assistant-board .mw-task-line:is(button),.assistant-board-glance .mw-task-glance,.assistant-board-ring { min-height:44px }
     .assistant-records .mw-record-tab > button[role=tab] { min-height:44px; padding-inline:8px }
     .assistant-records .mw-record-tab > .mw-record-tab__close { width:44px; height:44px }
-    .assistant-record-path,.assistant-record-message { margin-inline:12px }
+    :is(.assistant-record-path,.assistant-record-message,.assistant-step-work) { margin-inline:12px }
   }
 `;
 })();

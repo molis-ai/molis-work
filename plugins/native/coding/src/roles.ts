@@ -41,7 +41,12 @@ export type CodingRoleId = (typeof CODING_ROLE_IDS)[number];
 
 export const codingAgentManifest: AgentManifest = {
   work_policies: true,
-  characters: { selection: "optional-role", scope: "owner", role_ids: ["reader", "planner", "reviewer", "writer", "builder"] },
+  conversation: {
+    role_id: CODING_BUILDER_ROLE,
+    // These two work through their own sub-tasks: a role of the person's cannot stand in for them.
+    own_role_only: [CODING_COORDINATOR_ROLE, CODING_WRITERS_ROLE],
+    full: { prompt_id: "coding-compaction" },
+  },
   // A named child role brings the tools it declares, as far as its parent holds them (the user's "just give the tools"):
   // a parent that leaves one out of its dispatch list no longer fails the dispatch, and a child never exceeds its parent.
   subagents: { parent_role_ids: ["coordinator", "writers"], roles: [
@@ -52,9 +57,6 @@ export const codingAgentManifest: AgentManifest = {
     { role_id: "coding-builder", name: "独立实现", parent_role_ids: ["writers"], execution: "operate", host_tools: ["ask-user", "read-file", "list", "search", "write", "edit-file", "run-command"] },
   ] },
   mcp: true,
-  // Compact when the window is nearly full (decision 118). above_tokens applies only while the model's window is unknown: 90% of the
-  // runtime's 120,000 default. The Host starts earlier when the reply needs more room than what is left.
-  compaction: { prompt_id: "coding-compaction", above_tokens: 108_000, window_ratio: 0.9 },
   skills: codingSkills.map(({ body: _body, ...declaration }) => ({ ...declaration, body: skillBodyPath(declaration.skill_id) })),
   roles: [
     {

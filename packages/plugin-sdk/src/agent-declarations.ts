@@ -1,12 +1,15 @@
 import {
-  SUBMIT_RESULT_TOOL, SUBAGENT_HOST_TOOLS,
-  type AgentManifest, type AgentRoleDeclaration, type AgentSubagentRoleDeclaration, type AgentSubagentsDeclaration,
+  CONVERSATION_FULL_AT, SUBMIT_RESULT_TOOL, SUBAGENT_HOST_TOOLS,
+  type AgentConversationDeclaration, type AgentManifest, type AgentRoleDeclaration, type AgentSubagentRoleDeclaration, type AgentSubagentsDeclaration,
 } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { PluginDeclarationProblem, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { promptDeclarationProblems, type PromptDeclaration } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { GOAL_CHECK_INPUT_TYPE, GOAL_CHECK_OUTPUT_TYPE } from "@molis-ai/molis-work-contracts/services/agent-conversations";
+import { AGENT_ROUNDS_ALONE } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import { GOAL_CHECK_INPUT_TYPE, GOAL_CHECK_OUTPUT_TYPE, ROUND_MATERIALS_INPUT_TYPE, ROUND_MATERIALS_OUTPUT_TYPE } from "@molis-ai/molis-work-contracts/services/agent-conversations";
+import { AGENT_REASONING_EFFORTS } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { assertJsonSchema } from "./json-schema.js";
-import { validToken, validVersion } from "./declaration-problems.js";
+import { isRecord } from "./json-value.js";
+import { validToken } from "./declaration-problems.js";
 import { skillFieldProblems } from "./skill-declarations.js";
 
 // The checks a Manifest's `agent` block gets (the `methods` block's are in `skill-declarations.ts`). `parsePluginManifest` is the one caller; they return every problem, in
@@ -24,14 +27,10 @@ interface ReviewedRoles extends Reviewed {
   readonly workspaceParents: Set<string>;
 }
 
-/**
- * Validate the Agent block against the Plugin's own ports. Returns every
- * problem so an author sees the whole contract at once.
- */
+/** Validate the Agent block. Returns every problem so an author sees the whole contract at once. */
 export function inspectAgentDeclaration(
   agent: AgentManifest | undefined,
   prompts: unknown,
-  declaredInputPorts: readonly string[],
   methods: unknown,
   actions: PluginManifest["actions"],
 ): Array<string | PluginDeclarationProblem> {
@@ -41,47 +40,68 @@ export function inspectAgentDeclaration(
   const roles = reviewRoles(agent, promptIds);
   return [
     ...(agent.work_policies !== undefined && agent.work_policies !== true ? ["agent.work_policies must be true or omitted"] : []),
-    ...agentPortProblems(agent, declaredInputPorts),
     ...agentRolePromptProblems(agent, promptIds),
     ...declared.problems,
     ...instructionRoleProblems(declared.instructions, roles.ids),
     ...roles.problems,
-    ...agentCharacterProblems(agent, roles.ids),
-    ...agentCompactionProblems(agent, promptIds),
-    ...conversationBoardProblems(agent, actions),
+    ...conversationProblems(agent.conversation, roles.ids, promptIds, actions),
     ...agentSkillProblems(agent),
     ...agentSkillMethodProblems(agent, methods),
     ...agentSubagentProblems(agent, roles.ids, promptIds, roles.workspaceParents),
   ];
 }
 
-/** The input ports the block points at: the directory port and the text sources. */
-function agentPortProblems(agent: AgentManifest, declaredInputPorts: readonly string[]): string[] {
-  const problems: string[] = [];
-  if (agent.directory_input_port !== undefined
-    && !declaredInputPorts.includes(agent.directory_input_port)) {
-    problems.push(`Agent 的 directory_input_port ${agent.directory_input_port} 不是已声明输入端口`);
-  }
+/** What a field of the conversation block must be: `true`, or what is wrong with it, said of its own path. */
+type FieldRule = (value: unknown, path: string) => string[];
+const rule = (holds: (value: unknown) => boolean, must: string): FieldRule => (value, path) => holds(value) ? [] : [`${path} must be ${must}`];
+/** A block of the conversation declaration: every field it may have, each with its rule. A field it does not have is refused by name. */
+const block = (fields: Record<string, FieldRule>): FieldRule => (value, path) => !isRecord(value) ? [`${path} must be an object`]
+  : Object.keys(value).flatMap(key => Object.hasOwn(fields, key) ? value[key] === undefined ? [] : fields[key]!(value[key], `${path}.${key}`)
+    : [`${path}.${key} is not a field of the conversation declaration; it has ${Object.keys(fields).join(", ")}`]);
+const share = (value: unknown, below = 1) => typeof value === "number" && value > 0 && value < below;
+const whole = (least: number, most: number, must: string) => rule(value => Number.isSafeInteger(value) && (value as number) >= least && (value as number) <= most, must);
+const tokens = whole(1, Number.MAX_SAFE_INTEGER, "a whole number of tokens above 0");
+const text = (value: unknown) => typeof value === "string" && value.trim() !== "";
+const filled = (holds: (value: unknown) => boolean) => (value: unknown) => Array.isArray(value) && value.length > 0 && value.every(holds);
+/** A file of the round's own folder, named from it: nothing above it, nothing absolute. */
+const inFolder = (value: unknown) => text(value) && !/^[\\/]|^[a-z]:|(^|[\\/])\.\.?([\\/]|$)/iu.test(value as string);
 
-  for (const source of agent.text_sources ?? []) {
-    if (!declaredInputPorts.includes(source.input_port)) {
-      problems.push(`Agent 文本来源引用了未声明输入端口 ${source.input_port}`);
-    }
-    if (!validVersion(source.schema_version)) {
-      problems.push(`Agent 文本来源 ${source.input_port} 的 schema_version 无效`);
-    }
-  }
-  return problems;
-}
-
-/** The goal check is this plugin's own, in the shape `defineGoalCheckAction` writes, so a round can ask it and read its answer. */
-function conversationBoardProblems(agent: AgentManifest, actions: PluginManifest["actions"]): string[] {
-  const named = agent.conversation_board?.goal_verifier_action;
-  if (named === undefined) return [];
-  const check = Array.isArray(actions) ? actions.find(item => item?.capability_id === named) : undefined;
-  return check?.operation === "query" && check.action?.effect === "read" && check.action.audiences?.includes("agent")
-    && check.action.input_type === GOAL_CHECK_INPUT_TYPE && check.action.output_type === GOAL_CHECK_OUTPUT_TYPE ? []
-    : [`agent.conversation_board.goal_verifier_action ${named} must be one of this plugin's actions written with defineGoalCheckAction`];
+/**
+ * `agent.conversation`, held to its fields: unlike the rest of the Agent block a field it does not have is refused, not ignored (S-105),
+ * because a misspelt one would leave the conversation working some other way than its author wrote.
+ */
+function conversationProblems(conversation: unknown, roles: ReadonlySet<string>, prompts: ReadonlySet<string>, actions: PluginManifest["actions"]): string[] {
+  if (conversation === undefined) return [];
+  const role = (value: unknown) => typeof value === "string" && roles.has(value);
+  const said = isRecord(conversation) && isRecord(conversation.full) ? conversation.full.window_ratio : undefined, full = { window_ratio: share(said) ? said as number : CONVERSATION_FULL_AT };
+  /** One of this plugin's own queries for its Agent, in the one shape its helper writes, so a round can ask it and read its answer. */
+  const asked = (input_type: string, output_type: string, helper: string) => rule(id => {
+    const found = Array.isArray(actions) ? actions.find(item => item?.capability_id === id) : undefined;
+    return found?.operation === "query" && found.action?.effect === "read" && Boolean(found.action.audiences?.includes("agent"))
+      && found.action.input_type === input_type && found.action.output_type === output_type;
+  }, `one of this plugin's actions written with ${helper}`);
+  const fields = {
+    role_id: rule(role, "one of this plugin's roles"),
+    own_role_only: rule(value => Array.isArray(value) && new Set(value).size === value.length && value.every(role), "a list of this plugin's roles, each once"),
+    full: block({
+      prompt_id: rule(value => typeof value === "string" && prompts.has(value), "one of this plugin's agent prompts"),
+      window_ratio: rule(value => share(value), "a share of the window between 0 and 1"),
+      keep_ratio: rule(value => share(value, full.window_ratio), "a share of the window above 0 and below window_ratio"),
+    } satisfies Record<keyof NonNullable<AgentConversationDeclaration["full"]>, FieldRule>),
+    done: block({
+      done_action: asked(GOAL_CHECK_INPUT_TYPE, GOAL_CHECK_OUTPUT_TYPE, "defineGoalCheckAction"),
+      changed_files: block({ paths: rule(filled(inFolder), "a list of files, each relative to the round's folder") }),
+      checks_passed: rule(filled(check => isRecord(check) && text(check.command) && (check.args === undefined || Array.isArray(check.args) && check.args.every(arg => typeof arg === "string"))
+        && Object.keys(check).every(key => key === "command" || key === "args")), "a list of commands, each { command, args? }"),
+      stuck_after: whole(1, 10, "a whole number from 1 to 10"),
+    } satisfies Record<keyof NonNullable<AgentConversationDeclaration["done"]>, FieldRule>),
+    materials_action: asked(ROUND_MATERIALS_INPUT_TYPE, ROUND_MATERIALS_OUTPUT_TYPE, "defineRoundMaterialsAction"),
+    effort: rule(value => (AGENT_REASONING_EFFORTS as readonly unknown[]).includes(value), `one of ${AGENT_REASONING_EFFORTS.join(", ")}`),
+    max_output_tokens: tokens,
+    rounds_alone: whole(0, AGENT_ROUNDS_ALONE, `a whole number from 0 to ${AGENT_ROUNDS_ALONE}`),
+    max_total_tokens: tokens,
+  } satisfies Record<keyof AgentConversationDeclaration, FieldRule>;
+  return block(fields)(conversation, "agent.conversation");
 }
 
 /** A role may only name `agent` prompts the Manifest declares. */
@@ -174,32 +194,6 @@ function agentRoleProblems(agent: AgentManifest, role: AgentRoleDeclaration, pro
   const named = role.prompts ?? [];
   if (named.length === 0 && !promptIds.has(role.role_id)) {
     problems.push(`Agent 角色 ${role.role_id} 既没有声明 prompts，也没有同名 Prompt`);
-  }
-  return problems;
-}
-
-function agentCharacterProblems(agent: AgentManifest, roleIds: ReadonlySet<string>): string[] {
-  const selection = agent.characters;
-  if (!selection) return [];
-  if (selection.selection !== "optional-role" || selection.scope !== "owner"
-    || !Array.isArray(selection.role_ids) || !selection.role_ids.length
-    || new Set(selection.role_ids).size !== selection.role_ids.length
-    || selection.role_ids.some(id => !roleIds.has(id))) return ["Agent Character 必须声明本人范围、角色选择和已声明的角色"];
-  return [];
-}
-
-function agentCompactionProblems(agent: AgentManifest, promptIds: ReadonlySet<string>): string[] {
-  const compaction = agent.compaction;
-  if (!compaction) return [];
-  const problems: string[] = [];
-  if (!promptIds.has(compaction.prompt_id)) {
-    problems.push(`Agent 压缩 Prompt ${compaction.prompt_id} 未声明`);
-  }
-  if (!Number.isSafeInteger(compaction.above_tokens) || compaction.above_tokens < 1) {
-    problems.push("Agent 压缩阈值无效");
-  }
-  if (compaction.window_ratio !== undefined && (typeof compaction.window_ratio !== "number" || !Number.isFinite(compaction.window_ratio) || compaction.window_ratio <= 0 || compaction.window_ratio >= 1)) {
-    problems.push("Agent 压缩窗口比例无效");
   }
   return problems;
 }

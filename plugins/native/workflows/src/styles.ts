@@ -163,7 +163,7 @@ export const WORKFLOWS_STYLES = `
   ${W} .wf-pick:hover, ${W} .wf-pick:focus-visible { outline: none; background: var(--nav-hover); }
   ${W} .wf-pick > svg { flex: none; width: 15px; height: 15px; color: var(--muted); }
   ${W} .wf-pick > span { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  ${W} .wf-pick > small { flex: 0 1 auto; max-width: 55%; overflow: hidden; color: var(--muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+  ${W} .wf-pick > small { flex: none; max-width: 45%; overflow: hidden; color: var(--muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
   ${W} .wf-pick > small svg { display: block; width: 14px; height: 14px; color: var(--ink); }
   ${W} .wf-pick[aria-disabled] { color: var(--muted); cursor: default; }
   ${W} .wf-pick--back { font-weight: 600; }

@@ -72,8 +72,7 @@ test("a long Character delivers its complete frozen instructions, rules, and Ski
     const host = new AgentHost({ prompts: register, permissions: testPermissionService() }); host.register(adapter);
     const owner = { project_id: "p", plugin_id, install_id: "i", actor_id: "u" }, directory = { canonical_path: root, realpath_verified: true };
     const session = await adapter.createSession({ ...owner, title: "Character materials" });
-    const authority: AgentStartAuthority = { call_id: newCallId(), manifest: { roles: [{ role_id: "reader", name: "Reader", prompts: ["base"], host_tools: ["read-file"] }],
-      characters: { selection: "optional-role", scope: "owner", role_ids: ["reader"] } },
+    const authority: AgentStartAuthority = { call_id: newCallId(), manifest: { roles: [{ role_id: "reader", name: "Reader", prompts: ["base"], host_tools: ["read-file"] }] },
       prompts: [agentPrompt("base", "Review the evidence.")], authorizedDirectories: [root],
       resolveCharacter: () => profile, readCharacter: () => profile };
     register.register({ owner_id: plugin_id, source: { kind: "plugin", plugin_id, title: "Import", state: "enabled" }, prompts: [...authority.prompts!] });
@@ -116,7 +115,7 @@ test("packed SDK consumes the Host-frozen Character instructions and narrowed to
     const original: AgentFrozenCharacter = { ref: { kind: "personal", character_id: "profile" }, character_id: "profile", title: "Verifier",
       instructions: "CHARACTER_FIXED_V2: cite actual evidence.", host_tools: ["read-file"], project_id: null, owner_actor_id: "u", saved_at: "2026-09-22T00:00:00Z" };
     const expected = structuredClone(original), resolved = Promise.withResolvers<void>();
-    const authority: AgentStartAuthority = { manifest: { roles: [{ role_id: "reader", name: "Reader", prompts: ["base", "reader"], host_tools: ["read-file", "search"] }], characters: { selection: "optional-role", scope: "owner", role_ids: ["reader"] } },
+    const authority: AgentStartAuthority = { manifest: { roles: [{ role_id: "reader", name: "Reader", prompts: ["base", "reader"], host_tools: ["read-file", "search"] }] },
       authorizedDirectories: [root], prompts: [agentPrompt("base", "BASE_MARKER", { layer: "base" }), agentPrompt("reader", "ROLE_MARKER", { layer: "role" })],
       resolveCharacter: () => { resolved.resolve(); return original; }, readCharacter: () => structuredClone(expected) };
     const task = "Inspect the repository without changing files.";

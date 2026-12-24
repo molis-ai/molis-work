@@ -524,3 +524,10 @@ export function enclosingPluginsOf(outer: Pick<ActionCallContext, "principal" | 
   const unique = [...new Set(through)].filter(id => id !== self);
   return unique.length ? { enclosing_plugins: Object.freeze(unique) } : {};
 }
+
+/**
+ * The pieces of work a call made inside `outer` is still for (`ActionCallContext.pieces_of_work`), on the same roads as the plugins it came
+ * through: what any of them changes was changed for that work (`PluginDueChange.works`). It grants nothing.
+ */
+export const workBehind = (outer: Pick<ActionCallContext, "pieces_of_work"> | undefined): { readonly pieces_of_work?: ActionCallContext["pieces_of_work"] } =>
+  outer?.pieces_of_work?.length ? { pieces_of_work: outer.pieces_of_work } : {};

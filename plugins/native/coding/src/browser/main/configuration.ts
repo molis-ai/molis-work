@@ -30,7 +30,9 @@ export function applyConfiguration(page: Page) {
   const { q } = page, { composerModels } = page.refs, { s } = page;
   const config = s.configurations.get(s.current), unstarted = !s.runtimeSessionId && !s.allRuns.length;
   if (config) {
-    const model = unstarted && s.state.starting_model;
+    // Nobody chose a model: the first round is offered the one a new session starts with, a later one goes on with what the last ran on (the person's default then).
+    const last = s.allRuns.at(-1)?.frozen;
+    const model = unstarted ? s.state.starting_model : s.state.models.find(one => one.model_id === last?.model_id && (!last.provider_id || one.provider_id === last.provider_id));
     const defaultWorkspace = unstarted ? s.state.workspace?.workspace_id || (s.state.workspaces?.length === 1 ? s.state.workspaces[0]!.workspace_id : "") : "";
     s.intent = config.intent || "discuss";
     composerModels.choose(config.provider_id && config.model_id ? JSON.stringify([config.provider_id, config.model_id]) : model ? JSON.stringify([model.provider_id, model.model_id]) : "");
@@ -329,8 +331,8 @@ export function currentSelection(page: Page, id: string): RoundSelection {
   };
 }
 
-/** Continues an unfinished round (the Host states what already happened) or asks a closed question again; the composer draft stays untouched. */
-export async function continueRound(page: Page, runId: string | null, reask?: { readonly run_id: string; readonly pending_id: string }) {
+/** Continues an unfinished round (the Host states what already happened), or starts one for what the page `asks`: a closed question again, or the rest of the board. The composer draft stays untouched. */
+export async function continueRound(page: Page, runId: string | null, asks?: { readonly reask: { readonly run_id: string; readonly pending_id: string } } | { readonly board_go_on: true }) {
   const { readText, refs, s } = page;
   if (!s.current || sessionSending(page, s.current)) return;
   const id = s.current, modelValue = refs.composerModels.value();
@@ -339,7 +341,7 @@ export async function continueRound(page: Page, runId: string | null, reask?: { 
   try {
     if (!s.state.models.some(model => JSON.stringify([model.provider_id, model.model_id]) === modelValue)) throw new Error(readText("coding.model.choose-first"));
     const chosen = s.intent;
-    const next: ContinuationRead = reask || runId === null ? { intent: chosen } : await api<ContinuationRead>(page, sessionPath(id, runId) + "/continuation");
+    const next: ContinuationRead = runId === null ? { intent: chosen } : await api<ContinuationRead>(page, sessionPath(id, runId) + "/continuation");
     if (s.current !== id) return;
     // A plan round continues on its own graph; everything else starts a fresh round that the Host gives its own record of where the
     // earlier one stopped (`resume: "from-stop"`); its task stays that round's own, read by the server. The rest of a plan runs
@@ -348,8 +350,8 @@ export async function continueRound(page: Page, runId: string | null, reask?: { 
     // A parallel round goes on with the directories it was given; the saved split is what those subtasks used.
     const selection = currentSelection(page, id);
     if (intent === "parallel") selection.writer_assignments = structuredClone(s.configurations.get(id)?.writer_assignments || []);
-    await startRound(page, id, undefined, intent, modelValue, selection, { ...(next.continue_plan_of ? { plan_revision: next.plan_revision, plan_version_uuid: next.plan_version_uuid, continue_plan_of: next.continue_plan_of } : {}), ...(next.continued_from ? { continued_from: next.continued_from, resume: "from-stop", ...(next.line ? { continuation_line: next.line } : {}) } : {}), ...(reask ? { reask } : {}) });
-    if (!reask) status(page, uiText.text("coding.run.continued"));
+    await startRound(page, id, undefined, intent, modelValue, selection, { ...(next.continue_plan_of ? { plan_revision: next.plan_revision, plan_version_uuid: next.plan_version_uuid, continue_plan_of: next.continue_plan_of } : {}), ...(next.continued_from ? { continued_from: next.continued_from, resume: "from-stop", ...(next.line ? { continuation_line: next.line } : {}) } : {}), ...asks });
+    if (!asks || "board_go_on" in asks) status(page, uiText.text("coding.run.continued"));
     s.follow.resume();
     await refreshState(page);
     await readCurrent(page);

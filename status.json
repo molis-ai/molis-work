@@ -1,6 +1,6 @@
 {
   "revision": "6f31652430426fa1ac09628cd23fc5c2983717e9",
-  "generatedAt": "2026-12-24T09:26:57Z",
+  "generatedAt": "2026-12-24T09:35:10Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 1,
@@ -10129,6 +10129,10 @@
     {
       "number": 3950,
       "title": "fix(local-host): block signed-out stored-owner web session escalation"
+    },
+    {
+      "number": 3951,
+      "title": "fix(schedule,plugin-sdk,scheduler): lock schedule recover to direct person and harden recurrence"
     }
   ]
 }

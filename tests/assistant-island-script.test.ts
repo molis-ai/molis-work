@@ -1194,6 +1194,19 @@ for (const kept of ["on this machine", "in a team space"] as const) {
     assert.deepEqual(a.saved, ["later words"]);
   });
 
+  test(`words written in the next new conversation stay while the one before is still leaving the draft ${kept}`, async () => {
+    const place = windows(), a = place.open("a");
+    await a.submit("first words"); await a.type("later words");
+    const saving = Promise.withResolvers<void>(); place.slow = saving.promise;
+    const founded = a.founded("send-a"), next = a.drafts.draftFor(null);
+    await next.write("next words");
+    saving.resolve(); await founded;
+    assert.equal(await next.read(), "next words");
+    place.close("a");
+    const again = place.open("a, loaded again"), [held, text] = await Promise.all([again.draft.held.read(), again.draft.read()]);
+    assert.deepEqual([structuredClone(held), text], [[], "next words"], "and only they are left");
+  });
+
   test(`a new conversation takes along the held messages its window has, not one another window is still sending, ${kept}`, async () => {
     const place = windows();
     const older = { id: "send-0", text: "未送达的一条" };

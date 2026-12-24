@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
-import { roundOpenings, toldBefore, withdrawTold, type SessionIndex } from "@molis-ai/molis-work-service-agent-host/testing";
+import { materialOpening, roundOpenings, toldBefore, withdrawTold, type SessionIndex } from "@molis-ai/molis-work-service-agent-host/testing";
 import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { at, conversation, finish, goesOn, holds, list, look, read } from "./fixtures/ai-conversation.js";
@@ -29,8 +29,7 @@ function rounds() {
       const mounts = await openings.stage(blocks);
       let ended = await openings.end(NONE);
       if (later.length) { mounts.push(...await openings.stage(later.map(one => ({ label: "t", ...one })))); ended = await openings.end(NONE); }
-      const needed = openings.needed();
-      for (const round of attempts) round.told = round.told?.filter(needed);
+      for (const round of attempts) round.told = round.told?.filter(openings.needed);
       attempts.push({ ...(refused ? { refused: { code: "CONTEXT_BUDGET_EXCEEDED", at: "" } } : { run_id: `run-${++runs}` }), told: structuredClone([...openings.told]) } as Attempt);
       return [...mounts, ...ended].map(({ ref, stays }) => [stays, kept.get(ref.id)]);
     } };
@@ -59,15 +58,20 @@ test("a failed read is no ending: what stands under those ids stands, and an emp
   await r.start([{ name: "given:knowledge", text: "CATALOG" }, { name: "given:knowledge.2", text: "MORE" }, page("PAGE_A")]);
   assert.deepEqual(await r.start([{ name: "given:knowledge:unread", text: "UNREAD", unread: "knowledge" }]), [["given:knowledge:unread", "UNREAD"], ["given:page", NONE]]);
   assert.deepEqual((await r.start([])).map(([name]) => name).sort(), ["given:knowledge", "given:knowledge.2", "given:knowledge:unread"]);
+  // An id the runtime takes for no name goes by its digest, its parts too: they are found by the id all the same.
+  const long = rounds(), id = `object-笔记/${"x".repeat(80)}`, [first, second] = [materialOpening(`${id}.1`), materialOpening(`${id}.2`)];
+  assert.ok(first !== second && [first, second].every(name => /^[\w.:-]{1,64}$/.test(name)));
+  await long.start([{ name: first, text: "ONE" }, { name: second, text: "TWO" }]);
+  assert.deepEqual(await long.start([{ name: materialOpening(`${id}:unread`), text: "UNREAD", unread: id }]), [[materialOpening(`${id}:unread`), "UNREAD"]]);
 });
 
-test("what is on record of earlier rounds is what is still asked for: the newest of each name, and what goes with its source", async () => {
-  const r = rounds();
-  for (let n = 0; n < 20; n++) await r.start([page(`PAGE_${n}`), { name: `record:${n}`, text: `LETTER_${n}`, once: true }, ...(n === 3 ? [{ name: "record:doc", text: "DOC", once: true as const, quotes: [source("doc")] }] : [])]);
-  assert.deepEqual(toldBefore(r.index).map(one => one.name), ["record:doc", "given:page", "given:page", "record:19"]);
-  await r.start([page("PAGE_19")], { gone: ["doc"] });
+test("what is on record of earlier rounds is what is still asked for: how things were, and what goes with its source", async () => {
+  const r = rounds(), states = () => toldBefore(r.index).filter(one => one.name === "given:page").length;
+  for (let n = 0; n < 6; n++) await r.start([page(`PAGE_${n >> 1}`), { name: `record:${n}`, text: `LETTER_${n}`, once: true }, ...(n === 3 ? [{ name: "record:doc", text: "DOC", once: true as const, quotes: [source("doc")] }] : [])]);
+  assert.deepEqual([states(), toldBefore(r.index).filter(one => one.once).map(one => one.name)], [3, ["record:doc", "record:5"]], "a letter told once is on record for its own round");
+  await r.start([page("PAGE_2")], { gone: ["doc"] });
   assert.ok(!r.texts().includes("DOC"), "found by its source however long ago it was told");
-  await r.start([page("PAGE_19")]);
+  await r.start([page("PAGE_2")]);
   assert.ok(!toldBefore(r.index).some(one => one.name === "record:doc"));
 });
 

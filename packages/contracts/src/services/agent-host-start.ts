@@ -281,9 +281,12 @@ export function onDemandTextMaterial(material: AgentTextMaterial): AgentTextMate
   return { ...material, read_by_range: true, delivery: "on-demand", total_chars: material.text.length, delivered_chars: 0 };
 }
 
+/** Said of what could not be read for a round: a failed read is no ending. */
+export const UNREAD_NOW = { unavailable: true, told_before: "stands" } as const;
+
 /** What a round is told instead of something that could not be read for it: what goes under the material ids that start with `under` (`AgentTextMaterial.unread`). */
 export const unreadMaterial = (under: string, title: string): AgentTextMaterial =>
-  ({ material_id: `${under}:unread`, title, text: JSON.stringify({ unavailable: true, told_before: "stands" }), unread: under });
+  ({ material_id: `${under}:unread`, title, text: JSON.stringify(UNREAD_NOW), unread: under });
 
 /** Keep a material whole through the range reader when its header and verbatim body exceed the inline budget. */
 export function planTextMaterial(material: AgentTextMaterial, maxChars = AGENT_TEXT_MATERIAL_CHARS): AgentTextMaterial {

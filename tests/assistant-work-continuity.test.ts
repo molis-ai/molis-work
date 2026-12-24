@@ -1,4 +1,5 @@
 import { toldNow } from "./fixtures/told-now.js";
+import { knowledgeActions } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { personalSpace } from "./fixtures/assistant-partition.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -103,13 +104,14 @@ async function fixture(t: import("node:test").TestContext, script: Array<(body: 
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const person: ActionCallContext = { actor_id: "web-user", project_id: "project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["notes:read", "notes:write"] };
-  const service: AssistantService = new AssistantService(store, { personalSpace, host: async () => host,
+  const ports: ConstructorParameters<typeof AssistantService>[1] = { personalSpace, host: async () => host,
     authority: async work => assistantRoundActions(local, work, () => store.disabledActions("web-user"), (offer, views) => service.offers.recordOffer(work, offer, views), (view, input, output) => service.outcomes.recordResult(work, view, input, output)),
     scopeActions: async () => ({ discover: async () => local.actionClient(project).discover(person), invoke: (action, input) => local.actionClient(project).invoke(person, action, input) }),
     projectTitle: async () => "Fixture project",
     // H3's owner read, as the notes plugin would answer it: the note's label while it exists.
-    readReferences: async (_projectId, picked) => picked.map(item => item.kind === "note" && notes.has(item.id) ? { label: notes.get(item.id)!.text } : null) }, "web-user");
-  return { service, store, notes, requests, project, local, async close() { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); } };
+    readReferences: async (_projectId, picked) => picked.map(item => item.kind === "note" && notes.has(item.id) ? { label: notes.get(item.id)!.text } : null) };
+  const service: AssistantService = new AssistantService(store, ports, "web-user");
+  return { service, ports, store, notes, requests, project, local, async close() { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); } };
 }
 
 const ref = (capability_id: string) => ({ capability_id, provider_id: NOTES_PLUGIN_ID });
@@ -290,10 +292,36 @@ test("an object the person moved to another project is named where it went, not 
     const objects = roundMaterial(raw, "objects");
     assert.deepEqual(objects.map(({ relation, id, state, title, moved_to }: Record<string, unknown>) =>
       [relation, id, state, title, moved_to ?? null]), states.map(state => state.slice(0, 5)));
-    assert.deepEqual(roundMaterial(raw, "object"), { title: "background", moved_to: { kind: "project", title: "Other project" } });
+    assert.deepEqual(roundMaterial(raw, "object-bg"), { title: "background", moved_to: { kind: "project", title: "Other project" } });
     assert.doesNotMatch(data, /不要在这里重新创建|do not recreate/);
     assert.match(role, /If the work's object was deleted or moved, report its state first; do not recreate it or write back old content unless explicitly asked\./);
     assert.doesNotMatch(raw, /secret plan of the other project/, "a Home object of another project is not read from here");
+  } finally { await f.close(); }
+});
+
+test("a plugin list or an object that could not be read for a round has not ended: what was told of it stands", { timeout: 60_000 }, async t => {
+  const f = await fixture(t, [() => reply(undefined, "看过了。"), () => reply(undefined, "还在。")]);
+  let failing = false;
+  const { scopeActions } = f.ports;
+  f.ports.spacePlugins = () => { if (failing) throw new Error("The list cannot be read"); return { in_use: [{ plugin_id: NOTES_PLUGIN_ID, name: "Notes", summary: "Short notes" }], can_be_added: [] }; };
+  // The note stands: the knowledge service, asked as the round starts, says so. Only its owner cannot be read.
+  f.ports.scopeActions = async (...asked) => { const actions = await scopeActions!(...asked); return { ...actions, invoke: async (reference, input) => {
+    if (reference.capability_id === knowledgeActions.outline.capability_id) return {};
+    if (failing && (input as { subject_id?: string }).subject_id === "bg") throw new Error("The note cannot be read");
+    return actions.invoke(reference, input); } }; };
+  try {
+    f.notes.set("bg", { text: "background", version: 4 });
+    const object = { kind: "note", id: "bg", version: 4, title: "background" }, context = { source: { surface: NOTES_PLUGIN_ID, title: "Notes" }, object, captured_at: new Date().toISOString() };
+    const sent = await f.service.send({ text: "看看", request_id: "req-00000141", context }, { project_ref: f.project });
+    const done = (rounds: number) => until(async () => { const v = await f.service.read(sent.work.work_id); return v.rounds.length === rounds && v.work.state === "completed"; }, `round ${rounds}`);
+    await done(1);
+    const first = JSON.stringify(f.requests.at(-1)), told = ["space", "object-bg"].map(id => roundMaterial(first, id));
+    assert.deepEqual([told[0].in_use[0].name, told[1].content], ["Notes", "background"]);
+    failing = true;
+    await f.service.send({ work_id: sent.work.work_id, text: "还在吗", request_id: "req-00000142", context }, { project_ref: f.project });
+    await done(2);
+    const second = JSON.stringify(f.requests.at(-1));
+    for (const [at, id] of ["space", "object-bg"].entries()) assert.deepEqual([roundMaterial(second, id), roundMaterial(second, `${id}:unread`)], [told[at], { unavailable: true, told_before: "stands" }], id);
   } finally { await f.close(); }
 });
 

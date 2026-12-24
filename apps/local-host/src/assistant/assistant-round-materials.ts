@@ -5,7 +5,7 @@ import { earlierAttachments } from "./assistant-earlier-attachments.js";
 import { firstDayOfWeek, localDate, zonedTimestamp, questionDraftMaterial } from "@molis-ai/molis-work-plugin-sdk";
 import { methodKey, roundMaterialId, type MethodHandoff, landingMaterials, formatPageContextLines, formatSentMaterialBlock, afterItsPage, afterItsRound, isExternalSessionObject, type ReadMaterial, chunked, quoting } from "./assistant-external-sessions.js";
 import { agentTextMaterialContent, planTextMaterial, unreadMaterial, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { PERSONAL_SPACE_PROJECT_ID, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { findSubjectReaders, PERSONAL_SPACE_PROJECT_ID, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HandedBackNow } from "@molis-ai/molis-work-service-agent-host";
 import { conversationOf, type AssistantDelegations } from "./assistant-delegation.js";
 import type { AssistantFolder, AssistantMethod, AssistantContextSnapshot, AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -267,8 +267,7 @@ export class AssistantRoundMaterials {
     if (objects.length) dynamic.push(...chunked({ title: "Work objects", ...quoting(objects.filter(({ state }) => state === "current" || state === "changed").map(({ subject }) => subject)) }, "objects", describeObjects(objects)));
     // Work a professional Agent did for this work comes back here: its session, as its owner reports it.
     for (const object of objects.filter(item => item.relation === "session" && item.state !== "missing")) {
-      const progress = await this.objectBackground(work, { kind: object.subject.kind, id: object.subject.id });
-      if (progress) dynamic.push(...chunked({ title: "Session progress", ...quoting([object.subject]) }, roundMaterialId("session", object.subject.id), progress));
+      dynamic.push(...await this.objectMaterials(work, { kind: object.subject.kind, id: object.subject.id }, "session", { title: "Session progress", ...quoting([object.subject]) }));
     }
     const directory = await knowledgeDirectory(this.ports, workPartition(work), offered, [title, request].filter(Boolean).join("\n"));
     try {
@@ -277,8 +276,7 @@ export class AssistantRoundMaterials {
       // material that names each source: read through a tool it would live on in the conversation after its source is archived.
       // The space's own list comes in full: it is short, and it is what the model needs to choose where to look. A conversation that arranges
       // a space reads that space through its own tool: a new project runs in the personal space, whose plugins are not the ones being arranged.
-      const space = work.arrangement ? undefined : spaceOf(this.ports, workPartition(work), offered);
-      if (space) semiStatic.push(...chunked({ title: "What this space has" }, "space", space));
+      if (!work.arrangement) semiStatic.push(...spaceOf(this.ports, workPartition(work), offered));
       const confirm = this.store.confirmAlways(this.actorId);
       semiStatic.push(...roundCapabilities(offered, unavailable, view => directEligible(view, offered, confirm)));
       if (directory.text) semiStatic.push(...chunked({ title: "Knowledge directory", ...quoting(directory.pieces) }, "knowledge", directory.text));
@@ -291,10 +289,7 @@ export class AssistantRoundMaterials {
       semiStatic.push(...(methods ? [] : [unreadDirectory("methods")]), ...(delegates === undefined ? [unreadDirectory("roles")] : []));
       // The object the person is on, as its owner has it: where it stands and what it belongs to. The page's claim is
       // only a pointer; this is read again from the owner, so a work started in the plugin continues with its background.
-      if (context?.object) {
-        const background = await this.objectBackground(work, context.object);
-        if (background) dynamic.push(...chunked({ title: "Current object", ...(isExternalSessionObject(context.object) ? { this_round_only: true } : quoting([context.object])) }, "object", background));
-      }
+      if (context?.object) dynamic.push(...await this.objectMaterials(work, context.object, "object", { title: "Current object", ...(isExternalSessionObject(context.object) ? { this_round_only: true } : quoting([context.object])) }));
       if (context) {
         const page = formatPageContextLines(context);
         dynamic.push(planTextMaterial({ material_id: "page", ...page, ...afterItsPage(context) }, budgets.untrustedChars), ...await landingMaterials(this.ports, workPartition(work), context));
@@ -323,22 +318,30 @@ export class AssistantRoundMaterials {
     return found === "missing" ? found : !found || found === "moved" ? null : found.context;
   }
 
-  /** One object as its owner has it now, with the Goals and other works it belongs to; null when it cannot be read. */
-  private async objectBackground(work: StoredWork, object: { kind: string; id: string; version?: string | number }): Promise<string | null> {
+  /**
+   * An object's background, under a name of its own: the page's next object does not take its place, and one that cannot be read now has not
+   * ended. What was only lent leaves nothing to say that of.
+   */
+  private async objectMaterials(work: StoredWork, object: { kind: string; id: string; version?: string | number }, as: "session" | "object", base: Parameters<typeof chunked>[0]): Promise<AgentTextMaterial[]> {
+    const id = roundMaterialId(as, object.id), background = await this.objectBackground(work, object);
+    return background ? chunked(base, id, background) : background === undefined && !base.this_round_only ? [unreadMaterial(id, base.title)] : [];
+  }
+
+  /** One object as its owner has it now, with the Goals and other works it belongs to; null when there is nothing to say of it (it is gone, or nobody reads its kind), undefined when it could not be read. */
+  private async objectBackground(work: StoredWork, object: { kind: string; id: string; version?: string | number }): Promise<string | null | undefined> {
     const scope = await this.scopeDiscovery(work);
-    if (!scope) return null;
+    if (!scope) return undefined;
     const { actions, views: offered } = scope;
-    const read = async (kind: string, id: string): Promise<ActionSubjectContext | null> => {
-      const outcome = await readWorkSubject(workPartition(work), actions!, offered, kind, id);
-      return typeof outcome === "string" ? null : outcome?.context ?? null;
-    };
-    const context = await read(object.kind, object.id);
+    const outcomeOf = (kind: string, id: string) => readWorkSubject(workPartition(work), actions, offered, kind, id);
+    const contextOf = (outcome: Awaited<ReturnType<typeof outcomeOf>>): ActionSubjectContext | null => typeof outcome === "string" ? null : outcome?.context ?? null;
+    const outcome = await outcomeOf(object.kind, object.id), context = contextOf(outcome);
     if (isExternalSessionObject(object)) return context ? JSON.stringify({ source: "external-session", content: context.content, truncated: context.truncated }) : null;
     if (!context) {
       const moved = await whereNow(work, actions, object);
-      return moved ? JSON.stringify({ title: moved.title, moved_to: moved.to }) : null;
+      if (moved) return JSON.stringify({ title: moved.title, moved_to: moved.to });
+      return outcome === null && (!offered.length || findSubjectReaders(offered, object.kind).length) ? undefined : null;
     }
-    const attached = (await Promise.all((context.attached_to ?? []).map(async item => (await read(item.kind, item.id))?.title ?? item.id)));
+    const attached = (await Promise.all((context.attached_to ?? []).map(async item => contextOf(await outcomeOf(item.kind, item.id))?.title ?? item.id)));
     const others = (await this.link.related(identity(work).project_id, { kind: object.kind, id: object.id })).filter(row => row.work_id !== work.work_id);
     const claimed = object.version === undefined ? null : String(object.version);
     return JSON.stringify({ title: context.title, kind: object.kind, id: object.id, revision: context.revision,
@@ -405,10 +408,16 @@ export interface AssistantRoundFactPorts {
   connectedServices?(): ReadonlySet<string>;
 }
 
-/** The space's plugins as the round is told them. One that cannot be read now costs this list, not the round: the capability directory still names what works. */
-function spaceOf(ports: AssistantRoundFactPorts, projectId: PartitionId, offered: readonly ActionView[]): string | undefined {
-  try { return spaceText(ports.spacePlugins?.(projectId), offered, () => ports.connectedServices?.() ?? new Set()); }
-  catch (error) { hostLog.warn("assistant", "space_plugins_unreadable", error, { project_id: projectId }); return; }
+/** The space's plugins as the round is told them. A list that cannot be read now costs this list, not the round: the capability directory still names what works, and what was told of it stands. */
+function spaceOf(ports: AssistantRoundFactPorts, projectId: PartitionId, offered: readonly ActionView[]): AgentTextMaterial[] {
+  const title = "What this space has";
+  try {
+    const space = spaceText(ports.spacePlugins?.(projectId), offered, () => ports.connectedServices?.() ?? new Set());
+    return space ? chunked({ title }, "space", space) : [];
+  } catch (error) {
+    hostLog.warn("assistant", "space_plugins_unreadable", error, { project_id: projectId });
+    return [unreadMaterial("space", title)];
+  }
 }
 
 /**

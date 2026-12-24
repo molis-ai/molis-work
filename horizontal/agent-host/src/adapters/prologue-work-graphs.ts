@@ -258,6 +258,8 @@ export function createWorkWaits(runtime: Runtime, root: string, again: Continuat
       for (const run of runs) {
         for (const event of await readSdkRunEvents(session, run, terminal)) {
           if (event.type !== "prompt" || event.source !== "peer") continue;
+          // A letter that did not fit into the latest run waits for the next one, which reads it: nobody has heard it yet.
+          if (event.unread && run.id === last.run.id) continue;
           const notice = projectPeerNotice(runtime, last.session, event);
           if (notice.type === "prompt" && typeof notice.reportedRun === "string") settled.delete(notice.reportedRun);
         }

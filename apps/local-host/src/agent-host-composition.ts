@@ -686,11 +686,11 @@ async function startAuthority(
     mcp_owner: { project_id: runtime.project_id, plugin_id: pluginId },
     space: () => {
       try { return spacePlugins(runtime.project_id, homeDirectory ?? resolveConfiguredHome()); }
-      catch (error) { hostLog.warn("agent-host", "space_plugins_unreadable", error, { project_id: runtime.project_id }); return undefined; }
+      catch (error) { hostLog.warn("agent-host", "space_plugins_unreadable", error, { project_id: runtime.project_id }); throw error; }
     },
     connectedServices: () => {
       try { return connectedAccountServices(homeDirectory ?? resolveConfiguredHome()); }
-      catch (error) { hostLog.warn("agent-host", "connected_services_unreadable", error, { project_id: runtime.project_id }); return new Set<string>(); }
+      catch (error) { hostLog.warn("agent-host", "connected_services_unreadable", error, { project_id: runtime.project_id }); throw error; }
     },
     actions: async (runtimeId, { validate, session, skillRound, memory, context } = {}) => {
       const runtimeMemory = memory ? { plugin_id: pluginId, current_scene: memory.current_scene, class_restrictions: structuredClone(memory.class_restrictions) } : undefined;

@@ -29,10 +29,13 @@ const NAME = /^[\w.:-]{1,64}$/;
 
 const digest = (text: string) => createHash("sha256").update(text).digest("hex");
 
-/** A material's name in the conversation is its id. One the runtime cannot take as a name keeps how it starts, so what goes under a prefix is found by it, and goes by its digest. */
+/**
+ * A material's name in the conversation is its id. One the runtime cannot take as a name goes by its digest, between how it starts and which
+ * part of the text it is: what goes under an id is found by how its name starts.
+ */
 export function materialOpening(material_id: string): string {
-  const name = `given:${material_id}`;
-  return NAME.test(name) ? name : `given:${material_id.slice(0, 12).replace(/[^\w.:-]/g, "-")}:${digest(material_id).slice(0, 40)}`;
+  const name = `given:${material_id}`, [, id, part] = /^(.*?)(\.\d{1,4})?$/su.exec(material_id)!;
+  return NAME.test(name) ? name : `given:${id!.slice(0, 12).replace(/[^\w.:-]/g, "-")}:${digest(id!).slice(0, 40)}${part ?? ""}`;
 }
 
 /** What is told once goes by its own words, so the next of its kind does not take its place. */

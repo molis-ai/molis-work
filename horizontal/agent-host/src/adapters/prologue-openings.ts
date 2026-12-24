@@ -54,8 +54,8 @@ export async function withdrawTold(runtime: Runtime, index: Rounds, goneSources:
  * place that decides what a round tells (`stage`), what it takes back (`withdraw`), what stands (`needed`) and what holds no more (`end`).
  */
 export function roundOpenings(runtime: Runtime, index: Rounds) {
-  /** The newest text of each name that still stands; `sure`: of those that go with no source. */
-  const newest = (sure = false) => new Map(toldBefore(index).flatMap(one => one.name !== undefined && !(sure && one.quotes?.length) && runtime.resources.inspect(one.ref) ? [[one.name, one] as const] : []));
+  /** The newest text of each name that still stands. */
+  const newest = () => new Map(toldBefore(index).flatMap(one => one.name !== undefined && runtime.resources.inspect(one.ref) ? [[one.name, one] as const] : []));
   const given: ToldOpening[] = [], endings: ToldOpening[] = [], mounted = new Set<string>(), unread: string[] = [];
   let last = newest(), bytes = 0;
   const takeBack = (texts: ToldOpening[]) => Promise.allSettled(texts.splice(0).map(one => runtime.resources.revoke(one.ref)));
@@ -99,13 +99,10 @@ export function roundOpenings(runtime: Runtime, index: Rounds) {
       return put(over.map(({ name }) => ({ text: none, name: name!, label: "agent-opening-none" })), endings);
     },
     /**
-     * Which of the earlier rounds' records are still asked for: each text that goes with its source, and under them the newest of its name. A
-     * compaction ends none of the former: its summary was made from them, and goes when a source of theirs does.
+     * Whether an earlier round's record of a text is still asked for. How things were is, by a branch from that round: it was told no later
+     * word. So is what goes with its source, after a compaction too: the summary was made from it. What was told once and has none is not.
      */
-    needed(): (one: ToldOpening) => boolean {
-      const sure = newest(true);
-      return one => runtime.resources.inspect(one.ref) !== undefined && (Boolean(one.quotes?.length) || !one.once && sure.get(one.name!)?.ref.id === one.ref.id);
-    },
+    needed: (one: ToldOpening): boolean => runtime.resources.inspect(one.ref) !== undefined && (!one.once || Boolean(one.quotes?.length)),
     /** The round did not start: nothing of it was said. */
     async discard(): Promise<void> { await takeBack(given); await takeBack(endings); },
   };

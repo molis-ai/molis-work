@@ -206,7 +206,7 @@ export function directoryKey(id: string) {
 
 /** The round reader has a protocol limit on its key. Keep the original id in the work. A distinct separator
  * keeps derived keys disjoint from every short verbatim key, including ones that look like a digest. */
-export function roundMaterialId(kind: "material" | "role" | "session", id: string): string {
+export function roundMaterialId(kind: "material" | "role" | "session" | "object", id: string): string {
   const key = `${kind}-${id}`;
   return key.length <= AGENT_TEXT_MATERIAL_ID_CHARS ? key : `${kind}~${createHash("sha256").update(id, "utf16le").digest("hex")}`;
 }

@@ -25,6 +25,7 @@ export { createRoundResourceExpiry, ROUND_RESOURCE_KEPT_BYTES, ROUND_RESOURCE_WI
 export { parentsFirst, purgeConversations } from "./adapters/prologue-recovery.js";
 export { createSessionIndexStore, type SessionIndex } from "./adapters/prologue-session-index.js";
 export { roundOpenings, toldBefore, withdrawTold } from "./adapters/prologue-openings.js";
+export { materialOpening } from "./rounds/openings.js";
 export { commandFile } from "./command-rules.js";
 export { createRoundNetwork, followNetworkCommands } from "./adapters/prologue-network.js";
 export { commandPermission, folderWritePermission, surfacePermission, type ReviewPermission } from "./review-decisions.js";

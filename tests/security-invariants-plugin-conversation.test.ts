@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { ensureSystemAgentService, existingPartitionPluginHost } from "@molis-ai/molis-work-app-local-host";
-import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginCharacterRef } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { PluginAgentRunResult, PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { type AgentConversationDeclaration, type AgentManifest, CONVERSATION_HOST_TOOLS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
@@ -81,6 +81,27 @@ test("a plugin that declares nothing of its conversation keeps going in the same
   assert.equal((await f.adapter.readSession(f.session)).runs.length, 1, "in the same round");
   assert.deepEqual([view.frozen.compaction?.prompt_id, view.frozen.compaction?.above_tokens], ["compaction", 108_000], "the platform's own words, at nine tenths");
   assert.deepEqual(await f.host.compactConversation(f.session, owner.plugin_id, f.authority), { status: "compacted" }, "compacting on request works too");
+});
+
+test("a plugin list that cannot be read for a round is said to be unreadable, and what was told of it stands: its connected services too", { timeout: 60_000 }, async t => {
+  const f = await plugin(t, { roles: [helper] }, () => cogniaModelResponse("Done."));
+  const mail: ActionView = { capability_id: "mail.read", operation: "query", provider: { provider_id: "outside-mail", kind: "plugin", title: "Mail" }, availability: { available: true },
+    action: { title: "Read mail", description: "Reads mail.", kind: "query", effect: "read", scope: "project", audiences: ["agent"], permissions: [], subject_kinds: [], input_schema: { type: "object", properties: {} }, account: { service_id: "mail", methods: ["oauth"] } } };
+  let failing: "space" | "services" | undefined;
+  const unless = <Read>(what: typeof failing, read: Read): Read => { if (failing === what) throw new Error(`The ${what} cannot be read`); return read; };
+  Object.assign(f.authority, { actions: async () => ({ discover: async () => [mail], discoverOne: async () => undefined, invoke: async () => ({ skills: [] }) }),
+    space: () => unless("space", { in_use: [{ plugin_id: owner.plugin_id, name: "Notes", summary: "Short notes" }], can_be_added: [] }), connectedServices: () => unless("services", new Set(["mail"])) } as unknown as Partial<AgentStartAuthority>);
+  const told = async (what?: typeof failing) => {
+    failing = what;
+    assert.equal((await f.round("What is on here?", { action_gateway: true })).phase, "completed");
+    const text = roundMaterialText(JSON.stringify(f.requests.at(-1)), "round-catalogue")!;
+    return (JSON.parse(text.slice(text.lastIndexOf("\n\n") + 2)) as { space: { in_use?: { name: string }[]; also_here?: { name: string }[] } }).space;
+  };
+  const listed = await told();
+  assert.deepEqual([listed.in_use?.[0]?.name, listed.also_here?.[0]?.name], ["Notes", "Mail"]);
+  for (const what of ["space", "services"] as const) assert.deepEqual(await told(what), { unavailable: true, told_before: "stands" }, what);
+  assert.ok(JSON.stringify(f.requests.at(-1)).includes("Short notes"), "it is there still");
+  assert.deepEqual(await told(), listed);
 });
 
 test("a role that says nothing of its tools holds the conversation's, and one that says none holds none", { timeout: 60_000 }, async t => {

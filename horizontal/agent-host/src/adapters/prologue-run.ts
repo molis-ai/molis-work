@@ -106,8 +106,7 @@ async function recordAttempt(deps: RunDeps, input: PrologueStartInput, attempt: 
   await deps.index.update(input.session_id, index => {
     attemptIndex = index.attempts.length;
     recordOriginalInput(index, intent, input.original_input);
-    const needed = openings.needed();
-    for (const round of [index.forked_from, ...index.attempts]) if (round?.told) round.told = round.told.filter(needed);
+    for (const round of [index.forked_from, ...index.attempts]) if (round?.told) round.told = round.told.filter(openings.needed);
     index.attempts.push(intent);
   });
   const abandon = () => deps.effects.detach(() => deps.index.update(input.session_id, saved => {

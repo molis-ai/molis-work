@@ -220,8 +220,8 @@ export interface AgentStartAuthority {
   roles?(): import("@molis-ai/molis-work-contracts/modules/characters").CharacterRoleCatalog;
   /** Host only: the round that handed this work out, as it was frozen. This one works within it (dispatch/plugin-scene.ts). */
   within?: Pick<import("@molis-ai/molis-work-contracts/services/agent-host").AgentFrozenStart, "host_tools">;
-  /** The space's plugins, as the round's catalogue names them. Given for a plugin's rounds; the Assistant still lists its own. */
-  space?(): SpacePlugins | undefined;
+  /** The space's plugins, as the round's catalogue names them. Given for a plugin's rounds; the Assistant still lists its own. Throws when they cannot be read now, as `connectedServices` does. */
+  space?(): SpacePlugins;
   /** The services the person has a working account of, by service id: a service with none is not said to be in the space. */
   connectedServices?(): ReadonlySet<string>;
   /** The Plugin's own Agent block. A role outside it can never start. */

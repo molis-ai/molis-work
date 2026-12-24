@@ -18,6 +18,7 @@ import { codingPrompts, registeredCodingPrompts } from "./fixtures/shipped-promp
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { resolvedPrompt } from "./fixtures/agent-prompts.js";
 import { until } from "./fixtures/prologue-reviewed-tool.js";
+import { roundOpening } from "./fixtures/round-parts.js";
 
 const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
 const { createNodeHost } = await import(requireSdk.resolve("@prologue/sdk/node"));
@@ -424,6 +425,17 @@ test("a conversation branches off after a finished round: the branch sees its hi
   assert.deepEqual((await c.at.adapter.conversation!.read(another)).forked_from?.run, (await c.at.adapter.readSession(c.session)).runs.at(-1), "without a round named, it branches after the last one");
   await c.at.adapter.sessionLifecycle!.removeProject("project");
   for (const gone of [c.session, another]) await assert.rejects(c.at.adapter.conversation!.read(gone), { code: "agent.session_unknown" });
+});
+
+test("a branch from an earlier round is told that what was open then is not any more, however often it changed after that round", { timeout: 60_000 }, async t => {
+  const c = await conversation(t, Array.from({ length: 4 }, () => () => "看到了。")), page = (text: string) => ({ text_materials: [{ material_id: "page", title: "Current page", text }] });
+  const first = await ended(c.at.adapter, await c.start("现在开着什么", undefined, page("PAGE_A is open")));
+  for (const text of ["PAGE_B is open", "PAGE_C is open"]) await ended(c.at.adapter, await c.start("现在呢", undefined, page(text)));
+  const branch = await c.at.adapter.conversation!.fork(c.session, first.ref.run_id);
+  await ended(c.at.adapter, await c.start("还开着吗", branch));
+  const said = c.seen.at(-1)!;
+  assert.ok(said.includes("PAGE_A is open") && !said.includes("PAGE_B is open"));
+  assert.match(roundOpening(said, "given:page")!, /^Nothing is given under this name now\./);
 });
 
 test("handing the next step to a sub-task waits for the person's yes too", { timeout: 60_000 }, async t => {

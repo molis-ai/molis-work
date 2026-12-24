@@ -1,6 +1,6 @@
 {
   "revision": "039e7338be93c889cdb02822ca215251682c1c0a",
-  "generatedAt": "2026-12-23T23:35:56Z",
+  "generatedAt": "2026-12-24T00:05:13Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 1,
@@ -7319,8 +7319,8 @@
       "batch": "125",
       "title": "应用内提醒、角标与系统通知",
       "kind": "实现",
-      "status": "实施中",
-      "progressText": "部分合入 · 实施中",
+      "status": "待评审",
+      "progressText": "部分合入 · 待评审",
       "condition": "",
       "group": "active",
       "prs": [

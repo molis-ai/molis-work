@@ -1,5 +1,6 @@
-import { type HtmlTag, tagAt } from "./rich-text/raw-html.js";
-import { decoded, visibleCharacters, VOID_TAGS } from "./visible-text.js";
+import { readCharacterReferences as words } from "./character-references.js";
+import { type HtmlTag, tagAt, VOID_TAGS } from "./rich-text/raw-html.js";
+import { visibleCharacters } from "./visible-characters.js";
 
 /**
  * A whole HTML document someone else wrote (a mail, a web page), as the words a reader of it would see. It goes by the document's structure:
@@ -119,19 +120,6 @@ function sheetsOf(html: string, scripted: boolean): Map<string, Seen> {
   }
   return said;
 }
-
-const NUMBERED = /&#(?:x([\da-f]+)|(\d+));?/giu;
-/** Old mail numbers the marks of Windows' own page (`&#146;` is ’), and a browser reads them so. */
-const windows = new TextDecoder("windows-1252");
-/** Character references as a page reads them: numbers here, since a mail may write every character as one, and names by the shared table. */
-const words = (text: string): string => decoded(text.includes("&#") ? text.replace(NUMBERED, (whole: string, hex: string | undefined, decimal: string | undefined) => {
-  const point = hex ? parseInt(hex, 16) : Number(decimal);
-  if (point >= 0x80 && point <= 0x9f) return windows.decode(Uint8Array.of(point));
-  // A number that is no character stays as it was written.
-  if (point === 0 || point > 0x10ffff || (point >= 0xd800 && point <= 0xdfff)) return whole;
-  // An ampersand made here is only that: it does not begin another reference.
-  return point === 0x26 ? "&amp;" : String.fromCodePoint(point);
-}) : text);
 
 const attribute = (tag: HtmlTag, name: string): string | undefined => tag.attributes.find(([own]) => own === name)?.[1];
 

@@ -4,8 +4,8 @@ import type { FeedSql } from "./sql.js";
 
 /**
  * The files a message came with. `feed_attachments` is what the source says there is and goes with the message to the person's other devices;
- * the files do not. `feed_attachment_fetches` is this computer's own: which ones are still to be fetched, and why one could not be.
- * Whether a file is here is never a column: the plugin's own folder says it.
+ * the files do not. `feed_attachment_fetches` is this computer's own: which ones are still to be fetched, which were kept here, and why one could
+ * not be. Reading a message goes by it and never by the files, so whoever may read the message needs no leave to read files; using a file does.
  */
 export const FEED_ATTACHMENTS_SCHEMA_SQL = `
     CREATE TABLE IF NOT EXISTS feed_attachments (
@@ -21,7 +21,7 @@ export const FEED_ATTACHMENTS_SCHEMA_SQL = `
     CREATE TABLE IF NOT EXISTS feed_attachment_fetches (
       item_id TEXT NOT NULL,
       attachment_id TEXT NOT NULL,
-      failure TEXT CHECK (failure IN ('gone', 'no_space', 'account', 'failed')),
+      state TEXT NOT NULL DEFAULT 'waiting' CHECK (state IN ('waiting', 'here', 'gone', 'no_space', 'account', 'failed')),
       asked_at TEXT NOT NULL,
       PRIMARY KEY (item_id, attachment_id)
     );
@@ -29,6 +29,8 @@ export const FEED_ATTACHMENTS_SCHEMA_SQL = `
 
 /** Why a file is not here: the service has none, this computer has no room, the account cannot be used, or anything else that may pass. */
 export type FeedAttachmentFailure = "gone" | "no_space" | "account" | "failed";
+/** What became of a file on this computer: still to be fetched, kept here, or why it is not. */
+export type FeedAttachmentFetch = "waiting" | "here" | FeedAttachmentFailure;
 
 interface AttachmentRow { item_id: string; attachment_id: string; name: string; media_type: string; byte_length: number | null }
 const record = (row: AttachmentRow): FeedAttachmentRecord => ({ attachment_id: row.attachment_id, name: row.name, media_type: row.media_type,
@@ -60,19 +62,18 @@ export function askForAttachments(db: Pick<FeedSql, "run">, itemId: string, at: 
 export function nextAskedAttachment(db: Pick<FeedSql, "get">): { item_id: string; attachment_id: string } | null {
   return db.get<{ item_id: string; attachment_id: string }>(`SELECT f.item_id AS item_id, f.attachment_id AS attachment_id FROM feed_attachment_fetches f
     JOIN feed_attachments a ON a.item_id = f.item_id AND a.attachment_id = f.attachment_id
-    WHERE f.failure IS NULL ORDER BY f.asked_at, f.item_id, a.position LIMIT 1`) ?? null;
+    WHERE f.state = 'waiting' ORDER BY f.asked_at, f.item_id, a.position LIMIT 1`) ?? null;
 }
 
-export function settleAttachment(db: Pick<FeedSql, "run">, itemId: string, attachmentId: string, failure: FeedAttachmentFailure | null, at: string): void {
-  if (failure === null) db.run("DELETE FROM feed_attachment_fetches WHERE item_id = ? AND attachment_id = ?", itemId, attachmentId);
-  else db.run(`INSERT INTO feed_attachment_fetches (item_id, attachment_id, failure, asked_at) VALUES (?, ?, ?, ?)
-    ON CONFLICT (item_id, attachment_id) DO UPDATE SET failure = excluded.failure`, itemId, attachmentId, failure, at);
+export function settleAttachment(db: Pick<FeedSql, "run">, itemId: string, attachmentId: string, state: "here" | FeedAttachmentFailure, at: string): void {
+  db.run(`INSERT INTO feed_attachment_fetches (item_id, attachment_id, state, asked_at) VALUES (?, ?, ?, ?)
+    ON CONFLICT (item_id, attachment_id) DO UPDATE SET state = excluded.state`, itemId, attachmentId, state, at);
 }
 
-/** What became of the message's fetches on this computer: a failure, or `null` while one is still to come. */
-export function attachmentFetches(db: Pick<FeedSql, "all">, itemId: string): ReadonlyMap<string, FeedAttachmentFailure | null> {
-  return new Map(db.all<{ attachment_id: string; failure: FeedAttachmentFailure | null }>("SELECT attachment_id, failure FROM feed_attachment_fetches WHERE item_id = ?", itemId)
-    .map(row => [row.attachment_id, row.failure]));
+/** The message's fetches on this computer. A file with none was never asked for here. */
+export function attachmentFetches(db: Pick<FeedSql, "all">, itemId: string): ReadonlyMap<string, FeedAttachmentFetch> {
+  return new Map(db.all<{ attachment_id: string; state: FeedAttachmentFetch }>("SELECT attachment_id, state FROM feed_attachment_fetches WHERE item_id = ?", itemId)
+    .map(row => [row.attachment_id, row.state]));
 }
 
 /** Fetches of messages that are gone: nothing refers to them any more. */

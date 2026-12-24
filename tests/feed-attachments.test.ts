@@ -136,6 +136,20 @@ test("a file kept just before the app ended is not fetched again, and the backgr
   assert.ok(!f.asked.some(({ attachment_id }) => attachment_id === "1"));
 });
 
+test("reading a message needs no leave to read files: what is here is what was noted, and a press finds one that was taken away and fetches it", async t => {
+  const f = rig(t), item = f.message("m1", [pdf]), press = () => f.run(feedAttachmentActions.save, { item_id: item.item_id, attachment_id: "1" });
+  await press();
+  const { file } = f.view(item.item_id)[0]!, stat = t.mock.method(f.box.client, "stat");
+  assert.equal(f.view(item.item_id)[0]!.state, "here");
+  assert.equal(stat.mock.callCount(), 0, "the message is read without the files");
+  f.box.kept.delete(file);
+  await press();
+  assert.equal(f.box.kept.has(file), true);
+  assert.equal(f.asked.length, 2);
+  await press();
+  assert.equal(f.asked.length, 2, "one that is here is not fetched again");
+});
+
 test("when the person leaves a page whose download the background waits for, the background fetches it itself and goes on", async t => {
   const f = rig(t), item = f.message("m1"), left = new AbortController();
   let first = true;

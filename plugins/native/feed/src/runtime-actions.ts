@@ -2,7 +2,7 @@ import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/a
 import type { PluginDueClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { collectPagesSync } from "@molis-ai/molis-work-plugin-sdk";
 import type { FeedApplication } from "./application.js";
-import { feedAttachmentActions, FEED_FILES_READ } from "./attachments.js";
+import { feedAttachmentActions } from "./attachments.js";
 import { feedArtifactPreview, feedContentActions, feedDirectoryListAction, feedSearchEntriesAction, feedSourceSubjectAction, feedSubjectAction, feedWorkEventsAction } from "./content-actions.js";
 import { pullSchedule } from "./source-plan.js";
 import { FEED_INBOX_ACTIONS, feedInboxActions } from "./inbox-actions.js";
@@ -44,7 +44,7 @@ const PLATFORM_NEEDS: ReadonlyMap<ActionDefinition, readonly string[]> = new Map
   [feedSourceActions.wake, [FEED_PULL, QUERY_PULL, REPOSITORY_READ, ...JUDGE, CONNECTIONS, CONNECTOR_PULL, EVIDENCE_COLLECT, EVIDENCE, CAPTURE, "notifications:write"]],
   [feedSourceActions.disconnect, [CONNECTIONS]],
   [feedInboxActions.material, [CONNECTIONS, EVIDENCE]],
-  [feedQueryActions.snapshot, [EVIDENCE]], [feedQueryActions.reader, [FEED_FILES_READ]], [feedQueryActions.item, [EVIDENCE]], [feedInboxActions.content, [EVIDENCE]], [feedRuleActions.previewJudgment, [EVIDENCE, ...JUDGE]],
+  [feedQueryActions.snapshot, [EVIDENCE]], [feedQueryActions.item, [EVIDENCE]], [feedInboxActions.content, [EVIDENCE]], [feedRuleActions.previewJudgment, [EVIDENCE, ...JUDGE]],
   [feedRuleActions.preview, [EVIDENCE]], [feedContentActions.read, [EVIDENCE]], [feedSubjectAction, [EVIDENCE]], [feedWorkEventsAction, [EVIDENCE]],
   [feedQueryActions.linkedContext, [EVIDENCE]], [feedRuleActions.recommendations, [EVIDENCE]],
   [feedContentActions.receive, [EVIDENCE, ...JUDGE, CAPTURE]], [feedRuleActions.evaluate, [EVIDENCE, ...JUDGE, CAPTURE]],

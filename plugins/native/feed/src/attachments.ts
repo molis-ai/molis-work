@@ -150,10 +150,10 @@ export class FeedAttachments {
   tidy(): void { this.untidy = true; this.wake(); }
 
   views(item: Pick<FeedItemRecord, "item_id" | "attachments">): FeedAttachmentView[] {
-    const { sql, files } = this.ports, fetches = attachmentFetches(sql, item.item_id);
+    const fetches = attachmentFetches(this.ports.sql, item.item_id);
     return item.attachments.map(attachment => {
       const file = fileOf(item.item_id, attachment), subject_id = subjectId(item.item_id, attachment.attachment_id), fetch = fetches.get(attachment.attachment_id);
-      const state = files?.stat(file)?.kind === "file" ? "here" : this.saving.has(subject_id) || fetch === null ? "coming" : fetch ?? "listed";
+      const state = this.saving.has(subject_id) || fetch === "waiting" ? "coming" : fetch ?? "listed";
       return { ...attachment, state, opens: opensOf(attachment), asks: asksOf(attachment), file, subject_id };
     });
   }
@@ -169,8 +169,8 @@ export class FeedAttachments {
     const { files, sql } = this.ports, { item, file } = this.located(itemId, attachmentId), key = subjectId(itemId, attachmentId);
     for (;;) {
       if (files?.stat(file)?.kind === "file") {
-        // Kept, but the app ended before it was noted: it is no longer waited for.
-        if (attachmentFetches(sql, itemId).has(attachmentId)) await this.settle(itemId, attachmentId, null, commit);
+        // Kept, but the app ended before it was noted.
+        if (attachmentFetches(sql, itemId).get(attachmentId) !== "here") await this.settle(itemId, attachmentId, "here", commit);
         return;
       }
       const running = this.saving.get(key);
@@ -184,10 +184,10 @@ export class FeedAttachments {
     return download;
   }
 
-  private settle(itemId: string, attachmentId: string, failure: FeedAttachmentFailure | null, commit: Commit): Promise<void> {
+  private settle(itemId: string, attachmentId: string, state: "here" | FeedAttachmentFailure, commit: Commit): Promise<void> {
     const { sql } = this.ports;
     return commit(() => {
-      settleAttachment(sql, itemId, attachmentId, failure, new Date().toISOString());
+      settleAttachment(sql, itemId, attachmentId, state, new Date().toISOString());
       // The message itself is as it was; what is shown beside it is not.
       sql.changed?.("feed_item", itemId, ["self"], "same");
     });
@@ -209,7 +209,7 @@ export class FeedAttachments {
       await this.settle(item.item_id, attachmentId, failure, commit);
       throw FAILURE_ERRORS[failure]();
     }
-    await this.settle(item.item_id, attachmentId, null, commit);
+    await this.settle(item.item_id, attachmentId, "here", commit);
   }
 
   /** Fetches what new mail came with, one file at a time, and clears away the files of messages that are gone. */

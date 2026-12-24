@@ -355,9 +355,10 @@ export function feedStage(page: FeedPage) {
       if (feedState !== "here") {
         const note = q("[data-feed-attachment-note]", row);
         if (note) note.textContent = uiText.text("feed.attachment.coming");
-        await host.invokeAction({ capability_id: "feed.attachments.save" }, { item_id: feedItemId, attachment_id: feedAttachment });
-        row.dataset.feedState = "here";
       }
+      // Asked every time: it answers at once when the file is here, and fetches one that was taken away meanwhile.
+      await host.invokeAction({ capability_id: "feed.attachments.save" }, { item_id: feedItemId, attachment_id: feedAttachment });
+      row.dataset.feedState = "here";
       if (asks || !page.holds(check)) return;
       const native = host.nativeFiles;
       if (feedOpens === "beside") document.dispatchEvent(new CustomEvent("molis:side-open", { cancelable: true, detail: { tab: "files", target: { subject, title: feedName }, focus: false } }));

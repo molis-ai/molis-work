@@ -72,7 +72,6 @@ import { AssistantTerminals } from "./assistant-terminal.js";
 import { readCurrentRole, resolveRoleCharacter } from "../characters-host.js";
 import { agentDefinitionsFor } from "../agent-definitions/agent-definitions.js";
 import { memoryHostFor } from "../memory/memory-host.js";
-import { pluginMemoryScene } from "../memory/memory-plugin-scene.js";
 import { builtinRegistrations } from "../agent-definitions/builtin-agents.js";
 import { questionAnswer } from "@molis-ai/molis-work-plugin-sdk";
 import { questionErrors } from "../agent-question-card.js";
@@ -229,16 +228,6 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     memory: (...execution) => { const memory = memoryHostFor(ports.localHost); return execution.length ? memory?.withExecution(...execution) : memory?.service; },
     memoryProjects: async () => { await memoryHostFor(ports.localHost)?.refreshProjects(); },
     memorySources: { check: (caller, request) => memoryHostFor(ports.localHost)?.checkAssistantSources(caller, request) ?? Promise.resolve(false) },
-    executorRemembering: async (work, choice) => {
-      const memory = memoryHostFor(ports.localHost), { executor } = work, projectRef = workReference(work);
-      if (!memory || executor.kind !== "plugin" || !executor.session_id) return;
-      const kind = pluginMemoryScene(executor.plugin_id, undefined, projectRef.project_id, ports.homeDirectory);
-      // A plugin with no scene of its own keeps nothing of its conversations.
-      if (kind === "common") return;
-      const bound = await memory.bindSession({ caller: await personContext(projectRef), kind, id: executor.session_id, pluginId: executor.plugin_id, projectRef, mode: "write" });
-      try { bound.context.assertCurrent(); memory.service.saveConversation({ actor_id: WEB_ACTOR, project_id: projectRef.project_id, consumer: "ui", person: true }, bound.context.session.session_id, choice); }
-      finally { bound.dispose(); }
-    },
     learnFromRound: ({ work, sources, run_id }) => {
       if (!work.session_id) return;
       void memoryHostFor(ports.localHost)?.learnLater({ actor_id: WEB_ACTOR, work_id: work.work_id, run_id, session_id: work.session_id, sources })
@@ -556,7 +545,7 @@ export const assistantPanelActions = {
   askEachStep: panel("works.ask_each_step", "local_write", "设定每步先问我", ofWork,
     async (entry, input) => { await of(entry).service.dispatcher.setAskEachStep(input.work_id, input.body.on); return of(entry).service.read(input.work_id); }),
   remembering: panel("works.remembering", "local_write", "设定无痕", ofWork,
-    async (entry, input) => { await of(entry).service.memory.setRemembering(input.work_id, input.body); return of(entry).service.read(input.work_id); }),
+    async (entry, input) => { of(entry).service.memory.setRemembering(input.work_id, input.body); return of(entry).service.read(input.work_id); }),
   steps: panel("works.steps", "local_write", "改任务板上的步骤", { type: "object", required: ["work_id", "change"], properties: { work_id: { type: "string", minLength: 1 }, change: AGENT_BOARD_CHANGE_SCHEMA } } as const,
     (entry, input, caller) => of(entry).service.changeStep(input.work_id, input.change, assistantPermissionCaller(caller, entry.page))),
   results: panel("works.results", "local_write", "交回页面里的结果", ofWork, (entry, input) => of(entry).service.outcomes.receiveResult(input.work_id, input.body)),

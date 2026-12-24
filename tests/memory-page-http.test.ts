@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { AssistantSendResult } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { MemoryBoard, MemoryCandidate, MemoryForgetting, MemoryPrefs, MemoryReaderCards, MemoryReadersView, MemoryRound, MemoryTidied, MemoryWriteResult } from "@molis-ai/molis-work-contracts/services/memory";
 import { memoryHostFor } from "../apps/local-host/dist/memory/memory-host.js";
 import { openTestHome } from "./fixtures/test-home.js";
@@ -69,6 +70,18 @@ test("everything forgotten is everything, wherever it is used; a project's own l
   assert.equal(waiting.state, "pending");
   const cleared = await f.web.post<{ removed: number; complete: boolean }>("/api/memory/clear", { operation_id: crypto.randomUUID() });
   assert.deepEqual([cleared.removed, cleared.complete, await rows(), (await f.web.get<MemoryBoard>("/api/memory/board")).waiting], [3, true, [], []]);
+});
+
+test("a work Coding carries is asked about as Coding's own conversation", { timeout: 60_000 }, async t => {
+  const { codingProductHost } = await import("./fixtures/coding-product-host.js"), { cogniaModelResponse } = await import("./fixtures/cognia-model-response.js");
+  const f = await codingProductHost(t, () => cogniaModelResponse("完成。"), { memoryExtractAside: true }), project = f.project.project_id;
+  const sent = await f.call<AssistantSendResult>(project, "/api/assistant/send", { request_id: crypto.randomUUID(), scope: project, text: "看一下当前目录", executor: { kind: "plugin", plugin_id: CODING }, mode: "discuss" });
+  assert.equal(sent.status, 200, JSON.stringify(sent.body));
+  const { work_id, executor } = sent.body.work, theirs = `/api/memory/sessions/coding/${CODING}/${(executor as { session_id: string }).session_id}`, ours = `/api/memory/sessions/assistant/${work_id}`;
+  const noted = await f.call<MemoryWriteResult>(project, ours + "/items", { text: "这次先不动样式", kind: "convention", classification: { scenes: ["coding"], lifecycle: "session" }, expires_at: "2099-01-01T00:00:00.000Z", operation_id: crypto.randomUUID() });
+  assert.equal(noted.status, 200, JSON.stringify(noted.body));
+  const [here, there] = [await f.call<MemoryRound>(project, ours + "/round"), await f.call<MemoryRound>(project, theirs + "/round")];
+  assert.deepEqual([here.status, here.body.reader.reader, here.body.own.map(one => one.text)], [200, CODING, ["这次先不动样式"]]); assert.deepEqual(here.body, there.body);
 });
 
 test("a plugin's conversation says what its answers were given, what was noted from it, and the cards its AI may not open", { timeout: 60_000 }, async t => {

@@ -637,6 +637,7 @@ async function startAuthority(
     call_id: callId,
     ...(handed?.scheduled ? { round_instructions: [handed.scheduled] } : {}),
     ...(handed?.task ? { executor_task: handed.task } : {}),
+    ...(handed?.opened ? { conversationOpened: handed.opened } : {}),
     reply_language: replyLanguage(locale),
     assertBeforeDispatch: () => {
       caller?.assertActive();

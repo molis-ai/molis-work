@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
 import type { MemoryCaller } from "@molis-ai/molis-work-service-memory";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantHandoffPreview, AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { MemoryBoard, MemoryConversation, MemoryRound, MemoryWriteResult } from "@molis-ai/molis-work-contracts/services/memory";
 import { memoryHostFor } from "../apps/local-host/dist/memory/memory-host.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
@@ -121,9 +121,49 @@ test("a work Coding carries is in it too: what Coding's AI asks to keep is refus
   assert.deepEqual(await round(), { incognito: true, no_earlier: false });
   const next = await f.call<{ conversation: MemoryConversation }>(project, base + "/conversation", { incognito: true, no_earlier: true });
   assert.deepEqual([next.status, next.body.conversation, await round()], [200, { incognito: true, no_earlier: true }, { incognito: true, no_earlier: true }]);
+  assert.deepEqual((await f.call<AssistantWorkView>(project, `/api/assistant/works/${work_id}`)).body.remembering, { incognito: true, no_earlier: true }, "the work shows what Coding's page chose");
   assert.equal((await f.call(project, base + "/conversation", { no_earlier: true })).status, 400);
   assert.notEqual((await f.call(f.other.project_id, base + "/conversation", { incognito: false })).status, 200, "another project's page does not change it");
   // What the person notes on the conversation's own page is theirs, not the AI's.
   const own = await f.call<MemoryWriteResult>(project, base + "/items", { text: "这次先不动样式", kind: "convention", classification: { scenes: ["coding"], lifecycle: "session" }, expires_at: "2099-01-01T00:00:00.000Z", operation_id: randomUUID() });
   assert.deepEqual([own.status, own.body.outcome], [200, "written"]);
+});
+
+test("it is one choice for the work: handed to Coding and back, it holds where the work goes on, on or off", { timeout: 120_000 }, async t => {
+  const f = await codingProductHost(t, () => cogniaModelResponse("好的。"), { memoryExtractAside: true }), project = f.project.project_id;
+  const send = (body: object) => f.call<AssistantSendResult>(project, "/api/assistant/send", { request_id: randomUUID(), scope: project, ...body });
+  const sent = await send({ text: "先看一下", remembering: { incognito: true } }), { work_id } = sent.body.work, at = `/api/assistant/works/${work_id}`;
+  await finished(f, work_id);
+  const over = async (to: object) => { const { status, body } = await f.call<AssistantWorkView>(project, at + "/handover", { to, mode: "discuss" }); assert.equal(status, 200, JSON.stringify(body)); return body; };
+  const handed = await over({ kind: "plugin", plugin_id: CODING });
+  assert.deepEqual(handed.remembering, { incognito: true, no_earlier: false }, "before Coding has begun");
+  assert.equal((await send({ work_id, text: "接着改" })).status, 200); await finished(f, work_id);
+  const session = (handed.work.executor as { session_id: string }).session_id, there = async () => (await f.call<MemoryRound>(project, `/api/memory/sessions/coding/${CODING}/${session}/round`)).body.conversation;
+  assert.deepEqual(await there(), { incognito: true, no_earlier: false });
+  assert.equal((await f.call(project, at + "/remembering", { incognito: false })).status, 200);
+  assert.deepEqual([(await there()).incognito, (await over({ kind: "assistant" })).remembering], [false, { incognito: false, no_earlier: false }]);
+  assert.equal((await f.call(project, at + "/remembering", { incognito: true, no_earlier: true })).status, 200);
+  await over({ kind: "plugin", plugin_id: CODING });
+  assert.equal((await send({ work_id, text: "再改一处" })).status, 200); await finished(f, work_id);
+  assert.deepEqual(await there(), { incognito: true, no_earlier: true });
+});
+
+test("what it hands out, and the new chat it goes on in, are in it too", { timeout: 120_000 }, async t => {
+  let handed = false;
+  const f = await codingProductHost(t, request => {
+    if (handed || !(request.tools ?? []).some(tool => tool.name === "delegate-work")) return cogniaModelResponse("好的。");
+    handed = true;
+    return cogniaScriptedResponse({ name: "delegate-work", input: { title: "核对时长", brief: "核对时长再交回", acceptance: "时长明确" } });
+  }, { memoryExtractAside: true }), project = f.project.project_id;
+  const sent = await f.call<AssistantSendResult>(project, "/api/assistant/send", { request_id: randomUUID(), scope: project, text: "把时长核对一下", remembering: { incognito: true, no_earlier: true } });
+  assert.equal(sent.status, 200, JSON.stringify(sent.body));
+  const { work_id } = sent.body.work, choice = { incognito: true, no_earlier: true }, view = await finished(f, work_id);
+  assert.equal(view.delegated?.length, 1, "it handed one piece out");
+  assert.deepEqual((await finished(f, view.delegated![0]!.work_id)).remembering, choice);
+  const other = await f.call<AssistantSendResult>(project, "/api/assistant/send", { request_id: randomUUID(), scope: project, text: "先看一下", remembering: choice });
+  await finished(f, other.body.work.work_id);
+  const at = `/api/assistant/works/${other.body.work.work_id}/handoff`, preview = await f.call<AssistantHandoffPreview>(project, at);
+  const next = await f.call<{ work_id: string }>(project, at, { revision: preview.body.revision, omit: [] });
+  assert.equal(next.status, 200, JSON.stringify(next.body));
+  assert.deepEqual((await f.call<AssistantWorkView>(project, `/api/assistant/works/${next.body.work_id}`)).body.remembering, choice);
 });

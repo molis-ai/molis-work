@@ -158,6 +158,8 @@ export interface AgentStartAuthority {
   one_call?: true;
   /** The person gave the round's folder to it alone: what it hands out has none (S-assistant-round-folder). */
   folder_for_round_only?: true;
+  /** Told the conversation of a start that was checked, before the round is given anything: what the Host holds of it is so by then. Failing ends the start. */
+  conversationOpened?(sessionId: string): void;
   /** Original text from the protected Host entry/current Action, never a plugin's start DTO. */
   original_input?: Omit<import("@molis-ai/molis-work-contracts/platform/actions").HostOfferedOriginalInput, "action">;
   /**
@@ -538,6 +540,7 @@ export class AgentHost implements AgentHostApi {
     const { role, execution, place } = checkStartRole(adapter, runtimeId, request, authority, worktrees);
     const session = await adapter.readSession(request.session);
     checkStartSession(session, request, runtimeId);
+    authority.conversationOpened?.(session.session.session_id);
     // A session that took a conversation over starts without its history: the round may read what was said and done before it.
     const { continues } = session;
     if (continues) resolvedTextMaterials.push(onDemandTextMaterial({ material_id: `conversation-${continues.session_id}`,

@@ -81,23 +81,31 @@ export class AssistantMemoryBridge {
     }
   }
 
+  /** The Runtime conversation the work is carried in now: its own, or its plugin's once a round of it began there. */
+  private conversationOf({ executor, session_id }: StoredWork): string | undefined { return executor.kind === "plugin" ? executor.conversation_id : session_id ?? undefined; }
+
   /** 无痕 of a work, as its conversation has it, and before there is one as it will. */
   remembering(work: StoredWork): MemoryConversation | undefined {
-    const memory = work.reply_target ? undefined : this.ports.memory?.();
-    if (!memory) return undefined;
-    return work.executor.kind !== "plugin" && work.session_id ? memory.conversation(this.actorId, work.session_id) : work.remembering ?? { incognito: false, no_earlier: false };
+    const memory = work.reply_target ? undefined : this.ports.memory?.(), id = this.conversationOf(work);
+    return memory && (id ? memory.conversation(this.actorId, id) : work.remembering ?? { incognito: false, no_earlier: false });
   }
 
-  /** The person's choice, kept on the conversation that carries the work: its own, or a plugin's, whose Agent then keeps nothing either. */
-  async setRemembering(workId: string, asked: unknown): Promise<void> {
+  /** The person's choice, kept on the conversation that carries the work, and until there is one with the work. */
+  setRemembering(workId: string, asked: unknown): void {
     const work = this.store.get(this.actorId, workId), choice = asked as Partial<MemoryConversation> | null;
     if (!choice || typeof choice.incognito !== "boolean" || choice.no_earlier !== undefined && typeof choice.no_earlier !== "boolean" || !this.remembering(work))
       throw assistantErrors.invalid("This work has no such choice", { key: "common.error.invalid" });
-    const next: MemoryConversation = { incognito: choice.incognito, no_earlier: choice.incognito && choice.no_earlier === true };
-    const own = work.executor.kind !== "plugin" && work.session_id;
-    if (own) this.memory().saveConversation({ actor_id: this.actorId, project_id: null, consumer: "ui", person: true }, own, next);
-    if (work.executor.kind === "plugin" && work.executor.session_id) await this.ports.executorRemembering?.(work, next);
-    this.store.update(this.actorId, workId, null, { remembering: !own && next.incognito ? next : undefined }, false);
+    const next: MemoryConversation = { incognito: choice.incognito, no_earlier: choice.incognito && choice.no_earlier === true }, id = this.conversationOf(work);
+    if (id) this.memory().saveConversation({ actor_id: this.actorId, project_id: null, consumer: "ui", person: true }, id, next);
+    this.store.update(this.actorId, workId, null, { remembering: id ? undefined : next }, false);
+  }
+
+  /** A round of the work is about to begin in this conversation of its plugin, and has been given nothing yet: what the person chose holds there first. */
+  openedIn(workId: string, conversationId: string): void {
+    const { executor, remembering } = this.store.get(this.actorId, workId);
+    if (executor.kind !== "plugin" || executor.conversation_id === conversationId && !remembering) return;
+    this.store.update(this.actorId, workId, null, { executor: { ...executor, conversation_id: conversationId } }, false);
+    if (remembering) this.setRemembering(workId, remembering);
   }
 
   /** The round's memory tools (see assistant-memory-tools.ts), or none when forming memories is off. */

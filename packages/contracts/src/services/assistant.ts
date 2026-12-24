@@ -291,7 +291,9 @@ export type AssistantExecutor =
   | { kind: "assistant" }
   | { kind: "plugin"; plugin_id: string; title: string; session_id: string | null;
       /** The session's own next-round mode, shared with the plugin's page: one of the modes its `state` offers. */
-      mode?: string };
+      mode?: string;
+      /** The Runtime conversation its rounds run in, once one of this work's has begun there. */
+      conversation_id?: string };
 
 /** Who the person picks to carry a new work, or to take over an existing one. */
 export type AssistantExecutorChoice = { kind: "assistant" } | { kind: "plugin"; plugin_id: string };

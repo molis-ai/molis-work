@@ -10,6 +10,7 @@ import { assertSubtaskWork, controlAssistantWork } from "./assistant-work-contro
 import { changeAssistantSessionLifecycle, assistantEndControl, holdAssistantWorkLifetime, inAssistantWorkEffect } from "./assistant-work-permissions.js";
 import { CHARACTER_UNAVAILABLE_KEYS, characterIdOf, parseCharacterChoiceRef, type CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
 import { assertStoredCharacter, catalogChoice, roleKey, storedCharacter, sentOriginal, workPartition, workReference, RUNTIME, sessionRef, checkText, assertSendCurrent, type AssistantServicePorts, type AssistantSendCaller, type AssistantRoundControl } from "./assistant-service-shared.js";
+import type { AssistantMemoryBindingProjection } from "../memory/memory-session-binding.js";
 import { memoryInputSource } from "../memory/memory-plugin-scene.js";
 import { assistantFailure, assistantErrors } from "./assistant-errors.js";
 import { AssistantContinuations } from "./assistant-continuations.js";
@@ -142,9 +143,10 @@ export class AssistantService {
   }
 
   /** The same business owner, without reading a Run, an executor or conversation contents. */
-  memorySessionBinding(workId: string): { session_id: string | null; project_ref: LocalHostProjectReference; archived: boolean } {
-    const work = this.store.get(this.actorId, workId);
-    return { session_id: work.session_id, project_ref: { ...workReference(work) }, archived: work.archived };
+  memorySessionBinding(workId: string): AssistantMemoryBindingProjection {
+    const work = this.store.get(this.actorId, workId), { executor } = work;
+    return { session_id: work.session_id, project_ref: { ...workReference(work) }, archived: work.archived,
+      ...(executor.kind === "plugin" && executor.session_id ? { carried_by: { plugin_id: executor.plugin_id, session_id: executor.session_id } } : {}) };
   }
 
   objects(workId: string, request: PageRequest) { return this.reads.workObjectPage(this.store.get(this.actorId, workId), request); }
@@ -464,7 +466,7 @@ function wireAssistantCollaborators(
   const materialAccess = new AssistantMaterialAccess(store, actorId, ports.attachments, (work, item, signal) => checkMaterialEdition(work, item, ports, signal));
   const reads = new AssistantWorkReads(store, ports, actorId, now, { startingAt: (...a) => service.dispatcher.startingAt(...a), executorOf: (...a) => service.dispatcher.executorOf(...a), holdsImage: (...a) => materialAccess.holdsImage(...a), continuations, delegations });
   const handoff = new AssistantHandoff(store, actorId, () => ports.host(), service, (id, control, transfer) => service.archive(id, true, control, transfer));
-  const dispatcher = new AssistantDispatch(store, ports, actorId, now, w.starting, w.chosenMemory, { assistantPart: (...a) => reads.assistantPart(...a), workObjects: (...a) => reads.workObjects(...a), stateSafely: (...a) => reads.stateSafely(...a), executorGone: (...a) => reads.executorGone(...a), summary: work => reads.summary(work), roundMaterials: (...a) => materials.roundMaterials(...a), memoryForRound: (...a) => memory.memoryForRound(...a), setRemembering: (...a) => memory.setRemembering(...a), notice: (...a) => notices.notice(...a), read: (...a) => service.read(...a), continuations, delegations });
+  const dispatcher = new AssistantDispatch(store, ports, actorId, now, w.starting, w.chosenMemory, { assistantPart: (...a) => reads.assistantPart(...a), workObjects: (...a) => reads.workObjects(...a), stateSafely: (...a) => reads.stateSafely(...a), executorGone: (...a) => reads.executorGone(...a), summary: work => reads.summary(work), roundMaterials: (...a) => materials.roundMaterials(...a), memoryForRound: (...a) => memory.memoryForRound(...a), setRemembering: (...a) => memory.setRemembering(...a), remembering: work => memory.remembering(work), openedIn: (...a) => memory.openedIn(...a), notice: (...a) => notices.notice(...a), read: (...a) => service.read(...a), continuations, delegations });
   const outcomes = new AssistantOutcomes(store, ports, actorId, now, { signal: background.signal, executorOf: (...a) => dispatcher.executorOf(...a), dispatch: (...a) => dispatcher.dispatch(...a), latestRun: (...a) => reads.latestRun(...a), read: (...a) => service.read(...a), jobs });
   const workSubtasks = new AssistantWorkSubtasks(store, ports, actorId, { outcomes, dispatch: (...args) => dispatcher.dispatch(...args), executorOf: (...args) => dispatcher.executorOf(...args), parentOf: work => delegations.parentOf(work), read: workId => service.read(workId), summary: work => reads.summary(work),
     publicWork: (work, state) => reads.publicWork(work, state),
@@ -631,7 +633,7 @@ async function executeAssistantSend(deps: SendDeps, input: AssistantSendInput, c
     assertOrigin();
     work = existing ? store.get(actorId, existing.work_id) : await deps.createWork(text, context, caller, partition, choice, serves, workItemId);
     // Before anything is started: its first message is already said in 无痕.
-    if (!existing && input.remembering?.incognito) { await service.memory.setRemembering(work.work_id, input.remembering); work = store.get(actorId, work.work_id); }
+    if (!existing && input.remembering?.incognito) { service.memory.setRemembering(work.work_id, input.remembering); work = store.get(actorId, work.work_id); }
     // A new work can be archived and restored while the first executor is still replying.
     originalInput ??= store.permissionTransitions.holdWorkInput(work.work_id);
     if (!existing && ports.workTitle) titleWork(store, actorId, work, text, ports.workTitle, { locale: caller.reply_locale ?? ports.lastLocale?.(), signal: deps.background.signal },

@@ -27,5 +27,8 @@ if (root) document.addEventListener("molis:side-shown", event => {
   last = detail.target ?? last ?? remembered();
   try { sessionStorage.setItem(KEPT, JSON.stringify(last)); } catch { /* A full or closed store: the next reload starts from what was tidied. */ }
   const wanted = last;
-  void load().then(() => { if (last === wanted) (show ??= globalThis.molisMemorySide!(root))(wanted); }, error => { root.textContent = molisWorkRequest.text(error); });
+  const tell = (words: string, role: "status" | "alert") => { const line = document.createElement("p"); line.className = "memory-hint"; line.setAttribute("role", role); line.textContent = words;
+    const body = document.createElement("div"); body.className = "memory-side__body"; body.append(line); root.replaceChildren(body); };
+  if (!globalThis.molisMemorySide) tell(globalThis.t.text("workbench.memory-page.reading"), "status");
+  void load().then(() => { if (last === wanted) (show ??= globalThis.molisMemorySide!(root))(wanted); }, error => { if (last === wanted) tell(molisWorkRequest.text(error), "alert"); });
 });

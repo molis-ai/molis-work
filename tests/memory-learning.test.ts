@@ -57,7 +57,7 @@ test("said once is enough: kept by itself, tidied into a sentence, with the pers
   assert.deepEqual(learned.map(item => item.outcome), ["written"]);
   const [kept] = (await service.list(person)).items;
   assert.deepEqual([kept!.text, kept!.source, kept!.basis, kept!.applies, kept!.spaces, kept!.approved_by], [riskFirst.text, "auto", "explicit", { task: riskFirst.applies_when }, ["project-q4"], { by: "policy", policy: "memory.write-gate", version: 1 }]);
-  assert.deepEqual(kept!.evidence.map(one => [one.kind, one.text, (one.ref as { id: string }).id]), [["said", quote, "input-first"]]);
+  assert.deepEqual(kept!.evidence.map(one => [one.kind, one.text, (one.ref as { id: string }).id]), [["said", quote, "input-first"], ["work", undefined, "work-1"]], "what was said, and the conversation to go back to");
   assert.match(kept!.origin, new RegExp(`^${MEMORY_GATE_RULE}`));
   assert.deepEqual(await service.candidates(person), [], "and asks nothing");
   const [change] = await service.changes(person, { spaces: ["project-q4"] });

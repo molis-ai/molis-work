@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantSendResult } from "@molis-ai/molis-work-contracts/services/assistant";
-import type { MemoryBoard, MemoryCandidate, MemoryForgetting, MemoryPrefs, MemoryReaderCards, MemoryReadersView, MemoryRound, MemoryTidied, MemoryWriteResult } from "@molis-ai/molis-work-contracts/services/memory";
+import type { MemoryBoard, MemoryCandidate, MemoryForgetting, MemoryItem, MemoryPrefs, MemoryReaderCards, MemoryReadersView, MemoryRound, MemoryTidied, MemoryWriteResult } from "@molis-ai/molis-work-contracts/services/memory";
 import { memoryHostFor } from "../apps/local-host/dist/memory/memory-host.js";
 import { openTestHome } from "./fixtures/test-home.js";
 
@@ -82,6 +82,27 @@ test("a work Coding carries is asked about as Coding's own conversation", { time
   assert.equal(noted.status, 200, JSON.stringify(noted.body));
   const [here, there] = [await f.call<MemoryRound>(project, ours + "/round"), await f.call<MemoryRound>(project, theirs + "/round")];
   assert.deepEqual([here.status, here.body.reader.reader, here.body.own.map(one => one.text)], [200, CODING, ["这次先不动样式"]]); assert.deepEqual(here.body, there.body);
+});
+
+test("what the AI noted by itself is listed once beside the conversation, leads back to it, and is told in the person's language", { timeout: 120_000 }, async t => {
+  const { codingProductHost } = await import("./fixtures/coding-product-host.js"), { cogniaModelResponse } = await import("./fixtures/cognia-model-response.js");
+  const { isMemoryExtract } = await import("./fixtures/memory-extract.js"), { parseFencedMaterials } = await import("./fixtures/fenced-materials.js"), { directCallOf } = await import("./fixtures/prompt-body.js");
+  const said = "以后通知都用短句，长了没人看", text = "通知都用短句，因为写长了没人看。";
+  const f = await codingProductHost(t, request => {
+    const raw = JSON.stringify(request); if (!isMemoryExtract(raw)) return cogniaModelResponse("好的。");
+    const { destinations } = parseFencedMaterials<{ destinations: { replacement?: string; slots: Record<string, string> }[] }>(directCallOf(raw)!.user);
+    return cogniaModelResponse(JSON.stringify({ drafts: [{ slot_id: destinations.find(one => !one.replacement)!.slots.convention, text, suggested_basis: "explicit", evidence: [{ source_id: "s0", quote: said }] }] }));
+  }), project = f.project.project_id;
+  const sent = await f.call<AssistantSendResult>(project, "/api/assistant/send", { request_id: crypto.randomUUID(), scope: project, text: said }, "ja");
+  assert.equal(sent.status, 200, JSON.stringify(sent.body));
+  const { work_id } = sent.body.work, rows = async () => (await f.web.get<MemoryBoard>("/api/memory/board")).rows;
+  for (const end = Date.now() + 60_000; !(await rows()).length && Date.now() < end;) await new Promise(resolve => setTimeout(resolve, 100));
+  const [kept] = await rows(); assert.deepEqual([kept?.text, kept?.source], [text, "auto"]);
+  const round = await f.call<MemoryRound>(project, `/api/memory/sessions/assistant/${work_id}/round`);
+  assert.deepEqual([round.body.noted, round.body.own], [[kept!.memory_id], []]);
+  const { item } = await f.web.get<{ item: MemoryItem }>(`/api/memory/items/${encodeURIComponent(kept!.memory_id)}`);
+  assert.deepEqual(item.evidence.map(one => [one.kind, one.text]), [["said", said], ["work", undefined]]); assert.deepEqual(item.evidence[1]!.ref, { kind: "work", id: work_id, project_id: project });
+  assert.match((await f.web.get<MemoryTidied>("/api/memory/tidied")).changes[0]!.reason!, /[ぁ-ん]/, "no page started it, and still it is in the language the person was last in");
 });
 
 test("a plugin's conversation says what its answers were given, what was noted from it, and the cards its AI may not open", { timeout: 60_000 }, async t => {

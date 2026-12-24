@@ -13,7 +13,7 @@ import {
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { MemoryCandidatesApi } from "./candidates.js";
 import { readChangeContent, saidReason } from "./change-content.js";
-import { candidateView, changeView, disableEarlierContentUndo, EXPLICIT_SOURCES, formatOrigin, fromEntryMeta, isMergedAway, memoryActor, mergedInto, toEntryMeta } from "./facts.js";
+import { candidateView, changeView, disableEarlierContentUndo, EXPLICIT_SOURCES, formatOrigin, fromEntryMeta, isMergedAway, memoryActor, mergedInto, saidInWork, toEntryMeta } from "./facts.js";
 import type { MemoryForgettingApi, MemoryPromotionApi } from "./forgetting.js";
 import { createMemoryDuplicates, createMemoryEdits, createMemoryErase } from "./mutations.js";
 import { editUndo, type MemoryOperations, type MemoryPurgeTarget } from "./operations.js";
@@ -453,7 +453,7 @@ export function createMemoryWrites(given: MemoryWritesPorts) {
       return commit(caller, { ...place, text: request.text, kind: request.kind ?? (inProjects ? "convention" : "preference"), applies: request.applies ?? {}, expires_at: request.expires_at ?? null,
         classificationMeta: requestedMemoryClassification(caller, request.expires_at ?? null, request.classification),
         source: caller.person ? "manual" : "said", basis: "explicit",
-        evidence: [...(said ? [{ kind: "said" as const, text: said, at: stamp.at }] : []),
+        evidence: [...(said ? [{ kind: "said" as const, text: said, ...saidInWork(caller), at: stamp.at }] : []),
           ...(request.rests_on ? [{ kind: "object" as const, ref: { kind: request.rests_on.kind, id: request.rests_on.id, project_id: here === PERSONAL_SPACE_PROJECT_ID ? null : here }, at: stamp.at }] : [])],
         approved_by: { by: "person" }, ...(request.replaces ? { replaces: request.replaces } : {}), said,
         ...(options.originals ? { originals: options.originals } : {}), ...(options.sources ? { sources: options.sources } : {}) });

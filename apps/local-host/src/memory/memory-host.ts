@@ -25,6 +25,7 @@ import { assistantMemorySources, assistantMemorySourceWork, type AssistantMemory
 import { LOCAL_OWNER_PERMISSIONS, localWebActionContext } from "../local-web-actions.js";
 import { dispatchNativePluginJsonHttp } from "../native-plugin-http.js";
 import { existingPartitionPluginHost } from "../partition-plugin-hosts.js";
+import { runBackgroundWorkIn } from "../product-home.js";
 import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostHomeParts, HostPluginReach, HostProjects } from "../project-host-ports.js";
 import {
   controlledMemoryService, memoryCallService, memoryCaller, memoryCommandBody,
@@ -194,8 +195,9 @@ function memoryBackgroundWork(input: {
     if (queueAttached || !businessAlive()) return;
     const schedule = ports.agentHost.adapter(RUNTIME).schedule;
     if (!schedule) return;
-    schedule.handle(LEARN_KIND, runLearning);
-    schedule.handle(UPKEEP_KIND, task => runMemoryUpkeepTask(() => upkeepNow(), () => scheduleUpkeep(new Date(), task.key),
+    // No page started these: what they write for the person to read is in the language this Home was last used in.
+    schedule.handle(LEARN_KIND, task => runBackgroundWorkIn(ports.homeDirectory, () => runLearning(task)));
+    schedule.handle(UPKEEP_KIND, task => runMemoryUpkeepTask(() => runBackgroundWorkIn(ports.homeDirectory, () => upkeepNow()), () => scheduleUpkeep(new Date(), task.key),
       error => hostLog.warn("memory", "upkeep_not_queued", error)));
     queueAttached = true;
     void scheduleUpkeep(new Date()).catch(error => hostLog.warn("memory", "upkeep_not_queued", error));

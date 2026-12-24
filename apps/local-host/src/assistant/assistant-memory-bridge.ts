@@ -385,7 +385,7 @@ export function assistantMemoryTrail(fact: AgentMemoryRecallFact, items: Readonl
     const item = items.get(ref.memory_id);
     if (!item) return null;
     return { memory_id: item.memory_id, version: ref.version, spaces: item.spaces,
-      text: item.version === ref.version ? item.text : "", origin: item.version === ref.version ? item.origin : "",
+      text: item.version === ref.version ? item.text : "",
       ...(item.version === ref.version ? {} : { content_changed: true }) };
   };
   const used = new Map<string, AssistantRoundMemory>(), uncertain = new Map<string, AssistantRoundMemory>();

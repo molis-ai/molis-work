@@ -169,7 +169,7 @@ export interface AssistantCard {
 
 // ── assistant-memory.ts ──
 
-export interface AssistantRoundMemory { memory_id: string; spaces: MemorySpaces; text: string; origin: string; version?: number; content_changed?: true }
+export interface AssistantRoundMemory { memory_id: string; spaces: MemorySpaces; text: string; version?: number; content_changed?: true }
 
 /** Something the person asked the Assistant to keep. */
 export interface AssistantMemory {

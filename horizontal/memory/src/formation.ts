@@ -12,7 +12,7 @@ import {
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { sameSuggestion } from "./candidates.js";
 import type { MemoryConversationsApi } from "./conversations.js";
-import { fromEntryMeta, suggestionFromMemory, suggestionWithWords } from "./facts.js";
+import { fromEntryMeta, saidInWork, suggestionFromMemory, suggestionWithWords } from "./facts.js";
 import { automaticMemoryHold, CANDIDATE_TTL_MS, newMemoryClassification, quotesOf } from "./policy.js";
 import type { MemoryPreferencesApi } from "./preferences.js";
 import { bindableSpaces, pluginReadsKind, sameSpaces, spaceOf, type MemoryReaderAccess } from "./spaces.js";
@@ -267,7 +267,7 @@ export function createMemoryLearning(ports: LearningPorts) {
           }
           const result = await ports.offer(formed, {
             text: entry.text, kind: record.kind, applies: record.applies, basis: record.basis, why: record.why,
-            evidence: quotedEvidence(entry), from: "extraction", supersedes: record.supersedes, candidate_id: entry.candidate_id, candidate_version: record.version });
+            evidence: [...quotedEvidence(entry), ...(formed.work ? [{ kind: "work" as const, ...saidInWork(formed), at: record.created_at }] : [])], from: "extraction", supersedes: record.supersedes, candidate_id: entry.candidate_id, candidate_version: record.version });
           learned.push({ text: entry.text, outcome: result.outcome, reason: result.reason, candidate_id: entry.candidate_id, memory_id: result.memory?.memory_id ?? null });
         }
       } catch (error) {

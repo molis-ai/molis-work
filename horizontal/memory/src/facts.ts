@@ -1,11 +1,12 @@
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import type { AgentMemoryMeta, AgentMemoryUseReceipt } from "@molis-ai/molis-work-contracts/services/agent-host";
 import {
   MEMORY_CONSUMERS, MEMORY_FORMAL_KINDS, MEMORY_MERGED_REASON, isMemoryDisabledReason,
   type MemoryActor, type MemoryApplies, type MemoryCandidate, type MemoryCandidateRecord,
-  type MemoryChange, type MemoryChangeRecord, type MemoryDisabledReason, type MemoryEvidence,
+  type MemoryChange, type MemoryChangeRecord, type MemoryDisabledReason, type MemoryEvidence, type MemoryEvidenceInput,
   type MemoryExportPackage, type MemoryPackedCategory, type MemoryFormalKind, type MemoryLedgerPort, type MemoryMetaRecord,
   type MemoryRecallRequest, type MemoryRevision, type MemoryRevisionView,
   type MemorySource, type MemoryState, type MemoryUseRecord,
@@ -174,6 +175,12 @@ export function useTitle(caller: MemoryCaller, usedFor?: string): string {
   return caller.consumer === "plugin" && caller.plugin_id
     ? tryUiText("workbench.memory.use-title.plugin", { plugin: caller.plugin_id }) ?? `Plugin ${caller.plugin_id}`
     : consumerLabel(caller.consumer);
+}
+
+/** The work it was said in, by its identity only: the person's way back to that conversation. */
+export function saidInWork(caller: Pick<MemoryCaller, "work" | "project_id">): Pick<MemoryEvidenceInput, "ref"> {
+  const here = spaceOf(caller);
+  return caller.work ? { ref: { kind: "work", id: caller.work.work_id, project_id: here === PERSONAL_SPACE_PROJECT_ID ? null : here } } : {};
 }
 
 /** Provenance in words. A memory used beyond the project it was said in names no work of it, only the person's own words. */

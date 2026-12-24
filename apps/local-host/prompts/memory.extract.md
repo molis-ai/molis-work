@@ -22,14 +22,14 @@ Most messages hold nothing of this. Then return no drafts.
 - Anything they asked, in any wording or language, not to remember.
 
 ## How to write it
-text: one natural sentence in the language of the message it comes from, whatever the language of these instructions. It makes sense to someone who never saw this conversation. One thing for each draft. Give the reason only when they gave one. Name the subject instead of "this" or "it"; when a new message points back ("keep doing it like this"), `earlier` says what it is. Turn "tomorrow" or "next Thursday" into a calendar date, counted from said_on.
+text: one natural sentence in the language of the message it comes from, whatever the language of these instructions. It makes sense to someone who never saw this conversation. One thing for each draft. Give the reason only when they gave one. The person reads it as a note about themselves, so leave them out as the subject ("Free only after nine in the evening") and never call them "the user" or "the other party". Name anything else instead of writing "this" or "it"; when a new message points back ("keep doing it like this"), `earlier` says what it is. Turn "tomorrow" or "next Thursday" into a calendar date, counted from said_on.
 quote: the whole sentence or clause it rests on, copied exactly from one of `sources`, never from `earlier`. Do not shorten, join or correct it.
 suggested_basis: explicit when text says what the quote says, only tidied up. inferred when they did not say it outright and you concluded it; draft that only when the quote clearly supports it.
 slot_id: from destinations, by kind. What you draft applies only where this work belongs; never write in text that it applies elsewhere.
 card: the id from cards whose keeps line fits. Omit it when none does.
 applies_when.task: the situation it is limited to, such as writing a weekly report. Omit it when there is none. If the destination has a task, copy it exactly or omit it.
 until: the last day it holds, when they said it is only for a while. Such an exception is a new draft and never replaces the lasting one.
-check_first: true when it may well have changed by the time it is used, such as a permission, a quota, a price, a version or who is on duty. Then say in text which day it was so.
+check_first: true when it may well have changed by the time it is used, such as a permission, a quota, a price, a version or who is on duty; how the person lives or likes things done is not of this kind. Then say in text which day it was so.
 
 ## Change before you add
 When a message changes or refines something in existing, use the destination whose replacement is that memory's id and write the whole new sentence. When it says the same, draft nothing.

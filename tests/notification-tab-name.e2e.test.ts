@@ -6,6 +6,7 @@ import { scheduleActions, type ScheduleItem } from "@molis-ai/molis-work-plugin-
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { fireScheduleDue } from "./fixtures/schedule-runtime.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 
@@ -53,12 +54,14 @@ test("what Schedule tells opens its task under its name; an older notification d
   await page.named("周报");
   await page.press("周一简报");
   await page.named("周报");
+  assert.deepEqual(await page.names(), ["周一简报", "周报", "周一简报", "周报"], "the notification's older name, then the page's own");
 });
 
 test("a Coding session keeps the name it has when a notification that knew it by another opens it", { timeout: 90_000 }, async t => {
   const page = await projectPage(t); if (!page) return;
   const { browser, projectId } = page;
-  const { session } = await browser.web.post<{ session: { session_id: string } }>(`/projects/${projectId}/api/plugins/${CODING}/sessions`, { title: "修登录" });
+  const sessions = `/projects/${projectId}/api/plugins/${CODING}/sessions`;
+  const { session } = await browser.web.post<{ session: { session_id: string } }>(sessions, { title: "修登录" });
   withPersonNotices(browser.homeDirectory, true, notices => notices.say({ plugin_id: CODING, install_id: CODING, partition_id: projectId }, { channel_id: "round-done", recommended: "gentle" },
     { text: { literal: "新编码会话办完了" }, open: { surface: CODING, id: session.session_id, title: "新编码会话", project_id: projectId } }, "own:done"));
   await page.watch(session.session_id);
@@ -67,4 +70,17 @@ test("a Coding session keeps the name it has when a notification that knew it by
     await page.press("新编码会话办完了");
     await page.named("修登录");
   }
+  const known = ["新编码会话", "修登录", "新编码会话", "修登录"];
+  assert.deepEqual(await page.names(), known);
+  // Renamed while its tab is open, and the list is read again before the session is: what the page last read of the session is not put back.
+  const frame = await pluginFrameBrowser(t, browser, CODING);
+  await frame.evaluate(`(() => { const inner = window.fetch; window.__held = []; window.fetch = async (input, init) => {
+    if (window.__held && (init?.method ?? "GET") === "GET" && String(input?.url ?? input).includes("/sessions/${session.session_id}?")) await new Promise(go => window.__held.push(go));
+    return inner(input, init); }; })()`);
+  await browser.evaluate(`molisWorkRequest("${sessions}/${session.session_id}", { method: "PATCH", body: { title: "修好登录" } }).then(() => true)`);
+  await page.named("修好登录");
+  await frame.waitFor("window.__held.length > 0", 20_000);
+  await frame.evaluate("(() => { const held = window.__held; window.__held = null; held.forEach(go => go()); })()");
+  await frame.waitFor("document.querySelector('[data-coding-title]')?.textContent === '修好登录'", 20_000);
+  assert.deepEqual(await page.names(), [...known, "修好登录"]);
 });

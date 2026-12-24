@@ -439,11 +439,13 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
     const prev = view.mainline.current;
     if (prev === itemId) { close(); if (itemId === null) host.openHome(); return; }
     try {
-      const token = ++readGeneration, firstEntry = Boolean(itemId && !visited.has(itemId));
+      const firstEntry = Boolean(itemId && !visited.has(itemId));
       await api("/api/mainline/switch", { item_id: itemId });
-      if (token !== readGeneration || switchToken !== switchGeneration) return;
+      if (switchToken !== switchGeneration) return;
       const next = await api<MainlineViewResponse>("/api/mainline/items/view", {});
-      if (token !== readGeneration || switchToken !== switchGeneration) return;
+      // Only a later switch puts this one off. Reads of the matters come and go beside it (the switch itself sets one going) and give way to it.
+      if (switchToken !== switchGeneration) return;
+      ++readGeneration;
       take(next); hydrated = true; loadState = "ready"; loadError = null; lastCurrent = next.mainline.current;
       announceWorkItemChange(view, prev, firstEntry && next.mainline.current === itemId);
       if (itemId && next.mainline.current === itemId) { visited.add(itemId); writeStoredSet(VISITED_KEY, visited); }

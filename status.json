@@ -1,6 +1,6 @@
 {
-  "revision": "b047872ea366a5513ee42ea69d6ad67e8135b276",
-  "generatedAt": "2026-12-24T04:03:31Z",
+  "revision": "efb1aefb854219b83745d1a8318e1949098bb8b0",
+  "generatedAt": "2026-12-24T04:06:06Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 2,
@@ -6627,12 +6627,11 @@
         "3913"
       ],
       "openPrs": [
-        "3896",
         "3913"
       ],
       "parts": [],
       "who": "yijunw0212",
-      "note": "开放 PR：#3896 lane/115-9-coding-strip、#3913 lane/115-9-review-fixes。此前① 看：Git 首页的 PR 一栏和原处展开、GitHub 插件的五个读动作、隐藏文字的识别；② 签名：SSH 密钥签名、项目的提交身份、批准卡写明两者、换了就撤回重新发起；③ 写：回复、评审、合并、重跑、建 PR 走发送卡，断线先核对，删 gh；③ 原处的批准卡一次真按就算，卡被藏、裁、挪、盖或改过就再问一次（S-47）；④ 去修复，以及一张卡提交并推送；Coding 对话里那一条另做；③ 原处批准卡的后续修正：列表重读而内容没变时不再多问一次",
+      "note": "开放 PR：#3913 lane/115-9-review-fixes。此前① 看：Git 首页的 PR 一栏和原处展开、GitHub 插件的五个读动作、隐藏文字的识别；② 签名：SSH 密钥签名、项目的提交身份、批准卡写明两者、换了就撤回重新发起；③ 写：回复、评审、合并、重跑、建 PR 走发送卡，断线先核对，删 gh；③ 原处的批准卡一次真按就算，卡被藏、裁、挪、盖或改过就再问一次（S-47）；④ 去修复，以及一张卡提交并推送；Coding 对话里那一条另做；③ 原处批准卡的后续修正：列表重读而内容没变时不再多问一次；④ 最后一块：Coding 对话标题下写出这个分支的 PR。还剩 ⑤ 在 GitHub 上留话和真实账号验收",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8950,7 +8949,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/b047872ea366a5513ee42ea69d6ad67e8135b276/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/efb1aefb854219b83745d1a8318e1949098bb8b0/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10118,10 +10117,6 @@
       "title": "项目关着时，到点的工作要用到哪个插件，就把哪个叫起来"
     },
     {
-      "number": 3909,
-      "title": "132 审查补修 · 讨论里写好的字不会被旧字盖掉，不再核对也能撤销"
-    },
-    {
       "number": 3910,
       "title": "打开平台积分后，点名的模型不再被换掉；分包收尾"
     },
@@ -10132,6 +10127,10 @@
     {
       "number": 3916,
       "title": "自己跑的工作流停下等人：安全用例等「告诉了你」这件事，不再偶尔读早了"
+    },
+    {
+      "number": 3918,
+      "title": "调用记录：两个进程同时写时不再多出空行"
     }
   ]
 }

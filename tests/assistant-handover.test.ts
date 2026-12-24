@@ -372,11 +372,12 @@ test("what the person asks of the part here ends with the whole work, and what r
   });
 });
 
-test("a call-back that does not say whose words it opens with is the work's all the same, also after the person was at work there themselves: it ends with the whole work", { timeout: 90_000 }, async t => {
+test("a call-back that does not say whose words it opens with is the work's all the same, also after the person was at work there themselves: it has no side panel, and ends with the whole work", { timeout: 90_000 }, async t => {
   const running = Promise.withResolvers<void>(), held = Promise.withResolvers<void>();
   t.after(() => held.resolve());
   const b = await bench(t, { assistant: [() => HAND, () => "交出去了。", () => "收到。", said => ({ name: "follow-up-delegated-work", input: { work_id: /work_id\\+": ?\\+"(work-[0-9a-f-]{36})/u.exec(said)![1], text: "再改改" } }), () => "让它改。"],
     maker: [() => "蓝色好了。", () => "标题也改了。", async () => { running.resolve(); await held.promise; return "太晚了。"; }] });
+  const starts = t.mock.method(b.adapter, "start");
   const id = await b.say("把按钮改成蓝色");
   await b.allow(id);
   await b.ended(id, 2);
@@ -388,6 +389,8 @@ test("a call-back that does not say whose words it opens with is the work's all 
   const rounds = await there(b, work_id), { boards } = b.adapter.collaboration!;
   assert.equal(rounds[2]!.original_input, undefined, "this plugin was told nothing of whose words they are");
   assert.deepEqual(rounds.map(({ ref }) => theirOwn(boards!, session, ref.run_id)), [false, true, false]);
+  const begun = starts.mock.calls.map(({ arguments: [request] }) => request as { session: { session_id: string }; role: object }).filter(request => request.session.session_id === session);
+  assert.deepEqual(begun.map(({ role }) => "side_panel" in role), [false, true, false]);
   await b.service.control(id, { kind: "stop" });
   await until(async () => (await there(b, work_id))[2]!.phase === "stopped", "the call-back is stopped");
 });

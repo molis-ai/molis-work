@@ -8,6 +8,7 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { codeBundle, PACKAGE_PLUGIN_ID, packageAuthor } from "./fixtures/code-package.js";
 import { sandboxTimeout } from "./fixtures/home-sandbox.js";
 import { openTestHome } from "./fixtures/test-home.js";
+import { currentProjectPluginPlatforms } from "../apps/local-host/dist/project-plugin-state.js";
 
 const GIT = builtinPluginUuid("git");
 type Overview = { plugins: ProjectPluginInstalledView[]; restorable?: RestorablePlugin[] };
@@ -85,6 +86,26 @@ test("C-09 C-11 a permission comes on again only where it was off: this project 
   assert.deepEqual([stored("commands:read"), await f.off(coding)], [["allow partition"], []], "no agreement for the whole Home was written");
   await f.send(f.base + "/installed/permissions", { plugin_id: coding, target: row.uninstall_target, close: opened.body.permissions!.map(({ permission, scopes }) => ({ permission, scopes })) });
   assert.deepEqual({ commands: stored("commands:read"), panel: stored("agent:side-panel") }, before);
+});
+
+test("a permission a background job needs brings the plugin up again once it is on, and any other leaves what runs alone", { timeout: 90_000 }, async t => {
+  // Feed keeps `feed-reconcile` only while it holds `connections:use` and `evidence:collect`, and settles that when it starts.
+  const feed = builtinPluginUuid("feed"), f = await person(t, [feed]);
+  await f.uninstallAndRevoke(feed);
+  await f.restore(feed);
+  const reference = f.home.host.projects().find(item => item.project_id === f.project)!;
+  // Starting again makes a new instance of the plugin in this project; the one that runs is told apart by itself.
+  const started = () => f.home.host.withProject(reference, runtime => currentProjectPluginPlatforms(runtime.store, f.project).find(platform => platform.supervisor.generation(feed) !== undefined));
+  const open = async (permission: string) => {
+    const row = (await f.row(feed))!, { expected } = row.closed_permissions!.find(item => item.permission === permission)!;
+    assert.equal((await f.send(f.base + "/installed/permissions", { plugin_id: feed, target: row.uninstall_target, open: [{ permission, expected }] })).status, 200);
+    return started();
+  };
+  const before = await started();
+  assert.ok(before, "Feed runs");
+  assert.ok(await open("sources:pull_query") === before, "a service asked for on every use interrupts nothing");
+  const after = await open("connections:use");
+  assert.ok(after && after !== before, "it started again, with its job");
 });
 
 test("C-05 C-09 nothing but the person's press on what they were shown turns a permission on again", { timeout: 90_000 }, async t => {

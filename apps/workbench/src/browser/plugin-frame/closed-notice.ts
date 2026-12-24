@@ -10,7 +10,7 @@ const places = new WeakMap<HTMLElement, { again: () => unknown; away?: () => voi
 const MISSING_PERMISSION: ReadonlySet<unknown> = new Set(["plugin.grant_denied", "actions.plugin_permission"]);
 
 /** What the person last left off here, by the refusals they were shown: the same ones are not brought up again. */
-const leftOff = (route: (path: string) => string, pluginId: string) => `molis-work:closed-permissions:${route("")}:${pluginId}`;
+const leftOff = (route: (path: string) => string, pluginId: string) => `molis-work-closed-permissions:${route("")}:${pluginId}`;
 const remembered = (key: string) => { try { return localStorage.getItem(key); } catch { return null; } };
 
 /**

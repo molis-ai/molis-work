@@ -23,6 +23,10 @@ test("C-09 a plugin put back names what the person took back, and one press in i
     const left = await (await fetch(browser.origin + "/api/settings/authorizations?owner=uninstalled-plugin", { headers: { "x-molis-work-control-token": browser.controlToken } })).json() as AuthorizationList;
     await browser.web.post("/api/settings/authorizations", { owner: "uninstalled-plugin", id, expected: left.entries.find(row => row.id === id)!.expected, kind: "revoke" });
   };
+  const putBack = async (id: string) => {
+    const choice = (await browser.web.get<Overview>(api + "/overview")).restorable!.find(row => row.plugin_id === id)!;
+    await browser.web.post(api + "/installed/restore", { plugin_id: id, target: choice.target, package_digest: choice.package_digest });
+  };
   const seen = () => browser.waitFor(`document.querySelector('${NOTICE}')?.checkVisibility()`, 60_000);
   /** A person's press on the notice: one made before its words have stood is not counted, so they press again. */
   const press = async (control: string) => {
@@ -51,13 +55,16 @@ test("C-09 a plugin put back names what the person took back, and one press in i
   assert.equal((await git()).closed_permissions?.length, 2, "a press on words that have only just come up does not count");
   await press("[data-open-all-permissions]");
   assert.equal((await git()).closed_permissions, undefined);
-  await works();
 
   // 「撤销」 puts them back off, and the page says so again.
   await browser.waitFor("document.querySelector('[data-toast] button')?.checkVisibility()", 30_000);
   await browser.click("[data-toast] button");
   await seen();
   assert.equal((await git()).closed_permissions?.length, 2);
+  await press("[data-open-all-permissions]");
+  await works();
+  await takeBack(GIT);
+  await putBack(GIT);
 
   // The same press in settings, one at a time.
   await go("/settings/plugins");
@@ -71,8 +78,7 @@ test("C-09 a plugin put back names what the person took back, and one press in i
 
   // A page that cannot be drawn at all, in a narrow window: the way out is not under the shell's own 「重新加载」.
   await takeBack(FEED);
-  const { restorable } = await browser.web.get<Overview>(api + "/overview"), feed = restorable!.find(row => row.plugin_id === FEED)!;
-  await browser.web.post(api + "/installed/restore", { plugin_id: FEED, target: feed.target, package_digest: feed.package_digest });
+  await putBack(FEED);
   await browser.setViewport(390, 844);
   await go("/?openPlugin=" + FEED);
   await seen();

@@ -56,7 +56,7 @@ export function closedPermissions(plugin: PluginWithClosed, host: ClosedPermissi
         await host.changed();
       } });
       // Turned on elsewhere, or taken back once more, since this was drawn: what is drawn next is how it stands now.
-      if (permissions.length < items.length) window.molisToast?.(read("workbench.authorization.error.changed"));
+      else window.molisToast?.(read("workbench.authorization.error.changed"));
       await host.changed();
     } catch (failure) {
       for (const one of buttons) one.disabled = false;

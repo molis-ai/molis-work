@@ -288,7 +288,7 @@ function createReloadHandle(state: InstalledHostState) {
         return;
       }
       await stopPluginHere(state, pluginId);
-      try { await state.recovery!.restoreOne(record); } catch (error) { state.recoveryErrors.set(pluginId, error); }
+      try { await state.recovery!.restoreOne(record); state.recoveryErrors.delete(pluginId); } catch (error) { state.recoveryErrors.set(pluginId, error); }
     },
   };
 }

@@ -384,6 +384,13 @@ async function rollbackAfterGrantInheritance(
   throw error;
 }
 
+/**
+ * Whether a running plugin has to start again to use what was just turned on. A platform service is asked for on every use, so what runs goes
+ * on; the computer's own files and network, and a background job that keeps only while all it declares is held, are settled at the start.
+ */
+const fixedAtStart = (manifest: PluginManifest, opened: readonly ClosedPluginPermission[]) => opened.some(({ permission }) =>
+  permission.startsWith("local:") || manifest.background?.jobs.some(job => job.permissions.includes(permission)));
+
 async function finalizeConfirmedInstall(
   ports: PluginInstallPorts, held: Held, release: InstalledRelease, prior: PluginInstanceRecord | null, stored: PluginInstanceRecord | null,
   runtimeScope: "home" | "project", caller: ActionExecutionContext | undefined, assertCurrent: () => void, inheritPredecessorGrants: boolean, reopen: boolean,
@@ -410,7 +417,7 @@ async function finalizeConfirmedInstall(
     }
     try { await ports.recordInstallConsent(held.pkg.manifest, runtimeScope === "home" ? null : held.project_id, caller); }
     catch (error) { hostLog.warn("plugins", "install_consent_unrecorded", error, { plugin_id: id }); }
-    if ((held.pkg.manifest.supersedes || held.pkg.manifest.local_access?.files || held.pkg.manifest.local_access?.network) && ports.reloadInstalled) {
+    if ((fixedAtStart(held.pkg.manifest, reopened) || held.pkg.manifest.supersedes || held.pkg.manifest.local_access?.files || held.pkg.manifest.local_access?.network) && ports.reloadInstalled) {
       assertCurrent();
       try { await ports.reloadInstalled(held.project_id, id, reopened.some(row => row.scopes.includes("home"))); }
       catch (error) { hostLog.warn("plugins", "install_consent_reload_failed", error, { plugin_id: id }); }
@@ -566,11 +573,11 @@ export class PluginInstallService {
       const selected = async () => {
         const entry = (await this.ports.installed(projectId)).find(({ record }) => record.plugin_id === plugin_id && record.state !== "uninstalled");
         if (!entry?.manifest || !sameInstalledRelease(target, entry.record)) throw changed();
-        return { manifest: entry.manifest, crashed: entry.record.state === "crashed" };
+        return { manifest: entry.manifest, failed: entry.record.state === "crashed" || entry.recoveryCode !== undefined };
       };
       await selected();
       await caller.beforeEffect();
-      const { manifest, crashed } = await selected();
+      const { manifest, failed } = await selected();
       pluginPermissionSettingsDoor.entryOf(caller);
       assertInstallAuthority(caller);
       if ("close" in input && input.close) {
@@ -578,8 +585,7 @@ export class PluginInstallService {
         return { permissions: [] };
       }
       const permissions = this.ports.openPermissions?.(manifest, projectId, caller, input.open ?? []) ?? [];
-      // A platform service is asked for on every use, so what runs goes on. Only the computer's own files and network are fixed when it starts.
-      if (permissions.some(row => row.permission.startsWith("local:")) || crashed && permissions.length) {
+      if (permissions.length && (failed || fixedAtStart(manifest, permissions))) {
         try { await this.ports.reloadInstalled?.(projectId, plugin_id, permissions.some(row => row.scopes.includes("home"))); }
         catch (error) { hostLog.warn("plugins", "permission_reload_failed", error, { plugin_id }); }
       }

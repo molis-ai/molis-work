@@ -476,12 +476,13 @@ export async function mountFrame(
     let readyResolve!: () => void, readyReject!: (error: Error) => void;
     const ready = new Promise<void>((resolve, reject) => { readyResolve = resolve; readyReject = reject; });
     // A plugin's own place in the workbench, not a preview, a setting or a view inside another page: there the person is told at the place it belongs to.
-    const again = async (): Promise<void> => {
-      // What was typed on a page that is up is kept first, as when the account changes.
-      if (childReady) await flush().catch(() => false);
+    const redraw = async (): Promise<void> => {
+      if (!root.isConnected) return;
       scope.dispose();
-      try { await mountFrame(root, host, pack, { own: true }); } catch (error) { toastFailure(error); if (root.isConnected) offerReload(root, again); }
+      try { await mountFrame(root, host, pack, { own: true }); } catch (error) { toastFailure(error); if (root.isConnected) offerReload(root, redraw); }
     };
+    // Words on the page that could not be kept stay on it: the person draws it again when they are done with them.
+    const again = async () => { if (childReady && !await transition.saveBeforeMove(root)) offerReload(root, redraw); else await redraw(); };
     const refused = staticFrame || settingsSlot || slot || task ? undefined : closedPermissionNotice(root, pack.plugin_id, route, again);
     const slow = () => { if (transition.preparing) { deadline = setTimeout(slow, 10000); return; } if (scope.alive && !childReady) dismissSlow = slowSurface(root, uiText.text, () => readyReject(reload)); };
     let deadline = setTimeout(slow, 10000);

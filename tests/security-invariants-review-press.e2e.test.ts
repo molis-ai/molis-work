@@ -142,13 +142,33 @@ test("S-47 a card in a side view is always asked about", { timeout: 300_000 }, a
   await side.waitFor("document.querySelector('[data-risk-side] .rk-compact')?.checkVisibility()", 60_000);
   // The Host's own card script draws a card here; the review and what becomes of it are the test's.
   const card = `<section class="agent-review" data-agent-review><article class="agent-review-row" data-agent-review-item="r:one" data-agent-review-version="v1" data-agent-review-phase="pending"><div class="agent-review-doc"><p>Remove the folder</p></div><footer class="agent-review-actions"><button type="button" class="mw-btn mw-btn--primary" data-agent-review-approve="r:one">Approve</button></footer></article></section>`;
-  const inside = `document.querySelector(${JSON.stringify(frame)})`, asked = `${inside}.contentDocument.querySelector('[data-page-dialog=confirm][open]')`;
+  const inside = `document.querySelector(${JSON.stringify(frame)})`, asked = `document.querySelector('${ASKED}')`;
   await browser.evaluate(`void (() => { const view = ${inside}.contentWindow, real = view.fetch, answer = (body, status) => Promise.resolve(new view.Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } })); window.decided = 0;
     view.fetch = function (input) { const at = String(input?.url ?? input); return at.includes("/api/agent/reviews/decide") ? (window.decided++, answer({ error: "not now", code: "stub" }, 409)) : at.includes("/api/agent/reviews?") ? answer({ reviews: [{}], html: ${JSON.stringify(card)}, total: 1, omitted: 0 }, 200) : real.apply(view, arguments); }; })()`);
   await side.evaluate("window.toHost({ type: 'review-show', id: 9001, nonce: 1, query: { runIds: ['r'] } }); window.toHost({ type: 'review-layout', id: 9001, box: { x: 6, y: 330, width: Math.min(innerWidth - 12, 400), height: 400 } })");
   await browser.waitFor(`${inside}.contentDocument.querySelector('[data-host-review-slot] [data-agent-review-approve]')?.checkVisibility({ visibilityProperty: true })`, 20_000); await wait(1200);
-  const at = await browser.evaluate<{ x: number; y: number }>(`(() => { const outer = ${inside}.getBoundingClientRect(), box = ${inside}.contentDocument.querySelector('[data-agent-review-approve]').getBoundingClientRect(); return { x: outer.x + box.x + box.width / 2, y: outer.y + box.y + box.height / 2 }; })()`);
-  for (const type of ["mousePressed", "mouseReleased"]) await command("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1 }, sessionId);
-  await browser.waitFor(`window.decided > 0 || ${asked}`, 10_000);
-  assert.deepEqual(await browser.evaluate(`[window.decided, ${asked} !== null]`), [0, true]);
+  const approve = async () => {
+    await browser.waitFor(`!${inside}.contentDocument.querySelector('[data-agent-review-approve]').disabled`, 10_000);
+    const at = await browser.evaluate<{ x: number; y: number }>(`(() => { const outer = ${inside}.getBoundingClientRect(), box = ${inside}.contentDocument.querySelector('[data-agent-review-approve]').getBoundingClientRect(); return { x: outer.x + box.x + box.width / 2, y: outer.y + box.y + box.height / 2 }; })()`);
+    for (const type of ["mousePressed", "mouseReleased"]) await command("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1 }, sessionId);
+    await browser.waitFor(`window.decided > 0 || ${asked}`, 10_000);
+    assert.deepEqual(await browser.evaluate(`[window.decided, ${asked} !== null]`), [0, true]);
+  };
+  await approve();
+  // The Host asks in the workbench's own window: nothing of the main page's words lies over the question there, whatever they say and however long they are.
+  await stage.waitFor("window.toHost"); await stage.evaluate(`window.toHost({ type: "ui", name: "showToast", args: ["To continue reading, press here. ".repeat(110), { duration: 30000 }] })`);
+  const TOAST = "document.querySelector(':is([data-toast], [data-molis-host-toast]).is-visible')";
+  await browser.waitFor(TOAST);
+  for (let height = 860; height > 300 && !await browser.evaluate<boolean>(`(() => { const at = ${TOAST}.getBoundingClientRect(), box = ${asked}.getBoundingClientRect(); return at.top < box.bottom - 60 && at.left < box.left && at.right > box.right; })()`); height -= 40) { await browser.setViewport(1440, height); await wait(150); }
+  assert.deepEqual(await browser.evaluate(`(() => { const dialog = ${asked}, box = dialog.getBoundingClientRect(), toast = ${TOAST}.getBoundingClientRect(), all = document.head.appendChild(document.createElement("style"));
+    all.textContent = "* { pointer-events: auto !important }";
+    const over = []; for (let y = box.top + 20; y < box.bottom - 20; y += 8) for (let x = box.left + 20; x < box.right - 20; x += 12) if (!dialog.contains(document.elementFromPoint(x, y))) over.push([x, y]);
+    all.remove(); return { meet: toast.top < box.bottom && toast.bottom > box.top, over }; })()`), { meet: true, over: [] }, "the question stands over the toast");
+  await browser.click(`${ASKED} [type=submit]`);
+  await browser.waitFor("window.decided === 1", 10_000);
+  // The side view goes away with its question still open: nobody would answer its buttons, so it goes too.
+  await browser.evaluate("void (window.decided = 0)");
+  await browser.setViewport(1440, 900); await approve();
+  await browser.evaluate(`${inside}.remove()`);
+  await browser.waitFor(`!document.querySelector('${ASKED}')`, 10_000);
 });

@@ -1,3 +1,4 @@
+import { cardCover, covered, crosses, drawn, LOOK_EVERY, LOOK_MS, rect, UNSEEN_MS, type Rect } from "./card-cover.js";
 import { childPlaces, frameLayout, overFrame, type PlaceBox } from "./over-frame.js";
 import type { FrameScope, Translate } from "./types.js";
 
@@ -32,11 +33,8 @@ export interface FramedArea {
   close(): void;
 }
 
-type Rect = { left: number; top: number; right: number; bottom: number };
-const rect = (box: DOMRectReadOnly): Rect => ({ left: box.left, top: box.top, right: box.right, bottom: box.bottom });
 const meet = (a: Rect, b: Rect): Rect => ({ left: Math.max(a.left, b.left), top: Math.max(a.top, b.top), right: Math.min(a.right, b.right), bottom: Math.min(a.bottom, b.bottom) });
 const within = (inner: Rect, outer: Rect) => inner.left >= outer.left - .5 && inner.top >= outer.top - .5 && inner.right <= outer.right + .5 && inner.bottom <= outer.bottom + .5;
-const crosses = (a: Rect, b: Rect) => Math.max(a.left, b.left) < Math.min(a.right, b.right) && Math.max(a.top, b.top) < Math.min(a.bottom, b.bottom);
 const same = (a: Rect | null, b: Rect | null) => a === b || Boolean(a && b && Math.abs(a.left - b.left) < .5 && Math.abs(a.top - b.top) < .5
   && Math.abs(a.right - b.right) < .5 && Math.abs(a.bottom - b.bottom) < .5);
 const clips = (element: Element) => { const style = getComputedStyle(element); return style.overflowX !== "visible" || style.overflowY !== "visible"; };
@@ -164,13 +162,14 @@ export function pageFramedAreas(scope: FrameScope, root: HTMLElement, frame: HTM
   const areas = new Set<AreaEntry>();
   const view = root.ownerDocument.defaultView ?? window;
   const geom = createAreaGeometry(root, frame, view);
-  let wake = 0, moving = false, unplaced = false, lastOwner: Rect | null = null;
+  let wake = 0, looking = 0, looked = 0, moving = false, unplaced = false, lastOwner: Rect | null = null;
   const report = (entry: AreaEntry, shown: boolean) => { if (entry.reported !== shown) { entry.reported = shown; entry.options.onShown?.(shown); } };
   const unmount = (entry: AreaEntry) => {
     if (!areas.size) view.clearTimeout(wake);
     const dom = entry.dom;
     if (!dom) return;
     dom.cleanup?.(); entry.dom = null; dom.holder.remove();
+    if (![...areas].some(other => other.dom)) { view.clearInterval(looking); looking = 0; }
     entry.shown = null; entry.press = null; entry.focus = null;
     entry.crossed = false; entry.cramped = false;
     report(entry, false);
@@ -198,6 +197,22 @@ export function pageFramedAreas(scope: FrameScope, root: HTMLElement, frame: HTM
     }
     if (Number.isFinite(next)) wake = view.setTimeout(readiness, Math.ceil(next - now));
   };
+  /**
+   * What lies over an area comes and goes without the area moving, so each that shows whole is looked at while it stands there: the steady time starts
+   * when nothing is over it any more, and a press begun before that is not one on what it says.
+   */
+  const lookOver = () => {
+    const now = performance.now(), unseen = now - looked > UNSEEN_MS, { clip } = geom.measureFrame();
+    let again = false;
+    looked = now;
+    for (const entry of areas) {
+      if (!entry.dom || entry.crossed || entry.cramped) continue;
+      const { holder, surface } = entry.dom, shown = rect(surface.getBoundingClientRect());
+      if (!within(shown, clip) || !unseen && !covered(holder, surface, shown, false)) continue;
+      entry.movedAt = now; entry.press = null; again = true;
+    }
+    if (again) readiness();
+  };
   const check = (entry: AreaEntry, control: Element): FramedAreaRefusal | Rect => {
     const dom = entry.dom;
     if (!dom || !dom.surface.contains(control)) return { reason: "silent" };
@@ -210,7 +225,8 @@ export function pageFramedAreas(scope: FrameScope, root: HTMLElement, frame: HTM
     if (entry.crossed || holder.hidden || holder.inert || !scope.visible || !visible() || !surface.checkVisibility({ visibilityProperty: true })
       || !frame.checkVisibility({ visibilityProperty: true }) || !within(shown, geometry.clip)) return { reason: "partial", reveal: true };
     if (!geom.controlInView(surface, control)) return { reason: "partial", reveal: false };
-    if (![control, surface.querySelector("[data-framed-area-head]"), surface.querySelector("[data-framed-area-foot]")].every(part => geom.onTop(surface, part))) return { reason: "covered" };
+    if (![control, surface.querySelector("[data-framed-area-head]"), surface.querySelector("[data-framed-area-foot]")].every(part => geom.onTop(surface, part))
+      || covered(holder, surface, shown, true)) { entry.movedAt = now; readiness(); return { reason: "covered" }; }
     if (!same(shown, entry.shown) || !same(rect(geometry.owner), lastOwner)) { entry.movedAt = now; schedule(); return { reason: "moved" }; }
     return moving || unplaced || entry.box?.pending ? { reason: "moved" } : shown;
   };
@@ -236,6 +252,7 @@ export function pageFramedAreas(scope: FrameScope, root: HTMLElement, frame: HTM
     surface.addEventListener("focusout", () => { if (!entry.redrawing) { entry.focus = null; readiness(); } });
     const dom: MountedArea = { holder, surface, notice };
     entry.dom = dom; entry.movedAt = performance.now();
+    if (!looking) { looked = entry.movedAt; looking = view.setInterval(lookOver, LOOK_MS); }
     dom.cleanup = entry.options.mount(surface);
     return dom;
   };
@@ -291,21 +308,6 @@ export function pageFramedAreas(scope: FrameScope, root: HTMLElement, frame: HTM
 }
 export type PageFramedAreas = ReturnType<typeof pageFramedAreas>;
 
-/** How often a card that waits is looked at, and how long without a look says that nobody could see it either. */
-const LOOK_MS = 100, UNSEEN_MS = 500;
-/** How far apart the points of a card are that are looked at: while it waits, and at the press, when no character lies between two of them. */
-const LOOK_EVERY = { waiting: { x: 60, y: 14 }, press: { x: 12, y: 10 } }, LOOK_INSET = 5;
-/** Drawn: a layer that has faded out, or has not come in yet, hides nothing. */
-const drawn = (element: Element) => element.checkVisibility({ visibilityProperty: true, opacityProperty: true });
-/** Over everything, and nothing is drawn of them but what is on them: the stage things cross the window on (`shell/spatial-transfer.ts`), and what the dividers between two panes stand in. */
-const STAGE = ":is(.mw-transfer-stage, .tab-split)";
-/** A layer lies across the card, or, where the layer itself takes no room or is only a stage, something in it does. */
-const lies = (layer: Element, card: Rect): boolean => {
-  if (!drawn(layer)) return false;
-  const box = rect(layer.getBoundingClientRect());
-  return box.right > box.left && box.bottom > box.top && !layer.matches(STAGE) ? crosses(box, card) : [...layer.children].some(part => lies(part, card));
-};
-
 /**
  * Whether a decision was the person's own, on words they had before them: for the review cards, which take their height from what they say
  * and so are no framed area. The page under a card places it, and can hide it, cut it off or put something of the platform's over it; so a card is
@@ -316,33 +318,7 @@ export function watchDecisions(scope: FrameScope, root: HTMLElement, frame: HTML
   const view = (root.ownerDocument.defaultView ?? window) as Window & typeof globalThis, geom = createAreaGeometry(root, frame, view);
   /** A side view is a document of its own, and what the window outside it draws over it cannot be seen from in here: a card there is always asked about. */
   const aside = view.parent !== view;
-  /**
-   * Something else lies across the card: beside the slot in this page, beside any page it stands in, or over the whole workbench, as a toast does whose
-   * words are the page's own. Gone through by where it is and not by what a press would meet: such a layer lets the pointer through. The page
-   * itself lies under its cards.
-   */
-  const crossed = (holder: HTMLElement, card: Rect): boolean => {
-    for (let node: HTMLElement = holder; node.parentElement && node !== root.ownerDocument.body; node = node.parentElement)
-      for (const other of node.parentElement.children) if (other !== node && other.localName !== "iframe" && lies(other, card)) return true;
-    return false;
-  };
-  const uncovered = (card: Element, box: Rect, every: { readonly x: number; readonly y: number }): boolean => {
-    const from = { x: box.left + LOOK_INSET, y: box.top + LOOK_INSET }, to = { x: box.right - LOOK_INSET, y: box.bottom - LOOK_INSET };
-    const across = Math.ceil((to.x - from.x) / every.x), down = Math.ceil((to.y - from.y) / every.y);
-    for (let row = 0; row <= down; row++) for (let column = 0; column <= across; column++) {
-      const hit = root.ownerDocument.elementFromPoint(from.x + (to.x - from.x) * column / across, from.y + (to.y - from.y) * row / down);
-      if (!hit || !card.contains(hit)) return false;
-    }
-    return true;
-  };
-  /** At the press itself every layer is met, also one that lets the pointer through and stands where `crossed` does not look. */
-  const bare = (card: Element, box: Rect): boolean => {
-    const page = root.ownerDocument, met = new view.CSSStyleSheet();
-    met.replaceSync(`:not(${STAGE}), :not(${STAGE})::before, :not(${STAGE})::after { pointer-events: auto !important }`);
-    page.adoptedStyleSheets = [...page.adoptedStyleSheets, met];
-    // The list is the document's own, live: this sheet alone is taken out again.
-    try { return uncovered(card, box, LOOK_EVERY.press); } finally { page.adoptedStyleSheets = page.adoptedStyleSheets.filter(sheet => sheet !== met); }
-  };
+  const { crossing, uncovered, bare } = cardCover(root.ownerDocument);
   return (holder: HTMLElement, content: HTMLElement, signal: AbortSignal) => {
     interface Seen { readonly at: Rect; readonly since: number; readonly looked: number }
     let seen = new WeakMap<Element, Seen>(), changedAt = performance.now(), press: { shown: Rect; control: Element } | null = null, focus: { at: number; control: Element } | null = null, proof: Event | null = null;
@@ -351,7 +327,7 @@ export function watchDecisions(scope: FrameScope, root: HTMLElement, frame: HTML
     const whole = (card: HTMLElement): Rect | null => {
       if (aside || !scope.visible || !visible() || root.ownerDocument.hidden || !drawn(card) || !drawn(frame)) return null;
       const shown = rect(card.getBoundingClientRect()), slot = rect(holder.getBoundingClientRect());
-      return slot.right - slot.left >= FRAMED_AREA_MIN_WIDTH && within(shown, geom.measureFrame().clip) && within(shown, slot) && !crossed(holder, shown) && uncovered(card, shown, LOOK_EVERY.waiting) ? shown : null;
+      return slot.right - slot.left >= FRAMED_AREA_MIN_WIDTH && within(shown, geom.measureFrame().clip) && within(shown, slot) && !crossing(holder, shown).length && uncovered(card, shown, LOOK_EVERY.waiting) ? shown : null;
     };
     /** Looks at a card now. It is as steady as the time since it was last not whole, moved, said something else, or went unlooked at. */
     const look = (card: HTMLElement): Seen | null => {

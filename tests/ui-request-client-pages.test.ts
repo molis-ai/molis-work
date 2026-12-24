@@ -107,7 +107,8 @@ test("R14 batch 108 a chord-summoned plugin the personal space has not enabled o
   let confirm!: () => Promise<void>;
   let returned = "";
   let running = false;
-  const button = { addEventListener(type: string, fn: typeof confirm) { if (type === "click") confirm = fn; } };
+  // What lies over the page is read from a real layout (tests/security-invariants-cards-covered.e2e.test.ts); there is none here.
+  const button = { addEventListener(type: string, fn: typeof confirm) { if (type === "click") confirm = fn; }, closest: () => ({ querySelectorAll: () => [] }) };
   runInNewContext(entry, {
     window: {}, addEventListener() {}, t: { text: readText },
     async molisBusy(target: unknown, work: () => Promise<void>) {

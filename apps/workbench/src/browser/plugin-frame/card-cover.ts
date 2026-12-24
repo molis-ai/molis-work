@@ -1,0 +1,93 @@
+/** Whether something of the platform lies over a card it drew, told by where that is drawn and never by what a press would meet: a toast lets the pointer through. */
+export type Rect = { left: number; top: number; right: number; bottom: number };
+export const rect = (box: DOMRectReadOnly): Rect => ({ left: box.left, top: box.top, right: box.right, bottom: box.bottom });
+export const crosses = (a: Rect, b: Rect) => Math.max(a.left, b.left) < Math.min(a.right, b.right) && Math.max(a.top, b.top) < Math.min(a.bottom, b.bottom);
+
+/** How often a card is looked at while it stands there, and how long without a look says that nobody could see it either. */
+export const LOOK_MS = 100, UNSEEN_MS = 500;
+/** How far apart the points of a card are that are looked at: while it stands there, and at the press, when no character lies between two of them. */
+export const LOOK_EVERY = { waiting: { x: 60, y: 14 }, press: { x: 12, y: 10 } };
+const LOOK_INSET = 5;
+/** The most a style rounds a corner by. What it leaves out of the card is no part of it, and holds none of its words. */
+const CORNER = 28;
+const cutOff = (x: number, y: number, box: Rect) => {
+  const across = CORNER - Math.min(x - box.left, box.right - x), down = CORNER - Math.min(y - box.top, box.bottom - y);
+  return across > 0 && down > 0 && Math.hypot(across, down) > CORNER;
+};
+/** Drawn: a layer that has faded out, or has not come in yet, hides nothing. */
+export const drawn = (element: Element) => element.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+/** Over everything, and nothing is drawn of them but what is on them: the stage things cross the window on (`shell/spatial-transfer.ts`), and what the dividers between two panes stand in. */
+const STAGE = ":is(.mw-transfer-stage, .tab-split)";
+/** The page's one tooltip says what the pointer or the keyboard is on, and a press takes it away: at a press on a card it is about the card, or already leaving. */
+const TIP = ".craft-tip";
+/** A layer lies across the card, or, where the layer itself takes no room or is only a stage, something in it does. */
+const lies = (layer: Element, card: Rect): boolean => {
+  if (!drawn(layer)) return false;
+  const box = rect(layer.getBoundingClientRect());
+  return box.right > box.left && box.bottom > box.top && !layer.matches(STAGE) ? crosses(box, card) : [...layer.children].some(part => lies(part, card));
+};
+type Every = { readonly x: number; readonly y: number };
+
+/** The ways to look at a card in one window. `past` names layers that are looked through; with it, the card's corners may be round. */
+export function cardCover(page: Document) {
+  const view = page.defaultView as Window & typeof globalThis;
+  /**
+   * What lies across the card: beside `holder` in this page, beside any page it stands in, or over the whole workbench, as a toast does whose words are
+   * the page's own. Gone through by where it is and not by what a press would meet: such a layer lets the pointer through. The page itself lies under
+   * its cards.
+   */
+  const crossing = (holder: Element, card: Rect): Element[] => {
+    const found: Element[] = [];
+    for (let node = holder; node.parentElement && node !== page.body; node = node.parentElement)
+      for (const other of node.parentElement.children) if (other !== node && other.localName !== "iframe" && lies(other, card)) found.push(other);
+    return found;
+  };
+  const uncovered = (card: Element, box: Rect, every: Every, past?: (layer: Element) => boolean): boolean => {
+    const from = { x: box.left + LOOK_INSET, y: box.top + LOOK_INSET }, to = { x: box.right - LOOK_INSET, y: box.bottom - LOOK_INSET };
+    const across = Math.ceil((to.x - from.x) / every.x), down = Math.ceil((to.y - from.y) / every.y);
+    for (let row = 0; row <= down; row++) for (let column = 0; column <= across; column++) {
+      const x = from.x + (to.x - from.x) * column / across, y = from.y + (to.y - from.y) * row / down;
+      let hit: Element | null | undefined = page.elementFromPoint(x, y);
+      if (hit && card.contains(hit)) continue;
+      if (!past || !hit) return false;
+      if (past(hit)) hit = page.elementsFromPoint(x, y).find(layer => !past(layer));
+      if (!(hit && card.contains(hit)) && !cutOff(x, y, box)) return false;
+    }
+    return true;
+  };
+  /** Every layer is met, also one that lets the pointer through and stands where `crossing` does not look. */
+  const bare = (card: Element, box: Rect, every: Every = LOOK_EVERY.press, past?: (layer: Element) => boolean): boolean => {
+    const met = new view.CSSStyleSheet();
+    met.replaceSync(`:not(${STAGE}), :not(${STAGE})::before, :not(${STAGE})::after { pointer-events: auto !important }`);
+    page.adoptedStyleSheets = [...page.adoptedStyleSheets, met];
+    // The list is the document's own, live: this sheet alone is taken out again.
+    try { return uncovered(card, box, every, past); } finally { page.adoptedStyleSheets = page.adoptedStyleSheets.filter(sheet => sheet !== met); }
+  };
+  return { crossing, uncovered, bare };
+}
+
+/**
+ * Something lies over the card, in its own window or in one around that: a side view is a document of its own, and the workbench's toast is drawn over it
+ * where nothing in here can meet it. A press on such a card is refused and not asked about, so what only passes by it, under it or unseen, must not
+ * count: a layer that lies across the card is met point by point. `closely` is for the press itself.
+ */
+export function covered(holder: Element, card: Element, shown: Rect, closely: boolean): boolean {
+  const past = (layer: Element) => !drawn(layer) || layer.matches(TIP);
+  let part = card, from = holder, box = shown;
+  for (;;) {
+    const page = part.ownerDocument, view = page.defaultView;
+    if (!view) return true;
+    const cover = cardCover(page), edge = { left: box.left + LOOK_INSET, top: box.top + LOOK_INSET, right: box.right - LOOK_INSET, bottom: box.bottom - LOOK_INSET };
+    const across = cover.crossing(from, edge).filter(layer => !past(layer));
+    // An inert layer is met by nothing, so where it is has to do: a page can have the toast made inert, with a dialog of its own.
+    if (across.some(layer => (layer as HTMLElement).inert)) return true;
+    const every = closely ? LOOK_EVERY.press : LOOK_EVERY.waiting;
+    if (!(closely || across.length ? cover.bare(part, box, every, past) : cover.uncovered(part, box, every, past))) return true;
+    if (view.parent === view) return false;
+    const frame = view.frameElement;
+    if (!frame) return true;
+    const { left, top } = frame.getBoundingClientRect(), x = left + frame.clientLeft, y = top + frame.clientTop;
+    box = { left: box.left + x, top: box.top + y, right: box.right + x, bottom: box.bottom + y };
+    part = from = frame;
+  }
+}

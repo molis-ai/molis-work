@@ -92,8 +92,10 @@ export async function loadSource(page: GitPage, epoch: number): Promise<boolean>
     if (!value.summary) { sayFailure(page, target => molisWorkRequest.show(target, value, uiText.text("git.error.status-unreadable"), { retry: () => void refresh(page) })); paintSource(page); return true; }
     page.draft = value.draft || "";
     if (!await loadForm(page, page.workspace, epoch)) return false;
-    await loadOperations(page, epoch);
+    const prepared = page.lastPrepared, record = await loadOperations(page, epoch);
     if (!active(page, epoch)) return false;
+    // How the operation ended may be found by any reading of the folder: it is said once that is done, whoever asked for it.
+    if (prepared && record && record.outcome !== "unknown") page.afterRead = arrival(page, prepared, record);
     paintSource(page);
   } catch (error) {
     if (!active(page, epoch)) return false;
@@ -276,10 +278,15 @@ export async function refreshPrepared(page: GitPage): Promise<void> {
     const record = await loadOperations(page, epoch);
     if (!active(page, epoch) || page.busy) return;
     if (!record) { paintFoot(page); return; }
-    const here = page.resultSelection.kind === "review";
-    if (record.outcome === "succeeded") page.landed = new Set(prepared.rows?.map(otherSide));
-    await refresh(page, () => arrive(page, prepared, record, here));
+    await refresh(page, arrival(page, prepared, record));
   } finally { end(); }
+}
+
+/** What the page says and where it goes once the folder is read again after an operation. */
+function arrival(page: GitPage, prepared: Prepared, record: OperationRecord): () => void {
+  const here = page.resultSelection.kind === "review";
+  if (record.outcome === "succeeded") page.landed = new Set(prepared.rows?.map(otherSide));
+  return () => arrive(page, prepared, record, here);
 }
 
 const otherSide = (key: string): string => {
@@ -291,7 +298,8 @@ export async function afterDecision(page: GitPage, workspaceId: string): Promise
   if (page.busy || !page.lifetime.visible || !workspaceId || workspaceId !== page.workspace) return;
   if (page.lastPrepared) return refreshPrepared(page);
   const selection = page.resultSelection;
-  await refresh(page, selection.kind === "review" ? () => { if (page.waiting) void openReview(page, undefined, selection.back); else void openPlace(page, selection.back); } : undefined);
+  // An operation that is just being read again says how it ended by itself.
+  await refresh(page, page.afterRead ? undefined : selection.kind === "review" ? () => { if (page.waiting) void openReview(page, undefined, selection.back); else void openPlace(page, selection.back); } : undefined);
 }
 
 function arrive(page: GitPage, prepared: Prepared, record: OperationRecord, here: boolean): void {
@@ -306,7 +314,7 @@ function arrive(page: GitPage, prepared: Prepared, record: OperationRecord, here
   }
   // Never known: the person looked at how things stand and went on, so nothing is said to have happened or not.
   if (record.outcome === "unconfirmed") {
-    void (here ? openPlace(page, back) : Promise.resolve()).then(() => { tell(page, uiText.text("git.decision.unconfirmed", { op: title }), true); if (here && !inItem(page)) settleFocus(page); });
+    void (here ? openPlace(page, back) : Promise.resolve()).then(() => { tell(page, uiText.text("git.decision.unconfirmed", { op: title })); if (here && !inItem(page)) settleFocus(page); });
     return;
   }
   if (record.outcome !== "succeeded") {

@@ -114,9 +114,9 @@ export const wasUncertainRun = (error: unknown) => {
   return code === "vcs.uncertain" || code === "vcs.timeout";
 };
 
-/** A write the platform stopped on its way, said as what it is: only the review protocol's own signal keeps an outcome open. */
+/** A write that was stopped on its way, by the platform or by something that killed it, said as what it is: only the review protocol's own signal keeps an outcome open. */
 export const orUncertain = async <T>(write: Promise<T>, message: string, text: ActionErrorText): Promise<T> => {
-  try { return await write; } catch (error) { throw wasUncertainRun(error) ? uncertainGitResult(message, text, error) : error; }
+  try { return await write; } catch (error) { throw wasUncertainRun(error) || runFailure(error) && !endedByItself(error) ? uncertainGitResult(message, text, error) : error; }
 };
 
 /** The project folder a run happens in, as the platform resolves it. */

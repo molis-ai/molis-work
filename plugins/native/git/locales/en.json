@@ -403,6 +403,7 @@
     "git.error.commit-files.behind": "{branch} on the remote is newer than here. Pull first, then commit and push",
     "git.error.commit-files.refused": "Nothing was committed or pushed. The repository’s checks or Git refused: {why}",
     "git.error.commit-files.crossed": "Committed as {commit}, but another program committed at the same moment and one may have undone the other. Nothing was pushed; look at the history first.",
+    "git.error.commit-files.unchecked": "Committed as {commit}, not pushed: the files in this commit couldn’t be checked. Look at it, then push if it’s right.",
     "git.error.commit-files.more": {
       "plural_arg": "count",
       "forms": {
@@ -422,7 +423,7 @@
     "git.error.uncertain-merge-abort": "Check whether the merge is still in progress before trying to abort it again.",
     "git.error.uncertain-commit": "The commit may have been created. Check the commit history and hook output before trying again.",
     "git.error.commit-refused": "Nothing was committed. The repository’s checks or Git refused: {why}",
-    "git.error.merge-uncommitted": "The changes are merged into your files but not committed: the repository’s checks refused. Fix it and commit, or give up the merge. {why}",
+    "git.error.merge-uncommitted": "The changes are merged into your files but not committed: the repository’s checks or Git refused. Fix it and commit, or give up the merge. {why}",
     "git.error.uncertain-index": "It couldn’t be confirmed whether the staging area was updated. Check the staged files.",
     "git.error.uncertain-worktree-add": "It couldn’t be confirmed whether the worktree was created. Check for the branch {branch} before creating another.",
     "git.error.uncertain-worktree-remove": "It couldn’t be confirmed whether the worktree of {branch} was removed. Check whether its folder is still there.",

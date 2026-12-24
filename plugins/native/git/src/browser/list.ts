@@ -175,6 +175,7 @@ function quiet(page: GitPage, say: (status: HTMLElement) => void, help = "", fol
 /** Reads the workspace's changes and where its branch stands, and draws both. `then` decides what to open after it. */
 export async function refresh(page: GitPage, then?: () => void): Promise<void> {
   if (!page.lifetime.visible) return;
+  if (then) page.afterRead = then;
   const epoch = ++page.generation, end = begin(page);
   reading(page, true);
   const slow = page.view ? 0 : setTimeout(() => { if (active(page, epoch)) page.status.textContent = uiText.text("git.list.reading"); }, 250);
@@ -186,7 +187,7 @@ export async function refresh(page: GitPage, then?: () => void): Promise<void> {
       clearResultSelection(page, true);
       resetEditors(page);
       page.picks.staged.clear(); page.picks.changes.clear(); page.unshown.clear();
-      page.reopen = null;
+      page.reopen = null; if (!then) page.afterRead = null;
     }
     page.workspace = value.workspace.workspace_id;
     page.workspaceName = value.workspace.name ?? "";
@@ -208,7 +209,8 @@ export async function refresh(page: GitPage, then?: () => void): Promise<void> {
     paint(page);
     page.landed = new Set();
     page.hooks.readPulls();
-    if (then) { page.reopen = null; then(); }
+    const next = page.afterRead; page.afterRead = null;
+    if (next) { page.reopen = null; next(); }
     else settlePlace(page);
   } catch (error) {
     if (active(page, epoch)) {

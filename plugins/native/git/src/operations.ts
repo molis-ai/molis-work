@@ -770,7 +770,8 @@ async function prepareCommitPush(env: OperationEnv, op: Extract<GitOperation, { 
       if (parents.join() !== (summary.head_commit ?? "")) throw gitRefusal("Another commit was made during this one", { key: "git.error.commit-files.crossed", args: { commit: short } }, gitErrors.run_failed);
       const followed = await followCommit(writer, workspaceId, files.map(file => file.path)).then(() => true, () => false);
       // The index was held to the card before the repository's hooks ran; one that added more made another commit than the person approved.
-      const shown = new Set(files.map(file => file.path)), more = (await changedBetween(writer, workspaceId, summary.head_commit, id!)).filter(path => !shown.has(path));
+      const shown = new Set(files.map(file => file.path)), more = (await changedBetween(writer, workspaceId, summary.head_commit, id!)
+        .catch(() => { throw gitRefusal("Committed, and its files could not be checked", { key: "git.error.commit-files.unchecked", args: { commit: short } }, gitErrors.run_failed); })).filter(path => !shown.has(path));
       if (more.length) throw gitRefusal("A hook committed files the review did not show", { key: "git.error.commit-files.more", args: { commit: short, files: listArg(more.slice(0, NAMED_FILES)), count: more.length } }, gitErrors.run_failed);
       try { await route.push(writer, id!); }
       catch (error) {

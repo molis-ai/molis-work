@@ -75,6 +75,7 @@ export const AGENT_REVIEW_STYLES = `
 .agent-review-doc details { margin-top:8px; }
 .agent-review-doc details > summary { cursor:pointer; color:var(--muted); font-size:12px; }
 .agent-review-doc dl { display:grid; grid-template-columns:max-content minmax(0,1fr); gap:4px 12px; margin:8px 0 0; }
+.agent-review-doc > dl + .mw-btn,.agent-review-doc > .mw-btn + .mw-field { margin-top:12px; }
 .agent-review-doc dt { color:var(--muted); }
 .agent-review-doc dd { margin:0; }
 .agent-review-fields dd { white-space:pre-wrap; max-height:220px; overflow:auto; }

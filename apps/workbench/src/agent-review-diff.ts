@@ -143,9 +143,9 @@ export function renderAgentReviewRecovery(view: AgentReviewRecoveryView, escape:
     ${renderReviewFields(observation?.fields ?? [], escape)}
     <button class="mw-btn" type="button" data-review-recheck>${t("workbench.agent-review.recheck")}</button>
     ${view.receipt.effect_uncertain ? `<p>${t("workbench.agent-review.recovery-hint")}</p>
+      ${view.receipt.acknowledged ? "" : `<button class="mw-btn" type="button" data-review-acknowledge ${view.can_acknowledge ? "" : "disabled"}>${t("workbench.agent-review.acknowledge")}</button>`}
       <label class="mw-field"><span class="mw-field__label">${t("workbench.agent-review.recovery-reason")}</span><textarea class="mw-textarea" data-slot="textarea" data-review-recovery-reason aria-label="${t("workbench.agent-review.recovery-reason")}" rows="3" ${view.can_confirm_not_happened ? "" : "disabled"}></textarea></label>
-      <button class="mw-btn" type="button" data-review-confirm-not ${view.can_confirm_not_happened ? "" : "disabled"}>${t("workbench.agent-review.close-not-happened")}</button>
-      ${view.receipt.acknowledged ? "" : `<button class="mw-btn" type="button" data-review-acknowledge ${view.can_acknowledge ? "" : "disabled"}>${t("workbench.agent-review.acknowledge")}</button>`}` : ""}
+      <button class="mw-btn" type="button" data-review-confirm-not ${view.can_confirm_not_happened ? "" : "disabled"}>${t("workbench.agent-review.close-not-happened")}</button>` : ""}
     <p data-review-recovery-error role="alert"></p>
   </section>`;
 }

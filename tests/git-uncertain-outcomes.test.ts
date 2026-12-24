@@ -55,7 +55,7 @@ async function shop(t: TestContext) {
   /** The way out where nobody can tell: the card says how it stands, the person goes on, and the next operation is asked and runs. */
   const goOn = async (asked: Awaited<ReturnType<typeof run>>, next: GitOperation = { action: "branch-create", name: `next-${randomUUID().slice(0, 6)}`, checkout: false }) => {
     assert.equal(asked.outcome, "unknown");
-    await assert.rejects(run({ action: "branch-create", name: "held", checkout: false }), "until it is settled the folder is held");
+    await assert.rejects(run({ action: "branch-create", name: "held", checkout: false }), { code: "actions.conflict", text_key: "workbench.prologue.error.operation-busy" }, "until it is settled the folder is held");
     const { view, text } = await look(asked.review_id);
     assert.equal(view.can_acknowledge, true, JSON.stringify(view));
     const { view: after } = await settle(asked.review_id, "acknowledge", view);
@@ -217,7 +217,7 @@ test("a large resolution stopped between the staging area and the file still has
   await mkdir(folder); await writeFile(file, long("base")); s.git("add", "."); s.git("commit", "-q", "-m", "long");
   s.git("switch", "-q", "-c", "side"); await writeFile(file, long("side")); s.git("commit", "-q", "-am", "side");
   s.git("switch", "-q", "main"); await writeFile(file, long("main")); s.git("commit", "-q", "-am", "main");
-  assert.throws(() => s.git("merge", "side"));
+  assert.throws(() => s.git("merge", "side"), { status: 1 });
   await chmod(file, 0o444); await chmod(folder, 0o555);
   t.after(() => chmod(folder, 0o755).catch(() => undefined));
   const resolve = await s.run({ action: "resolve", path: "docs/long.txt", content: long("both") });

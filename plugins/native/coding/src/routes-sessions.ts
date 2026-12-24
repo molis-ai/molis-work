@@ -159,11 +159,13 @@ const stopSubtasks = async (a: CodingActivation, record: CodingSessionRecord, gi
   const actions = codingActions(a.context, beforeWrite), session = { runtime_id: record.runtime_id, session_id: record.runtime_session_id };
   const { runs } = await actions.invoke(agent.readSession, [session]);
   const going = (await allSettledOrThrow(runs.map(async run => (await actions.invoke(agent.listSubagents, [session, run]))
-    .flatMap(child => child.child_run && (child.state === "running" || child.queue_unconfirmed) ? [{ run, id: child.subagent_id, child_run: child.child_run }] : [])))).flat();
+    .flatMap(child => child.child_run && (child.state === "running" || child.queued || child.queue_unconfirmed) ? [{ run, id: child.subagent_id, child_run: child.child_run }] : [])))).flat();
   const given = new Set<string>();
-  for (let wait = await a.waits.openWaitOf(record); wait?.wait.background_subtasks && !given.has(wait.wait.wait_id); wait = await a.waits.openWaitOf(record)) {
-    given.add(wait.wait.wait_id);
-    await giveUp(wait);
+  for (;;) {
+    const next = (await a.waits.openWaitsOf(record)).find(wait => wait.wait.background_subtasks && !given.has(wait.wait.wait_id));
+    if (!next) break;
+    given.add(next.wait.wait_id);
+    await giveUp(next);
   }
   const asked = await Promise.allSettled(going.map(({ run, id, child_run }) =>
     actions.invoke(agent.commandSubagent, [session, run, id, { child_run, request_id: crypto.randomUUID(), kind: "stop" }])));
@@ -441,6 +443,8 @@ const ROUTES: RouteMaker[] = [
             .then(list => list[0], () => undefined);
           nextState = stateFromStatus(status);
         }
+        if (!["running", "paused", "waiting-answer", "waiting-approval", "reconcile-required"].includes(nextState)
+          && await a.waits.openWaitOf(record).catch(() => undefined)) nextState = "queued";
         const latest = execution.sessions.get(projectId, record.session_id);
         await execution.sessions.setState(beforeWrite, projectId, record.session_id, nextState, nextUpdatedAt(latest.updated_at));
       };
@@ -554,6 +558,17 @@ export async function changeCodingSessionLifecycle(a: CodingActivation, executio
     const view = await api.invoke(agent.readSession, [session]);
     if (view.checkpoint_busy || view.recovery || view.latest_run && !isTerminalAgentPhase(view.latest_run.phase)) {
       throw codingSessionErrors.lifecycle_conflict("Session has active or unsettled work", { key: "coding.server.stop-before-archive" });
+    }
+    if (archived && view.runs?.length) {
+      const lists = await allSettledOrThrow(view.runs.map(run =>
+        api.invoke(agent.listSubagents, [session, run]).catch(error => {
+          rethrowIfCancelledOrDenied(error);
+          if (error instanceof ActionError && (error.code === "agent.capability_unavailable" || error.code === "actions.dependency_missing")) return [];
+          throw error;
+        })));
+      if (lists.flat().some(child => !["completed", "failed", "cancelled", "tripped"].includes(child.state) || child.queued === true || child.queue_unconfirmed === true)) {
+        throw codingSessionErrors.lifecycle_conflict("Session has active or unsettled work", { key: "coding.server.stop-before-archive" });
+      }
     }
     settledState = view.latest_run ? sessionState(view.latest_run) : "idle";
     executionArchived = (await api.invoke(agent.readSessionLifecycle, [session])).state === "archived";

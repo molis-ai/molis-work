@@ -73,12 +73,14 @@ export function frameDocument(root: HTMLElement, pack: FramePack, challenge: str
   const featureLinks = (pack.styleFeatures ?? [])
     .map(feature => `<link rel="stylesheet" href="${escape(origin + "/assets/molis-work-plugins/feature-" + encodeURIComponent(feature) + ".css")}">`)
     .join("");
-  // The workbench already fits the frame to the input column. An independent settings window owns its own gutters.
-  const settingsInset = settingsSlot && document.body?.classList.contains("immersive-workbench") ? "0" : "clamp(24px,4vw,56px)";
+  // The workbench already fits the frame to the input column and sets --page to var(--paper). An independent settings window owns its own gutters and --page ground.
+  const inWorkbench = settingsSlot && Boolean(document.body?.classList.contains("immersive-workbench"));
+  const settingsInset = inWorkbench ? "0" : "clamp(24px,4vw,56px)";
+  const settingsGround = inWorkbench ? "--page:var(--paper);" : "";
   // A page stands on the window's ground, or on the embedded object or side card that holds its frame, and paints none of its own.
   // While it loads, the workbench's ring shows through it.
   const baseCss = settingsSlot
-    ? `html{margin:0;width:100%;height:100%;overflow:hidden;background:transparent;color:var(--ink)}body{margin:0;width:100%;height:100%;box-sizing:border-box;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;padding:36px ${settingsInset} 48px;background:transparent;color:var(--ink);container:plugin-stage / inline-size}@media(max-width:480px){body{padding-top:24px}}body>:is([data-work-surface],[data-ui-client-root]){position:relative;width:100%;max-width:760px;height:auto;min-width:0;margin-inline:0}body[hidden],body>:is([data-work-surface],[data-ui-client-root])[hidden]{display:none}`
+    ? `html{margin:0;width:100%;height:100%;overflow:hidden;background:transparent;color:var(--ink)}body{margin:0;width:100%;height:100%;box-sizing:border-box;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;padding:36px ${settingsInset} 48px;${settingsGround}background:transparent;color:var(--ink);container:plugin-stage / inline-size}@media(max-width:480px){body{padding-top:24px}}body>:is([data-work-surface],[data-ui-client-root]){position:relative;width:100%;max-width:760px;height:auto;min-width:0;margin-inline:0}body[hidden],body>:is([data-work-surface],[data-ui-client-root])[hidden]{display:none}`
     : "html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent;color:var(--ink)}body{container:plugin-stage / inline-size}body>:is([data-work-surface],[data-ui-client-root]){position:relative;width:100%;height:100%;min-width:0}body[hidden],body>:is([data-work-surface],[data-ui-client-root])[hidden]{display:none}";
   return '<!doctype html><html lang="' + escape(document.documentElement.lang) + '"' + attributes + '><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="'
     + escape(policy) + '"><meta name="molis-work-frame-parent" content="' + escape(origin) + '"><meta name="molis-work-frame-mount" content="' + escape(challenge)

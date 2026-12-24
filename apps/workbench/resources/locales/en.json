@@ -4919,6 +4919,7 @@
     "workbench.assistant-notice.task-report-failed": "Background task “{title}” was not done ({from})",
     "workbench.assistant-notice.folder-unused": "Your answer was received. The folder “{name}” wasn’t used. Select it again if needed.",
     "workbench.assistant-notice.handoff-blocked": "All delegated tasks for “{title}” reported back, but the work could not resume:",
+    "workbench.assistant-notice.held": "“{title}” is waiting for you to decide whether it goes on.",
     "workbench.assistant-notice.material": "{source} has a new item, “{item}”, related to “{goal}”, which this work is about.",
     "workbench.assistant-notice.material-more": {
       "plural_arg": "count",

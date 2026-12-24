@@ -36,7 +36,7 @@ function directory(rows: Array<{ plugin: string; views: ActionView[]; prefix?: s
       reached.set(row.plugin, [...reached.get(row.plugin) ?? [], role]);
       if (role === "state") return { modes: EXECUTOR_MODES, default_mode: "execute", images: false } as Output;
       if (role === "session.open") return { session_id: "session-1" } as Output;
-      if (role === "session.read") return { session_id: "session-1", title: "会话", mode: null, runs: [], runtime_session_id: null, recovery: null } as Output;
+      if (role === "session.read") return { session_id: "session-1", title: "会话", mode: null, runs: [], runtime_session_id: null, recovery: null, for_caller: null } as Output;
       if (role === "run.start") { tasks.push(structuredClone(input as WorkExecutorRunStart)); return { run_id: "run-1" } as Output; }
       return { accepted: true } as Output;
     } });

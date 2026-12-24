@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ActionError, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { contextFileSkip } from "@molis-ai/molis-work-contracts/services/materials";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { createPagesActionHandlers, createPagesContentHandlers, pagesActions, pagesManifest, PAGES_ACTION_PERMISSIONS, preparePagesImport } from "@molis-ai/molis-work-plugin-pages";
@@ -82,7 +82,7 @@ for (const mode of ["cancelled", "revoked", "replaced"] as const) for (const pre
           if (pause) { entered.resolve(); await release.promise; }
           return prepared;
         },
-      }), ...createPagesContentHandlers(bindActionClient(service, () => caller()))].map(within) });
+      }), ...createPagesContentHandlers(stores)].map(within) });
     let dispose = register(), pending: Promise<unknown> | undefined;
     const caller = (): ActionCallContext => ({ actor_id: "owner", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: "a", permissions: PAGES_ACTION_PERMISSIONS, signal: controller.signal,
       validate_permissions() { if (!permitted) throw new ActionError("actions.revoked", "权限已撤销", { text_key: "" }); } });

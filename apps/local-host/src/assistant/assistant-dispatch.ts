@@ -8,7 +8,7 @@ import { threadReplyMaterials } from "./assistant-threads.js";
 import type { AssistantContinuations } from "./assistant-continuations.js";
 import { agentActions, withRoundSkillHandles, type AgentHost, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import { isTerminalAgentPhase, type AgentActionReviewControl, type AgentRunRef, type AgentRunView, type AgentSessionRef, type AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { requireSynchronous, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { requireSynchronous, WORK_EXECUTOR_TELLINGS, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantDelegations } from "./assistant-delegation.js";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantContextSnapshot, type AssistantMaterial, type AssistantRound, type AssistantSendResult, type AssistantWorkObject, type AssistantWorkView, type AssistantHandover, type AssistantExecutorOffer, assistantRoundOpen, assistantStateUnknown } from "@molis-ai/molis-work-contracts/services/assistant";
 import { readWorkbenchText, runBackgroundWork } from "@molis-ai/molis-work-host-base";
@@ -543,7 +543,7 @@ async function dispatchToExecutor(deps: DispatchBaseDeps & {
   deps.startingRuns.add(call);
   let runId: string;
   try {
-    runId = await executor.start(sessionId, task, skills, intent?.resume_answer, material);
+    runId = await executor.start(sessionId, task, skills, intent?.resume_answer, material, WORK_EXECUTOR_TELLINGS);
     handoff?.accepted(runId);
     assertCurrent();
     if (handover) work = deps.store.update(deps.actorId, work.work_id, null, { pending_handover: undefined }, false);
@@ -624,6 +624,7 @@ async function startFreshAssistantRound(deps: DispatchBaseDeps & {
           : intent?.event?.source === "delegation" || intent?.event?.source === "handback" || intent?.resume_wait === "subtask-update" ? { queued: "leave" as const } : {}),
         ...(intent?.report_only ? { report_only: true as const } : {}) }),
         { ...authority, ...intent?.folder?.authority, ...(delegation ? { delegation } : {}), ...(roundGetsSidePanel(work, intent?.report_only) ? { sidePanel: () => true } : {}),
+          ...(ready.delegations?.questions.length ? { delivered_questions: ready.delegations.questions } : {}),
           round_instructions: directives, prompt_materials: work.thread_round ? undefined : intent?.roles,
           handing: () => intent?.handed?.() });
       handoff.accepted(started.ref.run_id); return started;

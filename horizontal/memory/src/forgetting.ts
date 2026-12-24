@@ -156,6 +156,7 @@ export interface MemoryForgettingApi {
 export function createMemoryForgetting(ports: {
   ledger: MemoryLedgerPort; backend: MemoryBackendPort | null; operations: MemoryOperations;
   beforeEffect?(): void | Promise<void>; assertCurrent?(): void;
+  bindEditTargets?(ids: readonly string[], effect?: "local_write" | "destructive"): void;
 }): MemoryForgettingApi {
   const settled = (decision: MemoryForgettingDecision, id: string): boolean =>
     ports.ledger.removed(id) || ports.operations.tombstoned(decision.actor_id, decision.operation_id, id);
@@ -228,6 +229,12 @@ export function createMemoryForgetting(ports: {
       else if (backend) memories = inOrder([...asked, ...await mergedTwins(caller, asked, () => backend.list(where.scope, where.owner))]);
     }
     const twins = memories.filter(one => !asked.some(named => named.memory_id === one.memory_id));
+    // Re-bind edit authority for duplicates merged in after initial target binding before any erase_target is minted (UPS asset:edit:memory:* TOCTOU).
+    if (caller.erase_target && twins.length) {
+      ports.bindEditTargets?.(memories.map(one => one.memory_id), caller.person ? "local_write" : "destructive");
+      await ports.beforeEffect?.();
+      caller.signal?.throwIfAborted();
+    }
     // An erase may delete only the memory it names, so each merged duplicate it takes along is named in turn.
     const deleting = (id: string) => caller.erase_target && twins.some(one => one.memory_id === id) ? backend!.withCaller({ ...caller, erase_target: id }) : backend!;
     const selection = (candidates: readonly MemoryBackendCandidate[]): Fixed => exact ? { ...exact, memories } : related(caller, where,

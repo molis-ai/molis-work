@@ -910,7 +910,8 @@ test("Wave 2C Risk UI: closing a risk asks nothing, with or without a scheduled 
     hasAttribute(k: string) { return this.attrs.has(k); }
     removeAttribute(k: string) { this.attrs.delete(k); }
     toggleAttribute(k: string, force?: boolean) { const next = force ?? !this.attrs.has(k); if (next) this.attrs.set(k, ""); else this.attrs.delete(k); return next; }
-    appendChild() {} remove() {} contains() { return true; }
+    append() {} appendChild() {} replaceChildren() {} remove() {} contains() { return true; }
+    isConnected = true;
     addEventListener() {} removeEventListener() {}
     matches() { return false; }
     closest(selector: string) { return selector === "[data-rk-act]" ? this : null; }
@@ -962,6 +963,7 @@ test("Wave 2C Risk UI: closing a risk asks nothing, with or without a scheduled 
     document: { documentElement: { lang: "zh" }, activeElement: null, createElement: () => new FakeElement(), addEventListener() {}, removeEventListener() {} },
     HTMLElement: FakeElement, HTMLInputElement: FakeElement, HTMLTextAreaElement: FakeElement,
     CSS: { escape: (s: string) => s },
+    molisWorkRequest: { show() {}, toast() {} },
     AbortController, CustomEvent, Event, setTimeout, clearTimeout,
   };
   const mount = runInNewContext(pageTextScript("zh", "risk") + "\n" + pageClientScript("risk"), ctx) as (h: typeof host) => void;
@@ -994,6 +996,175 @@ test("Wave 2C Risk UI: closing a risk asks nothing, with or without a scheduled 
   await clickClose();
   assert.equal(confirmCalls.length, 0);
   assert.deepEqual(statusCalls, [{ risk_id: "r1", status: "closed" }]);
+  controller.abort();
+});
+
+test("Risk UI: setStatus offers an Undo toast that restores previous status and paused review, then rereads", async () => {
+  const riskRecord: RiskRecord = {
+    risk_id: "r1", title: "关键风险", statement: "可能延期", impact: "high", likelihood: "medium",
+    treatment: "", owner_name: null, status: "open", closed_at: null, revision: 1, created_by: "owner",
+    created_at: "2026-10-16T00:00:00.000Z", updated_at: "2026-10-16T00:00:00.000Z",
+  };
+  let nextReviewPaused = true;
+  let nextReviewLeft: { task_id: string | null } | undefined;
+  let restoreError: unknown = null;
+  const calls: Array<{ capability: string; input: Record<string, unknown> }> = [];
+  const toasts: Array<{ message: string; options?: { tone?: string; undo?: () => void } }> = [];
+
+  class FakeElement {
+    innerHTML = ""; textContent = ""; className = "";
+    dataset: Record<string, string> = {};
+    attrs = new Map<string, string>();
+    setAttribute(k: string, v: string) { this.attrs.set(k, v); }
+    getAttribute(k: string) { return this.attrs.get(k) ?? null; }
+    hasAttribute(k: string) { return this.attrs.has(k); }
+    removeAttribute(k: string) { this.attrs.delete(k); }
+    toggleAttribute(k: string, force?: boolean) { const next = force ?? !this.attrs.has(k); if (next) this.attrs.set(k, ""); else this.attrs.delete(k); return next; }
+    append() {} appendChild() {} replaceChildren() {} remove() {} contains() { return true; }
+    isConnected = true;
+    addEventListener() {} removeEventListener() {}
+    matches() { return false; }
+    closest(selector: string) { return selector === "[data-rk-act]" ? this : null; }
+    querySelector() { return null; }
+    querySelectorAll() { return []; }
+  }
+  const bodyListeners = new Map<string, Array<(event: unknown) => void>>();
+  const rootListeners = new Map<string, Array<(event: unknown) => void>>();
+  const bodyEl = new FakeElement(), rootEl = new FakeElement();
+  rootEl.querySelector = ((sel: string) => sel === "[data-risk-body]" ? bodyEl : null) as never;
+  const controller = new AbortController();
+  const host = {
+    root: rootEl, side: false,
+    mountPluginClient: () => ({
+      alive: true, signal: controller.signal, own() {},
+      listen(target: unknown, name: string, cb: (event: unknown) => void) {
+        const map = target === bodyEl ? bodyListeners : rootListeners;
+        (map.get(name) ?? map.set(name, []).get(name)!).push(cb);
+        return () => {};
+      },
+    }),
+    drafts: { read: async () => null, write: async () => true, remove: async () => {} },
+    showToast: (message: string, options?: { tone?: string; undo?: () => void }) => {
+      toasts.push({ message, options });
+    },
+    invokeAction: async (ref: { capability_id: string }, input: Record<string, unknown>) => {
+      calls.push({ capability: ref.capability_id, input });
+      if (ref.capability_id === "risk.list") return { items: [], next_cursor: null, owners: [] };
+      if (ref.capability_id === "risk.get") {
+        const id = String(input.risk_id ?? "r1");
+        return { risk: id === "r1" ? { ...riskRecord } : { ...riskRecord, risk_id: id, title: "另一个风险", status: "open" }, links: [], events: [] };
+      }
+      if (ref.capability_id === "risk.review.get") return { state: "ok", review: null };
+      if (ref.capability_id === "risk.status.set") {
+        const previous_status = riskRecord.status;
+        riskRecord.status = input.status as RiskRecord["status"];
+        return { risk: { ...riskRecord }, previous_status, review_paused: nextReviewPaused, ...(nextReviewLeft ? { review_left: nextReviewLeft } : {}) };
+      }
+      if (ref.capability_id === "risk.status.restore") {
+        if (restoreError) throw restoreError;
+        const previous_status = riskRecord.status;
+        riskRecord.status = input.status as RiskRecord["status"];
+        return { risk: { ...riskRecord }, previous_status, review_paused: false };
+      }
+      return {};
+    },
+    confirm: async () => true,
+    readRefusal: () => null,
+    surfaceFor: () => null,
+    openItem() {}, openPlugin() {}, onRefresh: () => () => {},
+    view: { surfaceSlot: () => ({ dispose() {} }) },
+    projectTitle: () => "测试项目",
+  };
+  const ctx = {
+    format: { date: (v: string) => v },
+    document: { documentElement: { lang: "zh" }, activeElement: null, createElement: () => new FakeElement(), addEventListener() {}, removeEventListener() {} },
+    HTMLElement: FakeElement, HTMLInputElement: FakeElement, HTMLTextAreaElement: FakeElement,
+    CSS: { escape: (s: string) => s },
+    molisWorkRequest: { show() {}, toast() {} },
+    AbortController, CustomEvent, Event, setTimeout, clearTimeout,
+  };
+  const mount = runInNewContext(pageTextScript("zh", "risk") + "\n" + pageClientScript("risk"), ctx) as (h: typeof host) => void;
+  mount(host);
+  const settle = async () => { for (let i = 0; i < 15; i += 1) await new Promise(resolve => setImmediate(resolve)); };
+  await settle();
+
+  // Open risk r1 and close it with a paused scheduled review.
+  for (const fn of rootListeners.get("molis-work:select-item") ?? []) fn({ detail: { itemId: "r1" }, preventDefault() {} });
+  await settle();
+  calls.length = 0;
+  toasts.length = 0;
+
+  const closeBtn = new FakeElement();
+  closeBtn.dataset = { rkAct: "set-status", rkValue: "closed" };
+  for (const fn of bodyListeners.get("click") ?? []) fn({ target: closeBtn, preventDefault() {} });
+  await settle();
+
+  assert.equal(riskRecord.status, "closed");
+  assert.equal(toasts.length, 1);
+  assert.equal(toasts[0]!.options?.tone, "success");
+  assert.equal(typeof toasts[0]!.options?.undo, "function", "closing shows a toast with an Undo callback");
+
+  // Trigger Undo twice: restores once with resume_review: true, then rereads record and review.
+  calls.length = 0;
+  toasts[0]!.options!.undo!();
+  toasts[0]!.options!.undo!();
+  await settle();
+  assert.deepEqual(calls.map(c => c.capability), ["risk.status.restore", "risk.get", "risk.review.get"]);
+  assert.deepEqual({ ...calls[0]!.input }, { risk_id: "r1", status: "open", resume_review: true });
+  assert.equal(riskRecord.status, "open");
+  assert.equal(toasts.length, 2);
+  assert.equal(toasts[1]!.options?.undo, undefined, "undo confirmation toast does not nest another undo");
+
+  // When review_left is reported on close, the warning toast still carries Undo and restores with resume_review: false.
+  nextReviewPaused = false;
+  nextReviewLeft = { task_id: "t1" };
+  calls.length = 0;
+  toasts.length = 0;
+  for (const fn of bodyListeners.get("click") ?? []) fn({ target: closeBtn, preventDefault() {} });
+  await settle();
+  assert.equal(toasts.length, 1, "review_left warning does not overwrite a separate toast");
+  assert.equal(toasts[0]!.options?.tone, "error");
+  assert.equal(typeof toasts[0]!.options?.undo, "function");
+
+  // Even after returning to overview before pressing Undo, Undo restores status and refreshes the overview list.
+  const backBtn = new FakeElement();
+  backBtn.dataset = { rkAct: "back" };
+  for (const fn of bodyListeners.get("click") ?? []) fn({ target: backBtn, preventDefault() {} });
+  await settle();
+  calls.length = 0;
+  toasts[0]!.options!.undo!();
+  await settle();
+  assert.equal(calls[0]!.capability, "risk.status.restore");
+  assert.deepEqual({ ...calls[0]!.input }, { risk_id: "r1", status: "open", resume_review: false });
+  assert.ok(calls.some(c => c.capability === "risk.list"), "overview list refreshes after undo from overview");
+  assert.equal(riskRecord.status, "open");
+
+  // Permission refusal during Undo re-renders so busy controls are not left disabled.
+  nextReviewLeft = undefined;
+  for (const fn of rootListeners.get("molis-work:select-item") ?? []) fn({ detail: { itemId: "r1" }, preventDefault() {} });
+  await settle();
+  toasts.length = 0;
+  for (const fn of bodyListeners.get("click") ?? []) fn({ target: closeBtn, preventDefault() {} });
+  await settle();
+  restoreError = Object.assign(new Error("forbidden"), { status: 403, code: "actions.forbidden" });
+  toasts[0]!.options!.undo!();
+  await settle();
+  assert.doesNotMatch(bodyEl.innerHTML, /<button[^>]*\bdisabled\b/, "permission refusal on undo re-renders controls enabled");
+
+  // Pressing Undo while viewing a different risk re-renders that risk's controls enabled too.
+  restoreError = null;
+  riskRecord.status = "open";
+  for (const fn of rootListeners.get("molis-work:select-item") ?? []) fn({ detail: { itemId: "r1" }, preventDefault() {} });
+  await settle();
+  toasts.length = 0;
+  for (const fn of bodyListeners.get("click") ?? []) fn({ target: closeBtn, preventDefault() {} });
+  await settle();
+  for (const fn of rootListeners.get("molis-work:select-item") ?? []) fn({ detail: { itemId: "r2" }, preventDefault() {} });
+  await settle();
+  toasts[0]!.options!.undo!();
+  await settle();
+  assert.equal(riskRecord.status, "open");
+  assert.doesNotMatch(bodyEl.innerHTML, /<button[^>]*\bdisabled\b/, "undo while viewing another risk re-renders controls enabled");
   controller.abort();
 });
 

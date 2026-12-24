@@ -70,7 +70,8 @@ export function registerSessionActions<C extends Call>(register: Register<C>, po
       const adapter = ports.adapter(call, input.runtime_id);
       if (!adapter.collaboration) throw agentErrors.capability_unavailable("Runtime does not support waits or continuations", { key: "common.error.invalid" });
       // Only a wait in one of the caller's own sessions; another's is refused as a wait this project does not have.
-      const waiting = (await adapter.collaboration.read(ports.projectId(call))).find(view => view.wait?.wait_id === input.wait_id);
+      const waiting = (await adapter.collaboration.read(ports.projectId(call), undefined, input.wait_id))
+        .find(view => view.wait?.wait_id === input.wait_id || view.waits?.some(one => one.wait.wait_id === input.wait_id));
       if (!waiting || !await ports.ownsSession(call, { runtime_id: input.runtime_id, session_id: waiting.session_id })) throw agentErrors.collaboration_unknown("Wait not found in this project", { key: "workbench.agent-host.error.wait-missing" });
       await fresh(call);
       const { runtime_id: _runtime, ...control } = input;

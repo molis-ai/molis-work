@@ -33,10 +33,10 @@ test("AIC-14: a Home-level call with no project is still refused as actions.proj
   await assert.rejects(formTestPorts(form, "").actions.invoke(formActions.list, {}), refused);
   await assert.rejects(pagesTestPorts(pages, "").actions.invoke(pagesActions.list, {}), refused);
   await assert.rejects(pptTestPorts(ppt, "").actions.invoke(pptActions.list, {}), refused);
-  const service = new ActionService();
+  const service = new ActionService(), stores = ownPartitionStores<typeof spark>(run => run(spark));
   const actions = bindActionClient(service, () => ({ actor_id: "test", project_id: "", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: LINGGUANG_ACTION_PERMISSIONS }));
   service.registerProvider({ provider: { provider_id: lingguangManifest.plugin_uuid, title: "Lingguang", kind: "plugin", project_id: "" }, definitions: lingguangManifest.actions!,
-    handlers: [...createLingguangActionHandlers({ ...ownPartitionStores(run => run(spark)), modelAvailability: () => ({ available: false, code: "x", reason: "x" }) }), ...createLingguangContentHandlers(actions)] });
+    handlers: [...createLingguangActionHandlers({ ...stores, modelAvailability: () => ({ available: false, code: "x", reason: "x" }) }), ...createLingguangContentHandlers(stores)] });
   await assert.rejects(actions.invoke(lingguangActions.list, {}), refused);
 });
 

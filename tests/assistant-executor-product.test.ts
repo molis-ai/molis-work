@@ -6,9 +6,12 @@ import { testProjectReference } from "./fixtures/test-home.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
-import { ASSISTANT_PLUGIN_ID, type AssistantExecutorOffer, type AssistantSendResult, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ASSISTANT_PLUGIN_ID, type AssistantExecutorOffer, type AssistantSendResult, type AssistantWork, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { PersonNotifications } from "@molis-ai/molis-work-contracts/services/notifications";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { roundPointers } from "./fixtures/round-parts.js";
+import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 
 // specs/archive/repository-anti-corruption PG-036 (C8-3), on a real Home: the Assistant finds Coding as an executor by the work-executor
@@ -57,6 +60,54 @@ test("RAC-445 RAC-446 on a real Home the Assistant offers Coding by its protocol
   assert.equal(page.status, 200, JSON.stringify(page.body));
   assert.equal(page.body.configuration.intent, "plan", "the way the Assistant opened it with is the page's setting");
   assert.deepEqual(page.body.runs.map(run => run.ref.run_id), [view!.rounds[0]!.run_id], "the page shows the round the Assistant started");
+});
+
+test("125-3a a round of a work Coding carries is told once: by the Assistant what it handed over, by Coding what the person starts there", { timeout: 150_000 }, async t => {
+  let asked = false;
+  const f = await codingProductHost(t, async request => !asked && JSON.stringify(request).includes("再改一处") && (asked = true)
+    ? cogniaScriptedResponse({ name: "ask-user", input: { why: "way", questions: [{ id: "way", type: "text", prompt: "哪一处？" }] } }) : cogniaModelResponse("好的。"), { memoryExtractAside: true }), project = f.project.project_id;
+  const told = () => (withPersonNotices(f.home, false, ({ all }) => [...all.current(), ...all.earlier(null, 20).items]) ?? []).map(row => row.channel_id).filter(kind => ["confirm", "stuck", "done", "asks", "round-done"].includes(kind)).sort();
+  const sent = await f.call<AssistantSendResult>(project, "/api/assistant/send", { text: "把登录改到新接口", request_id: randomUUID(), scope: project, executor: { kind: "plugin", plugin_id: CODING }, mode: "execute" });
+  assert.equal(sent.status, 200, JSON.stringify(sent.body));
+  const { work_id, executor } = sent.body.work, page = `/api/plugins/${CODING}/sessions/${(executor as { session_id: string }).session_id}`;
+  // The Assistant looks as its own list does whenever it is read.
+  const reaches = async (state: string, kinds: readonly string[]) => {
+    let now: unknown;
+    for (const end = Date.now() + 30_000; Date.now() < end; await new Promise(resolve => setTimeout(resolve, 25))) {
+      now = [(await f.call<{ items: AssistantWork[] }>(project, "/api/assistant/works")).body.items.find(work => work.work_id === work_id)?.state, told()];
+      if (JSON.stringify(now) === JSON.stringify([state, kinds])) return;
+    }
+    assert.deepEqual(now, [state, kinds]);
+  };
+  await reaches("completed", ["done"]);
+
+  const begun = await f.call<{ run: { ref: { session_id: string; run_id: string } } }>(project, page + "/runs", { task: "再改一处", intent: "execute", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model" });
+  assert.equal(begun.status, 200, JSON.stringify(begun.body));
+  await reaches("waiting-input", ["asks"]);
+  // Looked at again, the Assistant still says nothing of a question that is Coding's to tell.
+  await reaches("waiting-input", ["asks"]);
+  const { ref } = begun.body.run, [pending] = (await f.call<{ runs: AgentRunView[] }>(project, page)).body.runs.at(-1)!.awaiting_input;
+  assert.equal((await f.call(project, page + "/control", { run_id: ref.run_id, kind: "answer", pending_id: pending!.pending_id, pending_revision: pending!.pending_revision, answers: [{ question: 0, value: "标题" }] })).status, 200);
+  await reaches("completed", ["round-done"]);
+});
+
+test("125-3a a question of work Coding was handed still stands on the page after a restart, and its end is told once it is answered", { timeout: 150_000 }, async t => {
+  const f = await codingProductHost(t, async (_request, turn) => turn === 1 ? cogniaScriptedResponse({ name: "ask-user", input: { why: "way", questions: [{ id: "way", type: "text", prompt: "哪一处？" }] } }) : cogniaModelResponse("改好了。"), { memoryExtractAside: true }), project = f.project.project_id;
+  const sent = await f.call<AssistantSendResult>(project, "/api/assistant/send", { text: "把登录改到新接口", request_id: randomUUID(), scope: project, executor: { kind: "plugin", plugin_id: CODING }, mode: "execute" });
+  assert.equal(sent.status, 200, JSON.stringify(sent.body));
+  const page = `/api/plugins/${CODING}/sessions/${(sent.body.work.executor as { session_id: string }).session_id}`;
+  const shown = async () => (await f.call<{ notifications: PersonNotifications }>(project, "/api/attention")).body.notifications.items.map(({ notification_id, text }) => [notification_id, "key" in text ? text.key : text.literal]);
+  const reaches = async (words: string) => {
+    let now: unknown;
+    for (const end = Date.now() + 30_000; Date.now() < end; await new Promise(resolve => setTimeout(resolve, 25))) { const items = await shown(); now = items; if (items.length === 1 && items[0]![1] === words) return items; }
+    assert.fail(`not shown: ${words} ${JSON.stringify(now)}`);
+  };
+  const asked = await reaches("workbench.assistant-notice.waiting-input");
+  await f.restart();
+  assert.deepEqual(await reaches("workbench.assistant-notice.waiting-input"), asked);
+  const { ref, awaiting_input: [pending] } = (await f.call<{ runs: AgentRunView[] }>(project, page)).body.runs.at(-1)!;
+  assert.equal((await f.call(project, page + "/control", { run_id: ref.run_id, kind: "answer", pending_id: pending!.pending_id, pending_revision: pending!.pending_revision, answers: [{ question: 0, value: "标题" }] })).status, 200);
+  await reaches("workbench.assistant-notice.completed");
 });
 
 test("a due request keeps its scheduled source on handover to a plugin executor", { timeout: 150_000 }, async t => {

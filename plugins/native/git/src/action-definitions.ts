@@ -47,25 +47,45 @@ export type GitIndexInput = InferActionInput<typeof indexInput>;
 const conflictInput = objectSchema({ path: { ...limited(1000), minLength: 1 }, workspace_id: sId }, ["path"]);
 const saveResultInput = objectSchema({ workspace_id: sId, review_id: sId });
 
-/** One Git operation a person asks for; each goes through a person's review and runs only as reviewed. */
-const operationSchema = { oneOf: [
+/** Local Git operations a person asks for; each stays on this computer and runs only after review. */
+const localOperationSchema = { oneOf: [
   objectSchema({ action: { const: "commit" }, message: sText }),
   objectSchema({ action: { const: "branch-create" }, name: limited(200), checkout: sBool }),
   objectSchema({ action: { const: "branch-switch" }, name: limited(200) }),
-  objectSchema({ action: { const: "push" }, remote: limited(200), set_upstream: sBool }),
   // Merge a local branch into the current one; conflicts stop it for resolving, file by file.
   objectSchema({ action: { const: "merge" }, branch: limited(200) }),
-  // Fetch and merge the current branch's upstream (never rebase); conflicts stop it the same way.
-  objectSchema({ action: { const: "pull" } }),
   // Write one conflicted file as resolved (no markers left) and stage it.
   objectSchema({ action: { const: "resolve" }, path: limited(1000), content: sText }),
   objectSchema({ action: { const: "merge-abort" } }),
+] } as const;
+
+/** Remote Git operations that talk to a remote over the network; declared `external: true` so offline AI rounds cannot raise reviews for them (`S-agent-network`). */
+const remoteOperationSchema = { oneOf: [
+  objectSchema({ action: { const: "push" }, remote: limited(200), set_upstream: sBool }),
+  // Fetch and merge the current branch's upstream (never rebase); conflicts stop it the same way.
+  objectSchema({ action: { const: "pull" } }),
   // Commit these files as they are now, whatever else is staged, and push the branch to `remote`: one review for both.
   objectSchema({ action: { const: "commit-push" }, paths: { type: "array", minItems: 1, maxItems: 200, items: { ...limited(1000), minLength: 1 } }, message: sText, remote: limited(200) }),
 ] } as const;
-export type GitOperation = InferActionInput<typeof operationSchema>;
-const operationInput = objectSchema({ workspace_id: sId, revision: sId, operation_id: sOperationId, operation: operationSchema });
-export type GitOperationInput = InferActionInput<typeof operationInput>;
+
+export type GitLocalOperation = InferActionInput<typeof localOperationSchema>;
+export type GitRemoteOperation = InferActionInput<typeof remoteOperationSchema>;
+export type GitOperation = GitLocalOperation | GitRemoteOperation;
+
+const REMOTE_GIT_OPERATION_ACTIONS: ReadonlySet<string> = new Set(["push", "pull", "commit-push"]);
+export const isRemoteGitOperationAction = (action: unknown): action is GitRemoteOperation["action"] =>
+  typeof action === "string" && REMOTE_GIT_OPERATION_ACTIONS.has(action);
+
+const localOperationInput = objectSchema({ workspace_id: sId, revision: sId, operation_id: sOperationId, operation: localOperationSchema });
+const remoteOperationInput = objectSchema({ workspace_id: sId, revision: sId, operation_id: sOperationId, operation: remoteOperationSchema });
+export type GitLocalOperationInput = InferActionInput<typeof localOperationInput>;
+export type GitRemoteOperationInput = InferActionInput<typeof remoteOperationInput>;
+export type GitOperationInput = {
+  readonly workspace_id: string;
+  readonly revision: string;
+  readonly operation_id: string;
+  readonly operation: GitOperation;
+};
 
 const pushesFollowInput = objectSchema({ operation: objectSchema({ kind: sId, operation_id: sId }) }, []);
 
@@ -325,6 +345,7 @@ const ACTION_TEXT = {
   "git.withdraw-operation": ["git.cap.withdraw-operation.title", "git.cap.withdraw-operation.description"],
   "git.operations": ["git.cap.operations.title", "git.cap.operations.description"],
   "git.prepare-operation": ["git.cap.prepare-operation.title", "git.cap.prepare-operation.description"],
+  "git.prepare-remote-operation": ["git.cap.prepare-remote-operation.title", "git.cap.prepare-remote-operation.description"],
   "git.pushes.follow": ["git.cap.pushes-follow.title", "git.cap.pushes-follow.description"],
   "git.save-result": ["git.cap.save-result.title", "git.cap.save-result.description"],
   "git.inspect": ["git.cap.inspect.title", "git.cap.inspect.description"],
@@ -413,6 +434,7 @@ const readingPulls = <Input, Output>(definition: ActionDefinition<Input, Output>
 const forPerson = <Input, Output>(definition: ActionDefinition<Input, Output>): ActionDefinition<Input, Output> => ({ ...definition, action: { ...definition.action, audiences: ["user"] } });
 
 const concurrent = <Input, Output>(definition: ActionDefinition<Input, Output>): ActionDefinition<Input, Output> => ({ ...definition, action: { ...definition.action, scheduling: "concurrent" } });
+const external = <Input, Output>(definition: ActionDefinition<Input, Output>): ActionDefinition<Input, Output> => ({ ...definition, action: { ...definition.action, external: true } });
 /** One send to GitHub is an object of its own: the decision about it is held to that one and its version. */
 const aboutSend = <Input, Output>(definition: ActionDefinition<Input, Output>, more: Partial<ActionDefinition["action"]> = {}): ActionDefinition<Input, Output> => ({ ...definition, action: { ...definition.action, subject_kinds: ["git_send"], ...more } });
 const pullsSendOffer = aboutSend(forPerson(define<TrustedReviewOffer>()("git.pulls.send-offer", "发出前看一眼", "Show exactly what would go out, for the person to read and change before it does.", "query", ["storage:private"], TRUSTED_REVIEW_OWNER_DRAFT_INPUT_SCHEMA, { type: "object" })));
@@ -467,7 +489,8 @@ const gitActionDefinitions = {
   pullsFile: readingPulls(define<PullFile>()("git.pulls.file", "读取 PR 里一个文件的改动", "Read the patch of one file of a pull request.", "query", [], pullFileInput, pullOutputs.file)),
   pullsCheck: readingGithub(define<PullCheck>()("git.pulls.check", "读取一项检查的结果", "Read why one check of a pull request ended as it did.", "query", [], pullCheckInput, pullOutputs.check)),
   operations: withResultItems(define<Page<GitOperationRecord> & { workspace: Workspace }>()("git.operations", "读取 Git 操作记录", "Read staging, commit, branch and push review results and outputs for the selected or default project folder. Do not count pending or unknown outcomes as successful.", "query", read, operationsInput, historyPage(operationRecord)), { list: "items", id: "review_id" }),
-  prepareOperation: define<{ review_id: string }>()("git.prepare-operation", "准备提交、分支或推送的审阅", "Prepare a review against the inspected repository state. The operation can run only after the person approves and is refused if the repository changes during review. A pull request is not opened here: use github.pull.create once the branch is pushed.", "operation", read, operationInput, reviewIdentity),
+  prepareOperation: define<{ review_id: string }>()("git.prepare-operation", "准备本地提交、分支或合并的审阅", "Prepare a review for a local Git operation (commit, branch-create, branch-switch, merge, resolve, or merge-abort) against the inspected repository state. Runs only after the person approves and is refused if the repository changes during review.", "operation", read, localOperationInput, reviewIdentity),
+  prepareRemoteOperation: external(define<{ review_id: string }>()("git.prepare-remote-operation", "准备推送、拉取或提交并推送的审阅", "Prepare a review for a remote Git operation (push, pull, or commit-push) against the inspected repository state. Runs only after the person approves and is refused if the repository changes during review. A pull request is not opened here: use github.pull.create once the branch is pushed.", "operation", read, remoteOperationInput, reviewIdentity)),
   // The Host's word that an operation ended reaches Git outside any call: what it means for the person is told from this one, Git's own.
   pushesFollow: concurrent(readingRepository(define<{ followed: true }>()("git.pushes.follow", "跟进推送结果", "Tell the person that a push they approved did not go through, and take that down once the branch was pushed or is gone. What happened is what Git itself recorded; the caller only names the operation that ended.", "operation", ["storage:private", "notifications:write"], pushesFollowInput, object({ followed: { const: true } }), pluginOnly))),
   saveResult: define<GitSaved>()("git.save-result", "归档 Git 暂存或取消暂存结果", "Archive a settled staging or unstaging review result as a fixed version. Saving it again reuses that version without repeating the Git operation.", "operation", write, saveResultInput, saved),
@@ -491,7 +514,7 @@ const gitActionDefinitions = {
  * Git's actions that run git (or gh) through the platform, besides those `readingRepository` marks: each names `vcs:run`, so its caller holds
  * it itself (总规范 §5.9 统筹口径二十四; 统筹 12-05 security review). Reading a result or an operation record already kept runs nothing.
  */
-const RUNS_GIT = ["inspect", "reconcileIndex", "reconcileOperation", "prepareIndex", "prepareOperation", "writersList", "writersPrepare", "writersRemove", "integrationRead", "integrationPrepare", "integrationResults"] as const;
+const RUNS_GIT = ["inspect", "reconcileIndex", "reconcileOperation", "prepareIndex", "prepareOperation", "prepareRemoteOperation", "writersList", "writersPrepare", "writersRemove", "integrationRead", "integrationPrepare", "integrationResults"] as const;
 const runsGit = <D extends ActionDefinition>(definition: D) =>
   ({ ...definition, action: { ...definition.action, permissions: [...new Set([...definition.action.permissions, PLUGIN_VCS_PERMISSION])] } });
 export const gitActions: typeof gitActionDefinitions = { ...gitActionDefinitions,

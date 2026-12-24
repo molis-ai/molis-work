@@ -9,10 +9,10 @@ import {
   type ConversationAttachmentImageType, type ConversationAttachmentRequest, type ConversationAttachmentUploadRequest, type MaterialUpload,
   materialTypeOf, materialFormatOf,
 } from "@molis-ai/molis-work-contracts/services/materials";
+import { homeSlot, homeTable } from "@molis-ai/molis-work-host-base";
 import { blobFromBytes } from "@molis-ai/molis-work-plugin-sdk";
-import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { homeSqlitePath, openHomeBlockDatabase, type HomeStoreDeclaration, type HomeTables } from "@molis-ai/molis-work-storage";
-import { extractHomeMaterial, readMaterialFile, readWholeMaterial, runMaterialWorker } from "./material-extraction.js";
+import { boundedMaterialText, extractHomeMaterial, formatMaterialTextIssue, readMaterialBytes, readMaterialFile, runMaterialWorker } from "./material-extraction.js";
 import { activationPartition } from "./activation-partition.js";
 import { isCompoundFile } from "./office-binary/compound-file.js";
 import { OFFICE_ARCHIVE_LIMITS, officeWordArchive } from "./ooxml-archive.js";
@@ -94,17 +94,23 @@ export interface ReceivedAttachment { file_name: string; path: string }
 
 /** A working file nothing finished with (the app was closed or stopped in the middle) is removed after this long. */
 const ABANDONED_MS = 24 * 60 * 60 * 1000;
-const swept = new Set<string>();
+const swept = homeSlot("conversation-attachments-swept", () => ({ done: false }));
 
 /** Where the Host writes a file as it arrives, beside the kept ones: keeping it is a rename. Whoever asked removes it when it was not kept. */
 export async function receivingAttachment(home: string): Promise<string> {
   const directory = blobsOf(home);
   await mkdir(directory, { recursive: true, mode: 0o700 });
-  if (!swept.has(directory)) {
-    swept.add(directory);
-    for (const name of await readdir(directory)) if (name.startsWith(".")) {
-      const file = path.join(directory, name), found = await stat(file).catch(() => undefined);
-      if (found && Date.now() - found.mtimeMs > ABANDONED_MS) await rm(file, { force: true });
+  const state = homeTable(home, swept);
+  if (!state.done) {
+    state.done = true;
+    try {
+      for (const name of await readdir(directory)) if (name.startsWith(".")) {
+        const file = path.join(directory, name), found = await stat(file).catch(() => undefined);
+        if (found && Date.now() - found.mtimeMs > ABANDONED_MS) await rm(file, { force: true });
+      }
+    } catch (error) {
+      state.done = false;
+      throw error;
     }
   }
   return path.join(directory, `.incoming-${randomUUID()}`);
@@ -168,11 +174,11 @@ function attachedTypeOf(name: string): NonNullable<ReturnType<typeof materialTyp
   return type;
 }
 
-/** A document's text, read by the platform's own readers; keeps full extracted text up to the L5 OOM guard so chunked readers never lose trailing sections. */
+/** A document's text, read by the platform's own readers; keeps extracted text up to the L5-16 conversation attachment buffer (`inline_bytes`, 25 MiB). */
 async function documentText(name: string, bytes: Buffer, signal: AbortSignal | undefined): Promise<{ text: string; meta: NonNullable<ConversationAttachment["text"]> }> {
   const office = materialFormatOf(name)?.office;
-  // [L5] OOM guard matching OFFICE_ARCHIVE_LIMITS.maxExpandedBytes instead of prematurely truncating at 200K chars before chunked expansion.
-  const max = OFFICE_ARCHIVE_LIMITS.maxExpandedBytes;
+  // R8 L5-16: hold at most CONVERSATION_ATTACHMENT_LIMITS.inline_bytes (25 MiB) of extracted text in memory for one document.
+  const max = CONVERSATION_ATTACHMENT_LIMITS.inline_bytes;
   if (office) {
     let body: string;
     // A newer file with a password is a compound file, not an archive; the worker says so.
@@ -185,8 +191,8 @@ async function documentText(name: string, bytes: Buffer, signal: AbortSignal | u
     } else {
       ({ text: body } = await runMaterialWorker<{ text: string }>("material-office-worker.js", { bytes: new Uint8Array(bytes), type: office }, { signal }, "Document"));
     }
-    const text = cutHead(body, max);
-    const truncated = text.length < body.length;
+    const text = boundedMaterialText(body, { maxCharacters: max, maxTextBytes: max });
+    const truncated = text !== body;
     return {
       text,
       meta: {
@@ -194,16 +200,16 @@ async function documentText(name: string, bytes: Buffer, signal: AbortSignal | u
         truncated,
         pages: null,
         coverage: text.trim() ? (truncated ? "partial" : "sufficient") : "insufficient",
-        issues: [],
+        issues: truncated ? [formatMaterialTextIssue({ kind: "text-limit" })] : [],
       },
     };
   }
   const type = attachedTypeOf(name);
-  // The upload has already passed the byte bound. Keep the whole text for the attachment's range reader.
+  // Keep extracted text bounded to the L5-16 25 MiB cap for the attachment's range reader (PDFs still read all pages within the buffer).
   const read = type !== "image"
-    ? await readWholeMaterial({ file_name: name, bytes }, signal)
+    ? await readMaterialBytes({ file_name: name, bytes }, max, signal ? { signal } : {})
     : await extractHomeMaterial({ file_name: name, blob: blobFromBytes(bytes) }, { ...(signal ? { signal } : {}), textFormat: "markdown" });
-  return { text: read.text, meta: { chars: read.text.length, truncated: read.coverage.truncated === true, pages: read.pages.length ? read.coverage.total_pages : null, coverage: read.coverage.status, issues: read.coverage.issues.slice(0, 20) } };
+  return { text: read.text, meta: { chars: read.text.length, truncated: read.coverage.truncated === true, pages: read.coverage.processed_pages ? read.coverage.total_pages : null, coverage: read.coverage.status, issues: read.coverage.issues.slice(0, 20) } };
 }
 
 /** The text of a document too large to hold: read from disk, and only as much of it kept as a document held in memory could have had. */
@@ -217,7 +223,7 @@ async function largeDocumentText(name: string, file: { path: string; size: numbe
     if (file.size > OFFICE_ARCHIVE_LIMITS.maxExpandedBytes) throw attachmentErrors.too_large("Older Office format exceeds the reader's buffer", { key: "workbench.material.error.split" });
   } else attachedTypeOf(name);
   const read = await readMaterialFile({ file_name: name, ...file }, CONVERSATION_ATTACHMENT_LIMITS.inline_bytes, signal ? { signal } : {});
-  return { text: read.text, meta: { chars: read.text.length, truncated: read.coverage.truncated === true, pages: read.pages.length && read.extractor === "pdfjs-text" ? read.coverage.total_pages : null, coverage: read.coverage.status, issues: read.coverage.issues.slice(0, 20) } };
+  return { text: read.text, meta: { chars: read.text.length, truncated: read.coverage.truncated === true, pages: read.coverage.processed_pages && read.extractor === "pdfjs-text" ? read.coverage.total_pages : null, coverage: read.coverage.status, issues: read.coverage.issues.slice(0, 20) } };
 }
 
 async function stillMatches(target: string, file: Offered, signal?: AbortSignal): Promise<boolean> {

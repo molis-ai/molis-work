@@ -771,7 +771,7 @@ test("RAC-518 the platform's clock wakes Feed at each source's own time, stays i
 const told = (home: string) => withPersonNotices(home, true, notices => ({
   now: notices.all.current().map(({ channel_id, level, content }) => {
     const args = (content.text as { args?: Array<{ name: string; text?: string; number?: number }> }).args, arg = (name: string) => args?.find(one => one.name === name);
-    return { channel_id, level, open: content.open?.id, source: arg("source")?.text, count: arg("count")?.number, body: (content.detail as { literal?: string } | undefined)?.literal };
+    return { channel_id, level, open: content.open?.id, tab: content.open?.title, source: arg("source")?.text, count: arg("count")?.number, body: (content.detail as { literal?: string } | undefined)?.literal };
   }),
   listed: notices.all.current().length + notices.all.earlier(null, 50).items.length,
 }))!;
@@ -799,7 +799,7 @@ test("new mail: a source's first pull says nothing, and what later pulls bring i
   assert.equal(told(f.home).listed, 0, "a pull that brings nothing says nothing");
   f.publish("Third");
   await f.wake();
-  const one = { channel_id: "new-mail", level: "gentle", open: f.sourceId, source: f.name };
+  const one = { channel_id: "new-mail", level: "gentle", open: f.sourceId, tab: f.name, source: f.name };
   assert.deepEqual(told(f.home), { now: [{ ...one, count: 1, body: "Third" }], listed: 1 });
   f.publish("Fourth", "Fifth");
   await f.wake();

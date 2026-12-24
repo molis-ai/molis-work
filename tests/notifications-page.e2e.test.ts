@@ -77,6 +77,16 @@ test("125-3a: a level is picked by keyboard and goes back when it was not kept; 
     assert.equal(await page.evaluate("document.querySelector('[data-notifications]').hidden && document.activeElement.matches('[data-bar-you]')"), true);
   });
 
+  await t.test("what a notification opens has its tab under its name", async () => {
+    // Nothing on the page lists this object, so its name is only what the notification gave.
+    withPersonNotices(home.home, true, notices => notices.raise("done", project.project_id, { text: { literal: "Signed" }, open: { surface: TODO, id: "lease", title: "Renew the lease", project_id: project.project_id } }, "lease"));
+    const row = "[...document.querySelectorAll('[data-notice-group=fresh] [data-notice-open]')].find(node => node.textContent.includes('Signed'))";
+    await page.click("[data-bar-you]"); await page.click("[data-bar-notices]");
+    await page.wait(`!!${row}`);
+    await page.evaluate(`${row}.click()`);
+    await page.wait("document.querySelector('.tab-item.is-active .tab-item-name')?.textContent === 'Renew the lease'");
+  });
+
   await t.test("稍后 on the card stack", async () => {
     const task = (id: string, updated_at: string) => ({ id, title: id, subject: { kind: "sample", id }, source: { provider_id: "sample", capability_id: "sample.tasks" }, origin: { surface: "sample", title: "Sample", icon: "check" }, state: "approval", waiting: true, updated_at,
       executor: { kind: "plugin", label: "Sample" }, serves: [], scope: "project", commands: [], details: [], decisions: [], open: null });

@@ -249,9 +249,9 @@ export function createAuto({ ports, executor, stepTitle, abilityNow, assertRunna
   /** One notice each time a run that nobody is watching comes to stand still, with how much of it waits for the person. */
   const tell = async (run: WorkflowRun, why: "waits" | "cut"): Promise<void> => {
     if (!ports.notifications || why === "waits" && !OPEN_RUN_STATES.includes(run.state)) return;
-    const args = textArgs({ title: run.title || uiText.text("workflows.flow.untitled") });
+    const name = run.title || uiText.text("workflows.flow.untitled"), args = textArgs({ title: name });
     await ports.notifications.send({ channel_id: why, key: `${run.run_id}:${why}:${run.updated_at}`, title: { key: why === "cut" ? "workflows.auto.notice.cut" : "workflows.auto.notice.waits", args },
-      body: { key: "workflows.auto.notice.count", args: textArgs({ count: waitsIn(run).size || 1 }) }, open: { surface: WORKFLOWS_PLUGIN_ID, id: run.workflow_id } });
+      body: { key: "workflows.auto.notice.count", args: textArgs({ count: waitsIn(run).size || 1 }) }, open: { surface: WORKFLOWS_PLUGIN_ID, id: run.workflow_id, title: name } });
   };
 
   /** The person dealt with something of a workflow: what was said about it is over, unless a run of its own still waits for them. */

@@ -366,13 +366,13 @@ Say it from one of your own `concurrent` actions or kept jobs that lists `notifi
 await services.notifications.send({
   channel_id: "report-ready", key: `ready:${report.id}:${report.version}`,
   title: { key: "reports.notification.is-ready" }, body: report.title,
-  open: { surface: manifest.plugin_uuid, id: report.id },
+  open: { surface: manifest.plugin_uuid, id: report.id, title: report.title },
 });
 ```
 
 - **`key` is this one occurrence.** The same key with the same words changes nothing (`outcome: "same"`), so repeat it safely after a stop; with other words it is unseen again, without a second banner (`"changed"`). The next occurrence has another key. If none may be lost, keep what is still to be said in the same transaction as the record, and say it again at the next start.
 - **Words.** Give a person's own words as a string, whole. Give your own sentence as a reference to your dictionary, so it follows the language they read in.
-- **`open`** is the object it opens: your own page, or that of another plugin installed in this partition.
+- **`open`** is the object it opens: your own page, or that of another plugin installed in this partition. `title` is the object's name as the person knows it, and its tab carries it; for an object without one, give what your own page calls it.
 - **Take it down when it is over**: `settle({ id })` closes everything you said about that object, reminders included, in this partition. Any call of yours that may write can do it, without `notifications:write`: do it in the action that deletes the object, too. Once the person has opened the object, from the notification or on your own page, it counts as seen.
 - **Choosing `recommended`.** `strong` is for what cannot wait until they next look, `gentle` for a result they asked for, `silent` for what the page itself already shows. What waits for a permission needs no kind: the platform tells that for every plugin.
 - **A reminder needs no kind and no permission**: put `remind_at` in the overview row, and it is told as “Due reminder”, which such a plugin has by itself. When the time says something else, `onDue` answers `reminder: { channel_id, title, body, open }` with one of your kinds. A time you registered yourself (`services.due`) always names one. What was told is taken down by itself when the row loses or changes its time, and when you cancel your entry or register it at another time.

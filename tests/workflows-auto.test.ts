@@ -117,7 +117,7 @@ test("a run that stops for the person tells them once and how much waits; what t
   const { workflow_id: id } = await made(s, flow(letter, add()));
   await s.open(id); s.people("1", "2"); await s.due(id);
   const stands = await s.last(id);
-  assert.deepEqual([stands.run.state, s.sent, s.platform.notices.map(notice => [notice.channel_id, notice.open?.id, notice.body])], ["waiting", [], [["waits", id, { key: "workflows.auto.notice.count", args: [{ name: "count", kind: "number", number: 2 }] }]]]);
+  assert.deepEqual([stands.run.state, s.sent, s.platform.notices.map(notice => [notice.channel_id, notice.open?.id, notice.open?.title, notice.body])], ["waiting", [], [["waits", id, stands.run.title, { key: "workflows.auto.notice.count", args: [{ name: "count", kind: "number", number: 2 }] }]]]);
   const send = stands.items[EACH]![0]!.steps[0]!.send!;
   await s.decide(w.send as never, { id: stands.run.run_id, step: LETTER, item: "1", version: send.version, action: send.action, input: send.input }); await s.settled();
   assert.deepEqual([s.sent, s.added, s.as, s.platform.notices.length, s.platform.settled], [["人1"], ["人1"], ["workflow"], 1, []], "one more still waits: what was said stands");

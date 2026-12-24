@@ -100,6 +100,9 @@ test("CUI-26 a refusal offers nothing to press; a doubtful step offers only the 
   assert.equal(ask("checking").unsettled[0]?.action, undefined, "nothing to press while it is being asked");
   assert.equal(ask({ happened: true, text: "已经推上去了" }).unsettled[0]?.action, undefined, "it happened: nothing to do again");
   assert.deepEqual(ask({ happened: false, text: "没有推上去" }).unsettled[0]?.action, press);
+  const nothing = ask("no-word").unsettled[0]!;
+  assert.deepEqual([nothing.state, nothing.action], ["open", press], "nothing on record yet: still in doubt, and it can be asked again");
+  assert.notEqual(nothing.text, ask(undefined).unsettled[0]!.text, "the press is answered where it was made");
   const caught = ask({ happened: false, text: "没有推上去" }, "failed");
   assert.deepEqual([caught.unsettled.length, caught.results.length], [1, 0], "the owner's record catching up does not say it a second time");
 }));
@@ -190,6 +193,8 @@ test("CUI-28 while a turn goes on or waits, nothing under the answer moves yet a
   const live = readTurn(turn([step("看资料", "done"), running], { phase: "live", tail: ["✔ 1"], made }));
   assert.deepEqual([live.process?.text, live.process?.tail, live.made.length], ["正在跑单测", ["✔ 1"], 0]);
   assert.equal(readTurn(turn([step("看资料", "done")], { phase: "live", writing: true, tail: ["old"] })).process?.text, "正在写回答");
+  assert.equal(readTurn(turn([], { phase: "live" })).process?.text, "正在处理");
+  for (const now of [{ phase: "live", writing: true }, { phase: "ended" }] as const) assert.equal(readTurn(turn([], now)).process, null, "nothing was done: from its first word on, only the answer");
   assert.equal(readTurn(turn([step("看资料", "done")], { phase: "live", tail: ["old"] })).process?.tail, undefined, "a finished command's lines go with it");
   assert.equal(readTurn(turn([], { phase: "waiting" })).process?.state, "waiting");
 }));

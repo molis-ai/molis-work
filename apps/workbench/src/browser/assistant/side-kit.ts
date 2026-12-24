@@ -1,6 +1,6 @@
 import type { AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
-import { createProcess, createRetries } from "./process.js";
-import { el, keyed, placer, setText } from "./stage.js";
+import { activityLine, createRetries } from "./process.js";
+import { el, setText } from "./stage.js";
 import type { Host, Store } from "./types.js";
 
 interface SideCard {
@@ -41,10 +41,7 @@ export function createSideKit({ island, host, showObject, store }: Options) {
     return holder;
   };
   const spinner = (state = "running") => { const mark = el("span", "assistant-state-ring"); mark.dataset.mwState = state; mark.setAttribute("aria-hidden", "true"); return mark; };
-  const proc = createProcess({
-    el, keyed, setText, placer,
-    glyph, spinner }), activityLine = proc.activityLine, retries = createRetries({ root: island, setText,
-  });
+  const retries = createRetries({ root: island, setText });
   /** What an object is: the icon its kind's owner declares (search source glyph, M8, read with the surface kinds), else a file. */
   const kindGlyphs: Record<string, string> = {};
   const objectGlyph = (object: { subject?: { kind: string } }) => (object.subject && Object.hasOwn(kindGlyphs, object.subject.kind) && kindGlyphs[object.subject.kind]) || "file";
@@ -145,5 +142,5 @@ export function createSideKit({ island, host, showObject, store }: Options) {
     return group;
   };
 
-  return { glyph, objectGlyph, proc, retries, activityLine, keepFocus, card, sideAct, openObject, objectTitle, objectDetail, objectState, paintBlock, stack, objectCard, surfaceName, spinner, progress, group, segmented, kindGlyphs, tile };
+  return { glyph, objectGlyph, retries, activityLine, keepFocus, card, sideAct, openObject, objectTitle, objectDetail, objectState, paintBlock, stack, objectCard, surfaceName, spinner, progress, group, segmented, kindGlyphs, tile };
 }

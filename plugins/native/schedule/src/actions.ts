@@ -1,5 +1,5 @@
 import {
-  ActionError, bindActionHandler, defineSearchEntriesAction, defineSubjectContextAction, searchRevisionOf, searchText,
+  ActionError, bindActionHandler, defineSearchEntriesAction, defineSubjectContextAction, searchText,
   type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionSchema,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDueClient } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -189,13 +189,14 @@ export function createScheduleHandlers(runtime: ScheduleRuntime, services: { rea
     }),
     bindSearchEntriesHandler(scheduleActions.entries, caller => {
       assertProject(caller, projectId);
-      return listTasks(runtime.db).map(task => ({ subject: { kind: "schedule_task", id: task.task_id }, revision: searchRevisionOf([task.updated_at]), title: task.title,
+      return listTasks(runtime.db).map(task => ({ subject: { kind: "schedule_task", id: task.task_id }, revision: task.updated_at, title: task.title,
         summary: searchText(`${whenText(task)} ${task.instructions}`, 600), updated_at: task.updated_at, content: "context" as const, open: { surface: SCHEDULE_PLUGIN_ID, id: task.task_id } }));
     }),
     bind(scheduleActions.subject, (input, caller) => {
-      const task = mustTask(runtime.db, input.subject_id);
-      return subjectContextPage({ subject: { kind: "schedule_task", id: task.task_id }, revision: searchRevisionOf([task.updated_at]), title: task.title,
-        content: [whenText(task), task.instructions].join("\n\n"), open: { surface: SCHEDULE_PLUGIN_ID, id: task.task_id } }, input, caller);
+      // Another plugin's timed operation is a row of the same list: turned off or on in a conversation, it is read back and opened like a task.
+      const { kind, value } = find(input.subject_id);
+      return subjectContextPage({ subject: { kind: "schedule_task", id: input.subject_id }, revision: value.updated_at, title: value.title,
+        content: [whenText(value), kind === "task" ? value.instructions : value.plugin_title].join("\n\n"), open: { surface: SCHEDULE_PLUGIN_ID, id: input.subject_id } }, input, caller);
     }),
     bind(scheduleWakeAction, async (input, caller) => {
       if (caller.principal?.kind !== "plugin" || caller.principal.plugin_uuid !== SCHEDULE_PLUGIN_ID) throw new ActionError("actions.forbidden", "Only Schedule takes its own times", { text_key: "common.error.forbidden" });

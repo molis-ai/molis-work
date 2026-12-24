@@ -115,7 +115,9 @@ const cogniaSearchActions = {
   /** The side panel's file tab (specs/archive/side-panel): the person's knowledge by folder; previews read `subject`. */
   files: defineFileEntriesAction("cognia.files.entries", searchKinds, "Cognia materials", read, "project"),
 };
+/** A material's version as every reader, result and page names it. */
 const revisionOf = (material: Material) => `${material.revision}:${material.hash}`;
+const versioned = (material: Material) => ({ material, version: revisionOf(material) });
 const titleOf = (material: Material) => material.title || material.path.split("/").at(-1) || material.id;
 const searchEntryOf = (material: Material) => ({
   subject: { kind: "cognia_material", id: material.id }, revision: revisionOf(material), title: titleOf(material),
@@ -151,10 +153,13 @@ function writeTopics(name: string) {
   if (["material.create", "material.update", "material.delete", "draft.save", "import.commit", "source.delete", "domain.delete"].includes(name)) return libraryTopics;
   return libraryOnly;
 }
+/** Commands about a domain, a source, an import or a draft: none of these is a material, whatever id they are given or answer with. */
+const ABOUT_NO_MATERIAL = new Set(["domain.create", "domain.update", "domain.delete", "source.update", "source.delete", "import.preview", "import.directory_preview", "import.commit", "import.cancel",
+  "knowledge.synthesize", "knowledge.query", "draft.archive", "recheck.settle"]);
 const define = <O>() => <const S extends ActionSchema>(name: string, title: string, description: string, operation: ActionShape, input: S, output: ActionSchema, permissions = operation === "query" ? read : write, concurrent = false, required_actions?: ActionDefinition["action"]["required_actions"], execution?: ActionDefinition["action"]["execution"], audiences: ActionDefinition["action"]["audiences"] = ["user", "workflow", "agent", "mcp"]) =>
   createActionDefinition<InferActionInput<S>, O>(`cognia.${name}`, operation, { title, description,
     ...(operation === "query" ? {} : { invalidates: writeTopics(name) }),
-    ...(name === "material.create" || name === "material.update" || name === "draft.save" ? { result_subject: { id: "material.id", revision: "material.revision" } } : {}),
+    ...(name === "material.create" || name === "material.update" || name === "draft.save" ? { result_subject: { id: "material.id", revision: "version" } } : ABOUT_NO_MATERIAL.has(name) ? { result_subject: false as const } : {}),
     ...(execution ? { execution } : {}), scope: "project", audiences, permissions, subject_kinds: ["cognia_material"], input_schema: input, output_schema: output, ...(concurrent ? { scheduling: "concurrent" } : {}), ...(required_actions ? { required_actions } : {}) });
 
 type Summary = Omit<Material, "body" | "frontmatter"> & { excerpt: string };
@@ -172,8 +177,8 @@ export const cogniaActions = {
   deleteDomain: define<{ deleted: true }>()("domain.delete", "删除知识领域", "Delete a domain, unclassify its materials, sources and drafts, and discard its pending import previews. Preserve fixed versions.", "destructive", object({ id }), deleted),
   updateSource: define<{ source: Source }>()("source.update", "重命名导入来源", "Rename an import source. The built-in manual and knowledge sources cannot be renamed.", "local_write", object({ id, name: { ...text, minLength: 1 } }), object({ source: sourceSchema })),
   deleteSource: define<{ deleted: true }>()("source.delete", "删除导入来源", "Delete an import source, its current materials and pending previews. Preserve fixed versions used by citations.", "destructive", object({ id }), deleted),
-  createMaterial: define<{ material: Material }>()("material.create", "新建手工资料", "Create the first version of a manually entered text material in the library.", "local_write", createMaterialInput, object({ material: materialSchema })),
-  updateMaterial: define<{ material: Material; previous: Material }>()("material.update", "修改知识资料", "Save the supplied text as a new version and return the previous version. Pass read with what you started from, and changes saved since then are merged: where both sides changed the same lines of the body, both are kept, and a title or domain you did not change stays as stored. Without read, the last write wins. Reimport preserves local edits.", "local_write", updateMaterialInput, object({ material: materialSchema, previous: materialSchema })),
+  createMaterial: define<{ material: Material; version: string }>()("material.create", "新建手工资料", "Create the first version of a manually entered text material in the library.", "local_write", createMaterialInput, object({ material: materialSchema, version: text })),
+  updateMaterial: define<{ material: Material; previous: Material; version: string }>()("material.update", "修改知识资料", "Save the supplied text as a new version and return the previous version. Pass read with what you started from, and changes saved since then are merged: where both sides changed the same lines of the body, both are kept, and a title or domain you did not change stays as stored. Without read, the last write wins. Reimport preserves local edits.", "local_write", updateMaterialInput, object({ material: materialSchema, previous: materialSchema, version: text })),
   deleteMaterial: define<{ deleted: true }>()("material.delete", "删除当前资料", "Delete a current material. Existing references to fixed versions remain valid.", "destructive", object({ id }), deleted),
   preview: define<{ preview: Preview }>()("import.preview", "预览文件导入", "Validate uploaded Base64 files and save an import preview. The locator identifies the source and cannot grant access to a local path.", "local_write", previewInput, object({ preview: previewSchema })),
   scan: define<Scan>()("directory.scan", "读取已授权的本机资料目录", "Read files under a folder grant using a relative path. Skip symlinks, hidden entries and unsupported files, observing file and batch size limits.", "query", object({ grant_id: { ...id, maxLength: 200 }, path: { ...id, maxLength: 2000 } }, ["grant_id", "path"]), object({ locator: text, name: text, files: filesSchema }), ["directory:read"], true, undefined, undefined, ["user"]),
@@ -183,7 +188,7 @@ export const cogniaActions = {
   synthesize: define<CogniaDraftResult>()("knowledge.synthesize", "整理知识资料", "Use a text model to organize the selected materials into a review draft. Pass either material_refs for fixed revisions or material_ids for current ones, or replaces alone to write a conclusion again with the question it answered. Keep uncited drafts for review. Saving to the library requires explicit adoption.", "local_write", synthesizeInput, draftOutcome, [...write, "model:invoke"], true, undefined, { cost: "metered" }),
   query: define<CogniaDraftResult>()("knowledge.query", "根据知识库回答问题", "Use a text model to select materials from the chosen domain and draft an answer from their fixed revisions. Stop after selection if none qualify. Keep answers without valid citations as uncited review drafts.", "local_write", queryInput, draftOutcome, [...write, "model:invoke"], true, undefined, { cost: "metered" }),
   draft: define<{ draft: Draft }>()("draft.get", "读取审阅草稿", "Read an unarchived review draft with its cited fixed versions, if any.", "query", object({ id }), object({ draft: draftSchema })),
-  saveDraft: define<{ material: Material }>()("draft.save", "采纳知识草稿", "Adopt a reviewed draft as a library material, or as the next version of the conclusion it replaces. Repeating the save returns the existing material.", "local_write", object({ id }), object({ material: materialSchema })),
+  saveDraft: define<{ material: Material; version: string }>()("draft.save", "采纳知识草稿", "Adopt a reviewed draft as a library material, or as the next version of the conclusion it replaces. Repeating the save returns the existing material.", "local_write", object({ id }), object({ material: materialSchema, version: text })),
   archiveDraft: define<{ deleted: true }>()("draft.archive", "归档审阅草稿", "Remove a draft from the review list. Preserve adopted materials and their citations.", "local_write", object({ id }), deleted),
   rechecks: withResultItems(define<Page<Recheck>>()("recheck.list", "列出要重看的结论", "List conclusions whose cited materials have different text now, with the version each cites and the current one. Read both versions with material.get to see what changed. Nothing is changed.", "query",
     object({ material_id: id, ...pageFields }, []), object({ items: array(recheckSchema), next_cursor: pageFields.cursor })), { list: "items", id: "id", title: "title" }),
@@ -236,10 +241,10 @@ export function createCogniaActionHandlers(ports: CogniaActionPorts): ActionHand
     bindActionHandler(cogniaActions.deleteDomain, (input) => ports.write(store => { store.deleteDomain(input.id); return { deleted: true }; })),
     bindActionHandler(cogniaActions.updateSource, (input) => ports.write(store => ({ source: store.renameSource(input.id, input.name) }))),
     bindActionHandler(cogniaActions.deleteSource, (input) => ports.write(store => { store.deleteSource(input.id); return { deleted: true }; })),
-    bindActionHandler(cogniaActions.createMaterial, (input) => ports.write(store => ({ material: store.createMaterial(input) }))),
+    bindActionHandler(cogniaActions.createMaterial, (input) => ports.write(store => versioned(store.createMaterial(input)))),
     bindActionHandler(cogniaActions.updateMaterial, (input) => ports.write(store => {
       const previous = store.read(input.id);
-      return { material: store.updateMaterial(input.id, input), previous };
+      return { ...versioned(store.updateMaterial(input.id, input)), previous };
     })),
     bindActionHandler(cogniaActions.deleteMaterial, (input) => ports.write(store => { store.deleteMaterial(input.id); return { deleted: true }; })),
     bindActionHandler(cogniaActions.preview, (input) => ports.write(store => ({ preview: store.preview({ ...input, locator: input.locator ?? "upload" }) }))),
@@ -257,7 +262,7 @@ export function createCogniaActionHandlers(ports: CogniaActionPorts): ActionHand
       const draft = store.draft(input.id);
       return { draft: { ...draft, references: store.citedNow(draft.references) } };
     })),
-    bindActionHandler(cogniaActions.saveDraft, (input) => ports.write(store => ({ material: store.saveDraft(input.id) }))),
+    bindActionHandler(cogniaActions.saveDraft, (input) => ports.write(store => versioned(store.saveDraft(input.id)))),
     bindActionHandler(cogniaActions.archiveDraft, (input) => ports.write(store => { store.archiveDraft(input.id); return { deleted: true }; })),
     bindActionHandler(cogniaActions.rechecks, input => ports.read(store => store.rechecks(input, input))),
     bindActionHandler(cogniaActions.settleRecheck, ({ id: conclusion, seen, settled }) => ports.write(store => { store.settleRecheck(conclusion, seen as MaterialVersion[], settled); return { settled }; })),

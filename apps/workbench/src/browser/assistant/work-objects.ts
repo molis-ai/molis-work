@@ -1,6 +1,6 @@
 import type { AgentBoardChangeResult, AgentBoardStepWork, AgentBoardTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantWorkObject, AssistantRelatedWork } from "@molis-ai/molis-work-contracts/services/assistant";
-import { boardHand, keepHand, renderButton, renderRecordPath, renderRecordTabs, renderStepWork, type BoardHand, type RecordTab } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { boardHand, carryFit, keepHand, renderButton, renderRecordPath, renderRecordTabs, renderStepWork, type BoardHand, type RecordTab } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { el, moveFocusByArrow, placer, subjectKey } from "./stage.js";
 import type { createLayout } from "./strip.js";
 import type { createSubtaskEntry } from "./subtask-entry.js";
@@ -364,7 +364,7 @@ interface TaskBoardOptions {
   layout: ReturnType<typeof createLayout>; records: ReturnType<typeof taskRecords>; api: Api; say: ReadText; retry(): void; signal: AbortSignal; terminal: TerminalPane;
 }
 
-function patchBoard(root: HTMLElement, html: string) {
+export function patchBoard(root: HTMLElement, html: string) {
   const template = document.createElement("template");
   template.innerHTML = html;
   const next = template.content.firstElementChild!, drawn = root.firstElementChild;
@@ -374,6 +374,7 @@ function patchBoard(root: HTMLElement, html: string) {
     for (const attr of source.attributes) if (node.getAttribute(attr.name) !== attr.value) node.setAttribute(attr.name, attr.value);
   };
   sync(drawn, next);
+  carryFit(drawn, next);
   const before = new Map([...drawn.children].map(node => [node.getAttribute("data-task"), node]));
   const put = placer(drawn);
   for (const item of [...next.children]) {

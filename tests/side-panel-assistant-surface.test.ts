@@ -114,7 +114,7 @@ async function fixture(t: import("node:test").TestContext, script: Array<(body: 
   const service: AssistantService = new AssistantService(store, { personalSpace, host: async () => host,
     authority: async work => assistantRoundActions(local, work, () => store.disabledActions("web-user"), (offer, views) => service.offers.recordOffer(work, offer, views),
       (view, input, output) => service.outcomes.recordResult(work, view, input, output), undefined,
-      (view, call) => service.dispatcher.trackUnsettled(work, view, call), undefined, undefined, view => service.dispatcher.noteDispatched(work, view)),
+      (view, call, step) => service.dispatcher.trackUnsettled(work, view, call, step), undefined, undefined, view => service.dispatcher.noteDispatched(work, view)),
     projectTitle: async () => "Fixture project", timeZone: "Asia/Shanghai" }, "web-user");
   const send = (text: string, work_id?: string) => service.send({ ...(work_id ? { work_id } : {}), text, request_id: `req-${Math.random().toString(36).slice(2, 10)}`, context: { source: { surface: "home", title: "项目主页" }, captured_at: new Date().toISOString() } }, { project_ref: project });
   const pending = () => until(() => queue.list("board", "pending")[0], "a pending review");

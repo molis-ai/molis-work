@@ -204,7 +204,7 @@ test("CUI-01: one live Assistant stream appends to the same reply; a reread neve
   const parsed = await evaluate<number[]>("window.parsed");
   assert.ok(parsed.length >= 5 && Math.max(...parsed) < prelude.length / 10, JSON.stringify(parsed));
   assert.deepEqual(paths.slice(at).filter(p => p.endsWith(path) || p.endsWith(path + "/surfaces")), []);
-  assert.equal(await evaluate("document.querySelectorAll('[data-assistant-thread] [data-mw-step]').length"), 0);
+  assert.equal(await evaluate("document.querySelectorAll('[data-assistant-thread] .mw-process__step').length"), 0);
   assert.deepEqual(await evaluate("window.errors"), []);
   await browser.reloadPage();
   await waitFor(`${answer}?.textContent.includes("最新的核验记录来自值班表。")`);

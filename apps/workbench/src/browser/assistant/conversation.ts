@@ -1,17 +1,19 @@
 import { assistantChildActivity, folderQuestion, type AssistantActivity, type AssistantMaterial, type AssistantSendResult, type AssistantWork, type AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
 import { ASSISTANT_REPLY_KIND } from "@molis-ai/molis-work-contracts/services/contextual";
+import { paintReading } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
 import type { InteractionClient, InteractionClientHost } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { createAssistantCodeGrow } from "../../scripts/client/assistant-code-grow.js";
 import { createMaterialTitle } from "./attachments.js";
 import type { createConnection } from "./connection.js";
 import { folderReceipt, questionEditors } from "./question-editors.js";
+import { drawRound, type ReadingContext } from "./reading.js";
 import type { createReceipts } from "./receipts.js";
 import type { createReview } from "./review.js";
 import { answerSources, materialKindLabel } from "./side-context.js";
 import type { createSideKit } from "./side-kit.js";
 import { el, keyed, placer, setText } from "./stage.js";
 import type { TerminalPane } from "./terminal.js";
-import type { Api, Card, Host, Put, Question, ReadText, RecordElement, Review, Round, Session, StableReply, View } from "./types.js";
+import type { Api, Card, Host, Put, Question, ReadText, RecordElement, Review, Round, Session, StableReply, Subject, View } from "./types.js";
 
 // CUI-03 and D-41 measure the laid out message, independent of script or line count.
 const HISTORY_HEIGHT = 300;
@@ -180,6 +182,9 @@ interface Options {
   api: Api;
   readText: ReadText;
   redoWithSkills: (work: AssistantWork, round: Round, picks: NonNullable<Round["skills"]>) => void;
+  reading: (reports: ReadonlyMap<string, readonly string[]>) => ReadingContext;
+  /** A thing that came with a message: looked at or opened, as the person chose for this project. */
+  openGiven: (subject: Subject, trigger: HTMLElement) => Promise<void> | void;
   when: (iso: string) => string;
   getWork: () => AssistantWork | null;
   host: Host;
@@ -221,9 +226,10 @@ function collectRoundEntries(node: HTMLElement, round: Round, view: View | null)
   return { update, opening, entries, reports };
 }
 
+/** What the line above the answer cannot say: the wait for a slow reply or a retry, and why a round that ended by itself did. */
 function updateRoundStatus(
   node: HTMLElement, round: Round, run: AssistantActivity[], entries: RoundEntry[],
-  process: { time: HTMLElement } | undefined, kit: ReturnType<typeof createSideKit>, put: Put,
+  kit: ReturnType<typeof createSideKit>, put: Put, unsettled: boolean,
 ) {
   const status = keyed(node, "data-entry", "status", () => { const row = el("p", "assistant-round-status"); row.append(el("span")); return row; });
   const phase = round.phase, statusText = status.lastElementChild as HTMLElement;
@@ -233,15 +239,12 @@ function updateRoundStatus(
   const retry = active && round.retry_wait ? round.retry_wait : null;
   const waiting = active && !run.some(item => item.state === "started") && entries.at(-1)?.turn?.kind !== "assistant";
   const since = waiting ? run.at(-1)?.at || round.started_at : undefined;
-  const clock = process?.time ?? statusText;
-  if (process) kit.retries.mark(statusText, null);
-  kit.retries.mark(clock, retry, since, process ? "" : globalThis.t.text("workbench.assistant-conversation.working"));
-  if (process) setText(clock, retry || waiting ? kit.retries.line(clock) : "");
-  setText(statusText, active ? process || (!waiting && !retry) ? "" : kit.retries.line(statusText)
+  kit.retries.mark(statusText, retry, since);
+  setText(statusText, active ? retry || waiting ? kit.retries.line(statusText) : ""
     : phase === "failed" ? (round.stop_reason ? globalThis.t.text("workbench.assistant-conversation.did-not-finish-reason", { reason: round.stop_reason }) : globalThis.t.text("workbench.assistant-conversation.turn-did-not-finish"))
-    : phase === "stopped" || phase === "cancelled" ? (ownStop || globalThis.t.text("workbench.assistant-conversation.turn-was-stopped-anything-already-done-not-undone"))
-    : phase === "paused" ? globalThis.t.text("workbench.assistant-conversation.paused-click-continue-go")
-    : phase === "reconcile-required" ? globalThis.t.text("workbench.assistant-conversation.operation-s-outcome-unconfirmed-check-first")
+    : phase === "stopped" || phase === "cancelled" ? ownStop
+    // A step that is in doubt says so itself, with its own check. This is for a round whose record names none.
+    : phase === "reconcile-required" && round.stop_reason_code !== "person" && !unsettled ? globalThis.t.text("workbench.assistant-conversation.operation-s-outcome-unconfirmed-check-first")
     : phase === "unknown" ? globalThis.t.text("workbench.assistant-conversation.turn-s-record-cannot-be-read-its-outcome") : "");
   status.hidden = !statusText.textContent;
   put(status);
@@ -313,13 +316,13 @@ function createCardRenderer(
 }
 
 function renderRoundHeader(
-  node: HTMLElement, work: AssistantWork, round: Round, view: View | null,
-  opts: Pick<Options, "when" | "getWork" | "host" | "session" | "readText">,
+  node: HTMLElement, round: Round, view: View | null,
+  opts: Pick<Options, "when" | "getWork" | "readText">,
   pending: ReturnType<typeof pendingMessages>,
   attachmentChip: (material: AssistantMaterial, round: Round) => HTMLElement,
   update: boolean, opening: Round["turns"][number] | undefined, put: Put,
 ) {
-  const { when, getWork, host, session, readText } = opts;
+  const { when, getWork, readText } = opts;
   if (update) { node.setAttribute("aria-label", round.text); node.setAttribute("aria-description", when(round.started_at)); }
   else if (view && view.rounds.indexOf(round) > 0) { const stamp = keyed(node, "data-entry", "time", () => el("p", "assistant-round-time")); setText(stamp, when(round.started_at)); put(stamp); }
   if (round.executor === "plugin") { const tag = keyed(node, "data-entry", "executor", () => el("p", "assistant-round-executor")); const carrier = getWork(); setText(tag, carrier && carrier.executor.kind === "plugin" ? globalThis.t.text("workbench.assistant-conversation.carried-name", { name: carrier.executor.title }) : globalThis.t.text("workbench.assistant-conversation.carried-executor-plugin")); put(tag); }
@@ -329,9 +332,8 @@ function renderRoundHeader(
   const chosen = round.folder?.default && !round.folder.before ? undefined : round.folder;
   if (chosen || round.materials?.length) {
     carried = keyed(node, "data-entry", "materials", () => el("div", "assistant-attachments"));
-    const compositionHere = host.positions && work.scope.project_id === session.project?.id;
-    const shown = (round.materials ?? []).filter(material => !material.terminal && (!material.object || !compositionHere));
-    const signature = JSON.stringify([chosen, compositionHere, round.materials?.map(material => [material.material_id, material.title, material.draft, material.citation, material.object?.version, material.expired])]);
+    const shown = (round.materials ?? []).filter(material => !material.terminal);
+    const signature = JSON.stringify([chosen, round.materials?.map(material => [material.material_id, material.title, material.draft, material.citation, material.object?.version, material.expired])]);
     if (carried.dataset.signature !== signature) {
       sourcesChanged = carried.hasAttribute("data-signature"); carried.dataset.signature = signature;
       carried.setAttribute("aria-label", readText("workbench.assistant-source.attached"));
@@ -353,20 +355,19 @@ function renderRoundHeader(
 
 function createAttachmentChips(
   kit: ReturnType<typeof createSideKit>, readText: ReadText,
-  sources: ReturnType<typeof answerSources>, showObject: (object: Pick<AssistantWorkObject, "subject" | "title" | "open">) => void,
+  sources: ReturnType<typeof answerSources>, openGiven: (material: AssistantMaterial, trigger: HTMLElement) => void,
 ) {
+  const materialGlyph = (material: Pick<AssistantMaterial, "kind" | "title" | "object">) => material.kind === "image" ? "image" : material.kind === "method" || material.kind === "capability" ? "zap" : material.kind === "selection" || material.kind === "text" ? "text"
+    : material.object ? kit.objectGlyph({ subject: { kind: material.object.kind } }) : FILE_GLYPH.find(([pattern]) => pattern.test(material.title))?.[1] ?? "file";
   const materialTitle = createMaterialTitle(readText);
   const attachmentChip = (material: AssistantMaterial, round: Round) => {
     const title = materialTitle(material);
-    const icon = material.kind === "image" ? "image" : material.kind === "method" || material.kind === "capability" ? "zap" : material.kind === "selection" || material.kind === "text" ? "text"
-      : material.object ? kit.objectGlyph({ subject: { kind: material.object.kind } }) : (FILE_GLYPH.find(([pattern]) => pattern.test(material.title)) || [null, "file"])[1];
-    const surf = material.source && material.source.surface && material.source.surface !== "page" ? material.source.surface : "";
-    const named = material.object && surf ? { subject: { kind: material.object.kind, id: material.object.id }, title: material.object.title || title, open: { surface: surf, id: material.object.id } } : null;
+    const icon = materialGlyph(material), named = material.object;
     const readable = !material.expired && material.kind !== "method" && material.kind !== "capability" && (!named || !!material.citation);
     const chip = el(readable || named ? "button" : "span", "assistant-attachment" + (material.draft ? " is-draft" : ""));
     if (readable || named) (chip as HTMLButtonElement).type = "button";
     if (readable) sources.bind(chip, round, round.materials.indexOf(material));
-    else if (named) { chip.addEventListener("click", () => showObject(named)); chip.setAttribute("aria-label", globalThis.t.text("workbench.assistant-conversation.open-named", { title })); }
+    else if (named) { chip.addEventListener("click", () => openGiven(material, chip)); chip.setAttribute("aria-label", globalThis.t.text("workbench.assistant-reading.look-named", { title })); }
     const name = material.draft ? globalThis.t.text("workbench.assistant-conversation.draft", { title }) : title;
     chip.append(kit.glyph(icon), el("span", "assistant-attachment-name", material.expired ? globalThis.t.text("workbench.assistant-conversation.no-longer-valid", { title: name }) : name));
     const kindLabel = materialKindLabel(material.kind);
@@ -374,7 +375,7 @@ function createAttachmentChips(
     if (material.expired) { chip.classList.add("is-expired"); chip.title = globalThis.t.text(EXPIRED_IMAGE); }
     return chip;
   };
-  return { materialTitle, attachmentChip };
+  return { materialTitle, materialGlyph, attachmentChip };
 }
 
 function createReplyBindings(options: Pick<Options, "terminal" | "session" | "host" | "thread" | "kit" | "getWork" | "redoWithSkills">, sources: ReturnType<typeof answerSources>, showObject: (object: Pick<AssistantWorkObject, "subject" | "title" | "open">) => void) {
@@ -462,7 +463,7 @@ export function createConversation(options: Options) {
     else if (object.open) openOnItsPage(object.open, object.title, session.view?.work.scope.project_id || "personal");
   };
   const { copyFrom, bindReviewCode, bindText, drawReply, appendReply, clearBubble } = createReplyBindings(options, sources, showObject);
-  const { materialTitle, attachmentChip } = createAttachmentChips(kit, readText, sources, showObject);
+  const { materialTitle, materialGlyph, attachmentChip } = createAttachmentChips(kit, readText, sources, ({ object }, trigger) => { if (object) void options.openGiven({ kind: object.kind, id: object.id }, trigger); });
   const drawn = (node: RecordElement, html: string, handlers: InteractionClientHost, key = html) => {
     if (node.ixKey === key) return node.ix!;
     node.ix?.destroy(); node.innerHTML = html || ""; node.ixKey = key;
@@ -482,13 +483,28 @@ export function createConversation(options: Options) {
       mountedReviews.set(card, mounted);
     } else mounted.update(review);
   };
+  /** What the person has to decide stands under the line of the round that needs it, with nothing it did not ask for in between. Without a round it stands at the end. */
+  const putReviews = (parent: HTMLElement, work: AssistantWork, round: Round | null, put: Put) => {
+    const here = (session.view?.reviews ?? []).filter(review => round ? review.run_id === round.run_id : !session.view!.rounds.some(one => one.run_id === review.run_id));
+    for (const card of [...parent.children] as HTMLElement[]) if (card.dataset.review && !here.some(review => review.review_id === card.dataset.review)) removeReview(card);
+    for (const review of here) { const card = keyed(parent, "data-review", review.review_id, () => el("div", "assistant-card assistant-card--review")); renderReview(card, work, review); put(card); }
+  };
   const { pageCard, placeCard, renderCards } = createCardRenderer(options, drawn, () => scrollOwner()?.release());
   const renderRound = (work: AssistantWork, round: Round, live = false) => {
     const node = keyed(thread, "data-round", round.run_id, () => el("section", "assistant-round")), put = placer(node);
     const { update, opening, entries, reports } = collectRoundEntries(node, round, session.view);
-    let { carried, sourcesChanged } = renderRoundHeader(node, work, round, session.view, options, pending, attachmentChip, update, opening, put);
+    let { carried, sourcesChanged } = renderRoundHeader(node, round, session.view, options, pending, attachmentChip, update, opening, put);
     const run = entries.flatMap(entry => entry.turn ? [] : [entry.item]);
-    let process: ReturnType<typeof kit.proc.place> | undefined, skillsPut = false, terminalPut = false;
+    let terminalPut = false;
+    const parts = drawRound(round, run, options.reading(reports));
+    const slot = (name: string, markup: string) => {
+      if (!markup && ![...node.children].some(child => child.getAttribute("data-entry") === name)) return;
+      const box = keyed(node, "data-entry", name, () => el("div", "assistant-reading"));
+      paintReading(box, markup); box.hidden = !markup; put(box);
+    };
+    // The line keeps its place from the first word of the round to its end: right under what the person said, before anything was answered.
+    let processPut = false;
+    const putProcess = () => { if (processPut) return; processPut = true; slot("process", parts.process); putReviews(node, work, round, put); };
     // Over the reply to the words it came with: those that opened the round, or a message it was given while it ran.
     const putTerminal = (input?: string) => {
       // A message that waited for the next round is shown there; what it brought was kept with the round it was sent to.
@@ -496,16 +512,10 @@ export function createConversation(options: Options) {
       if (!holder) return;
       const box = keyed(node, "data-entry", "terminal" + (input ? ":" + input : ""), () => el("div", "assistant-terminal-notes")); options.terminal.notes(box, holder, round.run_id === session.view?.rounds.at(-1)?.run_id, input); put(box);
     };
-    if (run.length || !round.skills_html) node.querySelector(':scope > [data-entry="skills"]')?.remove();
     for (const entry of entries) {
       if (!terminalPut && (!entry.turn || entry.turn.kind !== "user")) { terminalPut = true; putTerminal(); }
-      if (!entry.turn) {
-        if (!process) {
-          process = kit.proc.place(node, run, put, "work", round.phase, round.skills_html, reports);
-          process.box.hidden = run.length === 1 && entry.item.verb === "ask" && entry.item.state === "started" && round.phase === "awaiting-input" && !!round.awaiting_input.length && !round.skills_html;
-        }
-        continue;
-      }
+      if (entry.turn && (entry.turn.kind === "assistant" || entry.turn.steer)) putProcess();
+      if (!entry.turn) continue;
       const turn = entry.turn, kind = turn.kind === "user" ? (round.written_by === "host" && !turn.steer ? "host" : "user") : turn.kind === "assistant" ? "assistant" : "note";
       const bubble = keyed(node, "data-entry", entry.key, () => (kind === "user" ? pending.take(turn.steer ? undefined : round.submission_id, turn.steer?.key) : undefined) ?? el("div", "assistant-msg assistant-msg--" + kind));
       if (kind === "assistant") {
@@ -534,16 +544,11 @@ export function createConversation(options: Options) {
           btnEl.addEventListener("click", () => copyFrom(btnEl, () => sources.copy(bubble))); row.append(btnEl); return row;
         });
         put(keys);
-        if (!run.length && round.skills_html && !skillsPut) {
-          skillsPut = true; const line = keyed(node, "data-entry", "skills", () => el("div", "assistant-round-skills"));
-          if (line.dataset.html !== round.skills_html) { line.dataset.html = round.skills_html; line.innerHTML = round.skills_html; }
-          put(line);
-        }
         if (round.materials.length) { const list = sources.list(bubble, round, "sources:" + turn.turn_id, live && work.state === "running" && turn === round.turns.at(-1), changed || sourcesChanged); if (list) put(list); }
       }
       if ((kind === "user" || kind === "host") && carried) { put(carried); carried = null; }
     }
-    kit.proc.sweep(node); if (carried) put(carried); if (!terminalPut) putTerminal(); kit.proc.memory(node, round.memories_used, put); updateRoundStatus(node, round, run, entries, process, kit, put);
+    if (carried) put(carried); if (!terminalPut) putTerminal(); putProcess(); updateRoundStatus(node, round, run, entries, kit, put, parts.unsettled); slot("after", parts.after);
     const pendingQuestions = round.awaiting_input || [];
     [...node.children as HTMLCollectionOf<HTMLElement>].forEach((card) => { if (card.dataset.question && !pendingQuestions.some((q) => q.pending_id === card.dataset.question)) { releaseQuestions(card); card.remove(); } });
     pendingQuestions.forEach((question) => { const card = keyed(node, "data-question", question.pending_id, () => el("div")); renderQuestion(card, work, round, question); put(card); });
@@ -554,5 +559,5 @@ export function createConversation(options: Options) {
     if (!session.signal.aborted && session.works.some(work => work.work_id === session.curId)) flushQuestions();
     releaseQuestions(); receipts.release(thread); connection.reset(); sources.reset(); clearBubble(); folds.reset(); session.justSent = undefined;
   };
-  return { reset, dispose: () => { reset(); pending.clear(); sources.dispose(); scrollOwner()?.dispose(); }, refreshSources: sources.refresh, saveRound, forgetQuestions, pending, removeReview, showObject, bindReviewCode, scrollOwner, nearBottom, pageCard, placeCard, appendReply, renderRound, renderReview, openOnItsPage, materialTitle, sidePanelHere, readBack: sources.readBack, EXPIRED_IMAGE, releaseQuestions, drawn, bindText };
+  return { reset, dispose: () => { reset(); pending.clear(); sources.dispose(); scrollOwner()?.dispose(); }, refreshSources: sources.refresh, saveRound, forgetQuestions, pending, removeReview, showObject, bindReviewCode, scrollOwner, nearBottom, pageCard, placeCard, appendReply, renderRound, putReviews, openOnItsPage, materialTitle, materialGlyph, materialWhere: (round: Round, index: number) => sources.location(round, index), sidePanelHere, readBack: sources.readBack, EXPIRED_IMAGE, releaseQuestions, drawn, bindText };
 }

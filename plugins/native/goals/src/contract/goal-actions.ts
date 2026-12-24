@@ -29,6 +29,9 @@ export function affectsGoalSlices<I, O>(definition: ActionDefinition<I, O>, ...t
   return { ...definition, action: { ...definition.action, invalidates: ["self", ...topics] } };
 }
 
+/** Its answer names the goal it made. No version: a goal goes on by its own events from then on. */
+const creating = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I, O> => ({ ...definition, action: { ...definition.action, result_subject: { id: "goal.goal_id" } } });
+
 export type InitializeBoardOutput = { project_id: string; replayed: boolean; observed_event_cursor: number };
 export type { GoalCreateActionInput, GoalDecisionActionInput, GoalSplitInput } from "../action-schema.js";
 
@@ -152,10 +155,10 @@ export const goalEntryActions = {
     "Read all goals, relationships and structure proposals in this project. Use goals.events.list or goals.history.list for full records.", "query", object({}), boardSnapshotSchema),
   decide: affectsGoalSlices(protectedDecision(decide, eventReview), "home", "search", "mainline"),
   eventReview,
-  create: affectsGoalSlices(goalAction<CreateGoalIntentResult>()("goals.create", "创建目标", "Create a goal with its original intent, requirements and links. Creation does not complete the goal. Reuse idempotency_key on retry.", "local_write",
+  create: creating(affectsGoalSlices(goalAction<CreateGoalIntentResult>()("goals.create", "创建目标", "Create a goal with its original intent, requirements and links. Creation does not complete the goal. Reuse idempotency_key on retry.", "local_write",
     createInput,
     object({ goal: object({ goal_id: text, project_id: text, title: text, outcome: text }), replayed: boolean, observed_event_cursor: count,
-      recorded: { const: true }, completion_effect: { const: false } }), false, GOALS_START_INTAKE), "home", "search", "mainline"),
+      recorded: { const: true }, completion_effect: { const: false } }), false, GOALS_START_INTAKE), "home", "search", "mainline")),
   directoryItem: goalAction<GoalEventDirectoryItem | null>()("goals.directory.read", "读取目标目录项", "Read a goal directory summary by ID. Return null for missing, archived or trashed goals.", "query",
     object({ goal_id: goalIdField }), nullable(goalDirectoryItemSchema)),
   inputsReviewSource: { ...inputSourceReview, action: { ...inputSourceReview.action, scheduling: "concurrent" as const,

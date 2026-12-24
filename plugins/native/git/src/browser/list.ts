@@ -114,9 +114,11 @@ export function openDirectoryItem(page: GitPage): boolean {
   if (!item || !page.lifetime.visible || !page.workspace || page.refreshButton.disabled) return false;
   const row = rowOf(page, item.id);
   if (!row && page.changesCursor) { void moreChanges(page); return true; }
-  page.directoryItem = undefined;
+  // What is picked takes the place of what was to be opened again, which is only for a pick that is no longer there.
+  const place = page.reopen;
+  page.directoryItem = undefined; page.reopen = null;
   if (row) void openRowItem(page, row);
-  else if (page.reopen) { const place = page.reopen; page.reopen = null; void openPlace(page, place); }
+  else if (place) void openPlace(page, place);
   return Boolean(row);
 }
 

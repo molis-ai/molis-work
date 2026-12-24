@@ -18,21 +18,23 @@ export async function feedSourceCatalog(connector: Pick<PluginConnectorSourceCli
 
 /**
  * A feed known only by its address: the catalog's own entry when it has one, so that whoever cannot see the catalog adds the same source
- * as from it; otherwise the first kind of source that takes an address.
+ * as from it; otherwise a source that declares it reads feeds. Of several, the one that already follows this address, or else the first: they
+ * read the same format. A source that merely takes an address is never asked, as it may read something else there.
  */
-async function atAddress({ url, name }: Extract<FeedSourceRegistration, { kind: "address" }>, connector?: PluginConnectorSourceClient): Promise<Extract<FeedSourceRegistration, { kind: "configured" }>> {
-  const takers = (await connector?.catalog() ?? []).flatMap(({ integration_id, setup }) => setup && "url_field" in setup.target ? [{ integration_id, field: setup.target.url_field, presets: setup.presets ?? [] }] : []);
+async function atAddress({ url, name }: Extract<FeedSourceRegistration, { kind: "address" }>, connector: PluginConnectorSourceClient | undefined, follows: (integrationId: string, field: string, url: string) => boolean): Promise<Extract<FeedSourceRegistration, { kind: "configured" }>> {
+  const readers = (await connector?.catalog() ?? []).flatMap(({ integration_id, setup }) => setup && "url_field" in setup.target && setup.target.reads_feeds
+    ? [{ integration_id, field: setup.target.url_field, presets: setup.presets ?? [] }] : []);
   const named = name === undefined ? {} : { name };
-  for (const { integration_id, field, presets } of takers) {
+  for (const { integration_id, field, presets } of readers) {
     const preset = presets.find(item => sameHttpsUrl(item.values[field]!, url.trim()));
     if (preset) return { kind: "configured", integration_id, preset_id: preset.id, values: {}, ...named };
   }
-  const [taker] = takers;
-  if (!taker) throw feedErrors.source_definition_unavailable("No source kind takes an address", { key: "feed.error.source-unavailable" });
-  return { kind: "configured", integration_id: taker.integration_id, values: { [taker.field]: url }, ...named };
+  const reader = readers.find(({ integration_id, field }) => follows(integration_id, field, url.trim())) ?? readers[0];
+  if (!reader) throw feedErrors.source_definition_unavailable("No source reads feeds", { key: "feed.error.source-unavailable" });
+  return { kind: "configured", integration_id: reader.integration_id, values: { [reader.field]: url }, ...named };
 }
 
-async function normalizeRegistration(input: FeedSourceRegistration, connector?: PluginConnectorSourceClient): Promise<{
+async function normalizeRegistration(input: Exclude<FeedSourceRegistration, { kind: "address" }>, connector?: PluginConnectorSourceClient): Promise<{
   kind: string;
   definitionId: string;
   config: Record<string, unknown>;
@@ -48,7 +50,6 @@ async function normalizeRegistration(input: FeedSourceRegistration, connector?: 
       description: tryUiText("feed.source.web-query-description") ?? "Fixed public web query; searches again on each manual sync.",
     };
   }
-  if (input.kind === "address") return normalizeRegistration(await atAddress(input, connector), connector);
   const { integration_id, preset_id } = input;
   const entry = (await connector?.catalog())?.find(item => item.integration_id === integration_id);
   if (!connector || !entry?.setup) throw feedErrors.source_definition_unavailable("Source definition is unavailable", { key: "feed.error.source-unavailable" });
@@ -82,7 +83,10 @@ export class FeedSourceService {
   }
 
   async register(input: FeedSourceRegistration): Promise<{ source: FeedSourceRecord; registered: boolean }> {
-    const normalized = await normalizeRegistration(input, this.ports.sourcePull?.connector);
+    const connector = this.ports.sourcePull?.connector;
+    const follows = (integrationId: string, field: string, url: string) => this.feed.sources.stored(this.projectId).some(source => source.definition_id === integrationId
+      && [source.config.values, source.config.input].some(values => sameHttpsUrl((values as SourceValues | undefined)?.[field] ?? "", url)));
+    const normalized = await normalizeRegistration(input.kind === "address" ? await atAddress(input, connector, follows) : input, connector);
     const write = () => this.registerSource(normalized);
     return this.ports.commit ? this.ports.commit(write) : this.ports.transaction(write);
   }

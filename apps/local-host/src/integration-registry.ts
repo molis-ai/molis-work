@@ -13,8 +13,9 @@ import {
   type SourcePresentationInput,
 } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { existingHomeTable, homeSlot, homeTable, inLanguagePreview, languagePreviewUnavailable } from "@molis-ai/molis-work-host-base";
-import { currentPluginInvocation, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
+import { currentPluginInvocation, type PluginLocaleReader, pluginRefusalDoor } from "@molis-ai/molis-work-plugin-runtime";
 import { checkedSourcePresentation, checkedSourcePresentationInput, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
+import { pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { builtinPluginByManifestId } from "./plugin-registry.js";
 import { PREINSTALLED_LIST, isPreinstalledDefinition, preinstalledIcons, preinstalledRelease } from "./preinstalled-packages.js";
 import { openPersonalPlugins } from "./home-side.js";
@@ -42,6 +43,8 @@ import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 /** A package's instance in one partition: what it contributes, whether it still runs as the installation recorded, and what that installation holds. */
 interface PackageInstance {
   readonly definition: PluginDefinition;
+  /** The running instance its words are looked up by (`pluginTextReader`). */
+  readonly activation: object;
   readonly installId: string;
   readonly partitionId: string;
   contribution: () => PluginContribution | null;
@@ -322,7 +325,12 @@ export class IntegrationRegistry implements ConnectorIntegrations {
     // A producer stopped while its worker loads or binds must not hand out the binding (RAC-2615).
     const bound = await source(handedBinding(binding));
     current();
-    return bound;
+    const { normalize } = bound;
+    if (!normalize) return bound;
+    // What it refuses an input with may name only the words of the plugin it is from, whoever asked.
+    const { definition, activation } = this.registrations.get(entry.plugin_id)!.instances.get(partitionId)!;
+    const refusals = pluginRefusalDoor(pluginTextOwner(definition.manifest).prefix, activation);
+    return { ...bound, normalize: values => refusals.guard(() => normalize.call(bound, values)) };
   }
 
   private capture(pluginId: string, partitionId: string) {

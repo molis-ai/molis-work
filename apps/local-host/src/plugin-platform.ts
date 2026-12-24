@@ -273,7 +273,7 @@ function attachPlatformIntegrations(ctx: {
     return record?.installation_generation === installation_generation ? record : null;
   };
   const instance = {
-    definition, installId: install_id, partitionId: ctx.projectId,
+    definition, activation, installId: install_id, partitionId: ctx.projectId,
     contribution: () => ctx.supervisor().contribution(plugin_id),
     current: () => !!current(),
     live: () => current()?.state === "running" && ctx.supervisor().state(plugin_id)?.status === "running",

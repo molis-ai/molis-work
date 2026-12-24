@@ -2,7 +2,7 @@ import { renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ImMessage } from "@molis-ai/molis-work-contracts/services/im";
 import { afterPress } from "../../browser-utils.js";
 import type { DiscussionObjectBridge } from "../../project-position.js";
-import { createAttachedCheck, type Drafts } from "./drafts.js";
+import { createAttachedCheck, subjectKey, type Drafts } from "./drafts.js";
 import { paintNotices as drawNotices } from "./notices.js";
 import type { ConclusionList } from "./conclusions.js";
 import { canCite, conclusionParts, paintNext, type Notes } from "./notes.js";
@@ -13,10 +13,12 @@ import {
   formatTime,
   lostAccess,
   replaceChanged,
+  saidIn,
   sharedLine,
   showError,
   smallButton,
   titleOf,
+  today,
   wordsOf,
   type DiscussionState,
 } from "./room.js";
@@ -36,6 +38,22 @@ interface StreamActions {
   hold: Reading["hold"];
 }
 
+const excerptFrom = (text: string) => el("div", "mw-disc-excerpt-from", text);
+const assistantOf = (name = "") => globalThis.t.text("workbench.discussion.excerpt-assistant", { name });
+/** Words from outside the chat, whole, and under them where they came from. */
+function excerptBox(text: string, ...below: HTMLElement[]): HTMLElement {
+  const box = el("blockquote", "mw-disc-excerpt");
+  box.append(el("p", "", text), ...below);
+  return box;
+}
+
+/** When it was said, for the eye and as part of what the message goes by for whoever hears it: each has the same buttons. */
+function dateRow(row: HTMLElement, { author, created_at }: ImMessage): void {
+  const time = formatTime(created_at);
+  row.querySelector(".mw-disc-msg-time")!.textContent = time;
+  row.setAttribute("aria-label", [author?.display_name, time].filter(Boolean).join(" · "));
+}
+
 function renderMessageRow(
   msg: ImMessage,
   onQuote: MessageAction,
@@ -47,10 +65,7 @@ function renderMessageRow(
   const row = el("article", "mw-disc-msg");
   row.dataset.message = msg.id;
   const head = el("div", "mw-disc-msg-head");
-  head.append(
-    el("span", "mw-disc-msg-author", msg.author?.display_name || ""),
-    el("span", "mw-disc-msg-time", formatTime(msg.created_at)),
-  );
+  head.append(el("span", "mw-disc-msg-author", msg.author?.display_name || ""), el("span", "mw-disc-msg-time"));
   const acts = el("span", "mw-disc-msg-acts");
   const act = (name: string, label: string, run: MessageAction) => {
     const button = smallButton(label, () => run(msg));
@@ -77,6 +92,7 @@ function renderMessageRow(
   }
   head.append(acts);
   row.append(head);
+  dateRow(row, msg);
   /** Someone's words from elsewhere: pressing them leads to the message itself. */
   const reference = (cls: string, act: string, text: string, threadId: string, messageId: string) => {
     const button = el("button", cls + " mw-disc-reference", text);
@@ -95,12 +111,20 @@ function renderMessageRow(
       reference(
         "mw-disc-msg-quote",
         "open-quote",
-        (quoted.author?.display_name || "") + ": " + (quoted.body || globalThis.t.text("workbench.discussion.view-original")),
+        (quoted.author?.display_name || "") + ": " + (saidIn(quoted) || globalThis.t.text("workbench.discussion.view-original")),
         quoted.thread_id || "",
         quoted.id,
       ),
     );
   }
+  row.append(
+    ...(msg.excerpts ?? []).map(({ text, source }, index) => {
+      const from = excerptFrom(source === "assistant" ? assistantOf(msg.author?.display_name) : "");
+      // The workbench says it here, to who may know (project-position.ts).
+      if (!source) from.dataset.discussionExcerpt = String(index);
+      return excerptBox(text, from);
+    }),
+  );
   const conclusion = conclusionParts(msg, onFollow);
   row.append(...conclusion.above);
   const bodyEl = el("p", "mw-disc-msg-body", msg.body || "");
@@ -121,7 +145,9 @@ function renderMessageRow(
   return row;
 }
 
-export function paintStream(
+/** The day on which what a stream shows was drawn. */
+const days = new WeakMap<HTMLElement, string>();
+function paintStream(
   state: DiscussionState,
   { paintAll, saveAttached, steps, trail, notes, hold }: StreamActions,
   scrollEl: HTMLElement | null,
@@ -129,7 +155,9 @@ export function paintStream(
 ) {
   if (!scrollEl) return;
   const keepPlace = hold(scrollEl);
-  scrollEl.setAttribute("aria-busy", String(!state.loaded && !state.error));
+  // Until there is a name nothing is read, and nothing is waited for.
+  scrollEl.setAttribute("aria-busy", String(!state.loaded && !state.error && !(state.booted && !state.member)));
+  scrollEl.setAttribute("aria-label", titleOf(state, state.target.threadId));
   const existing = new Map(
     [...scrollEl.querySelectorAll<HTMLElement>(":scope > [data-message]")].map((node) => [node.dataset.message!, node]),
   );
@@ -148,7 +176,20 @@ export function paintStream(
     focusBox(state);
   };
   const keep = new Set(state.messages.map((msg) => msg.id));
-  for (const [id, node] of existing) if (!keep.has(id)) node.remove();
+  // Yesterday's page is still open today: what it shows then needs its date, so it is drawn anew.
+  const day = keep.size ? today() : "",
+    turned = days.get(scrollEl) !== day;
+  days.set(scrollEl, day);
+  for (const [id, node] of existing) {
+    // One that someone is on stays under them, with its own time dated.
+    const held = turned && node.contains(document.activeElement);
+    if (keep.has(id) && (!turned || held)) {
+      if (held) dateRow(node, state.messages.find((msg) => msg.id === id)!);
+      continue;
+    }
+    node.remove();
+    existing.delete(id);
+  }
   let prev = emptyEl?.parentElement === scrollEl ? emptyEl : null;
   const followFrom = (from: string) => (threadId: string, messageId: string, act: string) =>
     trail.follow(threadId, messageId, { message: from, act });
@@ -195,7 +236,7 @@ function paintStatusBars(state: DiscussionState): void {
 function paintTopicsList(
   state: DiscussionState,
   listEl: HTMLElement,
-  selectTarget: (threadId: string) => Promise<void>,
+  choose: (threadId: string) => void,
 ): void {
   const known = new Map([...listEl.querySelectorAll<HTMLElement>("[data-discussion-topic]")].map((row) => [row.dataset.discussionTopic!, row]));
   const rowFor = (id: string, label: string) => {
@@ -206,9 +247,10 @@ function paintTopicsList(
       const made = (btn = el("button", "mw-disc-topic-item"));
       made.type = "button";
       made.dataset.discussionTopic = key;
-      made.addEventListener("click", () => void selectTarget(id));
+      made.addEventListener("click", () => choose(id));
     }
     btn.toggleAttribute("data-unread", isUnread);
+    btn.title = label;
     if (state.target.threadId === id) btn.setAttribute("aria-current", "true");
     else btn.removeAttribute("aria-current");
     const parts: HTMLElement[] = [el("span", "mw-disc-topic-name", label)];
@@ -256,8 +298,8 @@ function paintSourceAndQuote(state: DiscussionState, prefix: "" | "dock-"): void
   if (sourceBar && sourceCopy) {
     sourceBar.hidden = !state.sourceMessage;
     if (state.sourceMessage)
-      sourceCopy.textContent = globalThis.t.text("workbench.discussion.from-source", {
-        text: wordsOf(state.sourceMessage),
+      sourceCopy.title = sourceCopy.textContent = globalThis.t.text("workbench.discussion.from-source", {
+        text: (state.sourceMessage.author?.display_name || "") + ": " + wordsOf(state.sourceMessage),
       });
   }
   const quoteBar = document.querySelector<HTMLElement>("[data-discussion-" + prefix + "quote]");
@@ -272,6 +314,57 @@ function paintSourceAndQuote(state: DiscussionState, prefix: "" | "dock-"): void
           : state.quote.state === "gone" || lostAccess(state)
             ? globalThis.t.text("workbench.discussion.message-unavailable")
             : globalThis.t.text("workbench.discussion.quote-loading");
+  }
+}
+
+/** The words that go with the next message, whole, with where they came from as far as it can be seen now. */
+function paintExcerpts(state: DiscussionState, saveAttached: () => void, paintAll: () => void, ask: () => void): void {
+  const { t } = globalThis;
+  const fromOf = ({ source }: DiscussionState["excerpts"][number]): HTMLElement => {
+    if (source.kind === "assistant") return excerptFrom(t.text("workbench.discussion.excerpt-own-assistant"));
+    if (source.kind === "none") return excerptFrom("");
+    const { origins } = state,
+      key = subjectKey(source.subject),
+      origin = origins.get(key);
+    if (origin?.state === "read") return excerptFrom(origin.title ? t.text("workbench.discussion.excerpt-from", { title: origin.title }) : t.text("workbench.discussion.excerpt-unnamed"));
+    if (origin?.state === "unread" && !lostAccess(state)) {
+      const from = excerptFrom(""),
+        again = el("button", "", t.text("workbench.discussion.excerpt-unread"));
+      again.type = "button";
+      again.addEventListener("click", () => {
+        origins.delete(key);
+        ask();
+        paintAll();
+        focusBox(state);
+      });
+      from.append(again);
+      return from;
+    }
+    return excerptFrom(origin || lostAccess(state) ? t.text("workbench.discussion.excerpt-gone") : t.text("workbench.discussion.excerpt-checking"));
+  };
+  for (const bar of document.querySelectorAll<HTMLElement>("[data-discussion-excerpts]")) {
+    replaceChanged(
+      bar,
+      state.excerpts.map((excerpt, index) => {
+        const box = excerptBox(excerpt.text, fromOf(excerpt));
+        box.insertAdjacentHTML(
+          "beforeend",
+          renderButton({ label: t.text("workbench.discussion.remove-excerpt", { at: index + 1 }), variant: "ghost", iconOnly: true, icon: "x", attrs: { "data-remove": "" } }),
+        );
+        box.lastElementChild!.addEventListener("click", () => {
+          state.excerpts = state.excerpts.filter(({ id }) => id !== excerpt.id);
+          saveAttached();
+          paintAll();
+          const next = bar.querySelectorAll<HTMLElement>("[data-remove]")[Math.min(index, state.excerpts.length - 1)];
+          if (next) next.focus();
+          else focusBox(state);
+        });
+        // Two with the same words are two: the one that is removed is the one that was pressed.
+        box.dataset.excerpt = excerpt.id;
+        return box;
+      }),
+    );
+    bar.hidden = !state.excerpts.length;
   }
 }
 
@@ -296,6 +389,7 @@ function paintSubjectChips(state: DiscussionState, saveAttached: () => void, pai
           return bar.querySelector(chip + `[data-move="${by}"]`) ? chip + `[data-move="${by}"]` : chip + `[data-move="${-by}"]`;
         },
       );
+    const had = bar.childElementCount;
     replaceChanged(
       bar,
       state.subjects.map((subject, index) => {
@@ -329,6 +423,8 @@ function paintSubjectChips(state: DiscussionState, saveAttached: () => void, pai
       }),
     );
     bar.hidden = state.subjects.length === 0;
+    // What was just put in is in view, however many there are.
+    if (state.subjects.length === had + 1) bar.lastElementChild!.scrollIntoView({ block: "nearest" });
   }
 }
 
@@ -354,7 +450,6 @@ function syncPrimaryYield(): void {
 }
 
 interface ViewActions {
-  selectTarget(threadId: string): Promise<void>;
   roomPath(): string;
   settle(): Sender["settle"];
   steps(): Steps;
@@ -367,7 +462,7 @@ interface ViewActions {
 export function createView(
   state: DiscussionState,
   drafts: Drafts,
-  { selectTarget, roomPath, settle, steps, trail, notes, conclusions }: ViewActions,
+  { roomPath, settle, steps, trail, notes, conclusions }: ViewActions,
   reading: Reading,
   discussionObjects?: DiscussionObjects,
 ) {
@@ -432,10 +527,7 @@ export function createView(
   const drawTopics = () => {
     for (const list of document.querySelectorAll<HTMLElement>(topicLists)) {
       watchHand(list, paintTopics);
-      paintTopicsList(state, list, async (threadId) => {
-        steps().leave();
-        await selectTarget(threadId);
-      });
+      paintTopicsList(state, list, trail().choose);
     }
   };
   const paintTopics = () => oncePressed(drawTopics);
@@ -445,16 +537,21 @@ export function createView(
   const paintAttached = () => {
     paintSourceAndQuote(state, "");
     paintSourceAndQuote(state, "dock-");
-    paintSubjectChips(state, drafts.saveAttached, () => {
+    const changed = () => {
       paintAttached();
-      // The bottom's box can be sent for the objects alone, so it follows what is left of them.
+      // The bottom's box can be sent for these alone, so it follows what is left of them.
       emitState();
-    });
+    };
+    paintExcerpts(state, drafts.saveAttached, changed, () => checkAttached());
+    paintSubjectChips(state, drafts.saveAttached, changed);
   };
   const checkAttached = createAttachedCheck(
     state,
     roomPath,
-    async (query) => (state.room ? anyBridge()?.search(state.room.id, query, new AbortController().signal) : undefined),
+    {
+      named: (subjects) => (state.room ? anyBridge()?.named(state.room.id, subjects, new AbortController().signal) : undefined),
+      sources: (subjects) => (state.room ? anyBridge()?.sources(state.room.id, subjects, new AbortController().signal) : undefined),
+    },
     paintAttached,
   );
   const paintDraft = () => {
@@ -487,7 +584,7 @@ export function createView(
     if (membersEl) membersEl.replaceChildren(...state.members.map((m) => el("li", "", m.display_name)));
     const dockTitle = document.querySelector<HTMLElement>("[data-discussion-dock-title]"),
       dockMeta = document.querySelector<HTMLElement>("[data-discussion-dock-meta]");
-    if (dockTitle) dockTitle.textContent = activeTitle();
+    if (dockTitle) dockTitle.title = dockTitle.textContent = activeTitle();
     if (dockMeta)
       dockMeta.textContent = state.members.length
         ? globalThis.t.text("workbench.discussion.member-count", { count: state.members.length })
@@ -520,6 +617,13 @@ export function createView(
     reading.settle();
     emitState();
   };
+  /** Come back to on another day, what is on the page is dated anew. */
+  const turnDay = () => {
+    const stream = document.visibilityState !== "hidden" && state.messages.length > 0 && document.querySelector<HTMLElement>("[data-discussion-messages]");
+    if (stream && days.get(stream) !== today()) paintAll();
+  };
+  document.addEventListener("visibilitychange", turnDay);
+  window.addEventListener("focus", turnDay);
   return {
     paintAll,
     paintDraft,

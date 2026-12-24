@@ -11,7 +11,7 @@ import { watchReplyIds } from "./prologue-reply-ids.js";
 import type { PrologueWorkDelegation } from "./prologue-delegations.js";
 import type { RunDeps, ChildMaterials, ChildDispatches } from "./prologue-node-port.js";
 import type { SelectPrompt } from "../model-dispatch.js";
-import { TOOL_PROMPTS, toolReply } from "../gateway-prompts.js";
+import { GATEWAY_TOOLS, TOOL_PROMPTS, toolReply } from "../gateway-prompts.js";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { READ_ROLE_PROMPT, promptInstruction, rolePromptDelivery } from "./prologue-model-switch.js";
 import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
@@ -336,8 +336,10 @@ export async function childSetup(deps: RunDeps, input: PrologueStartInput, actio
   const prepared = await Promise.all((input.subagents ?? []).map(async role => {
     if (work && work.permission.mode !== "original" && (role.execution !== "read-only" || role.host_tools.some(tool => AGENT_TOOLS.some(entry => entry.name === tool && entry.writes)))) return;
     assertChildRoleTools(role.execution, role.host_tools, childRoots.length > 0, { tools: input.character.tools, execution: input.provenance.frozen.execution, folder: input.root_path !== undefined });
-    // Through the gateway a child changes nothing its parent may not change, even in its own folder (C-11).
-    const tools = [...role.host_tools.map(prologueToolName), ...(input.action_gateway ? childGatewayTools(actionNames, input.provenance.frozen.execution === "operate" ? role.execution : "read-only") : [])];
+    // Through the gateway a child changes nothing its parent may not change, even in its own folder (C-11). What it suggests is shown only
+    // where the caller keeps suggestions (`offer`): the ones a run keeps itself are read from the parent's run alone.
+    const names = input.action_gateway?.client.offer ? actionNames : actionNames.filter(name => name !== GATEWAY_TOOLS.suggest);
+    const tools = [...role.host_tools.map(prologueToolName), ...(input.action_gateway ? childGatewayTools(names, input.provenance.frozen.execution === "operate" ? role.execution : "read-only") : [])];
     const delivery = childPromptDelivery(role, input.provenance.frozen.model_context?.window_tokens, deps.options.budgets);
     const id = childRoleId(role, tools, delivery);
     return { role, delivery, registered: await ensurePublishedChildRole(runtime, id, role, tools, delivery, deps.options.budgets) };
@@ -382,12 +384,12 @@ export function limitRolelessTools(runtime: Runtime, session: string, tools: rea
 
 /** Bind a gateway round's child Session to a gateway of its own before its first model dispatch. */
 export async function bindChildGateway(deps: Pick<RunDeps, "runtime" | "state" | "options" | "index" | "network">, ref: ExactRef<"session">,
-  role: NonNullable<PrologueStartInput["subagents"]>[number], gateway: NonNullable<PrologueStartInput["action_gateway"]>, requested: readonly string[], authority: { assertCurrent(): void; stopping(): boolean; work?: PrologueWorkDelegation; windowTokens?: number; selectPrompt?: PrologueStartInput["selectPrompt"] }, promptReader?: DynamicTool) {
+  role: NonNullable<PrologueStartInput["subagents"]>[number], gateway: NonNullable<PrologueStartInput["action_gateway"]>, requested: readonly string[], authority: { assertCurrent(): void; stopping(): boolean; parentRun: string; work?: PrologueWorkDelegation; windowTokens?: number; selectPrompt?: PrologueStartInput["selectPrompt"] }, promptReader?: DynamicTool) {
   // The child is a round of its own on the parent's model: it gets that window's text budget for the Skills it picks (D-15), counted
   // apart from the parent's. Without a known window there is no budget, and the child reads no Skill of its own choice.
   if (authority.windowTokens) gateway.client.budgetSkills?.(skillAutoChars(authority.windowTokens));
   const parts = roundGateway(deps, { session_id: ref.id, action_gateway: gateway, selectPrompt: authority.selectPrompt,
-    assertBeforeDispatch: authority.assertCurrent, character: { tools: role.host_tools } }, false, authority.stopping, authority.work, undefined);
+    assertBeforeDispatch: authority.assertCurrent, character: { tools: role.host_tools } }, false, authority.stopping, authority.work, undefined, undefined, authority.parentRun);
   const tools = parts.actionTools;
   if (!tools) throw agentErrors.capability_unavailable("Subtask has no bound gateway tools", { key: "common.error.invalid" });
   // The SDK grants these two for the child's assigned step, independently of the Character's own tool declaration.

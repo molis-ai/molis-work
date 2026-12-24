@@ -4,7 +4,7 @@ import type { PluginSyncCollectionDefinition, PluginSyncBusinessDatabase } from 
 import type { PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { WORKFLOWS_PLUGIN_ID } from "./errors.js";
 import { RUN_STATES, type RunState } from "./run.js";
-import { flatSteps, parseSteps, type WorkflowStep } from "./steps.js";
+import { laneSteps, parseSteps, type WorkflowStep } from "./steps.js";
 
 const syncError = definePluginSyncErrors("workflows", {
   "workflows.error.sync_definition_pending": "workflows.error.sync-definition-pending",
@@ -15,13 +15,24 @@ const syncError = definePluginSyncErrors("workflows", {
 
 
 
-type Kind = "workflow" | "run";
+/** `item`: one thing a step of a run was done for. */
+type Kind = "workflow" | "run" | "item";
 type Row = Record<string, string | number | null>;
 /** A run still under way on this computer is not overwritten by another's copy. */
 const OPEN: readonly RunState[] = ["running", "waiting", "checking", "held"];
 const STEP_STATES = ["queued", "running", "waiting", "checking", "held", "failed", "skipped", "done"];
 const workflowColumns = ["workflow_id", "title", "steps_json", "revision", "created_at", "updated_at", "deleted"] as const;
 const runColumns = ["run_id", "workflow_id", "title", "state", "definition_json", "steps_json", "created_at", "updated_at"] as const;
+const itemColumns = ["run_id", "step_id", "item_id", "position", "title", "state", "value_json", "steps_json", "updated_at"] as const;
+/** Where each kind is kept, and which of its columns name one. */
+const KEPT: Record<Kind, { readonly table: string; readonly columns: readonly string[]; readonly identity: readonly string[] }> = {
+  workflow: { table: "workflow_definitions", columns: workflowColumns, identity: ["workflow_id"] },
+  run: { table: "workflow_runs", columns: runColumns, identity: ["run_id"] },
+  item: { table: "workflow_run_items", columns: itemColumns, identity: ["run_id", "step_id", "item_id"] },
+};
+const whereOf = (kind: Kind) => " WHERE " + KEPT[kind].identity.map(column => column + "=?").join(" AND ");
+/** An id another plugin gave a thing can be an address, so it may be long; every other part is an id of the platform's own. */
+const ITEM_ID_CHARACTERS = 2_000;
 
 function isImportedRun(db: PluginSyncBusinessDatabase, id: string): boolean {
   return !!db.prepare("SELECT 1 FROM workflow_imported_runs WHERE run_id=?").get(id);
@@ -31,72 +42,73 @@ function isImportedRun(db: PluginSyncBusinessDatabase, id: string): boolean {
 const workflowsTracking: PluginSyncCollectionDefinition["tracking"] = [
   {table:"workflow_definitions",key:[{scope:"projectId"},{literal:"workflow"},{column:"workflow_id"}],revision:{table:"workflow_editor_versions",key:[{column:"workflow_id",rowColumn:"workflow_id"}],column:"revision",rowColumn:"revision"}},
   {table:"workflow_runs",key:[{scope:"projectId"},{literal:"run"},{column:"run_id"}]},
+  {table:"workflow_run_items",key:[{scope:"projectId"},{literal:"item"},{column:"run_id"},{column:"step_id"},{column:"item_id"}]},
 ];
 
 /** The workflows and runs of one partition's library: every key names that partition, and nothing in it names another. */
 export function workflowsCollection(partition: string): PluginSyncCollectionDefinition {
  return {statusScope: "library", tracking:workflowsTracking,create(db,context){
-  const decode = (key: string): { projectId: string; kind: Kind; id: string } => {
+  const decode = (key: string): { projectId: string; kind: Kind; ids: string[] } => {
     let parts: unknown;
     try { parts = JSON.parse(key); } catch { return invalid(); }
-    if (!Array.isArray(parts) || parts.length !== 3 || parts.some(part => typeof part !== "string" || !part || exceedsCharacters(part, 80)) ||
-      !["workflow", "run"].includes(parts[1])) invalid();
+    if (!Array.isArray(parts) || !Object.hasOwn(KEPT, String(parts[1])) || parts.length !== 2 + KEPT[parts[1] as Kind].identity.length
+      || parts.some((part, at) => typeof part !== "string" || !part || exceedsCharacters(part, at === 4 ? ITEM_ID_CHARACTERS : 80))) return invalid();
     if (parts[0] !== partition) throw syncError("scope", "workflows.error.sync_key_scope");
-    return { projectId: parts[0] as string, kind: parts[1] as Kind, id: parts[2] as string };
+    const [projectId, kind, ...ids] = parts as [string, Kind, ...string[]];
+    return { projectId, kind, ids };
   };
-  const local = (kind: Kind, id: string): Row | null =>
-    (db.prepare(kind === "workflow" ? "SELECT * FROM workflow_definitions WHERE workflow_id=?" : "SELECT * FROM workflow_runs WHERE run_id=?").get(id) as Row | undefined) ?? null;
+  const local = (kind: Kind, ids: readonly string[]): Row | null => (db.prepare("SELECT * FROM " + KEPT[kind].table + whereOf(kind)).get(...ids) as Row | undefined) ?? null;
   return {
     authorizeKey(key){context.project(decode(key).projectId);},
     belongsToProject:(key,projectId)=>decode(key).projectId===projectId,
     canUpload: key => context.canUploadProject(decode(key).projectId),
     read(key) {
-      const { projectId, kind, id } = decode(key), project = context.project(projectId), row = local(kind, id);
+      const { projectId, kind, ids } = decode(key), project = context.project(projectId), row = local(kind, ids);
       if (!row) return null;
-      const columns = kind === "workflow" ? workflowColumns : runColumns;
-      const record = Object.fromEntries(columns.map(column => [column, row[column]]));
+      const record = Object.fromEntries(KEPT[kind].columns.map(column => [column, row[column]]));
       validate(kind, record);
       const value = { format: 1, spaceId: context.spaceId, project: { id: projectId, title: project.title }, record };
       return value;
     },
     readReceived(key, value) {
-      const { projectId, kind, id } = decode(key);
-      const { project, record, extras } = parseWire(value, kind, id, context.spaceId, projectId);
+      const { projectId, kind, ids } = decode(key);
+      const { project, record, extras } = parseWire(value, kind, ids, context.spaceId, projectId);
       return withExtras({ format: 1, spaceId: context.spaceId, project, record }, extras);
     },
     extractExtras(key, value) {
-      const { projectId, kind, id } = decode(key);
-      return parseWire(value, kind, id, context.spaceId, projectId).extras as Record<string, unknown> | undefined;
+      const { projectId, kind, ids } = decode(key);
+      return parseWire(value, kind, ids, context.spaceId, projectId).extras as Record<string, unknown> | undefined;
     },
     mergeExtras(_key, value, extras) {
       return withExtras(value as { format: number; spaceId: string; project: Record<string, unknown>; record: Record<string, unknown> }, extras as WorkflowExtras);
     },
     apply(key, value) {
-      const { projectId, kind, id } = decode(key);
+      const { projectId, kind, ids } = decode(key);
       context.project(projectId);
-      const current = local(kind, id);
-      if (kind === "run" && current && OPEN.includes(current.state as RunState) && !isImportedRun(db, id)) {
+      const current = local(kind, ids), { table, columns, identity } = KEPT[kind], [id = ""] = ids;
+      const owner = kind === "item" ? local("run", [id]) : kind === "run" ? current : null;
+      if (owner && OPEN.includes(owner.state as RunState) && !isImportedRun(db, id)) {
         throw syncError("busy", "workflows.error.sync_run_open");
       }
-      const table = kind === "workflow" ? "workflow_definitions" : "workflow_runs";
-      const identity = kind === "workflow" ? "workflow_id" : "run_id";
       if (value === null) {
-        db.prepare("DELETE FROM " + table + " WHERE " + identity + "=?").run(id);
+        db.prepare("DELETE FROM " + table + whereOf(kind)).run(...ids);
+        if (kind === "run") db.prepare("DELETE FROM workflow_run_items WHERE run_id=?").run(id);
         return;
       }
-      const columns = kind === "workflow" ? workflowColumns : runColumns;
-      const { record } = parseWire(value, kind, id, context.spaceId, projectId);
-      if (kind === "run") {
-        if (!db.prepare("SELECT 1 FROM workflow_definitions WHERE workflow_id=?").get(record.workflow_id as string)) throw syncError("dependencies", "workflows.error.sync_definition_pending");
-        record.updated_at = new Date(Math.max(Date.now(), Date.parse(record.updated_at as string),
-          current ? Date.parse(current.updated_at as string) + 1 : 0)).toISOString();
-      } else {
+      const { record } = parseWire(value, kind, ids, context.spaceId, projectId);
+      if (kind === "workflow") {
         const high = db.prepare("SELECT revision FROM workflow_editor_versions WHERE workflow_id=?").get(id) as { revision: number } | undefined;
         record.revision = Math.max(Number(current?.revision ?? 0), high?.revision ?? 0) + 1;
+      } else {
+        // A thing comes after the run it was done in, and a run after its workflow.
+        if (kind === "run" ? !db.prepare("SELECT 1 FROM workflow_definitions WHERE workflow_id=?").get(record.workflow_id as string) : !owner) throw syncError("dependencies", "workflows.error.sync_definition_pending");
+        if (kind === "item" && !fitsRun(record, owner!)) invalid();
+        record.updated_at = new Date(Math.max(Date.now(), Date.parse(record.updated_at as string),
+          current ? Date.parse(current.updated_at as string) + 1 : 0)).toISOString();
       }
       const values = columns.map(column => record[column] as string | number | null);
       db.prepare("INSERT INTO " + table + " (" + columns.join(",") + ") VALUES (" + sqlPlaceholders(columns.length) +
-        ") ON CONFLICT(" + identity + ") DO UPDATE SET " + columns.filter(column => column !== identity).map(column => column + "=excluded." + column).join(","))
+        ") ON CONFLICT(" + identity.join(",") + ") DO UPDATE SET " + columns.filter(column => !identity.includes(column)).map(column => column + "=excluded." + column).join(","))
         .run(...values);
       if(kind === "run") db.prepare("INSERT OR IGNORE INTO workflow_imported_runs(run_id) VALUES (?)").run(id);
     },
@@ -126,18 +138,17 @@ function requiredSplit<F extends string>(value: unknown, fields: readonly F[]): 
   for (const field of fields) if (!Object.hasOwn(split.fields, field)) invalid();
   return split as { fields: Record<F, unknown>; rest: Record<string, unknown> };
 }
-function parseWire(value: unknown, kind: Kind, id: string, spaceId: string, projectId: string) {
+function parseWire(value: unknown, kind: Kind, ids: readonly string[], spaceId: string, projectId: string) {
   const envelopeSplit = requiredSplit(value, ["format", "spaceId", "project", "record"]);
   const envelope = envelopeSplit.fields;
   const projectSplit = requiredSplit(envelope.project, ["id", "title"]);
   const project = projectSplit.fields;
   if (envelope.format !== 1 || envelope.spaceId !== spaceId || project.id !== projectId ||
     typeof project.title !== "string" || !project.title.trim()) invalid();
-  const columns = kind === "workflow" ? workflowColumns : runColumns;
-  const identity = kind === "workflow" ? "workflow_id" : "run_id";
+  const { columns, identity } = KEPT[kind];
   const recordSplit = requiredSplit(envelope.record, columns);
   const record = recordSplit.fields;
-  if (record[identity] !== id) invalid();
+  if (identity.some((column, at) => record[column] !== ids[at])) invalid();
   validate(kind, record);
   const extras: WorkflowExtras = {};
   if (Object.keys(envelopeSplit.rest).length) extras.envelope = envelopeSplit.rest;
@@ -150,14 +161,20 @@ function parseWire(value: unknown, kind: Kind, id: string, spaceId: string, proj
   };
 }
 function validate(kind: Kind, raw: Record<string, unknown>): void {
-  const columns = kind === "workflow" ? workflowColumns : runColumns;
+  const { columns } = KEPT[kind];
   if (columns.some(column => !Object.hasOwn(raw, column)) ||
     columns.some(column => {
       const value = raw[column];
       return value !== null && typeof value !== "string" && (typeof value !== "number" || !Number.isFinite(value));
     })) invalid();
-  if (typeof raw.title !== "string" || raw.title !== raw.title.trim() ||
-    !isIsoTimestamp(raw.created_at) || !isIsoTimestamp(raw.updated_at)) invalid();
+  // The name of a thing is another plugin's, kept as it came.
+  if (typeof raw.title !== "string" || kind !== "item" && (raw.title !== raw.title.trim() || !isIsoTimestamp(raw.created_at)) || !isIsoTimestamp(raw.updated_at)) invalid();
+  if (kind === "item") {
+    if (!Number.isSafeInteger(raw.position) || Number(raw.position) < 0 || !["queued", "skipped", ...RUN_STATES].includes(raw.state as string)) invalid();
+    try { JSON.parse(raw.value_json as string); } catch { return invalid(); }
+    if (!stepStates(raw.steps_json)) invalid();
+    return;
+  }
   // The steps are read as saved: a step whose identity or shape this version does not know is refused, never repaired.
   const stepsOf = (json: unknown) => {
     let raw: unknown;
@@ -172,19 +189,30 @@ function validate(kind: Kind, raw: Record<string, unknown>): void {
     if (typeof raw.workflow_id !== "string" || !raw.workflow_id || !Number.isSafeInteger(raw.revision) || Number(raw.revision) < 1 ||
       ![0, 1].includes(raw.deleted as number)) invalid();
   } else {
-    const definition = flatSteps(stepsOf(raw.definition_json));
+    const definition = laneSteps(stepsOf(raw.definition_json));
     if (typeof raw.run_id !== "string" || !raw.run_id || typeof raw.workflow_id !== "string" || !raw.workflow_id || !RUN_STATES.includes(raw.state as RunState)) invalid();
-    let steps: unknown;
-    try { steps = JSON.parse(raw.steps_json as string); } catch { return invalid(); }
-    if (!Array.isArray(steps) || steps.length !== definition.length || steps.some((step, index) => !step || typeof step !== "object" || step.step_id !== definition[index]!.step_id
-      || !STEP_STATES.includes(step.state))) invalid();
+    if (!standFor(stepStates(raw.steps_json), definition)) invalid();
   }
+}
+
+type StepStates = readonly { readonly step_id: string }[];
+/** The steps of a run or of one thing as they are kept, or nothing when they are not what this version writes. */
+function stepStates(json: unknown): StepStates | undefined {
+  let steps: unknown;
+  try { steps = JSON.parse(json as string); } catch { return undefined; }
+  return Array.isArray(steps) && steps.every(step => step && typeof step === "object" && typeof step.step_id === "string" && STEP_STATES.includes(step.state)) ? steps as StepStates : undefined;
+}
+const standFor = (states: StepStates | undefined, definition: readonly WorkflowStep[]) => states?.length === definition.length && states.every((state, index) => state.step_id === definition[index]!.step_id);
+/** Whether a thing belongs to a step of this run that is done for each. */
+function fitsRun(record: Record<string, unknown>, run: Row): boolean {
+  const step = (JSON.parse(run.definition_json as string) as WorkflowStep[]).find(one => one.step_id === record.step_id);
+  return step?.type === "each" && standFor(stepStates(record.steps_json), laneSteps(step.steps));
 }
 
 /** Every step's and path's own id, in the order they are written. */
 const identities = (steps: readonly (Partial<WorkflowStep> | null | undefined)[]): unknown[] => steps.flatMap(step => {
   const paths = step && "paths" in step && Array.isArray(step.paths) ? step.paths : [];
-  return [step?.step_id, ...paths.flatMap(path => [path?.path_id, ...(Array.isArray(path?.steps) ? identities(path.steps) : [])])];
+  return [step?.step_id, ...paths.flatMap(path => [path?.path_id, ...(Array.isArray(path?.steps) ? identities(path.steps) : [])]), ...(step && "steps" in step && Array.isArray(step.steps) ? identities(step.steps) : [])];
 });
 
 function invalid(): never { throw syncError("invalid", "workflows.error.sync_record_invalid"); }

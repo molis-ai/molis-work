@@ -141,11 +141,11 @@ function modelFields(root: HTMLElement) {
   return { find, noKey, canPrice, credential, snapshotProvider, invalidField };
 }
 
-// 备用模型 (104-1): read from and written through the assistant preferences.
+// 备用模型 (104-1): read from and written through the model preferences.
 function bindFallback(root: HTMLElement) {
   const fallback = root.querySelector<HTMLElement>("[data-model-fallback]");
   if (!fallback) return;
-  const path = "/api/assistant/preferences";
+  const path = "/api/settings/model-preferences";
   const choice = fallback.querySelector<HTMLSelectElement>("[data-model-fallback-choice]")!;
   const note = fallback.querySelector<HTMLElement>("[data-model-fallback-note]")!;
   const error = fallback.querySelector<HTMLElement>("[data-model-fallback-error]")!;

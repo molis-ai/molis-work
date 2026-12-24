@@ -82,6 +82,7 @@ export type {
   AgentReportRange,
   AgentMemoryTools,
   AgentActionClient,
+  AgentActionStep,
   AgentFrozenRole,
   AgentStartInput,
   AgentStartRequest,

@@ -4,7 +4,7 @@ import type { AgentSteerMode } from "@molis-ai/molis-work-contracts/services/age
 import { renderComposer, sourcePreviews } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { composerKey, composing } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { renderDialog } from "../primitives/index.js";
-import { attached, composerBasics, composerDrafts, composerFileEvents, composerSender, composerState, itemKey, letGo, putReferences, referenceKey, replacesFile, retainComposer, type Composer, type ComposerDrafts, type ComposerMount, type ComposerSender, type Item } from "./composer-state.js";
+import { attached, composerBasics, composerDrafts, composerFileEvents, composerSender, composerState, itemKey, letGo, putReferences, referenceKey, retainComposer, takeOff, type Composer, type ComposerDrafts, type ComposerMount, type ComposerSender, type Item } from "./composer-state.js";
 import { composerVoice } from "./composer-voice.js";
 import { voiceStrip } from "./voice-strip.js";
 import { clearRequirement, composerMenus, firstScreen, paint, watchComposerWidth, type ComposerMenus } from "./composer-view.js";
@@ -135,8 +135,7 @@ const mount: ComposerMount = (root, options, { state, edits, onRemoval }, compos
       c.field.setRangeText(text, c.field.selectionStart, c.field.selectionEnd, "end"); c.field.dispatchEvent(new InputEvent("input", { bubbles: true, data: text, inputType: "insertText" }));
     },
     attach(given, replacing = []) {
-      const gone = c.items.filter(item => item.file && replacesFile(item.file, replacing));
-      if (gone.length) { letGo(gone); c.items = c.items.filter((item) => !gone.includes(item)); c.paint(); }
+      takeOff(state, replacing);
       if (given.length) void sender.upload(given);
     },
     hold(reason) {

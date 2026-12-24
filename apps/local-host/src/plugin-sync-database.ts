@@ -10,11 +10,11 @@ import type { PluginSyncBinding, PluginSyncBusinessDatabase, PluginSyncCollectio
 import type { ProjectReplicaDefinition, ProjectReplicaRows, SyncReplicaAdapter } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 import { CONTEXT_LEDGER_SCHEMA, relationEdgesReplicationDefinition, relationEdgesTriggerCondition } from "@molis-ai/molis-work-module-context-ledger";
 import { partitionDatabasePath, partitionRoot } from "@molis-ai/molis-work-module-projects";
-import { assertPluginSyncDeclarations, compileAggregateTrackingSql, compileSyncTrackingSql, createAggregateCopy, createAggregateReplica, createCollectionCopy, createPluginSyncService, createProjectReplicaJournal, createProjectReplicaSection, emptyProjectReplicaRows, mapReplicaSequences, PROJECT_SECTIONS_INLINE_ENCODING, type ProjectSectionsExtras, receiveProjectSections, withProjectSectionsExtras } from "@molis-ai/molis-work-module-sync-replication";
+import { assertPluginSyncDeclarations, collectionJournalSchemaSql, compileAggregateTrackingSql, compileSyncTrackingSql, createAggregateCopy, createAggregateReplica, createCollectionCopy, createPluginSyncService, createProjectReplicaJournal, createProjectReplicaSection, emptyProjectReplicaRows, mapReplicaSequences, PROJECT_SECTIONS_INLINE_ENCODING, type ProjectSectionsExtras, receiveProjectSections, withProjectSectionsExtras } from "@molis-ai/molis-work-module-sync-replication";
 import type { PluginProjectDatabaseRecord } from "@molis-ai/molis-work-plugin-runtime";
 import { createSyncConflictIndex, syncSectionsTracking } from "@molis-ai/molis-work-plugin-sdk";
 import { assertSqliteBaselineTriggers, describeSqliteBaseline, FIXED_VERSIONS_SCHEMA_SQL, FIXED_VERSIONS_TABLE, LOCAL_JOURNAL_SCHEMA_SQL, openHomeSqliteFile, PLUGIN_JOURNAL_SCHEMA_SQL, readDatabaseSpace, readStorageSpace, rollbackPreservingError, sqliteBaselineTriggers } from "@molis-ai/molis-work-storage";
-import { createSqliteReplica, dueLocalDeletions, readReplicaExtras, type ReplicaDatabase, replicaDeletionSchemaSql, replicaMarkSql, replicaSchemaSql, sweepLocalDeletions, writeReplicaExtras } from "@molis-ai/molis-work-sync-journal";
+import { createSqliteReplica, dueLocalDeletions, readReplicaExtras, type ReplicaDatabase, replicaMarkSql, sweepLocalDeletions, writeReplicaExtras } from "@molis-ai/molis-work-sync-journal";
 import { withAttentionExtras } from "./attention-reader.js";
 import { hostLog } from "@molis-ai/molis-work-host-base";
 import { outlivesCall } from "./extension-host/marshal.js";
@@ -294,7 +294,7 @@ export function pluginSyncDatabaseDeclaration<T extends PluginDatabaseDeclaratio
   ];
   const technical = [...platformTables, ...(manifest.sync?.collections ?? []).map(collection => {
     const namespace = checkNamespace(pluginSyncNamespace(manifest, collection.id));
-    return pluginSyncJournalSchema(namespace) + '\n' + compileSyncTrackingSql(collection.tracking ?? (collection.sections ? syncSectionsTracking(collection.sections) : []), namespace) + '\n' + compileAggregateTrackingSql(collection.aggregates ?? [], namespace) + '\n' + sectionsPlatformSchema(manifest, collection.id, namespace);
+    return collectionJournalSchemaSql(namespace) + '\n' + compileSyncTrackingSql(collection.tracking ?? (collection.sections ? syncSectionsTracking(collection.sections) : []), namespace) + '\n' + compileAggregateTrackingSql(collection.aggregates ?? [], namespace) + '\n' + sectionsPlatformSchema(manifest, collection.id, namespace);
   })].join('\n');
   const base = declaration.schema.trimEnd();
   return technical ? { ...declaration, schema: base + (base.endsWith(';') ? '\n' : ';\n') + technical } : declaration;
@@ -304,21 +304,12 @@ export function pluginSyncDatabaseDeclaration<T extends PluginDatabaseDeclaratio
 // a deletion is the version leaving with its object, which another partition then records.
 function fixedVersionsJournal(namespace: string): string {
   const mark = replicaMarkSql('NEW.version_uuid', '1=1', namespace), gone = replicaMarkSql('OLD.version_uuid', '1=1', namespace);
-  return pluginSyncJournalSchema(namespace) + `
+  return collectionJournalSchemaSql(namespace) + `
 CREATE TRIGGER ${namespace}_fix AFTER INSERT ON ${FIXED_VERSIONS_TABLE} BEGIN ${mark} END;
 CREATE TRIGGER ${namespace}_change AFTER UPDATE ON ${FIXED_VERSIONS_TABLE}
   WHEN OLD.ordinal IS NOT NEW.ordinal OR OLD.withdrawn_at IS NOT NEW.withdrawn_at BEGIN ${mark} END;
 CREATE TRIGGER ${namespace}_gone AFTER DELETE ON ${FIXED_VERSIONS_TABLE} BEGIN ${gone} END;`;
 }
-
-function pluginSyncJournalSchema(namespace: string): string {
-  return replicaSchemaSql(namespace) + replicaDeletionSchemaSql(namespace) + `
-CREATE TABLE IF NOT EXISTS ${namespace}_aggregate_editor_versions (key TEXT PRIMARY KEY, version INTEGER NOT NULL);
-CREATE TABLE IF NOT EXISTS ${namespace}_context (id INTEGER PRIMARY KEY CHECK(id=1), project_id TEXT);
-INSERT OR IGNORE INTO ${namespace}_context(id,project_id) VALUES(1,NULL);
-INSERT OR IGNORE INTO ${namespace}_replica_state(id,device) VALUES(1,lower(hex(randomblob(16))));`;
-}
-
 
 const shapes = new Map<string, ReturnType<typeof describeSqliteBaseline>>();
 function businessShape(declaration: PluginDatabaseDeclaration) {

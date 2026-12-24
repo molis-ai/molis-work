@@ -228,23 +228,24 @@ test("RAC-116-01: a settlement storage failure keeps the real HTTP notice and lo
     const empty = await f.request("/api/assistant/notices"); assert.equal(empty.status, 200); assert.deepEqual((await empty.json()).notices, []);
     const work = f.store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: PRIVATE_TEXT, scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
     await f.service.list();
-    const notice = f.store.raiseNotice(LOCAL_PERSON_ACTOR_ID, { work_id: work.work_id, work_title: PRIVATE_TEXT, kind: "completed", text: { original: PRIVATE_TEXT } }, "catch-notice");
+    assert.ok(f.store.notices.raise("done", personalPartition.project_id, { work_id: work.work_id, work_title: PRIVATE_TEXT, kind: "completed", text: { original: PRIVATE_TEXT } }, "catch-notice"));
+    const [notice] = f.store.notices.open();
     assert.ok(notice);
     // Only the result owner's observation is supplied; the settlement service, its failed write and persisted notice are real.
     t.mock.method(f.service.reads, "workObjects", async () => [{ relation: "result", subject: { kind: "note", id: "result" }, title: "result", recorded_revision: "1",
       current_revision: "2", recorded_at: notice.created_at, state: "changed" }]);
-    const settle = f.store.settleNotices.bind(f.store), failure = privateFailure();
+    const settle = f.store.notices.settle.bind(f.store.notices), failure = privateFailure();
     let refuse = true, attempts = 0, failureCallId: string | undefined;
-    t.mock.method(f.store, "settleNotices", (...args: Parameters<typeof settle>) => { attempts++; if (refuse) { failureCallId = currentCallId(); throw failure; } return settle(...args); });
+    t.mock.method(f.store.notices, "settle", (...args: Parameters<typeof settle>) => { attempts++; if (refuse) { failureCallId = currentCallId(); throw failure; } return settle(...args); });
     const failed = await f.request("/api/assistant/notices"); assert.equal(failed.status, 200);
     assert.deepEqual((await failed.json()).notices.map((item: { notice_id: string }) => item.notice_id), [notice.notice_id]);
     assert.equal(attempts, 1, "the catch does not retry the settlement");
-    assert.equal(f.store.openNotices(LOCAL_PERSON_ACTOR_ID).length, 1, "the failed write did not settle anything");
+    assert.equal(f.store.notices.open().length, 1, "the failed write did not settle anything");
     assert.ok(failureCallId, "the actual HTTP storage failure has an open call scope");
     warning(f.entries, "assistant", "handled_notices_settlement_failed", failure, failureCallId);
     refuse = false;
     const recovered = await f.request("/api/assistant/notices"); assert.equal(recovered.status, 200); assert.deepEqual((await recovered.json()).notices, []);
-    assert.equal(attempts, 2); assert.deepEqual(f.store.openNotices(LOCAL_PERSON_ACTOR_ID), []);
+    assert.equal(attempts, 2); assert.deepEqual(f.store.notices.open(), []);
     const again = await f.request("/api/assistant/notices"); assert.equal(again.status, 200); assert.deepEqual((await again.json()).notices, []);
     assert.equal(attempts, 2, "the one notice is not settled twice");
     assert.equal(f.entries.filter(entry => entry.event === "handled_notices_settlement_failed").length, 1);

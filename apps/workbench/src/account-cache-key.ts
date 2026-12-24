@@ -23,8 +23,20 @@ export function pageSessionScope(metaContent: string | null | undefined): string
   return scope ? scope : null;
 }
 
+/**
+ * Whose drafts the page keeps: the person and the space they are in, the same after every start and sign-in, unlike the scope. The local
+ * space's scope never changes, so it names its drafts itself.
+ */
+export function pageDraftScope(metaContent: string | null | undefined): string | null {
+  return metaContent?.split('.')[3] || pageSessionScope(metaContent);
+}
+
 /** The account cache owner for one page: partitioned when the Host gave a scope, otherwise refusing (fail closed). */
-export interface AccountCacheOwner { clear(): Promise<void>; hasDrafts(): Promise<boolean> }
+export interface AccountCacheOwner {
+  /** Deletes the page's copies. What the person typed and has not sent goes too when they agreed to that (`agreed`), else it stays for them. */
+  clear(agreed?: boolean): Promise<void>;
+  hasDrafts(): Promise<boolean>;
+}
 
 /** A page without the Host-provided page-session scope cannot prove which account partition it owns. */
 export const ACCOUNT_CACHE_SCOPE_MISSING = 'ACCOUNT_CACHE_SCOPE_MISSING';

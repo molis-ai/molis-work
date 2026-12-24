@@ -1,8 +1,11 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginVcsClient } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import { visibleText } from "@molis-ai/molis-work-plugin-sdk/visible-text";
+import type { DirectoryListSection } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
+import { pullId } from "./changes.js";
 import { gitErrors, gitRefusal } from "./errors.js";
 import { GITHUB_SLOT } from "./github-slot.js";
+import { handledComments } from "./pull-handled.js";
 import type { PullCheck, PullDetail, PullFile, PullMessage, PullsAnswer, PullStanding, PullSummary, PullTalk } from "./pull-schemas.js";
 import { currentBranch, folder, notRepository, optionalGit, runGit, type GitPlatform } from "./vcs.js";
 
@@ -68,9 +71,12 @@ async function messaged<T extends SaidOnGitHub>(rows: readonly T[]): Promise<Ret
 /** How many pages of a discussion are read at once: 300 threads and 500 comments, from the oldest. Past that the page says the rest is on GitHub. */
 const TALK_PAGES = 10;
 
+/** A repository on GitHub, as its actions name it. */
+export type Where = { readonly owner: string; readonly repository: string };
 const codeOf = (error: unknown): string => error instanceof ActionError ? error.code : "";
 
 export function gitPulls(platform: GitPlatform) {
+  const handled = handledComments(platform);
   const account = () => platform.services.connections?.describe(GITHUB_SLOT);
   /** As this installation, with the account the person chose for Git's own place, and nothing without one. The credential stays with the platform. */
   const github = async <T>(action: string, input: object): Promise<T> => {
@@ -86,50 +92,76 @@ export function gitPulls(platform: GitPlatform) {
     try { return await folderPlace(vcs, workspaceId); }
     catch (error) { if (notRepository(error)) return none; throw error; }
   };
-  const repository = async (workspaceId: string) => {
+  const remote = async (workspaceId: string) => {
     const { place: found, branch } = await place(workspaceId);
-    if (found?.kind !== "github") throw gitRefusal("The folder's remote is not a GitHub repository", { key: "git.error.pulls.not-github" });
-    return { owner: found.owner, repository: found.name, branch };
+    return found?.kind === "github" ? { owner: found.owner, repository: found.name, branch } : null;
+  };
+  const repository = async (workspaceId: string) => {
+    const found = await remote(workspaceId);
+    if (!found) throw gitRefusal("The folder's remote is not a GitHub repository", { key: "git.error.pulls.not-github" });
+    return found;
   };
   const stood = <T extends FromGitHub<PullSummary>>(pull: T, branch: string | null) => ({ ...pull, here: !pull.from_fork && branch !== null && pull.head === branch, can_merge: MERGES.has(pull.merge_state), standing: standingOf(pull) });
 
+  const listAt = async ({ owner, repository: name }: Where, branch: string | null): Promise<PullsAnswer> => {
+    const named = { owner, name };
+    try {
+      const answer = await github<{ viewer: string; open: FromGitHub<PullSummary>[]; open_total: number; merged: FromGitHub<PullSummary>[] }>("github.pull.list", { owner, repository: name });
+      return { state: "ready", repository: named, viewer: answer.viewer, open: answer.open.map(pull => stood(pull, branch)), open_total: answer.open_total, merged: answer.merged.map(pull => stood(pull, branch)), read_at: new Date().toISOString() };
+    } catch (error) {
+      const code = codeOf(error);
+      if (code === "git.account_required" || code === "service.account_required" || code === "service.account_unavailable" || code === "service.method_unsupported") return { state: "connect", repository: named };
+      const reconnect = code === "service.reauth_required" || code === "service.scope_required", denied = code === "service.not_found" || code === "service.forbidden";
+      if (!reconnect && !denied) throw error;
+      return { state: reconnect ? "reconnect" : "denied", repository: named, account: (await account())?.display_name ?? null };
+    }
+  };
+
+  /** Whose turn it is in each folder's repository, as Git's page last read it. */
+  const yours = new Map<string, DirectoryListSection["rows"]>();
+  const list = async (workspaceId: string): Promise<PullsAnswer> => {
+    const { place: found, branch } = await place(workspaceId);
+    const answer: PullsAnswer = !found || found.kind === "local" ? { state: "none" } : found.kind === "elsewhere" ? { state: "elsewhere", host: found.host, alias: found.alias } : await listAt({ owner: found.owner, repository: found.name }, branch);
+    yours.set(workspaceId, answer.state === "ready" ? answer.open.filter(pull => pull.standing.turn === "you").map(pull => ({ id: pullId(pull.number), title: pull.title })) : []);
+    return answer;
+  };
+  const readAt = async (where: Where, number: number, branch: string | null = null): Promise<PullDetail> => {
+    const pull = await github<FromGitHub<PullDetail>>("github.pull.read", { ...where, number });
+    return { ...stood(pull, branch), hidden: unseen(pull.body), rules: pull.files.map(file => file.path).filter(path => RULE_FILE.test(path)), read_at: new Date().toISOString() };
+  };
+  const talkAt = async (where: Where, number: number): Promise<PullTalk> => {
+    type Page = { head_sha: string; read_at: string | null; threads: (Omit<PullTalk["threads"][number], "comments"> & { comments: SaidOnGitHub[] })[]; comments: SaidOnGitHub[]; reviews: (SaidOnGitHub & { verdict: string })[]; reviews_total: number; next_cursor: string | null };
+    const pages: Page[] = [];
+    let cursor: string | null = null;
+    do {
+      const page: Page = await github<Page>("github.pull.discussion", { ...where, number, ...(cursor === null ? {} : { cursor }) });
+      pages.push(page);
+      cursor = page.next_cursor;
+    } while (cursor !== null && pages.length < TALK_PAGES);
+    const threads: PullTalk["threads"] = [];
+    for (const { comments, ...thread } of pages.flatMap(page => page.threads)) threads.push({ ...thread, comments: await messaged(comments) });
+    const comments = await messaged(pages.flatMap(page => page.comments)), done = handled.of(comments.map(comment => comment.id));
+    return { head_sha: pages[0]!.head_sha, read_at: pages.at(-1)!.read_at, more: cursor !== null || pages[0]!.reviews_total > pages[0]!.reviews.length,
+      threads, comments: comments.map(comment => ({ ...comment, handled: done.has(comment.id) })), reviews: await messaged(pages.flatMap(page => page.reviews)) };
+  };
+
   return {
-    async list(workspaceId: string): Promise<PullsAnswer> {
-      const { place: found, branch } = await place(workspaceId);
-      if (!found || found.kind === "local") return { state: "none" };
-      if (found.kind === "elsewhere") return { state: "elsewhere", host: found.host, alias: found.alias };
-      const named = { owner: found.owner, name: found.name };
-      try {
-        const answer = await github<{ viewer: string; open: FromGitHub<PullSummary>[]; open_total: number; merged: FromGitHub<PullSummary>[] }>("github.pull.list", { owner: found.owner, repository: found.name });
-        return { state: "ready", repository: named, viewer: answer.viewer, open: answer.open.map(pull => stood(pull, branch)), open_total: answer.open_total, merged: answer.merged.map(pull => stood(pull, branch)), read_at: new Date().toISOString() };
-      } catch (error) {
-        const code = codeOf(error);
-        if (code === "git.account_required" || code === "service.account_required" || code === "service.account_unavailable" || code === "service.method_unsupported") return { state: "connect", repository: named };
-        const reconnect = code === "service.reauth_required" || code === "service.scope_required", denied = code === "service.not_found" || code === "service.forbidden";
-        if (!reconnect && !denied) throw error;
-        return { state: reconnect ? "reconnect" : "denied", repository: named, account: (await account())?.display_name ?? null };
-      }
+    remote,
+    repository,
+    list,
+    /** The same by the repository's own name, for what was sent there: the folder may lead elsewhere since. */
+    at: { list: (where: Where) => listAt(where, null), read: (where: Where, number: number) => readAt(where, number), talk: talkAt },
+    /**
+     * What the directory shows of them. It is drawn with the folder's own files, which do not wait for GitHub: Git's page reads GitHub, and
+     * the directory says what it read last.
+     */
+    directory(workspaceId: string): DirectoryListSection[] {
+      const rows = yours.get(workspaceId) ?? [];
+      return rows.length ? [{ title_text: { key: "git.pulls.your-turn" }, rows }] : [];
     },
-    async read(workspaceId: string, number: number): Promise<PullDetail> {
-      const { branch, ...where } = await repository(workspaceId);
-      const pull = await github<FromGitHub<PullDetail>>("github.pull.read", { ...where, number });
-      return { ...stood(pull, branch), hidden: unseen(pull.body), rules: pull.files.map(file => file.path).filter(path => RULE_FILE.test(path)), read_at: new Date().toISOString() };
-    },
-    async talk(workspaceId: string, number: number): Promise<PullTalk> {
-      const { branch: _branch, ...where } = await repository(workspaceId);
-      type Page = { head_sha: string; threads: (Omit<PullTalk["threads"][number], "comments"> & { comments: SaidOnGitHub[]; can_reply: boolean; can_resolve: boolean })[]; comments: SaidOnGitHub[]; reviews: (SaidOnGitHub & { verdict: string })[]; reviews_total: number; next_cursor: string | null };
-      const pages: Page[] = [];
-      let cursor: string | null = null;
-      do {
-        const page: Page = await github<Page>("github.pull.discussion", { ...where, number, ...(cursor === null ? {} : { cursor }) });
-        pages.push(page);
-        cursor = page.next_cursor;
-      } while (cursor !== null && pages.length < TALK_PAGES);
-      const threads: PullTalk["threads"] = [];
-      for (const { can_reply: _reply, can_resolve: _resolve, comments, ...thread } of pages.flatMap(page => page.threads)) threads.push({ ...thread, comments: await messaged(comments) });
-      return { head_sha: pages[0]!.head_sha, more: cursor !== null || pages[0]!.reviews_total > pages[0]!.reviews.length,
-        threads, comments: await messaged(pages.flatMap(page => page.comments)), reviews: await messaged(pages.flatMap(page => page.reviews)) };
-    },
+    async read(workspaceId: string, number: number): Promise<PullDetail> { const { branch, ...where } = await repository(workspaceId); return readAt(where, number, branch); },
+    async talk(workspaceId: string, number: number): Promise<PullTalk> { const { branch: _branch, ...where } = await repository(workspaceId); return talkAt(where, number); },
+    handle: handled.mark,
     async file(workspaceId: string, number: number, path: string, position: number): Promise<PullFile> {
       const { branch: _branch, ...where } = await repository(workspaceId);
       try { return await github<PullFile>("github.pull.file", { ...where, number, path, position }); }

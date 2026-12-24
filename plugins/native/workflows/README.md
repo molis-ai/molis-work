@@ -8,6 +8,7 @@ A workflow is an ordered list of steps. The person starts it once and it goes on
 | `ai`, `how: "write"` | Has the text model write from chosen results (`prompts/workflows.write.md`), in the way of the role it names | `title`, `text`, and each further part the person named |
 | `ai`, `how: "work"` | Hands the request to the Assistant or a role chosen for it (the person's, or one a plugin brings): a conversation that works with its own tools | `text`, its answer |
 | `judge` | Decides how the run goes on, by a published judgment rule or a plain comparison: on, ended, or by the path its answer is on | `choice`, `passed` |
+| `each` | Does its own steps for each thing in a list, one after another | `done`, `skipped`: how many went which way |
 | `review` | Waits for the person to read, and change, a text | `text` as they left it |
 
 ## Where things are
@@ -31,6 +32,9 @@ A workflow is an ordered list of steps. The person starts it once and it goes on
 - **A run keeps the steps it started with.** Editing the workflow does not change it.
 - **A judge step can hold paths** (`JudgeStep.paths`): for each answer, the steps done before the run goes on below. A run keeps one state for every step, those inside paths too, in the order they stand on the page (`flatSteps`); the steps of the paths not taken are `skipped`. An answer on no path ends the run, or with `otherwise: "show"` waits for the person to look first.
 - **A step reads only what has surely run** (`stepsBefore`): the steps before it in its own list and around it, never what is inside a path beside or above it.
+- **A step can be done for each thing** (`EachStep`). Each thing is a small run of its own (`RunItem`, `runOf`), kept in its own row and under the same rules as a run, so one that waits or failed keeps none of the others back, and a send of one goes out while the rest go on. What comes after waits until each has come to its end. One thing done again in a step the run is past (`RunStep.back`) is done beside whatever the run stands at and moves nothing else.
+- **Nothing is done twice for the same thing.** What was finished, ended or left out by the person, and whatever already changed something, is remembered by the id its list declares (`result_items`), within the account it was read with. Only a plain refusal says that nothing was changed; one the person has done again is still to be done until it is. The first run on a list, and the first after its query changed, asks what becomes of what was there before. What another open run of the same workflow has taken up is left to that run. A thing with no id, or with one another has, is counted and left out; if that is all of them, the step fails. A list that declares no id is done whole every time, and the page says so. That memory is this computer's own and is not synced.
+- **A list is read to its end before anything is done with it**, page after page; one that cannot be is a failed step, never a shorter list.
 - **A run synced from another computer can only be read.** A run still open here is never replaced by another computer's copy.
 - Text is never cut on its way to the model, to the next step or into a send.
 - Each step is reported to the work records (`<plugin_uuid>.step`); a report that fails changes nothing.

@@ -15,7 +15,6 @@ export { commitDraftMaterial } from "./routes-changesets.js";
 export { planMaterial, planTask } from "./plans.js";
 export { executionSteps, isValidFibonacciStoryPoints, parseCodingPlan } from "./active-steps.js";
 export { workspaceFileIndex, workspacePick, type WorkspaceEntry } from "./materials.js";
-export { codingHistoryDigest, earlierWordsMaterial, EARLIER_WORDS_TITLE, historySummaryMaterial, summaryDigest, nextHistoryMode, HISTORY_DIGEST_MARKER, HISTORY_DIGEST_RATIO, type HistoryDigestReason } from "./history-digest.js";
 export { writeCheckCache, type CodingWriteCheck } from "./writers.js";
 export { DELEGATION_STATE_KEY, type DelegationState } from "./delegation-view.js";
 export { codingSubtaskFollow, SUBTASK_FOLLOWERS } from "./delegation.js";

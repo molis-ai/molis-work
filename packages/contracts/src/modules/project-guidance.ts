@@ -219,7 +219,7 @@ export const projectGuidanceActions = {
   read: {
     capability_id: "projects.guidance.read", operation: "query",
     action: { title: "Read project guidance", description: "Read active and disabled project guidance, full revisions, pending proposals awaiting the person and the current runtime prompt prefix.", kind: "query", scope: "project", effect: "read",
-      audiences: ["user", "agent", "mcp", "workflow", "plugin"], permissions: [PROJECT_GUIDANCE_READ_PERMISSION], subject_kinds: ["project"],
+      audiences: ["user", "agent", "mcp", "workflow", "plugin"], permissions: [PROJECT_GUIDANCE_READ_PERMISSION], subject_kinds: ["project"], result_items: { list: "entries", id: "guidance_id" },
       input_schema: inputSchemaFor<Record<string, never>>()(object({})), output_schema: object({ entries: { type: "array", items: PROJECT_GUIDANCE_ENTRY_SCHEMA },
         inactive_entries: { type: "array", items: PROJECT_GUIDANCE_ENTRY_SCHEMA }, revisions: { type: "array", items: PROJECT_GUIDANCE_REVISION_SCHEMA },
         proposals: { type: "array", items: PROJECT_GUIDANCE_PROPOSAL_SCHEMA } }) },

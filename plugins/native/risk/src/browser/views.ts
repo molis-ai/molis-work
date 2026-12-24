@@ -96,7 +96,7 @@ export interface RiskPage {
   render(refresh?: boolean): void;
   /** A risk action, refused or failed in the person's words. */
   call<O>(capability: string, input: unknown): Promise<O>;
-  toast(message: string, failed?: boolean): void;
+  toast(message: string, failed?: boolean, undo?: () => void): void;
   /** A failure as the platform shows one: its words, its diagnostic ID and the next step it names that `steps` can take. */
   failure(error: unknown, steps?: UiFailureSteps): void;
   /** Reads what is on screen again (the open risk, or the overview): how a write whose outcome is not known is checked. */

@@ -22,7 +22,7 @@ type ReviewAnswer = { state: "ok" | "unavailable"; review: RiskReview | null };
 type Candidate = { kind: string; id: string; label: string; plugin_title: string; snippet: string };
 
 const RISK_CAPABILITIES = new Set([
-  "risk.list", "risk.get", "risk.create", "risk.update", "risk.status.set", "risk.links.add", "risk.links.remove",
+  "risk.list", "risk.get", "risk.create", "risk.update", "risk.status.set", "risk.status.restore", "risk.links.add", "risk.links.remove",
   "risk.notes.add", "risk.review.get", "risk.review.schedule", "risk.review.enabled", "risk.review.cancel", "risk.links.find",
 ]);
 const POP_FOCUS = { link: "#rk-link-query", linked: "#rk-linked-query", review: "#rk-review-focus" } as const;
@@ -77,9 +77,9 @@ function riskPage(host: RiskHost, render: (page: RiskPage, refresh?: boolean) =>
       }
     },
     // The workbench's one toast queue (UXP-02): its timing, its place clear of the input, and a failure kept as an alert.
-    toast(message: string, failed = false) {
+    toast(message: string, failed = false, undo?: () => void) {
       if (!scope.alive) return;
-      host.showToast?.(message, { tone: failed ? "error" : "success" });
+      host.showToast?.(message, { tone: failed ? "error" : "success", ...(undo ? { undo } : {}) });
     },
     failure(error: unknown, steps?: UiFailureSteps) {
       if (!scope.alive) return;
@@ -303,7 +303,7 @@ async function writeOnRecord<O>(page: RiskPage, capability: string, input: unkno
 }
 
 /** After a write, the record is what the risk now says. */
-async function reread(page: RiskPage, message?: string): Promise<void> {
+async function reread(page: RiskPage, message?: string, undo?: () => void): Promise<void> {
   const riskId = page.state.record?.risk.risk_id;
   if (!riskId) return;
   const epoch = ++page.state.recordEpoch;
@@ -311,7 +311,7 @@ async function reread(page: RiskPage, message?: string): Promise<void> {
   if (!page.scope.alive || page.state.recordEpoch !== epoch || page.state.view !== "record") return;
   page.state.record = answer;
   page.state.pop = "";
-  if (message) page.toast(message);
+  if (message) page.toast(message, false, undo);
   page.render();
 }
 
@@ -353,9 +353,36 @@ async function setStatus(page: RiskPage, status: RiskStatus): Promise<void> {
   if (!risk || risk.status === status) { page.state.pop = ""; page.render(); return; }
   const answer = await writeOnRecord<RiskStatusSet>(page, "risk.status.set", { risk_id: risk.risk_id, status });
   if (!answer) return;
-  await reread(page, globalThis.t.text("risk.record.status-set", { status: statusLabel(status) }));
+  let undone = false;
+  const undo = () => {
+    if (undone || !page.scope.alive) return;
+    undone = true;
+    page.run(async () => {
+      const restored = await write<RiskStatusSet>(page, "risk.status.restore", {
+        risk_id: risk.risk_id,
+        status: answer.previous_status,
+        resume_review: answer.review_paused,
+      });
+      if (!page.scope.alive) return;
+      if (!restored) { page.render(); return; }
+      const message = globalThis.t.text("risk.record.status-set", { status: statusLabel(answer.previous_status) });
+      if (page.state.view === "record" && page.state.record?.risk.risk_id === risk.risk_id) {
+        await reread(page, message);
+        await loadReview(page);
+      } else {
+        page.toast(message);
+        if (page.state.view === "overview") await loadOverview(page);
+        else page.render();
+      }
+    });
+  };
   // Closing pauses the review; when Schedule could not be reached, it may still run and the person is told.
-  if (answer.review_left) page.toast(globalThis.t.text("risk.review.left"), true);
+  if (answer.review_left) {
+    await reread(page);
+    page.toast(globalThis.t.text("risk.review.left"), true, undo);
+  } else {
+    await reread(page, globalThis.t.text("risk.record.status-set", { status: statusLabel(status) }), undo);
+  }
   await loadReview(page);
 }
 

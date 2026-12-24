@@ -2,6 +2,7 @@ import { type ActionSubject, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-w
 import type { BackgroundTaskRow } from "@molis-ai/molis-work-contracts/services/mainline";
 import type { UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import { NOTIFICATION_LATER_CHANGED, type NotificationPutOff, type PersonNotifications } from "@molis-ai/molis-work-contracts/services/notifications";
+import { WAITING_ASKED as ASKED, waitingMark } from "@molis-ai/molis-work-contracts/services/work-line";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { backAt } from "../../notification-parts.js";
 import { renderLaterGroup } from "../../work-line-parts.js";
@@ -13,16 +14,13 @@ import { loadNotifications } from "./loader.js";
  */
 export interface Waiting { readonly subject: ActionSubject; readonly mark: string; readonly title: string; readonly asks: readonly string[]; readonly also: readonly string[] }
 
-/** How the mark of what tasks ask begins. */
-const ASKED = "asked:";
 type Behind = Pick<BackgroundTaskRow, "subject" | "updated_at"> & { readonly decisions: readonly { readonly id: string }[] };
 /**
  * How something stands is what the tasks behind it ask, so it is the same whether this page shows it as an event or as a task: the answers
  * they wait for, and for one that waits without naming any, when it last moved. With no task behind it, it is what its owner says of it.
  */
 export function waitingOf(subject: ActionSubject, title: string, behind: readonly Behind[], said: readonly string[] = []): Waiting {
-  const asks = behind.flatMap(task => task.decisions.map(one => one.id)), stands = behind.map(({ subject: { id }, decisions, updated_at }) => [id, ...decisions.length ? decisions.map(one => one.id) : [updated_at ?? ""]]);
-  return { subject, title, asks, also: behind.map(task => task.subject.id), mark: behind.length ? ASKED + JSON.stringify(stands.sort(([a = ""], [b = ""]) => a < b ? -1 : 1)) : JSON.stringify(said) };
+  return { subject, title, asks: behind.flatMap(task => task.decisions.map(one => one.id)), also: behind.map(task => task.subject.id), mark: waitingMark(behind, said) };
 }
 
 /**

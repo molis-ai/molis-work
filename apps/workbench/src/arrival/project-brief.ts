@@ -33,6 +33,7 @@ export interface BriefEvent {
   title: string;
   summary: string;
   occurred_at: string;
+  scheduled_at?: string;
   placement: "occurred" | "active" | "today";
   needs_attention: boolean;
   /** Where opening it goes: a plugin's page, or one item on it. */
@@ -116,9 +117,10 @@ export function composeProjectBrief(input: ProjectBriefInput): ProjectBriefModel
   const events = input.events ?? [];
   if (!input.events) issues.push("events");
   const byNewest = (a: BriefEvent, b: BriefEvent) => b.occurred_at.localeCompare(a.occurred_at);
-  // What is ahead, or waiting on the person, first; then what just happened.
+  // What is ahead, or waiting on the person, first; then what just happened. Of what has a day, the nearest comes first.
+  const byDay = (a: BriefEvent, b: BriefEvent) => (a.scheduled_at === undefined || b.scheduled_at === undefined) ? Number(a.scheduled_at === undefined) - Number(b.scheduled_at === undefined) : Date.parse(a.scheduled_at) - Date.parse(b.scheduled_at);
   const ahead = events.filter(event => event.placement !== "occurred" || event.needs_attention)
-    .sort((a, b) => Number(b.needs_attention) - Number(a.needs_attention) || byNewest(a, b)).slice(0, NEXT_LIMIT);
+    .sort((a, b) => Number(b.needs_attention) - Number(a.needs_attention) || byDay(a, b) || byNewest(a, b)).slice(0, NEXT_LIMIT);
   const aheadIds = new Set(ahead.map(event => event.event_id));
   const next = ahead.map(event => ({ title: event.title, caption: event.summary || event.source_title, attention: event.needs_attention, open: event.open }));
   const recent = events.filter(event => !aheadIds.has(event.event_id) && event.recent).sort(byNewest).slice(0, RECENT_LIMIT)

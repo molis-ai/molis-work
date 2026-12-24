@@ -2,6 +2,7 @@
  * The tasks behind the events (specs/work-line §2「后台任务在哪看」, §6; WLN-34～WLN-36), from the task table the page's one
  * attention read brings. A part of the work bar's bundle (work-bar.ts).
  */
+import { WORK_LINE_ASKING as ASKS, WORK_LINE_FAILED as FAILED } from "@molis-ai/molis-work-contracts/services/work-line";
 import { BACKGROUND_TASK_DONE_STATES, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { StateRingState, UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { BackgroundTaskRow, BackgroundTasksReadResult, WorkLineEvent } from "@molis-ai/molis-work-contracts/services/mainline";
@@ -12,8 +13,7 @@ import { acceptedAnswers, type AcceptedAnswers } from "./browser-utils.js";
 import type { LineEventPress, WorkBarHost } from "./work-bar.js";
 import { installTaskFloatShell, installWorkLineLayout } from "./work-line-layout.js";
 
-export const ASKS: ReadonlySet<StateRingState> = /* @__PURE__ */ new Set(["answer", "approval", "reauth"]);
-export const FAILED: ReadonlySet<StateRingState> = /* @__PURE__ */ new Set(["failed", "blocked", "unavailable", "quarantined"]);
+export { ASKS, FAILED };
 
 export interface SubtaskRef { parent: ActionSubject; key: string; subject?: ActionSubject; title: string; ring: StateRingState; step: string }
 

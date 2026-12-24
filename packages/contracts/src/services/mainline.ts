@@ -4,9 +4,9 @@ import { ACTION_REFERENCE_SCHEMA, ACTION_SUBJECT_SCHEMA, BACKGROUND_TASK_DECISIO
 import { REVIEW_REFERENCE_SCHEMA, type ReviewReference, definePlacementRelationAction } from "../platform/placement-review-types.js";
 import type { StateRingState } from "../platform/ui-core-types.js";
 import { defineSubjectContextAction } from "../platform/action-presentation.js";
-import { WORK_ITEM_NEXT_STEP_SCHEMA, type WorkItemNextStep } from "../platform/work-schedule-types.js";
+import { WORK_ITEM_NEXT_STEP_SCHEMA, type WorkItemDate, type WorkItemNextStep } from "../platform/work-schedule-types.js";
 
-export { WORK_LINE_UNDER_WAY_STATES, placedWorkLineEvent, rankWorkLineEvents, workLineTasksBySubject } from "./work-line.js";
+export { WAITING_ASKED, WORK_LINE_ASKING, WORK_LINE_FAILED, WORK_LINE_TO_CHECK, WORK_LINE_UNDER_WAY_STATES, eventSaid, placedWorkLineEvent, rankWorkLineEvents, waitingMark, workLineTasksBySubject, workPathOf, type WorkPath, type WorkPathAhead, type WorkPathInput, type WorkPathNow, type WorkPathReason, type WorkPathStep } from "./work-line.js";
 
 /**
  * The mainline service (specs/work-line §5–§6, `horizontal/mainline`): system actions that read, for one project, what its
@@ -199,13 +199,17 @@ export interface Mainline {
   current: string | null;
   /** Switched to lately, newest first, at most 3, none completed. */
   recent: string[];
+  /** What the person wants to do first, before what the facts put there; it says nothing once that is no longer on the line. */
+  first: ActionSubject | null;
 }
-/** A kind the caller's directory can make items of, by its presentation declaration. */
-export interface MainlineItemSource { kind: string; owner: string; create: boolean; next: boolean }
+/** A kind the caller's directory can make items of, by its presentation declaration. `date`: making one takes its day; `complete`: one can be marked done from the line. */
+export interface MainlineItemSource { kind: string; owner: string; create: boolean; next: boolean; complete: boolean; date?: WorkItemDate }
 /** How many things wait on the person and are under way, per item and per group, from one line read. */
 export interface MainlineCounts {
   /** A task has one label only when its owner declares its item or exactly one open item holds it. */
   task_items?: Array<{ subject: ActionSubject; item_id: string }>;
+  /** What open items hold or are, for what is in exactly one of them. */
+  subject_items?: Array<{ subject: ActionSubject; item_id: string }>;
   items: Record<string, { waiting: number; running: number }>;
   groups: Record<string, { waiting: number; running: number }>;
 }
@@ -218,7 +222,7 @@ export interface MainlineItemCreateRequest {
   /** An object made into an item; read first as the caller. */
   from?: ActionSubject;
   /** 「建成 xx」: the source makes the object, then it becomes an item. */
-  create_as?: { kind: string; name: string };
+  create_as?: { kind: string; name: string; /** The local day it is for, where the source takes one. */ date?: string };
   group_id?: string;
   /**
    * The caller's own id for this request, sent again when it retries one that was cancelled or conflicted: a 「建成」 asked again under it
@@ -228,7 +232,11 @@ export interface MainlineItemCreateRequest {
 }
 export interface MainlineItemResult { mainline: Mainline; item: WorkItem }
 export interface MainlineResult { mainline: Mainline }
-export interface MainlineItemConvertRequest { item_id: string; kind: string; /** As `MainlineItemCreateRequest.request_id`. */ request_id?: string }
+export interface MainlineItemConvertRequest { item_id: string; kind: string; /** As `create_as.date`. */ date?: string; /** As `MainlineItemCreateRequest.request_id`. */ request_id?: string }
+export interface MainlineItemDetachRequest { item_id: string }
+export interface MainlineFirstRequest { subject: ActionSubject | null }
+export interface MainlineObjectCompleteRequest { subject: ActionSubject; completed: boolean }
+export interface MainlineObjectCompleteResult { subject: ActionSubject }
 export interface MainlineItemRenameRequest { item_id: string; name: string }
 export interface MainlineItemMoveRequest { item_id: string; group_id: string; index: number; pinned?: boolean }
 export interface MainlineItemCompleteRequest { item_id: string; completed: boolean }
@@ -368,11 +376,13 @@ const GROUP_SCHEMA = { type: "object", properties: { group_id: ITEM_ID_SCHEMA, d
   required: ["group_id", "items"] } as const;
 export const MAINLINE_SCHEMA = { type: "object", properties: { revision, items: { type: "array", items: WORK_ITEM_SCHEMA }, groups: { type: "array", items: GROUP_SCHEMA },
   completed: { type: "array", items: ITEM_ID_SCHEMA }, completed_total: count, current: { anyOf: [{ type: "null" }, ITEM_ID_SCHEMA] },
-  recent: { type: "array", items: ITEM_ID_SCHEMA } },
-  required: ["revision", "items", "groups", "completed", "completed_total", "current", "recent"] } as const;
+  recent: { type: "array", items: ITEM_ID_SCHEMA }, first: { anyOf: [{ type: "null" }, ACTION_SUBJECT_SCHEMA] } },
+  required: ["revision", "items", "groups", "completed", "completed_total", "current", "recent", "first"] } as const;
+const localDay = { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$" } as const;
 const tally = { type: "object", additionalProperties: { type: "object", properties: { waiting: count, running: count }, required: ["waiting", "running"] } } as const;
-const SOURCES_SCHEMA = { type: "array", items: { type: "object", properties: { kind: id, owner: id, create: { type: "boolean" }, next: { type: "boolean" } },
-  required: ["kind", "owner", "create", "next"] } } as const;
+const SOURCES_SCHEMA = { type: "array", items: { type: "object", properties: { kind: id, owner: id, create: { type: "boolean" }, next: { type: "boolean" }, complete: { type: "boolean" }, date: { enum: ["optional", "required"] } },
+  required: ["kind", "owner", "create", "next", "complete"] } } as const;
+const SUBJECT_ITEMS_SCHEMA = { type: "array", items: { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, item_id: { type: "string" } }, required: ["subject", "item_id"] } } as const;
 const MAINLINE_RESULT_SCHEMA = { type: "object", properties: { mainline: MAINLINE_SCHEMA }, required: ["mainline"] } as const;
 const ITEM_RESULT_SCHEMA = { type: "object", properties: { mainline: MAINLINE_SCHEMA, item: WORK_ITEM_SCHEMA }, required: ["mainline", "item"] } as const;
 const arranged = <const P extends Record<string, unknown>, const R extends readonly (keyof P & string)[]>(properties: P, required: R) =>
@@ -393,18 +403,29 @@ export const mainlineItemActions = {
     title: "View mainline", description: "Read the person's mainline in this project with items, groups, order, current selection, recent switches and completed items. Request counts to include running and waiting totals per group and item.",
     result_items: { list: "mainline.items", id: "item_id", title: "name" },
     input_schema: inputSchemaFor<MainlineReadRequest>()({ type: "object", properties: { counts: { type: "boolean" } } } as const),
-    output_schema: { type: "object", properties: { mainline: MAINLINE_SCHEMA, sources: SOURCES_SCHEMA, counts: { type: "object", properties: { items: tally, groups: tally, task_items: { type: "array", items: { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, item_id: { type: "string" } }, required: ["subject", "item_id"] } } }, required: ["items", "groups"] } },
+    output_schema: { type: "object", properties: { mainline: MAINLINE_SCHEMA, sources: SOURCES_SCHEMA, counts: { type: "object", properties: { items: tally, groups: tally, task_items: SUBJECT_ITEMS_SCHEMA, subject_items: SUBJECT_ITEMS_SCHEMA }, required: ["items", "groups"] } },
       required: ["mainline", "sources"] } } } as ActionDefinition<MainlineReadRequest, MainlineReadResult>,
   subject: defineSubjectContextAction("mainline.subject.read", WORK_ITEM_KIND, "work item", [MAINLINE_READ_PERMISSION]),
   create: { capability_id: "mainline.items.create", operation: "command", action: { ...writes,
     title: "Create a work item", description: "Create a lightweight item (name), bind a readable object (from), or create one through its plugin (create_as). Defaults to the end of the first group. Access is checked as the caller. Reuse request_id on create_as retries. Duplicate sources, limit violations and unreadable objects are refused.",
     input_schema: inputSchemaFor<MainlineItemCreateRequest>()({ type: "object", properties: { name: itemName, from: ACTION_SUBJECT_SCHEMA,
-      create_as: { type: "object", properties: { kind: id, name: itemName }, required: ["kind", "name"] }, group_id: ITEM_ID_SCHEMA,
+      create_as: { type: "object", properties: { kind: id, name: itemName, date: localDay }, required: ["kind", "name"] }, group_id: ITEM_ID_SCHEMA,
       request_id: id } } as const),
     output_schema: ITEM_RESULT_SCHEMA } } as ActionDefinition<MainlineItemCreateRequest, MainlineItemResult>,
   convert: { capability_id: "mainline.items.convert", operation: "command", action: { ...writes,
-    title: "Convert a work item", description: "Create an object of kind in the source plugin and bind it to this lightweight item. Keep its contents and use the source name. Reuse request_id for retries. Already bound or missing items and unavailable sources are refused.",
-    input_schema: inputSchemaFor<MainlineItemConvertRequest>()(arranged({ kind: id, request_id: id }, ["kind"])), output_schema: ITEM_RESULT_SCHEMA } } as ActionDefinition<MainlineItemConvertRequest, MainlineItemResult>,
+    title: "Convert a work item", description: "Create an object of kind in the source plugin and bind it to this lightweight item. Keep its contents and use the source name. If the item was that kind before mainline.items.detach, bind the same object again. Give date only when the person named a day. Reuse request_id for retries. Already bound or missing items and unavailable sources are refused.",
+    input_schema: inputSchemaFor<MainlineItemConvertRequest>()(arranged({ kind: id, date: localDay, request_id: id }, ["kind"])), output_schema: ITEM_RESULT_SCHEMA } } as ActionDefinition<MainlineItemConvertRequest, MainlineItemResult>,
+  detach: { capability_id: "mainline.items.detach", operation: "command", action: { ...writes,
+    title: "Turn a work item back into a lightweight one", description: "Unbind the item from its source object. The item keeps the name and still holds the object, which its plugin leaves unchanged. Lightweight, missing or unreadable items are refused.",
+    input_schema: inputSchemaFor<MainlineItemDetachRequest>()(arranged({}, [])), output_schema: ITEM_RESULT_SCHEMA } } as ActionDefinition<MainlineItemDetachRequest, MainlineItemResult>,
+  first: { capability_id: "mainline.first.set", operation: "command", action: { ...writes,
+    title: "Choose what to do first", description: "Put one thing the work line shows before everything else, or pass null to go back to the usual order. Use only when the person asks for it.",
+    input_schema: inputSchemaFor<MainlineFirstRequest>()({ type: "object", properties: { subject: { anyOf: [{ type: "null" }, ACTION_SUBJECT_SCHEMA] } }, required: ["subject"] } as const),
+    output_schema: MAINLINE_RESULT_SCHEMA } } as ActionDefinition<MainlineFirstRequest, MainlineResult>,
+  completeObject: { capability_id: "mainline.objects.complete", operation: "command", action: { ...writes, permissions: [MAINLINE_CONTROL_PERMISSION],
+    title: "Mark something on the work line done", description: "Ask the plugin that owns the object to mark it done, or open again with completed false. Refused for kinds whose plugin does not offer it. Use only when the person says it is done.",
+    input_schema: inputSchemaFor<MainlineObjectCompleteRequest>()({ type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, completed: { type: "boolean" } }, required: ["subject", "completed"] } as const),
+    output_schema: { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA }, required: ["subject"] } } } as ActionDefinition<MainlineObjectCompleteRequest, MainlineObjectCompleteResult>,
   rename: { capability_id: "mainline.items.rename", operation: "command", action: { ...writes,
     title: "Rename a work item", description: "Rename a lightweight item on the mainline only. Reject missing items and items named by a linked source plugin.",
     input_schema: inputSchemaFor<MainlineItemRenameRequest>()(arranged({ name: itemName }, ["name"])), output_schema: MAINLINE_RESULT_SCHEMA } } as ActionDefinition<MainlineItemRenameRequest, MainlineResult>,

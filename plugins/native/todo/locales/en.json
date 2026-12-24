@@ -705,6 +705,13 @@
     "todo.notification.nudge": "Time to nudge",
     "todo.notification.nudge-about": "Someone you’re waiting on hasn’t replied by the day you set",
     "todo.notification.nudge-who": "Still waiting on {who}. It’s time to follow up",
-    "todo.notification.nudge-reply": "Still waiting for a reply. It’s time to follow up"
+    "todo.notification.nudge-reply": "Still waiting for a reply. It’s time to follow up",
+    "todo.actions.work-item-create.title": "Make it a to-do",
+    "todo.actions.work-item-create.description": "Creates a to-do with this name for a matter. It has a due date only when you name a day.",
+    "todo.actions.work-item-complete.title": "Mark a to-do done",
+    "todo.actions.work-item-complete.description": "Marks a to-do done, or opens it again",
+    "todo.work-event.due-on": "Due {date}",
+    "todo.work-event.planned-on": "Planned for {date}",
+    "todo.work-event.follow-up-on": "Follow up {date}"
   }
 }

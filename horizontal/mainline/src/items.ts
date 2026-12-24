@@ -2,15 +2,15 @@ import { createHash, randomUUID } from "node:crypto";
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
 import { actionReferenceOf, resolveActionSubject, pageCaller, pageCursor, pageSize, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import { type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { ActionError, isItemPartAction, parseItemPartReference, platformErrorKind, requireSynchronous, type ActionCallContext, type ActionClient, type ActionExecutionContext,
+import { ActionError, WORK_ITEM_PARTS, isItemPartAction, parseItemPartReference, platformErrorKind, requireSynchronous, type ActionCallContext, type ActionClient, type ActionExecutionContext,
   type ActionReference, type ActionSubject, type ActionSubjectContext, type ActionView, type PlacementRelationCandidates, type PlacementRelationCreateInput,
-  type PlacementRelationResult, type PlacementRelationSubjectInput, type PlacementRelationTargetInput, type SubjectContextRequest, type WorkItemCreateInput,
-  type WorkItemCreateResult, type WorkItemNextResult, type WorkItemNextStep, type WorkItemPart, type WorkItemRelatedResult } from "@molis-ai/molis-work-contracts/platform/actions";
+  type PlacementRelationResult, type PlacementRelationSubjectInput, type PlacementRelationTargetInput, type SubjectContextRequest, type WorkItemCompleteResult, type WorkItemCreateInput,
+  type WorkItemCreateResult, type WorkItemDate, type WorkItemNextResult, type WorkItemNextStep, type WorkItemPart, type WorkItemRelatedResult } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { OwnedPresentationObject } from "@molis-ai/molis-work-contracts/platform/presentation";
-import { MAINLINE_ARRANGE_PERMISSION, WORK_ITEM_KIND, mainlineErrors, type Mainline, type MainlineContentsRequest, type MainlineContentsResult, type MainlineCounts,
+import { MAINLINE_ARRANGE_PERMISSION, WORK_ITEM_KIND, mainlineErrors, type Mainline, type MainlineContentsRequest, type MainlineContentsResult, type MainlineCounts, type MainlineFirstRequest, type MainlineItemDetachRequest,
   type MainlineGroup, type MainlineGroupDefault, type MainlineGroupEditRequest, type MainlineIssue, type MainlineItemCompleteRequest, type MainlineItemConvertRequest,
   type MainlineItemCreateRequest, type MainlineItemMoveRequest, type MainlineItemRemoveRequest, type MainlineItemRenameRequest, type MainlineItemResult,
-  type MainlineItemSource, type MainlineReadRequest, type MainlineReadResult, type MainlineResult, type MainlineSwitchRequest, type WorkItem } from "@molis-ai/molis-work-contracts/services/mainline";
+  type MainlineItemSource, type MainlineObjectCompleteRequest, type MainlineObjectCompleteResult, type MainlineReadRequest, type MainlineReadResult, type MainlineResult, type MainlineSwitchRequest, type WorkItem } from "@molis-ai/molis-work-contracts/services/mainline";
 import { homeTransaction, readSqliteKeysetPage, withHomeDatabase, type HomeDatabaseResult, type HomeTables } from "@molis-ai/molis-work-storage";
 
 // The mainline's store (specs/work-mainline/contract-design.md §6) and work-item actions (§2–§5): one person's container of work in
@@ -43,6 +43,10 @@ interface Arrangement {
   completed: Array<{ item_id: string; from: string }>;
   current: string | null;
   recent: string[];
+  /** What the person wants to do first. It is kept by reference; the line leaves it out once nothing there is that. */
+  first?: ActionSubject;
+  /** What an item was before it was turned back into a light one, so turning it into that kind again finds the same object. */
+  detached?: Record<string, ActionSubject>;
   /** Items taken out in the last `REMOVED_KEPT_MS`, whole, so a removal can be taken back. */
   removed?: RemovedItem[];
 }
@@ -134,7 +138,7 @@ class MainlineStore {
     const named = new Set([...arrangement.groups.flatMap(group => group.items.map(entry => entry.item_id)), ...completed]);
     const items = (this.db.prepare("SELECT item_id, name, source_kind, source_id, created_at FROM mainline_items WHERE owner_actor_id = ? AND project_id = ? ORDER BY created_at, item_id")
       .all(this.actorId, this.projectId) as ItemRow[]).filter(row => named.has(row.item_id)).map(itemOfRow);
-    return { revision, items, groups: arrangement.groups, completed, completed_total: arrangement.completed.length, current: arrangement.current, recent: arrangement.recent };
+    return { revision, items, groups: arrangement.groups, completed, completed_total: arrangement.completed.length, current: arrangement.current, recent: arrangement.recent, first: arrangement.first ?? null };
   }
   held(itemId: string): ActionSubject[] {
     if (!this.item(itemId)) throw missing();
@@ -195,12 +199,34 @@ class MainlineStore {
     });
   }
   convert(itemId: string, source: ActionSubject, originalName: string): WorkItem {
-    return writeArrangement(this.scope, () => {
+    return writeArrangement(this.scope, arrangement => {
       if (this.itemOf(source)) throw mainlineErrors.conflict("Subject is already another work item", { key: "workbench.mainline.error.already-item" }, { current: this.read() });
       const result = this.db.prepare("UPDATE mainline_items SET name = NULL, pending_conversions = NULL, source_kind = ?, source_id = ?, revision = revision + 1 WHERE owner_actor_id = ? AND project_id = ? AND item_id = ? AND name = ?")
         .run(source.kind, source.id, this.actorId, this.projectId, itemId, originalName);
       if (!result.changes) throw this.item(itemId) ? mainlineErrors.conflict("Item changed during conversion", { key: "common.error.conflict" }, { current: this.read() }) : missing();
+      delete arrangement.detached?.[itemId];
       return this.item(itemId)!;
+    });
+  }
+  detachedFrom(itemId: string, kind: string): ActionSubject | undefined {
+    const before = loadArrangement(this.scope).arrangement.detached?.[itemId];
+    return before?.kind === kind ? before : undefined;
+  }
+  /** Only the binding goes: the item keeps the name it was shown under and holds the object it came from. */
+  detach(itemId: string, source: ActionSubject, name: string): WorkItem {
+    return writeArrangement(this.scope, arrangement => {
+      const result = this.db.prepare("UPDATE mainline_items SET name = ?, source_kind = NULL, source_id = NULL, revision = revision + 1 WHERE owner_actor_id = ? AND project_id = ? AND item_id = ? AND source_kind = ? AND source_id = ?")
+        .run(nonblankName(name), this.actorId, this.projectId, itemId, source.kind, source.id);
+      if (!result.changes) throw this.item(itemId) ? mainlineErrors.conflict("Item changed meanwhile", { key: "common.error.conflict" }, { current: this.read() }) : missing();
+      insertHoldRow(this, this.scope, itemId, source);
+      arrangement.detached = { ...arrangement.detached, [itemId]: source };
+      return this.item(itemId)!;
+    });
+  }
+  setFirst(subject: ActionSubject | null): void {
+    writeArrangement(this.scope, arrangement => {
+      if (subject) arrangement.first = { kind: subject.kind, id: subject.id };
+      else delete arrangement.first;
     });
   }
   rename(itemId: string, name: string): void {
@@ -260,6 +286,7 @@ class MainlineStore {
         held: this.db.prepare(`${HELD_SELECT} ORDER BY ${HELD_ORDER.join(", ")}`).all(this.actorId, this.projectId, itemId).map(held => ({ ...heldSubject(held), added_at: String(held.added_at) })) }];
       for (const group of arrangement.groups) group.items = group.items.filter(entry => entry.item_id !== itemId);
       arrangement.completed = arrangement.completed.filter(entry => entry.item_id !== itemId);
+      delete arrangement.detached?.[itemId];
       arrangement.recent = arrangement.recent.filter(id => id !== itemId);
       if (arrangement.current === itemId) arrangement.current = null;
       this.db.prepare("DELETE FROM mainline_holds WHERE owner_actor_id = ? AND project_id = ? AND item_id = ?").run(this.actorId, this.projectId, itemId);
@@ -367,7 +394,7 @@ const subjectKey = (subject: ActionSubject) => JSON.stringify([subject.kind, sub
 const asTarget = (itemId: string): ActionSubject => ({ kind: WORK_ITEM_KIND, id: itemId });
 const codeOf = (error: unknown) => error instanceof ActionError ? error.code : "actions.execution_failed";
 
-interface ItemSource { kind: string; owner: string; provider_id: string; parts: Partial<Record<WorkItemPart, Required<ActionReference>>> }
+interface ItemSource { kind: string; owner: string; provider_id: string; date?: WorkItemDate; parts: Partial<Record<WorkItemPart, Required<ActionReference>>> }
 
 async function itemSources(caller: ActionCallContext, client: ActionClient, ports: MainlineItemPorts, directory?: readonly ActionView[],
   declarations?: readonly ItemDeclaration[]): Promise<ItemSource[]> {
@@ -376,13 +403,13 @@ async function itemSources(caller: ActionCallContext, client: ActionClient, port
   const views = directory ?? await client.discover(caller);
   return declared.map(object => {
     const parts: ItemSource["parts"] = {};
-    for (const part of ["create", "related", "next"] as const) {
+    for (const part of Object.keys(WORK_ITEM_PARTS) as WorkItemPart[]) {
       const ref = parseItemPartReference(object.item![part]);
       const view = ref && views.find(candidate => candidate.capability_id === ref.capability_id
         && candidate.provider.provider_id === object.provider_id && candidate.availability.available);
-      if (view && isItemPartAction(view, part, object.kind)) parts[part] = referenceOf(view);
+      if (view && isItemPartAction(view, part, object.kind, object.item!.date)) parts[part] = referenceOf(view);
     }
-    return { kind: object.kind, owner: object.owner, provider_id: object.provider_id, parts };
+    return { kind: object.kind, owner: object.owner, provider_id: object.provider_id, parts, ...(parts.create && object.item!.date ? { date: object.item!.date } : {}) };
   });
 }
 
@@ -408,8 +435,15 @@ async function readable(caller: ActionCallContext, client: ActionClient, subject
 const sourceRequestId = (caller: ActionCallContext, requestId: string | undefined, kind: string, what: readonly string[]) => `mainline:${createHash("sha256")
   .update(JSON.stringify([caller.actor_id, caller.project_id ?? null, requestId ?? caller.call_id ?? randomUUID(), kind, ...what])).digest("hex").slice(0, 40)}`;
 
-async function makeSource(caller: ActionExecutionContext, client: ActionClient, source: ItemSource, name: string, requestId: string): Promise<ActionSubject> {
-  const result = await client.invoke(caller, source.parts.create!, { name, request_id: requestId }) as WorkItemCreateResult;
+/** The day goes only to a source that takes one; one that needs it is not asked to make anything without it. */
+function sourceDay(source: ItemSource, date: string | undefined): { date?: string } {
+  if (date !== undefined && !source.date) throw new ActionError("actions.input_invalid", "This source takes no date", { text_key: "workbench.mainline.error.date-not-taken" });
+  if (date === undefined && source.date === "required") throw new ActionError("actions.input_invalid", "This source needs a date", { text_key: "workbench.mainline.error.date-required" });
+  return date === undefined ? {} : { date };
+}
+
+async function makeSource(caller: ActionExecutionContext, client: ActionClient, source: ItemSource, name: string, requestId: string, day: { date?: string }): Promise<ActionSubject> {
+  const result = await client.invoke(caller, source.parts.create!, { name, request_id: requestId, ...day }) as WorkItemCreateResult;
   if (result?.subject?.kind !== source.kind || typeof result.subject.id !== "string") {
     throw mainlineErrors.owner_answer_invalid("Invalid subject from item provider", { key: "workbench.mainline.error.owner-answer-invalid" });
   }
@@ -431,7 +465,8 @@ export async function readMainline(caller: ActionExecutionContext, client: Actio
     return [read, holds] as const;
   });
   const sources = await itemSources(caller, client, ports, directory);
-  const listed: MainlineItemSource[] = sources.map(source => ({ kind: source.kind, owner: source.owner, create: !!source.parts.create, next: !!source.parts.next }));
+  const listed: MainlineItemSource[] = sources.map(source => ({ kind: source.kind, owner: source.owner, create: !!source.parts.create, next: !!source.parts.next,
+    complete: !!source.parts.complete, ...(source.date ? { date: source.date } : {}) }));
   if (!request.counts || !taskTable) return { mainline, sources: listed };
   return { mainline, sources: listed, counts: countsOf(mainline, held, (await taskTable(directory)).tasks) };
 }
@@ -439,9 +474,13 @@ export async function readMainline(caller: ActionExecutionContext, client: Actio
 function countsOf(mainline: Mainline, held: ReadonlyMap<string, ActionSubject[]>, tasks: Array<{ subject: ActionSubject; serves: ActionSubject[]; waiting: boolean; running: boolean }>): MainlineCounts {
   const counts: MainlineCounts = { items: {}, groups: {} };
   const open = new Set(mainline.groups.flatMap(g => g.items.map(i => i.item_id)));
-  const owners = new Map<string, string | null>();
+  const owners = new Map<string, string | null>(), within = new Map<string, { subject: ActionSubject; item_id: string | null }>();
   for (const item of mainline.items) {
-    const inside = new Set([...(held.get(item.item_id) ?? []), ...(item.source ? [item.source] : [])].map(subjectKey));
+    const contents = [...(held.get(item.item_id) ?? []), ...(item.source ? [item.source] : [])], inside = new Set(contents.map(subjectKey));
+    if (open.has(item.item_id)) for (const subject of contents) {
+      const key = subjectKey(subject), before = within.get(key);
+      within.set(key, { subject, item_id: before && before.item_id !== item.item_id ? null : item.item_id });
+    }
     const mine = tasks.filter(task => taskBelongsToItem(task, item.item_id, inside));
     if (open.has(item.item_id)) for (const task of mine) {
       const key = subjectKey(task.subject);
@@ -453,6 +492,8 @@ function countsOf(mainline: Mainline, held: ReadonlyMap<string, ActionSubject[]>
     counts.groups[group.group_id] = group.items.reduce((sum, entry) => ({ waiting: sum.waiting + (counts.items[entry.item_id]?.waiting ?? 0),
       running: sum.running + (counts.items[entry.item_id]?.running ?? 0) }), { waiting: 0, running: 0 });
   }
+  const only = [...within.values()].flatMap(({ subject, item_id }) => item_id ? [{ subject, item_id }] : []);
+  if (only.length) counts.subject_items = only;
   if (owners.size) counts.task_items = tasks.flatMap(task => {
     const item_id = owners.get(subjectKey(task.subject));
     return item_id ? [{ subject: task.subject, item_id }] : [];
@@ -493,9 +534,9 @@ export async function createItem(caller: ActionExecutionContext, client: ActionC
     sourceOf(await itemSources(caller, client, ports, directory), request.from.kind);
     source = (await readable(caller, client, request.from, directory)).subject;
   } else if (request.create_as) {
-    const { kind, name } = request.create_as;
+    const { kind, name, date } = request.create_as, from = sourceOf(await itemSources(caller, client, ports), kind, "create"), day = sourceDay(from, date);
     nonblankName(name);
-    source = await makeSource(caller, client, sourceOf(await itemSources(caller, client, ports), kind, "create"), name, sourceRequestId(caller, request.request_id, kind, ["name", name]));
+    source = await makeSource(caller, client, from, name, sourceRequestId(caller, request.request_id, kind, ["name", name, ...(date ? [date] : [])]), day);
   }
   await caller.beforeEffect();
   return withMainlineStore(ports, caller, store => {
@@ -506,13 +547,16 @@ export async function createItem(caller: ActionExecutionContext, client: ActionC
 
 export async function convertItem(caller: ActionExecutionContext, client: ActionClient, ports: MainlineItemPorts, request: MainlineItemConvertRequest): Promise<MainlineItemResult> {
   const source = sourceOf(await itemSources(caller, client, ports), request.kind, "create");
+  const back = await rebound(caller, client, ports, request);
+  if (back) return back;
+  const day = sourceDay(source, request.date);
   await caller.beforeEffect();
   const attempt = withMainlineStore(ports, caller, store => store.beginConversion(request.item_id, {
     kind: request.kind, provider_id: source.provider_id, request_id: sourceRequestId(caller, "convert", request.kind, ["item", request.item_id]),
   }));
   try {
     const { request: { name, request_id }, previous } = attempt;
-    const subject = await makeSource(caller, client, source, name, request_id).catch(async error => {
+    const subject = await makeSource(caller, client, source, name, request_id, day).catch(async error => {
       const kind = error instanceof ActionError ? error.kind ?? platformErrorKind(error.code) : undefined;
       if (previous !== undefined && (kind === "invalid" || kind === "forbidden")) {
         await caller.beforeEffect();
@@ -523,6 +567,39 @@ export async function convertItem(caller: ActionExecutionContext, client: Action
     await caller.beforeEffect();
     return withMainlineStore(ports, caller, store => ({ mainline: store.read(), item: store.convert(request.item_id, subject, name) }));
   } finally { attempt.release(); }
+}
+
+/** An item turned back before finds the object it was, while that can still be read and is no other item. */
+async function rebound(caller: ActionExecutionContext, client: ActionClient, ports: MainlineItemPorts, request: MainlineItemConvertRequest): Promise<MainlineItemResult | undefined> {
+  const [before, name] = withMainlineStore(ports, caller, store => [store.detachedFrom(request.item_id, request.kind), store.item(request.item_id)?.name] as const);
+  if (!before || name === undefined) return undefined;
+  try { await readable(caller, client, before); }
+  catch (error) { if (error instanceof ActionError && error.code === "mainline.subject_unreadable") return undefined; throw error; }
+  await caller.beforeEffect();
+  return withMainlineStore(ports, caller, store => store.itemOf(before) ? undefined : { item: store.convert(request.item_id, before, name), mainline: store.read() });
+}
+
+export async function detachItem(caller: ActionExecutionContext, client: ActionClient, ports: MainlineItemPorts, request: MainlineItemDetachRequest): Promise<MainlineItemResult> {
+  const item = withMainlineStore(ports, caller, store => store.item(request.item_id));
+  if (!item) throw missing();
+  if (!item.source) throw new ActionError("actions.input_invalid", "Work item has no source", { text_key: "workbench.mainline.error.already-light" });
+  const { source } = item, { title } = await readable(caller, client, source);
+  await caller.beforeEffect();
+  return withMainlineStore(ports, caller, store => ({ item: store.detach(request.item_id, source, title), mainline: store.read() }));
+}
+
+export const setFirst = (caller: ActionExecutionContext, ports: MainlineItemPorts, request: MainlineFirstRequest) =>
+  arranged(caller, ports, store => store.setFirst(request.subject));
+
+/** The object's own plugin marks it, under its own permission; the mainline keeps nothing of it. */
+export async function completeObject(caller: ActionExecutionContext, client: ActionClient, ports: MainlineItemPorts, request: MainlineObjectCompleteRequest): Promise<MainlineObjectCompleteResult> {
+  const { parts } = sourceOf(await itemSources(caller, client, ports), request.subject.kind, "complete");
+  await caller.beforeEffect();
+  const result = await client.invoke(caller, parts.complete!, { subject: request.subject, completed: request.completed }) as WorkItemCompleteResult;
+  if (!result?.subject || subjectKey(result.subject) !== subjectKey(request.subject)) {
+    throw mainlineErrors.owner_answer_invalid("Invalid subject from item provider", { key: "workbench.mainline.error.owner-answer-invalid" });
+  }
+  return { subject: request.subject };
 }
 
 const arranged = (caller: ActionExecutionContext, ports: MainlineItemPorts, change: (store: MainlineStore) => void): Promise<MainlineResult> =>
@@ -662,6 +739,9 @@ export function createMainlineService(ports: MainlineItemPorts) {
     readContents: (caller: ActionExecutionContext, client: ActionClient, request: MainlineContentsRequest) => readContents(caller, client, ports, request),
     create: (caller: ActionExecutionContext, client: ActionClient, request: MainlineItemCreateRequest) => createItem(caller, client, ports, request),
     convert: (caller: ActionExecutionContext, client: ActionClient, request: MainlineItemConvertRequest) => convertItem(caller, client, ports, request),
+    detach: (caller: ActionExecutionContext, client: ActionClient, request: MainlineItemDetachRequest) => detachItem(caller, client, ports, request),
+    setFirst: (caller: ActionExecutionContext, request: MainlineFirstRequest) => setFirst(caller, ports, request),
+    completeObject: (caller: ActionExecutionContext, client: ActionClient, request: MainlineObjectCompleteRequest) => completeObject(caller, client, ports, request),
     rename: (caller: ActionExecutionContext, request: MainlineItemRenameRequest) => renameItem(caller, ports, request),
     move: (caller: ActionExecutionContext, request: MainlineItemMoveRequest) => moveItem(caller, ports, request),
     complete: (caller: ActionExecutionContext, request: MainlineItemCompleteRequest) => completeItem(caller, ports, request),

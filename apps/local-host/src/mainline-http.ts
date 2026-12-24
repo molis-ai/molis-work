@@ -150,6 +150,7 @@ async function handleItemsView(response: ServerResponse, host: HostPersonEntry, 
     counts: result.counts ?? { items: {}, groups: {} },
     resolved: Object.fromEntries(resolved.map(entry => [entry.item_id, entry.source && entry.state === "ok" ? { ...entry, presentation: presentations.get(subjectKey(entry.source)) } : entry])),
     task_items: taskItems,
+    subject_items: Object.fromEntries((result.counts?.subject_items ?? []).map(({ subject, item_id }) => [subjectKey(subject), item_id])),
   });
 }
 
@@ -251,6 +252,9 @@ const ROUTES = new Map<string, ActionDefinition>([
   ["items/subject", mainlineItemActions.subject as ActionDefinition],
   ["items/create", mainlineItemActions.create as ActionDefinition],
   ["items/convert", mainlineItemActions.convert as ActionDefinition],
+  ["items/detach", mainlineItemActions.detach as ActionDefinition],
+  ["first", mainlineItemActions.first as ActionDefinition],
+  ["objects/complete", mainlineItemActions.completeObject as ActionDefinition],
   ["items/rename", mainlineItemActions.rename as ActionDefinition],
   ["items/move", mainlineItemActions.move as ActionDefinition],
   ["items/complete", mainlineItemActions.complete as ActionDefinition],
@@ -268,7 +272,7 @@ const ROUTES = new Map<string, ActionDefinition>([
 
 const DAY = 86_400_000;
 const workbenchLineWindow = (now = Date.now()) => ({
-  from: new Date(now - 30 * DAY).toISOString(), to: new Date(now + 2 * DAY).toISOString(), now: new Date(now).toISOString(),
+  from: new Date(now - 30 * DAY).toISOString(), to: new Date(now + 14 * DAY).toISOString(), now: new Date(now).toISOString(),
 });
 
 export function mainlineAttention(

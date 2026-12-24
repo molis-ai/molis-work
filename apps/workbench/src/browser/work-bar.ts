@@ -2,6 +2,7 @@
  * The foot of the workbench and the information column's lists (specs/screen-polish §4「底栏第十三版」; specs/work-line §2, §4).
  * Lists & stack live in `work-line-layout.ts` (re-exported here for tests), tasks in `work-tasks.ts`, cards & acceptance in `work-acceptance.ts`.
  */
+import { eventSaid, WORK_LINE_TO_CHECK as CHECK } from "@molis-ai/molis-work-contracts/services/work-line";
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { StateRingState, UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { BackgroundTaskRow, BackgroundTasksReadResult, MainlineIssue, WorkLineEvent, WorkLineReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
@@ -60,7 +61,6 @@ const EVENT_PAGES = "event";
 const RUNNING: ReadonlySet<StateRingState> = /* @__PURE__ */ new Set(["doing", "starting", "running", "generating", "saving", "indexing", "syncing", "retrying"]);
 const QUEUED: ReadonlySet<StateRingState> = /* @__PURE__ */ new Set(["queued", "waiting"]);
 const STOPPED: ReadonlySet<StateRingState> = /* @__PURE__ */ new Set(["paused", "stopped", "cancelled", "interrupted"]);
-const CHECK: ReadonlySet<StateRingState> = /* @__PURE__ */ new Set(["verify", "conflict", "partial", "disconnected"]);
 const DONE: ReadonlySet<StateRingState> = /* @__PURE__ */ new Set(["done", "saved", "round-ended", "staged"]);
 
 const keyOf = (subject: ActionSubject) => `${subject.kind}:${subject.id}`;
@@ -203,7 +203,7 @@ function bindEventSystemPages(line: HTMLElement, cards: ReturnType<typeof instal
   });
 }
 
-const eventWaiting = (event: WorkLineEvent, tasks: WorkTasks) => waitingOf(event.subject, event.title, tasks.asking(event.subject), [event.state ?? "", event.summary]);
+const eventWaiting = (event: WorkLineEvent, tasks: WorkTasks) => waitingOf(event.subject, event.title, tasks.asking(event.subject), eventSaid(event));
 const taskWaiting = (task: BackgroundTaskRow, tasks: WorkTasks) => waitingOf(task.subject, task.title, tasks.asking(task.subject));
 
 function buildStackItems(

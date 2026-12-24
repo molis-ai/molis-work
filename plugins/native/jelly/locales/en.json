@@ -306,6 +306,19 @@
     "jelly.batch.ask-note": "{titles}. Which ones go? You can undo it.",
     "jelly.batch.ask-one": "Only the ones selected",
     "jelly.batch.ask-rest": "Those and all later ones",
-    "jelly.batch.ask-others": "Keep the repeating ones, delete the others"
+    "jelly.batch.ask-others": "Keep the repeating ones, delete the others",
+    "jelly.cap.presentation-values.title": "Calendar entry display fields",
+    "jelly.cap.presentation-values.description": "Reads the name, state and start shown where an entry appears elsewhere",
+    "jelly.cap.events.title": "What is ahead in the calendar",
+    "jelly.cap.events.description": "Reads entries that are not over yet, for matters and the home page",
+    "jelly.cap.work-item-create.title": "Put it on the calendar",
+    "jelly.cap.work-item-create.description": "Creates an all-day entry for a matter on the day you name",
+    "jelly.intake.entry.title": "Calendar entry",
+    "jelly.item.untitled": "Untitled entry",
+    "jelly.status.open": "Ahead",
+    "jelly.status.done": "Done",
+    "jelly.work-event.all-day": "All day",
+    "jelly.work-event.starts": "Starts at {time}",
+    "jelly.work-event.open": "Open entry"
   }
 }

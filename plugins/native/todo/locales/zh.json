@@ -627,6 +627,13 @@
     "todo.notification.nudge": "该催了",
     "todo.notification.nudge-about": "等的人过了你定的日子还没回",
     "todo.notification.nudge-who": "等{who}回复，到跟进的日子了",
-    "todo.notification.nudge-reply": "还在等回复，到跟进的日子了"
+    "todo.notification.nudge-reply": "还在等回复，到跟进的日子了",
+    "todo.actions.work-item-create.title": "建成待办",
+    "todo.actions.work-item-create.description": "用这个名字建一条待办，供事项使用；你说了哪天要，才写截止日",
+    "todo.actions.work-item-complete.title": "完成待办",
+    "todo.actions.work-item-complete.description": "把一条待办标成已完成，或重新打开",
+    "todo.work-event.due-on": "{date} 截止",
+    "todo.work-event.planned-on": "计划 {date} 做",
+    "todo.work-event.follow-up-on": "{date} 跟进"
   }
 }

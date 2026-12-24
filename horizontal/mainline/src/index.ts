@@ -15,8 +15,8 @@ import { PRESENTATION_VALUES_INPUT_TYPE, PRESENTATION_VALUES_OUTPUT_TYPE, type O
 import { checkItemPlacement, itemLineScope, placeInItem, taskBelongsToItem, type ItemLineScope, type MainlineItemPorts } from "./items.js";
 import { actionReferenceOf, compareCodeUnits, createExecutionLifetime, isProjectReadQuery, isRecord as record, resolveActionSubject, sameActionReference } from "@molis-ai/molis-work-plugin-sdk";
 
-export { MAINLINE_HOME_TABLES, completeItem, convertItem, createItem, createMainlineService, editGroups, holdsBind, holdsCandidates, holdsCreate, holdsList, holdsRelease,
-  moveItem, readContents, readItemSubject, readMainline, removeItem, renameItem, restoreItem, switchItem, type ItemDeclaration, type MainlineItemPorts, type MainlineService } from "./items.js";
+export { MAINLINE_HOME_TABLES, completeItem, completeObject, convertItem, createItem, createMainlineService, detachItem, editGroups, holdsBind, holdsCandidates, holdsCreate, holdsList, holdsRelease,
+  moveItem, readContents, readItemSubject, readMainline, removeItem, renameItem, restoreItem, setFirst, switchItem, type ItemDeclaration, type MainlineItemPorts, type MainlineService } from "./items.js";
 
 // The mainline service (specs/work-line §5–§6): discovers a project's event registrants and task providers in the caller's own
 // directory, asks each once and checks every row before a page draws it. Nothing is stored here; every call asks again.
@@ -117,14 +117,17 @@ function heldReviewsOf(task: Record<string, unknown>): BackgroundTask["held_revi
   return { session_id: held.session_id, ids: [...new Set(held.ids)] };
 }
 
-/** One task of an answer, or null when the provider sent something a page cannot draw or a kind it did not declare. */
+/**
+ * One task of an answer, or null when the provider sent something a page cannot draw or a kind it did not declare. A place to open that is not
+ * one costs the task only its link: what is under way or waits on the person still shows (122-2).
+ */
 export function backgroundTaskRow(task: unknown, source: Required<ActionReference>, origin: BackgroundTaskCollection["source"], kinds: readonly string[]): SourceTaskRow | null {
   if (!record(task)) return null;
   const subject = subjectOf(task.subject), executor = record(task.executor) ? task.executor : null;
   if (!subject || !kinds.includes(subject.kind) || typeof task.title !== "string" || !STATES.has(task.state as string) || typeof task.waiting !== "boolean" || !text(task.updated_at, 64)
     || !Array.isArray(task.details) || !Array.isArray(task.serves) || !Array.isArray(task.commands) || !Array.isArray(task.decisions) || (task.scope !== "project" && task.scope !== "personal")
     || !executor || !["assistant", "character", "plugin", "platform"].includes(executor.kind as string) || !text(executor.label)
-    || (task.started_at !== undefined && !text(task.started_at, 64)) || (task.open !== null && !openOf(task.open)) || (task.reports_to !== undefined && task.reports_to !== "assistant")) return null;
+    || (task.started_at !== undefined && !text(task.started_at, 64)) || (task.reports_to !== undefined && task.reports_to !== "assistant")) return null;
   const details = task.details.map(phraseOf), serves = task.serves.map(subjectOf), step = task.step === undefined ? undefined : phraseOf(task.step);
   const decisions = task.decisions.map(decision => decisionOf(decision, source));
   if (details.includes(null) || serves.includes(null) || step === null || decisions.includes(null) || new Set(decisions.map(decision => decision!.id)).size !== decisions.length) return null;
@@ -156,11 +159,18 @@ async function untilCancelled<T>(signal: AbortSignal | undefined, work: (signal:
   finally { lifetime.dispose(); }
 }
 
-async function rowsFrom(caller: ActionCallContext, client: Pick<ActionClient, "invoke">, view: ActionView, views: readonly ActionView[]): Promise<SourceTaskRow[] | null> {
+/** Whether a page is told less than the provider sent: a task left out, or one whose place to open was not one. */
+const partlyRead = (output: unknown, rows: readonly SourceTaskRow[]): boolean => {
+  const tasks = record(output) && Array.isArray(output.tasks) ? output.tasks as unknown[] : [];
+  return tasks.length !== rows.length || tasks.some((task, at) => record(task) && task.open !== null && rows[at]!.open === null);
+};
+
+async function rowsFrom(caller: ActionCallContext, client: Pick<ActionClient, "invoke">, view: ActionView, views: readonly ActionView[]): Promise<{ rows: SourceTaskRow[]; partly: boolean } | null> {
+  const from = (output: unknown, kinds: readonly string[]) => { const rows = backgroundTaskRows(output, source, kinds); return rows && { rows, partly: partlyRead(output, rows) }; };
   const source = referenceOf(view), ask = (input: unknown) => untilCancelled(caller.signal, signal => client.invoke({ ...caller, query_only: true, signal }, source, input));
-  if (isTaskProvider(view)) return backgroundTaskRows(await ask({}), source, view.action.subject_kinds ?? []);
+  if (isTaskProvider(view)) return from(await ask({}), view.action.subject_kinds ?? []);
   const decide = views.find(other => isRunDecisionOf(other, source));
-  return backgroundTaskRows(missedRunTasks(await ask(missedRunsWindow()), decide && referenceOf(decide)), source, [MISSED_RUN_KIND]);
+  return from(missedRunTasks(await ask(missedRunsWindow()), decide && referenceOf(decide)), [MISSED_RUN_KIND]);
 }
 
 export async function readBackgroundTasks(caller: ActionCallContext, client: ActionClient, discovered?: readonly ActionView[], reviews?: TaskReviewPorts): Promise<BackgroundTasksReadResult> {
@@ -170,8 +180,9 @@ export async function readBackgroundTasks(caller: ActionCallContext, client: Act
     const source = referenceOf(view), issue = (code: string) => ({ tasks: [], issues: [{ source, title: view.action.title, code }] });
     if (!view.availability.available) return view.availability.code === "actions.plugin_disabled" ? { tasks: [], issues: [] } : issue(view.availability.code);
     try {
-      const rows = await rowsFrom(caller, client, view, views);
-      if (!rows) return issue("actions.output_invalid");
+      const read = await rowsFrom(caller, client, view, views);
+      if (!read) return issue("actions.output_invalid");
+      const { rows } = read, told: MainlineIssue[] = read.partly ? issue("actions.output_invalid").issues : [];
       let reviewIssue: MainlineIssue | undefined;
       const projected = reviews && rows.some(row => row.held_reviews)
         ? await untilCancelled(caller.signal, signal => reviews.read({ ...reader, signal }, view.provider, rows)).catch(error => {
@@ -186,7 +197,7 @@ export async function readBackgroundTasks(caller: ActionCallContext, client: Act
         const held = new Set(held_reviews.ids);
         return { ...row, decisions: [...row.decisions.filter(decision => !held.has(decision.id)), ...projected?.get(row.id) ?? []] };
       });
-      return { tasks, issues: reviewIssue ? [reviewIssue] : [] };
+      return { tasks, issues: reviewIssue ? [...told, reviewIssue] : told };
     } catch (error) {
       caller.signal?.throwIfAborted();
       return issue(codeOf(error));
@@ -199,7 +210,7 @@ export async function runBackgroundTaskCommand(caller: ActionCallContext, client
   const views = await client.discover(caller), view = views.find(candidate => isTaskSource(candidate) && same(request.source, referenceOf(candidate)));
   if (!view?.availability.available) throw mainlineErrors.source_changed("Background task provider unavailable", { key: "workbench.mainline.error.source-changed" });
   const source = referenceOf(view);
-  const rows = await rowsFrom(caller, client, view, views);
+  const rows = (await rowsFrom(caller, client, view, views))?.rows;
   const task = rows?.find(row => row.subject.kind === request.subject.kind && row.subject.id === request.subject.id);
   const asked = { ...request.command, action: { ...request.command.action, provider_id: request.command.action.provider_id ?? source.provider_id } };
   const command = task?.commands.find(offered => isDeepStrictEqual(offered, asked));
@@ -217,7 +228,7 @@ export async function decideBackgroundTask(caller: ActionExecutionContext, clien
   if (!view?.availability.available) throw mainlineErrors.source_changed("Background task provider unavailable", { key: "workbench.mainline.error.source-changed" });
   const source = referenceOf(view);
   const sourceAuthority = request.review_version && caller.retainAuthority?.([source]);
-  const readTask = async () => (await rowsFrom(caller, client, view, views))?.find(row => sameSubject(row.subject, request.subject));
+  const readTask = async () => (await rowsFrom(caller, client, view, views))?.rows.find(row => sameSubject(row.subject, request.subject));
   const task = await readTask();
   const changed = () => mainlineErrors.decision_changed("Task decision or offered answer changed", { key: "workbench.mainline.error.decision-changed" });
   const held = task?.held_reviews;

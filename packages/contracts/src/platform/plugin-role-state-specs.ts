@@ -344,6 +344,10 @@ export interface PresentationObject {
 /** The three optional parts of an item source: 「建成 xx」, the owner's own relation, and the next step. */
 export interface PresentationItemSource {
   readonly create?: string;
+  /** `create` takes the day the object is for. The page asks the person for it; `required` makes nothing without one. */
+  readonly date?: import("./work-schedule-types.js").WorkItemDate;
+  /** Marks one object done from the line of matters. */
+  readonly complete?: string;
   readonly related?: string;
   readonly next?: string;
 }

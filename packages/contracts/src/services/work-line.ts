@@ -1,8 +1,15 @@
-import { STATE_RING_FAMILIES } from "../platform/ui-core-types.js";
-import type { BackgroundTaskRow, BackgroundTasksReadResult, WorkLineEvent } from "./mainline.js";
+import { STATE_RING_FAMILIES, type StateRingState } from "../platform/ui-core-types.js";
+import type { ActionSubject } from "../platform/actions.js";
+import type { BackgroundTaskRow, BackgroundTasksReadResult, Mainline, WorkLineEvent } from "./mainline.js";
+import type { NotificationPutOff } from "./notifications.js";
 
 // Shared by the service and partial refreshes in the browser without loading the service's action schemas.
 export const WORK_LINE_UNDER_WAY_STATES = STATE_RING_FAMILIES.filter(family => ["running", "waiting", "syncing", "retrying"].includes(family.key)).flatMap(family => [...family.states]);
+
+/** What a state asks of the person: an answer, or a look because it went wrong or its result has to be checked. */
+export const WORK_LINE_ASKING: ReadonlySet<StateRingState> = /* @__PURE__ */ new Set(["answer", "approval", "reauth"]);
+export const WORK_LINE_FAILED: ReadonlySet<StateRingState> = /* @__PURE__ */ new Set(["failed", "blocked", "unavailable", "quarantined"]);
+export const WORK_LINE_TO_CHECK: ReadonlySet<StateRingState> = /* @__PURE__ */ new Set(["verify", "conflict", "partial", "disconnected"]);
 
 /** Task rows indexed by the exact object they serve, including tasks reported by a different provider. */
 export function workLineTasksBySubject(table: BackgroundTasksReadResult): Map<string, BackgroundTaskRow[]> {
@@ -43,4 +50,117 @@ export function rankWorkLineEvents(events: WorkLineEvent[]): WorkLineEvent[] {
   }
   const WINGS = ["done", "now", "next"];
   return events.sort((a, b) => WINGS.indexOf(a.wing) - WINGS.indexOf(b.wing) || a.rank - b.rank);
+}
+
+/** How the mark of what tasks ask begins. */
+export const WAITING_ASKED = "asked:";
+/**
+ * How something that waits stands, so that what was put off comes back once it stands otherwise: what the tasks behind it ask, the same
+ * whether it is shown as an event or as a task; for one that waits without naming a question, when it last moved. With no task behind it, it
+ * is what its owner says of it (`said`).
+ */
+export function waitingMark(behind: readonly (Pick<BackgroundTaskRow, "subject" | "updated_at"> & { readonly decisions: readonly { readonly id: string }[] })[], said: readonly string[] = []): string {
+  if (!behind.length) return JSON.stringify(said);
+  const stands = behind.map(({ subject: { id }, decisions, updated_at }) => [id, ...decisions.length ? decisions.map(one => one.id) : [updated_at ?? ""]]);
+  return WAITING_ASKED + JSON.stringify(stands.sort(([a = ""], [b = ""]) => a < b ? -1 : 1));
+}
+/** The mark of an event nothing asks behind. */
+export const eventSaid = (event: Pick<WorkLineEvent, "state" | "summary">): string[] => [event.state ?? "", event.summary];
+
+/** Why a step stands where it does. Only what was read: `asked` and `stuck` name who stopped for the person or failed, the dated ones the day their owner gave. */
+export type WorkPathReason =
+  | { code: "chosen" }
+  | { code: "asked"; who: string; since: string }
+  | { code: "stuck"; who: string; since: string }
+  | { code: "overdue" | "due"; at: string }
+  | { code: "arrived"; since: string };
+/** One thing the line of matters shows, with everything behind it. */
+export interface WorkPathStep {
+  /** The subject's own key: the same across reads. */
+  key: string;
+  subject: ActionSubject;
+  title: string;
+  /** The one open matter it is in, when it is in exactly one. */
+  item_id?: string;
+  event?: WorkLineEvent;
+  /** The tasks that ask the person about it. */
+  asks: BackgroundTaskRow[];
+}
+export interface WorkPathNow extends WorkPathStep { reason: WorkPathReason }
+/** What comes to the person by itself: on its day, when it was put off until, or when whoever does it is through. */
+export interface WorkPathAhead extends WorkPathStep {
+  way: { code: "dated"; at: string } | { code: "put_off"; at: string | null } | { code: "running"; who: string };
+}
+/** The person's matters as one line: `now` is what they can do, the first of them what stands before them; after it there is nothing for them. */
+export interface WorkPath {
+  done: WorkLineEvent[];
+  now: WorkPathNow[];
+  ahead: WorkPathAhead[];
+  /** Open matters nothing on this line belongs to, in the person's own order. */
+  idle: string[];
+}
+export interface WorkPathInput {
+  events: readonly WorkLineEvent[];
+  tasks: readonly BackgroundTaskRow[];
+  mainline: Pick<Mainline, "groups" | "first">;
+  /** The one open matter a subject is in. */
+  itemOf(subject: ActionSubject): string | undefined;
+  /** Kinds whose owner can mark one done from here: a day of theirs is something to do, any other day is only a time. */
+  completes: ReadonlySet<string>;
+  putOffs: readonly Pick<NotificationPutOff, "object_id" | "mark" | "until">[];
+  now: string;
+  /** The person's local day of a moment; a value that is a day already stays as it is. */
+  dayOf(at: string): string;
+}
+
+/**
+ * The order of the line of matters (specs/work-mainline §4.1). Facts alone put one step before another: what the person chose, who stopped for
+ * them and since when, the day it is due, then the order they gave their matters. Nothing here weighs which matter is more important. The page
+ * runs it on what it has already read and the service for the Assistant, so both say the same.
+ */
+export function workPathOf({ events, tasks, mainline, itemOf, completes, putOffs, now, dayOf }: WorkPathInput): WorkPath {
+  const keyOf = (subject: ActionSubject) => JSON.stringify([subject.kind, subject.id]), today = dayOf(now);
+  const asking = (task: BackgroundTaskRow) => task.waiting || WORK_LINE_ASKING.has(task.state), wrong = (state?: StateRingState) => !!state && (WORK_LINE_FAILED.has(state) || WORK_LINE_TO_CHECK.has(state));
+  const underWay = (task: BackgroundTaskRow) => WORK_LINE_UNDER_WAY_STATES.includes(task.state);
+  const about = (subject: ActionSubject) => tasks.filter(task => [task.subject, ...task.serves].some(one => keyOf(one) === keyOf(subject)));
+  const order = new Map(mainline.groups.flatMap(group => group.items).map((entry, at) => [entry.item_id, at]));
+  const path: WorkPath = { done: events.filter(event => event.wing === "done" && !event.suggestion), now: [], ahead: [], idle: [] };
+  const seen = new Set<string>();
+  const put = (subject: ActionSubject, title: string, behind: readonly BackgroundTaskRow[], event?: WorkLineEvent) => {
+    const key = keyOf(subject);
+    if (seen.has(key)) return;
+    const asks = behind.filter(asking), failed = behind.find(task => wrong(task.state)), running = behind.find(task => !asking(task) && underWay(task)), at = event?.scheduled_at;
+    const item = [subject, ...behind.flatMap(task => [task.subject, ...task.serves])].map(itemOf).find(id => id !== undefined);
+    const step: WorkPathStep = { key, subject, title, ...(item === undefined ? {} : { item_id: item }), ...(event ? { event } : {}), asks };
+    const first = asks[0], day = at === undefined ? undefined : dayOf(at), todo = completes.has(subject.kind);
+    const reason: WorkPathReason | undefined = first ? { code: "asked", who: first.executor.label, since: first.updated_at }
+      : failed ? { code: "stuck", who: failed.executor.label, since: failed.updated_at }
+      : event && wrong(event.line_state) ? { code: "stuck", who: event.origin.title, since: event.occurred_at }
+      : running ? undefined
+      : at !== undefined && day !== undefined && todo && day <= today ? { code: day < today ? "overdue" : "due", at }
+      : event?.needs_attention || event?.line_state && WORK_LINE_ASKING.has(event.line_state) ? { code: "arrived", since: event.occurred_at } : undefined;
+    if (reason) {
+      const mark = waitingMark(asks, event && eventSaid(event)), off = putOffs.find(one => one.object_id === subject.id && one.mark === mark);
+      if (off) path.ahead.push({ ...step, way: { code: "put_off", at: Number.isNaN(Date.parse(off.until)) ? null : off.until } });
+      else path.now.push({ ...step, reason: mainline.first && keyOf(mainline.first) === key ? { code: "chosen" } : reason });
+    } else if (running) path.ahead.push({ ...step, way: { code: "running", who: running.executor.label } });
+    else if (at !== undefined && day !== undefined && (at.length === day.length ? day >= today : Date.parse(at) >= Date.parse(now))) path.ahead.push({ ...step, way: { code: "dated", at } });
+    else return;
+    seen.add(key);
+  };
+  for (const event of events) if (event.wing !== "done" && !event.suggestion) put(event.subject, event.title, about(event.subject), event);
+  const onLine = new Set(events.map(event => keyOf(event.subject)));
+  for (const task of tasks) if (!task.serves.some(served => onLine.has(keyOf(served)))) put(task.subject, task.title, [task]);
+
+  const RANK = { chosen: 0, asked: 1, stuck: 2, overdue: 3, due: 3, arrived: 4 } as const;
+  const when = (reason: WorkPathReason) => reason.code === "chosen" ? 0 : Date.parse("at" in reason ? reason.at : reason.since);
+  const place = (step: WorkPathStep) => step.item_id === undefined ? Infinity : order.get(step.item_id) ?? Infinity;
+  const apart = (a: number, b: number) => a === b ? 0 : a < b ? -1 : 1;
+  path.now.sort((a, b) => RANK[a.reason.code] - RANK[b.reason.code] || (a.reason.code === "arrived" ? apart(place(a), place(b)) : 0)
+    || apart(when(a.reason), when(b.reason)) || apart(place(a), place(b)) || (a.key < b.key ? -1 : 1));
+  const comes = ({ way }: WorkPathAhead) => way.code === "running" || way.at === null ? Infinity : Date.parse(way.at);
+  path.ahead.sort((a, b) => apart(comes(a), comes(b)) || apart(place(a), place(b)) || (a.key < b.key ? -1 : 1));
+  const met = new Set([...path.now, ...path.ahead].map(step => step.item_id));
+  path.idle = [...order.keys()].filter(id => !met.has(id));
+  return path;
 }

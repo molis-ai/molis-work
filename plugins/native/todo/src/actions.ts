@@ -4,7 +4,7 @@ import type { PluginUiClient } from "@molis-ai/molis-work-contracts/platform/plu
 import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
-import { arraySchema as array, bindDirectoryListHandler, bindSearchEntriesHandler, createActionDefinition, definePublishedKind, nullableSchema as nullable, objectSchema as object, subjectContextPage, type ActionShape, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
+import { arraySchema as array, bindDirectoryListHandler, clockInstant, bindSearchEntriesHandler, createActionDefinition, definePublishedKind, nullableSchema as nullable, objectSchema as object, subjectContextPage, type ActionShape, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
 import { format, listArg, recurrenceText, tryUiText, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { batchChange, choices, createInput, date, id, idsInput, instant, isTodoDate, itemFields, itemSchema, linkChangeInput, localDate, pageFields, pageOutput, relation, revertInput, revision, statusInput, status, text, todoErrors, todoModelRequired, updateInput, waiting } from "./action-schema.js";
 import { TODO_PLUGIN_ID, TODO_SUBJECT_KIND, todoSourceRef, type TodoChange, type TodoEditableField, type TodoItem, type TodoView, type TodoWaitingPerson } from "./contract.js";
@@ -104,8 +104,9 @@ export function todoPicks(items: readonly TodoItem[], { query, limit }: Composer
     title: item.title, ...(due(item) ? { hint: due(item) } : {}) })) };
 }
 
-export function todoWorkEvents(store: TodoStore, access: TodoAccess, now: Date): WorkEvent[] {
-  const today = localDate(now), events: WorkEvent[] = [], seen = new Set<string>();
+/** `until`: how far ahead the reader looks. What is due, planned or to be followed up on a later day before it comes after what is for today. */
+export function todoWorkEvents(store: TodoStore, access: TodoAccess, now: Date, until = now.toISOString()): WorkEvent[] {
+  const today = localDate(now), last = localDate(new Date(until)), at = (day: string, time?: string | null) => clockInstant(day, time ?? "00:00", null), events: WorkEvent[] = [], seen = new Set<string>();
   const dueText = (d: string, t: string | null | undefined) => t ? format.date(d + "T" + t, "datetime") : format.date(d, "date");
   const push = (item: TodoItem, event: Omit<WorkEvent, "subject" | "category" | "title" | "content" | "facts" | "open">) => {
     if (seen.has(item.id)) return;
@@ -127,22 +128,29 @@ export function todoWorkEvents(store: TodoStore, access: TodoAccess, now: Date):
     cursor = reminders.next_cursor;
   } while (cursor !== null);
   const active = typedRows<ItemRow>(store.database().all(`SELECT * FROM todo_items WHERE status IN ('open','doing','waiting') AND archived_at IS NULL
-    AND (due_date <= ? OR planned_date = ? OR (status = 'waiting' AND json_extract(waiting_json, '$.follow_up_on') <= ?))
-    ORDER BY created_at`, [today, today, today])).map(fromRow);
+    AND (due_date <= ? OR planned_date BETWEEN ? AND ? OR (status = 'waiting' AND json_extract(waiting_json, '$.follow_up_on') <= ?))
+    ORDER BY created_at`, [last, today, last, last])).map(fromRow);
   for (const item of active) {
-    if (todoFlags(item, today).includes("overdue")) push(item, { event_id: "todo-overdue:" + item.id, occurred_at: item.created_at, placement: "today",
+    if (todoFlags(item, today).includes("overdue")) push(item, { event_id: "todo-overdue:" + item.id, occurred_at: item.created_at, scheduled_at: at(item.due_date!, item.due_time), placement: "today",
       summary: uiText.text("todo.work-event.overdue", { date: { kind: "date", at: item.due_date!, style: "date" } }), needs_attention: true });
   }
   for (const item of active) {
     const flags = todoFlags(item, today);
-    if (flags.includes("due_today")) push(item, { event_id: "todo-due:" + item.id, occurred_at: item.created_at, placement: "today",
+    if (flags.includes("due_today")) push(item, { event_id: "todo-due:" + item.id, occurred_at: item.created_at, scheduled_at: at(item.due_date!, item.due_time), placement: "today",
       summary: item.status !== "waiting" ? uiText.text("todo.flag.due-today")
         : item.waiting?.who ? uiText.text("todo.work-event.due-today-waiting-on", { who: item.waiting.who }) : uiText.text("todo.work-event.due-today-waiting"), needs_attention: false });
     else if (item.status === "waiting" && item.waiting?.follow_up_on && item.waiting.follow_up_on <= today) push(item, { event_id: "todo-follow:" + item.id,
-      occurred_at: item.created_at, placement: "today", needs_attention: false,
+      occurred_at: item.created_at, scheduled_at: at(item.waiting.follow_up_on), placement: "today", needs_attention: false,
       summary: item.waiting.who ? uiText.text("todo.work-event.follow-up-with", { who: item.waiting.who }) : uiText.text("todo.work-event.follow-up") });
-    else if (flags.includes("planned_today")) push(item, { event_id: "todo-planned:" + item.id, occurred_at: item.created_at, placement: "today",
+    else if (flags.includes("planned_today")) push(item, { event_id: "todo-planned:" + item.id, occurred_at: item.created_at, scheduled_at: at(today), placement: "today",
       summary: uiText.text("todo.work-event.planned-today"), needs_attention: false });
+    else {
+      // The nearest of its days still ahead; `push` leaves out what is there for today already.
+      const days = [[item.status === "waiting" ? item.waiting?.follow_up_on : null, "todo.work-event.follow-up-on"], [item.planned_date, "todo.work-event.planned-on"], [item.due_date, "todo.work-event.due-on"]] as const;
+      const next = days.flatMap(([day, key]) => day && day > today && day <= last ? [{ day, key }] : []).sort((a, b) => a.day < b.day ? -1 : a.day > b.day ? 1 : 0)[0];
+      if (next) push(item, { event_id: "todo-ahead:" + item.id, occurred_at: item.created_at, placement: "today", needs_attention: false,
+        scheduled_at: at(next.day, next.day === item.due_date ? item.due_time : null), summary: uiText.text(next.key, { date: { kind: "date", at: next.day, style: "date" } }) });
+    }
   }
   return events;
 }
@@ -332,12 +340,15 @@ export function createTodoActionHandlers(ports: TodoActionPorts): ActionHandlerB
     bindActionHandler(todoActions.placementRemove, (input) => write(store => ({ subject: input.subject, removed: input.subject.kind === TODO_BATCH_SUBJECT_KIND ? new TodoOrganizer(store).removeCarriedBatch(input.subject.id, input.revision) : store.removeCarried(input.subject.id, input.revision) }))),
     bindActionHandler(todoWorkEventsAction, (window, caller) => {
       assertWorkEventWindow(window);
-      return { source: { surface: TODO_PLUGIN_ID, title: uiText.text("todo.page.title"), icon: "list" }, events: read(store => todoWorkEvents(store, readerAccess(caller), (ports.now ?? (() => new Date()))())) };
+      return { source: { surface: TODO_PLUGIN_ID, title: uiText.text("todo.page.title"), icon: "list" }, events: read(store => todoWorkEvents(store, readerAccess(caller), (ports.now ?? (() => new Date()))(), window.to)) };
     }),
     ...createTodoOrganizeHandlers({ read, write, today: ports.today, complete: ports.complete, access: todoAccess, modelAvailability }),
     ...createTodoDateHandlers({ complete: ports.complete, modelAvailability, now: ports.now }),
     ...createTodoNudgeHandlers({ read, write, complete: ports.complete, modelAvailability, access: todoAccess, today }),
-    ...createTodoPresentationHandlers(read, today),
+    ...createTodoPresentationHandlers(read, today, {
+      create: async (input, caller) => (await write(store => store.create(input, todoAccess(caller)))).item.id,
+      complete: (target, completed, caller) => write(store => store.setStatus(target, completed ? "done" : "open", todoAccess(caller))),
+    }),
     bindSearchEntriesHandler(todoSearchActions.entries, caller => read(store => store.list(readerAccess(caller)).map((entry): SearchEntry => ({
       subject: { kind: TODO_SUBJECT_KIND, id: entry.id }, revision: String(entry.revision), title: entry.title, summary: searchText(entry.notes, 1000), updated_at: entry.updated_at, content: "context", open: openRef(entry.id),
     })))),

@@ -166,7 +166,7 @@ export interface BlueprintLibraryPack {
   work: TextRef;
   first_task: TextRef;
   part_ids: string[];
-  /** The plugins it opens, by `plugin_uuid`: what one of them declares to take (a code folder) is asked for before the plan. */
+  /** The plugins it opens, by `plugin_uuid`: the plan says where what one of them declares to take (a code folder) is. */
   plugins: string[];
   place?: Blueprint["place"];
   ask?: BlueprintAsk;

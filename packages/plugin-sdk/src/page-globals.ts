@@ -234,6 +234,12 @@ export interface ComposerCommonOptions {
     release?(ref: string): void;
     pictures?: { label: string; open: string; close: string };
   };
+  /**
+   * Passages the person lets go over the box from elsewhere in the workbench. They are somebody else's words, so they never go into the
+   * text (S-13): the page keeps one as its own object, with where it came from, and gives the reference its target reads again at send, as
+   * a pick from `+` is. A rejection's message is said to the person and nothing is put in. Without this the box takes no passages.
+   */
+  excerpts?: { keep(excerpt: ComposerExcerpt, signal: AbortSignal): Promise<ComposerPickItem> };
   /** Something the page keeps beside the box goes with the send, so it may go without words. Call `refresh()` when it changes. A framed plugin page's input does not pass this on. */
   carries?(): boolean;
   /** Called after what the strip carries (`ComposerHandle.materials()`) or its files (`files()`) changed, for a page that names it elsewhere too. */
@@ -320,6 +326,12 @@ export interface ComposerMention { title: string; hint?: string; take(signal: Ab
  * plain words that go in the text in place of the `@words` (Coding: `src/a.ts`, `src/lib/`, `currentStreak`; never with an `@`).
  */
 export interface ComposerMentionPick extends ComposerPickItem { label: string }
+
+/** A passage from another page of the workbench (`ComposerCommonOptions.excerpts`): its words exactly as they were chosen, and what they were chosen in, as that page named it. */
+export interface ComposerExcerpt {
+  readonly text: string;
+  readonly source: ActionSubject & { readonly title?: string; readonly plugin_id?: string };
+}
 
 /** The page owns the action. The composer blocks sending and keeps the draft until the check clears. */
 export interface ComposerRequirement { text: string; label: string; run(): void }
@@ -428,7 +440,8 @@ export interface ComposerHandle {
    * somebody else's words the person's own (S-13), and nothing is sent.
    *
    * It lands in the draft this handle was mounted for, also after the box has turned to another receiver: whoever has to save something
-   * first takes the handle at the drop and puts when the save is done. Like a pick, it is kept with that draft in this document.
+   * first takes the handle at the drop, waits for its `ready()`, and puts when the save is done. Like a pick, it is kept with that draft
+   * in this document.
    *
    * Only the workbench calls it, on the handle it mounted. It is there exactly where `sources` are offered; a framed page's own handle
    * never has it, although the box drawn for that page does. Without it the box takes no references.

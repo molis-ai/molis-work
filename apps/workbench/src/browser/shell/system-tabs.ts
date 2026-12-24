@@ -305,6 +305,7 @@ export function createFileHandlers(
     return choices;
   };
   const handleDroppedFiles = async (files: Iterable<File>, point?: { clientX: number; clientY: number }) => {
+    const unopened: File[] = [];
     for (const droppedFile of files) {
       const fileName = droppedFile?.name || readText("workbench.index.untitled");
       const target: FileHandlerTarget & { content_base64?: string } = {
@@ -314,7 +315,7 @@ export function createFileHandlers(
       };
       const choices = dedupeDropChoices(matchFileHandlers(target, "any"));
       if (!choices.length) {
-        showToast(readText("workbench.file-handlers.no-matching-handler", { name: fileName }), true);
+        unopened.push(droppedFile);
         continue;
       }
       const picked =
@@ -347,6 +348,13 @@ export function createFileHandlers(
         new CustomEvent("molis-work:open-file", { detail: { file: target, mode, surfaceId: picked.match.surface_id } }),
       );
     }
+    // Nothing opens these: something new can be made of them (`intake`).
+    if (unopened.length)
+      document.dispatchEvent(
+        new CustomEvent("molis:files", {
+          detail: { files: unopened, x: point?.clientX ?? innerWidth / 2, y: point?.clientY ?? innerHeight / 2 },
+        }),
+      );
   };
   globalThis.molisFileHandlers = { match: matchFileHandlers, open: openFileWithHandler };
   document.addEventListener("molis-work:open-file", (event) => {

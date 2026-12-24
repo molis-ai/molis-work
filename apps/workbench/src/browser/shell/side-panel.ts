@@ -1,6 +1,6 @@
 import { renderSideBlock } from "@molis-ai/molis-work-design-system/workspace-frame";
 import { renderButton, renderEmpty } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { motionCurve, motionDuration } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { composing, motionCurve, motionDuration } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { ClosedTab, SideHost, SideRequest, Tab } from "./ports.js";
 import { mountDiscussion } from "../side-tools/discussion/entry.js";
 import {
@@ -493,7 +493,7 @@ function bindSideListeners(c: SideCtx) {
   );
   panel.addEventListener("keydown", (event) => {
     const key = (event.target as Element).closest<HTMLElement>("[data-side-block]")?.dataset.sideBlock;
-    if (event.key !== "Escape" || event.defaultPrevented || !key || (event.target as Element).closest("dialog")) return;
+    if (event.key !== "Escape" || event.defaultPrevented || composing(event) || !key || (event.target as Element).closest("dialog")) return;
     event.preventDefault();
     closeSideBlock(c, key);
   });

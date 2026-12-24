@@ -5,6 +5,8 @@ import { cursor, definite_failures, positiveIntSchema as id, segment, str } from
 const repo = { workspace: segment, repository: segment };
 const account = { service_id: "bitbucket", methods: ["oauth", "token"], scopes: ["pullrequest"] } as const;
 const pull = objectSchema({ id, title: str, state: str });
+// A pull request's id counts within its repository. Only its page address tells it from another repository's.
+const listed = objectSchema({ ...pull.properties, url: str });
 const comment = objectSchema({ id, content: objectSchema({ raw: { type: "string" } }) });
 const path = (workspace: string, repository: string) =>
   "/2.0/repositories/" + encodeURIComponent(workspace) + "/" + encodeURIComponent(repository) + "/pullrequests";
@@ -12,14 +14,14 @@ const path = (workspace: string, repository: string) =>
 const list = serviceAction("bitbucket.pull.list", {
   title: "Bitbucket · List pull requests", description: "List open pull requests in a Bitbucket repository.",
   title_text: { key: "bitbucket.pull.list" }, description_text: { key: "bitbucket.pull.list.help" },
-  account, effect: "read", input: objectSchema({ ...repo, cursor }, ["workspace", "repository"]),
-  output: objectSchema({ items: arraySchema(pull), next_cursor: cursor }),
+  account, effect: "read", result_items: { list: "items", id: "url", title: "title" }, input: objectSchema({ ...repo, cursor }, ["workspace", "repository"]),
+  output: objectSchema({ items: arraySchema(listed), next_cursor: cursor }),
 }, async ({ workspace, repository }, { request, cursor }) => {
   const page = Number(cursor.read() ?? "1");
   const { data } = await request(path(workspace, repository) + "?page=" + page, {
-    response: objectSchema({ values: arraySchema(pull), next: str }, ["values"]),
+    response: objectSchema({ values: arraySchema(objectSchema({ ...pull.properties, links: objectSchema({ html: objectSchema({ href: str }) }) })), next: str }, ["values"]),
   });
-  return { items: data.values.map(({ id, title, state }) => ({ id, title, state })),
+  return { items: data.values.map(({ id, title, state, links }) => ({ id, title, state, url: links.html.href })),
     next_cursor: data.next ? cursor.next(String(page + 1)) : null };
 });
 

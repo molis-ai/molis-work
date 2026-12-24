@@ -36,6 +36,10 @@ export function formatMemoryDate(locale: string | (() => string | undefined) | u
 export const isErrorCode = (error: unknown, code: string): boolean =>
   !!error && typeof error === "object" && "code" in error && (error as { code?: unknown }).code === code;
 
+/** One stored row that cannot be read, damaged or written in a newer shape. The rows next to it still can. */
+export const isUnreadableRow = (error: unknown): boolean =>
+  ["MEMORY_NOT_ACCEPTED", "MEMORY_META_INVALID", "REGISTRY_SHAPE_AHEAD"].some(code => isErrorCode(error, code));
+
 export const sdkScope = (scope: MemoryScope): "user" | "project" | "character" =>
   scope === "personal" ? "user" : scope;
 
@@ -181,6 +185,8 @@ export interface MemoryServicePorts {
   timeZone?: string;
   locale?: string | (() => string | undefined);
   projectTitle?(projectId: string): Promise<string | null>;
+  /** `false` when nothing can be asked from it now: it is deleted, or in the trash. `null` when that cannot be told. */
+  projectExists?(projectId: string): Promise<boolean | null>;
   /** The Runtime session an original input came from (the Host owns that identity): a session's page and clear include what was learned there. */
   sourceSession?: MemorySourceSession;
 }

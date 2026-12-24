@@ -4,12 +4,13 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
-import { ActionError, defineSubjectContextAction, objectLink, objectLinkAt, objectLinkTemplate, validActionResultView, type ActionCallContext, type ActionClient, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, defineSubjectContextAction, objectLink, objectLinkAt, objectLinkTemplate, validActionResultView, WEB_PAGE_KIND, webPageAddress, type ActionCallContext, type ActionClient, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { mainlineActions } from "@molis-ai/molis-work-contracts/services/mainline";
 import { openObject } from "@molis-ai/molis-work-service-mainline";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 import { shippedPack } from "./fixtures/shipped-language-file.js";
+import { linkedArtifactVersion, linksToArtifactVersion } from "@molis-ai/molis-work-contracts/platform/actions";
 
 // specs/work-line/contract-design.md §7 (platform capability audit 2026-11-14, item 2): one writer of workbench addresses, and
 // one action that says where an object opens. WLN-11's 「打开」 and every later notification, reminder and search hit go through them.
@@ -23,6 +24,12 @@ test("WLN-11 objectLink writes every workbench address: a place, an object by re
   assert.equal(objectLink("p1", { surface: builtinPluginUuid("pages"), id: "" }), `/projects/p1/?openPlugin=${builtinPluginUuid("pages")}`, "an empty item names the surface");
   assert.equal(objectLink("p1", { surface: builtinPluginUuid("feed"), params: { feedRule: "r&1" } }), `/projects/p1/?openPlugin=${builtinPluginUuid("feed")}&feedRule=r%261`, "what the surface itself reads");
   assert.equal(objectLink("p1", { kind: "todo_item", id: "t 1" }), "/projects/p1/?openObject=todo_item&openItem=t%201", "an object known only by reference: the page asks objects.open@1");
+  assert.equal(objectLink("p1", { kind: WEB_PAGE_KIND, id: "https://example.com/a?b=1#c" }), "https://example.com/a?b=1#c", "a page of the web is where it is");
+  for (const id of ["javascript:alert(1)", "file:///etc/hosts", "https://", "example.com"]) {
+    assert.equal(webPageAddress({ kind: WEB_PAGE_KIND, id }), null);
+    assert.equal(objectLink("p1", { kind: WEB_PAGE_KIND, id }), `/projects/p1/?openObject=web_page&openItem=${encodeURIComponent(id)}`, "nothing else passes for an address");
+  }
+  assert.equal(webPageAddress({ kind: "todo_item", id: "https://example.com/" }), null);
   assert.equal(objectLinkAt("", { surface: SHELF_PLUGIN_ID, id: "i1" }), `/?openPlugin=${SHELF_PLUGIN_ID}&openItem=i1`, "under no prefix");
   const shelf = objectLinkTemplate({ surface: SHELF_PLUGIN_ID, id: "{/item/item_id}", title: "{/item/name}" });
   assert.equal(shelf, `/projects/{project_id}/?openPlugin=${SHELF_PLUGIN_ID}&openItem={/item/item_id}&openTitle={/item/name}`);
@@ -96,4 +103,12 @@ test("WLN-11 objects.open@1 asks the owner's reader as the caller: its place is 
     assert.ok(details.candidates.every(item => !Object.hasOwn(item, "official")));
     return true;
   });
+});
+
+test("119-4: a link to a 成果 version is known by its page's address and by reference, whole or inside a document; another object's is not", () => {
+  const version_uuid = "2e6933ea-7799-57ff-8723-110514c6ea68", other = "3e6933ea-7799-57ff-8723-110514c6ea68", by = objectLink("p1", { kind: "artifact", id: version_uuid });
+  for (const href of [by, `/projects/p1/artifacts/versions/${version_uuid}`, `/artifacts/versions/${version_uuid}`, "https://molis.example" + by]) assert.deepEqual(linkedArtifactVersion(href), { version_uuid }, href);
+  for (const href of [objectLink("p1", { kind: "goal", id: version_uuid }), objectLink("p1", { kind: "artifact", id: "latest" }), "/artifacts/versions/latest", ""]) assert.equal(linkedArtifactVersion(href), null, href);
+  const body = { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "报价", marks: [{ type: "link", attrs: { href: by } }] }] }] };
+  assert.deepEqual([linksToArtifactVersion(body, { version_uuid }), linksToArtifactVersion(body, { version_uuid: other })], [true, false]);
 });

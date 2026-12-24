@@ -100,6 +100,14 @@ test('native account UI calls the fixed host bridge without forwarding browser h
   assert.equal(JSON.stringify(page.accountCalls),JSON.stringify([{path:'/api/personal/status',method:'GET'}]));
   await page.accountFetch!('/api/personal/login',{method:'POST',body:'must-not-forward'});
   assert.equal(JSON.stringify(page.accountCalls[1]),JSON.stringify({path:'/api/personal/login',method:'POST'}));
+  const path='/api/personal/login?entry=1', loginNonce='a'.repeat(43);
+  const headers={'X-Molis-Account-Login':loginNonce,authorization:'must-not-forward'};
+  await page.accountFetch!(path,{headers});
+  await page.accountFetch!(path,{method:'POST',headers,body:'must-not-forward'});
+  await page.accountFetch!('/api/personal/logout',{method:'POST',headers});
+  assert.deepEqual(JSON.parse(JSON.stringify(page.accountCalls.slice(2))),[
+    {path,method:'GET'},{path,method:'POST',loginNonce},{path:'/api/personal/logout',method:'POST'},
+  ]);
 });
 
 test("native external links invoke the scoped host command with the complete URL", async () => {
@@ -198,7 +206,7 @@ test("F-host-subsystems-w3-05 desktop shelf bridge relays refresh and notice to 
 });
 
 /** The desktop page over a Shelf holding `items`, with an Assistant that takes what it is given (`takes`) or a page without one. */
-function wheelPage(options: { takes: boolean; items?: Array<{ item_id: string; name: string; sensitive?: boolean; refused?: string; mime?: string }> }) {
+function wheelPage(options: { takes: boolean; items?: Array<{ item_id: string; name: string; sensitive?: boolean; refused?: string; mime?: string; words?: true }> }) {
   const events: Array<{ type: string; detail: Record<string, unknown> }> = [], requests: string[] = [], toasts: string[] = [], items = options.items ?? [];
   class PageEvent {
     constructor(readonly type: string, readonly init: { detail?: unknown; cancelable?: boolean } = {}) {}
@@ -265,6 +273,10 @@ test("119-3 a file dropped on 说给助理 leaves the Shelf only when the messag
   const gif = wheelPage({ takes: true, items: [{ item_id: "g", name: "动图.gif", mime: "application/octet-stream" }] });
   await gif.tell({ item_ids: ["g"], transit: true });
   assert.deepEqual([gif.files()[0]!.name, gif.files()[0]!.type], ["动图.gif", ""]);
+  // Unless the Shelf knows it to be text.
+  const license = wheelPage({ takes: true, items: [{ item_id: "l", name: "LICENSE", mime: "application/octet-stream", words: true }] });
+  await license.tell({ item_ids: ["l"], transit: true });
+  assert.deepEqual([license.files()[0]!.name, license.files()[0]!.type], ["LICENSE", "text/plain"]);
 });
 
 test("119-3 what cannot be read stays on the Shelf, and the person reads the Shelf's own reason", async () => {

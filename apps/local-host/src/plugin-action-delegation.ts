@@ -9,6 +9,7 @@ import { assertActionInput, pluginPrincipalCall } from "@molis-ai/molis-work-ker
 import { assertCapturedPluginActionCurrent, currentPluginAction, inPluginInstance, enclosingPluginsOf, pluginInvocationOpen } from "@molis-ai/molis-work-plugin-runtime";
 import { callFieldsFor } from "@molis-ai/molis-work-contracts/platform/action-call-fields";
 import { activeLocale } from "@molis-ai/molis-work-host-base";
+import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { checkedReference, pluginActionProvider, pluginActionView } from "./plugin-action-query.js";
 import { ACTIONS_DELEGATE_PERMISSION, setOffByPluginPage } from "./plugin-callers.js";
 import { approvedSend } from "./project-review-commands.js";
@@ -76,6 +77,8 @@ type DirectoryOptions = {
   project_id?: string;
   assertActive(): void;
   pluginCaller: HostPluginCaller;
+  /** Keeps another plugin of this partition running until released, starting it when it is asleep. */
+  startPeer?(pluginId: string): Promise<{ release(): void } | undefined>;
 };
 
 type DelegationParticipant = {
@@ -438,6 +441,23 @@ export function pluginActionDirectory(context: PluginStartContext, manifest: Plu
     return scope;
   };
   const delegate = (scope: DelegatingScope) => buildDirectDelegate(context, manifest, options, grant, scope);
+  /**
+   * Work the person let run with nobody there comes to plugins that are asleep: the ones its grant names, enabled in this partition, are started for
+   * the call and kept up until it answered (S-partition-wake-scope). Any other caller's targets are up already, or are not reached.
+   */
+  const awake = async <T>(scope: DelegatingScope, references: readonly ActionReference[] | undefined, run: () => T | Promise<T>): Promise<T> => {
+    const { principal, allowed_actions = [] } = scope.caller;
+    if (principal?.kind !== "workflow" || !options.startPeer) return run();
+    const named = allowed_actions.filter(allowed => !references || references.some(asked => asked.capability_id === allowed.capability_id && (!asked.provider_id || asked.provider_id === allowed.provider_id)));
+    const owners = [...new Set(named.flatMap(({ provider_id }) => provider_id && isPluginUuid(provider_id) && provider_id !== manifest.plugin_uuid ? [provider_id] : []))];
+    const held: ({ release(): void } | undefined)[] = [];
+    try {
+      // One that cannot be started is not there: its own step says so, and the others go on.
+      for (const owner of owners) held.push(await options.startPeer(owner).catch(() => undefined));
+      grant();
+      return await run();
+    } finally { for (const lease of held) lease?.release(); }
+  };
   // Project only the person-facing directory. The checked target, schema, model descriptions and provider ids stay intact.
   const present = (views: readonly ActionView[], caller: ActionCallContext) => {
     if (caller.delegated_audience !== "user") return views;
@@ -449,16 +469,16 @@ export function pluginActionDirectory(context: PluginStartContext, manifest: Plu
   };
   return {
     discover: async () => {
-      const { caller, source } = delegate(originOf());
+      const scope = originOf(), { caller, source } = delegate(scope);
       source();
-      const views = await options.client.discover(caller);
+      const views = await awake(scope, undefined, () => options.client.discover(caller));
       source();
       return present(views, caller);
     },
     discoverOne: async (reference: ActionReference) => {
-      const ref = checkedReference(reference), { caller, source } = delegate(originOf());
+      const ref = checkedReference(reference), scope = originOf(), { caller, source } = delegate(scope);
       source();
-      const view = await options.client.discoverOne(caller, ref);
+      const view = await awake(scope, [ref], () => options.client.discoverOne(caller, ref));
       source();
       return view && present([view], caller)[0];
     },
@@ -468,6 +488,7 @@ export function pluginActionDirectory(context: PluginStartContext, manifest: Plu
       if (existingPending) removePendingCheck(pool, existingPending);
       const owned = pool.peerSponsored.get(scope);
       if (owned) { owned.invocation.detach(owned.participant); owned.invocation.pruneAndAbortIfEmpty(scope.signal?.reason ?? defaultAbortError()); }
+      return awake(scope, [ref], async () => {
       const shared = createSharedInvocation(pool, context, manifest, options, grant, scope, input, control);
       try {
         await shared.check();
@@ -485,12 +506,14 @@ export function pluginActionDirectory(context: PluginStartContext, manifest: Plu
         const effect = scope.definition.action.trusted_send ? (await options.client.discoverOne(shared.caller, pinned))?.action.effect : undefined;
         await shared.check();
         const reviewed_account = effect && approvedSend(scope, { reference: pinned, effect }, input);
-        const result = await options.client.invoke(reviewed_account ? { ...shared.caller, reviewed_account, delegated_from_person: true } : shared.caller, pinned, input);
+        // It names this installation, whose own account the person may have picked for it (C-09): the card offered that one.
+        const result = await options.client.invoke(reviewed_account ? { ...shared.caller, reviewed_account, delegated_from_person: true, plugin_install_id: context.install_id } : shared.caller, pinned, input);
         try { await shared.verifyPostAwait(); }
         // An approved send that was answered has gone out, whatever changed about its caller or its target meanwhile (C-08).
         catch (cause) { throw reviewed_account ? serviceOutcomeUnknown() : cause; }
         return result as Output;
       } finally { shared.finish(); }
+      });
     },
     // The target `invoke` would pin, reached the same way, the original caller's own checks of that target that dispatch asks (a client's
     // withdrawn grant, an action switched off for an assistant), and the input schema check dispatch makes; nothing runs, nothing is logged
@@ -498,7 +521,7 @@ export function pluginActionDirectory(context: PluginStartContext, manifest: Plu
     check: async (reference: ActionReference, input: unknown) => {
       const ref = checkedReference(reference), scope = originOf(), original = scope.caller, { caller, source, retain } = delegate(scope);
       source();
-      const view = await pluginActionView(options.client, caller, ref), pinned = { ...ref, provider_id: view.provider.provider_id };
+      const view = await awake(scope, [ref], () => pluginActionView(options.client, caller, ref)), pinned = { ...ref, provider_id: view.provider.provider_id };
       source();
       await original.validate_authority?.(pinned);
       requireSynchronous(caller.assert_authority_current?.(pinned, view.action.permissions));

@@ -7,7 +7,7 @@ import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantBackgroundJob 
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { ASSISTANT_AGENT, assistantRoleOf } from "./assistant-agent.js";
 import { ensureRootWorkGraph } from "./assistant-delegation.js";
-import { ownerOf, RUNTIME } from "./assistant-service-shared.js";
+import { ownerOf, RUNTIME, workPartition } from "./assistant-service-shared.js";
 import { assistantEndControl, inAssistantWorkEffect } from "./assistant-work-permissions.js";
 import type { AssistantStore, StoredCard, StoredWork } from "./assistant-store.js";
 import { hostLog } from "@molis-ai/molis-work-host-base";
@@ -229,7 +229,7 @@ export class AssistantJobs {
     if (this.#listening === null) return;
     const work = this.#follower(at.taskboard_id, at.node_id), told = `job:${at.taskboard_id}:${at.node_id}`;
     // Heard again at every start: one already told, with no card still waiting on it, needs nothing read.
-    if (!work || this.ports.store.noticeReceipts.has(this.ports.actorId, told) && !this.ports.store.cards(work.work_id).some(card => card.status === "running" && card.job_step?.node_id === at.node_id)) return;
+    if (!work || this.ports.store.notices.told(workPartition(work), told) && !this.ports.store.cards(work.work_id).some(card => card.status === "running" && card.job_step?.node_id === at.node_id)) return;
     const step = (await this.#steps(at.taskboard_id)).find(node => node.node_id === at.node_id);
     if (this.#listening === null || !step?.job.ended) return;
     if (step.ended_by_person) {
@@ -237,7 +237,7 @@ export class AssistantJobs {
       return;
     }
     const text = assistantWords(JOB_KEYS[step.job.ended], { title: step.title });
-    this.ports.store.raiseNotice(this.ports.actorId, { kind: step.job.ended === "done" ? "result" : "failed", work_id: work.work_id, work_title: work.title, text }, told);
+    this.ports.store.notices.raise(step.job.ended === "done" ? "done" : "stuck", workPartition(work), { work_id: work.work_id, text }, told);
     this.#settleCards(work.work_id, step);
   }
 

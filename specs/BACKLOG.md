@@ -62,7 +62,7 @@
 
 第 `91B-1` 批（工作台整体设计落地）合入后登记的三项交接余项见 [BL-b91b1-characters-edit-permission-actions](backlog/BL-b91b1-characters-edit-permission-actions.md)（本人明确要求助理修改指定角色即授权本次修改，无需单独设置权限）、[BL-b91b1-side-files-binary-original-export](backlog/BL-b91b1-side-files-binary-original-export.md)（工作台文件阅读器与助理共读，主内容区查看原件，助理按需读取 Markdown 正文并引用原文）与 [BL-b91b1-sessions-workbench-organize-entry](backlog/BL-b91b1-sessions-workbench-organize-entry.md)（[131-1](post-anticorruption-roadmap/reference/batches/131.md#batch-131-item-1) 已实现工作台内选择、核对、保存和重开整理稿，待实物验收）。
 
-118-3 的场景包新旧版本差异对比（ONB-55）用户定为发 1.0 前再定，见 [BL-scene-upgrade-diff](backlog/BL-scene-upgrade-diff.md)。同一步发现、还没补的三项缺口：[BL-declared-labels](backlog/BL-declared-labels.md)（插件声明的状态名、字段名在各处显示不出来）、[BL-search-quota-words](backlog/BL-search-quota-words.md)（内置搜索额度用完只说「请稍后再试」）与 [BL-written-source-links](backlog/BL-written-source-links.md)（助理写进文稿的原文链接偶尔抄错）。
+118-3 的场景包新旧版本差异对比（ONB-55）用户定为发 1.0 前再定，见 [BL-scene-upgrade-diff](backlog/BL-scene-upgrade-diff.md)。同一步发现、还没补的两项缺口：[BL-search-quota-words](backlog/BL-search-quota-words.md)（内置搜索额度用完只说「请稍后再试」）与 [BL-written-source-links](backlog/BL-written-source-links.md)（助理写进文稿的原文链接偶尔抄错）。
 
 第 111 批 111-3b（成果库的版本一律是引用）合入时登记的三项：[BL-library-orphan-bodies](backlog/BL-library-orphan-bodies.md)（成果库自存的正文没有行指向时由谁放掉）、[BL-work-assets-large-export](backlog/BL-work-assets-large-export.md)（接近 256 MiB 的资产包导出可能超时）、[BL-studio-sandbox-fixed-versions](backlog/BL-studio-sandbox-fixed-versions.md)（Studio 沙箱里试不了固定版本和发布）。
 
@@ -98,7 +98,7 @@
 
 ### 记忆误记与默认设置
 
-Memory P0 已随 [#2020](https://github.com/molis-ai/molis-work/pull/2020) 合入 main；Memory P1（有界历史与恢复、SDK 侧 Export v2、历史正文权威单一写主人与通用关联对象适用条件；Molis 信封保持 v1）及短合同已随第 31 批落地。暖读延迟 [BL-1072](backlog/BL-1072.md)、总 token [BL-1073](backlog/BL-1073.md) 与[本人走查](backlog/BL-memory-own-app-walkthrough.md)继续跟踪；三项产品边界（Molis 信封内嵌 SDK Export v2／`maxEntries` 分批、显示副本、直接旧 SDK 降写）记 [BL-memory-p1-residuals](backlog/BL-memory-p1-residuals.md)；P2 按触发条件登记，2026-11-14 起整理、去重、衰减拟由 64-9 承接（[决定 46](post-anticorruption-roadmap/reference/decisions.md#decision-46)，待用户确认），主题导览按 [BL-memory-topic-guide](backlog/BL-memory-topic-guide.md) 触发。
+Memory P0 已随 [#2020](https://github.com/molis-ai/molis-work/pull/2020) 合入 main；Memory P1（有界历史与恢复、SDK 侧 Export v2、历史正文权威单一写主人与通用关联对象适用条件；Molis 信封保持 v1）及短合同已随第 31 批落地。暖读延迟 [BL-1072](backlog/BL-1072.md)、总 token [BL-1073](backlog/BL-1073.md) 与[本人走查](backlog/BL-memory-own-app-walkthrough.md)继续跟踪；两项产品边界（Molis 信封内嵌 SDK Export v2／`maxEntries` 分批、直接旧 SDK 降写；显示副本已随 116-2 去掉）记 [BL-memory-p1-residuals](backlog/BL-memory-p1-residuals.md)；P2 按触发条件登记，2026-11-14 起整理、去重、衰减拟由 64-9 承接（[决定 46](post-anticorruption-roadmap/reference/decisions.md#decision-46)，待用户确认），主题导览按 [BL-memory-topic-guide](backlog/BL-memory-topic-guide.md) 触发。
 
 
 ### 模型本身的能力

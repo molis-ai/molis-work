@@ -60,6 +60,12 @@ test("VUX-05: the tooltip shows a cut name, a clamped summary and the cut text u
   assert.equal(await tipBecomes(long), long, "a button in a row whose name is cut shows the row's name");
   await hover("#card");
   assert.equal(await tipBecomes(summary), summary, "a clamped summary is shown whole");
+  await hover("#act");
+  const page = "很长的一段正文，".repeat(400);
+  await evaluate(`document.querySelector('#card span').textContent = ${JSON.stringify(page)}`);
+  await hover("#card");
+  assert.equal(await tipBecomes(page), page);
+  assert.ok(await evaluate<number>("document.querySelector('.craft-tip').getBoundingClientRect().height") < 220, "a page of text does not cover the page");
   await hover("#whole");
   // Nothing can signal that no tooltip is coming: the rest (250 ms in tip.ts) is waited out on the clock.
   await pause(700);

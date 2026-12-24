@@ -10,7 +10,7 @@ import {
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { sameSuggestion } from "./candidates.js";
-import { fromEntryMeta, suggestionFromMemory } from "./facts.js";
+import { fromEntryMeta, suggestionFromMemory, suggestionWithWords } from "./facts.js";
 import { automaticMemoryHold, CANDIDATE_TTL_MS, callerClassAllowed, callerClassReadPossible, newMemoryClassification } from "./policy.js";
 import { consumerAccess, formationAllowed } from "./preferences.js";
 import { DO_NOT_REMEMBER, quotedFrom, theirWords } from "./spoken.js";
@@ -328,7 +328,7 @@ export function createMemoryLearning(ports: LearningPorts) {
             throw memoryErrors.off("Memory formation disabled during recording", { key: "workbench.memory.error.formation-off" });
           if (saved && saved.version !== entry.version) { changedMeanwhile(); continue; }
           const stale = !saved && changed.has(placeKey(slot));
-          const planned = saved ?? formedRecord(caller, slot, entry, snap, sources, input.said);
+          const planned = saved ? suggestionWithWords(saved, entry) : formedRecord(caller, slot, entry, snap, sources, input.said);
           const record = stale ? { ...planned, hold_reason: looksLikeInstruction(entry.text) ?? contextChangedText() } : planned;
           const twin = !saved && record.basis !== "repeated" ? ports.ledger.candidates(caller.actor_id).find(note => note.scope === slot.scope && note.owner === slot.owner
             && note.state === "pending" && note.kind === record.kind && sameSuggestion(note, entry.text, null) && Date.parse(note.created_at) > nowMs() - CANDIDATE_TTL_MS

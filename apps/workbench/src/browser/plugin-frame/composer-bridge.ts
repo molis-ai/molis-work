@@ -1,5 +1,5 @@
-import type { ComposerMaterial } from "@molis-ai/molis-work-contracts/platform/composer";
-import type { ComposerAttachmentState, ComposerCommonOptions, ComposerDelivery, ComposerFileFact, ComposerHeldMessage, ComposerMentionPick, ComposerSubmission } from "@molis-ai/molis-work-plugin-sdk/page-globals";
+import type { ComposerMaterial, ComposerPickItem } from "@molis-ai/molis-work-contracts/platform/composer";
+import type { ComposerAttachmentState, ComposerCommonOptions, ComposerDelivery, ComposerExcerpt, ComposerFileFact, ComposerHeldMessage, ComposerMentionPick, ComposerSubmission } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import type { ActionRecovery, ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 
 /**
@@ -11,7 +11,7 @@ import type { ActionRecovery, ActionSubject } from "@molis-ai/molis-work-contrac
  *   and commands without their functions, what is missing, running and held. The page's own text box stays in its document,
  *   hidden, as a copy of the bar's text, so a page that writes into it (a prefill, a receipt clearing it) keeps working.
  * - Down, only what the person did in the bar: a control changed, a command or button chosen, stop or pause, a send, a `@` query
- *   and the row of its answer chosen (`mention-take`), a file to read, and the draft's read and writes (with its displaced messages') through the page's own adapter.
+ *   and the row of its answer chosen (`mention-take`), a file to read, a passage let go over the box for the page to keep (`excerpt`), and the draft's read and writes (with its displaced messages') through the page's own adapter.
  *   The page never reads another receiver's text or strip, and a pick reaches it only as the `MaterialRef` the person put on its strip.
  *   Up, a `@` answer crosses as its rows' words only; the pick a row's `take` gives is checked here (`assertMaterialRef`) before the
  *   bar puts it on the strip.
@@ -46,6 +46,8 @@ export interface ComposerSnapshot {
   newDraftOnSend?: ComposerCommonOptions["newDraftOnSend"];
   attachments: { accept?: string; release?: boolean; pictures?: { label: string; open: string; close: string } } | null;
   sources: boolean;
+  /** The page keeps passages let go over the box (`excerpts`). */
+  excerpts: boolean;
   /** The page's own object; its owner is always the frame's plugin, whatever the page says. */
   near: ActionSubject | null;
   required: string | { text: string; label: string } | null;
@@ -80,6 +82,7 @@ export type ComposerCalls = {
   mentions: [string, { list: number; rows: BridgedMention[] }];
   "mention-take": [{ list: number; index: number }, ComposerMentionPick];
   upload: [File, ComposerAttachmentState];
+  excerpt: [ComposerExcerpt, ComposerPickItem];
 };
 export type ComposerOp = keyof ComposerCalls;
 
@@ -143,6 +146,11 @@ export interface BarReceiver {
   readonly placeholder: string;
   visible(): boolean;
   readonly options: import("@molis-ai/molis-work-plugin-sdk/page-globals").ComposerOptions;
+  /**
+   * The input mounted on it now, for what the person lets go over the box (`contextual/carry.ts`); null while it is not in front. `alive`
+   * tells afterwards whether the draft it was mounted for is still there. Absent: the page takes nothing that way.
+   */
+  box?(): { readonly handle: import("@molis-ai/molis-work-plugin-sdk/page-globals").ComposerHandle; alive(): boolean } | null;
   /** The bar mounted the composer on it (with the text box it uses), or let it go (null). */
   bind(handle: null): void;
   bind(handle: import("@molis-ai/molis-work-plugin-sdk/page-globals").ComposerHandle, field: HTMLTextAreaElement, retitle: () => void, selected: () => boolean): void;

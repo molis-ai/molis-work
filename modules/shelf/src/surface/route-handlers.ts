@@ -42,7 +42,7 @@ const MAX_SETTLED_JOBS = 64;
 const DOCUMENT_PREVIEW = 20_000;
 
 function cancelEntry(entry: TrackedJob) {
-  const failure = shelfErrors.cancelled("Shelf job cancelled", { key: "workbench.shelf.error.job-cancelled" });
+  const failure = shelfErrors.cancelled("Shelf job cancelled", { key: "shelf.error.job-cancelled" });
   entry.status = "cancelled";
   entry.error_status = 409;
   entry.error_body = { code: failure.code, text_key: failure.text_key };
@@ -179,8 +179,8 @@ function requireParam(value: string | undefined, message: string, key: string): 
 }
 
 const requireItemId = (value: string | undefined) => requireParam(value, "Shelf item not found", "shelf.snapshot.this-material-is-no-longer");
-const requireJobId = (value: string | undefined) => requireParam(value, "Shelf job not found", "workbench.shelf.error.job-missing");
-const requireClipId = (value: string | undefined) => requireParam(value, "Clipboard entry not found", "workbench.shelf.error.clip-missing");
+const requireJobId = (value: string | undefined) => requireParam(value, "Shelf job not found", "shelf.error.job-missing");
+const requireClipId = (value: string | undefined) => requireParam(value, "Clipboard entry not found", "shelf.error.clip-missing");
 
 /** HTTP adapts path and body parameters and answers writes with the shelf; validation and business work belong to actions. */
 export function createShelfRouteHandlers(options: ShelfRouteHandlerPorts): Record<string, ShelfPluginRouteHandler> {
@@ -189,7 +189,7 @@ export function createShelfRouteHandlers(options: ShelfRouteHandlerPorts): Recor
   const snapshot = () => call(shelfActions.snapshot, {});
   const withShelf = async (body: object): Promise<ShelfPluginRouteResponse> => ({ status: 200, body: { ...body, snapshot: await snapshot() } });
   const project = () => {
-    if (!options.project) throw shelfErrors.invalid("Saving a Shelf item needs a project", { key: "workbench.shelf.error.project-required" });
+    if (!options.project) throw shelfErrors.invalid("Saving a Shelf item needs a project", { key: "shelf.error.project-required" });
     return options.project;
   };
   return {
@@ -228,7 +228,7 @@ export function createShelfRouteHandlers(options: ShelfRouteHandlerPorts): Recor
     "shelf.folder": async ({ request }) => {
       const name = stringValue(request.body.name);
       const raw = Array.isArray(request.body.entries) ? request.body.entries : [];
-      if (!name || !raw.length) throw shelfErrors.invalid("No folder selected", { key: "workbench.shelf.error.folder-required" });
+      if (!name || !raw.length) throw shelfErrors.invalid("No folder selected", { key: "shelf.error.folder-required" });
       const entries = raw.flatMap((entry) => {
         if (!entry || typeof entry !== "object") return [];
         const record = entry as Record<string, unknown>;
@@ -237,7 +237,7 @@ export function createShelfRouteHandlers(options: ShelfRouteHandlerPorts): Recor
         const mime = stringValue(record.mime);
         return [{ relative, bytes_base64: record.bytes_base64, ...(mime ? { mime } : {}) }];
       });
-      if (!entries.length) throw shelfErrors.empty_file("Folder has no eligible files", { key: "workbench.shelf.error.folder-empty" });
+      if (!entries.length) throw shelfErrors.empty_file("Folder has no eligible files", { key: "shelf.error.folder-empty" });
       return withShelf(await call(shelfActions.admitFolder, { name, entries, ...(request.body.sensitive === true ? { sensitive: true } : {}) }));
     },
     "shelf.hide": async ({ params }) => { await call(shelfActions.hide, { item_id: requireItemId(params.item_id) }); return withShelf({}); },
@@ -245,7 +245,7 @@ export function createShelfRouteHandlers(options: ShelfRouteHandlerPorts): Recor
     "shelf.useMaterial": async ({ params }) => withShelf(await call(shelfActions.useAsMaterial, { item_id: requireItemId(params.item_id) })),
     "shelf.edit": async ({ params, request }) => {
       const item_id = requireItemId(params.item_id);
-      if (typeof request.body.text !== "string") throw shelfErrors.invalid("Missing text for Shelf edit", { key: "workbench.shelf.error.text-required" });
+      if (typeof request.body.text !== "string") throw shelfErrors.invalid("Missing text for Shelf edit", { key: "shelf.error.text-required" });
       const expectedHash = stringValue(request.body.expected_content_hash);
       return withShelf(await call(shelfActions.edit, { item_id, text: request.body.text, ...(expectedHash ? { expected_content_hash: expectedHash } : {}) }));
     },
@@ -260,7 +260,7 @@ export function createShelfRouteHandlers(options: ShelfRouteHandlerPorts): Recor
       };
       const button = recipe && recipe !== "shortcut" ? SHELF_BUTTONS.find((entry) => entry.recipe === recipe) : undefined;
       if (!recipe || (recipe !== "shortcut" && !button)) return failWithShelf(shelfErrors.recipe_unavailable("Unknown Shelf action", { key: "shelf.recipe.unsupported-kind" }));
-      if (recipe === "shortcut" && !shortcutId) return failWithShelf(shelfErrors.recipe_unavailable("Shelf shortcut not found", { key: "workbench.shelf.error.shortcut-missing" }));
+      if (recipe === "shortcut" && !shortcutId) return failWithShelf(shelfErrors.recipe_unavailable("Shelf shortcut not found", { key: "shelf.error.shortcut-missing" }));
       const selectedIds = itemIds.length ? itemIds : itemId ? [itemId] : [];
       if (!selectedIds.length) return failWithShelf(shelfErrors.empty_selection("No material selected", { key: "shelf.panes.choose-a-material" }));
       const minimumCount = button?.minimum_count ?? 1;
@@ -286,7 +286,7 @@ export function createShelfRouteHandlers(options: ShelfRouteHandlerPorts): Recor
     "shelf.job.read": async ({ params }) => {
       await snapshot();
       const tracked = jobs.read(requireJobId(params.job_id));
-      if (!tracked) throw shelfErrors.item_not_found("Shelf job not found", { key: "workbench.shelf.error.job-missing" });
+      if (!tracked) throw shelfErrors.item_not_found("Shelf job not found", { key: "shelf.error.job-missing" });
       return withShelf(tracked);
     },
     "shelf.job.cancel": async ({ params }) => {

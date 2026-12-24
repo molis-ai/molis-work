@@ -1,3 +1,4 @@
+import { managedPreferences, managedSettingsView } from "./managed-models.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { manifestSettingsViews, platformSettingsAt, type CapabilitySection, type DynamicPluginSettingsNavItem, type MolisWorkSettingsView, type PlatformSettingsPage, type WebSettingsProject } from "@molis-ai/molis-work-app-workbench";
 import { TEXT_MODEL_API_FORMATS } from "@molis-ai/molis-work-contracts/modules/model-providers";
@@ -16,6 +17,8 @@ import {
   readConnectorAuthorizationPresentation, withConnectorConnections,
 } from "@molis-ai/molis-work-service-connectors";
 import { bindLocalWebActions, LOCAL_OWNER_PERMISSIONS } from "./local-web-actions.js";
+import { notificationSettings } from "./notifications/http.js";
+import { installedPagesPort, pageChoices } from "./notifications/quiet-pages.js";
 import { withModelChecks } from "./model-provider-setup.js";
 import { modelTemplatePageData } from "./model-provider-setup.js";
 import { modelAddressFromTemplate, modelKeyHint, modelTemplateIdForAddress } from "./model-provider-store.js";
@@ -24,7 +27,7 @@ import { pluginSlotRows } from "./plugin-connection-slots-http.js";
 import { mergePluginDirectories, pagePluginDirectory } from "./plugin-directory.js";
 import type { HostPersonEntry } from "./project-host-ports.js";
 import { readCatalogAccess } from "./team-spaces.js";
-import { typeSafeSetup } from "./configured-models.js";
+import { selectConfiguredTextModel, typeSafeSetup } from "./configured-models.js";
 import { judgmentModelOptions, judgmentModelStatus } from "./judgment-model.js";
 import { withFunctionsService } from "./judgment-rules-host.js";
 import type { CatalogRequestContext } from "./web-catalog.js";
@@ -117,7 +120,7 @@ export const PLATFORM_SETTINGS_DATA: Readonly<Partial<Record<PlatformSettingsPag
     localHost.mountEvaluation();
     const draft = url.searchParams.get("draft");
     const models = await composition.withCatalog({ homeDirectory }, catalog => {
-      const first = catalog.models.resolveConfiguration();
+      const first = homeDirectory ? selectConfiguredTextModel(homeDirectory, catalog.models) : undefined;
       return catalog.models.list()
         .filter(provider => provider.enabled && TEXT_MODEL_API_FORMATS.includes(provider.api_format) && (provider.auth_mode === "none" || Boolean(provider.credential_ref)))
         .flatMap(provider => provider.models.filter(model => model.enabled).map(model => ({
@@ -127,6 +130,8 @@ export const PLATFORM_SETTINGS_DATA: Readonly<Partial<Record<PlatformSettingsPag
     });
     return { evaluation_models: models, ...(draft ? { evaluation_draft: draft } : {}) };
   },
+  notifications: async ({ ctx: { composition, serverOptions: { homeDirectory: home } } }) => home
+    ? { notifications: notificationSettings(home, pageChoices(await installedPagesPort(composition.withCatalog, home)(), home)) } : {},
   authorizations: ({ ctx: { url } }) => url.searchParams.get("view") === "project-rules" ? { show_project_approval_rules: true } : {},
   characters: charactersSettings,
   projects: async ({ ctx: { serverOptions: { homeDirectory } } }) => ({
@@ -146,8 +151,8 @@ export const PLATFORM_SETTINGS_DATA: Readonly<Partial<Record<PlatformSettingsPag
     ...callDiagnosticsView(localHost.callLog, url, { host: localHost, ...(homeDirectory ? { homeDirectory } : {}) }),
     periodic_tasks: composition.periodicTasks.list(),
   }),
-  models: async ({ ctx: { serverOptions: { homeDirectory }, url, composition } }) => ({
-    model_settings: await composition.withCatalog({ homeDirectory }, catalog => {
+  models: async ({ ctx: { serverOptions: { homeDirectory }, url, composition } }) => {
+    const read = await composition.withCatalog({ homeDirectory }, catalog => {
       const connections = homeDirectory ? listConnectorConnectionViews(homeDirectory, "model-api") : [];
       const providers = catalog.models.list(), templates = modelTemplatePageData(url.searchParams);
       const selected = url.searchParams.get("provider");
@@ -161,7 +166,7 @@ export const PLATFORM_SETTINGS_DATA: Readonly<Partial<Record<PlatformSettingsPag
         }
         return { refs, revisions };
       }, "required") : { refs: new Map<string | null, string>(), revisions: new Map<string, string>() };
-      return {
+      return { preferences: managedPreferences(catalog.models), model_settings: {
         providers, health: withModelChecks(homeDirectory, providers, catalog.models.health()), connections,
         provider_template_ids: Object.fromEntries(providers.map(p => [p.provider_id, modelTemplateIdForAddress(p.base_url)])),
         selected_connection_ids: Object.fromEntries(providers.map(provider => [provider.provider_id, refs.get(provider.credential_ref) ?? ""])),
@@ -169,9 +174,11 @@ export const PLATFORM_SETTINGS_DATA: Readonly<Partial<Record<PlatformSettingsPag
         selected_provider_id: selected,
         ...(shown ? { key_hint: modelKeyHint(shown.base_url, templates.draft_template_id), address_from_template: modelAddressFromTemplate(shown.base_url, templates.draft_template_id) } : {}),
         ...templates,
-      };
-    }),
-  }),
+      }};
+    });
+    const managed = homeDirectory ? await managedSettingsView(homeDirectory, { preferences: read.preferences }) : undefined;
+    return { model_settings: { ...read.model_settings, ...(managed ? { managed } : {}) } };
+  },
   prompts: ({ ctx: { serverOptions: { homeDirectory } } }) => homeDirectory && inLanguagePreview()
     ? { agent_display_model: agentDisplayModel(openedAgentDefinitions(homeDirectory)?.registrations() ?? [], currentLocale() ?? undefined) } : {},
   runtimes: async ({ ctx: { serverOptions: { homeDirectory }, localHost, url, runtimeIntegrations, composition }, projects }) => ({

@@ -198,6 +198,7 @@ function mountHomeAndDeferred(
   ui: ShellUi,
   barMenus: ReturnType<typeof createBarMenus>,
   api: DeferredHost["api"],
+  openObject: (subject: { kind: string; id: string }) => Promise<boolean>,
 ) {
   const { route, readText, project, editing, tabWorkspace: tw } = page;
   const { showToast } = editing;
@@ -221,6 +222,8 @@ function mountHomeAndDeferred(
     refs.projectPositions?.invalidate();
     document.dispatchEvent(new CustomEvent("molis-work:attention-refresh"));
   };
+  const keepWords: Parameters<typeof globalThis.molisWorkHomeView.createPositionViews>[0]["words"] = (text, signal) =>
+    globalThis.molisWorkSurfaceText?.keep(route("/api/ui/locales"), text, signal) ?? Promise.resolve();
   refs.projectHome = globalThis.molisWorkHomeView?.mountHome({
     shown: () => refs.pageLifetime!.visible,
     read: (suffix, body, signal) =>
@@ -241,12 +244,15 @@ function mountHomeAndDeferred(
     headers: () => molisWorkControlHeaders(),
     words: (text, signal) =>
       globalThis.molisWorkSurfaceText?.install(route("/api/ui/locales"), text, signal) ?? Promise.resolve(),
+    keepWords,
   });
   const positions = (refs.projectPositions = globalThis.molisWorkHomeView?.createPositionViews({
     shown: () => refs.pageLifetime!.visible,
     navigationFrom: (source) => tw?.positionNavigationFrom!(source) ?? (() => false),
+    openObject,
     changed: positionChanged,
     receipt: showToast,
+    words: keepWords,
   }));
   document.addEventListener("molis-work:plugins-changed", () => positions?.invalidate());
   window.addEventListener("molis:assistant-effect", () => positions?.invalidate());
@@ -410,6 +416,7 @@ function mountAssistantAndSurfaces(
       route,
       records: refs.workRecords ?? undefined,
       openSearch: (query) => refs.globalSearchPalette?.open(document.activeElement! as HTMLElement, query),
+      publish: (item) => page.publishing?.publish(item) ?? null,
     },
     ui.toolbar,
     sideFrameFrom,
@@ -717,7 +724,7 @@ export function mountShell(ui: ShellUi) {
   refs.directory = mountDirectory(page, () => page.publishing?.directory ?? refs.references);
   const openObject = createOpenObject(page);
   const workLine = mountWorkLineAndSearch(page, refs, ui, itemTabs, openObject);
-  const shared = mountHomeAndDeferred(page, refs, ui, barMenus, api);
+  const shared = mountHomeAndDeferred(page, refs, ui, barMenus, api, openObject);
   mountAssistantAndSurfaces(page, refs, ui, barMenus, itemTabs, openObject, workLine, shared);
   ui.connectors();
   bindSync();

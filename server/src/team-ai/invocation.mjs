@@ -1,13 +1,43 @@
+import {
+  BillingInsufficientError,
+  BillingUncertainError,
+  buildHoldRequest,
+  buildRenewRequest,
+  executeHoldRequest,
+  renewHold,
+} from '../ai-gateway/billing-client.mjs';
+import {DEFAULT_MANAGED_MODEL, effectiveMaxOutput, validateTaskMetadata} from '../ai-gateway/budget.mjs';
+import {deriveAttemptId, isValidGatewayId} from '../ai-gateway/identity.mjs';
+import {LedgerConflictError, gatewayEnvName, readLedgerRow, writeLedger} from '../ai-gateway/ledger.mjs';
+import {measureInputBytes, measureMessageBytes, meterUsage, parseOfficialUsage} from '../ai-gateway/metering.mjs';
+import {PRICING_MODELS, PRICING_VERSION, estimateInputTokens} from '../ai-gateway/pricing.mjs';
+import {readBillingReceipt, readBillingReceiptByRequest} from '../ai-gateway/receipts.mjs';
+import {stateIdentity} from '../ai-gateway/recovery.mjs';
+import {
+  MAX_RENEWALS,
+  initialHoldExpiresAt,
+  nextRenewalDueAt,
+  renewalAlertEvent,
+  renewalLimitReached,
+} from '../ai-gateway/renewal.mjs';
+import {
+  buildReceiptInput,
+  persistReceipt,
+  settleReceipt,
+  writeTerminalLedger,
+} from '../ai-gateway/settlement.mjs';
 import {deleteResult, manifest, readResult, saveResult} from './results.mjs';
 import {aiAccessRequest, reply, sameAccess} from './gateway.mjs';
-import {billing, GatewayError, inference, meteredResult, unavailable} from './bindings.mjs';
+import {GatewayError, inference, teamPricing, unavailable, validAmountString} from './bindings.mjs';
 
 const RESULT_TTL_MS = 24 * 60 * 60 * 1000;
+const ALARM_INTERVAL_MS = 60_000;
+const KEEPALIVE_INTERVAL_MS = 30_000;
 
 const cancelled = () => new GatewayError(409, 'TEAM_AI_CANCELLED');
 const interrupted = () => new GatewayError(503, 'TEAM_AI_INTERRUPTED');
 const fail = error => ({status:error instanceof GatewayError ? error.status : 503,
-  code:error instanceof GatewayError ? error.message : 'TEAM_AI_SERVICE_UNAVAILABLE'});
+  code:error instanceof GatewayError ? error.code : 'TEAM_AI_SERVICE_UNAVAILABLE'});
 const attribution = actor => ({teamId:actor.teamId, actorUserId:actor.userId,
   label:`AI（${actor.displayName || actor.userId}发起）`});
 
@@ -16,14 +46,33 @@ async function hash(prompt) {
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
-// One object per verified actor, tenant and caller request id. The operation record holds
-// only replay/recovery information. Billing owns the hold, balance and price accounting.
+function inputBytesOf(prompt, system) {
+  return measureInputBytes({prompt, ...(system !== undefined ? {system} : {})});
+}
+
+function modelInputOf(payload) {
+  const task = validateTaskMetadata({taskId:payload.taskId, promptId:payload.promptId});
+  const input = {prompt:payload.prompt};
+  if (payload.system !== undefined) input.system = payload.system;
+  if (payload.maxOutputTokens !== undefined) input.maxOutputTokens = payload.maxOutputTokens;
+  if (task.taskId !== null) input.taskId = task.taskId;
+  input.promptId = task.promptId;
+  return {input, task};
+}
+
+/**
+ * One Durable Object per four-tuple (owner_kind, owner_id, actor_user_id, request_id).
+ * It holds only replay, expiry, cancellation, renewal and body-free recovery state. The
+ * answer lives in team_ai_results; financial recovery lives in the body-free D1
+ * ai_billing_receipts voucher persisted after metering and before content commit.
+ */
 export class TeamAIInvocation {
   constructor(ctx, env) {
     this.ctx = ctx;
     this.env = env;
     this.store = ctx.storage;
     this.tail = Promise.resolve();
+    this.keepAliveChain = null;
   }
 
   enqueue(work) {
@@ -40,7 +89,7 @@ export class TeamAIInvocation {
       if (cancel) {
         const old = await this.store.get('op');
         if (!old) await this.saveCompleted({failure:fail(cancelled())});
-        else if (old.phase !== 'done' && old.phase !== 'expired') await this.finish(old, cancelled());
+        else if (old.phase !== 'done' && old.phase !== 'expired') await this.finish(old, {failure:cancelled()});
         return reply({requestId:body.requestId, ...attribution(body.actor)});
       }
       const controller = this.controller = new AbortController();
@@ -61,43 +110,412 @@ export class TeamAIInvocation {
   // Install recovery before any external mutation. If a response is lost, a later
   // alarm or authorized replay uses the same key, body, and timestamps.
   async save(state) {
-    await this.store.setAlarm(Date.now() + 60_000);
+    await this.store.setAlarm(Date.now() + ALARM_INTERVAL_MS);
     await this.store.put('op', state);
   }
 
+  applyFailure(state, error) {
+    const failure = fail(error);
+    state.failure = failure;
+    if (failure.code === 'TEAM_AI_CANCELLED') {
+      state.statusHint = 'cancelled';
+      state.errorCodeHint = null;
+    } else if (failure.status === 403) {
+      state.statusHint = 'forbidden';
+      state.errorCodeHint = failure.code;
+    } else if (failure.status === 402) {
+      state.statusHint = 'insufficient_credits';
+      state.errorCodeHint = failure.code;
+    } else {
+      state.statusHint = 'upstream_error';
+      state.errorCodeHint = failure.code;
+    }
+  }
+
   async alarm() {
-    await this.enqueue(async () => {
-      const state = await this.store.get('op');
-      if (!state || state.phase === 'expired') return;
-      if (state.phase === 'done') {
-        if (state.expiresAt === undefined) return;
-        if (state.expiresAt > Date.now()) await this.store.setAlarm(state.expiresAt);
-        else await this.expire(state);
-        return;
-      }
-      // Keep a fresh alarm even if the platform exhausts retries after a long outage.
-      await this.store.setAlarm(Date.now() + 60_000);
-      await this.finish(state, interrupted());
-    });
+    await this.enqueue(() => this.handleAlarm());
+  }
+
+  async handleAlarm() {
+    const state = await this.store.get('op');
+    if (!state || state.phase === 'expired') return;
+    if (state.phase === 'done') {
+      if (state.expiresAt === undefined) return;
+      if (state.expiresAt > Date.now()) await this.store.setAlarm(state.expiresAt);
+      else await this.expire(state);
+      return;
+    }
+    try {
+      // A live fetch keeps the hold renewed through its own keepalive timer; an alarm
+      // here means the object was restarted or idle. Recover strictly from D1 evidence,
+      // never re-calling the model.
+      await this.finish(state, {recoverContent:state.phase === 'running'});
+    } catch {
+      await this.store.setAlarm(Date.now() + ALARM_INTERVAL_MS);
+    }
   }
 
   async reserve(state) {
     try {
-      const hold = await billing(this.env, state, 'holds', state.reservation);
+      const holdResult = await executeHoldRequest(this.env, state.holdRequest);
+      const hold = holdResult?.hold;
+      if (typeof hold?.id !== 'string' || !hold.id) throw unavailable();
       state.holdId = hold.id;
+      state.holdReserved = hold.reserved === undefined || hold.reserved === null
+        ? state.holdAmount
+        : hold.reserved;
+      state.expiresAt = Number.isSafeInteger(hold.expiresAt) ? hold.expiresAt : state.expiresAt;
+      state.renewSeq = Number.isSafeInteger(hold.renewCount) ? hold.renewCount : (state.renewSeq ?? 0);
       state.phase = 'held';
+      state.lastActivityAt = Date.now();
       await this.save(state);
     } catch (error) {
-      if (error instanceof GatewayError && error.status === 402) {
-        state.failure = fail(error);
+      if (error instanceof BillingInsufficientError) {
+        const failure = new GatewayError(402, 'TEAM_AI_CREDITS_INSUFFICIENT');
+        this.applyFailure(state, failure);
         await this.complete(state);
+        throw failure;
       }
-      throw error;
+      if (error instanceof GatewayError && error.status === 403) {
+        this.applyFailure(state, error);
+        await this.complete(state);
+        throw error;
+      }
+      if (error instanceof BillingUncertainError) throw unavailable();
+      if (error instanceof GatewayError && (error.status === 400 || error.status === 409)) {
+        // Deterministic hold conflicts/invalid payloads cannot be recovered by replaying.
+        // Record a zero-fee terminal fact and close the call so the alarm stops resending.
+        await this.recordHoldFailure(state, error);
+        this.applyFailure(state, error);
+        await this.complete(state);
+        throw error;
+      }
+      if (error instanceof GatewayError && error.code === 'BILLING_UNAVAILABLE') {
+        throw unavailable();
+      }
+      if (error instanceof GatewayError) throw error;
+      throw unavailable();
     }
   }
 
-  async invoke(request, {actor, prompt, system, maxOutputTokens, requestId}, signal) {
-    const modelInput = {prompt, system, maxOutputTokens};
+  startKeepAlive(state) {
+    if (typeof setInterval !== 'function') return {stop:async () => {}};
+    const timer = setInterval(() => {
+      this.keepAliveChain = (this.keepAliveChain ?? Promise.resolve())
+        .then(() => this.keepAliveTick(state))
+        .catch(() => {});
+    }, KEEPALIVE_INTERVAL_MS);
+    if (timer && typeof timer.unref === 'function') timer.unref();
+    return {
+      stop: async () => {
+        if (typeof clearInterval === 'function') clearInterval(timer);
+        await this.keepAliveChain;
+      },
+    };
+  }
+
+  async keepAliveTick(state) {
+    if (state.phase !== 'held' && state.phase !== 'running') return;
+    const now = Date.now();
+    state.lastActivityAt = now;
+    await this.maybeRenew(state, now);
+    if (state.phase === 'held' || state.phase === 'running') {
+      await this.store.put('op', state);
+      await this.store.setAlarm(now + ALARM_INTERVAL_MS);
+    }
+  }
+
+  async maybeRenew(state, now) {
+    if (!state.holdId || state.renewStoppedAt) return;
+    const createdAt = state.createdAt ?? state.occurredAt ?? state.startedAt ?? now;
+    if (renewalLimitReached({createdAt, now, renewSeq:state.renewSeq ?? 0})) {
+      if (!state.holdLimitAlerted) {
+        console.log(JSON.stringify(renewalAlertEvent({state, now})));
+        state.holdLimitAlerted = true;
+        state.renewLimitAt = now;
+      }
+      return;
+    }
+    if (!state.renewPending) {
+      const sequence = (state.renewSeq ?? 0) + 1;
+      if (sequence > MAX_RENEWALS) {
+        if (!state.holdLimitAlerted) {
+          console.log(JSON.stringify(renewalAlertEvent({state, now})));
+          state.holdLimitAlerted = true;
+          state.renewLimitAt = now;
+        }
+        return;
+      }
+      if (now < nextRenewalDueAt(createdAt, sequence - 1)) return;
+      const spec = buildRenewRequest({
+        holdId:state.holdId, actorUserId:state.actorUserId, owner:state.owner,
+        referenceId:state.referenceId, occurredAt:now, sequence,
+      });
+      state.renewPending = {...spec, sequence};
+      // Persist the next sequence and exact request body before sending the renewal.
+      await this.store.put('op', state);
+    }
+    const pending = state.renewPending;
+    try {
+      const hold = await renewHold(this.env, {holdId:pending.holdId, key:pending.key, body:pending.body});
+      state.renewSeq = Number.isSafeInteger(hold.renewCount) ? hold.renewCount : pending.sequence;
+      if (Number.isSafeInteger(hold.expiresAt)) state.expiresAt = hold.expiresAt;
+      state.lastRenewedAt = now;
+      delete state.renewPending;
+    } catch (error) {
+      if (error instanceof GatewayError && error.code === 'BILLING_UNAVAILABLE') return;
+      delete state.renewPending;
+      state.renewStoppedAt = now;
+      state.renewStopReason = error instanceof GatewayError ? error.code : 'RENEW_FAILED';
+    }
+  }
+
+  async proofRevoked(proof) {
+    if (!proof || typeof proof !== 'object' || typeof proof.space !== 'string'
+        || typeof proof.userId !== 'string' || !proof.versions || typeof proof.versions !== 'object') {
+      return true;
+    }
+    const rows = await this.env.DB.prepare(
+      'SELECT scope, version FROM team_revocations WHERE space=? AND user_id=?',
+    ).bind(proof.space, proof.userId).all();
+    const current = new Map((rows?.results ?? []).map(row => [row.scope, row.version]));
+    for (const [scope, expected] of Object.entries(proof.versions)) {
+      if (!Number.isSafeInteger(expected)) return true;
+      const actual = current.get(scope);
+      if (actual !== undefined && actual !== expected) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Re-check authorization after content was committed and before financial closure. A live
+   * authority refusal or a durable revocation version bump means the member/seat/policy was
+   * withdrawn; an expired token (401) is deferred to the caller without discarding content.
+   */
+  async postCommitAccess(request, state) {
+    let permit;
+    try {
+      permit = await this.ctx.exports.RealtimeAuthority.fetch(aiAccessRequest(request));
+    } catch {
+      return {failure:unavailable()};
+    }
+    if (permit.status === 401) return {tokenExpired:true};
+    if (!permit.ok) {
+      return {failure:new GatewayError(permit.status === 403 || permit.status === 404 ? 403 : permit.status,
+        'TEAM_ACCESS_DENIED')};
+    }
+    let principal;
+    try { principal = await permit.json(); } catch { return {failure:unavailable()}; }
+    if (principal?.userId !== state.actorUserId || principal?.teamId !== state.ownerId
+        || !sameAccess(state.proof, principal.proof)) {
+      return {failure:new GatewayError(403, 'TEAM_ACCESS_CHANGED')};
+    }
+    let revoked;
+    try { revoked = await this.proofRevoked(state.proof); } catch { return {failure:unavailable()}; }
+    if (revoked) return {failure:new GatewayError(403, 'TEAM_ACCESS_CHANGED')};
+    return {ok:true};
+  }
+
+  async recordHoldFailure(state, failure) {
+    const row = {
+      request_id: state.requestId,
+      attempt_id: state.attemptId ?? null,
+      billing_hold_id: null,
+      upstream_request_id: null,
+      env: state.envName ?? gatewayEnvName(this.env),
+      owner_kind: 'TENANT',
+      owner_id: state.ownerId,
+      actor_user_id: state.actorUserId,
+      space_kind: 'team',
+      task_id: state.taskId ?? null,
+      prompt_id: state.promptId ?? 'general.chat',
+      logical_model: state.logicalModel,
+      upstream_model: state.upstreamModel,
+      pricing_version: state.pricingVersion,
+      prompt_tokens: '0',
+      cache_hit_tokens: '0',
+      cache_miss_tokens: '0',
+      completion_tokens: '0',
+      estimated_input_tokens: state.estimatedInputTokens ?? '0',
+      estimated_output_tokens: state.estimatedOutputTokens ?? '0',
+      usage_source: 'ZERO',
+      attribution: 'ZERO_COST',
+      held_credits: '0',
+      settled_credits: '0',
+      released_credits: '0',
+      upstream_cost_micro_cny: '0',
+      recognized_rev_micro_cny: '0',
+      gross_profit_micro_cny: '0',
+      leakage_micro_cny: '0',
+      hold_overrun_micro_cny: '0',
+      abort_risk_micro_cny: '0',
+      status: 'upstream_error',
+      error_code: failure.code,
+      fault_reason: null,
+      ttft_ms: null,
+      duration_ms: Math.max(0, Date.now() - (state.startedAt ?? Date.now())),
+      created_at: state.startedAt ?? Date.now(),
+    };
+    try {
+      await writeLedger(this.env.DB, row);
+    } catch (error) {
+      if (!(error instanceof LedgerConflictError)) throw error;
+      // Only an already persisted zero-fee terminal row may be accepted as the terminal
+      // fact. Any other conflict or transient ledger failure keeps the state in reserve so
+      // the alarm retries until the zero-fee terminal ledger is durably written.
+      const existing = await readLedgerRow(this.env.DB, {
+        ownerKind: 'TENANT',
+        ownerId: state.ownerId,
+        actorUserId: state.actorUserId,
+        requestId: state.requestId,
+      });
+      if (!existing || existing.usage_source !== 'ZERO' || existing.attribution !== 'ZERO_COST'
+          || existing.held_credits !== '0' || existing.settled_credits !== '0'
+          || existing.released_credits !== '0') {
+        throw error;
+      }
+    }
+  }
+
+  async recordSettleFailure(state, receipt, failure) {
+    let ledgerError = null;
+    try {
+      await writeTerminalLedger(this.env, receipt, null, {
+        status: 'settle_failed',
+        errorCode: failure.code,
+        startedAt: receipt.occurredAt,
+        endedAt: Date.now(),
+        ttftMs: receipt.ttftMs,
+      });
+    } catch (error) {
+      ledgerError = error;
+    }
+    if (ledgerError && !(ledgerError instanceof GatewayError && ledgerError.code === 'IDEMPOTENCY_CONFLICT')) {
+      throw ledgerError;
+    }
+    if (!state.failure) this.applyFailure(state, failure);
+    await this.complete(state);
+  }
+
+  terminalMeta(state, receipt) {
+    let status = state.statusHint;
+    let errorCode = state.errorCodeHint ?? null;
+    if (!status) {
+      if (receipt.attribution === 'PLATFORM_FAULT') {
+        status = 'upstream_error';
+        errorCode = receipt.faultReason ?? 'TEAM_AI_INTERRUPTED';
+      } else {
+        status = 'succeeded';
+        errorCode = null;
+      }
+    }
+    return {status, errorCode, startedAt:receipt.occurredAt, endedAt:Date.now(), ttftMs:receipt.ttftMs};
+  }
+
+  async persistZeroReceipt(state) {
+    const now = Date.now();
+    const amount = state.holdReserved ?? state.holdAmount;
+    const input = {
+      attemptId:state.attemptId,
+      requestId:state.requestId,
+      referenceId:state.referenceId,
+      holdId:state.holdId,
+      env:state.envName,
+      ownerKind:'TENANT',
+      ownerId:state.ownerId,
+      actorUserId:state.actorUserId,
+      spaceKind:'team',
+      taskId:state.taskId ?? null,
+      promptId:state.promptId,
+      provider:state.provider ?? 'deepseek',
+      model:state.logicalModel,
+      upstreamModel:state.upstreamModel,
+      upstreamRequestId:null,
+      pricingVersion:state.pricingVersion,
+      usageSource:'ZERO',
+      attribution:'PLATFORM_FAULT',
+      estimatedInputTokens:state.estimatedInputTokens ?? '0',
+      estimatedOutputTokens:state.estimatedOutputTokens ?? '0',
+      inputHitTokens:'0',
+      inputMissTokens:'0',
+      outputTokens:'0',
+      reservedUnits:amount,
+      requestedUnits:'0',
+      billedUnits:'0',
+      releasedUnits:amount,
+      costMicroCny:'0',
+      holdOverrunMicroCny:'0',
+      abortRiskMicroCny:'0',
+      faultReason:state.failure?.code ?? 'TEAM_AI_INTERRUPTED',
+      ttftMs:null,
+      occurredAt:state.occurredAt ?? state.startedAt,
+      now,
+    };
+    return persistReceipt(this.env, input);
+  }
+
+  async saveReceiptForResult(state, result, payload) {
+    const pricing = teamPricing(state.logicalModel);
+    const summary = {
+      officialUsage:null,
+      upstreamRequestId:typeof result?.upstreamRequestId === 'string' && result.upstreamRequestId
+        ? result.upstreamRequestId
+        : null,
+      ttftMs:Number.isSafeInteger(result?.ttftMs) && result.ttftMs >= 0
+        ? result.ttftMs
+        : Math.max(0, Date.now() - state.startedAt),
+      emittedBytes:Number.isSafeInteger(result?.outputUtf8Bytes) && result.outputUtf8Bytes >= 0
+        ? result.outputUtf8Bytes
+        : measureMessageBytes({content:result?.text ?? ''}),
+      upstreamError:false,
+      cancelled:false,
+      errorCode:null,
+      endedAt:Date.now(),
+    };
+    const parsed = parseOfficialUsage(result?.usage ?? null);
+    summary.officialUsage = parsed.status === 'MISSING' ? null : parsed;
+    const metering = meterUsage({
+      pricing,
+      officialUsage:summary.officialUsage,
+      ttftMs:summary.ttftMs,
+      inputUtf8Bytes:inputBytesOf(payload.prompt, payload.system),
+      outputUtf8Bytes:summary.emittedBytes,
+      platformFault:false,
+      faultReason:null,
+      cancelledByUser:false,
+      reservedUnits:state.holdReserved ?? state.holdAmount,
+      estimatedInputTokens:state.estimatedInputTokens,
+      estimatedOutputTokens:state.estimatedOutputTokens,
+    });
+    const context = {
+      attemptId:state.attemptId,
+      requestId:state.requestId,
+      referenceId:state.referenceId,
+      holdId:state.holdId,
+      envName:state.envName,
+      owner:state.owner,
+      subject:{userId:state.actorUserId},
+      spaceKind:'team',
+      taskId:state.taskId ?? null,
+      promptId:state.promptId,
+      pricing,
+      quoted:{estimatedInputTokens:state.estimatedInputTokens, cappedMaxOutput:state.effectiveMaxOutput},
+      effectiveMaxOutput:state.effectiveMaxOutput,
+      holdAmount:state.holdReserved ?? state.holdAmount,
+      occurredAt:state.occurredAt,
+      startedAt:state.startedAt,
+    };
+    return persistReceipt(this.env, buildReceiptInput(context, summary, metering));
+  }
+
+  async invoke(request, body, signal) {
+    const {actor, prompt, system, maxOutputTokens, requestId, taskId, promptId} = body;
+    if (typeof actor?.userId !== 'string' || typeof actor?.teamId !== 'string'
+        || typeof requestId !== 'string' || !isValidGatewayId(requestId)
+        || typeof prompt !== 'string' || !prompt.trim()) {
+      throw new GatewayError(400, 'INVALID_TEAM_AI_INPUT');
+    }
+    const {input:modelInput, task} = modelInputOf({prompt, system, maxOutputTokens, taskId, promptId});
     const digest = await hash(JSON.stringify(modelInput));
     let state = await this.store.get('op');
     if (state?.phase === 'expired') throw new GatewayError(410, 'TEAM_AI_RESULT_EXPIRED');
@@ -106,99 +524,238 @@ export class TeamAIInvocation {
       throw new GatewayError(410, 'TEAM_AI_RESULT_EXPIRED');
     }
     if (state?.proof && !sameAccess(state.proof,actor.proof)) {
-      if (state.phase !== 'done') await this.finish(state, new GatewayError(403,'TEAM_ACCESS_CHANGED'));
+      if (state.phase !== 'done') await this.finish(state, {failure:new GatewayError(403,'TEAM_ACCESS_CHANGED')});
       throw new GatewayError(403,'TEAM_ACCESS_CHANGED');
     }
     if (state?.digest && state.digest !== digest) throw new GatewayError(409, 'TEAM_AI_REQUEST_CONFLICT');
     if (!state) {
       if (signal.aborted) throw cancelled();
-      const referenceId = crypto.randomUUID();
-      const quote = await inference(this.env, 'quote', modelInput, referenceId, signal);
-      if (!Number.isSafeInteger(quote?.amount) || quote.amount <= 0) throw unavailable();
+      const identity = {ownerKind:'TENANT', ownerId:actor.teamId, actorUserId:actor.userId, requestId};
+      const attemptId = await deriveAttemptId(identity);
+      // Deterministic per four-tuple so different members using the same request id
+      // never share content rows, receipts, ledger rows or Billing idempotency keys.
+      const referenceId = `ref_${attemptId}`;
+      let quote;
+      try { quote = await inference(this.env, 'quote', modelInput, referenceId, signal); }
+      catch (error) { if (signal.aborted) throw cancelled(); throw error; }
+      if (!validAmountString(quote?.amount, {positive:true})) throw unavailable();
+      if (quote?.model !== undefined && !Object.hasOwn(PRICING_MODELS, quote.model)) throw unavailable();
+      if (quote?.pricingVersion !== undefined && quote.pricingVersion !== PRICING_VERSION) throw unavailable();
+      if (quote?.cappedMaxOutput !== undefined
+          && !(Number.isSafeInteger(quote.cappedMaxOutput) && quote.cappedMaxOutput > 0)) throw unavailable();
+      const model = quote.model ?? DEFAULT_MANAGED_MODEL;
+      const pricing = teamPricing(model);
+      const maxOutput = quote.cappedMaxOutput ?? effectiveMaxOutput({
+        requestedMaxOutput:maxOutputTokens, pricing, promptId:task.promptId,
+      });
+      const estimatedInputTokens = estimateInputTokens(inputBytesOf(prompt, system));
       const occurredAt = Date.now();
-      state = {phase:'reserve', digest, proof:actor.proof, usage:{callingService:'molis-work', actorUserId:actor.userId,
-        product:'WORK', owner:{kind:'TENANT', id:actor.teamId}, referenceId, occurredAt},
-        reservation:{amount:quote.amount, expiresAt:occurredAt + 5 * 60_000}};
+      const expiresAt = initialHoldExpiresAt(occurredAt);
+      const holdRequest = buildHoldRequest({
+        actorUserId:actor.userId,
+        owner:{kind:'TENANT', id:actor.teamId},
+        referenceId,
+        occurredAt,
+        amount:quote.amount,
+        expiresAt,
+      });
+      state = {
+        phase:'reserve',
+        requestId,
+        referenceId,
+        attemptId,
+        ownerKind:'TENANT',
+        ownerId:actor.teamId,
+        actorUserId:actor.userId,
+        owner:{kind:'TENANT', id:actor.teamId},
+        spaceKind:'team',
+        envName:gatewayEnvName(this.env),
+        digest,
+        proof:actor.proof,
+        taskId:task.taskId,
+        promptId:task.promptId,
+        logicalModel:pricing.logical_model,
+        upstreamModel:pricing.upstream_model,
+        provider:pricing.upstream_provider,
+        pricingVersion:pricing.pricing_version,
+        estimatedInputTokens,
+        estimatedOutputTokens:String(maxOutput),
+        effectiveMaxOutput:maxOutput,
+        holdAmount:quote.amount,
+        holdRequest,
+        startedAt:occurredAt,
+        occurredAt,
+        createdAt:occurredAt,
+        lastActivityAt:occurredAt,
+        renewSeq:0,
+        failure:null,
+        statusHint:null,
+        errorCodeHint:null,
+      };
       await this.save(state);
     }
     if (state.phase === 'reserve') await this.reserve(state);
+    let failure = null;
+    const deferred = {error:null};
     if (state.phase === 'held') {
-      let failure;
+      let keepAlive = null;
       try {
         if (signal.aborted) throw cancelled();
-        if (state.reservation.expiresAt <= Date.now()) throw interrupted();
+        if (state.expiresAt <= Date.now()) throw interrupted();
         const permit = await this.ctx.exports.RealtimeAuthority.fetch(aiAccessRequest(request));
         if (!permit.ok) throw new GatewayError(permit.status, 'TEAM_ACCESS_DENIED');
         const principal = await permit.json();
-        if (principal.userId !== actor.userId || principal.teamId !== actor.teamId || !sameAccess(state.proof,principal.proof)) throw new GatewayError(403, 'TEAM_ACCESS_DENIED');
+        if (principal.userId !== actor.userId || principal.teamId !== actor.teamId
+            || !sameAccess(state.proof,principal.proof)) throw new GatewayError(403, 'TEAM_ACCESS_DENIED');
         state.phase = 'running';
+        state.lastActivityAt = Date.now();
         await this.save(state);
-        if (signal.aborted) throw cancelled();
-        const result = meteredResult(await inference(this.env, 'run', modelInput, state.usage.referenceId, signal));
-        if (signal.aborted) throw cancelled();
-        await saveResult(this.env.DB,state,result,signal);
-        state.segments = result.segments;
-        state.phase = result.segments.length ? 'settle' : 'release';
+        keepAlive = this.startKeepAlive(state);
+        let result;
+        try {
+          result = await inference(this.env, 'run', modelInput, state.referenceId, signal);
+          if (signal.aborted) throw cancelled();
+        } catch (error) {
+          failure = signal.aborted ? cancelled() : error;
+        } finally {
+          await keepAlive.stop();
+        }
+        if (!failure) {
+          let receipt;
+          try {
+            receipt = await this.saveReceiptForResult(state, result, {prompt, system});
+            state.statusHint = 'succeeded';
+            state.errorCodeHint = null;
+          } catch (error) {
+            failure = error;
+          }
+          if (receipt && !failure) {
+            try {
+              if (signal.aborted) throw cancelled();
+              await saveResult(this.env.DB, state, {
+                text:result.text,
+                configuredModel:result.configuredModel,
+              }, signal);
+              // Re-check cancellation and access after the content commit and before any
+              // financial closure. A withdrawn member must never keep committed answer rows.
+              if (signal.aborted) throw cancelled();
+              const access = await this.postCommitAccess(request, state);
+              if (access.failure) throw access.failure;
+              if (access.tokenExpired) deferred.error = new GatewayError(401, 'TEAM_ACCESS_DENIED');
+            } catch (error) {
+              failure = error instanceof GatewayError
+                ? error
+                : new GatewayError(503, 'TEAM_AI_SERVICE_UNAVAILABLE');
+            }
+            if (failure) await deleteResult(this.env.DB, state.referenceId).catch(() => {});
+          }
+        }
       } catch (error) {
         // An expired access token before model dispatch can be refreshed against
-        // the same held request. The recovery alarm still releases an abandoned hold.
+        // the same held request. The recovery alarm still closes an abandoned hold.
         if (!signal.aborted && state.phase === 'held' && error instanceof GatewayError && error.status === 401) throw error;
         failure = signal.aborted ? cancelled() : error;
       }
-      if (failure) {
-        state.failure = fail(failure);
-        state.phase = 'release';
-      }
+      if (failure) this.applyFailure(state, failure);
+      state.phase = 'settle';
       await this.save(state);
     }
-    if (state.phase !== 'done') await this.finish(state, interrupted());
+    if (state.phase !== 'done') {
+      const recoverContent = !failure && !state.failure && state.phase === 'running';
+      await this.finish(state, {recoverContent, request, signal, deferred});
+    }
     if (state.failure) throw new GatewayError(state.failure.status, state.failure.code);
+    if (deferred.error) throw deferred.error;
     if (signal.aborted) throw cancelled();
     return reply({requestId,...attribution(actor),...await readResult(this.env.DB,state.reference)});
   }
 
-  async finish(state, interruption) {
-    if (state.phase === 'reserve') await this.reserve(state);
-    if (state.phase === 'running') {
-      // A restart between D1 commit and DO bookkeeping must not rerun the model.
-      const receipt = await manifest(this.env.DB,state.usage.referenceId);
-      if (receipt && !receipt.cancelled) {
-        state.segments=JSON.parse(receipt.segments);
-        state.phase=state.segments.length ? 'settle' : 'release';
+  async finish(state, {failure = null, recoverContent = false, request = null, signal = null, deferred = null} = {}) {
+    if (failure) this.applyFailure(state, failure);
+    if (state.phase === 'reserve') {
+      try {
+        await this.reserve(state);
+      } catch (error) {
+        if (state.phase === 'done') return;
+        throw error;
+      }
+      if (state.phase === 'done') return;
+    }
+    if (state.phase === 'held' || state.phase === 'running') {
+      if (recoverContent && !state.failure && state.phase === 'running') {
+        const row = await manifest(this.env.DB, state.referenceId);
+        const receipt = row && !row.cancelled
+          ? await readBillingReceiptByRequest(this.env.DB, stateIdentity(state))
+          : null;
+        if (row && !row.cancelled && receipt) {
+          if (await this.proofRevoked(state.proof)) {
+            // A revocation may land after content commit and before postCommitAccess; the
+            // recovery path must never retain that content, only settle the body-free
+            // voucher and close as forbidden.
+            this.applyFailure(state, new GatewayError(403, 'TEAM_ACCESS_CHANGED'));
+            await deleteResult(this.env.DB, state.referenceId);
+          }
+          state.phase = 'settle';
+          await this.save(state);
+        }
+      }
+      if (state.phase !== 'settle') {
+        if (!state.failure) this.applyFailure(state, interrupted());
+        state.phase = 'settle';
         await this.save(state);
       }
     }
-    if (state.phase === 'held' || state.phase === 'running') {
-      state.failure = fail(interruption);
-      state.phase = 'release';
-      await this.save(state);
-    }
     if (state.phase === 'settle') {
+      if (state.failure) await deleteResult(this.env.DB, state.referenceId);
       try {
-        const hold = await billing(this.env, state, 'settle', {segments:state.segments});
-        if (!hold.reserved) return this.complete(state);
+        let receipt = await readBillingReceiptByRequest(this.env.DB, stateIdentity(state));
+        if (!receipt) receipt = await readBillingReceipt(this.env.DB, state.attemptId);
+        if (!receipt) {
+          if (!state.holdId) throw unavailable();
+          receipt = await this.persistZeroReceipt(state);
+        }
+        let settlement;
+        try {
+          settlement = await settleReceipt(this.env, receipt);
+        } catch (error) {
+          if (error instanceof GatewayError && [400, 402, 403, 409].includes(error.status)) {
+            // Deterministic Billing refusals cannot converge by replaying every alarm.
+            await this.recordSettleFailure(state, receipt, error);
+            return;
+          }
+          throw error;
+        }
+        if (request && signal && !state.failure) {
+          const access = signal.aborted ? {failure:cancelled()} : await this.postCommitAccess(request, state);
+          if (access.failure) {
+            this.applyFailure(state, access.failure);
+            state.phase = 'settle';
+            await this.save(state);
+            await deleteResult(this.env.DB, state.referenceId).catch(() => {});
+            await writeTerminalLedger(this.env, receipt, settlement, this.terminalMeta(state, receipt));
+            await this.complete(state);
+            return;
+          }
+          if (access.tokenExpired && deferred) {
+            deferred.error = new GatewayError(401, 'TEAM_ACCESS_DENIED');
+          }
+        }
+        await writeTerminalLedger(this.env, receipt, settlement, this.terminalMeta(state, receipt));
       } catch (error) {
-        // A cross-period 402 can include already-settled segments. Billing's
-        // release affects only outstanding reserve. Never consume those segments again.
-        if (!(error instanceof GatewayError && error.status === 402)) throw error;
-        state.failure = fail(error);
+        await this.store.setAlarm(Date.now() + ALARM_INTERVAL_MS);
+        if (error instanceof GatewayError && error.code !== 'BILLING_UNAVAILABLE') throw error;
+        throw unavailable();
       }
-      state.phase = 'release';
-      await this.save(state);
-    }
-    if (state.phase === 'release') {
-      const hold = await billing(this.env, state, 'release');
-      if (hold.reserved !== 0) throw unavailable();
       await this.complete(state);
     }
   }
 
   async complete(state) {
     state.phase = 'done';
-    state.reference=state.usage.referenceId;
-    if (state.failure) await deleteResult(this.env.DB,state.reference);
-    const {digest,proof,reference}=state;
-    await this.saveCompleted({digest,proof,reference,failure:state.failure ?? null});
+    state.reference = state.referenceId;
+    if (state.failure) await deleteResult(this.env.DB, state.reference);
+    const {digest, proof, reference} = state;
+    await this.saveCompleted({digest, proof, reference, failure:state.failure ?? null});
   }
 
   async saveCompleted(result) {

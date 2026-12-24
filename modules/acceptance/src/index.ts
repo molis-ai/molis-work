@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   acceptanceErrors,
+  type AcceptanceAttachRequest,
   type AcceptanceDecideRequest,
   type AcceptanceDeliverRequest,
   type AcceptanceEvidenceRef,
@@ -12,12 +13,13 @@ import {
   type AcceptanceSetRequest,
   type AcceptanceSubject,
   type AcceptanceView,
+  type AcceptanceWithdrawRequest,
 } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import type { SqliteBaselineDatabase } from "@molis-ai/molis-work-storage";
-import { AcceptanceStore, acceptanceView, currentRequirements, standsOn, type DecisionVoucher, type DeliveryRow } from "./store.js";
+import { AcceptanceStore, acceptanceView, attachedTo, currentRequirements, standsOn, type DecisionVoucher, type DeliveryRow } from "./store.js";
 
 export { ACCEPTANCE_JOURNAL, ACCEPTANCE_SCHEMA_SQL, acceptanceReplica, acceptanceSyncKey } from "./replica.js";
 export { acceptanceView, type DecisionVoucher } from "./store.js";
@@ -100,7 +102,7 @@ class AcceptanceService {
   private view(caller: AcceptanceCaller, subject: AcceptanceSubject): AcceptanceView {
     this.scoped(caller);
     const subjectNo = this.store.subjectNo(subject, null);
-    return acceptanceView(subject, subjectNo === null ? { requirements: [], deliveries: [], checks: [], decisions: [] } : this.store.rows(subjectNo), this.vouched);
+    return acceptanceView(subject, subjectNo === null ? { requirements: [], deliveries: [], checks: [], decisions: [], evidence: [] } : this.store.rows(subjectNo), this.vouched);
   }
   private known(caller: AcceptanceCaller, subject: AcceptanceSubject): number {
     this.scoped(caller);
@@ -234,6 +236,42 @@ class AcceptanceService {
       });
     });
     return this.view(caller, subject);
+  }
+
+  /**
+   * One exact version put beside a requirement by the person, to look at when they decide. It is no check and no decision: the requirement
+   * stands as before, delivered or not. The same version twice, or the same call again, adds nothing.
+   */
+  attach(caller: AcceptanceCaller, request: Omit<AcceptanceAttachRequest, "object"> & { version_uuid: string; title: string }, assertCurrent?: () => void): AcceptanceView {
+    if (!caller.person) throw acceptanceErrors.person_only("Only the person may attach evidence", { key: "workbench.acceptance.error.person-evidence" });
+    const subject = this.subject(request.subject), at = this.now(), title = request.title.trim();
+    if (!isUuid(request.evidence_id) || !isUuid(request.version_uuid) || !title) throw acceptanceErrors.invalid("Evidence needs an id, an exact version and its title", { key: "common.error.invalid" });
+    return this.store.write(() => {
+      assertCurrent?.();
+      const subjectNo = this.known(caller, subject), rows = this.store.rows(subjectNo);
+      const requirement = currentRequirements(rows.requirements).find(row => row.requirement_id === request.requirement.id);
+      if (!requirement || requirement.version !== request.requirement.version) throw acceptanceErrors.selection_changed("Requirement changed since it was shown", { key: "workbench.acceptance.error.requirement-changed" }, { requirement_id: request.requirement.id });
+      const used = rows.evidence.find(row => row.evidence_id === request.evidence_id);
+      if (used && (used.requirement_id !== requirement.requirement_id || used.version_uuid !== request.version_uuid)) throw acceptanceErrors.invalid("Evidence id already in use", { key: "common.error.invalid" });
+      if (!used && !attachedTo(rows.evidence, requirement).some(row => row.version_uuid === request.version_uuid)) {
+        this.store.addEvidence(subjectNo, { evidence_id: request.evidence_id, requirement_id: requirement.requirement_id, requirement_version: requirement.version, round: rows.deliveries.at(-1)?.round ?? 0,
+          version_uuid: request.version_uuid, title, withdrawn: false, recorded_at: at }, caller.actor_id);
+      }
+      return this.view(caller, subject);
+    });
+  }
+
+  /** Takes one off again; the record keeps that it was there. */
+  withdraw(caller: AcceptanceCaller, request: AcceptanceWithdrawRequest, assertCurrent?: () => void): AcceptanceView {
+    if (!caller.person) throw acceptanceErrors.person_only("Only the person may take evidence off", { key: "workbench.acceptance.error.person-evidence" });
+    const subject = this.subject(request.subject), at = this.now();
+    return this.store.write(() => {
+      assertCurrent?.();
+      const subjectNo = this.known(caller, subject), { evidence } = this.store.rows(subjectNo), mine = evidence.filter(row => row.evidence_id === request.evidence_id);
+      if (!mine.length) throw acceptanceErrors.evidence_unknown("No such evidence on this subject", { key: "workbench.acceptance.error.evidence-missing" });
+      if (!mine.some(row => row.withdrawn)) this.store.addEvidence(subjectNo, { ...mine[0]!, withdrawn: true, recorded_at: at }, caller.actor_id);
+      return this.view(caller, subject);
+    });
   }
 
   /**

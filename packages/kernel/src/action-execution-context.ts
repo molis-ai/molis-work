@@ -114,7 +114,8 @@ function actionExecutionContext(context: ActionCallContext, reference: ExactActi
       } } : {}),
     });
   };
-  return { ...context, retain_background_authority: undefined, current_action: Object.freeze({ capability_id: reference.capability_id, provider_id: reference.provider_id }),
+  // The approval was of this one call: what its handler calls on asks for its own (S-15).
+  return { ...context, retain_background_authority: undefined, asks_person: undefined, current_action: Object.freeze({ capability_id: reference.capability_id, provider_id: reference.provider_id }),
     ...(context.plugin_round_report ? { query_only: true as const } : {}),
     ...(parent ? { parent_action: parent } : {}),
     ...effectGuard(context, reference, permissions, assertCurrent, effect),
@@ -232,8 +233,7 @@ function prepareSubjectStateResult(execution: ActionExecutionContext, definition
   const capture = prepareSubjectStateCapture(execution, definition, provider, input, ref => registry.descriptor(ref, execution.project_id, callerSees(execution)), active);
   Object.assign(execution, { subject_state_capture: undefined, provideSubjectState: capture.provideSubjectState });
   return value => {
-    // Only the delivery is gated. A query that keeps its own receipt (memory.recall writes a use row inside its handler, under its own
-    // beforeEffect and final checks) has already committed it; this check refuses to hand the value over, it does not roll that row back.
+    // Only the delivery is gated: what a query recorded of its own inside its handler, under its own checks, is not rolled back here.
     if (definition.operation === "query") assertCurrent();
     const result = validate(value);
     capture.accept(result);

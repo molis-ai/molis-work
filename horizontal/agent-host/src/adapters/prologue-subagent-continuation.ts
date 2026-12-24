@@ -1,3 +1,4 @@
+import { markManagedCredentialRef } from "./prologue-managed-metadata.js";
 import { subtaskOver } from "./prologue-round-over.js";
 import { observeChildSlot } from "./prologue-round-children.js";
 import { prepareToolClauses, type ActionLabels } from "./prologue-round-setup.js";
@@ -219,6 +220,7 @@ async function continueSubagentAttempt(
     : parentAttempt.frozen_model ?? await deps.options.modelConfiguration();
   if (!model) throw new ActionError("actions.model_required", "No model configured for subtask retry", { text_key: "common.error.model-required" });
   const credentialRef = await deps.credentials.modelRefFor(model.credential_ref);
+  if (model.managed_response_metadata === true) markManagedCredentialRef(credentialRef);
   const { budget, reasoning_effort, model_context } = parentAttempt.frozen;
   const params = runModelParams(model, budget, reasoning_effort, model_context?.window_tokens);
   const cache = model.prompt_cache === undefined || model.prompt_cache === "off" ? {} : { promptCache: model.prompt_cache };
@@ -245,7 +247,7 @@ async function continueSubagentAttempt(
   if (gatewayParent) {
     if (!execution?.subagentGateway || !execution.beforeDispatch) throw agentErrors.capability_unavailable("Subtask continuation lacks gateway authority", { key: "common.error.invalid" });
     const gateway = await execution.subagentGateway(role, { runtime_id: PROLOGUE_RUNTIME_ID, session_id: child.session.id }).catch(error => { work?.release(); throw error; });
-    const effects = await bindChildGateway(deps, child.session, role, gateway, child.tools ?? [], { selectPrompt: dispatch?.select, assertCurrent, stopping: authority.stopping, work,
+    const effects = await bindChildGateway(deps, child.session, role, gateway, child.tools ?? [], { selectPrompt: dispatch?.select, assertCurrent, stopping: authority.stopping, parentRun: parentRun.run_id, work,
       ...(parentAttempt.frozen.model_context ? { windowTokens: parentAttempt.frozen.model_context.window_tokens } : {}) }, reader).catch(error => { work?.release(); throw error; });
     labels.set(child.session.id, effects);
     const scope = state.replyScopes.get(child.session.id);

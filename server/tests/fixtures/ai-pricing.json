@@ -1,0 +1,35 @@
+{
+  "version": "v2026.12",
+  "targetMarginBps": 1000,
+  "markupBps": 11500,
+  "models": [
+    {
+      "model": "molis/deepseek-flash",
+      "maxOutputTokens": 16384,
+      "microCnyPerMillion": ["40000", "2000000", "8000000"],
+      "cases": [
+        {
+          "tokens": ["80000", "20000", "10000"],
+          "costMicroCny": "123200",
+          "requestedUnits": "141680000"
+        },
+        { "tokens": ["1", "1", "1"], "costMicroCny": "11", "requestedUnits": "12650" },
+        { "tokens": ["0", "0", "0"], "costMicroCny": "0", "requestedUnits": "0" }
+      ]
+    },
+    {
+      "model": "molis/deepseek-v4-pro",
+      "maxOutputTokens": 32768,
+      "microCnyPerMillion": ["300000", "9000000", "27000000"],
+      "cases": [
+        {
+          "tokens": ["80000", "20000", "10000"],
+          "costMicroCny": "474000",
+          "requestedUnits": "545100000"
+        },
+        { "tokens": ["1", "1", "1"], "costMicroCny": "37", "requestedUnits": "42550" },
+        { "tokens": ["0", "0", "0"], "costMicroCny": "0", "requestedUnits": "0" }
+      ]
+    }
+  ]
+}

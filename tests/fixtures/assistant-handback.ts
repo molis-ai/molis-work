@@ -59,7 +59,7 @@ export async function handbackFixture(t: TestContext, name: string, children: st
   const nodes = () => adapter.collaboration!.boards!.read(store.get("web-user", sent.work.work_id).taskboard_id!);
   const root = async () => (await nodes()).find(node => node.node_id === "work")!;
   const open = (): AssistantService => {
-    const service: AssistantService = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
+    const service: AssistantService = new AssistantService(store, { personalSpace, host: async () => host,
       authority: async work => {
         if (!work.delegated_by) await hooks.beforeAuthority?.();
         const refused = options.refuse?.(); if (refused) throw new ActionError("actions.forbidden", refused, { text_key: "" }); const authority = assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work));

@@ -1,3 +1,4 @@
+import { markManagedCredentialRef } from "./prologue-managed-metadata.js";
 import { roundOver } from "./prologue-round-over.js";
 import type { OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { composePrompt } from "@molis-ai/molis-work-service-prompts";
@@ -44,6 +45,8 @@ export function createPrologueCompactor(input: {
   prompt: string;
   /** Cold calls take this limit. Same-prefix calls inherit it from the round, including after a model switch. */
   maxOutputTokens?: number;
+  /** How long one cold call may take. Absent: the runtime's own limit. */
+  timeoutMs?: number;
   selectPrompt?(prompt: OwnedPrompt): void;
   /** Track ephemeral cold-compaction runs so `assertDirectoriesIdle` recognizes them as directory-less model calls (P1-14). */
   trackTextRun?: TrackTextRun;
@@ -93,6 +96,7 @@ export function createPrologueCompactor(input: {
     target: () => input.connection.current,
     prompt: composePrompt(COMPACTION.body, input.prompt),
     maxOutputTokens: input.maxOutputTokens,
+    ...(input.timeoutMs === undefined ? {} : { timeoutMs: input.timeoutMs }),
   });
   return request => {
     input.selectPrompt?.(COMPACTION);
@@ -129,7 +133,7 @@ export async function attachStartedRound(deps: RunDeps, input: PrologueStartInpu
     requireSynchronous(input.assertBeforeDispatch?.(), "Final authorization check must be synchronous");
   };
   state.activeRuns.set(started.run.ref.id, { selectPrompt: input.selectPrompt, live: () => ["prepared", "running"].includes(started.run.state), policy: started.policy,
-    stop: () => stopSdkRun(started.run), usePolicy: (id, assert) => { at.appliedPolicies.set(id, assert); },
+    stop: () => stopSdkRun(started.run), compact: () => { assertAuthority(); started.control.compact(); }, usePolicy: (id, assert) => { at.appliedPolicies.set(id, assert); },
     ...(at.work ? { work: at.work, workSelection: at.work.permission.mode !== "original",
       useExact: (id: string, control: ReviewDecisionControl) => {
         const ref = state.reviewEffects.get(`prologue:${id}`);
@@ -393,6 +397,7 @@ export function roundHandle(deps: RunDeps, input: PrologueStartInput, at: {
       beforeModelSwitch: deps.effects.beforeEffect,
       switchModel: async (target, beforeAccept) => {
         const credentialRef = await deps.credentials.modelRefFor(target.credential_ref);
+        if (target.managed_response_metadata === true) markManagedCredentialRef(credentialRef);
         await deps.effects.beforeEffect();
         const connection = { protocol: target.protocol, endpoint: target.endpoint, model: target.model, credentialRef };
         return control.switchModel(connection, { beforeAccept: () => {

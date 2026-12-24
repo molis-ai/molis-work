@@ -5,7 +5,8 @@ import { ATTENTION_CATEGORIES, isAttentionName } from "@molis-ai/molis-work-cont
 import { ATTENTION_SYNC_COLLECTION, ATTENTION_SYNC_COLLECTION_ID, PLUGIN_ATTENTION_WRITE_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import { isPluginConnectionSlotId, PLUGIN_CONNECTIONS_PERMISSION, type PluginConnectionsDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { LOCALE_TAG } from "@molis-ai/molis-work-contracts/platform/ui";
-import { keyOwnerProblem, textPrefixProblem, pluginTextOwner, type TextOwner } from "./ui/text-lookup.js";
+import { NOTIFICATION_LEVELS, REMINDER_CHANNEL_ID } from "@molis-ai/molis-work-contracts/platform/notifications";
+import { keyOwnerProblem, textPrefixProblem, textRefProblems, pluginTextOwner, type TextOwner } from "./ui/text-lookup.js";
 import { OBSERVATION_ENTRIES, OBSERVATION_FACT_PATTERN } from "@molis-ai/molis-work-contracts/services/observation";
 
 // 「成果库只收人要留存、引用的固定版本」(AGENTS.md; specs/artifact-positioning A1, A4b, A7): a type a plugin pins is named, can be
@@ -250,7 +251,7 @@ export function backgroundDeclarationProblems(value: unknown, permissions: Reado
 // service id syntax and the permission are checked here; which origins a request may reach is resolved from Manifest declarations
 // in the Home's IntegrationRegistry with C-04 origin/SSRF validation at runtime (no closed platform service table).
 
-const SLOT_FIELDS = new Set(["slot_id", "service_id", "service_kind", "reason", "binding"]);
+const SLOT_FIELDS = new Set(["slot_id", "service_id", "service_kind", "reason", "reason_text", "binding"]);
 
 const BINDINGS: readonly unknown[] = ["installation", "per_record"];
 
@@ -282,6 +283,7 @@ export function connectionDeclarationProblems(value: unknown, permissions: Reado
     const unknown = Object.keys(slot).filter(field => !SLOT_FIELDS.has(field));
     if (unknown.length > 0) problems.push(`连接槽不认这些字段：${unknown.join("、")}`);
     if (typeof slot.reason !== "string" || slot.reason.trim().length === 0) problems.push("连接槽要写明用途（reason）");
+    if (slot.reason_text !== undefined && (textRefProblems(slot.reason_text).length > 0 || !isRecord(slot.reason_text) || !("key" in slot.reason_text))) problems.push("连接槽的 reason_text 只能写 { key }");
     if ("service_kind" in slot) {
       // S-71/S-97 (E2, 2026-12-10): only source integrations, and only a person's per-record binding.
       if (slot.service_kind !== "source" || slot.binding !== "per_record" || "slot_id" in slot || "service_id" in slot)
@@ -579,7 +581,7 @@ export function ownerFilesDeclarationProblems(value: unknown, permissions: Reado
 // plugin's own actions, offered to agents, that only read (a query whose effect is `read`, the same test as the Home's aggregates).
 // Which groups a task may read is the Host's to decide while it runs; `parsePluginManifest` is the one caller.
 
-const GROUP_ID = /^[a-z][a-z0-9-]{0,63}$/u;
+const DECLARED_ID = /^[a-z][a-z0-9-]{0,63}$/u;
 
 const READ_GROUP_FIELDS = new Set(["group_id", "title", "title_text", "description", "description_text", "actions"]);
 
@@ -595,7 +597,7 @@ export function readGroupDeclarationProblems(groups: unknown, actions: readonly 
     if (!isRecord(group)) { problems.push("Each entry in read_groups must be an object"); continue; }
     const extra = Object.keys(group).filter(field => !READ_GROUP_FIELDS.has(field));
     if (extra.length > 0) problems.push(`Unknown fields in read_groups: ${extra.join(", ")}`);
-    const valid = typeof group.group_id === "string" && GROUP_ID.test(group.group_id);
+    const valid = typeof group.group_id === "string" && DECLARED_ID.test(group.group_id);
     // The later messages name the group; one without a usable id is named by its place in the list.
     const name = valid ? String(group.group_id) : `group #${index + 1}`;
     if (!valid) problems.push("read_groups group_id must start with a lowercase letter and use only lowercase letters, digits, and '-' (at most 64 chars)");
@@ -632,6 +634,38 @@ function namedAction(value: unknown): value is ActionDefinition {
   return isRecord(value) && typeof value.capability_id === "string";
 }
 
-function words(value: unknown, max: number): boolean {
+function words(value: unknown, max: number): value is string {
   return typeof value === "string" && value.trim().length > 0 && value.length <= max;
+}
+
+const line = (value: unknown, max: number): boolean => words(value, max) && !/[\u0000-\u001f\u007f]/u.test(value);
+
+// The shape of a Manifest's `notifications` (125-3a): the kinds of notification a person sees under this plugin in Settings, each with a
+// name, when it is sent and the level it starts at. `parsePluginManifest` is the one caller.
+
+const CHANNEL_FIELDS = new Set(["channel_id", "name", "name_text", "description", "description_text", "recommended"]);
+
+export function notificationDeclarationProblems(value: unknown): string[] {
+  if (value === undefined) return [];
+  if (!isRecord(value)) return ["notifications must be an object"];
+  const extra = Object.keys(value).filter(field => field !== "channels");
+  if (extra.length > 0) return [`Unknown fields in notifications: ${extra.join(", ")}`];
+  if (!Array.isArray(value.channels) || value.channels.length === 0) return ["notifications.channels must declare at least one kind; omit notifications otherwise"];
+  const problems: string[] = [], ids = new Set<string>();
+  for (const [index, channel] of value.channels.entries()) {
+    if (!isRecord(channel)) { problems.push("Each entry in notifications.channels must be an object"); continue; }
+    const unknown = Object.keys(channel).filter(field => !CHANNEL_FIELDS.has(field));
+    if (unknown.length > 0) problems.push(`Unknown fields in notifications.channels: ${unknown.join(", ")}`);
+    const valid = typeof channel.channel_id === "string" && DECLARED_ID.test(channel.channel_id);
+    // The later messages name the kind; one without a usable id is named by its place in the list.
+    const name = valid ? String(channel.channel_id) : `#${index + 1}`;
+    if (!valid) problems.push("notifications.channels channel_id must start with a lowercase letter and use only lowercase letters, digits, and '-' (at most 64 chars)");
+    else if (name === REMINDER_CHANNEL_ID) problems.push(`Notification kind ${name} is the platform's: every plugin has it without declaring it`);
+    else if (ids.has(name)) problems.push(`Duplicate notifications.channels channel_id: ${name}`);
+    else ids.add(name);
+    if (!line(channel.name, 80)) problems.push(`Notification kind ${name} requires a name on one line (at most 80 chars)`);
+    if (!line(channel.description, 200)) problems.push(`Notification kind ${name} requires a description on one line (at most 200 chars)`);
+    if (!(NOTIFICATION_LEVELS as readonly unknown[]).includes(channel.recommended)) problems.push(`Notification kind ${name} recommended must be one of ${NOTIFICATION_LEVELS.join(", ")}`);
+  }
+  return problems;
 }

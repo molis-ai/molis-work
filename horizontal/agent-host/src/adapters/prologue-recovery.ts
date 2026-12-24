@@ -266,8 +266,10 @@ export function savedAgentHistoryView(json:string):AgentSavedHistoryView {
   for(const event of run.events){const row:Record<string,unknown>={...event},type=String(row.type);
    // A transcript is what was said and done. The runtime's own events and what was only for the model (system parts, the Host's notes,
    // other sessions' reports, whose sender only a live record can check) are not in it.
-   const role=type==='prompt'?'user':type==='text-delta'||type==='reasoning-delta'?'assistant':type==='tool-call'||type==='tool-result'?'tool':undefined;
-   const said=event.type==='prompt'?(event.role!=='user'||event.source==='peer'?'':event.source==='app'?shownHostInput(event).text:event.text):undefined;
+   // What the model thought has a role of its own, so nobody reads it as its answer; an empty piece of either says nothing and splits nothing.
+   const role=type==='prompt'?'user':type==='text-delta'?'assistant':type==='reasoning-delta'?'reasoning':type==='tool-call'||type==='tool-result'?'tool':undefined;
+   const said=event.type==='prompt'?(event.role!=='user'||event.source==='peer'?'':event.source==='app'?shownHostInput(event).text:event.text)
+    :event.type==='text-delta'||event.type==='reasoning-delta'?event.text:undefined;
    if(!role||said==='')continue;
    const text=said??(typeof row.text==='string'?row.text:JSON.stringify(row));
    const prior=messages.at(-1);if((type==='text-delta'||type==='reasoning-delta')&&prior?.role===role)prior.text+=text;else messages.push({role,text});
@@ -417,7 +419,7 @@ export const forkOrigin = (ref: AgentSessionRef, from: { session: string; run?: 
   ({ session: { ...ref, session_id: from.session }, ...(from.run ? { run: { session_id: from.session, run_id: from.run } } : {}) });
 
 /** A conversation's goal, its step pause and the sessions it runs in, on the records the runtime and the session index already keep. */
-export function conversationPort(deps: Pick<RunDeps, "runtime" | "index" | "state" | "conversationBoards" | "effects" | "network">): AgentConversationCapability {
+export function conversationPort(deps: Pick<RunDeps, "runtime" | "index" | "state" | "conversationBoards" | "effects" | "network">): Omit<AgentConversationCapability, "compact"> {
   const { runtime, index, state, conversationBoards: boards, effects } = deps;
   const open = async ({ session_id }: AgentSessionRef) => {
     const saved = await index.read(session_id), session = saved && await runtime.sessions.open(saved.ref);

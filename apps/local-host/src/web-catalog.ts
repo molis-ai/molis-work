@@ -1,3 +1,4 @@
+import { readStorageSpace } from "@molis-ai/molis-work-storage";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { MOVED_SETTINGS_ADDRESSES, type WebProjectNavigation } from "@molis-ai/molis-work-app-workbench";
 import { PROJECT_WORKSPACE_PROVIDER_ID, projectPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
@@ -36,7 +37,7 @@ import type { LocalWebComposition } from "./web-composition.js";
 import { handleConnectorConnectionsHttp, handleConnectorMethodsHttp, handleLocalConnectorsSettingsHttp } from "./web-connector-connections.js";
 import { sendLocalWebJson as sendJson, sendLocalWebRefusal } from "./web-http.js";
 import { handleMcpActionSettingsHttp } from "./web-mcp-action-settings.js";
-import { handleModelSettingsHttp } from "./web-model-settings.js";
+import { handleModelPreferencesHttp, handleModelSettingsHttp } from "./web-model-settings.js";
 import type { SetProjectPluginFromWeb } from "./web-project-settings.js";
 import { dispatchWebRoutes, type WebRoute, type WebServerOptions } from "./web-routing.js";
 import { handleLocalRuntimeSettingsHttp, handleStorageUseHttp, serviceProcessId } from "./web-runtime-settings.js";
@@ -106,7 +107,7 @@ export const CATALOG_ROUTES: readonly WebRoute<CatalogRequestContext>[] = [
   { id: "blueprints", handle: ({ request, response, url, serverOptions, localHost, controlToken, composition }) =>
     handleBlueprintHttp(request, response, url, localHost, controlToken, composition, undefined, serverOptions.assertAccountCurrent) },
   { id: "onboarding", handle: ({ request, response, url, serverOptions, projectCount, localHost, controlToken, composition }) =>
-    composition.handleOnboarding(request, response, url, serverOptions.homeDirectory, projectCount, localHost, controlToken, serverOptions.assertAccountCurrent) },
+    composition.handleOnboarding(request, response, url, serverOptions.homeDirectory, projectCount, localHost, controlToken, serverOptions.assertAccountCurrent, serverOptions.chooseDirectory) },
   { id: "component-board", handle: ({ request, response, url, composition }) => handleComponentBoardHttp(request, response, url, composition.PAGE_CSP, composition.appearance) },
   { id: "settings-home", handle: ({ request, response, url }) => {
     if (!(request.method === "GET" && url.pathname === "/settings")) return false;
@@ -114,6 +115,7 @@ export const CATALOG_ROUTES: readonly WebRoute<CatalogRequestContext>[] = [
     response.end();
     return true;
   } },
+  { id: "model-preferences", handle: ({ request, response, url, serverOptions, localHost }) => handleModelPreferencesHttp(request, response, url, localHost, serverOptions.assertAccountCurrent) },
   { id: "model-settings", handle: ({ request, response, url, serverOptions, localHost, composition }) => handleModelSettingsHttp(request, response, url, composition.withCatalog, serverOptions.homeDirectory, { assertAccountCurrent: serverOptions.assertAccountCurrent, host: localHost }) },
   { id: "settings-page", handle: handleSettingsPage },
   { id: "plugin-settings-page", handle: handlePluginSettingsPage },
@@ -147,7 +149,7 @@ export const CATALOG_ROUTES: readonly WebRoute<CatalogRequestContext>[] = [
   { id: "project-index", handle: async ({ request, response, url, serverOptions, projects, projectCount, controlToken, composition }) => {
     if (!(request.method === "GET" && url.pathname === "/")) return false;
     const onboarding = molisWorkOnboardingStatus(serverOptions.homeDirectory, projectCount);
-    if (onboarding.first_run_required || onboarding.update_required) {
+    if ((!serverOptions.localWorkbench && onboarding.first_run_required) || onboarding.update_required) {
       response.writeHead(302, { location: onboarding.update_required ? "/onboarding?mode=update" : `/projects/${PERSONAL_SPACE_PROJECT_ID}/`, ...noStore });
       response.end();
       return true;
@@ -160,6 +162,7 @@ export const CATALOG_ROUTES: readonly WebRoute<CatalogRequestContext>[] = [
       opened: Object.fromEntries(Object.entries(remembered.projects).flatMap(([id, record]) => record.last_opened_at ? [[id, record.last_opened_at]] : [])),
       plugin_directory: pagePluginDirectory(serverOptions.homeDirectory),
       eventCursor,
+      space_kind: serverOptions.homeDirectory ? readStorageSpace(serverOptions.homeDirectory)?.kind : undefined,
     }));
     return true;
   } },

@@ -1,16 +1,22 @@
 import {trialAccountConfig} from '../examples/personal-trial-tools/mock-auth.mjs';
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
-import { bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { createFileSecretStore, createLazyFileSecretStore, openBaselineHomeSqlite, resetSecretStoreCache, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
+import { JUDGMENT_MODEL_SETTING, type JudgmentModelSelection } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { keepModelSetting } from "./fixtures/model-settings.js";
 import { CONNECTORS_BASELINE } from "@molis-ai/molis-work-service-connectors/testing";
 import { withFunctionsService } from "../apps/local-host/dist/judgment-rules-host.js";
+import { judgmentModelStatus } from "../apps/local-host/dist/judgment-model.js";
 import { functionsActions } from "@molis-ai/molis-work-module-judgment-rules";
 import { createSingleHomeTestWebServer } from "./fixtures/local-web-core.js";
 import { createMolisWorkWebServer } from "../apps/desktop/launchers/web/server.js";
@@ -153,25 +159,44 @@ test("lazy credentials preserve their Home and only unlock an existing credentia
     assert.deepEqual(calls(), ["find-generic-password"]);
   }, "exit 36"));
 
+/** Which model judges is the person's own setting; saving it unlocks nothing. */
+function pickJudge(home: string, selection: JudgmentModelSelection) {
+  keepModelSetting(home, JUDGMENT_MODEL_SETTING, selection);
+}
+
 test("QEA-88 Functions local reads work with locked Keychain across Host, HTTP and fresh MCP processes; invocation still requires credentials",
   { skip: process.platform !== "darwin" }, () => withKeychainFixture(async ({ home, calls }) => {
     const file = join(home, "security", "secrets.json");
     const sealed = JSON.parse(readFileSync(file, "utf8"));
-    // A TypeSafe connection bound for Functions, written without unlocking anything: its key is the sealed fixture.
-    const typeSafe = { id: "22222222-2222-4222-8222-222222222222", ref: "connector-connection:22222222-2222-4222-8222-222222222222:token" };
-    sealed.entries[typeSafe.ref] = sealed.entries.fixture;
-    sealed.entries["model:text:api_key"] = sealed.entries.fixture;
+    // The two services that can judge (124-3a): the default text model and TypeSafe. Both are saved without unlocking anything: each key
+    // is the sealed fixture, and each address is this listener, so a question that left the Host would be counted.
+    let providerCalls = 0;
+    const provider = createServer((_request, response) => { providerCalls++; response.writeHead(500); response.end(); });
+    await new Promise<void>(resolve => provider.listen(0, "127.0.0.1", resolve));
+    const providerAddress = provider.address();
+    assert.ok(providerAddress && typeof providerAddress === "object");
+    const providerOrigin = `http://127.0.0.1:${providerAddress.port}`;
+    const services = [
+      { provider_id: "text", api_format: "openai-chat-completions", connection_id: "11111111-1111-4111-8111-111111111111" },
+      { provider_id: "typesafe", api_format: "typesafe", connection_id: "22222222-2222-4222-8222-222222222222" },
+    ] as const;
+    const credentialRef = (id: string) => `connector-connection:${id}:token`;
+    for (const service of services) sealed.entries[credentialRef(service.connection_id)] = sealed.entries.fixture;
     writeFileSync(file, JSON.stringify(sealed));
-    // The connectors tables live in `home/home.db` (SLIM-05), where the Host reads the Functions binding.
+    // The connectors tables live in `home/home.db` (SLIM-05).
     const connectors = openBaselineHomeSqlite(home, "home", CONNECTORS_BASELINE);
     try {
       const at = new Date().toISOString();
-      connectors.prepare(`INSERT INTO connector_connections (connection_id,service_id,display_name,account_label,auth_method,credential_ref,
-        refresh_ref,expires_ref,source,disconnected_at,created_at,updated_at,authorized_at) VALUES (?,'model-api','TypeSafe',NULL,'token',?,NULL,NULL,'managed',NULL,?,?,?)`)
-        .run(typeSafe.id, typeSafe.ref, at, at, at);
-      connectors.prepare("INSERT INTO connector_bindings (scope_id,plugin_id,slot_id,connection_id,updated_at) VALUES ('home','functions','typesafe',?,?)")
-        .run(typeSafe.id, at);
+      for (const service of services) connectors.prepare(`INSERT INTO connector_connections (connection_id,service_id,display_name,account_label,auth_method,credential_ref,
+        refresh_ref,expires_ref,source,disconnected_at,created_at,updated_at,authorized_at) VALUES (?,'model-api',?,NULL,'token',?,NULL,NULL,'managed',NULL,?,?,?)`)
+        .run(service.connection_id, service.provider_id, credentialRef(service.connection_id), at, at, at);
     } finally { connectors.close(); }
+    withConnectorConnections(home, store => { for (const service of services) store.assertTarget(service.connection_id, "model-api", providerOrigin); });
+    const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
+    try {
+      for (const service of services) catalog.models.upsert({ provider_id: service.provider_id, display_name: service.provider_id, api_format: service.api_format,
+        base_url: `${providerOrigin}/v1`, credential_ref: credentialRef(service.connection_id), prompt_cache: "off", models: [{ model_id: `${service.provider_id}-model`, enabled: true }] });
+    } finally { catalog.close(); }
     const before = readFileSync(file);
     assert.deepEqual(calls(), [], "fixture has not used Keychain");
     const live = withFunctionsService(home, service => {
@@ -202,10 +227,7 @@ test("QEA-88 Functions local reads work with locked Keychain across Host, HTTP a
       assert.deepEqual(JSON.parse(result), { listed: true, name: live.name });
     }
     // W2-10: the served Home and credential-refusal action share one execution Host.
-    let providerCalls = 0;
-    const actionHost = new MolisWorkLocalHost({ homeDirectory: home, functions: {
-      provider: { async evaluate() { providerCalls++; throw new Error("must not reach provider"); } },
-    } });
+    const actionHost = new MolisWorkLocalHost({ homeDirectory: home });
     // This already-selected Home owns the fixture credentials; the same production business core must reach its actual Keychain refusal.
     const server = createSingleHomeTestWebServer({ homeDirectory: home, localHost: actionHost, controlToken: "keychain-fixture-control-0123456789" });
     try {
@@ -232,9 +254,18 @@ test("QEA-88 Functions local reads work with locked Keychain across Host, HTTP a
       const coverage = await observation.invoke(observationActions.coverageGet, { project_id: null });
       assert.ok(coverage.gaps.some(gap => gap.state === "unavailable" && gap.reason === "evidence_key"));
       assert.deepEqual(calls(), [], "reading metadata and gaps does not ask to unlock evidence");
-      for (let i = 0; i < 3; i++) await assert.rejects(() => actions.invoke(functionsActions.invoke, { function_key: live.function_key, input: "needs actual credential" }), /Keychain/u);
-      assert.equal(providerCalls, 0);
-      assert.deepEqual(calls(), ["find-generic-password"]);
+      // Whichever service judges, the Host resolves its key first: the refusal names the Keychain, asks once in all and sends nothing.
+      for (const service of services) {
+        pickJudge(home, { provider_id: service.provider_id, model_id: `${service.provider_id}-model` });
+        assert.equal(judgmentModelStatus(home).current?.provider_id, service.provider_id);
+        for (let i = 0; i < 3; i++) await assert.rejects(() => actions.invoke(functionsActions.invoke, { function_key: live.function_key, input: "needs actual credential" }), (error: unknown) => {
+          assert.match(String(error), /Keychain/u, service.provider_id);
+          assert.equal((error as ActionError).text_key, "workbench.model-provider-setup.error.keychain-stopped", "the person is told it is the Keychain, not that the service failed");
+          return true;
+        });
+        assert.equal(providerCalls, 0, service.provider_id);
+        assert.deepEqual(calls(), ["find-generic-password"], service.provider_id);
+      }
       assert.match(JSON.stringify(await actions.invoke(functionsActions.describe, { function_key: live.function_key })), /lazy_keychain/u);
       assert.equal((await fetch(origin + "/api/functions")).status, 200, "local work remains available after authentication fails");
       assert.deepEqual(readFileSync(file), before);
@@ -242,6 +273,7 @@ test("QEA-88 Functions local reads work with locked Keychain across Host, HTTP a
     } finally {
       if (server.listening) await new Promise<void>(resolve => server.close(() => resolve()));
       await actionHost.close();
+      await new Promise<void>(resolve => { provider.close(() => resolve()); provider.closeAllConnections(); });
       assert.deepEqual(calls(), ["find-generic-password"], "automatic flush does not add an unlock attempt after the real invocation refused");
     }
   }, "exit 36", true));

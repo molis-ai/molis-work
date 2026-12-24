@@ -36,7 +36,7 @@ export type { ActionNamedSkills, ActionSkillRound } from "./action-types-meta.js
 export { bindWorkflowContentHandlers, defineWorkflowContentActions, isWorkflowQueryRole, WORKFLOW_CONTENT_OUTPUT_VERSIONS, WORKFLOW_CONTENT_SCHEMAS, WORKFLOW_CONTENT_VERSIONS, type WorkflowAppendColumn, type WorkflowAppendInput, type WorkflowAppendResult, type WorkflowSummary, type WorkflowSummaryColumn, type WorkflowSummaryInput, type WorkflowPicture, type WorkflowPictures, type WorkflowContentActions, type WorkflowContentBinding, type WorkflowContentHandlers, type WorkflowContentRole, type WorkflowContentStation, type WorkflowCreateInput, type WorkflowItemRef, type WorkflowPayload, type WorkflowReceiveInput, type WorkflowSourceContentActions, type WorkflowStartItem, type WorkflowStartPosition, type WorkflowStationCreate } from "./search-workflow-types.js";
 export { defineSearchEntriesAction, isSearchEntriesSource, SEARCH_ENTRIES_INPUT_SCHEMA, SEARCH_ENTRIES_INPUT_TYPE, SEARCH_ENTRIES_OUTPUT_SCHEMA, SEARCH_ENTRIES_OUTPUT_TYPE, SEARCH_ENTRY_SCHEMA, SEARCH_OPEN_TARGET_SCHEMA, SEARCH_SOURCE_AUDIENCES, SEARCH_SURFACE_SCHEMA, type SearchEntriesInput, type SearchEntriesPage, type SearchEntry, type SearchOpenTarget, searchRevisionOf, type SearchSourceDeclaration, type SearchSourceKind, searchText } from "./search-workflow-types.js";
 export { defineFragmentOffersAction, FRAGMENT_ANY_OBJECT, FRAGMENT_GRANULARITIES, FRAGMENT_INTENTS, FRAGMENT_OFFERS_INPUT_SCHEMA, FRAGMENT_OFFERS_INPUT_TYPE, FRAGMENT_OFFERS_OUTPUT_SCHEMA, FRAGMENT_OFFERS_OUTPUT_TYPE, FRAGMENT_ROLES, type FragmentActionOffer, type FragmentApply, type FragmentFile, type FragmentGranularity, type FragmentIntent, type FragmentOfferChoice, type FragmentOffersInput, type FragmentRole, type FragmentTarget } from "./action-presentation.js";
-export { type ActionAttach, type ActionIntake, DELIVERED_MATERIAL_KINDS, type DeliveredIntake, type DeliveredMaterial, type DeliveredMaterialKind, intakeAccepts, intakeMaterial, type IntakeNeed, type IntakeStart, isDeliveredIntake, ITEM_ATTACH_POSITIONS, type ItemAttachPosition, type ItemMaterial, type PersonIntake, type PersonMaterial, takesSelectedText } from "./intake-file-types.js";
+export { type ActionAttach, type ActionIntake, type AttachedObject, type AttachMaterial, attachTakes, DELIVERED_MATERIAL_KINDS, type DeliveredIntake, type DeliveredMaterial, type DeliveredMaterialKind, intakeAccepts, intakeMaterial, type IntakeNeed, type IntakeStart, isDeliveredIntake, ITEM_ATTACH_POSITIONS, type ItemAttachPosition, type ItemMaterial, type PersonIntake, type PersonMaterial, takesSelectedText } from "./intake-file-types.js";
 export { ARTIFACT_PREVIEW_INPUT_TYPE, ARTIFACT_PREVIEW_OUTPUT_TYPE, type ArtifactPreviewInput, bindArtifactPreview, defineArtifactPreviewAction, defineFileContentAction, defineFileEntriesAction, FILE_CONTENT_INPUT_SCHEMA, FILE_CONTENT_INPUT_TYPE, FILE_CONTENT_OUTPUT_SCHEMA, FILE_CONTENT_OUTPUT_TYPE, FILE_ENTRIES_INPUT_SCHEMA, FILE_ENTRIES_INPUT_TYPE, FILE_ENTRIES_OUTPUT_SCHEMA, FILE_ENTRIES_OUTPUT_TYPE, FILE_ENTRY_SCHEMA, FILE_SOURCE_AUDIENCES, type FileContent, type FileContentInput, fileContentOf, type FileEntriesInput, type FileEntriesPage, type FileEntry, type FileSourceDeclaration, type FileSourceKind, isArtifactPreviewAction, isFileContentSource, isFileEntriesSource } from "./intake-file-types.js";
 export { ARTIFACT_COMPARE_INPUT_TYPE, ARTIFACT_COMPARE_OUTPUT_TYPE, ARTIFACT_CONTINUE_INPUT_TYPE, ARTIFACT_CONTINUE_OUTPUT_TYPE, ARTIFACT_LINK_SUBJECTS_INPUT_TYPE, ARTIFACT_LINK_SUBJECTS_OUTPUT_TYPE, ARTIFACT_PIN_INPUT_SCHEMA, ARTIFACT_PIN_INPUT_TYPE, ARTIFACT_PIN_OUTPUT_SCHEMA, ARTIFACT_PIN_OUTPUT_TYPE, ARTIFACT_REFERRERS_INPUT_TYPE, ARTIFACT_REFERRERS_OUTPUT_TYPE, type ArtifactCompareInput, type ArtifactCompareResult, type ArtifactCompareState, artifactContentOf, type ArtifactContinueFrom, type ArtifactContinueInput, type ArtifactContinueResult, type ArtifactLinkSubject, type ArtifactLinkSubjectsInput, type ArtifactLinkSubjectsResult, type ArtifactPinInput, type ArtifactPinResult, type ArtifactReferrer, type ArtifactReferrersInput, type ArtifactReferrersResult, bindArtifactCompare, bindArtifactContinue, defineArtifactCompareAction, defineArtifactContinueAction, defineArtifactLinkSubjectsAction, defineArtifactPinAction, defineArtifactReferrersAction, isArtifactCompareAction, isArtifactContinueAction, isArtifactLinkSubjectsAction, isArtifactPinAction, isArtifactReferrersAction, isFixedArtifact, type KeptVersionReader, linkedArtifactVersion, linksToArtifactVersion, objectOrMissing, pinActionSubject, pinnableSubjectKinds, sameArtifactFields } from "./intake-file-types.js";
 export { LOCAL_PERSON_ACTOR_ID } from "./shared-helpers.js";
@@ -183,6 +183,12 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
   readonly runtime_session_missing?: true;
   /** Authenticated user-operation provenance supplied only by a protected Host entry (PG-029); see `ActionUserAction`. */
   readonly user_action?: ActionUserAction;
+  /**
+   * Host only: a round of the Host's own Agent, which puts what it changes before the person first. An action the permission service answers
+   * "ask" for (a send out, a deletion: C-08) may then be found, checked and put on a card. The call that runs it carries this only with the
+   * person's approval of exactly that call. It means nothing on any other caller, and nothing the action goes on to call carries it.
+   */
+  readonly asks_person?: true;
   readonly project_id: string | null;
   readonly audience: ActionAudience;
   /**
@@ -367,6 +373,8 @@ export interface ActionAccount {
     readonly path: string;
     readonly origin?: string;
     readonly encoding?: "rfc5322";
+    /** One fixed mutation. The other fields go out as its variables, so the person reads fields and never the document. */
+    readonly graphql?: string;
     readonly upload?: {
       readonly field: string;
       readonly content_type: string;
@@ -397,6 +405,8 @@ export interface ActionMetadata {
   readonly description: string;
   /** Localized display description (single-line, no arguments/plurals, max 400 chars). Falls back to `description` when omitted. */
   readonly description_text?: TextRef;
+  /** The word on the button that does it, on the platform's card for a send (`host.sendCard`), when “send” is not what it does: “Merge”. */
+  readonly press_text?: TextRef;
   /** Stable name inside this provider. Consumers resolve it within one plugin, then invoke the exact public reference. */
   readonly local_id?: string;
   readonly kind: "query" | "judgment" | "operation" | "navigation";
@@ -461,6 +471,14 @@ export interface ActionMetadata {
    * else the command calls gets that. Only with `requires_trusted_decision` (S-irreversible-callers, S-plugin-send-card).
    */
   readonly trusted_send?: { readonly action: string; readonly input: string };
+  /**
+   * This protected decision lets a piece of the plugin's work run with nobody there: the dot paths in this command's input to its id, its name, the
+   * version of it the person agrees to, and what it uses (`UnattendedUse[]`). The person decides on the platform's own card alone
+   * (`UiRenderHost.grantCard`), which lists each action as its owner declares it. Once the command succeeded the Host records the grant
+   * (`capability.runsByItself`), and the plugin runs the work through `services.unattended`. Only with `requires_trusted_decision`
+   * (S-unattended-work).
+   */
+  readonly trusted_grant?: { readonly id: string; readonly title: string; readonly version: string; readonly uses: string };
   /** Exact row and version check for a command whose project writer is a sandbox process. */
   readonly trusted_decision_row?: import("../services/project-approvals.js").TrustedReviewRow;
   readonly input_schema: ActionSchema;
@@ -519,6 +537,14 @@ export interface ActionMetadata {
    * undeclared, `actionResultSubject` reads the result by the rule written in its comment.
    */
   readonly result_subject?: { readonly id: string; readonly revision?: string };
+  /**
+   * On a query that answers with a list of things: `list` is the dot path to that list in this query's output, `id` and `title` the dot paths
+   * inside one item to what tells it from every other (a text or a number) and to its name, which may be empty, e.g.
+   * `{ list: "items", id: "id", title: "title" }`. The id stays the same for the same thing in every answer. A caller that handles each thing once (a workflow that does its steps for each) goes by it; without
+   * this declaration it cannot tell what was already done. Several paths in `id` tell a thing apart only together (a kind and an id, a channel and a time).
+   * An answer that says `more: true` and has no way to ask for the rest is taken for a list that was cut, not for a whole one. `next` is the input that takes the answer's `next_cursor`, where that is not `cursor`.
+   */
+  readonly result_items?: { readonly list: string; readonly id: string | readonly string[]; readonly title?: string; readonly next?: string };
   /**
    * A command that starts background work (a research run, a generation job): how a caller follows it to its end.
    * `id` is the dot path to the job id in this command's output; the `status` query, declared in the same registration and scope,

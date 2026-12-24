@@ -161,6 +161,34 @@ export interface SurfaceLandingAt {
   answer(landing: SurfaceLanding | null, refused?: string): void;
 }
 
+/**
+ * What a drag of a page's own rows does, by a button of that page instead (119-5): raised on the button, bubbling, as the person presses
+ * it. The workbench puts them where `to` says, or asks where beside the button. Nothing is sent, and a page that is open is shown what
+ * would go into it first.
+ */
+export const SURFACE_PUT_EVENT = "molis:surface-put";
+
+/** `detail` of `SURFACE_PUT_EVENT`. */
+export interface SurfacePut {
+  /** Objects of the page's own, as its rows (`record_row`) name them. */
+  readonly items: readonly { readonly id: string; readonly title: string }[];
+  /** `assistant`: into its message box. `page`: into what is open in the work area. */
+  readonly to?: "assistant" | "page";
+}
+
+/**
+ * In the desktop app: a row the person drags has reached the edge of the window (119-5). Raised on the row, bubbling and cancelable. A page
+ * that hands over files cancels it and starts the system's own drag at once (`host.nativeFiles.drag`), which goes on into any other app; one
+ * that does not leaves the row in the workbench's hand. Only the page's own objects are named, as it reported them.
+ */
+export const SURFACE_CARRY_OUT_EVENT = "molis:surface-carry-out";
+
+/** `detail` of `SURFACE_CARRY_OUT_EVENT`. */
+export type SurfaceCarryOut = Pick<SurfacePut, "items">;
+
+/** The most one request about what is in hand may carry, its words with everything else (`/api/contextual/*`). */
+export const CONTEXTUAL_REQUEST_BYTES = 256 * 1024;
+
 /** Letters a tool may show as its face, besides an icon name from the design system. */
 export type ContextToolGlyph = "B" | "I" | "U" | "S" | "H1" | "H2" | "H3" | "A";
 
@@ -227,6 +255,8 @@ export interface ContextualCandidate {
   readonly origin?: "subject" | "intake" | "attach";
   /** For `attach`: where in the landing object it would put the thing, as the landing reported it. */
   readonly position?: SurfaceLandingPosition;
+  /** For `attach`: it takes the whole object in hand, as a reference. Absent: words. */
+  readonly takes?: "object";
   /**
    * For a destination: choosing it never creates at once, it always comes back as a card to confirm (the declaration `effect: "proposes"`). Rules without a judgment do not recommend it for a passage: it is for the judgment to name, or for the person to ask.
    * Without a slot, for a passage, it is under 更多 by its intent, so the person can always ask for it.

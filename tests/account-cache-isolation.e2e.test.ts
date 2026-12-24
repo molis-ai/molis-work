@@ -30,10 +30,15 @@ test('WUA-32 WUA-35 logout clears account browser caches while preserving unrela
   process.env.MOLIS_WORK_ACCOUNT_CONFIG=auth.configure(origin);
   let cookie='',browser: ChromeHarness | undefined,context: ChromeContext | undefined,opened=0,entries=0,cookieCleared=false;
   let stopNavigation: (() => void) | undefined, unlisten: (() => void) | undefined, stopReopen: (() => void) | undefined;
+  let entryStarts=0;
+  const loginResponses:string[]=[];
   const streams=new Map<string,ServerResponse>(),pageIds=new Set<string>();
   server.prependListener('request',(request,response)=>{
     const url=new URL(request.url??'/',origin);
     if(url.pathname==='/')entries++;
+    if(url.pathname==='/api/personal/login'||url.pathname==='/api/account/auth/login/password')
+      response.once('finish',()=>loginResponses.push(request.method+' '+url.pathname+' '+response.statusCode));
+    if(url.pathname==='/api/personal/login'&&request.method==='POST'&&url.searchParams.get('entry')==='1')entryStarts++;
     if(url.pathname==='/api/personal/logout')response.once('finish',()=>{cookieCleared=String(response.getHeader('set-cookie')).includes('molis-work-session=;')&&String(response.getHeader('set-cookie')).includes('Max-Age=0');});
     if(url.pathname!=='/api/personal/events')return;
     const id=url.searchParams.get('page')!;opened++;pageIds.add(id);streams.set(id,response);
@@ -138,6 +143,8 @@ test('WUA-32 WUA-35 logout clears account browser caches while preserving unrela
     const second=await context.page();await second.command('Page.enable');await second.viewport(1440,900);
     await second.command('Page.navigate',{url:origin+'/projects/personal/'});
     await second.wait("Boolean(window.molisWorkAccountTransition) && !document.body.hasAttribute('data-account-registering')");
+    const cachePrefix = "'molis-account-cache:'+encodeURIComponent(document.querySelector('meta[name=molis-work-page-session]').content.split('.')[1])+':'";
+    const previousPrefix = await second.evaluate<string>(cachePrefix);
     const storageEvents=await second.evaluate(`new Promise(resolve=>{
       const scope=document.querySelector('meta[name="molis-work-page-session"]').content.split('.')[1];
       const key='molis-review-feedback:storage-event',seen=[];
@@ -159,11 +166,13 @@ test('WUA-32 WUA-35 logout clears account browser caches while preserving unrela
     const shellKey = 'molis-work-notebook-selection:board';
     const frameKey = `molis-plugin-page:home:${builtinPluginUuid("pages")}:board:selection`;
     const otherShellKey = 'molis-account-cache:another-lease:' + shellKey;
+    const replyKey = 'mw.composer.draft:home:workbench:external-session:codex%3Asynthetic', readReply = `JSON.parse(localStorage.getItem(${JSON.stringify(replyKey)})??'null')?.text`;
     const readSelections = `[localStorage.getItem(${JSON.stringify(shellKey)}), sessionStorage.getItem(${JSON.stringify(frameKey)})]`;
     await page.evaluate(`(async()=>{
       localStorage.setItem('molis-work-plugin-records:board', JSON.stringify({secret:'account-A-only'}));
       localStorage.setItem(JSON.stringify(['molis-work-events', 'session-a', '/api/events']), 'epoch-a:7');
       sessionStorage.setItem('molis-review-feedback:/api/agent/reviews:synthetic', 'account-A-feedback');
+      localStorage.setItem(${JSON.stringify(replyKey)}, JSON.stringify({text:'account-A-reply',at:1}));
       localStorage.setItem(${JSON.stringify(shellKey)}, 'shell selection');
       sessionStorage.setItem(${JSON.stringify(frameKey)}, 'frame selection');
       localStorage.setItem('molis-work:theme', 'dark');
@@ -183,7 +192,7 @@ test('WUA-32 WUA-35 logout clears account browser caches while preserving unrela
     let saved=false,arrived=false;
     stopNavigation=browser.on('Page.frameNavigated',(params,session)=>{
       const frame=params.frame as {parentId?:string;url:string};
-      if(session===page.sessionId&&!frame.parentId&&new URL(frame.url).searchParams.get('accountEntry')==='1')arrived=true;
+      if(session===page.sessionId&&!frame.parentId&&new URL(frame.url).origin===origin&&new URL(frame.url).pathname==='/'&&!new URL(frame.url).searchParams.has('accountLogin'))arrived=true;
     });
     await page.command('Runtime.addBinding',{name:'recordAccountDraftSaved'});
     unlisten=browser.on('Runtime.bindingCalled',(params,session)=>{if(session===page.sessionId&&params.name==='recordAccountDraftSaved')saved=true;});
@@ -199,6 +208,10 @@ test('WUA-32 WUA-35 logout clears account browser caches while preserving unrela
     assert.ok((await (await request('/api/personal/status')).json()).identity,'cancel preserves the current account');
     assert.deepEqual(await page.evaluate(readSelections), ['shell selection', 'frame selection'], 'cancelling keeps both plugin selections');
     assert.equal(await page.evaluate(`sessionStorage.getItem('molis-review-feedback:/api/agent/reviews:synthetic')`),'account-A-feedback');
+    assert.equal(await page.evaluate(readReply),'account-A-reply','cancelling keeps the unsent reply');
+    const draftPrefix = await page.evaluate<string>("'molis-account-cache:'+document.querySelector('meta[name=molis-work-page-session]').content.split('.')[3]+':'");
+    assert.notEqual(draftPrefix, previousPrefix, 'the reply is kept by person and space, not by the page scope');
+    assert.ok(await page.evaluate(`localStorage.getItem(${JSON.stringify(draftPrefix + replyKey)})!==null`));
     assert.equal(await page.evaluate(`(async()=>{const cache=await caches.open('molis-plugin-page:synthetic-account-A:drafts');return await(await cache.match('/.molis-draft/synthetic')).text();})()`),'account-A-draft');
     await page.evaluate(`window.pageConfirmAnswer=()=>{window.draftConfirmations++;return true;};`);
     stage='confirmed logout discards browser-only drafts';
@@ -208,20 +221,24 @@ test('WUA-32 WUA-35 logout clears account browser caches while preserving unrela
     assert.equal(saved,true,'embedded draft flush finished before logout');
     stage='logout navigation';
     await until(()=>arrived);stopNavigation();
-    await second.wait("Boolean(document.querySelector('.account-dialog input[name=address]'))");
-    assert.equal(await page.evaluate('location.href'),await second.evaluate('location.href'),'both tabs resume the same anonymous login instead of competing for its cookie');
-    await page.wait("Boolean(document.querySelector('.account-dialog input[name=address]'))");
+    await second.wait("document.body?.hasAttribute('data-local-workbench') && !document.body.inert && !document.querySelector('.account-dialog')");
+    assert.equal(await page.evaluate('location.href'),await second.evaluate('location.href'),'both tabs return to the same local workbench without a cloud session');
+    await page.wait("document.body?.hasAttribute('data-local-workbench') && !document.body.inert && !document.querySelector('.account-dialog')");
+    // The new local page immediately saves its own arrival state. Check the retired account on disk, including both tabs.
+    const devicePrefix = await page.evaluate<string>(cachePrefix);
+    assert.notEqual(devicePrefix, previousPrefix);
     const retained=await page.evaluate<{local:string|null;sseCursor:string|null;session:string|null;caches:string[];idbs:string[];unrelated:string|null;other:string|null;accountKeys:string[]}>(`(async()=>({
       local:localStorage.getItem('molis-work-plugin-records:board'),
       sseCursor:localStorage.getItem(JSON.stringify(['molis-work-events', 'session-a', '/api/events'])),
       session:sessionStorage.getItem('molis-review-feedback:/api/agent/reviews:synthetic'),
-      other:localStorage.getItem(${JSON.stringify(otherShellKey)}),accountKeys:[...Object.keys(localStorage),...Object.keys(sessionStorage)].filter(key=>key.startsWith('molis-account-cache:')&&!key.startsWith('molis-account-cache:another-lease:')),caches:await caches.keys(),idbs:(await indexedDB.databases()).map(db=>db.name||''),unrelated:localStorage.getItem('unrelated-test-data')
+      other:localStorage.getItem(${JSON.stringify(otherShellKey)}),accountKeys:[...Object.keys(localStorage),...Object.keys(sessionStorage)].filter(key=>key.startsWith('molis-account-cache:')&&!key.startsWith('molis-account-cache:another-lease:')&&!key.startsWith(${JSON.stringify(devicePrefix)})),caches:await caches.keys(),idbs:(await indexedDB.databases()).map(db=>db.name||''),unrelated:localStorage.getItem('unrelated-test-data')
     }))()`);
     assert.deepEqual(retained.accountKeys,[],'physical account cache must be deleted, not only hidden');
     assert.ok(!retained.caches.some(name=>name.startsWith('molis-account-cache:')&&!name.startsWith('molis-account-cache:another-lease:')),'physical draft cache must be deleted');
     assert.equal(retained.local,null,'old account record cache must be removed on logout');
     assert.equal(retained.sseCursor,null,'ui-02: old account SSE cursor must be removed on logout');
     assert.equal(retained.session,null,'old account feedback must be removed on logout');
+    assert.ok(!await page.evaluate(`Object.keys(localStorage).some(key=>key.includes('mw.composer.draft:'))`),'an unsent reply the person gave up on leaving is deleted, although the Host revokes the page before its sign-out returns');
     assert.ok(!retained.idbs.some(name=>name.startsWith('molis-account-cache:')&&!name.startsWith('molis-account-cache:another-lease:')),'ui-02: old account onboarding IndexedDB must be deleted on logout');
     assert.ok(!retained.idbs.includes('molis-onboarding-uploads'),'ui-02: unpartitioned onboarding IndexedDB must never be created');
     assert.ok(retained.idbs.includes('molis-account-cache:another-lease:molis-onboarding-uploads'),'ui-02: other account onboarding IndexedDB stays intact');
@@ -232,12 +249,14 @@ test('WUA-32 WUA-35 logout clears account browser caches while preserving unrela
     assert.equal(retained.unrelated,'preserve');
     assert.equal(retained.other,'other-account-copy','old scope cleanup cannot delete a newer account scope');
     assert.ok(retained.caches.includes('molis-account-cache:another-lease:molis-plugin-page:test:drafts'));
-    await until(async()=>await second.evaluate(`!Object.keys(sessionStorage).some(key=>key.startsWith('molis-account-cache:'))`));
+    await until(async()=>await second.evaluate(`!Object.keys(sessionStorage).some(key=>key.startsWith(${JSON.stringify(previousPrefix)}))`));
     await until(()=>streams.size===0);
 
     assert.ok(retained.caches.includes('unrelated-test-cache'));
     assert.equal(cookieCleared,true,'revocation must not abort the response that clears the authenticated browser cookie');
-    // Cancel this anonymous attempt as its owner before simulating an unrelated stale cookie.
+    assert.equal(entryStarts,0,'neither signed-out tab reserves a login by displaying the form');
+    assert.equal(await page.evaluate("new URL(location.href).searchParams.has('accountLogin')"),false);
+    // Explicit attempts can still be cancelled before simulating an unrelated stale cookie.
     const pendingCookies=await page.command<{cookies:{name:string;value:string}[]}>('Network.getCookies',{urls:[origin]});
     cookie=pendingCookies.cookies.filter(c=>c.name==='molis-work-session').map(c=>c.name+'='+c.value).join('; ');
     const pending=await (await request('/api/personal/login',{method:'POST',body:'{}'})).json();
@@ -247,12 +266,43 @@ test('WUA-32 WUA-35 logout clears account browser caches while preserving unrela
     await page.command('Network.setCookie',{name:staleCookie.slice(0,equals),value:staleCookie.slice(equals+1),url:origin,httpOnly:true,sameSite:'Lax'});
     stage='stale cookie entry';
     const before=entries;
-    let reopened=false;stopReopen=browser.on('Page.frameNavigated',(params,session)=>{const frame=params.frame as {parentId?:string;url:string};if(session===page.sessionId&&!frame.parentId&&new URL(frame.url).searchParams.get('accountEntry')==='1')reopened=true;});
+    let reopened=false;stopReopen=browser.on('Page.frameNavigated',(params,session)=>{const frame=params.frame as {parentId?:string;url:string};if(session===page.sessionId&&!frame.parentId&&new URL(frame.url).origin===origin&&new URL(frame.url).pathname==='/'&&!new URL(frame.url).searchParams.has('accountLogin'))reopened=true;});
     await page.command('Page.navigate',{url:origin+'/'});await until(()=>reopened);stopReopen();
-    await page.wait("document.readyState === 'complete' && Boolean(document.querySelector('.account-dialog input[name=address]'))");
-    // Flush render frames and confirm a live /api/personal/state check completes without triggering another entry reload.
-    await page.evaluate("(async () => { await fetch('/api/personal/state', { cache: 'no-store' }); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); })()");
-    assert.equal(entries,before+2,'a stale-cookie entry opens the login form once and remains stable');
+    await page.wait("document.body?.hasAttribute('data-local-workbench') && !document.body.inert && !document.querySelector('.account-dialog')");
+    await new Promise(resolve=>setTimeout(resolve,1000));
+    assert.equal(entries,before+1,'LOCAL-02 a stale cookie returns to the local workbench in one navigation and remains stable');
+    assert.equal(entryStarts,0,'reopening a form never takes the login slot');
+    await page.click('[data-account-link]');
+    await page.click('#mw-account-menu [data-personal-action=login]');
+    await page.wait("Boolean(document.querySelector('dialog.account-dialog button[type=submit]:enabled'))");
+    assert.equal(entryStarts,0,'opening the login dialog reserves no attempt');
+    stage='login after 22 minutes idle';
+    let returned=false;
+    const stopReturn=browser.on('Page.frameNavigated',(params,session)=>{
+      const frame=params.frame as {parentId?:string;url:string};
+      if(session===page.sessionId&&!frame.parentId&&new URL(frame.url).origin===origin&&!new URL(frame.url).searchParams.has('accountEntry'))returned=true;
+    });
+    const clock=Date.now;
+    try {
+      Date.now=()=>clock()+22*60_000;
+      await page.evaluate(`(() => {
+        const form=document.querySelector('.account-dialog form');
+        form.elements.address.value='alice@example.test';
+        form.elements.remember.checked=true;
+        form.elements.password.value='synthetic-disposable-password';
+        form.requestSubmit();
+      })()`);
+      await until(()=>loginResponses.some(result=>result.startsWith('POST /api/account/auth/login/password ')));
+      assert.equal(loginResponses.at(-1),'POST /api/account/auth/login/password 200',loginResponses.join(', '));
+      await until(()=>returned);
+      await page.wait("Boolean(document.querySelector('#mw-account-menu'))");
+      // LOGIN-07 Only the explicitly remembered display identifier survives the navigation.
+      assert.equal(await page.evaluate("localStorage.getItem('molis-work:remembered-identifier')"),'alice@example.test');
+      assert.equal(await page.evaluate("JSON.stringify(localStorage).includes('synthetic-disposable-password')"),false);
+      assert.equal(entryStarts,1,'the first submit begins exactly one fresh login after 22 idle minutes');
+      assert.equal(await page.evaluate("document.querySelector('.account-message')?.textContent || ''"),'',loginResponses.join(', '));
+      assert.equal(await page.evaluate("Boolean(document.querySelector('#mw-account-menu'))"),true);
+    } finally { Date.now=clock;stopReturn(); }
     unlisten();
   } catch(error) {
     throw new Error('Account reconnect stage: '+stage,{cause:error});
@@ -315,11 +365,12 @@ test('WUA-32 leaving past the deadline leaves a tombstone the next page clears; 
     localStorage.setItem('molis-account-retired-scopes',JSON.stringify(['orphan-scope']));
     await (await caches.open('molis-plugin-page:tombstone:drafts')).put('/.molis-draft/stale',new Response('left behind'));
     sessionStorage.setItem('molis-review-feedback:tombstone','account copy');
+    localStorage.setItem('mw.composer.draft:home:workbench:external-session:unasked','not sent yet');
     holdNextPut();void (await caches.open('molis-plugin-page:tombstone:drafts')).put('/.molis-draft/stuck',new Response('never lands'));
     const started=performance.now();
     await molisWorkAccountTransition.invalidate();
     return {elapsed:performance.now()-started,tombstone:JSON.parse(localStorage.getItem('molis-account-retired-scopes')),
-      storage:[...Object.keys(localStorage),...Object.keys(sessionStorage)].filter(key=>key.startsWith(${JSON.stringify(own)})),
+      storage:[...Object.keys(localStorage),...Object.keys(sessionStorage)].filter(key=>key.startsWith(${JSON.stringify(own)})&&!key.includes('mw.composer.draft:')),
       stale:(await caches.keys()).includes(${JSON.stringify(own)}+'molis-plugin-page:tombstone:drafts')};
   })()`},sessionId,30_000);
   assert.ok(left.elapsed>=9_000&&left.elapsed<20_000,'leaving waits for the stuck write no longer than the deadline: '+left.elapsed);
@@ -336,6 +387,9 @@ test('WUA-32 leaving past the deadline leaves a tombstone the next page clears; 
   await navigate(()=>command('Page.navigate',{url:projectPage},sessionId));
   await waitFor("Boolean(window.molisWorkAccountTransition) && !document.body.hasAttribute('data-account-registering')");
   await command('Page.removeScriptToEvaluateOnNewDocument',{identifier:heldDelete},sessionId);
+  assert.equal(await evaluate(`localStorage.getItem('mw.composer.draft:home:workbench:external-session:unasked')`),'not sent yet',
+    'nobody was asked about the unsent reply, so it is there on the next page although the scope was cleared');
+  await evaluate(`localStorage.removeItem('mw.composer.draft:home:workbench:external-session:unasked')`);
   const swept=await evaluate<{orphan:string|null;live:string|null;own:string[];drafts:boolean;landed:boolean}>(`(async()=>{
     const drafts=await molisWorkAccountTransition.hasDrafts();
     window.freshDraft=caches.open('molis-plugin-page:tombstone:drafts').then(cache=>cache.put('/.molis-draft/fresh',new Response('kept'))).then(()=>{window.freshLanded=true;});

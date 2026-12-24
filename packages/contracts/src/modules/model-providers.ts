@@ -32,7 +32,7 @@ export interface ImageModelTemplate {
 
 // R8 (A2#35): the person can adjust this provider-stream idle guard independently of any round budget.
 export const DEFAULT_MODEL_IDLE_MINUTES = 10;
-export const MODEL_IDLE_SETTING = "assistant.model_idle_minutes";
+export const MODEL_IDLE_SETTING = "model.idle_minutes";
 export const MILLISECONDS_PER_MINUTE = 60_000;
 // A duration must still be exactly representable in milliseconds at the SDK boundary.
 export const MODEL_IDLE_MINUTES_SCHEMA = { type: "integer", minimum: 1, maximum: Math.floor(Number.MAX_SAFE_INTEGER / MILLISECONDS_PER_MINUTE) } as const;
@@ -160,8 +160,10 @@ export const DEFAULT_PROMPT_CACHE_MODE: ModelPromptCacheMode = "best-effort";
 /**
  * How a provider is reached. `key`: with the API key its connection holds. `none`: with no key at all, as a model served on this
  * machine (Ollama, LM Studio) is (D-30); the runtime sends no key to it, and reaches only a loopback address that way.
+ * `molis_account`: the managed Molis platform-credit gateway, reached with the signed-in account's central access token. No upstream
+ * key lives in the local SecretStore; the Host trusts only its own built-in managed provider (`molis-managed`).
  */
-export type ModelAuthMode = "key" | "none";
+export type ModelAuthMode = "key" | "none" | "molis_account";
 
 /**
  * A fixed thinking budget (BLIND-19): the model may spend up to `budget_tokens` thinking before it answers. This is the shape
@@ -336,7 +338,7 @@ export function providerHealth(
   if (!provider.enabled) {
     return { provider_id: provider.provider_id, status: "disabled", detail: "Disabled" };
   }
-  if (!hasCredential && provider.auth_mode !== "none") {
+  if (!hasCredential && provider.auth_mode !== "none" && provider.auth_mode !== "molis_account") {
     return { provider_id: provider.provider_id, status: "needs-credential", detail: "API key not configured" };
   }
   if (provider.api_format !== "typesafe" && !provider.models.some((model) => model.enabled)) {

@@ -11,8 +11,7 @@ function fixture() {
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const service = new AssistantService(store, {
     personalSpace,
-    pages: async () => ["home"],
-    host: async () => { throw new Error("no agent host in this test"); },
+        host: async () => { throw new Error("no agent host in this test"); },
     authority: async () => { throw new Error("unused"); },
     projectTitle: async () => null,
   }, ACTOR);

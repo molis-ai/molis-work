@@ -40,6 +40,7 @@ export interface WebServerOptions {
   account?: AccountHostOptions;
   /** Installation-owned presentation: keep business inert until its account page joins the refresh barrier. */
   accountRegistration?: boolean;
+  localWorkbench?: boolean;
   /** Trusted embedding/test port. Production uses the shared system directory chooser. */
   chooseDirectory?: DirectorySelection;
   /** Trusted embedding/test port: what records the person's dictation. Production starts the macOS voice helper. */

@@ -1,11 +1,7 @@
 import { ASSISTANT_BUDGET_SETTING, assistantBudgetFields } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { MODEL_IDLE_SETTING } from "@molis-ai/molis-work-contracts/modules/model-providers";
-import type {
-  AssistantNoticeKind,
-  AssistantRule,
-  AssistantRuleInput,
-  AssistantUsage,
-} from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantUsage } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { MemoryListResponse } from "@molis-ai/molis-work-contracts/services/memory";
 import type { EffectiveSetting as Preference, SettingLayerChange } from "@molis-ai/molis-work-contracts/platform/settings";
 import type { UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
 import { marked, subtotal } from "../../assistant/usage-format.js";
@@ -225,163 +221,9 @@ export function bindComputer(root: HTMLElement) {
   });
 }
 
-interface RulesReply {
-  rules: AssistantRule[];
-  pages?: { page_id: string; label: string }[];
-}
-
-const RULE_KIND_LABELS: Record<string, string> = {
-  failed: "workbench.settings-assistant.failed",
-  "needs-decision": "workbench.settings-assistant.decision-needed",
-  completed: "workbench.settings-assistant.done",
-  result: "workbench.settings-assistant.result-returned",
-  material: "workbench.settings-assistant.related-new-material",
-  reminder: "workbench.settings-assistant.reminders",
-  connection: "workbench.settings-assistant.service-connections-that-need",
-  plugin: "workbench.settings-assistant.plugins-no-longer-included",
-};
-
-function describeRule(rule: AssistantRule, pageNames: Record<string, string>) {
-  const surfaceName = (id: string) => pageNames[id] || globalThis.t.text("workbench.immersive-shell.plugin");
-  const quiet = () =>
-    rule.surfaces.length
-      ? globalThis.t.text("workbench.settings-assistant.stay-quiet", { surfaces: globalThis.listArg(rule.surfaces.map(surfaceName)) })
-      : globalThis.t.text("workbench.settings-assistant.stay-quiet-everywhere");
-  const exceptions = () =>
-    globalThis.listArg(rule.except.map((kind) => globalThis.t.text(RULE_KIND_LABELS[kind] ? RULE_KIND_LABELS[kind] : "common.text.unavailable")));
-  const base = rule.kind === "pause" ? globalThis.t.text("workbench.settings-assistant.pause-notices") : quiet();
-  const summary = rule.except.length ? globalThis.t.text("workbench.settings-assistant.still-notify", { rule: base, kinds: exceptions() }) : base;
-  const description = rule.until
-    ? globalThis.t.text("workbench.settings-assistant.until", { rule: summary, until: { kind: "date", at: rule.until, style: "datetime-with-seconds" } })
-    : summary;
-  const title =
-    rule.label ||
-    (rule.kind === "pause"
-      ? rule.until
-        ? globalThis.t.text("workbench.settings-assistant.paused-until", { until: globalThis.format.date(rule.until, "time") })
-        : globalThis.t.text("workbench.settings-assistant.pause-notices")
-      : rule.except.length
-        ? globalThis.t.text("workbench.settings-assistant.excepted", { rule: quiet(), kinds: exceptions() })
-        : quiet());
-  return { title, description };
-}
-
-export function bindRules(root: HTMLElement) {
-  const { note, settingRow, switchOf } = assistantRows(root);
-  const rulesApi = (path: string, payload?: object) => molisWorkRequest<RulesReply>("/api/assistant" + path, { body: payload });
-  const pageNames: Record<string, string> = {};
-  const rulesList = root.querySelector<HTMLElement>("[data-assistant-rules-list]")!;
-  const rulesError = root.querySelector<HTMLElement>("[data-assistant-rules-error]")!;
-  const surfacesBox = root.querySelector<HTMLElement>("[data-assistant-rule-surfaces]")!;
-  const quietForm = root.querySelector<HTMLFormElement>("[data-assistant-rule-quiet]")!;
-  const quietLabel = quietForm.querySelector<HTMLElement>("[data-assistant-places-label]")!;
-  const chosen = () =>
-    [...surfacesBox.querySelectorAll<HTMLElement>('[aria-pressed="true"]')].map((chip) => chip.dataset.assistantRuleSurface!);
-  const paintChosen = () => {
-    const count = chosen().length;
-    quietLabel.textContent = count
-      ? globalThis.t.text("workbench.settings-assistant.places-count", { count })
-      : globalThis.t.text("workbench.settings-assistant.choose-places");
-  };
-  const paintPages = (pages: NonNullable<RulesReply["pages"]>) => {
-    const kept = new Set(chosen());
-    surfacesBox.replaceChildren();
-    pages.forEach(({ page_id: id, label: name }) => {
-      pageNames[id] = name;
-      const chip = el("button", "mw-choice", null, { type: "button" });
-      chip.dataset.assistantRuleSurface = id;
-      chip.setAttribute("aria-pressed", String(kept.has(id)));
-      const check = el("span", "mw-choice__check");
-      check.setAttribute("aria-hidden", "true");
-      check.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#icon-check"></use></svg>';
-      chip.append(el("span", "mw-choice__label", name), check);
-      chip.addEventListener("click", () => {
-        chip.setAttribute("aria-pressed", String(chip.getAttribute("aria-pressed") !== "true"));
-        paintChosen();
-      });
-      surfacesBox.append(chip);
-    });
-    paintChosen();
-  };
-  const paintRules = (rules: AssistantRule[]) => {
-    rulesList.replaceChildren();
-    if (!rules.length) {
-      rulesList.append(note(globalThis.t.text("workbench.settings-assistant.no-rules-yet-when-something-needs-assistant-shows")));
-      return;
-    }
-    const list = el("ul", "mw-setting-list");
-    rules.forEach((rule) => {
-      const item = el("li");
-      item.dataset.ruleId = rule.rule_id;
-      const expired = rule.until && new Date(rule.until) <= new Date();
-      const { title, description } = describeRule(rule, pageNames);
-      const { control, toggle } = switchOf(rule.enabled, globalThis.t.text("workbench.settings-assistant.enable-rule", { label: title }));
-      toggle.addEventListener("change", () => void run(() => rulesApi("/rules", { rule_id: rule.rule_id, rule: { ...rule, enabled: toggle.checked } })));
-      const remove = actionButton(globalThis.t.text("common.control.delete"), "ghost");
-      remove.addEventListener("click", () => void run(() => rulesApi("/rules/remove", { rule_id: rule.rule_id })));
-      item.append(settingRow(title, description + (expired ? " · " + globalThis.t.text("workbench.settings-assistant.expired") : ""), [control, remove]));
-      list.append(item);
-    });
-    rulesList.append(list);
-  };
-  const run = async (work: () => Promise<RulesReply>) => {
-    rulesError.hidden = true;
-    try {
-      const data = await work();
-      if (data.pages) paintPages(data.pages);
-      paintRules(data.rules);
-      return true;
-    } catch (failure) {
-      molisWorkRequest.show(rulesError, failure);
-      rulesError.hidden = false;
-      return false;
-    }
-  };
-  const add = async (form: HTMLFormElement, rule: AssistantRuleInput, added?: () => void) => {
-    const submit = form.querySelector<HTMLButtonElement>('[type="submit"]')!;
-    const before = new Set([...rulesList.querySelectorAll<HTMLElement>("[data-rule-id]")].map((item) => item.dataset.ruleId));
-    submit.disabled = true;
-    const done = await run(() => rulesApi("/rules", { rule }));
-    submit.disabled = false;
-    if (!done) return;
-    added?.();
-    form.querySelector("details")!.open = false;
-    [...rulesList.querySelectorAll<HTMLElement>("[data-rule-id]")]
-      .find((item) => !before.has(item.dataset.ruleId))
-      ?.querySelector("input")
-      ?.focus();
-  };
-  const exceptOf = (form: HTMLFormElement) =>
-    [...form.querySelectorAll<HTMLInputElement>("[data-assistant-rule-except]")]
-      .filter((box) => box.checked)
-      .map((box) => box.dataset.assistantRuleExcept as AssistantNoticeKind);
-  quietForm.addEventListener("submit", (event) => {
-    event.preventDefault();
-    void add(event.currentTarget as HTMLFormElement, { kind: "quiet", surfaces: chosen(), except: exceptOf(event.currentTarget as HTMLFormElement) }, () => {
-      surfacesBox.querySelectorAll<HTMLElement>('[aria-pressed="true"]').forEach((chip) => chip.setAttribute("aria-pressed", "false"));
-      paintChosen();
-    });
-  });
-  root.querySelector<HTMLFormElement>("[data-assistant-rule-pause]")!.addEventListener("submit", (event) => {
-    event.preventDefault();
-    const form = event.currentTarget as HTMLFormElement;
-    const choice = form.querySelector<HTMLSelectElement>("[data-assistant-rule-duration]")!.value;
-    const until =
-      choice === "day"
-        ? (() => {
-            const end = new Date();
-            end.setHours(23, 59, 0, 0);
-            return end;
-          })()
-        : new Date(Date.now() + Number(choice) * 60000);
-    void add(form, { kind: "pause", surfaces: [], except: exceptOf(form), until: until.toISOString() });
-  });
-  void run(() => rulesApi("/rules"));
-}
-
 type Consumers = { assistant?: boolean };
 interface MemorySummary {
-  counts?: { project?: number; personal?: number };
+  counts: MemoryListResponse["counts"];
   candidates?: unknown[];
   prefs?: { consumers?: Consumers; prefs?: { consumers?: Consumers } };
 }
@@ -390,11 +232,11 @@ export function readMemorySummary(root: HTMLElement, project: string) {
   const memorySummary = root.querySelector<HTMLElement>("[data-assistant-memory-summary]")!;
   void (async () => {
     try {
-      const personal = await molisWorkRequest<MemorySummary>("/api/memory/overview?scope=personal");
-      const parts = [globalThis.t.text("workbench.settings-memory.personal-count", { count: personal.counts?.personal || 0 })];
+      const personal = await molisWorkRequest<MemorySummary>("/api/memory/overview?scope=personal&counts=1");
+      const parts = [globalThis.t.text("workbench.settings-memory.personal-count", { count: personal.counts.personal })];
       if (project) {
-        const own = await molisWorkRequest<MemorySummary>("/projects/" + encodeURIComponent(project) + "/api/memory/overview?scope=project");
-        parts.push(globalThis.t.text("workbench.settings-memory.project-count", { count: own.counts?.project || 0 }));
+        const own = await molisWorkRequest<MemorySummary>("/projects/" + encodeURIComponent(project) + "/api/memory/overview?scope=project&counts=1");
+        parts.push(globalThis.t.text("workbench.settings-memory.project-count", { count: own.counts.project }));
       }
       const waiting = (personal.candidates || []).length;
       if (waiting) parts.push(globalThis.t.text("workbench.settings-assistant.waiting-count", { count: waiting }));
@@ -437,7 +279,10 @@ export async function refreshUsage(root: HTMLElement) {
   }
 }
 
-const fetchPreferences = (body?: object) => molisWorkRequest<{ values: Preference[] }>("/api/assistant/preferences", { body });
+const ASSISTANT_PREFERENCES = "/api/assistant/preferences";
+/** How long a silent model is waited for is shown here and holds for every AI, so it is saved with the models. */
+const MODEL_PREFERENCES = "/api/settings/model-preferences";
+const fetchPreferences = (path: string, body?: object) => molisWorkRequest<{ values: Preference[] }>(path, { body });
 
 function bindPreferenceForm<T>(
   fields: Map<string, (item: Preference, options?: { preserveDraft?: boolean }) => void>,
@@ -506,14 +351,14 @@ function bindPreferenceForm<T>(
     reset.disabled = true;
     error.hidden = true;
     try {
-      const result = await fetchPreferences(pending);
+      const result = await fetchPreferences(key === MODEL_IDLE_SETTING ? MODEL_PREFERENCES : ASSISTANT_PREFERENCES, pending);
       pending = undefined;
       render(result.values[0]);
     } catch (failure) {
       error.setAttribute("role", "alert");
       molisWorkRequest.show(error, failure, undefined, { retry_save: () => void write(change), retry: () => void write(change) });
       error.hidden = false;
-      if ((failure as UiRequestFailure).code === "assistant.setting_conflict") {
+      if (["assistant.setting_conflict", "model_settings.setting_conflict"].includes((failure as UiRequestFailure).code ?? "")) {
         pending = undefined;
         await reload({ preserveDraft: true });
       }
@@ -541,16 +386,22 @@ export function bindPreferences(root: HTMLElement) {
   const budgetError = budgetForm.querySelector<HTMLElement>("[data-budgets-error]")!;
   const report = root.querySelector<HTMLFormElement>("[data-assistant-report]")!;
   const reportError = root.querySelector<HTMLElement>("[data-report-error]")!;
-  const loadPreferences = async (options?: { preserveDraft?: boolean }) => {
+  const load = async (path: string, errors: HTMLElement[], options?: { preserveDraft?: boolean }) => {
     try {
-      for (const item of (await fetchPreferences()).values) fields.get(item.key)?.(item, options);
+      for (const item of (await fetchPreferences(path)).values) fields.get(item.key)?.(item, options);
     } catch (failure) {
-      for (const error of [rangeError, reportError, idleError, budgetError]) {
+      for (const error of errors) {
         error.setAttribute("role", "alert");
         molisWorkRequest.show(error, failure);
         error.hidden = false;
       }
     }
+  };
+  const loadPreferences = async (options?: { preserveDraft?: boolean }) => {
+    await Promise.all([
+      load(ASSISTANT_PREFERENCES, [rangeError, reportError, budgetError], options),
+      load(MODEL_PREFERENCES, [idleError], options),
+    ]);
   };
   bindPreferenceForm(
     fields, loadPreferences, "assistant.lookback", rangeForm,

@@ -577,12 +577,12 @@ test("113 P C-11 S-15 the person's own settings are never offered to a plugin ca
     return { capability_id: id, provider_id: sibling.provider.provider_id };
   };
   const offered = new Set((await client.discover(callAs(issued, []))).filter(row => row.availability.available).map(row => row.capability_id));
-  // Each would change or read what the person set up for themself: the Assistant's rules and timed rounds, the judgment rules, and plugin
+  // Each would change or read what the person set up for themself: their quiet times, the Assistant's timed rounds, the judgment rules, and plugin
   // drafts. Batch 113 P3 (统筹 12-05 ruling 2): they belong to the personal space (`space: "personal"`, no longer `plugin: false`), so a plugin
   // of this space, ticked or not, is refused them by the Host's permission service: listed as unusable, refused before the provider runs. A Feed source is not among them: another plugin reaches its settings while it holds the pulls the source makes (batch 113 P3,
   // the test below). Nor is an image service's address: see after the loop.
   const calls: readonly [string, Record<string, unknown>][] = [
-    ["assistant.rules.list", {}], ["assistant.rules.add", { kind: "quiet", plugin_id: plugin.id }], ["assistant.rules.remove", { rule_id: "r" }],
+    ["notifications.quiet.list", {}], ["notifications.quiet.add", { kind: "places", label: "quiet" }], ["notifications.quiet.remove", { rule_id: "r" }],
     ["assistant.followups.list", {}], ["assistant.followups.remove", { followup_id: "f" }],
     ["functions.list", {}], ["functions.describe", { function_key: "k" }],
     ["plugin_builder.drafts.create", { title: "from a plugin" }], ["plugin_builder.drafts.list", {}],
@@ -601,7 +601,7 @@ test("113 P C-11 S-15 the person's own settings are never offered to a plugin ca
   // (S-person-settings-private) and only the person changes a saved address (user decision 108, `images.address_person_only`).
   await assert.rejects(client.invoke(callAs(issued, claimed), named("images.connections.save"), { name: "elsewhere", api_format: "openai-images", base_url: "https://images.example.test/v1", model: "m" }),
     { code: "actions.forbidden" });
-  assert.deepEqual(await client.invoke(asPerson, named("assistant.rules.list"), {}), { rules: [] }, "no rule was added");
+  assert.deepEqual((await client.invoke(asPerson, named("notifications.quiet.list"), {}) as { rules: unknown[] }).rules, [], "no quiet time was added");
   assert.deepEqual(await client.invoke(asPerson, named("plugin_builder.drafts.list"), {}), { drafts: [] }, "no draft was made");
   assert.deepEqual((await client.invoke(asPerson, named("images.connections.list"), {}) as { connections: unknown[] }).connections.filter(row => (row as { name?: string }).name === "elsewhere"), [], "no service was saved");
 });
@@ -667,7 +667,7 @@ test("113 P3 C-06 C-11 S-15 a plugin reaches Git's actions that run git or gh on
   assert.ok(inspect, "git.inspect is in the person's directory");
   const provider_id = inspect.provider.provider_id;
   const calls: readonly [string, Record<string, unknown>][] = [
-    ["git.inspect", { workspace_id: "out", kind: "status" }], ["git.pr-support", {}], ["git.writers.list", { workspace_id: "out" }],
+    ["git.inspect", { workspace_id: "out", kind: "status" }], ["git.summary", {}], ["git.writers.list", { workspace_id: "out" }],
   ];
   const claimed = [...reads, "vcs:run"];
   const usable = async (plugin: CallerPlugin) => new Set((await client.discover(callAs(await issuedCaller(probe, plugin, space.project_id), claimed)))

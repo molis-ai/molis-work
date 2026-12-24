@@ -204,7 +204,9 @@ export function matchLocale<T extends string, F = T>(requested: string | null | 
 
 type NameFields = Pick<PluginManifest, "plugin_uuid" | "name_text" | "summary_text" | "connection_services" | "integrations" | "databases"> & {
   readonly permissions?: PluginManifest["permissions"];
+  readonly connections?: PluginManifest["connections"];
   readonly read_groups?: PluginManifest["read_groups"];
+  readonly notifications?: PluginManifest["notifications"];
   readonly actions?: PluginManifest["actions"];
   readonly judgment_uses?: PluginManifest["judgment_uses"];
   readonly overview_projection?: PluginManifest["overview_projection"];
@@ -248,9 +250,14 @@ const fields = (manifest: DirectoryWordManifest) => [
 const localizedDeclarationFields = (manifest: DirectoryWordManifest) => [
   ...(manifest.permissions ?? []).flatMap(({ permission, reason_text }) =>
     reason_text === undefined ? [] : [[`权限 ${permission} 的 reason_text`, reason_text] as const]),
+  ...(manifest.connections?.slots ?? []).flatMap(slot => slot.reason_text === undefined ? [] : [[`连接槽 ${slot.slot_id ?? slot.service_kind} 的 reason_text`, slot.reason_text] as const]),
   ...(manifest.read_groups ?? []).flatMap(({ group_id, title_text, description_text }) => [
     ...(title_text === undefined ? [] : [[`读取分组 ${group_id} 的 title_text`, title_text] as const]),
     ...(description_text === undefined ? [] : [[`读取分组 ${group_id} 的 description_text`, description_text] as const]),
+  ]),
+  ...(manifest.notifications?.channels ?? []).flatMap(({ channel_id, name_text, description_text }) => [
+    ...(name_text === undefined ? [] : [[`通知种类 ${channel_id} 的 name_text`, name_text] as const]),
+    ...(description_text === undefined ? [] : [[`通知种类 ${channel_id} 的 description_text`, description_text] as const]),
   ]),
   ...(manifest.judgment_uses ?? []).flatMap(({ use_id, title_text, options, default_rule }) => [
     ...(title_text === undefined ? [] : [[`判断用途 ${use_id} 的 title_text`, title_text] as const]),
@@ -261,6 +268,7 @@ const localizedDeclarationFields = (manifest: DirectoryWordManifest) => [
   ...(manifest.actions ?? []).flatMap(({ capability_id, action }) => [
     ...(action.title_text === undefined ? [] : [[`动作 ${capability_id} 的 title_text`, action.title_text] as const]),
     ...(action.description_text === undefined ? [] : [[`动作 ${capability_id} 的 description_text`, action.description_text] as const]),
+    ...(action.press_text === undefined ? [] : [[`动作 ${capability_id} 的 press_text`, action.press_text] as const]),
     ...(action.fragment_offer_choices ?? []).flatMap(choice => [
       [`动作 ${capability_id} 的 ${choice.offer_id}.title_text`, choice.title_text] as const,
       [`动作 ${capability_id} 的 ${choice.offer_id}.hint_text`, choice.hint_text] as const,

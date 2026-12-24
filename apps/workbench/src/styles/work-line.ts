@@ -54,9 +54,10 @@ const WL_SHEET_0 = /* @__PURE__ */ (() => `
 /* Where the input, the circles and the tools stand is the frame's (workbench-frame.ts); the input itself is the design system's
    capsule (capsule-composer.ts). A reply that came while the conversation was closed is a dot on its key; amber when the
    Assistant waits for the person's confirmation (POLISH-65). */
-:is(.work-expand, .work-stack-more, .work-stack-open):focus-visible{outline:var(--focus-stroke);outline-offset:2px}
+:is(.work-expand, .work-stack-more, .work-stack-open, .work-later):focus-visible{outline:var(--focus-stroke);outline-offset:2px}
 .work-expand-dot{position:absolute;top:5px;right:4px;width:6px;height:6px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 1.5px var(--paper)}
 .work-expand-dot[hidden]{display:none}
+.work-expand[data-dot][aria-expanded=false]::after{content:"";position:absolute;top:5px;right:4px;width:6px;height:6px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 1.5px var(--paper)}
 .work-stack-card{display:flex;flex-direction:column;gap:8px;min-width:0;padding:10px 10px 12px;border-radius:12px;cursor:pointer}
 .work-stack-card:hover{background:var(--nav-hover)}
 .work-stack-head,.work-stack-body{display:flex;align-items:center;gap:6px;min-width:0}
@@ -70,7 +71,12 @@ button.work-stack-more:hover{background:var(--amber-soft)}
 .work-stack-ask{flex:1 0 100%;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;min-width:0;margin:0;color:var(--ink);font-size:13px;line-height:1.6}
 .work-stack-body>.mw-btn{flex:none}
 .work-stack-open{flex:none;display:inline-flex;align-items:center;gap:1px;padding:0 2px;border:0;border-radius:6px;background:none;color:var(--muted);font:inherit;font-size:12px;white-space:nowrap;cursor:pointer;transition:color ${WL_HOVER}}
-.work-stack-card:hover .work-stack-open,.work-stack-open:hover{color:var(--accent)}
+.work-stack-card:hover .work-stack-open:not([data-work-stack-later]),.work-stack-open:hover{color:var(--accent)}
+.work-later{display:flex;align-items:baseline;gap:12px;width:100%;min-height:34px;padding:7px 10px;border:0;border-radius:8px;background:none;color:var(--ink-soft);font:inherit;font-size:13px;text-align:start;cursor:pointer}
+.work-later:hover{background:var(--nav-hover);color:var(--ink)}
+.work-later>span{flex:1;min-width:0;${WL_ELLIPSIS}}
+.work-later>small,.work-later-note{flex:none;color:var(--muted);font-size:12px}
+.work-later-note{margin:2px 10px 6px}
 /* The state marks (helm.html .dg): one 11px shape per state, the same in a row, a card and the conversation's line — a turning
    ring while it is being done, a hollow ring while it waits its turn, an amber dot when it is yours, a red one when it failed,
    a grey ring for what comes next, a dashed one for a suggestion, a faint tick when it is done. */
@@ -112,6 +118,7 @@ button.work-stack-more:hover{background:var(--amber-soft)}
 .work-lists-earlier{width:100%;height:30px;margin-top:2px;padding:0 8px;border:0;border-radius:9px;background:none;color:var(--accent);font:inherit;font-size:13px;text-align:start;cursor:pointer}
 .work-lists-earlier:hover{background:var(--control-fill,var(--surface-soft))}
 @media (max-width:760px),(pointer:coarse){
+  .work-later{min-height:44px;align-items:center}
   :is(.work-stack-more, .work-stack-open, button.work-place-n){min-height:44px;min-width:44px;justify-content:center}
   .work-list .work-event,.work-lists-earlier,.work-task-row-main,.work-task-row-key{min-height:44px}
 }
@@ -268,8 +275,9 @@ button.work-place-n:focus-visible{outline:var(--focus-stroke);outline-offset:-1p
 /* A task's card is narrow: the three readings take a row of their own and the way in stands under them, so none is cut. */
 [data-task-acceptance]>.work-accept{flex-wrap:wrap}
 [data-task-acceptance]>.work-accept>.work-reqs-sum{flex:1 0 100%}
-.work-reqs{position:fixed;z-index:30;inset:var(--acceptance-top,var(--desktop-titlebar-height,32px)) auto var(--acceptance-bottom,var(--dock-h,48px)) var(--sheet-inset,14px);width:var(--acceptance-w,320px);display:flex;flex-direction:column;gap:8px;padding:10px;border:1px solid var(--line);border-radius:var(--r-card,12px);background:var(--paper);box-shadow:var(--lift-2);overflow:hidden}
-html body.immersive-workbench[data-acceptance-open=true] [data-plugin-stage]{margin-left:calc(var(--acceptance-w,320px) + var(--side-gap,8px))}
+/* Over the pages also when they are split (they stand at 31 then), and the pages make room for it. */
+.work-reqs{position:fixed;z-index:32;inset:var(--acceptance-top,var(--desktop-titlebar-height,32px)) auto var(--acceptance-bottom,var(--dock-h,48px)) var(--sheet-inset,14px);width:var(--acceptance-w,320px);display:flex;flex-direction:column;gap:8px;padding:10px;border:1px solid var(--line);border-radius:var(--r-card,12px);background:var(--paper);box-shadow:var(--lift-2);overflow:hidden}
+@media (min-width:601px){html body.immersive-workbench[data-acceptance-open=true]:not(.arrival-page) .immersive-workspace[data-workspace]>.immersive-plugin-stage{margin-left:calc(var(--sheet-inset,14px) + var(--acceptance-w,320px) + var(--side-gap,8px))}}
 .work-reqs-head{display:flex;align-items:center;gap:8px;min-width:0;white-space:nowrap}
 .work-reqs-head>strong{font-size:15px}
 .work-reqs-head>span,.work-req-meta>span:last-child{min-width:0;${WL_ELLIPSIS};color:var(--muted);font-size:12px}
@@ -291,6 +299,12 @@ const WL_SHEET_2 = /* @__PURE__ */ (() => `.work-req-head,.work-req-why{align-it
 .work-req-why{padding:4px 8px;border-radius:var(--r-tag,6px);background:var(--amber-soft);color:var(--ink);font-size:12px}
 .work-req-evidence{display:flex;gap:6px;overflow-x:auto}
 .work-req-chip{flex:none;display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 8px;border:1px solid var(--line-strong);border-radius:var(--r-tag,6px);background:var(--surface-soft);font-size:12px;white-space:nowrap}
+.work-req-attached{display:flex;flex-direction:column;gap:4px;min-width:0}
+.work-req-attached small{color:var(--muted);font-size:12px}
+.work-req-attachment{display:flex;align-items:center;gap:6px;min-width:0}
+.work-req-attachment>.work-req-chip{flex:0 1 auto;min-width:0;color:inherit;cursor:pointer}
+.work-req-attachment>.work-req-chip>span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.work-req-attaching{display:flex;flex-direction:column;gap:6px}
 .work-req-history{color:var(--muted);font-size:12px}
 .work-req-history>summary{display:inline-flex;align-items:center;gap:5px;min-height:24px;cursor:pointer;list-style:none;white-space:nowrap}
 .work-req-history>summary::-webkit-details-marker{display:none}
@@ -298,7 +312,6 @@ const WL_SHEET_2 = /* @__PURE__ */ (() => `.work-req-head,.work-req-why{align-it
 .work-req-history li{white-space:normal;overflow-wrap:anywhere;line-height:1.6}
 @media (max-width:600px){
   .work-reqs{left:8px;right:8px;width:auto}
-  html body.immersive-workbench[data-acceptance-open=true] [data-plugin-stage]{margin-left:0}
   .work-req-history>summary{min-height:44px}
   .work-reqs .mw-btn{min-width:44px;min-height:44px}
   .work-accept{flex-wrap:wrap}

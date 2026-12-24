@@ -6,13 +6,12 @@ import { codingSavedHistoryPage } from "./session-observation.js";
 import { type ActionLocale, defineErrorCodes, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { savedCharacter, savedCharacterSkills } from "./characters.js";
 import { codingContinuation } from "./interaction-data.js";
-import { nextHistoryMode } from "./history-digest.js";
 import { savedMaterials } from "./materials.js";
 import { type CodingActivation, selected, savedBudget, priorityOf } from "./route-activation.js";
 import { codingInFlightCaller, isInvalidInputError, rethrowIfCancelledOrDenied } from "./errors.js";
 import { codingActions, codingActionControl, type CodingBeforeWrite, bodyOf, savedActions, savedSkills, mcpSelection, mcpSources } from "./route-entry.js";
 import { filled, nextConfiguration, text } from "./run-inputs.js";
-import { codingRunForDisplay, codingSessionUsage, savedDigestUsage, SESSION_PAGE, summariesFingerprint } from "./session-window.js";
+import { codingRunForDisplay, codingSessionUsage, SESSION_PAGE, summariesFingerprint } from "./session-window.js";
 import { codingRoundPlans, stepVerdictKey } from "./report.js";
 import type { PluginRouteBinding, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { agentHostCapabilities as agent, isTerminalAgentPhase, type AgentRunView, type AgentStepAmendment, agentOfferActions } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -202,12 +201,11 @@ const ROUTES: RouteMaker[] = [
         const last = runs.at(-1);
         const state = snapshot.recovery ? "reconcile-required" : queuedView?.waiting_for === "work" ? "queued" : last ? sessionState(last) : "idle";
         const updated = { ...record, state };
-        const compactRequested = context.services?.storage?.get(`compact-next:${record.session_id}`) === "1";
         return { saved_history:codingSavedHistoryPage(execution,projectId,record.session_id,undefined,Number(request.query?.window??20)), session: { ...updated, queued: queuedView, queued_inputs: snapshot.queued_inputs, priority, ...submitting, checkpoint_busy: snapshot.checkpoint_busy === true, goal_title: updated.goal_id ? execution.goalTitles.known(updated.goal_id) ?? null : null }, runs: shown, subagents: await subagentGroups(a, beforeWrite, record.session_id, session, runs, execution.locale), round_plans: codingRoundPlans(context, record.session_id, runs), draft, held_drafts, question_drafts,input_revision, budget, materials, skills, configuration, action_tools, mcp_tools, mcp_sources, character, character_title, character_skill_ids: savedCharacterSkills(context, record.session_id), plan,plan_revision, checkpoint_busy: snapshot.checkpoint_busy === true,
           run_count: snapshot.runs.length, runs_offset: offset,
           ...(size === undefined ? {} : { earlier_fingerprint: earlierFingerprint, ...(request.query?.earlier === earlierFingerprint ? {} : { earlier }) }),
-          usage_total: codingSessionUsage([...earlier.map(summary => summary.usage), ...runs.map(run => run.usage)], savedDigestUsage(a.context, record.session_id)),
-          next_history: nextHistoryMode(last, compactRequested), compact_requested: compactRequested,
+          usage_total: codingSessionUsage([...earlier.map(summary => summary.usage), ...runs.map(run => run.usage)], snapshot.compactions),
+          ...(last && snapshot.compactions?.after_run === last.ref.run_id ? { compacted: true as const } : {}), ...(snapshot.compacting ? { compacting: true as const } : {}), ...(snapshot.compact_missed ? { compact_missed: true as const } : {}),
           ...(snapshot.recovery ? { recovery_required: true, error: snapshot.recovery.reason } : {}) };
       } catch (error) {
         rethrowIfCancelledOrDenied(error);

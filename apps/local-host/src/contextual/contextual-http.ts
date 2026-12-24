@@ -5,8 +5,8 @@ import {
   type ActionReference, type ActionSubject, type ActionView, type FragmentActionOffer, type PersonIntake,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import type {
-  ContextualCandidate, ContextualDraft, ContextualJudgeRequest, ContextualJudgeResponse, SurfaceFocus, SurfaceLanding,
+import {
+  CONTEXTUAL_REQUEST_BYTES, type ContextualCandidate, type ContextualDraft, type ContextualJudgeRequest, type ContextualJudgeResponse, type SurfaceFocus, type SurfaceLanding,
 } from "@molis-ai/molis-work-contracts/services/contextual";
 import { searchActions, type SearchReferencesResponse } from "@molis-ai/molis-work-contracts/services/search";
 import { activeLocale, homeSlot, homeTable, readErrorWord, readWorkbenchText, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
@@ -24,7 +24,7 @@ import { directEligible } from "../assistant/assistant-round-actions.js";
 import { draftIntake, draftPorts, draftSeveral, type DraftInput, type DraftMaterial, type DraftPorts, type DraftTarget } from "../drafting/draft-service.js";
 import { askJudgment, judgmentAvailable } from "../judgment-model.js";
 import { modelRoundLocale } from "../product-home.js";
-import { readLocalWebBody as readBody, sendLocalWebJson as sendJson, sendLocalWebRefusal } from "../web-http.js";
+import { readLocalWebBody, sendLocalWebJson as sendJson, sendLocalWebRefusal } from "../web-http.js";
 import {
   chosenCandidate, contextualErrors, draftReferenceActions, fragmentOffersInput, intakeKey, invalid, offerFor,
   prepareAttach, prepareSubjectOffer, readEntry, readJudgeRequest, readString, runAttach, sameReference, unavailableChoice,
@@ -154,7 +154,9 @@ function pageEntry(body: Record<string, unknown>, views: readonly ActionView[]):
 }
 
 /** A creation entry the same words could go to instead. */
-export interface ContextualDestination { readonly key: string; readonly title: string; readonly plugin_title: string; readonly plugin_id?: string; readonly multiple?: true }
+export interface ContextualDestination { readonly key: string; readonly title: string; readonly plugin_title: string; readonly plugin_id?: string; readonly multiple?: true;
+  /** Its owner declared how what it makes is taken back, so letting something go on it may make it at once. */
+  readonly at_once?: true }
 
 /** Every entry that makes something from what is in hand, in directory order; one that only files a proposal goes through the Assistant's card. */
 function destinationsFor(views: readonly ActionView[], focus: SurfaceFocus, landing: SurfaceLanding | undefined): ContextualDestination[] {
@@ -162,8 +164,14 @@ function destinationsFor(views: readonly ActionView[], focus: SurfaceFocus, land
     const view = views.find(entry => entry.capability_id === item.action.capability_id && entry.provider.provider_id === item.action.provider_id);
     const intake = view?.action.intake;
     return { key: item.key, title: item.title, plugin_title: item.provider_title, ...(view?.provider.plugin_id ? { plugin_id: view.provider.plugin_id } : {}),
-      ...(intake && "multiple" in intake && intake.multiple ? { multiple: true as const } : {}) };
+      ...(intake && "multiple" in intake && intake.multiple ? { multiple: true as const } : {}), ...(view && directEligible(view, views, new Set()) ? { at_once: true as const } : {}) };
   });
+}
+
+/** Every entry that takes what is being dragged: what the bar would recommend first, another plugin's before the one it comes from. */
+export function dropDestinations(views: readonly ActionView[], focus: SurfaceFocus, landing: SurfaceLanding | undefined, recommended: readonly string[]): ContextualDestination[] {
+  const rank = (one: ContextualDestination) => recommended.includes(one.key) ? 0 : one.plugin_id === focus.plugin_id ? 2 : 1;
+  return destinationsFor(views, focus, landing).sort((a, b) => rank(a) - rank(b));
 }
 
 /** A destination the person chose in the bar. Only creation entries are drafted here; adding to an object is prepared elsewhere. */
@@ -460,6 +468,7 @@ export async function recallForJudgment(
     .map(item => ({ kind: typeof item.kind === "string" ? item.kind : "memory", text: String(item.text) })) };
 }
 
+const readBody = (request: IncomingMessage) => readLocalWebBody(request, CONTEXTUAL_REQUEST_BYTES);
 const SIGNALS: ReadonlySet<string> = new Set(["accepted", "ignored", "rewritten", "undone"]);
 const WHERE: Readonly<Record<string, string>> = {
   word: "workbench.contextual.where.word",
@@ -583,7 +592,7 @@ export async function handleContextualHttp(request: IncomingMessage, response: S
     catch (error) { sendLocalWebRefusal(response, error); }
     return true;
   }
-  const match = /^\/api\/contextual\/(candidates|judge|cancel|prepare|signal|draft|attach|create|make|find|put|hand-over|undo)$/u.exec(url.pathname);
+  const match = /^\/api\/contextual\/(candidates|destinations|judge|cancel|prepare|signal|draft|attach|create|make|find|put|hand-over|undo)$/u.exec(url.pathname);
   if (!match) return false;
   const route = match[1]!;
   const dismissUndo = route === "undo" && request.method === "DELETE";
@@ -642,6 +651,11 @@ export async function handleContextualHttp(request: IncomingMessage, response: S
     const caller = callerFor(ports);
     const ownerOf = needsOwnerPlugin(body) ? kindOwners(await caller.actions.discover()) : undefined;
     const judgeRequest: ContextualJudgeRequest = { ...readJudgeRequest(body, ownerOf), pane_id: pane };
+    if (route === "destinations") {
+      const [{ plan }, views] = await Promise.all([service.candidates(judgeRequest, caller), caller.actions.discover()]);
+      sendJson(response, 200, { destinations: dropDestinations(views, judgeRequest.focus, judgeRequest.landing, plan.primary) });
+      return true;
+    }
     if (route === "candidates") { sendJson(response, 200, await displayPlan(caller, await service.candidates(judgeRequest, caller))); return true; }
     if (route === "judge") {
       // The page gave up on this context (the person moved on): stop waiting on the model for it.

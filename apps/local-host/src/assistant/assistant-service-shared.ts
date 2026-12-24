@@ -43,8 +43,7 @@ export function pendingAssistantControl(work: StoredWork, state: AssistantWorkSt
   if (work.continuation_hold === "paused" && state !== "paused") return "pausing";
 }
 
-export interface AssistantServicePorts extends AssistantLandingPorts, AssistantRoundFactPorts, Pick<AssistantFollowUpPorts<StoredWork>, "pages"> {
-  reminderSourceName?(pluginId: string, installId: string): string | undefined;
+export interface AssistantServicePorts extends AssistantLandingPorts, AssistantRoundFactPorts {
   /** Withdraw only unfinished setup requests owned by this work's session. */
   cancelSetups?(sessionId: string): void;
   setupMaterial?(work: StoredWork, offered: readonly ActionView[], previousWaitWithdrawn: boolean): AgentTextMaterial | undefined;
@@ -52,6 +51,8 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
   attachments?: AssistantAttachmentPort;
   /** The person's own terminals in these conversations; absent where no page can show one. */
   terminals?: Pick<AssistantTerminals, "view">;
+  /** The default folder of a project or of the personal space, held for one round that names none; none where the Assistant may not read it. */
+  defaultFolder?: import("./assistant-hosted.js").HoldFolder;
   /** The Home's Agent Host, ready to run. */
   host(): Promise<AgentHost>;
   /** A draft in a Home whose runtime has been used can have a grant before its first round. */
@@ -253,29 +254,8 @@ export const roleInput = { type: "object", required: ["plugin_id", "role_id"], p
 export type RoleInput = InferActionInput<typeof roleInput>;
 
 /** Keep the option value literal for InferActionInput. Both title and $comment are standard JSON Schema annotations. */
-const option = <const T extends keyof typeof ACTION_FIELD_CHOICE_KEYS>(value: T, title: string) => ({ const: value, title,
+export const option = <const T extends keyof typeof ACTION_FIELD_CHOICE_KEYS>(value: T, title: string) => ({ const: value, title,
   $comment: "i18n:" + ACTION_FIELD_CHOICE_KEYS[value] } as const);
-
-const KINDS = [["failed", "turn failed"], ["needs-decision", "confirmation or answer required"], ["completed", "completed in your absence"], ["result", "plugin result"], ["material", "new material relevant to the work"], ["reminder", "reminder due"], ["connection", "connection needs attention (sign-in, denied credentials or repeated failures)"], ["plugin", "a plugin is no longer included with the app"]] as const;
-
-export const addRuleInput = { type: "object", required: ["kind", "label"], properties: {
-  kind: { type: "string", title: "Rule type", oneOf: [option("quiet", "Mute on selected pages"), option("pause", "Pause reminders until a time")], description: "quiet mutes selected pages. pause mutes until the specified time." },
-  surfaces: { type: "array", title: "Pages", maxItems: 20, items: { type: "string", pattern: "^(?:[a-z0-9][a-z0-9-]{0,80}|system\\.[a-z][a-z0-9-]{0,73})$" },
-    description: "Page IDs. Use home for project home and the sidebar surface ID for an installed plugin. Unknown pages are refused with the current list." },
-  except: { type: "array", title: "Still notify on", items: { type: "string", oneOf: KINDS.map(([id, name]) => option(id, name)) }, description: KINDS.map(([id, name]) => `${id}=${name}`).join(", ") },
-  until: { type: "string", format: "date-time", title: "Until", description: "Must be in the future. Required for pause. Omit to keep a quiet rule indefinitely." },
-  label: { type: "string", title: "Rule label", description: "Exact words, for example “Mute reminders while writing, except failures.”" },
-}, anyOf: [{ properties: { kind: { const: "quiet" } } }, { required: ["until"] }] } as const;
-
-/**
- * A rule as the person's settings page saves it: the action's own fields, and whether it is on. Its words are optional there, and it may
- * name every page installed, however many.
- */
-export const saveRuleInput = { type: "object", required: ["rule"], properties: {
-  rule: { type: "object", required: ["kind"], properties: { ...addRuleInput.properties,
-    surfaces: { type: "array", items: addRuleInput.properties.surfaces.items }, enabled: { type: "boolean" } } },
-  rule_id: { type: "string", minLength: 1, maxLength: 200 },
-} } as const;
 
 export const addFollowUpInput = { type: "object", required: ["text", "at", "label"], properties: {
   text: { type: "string", title: "Task instruction", pattern: "\\S" },
@@ -296,16 +276,16 @@ export const startThreadInput = object({ target: threadTarget, message_id: threa
 export type StartThreadReply = InferActionInput<typeof startThreadInput>;
 
 /** The caller holds this exact membership for one send. Recheck before starting and before each runtime dispatch. */
-export function holdRoundFolder(read: (project: string, selected: string) => (import("@molis-ai/molis-work-contracts/services/assistant").AssistantFolder & { canonical_path?: string; directories?: import("@molis-ai/molis-work-service-agent-host").AgentStartAuthority["directories"] })[], project: string, id: string) {
+export function holdRoundFolder(read: (project: string, selected: string) => (import("@molis-ai/molis-work-contracts/services/assistant").AssistantFolder & { canonical_path?: string } & Pick<import("@molis-ai/molis-work-service-agent-host").AgentStartAuthority, "directories" | "prepareFolder">)[], project: string, id: string) {
   const current = () => {
     const row = typeof id === "string" && id && read(project, id).find(item => item.workspace_id === id);
     if (!row || !row.access || !row.canonical_path) throw assistantErrors.scope("Folder unavailable for this project", { key: "workbench.composer.folder-unavailable" });
     return { ...row, canonical_path: row.canonical_path };
   };
-  const { canonical_path, directories, ...folder } = current();
-  const readOnly = folder.access === "read";
+  const { canonical_path, directories, prepareFolder, workspace_id, name, access } = current();
+  const folder: import("@molis-ai/molis-work-contracts/services/assistant").AssistantFolder = { workspace_id, name, access }, readOnly = access === "read";
   return { folder, directory: { canonical_path, realpath_verified: true, ...(readOnly ? { read_only: true as const } : {}) },
-    authority: readOnly ? { readFolder: { canonical_path, workspace_id: id } } : { authorizedDirectories: [canonical_path], directories },
+    authority: { ...(prepareFolder ? { prepareFolder } : {}), ...(readOnly ? { readFolder: { canonical_path, workspace_id: id } } : { authorizedDirectories: [canonical_path], directories }) },
     assertCurrent() {
       const latest = current();
       if (latest.canonical_path !== canonical_path || latest.access !== folder.access) throw assistantErrors.stale("Project folder changed", { key: "workbench.composer.folder-unavailable" });
@@ -336,7 +316,7 @@ export function roundGetsSidePanel(work: Pick<StoredWork, "delegated_by" | "repl
  */
 export function roundStartInput(work: StoredWork, round: {
   maxTurns: number; actor_id: string; session: AgentSessionRef; role_id: string; task: MaterialText; text_materials: AgentTextMaterial[];
-  materials: readonly AssistantMaterial[]; reask?: true; history?: "session" | "digest";
+  materials: readonly AssistantMaterial[]; reask?: true;
   original_input?: Omit<HostOfferedOriginalInput, "action">; continued_from?: AgentRunRef;
   resume_answer?: AgentStartRequest["resume_answer"];
   queued?: AgentStartRequest["queued"];
@@ -361,7 +341,7 @@ export function roundStartInput(work: StoredWork, round: {
     // Pictures the person added: the Agent Host reads them from the platform's attachments and the runtime shows them to the model in this round (refused if the model cannot see).
     ...(materials.some(item => item.kind === "image") ? { image_materials: materials.filter(item => item.kind === "image" && item.image)
       .map(item => ({ material_id: item.material_id, title: item.title, attachment: structuredClone(item.image!.attachment), media_type: item.image!.media_type })) } : {}),
-    history: round.history ?? "session", queued: round.queued ?? "carry", budget: { max_turns: round.maxTurns }, skills: [], ...(round.auto_skills === false ? { auto_skills: false as const } : {}), session_title: work.title,
+    queued: round.queued ?? "carry", budget: { max_turns: round.maxTurns }, skills: [], ...(round.auto_skills === false ? { auto_skills: false as const } : {}), session_title: work.title,
     // The chosen role really carries the round: the Host pins its version (the session's earlier one for the same choice) or refuses.
     ...(work.character ? { character: work.character.ref } : {}),
   };

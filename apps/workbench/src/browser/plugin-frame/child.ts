@@ -251,7 +251,7 @@ function createChildHost(ctx: {
     runs: frameRunFollower(route("/api/host/plugin-run-stream"), fetchThroughPort, scope.signal),
     boards: frameBoardFollower(route("/api/host/plugin-board-stream"), fetchThroughPort, scope.signal),
     get placeKey() { return ctx.getPlaceKey(); },
-    mount: config.mount, search: config.search, connectionSlot: childConnectionSlot(port, scope), connectionNeed: childConnectionNeed(port, scope), letter: childLetter(port, scope), sendCard: childSendCard(port, scope), packageInstall: childPackageInstall(port, scope),
+    mount: config.mount, search: config.search, connectionSlot: childConnectionSlot(port, scope), connectionNeed: childConnectionNeed(port, scope), letter: childLetter(port, scope), ...childSendCard(port, scope), packageInstall: childPackageInstall(port, scope),
     openView: (selection: UiViewSelection) => send({ type: "view-open", selection }),
     ...pageDialogs(scope, uiText.text), pickMaterialText: childMaterialPaste(port, scope), confirmBox: pageConfirmBox(scope),
     drafts: childDrafts(port, scope, config.teamDrafts, config.realtime),
@@ -329,7 +329,7 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
   const updateAppearance = frameAppearance(config.origin, config.appearance, scope);
   childComposer(port, scope, config.bar, credentials.take); childVoice(port, scope, credentials.take);
   childIntake(port, scope, credentials.take); childNew(port, scope, credentials.take); childMaterialsPicker(port, scope, credentials.take); childSkillPicks(port, scope, credentials.take);
-  childContext(port, scope, root, credentials.take); ui.surfaceFocus({ surfaceOnly: true });
+  childContext(port, scope, root, credentials.take, config.recordRow ?? config.searchRow, config.origin); ui.surfaceFocus({ surfaceOnly: true });
   globalThis.EventSource = pageEventSource(scope, config.origin);
   const copyText = childCopy(port, scope, credentials.take);
   Object.defineProperty(navigator, "clipboard", { value: { writeText: copyText } });

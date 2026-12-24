@@ -127,7 +127,7 @@ test("CUI-11: an identical object in another installation cannot stand in for th
   let views = [owner], content = "周五上线", lastSignal: AbortSignal | undefined;
   const calls: string[] = [];
   const ports = {
-    personalSpace, pages: async () => ["home"], host: async () => { throw new Error("unused"); }, authority: async () => { throw new Error("unused"); },
+    personalSpace, host: async () => { throw new Error("unused"); }, authority: async () => { throw new Error("unused"); },
     scopeActions: async (_work: unknown, _decision?: unknown, signal?: AbortSignal) => ({
       async discover() { return views; },
       async invoke(ref: { provider_id: string }) {
@@ -167,7 +167,7 @@ test("CUI-11: file reads skip plugin discovery and abort with their original pre
   const subject = { kind: "workspace_file", id: "work:notes.txt" }, pin = { mode: "current" as const, read_revision: "v" };
   const ref = { subject, pin };
   const ports: ConstructorParameters<typeof AssistantService>[1] = {
-    personalSpace, pages: async () => ["home"], host: async () => { throw new Error("unused"); }, authority: async () => { throw new Error("unused"); },
+    personalSpace, host: async () => { throw new Error("unused"); }, authority: async () => { throw new Error("unused"); },
     scopeActions: async () => { throw new Error("directory not needed for files"); },
     async readMaterial(_scope, reference, signal) {
       if (signal) {
@@ -189,7 +189,7 @@ test("CUI-11: file reads skip plugin discovery and abort with their original pre
 
 test("web material source URLs survive round storage independently of localized or misleading text", async () => {
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => { throw new Error("unused"); }, authority: async () => { throw new Error("unused"); } }, "web-user");
+  const service = new AssistantService(store, { personalSpace, host: async () => { throw new Error("unused"); }, authority: async () => { throw new Error("unused"); } }, "web-user");
   const work = store.create({ actor_id: "web-user", title: "Web materials", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
   const source = "https://example.test/日本語?part=2";
   const materials = service.materialAccess.checkSend([
@@ -306,7 +306,7 @@ test("a picture the person brings is kept by the platform's attachments and show
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const attachments = assistantAttachments(home);
-  const ports = { personalSpace, pages: async () => ["home"], host: async () => host, attachments, timeZone: "Asia/Shanghai",
+  const ports = { personalSpace, host: async () => host, attachments, timeZone: "Asia/Shanghai",
     authority: async (work: Parameters<typeof assistantRoundActions>[1]) => ({ ...assistantRoundActions(local, work, () => new Set()), attachmentImage: assistantAttachmentImage(attachments) }) };
   const service = new AssistantService(store, ports, "web-user");
   try {
@@ -662,7 +662,7 @@ test("text the person attached earlier can be found and read in a later round; a
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:")), attachments = assistantAttachments(home);
-  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host, attachments, timeZone: "Asia/Shanghai",
+  const service = new AssistantService(store, { personalSpace, host: async () => host, attachments, timeZone: "Asia/Shanghai",
     authority: async (work: Parameters<typeof assistantRoundActions>[1]) => assistantRoundActions(local, work, () => new Set()) }, "web-user");
   /** Sends one round and returns the requests it made, each as the model got it. */
   const round = async (request_id: string, input: Partial<Parameters<typeof service.send>[0]>) => {
@@ -729,7 +729,7 @@ test("only the person's own copies count as earlier attachments, and a failed re
     const text = (title: string, extra: object = {}) => ({ material_id: title, kind: "text" as const, title, explicit: true, text: `${title} text`, ...extra });
     const file = { subject: { kind: "conversation_attachment", id: `ca_${"a".repeat(64)}` }, pin: { mode: "current" as const, read_revision: "a".repeat(64) } };
     store.addRound(work.work_id, { run_id: "one", text: "Read", context: null, started_at: "2026-12-01T00:00:00.000Z", materials: [
-      text("pasted"), text("page", { url: "https://example.test/", source: { surface: "browser" } }),
+      text("pasted", { truncated: true }), text("page", { url: "https://example.test/", source: { surface: "browser" } }),
       text("from a plugin", { url: "https://example.test/", source: { surface: "feed", plugin_id: "feed" } }), text("of an object", { object: { kind: "note", id: "n" } }),
       text("left in by the page", { explicit: false }), text("terminal", { terminal: { lines: 1 } }),
       { material_id: "file", kind: "file", title: "file", explicit: true, file_attachment: file },
@@ -737,6 +737,7 @@ test("only the person's own copies count as earlier attachments, and a failed re
     let failure: Error | undefined;
     const list = earlierAttachments(store, { holds: () => true, read: async () => { throw failure!; } }, "web-user", work.work_id, "UTC")!;
     assert.deepEqual(JSON.parse(list.material.text).attachments.map((item: { id: string; title: string }) => [item.id, item.title]), [["earlier-1", "pasted"], ["earlier-2", "page"], ["earlier-3", "file"]]);
+    assert.deepEqual(JSON.parse(list.material.text).attachments.map((item: { clipped?: boolean }) => item.clipped ?? false), [true, false, false], "one kept only in part is not read back as whole");
     const { signal } = new AbortController();
     assert.equal(await list.read("earlier-2", signal), "page text");
     failure = Object.assign(new Error("gone"), { code: "material.attachment.not_found" });

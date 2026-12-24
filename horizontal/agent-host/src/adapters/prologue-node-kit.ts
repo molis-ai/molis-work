@@ -4,7 +4,7 @@ import { CODING_TOOLS, SYSTEM_TOOL_NAMES, type ExactRef, type ModelDispatchAttem
 import type { createNodeHost } from "@prologue/sdk/node";
 import type { McpDispatch, RoundMcp } from "./prologue-mcp-dispatch.js";
 import type { AgentStartExecution, AgentWriteChecks, AgentImageMaterial, AgentRoundSkill, AgentSessionOwner, AgentTextMaterial, AgentRuntimeAdapter, AgentRecalledMemory, AgentMemoryUseReceipt, AgentMcpLibrary, AgentMcpToolRef, AgentMcpSourceRef, AgentCommandOutput, AgentWriteCheckResult, AgentCommandOutputRef, AgentCreateSessionRequest, AgentRunControl, AgentRunRef, AgentSubagentView, AgentRunView, AgentRuntimeCapabilityMatrix, AgentSessionView, AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionView, ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentErrors } from "../errors.js";
 import type { HostMcpConnection, SaveMcpConnection } from "./prologue-mcp-dispatch.js";
 import type { PrologueSurfacePorts } from "./prologue-surfaces.js";
@@ -113,6 +113,10 @@ export interface PrologueNodeAdapterOptions extends PrologueAdapterPorts {
   resolveMcpConnection?: (connectionId: string, endpoint: string, control?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentMcpOperationControl) => HostMcpConnection | Promise<HostMcpConnection>;
   saveMcpConnection?: SaveMcpConnection;
   subscribeMcpConnections?: (listener: (connectionId: string) => void) => () => void;
+  /** Managed platform gateway only: retry decision/backoff owned by managed-models.ts for agent runtime model calls. */
+  managedModelRetry?: import("./prologue-managed-metadata.js").ManagedModelRetryControl;
+  /** Managed platform gateway only: bounded response metadata observer (never body or credentials). */
+  observeManagedModelResponse?: import("./prologue-managed-metadata.js").ManagedResponseObserver;
 }
 
 export type NodeHost = ReturnType<typeof createNodeHost>;
@@ -134,10 +138,10 @@ export interface RoundState {
   readonly sessions: Map<string, ExactRef<"session">>;
   readonly actionToolSessions: Set<string>;
   /** The gateway a session's latest round runs with, for describing a held change to the person. */
-  readonly gatewayRuns: Map<string, NonNullable<PrologueStartInput["action_gateway"]> & { meet?(view: ActionView): void; declare?(view: ActionView): void }>;
+  readonly gatewayRuns: Map<string, NonNullable<PrologueStartInput["action_gateway"]> & { meet?(view: ActionView): void; declare?(view: ActionView): void; drop?(reference: ExactActionReference): void }>;
   /** Per session, the capability ids the round now running has seen offered (its replies do not show them to the person). */
   readonly gatewayKnown: Map<string, Set<string>>;
-  /** Per session, the exact identities the round now running has seen offered (so one gone later reads as taken away). */
+  /** Per session, the exact identities its rounds have seen offered since the Host started (so one gone later reads as taken away). */
   readonly gatewayOffered: Map<string, Set<string>>;
   readonly gatewayHooks: Set<string>;
   readonly actionReviews: Map<string, PrologueActionReviews>;
@@ -154,7 +158,7 @@ export interface RoundState {
     /** The Host's own note at the conversation's tail, as an app input, with what people see of it instead. Answers the id the round took it under. */
     steer(text: string, prompt: import("@molis-ai/molis-work-contracts/platform/model-prompts").OwnedPrompt, facts: import("../material-instructions.js").NoteFacts): Promise<string>;
     usePolicy?(id: string, assertCurrent: () => void): void; useExact?(id: string, control: ReviewDecisionControl): void;
-    stop?(): Promise<void>; readonly policy?: PolicySnapshot; readonly work?: PrologueWorkDelegation; readonly workSelection?: boolean; readonly mcp?: RoundMcp;
+    stop?(): Promise<void>; /** Compact before the round's next model call. */ compact?(): void; readonly policy?: PolicySnapshot; readonly work?: PrologueWorkDelegation; readonly workSelection?: boolean; readonly mcp?: RoundMcp;
     readonly checkGoal?: import("./prologue-board-view.js").GoalCheck;
     /** A conversation's own round only: aborted once it is stopped, revoked or over. */
     readonly signal?: AbortSignal }>;
@@ -317,6 +321,10 @@ export interface PrologueModelConfiguration {
   reasoning_effort?: true;
   /** What the model settings say about seeing images. Absent means unknown — never guessed. */
   vision?: boolean;
+  /** Managed gateway response metadata is enabled only for the selected managed model. */
+  managed_response_metadata?: true;
+  /** What the catalog knows of how this service reads a request. Absent: nothing beyond the protocol. */
+  wire?: import("../model-dispatch.js").ModelWireTraits;
 }
 
 /** Runs a tool attempt inside the Host's record of it; it adds nothing to what the attempt does, waits for or returns. */
@@ -362,7 +370,7 @@ export interface PrologueControlPort extends RoundInputs {
   resume(): void;
   /** Revalidate the original invocation after model-selection waits. */ beforeModelSwitch?(): Promise<void>;
   /** Later model calls of this Run go to this target, from its next model boundary. Absent where the runtime cannot. */
-  switchModel?(target: Pick<PrologueModelConfiguration, "protocol" | "endpoint" | "model" | "credential_ref">, beforeAccept: () => void): Promise<void>;
+  switchModel?(target: Pick<PrologueModelConfiguration, "protocol" | "endpoint" | "model" | "credential_ref" | "managed_response_metadata">, beforeAccept: () => void): Promise<void>;
   subscribe(listener: () => void): () => void;
 }
 
@@ -427,8 +435,6 @@ export interface PrologueStartInput {
   mcp_sources?: readonly AgentMcpSourceRef[];
   /** Read-only work never asks to write; the Host decides this, not the model. */
   mode: "plan" | "build";
-  /** `digest`: the task carries earlier rounds; do not replay the session's verbatim history. */
-  history?: "digest";
   /** The wait this round was queued behind; it takes that wait's cell over. */
   queued_wait_id?: string;
   background_wait_id?: string;
@@ -463,7 +469,13 @@ export interface PrologueRuntimePort {
   background?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentBackgroundCapability;
   /** Each conversation's task board as a person reads it (91-2T), by session; the adapter adds what the rounds on it are asking. */
   conversationBoard?: import("./prologue-board-view.js").ConversationBoardPort;
-  conversation?: import("@molis-ai/molis-work-contracts/services/agent-conversations").AgentConversationCapability;
+  conversation?: Omit<import("@molis-ai/molis-work-contracts/services/agent-conversations").AgentConversationCapability, "compact"> & {
+    /** `starting`: whether a round of this session is on its way. It is asked just before the compaction takes hold. */
+    compact(session: import("@molis-ai/molis-work-contracts/services/agent-host").AgentSessionRef, compaction: import("@molis-ai/molis-work-contracts/services/agent-conversations").AgentCompactionChoice,
+      execution: import("@molis-ai/molis-work-contracts/services/agent-conversations").AgentCompactionExecution, starting: () => boolean): Promise<import("@molis-ai/molis-work-contracts/services/agent-conversations").AgentConversationCompactResult>;
+    /** What compacting a session between its rounds came to, as its index has it. */
+    compactions(sessionId: string): import("@molis-ai/molis-work-contracts/services/agent-conversations").AgentConversationCompactions | undefined;
+  };
   recovery?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecoveryCapability;
   /** The runtime's durable local queue for timed work. */
   schedule?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentScheduleCapability;

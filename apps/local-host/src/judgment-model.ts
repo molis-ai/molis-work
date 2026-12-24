@@ -1,14 +1,15 @@
-import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { JudgmentModelOption, JudgmentModelStatus } from "@molis-ai/molis-work-contracts/modules/functions";
 import type { JudgmentModelSelection } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import type { ChoiceQuestion, JudgmentAnswer, JudgmentAsk, JudgmentQuestion } from "@molis-ai/molis-work-module-judgment-rules";
 import { rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { KeychainUnavailableError } from "@molis-ai/molis-work-storage";
 import { JUDGMENT_UNSURE, modelDispatch, type AgentJudgmentQuestion } from "@molis-ai/molis-work-service-agent-host";
-import { savedJudgmentModel } from "./assistant/assistant-setting-records.js";
 import { configuredModelChoices, configuredTypeSafeModels, openConfiguredModels, selectConfiguredTextModel, typeSafeAccess, type ConfiguredTypeSafe } from "./configured-models.js";
 import { environmentTextModelId, hostTextGeneration, textModelRequired } from "./host-complete-text.js";
 import { hostJudgment } from "./model-draft.js";
+import { savedJudgmentModel } from "./model-settings.js";
 import { resolvePrologueInference } from "./prologue-inference-host.js";
 
 /**
@@ -32,7 +33,7 @@ interface JudgmentTargets { readonly target: JudgmentTarget | null; readonly sta
 
 /** The person's pick, or none when it cannot be read: judgments then follow the default model, as they do for a pick that is gone. */
 function pickOf(home: string): JudgmentModelSelection | null {
-  try { return savedJudgmentModel(home, LOCAL_PERSON_ACTOR_ID); } catch { return null; }
+  try { return savedJudgmentModel(home); } catch { return null; }
 }
 
 function readTargets(home: string): JudgmentTargets {
@@ -163,7 +164,8 @@ async function askTypeSafe(home: string, target: JudgmentTarget, { questions, st
     return now;
   };
   const inference = await resolveInference(home);
-  current();
+  // A key that cannot be unlocked refuses here, for its own reason: inference would report it as a failed model request.
+  current().resolveCredential();
   const credential_ref = "judgment:typesafe";
   const body = await inference.evaluateTypeSafe({ endpoint: access.endpoint, model: target.option.model_id, state: fenced ?? state,
     questions: Object.fromEntries(Object.entries(questions).map(([name, question]) => [name, typeSafeQuestion(question)])),
@@ -177,10 +179,15 @@ async function askTypeSafe(home: string, target: JudgmentTarget, { questions, st
       .map(([name, question]) => [name, typeSafeAnswer(question, given[name])])) };
 }
 
+/** The refusal of a locked Keychain, in the words the model settings use for it; anything else is already said where it happened. */
+const keychainWords = (error: unknown): unknown => error instanceof KeychainUnavailableError
+  ? new ActionError("actions.configuration_unavailable", error.message, { text_key: "workbench.model-provider-setup.error.keychain-stopped", cause: error }) : error;
+
 /** Asks whichever model judges now. The choice is read once for a question, so one call never mixes two models. */
 export const askJudgment = (home: string, resolveInference = resolvePrologueInference): JudgmentAsk => async input => {
   input.signal?.throwIfAborted();
   const { target } = readTargets(home);
   if (!target) throw textModelRequired();
-  return target.typesafe ? askTypeSafe(home, target, input, resolveInference) : askText(home, target, input);
+  try { return await (target.typesafe ? askTypeSafe(home, target, input, resolveInference) : askText(home, target, input)); }
+  catch (error) { throw keychainWords(error); }
 };

@@ -578,6 +578,11 @@
         "scope": "project",
         "kind": "query",
         "effect": "read",
+        "result_items": {
+          "list": "items",
+          "id": "id",
+          "title": "title"
+        },
         "title_text": {
           "key": "notes.action.list.title"
         },

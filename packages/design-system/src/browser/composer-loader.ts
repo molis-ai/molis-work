@@ -81,10 +81,13 @@ function molisComposer(root: HTMLElement, options: ComposerOptions): ComposerHan
   }, listener);
   button?.addEventListener("click", () => press("send"), listener);
   const attach: ComposerHandle["attach"] = (files, replacing) => {
-    if (gone || !options.attachments) return;
-    if (handle) return handle.attach(files, replacing);
+    if (!options.attachments) return;
+    // A box that has turned to another receiver takes nothing more; what it was given can still be taken off its draft.
+    const given = gone ? [] : files;
+    if (handle) return handle.attach(given, replacing);
     if (replacing?.length) state.waitingFiles = state.waitingFiles?.filter(file => !replacesFile(file, replacing));
-    (state.waitingFiles ??= []).push(...files);
+    if (gone) return;
+    (state.waitingFiles ??= []).push(...given);
     reset();
   };
   if (field && options.attachments) composerFileEvents(root.querySelector(".mw-composer__box") ?? root, field, first.signal, attach);
@@ -147,6 +150,8 @@ function molisComposer(root: HTMLElement, options: ComposerOptions): ComposerHan
       }
       later("hold")(reason);
     },
+    // Called after `ready()`, so the program is in.
+    ...(options.sources ?? options.kind === "ai" ? { put: (references) => handle!.put!(references) } satisfies Pick<ComposerHandle, "put"> : {}),
     materials: () => handle ? handle.materials() : [],
     files: () => handle ? handle.files() : state.waitingFiles ?? [],
     focus: () => { if (handle) handle.focus(); else root.querySelector<HTMLElement>(".mw-composer__input")?.focus(); },

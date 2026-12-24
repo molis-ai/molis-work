@@ -124,6 +124,7 @@ function definitionProblems(raw: unknown, seen: Set<string>): string[] {
     ...homeProtocolProblems(key, raw.operation, action),
     ...backgroundJobProblems(key, raw.operation, action),
     ...jobReportProblems(key, raw.operation, action),
+    ...resultItemsProblems(key, raw.operation, action),
     ...trustedDecisionProblems(key, raw.operation, action),
     ...undoProblems(key, raw.operation, action),
     ...searchSourceDeclarationProblems(key, action, raw.operation, protocolSchemaFits),
@@ -153,6 +154,10 @@ function trustedDecisionProblems(key: string, operation: unknown, action: Action
   const sends = action.trusted_send;
   if (sends !== undefined && (action.requires_trusted_decision !== true || !isRecord(sends) || !isOutputPath(sends.action) || !isOutputPath(sends.input))) {
     return [`Action ${key} trusted_send must give the input paths of the approved action and its input, on an action that requires a trusted decision`];
+  }
+  const grants = action.trusted_grant;
+  if (grants !== undefined && (action.requires_trusted_decision !== true || sends !== undefined || !isRecord(grants) || !["id", "title", "version", "uses"].every(field => isOutputPath(grants[field])))) {
+    return [`Action ${key} trusted_grant must give the input paths of the work's id, title, version and uses, on an action that requires a trusted decision and approves no send`];
   }
   if (action.requires_trusted_decision !== true) return [];
   if (reader === undefined) return [`Action ${key} must declare trusted_decision_request for the pending request`];
@@ -223,6 +228,7 @@ function referenceProblems(key: string, a: ActionBody): string[] {
   if (a.title_text !== undefined && !validActionTextRef(a.title_text)) {
     problems.push(`Action ${key} title_text must be a single-line text reference without args`);
   }
+  if (a.press_text !== undefined && !validActionTextRef(a.press_text)) problems.push(`Action ${key} press_text must be a single-line text reference without args`);
   if (a.description_text !== undefined && !validActionTextRef(a.description_text)) {
     problems.push(`Action ${key} description_text must be a single-line text reference without args`);
   }
@@ -405,6 +411,13 @@ function jobReportProblems(key: string, operation: unknown, a: ActionBody): stri
   if (report.open !== undefined && (!isRecord(report.open) || !isId(report.open.surface))) return problem;
   const paths = [report.state, report.title, report.steps, isRecord(report.open) ? report.open.id : undefined].filter(path => path !== undefined);
   return paths.every(isOutputPath) ? [] : problem;
+}
+
+/** Where a query's answer keeps its list, and what tells one item from another (`result_items`). The cross references find the paths in its schema. */
+function resultItemsProblems(key: string, operation: unknown, a: ActionBody): string[] {
+  const items = a.result_items;
+  return items === undefined || operation === "query" && isRecord(items) && isOutputPath(items.list) && (isOutputPath(items.id) || Array.isArray(items.id) && items.id.length > 1 && items.id.every(isOutputPath)) && (items.title === undefined || isOutputPath(items.title)) && (items.next === undefined || isId(items.next)) ? []
+    : [`Action ${key} result_items must be on a query and give the dot path of a list in its output, and of the id (and title) inside one item; next names an input`];
 }
 
 function undoProblems(key: string, operation: unknown, a: ActionBody): string[] {

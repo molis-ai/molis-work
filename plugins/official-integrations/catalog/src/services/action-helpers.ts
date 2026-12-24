@@ -19,6 +19,15 @@ export const requestFailures = { ...authAndRateFailures, 400: "invalid", 404: "n
 export const accessFailures = { ...authAndRateFailures, 400: "invalid", 403: "forbidden" } as const;
 export const definite_failures = { ...requestFailures, 403: "forbidden" } as const;
 
+/**
+ * A page position that remembers whether a page read so far was cut short. The service says it page by page, and a caller that reads to
+ * the end goes by the last answer.
+ */
+export function cutPosition(cursor: ServiceCall["cursor"]) {
+  const kept = cursor.read();
+  return { at: kept?.slice(1), cut: kept?.startsWith("!") ?? false, next: (at: string, cut: boolean) => cursor.next((cut ? "!" : "=") + at) };
+}
+
 // Each mutation declares its own success schema. An incomplete receipt leaves delivery unknown.
 export function deliverMutation<S extends ActionSchema>(path: string, response: S, id: (data: InferActionInput<S>) => string) {
   return async (input: unknown, { request }: ServiceCall) => {

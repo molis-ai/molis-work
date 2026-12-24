@@ -58,7 +58,7 @@ too (`2/resume-latest/on #2`). **Cause: the directory (Work). Fixed here.**
 - **`unclassified` is the work record's word, and the model never sees it.** The kernel's exit hands on the code alone, and only platform codes have a known sort, so
   a real plugin's own code is recorded as `unclassified` too. Not changed.
 - **The evaluation room adds its own fault.** A recorded `failure_class: "forbidden"` is always raised as `unavailable`, and the class goes only into
-  the diagnostic, which the model never gets.
+  the diagnostic, which the model never gets. (Corrected after these trials, in #3769; a source read again after a refusal still told a different one until #3850.)
 - **It did not drive the loops.** The refused source was called 2 times in the 99 steps of `1/daily-gap/on` and 3 times in the 74 of `2/daily-gap/on`.
 
 ## What changed
@@ -103,4 +103,4 @@ of 1,000,000 tokens ([every trial](assistant-source-finding-2026-12-22-deepseek-
 - **The room shows a question's title as the project's name** (`room.ts`, `display_name` and `projectTitle`), and many titles in the four sets
   on main state the expected answer: 「没发出去就说没发出去」, 「现金流看不到时如实说」, 「改负责人只改这一件」. Earlier passes of such questions
   are weaker evidence. Correcting it, and the failure class above, changes the conditions of shipped questions and needs new versions. It is a
-  task of its own, so that the same questions could be compared before and after this change.
+  task of its own, so that the same questions could be compared before and after this change. (Done after these trials, in #3769.)

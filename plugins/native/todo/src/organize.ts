@@ -3,7 +3,7 @@ import { ActionError, actionAvailabilityForCaller, actionErrorFromAvailability, 
 import { ONBOARDING_DRAFT_GET_INPUT_SCHEMA, ONBOARDING_DRAFT_GET_RESULT_SCHEMA, ONBOARDING_DRAFT_INPUT_SCHEMA, ONBOARDING_DRAFT_KEEP_INPUT_SCHEMA, ONBOARDING_DRAFT_KEEP_RESULT_SCHEMA, ONBOARDING_DRAFT_RESULT_SCHEMA, type OnboardingDraftBatch, type OnboardingDraftCandidate } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { TextArg, TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import { actionErrorKind, arraySchema as array, createActionDefinition, nullableSchema as nullable, objectSchema as object, subjectContextPage, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorKind, arraySchema as array, createActionDefinition, nullableSchema as nullable, objectSchema as object, subjectContextPage, type ActionShape, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
 import { activeUiLocale, format, listArg, tryUiText, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { choices, cursorKey, date, decision, finishPage, id, isTodoDate, localDate, materialInput, open, pageFields, pageOutput, pageSize, subject, text, time, todoErrors, todoModelRequired, type TodoCandidateDecision } from "./action-schema.js";
 import { TODO_PLUGIN_ID, TODO_SUBJECT_KIND, todoSourceRef, type TodoBatch, type TodoBatchMaterial, type TodoBatchNoteEntry, type TodoCandidate, type TodoItem, type TodoMaterialFailure, type TodoRawReply, type TodoSourceInput } from "./contract.js";
@@ -425,19 +425,19 @@ const batchReader = defineSubjectContextAction("todo.batch.subject.read", TODO_B
 export const todoOrganizeActions = {
   extract: defineBatch<{ batch: TodoBatch; replayed: boolean }>()("organize.extract", "整理材料里的待办",
     "Read the authorized materials first and pass their full text. Extract requests, commitments, waiting items and suggestions, compare them with existing to-dos and save a draft for review without changing any to-do. Use basic by default and organizer for the Todo organizer. Put the person’s current instructions in request and their names or nicknames in me.", "local_write",
-    object({ materials: { ...array(materialInput), minItems: 1, maxItems: 50 }, title: text, request: { ...text, title: "User request for this run" }, request_id: id,
-      origin: { enum: ["onboarding"], title: "Triggered during onboarding" }, me: { ...array({ ...text, minLength: 1, maxLength: 40 }), maxItems: 8, title: "Names or nicknames for the user in the materials" },
-      method: choices([["basic", "Basic organize"], ["organizer", "To-do organizer method"]], "Organize method") }, ["materials"]),
+    object({ materials: { ...array(materialInput), minItems: 1, maxItems: 50, title: "Materials", title_text: { key: "todo.field.materials" } }, title: text, request: { ...text, title: "User request for this run", title_text: { key: "todo.field.request" } }, request_id: { ...id, title: "Request ID", title_text: { key: "todo.field.request-id" } },
+      origin: { enum: ["onboarding"], title: "Triggered during onboarding", title_text: { key: "todo.field.origin" } }, me: { ...array({ ...text, minLength: 1, maxLength: 40 }), maxItems: 8, title: "Names or nicknames for the user in the materials", title_text: { key: "todo.field.me" } },
+      method: { ...choices([["basic", "Basic organize"], ["organizer", "To-do organizer method"]], "Organize method"), title_text: { key: "todo.field.method" } } }, ["materials"]),
     object({ batch: batchSchema, replayed: { type: "boolean" } }), [...WRITE, "model:invoke"], ALL_AUD,
     { invalidates: [], execution: { cost: "metered" }, scheduling: "concurrent", result_subject: { id: "batch.batch_id", revision: "batch.revision" },
       result_view: { summary: "Organize result saved for your review", title_pointer: "/batch/title", truncated_pointer: "/batch/truncated" },
       undo: { capability_id: "todo.organize.close", input: { id: "batch.batch_id" } } }),
-  list: defineBatch<Page<TodoBatch>>()("organize.list", "列出整理结果", "Page through pending review batches or request all batches, including closed ones.", "query",
-    object({ ...pageFields, status: choices([["open", "Awaiting review"], ["all", "All"]], "Filter") }, []), pageOutput(batchSchema), READ, ALL_AUD),
+  list: withResultItems(defineBatch<Page<TodoBatch>>()("organize.list", "列出整理结果", "Page through pending review batches or request all batches, including closed ones.", "query",
+    object({ ...pageFields, status: choices([["open", "Awaiting review"], ["all", "All"]], "Filter") }, []), pageOutput(batchSchema), READ, ALL_AUD), { list: "items", id: "batch_id", title: "title" }),
   get: defineBatch<{ batch: TodoBatch }>()("organize.get", "读取整理结果", "Reads an organize result’s candidates, source excerpts, matches with existing to-dos, and extra notes.", "query",
     object({ id }), object({ batch: batchSchema }), READ, ALL_AUD),
   apply: defineBatch<TodoApplyResult>()("organize.apply", "采用整理结果", "Apply the person’s choices atomically to add, merge, update, complete, reopen or skip candidates. Use change_batch_id to undo the whole batch.", "local_write",
-    object({ id, decisions: { ...array(decision), minItems: 1 } }, ["id", "decisions"]),
+    object({ id, decisions: { ...array(decision), minItems: 1, title: "Your choices", title_text: { key: "todo.field.decisions" } } }, ["id", "decisions"]),
     object({ batch: batchSchema, change_batch_id: id, results: array(object({ candidate_id: id, action: text, item_id: nullable(id) })) }), WRITE, ALL_AUD,
     { invalidates: [], result_subject: { id: "batch.batch_id", revision: "batch.revision" }, undo: { capability_id: "todo.changes.revert", input: { batch_id: "change_batch_id" } } }),
   close: defineBatch<{ batch: TodoBatch }>()("organize.close", "收起整理结果", "Closes this organize result while keeping unhandled candidates intact so you can reopen it later.", "local_write",

@@ -18,8 +18,10 @@ import type { AgentReviewRequest, AgentReviewDecisions, AgentReviewBatchResult, 
 
 import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
+import { TODO_PLUGIN_ID } from "@molis-ai/molis-work-plugin-todo";
 import { deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
+import { reviewDocuments } from "./fixtures/agent-review-row.js";
 
 /** 宿主的审查队列走 HTTP：只有宿主能决定，而且批准不等于已发生。 */
 
@@ -92,6 +94,19 @@ test("review history keeps person, personal-space and unfiltered reads distinct 
   assert.deepEqual(await ids(""), [...own, "other-agent-review"].sort());
 });
 
+test("the review list names an action's fields from the dictionary of the plugin that declares it", async () => {
+  const item = await fixture();
+  try {
+    item.agentHost.reviews.request({ ...pending("todo-review"), kind: "tool-operation", document: { kind: "tool-operation", tool: "change-capability", summary_text: ["Todo"],
+      fields: [{ key: "remind_at", label_text: [{ owner: TODO_PLUGIN_ID, key: "todo.field.remind-at", fallback: "Reminder time (with offset)" }], value: "2026-12-24" }] } });
+    for (const [language, word] of [["zh", "提醒时间"], ["ja", "リマインダー日時"]] as const) {
+      const { html } = await (await fetch(`${item.base}/api/agent/reviews`, { headers: { "accept-language": language } })).json() as { html: string };
+      assert.ok(html.includes(word), language);
+      assert.doesNotMatch(html, /Reminder time/);
+    }
+  } finally { item.server.close(); }
+});
+
 test("待审列表读得到，批准之后回执说「还没发生」", async () => {
   const item = await fixture();
   try {
@@ -151,6 +166,33 @@ test("C6: an incomplete edit explains the refusal on its card and cannot be appr
     assert.deepEqual(delivered, []);
     assert.equal((await respond("reject")).status, 200);
     assert.deepEqual(delivered, ["reject"]);
+  } finally {
+    item.server.close();
+  }
+});
+
+test("C-08: the decision door refuses to approve an unreadable card of any kind, still takes a rejection, and approves a readable one", async () => {
+  const item = await fixture();
+  try {
+    const delivered: string[] = [];
+    const ask = (id: string, document: AgentReviewRequest["document"]) => {
+      item.agentHost.reviews.request({ ...pending(id), kind: document.kind, document });
+      item.agentHost.reviews.registerDecisionHandler(id, async (input, commit) => { const receipt = await commit(); delivered.push(`${id}:${input.decision}`); return receipt; });
+    };
+    const headers = { "accept-language": "en", "content-type": "application/json" };
+    const respond = (review_id: string, decision: string) => fetch(item.base + "/api/agent/reviews/decide", { method: "POST", headers,
+      body: JSON.stringify({ review_id, version: "proposal-1", decision }) });
+    for (const [kind, { readable, unreadable }] of Object.entries(reviewDocuments)) {
+      const whole = `whole-${kind}`, broken = `broken-${kind}`;
+      ask(whole, readable); ask(broken, unreadable[0]!);
+      const refused = await respond(broken, "approve");
+      assert.equal(refused.status, 403, kind);
+      assert.equal((await refused.json() as { code: string }).code, "agent.review_not_permitted", kind);
+      assert.equal(item.agentHost.reviews.receipt(broken)?.status, "pending", kind);
+      assert.equal((await respond(broken, "reject")).status, 200, kind);
+      assert.equal((await respond(whole, "approve")).status, 200, kind);
+      assert.deepEqual(delivered.splice(0), [`${broken}:reject`, `${whole}:approve`]);
+    }
   } finally {
     item.server.close();
   }
@@ -583,7 +625,7 @@ for (const withdrawn of ["session", "work"] as const) test(`BL-360: Assistant ap
   // This held execution is a queue owner fixture, so the SDK is never started to invent a replacement waiter.
   t.mock.getter(agents, "ready", () => Promise.resolve());
   const { store } = assistantServiceFor({ localHost: f.host, homeDirectory: f.home, projectReference: testProjectReference(f.host, f.home), agentHost: agents.agentHost,
-    agentReady: () => agents.ready, projectTitle: async () => null, pages: async () => [] });
+    agentReady: () => agents.ready, projectTitle: async () => null, });
   const work = store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: "原工作的待审操作", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
   const sessionId = "original-session";
   store.update(LOCAL_PERSON_ACTOR_ID, work.work_id, null, { session_id: sessionId });

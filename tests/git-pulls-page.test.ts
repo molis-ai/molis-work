@@ -1,0 +1,204 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { format, say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { PullDetail, PullMessage, PullSummary, PullTalk } from "../plugins/native/git/src/pull-schemas.js";
+import { withPageText } from "./fixtures/page-text.js";
+
+// The page's modules read the page's own words once, as they load.
+Object.assign(globalThis, { t: uiText, say, format });
+const { leftCount, sectionHtml } = await import("../plugins/native/git/src/browser/pulls-view.js"), { NO_REVIEW } = await import("../plugins/native/git/src/browser/pull-writes-view.js");
+type State = Parameters<typeof sectionHtml>[0];
+
+const HEAD = "c".repeat(40);
+const summary = (more: Partial<PullSummary> = {}): PullSummary => ({ id: "PR_18", number: 18, title: "Pickup <b>window</b>", url: "https://github.com/corner/shop/pull/18", state: "open", draft: false, updated_at: "2026-12-23T01:00:00Z", merged_at: null, author: "linwan", mine: true,
+  head: "pickup", head_sha: HEAD, base: "main", from_fork: false, mergeable: "mergeable", merge_state: "blocked", review: "none", review_requested: false, reviewed_sha: null, open_threads: 1, checks: { total: 3, passed: 1, failed: 1, running: 0, skipped: 1 }, checks_unreadable: false, here: true, can_merge: false, standing: { turn: "you", state: "failed" }, ...more });
+const row = (id: string, name: string, state: "passed" | "failed" | "running" | "skipped") => ({ id, kind: "run" as const, name, state, required: true, seconds: 72, url: "https://github.com/corner/shop/actions/runs/1", note: null, job_id: 9001 });
+const detail = (more: Partial<PullDetail> = {}): PullDetail => ({ ...summary(), viewer: "linwan", body: "", hidden: [], head_repository: "corner/shop", additions: 3, deletions: 2, files_total: 1, files: [{ path: "src/order.ts", change: "modified", additions: 3, deletions: 2 }], rules: [],
+  reviewers: [{ name: "lixiang", state: "requested", current: true }], commits_total: 1, commits: [{ sha: HEAD, title: "one", at: "2026-12-23T00:00:00Z", signature: "none" }], check_rows: [row("k1", "phone", "failed"), row("k2", "types", "passed"), row("k3", "nightly", "skipped")], checks_total: 3, deployments: [], merge_methods: ["squash", "merge"], read_at: "2026-12-23T01:00:00Z", ...more });
+const message = (more: Partial<PullMessage> = {}): PullMessage => ({ id: "c1", body: "Closed by then.", hidden: [], url: null, at: "2026-12-23T00:00:00Z", author: "lixiang", bot: false, mine: false, edited_at: null, edited_by: null, outside: false, ...more });
+const thread = (more: Partial<PullTalk["threads"][number]> = {}): PullTalk["threads"][number] => ({ id: "t1", comment_id: 77, can_reply: true, can_resolve: true, path: "src/order.ts", line: 8, original_line: 8, start_line: null, side: "after", resolved: false, outdated: false, hunk: "@@ -1,40 +1,41 @@\n a\n-b\n+c\n d", comments: [message()], comments_total: 1, ...more });
+const talk = (more: Partial<PullTalk> = {}): PullTalk => ({ head_sha: HEAD, read_at: null, threads: [thread()], comments: [], reviews: [], more: false, ...more });
+const state = (more: Partial<State> = {}): State => ({ answer: { state: "ready", repository: { owner: "corner", name: "shop" }, viewer: "linwan", open: [summary()], open_total: 1, merged: [], read_at: "2026-12-23T01:00:00Z" }, failed: false, reading: false, connecting: false, rest: false, open: 18, detail: detail(), talk: talk(), detailFailed: false, talkFailed: false,
+  items: new Set(), files: new Set(), patches: new Map(), checks: new Map(), more: new Set(), card: null, sends: [], checking: null, trouble: null, posted: null, clock: 0, behind: false, review: NO_REVIEW, method: null, ...more });
+const drawn = (more: Partial<State> = {}) => withPageText("zh", ["git"], () => sectionHtml(state(more)));
+const words = (html: string) => html.replace(/<[^>]+>/gu, " ").replace(/\s+/gu, " ");
+
+test("the title of an open pull request counts exactly what is listed before its merge", () => {
+  const html = drawn();
+  assert.equal(withPageText("zh", ["git"], () => leftCount(state())), 3);
+  assert.match(words(html), /还差 3 件才能合并.*1 项检查没过 phone.*1 条讨论没处理 lixiang.*lixiang 还没同意.*1 项检查过了.*改动.*说明和提交 1 个提交没有有效签名/u);
+  // GitHub holds it back and nothing listed says why.
+  const held = drawn({ detail: detail({ check_rows: [row("k2", "types", "passed")], checks: { total: 1, passed: 1, failed: 0, running: 0, skipped: 0 }, reviewers: [], standing: { turn: "wait", state: "waiting" } }), talk: talk({ threads: [] }) });
+  assert.match(words(held), /还差 1 件才能合并.*GitHub 还不让合并/u);
+  // Counted before the discussion is read as well, from what GitHub said with the pull request.
+  assert.equal(withPageText("zh", ["git"], () => leftCount(state({ talk: null }))), 3);
+  const unreadable = drawn({ detail: detail({ check_rows: [], checks: null, checks_unreadable: true, reviewers: [] }), talk: talk({ threads: [] }) });
+  assert.match(words(unreadable), /看不到检查 连接的账号没有读检查的权限/u, "not being allowed to read the checks is not having none");
+});
+
+test("a pull request that can be merged is said to be ready only by what was read", () => {
+  const clean: Partial<PullDetail> = { reviewers: [], merge_state: "clean", can_merge: true, open_threads: 0, standing: { turn: "you", state: "ready" } }, passed: Partial<PullDetail> = { check_rows: [row("k2", "types", "passed")], checks: { total: 1, passed: 1, failed: 0, running: 0, skipped: 0 } };
+  const said = (more: Partial<PullDetail>, rest: Partial<State> = {}) => words(drawn({ detail: detail({ ...clean, ...passed, ...more }), talk: talk({ threads: [] }), ...rest }));
+  assert.match(said({}), /检查都过了，没有没处理的讨论，和 main 没有冲突/u);
+  for (const unknown of [{ check_rows: [], checks: null }, { check_rows: [], checks: null, checks_unreadable: true }]) {
+    assert.match(said(unknown), /没有没处理的讨论，和 main 没有冲突/u);
+    assert.doesNotMatch(said(unknown), /检查都过了/u);
+  }
+  for (const unread of [{ talk: null }, { talk: null, talkFailed: true }, { talkFailed: true }]) assert.doesNotMatch(said({}, unread), /没有没处理的讨论|没有要你处理/u);
+  // A review nobody requires is told, and does not stand before the merge.
+  const optional = said({ reviewers: [{ name: "lixiang", state: "requested", current: true }] });
+  assert.match(optional, /检查都过了.*lixiang 还没同意/u);
+  assert.doesNotMatch(optional, /还差/u);
+  const objected = { reviewers: [{ name: "lixiang", state: "changes_requested", current: true }] };
+  assert.match(said(objected), /检查都过了.*lixiang 要求修改/u);
+  assert.match(said({ ...objected, review: "changes_requested" }), /还差 1 件才能合并.*lixiang 要求修改/u);
+  // GitHub counts all the checks and lists a hundred.
+  assert.match(said({ checks: { total: 130, passed: 128, failed: 2, running: 0, skipped: 0 } }, { items: new Set(["checks"]) }), /2 项检查没过.*还有 2 项没过的没有列出/u);
+});
+
+test("what others wrote and named reaches the page as text", () => {
+  const evil = "<script>run()</script><img src=x onerror=run()>";
+  const html = drawn({ items: new Set(["talk", "about", "files", "checks"]), more: new Set(["c1"]), detail: detail({ title: evil, head: evil, body: `${evil} [x](javascript:run())`, files: [{ path: evil, change: "modified", additions: 0, deletions: 0 }], commits: [{ sha: HEAD, title: evil, at: "2026-12-23T00:00:00Z", signature: "none" }], check_rows: [{ ...row("k1", evil, "failed"), url: "javascript:run()" }] }),
+    answer: { state: "ready", repository: { owner: "corner", name: "shop" }, viewer: "linwan", open: [summary({ title: evil, head: evil })], open_total: 1, merged: [], read_at: "2026-12-23T01:00:00Z" },
+    talk: talk({ threads: [thread({ comments: [message({ author: evil, body: evil, outside: true, hidden: [{ kind: "comment", text: evil }] })] })] }) });
+  assert.doesNotMatch(html, /<script|<img|onerror=run\(\)>(?!&)|href="javascript/iu);
+  assert.match(html, /<pre translate="no">&lt;script&gt;/u, "asked for, the hidden text is shown as written");
+});
+
+test("a failed check says why it failed, and a warning only when there is nothing else", () => {
+  const check = { id: "k1", name: "phone", state: "failed" as const, title: null, summary: null, text: null, url: null, failed_steps: ["Run tests"], places: [{ path: ".github", line: 1, level: "warning", title: null, message: "Node is deprecated" }, { path: "a.spec.ts", line: 31, level: "failure", title: null, message: "too tall" }], places_total: 2 };
+  const said = (value: State["checks"] extends Map<string, infer V> ? V : never) => words(drawn({ items: new Set(["checks"]), checks: new Map([["k1", value]]) }));
+  assert.match(said(check), /没过的步骤：Run tests\s+a\.spec\.ts:31 too tall/u);
+  assert.doesNotMatch(said(check), /deprecated/u);
+  assert.match(said({ ...check, failed_steps: [], places: [check.places[0]!] }), /Node is deprecated/u);
+  assert.match(said("failed"), /没能读到原因。 再试一次/u);
+  assert.match(said({ ...check, failed_steps: [], places: [] }), /没有写原因/u);
+});
+
+test("a thread shows its last lines although GitHub cuts the hunk short of what its header counts", () => {
+  const html = drawn({ items: new Set(["talk"]) });
+  assert.deepEqual([...html.matchAll(/<div data-kind="(\w+)"><span>(\d+)<\/span><code>(.*?)<\/code>/gu)].map(match => match.slice(1)), [["delete", "2", "b"], ["insert", "2", "c"], ["equal", "3", "d"]]);
+  // Under its line in the file it does not say the place again.
+  assert.match(drawn({ items: new Set(["talk"]), talk: talk({ threads: [thread({ hunk: "" })] }) }), /order\.ts:8/u);
+});
+
+test("why nothing is listed is one line, and an empty repository is not a failure", () => {
+  const repository = { owner: "corner", name: "shop" };
+  const line = (answer: State["answer"], more: Partial<State> = {}) => words(drawn({ answer, open: null, detail: null, talk: null, ...more })).trim();
+  assert.equal(line({ state: "none" }), "");
+  assert.match(line({ state: "connect", repository }), /连上 GitHub，就能在这里看 PR、检查和评论。 连接 GitHub/u);
+  assert.match(line({ state: "reconnect", repository, account: "linwan" }), /重新登录/u);
+  assert.match(line({ state: "denied", repository, account: "linwan" }), /linwan 看不到 corner\/shop/u);
+  assert.match(line({ state: "elsewhere", host: "gitlab.example.com", alias: false }), /gitlab\.example\.com/u);
+  assert.match(line({ state: "elsewhere", host: "github-work", alias: true }), /SSH 别名 github-work/u);
+  assert.match(line({ state: "ready", repository, viewer: "linwan", open: [], open_total: 0, merged: [], read_at: "2026-12-23T01:00:00Z" }), /现在没有 PR/u);
+  assert.match(line(null, { failed: true }), /没能读到 PR。改动照常能用。 再试一次/u);
+  assert.match(words(drawn({ failed: true })), /连不上 GitHub，这是 .+ 读到的。.*Pickup/u);
+});
+
+const offers = (html: string) => [...html.matchAll(/data-pull-do="([\w-]+)" data-value="([^"]*)"[^>]*?( disabled)?>/gu)].map(([, name, value, off]) => [name, value, !off] as const);
+const offered = (more: Partial<State>, ...names: string[]) => offers(drawn(more)).filter(([name]) => names.includes(name!));
+
+test("what can be written stands where it goes, one at a time, and not where the last one is unknown", () => {
+  const talking: Partial<State> = { items: new Set(["talk", "checks"]) };
+  assert.deepEqual(offered(talking, "reply", "settle", "comment", "rerun"), [["rerun", "9001", true], ["reply", "t1", true], ["settle", "t1", true], ["comment", "", true]]);
+  // While one is on its card, the others wait, and its own button is the card.
+  const card = { ...talking, card: { place: "reply:t1", stage: "shown" as const } };
+  assert.deepEqual(offered(card, "reply", "settle", "comment"), [["settle", "t1", false], ["comment", "", false]]);
+  assert.match(drawn(card), /class="pr-card" data-pull-card/u);
+  const send = { id: "s1", number: 18, kind: "reply" as const, target: "t1", problem: null, result: null, place_url: "https://github.com/corner/shop/pull/18", attempted_at: null };
+  const lost = { ...talking, sends: [{ ...send, state: "unknown" as const }] };
+  assert.deepEqual(offered(lost, "reply", "check-send"), [["check-send", "s1", true]], "nothing is sent again before it is known");
+  assert.match(words(drawn(lost)), /还不知道发出去没有/u);
+  // Looked for and not clear: where to look, and the person's own word for it.
+  const unsure = { ...talking, sends: [{ ...send, state: "unknown" as const, problem: "unsure" as const }] };
+  assert.deepEqual(offered(unsure, "reply", "check-send", "absent-send"), [["check-send", "s1", true], ["absent-send", "s1", true]]);
+  assert.match(drawn(unsure), /href="https:\/\/github\.com\/corner\/shop\/pull\/18"[^>]*><span>去 GitHub 看/u);
+  assert.match(words(drawn({ ...talking, sends: [{ ...send, state: "sending" as const }] })), /还在发，GitHub 还没有答复。 去核对/u);
+  assert.match(words(drawn({ ...talking, sends: [{ ...send, state: "unknown" as const, problem: "soon" as const }] })), /可能还在路上。过十几秒再核对。 去核对/u);
+  const refused = { ...talking, sends: [{ ...send, state: "waiting" as const, problem: "not-sent" as const }] };
+  assert.deepEqual(offered(refused, "reply", "check-send"), [["reply", "t1", true]]);
+  assert.match(words(drawn(refused)), /没有发出去。写的还在/u);
+  // Nothing was written to settle a thread, and a comment on a line is told of though its file is closed.
+  assert.match(words(drawn({ ...talking, sends: [{ ...send, kind: "settle" as const, state: "waiting" as const, problem: "refused" as const }] })), /GitHub 没有接受，什么都没变/u);
+  assert.match(words(drawn({ ...talking, sends: [{ ...send, kind: "line" as const, target: "src/order.ts:after:8", state: "unknown" as const }] })), /order\.ts:8.*还不知道发出去没有/u);
+  // While its card is open under the line, the discussion makes no second place for it.
+  assert.doesNotMatch(drawn({ ...talking, card: { place: "line:src/order.ts:after:8", stage: "shown" }, sends: [{ ...send, kind: "line" as const, target: "src/order.ts:after:8", state: "sending" as const }] }), /data-pull-card/u);
+  // A plain comment has no such state on GitHub: it is noted here, said so, and can be taken back. One's own needs no settling.
+  const said = (handled: boolean) => drawn({ ...talking, talk: talk({ comments: [{ ...message({ id: "c1" }), handled }, { ...message({ id: "c2", mine: true }), handled: false }] }) });
+  assert.deepEqual([false, true].map(handled => offers(said(handled)).filter(([name]) => name === "handle")), [[["handle", "c1", true]], [["handle", "c1", true]]]);
+  assert.match(words(said(true)), /只记在这台电脑上/u);
+  assert.doesNotMatch(words(said(false)), /只记在这台电脑上/u);
+  // A thread the account may not answer, and a pull request that is over, offer nothing.
+  assert.deepEqual(offered({ ...talking, talk: talk({ threads: [thread({ can_reply: false, can_resolve: false })] }) }, "reply", "settle"), []);
+  assert.deepEqual(offered({ ...talking, detail: detail({ state: "merged", standing: { turn: "done", state: "merged" } }) }, "comment", "merge"), []);
+});
+
+test("a merge is offered only when GitHub would take it, by the ways the repository allows", () => {
+  const ready: Partial<PullDetail> = { check_rows: [], checks: null, reviewers: [], can_merge: true, open_threads: 0, standing: { turn: "you", state: "ready" } }, none = { talk: talk({ threads: [] }) };
+  assert.deepEqual(offered({ ...none, detail: detail(ready) }, "merge"), [["merge", "squash", true]]);
+  assert.deepEqual(offered({ ...none, detail: detail(ready), method: "merge" }, "merge"), [["merge", "merge", true]]);
+  for (const more of [{ can_merge: false }, { draft: true }, { merge_methods: [] }, { mine: false }]) assert.deepEqual(offered({ ...none, detail: detail({ ...ready, ...more }) }, "merge"), [], JSON.stringify(more));
+});
+
+test("a review asked of the person goes out only with something in it", () => {
+  const asked: Partial<State> = { detail: detail({ mine: false, review_requested: true, standing: { turn: "you", state: "review" } }) }, note = { path: "src/order.ts", line: 4, side: "after" as const, text: "x", commit: HEAD }, can = (review: Partial<State["review"]>) => offered({ ...asked, review: { ...NO_REVIEW, ...review } }, "review").map(([, , on]) => on);
+  assert.deepEqual([can({}), can({ verdict: "changes" }), can({ verdict: "approve" }), can({ summary: "Fine" }), can({ notes: [note] }), can({ jot: { ...note, text: "being written" } }), can({ jot: { ...note, text: " " } })], [[false], [false], [true], [true], [true], [true], [false]]);
+  // A note about an earlier commit is told where the review ends, and holds it back until the person has looked.
+  const old = { ...note, commit: "b".repeat(40), text: "Too tall" }, html = drawn({ ...asked, review: { ...NO_REVIEW, verdict: "approve", notes: [note, old] } });
+  assert.match(words(html), /写完这几条以后有新提交.*order\.ts:4 Too tall 看这一行 放进总评 去掉/u);
+  assert.deepEqual(offers(html).filter(([name]) => name === "review").map(([, , on]) => on), [false]);
+});
+
+test("a note for a review is never dropped by writing another, by leaving it as it was, or by posting", async () => {
+  Object.assign(globalThis, { ResizeObserver: class { observe() {} disconnect() {} } });
+  const { clearPosted, pressLine, writing } = await import("../plugins/native/git/src/browser/pull-writes.js");
+  const page = (review: Partial<State["review"]> = {}, sends: State["sends"] = []) => {
+    const asked: { what?: { notes: unknown } }[] = [], held = { workspace: "w", open: 21, detail: detail({ number: 21, mine: false }), talk: null, card: null, sends, checking: null, trouble: null, posted: null, clock: 0, behind: false, method: null, review: { ...NO_REVIEW, ...review }, cardElement: { now: {} }, asking: { now: null } };
+    const signal = new AbortController().signal, shown = { drafts: null, heard: {}, viewSignal: signal, lifetime: { signal, alive: true, visible: true, assertCurrent() {} }, q: () => ({ querySelector: () => null }),
+      host: { sendCard: async () => ({ status: "decided" }), request: async (_path: string, method: string, body: { what?: { notes: unknown } }) => method === "POST" ? (asked.push(body), { send: { id: "s", kind: "review", target: "", state: "waiting", problem: null } }) : { sends: [] } } };
+    return { held, asked, on: { page: shown, state: held, current: () => true, draw() {}, reveal() {}, again: async () => {} } as unknown as Parameters<typeof pressLine>[0] };
+  };
+  const at = (line: number) => ({ path: "a.ts", line, side: "after" as const }), kept = { ...at(4), text: "Kept", commit: HEAD };
+  const other = page({ jot: { ...at(4), text: "Three sentences", commit: HEAD } });
+  pressLine(other.on, at(9));
+  assert.deepEqual([other.held.review.notes, other.held.review.jot], [[{ ...at(4), text: "Three sentences", commit: HEAD }], { ...at(9), text: "", commit: HEAD }]);
+  pressLine(other.on, at(9));
+  assert.equal(other.held.review.notes.length, 1, "the line being written on is only gone to");
+
+  const edited = page({ notes: [kept] });
+  writing(edited.on, "note-edit", "a.ts:after:4", false);
+  edited.held.review = { ...edited.held.review, jot: { ...edited.held.review.jot!, text: "Changed" } };
+  writing(edited.on, "jot-close", "", false);
+  assert.deepEqual([edited.held.review.notes, edited.held.review.jot], [[kept], null]);
+
+  const posted = page({ verdict: "approve", notes: [kept], jot: { ...at(9), text: " Leaks a handle ", commit: HEAD } });
+  writing(posted.on, "review", "", false);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(posted.asked[0]?.what?.notes, [{ ...at(4), text: "Kept" }, { ...at(9), text: "Leaks a handle" }]);
+
+  // Its card shows the notes as they were given: until it is sent or put off, none of them changes on the page.
+  const open = page({ verdict: "approve", notes: [kept] });
+  open.held.card = { place: "review", stage: "shown" } as never;
+  for (const act of ["note-edit", "note-drop"]) writing(open.on, act, "a.ts:after:4", false);
+  assert.deepEqual([open.held.review.notes, open.held.review.jot], [[kept], null]);
+
+  // Another window posted: what went out leaves this one's draft, and what only this one has stays. What was written since stays whole.
+  const sent = { id: "s", kind: "review", target: "", state: "sent", problem: null, attempted_at: "2026-12-23T08:00:00.000Z", wrote: { summary: "Two things", notes: [{ ...at(4), text: "Kept" }] } } as unknown as State["posted"];
+  const elsewhere = (when: string, more: Partial<State["review"]> = {}) => { const one = page({ verdict: "changes", summary: "Two things ", notes: [kept, { ...kept, line: 6, text: "Only here" }], at: Date.parse(when), ...more }); one.held.posted = sent as never; clearPosted(one.on); return one.held.review; };
+  const { at: _at, ...left } = elsewhere("2026-12-23T07:00:00Z");
+  assert.deepEqual(left, { verdict: "changes", summary: "", notes: [{ ...kept, line: 6, text: "Only here" }], jot: null });
+  assert.deepEqual(elsewhere("2026-12-23T07:00:00Z", { notes: [], jot: { ...kept, text: "Kept " } }).verdict, "comment", "all of it went out");
+  assert.equal(elsewhere("2026-12-23T07:00:00Z", { notes: [], jot: { ...kept, text: "Half a" } }).jot?.text, "Half a");
+  assert.equal(elsewhere("2026-12-23T09:00:00Z").notes.length, 2);
+
+  const moved = page({ notes: [{ ...kept, commit: "b".repeat(40) }] });
+  writing(moved.on, "review", "", false);
+  assert.equal(moved.asked.length, 0, "not at a commit it was not written on");
+  writing(moved.on, "moved-still", "a.ts:after:4", false);
+  assert.deepEqual(moved.held.review.notes, [kept]);
+  // Its line has left the change: it can still go out, with the place it was about, or be dropped.
+  const gone = page({ summary: "Two things", notes: [{ ...kept, commit: "b".repeat(40) }] });
+  writing(gone.on, "moved-sum", "a.ts:after:4", false);
+  assert.deepEqual([gone.held.review.summary, gone.held.review.notes], ["Two things\n\n`a.ts:4` Kept", []]);
+});

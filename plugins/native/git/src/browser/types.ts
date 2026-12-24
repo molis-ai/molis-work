@@ -1,4 +1,4 @@
-import type { GitSelected, WorkspaceGitResult } from "../action-definitions.js";
+import type { GitSelected } from "../action-definitions.js";
 import type { GitListKind } from "../changes.js";
 import { conflictBlocks } from "../conflict-blocks.js";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
@@ -12,7 +12,7 @@ export interface GitLifetime extends Pick<UiClientScope, "alive" | "visible" | "
 }
 
 /** What the Git bundle's factory gets on its own isolated `srcdoc` page. */
-export interface GitFactoryHost extends Pick<UiPluginClientHost, "onRefresh" | "pluginId" | "recordSelected"> {
+export interface GitFactoryHost extends Pick<UiPluginClientHost, "onRefresh" | "pluginId" | "recordSelected" | "connectionNeed" | "sendCard"> {
   readonly drafts: UiPageDrafts;
   readonly root: HTMLElement;
   mountPluginClient(root: Element): GitLifetime | null;
@@ -27,7 +27,7 @@ export interface GitFactoryHost extends Pick<UiPluginClientHost, "onRefresh" | "
 }
 
 /** Own-page requests and the review list bound to this view. */
-export interface GitHost extends Pick<GitFactoryHost, "root" | "pluginId" | "drafts" | "onRefresh" | "workspaces" | "recordSelected"> {
+export interface GitHost extends Pick<GitFactoryHost, "root" | "pluginId" | "drafts" | "onRefresh" | "workspaces" | "recordSelected" | "connectionNeed" | "sendCard"> {
   /** One request to Git's routes (a failure is an Error). */
   request(path: string, method?: "GET" | "POST", body?: unknown, signal?: AbortSignal): Promise<unknown>;
   /** Diff reads the exact version Git published. The browser draws the structured comparison. */
@@ -37,7 +37,7 @@ export interface GitHost extends Pick<GitFactoryHost, "root" | "pluginId" | "dra
 
 declare global {
   /** The desktop shell's way to open an address in the system browser; absent in a plain browser. */
-  var molisWorkOpenExternalUrl: ((url: string) => Promise<unknown> | void) | undefined;
+  var molisWorkOpenExternalUrl: ((url: string) => Promise<void>) | undefined;
 }
 
 export interface Upstream { readonly name: string; readonly ahead: number; readonly behind: number }
@@ -79,7 +79,6 @@ export interface SourceSummary {
 }
 export interface SummaryAnswer { readonly summary: SourceSummary | null; readonly workspace: { readonly workspace_id: string }; readonly draft?: string; readonly message?: string }
 export interface ConflictAnswer { readonly revision: string; readonly outcome: string; readonly message?: string; readonly ours: string; readonly theirs: string; readonly conflicts: number; readonly text: string }
-export type PrSupportAnswer = Extract<WorkspaceGitResult, { message: string }>;
 
 // --- Conflict & form draft data helpers ---
 
@@ -90,14 +89,16 @@ export type Choice = "ours" | "theirs" | "both" | { readonly own: string };
  * text the person last edited), one for each of its conflicts; `text` is what they add up to, and what is sent.
  */
 export interface ConflictDraft { readonly base: string; readonly text: string; readonly from?: string; readonly picks?: readonly (Choice | null)[] }
-interface SentFields { message: string; prTitle: string; prBody: string }
 export interface PreparedEdit {
   readonly operation_id: string;
   readonly action: string;
-  readonly fields: Readonly<Partial<SentFields>>;
+  readonly fields: { readonly message?: string };
   readonly conflict?: { readonly path: string; readonly key: string; readonly snapshot: { readonly base: string; readonly text: string } };
 }
-export interface WorkspaceForm extends SentFields {
+export interface WorkspaceForm {
+  message: string;
+  prTitle: string;
+  prBody: string;
   prBase: string;
   prDraft: boolean;
   prepared: PreparedEdit[];

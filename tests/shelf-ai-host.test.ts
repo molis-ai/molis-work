@@ -292,9 +292,9 @@ test("original images require the selected vision model; folder and PDF contents
   const bytes = readFileSync(new URL("./fixtures/shelf-ocr-text.png", import.meta.url));
   const image = (await f.actions.invoke(a.admit, { filename: "original.png", mime: "image/png", bytes_base64: bytes.toString("base64") })).item;
   await assert.rejects(f.actions.invoke(a.generate, { recipe: "summarize", item_id: image.item_id }),
-    { code: "actions.model_required", recovery: "open_model_settings" });
+    { code: "actions.model_required", text_key: "shelf.error.model-cannot-read-images", recovery: "open_model_settings" });
   const blocked = JSON.parse(readFileSync(join(f.home, "plugin-files", "system.shelf", "catalog.json"), "utf8"));
-  assert.deepEqual(blocked.jobs[0].error, { code: "actions.model_required", text_key: "workbench.host-complete-text.model-cannot-read-images" });
+  assert.deepEqual(blocked.jobs[0].error, { code: "actions.model_required", text_key: "shelf.error.model-cannot-read-images" });
   assert.equal(f.requests.length, 0);
   await f.setPreference("shelf.model", { provider_id: "fixture", model_id: "vision" });
   const out = await f.actions.invoke(a.generate, { recipe: "summarize", item_id: image.item_id });

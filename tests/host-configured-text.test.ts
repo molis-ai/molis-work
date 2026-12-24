@@ -9,12 +9,13 @@ import { createServer, type Server } from "node:http";
 import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createFileSecretStore, LocalSqliteStorage, openHomeSqliteDatabase, resetSecretStoreCache, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
-import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
+import { createFileSecretStore, LocalSqliteStorage, resetSecretStoreCache, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { keepModelSetting } from "./fixtures/model-settings.js";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { DEMO_PROJECT_ID, MolisWorkLocalHost, molisWorkHostProjectReference, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { judgmentModelOptions, judgmentModelStatus } from "../apps/local-host/dist/judgment-model.js";
-import type { JudgmentModelSetting } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { JUDGMENT_MODEL_SETTING, type JudgmentModelSetting } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { configuredRunModel, openConfiguredModels, selectConfiguredTextModel } from "../apps/local-host/dist/configured-models.js";
 import { withFunctionsServiceAsync } from "./fixtures/functions-service.js";
 import { resolvePrologueInference } from "../apps/local-host/dist/prologue-inference-host.js";
 import { UNMARKED_IMAGES, type PrologueTextInput, type PrologueTextResult } from "@molis-ai/molis-work-service-agent-host";
@@ -28,7 +29,7 @@ import { feedInformationPlanAction } from "@molis-ai/molis-work-plugin-feed";
 import { readRecords } from "@molis-ai/molis-work-service-observation";
 import { asideReply } from "./fixtures/background-calls.js";
 import { SKILLS_PERMISSIONS, skillAuthoringActions, skillWorkshopActions, type SkillAuthoredFields, type SkillTrial, type SkillTrialRunRequest } from "@molis-ai/molis-work-contracts/services/skills";
-import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { observed } from "./fixtures/observation-block.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 
@@ -453,8 +454,7 @@ test("a saved model takes precedence over a MiniMax environment credential, incl
 
 const RULE = { instructions: "Choose", criteria: [{ key: "yes", description: "Yes" }, { key: "no", description: "No" }] };
 const pickJudge = (home: string, value: JudgmentModelSetting) => {
-  const db = openHomeSqliteDatabase(home, "home");
-  try { new AssistantStore(db).preferences.set(LOCAL_PERSON_ACTOR_ID, "judgment_model", JSON.stringify(value)); } finally { db.close(); }
+  keepModelSetting(home, JUDGMENT_MODEL_SETTING, value);
 };
 
 test("124-3a a Home with no judging service judges with the person's default model, says no percentage, and TypeSafe is one of the models they may pick", async t => fixture(async f => {
@@ -503,6 +503,44 @@ test("124-3a a Home with no judging service judges with the person's default mod
     assert.equal((await service.preview(rule.id, "input")).last_preview!.model, "configured-model");
     assert.equal(judgmentModelStatus(f.home).unavailable?.label, "judge");
   });
+}));
+
+// The same withdrawals as a text call's (C-09): a judging service switched off and on again while it answers is not the one it was asked on.
+for (const change of ["disable-then-enable", "replace-key"] as const) {
+  test(`a judgment in flight is refused after ${change}`, async t => fixture(async f => {
+    const inference = await resolvePrologueInference(f.home), connection = configure(f, "judge");
+    f.catalog.models.upsert({ ...f.catalog.models.get("judge")!, api_format: "typesafe" });
+    pickJudge(f.home, { provider_id: "judge", model_id: "judge-model" });
+    let edit = () => {}, asked = 0;
+    t.mock.method(inference, "evaluateTypeSafe", async () => { asked++; edit(); return { answers: { route: { choice: "no" } } }; });
+    await withFunctionsServiceAsync(f.home, async service => {
+      const rule = service.createChoice({ name: "Route", function_key: "route" }); service.update(rule.id, RULE);
+      assert.equal((await service.preview(rule.id, "input")).last_preview!.choice, "no");
+      edit = () => withConnectorConnections(f.home, store => {
+        if (change === "replace-key") store.replaceToken(connection.connection_id, "replacement-fixture-key");
+        else { store.setEnabled(connection.connection_id, false); store.setEnabled(connection.connection_id, true); }
+      });
+      await assert.rejects(service.preview(rule.id, "input"), { code: "actions.configuration_changed" });
+      assert.equal(asked, 2);
+    });
+  }));
+}
+
+test("an Agent's round is sent by the model a single call would use, by default and by name", async () => fixture(async f => {
+  configure(f, "a"); configure(f, "b");
+  const pick = (selection?: { provider_id: string; model_id: string }) => {
+    const opened = openConfiguredModels(f.home)!;
+    try {
+      const run = configuredRunModel(f.home, opened.store, selection), call = selectConfiguredTextModel(f.home, opened.store, selection);
+      assert.deepEqual([run?.provider.provider_id, run?.model.model_id], [call?.provider.provider_id, call?.model.model_id]);
+      return run && [run.provider.provider_id, run.api_key];
+    } finally { opened.storage.close(); }
+  };
+  assert.deepEqual(pick(), ["a", "a-fixture-key"]);
+  assert.deepEqual(pick({ provider_id: "b", model_id: "b-model" }), ["b", "b-fixture-key"]);
+  f.catalog.models.upsert({ ...f.catalog.models.get("a")!, enabled: false });
+  assert.deepEqual(pick(), ["b", "b-fixture-key"]);
+  assert.equal(pick({ provider_id: "a", model_id: "a-model" }), null, "a named model that is switched off is not replaced by another");
 }));
 
 test("discovery never decrypts; an explicit selection stays invalid rather than changing account", async t => fixture(async f => {

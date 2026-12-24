@@ -135,7 +135,7 @@ interface BrowserHttpPorts {
 const MAX_UPLOAD_BYTES = 64 * 1024 * 1024;
 /** The longest file name a file system holds (NAME_MAX), in UTF-8 bytes. */
 const MAX_NAME_BYTES = 255;
-const PROJECT_BROWSER_ROUTE = /^\/projects\/([^/]+)\/api\/browser\/(upload|capture|downloads\/([A-Za-z0-9-]{8,80}))$/u;
+const PROJECT_BROWSER_ROUTE = /^\/projects\/([^/]+)\/api\/browser\/(upload|capture|picture|downloads\/([A-Za-z0-9-]{8,80}))$/u;
 
 export async function handleBrowserHttp(request: IncomingMessage, response: ServerResponse, url: URL, ports: BrowserHttpPorts): Promise<boolean> {
   const fail = (error: unknown) => {
@@ -202,6 +202,11 @@ export async function handleBrowserHttp(request: IncomingMessage, response: Serv
     if (match[2] === "capture" && request.method === "POST") {
       if (!page) throw browserErrors.page_missing("No browser page to capture", { key: "common.error.browser-no-page" });
       json(200, { capture: await page.capture() });
+      return true;
+    }
+    if (match[2] === "picture" && request.method === "POST") {
+      if (!page) throw browserErrors.page_missing("No browser page with a picture", { key: "common.error.browser-no-page" });
+      json(200, { picture: await page.picture(String((await readNativePluginJsonBody(request, 1_000)).key ?? "")) });
       return true;
     }
     if (match[2] === "upload" && request.method === "POST") {
@@ -325,7 +330,7 @@ async function dispatchBrowserSocketMessage(session: BrowserSocketSession, activ
     case "handback":
       if (activePage.controlMode === "taken-over") activePage.setControl({ mode: "person", work_id: null, activity: null });
       return;
-    case "mouse": case "key": case "text": case "compose": case "copy":
+    case "mouse": case "key": case "text": case "compose": case "copy": case "lift":
       // An immediate copy follows the input that created its selection, even across async page calls.
       await enqueueInput(async () => {
         if (isClosed() || currentPage() !== activePage || !authorityValid()) return;
@@ -334,11 +339,16 @@ async function dispatchBrowserSocketMessage(session: BrowserSocketSession, activ
           if (!isClosed() && currentPage() === activePage && authorityValid()) sendSocketMessage(ws, { type: "copied", text, request_id: message.request_id });
           return;
         }
+        if (message.type === "lift") {
+          const what = await activePage.inHand();
+          if (isClosed() || currentPage() !== activePage || !authorityValid()) return;
+          if (what) { sendSocketMessage(ws, { type: "lifted", held: true, ...what }); return; }
+        }
         if (message.type === "mouse" && message.event === "move" && activePage.controlMode === "assistant") return;
         await takeoverFirst(activePage, options.onTakeover);
         if (isClosed() || currentPage() !== activePage) return;
         if (!authorityValid()) { ws.close(); return; }
-        await activePage.input(message);
+        await activePage.input(message.type === "lift" ? message.key : message);
       });
       return;
     case "dialog": await activePage.answerDialog(String(message.id), !!message.accept, message.prompt_text); return;
@@ -378,6 +388,7 @@ function handleBrowserSocketConnection(ws: WebSocket, request: IncomingMessage, 
       sendFrame(jpeg);
     },
     copied: text => sendSocketMessage(ws, { type: "copied", text }),
+    lifted: what => sendSocketMessage(ws, { type: "lifted", ...what }),
   };
   ws.on("close", () => { closed = true; page = null; detach?.(); detach = null; });
   // Binding the page (watch, attach) waits on the project check, and the panel sends what follows right behind it.

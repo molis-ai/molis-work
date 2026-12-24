@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { ArrangementProposal } from "@molis-ai/molis-work-contracts/services/arrangement";
 import { createFlow } from "../apps/workbench/src/browser/onboarding/flow.js";
-import { planView, type PlanHost } from "../apps/workbench/src/browser/onboarding/plan.js";
+import { folderTaker, planView, type PlanHost } from "../apps/workbench/src/browser/onboarding/plan.js";
 import { createSelection } from "../apps/workbench/src/browser/onboarding/selection.js";
 import { Choices, createSaves, journeyRequests, Page, Progress, Selection, type Journey, type Talk } from "../apps/workbench/src/browser/onboarding/state.js";
 
@@ -17,14 +17,16 @@ const PACKS = [
   pack(BOTH, { plugins: [CODING], ask: { prompt: words("叫什么？"), options: [], title: words("{answer}网站"), first_task: words("做{answer}") } }),
 ];
 
-function openRound(t: test.TestContext) {
-  let host: Journey = { id: "round", phase: "selecting", sources: [], model: null, error: null, summary: null, project_id: "" }, talk: Talk | null = null, change = 0, due: (() => void) | undefined;
+/** `named`: the page was opened for a new project the person named. */
+function openRound(t: test.TestContext, named = "") {
+  let host: Journey = { id: "round", phase: "selecting", sources: [], model: null, error: null, summary: null, project_id: "" }, talk: Talk | null = null, change = 0, picked = "", due: (() => void) | undefined;
   const previews: { path: string; target: { kind: string } }[] = [], said: string[] = [];
   const answer = (path: string, body?: Record<string, unknown>): unknown => {
     if (path === "/api/onboarding/context") return { ai_available: true, folder_takers: [{ plugin_id: CODING, name: "Coding" }], resume: null };
     if (path.endsWith("/library")) return { packs: PACKS };
     if (path.endsWith("/selection")) { host = { ...host, sources: body!.sources as Journey["sources"], wish: body!.wish as string, pick: body!.pick as Journey["pick"], previewed: body!.previewed as boolean }; return host; }
     if (path.endsWith("/start")) return host = { ...host, phase: "arranging", drafts: { plugin_id: null, surface: null, status: "pending", batches: [], total: 0, error: null, timing: { ms: 0, calls: 0 } } };
+    if (path.endsWith("/folder")) { if (picked) host = { ...host, code_folder: picked }; return { code_folder: picked || null }; }
     if (path.endsWith("/reopen")) return host = { ...host, phase: "selecting" };
     if (path.endsWith("/say")) {
       said.push(body!.text as string);
@@ -32,7 +34,7 @@ function openRound(t: test.TestContext) {
       talk = { work: { work_id: "work", state: "open" }, rounds: [...talk?.rounds ?? [], { run_id: "run-" + said.length, text: body!.text as string, phase: "completed", turns: [], awaiting_input: [] }] };
       return host = { ...rest, phase: "arranging", arrangement: { target: "new_project", proposal: null, ...host.arrangement, work_id: "work" } };
     }
-    if (path.endsWith("/preview")) { previews.push({ path, target: body!.target as { kind: string } }); return { preview_id: "p", target: body!.target, source: body!.source, parts: (host.arrangement?.proposal?.plugins ?? []).map(id => ({ part_id: id, decision: "create", proposal: { kind: "plugin", plugin_uuid: id, name: words("插件") } })) }; }
+    if (path.endsWith("/preview")) { previews.push({ path, target: body!.target as { kind: string } }); return { preview_id: "p", target: body!.target, source: body!.source, parts: (PACKS.find(one => one.source.plugin_id === (body!.source as { plugin_id?: string }).plugin_id)?.plugins ?? host.arrangement?.proposal?.plugins ?? []).map(id => ({ part_id: id, decision: "create", proposal: { kind: "plugin", plugin_uuid: id, name: words("插件") } })) }; }
     if (path.endsWith("/apply")) throw new Error("not now");
     if (path.includes("/draft?")) return { draft: { blueprint: { parts: [{ part_id: "one" }] } } };
     if (path.includes("/assistant/works/")) return talk;
@@ -42,7 +44,7 @@ function openRound(t: test.TestContext) {
   const listeners = () => {}, told = { text: (key: unknown) => typeof key === "string" ? key : "" };
   const globals = {
     document: { hidden: false, addEventListener: listeners }, window: { addEventListener: listeners, setTimeout: (next: () => void) => { due = next; return 0; } }, sessionStorage: { getItem: () => null, setItem: listeners, removeItem: listeners },
-    location: { href: "http://local/onboarding?journey=round", search: "?journey=round", assign: listeners }, t: told, say: told, format: { list: (items: string[]) => items.join("、") },
+    location: { href: "http://local/onboarding?journey=round", search: "?journey=round" + (named && "&name=" + encodeURIComponent(named)), assign: listeners }, t: told, say: told, format: { list: (items: string[]) => items.join("、") },
     molisWorkRequest: async (path: string, { body }: { body?: Record<string, unknown> }) => structuredClone(answer(path, body)),
   };
   for (const [name, value] of Object.entries(globals)) {
@@ -66,12 +68,13 @@ function openRound(t: test.TestContext) {
     bring(kind: "files" | "directory", path: string) {
       Object.assign(selection.source(kind)!, { selected: true, metadata: { files: [{ path, size: 1, modified_ms: 0, identity: path }], skipped: 0, truncated: false }, staged_digests: { [path]: "d" } });
     },
-    /** A folder chosen from where the person is, as the page carries it out; without a path, one with nothing to read. */
-    async folder(path?: string) {
-      await flow.reopen();
-      if (path) { this.bring("directory", path); await flow.toMaterials(); }
-      else { page.folder = { state: "empty", kind: "directory", name: "空的" }; page.at = "materials"; }
+    /** A folder the person brought that gives nothing: it is empty, or this computer does not let it be read. */
+    dead(state: "empty" | "closed") {
+      Object.assign(selection.source("directory")!, state === "closed" ? { selected: true, error: "no" } : { selected: true, metadata: { files: [], skipped: 0, truncated: false } });
+      page.folder = { state, kind: "directory", name: "空的" }; page.at = "materials";
     },
+    /** The folder for the code, from the system's own window; without a path the person closes it. */
+    async folder(path = "") { picked = path; await flow.chooseFolder(); },
     /** The Assistant keeps a proposal and its round is over; the page reads it the way its own watch does. */
     async proposes(source: ArrangementProposal["source"] | { plugin_id: string }, { gaps = [], opens = [] }: { gaps?: string[]; opens?: string[] } = {}) {
       const plugins = PACKS.find(one => "plugin_id" in source && one.source.plugin_id === source.plugin_id)?.plugins ?? opens;
@@ -142,76 +145,91 @@ test("118-3 a scene picked while an older plan is still being filled in asks its
   assert.deepEqual([page.at, flow.asking()?.questions.length], ["talk", 1], "a late read does not open the older plan over the question");
 });
 
-test("118-3 a scene that works in a code folder starts nothing without one, picked or proposed, and asks its own question before it goes on with one", async t => {
-  const round = openRound(t), { flow, page, selection } = round;
-  await flow.load();
-  selection.journey!.wish = "写代码"; await flow.begin();
-  await round.proposes({ plugin_id: CODE });
-  assert.deepEqual([page.at, flow.noFolder(), flow.firstTask()], ["plan", true, ""]);
+/** What the plan says of where the code goes: in the default folder, or in one it names, and who takes that one. */
+const codeGoes = ({ flow, selection, page, choices }: Pick<ReturnType<typeof openRound>, "flow" | "selection" | "page" | "choices">) => {
+  const host = { ...flow, selection, page, choices } as unknown as PlanHost, left = planView(host).left, says = (key: string) => new RegExp(`workbench\\.arrange\\.plan\\.${key}(?![\\w-])`, "u").test(left);
+  return { usual: says("code-folder"), named: says("folder"), taker: folderTaker(host) };
+};
+const USUAL = { usual: true, named: false, taker: "" }, HANDED = { usual: false, named: true, taker: CODING };
 
-  await flow.back(); await flow.choosePack(CODE);
-  assert.deepEqual([page.at, flow.asking()?.folder], ["talk", true]);
-  round.bring("directory", "放映站/index.ts"); await flow.toMaterials();
-  assert.equal(page.at, "materials");
-  await flow.onward();
-  assert.deepEqual([page.at, flow.noFolder(), flow.firstTask()], ["plan", false, "先做这件"]);
-
-  await flow.back(); await flow.choosePack(ASKS); await flow.toMaterials();
-  assert.deepEqual([page.at, flow.asking()?.questions.length], ["talk", 1], "a folder chosen before the answer does not stand for it");
-  flow.replies.set(1, { indexes: new Set([2]), words: "" }); await flow.answer();
-  assert.deepEqual([page.at, round.kept().pick?.answer], ["materials", { question: 1, indexes: [2] }]);
-});
-
-test("118-3 a folder chosen from the plan of a proposed scene comes back to that plan, as the person left it, and nothing is said for them", async t => {
+test("118-3 the code of a scene goes in the default folder unless the person chooses one, picked or proposed, with its first task either way", async t => {
   const round = openRound(t), { flow, page, selection, choices } = round;
   await flow.load();
   selection.journey!.wish = "写代码"; await flow.begin();
   await round.proposes({ plugin_id: CODE });
-  choices.title = "我的站点"; choices.personal = true;
-  await round.folder("放映站/index.ts");
-  assert.equal(page.at, "materials");
-  await flow.onward();
-  assert.deepEqual([page.at, flow.title(), flow.personal(), flow.firstTask(), round.said], ["plan", "我的站点", true, "它说的第一件事", ["写代码"]]);
+  choices.title = "我的站点";
+  assert.deepEqual([page.at, codeGoes(round), flow.firstTask()], ["plan", USUAL, "它说的第一件事"]);
+  await round.folder();
+  assert.deepEqual([page.at, codeGoes(round)], ["plan", USUAL], "a closed window changes nothing");
+  await round.folder("/code/放映站");
+  assert.deepEqual([page.at, codeGoes(round), flow.title(), flow.firstTask(), round.said], ["plan", HANDED, "我的站点", "它说的第一件事", ["写代码"]]);
+  const again = round.open(); await again.flow.load();
+  assert.deepEqual([again.page.at, codeGoes(again)], ["plan", HANDED], "a reload keeps the folder");
+
+  await flow.back(); await flow.choosePack(CODE);
+  assert.deepEqual([page.at, flow.asking(), codeGoes(round), flow.firstTask()], ["plan", undefined, HANDED, "先做这件"], "nothing is asked first");
 });
 
-test("118-3 a plan of the Assistant's own choice asks for the code folder too, a reload included, keeps its first task meanwhile, and does not ask once that plugin is left out", async t => {
+test("118-3 a folder brought as material is not where the code goes, and the plan says so", async t => {
+  const round = openRound(t), { flow, page } = round;
+  await flow.load();
+  round.bring("directory", "放映站/index.html");
+  await flow.choosePack(CODE); await flow.onward();
+  assert.deepEqual([page.at, codeGoes(round)], ["plan", USUAL]);
+});
+
+test("118-3 a plugin taken out of the plan takes no folder, and the plan has no word of one", async t => {
   const round = openRound(t), { flow, page, selection, choices } = round, TODO = "55555555-5555-4555-8555-555555555555";
   await flow.load();
   selection.journey!.wish = "写个小工具，别放 Git"; await flow.begin();
   await round.proposes(draft("tool"), { opens: [TODO] });
-  assert.deepEqual([page.at, flow.noFolder(), flow.firstTask()], ["plan", false, "它说的第一件事"], "nothing in it works in a folder");
+  assert.deepEqual([page.at, codeGoes(round).usual, flow.firstTask()], ["plan", false, "它说的第一件事"], "nothing in it works in a folder");
   await round.proposes(draft("tool"), { opens: [CODING, TODO] }); await flow.openPlan();
-  assert.deepEqual([page.at, flow.noFolder(), flow.firstTask()], ["plan", true, "它说的第一件事"], "whoever has no code yet starts all the same");
+  assert.deepEqual([page.at, codeGoes(round)], ["plan", USUAL]);
+  await round.folder("/code/小工具");
+  assert.deepEqual(codeGoes(round), HANDED);
   choices.left.add(CODING);
-  assert.deepEqual([flow.noFolder(), flow.firstTask()], [false, "它说的第一件事"]);
-  choices.left.delete(CODING);
+  assert.deepEqual(codeGoes(round), { usual: false, named: false, taker: "" });
+  choices.take = CODING;
+  assert.equal(codeGoes(round).taker, "", "also when the person had handed it over themselves before");
 
-  await round.folder("小工具/index.ts");
-  const again = round.open(); await again.flow.load();
-  assert.equal(again.page.at, "materials");
-  await again.flow.onward();
-  assert.deepEqual([again.page.at, again.flow.noFolder(), again.flow.firstTask(), round.said], ["plan", false, "它说的第一件事", ["写个小工具，别放 Git"]]);
+  // Handed over by hand, then kept from the plugin, then the same folder chosen again: chosen is handed over.
+  choices.left.clear(); choices.take = "";
+  assert.deepEqual(codeGoes(round), { usual: true, named: true, taker: "" });
+  await round.folder("/code/小工具");
+  assert.deepEqual(codeGoes(round), HANDED);
+  // Another plan starts from what it says itself, and this one opens nothing that works in a folder.
+  choices.take = CODING;
+  await flow.back(); await flow.choosePack(ASKS); await flow.answer();
+  assert.deepEqual([page.at, codeGoes(round)], ["plan", { usual: false, named: false, taker: "" }]);
 });
 
-test("118-3 a folder with nothing to read is left behind and the scene goes on, picked or proposed, with what was answered", async t => {
+test("118-3 a scene the person picked speaks for itself: what the Assistant said of its own plan is not in it", async t => {
+  const round = openRound(t), { flow, page, selection, choices } = round, gaps = () => planView({ ...flow, selection, page, choices } as unknown as PlanHost).left.includes("自动售票做不了");
+  await flow.load();
+  selection.journey!.wish = "办放映会"; await flow.begin();
+  await round.proposes(draft("screening"), { gaps: ["自动售票做不了"] });
+  assert.equal(gaps(), true);
+  await flow.back(); await flow.choosePack(CODE);
+  assert.deepEqual([page.at, gaps()], ["plan", false]);
+});
+
+test("118-3 a new project the person named is made, also by a scene that usually goes in the personal space", async t => {
+  const { flow, previews } = openRound(t, "半导体周报");
+  await flow.load();
+  await flow.choosePack(ASKS); await flow.answer();
+  assert.deepEqual([flow.personal(), flow.title(), previews.at(-1)!.target], [false, "半导体周报", { kind: "new_project", display_name: "半导体周报" }]);
+});
+
+test("118-3 a folder that gives nothing is left behind and the scene goes on, with what was answered", async t => {
   const round = openRound(t), { flow, page, selection } = round;
   await flow.load();
-  selection.journey!.wish = "写代码"; await flow.begin();
-  await round.proposes({ plugin_id: CODE });
-  await round.folder();
-  assert.equal(flow.planAhead(), true);
-  await flow.withoutFolder();
-  assert.deepEqual([page.at, flow.noFolder(), flow.title(), round.said], ["plan", true, "它起的名字", ["写代码"]]);
-  // Back at the first step with nothing changed, the same plan opens and nothing is said again.
-  await flow.back(); await flow.begin();
-  assert.deepEqual([page.at, round.said], ["plan", ["写代码"]]);
-
-  await flow.back(); await flow.choosePack(BOTH);
-  await round.folder(); await flow.withoutFolder();
-  assert.deepEqual([page.at, flow.asking()?.questions.length], ["talk", 1], "a question still open is asked again");
-  flow.replies.set(1, { indexes: new Set(), words: "放映站" });
-  await round.folder(); await flow.withoutFolder();
-  assert.deepEqual([page.at, flow.title()], ["plan", "放映站网站"]);
+  for (const state of ["empty", "closed"] as const) {
+    await flow.choosePack(BOTH); flow.replies.set(1, { indexes: new Set(), words: "放映站" }); await flow.answer();
+    round.dead(state); await flow.withoutFolder();
+    assert.deepEqual([page.at, flow.title(), selection.picked().length], ["plan", "放映站网站", 0]);
+    await flow.back();
+  }
 });
 
 test("118-3 a plan that could not be carried out leaves where the next one goes to the next one", async t => {
@@ -225,26 +243,17 @@ test("118-3 a plan that could not be carried out leaves where the next one goes 
   assert.equal(flow.personal(), false);
 });
 
-test("118-3 a reload while a proposed scene is given its folder goes on with that plan, with the folder or without", async t => {
-  const round = openRound(t), { flow, selection } = round;
+test("118-3 gone back and started again with the same words, it is the same plan again, a reload included; back among the first choices a reload stays there", async t => {
+  const round = openRound(t), { flow, page, selection } = round;
   await flow.load();
   selection.journey!.wish = "写代码"; await flow.begin();
   await round.proposes({ plugin_id: CODE });
-  await round.folder("放映站/index.ts");
-  const again = round.open(); await again.flow.load();
-  assert.equal(again.page.at, "materials");
-  await again.flow.onward();
-  assert.deepEqual([again.page.at, again.flow.noFolder(), round.said], ["plan", false, ["写代码"]]);
-
-  await again.flow.reopen(); again.selection.source("directory")!.selected = false; await again.flow.withoutFolder();
-  const later = round.open(); await later.flow.load();
-  assert.deepEqual([later.page.at, later.flow.noFolder(), later.flow.title(), round.said], ["plan", true, "它起的名字", ["写代码"]]);
-  // Gone back and started again with the same words, it is that plan again, a reload after it included.
-  await later.flow.back(); await later.flow.begin();
+  await flow.back(); await flow.begin();
+  assert.deepEqual([page.at, round.said], ["plan", ["写代码"]]);
+  await flow.reopen(); await flow.back(); await flow.begin();
   const same = round.open(); await same.flow.load();
   assert.deepEqual([same.page.at, round.said], ["plan", ["写代码"]]);
-  // Back among the first choices, that is where a reload stays, a scene looked at on the way included.
-  await later.flow.back();
+  await same.flow.back();
   const back = round.open(); await back.flow.load();
   assert.equal(back.page.at, "ask");
   await back.flow.choosePack(ASKS); await back.flow.back();
@@ -256,16 +265,14 @@ test("118-3 a reload while a proposed scene is given its folder goes on with tha
 const drawnPlan = ({ selection, page, choices }: Pick<ReturnType<typeof openRound>, "selection" | "page" | "choices">, parts: object[], state: "idle" | "done", steps: [string, object][], rest: object = {}) => planView({ selection, page, choices,
   words: (ref: { literal: string }) => ref.literal, packs: () => [], space: () => null, talk: () => null, replies: new Map(), asking: () => undefined, waiting: () => false,
   preview: () => ({ preview_id: "p", target: { kind: "current_project" }, parts }), adopting: () => ({ state, steps: new Map(state === "done" ? steps : []) }),
-  firstTask: () => "", title: () => "", noFolder: () => false, waitsForFolder: () => false, personal: () => false, planAhead: () => false, ...rest } as unknown as PlanHost).left;
+  firstTask: () => "", title: () => "", usesFolder: () => false, personal: () => false, planAhead: () => false, ...rest } as unknown as PlanHost).left;
 
-test("118-3 a code folder is asked for only while the plan can still be changed", t => {
+test("118-3 a code folder can be chosen only while the plan can still be changed", t => {
   const round = openRound(t), PLAN = "workbench.arrange.plan.";
   round.selection.journey = { id: "round", phase: "arranging", sources: [], model: null, error: null, summary: null, project_id: "" };
-  for (const [scene, asks] of [[true, "first-folder"], [false, "code-folder"]] as const) {
-    const drawn = (state: "idle" | "done") => { const left = drawnPlan(round, [{ part_id: "coding", decision: "create", proposal: { kind: "plugin", plugin_uuid: CODING, name: words("写代码") } }], state, [["coding", { state: "applied" }]], { noFolder: () => true, waitsForFolder: () => scene });
-      return ["first-folder", "code-folder", "first"].filter(key => new RegExp(`${PLAN}${key}(?![\\w-])`, "u").test(left)); };
-    assert.deepEqual([drawn("idle"), drawn("done")], [scene ? [asks] : [asks, "first"], scene ? [] : ["first"]]);
-  }
+  const drawn = (state: "idle" | "done") => { const left = drawnPlan(round, [{ part_id: "coding", decision: "create", proposal: { kind: "plugin", plugin_uuid: CODING, name: words("写代码") } }], state, [["coding", { state: "applied" }]], { usesFolder: () => true });
+    return ["code-folder", "first"].filter(key => new RegExp(`${PLAN}${key}(?![\\w-])`, "u").test(left)); };
+  assert.deepEqual([drawn("idle"), drawn("done")], [["code-folder", "first"], ["first"]]);
 });
 
 test("118-3 an account still to be connected is said as that: never set up, never failed, for a new space and for one being tidied", t => {

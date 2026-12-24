@@ -151,24 +151,29 @@ function candidates(home: string, caller: ActionCallContext, use: ActionAccount,
       const unknownScopes = method === "token" && granted === undefined;
       const missing = unknownScopes ? [] : use.scopes?.filter(scope => !granted?.includes(scope)) ?? [];
       const label = row.account_label && row.account_label !== row.display_name ? `${row.display_name} · ${row.account_label}` : row.display_name;
-      return [{ row, uses, problem, missing, unknownScopes, upgraded, origin: use.send?.origin ?? use.post?.origin ?? store.targetOrigin(row.connection_id) ?? profile.origins[0],
+      // The person chose this account for the plugin itself; one bound to a single record of it says nothing of its other calls.
+      const chosen = bindings.some(binding => binding.project_id === undefined);
+      return [{ row, uses, chosen, problem, missing, unknownScopes, upgraded, origin: use.send?.origin ?? use.post?.origin ?? store.targetOrigin(row.connection_id) ?? profile.origins[0],
         choice: { account: row.connection_id, label, method } }];
     });
   }, true) ?? [];
   return { service, rows, profile };
 }
 
-/** The accounts that can be used now: of one service, or of every service that has any. */
+/** The accounts that can be used now: of one service, or of every service that has any. The one the person chose for the calling plugin is first. */
 export function listActionAccounts(home: string, caller: ActionCallContext, use: Partial<Pick<ActionAccount, "service_id" | "methods">>, permissions: Permissions) {
   const { methods = ["oauth", "token"] } = use, { integrations } = connectorHost();
   const services = use.service_id !== undefined ? [use.service_id] : [...new Set(withConnectorConnections(home, store => store.list().map(row => row.service_id), true) ?? [])]
     .filter(id => { const service = integrations.of(home).connectionService(id); return service && connectorRequestServiceFrom(service.declaration); });
-  return services.flatMap(service_id => candidates(home, caller, { service_id, methods }, permissions).rows.filter(item => !item.problem).map(item => ({ service_id, ...item.choice })));
+  return services.flatMap(service_id => candidates(home, caller, { service_id, methods }, permissions).rows.filter(item => !item.problem)
+    .sort((one, other) => Number(other.chosen) - Number(one.chosen)).map(item => ({ service_id, ...item.choice })));
 }
 
 function selectActionCandidate(home: string, caller: ActionCallContext, use: ActionAccount, provider: ActionProvider, permissions: Permissions, account: string | undefined) {
   const id = use.service_id;
-  const { service, rows, profile } = candidates(home, caller, use, permissions, account);
+  const { service, rows: reachable, profile } = candidates(home, caller, use, permissions, account);
+  // What the person chose for the calling plugin comes before the other accounts it may reach, and also when it cannot be used now.
+  const chosen = account === undefined ? reachable.filter(item => item.chosen) : [], rows = chosen.length ? chosen : reachable;
   if (service.owner !== provider.plugin_id) refuse("forbidden", id);
   if (!rows.length) refuse(account === undefined ? "account_required" : "account_unavailable", id);
   const usable = rows.filter(item => !item.problem);
@@ -378,6 +383,7 @@ export function resolveActionAccount(home: string, caller: ActionCallContext, de
     const part = send.upload.metadata_part;
     if (typeof part === "object") target.content[part.filename] = file.name;
   }
+  if (target && send?.graphql) target.content = { query: send.graphql, variables: target.content };
   const reviewed = confirmedPost ? postContent(confirmedPost, fields, position()) : send && target ? JSON.stringify(target.content) : undefined;
   const message = send?.encoding && target && plainMessage(target.content, id);
   const parameter = send?.upload?.json_header ?? jsonPost?.json_header;

@@ -1,3 +1,4 @@
+import { toldNow } from "./fixtures/told-now.js";
 import { startService } from "./fixtures/integration-plugins.js";
 import { connectorControl } from "./fixtures/connector-control.js";
 import { noticeText } from "./fixtures/assistant-saved-text.js";
@@ -269,15 +270,15 @@ test("S-70 ASC-58 a refresh refused during a plugin's request tells the person o
   const send = () => runInPluginAction({ install_id: target.install_id, installation_generation: "g1", definition, caller }, () => port.request(target, dispatch()));
   const notices = () => {
     const db = openHomeSqliteDatabase(home, ASSISTANT_STORE_NAME);
-    try { return new AssistantStore(db).openNotices(LOCAL_PERSON_ACTOR_ID).filter(notice => notice.kind === "connection"); } finally { db.close(); }
+    try { return toldNow(new AssistantStore(db).notices).filter(notice => notice.channel_id === "upkeep"); } finally { db.close(); }
   };
   await assert.rejects(send(), code("connector.plugin_requests.connection_unavailable"));
   const [notice, ...more] = notices();
   assert.equal(more.length, 0);
   assert.ok(notice);
-  assert.deepEqual([notice.text, notice.work_title, notice.settings_path], [
+  assert.deepEqual([notice.text, notice.settings_path], [
     { owner: "workbench", key: "workbench.assistant-connection.reauth", args: [{ name: "name", kind: "text", text: "Asana" }] },
-    "Asana", "/settings/connectors?connector=asana",
+    "/settings/connectors?connector=asana",
   ]);
   assert.equal(noticeText(notice), "服务连接「Asana」的登录已失效，需要重新登录。");
   assert.equal(noticeText(notice, "en"), "The sign-in for the service connection “Asana” has expired. Sign in again.");

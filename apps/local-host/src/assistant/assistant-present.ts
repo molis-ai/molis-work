@@ -11,11 +11,12 @@ import { AGENT_TOOLS, ROUND_TEXT_READER, reviewText } from "@molis-ai/molis-work
 import { isAgentHostNotice, isAgentPeerNotice, type AgentActivityKind, type AgentRecoveryReport, type AgentRunView, type AgentStopCategory, type AgentToolActivity, type AgentTurnView, readReviewWords, type AgentReviewRequest, type AgentReviewDecisions, type AgentReviewWords } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MODEL_FAILURE_TEXT_KEYS } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { PROJECT_FOLDER_QUESTION, assistantMaterialVersion, type AssistantActivity, type AssistantRecovery, type AssistantWorkState, type AssistantWorkObject, type AssistantRoundDiagnostics, type AssistantActivityFailure, type AssistantPendingReview } from "@molis-ai/molis-work-contracts/services/assistant";
+import { drawReviewWords } from "../ui-text-provider.js";
 import type { StoredRound, StoredWork } from "./assistant-store.js";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { AssistantReviewDisplay, AssistantReviewField } from "@molis-ai/molis-work-ui-host";
-import { isReviewDocumentReadable, reviewDiffFields } from "@molis-ai/molis-work-app-workbench";
-import { reviewTextChange } from "@molis-ai/molis-work-plugin-sdk";
+import { reviewDiffFields } from "@molis-ai/molis-work-app-workbench";
+import { isReviewDocumentReadable, reviewTextChange } from "@molis-ai/molis-work-plugin-sdk";
 
 /** How a work's state, rounds and activity read to the person and on the diagnostics page: pure functions, no Host. */
 export function stateOf(phase: AgentRunView["phase"] | null | undefined, recovery: boolean): AssistantWorkState {
@@ -119,7 +120,7 @@ export function roundDiagnostics(
     frozen: frozen ? { model_id: frozen.model_id, role: { id: frozen.role_id }, execution: frozen.execution,
       character: frozen.character ? { ref: frozen.character.ref, title: frozen.character.title } : null,
       prompts: frozen.prompts.map(({ prompt_id, hash, layer, user_revision }) => ({ prompt_id, hash, layer, ...(user_revision !== undefined ? { user_revision } : {}) })),
-      ...(frozen.history ? { history: frozen.history } : {}), ...(frozen.thinking ? { thinking: frozen.thinking } : {}) } : null,
+      ...(frozen.thinking ? { thinking: frozen.thinking } : {}) } : null,
     materials: round.materials.map(material => ({ kind: material.kind,
       title: round.opening?.kind === "reask" && material.draft ? tryUiText("common.question.reask-draft") ?? material.title : material.title, explicit: material.explicit, ...(material.draft ? { draft: true } : {}),
       ...(material.object ? { object: { ...material.object } } : {}),
@@ -388,8 +389,8 @@ const unreadableTool = (document: Document) => document.kind === "tool-operation
 export function describeReview(document: Document): RawReview {
   if (unreadableTool(document)) return { summary: say.text(UNREADABLE), fields: [] };
   switch (document.kind) {
-    case "tool-operation": return { summary: reviewWordsText(document.summary_text),
-      fields: document.fields.map(field => ({ label: reviewWordsText(field.label_text), value: field.value ?? reviewWordsText(field.value_text) })) };
+    case "tool-operation": return drawReviewWords(document.fields.map(field => field.label_text), () => ({ summary: reviewWordsText(document.summary_text),
+      fields: document.fields.map(field => ({ label: reviewWordsText(field.label_text), value: field.value ?? reviewWordsText(field.value_text) })) }));
     case "text-edit": {
       const change = reviewTextChange(document);
       return { summary: `${say.text(reviewText(document.exists ? "workbench.assistant-review.edit-file" : "workbench.assistant-review.create-file"))} ${document.target_path}`,

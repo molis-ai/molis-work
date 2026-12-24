@@ -22,6 +22,7 @@ import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/acti
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { isAbsolute } from "node:path";
 import { createNodeHost } from "@prologue/sdk/node";
+import { withManagedResponseMetadataHost } from "./prologue-managed-metadata.js";
 import { commandBoundary } from "./command-boundary.js";
 import { createRoundNetwork, followNetworkCommands, type RoundNetwork } from "./prologue-network.js";
 import { createPrologueWriteCheckers } from "./prologue-write-checks.js";
@@ -433,7 +434,10 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
       }
     },
   };
-  const receiptBridge = actionDispatchReceipts(dispatchedHost, state, () => runtime);
+  const receiptBridge = actionDispatchReceipts(withManagedResponseMetadataHost(dispatchedHost, {
+    ...(options.managedModelRetry === undefined ? {} : { retry: options.managedModelRetry }),
+    ...(options.observeManagedModelResponse === undefined ? {} : { observer: options.observeManagedModelResponse }),
+  }), state, () => runtime);
   const host = receiptBridge.host;
   onFailureClose(() => host.closeStorage(), true);
   const closeReceipts = onFailureClose(receiptBridge.close);
@@ -452,7 +456,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   const closeMemoryAuthority = onFailureClose(() => memoryAuthority.close());
   // Bound to the runtime once it exists; nothing is looked at before a wait is registered.
   const selectPrompt = (runId: string) => state.activeRuns.get(runId)?.selectPrompt;
-  const checks = createPrologueConditionCheckers({ selectPrompt, runtime: () => runtime, ports: options.checks, project: async id => (await index.read(id).catch(() => undefined))?.owner.project_id,
+  const checks = createPrologueConditionCheckers({ selectPrompt, runtime: () => runtime, online: id => network?.open(id) === true, ports: options.checks, project: async id => (await index.read(id).catch(() => undefined))?.owner.project_id,
     owner: async id => (await index.read(id).catch(() => undefined))?.owner });
   // Who starts a continuation that may go on by itself: the starter the composition root serves, asked per session owner.
   const starts = createContinuationStarts(async id => (await index.read(id))?.owner);
@@ -596,7 +600,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
       // What the waits this round registers are checked against, look after look.
       const client = input.actions?.client ?? input.action_gateway?.client;
       checks.remember(started.run.ref.id, { session_id: input.session_id, ...(input.beforeDispatch ? { beforeDispatch: async () => { const fence = await input.beforeDispatch!(); requireSynchronous(fence?.(), "Final dispatch check must be synchronous"); } } : {}), ...(input.root_path ? { root_path: input.root_path } : {}),
-        ...(client ? { actions: { client } } : {}), tools: index.read(input.session_id).then(saved => {
+        ...(client ? { actions: { client } } : {}), ...(input.action_gateway ? { gateway: true as const } : {}), tools: index.read(input.session_id).then(saved => {
           const attempt = saved?.attempts.find(item => item.run_id === started.run.ref.id);
           return actionToolRefs(attempt?.frozen.action_tools ?? []);
         }) }, started.run);

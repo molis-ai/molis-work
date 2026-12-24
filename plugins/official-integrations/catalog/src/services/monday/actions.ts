@@ -12,7 +12,7 @@ const board = objectSchema({ items_page: objectSchema({ items: arraySchema(item)
 const search = serviceAction("monday.task.search", {
   title: "monday · Search items", description: "Find items by name on a monday board.",
   title_text: { key: "monday.task.search" }, description_text: { key: "monday.task.search.help" },
-  account: { ...account, scopes: ["boards:read"], post: find }, effect: "read", finds: true,
+  account: { ...account, scopes: ["boards:read"], post: find }, effect: "read", finds: true, result_items: { list: "items", id: "id", title: "name" },
   input: objectSchema({ board: str, query: str, cursor }, ["board", "query"]),
   output: objectSchema({ items: arraySchema(item), next_cursor: cursor }),
 }, async ({ board: id, query }, { request, cursor, refuse }) => {

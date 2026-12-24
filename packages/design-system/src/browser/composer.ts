@@ -1,11 +1,10 @@
 import { composerComposition } from "../composer-rules.js";
 import type { ComposerHandle } from "@molis-ai/molis-work-plugin-sdk/page-globals";
-import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import type { AgentSteerMode } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { renderComposer, sourcePreviews } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { composerKey, composing } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { renderDialog } from "../primitives/index.js";
-import { attached, composerBasics, composerDrafts, composerFileEvents, composerSender, composerState, itemKey, letGo, replacesFile, retainComposer, type Composer, type ComposerDrafts, type ComposerMount, type ComposerSender, type Item } from "./composer-state.js";
+import { attached, composerBasics, composerDrafts, composerFileEvents, composerSender, composerState, itemKey, letGo, putReferences, referenceKey, retainComposer, takeOff, type Composer, type ComposerDrafts, type ComposerMount, type ComposerSender, type Item } from "./composer-state.js";
 import { composerVoice } from "./composer-voice.js";
 import { voiceStrip } from "./voice-strip.js";
 import { clearRequirement, composerMenus, firstScreen, paint, watchComposerWidth, type ComposerMenus } from "./composer-view.js";
@@ -52,7 +51,6 @@ export function molisPicture(opener: HTMLElement, picture: { src: string; title:
 
 const instances = new WeakMap<HTMLElement, () => void>();
 let count = 0;
-const mentionRefKey = (ref: MaterialRef) => JSON.stringify([ref.subject.kind, ref.subject.id, ref.pin, ref.range ?? null]);
 
 interface Parts { drafts: ComposerDrafts; menus: ComposerMenus; sender: ComposerSender; voice: ReturnType<typeof composerVoice> }
 
@@ -137,8 +135,7 @@ const mount: ComposerMount = (root, options, { state, edits, onRemoval }, compos
       c.field.setRangeText(text, c.field.selectionStart, c.field.selectionEnd, "end"); c.field.dispatchEvent(new InputEvent("input", { bubbles: true, data: text, inputType: "insertText" }));
     },
     attach(given, replacing = []) {
-      const gone = c.items.filter(item => item.file && replacesFile(item.file, replacing));
-      if (gone.length) { letGo(gone); c.items = c.items.filter((item) => !gone.includes(item)); c.paint(); }
+      takeOff(state, replacing);
       if (given.length) void sender.upload(given);
     },
     hold(reason) {
@@ -147,6 +144,8 @@ const mount: ComposerMount = (root, options, { state, edits, onRemoval }, compos
       c.held = now; c.field.disabled = Boolean(now);
       c.paint(true);
     },
+    // A hold is this mount's own; the draft outlives it, unless nobody keeps it.
+    ...(c.offersSources ? { put: (references) => putReferences(state, references, !c.signal.aborted ? c.held : options.draft ? "" : c.fill(c.labels.unavailable, { name: c.labels.input })) } satisfies Pick<ComposerHandle, "put"> : {}),
     materials: () => attached(c),
     files: () => c.items.flatMap((item) => item.file ? [item.file] : []),
     landed(id) {
@@ -227,8 +226,8 @@ function wire(c: Composer, { drafts, menus, sender, voice }: Parts, files: HTMLI
       // as plain text, never read back, and its reference onto the strip, handed back to the page with the send.
       if (menus.takeMention(Number(data.composerMention), (pick, at) => {
         field.setRangeText(`${pick.label} `, at, at, "end"); window.molisFit?.(field);
-        const key = mentionRefKey(pick.ref);
-        if (!c.items.some(item => item.state === "attached" && item.material?.kind === "mention" && mentionRefKey(item.material.ref) === key)) {
+        const key = referenceKey(pick.ref);
+        if (!c.items.some(item => item.state === "attached" && item.material?.kind === "mention" && referenceKey(item.material.ref) === key)) {
           c.items = [...c.items, { key: itemKey(), title: pick.title, state: "attached", ...(pick.hint ? { from: pick.hint } : {}),
             material: { kind: "mention", ref: pick.ref, title: pick.title } }];
         }

@@ -1,4 +1,4 @@
-import { SCHEDULED_CONVERSATION, SCHEDULED_REQUEST, ASSISTANT_DELEGATED_ROLE_ID, ASSISTANT_REPORT_ROLE_ID, ASSISTANT_SCHEDULED_ROLE_ID, assistantRoleOf } from "./assistant-agent.js";
+import { SCHEDULED_CONVERSATION, SCHEDULED_REQUEST, ASSISTANT_DELEGATED_ROLE_ID, ASSISTANT_REPORT_ROLE_ID, ASSISTANT_ROLE_ID, ASSISTANT_SCHEDULED_ROLE_ID, assistantRoleOf } from "./assistant-agent.js";
 import { QUESTION_REASK } from "@molis-ai/molis-work-plugin-sdk";
 import { fencedMaterialText, type MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { assertSubtaskRun } from "./assistant-work-control.js";
@@ -332,6 +332,8 @@ export class AssistantDispatch {
         beforeSteer: () => { if (materials.some(item => item.kind === "image")) throw assistantErrors.state("Images require a new turn", { key: isTerminalAgentPhase(latest.phase) ? "workbench.assistant.error.image-resend" : "workbench.assistant.error.image-next" }); } }, { ...intent, original_input });
       return this.result(work, outcome, latest.ref.run_id, stillCurrent, intent?.draftCurrent);
     }
+    // Only a round that starts now takes it: words for a round under way go to that round as they always did.
+    intent = this.inDefaultFolder(work, intent, writtenBy);
     return startFreshAssistantRound({
       store: this.store, ports: this.ports, actorId: this.actorId, now: this.now,
       starting: this.starting, titles: this.titles, chosenMemory: this.chosenMemory,
@@ -350,6 +352,19 @@ export class AssistantDispatch {
     const updated = !current || current() ? this.store.update(this.actorId, work.work_id, null, draftCurrent?.() ? { draft: "" } : {}) : this.store.get(this.actorId, work.work_id);
     if (outcome !== "started") this.store.workChanged(work.work_id);
     return { work: await this.link.summary(updated), outcome, run_id: runId };
+  }
+
+  /**
+   * A round the person starts in the workbench without naming a folder works in the default one (user decision 2026-12-23), and so does what
+   * the Host goes on with of a round that did. It is held and checked like one they chose. A page's words take none, and a folder the person
+   * chose stays with its own round (S-assistant-round-folder).
+   */
+  private inDefaultFolder(work: StoredWork, intent: SendIntent | undefined, writtenBy: StoredRound["written_by"]): SendIntent | undefined {
+    if (intent?.folder || intent?.report_only || assistantRoleOf(work) !== ASSISTANT_ROLE_ID) return intent;
+    const [last] = intent?.default_folder || writtenBy !== "host" ? [] : this.store.rounds(work.work_id, 1);
+    if (!intent?.default_folder && !(last?.folder?.default && !last.report_only)) return intent;
+    const folder = this.ports.defaultFolder?.(ownerOf(work));
+    return folder ? { ...intent, folder } : intent;
   }
 
   /** Every action this scope offers to agents, by whether it can run now. The Host re-checks each one at start and at dispatch. */
@@ -582,7 +597,7 @@ async function startFreshAssistantRound(deps: DispatchBaseDeps & {
       if (event) directives.push(event.prompt);
       if (intent?.schedule_label) directives.push(intent.report_only ? SCHEDULED_CONVERSATION : SCHEDULED_REQUEST);
       const task = intent?.reask ? { text: QUESTION_REASK.task } : event ? fencedMaterialText(event.event, "EVENT_" + randomUUID()) : { text };
-      const started = await host.start(RUNTIME, roundStartInput(work, { directory: intent?.folder?.directory, maxTurns: store.preferences.budgets(actorId).roundTurns, history: "session", actor_id: actorId, session: sessionRef(work), role_id: role, task, reask: intent?.reask, text_materials: ready.materials, materials, original_input, continued_from: intent?.continued_from, resume_answer: intent?.resume_answer,
+      const started = await host.start(RUNTIME, roundStartInput(work, { directory: intent?.folder?.directory, maxTurns: store.preferences.budgets(actorId).roundTurns, actor_id: actorId, session: sessionRef(work), role_id: role, task, reask: intent?.reask, text_materials: ready.materials, materials, original_input, continued_from: intent?.continued_from, resume_answer: intent?.resume_answer,
         ...(!autoSkills ? { auto_skills: false as const } : {}),
         ...((intent?.subtask || intent?.parent_answer) && intent.resume_answer ? { queued: [intent.resume_answer.queued_input_id] }
           : intent?.event?.source === "delegation" || intent?.event?.source === "handback" || intent?.resume_wait === "subtask-update" ? { queued: "leave" as const } : {}),

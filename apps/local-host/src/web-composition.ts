@@ -22,6 +22,9 @@ import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import { createLocalImServer } from "./im-server.js";
 import { LOCAL_OWNER_PERMISSIONS, localWebActionContext } from "./local-web-actions.js";
 import { onPartitionReminder } from "./partition-plugin-scope.js";
+import { withPersonNotices } from "./notifications/person-notices.js";
+import { bringBackWhenDue } from "./notifications/later.js";
+import { tellReminder } from "./notifications/reminders.js";
 import { createPeriodicTasks, type PeriodicTasks } from "./periodic-tasks.js";
 import type { PersonalAccountLease } from "./personal-auth.js";
 import type { MolisWorkProjectCatalog, MolisWorkProjectCatalogOptions } from "./project-catalog.js";
@@ -50,6 +53,7 @@ export function createLocalWebComposition(
   accountRegistration = false,
   diagnostics: NonNullable<WebServerOptions["installationDiagnostics"]> = projectCount => installationDiagnostics(home, projectCount),
   appearance?: WorkbenchRendererPorts["appearance"],
+  localWorkbench = false,
 ) {
   const PAGE_CSP = LOCAL_PAGE_CSP;
   const { withCatalog } = platform;
@@ -58,6 +62,7 @@ export function createLocalWebComposition(
     accountRegistration,
     appearance,
     projectId => projectDeletionLabels(home, projectId).map(owner => owner.label),
+    localWorkbench,
   );
   const projectSettings = createLocalProjectSettingsHttp(withCatalog, diagnostics);
   const { servePtyClient, serveWorkbenchAsset } = createLocalWebAssets({ ptyClientFilePath: platform.ptyClientFilePath, renderer: workbenchRenderer });
@@ -250,8 +255,11 @@ export function attachWebAssistant(closed: AbortSignal, home: string, assistant:
   const off = onAttentionChangeOf(project => { if (project !== null) void changed(project); });
   closed.addEventListener("abort", off, { once: true });
   void agents.started.then(() => changed()).catch(error => { if (!closed.aborted) hostLog.warn("assistant", "background_failed", error); });
-  const stopReminders = onPartitionReminder(home, reminder => look(async () => { assistant().followUps.tellReminder(reminder); }));
+  const stopReminders = onPartitionReminder(home, reminder => look(async () => { withPersonNotices(home, true, notices => tellReminder(notices, reminder)); }));
   closed.addEventListener("abort", stopReminders, { once: true });
+  closed.addEventListener("abort", bringBackWhenDue(home), { once: true });
+  try { withPersonNotices(home, false, notices => notices.all.prune()); }
+  catch (error) { hostLog.warn("notifications", "old_not_pruned", error); }
 }
 
 /** Deletions other processes left pending wait for owners only a Host has: the Agent runtime's memory and the search index. */

@@ -18,7 +18,7 @@ test(`forget ${scope} final commit: ${permission}`, { timeout: 60_000 }, async t
   const home = await openTestHome(t), project = await home.createProject("Forget target authority");
   const system = ensureSystemAgentService(home.host, home.home); await system.ready;
   const current = assistantServiceFor({ localHost: home.host, homeDirectory: home.home, projectReference: testProjectReference(home.host, home.home), agentHost: system.agentHost,
-    agentReady: () => system.ready, projectTitle: async () => null, pages: async () => ["home"] });
+    agentReady: () => system.ready, projectTitle: async () => null, });
   const capability = system.agentHost.adapter("prologue").memory!;
   const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, consumer: "ui" as const, person: true,
     current_scene: "common", purpose: "management" as const };

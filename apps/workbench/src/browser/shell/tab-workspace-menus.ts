@@ -165,7 +165,7 @@ function fillTabMenu(
       },
     );
   if (tab.itemId)
-    add(globalThis.t.text("workbench.carry.to-assistant"), "plus", "to-assistant", () => {
+    add(globalThis.t.text("workbench.carry.where"), "arrow", "put", () => {
       const item = { plugin: tab.plugin, id: tab.itemId!, title: workspace.strip.tabLabel(tab) };
       document.dispatchEvent(new CustomEvent<CarryDetail>("molis:context-carry", { detail: { phase: "put", item } }));
       return false;

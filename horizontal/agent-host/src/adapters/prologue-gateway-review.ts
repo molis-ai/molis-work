@@ -1,12 +1,13 @@
-import { feedbackFor, type GatewayFeedback } from "../gateway-prompts.js";
-import { GATEWAY_TOOLS } from "../gateway-prompts.js";
+import { randomUUID } from "node:crypto";
+import { feedbackFor, GATEWAY_FEEDBACK, GATEWAY_TOOLS, type GatewayFeedback } from "../gateway-prompts.js";
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { listArg, providerTextOwner, recurrenceValueText, textArgs, tryOwnedTextRef, tryUiText, type TextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isIrreversible, ActionError, type ServiceSelection, type ActionFieldWords, COMMON_ACTION_FIELD_KEYS, actionFieldChoiceTextRef, actionFieldItemsSchema, actionFieldLabelSource, actionFieldOptions, actionFieldValue, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import { reviewField, reviewText } from "../review-decisions.js";
-import type { AgentActionOffer, AgentReviewWords, AgentToolOperationReviewDocument, AgentToolReviewField } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { toolFeedback } from "./prologue-action-invocation.js";
+import { actionDigest, reviewField, reviewText } from "../review-decisions.js";
+import { actionRefOf } from "./prologue-common.js";
+import type { AgentActionOffer, AgentRunOffer, AgentReviewWords, AgentToolOperationReviewDocument, AgentToolReviewField } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { asksEachTime, toolFeedback } from "./prologue-action-invocation.js";
 import { parseCapability, gatewayInput } from "./prologue-action-invocation.js";
 
 /** What the person reviews of a gateway or single-action call: a suggestion's words, the exact input, and each field of it under the action's own labels. */
@@ -20,7 +21,36 @@ export function offerWords(args: Record<string, unknown>, feedback: GatewayFeedb
   return { title: text(args.title, "title", 40), summary: text(args.summary, "summary", 600), ...(editable?.length ? { editable } : {}), ...(missing?.length ? { missing } : {}) };
 }
 
-interface ReadableProperty extends ActionFieldWords { properties?: Record<string, ReadableProperty> }
+/** What a suggestion's record may weigh: the SDK would cut a longer result short, and the run would keep half a button. */
+const OFFER_RECORD_BYTES = 32 * 1024;
+
+/**
+ * A suggestion the round itself records: the tool's own result, which the run's view reads back (`rememberOffer`). It runs nothing and
+ * queues no review; the click is the person's confirmation, checked then against the action as it is and this digest of what was offered.
+ */
+export function roundOfferRecord(view: ActionView, words: ReturnType<typeof offerWords>, input: unknown, feedback: GatewayFeedback): string {
+  if (asksEachTime(view)) throw toolFeedback(new ActionError("actions.gateway_mismatch", feedback("offerAsks"), { text_key: "common.error.invalid" }));
+  const offer: AgentRunOffer = { offer_id: randomUUID(), offered_at: new Date().toISOString(), ...words, reference: actionRefOf(view), input, action_digest: actionDigest(view) };
+  const record = JSON.stringify({ offered: offer.offer_id, offer, note: GATEWAY_FEEDBACK.offered.body });
+  if (Buffer.byteLength(record) > OFFER_RECORD_BYTES) throw toolFeedback(new ActionError("actions.input_too_large", feedback("offerLimit", { limit: OFFER_RECORD_BYTES / 1024 }), { text_key: "common.error.too-large" }));
+  feedback("offered");
+  return record;
+}
+
+interface ReadableProperty extends ActionFieldWords {
+  properties?: Record<string, ReadableProperty>; anyOf?: readonly ReadableProperty[]; oneOf?: readonly ReadableProperty[];
+}
+
+/** What a field says of one of its own fields, also where the object is nullable or one of several forms. */
+function childProperty(declared: ReadableProperty | undefined, child: string): ReadableProperty | undefined {
+  if (!declared) return undefined;
+  if (declared.properties && Object.hasOwn(declared.properties, child)) return declared.properties[child];
+  for (const form of [...declared.anyOf ?? [], ...declared.oneOf ?? []]) {
+    const found = childProperty(form, child);
+    if (found) return found;
+  }
+  return undefined;
+}
 
 interface ValuePresentation {
   readonly words: AgentReviewWords;
@@ -89,7 +119,7 @@ export function inputFields(schema: Record<string, unknown>, input: unknown, own
     if (value && typeof value === "object" && !Array.isArray(value) && (value as { type?: unknown }).type !== "doc" && recurrenceValueText(properties[key], value) === null) {
       const children = Object.entries(value);
       if (children.length) return children.flatMap(([child, inner]) => inner === undefined || BOOKKEEPING_FIELDS.has(child)
-        ? [] : [inputField(child, inner, properties[key]?.properties?.[child], owner)]);
+        ? [] : [inputField(child, inner, childProperty(properties[key], child), owner)]);
     }
     return [inputField(key, value, properties[key], owner)];
   });

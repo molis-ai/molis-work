@@ -94,9 +94,11 @@ test("SSC-14: the real composition row and a direct owner values read use the sa
   // With a time in the day it is still that day: neither tomorrow night nor yesterday morning is two days off.
   assert.deepEqual([[-1, "00:01"], [0, "23:59"], [1, "23:59"]].map(([offset, time]) => drawn("row", `${day(Number(offset))}T${time}`)), ["yesterday", "today", "tomorrow"]);
   assert.equal(drawn("card", "2026-11-08"), "Nov 8, 2026");
-  // A cancelled thing is drawn with the paused ring's family and is not paused.
-  const cancelled = { ...object, status: { field: "status", map: { off: { ring: "cancelled" } } } } as const;
-  assert.match(ui.renderPresentationForm(cancelled, "row", { ...display, read: { ...current, values: { title: "Old plan", status: "off" } } }), />Canceled</u);
+  // A cancelled, stopped or disabled thing is drawn with the paused ring's family and is not paused.
+  for (const [ring, word] of [["cancelled", "Canceled"], ["stopped", "Stopped"], ["disabled", "Disabled"], ["paused", "Paused"]] as const) {
+    const ended = { ...object, status: { field: "status", map: { off: { ring } } } } as const;
+    assert.match(ui.renderPresentationForm(ended, "row", { ...display, read: { ...current, values: { title: "Old plan", status: "off" } } }), new RegExp(`>${word}<`, "u"));
+  }
 });
 
 test("IUI-10: denied, deleted and invalid stale reads never read the object, values, actions or notices", t => {

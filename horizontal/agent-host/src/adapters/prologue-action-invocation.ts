@@ -2,6 +2,7 @@ import { actionRefOf } from "./prologue-common.js";
 import { type ActionView, type ExactActionReference, ACTION_ERROR_TEXT_KEYS, ActionError, actionErrorFromAvailability, platformErrorKind, exactBoundActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { KNOWLEDGE_PROVIDER_ID, knowledgeActions } from "@molis-ai/molis-work-contracts/services/knowledge";
+import { WEB_SEARCH_QUOTA_EXHAUSTED } from "@molis-ai/molis-work-contracts/services/web-search";
 import { skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { agentErrors } from "../errors.js";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
@@ -23,7 +24,18 @@ import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk/executi
 import { createPrologueError, isPrologueError, type ToolRunner } from "@prologue/sdk";
 import type { PrologueActionReviews } from "./prologue-action-reviews.js";
 
-type Gateway = NonNullable<AgentFrozenRole["action_gateway"]>;
+type Gateway = NonNullable<AgentFrozenRole["action_gateway"]> & {
+  /** The round's role may suggest (its `suggest-action`): with no caller keeping the suggestions, the run itself does (`AgentRunView.offers`). */
+  suggests?: boolean };
+
+/** Whether this round may suggest: into the caller's own record, or into the run's where its role may change things. */
+export const maySuggest = (gateway: Pick<Gateway, "client" | "suggests" | "operate">): boolean => !!gateway.client.offer || !!gateway.suggests && gateway.operate;
+
+/**
+ * The person is asked about each call of it, on the Host's own card: a send out, a deletion, a program. A plugin's button is no proof of
+ * their click (C-08), so a suggestion the run keeps never names one: clicking it would only be refused.
+ */
+export const asksEachTime = (view: ActionView): boolean => isIrreversible(view.action.effect) || view.action.effect === "exec";
 
 /** One exact identity as the round saw it offered: capability and provider together. */
 export const identityKey = (args: ExactActionReference) => JSON.stringify([args.provider_id, args.capability_id]);
@@ -81,10 +93,10 @@ export const SUGGEST_PARAMETERS = { type: "object", properties: {
 }, required: ["title", "summary", "capability_id", "provider_id", "input"], additionalProperties: true };
 
 /**
- * How much of what a round found is declared. The tools stay the same few (the Assistant's main round is already past
- * the runtime's deferral limit, BL-145), so the found capabilities ride on their `input`: at most this many per tool, a
- * schema up to this size, and this much for all of them in one request. Past that the oldest found are left out;
- * they are still callable, and find-capabilities still shows their schema.
+ * How much of what a round got wrong is declared. The tools stay the same few (the Assistant's main round is already past
+ * the runtime's deferral limit, BL-145), so those capabilities ride on their `input`: at most this many per tool, a
+ * schema up to this size, and this much for all of them in one request. Past that the oldest are left out;
+ * they are still callable, and find-capabilities and the refusal still show their schema.
  */
 const PER_TOOL = 12;
 
@@ -97,29 +109,28 @@ const KEPT = 48;
 type Tool = "read-capability" | "change-capability" | "change-reversible" | "suggest-action";
 
 /**
- * The capabilities this round found, declared on the tools that call them.
+ * The capabilities this round called with an input of the wrong shape, declared on the tools that call them.
  *
- * A tool's `input` becomes one branch per found capability (its identity as the title, the directory's own
- * input_schema as the body) beside the generic value it was registered with. Nothing else changes: the runtime still
- * checks calls against the registration, and gatewayProblem still checks the input against the capability's contract
- * before any review. Found ones belong to this round: a new round, or the Host after a restart, starts with none.
- *
- * The tools go out ahead of the conversation, so a provider that caches by prefix reads the whole conversation again whenever one of them
- * changes. Only what the model lacked may change them: a lookup's answer, or an input refused for its shape. Using a capability it already
- * calls as it should (`meet`) adds none, and the same ones found or used in another order go out as they were.
+ * What find-capabilities answers stays in the conversation, schema included, and the tools stay as they were: they go out ahead of the
+ * conversation, so a provider that caches by prefix reads all of it again whenever one of them changes. Most models fill the input from that
+ * answer. For one that does not, the text was not enough: from the next request on the capability it got wrong is one branch of the
+ * tool's `input` (its identity as the title, the directory's own input_schema as the body), beside the generic value the tool was
+ * registered with. Nothing else changes: the runtime still checks calls against the registration, and gatewayProblem still checks the
+ * input against the capability's contract before any review. The branches belong to this round: a new round, or the Host after a restart,
+ * starts with none.
  */
 export function declaredCapabilities(gateway: Gateway) {
-  const found = new Map<string, { view: ActionView; direct: boolean }>(), met = new Map<string, ActionView>();
+  const given = new Map<string, { view: ActionView; direct: boolean }>(), met = new Map<string, ActionView>();
   let answer: ReadonlyMap<Tool, readonly Record<string, unknown>[]> = new Map(), stale = false;
   const fits = (tool: Tool, row: { view: ActionView; direct: boolean }) => {
     const reads = actionReads(row.view);
     if (tool === "read-capability") return reads;
-    if (tool === "suggest-action") return !!gateway.client.offer;
+    if (tool === "suggest-action") return maySuggest(gateway) && (!!gateway.client.offer || !asksEachTime(row.view));
     return gateway.operate && !reads && (tool === "change-capability" || row.direct);
   };
   // One bounded projection at a time. Match the entire declared branch when the SDK hands back
   // the request. No text parsing, and no plugin schema can add a label to this table.
-  // The report is bound before discovery. It keeps its effect when find-capabilities rebuilds the other tools.
+  // The report is bound before discovery. It keeps its effect when a refusal rebuilds the other tools.
   const report = gateway.report && actionEffect(gateway.report.view);
   const effects = new Map<string, OwnedPrompt>();
   if (report) effects.set(ROUND_REPORT_TOOL, report);
@@ -131,7 +142,7 @@ export function declaredCapabilities(gateway: Gateway) {
     // Keep the newest suffix that fits all declaring tools. Project a given schema only once,
     // including when a large catalog would previously have rebuilt it on every eviction.
     let remaining = PER_REQUEST;
-    for (const row of [...found.values()].reverse()) {
+    for (const row of [...given.values()].reverse()) {
       const destinations = tools.filter(tool => per.get(tool)!.length < PER_TOOL && fits(tool, row));
       if (!destinations.length) continue;
       const { view } = row;
@@ -149,22 +160,28 @@ export function declaredCapabilities(gateway: Gateway) {
   };
   const keep = (rows: Map<string, unknown>) => { while (rows.size > KEPT) rows.delete(rows.keys().next().value!); };
   const put = (view: ActionView): boolean => {
-    const key = offeredKey(view), before = found.get(key), usable = view.availability.available, direct = mayRunDirect(view, gateway.client.direct?.(view));
-    // The newest last: one found or attempted again is current context, and must not stay evicted by an older lookup.
-    for (const rows of [met, found]) rows.delete(key);
-    if (usable) { met.set(key, view); found.set(key, { view, direct }); }
-    keep(met); keep(found);
+    const key = offeredKey(view), before = given.get(key), usable = view.availability.available, direct = mayRunDirect(view, gateway.client.direct?.(view));
+    // The newest last: one attempted again is current context, and must not stay evicted by an older one.
+    for (const rows of [met, given]) rows.delete(key);
+    if (usable) { met.set(key, view); given.set(key, { view, direct }); }
+    keep(met); keep(given);
     return !before || !usable || before.direct !== direct || !isDeepStrictEqual(before.view.action, view.action);
   };
-  /** Found by find-capabilities, or called with an input of the wrong shape, and usable now (one that cannot run has no schema to call it with). */
+  /** Called with an input of the wrong shape, and usable now (one that cannot run has no schema to call it with). */
   const declare = (view: ActionView): void => { put(view); stale = true; };
-  /** One this round used as it should. It is known for scheduling and counts as recent at the next lookup; only a changed definition is sent. */
+  /** One this round found, or called as it should: known for scheduling, and the most recent. The tools change only when one of theirs was redefined. */
   const meet = (view: ActionView): void => {
     const key = offeredKey(view);
-    if (found.has(key)) { if (put(view)) stale = true; return; }
+    if (given.has(key)) { if (put(view)) stale = true; return; }
     met.delete(key);
     if (view.availability.available) met.set(key, view);
     keep(met);
+  };
+  /** No longer offered here: a shape already on the tools leaves with the next request. */
+  const drop = (reference: ExactActionReference): void => {
+    const key = identityKey(reference);
+    met.delete(key);
+    if (given.delete(key)) stale = true;
   };
   const branches = (): ReadonlyMap<Tool, readonly Record<string, unknown>[]> => {
     if (!stale) return answer;
@@ -184,7 +201,7 @@ export function declaredCapabilities(gateway: Gateway) {
     const view = met.get(identityKey({ provider_id, capability_id }));
     return view !== undefined && actionReads(view) && view.action.scheduling === "concurrent";
   };
-  return { meet, declare, parameterBranches, effects, concurrentRead };
+  return { meet, declare, drop, parameterBranches, effects, concurrentRead };
 }
 
 type HeldReview = ReturnType<PrologueActionReviews["forCall"]>;
@@ -221,12 +238,19 @@ export class UnknownSkillHandle extends ActionError {
   constructor() { super("actions.input_invalid", GATEWAY_FEEDBACK.skillHandle.body, { text_key: "common.error.invalid" }); }
 }
 
+/** Refusals of the platform's own capabilities whose code alone leaves the model retrying: what it reads after the code. Never for a plugin's error. */
+const SYSTEM_REFUSAL_FEEDBACK: Readonly<Record<string, keyof typeof GATEWAY_FEEDBACK>> = { [WEB_SEARCH_QUOTA_EXHAUSTED]: "searchQuota" };
+
 /** A system handler's diagnostic is for the local service, just like a blocked directory entry.
  * Keep the exact refusal code. An outside provider can supply its own reason without a UI key.
  * Never turn an unclassified failure after sending a change into permission to retry it. */
-export function actionClientFailure(view: ActionView, error: unknown, dispatched = false): unknown {
+export function actionClientFailure(view: ActionView, error: unknown, dispatched = false, say: GatewayFeedback = feedbackFor()): unknown {
   if (view.provider.kind !== "system" || error instanceof UnknownSkillHandle || isPrologueError(error)) return error;
-  if (error instanceof ActionError) return codeForModel(error);
+  if (error instanceof ActionError) {
+    const feedback = Object.hasOwn(SYSTEM_REFUSAL_FEEDBACK, error.code) ? SYSTEM_REFUSAL_FEEDBACK[error.code] : undefined;
+    const coded = codeForModel(error);
+    return feedback ? toolFeedback(Object.assign(coded, { message: say(feedback) })) : coded;
+  }
   const code = dispatched && !actionReads(view) ? "actions.outcome_unknown" : "actions.execution_failed";
   return new ActionError(code, code, { text_key: code === "actions.outcome_unknown" ? "common.error.outcome-unknown" : "common.error.internal" });
 }
@@ -274,7 +298,7 @@ export async function runActionTool(call: Parameters<ToolRunner>[0], runSignal: 
       // without reusing the one-shot approval or repeating the request.
       let assertReadCurrent = actionReads(view) ? review?.control.assertCurrent : undefined;
       const holdRead = reference.provider_id === SKILLS_PROVIDER_ID ? (check: () => void) => { assertReadCurrent = check; } : undefined;
-      const send = () => client.invoke(reference, input, signal, undefined, review?.control, holdRead);
+      const send = () => client.invoke(reference, input, signal, undefined, review?.control, holdRead, call.callId ? { call_id: call.callId } : undefined);
       const result = actionReads(view) ? send() : dispatchWrite(`${view.provider.provider_id} / ${view.capability_id}`, send, review);
       // Both continuations stay attached to the original call, including when it aborts synchronously inside invoke.
       const value = await lifetime.wait(result);
@@ -285,7 +309,7 @@ export async function runActionTool(call: Parameters<ToolRunner>[0], runSignal: 
         await reviews?.noteRefusedQuery(call.callId, reference, input, error);
         throw createPrologueError("HOST_RESPONSE_INVALID", feedback("accountReview", { reference: JSON.stringify(reference) }));
       }
-      throw actionClientFailure(view, error, true);
+      throw actionClientFailure(view, error, true, feedback);
     } finally {
       // Disarming the timer must not abort a stream or BlobHandle returned by the owner.
       deadline?.signal.removeEventListener("abort", expire);
@@ -513,6 +537,10 @@ export function assertPinnedMaterialResult(
     throw toolFeedback(agentErrors.pinned_revision_mismatch(feedback("mixedRevision"), { key: "common.error.conflict" }));
   }
 }
+
+/** The two reads that take a Skill by the handle this round's list gives it. */
+export const takesSkillHandle = (reference: ExactActionReference): boolean => reference.provider_id === SKILLS_PROVIDER_ID
+  && (reference.capability_id === skillCatalogActions.readBodies.capability_id || reference.capability_id === skillCatalogActions.readResource.capability_id);
 
 /**
  * Translate per-round compact skill handles (`s1`..`sN`) into their frozen `SkillSelection`s

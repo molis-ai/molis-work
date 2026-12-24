@@ -1,6 +1,6 @@
 import { CONTEXT_TOOLBAR_CLIENT_SCRIPT } from "@molis-ai/molis-work-design-system";
 import { SIDE_PANEL_SCRIPT } from "../apps/workbench/dist/side-panel.js";
-import { browserExport } from "./fixtures/workbench-browser-module.js";
+import { browserExport, browserModule } from "./fixtures/workbench-browser-module.js";
 import { SHELF_PLUGIN_ID, builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 // S-30. Only the tool document has a window channel. Moved objects and choices
 // travel over their own page ports, including when the same plugin is open twice.
@@ -391,6 +391,60 @@ test("S-30 a page cannot make up a drag: without a press of the person's in it n
   await say("drop", 7);
   await say("cancel", 0);
   assert.deepEqual(steps.slice(2), [["start", 101, 51], ["cancel"]]);
+});
+
+test("S-30 a drag at the edge of the window may be taken on by its page once, only while a row of its own is carried, and only in the desktop app", async () => {
+  const { frameContext } = bridge("navigation", { window: new EventTarget(), document: new EventTarget() });
+  const root = new EventTarget(), told: string[] = [], scope = { visible: true, alive: true, assertCurrent() {}, own() {}, listen: (target: EventTarget, name: string, run: (event: Event) => void) => target.addEventListener(name, run) };
+  let given = 0, desktop = true;
+  const receive = frameContext({ postMessage: ({ type }: { type: string }) => { told.push(type); } }, scope, root, { getBoundingClientRect: () => ({ left: 0, top: 0 }) }, "owner", "page",
+    { consumeGesture: (credential: string) => credential === "pressed", mayLeave: () => { if (desktop) given++; return desktop; } });
+  const edge = () => { root.dispatchEvent(new CustomEvent("molis:carry-edge")); return [given, told.filter(type => type === "context-edge").length]; };
+  const start = (step: object, credential = "pressed") => receive({ type: "context-carry", step: { phase: "start", x: 1, y: 1, ...step }, credential });
+  assert.deepEqual(edge(), [0, 0], "nothing is carried");
+  await start({ row: { id: "a", title: "甲" } }, "forged");
+  assert.deepEqual(edge(), [0, 0]);
+  await start({});
+  assert.deepEqual(edge(), [0, 0], "words are no file");
+  await start({ row: { id: "a", title: "甲" } });
+  assert.deepEqual([edge(), edge()], [[1, 1], [1, 1]], "once for a drag, however often it gets there");
+  await receive({ type: "context-carry", step: { phase: "drop", x: 1, y: 1 } });
+  assert.deepEqual(edge(), [1, 1], "it is over");
+  desktop = false;
+  await start({ row: { id: "a", title: "甲" } });
+  assert.deepEqual(edge(), [1, 1]);
+});
+
+test("S-30 a page puts something somewhere by its own button only as the person presses it, and only what is its own plugin's", async () => {
+  const { frameContext } = bridge("navigation", { window: new EventTarget(), document: new EventTarget() });
+  const root = new EventTarget(), good = new Set(["pressed", "again"]), put: unknown[] = [], scope = { visible: true, alive: true, assertCurrent() {}, own() {}, listen() {} };
+  root.addEventListener("molis:context-carry", event => { put.push(JSON.parse(JSON.stringify((event as CustomEvent).detail))); });
+  const receive = frameContext({ postMessage() {} }, scope, root, { getBoundingClientRect: () => ({ left: 100, top: 50 }) }, "owner", "page",
+    { consumeGesture: (credential: string, options?: { requirePress?: boolean }) => options?.requirePress === true && good.delete(credential) });
+  const ask = { type: "context-put", items: [{ id: "a", title: "甲", plugin: "goals", kind: "goal" }], to: "assistant", x: 1, y: 2, item: { plugin: "goals", id: "g", title: "x" } };
+  for (const credential of [undefined, "forged", ""]) await receive({ ...ask, ...(credential === undefined ? {} : { credential }) });
+  await receive({ ...ask, items: [], credential: "pressed" });
+  assert.deepEqual(put, []);
+  await receive({ ...ask, credential: "pressed" });
+  await receive({ ...ask, credential: "pressed" });
+  assert.deepEqual(put, [{ phase: "put", item: { plugin: "owner", id: "a", title: "甲" }, to: "assistant", at: { x: 101, y: 52 } }], "one press, once");
+  scope.visible = false;
+  await receive({ ...ask, credential: "again" });
+  assert.equal(put.length, 1, "nor while it is out of sight");
+});
+
+test("S-30 where a pointer is stays what the browser says, whatever a plugin's scripts put in its place afterwards", () => {
+  const names = ["clientX", "clientY", "buttons"] as const, held = new WeakMap<object, Record<typeof names[number], number>>();
+  class Mouse { constructor(at: Record<typeof names[number], number>) { held.set(this, at); } }
+  for (const name of names) Object.defineProperty(Mouse.prototype, name, { configurable: true, get(this: object) { return held.get(this)![name]; } });
+  const read = browserModule("contextual/carry-source", { MouseEvent: Mouse }).pointerReader(), event = new Mouse({ clientX: 10, clientY: 20, buttons: 1 });
+  for (const name of names) Object.defineProperty(Mouse.prototype, name, { configurable: true, get: () => 900 });
+  // The page's own `call`, in its realm and in the one the getters above come from.
+  const called = [read.constructor.prototype, Function.prototype].map(owner => [owner, owner.call] as const);
+  let seen: object;
+  for (const [owner] of called) owner.call = () => 900;
+  try { seen = read(event); } finally { for (const [owner, call] of called) owner.call = call; }
+  assert.deepEqual([(event as unknown as MouseEvent).clientX, { ...seen }], [900, { x: 10, y: 20, pressed: true }]);
 });
 
 test("S-30 a sibling or a different origin cannot direct the tool to flash a landing", () => {

@@ -1,3 +1,4 @@
+import { toldNow } from "./fixtures/told-now.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -80,11 +81,11 @@ async function rig(t: TestContext) {
   };
   const notices = () => {
     const db = openHomeSqliteDatabase(home, ASSISTANT_STORE_NAME);
-    try { return new AssistantStore(db).openNotices(LOCAL_PERSON_ACTOR_ID).filter(notice => notice.kind === "connection"); } finally { db.close(); }
+    try { return toldNow(new AssistantStore(db).notices).filter(notice => notice.channel_id === "upkeep"); } finally { db.close(); }
   };
   const dismiss = (notice_id: string) => {
     const db = openHomeSqliteDatabase(home, ASSISTANT_STORE_NAME);
-    try { new AssistantStore(db).settleNotices(LOCAL_PERSON_ACTOR_ID, { notice_id }, "dismissed"); } finally { db.close(); }
+    try { new AssistantStore(db).notices.settle({ notice_id }, "removed"); } finally { db.close(); }
   };
   return { home, connection, send, call, startedAgo, quietFor, notices, dismiss, port, dispatch };
 }
@@ -100,7 +101,7 @@ test("ASC-58 a service that keeps failing is told once, after three failures at 
   await r.send("/500");
   const [notice, ...more] = r.notices();
   assert.equal(more.length, 0);
-  assert.deepEqual([notice!.kind, notice!.work_id, notice!.work_title, notice!.settings_path], ["connection", undefined, "Work GitHub", "/settings/connectors?connector=github"]);
+  assert.deepEqual([notice!.channel_id, notice!.work_id, notice!.settings_path], ["upkeep", undefined, "/settings/connectors?connector=github"]);
   assert.equal("work_id" in notice!, false, "a connection notice is about no conversation");
   assert.ok("key" in notice!.text);
   assert.equal(notice!.text.key, "workbench.assistant-connection.unavailable");
@@ -108,7 +109,7 @@ test("ASC-58 a service that keeps failing is told once, after three failures at 
   assert.doesNotMatch(JSON.stringify(notice), new RegExp(`${TOKEN}|upstream said|500`), "no credential and no raw error in the notice");
   // The problem has not changed: no second notice, and none after the person said "知道了".
   await r.send("/500");
-  r.dismiss(notice!.notice_id);
+  r.dismiss(notice!.notification_id);
   await r.send("/500");
   assert.deepEqual([r.notices().length, r.call()?.failures], [0, 6]);
   // A rate limit neither counts nor ends the run, and is not written at all.
@@ -195,7 +196,7 @@ test("ASC-58 a record read the service refuses or cannot answer is counted, and 
     .connections.find(item => item.connection_id === row.connection_id)!.status;
   const notices = () => {
     const db = openHomeSqliteDatabase(home.home, ASSISTANT_STORE_NAME);
-    try { return new AssistantStore(db).openNotices(LOCAL_PERSON_ACTOR_ID).filter(notice => notice.kind === "connection"); } finally { db.close(); }
+    try { return toldNow(new AssistantStore(db).notices).filter(notice => notice.channel_id === "upkeep"); } finally { db.close(); }
   };
   // A key the service refuses twice in a row: told once, and the connection's status asks to authorize again rather than "connected".
   await readRecords(); await readRecords();

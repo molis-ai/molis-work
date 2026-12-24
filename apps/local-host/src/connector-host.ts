@@ -1,7 +1,7 @@
 import { readPluginRuntimeRecord } from "@molis-ai/molis-work-plugin-runtime";
 import { createMcpClient } from "@molis-ai/molis-work-service-agent-host";
 import { onConnectorResourcesClose, provideConnectorHost } from "@molis-ai/molis-work-service-connectors";
-import { raiseConnectionNotice, settleConnectionNotices } from "./assistant/assistant-connection-notices.js";
+import { raiseConnectionNotice, settleConnectionNotices } from "./notifications/platform-notices.js";
 import { activeReleaseProfile } from "./active-release-profile.js";
 import { withReadOnlyHomePluginStore } from "./home-plugin-store.js";
 import { builtinIntegrationDeclarations, homeIntegrationRegistry, integrationRegistryFor, syncIntegrationRegistry } from "./integration-registry.js";
@@ -14,7 +14,7 @@ import { setOffByPluginPage } from "./plugin-callers.js";
 import { PREINSTALLED_LIST, isPreinstalledRecord } from "./preinstalled-packages.js";
 import { installationCredentialFolders, runBackgroundWorkIn } from "./product-home.js";
 import { PRODUCT_VERSION } from "./product-version.js";
-import { directoryWordResolver, installHostUiText } from "./ui-text-provider.js";
+import { directoryWordResolver, drawPluginText, installHostUiText } from "./ui-text-provider.js";
 
 const mcp = createMcpClient({ privatePaths: installationCredentialFolders });
 
@@ -38,7 +38,7 @@ provideConnectorHost({
       return { origin: brokerOrigin ?? null, services: Object.keys(applicationRefs) };
     },
   },
-  text: { install: installHostUiText, words: reader => directoryWordResolver(reader), background: runBackgroundWorkIn },
+  text: { install: installHostUiText, words: reader => directoryWordResolver(reader), plugin: drawPluginText, background: runBackgroundWorkIn },
   signInReturns: { begin: beginOAuthReturn, assertPending: assertOAuthReturnPending, finish: finishOAuthReturn, expired: expiredOAuthReturn },
   mcp,
   onPermissionRevoked: onHomePermissionRevoked,

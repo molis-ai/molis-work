@@ -293,6 +293,12 @@ export function renderMolisWorkCarryClientScript(): string {
   return compiledCarry ??= readFileSync(new URL("../dist/carry.js", import.meta.url), "utf8");
 }
 
+let compiledNote: string | undefined;
+/** Writing a conclusion in the project's discussion, fetched by the first one (132-5). */
+export function renderMolisWorkNoteClientScript(): string {
+  return compiledNote ??= readFileSync(new URL("../dist/note.js", import.meta.url), "utf8");
+}
+
 /** Bind only the programs here. Their URLs and when to load them belong to the surface. */
 const platformSurfacePrograms: Readonly<Record<PlatformSurfaceClientPath, () => string>> = {
   [PLATFORM_SURFACE_CLIENT_PATHS.characters]: renderMolisWorkCharactersClientScript,

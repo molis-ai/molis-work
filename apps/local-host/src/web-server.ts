@@ -13,7 +13,6 @@ import { handleActionGatewayHttp } from "./action-gateway-http.js";
 import { localEnvironmentName } from "./active-release-profile.js";
 import { workspaceRefFor } from "./agent-host-composition.js";
 import { bindHomeAssistant, assistantServiceFor } from "./assistant/assistant-http.js";
-import { installedPagesPort } from "./assistant/assistant-http-routes.js";
 import { attachMolisWorkBrowserSocket, handleBrowserHttp } from "./browser/browser-http.js";
 import { projectOrNull } from "./catalog-lookup.js";
 import { computerRoundStop } from "./computer/computer-http.js";
@@ -249,7 +248,7 @@ function createMolisWorkWebCore(platform: LocalWebPlatform, options: WebServerOp
     const webService = serverOptions.webServiceManager ?? hostInstaller.webService({ homeDirectory: storageHome });
     const agents = ensureSystemAgentService(localHost, storageHome, withCatalog);
     const composition = createLocalWebComposition({ ...platform, withCatalog }, storageHome, serverOptions.accountRegistration ?? false,
-      serverOptions.installationDiagnostics, createWorkbenchAppearancePorts(appearance));
+      serverOptions.installationDiagnostics, createWorkbenchAppearancePorts(appearance), serverOptions.localWorkbench);
     const controlToken = resolveWebControlToken(serverOptions);
     const appearanceHttp = createAppearanceHttp(appearance, localHost, controlToken, storageHome, serverOptions.assertAccountCurrent);
     resources.push(["appearance-changes", () => appearanceHttp.close()]);
@@ -294,7 +293,6 @@ function createMolisWorkWebCore(platform: LocalWebPlatform, options: WebServerOp
       localHost, homeDirectory: storageHome, agentHost: agents.agentHost, agentReady: () => agents.ready,
       projectReference: async projectId => withCatalog({ homeDirectory: storageHome }, catalog => { const project = catalog.getProject(projectId); return molisWorkHostProjectReference({ databasePath: project.database_path, projectId }); }),
       projectTitle: async projectId => withCatalog({ homeDirectory: storageHome }, catalog => projectOrNull(catalog, projectId)?.display_name ?? null),
-      pages: installedPagesPort(withCatalog, storageHome),
     }).service;
     closed.signal.addEventListener("abort", bindHomeAssistant(storageHome, assistant), { once: true });
     attachWebAssistant(closed.signal, storageHome, assistant, agents, appearance.locale.lastUsed);
@@ -343,7 +341,7 @@ export function createLocalWebServerFactory(platform: LocalWebPlatform) {
     };
     return createSpaceWebServer(installation, createMolisWorkWebServer, platform.withCatalog, {
       renderSameOriginEntry: renderAccountSameOriginEntry,
-      render: (token, request, url, message) => runWithLocale(resolveWebLocale(request.headers.cookie, request.headers["accept-language"]), () => renderPersonalAccountEntry(token, message, { htmlLang }, platform.nativeDesktopBootstrapScript, url.searchParams.has("accountLogin"), localEnvironmentName())),
+      render: (token, request, url, message, methods) => runWithLocale(resolveWebLocale(request.headers.cookie, request.headers["accept-language"]), () => renderPersonalAccountEntry(token, message, { htmlLang }, platform.nativeDesktopBootstrapScript, url.searchParams.has("accountLogin") || url.searchParams.get("accountEntry") === "1", localEnvironmentName(), undefined, methods)),
       asset: (request, response, url) => runWithLocale(resolveWebLocale(request.headers.cookie, request.headers["accept-language"]), () => entryAssets.serveWorkbenchAsset(request, response, url.pathname)),
     });
   };

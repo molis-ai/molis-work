@@ -372,6 +372,8 @@ export interface AgentRunUsage {
   compaction?: { recorded_calls: number; incomplete: boolean };
   tokens: AgentTokenCount;
   cost_usd?: number;
+  /** Costs reported in CNY stay separate from USD and are never converted or combined. */
+  cost_cny?: number;
   /** Per-field provenance; absent when the runtime reports none. Unknown numeric placeholders must not be displayed. */
   coverage?: Record<"input" | "output" | "cached_input" | "cache_creation" | "cost_usd", AgentUsageCoverage>;
   /** Missing, interrupted or estimated scope; known subtotals remain readable with this warning. */
@@ -563,6 +565,12 @@ export interface AgentSessionView {
   forked_from?: import("./agent-conversations.js").AgentForkOrigin;
   runs: AgentRunRef[];
   latest_run: AgentRunView | null;
+  /** What compacting it between its rounds came to. Absent: it never was. */
+  compactions?: import("./agent-conversations.js").AgentConversationCompactions;
+  /** It is being compacted now, with no round running. */
+  compacting?: true;
+  /** An ask to compact it that outlived its latest round came to nothing: everything earlier is still there. */
+  compact_missed?: true;
   /**
    * Supplements waiting for the next round, read only while no round is live (ended, or stopped for checking) (specs/ai-input-receipts
    * D31). Absent: not read this time, so nothing is known; `[]`: read, and none wait.

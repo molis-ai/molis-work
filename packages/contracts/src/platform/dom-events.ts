@@ -211,18 +211,18 @@ export interface DomEventDeclaration {
 export const DOM_EVENTS = [
   {
     name: "molis-work:attention", kind: "announcement", owner: "attention", on: "document",
-    detail: "the /api/attention answer ({ background_tasks: { tasks, issues }, notices, plugin_events_pending, board_cursor, line, tasks }) and started; a part that could not be read or that this page does not have is null, started is the read's performance.now()",
-    summary: "The page read what waits on the person; the Assistant's bell (with the plugin notification count) paints from it, the board refreshes when its cursor moved, and on a project page the work line and the task panel paint from its line and tasks.",
+    detail: "the /api/attention answer ({ background_tasks: { tasks, issues }, notifications, board_cursor, line, tasks }) and started; a part that could not be read or that this page does not have is null, started is the read's performance.now()",
+    summary: "The page read what waits on the person; the notifications (their number, dots, list, banners and what is put off from the card stack) paint from it, the board refreshes when its cursor moved, and on a project page the work line and the task panel paint from its line and tasks.",
   },
   {
     name: "molis-work:attention-refresh", kind: "request", owner: "attention", on: "document",
-    detail: "none, or { reconnected: true } from the desktop shell once the Host answers again: the page then replaces its event stream before reading",
-    summary: "Read what waits on the person again now: the person acted on a notice or on the work line, a work of the Assistant's changed state, or the desktop reconnected to the Host.",
+    detail: "none, or { reconnected: true } from the desktop shell once the Host answers again, and from the notification list's own retry: the page then replaces its event stream before reading",
+    summary: "Read what waits on the person again now: the person acted on a notification or on the work line, the market's list of plugin deliveries to review changed, a work of the Assistant's changed state, or the desktop or the list asks to reconnect to the Host.",
   },
   {
     name: "molis-work:attention-unreachable", kind: "announcement", owner: "attention", on: "document",
     detail: "{ since }: when this page last read it, an ISO time, or null when it never has",
-    summary: "The page's read of what waits on the person did not get through (not a gone project): the work line and the task panel keep what they showed and say it is being checked (WLN-05, WLN-29).",
+    summary: "The page's read of what waits on the person did not get through (not a gone project): the work line and the task panel keep what they showed and say it is being checked (WLN-05, WLN-29), and the open notification list says it is reconnecting.",
   },
   {
     name: "molis-work:character-run-open", kind: "announcement", owner: "character-run", on: "window",
@@ -305,14 +305,9 @@ export const DOM_EVENTS = [
     summary: "The focused pane's place changed, or the cover over the panes did (a cover closing or turning into another is announced too); whatever was judged to be in hand there is void.",
   },
   {
-    name: "molis-work:plugin-events", kind: "announcement", owner: "plugin-event-recovery", on: "document",
-    detail: "{ pending }",
-    summary: "The market read the recovery list: this many plugin deliveries wait on the person.",
-  },
-  {
     name: "molis-work:plugin-events-open", kind: "request", owner: "plugin-notifications", on: "document",
     detail: "none",
-    summary: "Open the market on the plugin deliveries that wait. Sent from the Assistant's attention list.",
+    summary: "Open the market on the plugin deliveries that wait. Sent when the person opens the notification about them.",
   },
   {
     name: "molis-work:plugin-events-reveal", kind: "announcement", owner: "plugin-notifications", on: "document",
@@ -423,6 +418,11 @@ export const DOM_EVENTS = [
     summary: "The active work item on this project's mainline changed, or its list/counts refreshed; attention, tab workspace, assistant, work bar, side contents and global search follow it.",
   },
   {
+    name: "molis-work:work-item-holds-changed", kind: "announcement", owner: "context-actions", on: "document",
+    detail: "none",
+    summary: "Something was dragged into a work item, or taken back out: the list of what the current one holds is read again (119-4).",
+  },
+  {
     name: "molis-work:work-item-hold-open", kind: "request", owner: "mainline-switcher", on: "document",
     detail: "{ subject, title?, mode?: 'hold' | 'as-item' }",
     summary: "Open the 「放进事项」 dialog or create a work item from an object on the current project's mainline.",
@@ -459,8 +459,8 @@ export const DOM_EVENTS = [
   },
   {
     name: "molis:assistant-open", kind: "request", owner: "assistant", on: "document",
-    detail: "{ work_id?, new?, open?, source?, materials? ({ title, text }, a piece of project knowledge { title, subject: { kind, id } }, or a materials reference { title, ref: MaterialRef }), files? (File[], attached in the message box), object? }", cancelable: true,
-    summary: "Open the Assistant panel on a Work, or a new one, with what is in hand (materials and the object they are from) put in its strip; no words are written and nothing is sent. Cancelled once the materials or files are taken. Passing `open: false` (floating toolbar `✦ 助理` / POLISH-49) places what is in hand in the strip and focuses the input without changing whether the dialog is open or closed. A piece of project knowledge goes in by its subject (the knowledge picker sends these), a quote or snapshot of the project's folders by its materials reference (the side panel's reader), and either is read from its owner when the message is sent.",
+    detail: "{ work_id?, new?, open?, source?, materials? ({ title, text }, a piece of project knowledge { title, subject: { kind, id } }, or a materials reference { title, ref: MaterialRef }), files? (File[], attached in the message box), object?, ask? }", cancelable: true,
+    summary: "Open the Assistant panel on a Work, or a new one, with what is in hand (materials and the object they are from) put in its strip; no words are written and nothing is sent. Cancelled once the materials or files are taken. Passing `open: false` (floating toolbar `✦ 助理` / POLISH-49) places what is in hand in the strip and focuses the input without changing whether the dialog is open or closed. `ask: true` turns the message box to the Assistant when the page in front has it, so that what came is seen there. A piece of project knowledge goes in by its subject (the knowledge picker sends these), a quote or snapshot of the project's folders by its materials reference (the side panel's reader), and either is read from its owner when the message is sent.",
   },
   {
     name: "molis:assistant-starter-choose", kind: "request", owner: "context-actions", on: "document",
@@ -534,8 +534,18 @@ export const DOM_EVENTS = [
   },
   {
     name: "molis:context-carry", kind: "request", owner: "context-actions", on: "element", bubbles: true,
-    detail: "{ phase: start | move | drop, x, y, item? } | { phase: cancel } | { phase: put, item }",
-    summary: "The thing in hand is being dragged, in the workbench's own viewport. Raised on the element that reported it in hand; a plugin frame's adapter and the side panel relay the pointer from their documents, never what is dragged. The workbench's own tabs and directory rows name theirs as an item ({ plugin, id, title }), on the document (119-4).",
+    detail: "{ phase: start | move | drop, x, y, item?, link?, held? } | { phase: cancel } | { phase: put, item | link | held, to?, at? }",
+    summary: "The thing in hand is being dragged, in the workbench's own viewport. Raised on the element that reported it in hand; a plugin frame's adapter and the side panel relay the pointer from their documents, never what is dragged. The workbench's own tabs and directory rows name theirs as an item ({ plugin, id, title }), on the document; a row of a plugin's page (`record_row`, `search_row`) is named the same way, as an object of that plugin; a link is named by its address and its words ({ href, title }), and what the side panel's browser is dragged from by the words or the link its page gave up (`held`, a SurfaceFocus) (119-4).",
+  },
+  {
+    name: "molis:files", kind: "request", owner: "context-actions", on: "element", bubbles: true,
+    detail: "{ files, x, y } | null",
+    summary: "Files from another app are over a plugin's page (null, repeated while they are), or were let go in the workbench where nothing opens them: the person is shown where they can go (119-4).",
+  },
+  {
+    name: "molis-work:carry-place", kind: "request", owner: "context-actions", on: "element", bubbles: true,
+    detail: "OwnPlaceAsked (apps/workbench/src/browser/contextual/carry-source.ts)",
+    summary: "What is dragged is over a part of the workbench's own page that may take it, or the keyboard lists those in sight: the part answers with what letting go there means and how it is put there (119-4).",
   },
   {
     name: "molis:landing-at", kind: "request", owner: "surface-landing", on: "element", bubbles: true, cancelable: true,

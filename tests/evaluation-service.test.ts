@@ -2482,7 +2482,7 @@ test("63-2a: evaluationJudge resolves explicit question.model lazily even when n
   const server = await startStandInModelServer(request => {
     const asked = judgedIn(request);
     assert.ok(asked, "expected judge prompt");
-    return judgeAnswer(asked, (point, text) => text.includes(point.requirement));
+    return judgeAnswer(asked, (point, text) => text.includes(point.statement));
   });
   t.after(() => server.close());
   await testHome.withCatalog({ homeDirectory: testHome.home }, catalog => {

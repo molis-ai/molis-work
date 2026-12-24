@@ -668,7 +668,7 @@ test("Shelf hotkey recording maps KeyboardEvent.code to Carbon and rejects bare 
   assert.deepEqual(bare, { key_code: 2, carbon_modifiers: 0 });
   const emptyWrite = parseSettingsWriteBody({});
   assert.ok("error" in emptyWrite);
-  assert.deepEqual([emptyWrite.error.code, emptyWrite.error.text_key], ["shelf.invalid", "workbench.shelf.error.settings-empty"]);
+  assert.deepEqual([emptyWrite.error.code, emptyWrite.error.text_key], ["shelf.invalid", "shelf.error.settings-empty"]);
   const bareWrite = parseSettingsWriteBody({ hotkeys: { toggle: { key_code: 2, carbon_modifiers: 0 } } });
   assert.ok("error" in bareWrite);
   assert.deepEqual([bareWrite.error.code, bareWrite.error.text_key], ["shelf.invalid", "shelf.settings-ui.global-shortcut-guide"]);

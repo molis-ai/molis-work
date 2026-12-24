@@ -223,7 +223,7 @@ test("PMAT-36 a Coding round that carries 「列出项目资料」 gets the cata
     asked.push(input as KnowledgeListRequest);
     if (fail) throw new Error("来源暂时读不到");
     const limit = (input as KnowledgeListRequest).limit ?? 30;
-    const response: KnowledgeListResponse = { total, sources: [], listing: false, pieces: Array.from({ length: Math.min(total, limit) }, (_, index) => piece(index + 1)) };
+    const response: KnowledgeListResponse = { total, sources: [], listing: false, next_cursor: limit < total ? limit : null, pieces: Array.from({ length: Math.min(total, limit) }, (_, index) => piece(index + 1)) };
     return response as Output;
   } });
   const list = [{ capability_id: "knowledge.list", provider_id: "system.knowledge" }];
@@ -375,6 +375,13 @@ test("F-horiz-runtime-34 read, grep, organize, locate and glob enforce post-awai
     () => f.knowledge.glob({ client: globClient, caller: reader() }, { pattern: "**/*.md" }),
     { name: "AbortError" },
   );
+  // A default folder not made yet reads as empty: nothing is found, and nobody is told to link a folder first. One that is gone is no folder.
+  let state = "not_created";
+  const unmade: ActionClient = { ...globClient, invoke: async (_caller, ref) => ref.capability_id === projectDirectoryActions.get.capability_id
+    ? { directories: [{ workspace_id: "own", display_name: "默认位置", state, realpath_verified: true }] } as never : { outcome: "directory", entries: [], truncated: false } as never };
+  assert.deepEqual(await f.knowledge.glob({ client: unmade, caller: reader() }, { pattern: "**/*.md" }), { files: [], more: false, unread: [] });
+  state = "missing";
+  await assert.rejects(f.knowledge.glob({ client: unmade, caller: reader() }, { pattern: "**/*.md" }), { code: "knowledge.unreadable", text_key: "workbench.knowledge.error.directory-required" });
   // SLIM-20-L1s: the same directory and file ports must not expose a filesystem path as an unread reason.
   readError = new Error("EACCES: /private/example/material.md");
   const access = { client: globClient, caller: reader() };

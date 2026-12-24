@@ -137,7 +137,8 @@ function recordedAnswers(capability: EvaluationRecordedCapability): (input: unkn
   return input => {
     const matching = capability.answers.filter(answer => fits(answer.when, input)), next = matching.find(answer => !used.has(answer));
     if (next) used.add(next);
-    const answer = next ?? (capability.effect === "read" ? [...matching].reverse().find(given => given.failure_class === undefined) : undefined);
+    // Read again, a source that was refused is refused again: never "nothing is kept", which the Assistant would take for an empty one.
+    const answer = next ?? (capability.effect === "read" ? matching.at(-1) : undefined);
     if (answer?.failure_class !== undefined) throw recordedFailure(answer.failure_class);
     if (answer) return answer.output ?? null;
     if (capability.effect === "read") throw recordedCapabilityErrors.nothing("Nothing is kept for this input", { key: "workbench.evaluation.error.recorded-nothing" });
@@ -241,7 +242,7 @@ export async function answerInRoom(home: string, sample: EvaluationSampleView, m
     }
 
     const { service } = assistantServiceFor({ localHost: host, homeDirectory: home, agentHost: system.agentHost, agentReady: () => system.ready, projectReference: referenceOf,
-      projectTitle: async () => PROJECT_NAME, pages: async () => ["home"] });
+      projectTitle: async () => PROJECT_NAME });
     const deciding = new Set<string>();
     const settle = async (work_id: string, reviews: readonly AssistantPendingReview[]) => {
       for (const review of reviews) {

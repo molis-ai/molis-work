@@ -51,7 +51,7 @@ test("GitHub worker selects only a usable account, pins pagination and classifie
     keys.push(init.headers.authorization!);
     if (status !== 200) return new Response("private upstream details", { status, headers: status === 429 ? { "retry-after": "8" } : {} });
     return Response.json({ total_count: 27, incomplete_results: false, items: [
-      { number: 7, title: "Readme", state: "open", html_url: "https://github.com/example/docs/issues/7", body: "long data" },
+      { node_id: "I_7", number: 7, title: "Readme", state: "open", html_url: "https://github.com/example/docs/issues/7", body: "long data" },
     ] }, { headers: { link: '<https://other.example.org/page>; rel="next"' } });
   });
   await assert.rejects(search(), { code: "service.account_required" });
@@ -137,6 +137,11 @@ test("a calling plugin reads through its binding or the personal space grant and
   assert.deepEqual(new Set(visible.map(row => row.account)), new Set([mine, other]));
   await assert.rejects(search(), { code: "service.account_choice" });
   assert.deepEqual((await search(mine) as { items: unknown[] }).items, []);
+  // Of several it may reach, the one the person chose for this plugin is used, and none takes its place when it cannot be.
+  withConnectorConnections(home, store => store.bind({ scopeId, pluginId: consumer.id, slotId: "repo", serviceId: "github", connectionId: mine! }));
+  assert.deepEqual((await search() as { items: unknown[] }).items, []);
+  withConnectorConnections(home, store => store.setEnabled(mine!, false));
+  await assert.rejects(search(), { code: "service.account_unavailable" });
 });
 
 async function authorize(home: string, origin: string, connectionId?: string, withhold = false) {

@@ -1,5 +1,7 @@
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type {
+  ImConclusionHead,
+  ImExcerptOrigin,
   ImMember,
   ImMessage,
   ImMessagePage,
@@ -9,7 +11,7 @@ import type {
   ImThreadState,
 } from "@molis-ai/molis-work-contracts/services/im";
 import type { Place, Reading } from "./reading.js";
-import type { Drafts } from "./drafts.js";
+import type { DraftExcerpt, Drafts } from "./drafts.js";
 import type { DiscussionView } from "./view.js";
 
 /** The message a draft answers. `state` is absent until its words have been read with today's access. */
@@ -48,6 +50,10 @@ export interface DiscussionState {
   members: ImMember[];
   threads: ImThread[];
   unread: Record<string, boolean | number>;
+  /** The newest version of each conclusion of the room; null when the service does not record any, or has not said. */
+  conclusions: Map<string, ImConclusionHead> | null;
+  /** The conclusion being written, by where its draft is kept and its name there; "" when none is. */
+  note: string;
   /** How far this member has read each conversation, the main one under ""; null until the service has said. */
   positions: Record<string, number> | null;
   target: { kind: "main" | "thread"; threadId: string };
@@ -75,14 +81,20 @@ export interface DiscussionState {
   sourceMessage: ImMessage | null;
   quote: Quote | null;
   subjects: (ActionSubject & { label: string })[];
+  /** Words from outside the chat that go with the next message. */
+  excerpts: DraftExcerpt[];
   /** Attached objects seen with today's access, by kind and id: the name they go by now, or "" when not found. */
   checked: Map<string, string>;
+  /** The last answer about where those words were taken from, the same way. */
+  origins: Map<string, ImExcerptOrigin>;
   dockedRight: boolean;
   bottomActive: boolean;
   error: string | { cause: unknown };
   /** The error, while it says that the next one waits for the last to be settled. Reading the room does not settle that. */
   waiting: string;
   retryRefresh: (() => void) | null;
+  /** Live updates have stopped: the discussion may be out of reach. */
+  lost: boolean;
   seq: number;
 }
 
@@ -96,6 +108,8 @@ export function createState(): DiscussionState {
     members: [],
     threads: [],
     unread: {},
+    conclusions: null,
+    note: "",
     positions: null,
     target: { kind: "main", threadId: "" },
     messages: [],
@@ -111,12 +125,15 @@ export function createState(): DiscussionState {
     sourceMessage: null,
     quote: null,
     subjects: [],
+    excerpts: [],
     checked: new Map(),
+    origins: new Map(),
     dockedRight: false,
     bottomActive: false,
     error: "",
     waiting: "",
     retryRefresh: null,
+    lost: false,
     seq: 0,
   };
 }
@@ -145,6 +162,13 @@ export function smallButton(label: string, run?: (button: HTMLButtonElement) => 
   if (run) node.addEventListener("click", () => run(node));
   return node;
 }
+/** Asks for what comes next, once. It keeps the focus while the answer is on its way, so the first of what comes can take it. */
+export const nextButton = (label: string, run: () => void) =>
+  smallButton(label, (button) => {
+    if (button.ariaDisabled === "true") return;
+    button.ariaDisabled = "true";
+    run();
+  });
 /** A search that failed, with the way to ask again. */
 export function searchFailure(text: string, retry: HTMLButtonElement): HTMLElement {
   const row = el("div", "mw-disc-search-error");
@@ -152,18 +176,24 @@ export function searchFailure(text: string, retry: HTMLButtonElement): HTMLEleme
   row.append(el("span", "", text), retry);
   return row;
 }
-export const formatTime = (iso: string) => (iso ? globalThis.format.date(String(iso), "time") : "");
+export const today = () => globalThis.format.date(new Date().toISOString(), "date");
+/** When it was said: the time alone today, with its date on any other day. */
+export const formatTime = (iso: string) =>
+  iso ? globalThis.format.date(iso, globalThis.format.date(iso, "date") === today() ? "time" : "datetime") : "";
+/** What someone said here in one piece: their own words, or without any the ones they quoted from outside, never as if they were their own. */
+export const saidIn = ({ body, excerpts }: Pick<ImMessage, "body" | "excerpts">) =>
+  body || (excerpts?.length ? globalThis.t.text("workbench.discussion.excerpt-only", { text: excerpts.map(({ text }) => text).join("\n") }) : "");
 /** A reply shared to the main discussion: the topic it is from, who said it and what. */
 export const sharedLine = (shared: NonNullable<ImMessage["shared_reply"]>) =>
   (shared.thread_title || "") +
   " · " +
   (shared.author?.display_name || "") +
   ": " +
-  (shared.body || globalThis.t.text("workbench.discussion.objects-only"));
+  (saidIn(shared) || globalThis.t.text("workbench.discussion.objects-only"));
 /** What a message says: its own words, the reply it shares, or that it only carries objects. */
-export function wordsOf({ body, shared_reply: shared }: ImMessage): string {
-  if (body) return body;
-  return shared?.body ? sharedLine(shared) : globalThis.t.text("workbench.discussion.objects-only");
+export function wordsOf(message: ImMessage): string {
+  const { shared_reply: shared } = message;
+  return saidIn(message) || (shared && saidIn(shared) ? sharedLine(shared) : globalThis.t.text("workbench.discussion.objects-only"));
 }
 /** What a conversation goes by: the topic's own name, or the project's main discussion. */
 export const titleOf = ({ threads }: DiscussionState, threadId: string) =>
@@ -217,6 +247,7 @@ function forgetRoom(state: DiscussionState): void {
   state.members = [];
   state.threads = [];
   state.unread = {};
+  state.conclusions = null;
   state.positions = null;
   state.seq++;
   state.back = [];
@@ -233,6 +264,7 @@ function forgetRoom(state: DiscussionState): void {
   // The draft still answers that message. Its words are read again if access returns.
   if (state.quote) state.quote = { id: state.quote.id, sequence: state.quote.sequence };
   state.checked = new Map();
+  state.origins = new Map();
   // It names what is in the project, and picks for a draft that can no longer be sent here.
   document.querySelector<HTMLDialogElement>("[data-discussion-object-dialog][open]")?.close();
 }
@@ -244,14 +276,15 @@ function resetStateForProject(state: DiscussionState): void {
   state.room = null;
   state.target = { kind: "main", threadId: "" };
   state.subjects = [];
+  state.excerpts = [];
   state.quote = null;
   state.error = state.waiting = "";
   state.retryRefresh = null;
 }
 
-function openRoomEventStream(roomId: string, scheduleRefresh: () => void): { close(): void } {
+function openRoomEventStream(state: DiscussionState, roomId: string, scheduleRefresh: () => void): { close(): void } {
+  state.lost = false;
   if (typeof globalThis.molisWorkSubscribeShellEvents === "function") {
-    let lost = false;
     return globalThis.molisWorkSubscribeShellEvents({
       frame: (frame) => {
         if (
@@ -261,9 +294,12 @@ function openRoomEventStream(roomId: string, scheduleRefresh: () => void): { clo
           scheduleRefresh();
       },
       status: (status) => {
-        if (status === "lost") lost = true;
-        else if (status === "open" && lost) {
-          lost = false;
+        if (status === "lost") {
+          state.lost = true;
+          // A conclusion cannot be taken back, so whoever writes one is told at once when the discussion cannot be reached.
+          if (state.note) scheduleRefresh();
+        } else if (status === "open" && state.lost) {
+          state.lost = false;
           scheduleRefresh();
         }
       },
@@ -414,9 +450,12 @@ async function bootRoom(
     here = () => mine() && projectId() === pid;
   const booting = (async () => {
     try {
-      await molisWorkRequest("/projects/" + encodeURIComponent(pid) + "/api/im/connect", { body: {} }).catch(
-        () => null,
-      );
+      // It says who the person is here. Unanswered, they are not known yet, which is not the same as being new.
+      await molisWorkRequest("/projects/" + encodeURIComponent(pid) + "/api/im/connect", {
+        body: {},
+        readOnly: true,
+        fallback: globalThis.t.text("workbench.discussion.read-failed"),
+      });
       const sess = await imApi<{ member: ImMember | null }>("/session");
       if (!here()) return false;
       state.member = sess?.member || null;
@@ -427,9 +466,10 @@ async function bootRoom(
         if (!here()) return false;
         state.room = opened?.room || null;
         if (state.room) {
+          // Before the first read, which can fail and be tried again: what comes in from now on is heard either way.
+          ops.subscribe();
           await ops.refreshRoom();
           if (!here()) return false;
-          ops.subscribe();
         } else view.paintAll();
       } else view.paintAll();
       return Boolean(state.room);
@@ -473,8 +513,8 @@ export function createRoom(
       eventsRoomId = "";
     }
   };
+  // Not before the page is really left: someone asked whether to leave can stay, and what others say still comes in.
   window.addEventListener("pagehide", closeEvents);
-  window.addEventListener("beforeunload", closeEvents);
 
   const roomPath = (threadId = state.target.threadId) =>
     "/rooms/" + encodeURIComponent(state.room!.id) + (threadId ? "/threads/" + encodeURIComponent(threadId) : "");
@@ -567,6 +607,7 @@ export function createRoom(
     state.room = info.room || state.room;
     state.members = info.members || [];
     state.threads = info.threads || [];
+    state.conclusions = info.conclusions ? new Map(info.conclusions.map((head) => [head.conclusion_id, head])) : null;
     await refreshMessages();
   };
   /** After a write that landed: its own failure is a failed read, not a failed write. */
@@ -612,7 +653,7 @@ export function createRoom(
       if (eventsRoomId === state.room.id) return;
       closeEvents();
     }
-    events = openRoomEventStream(state.room.id, scheduleRefresh);
+    events = openRoomEventStream(state, state.room.id, scheduleRefresh);
     eventsRoomId = state.room.id;
   };
   const retryRead = async () => {
@@ -721,6 +762,7 @@ export function createRoom(
     returnTo,
     ensureReady,
     closeEvents,
+    scheduleRefresh,
     reloadAfterSend,
   };
 }

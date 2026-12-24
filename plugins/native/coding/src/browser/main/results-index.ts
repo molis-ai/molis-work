@@ -148,7 +148,7 @@ export function askOverlap(page: Page, overlaps: readonly Overlap[]): Promise<Ov
 // Merged from browser/main/history-folds.ts
 // CUI-06 and D-41 measure the laid out historical user message, independent of script or line count.
 const HISTORY_HEIGHT = 300;
-const EXTRA = ".coding-turn__pictures, .coding-digest, .coding-turn-receipt, [data-receipt], .mw-receipt";
+const EXTRA = ".coding-turn__pictures, .coding-title-reply, .coding-turn-receipt, [data-receipt], .mw-receipt";
 
 const isExtra = (node: Node): boolean => node instanceof Element && node.matches(EXTRA);
 
@@ -157,7 +157,7 @@ function showTail(tail: HTMLElement, expanded: boolean): void {
   else tail.setAttribute("hidden", "until-found");
 }
 
-/** Collect prose text nodes inside `scope`, skipping pictures, digests and receipt footers. */
+/** Collect prose text nodes inside `scope`, skipping pictures, unused title replies and receipt footers. */
 function textNodesOf(scope: HTMLElement): Text[] {
   const doc = scope.ownerDocument, out: Text[] = [];
   const walker = doc.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
@@ -173,8 +173,7 @@ function boundary(box: HTMLElement, onInteract: () => void): (() => void) | unde
   if (box.hasAttribute("data-fresh") || box.hasAttribute("data-folded") || box.hasAttribute("data-user-toggled")
     || box.classList.contains("is-continuation") || box.classList.contains("is-material") || box.classList.contains("is-sending")
     || box.querySelector("[data-fold-tail]")) return;
-  const scope = box.querySelector<HTMLElement>(":scope > .coding-turn-own") ?? box;
-  const texts = textNodesOf(scope);
+  const texts = textNodesOf(box);
   if (!texts.length) return;
   const stops: number[] = [];
   let total = 0;
@@ -206,8 +205,8 @@ function boundary(box: HTMLElement, onInteract: () => void): (() => void) | unde
   return () => {
     if (!box.isConnected || box.hasAttribute("data-fresh") || box.querySelector("[data-fold-tail]")) return;
     let topChild: ChildNode = split.node;
-    while (topChild.parentElement && topChild.parentElement !== scope) topChild = topChild.parentElement;
-    if (topChild.parentNode !== scope) return;
+    while (topChild.parentElement && topChild.parentElement !== box) topChild = topChild.parentElement;
+    if (topChild.parentNode !== box) return;
     const later: ChildNode[] = [];
     for (let next = topChild.nextSibling; next && !isExtra(next); next = next.nextSibling) later.push(next);
     const tails: HTMLElement[] = [];

@@ -47,7 +47,19 @@ export function prologueProtocolFor(format: ModelApiFormat): string {
   return protocol;
 }
 
+/**
+ * How a known service reads a request, beyond what its protocol says. Only what was tried against that service: another one speaking the
+ * same protocol may refuse either.
+ */
+export interface ModelWireTraits {
+  /** It takes a system message after the conversation, so what changes each round need not come before it. */
+  late_instructions?: true;
+  /** It takes its own reasoning back on the next request of a tool loop. */
+  replay_reasoning?: true;
+}
+
 export interface ResolvedModelSelection {
+  wire?: ModelWireTraits;
   provider: ModelProviderRecord;
   model: ModelRecord;
   /** The real key, read from the Host's secret store at call time. */
@@ -71,6 +83,7 @@ interface ModelSelectionPort {
  */
 export function prologueModelConfiguration(
   selection: ResolvedModelSelection | null,
+  options: { readonly managedResponseMetadata?: boolean } = {},
 ): PrologueModelConfiguration | null {
   if (selection === null) return null;
   return {
@@ -89,6 +102,8 @@ export function prologueModelConfiguration(
       : selection.model.thinking_off === true ? { thinking_off: true as const } : {}),
     ...(selection.model.vision === undefined ? {} : { vision: selection.model.vision }),
     ...(selection.model.reasoning_effort === true ? { reasoning_effort: true as const } : {}),
+    ...(options.managedResponseMetadata === true ? { managed_response_metadata: true as const } : {}),
+    ...(selection.wire ? { wire: selection.wire } : {}),
   };
 }
 

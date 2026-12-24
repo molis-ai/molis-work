@@ -1,15 +1,17 @@
-import { compile, parse, postprocess, preprocess } from "micromark";
+import { compile } from "micromark";
 import { gfm, gfmHtml } from "micromark-extension-gfm";
 import { BLOCK_TAG_PATTERN, HELD_CR, frameReading } from "./rich-text/reading.js";
+import { parseEvents, TangledMarkdownError, type MarkdownEvents } from "./rich-text/parse.js";
+import { settledHtml } from "./rich-text/raw-html.js";
 import type { UiFrameBlock } from "@molis-ai/molis-work-contracts/platform/ui";
-import { mailHref, safeExternalHref } from "./ui/html.js";
+import { escapeHtml, mailHref, safeExternalHref } from "./ui/html.js";
 import { citationHtml, citationOf, type CitationSource } from "./ui/citations.js";
 import sanitizeHtml from "sanitize-html";
 import { CONTENT_TAGS as ALLOWED_TAGS, NON_TEXT_TAGS } from "./browser.js";
 
 const LEADING_INVISIBLE_PATTERN = /^[\u200B\u200C\u200D\u200E\u200F\uFEFF]+/u;
 
-type Event = Parameters<typeof postprocess>[0][number];
+type Event = MarkdownEvents[number];
 
 type Token = Event[1];
 
@@ -17,7 +19,7 @@ type HtmlExtension = NonNullable<NonNullable<Parameters<typeof compile>[0]>["htm
 
 /** GFM as before, without footnotes (Marked never read them). */
 const SYNTAX = [gfm(), { disable: { null: ["gfmFootnoteDefinition", "gfmFootnoteCall", "gfmPotentialFootnoteCall"] } }];
-type SyntaxExtension = NonNullable<NonNullable<Parameters<typeof parse>[0]>["extensions"]>[number];
+type SyntaxExtension = Parameters<typeof parseEvents>[1][number];
 type Tokenizer = (effects: { enter(type: string): void; exit(type: string): void; consume(code: number | null): void }, ok: State, nok: State) => State;
 type State = (code: number | null) => State | undefined;
 const construct = (tokenize: Tokenizer) => ({ tokenize });
@@ -141,10 +143,11 @@ function markdown(value: string, { as_written, links }: { as_written?: boolean; 
   if (!text.trim()) return "";
   const source = links ? text.replace(/\[\[[^[\]\n]+\]\]/g, link => link.replaceAll("|", HELD_BAR)) : text;
   const extensions = [...SYNTAX, ...(as_written ? [AS_WRITTEN, ...(links ? [] : [NO_PICTURES])] : []), ...(links ? [WIKI_LINK] : [])];
-  const events = postprocess(parse({ extensions }).document().write(preprocess()(source, undefined, true)));
+  const events = parseEvents(source, extensions);
   if (links) picturesAsLinks(events);
   const html = compile({ allowDangerousHtml: true, allowDangerousProtocol: links, htmlExtensions: [gfmHtml(), TASK_BOXES, WIKI_HTML, richHtml(fencedSources(events, source))] })(events);
-  return links ? html.replace(/<img src="[^"]*" alt="([^"]*)"[^>]*>/g, "$1").replaceAll(HELD_BAR, "|") : html;
+  const whole = links ? html.replace(/<img src="[^"]*" alt="([^"]*)"[^>]*>/g, "$1").replaceAll(HELD_BAR, "|") : html;
+  return events.some(([, token]) => (token.type as string) === "htmlFlow" || (token.type as string) === "htmlText") ? settledHtml(whole) : whole;
 }
 
 /** Raw intermediate Markdown parser used to build the shared unprivileged frame runtime; callers must sanitize its output. */
@@ -248,7 +251,9 @@ export function renderRichText(value: string | null | undefined, options: RichTe
       const cited = { index: Number(index), line: Number(line) };
       return citationHtml(claim, cited, citations.label(cited));
     }) : html;
-  } catch {
+  } catch (error) {
+    // Not read at all, it is shown as it is written, as a page shows it (`browser/rich-text.ts`).
+    if (error instanceof TangledMarkdownError) return `<p>${escapeHtml(source)}</p>`;
     return fallbackPlainParagraph(source);
   }
 }

@@ -87,16 +87,17 @@ export const ACTION_FIELD_CHOICE_KEYS = {
   "none": "workbench.assistant-choice.once",
   "daily": "workbench.assistant-choice.daily",
   "weekly": "workbench.assistant-choice.weekly",
-  "quiet": "workbench.assistant-choice.quiet",
-  "pause": "workbench.assistant-choice.pause",
-  "failed": "workbench.assistant-choice.failed",
-  "needs-decision": "workbench.assistant-choice.needs-decision",
-  "completed": "workbench.assistant-choice.completed",
-  "result": "workbench.assistant-choice.result",
-  "material": "workbench.assistant-choice.material",
-  "reminder": "workbench.assistant-choice.reminder",
-  "connection": "workbench.assistant-choice.connection",
-  "plugin": "workbench.assistant-choice.plugin",
+  "places": "workbench.notification.quiet-places",
+  "pause": "workbench.notification.quiet-pause",
+  "hours": "workbench.notification.quiet-hours",
+  "confirm": "workbench.notification.kind-confirm",
+  "done": "workbench.notification.kind-done",
+  "stuck": "workbench.notification.kind-stuck",
+  "upkeep": "workbench.notification.kind-upkeep",
+  "directory-read": "workbench.notification.kind-directory-read",
+  "related": "workbench.notification.kind-related",
+  "message": "workbench.notification.kind-message",
+  "reminder": "workbench.notification.kind-reminder",
 } as const;
 export type ActionFieldChoiceKey = (typeof ACTION_FIELD_CHOICE_KEYS)[keyof typeof ACTION_FIELD_CHOICE_KEYS];
 const choiceKeys = Object.values(ACTION_FIELD_CHOICE_KEYS);
@@ -104,6 +105,8 @@ const choiceKeys = Object.values(ACTION_FIELD_CHOICE_KEYS);
 interface ParsedChoiceEntry {
   readonly value: string;
   readonly title?: string;
+  /** The declaring plugin's own word for it. */
+  readonly title_text?: TextRef;
   readonly key?: ActionFieldChoiceKey;
 }
 
@@ -118,9 +121,9 @@ function parseChoiceEntries(declared?: unknown): ParsedChoiceEntry[] | null {
   if (listed?.length && listed.every(item => item && typeof item === "object" && typeof (item as { const?: unknown }).const === "string")) {
     return listed.map(item => {
       // The explicit i18n annotation names a label. Other schema comments have no effect on presentation.
-      const { const: value, title, $comment } = item as { const: string; title?: unknown; $comment?: unknown };
+      const { const: value, title, title_text, $comment } = item as { const: string; title?: unknown; title_text?: TextRef; $comment?: unknown };
       const key: ActionFieldChoiceKey | undefined = typeof $comment === "string" ? choiceKeys.find(word => $comment === "i18n:" + word) : undefined;
-      return { value, ...(typeof title === "string" ? { title } : {}), ...(key ? { key } : {}) };
+      return { value, ...(typeof title === "string" ? { title } : {}), ...(title_text ? { title_text } : {}), ...(key ? { key } : {}) };
     });
   }
   if (!Array.isArray(schema.enum) || !schema.enum.length || !schema.enum.every(item => typeof item === "string")) return null;
@@ -156,15 +159,16 @@ export function actionFieldChoiceTextRef(value: string, declared?: unknown): Own
 }
 
 /**
- * Structured choices carry const, title and an optional text key. A plain enum keeps its values. Descriptions are prose.
+ * Structured choices carry const, title and an optional text key, or `title_text`, a word of the declaring plugin that `readTitle` reads. A plain
+ * enum keeps its values. Descriptions are prose.
  */
-export function actionFieldOptions(declared?: unknown, readText?: ActionFieldTextReader): Array<{ value: string; label: string }> | null {
+export function actionFieldOptions(declared?: unknown, readText?: ActionFieldTextReader, readTitle?: (title: TextRef) => string | undefined): Array<{ value: string; label: string }> | null {
   const entries = parseChoiceEntries(declared);
   if (!entries) return null;
   return entries.map(entry => {
     const key: ActionFieldChoiceKey | undefined = entry.key;
     const translated = key ? readText?.(key) : undefined;
-    return { value: entry.value, label: translated || entry.title || entry.value };
+    return { value: entry.value, label: translated || entry.title_text && readTitle?.(entry.title_text) || entry.title || entry.value };
   });
 }
 

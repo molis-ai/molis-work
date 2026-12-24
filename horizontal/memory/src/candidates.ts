@@ -159,7 +159,9 @@ export function createMemoryCandidates(ports: {
     const prefs = ports.scopes.prefsAt(caller.actor_id, where), keptMeta = new Map(formal.map(located => [located.entry.memory_id, located.entry.meta]));
     earlier = earlier.filter(note => caller.person || callerClassAllowed(prefs, caller, input.scope,
       canonical.get(note.candidate_id)?.meta ?? (note.memory_id ? keptMeta.get(note.memory_id) : undefined) ?? { kind: note.kind, classification: null }, "formation"));
-    const alreadySuggested = (item: MemoryCandidateRecord) => item.state !== "expired" && !(combines && item.candidate_id === options.combines) && sameSuggestion(item, text, input.supersedes);
+    // Clearing what a session learned does not say no to it: an accepted one, or its twin, may be suggested again. One turned down names no memory.
+    const cleared = (item: MemoryCandidateRecord) => !!item.memory_id && ports.ledger.removed(item.memory_id);
+    const alreadySuggested = (item: MemoryCandidateRecord) => item.state !== "expired" && !cleared(item) && !(combines && item.candidate_id === options.combines) && sameSuggestion(item, text, input.supersedes);
     if (!replay && earlier.some(alreadySuggested)) throw memoryErrors.invalid("Memory already suggested", { key: "workbench.memory.error.already-suggested" }, { reason: "already-suggested" });
     if (!replay && formal.some(located => sameText(located.entry.text, text))) throw memoryErrors.invalid("Memory already kept", { key: "workbench.memory.error.already-kept" }, { reason: "already-kept" });
     if (!replay && work && earlier.filter(item => item.work?.work_id === work.work_id && item.state === "pending").length >= PENDING_PER_WORK)
@@ -284,7 +286,7 @@ export function createMemoryCandidates(ports: {
             && isDeepStrictEqual(located.meta.applies, record.applies) && sameWords(located.entry.text, text));
       if ((original?.memory_id || candidate?.replacement) && !target) throw memoryErrors.conflict("Original suggestion target is unreadable", { key: "workbench.memory.error.check-result" });
       if (target) ports.bindEditTargets?.([target.entry.memory_id]);
-      const decision = ports.operations.begin(caller, `accept:${candidateId}`, { kind: "accept", scope: record.scope, owner: record.owner,
+      const decision = ports.operations.begin(caller, `accept:${candidateId}`, { kind: "accept", asks: true, scope: record.scope, owner: record.owner,
         candidate_id: candidateId, ...(target ? { memory_id: target.entry.memory_id } : {}), expected_version: input.expected_version ?? record.version });
       if (input.expected_version !== undefined && input.expected_version !== decision.expected_version) throw memoryErrors.conflict("Retry changed the original suggestion version", { key: "workbench.memory.error.suggestion-changed" });
       const at = decision.at, origin = formatOrigin(holder, record.scope, "accepted", ports.date(at), { why: record.why });

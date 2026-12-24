@@ -16,6 +16,9 @@ import { gitActionHandlers } from "./actions.js";
 const named = (request: { query?: Record<string, string | undefined> }) =>
   request.query?.workspace_id ? { workspace_id: request.query.workspace_id } : {};
 
+/** A whole number the page names in its address. Anything else is left for the action's own input check to refuse. */
+const numbered = (request: { query?: Record<string, string | undefined> }, field: string) => Number(request.query?.[field] || NaN);
+
 /** A list read's cursor and page size, as the page sent them; the record filters (`review_id`, `operation_id`) come along. */
 const paged = (request: { query?: Record<string, string | undefined> }, filter?: "review_id" | "operation_id") => {
   const value = filter && request.query?.[filter];
@@ -34,9 +37,22 @@ function gitRoutes(context: PluginStartContext): PluginRouteBinding[] {
     route(gitActions.selectDiff, request => request.body),
     route(gitActions.prepareIndex, request => request.body),
     route(gitActions.saveResult, request => request.body),
-    // Source control: the repository's state, whether a PR can be opened, the operations asked for, and a new one.
+    // Source control: the repository's state, the operations asked for, and a new one.
     route(gitActions.summary, named),
-    route(gitActions.prSupport, named),
+    route(gitActions.signingRead, named),
+    route(gitActions.signingSet, request => request.body),
+    route(gitActions.signingKnown, request => ({ public_key: String(request.query?.public_key ?? "") })),
+    route(gitActions.withdrawOperation, request => request.body),
+    // Pull requests on GitHub, read through the GitHub plugin with the account the person chose for Git.
+    route(gitActions.pullsList, named),
+    route(gitActions.pullsRead, request => ({ ...named(request), number: numbered(request, "number") })),
+    route(gitActions.pullsDiscussion, request => ({ ...named(request), number: numbered(request, "number") })),
+    route(gitActions.pullsHandle, request => request.body),
+    route(gitActions.pullsFile, request => ({ ...named(request), number: numbered(request, "number"), path: String(request.query?.path ?? ""), position: numbered(request, "position") })),
+    route(gitActions.pullsCheck, request => ({ ...named(request), id: String(request.query?.id ?? "") })),
+    chunkedJsonRoute(route(gitActions.pullsAsk, request => request.body)),
+    route(gitActions.pullsSends, request => ({ ...named(request), ...(request.query?.number ? { number: numbered(request, "number") } : {}) })),
+    route(gitActions.pullsCheckSend, request => request.body),
     route(gitActions.conflict, request => ({ path: String(request.query?.path ?? ""), ...named(request) })),
     route(gitActions.operations, request => paged(request, "operation_id")),
     chunkedJsonRoute(route(gitActions.prepareOperation, request => request.body)),
@@ -46,7 +62,7 @@ function gitRoutes(context: PluginStartContext): PluginRouteBinding[] {
 /**
  * Git as Plugin Runtime starts it.
  *
- * The Plugin never starts a process: it runs `git` and `gh` only through the
+ * The Plugin never starts a process: it runs `git` only through the
  * platform's restricted executor (`services.vcs`), and writes only inside the
  * execution of a review a person approved (`services.reviews`). That is what
  * keeps a surface that merely *shows* a change set from being a place where

@@ -1,3 +1,4 @@
+import { toldNow } from "./fixtures/told-now.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
@@ -47,7 +48,7 @@ test("SAI-07/10: original SDK results outside the page window survive notice rec
   });
   t.mock.method(adapter.subagents, "list", async () => { reads++; reading?.(); await gate; return [child]; });
   t.mock.method(host, "start", async () => { starts++; throw new Error("notice must never start a run"); });
-  const open = () => new AssistantService(store, { personalSpace, pages: async () => [], host: async () => host,
+  const open = () => new AssistantService(store, { personalSpace, host: async () => host,
     authority: async () => { throw new Error("read-only notice does not acquire execution authority"); }, projectTitle: async () => "Project" }, "web-user");
   let service = open();
   const subtasks = () => service.sdkSubtasks;
@@ -64,21 +65,21 @@ test("SAI-07/10: original SDK results outside the page window survive notice rec
     async (_parent: AgentRunRef, attempt: AgentRunRef) => admissions.get(attempt.run_id) ?? proof.reservation);
   await Promise.all([subtasks().noticeResults(), subtasks().noticeResults()]);
   assert.equal(reads, 1, "concurrent global notice reads share one original scan");
-  const first = store.openNotices("web-user");
+  const first = toldNow(store.notices);
   assert.equal(first.length, 2, "both original attempts are recovered, including the older parent's result");
   await subtasks().noticeResults();
   assert.equal(reads, 1, "sequential reads do not replay either already-notified attempt");
-  for (const notice of first) store.settleNotices("web-user", { notice_id: notice.notice_id }, "seen");
+  for (const notice of first) store.notices.settle({ notice_id: notice.notification_id }, "seen");
   db.close(); db = new DatabaseSync(path); store = new AssistantStore(db); service = open();
   await subtasks().noticeResults();
-  assert.equal(store.openNotices("web-user").length, 0, "a new service preserves durable read state for both attempts");
+  assert.equal(toldNow(store.notices).length, 0, "a new service preserves durable read state for both attempts");
   assert.equal(reads, 1, "reopened store recognizes the original dedupe keys without replay");
   const previous = await adapter.delegations.read(subject);
   await adapter.delegations.grant(subject, { mode: "confirm", scopes: [], expires_at: null, expected_version: previous!.storage_version }, control);
   child.child_run = { session_id: "child-session", run_id: "old-grant" };
   await subtasks().noticeResults();
   assert.equal(reads, 2);
-  assert.equal(store.openNotices("web-user").length, 0, "a late result cannot use a replacement grant");
+  assert.equal(toldNow(store.notices).length, 0, "a late result cannot use a replacement grant");
   const entered = Promise.withResolvers<void>(), released = Promise.withResolvers<void>();
   gate = released.promise; reading = entered.resolve;
   child.child_run = { session_id: "child-session", run_id: "child-run-3" };
@@ -89,6 +90,6 @@ test("SAI-07/10: original SDK results outside the page window survive notice rec
   store.update("web-user", parent.work_id, null, { archived: true });
   released.resolve(); await late;
   assert.equal(reads, 3, "only newly observed attempts needed an original parent projection");
-  assert.equal(store.openNotices("web-user").length, 0, "an archived parent cannot receive a late result notice");
+  assert.equal(toldNow(store.notices).length, 0, "an archived parent cannot receive a late result notice");
   assert.equal(starts, 0);
 });

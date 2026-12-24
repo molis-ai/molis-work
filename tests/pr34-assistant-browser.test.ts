@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createPermissions } from "../apps/workbench/src/browser/assistant/permissions.js";
 import { createHead } from "../apps/workbench/src/browser/assistant/head.js";
-import { createNotices } from "../apps/workbench/src/browser/assistant/notices.js";
 
 class FakeEl {
   tagName: string;
@@ -222,83 +221,6 @@ test("P1-40 S3-2-P1-03: automation button hides in personal space and empty canv
       });
       head.paintEmpty();
       assert.equal(emptyList.querySelectorAll("[data-automation-open]").length, 0, `${id} empty canvas must not duplicate automation trigger`);
-    }
-  });
-});
-
-test("P1-40 S3-3-P1-07: assistant plugin notices open current project plugins path and reject traversal", () => {
-  withFakeDom((doc, dispatched) => {
-    const mountFor = (projectId: string | null) => {
-      const island = new FakeEl("div");
-      const noticePop = new FakeEl("div");
-      noticePop.setAttribute("data-assistant-notices", "");
-      noticePop.hidden = true;
-      island.append(noticePop);
-      const controller = new AbortController();
-      const notices = createNotices({
-        conversation: {} as never,
-        switchTo: async () => {},
-        setPanel: () => {},
-        heading: { drawHead: () => {} } as never,
-        paintList: () => {},
-        panel: new FakeEl("div") as never,
-        api: (async () => ({})) as never,
-        host: { route: (p: string) => p } as never,
-        island: island as unknown as HTMLElement,
-        session: {
-          signal: controller.signal,
-          project: projectId ? { id: projectId, title: projectId } : null,
-          unreadWorks: new Set(),
-          urgentWorks: new Set(),
-        } as never,
-        renderer: { render: () => {} } as never,
-      });
-      return { noticePop, notices, controller };
-    };
-
-    const proj = mountFor("proj-alpha");
-    try {
-      doc.dispatch("molis-work:attention", {
-        detail: {
-          started: 1,
-          notices: [
-            { notice_id: "n1", kind: "plugin", work_title: "Dropped", text: { original: "msg" }, settings_path: "/projects/personal/settings/plugins" },
-            { notice_id: "n2", kind: "plugin", work_title: "Bad", text: { original: "msg" }, settings_path: "/projects/../settings/plugins" },
-          ],
-        },
-      });
-      proj.notices.setNotices(true, "notices");
-      const buttons = proj.noticePop.querySelectorAll<FakeEl>("[data-notice-action]");
-      const openGood = buttons.find((b) => b.dataset.noticeId === "n1" && b.dataset.noticeAction === "open")!;
-      const openBad = buttons.find((b) => b.dataset.noticeId === "n2" && b.dataset.noticeAction === "open")!;
-      assert.equal(openGood.hidden, false);
-      assert.equal(openBad.hidden, true);
-      openGood.dispatch("click");
-      const opened = dispatched.find((e) => e.type === "molis-work:open-settings-path");
-      assert.equal(opened?.detail?.href, "http://127.0.0.1:1234/projects/proj-alpha/settings/plugins");
-    } finally {
-      proj.controller.abort();
-    }
-
-    dispatched.length = 0;
-    const noProj = mountFor(null);
-    try {
-      doc.dispatch("molis-work:attention", {
-        detail: {
-          started: 2,
-          notices: [
-            { notice_id: "n3", kind: "plugin", work_title: "Dropped", text: { original: "msg" }, settings_path: "/projects/personal/settings/plugins" },
-          ],
-        },
-      });
-      noProj.notices.setNotices(true, "notices");
-      const openFallback = noProj.noticePop.querySelectorAll<FakeEl>("[data-notice-action]")
-        .find((b) => b.dataset.noticeId === "n3" && b.dataset.noticeAction === "open")!;
-      assert.equal(openFallback.hidden, false);
-      openFallback.dispatch("click");
-      assert.equal(dispatched.find((e) => e.type === "molis-work:open-settings-path")?.detail?.href, "http://127.0.0.1:1234/projects/personal/settings/plugins");
-    } finally {
-      noProj.controller.abort();
     }
   });
 });

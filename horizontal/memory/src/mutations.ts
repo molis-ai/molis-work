@@ -241,7 +241,7 @@ export function createMemoryMoves(ports: {
       throw memoryErrors.conflict("Retry does not match the confirmed memory version", { key: "workbench.memory.error.retry-version" });
     const previous = operations.find(caller, `${kind}-create`);
     if (!located && !previous) throw memoryErrors.conflict("Missing creation identity for the destination memory", { key: "common.error.conflict" });
-    const move = previous ?? operations.begin(caller, `${kind}-create`, { kind: "append", scope: to, owner: target.owner });
+    const move = previous ?? operations.begin(caller, `${kind}-create`, { kind: "append", asks: true, scope: to, owner: target.owner });
     if (move.kind !== "append" || move.scope !== to || move.owner !== target.owner || move.phase === "closed" && !finishing)
       throw memoryErrors.conflict("Destination operation is closed or inconsistent", { key: "workbench.memory.error.check-result" });
     let destination: Located | undefined;
@@ -273,6 +273,8 @@ export function createMemoryMoves(ports: {
           operations.committed(caller, move, { memory_id: created.entry.memory_id, version: created.entry.version });
           if (!ledger.revisions(created.entry.memory_id).some(one => one.version === created.entry.version))
             ledger.addRevision(created.entry.memory_id, { version: created.entry.version, change: "created", by: memoryActor(caller), at: stamp.at });
+          // It says what those messages said: forgetting it later has to keep them from being learned again.
+          ledger.addSources(caller.actor_id, created.entry.memory_id, ledger.sources(caller.actor_id, source.entry.memory_id), stamp.at);
         });
       } catch (error) { unfinished(error); }
     }

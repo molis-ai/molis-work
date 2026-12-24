@@ -9,7 +9,6 @@ import {
   ASSISTANT_FOLLOW_UP_ACTIONS,
   ASSISTANT_LINE_ACTIONS,
   ASSISTANT_METHOD_ACTIONS,
-  ASSISTANT_RULE_ACTIONS,
   ASSISTANT_RUNS_ACTIONS,
   ASSISTANT_TASK_TABLE_ACTION,
   assistantRelatedAction,
@@ -18,6 +17,7 @@ import {
 import { assistantSettingOwner } from "./assistant/assistant-setting-records.js";
 import { computerRecordActions } from "./computer/computer-record-source.js";
 import { HOME_PROVIDER_DEFINITIONS, HOME_JUDGMENT_USES } from "./home-actions.js";
+import { modelSettingOwner } from "./model-settings.js";
 import { PROJECT_GUIDANCE_DEFINITIONS } from "./project-guidance-actions.js";
 import { RUNTIME_SETTING_DEFINITIONS, projectRuntimeSettingOwner } from "./project-guidance-actions.js";
 import { PROJECT_WORKSPACE_DEFINITIONS } from "./project-workspace-actions.js";
@@ -44,7 +44,7 @@ type Identity = Pick<ActionDefinition, "capability_id">;
 export const platformActions = (): readonly Identity[] => [
   ...SURFACE_ACTION_DEFINITIONS, ...RUNTIME_SETTING_DEFINITIONS, ...PROJECT_WORKSPACE_DEFINITIONS, ...ARTIFACT_ACTIONS, ...SYSTEM_MATERIALS_DEFINITIONS,
   ...PROJECT_GUIDANCE_DEFINITIONS, ...CHARACTERS_ACTIONS, ...HOME_PROVIDER_DEFINITIONS,
-  ...Object.values(ASSISTANT_RULE_ACTIONS), ...Object.values(ASSISTANT_FOLLOW_UP_ACTIONS), ...Object.values(ASSISTANT_METHOD_ACTIONS),
+  ...Object.values(ASSISTANT_FOLLOW_UP_ACTIONS), ...Object.values(ASSISTANT_METHOD_ACTIONS),
   ...Object.values(ASSISTANT_RUNS_ACTIONS), ...Object.values(assistantThreadActions), ...Object.values(assistantScheduledActions), ...Object.values(assistantHandedActions), assistantRelatedAction,
   ...Object.values(ASSISTANT_LINE_ACTIONS), ASSISTANT_TASK_TABLE_ACTION, ...Object.values(computerRecordActions),
 ];
@@ -57,4 +57,4 @@ export const platformActions = (): readonly Identity[] => [
 export const platformJudgmentUses = (): readonly string[] => HOME_JUDGMENT_USES.map(use => use.use_id);
 
 /** The same host declarations reserve setting keys at installation and identify them in the live action directory. */
-export const systemSettingOwners = [projectRuntimeSettingOwner, observationSettingOwner, memorySettingOwner, assistantSettingOwner];
+export const systemSettingOwners = [projectRuntimeSettingOwner, observationSettingOwner, memorySettingOwner, assistantSettingOwner, modelSettingOwner];

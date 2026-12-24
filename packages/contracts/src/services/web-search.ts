@@ -8,8 +8,14 @@
 /** The built-in source: Molis Work's own AnySearch route, with no account. */
 export const WEB_SEARCH_BUILTIN_SOURCE = "builtin:anysearch";
 
-/** How a source stands: usable, its account needs the person (signed out, refused, disabled), or not connected yet. */
-export const WEB_SEARCH_SOURCE_STATES = ["ready", "needs_attention", "not_connected"] as const;
+/** The code of a search refused because the built-in source has no free quota left; trying again does not help. */
+export const WEB_SEARCH_QUOTA_EXHAUSTED = "connector.web_search.quota_exhausted";
+
+/**
+ * How a source stands: usable, its account needs the person (signed out, refused, disabled), not connected yet, or (the built-in source)
+ * its free quota was used up when it was last asked. The last one is still asked when it is the default: only an answer shows the quota is back.
+ */
+export const WEB_SEARCH_SOURCE_STATES = ["ready", "needs_attention", "not_connected", "quota_exhausted"] as const;
 export type WebSearchSourceState = (typeof WEB_SEARCH_SOURCE_STATES)[number];
 
 export interface WebSearchSourceView {
@@ -22,6 +28,8 @@ export interface WebSearchSourceView {
   readonly title: string;
   readonly account_label?: string | null;
   readonly state: WebSearchSourceState;
+  /** When the source last said its quota is used up; only with `quota_exhausted`. */
+  readonly refused_at?: string;
   readonly is_default: boolean;
 }
 
@@ -37,7 +45,7 @@ export interface WebSearchUse {
 
 export interface WebSearchSettingsView {
   readonly default_source: string;
-  /** The default is a connection that is gone or cannot be used now: searches stop until the person fixes it or picks another. */
+  /** The default is a connection that is gone or cannot be used now, or a source with no quota left: searches fail until the person fixes it or picks another. */
   readonly default_unusable: boolean;
   readonly sources: readonly WebSearchSourceView[];
   readonly last_use: WebSearchUse | null;

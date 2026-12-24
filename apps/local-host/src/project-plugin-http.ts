@@ -27,6 +27,7 @@ import { htmlLang } from "./web-locale.js";
 import { captureWebSessionAuthority, shellPageRead } from "@molis-ai/molis-work-host-base";
 import { directoryWordResolver } from "./ui-text-provider.js";
 import type { InstalledPluginHostOptions } from "./installed-plugin-host.js";
+import type { PluginEventRecoveryView } from "@molis-ai/molis-work-contracts/platform/plugin-events";
 import { ensureProjectInstalledPlugins } from "./project-plugin-ports.js";
 import { hasPackage, type InstalledRelease } from "./installed-release.js";
 import { installedRepairStage, installedWithdrawnStage } from "./installed-release.js";
@@ -48,13 +49,12 @@ export interface ProjectPluginHttpPorts extends ProjectPluginPorts {
   routeCaller?(): Promise<ActionCallContext>;
 }
 
-/** How many plugin deliveries wait on the person in this project; the market resolves them (the page's attention read). */
-export async function pluginEventsPending(ports: ProjectPluginHttpPorts): Promise<number> {
+/** The plugin deliveries that wait for the person's review in this project; the market resolves them. */
+export async function waitingPluginEvents(ports: ProjectPluginHttpPorts): Promise<PluginEventRecoveryView[]> {
   const record = await ensureProjectPlugins(ports);
   if (record.failure) throw new ActionError(record.failure.code, "Project plugin startup failed", record.failure);
-  // Every per-partition instance reads the one event table of this partition's database, so one of them counts each delivery once.
-  const first = projectPluginPlatforms(record)[0];
-  return first ? first.events.recoveries(ports.projectId).length : 0;
+  // Every per-partition instance reads the one event table of this partition's database, so one of them has each delivery once.
+  return projectPluginPlatforms(record)[0]?.events.recoveries(ports.projectId) ?? [];
 }
 
 export async function handleProjectPluginHttp(request: IncomingMessage, response: ServerResponse, url: URL, ports: ProjectPluginHttpPorts): Promise<boolean> {

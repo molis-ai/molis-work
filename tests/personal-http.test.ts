@@ -404,7 +404,17 @@ test('AC-T5-03 and AC-T5-04: account page reports missing or invalid config and 
   const address=server.address();assert.ok(address&&typeof address==='object');const origin=`http://127.0.0.1:${address.port}`;
   try{
     const account=await fetch(`${origin}/account`,{redirect:'manual'});assert.equal(account.status,404);
-    const html=await(await fetch(origin)).text();assert.match(html,/data-account-entry/);assert.match(html,/api\/personal\/login/);assert.doesNotMatch(html,/data-account-link/);
+    const entry=await fetch(origin+'/?accountEntry=1',{redirect:'manual'});
+    assert.equal(entry.status,200);
+    assert.equal(entry.headers.get('location'),null);
+    assert.doesNotMatch(entry.headers.get('set-cookie')??'',/molis-work-session=/);
+    const html=await entry.text();
+    // LOGIN-03 The first document contains the login client, with no second navigation or session cookie.
+    assert.match(html,/<body[^>]*data-account-entry/);
+    assert.match(html,/<button[^>]*data-unified-account-link/);
+    assert.match(html,/\/api\/personal\/login\?entry=1/);
+    assert.doesNotMatch(html,/url\.searchParams\.set\('accountEntry','1'\)/);
+    assert.doesNotMatch(html,/<(?:button|a)\b[^>]*\sdata-account-link\b/);
     assert.doesNotMatch(html,/refresh_token|access_token/);
     const expectedStatus={configured:false,identity:null,accountChanged:false,ready:false,switching:false};
     const status=await fetch(`${origin}/api/personal/status`);
@@ -445,7 +455,7 @@ test('AC-T5-03 and AC-T5-04: account page reports missing or invalid config and 
   }
 });
 
-test('ASR-02 first launch shows the login entry and refuses an anonymous business workspace',async()=>{
+test('LOCAL-01 first launch opens only this device’s workbench without a cloud session',async()=>{
   const home=mkdtempSync(join(tmpdir(),'molis-personal-local-'));
   const names=['MOLIS_WORK_ACCOUNT_CONFIG'];
   const old=names.map(name=>process.env[name]);
@@ -458,8 +468,30 @@ test('ASR-02 first launch shows the login entry and refuses an anonymous busines
   try{
     const first=await fetch(origin+'/?desktop=1',{redirect:'manual'});
     assert.notEqual(first.headers.get('location'),'/welcome?desktop=1');
-    const welcome=await fetch(origin+'/welcome',{redirect:'manual'});assert.doesNotMatch(await welcome.text(),/欢迎使用 molis-work/,'the retired /welcome is no page of its own: like any other path, it shows the login entry');
-    const html=await(await fetch(origin+'/')).text();assert.match(html,/data-account-entry/);assert.match(html,/api\/personal\/login/);assert.doesNotMatch(html,/data-account-link/);assert.doesNotMatch(html,/欢迎使用 molis-work/);
+    const welcome=await fetch(origin+'/welcome',{redirect:'manual'});assert.equal(welcome.status,404);assert.equal(welcome.headers.get('location'),null);
+    const entry=await fetch(origin+'/',{redirect:'manual'});
+    assert.equal(entry.status,200);
+    assert.equal(entry.headers.get('location'),null);
+    assert.doesNotMatch(entry.headers.get('set-cookie')??'',/molis-work-session=/);
+    const html=await entry.text();
+    assert.match(html,/name="molis-local-workbench"/);
+    assert.doesNotMatch(html,/<body[^>]*data-account-entry|<body[^>]*data-account-registering/);
+    assert.doesNotMatch(html,/url\.searchParams\.set\('accountEntry','1'\)/);
+    assert.equal(first.status,200);
+    assert.match(await first.text(),/name="molis-local-workbench"/);
+    const localHeaders={Origin:origin,'x-molis-work-control-token':controlToken};
+    const device=await fetch(origin+'/api/spaces',{headers:localHeaders});
+    assert.equal(device.status,200);
+    const current=await device.json();
+    assert.equal(current.current.kind,'local');
+    assert.deepEqual(current.spaces,[current.current]);
+    const sync=await (await fetch(origin+'/api/sync',{headers:localHeaders})).json();
+    assert.equal(sync.available,false);
+    assert.equal(sync.loginRequired,true);
+    const accountBypass=await fetch(origin+'/api/account/session',{headers:localHeaders});
+    assert.equal(accountBypass.status,401);
+    const localProjects=await fetch(origin+'/api/settings/projects',{headers:localHeaders});
+    assert.equal(localProjects.status,200);
     const bad=await fetch(origin+'/api/personal/local',{method:'POST',headers:{Origin:'https://attacker.example'},body:'{}'});
     assert.equal(bad.status,403);
     for (const port of ['4173','4181']) {
@@ -476,9 +508,9 @@ test('ASR-02 first launch shows the login entry and refuses an anonymous busines
     assert.equal(choice.status,404);assert.equal(choice.headers.get('set-cookie'),null);
     const headers={};
     const status=await fetch(origin+'/api/personal/status',{headers});
-    assert.deepEqual(await status.json(),{configured:true,identity:null,accountChanged:false,ready:false,switching:false});
-    const denied=await fetch(origin+'/api/settings/projects',{headers});assert.equal(denied.status,401,'anonymous installation control never reaches business data');
-    const account=await fetch(origin+'/account',{headers,redirect:'manual'});assert.equal(account.status,404);
+    assert.deepEqual(await status.json(),{configured:true,identity:null,accountChanged:false,accountGeneration:0,ready:false,switching:false});
+    const denied=await fetch(origin+'/api/settings/projects',{headers});assert.equal(denied.status,401,'a bare HTTP request never reaches local data');
+    const account=await fetch(origin+'/account',{headers,redirect:'manual'});assert.equal(account.status,404);assert.equal(account.headers.get('location'),null);
     assert.equal(existsSync(join(home,'security','secrets.key')),false,'onboarding and local account must not open credentials');
     const next=await fetch(origin+'/',{headers,redirect:'manual'});assert.notEqual(next.headers.get('location'),'/welcome');
     assert.equal(existsSync(join(home,'security','secrets.key')),false,'local use must not create credential material');
@@ -969,6 +1001,65 @@ test('BLIND-10 C-11 S-web-sessions a login Auth ended before its time (revoked o
   } finally {
     await close(server);await close(upstream);
     names.forEach((name,i)=>{if(before[i]===undefined)delete process.env[name];else process.env[name]=before[i];});
+    rmSync(home,{recursive:true,force:true});
+  }
+});
+
+test('D6-01 cold desktop restart with a stored owner serves account entry on `/` and completes native-attach with its page-session proof',async()=>{
+  const home=mkdtempSync(join(tmpdir(),'molis-cold-native-attach-'));
+  const request=(input:string,init:RequestInit={})=>globalThis.fetch(input,{...init,headers:{...Object.fromEntries(new Headers(init.headers)),Connection:'close'}});
+  const peer=accountPeer(()=>'cold-alice'),upstream=peer.server;
+  const listen=async(server:ReturnType<typeof createServer>,port=0)=>{
+    await new Promise<void>(resolve=>server.listen(port,'127.0.0.1',resolve));const addr=server.address();assert.ok(addr&&typeof addr==='object');return {port:addr.port,origin:'http://127.0.0.1:'+addr.port};
+  };
+  const close=async(server:ReturnType<typeof createServer>)=>new Promise<void>(resolve=>{server.closeAllConnections?.();server.close(()=>resolve());});
+  await listen(upstream);
+  const previous=process.env.MOLIS_WORK_ACCOUNT_CONFIG;
+  const controlToken='synthetic-cold-control-token-0123456789';
+  let server=createMolisWorkWebServer({homeDirectory:home,controlToken});
+  const bound=await listen(server);
+  process.env.MOLIS_WORK_ACCOUNT_CONFIG=peer.configure(bound.origin);
+  let seq=0;
+  const proof=readFileSync(join(home,NATIVE_SESSION_FILE),'utf8');
+  const native=(path:string,post=false,body:unknown={},extra:Record<string,string>={})=>request(bound.origin+path,{method:post?'POST':'GET',headers:{Origin:bound.origin,[NATIVE_SESSION_HEADER]:proof,
+    'content-type':'application/json','x-molis-work-control-token':controlToken,'x-molis-work-idempotency-key':'cold-test-'+(++seq),...extra},...(post?{body:JSON.stringify(body)}:{})});
+  try {
+    // Sign in once so `secrets.json` holds a stored owner, then cold-restart the Host on the same port.
+    const started=await(await native('/api/personal/login?entry=1&space=local',true)).json();
+    assert.equal((await completeInstallationLogin((path,init)=>native(path,true,JSON.parse(String(init?.body)),Object.fromEntries(new Headers(init?.headers))),started.loginUrl,'cold-alice@example.test')).status,200);
+    await close(server);
+    server=createMolisWorkWebServer({homeDirectory:home,controlToken});
+    await listen(server,bound.port);
+
+    // D6-01: the native WebView loads `/` without `?desktop=1`. Because a stored owner exists,
+    // the Host serves `accountEntry` (not the anonymous local workbench) with a login-session proof.
+    const entry=await request(bound.origin+'/');
+    assert.equal(entry.status,200);
+    const html=await entry.text();
+    assert.match(html,/<body[^>]*data-account-entry/);
+    assert.doesNotMatch(html,/name="molis-local-workbench"/);
+    const pageCookie=(entry.headers.getSetCookie?.()??[]).map(item=>item.split(';')[0]).join('; ');
+    const pageToken=html.match(/name="molis-work-page-session" content="([^"]+)"/)?.[1];
+    assert.ok(pageCookie&&pageToken,'accountEntry issues a page-session cookie and CSRF proof');
+
+    // The native WebView restores the saved owner via native status, then attaches using only the page proof.
+    const restored=await(await native('/api/personal/status')).json();
+    assert.equal(restored.identity?.userId,'cold-alice');
+    assert.equal(restored.ready,true);
+    assert.ok(restored.browserSessionTicket);
+    const attached=await request(bound.origin+'/api/personal/native-attach?ticket='+encodeURIComponent(restored.browserSessionTicket),{
+      method:'POST',
+      headers:{Origin:bound.origin,Cookie:pageCookie,'content-type':'application/json','x-molis-work-page-session':pageToken,'x-molis-work-idempotency-key':'cold-attach-'+(++seq)},
+      body:'{}',
+    });
+    assert.equal(attached.status,200,await attached.clone().text());
+    const sessionCookie=attached.headers.get('set-cookie')?.split(';')[0];
+    assert.ok(sessionCookie?.startsWith('molis-work-session='));
+    const signed=await(await request(bound.origin+'/api/personal/status',{headers:{Cookie:sessionCookie!}})).json();
+    assert.equal(signed.identity?.userId,'cold-alice');
+  } finally {
+    await close(server);await close(upstream);
+    if(previous===undefined)delete process.env.MOLIS_WORK_ACCOUNT_CONFIG;else process.env.MOLIS_WORK_ACCOUNT_CONFIG=previous;
     rmSync(home,{recursive:true,force:true});
   }
 });

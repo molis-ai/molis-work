@@ -134,7 +134,7 @@ export function createMemoryWrites(ports: MemoryWritesPorts) {
     const candidate = await policyCandidate(caller, input.candidate_id, where, "policy-settle"), candidate_id = input.candidate_id!;
     if (candidate?.replacement && candidate.replacement.memory_id !== entry.memory_id)
       throw memoryErrors.conflict("Suggestion replacement target changed", { key: "workbench.memory.error.operation-changed" });
-    const mark = ports.operations.begin(caller, `policy-settle:${candidate_id}`, { kind: "settleInto", ...where,
+    const mark = ports.operations.begin(caller, `policy-settle:${candidate_id}`, { kind: "settleInto", asks: true, ...where,
       candidate_id, memory_id: entry.memory_id, expected_version: candidate?.replacement?.expected_version ?? entry.version,
       candidate_expected_version: input.candidate_version ?? candidate?.version ?? 0 });
     const updated = await ports.backend.withCaller(caller).candidates.settleInto({ ...where, candidate_id,
@@ -193,7 +193,7 @@ export function createMemoryWrites(ports: MemoryWritesPorts) {
     const origin = input.origin ?? formatOrigin(caller, input.scope, input.source, ports.date(at), { said: input.said, why: input.why });
     const facts = { kind: input.kind, source: input.source, basis: input.basis, evidence: input.evidence.slice(-6), applies: input.applies, expires_at: input.expires_at,
       approved_by: input.approved_by, plugin_id: input.retainedMeta?.namespace ?? (caller.consumer === "plugin" ? caller.plugin_id ?? null : null) };
-    const creation = ports.operations.begin(caller, "append", { kind: "append", scope: input.scope, owner: where.owner });
+    const creation = ports.operations.begin(caller, "append", { kind: "append", asks: true, scope: input.scope, owner: where.owner });
     const candidate = requiresPromotion ? await policyCandidate(caller, input.candidate_id, where, "promote") : undefined;
     const promoting = requiresPromotion ? input.candidate_id! : undefined;
     const condition = promoting ? ports.operations.condition(caller, `promote:${promoting}`, { kind: "promote", scope: input.scope, owner: where.owner,
@@ -498,7 +498,9 @@ export function createMemoryWrites(ports: MemoryWritesPorts) {
       const priorUndo = ports.operations.find(holder, `undo:${changeId}`);
       if (located && record.applied_version !== undefined && located.entry.version !== record.applied_version && !priorUndo)
         throw memoryErrors.conflict("Newer memory version blocks undo", { key: "workbench.memory.error.undo-newer" });
-      const undoMark = located ? ports.operations.begin(holder, `undo:${changeId}`, { kind: "undo", scope: located.scope, owner: located.owner,
+      // Switching it off again for the reason it was off before is asked for here; every other undo goes as an edit of its own.
+      const pausing = plan.action === "disable" && !!plan.reason;
+      const undoMark = located ? ports.operations.begin(holder, `undo:${changeId}`, { kind: "undo", ...(pausing ? { asks: true as const } : {}), scope: located.scope, owner: located.owner,
         memory_id: located.entry.memory_id, expected_version: record.applied_version ?? located.entry.version }) : undefined;
       if (plan.action !== "remove") ports.preferences.assertEnabled(caller.actor_id, { ...record, project: holder.project_id });
       const ownWrite = (record.kind === "kept" || record.kind === "replaced") && (located?.meta.source === "said" || located?.meta.source === "manual");
@@ -513,15 +515,14 @@ export function createMemoryWrites(ports: MemoryWritesPorts) {
       } else if (located) {
         const memoryId = located.entry.memory_id;
         if (plan.action === "restore") await applyChange(holder, { memory_id: memoryId, action: "restore", version: plan.version, expected_version: undoMark!.expected_version }, classificationUndo ? "classification" : true);
-        else if (plan.action === "disable" && plan.reason) {
+        else if (pausing) {
           const entry = await ports.backend.withCaller(holder).disable({ scope: located.scope, owner: located.owner, memory_id: memoryId, expected_version: undoMark!.expected_version!,
-            operation_id: undoMark!.operation_id, reason: plan.reason, ...optSignal(caller.signal) });
+            operation_id: undoMark!.operation_id, reason: plan.reason!, ...optSignal(caller.signal) });
           await ports.beforeEffect?.(); caller.signal?.throwIfAborted(); ports.assertCurrent?.();
           ports.ledger.transaction(() => {
             ports.ledger.addRevision(memoryId, { version: entry.version, change: "edited", by: memoryActor(holder), at: ports.now().toISOString() });
             ports.recordChange(holder, { kind: "disabled", scope: located.scope, owner: located.owner, project_id: located.project ?? record.project_id ?? null, memory_id: memoryId, text: entry.text,
               applied_version: entry.version, by: memoryActor(holder), rule: null, reason: null, undo: null });
-            ports.ledger.saveChange({ ...record, state: "undone", undone_by: memoryActor(holder), undoable: false });
           });
         } else await applyChange(holder, { memory_id: memoryId, action: plan.action, expected_version: undoMark!.expected_version }, true);
       }

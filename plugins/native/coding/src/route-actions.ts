@@ -24,8 +24,8 @@ export const codingOnboardingTake = createActionDefinition<InferActionInput<type
   intake: { intake_id: "code_root", item_kind: "coding_session", accepts: [{ kind: "code_root" }] },
 });
 
-/** Coding's own drafts: the commit message, the digest of earlier rounds and the title of an untitled session (`drafts.ts`). */
-const DRAFT_INPUT = closed({ prompt: { type: "string", enum: ["coding.commit-draft", "coding.history-summary", "coding.session-title"] }, material: { type: "string", minLength: 1, pattern: "\\S" },
+/** Coding's own drafts: the commit message and the title of an untitled session (`drafts.ts`). */
+const DRAFT_INPUT = closed({ prompt: { type: "string", enum: ["coding.commit-draft", "coding.session-title"] }, material: { type: "string", minLength: 1, pattern: "\\S" },
   model_selection: closed({ provider_id: { type: "string", minLength: 1 }, model_id: { type: "string", minLength: 1 } }) } as const, ["prompt", "material"]);
 export type CodingDraftRequest = InferActionInput<typeof DRAFT_INPUT>;
 export interface CodingDraftResult {
@@ -39,8 +39,8 @@ export interface CodingDraftResult {
   usage: { input: number; output: number } | null;
 }
 export const codingWriteDraft = createActionDefinition<InferActionInput<typeof DRAFT_INPUT>, CodingDraftResult>("coding.drafts.write", "local_write", { owner_only: true,
-  title: "起草提交说明、历史摘要或会话标题", title_text: { key: "coding.action.drafts-write.title" },
-  description: "Draft a commit message, a digest of earlier rounds or a session title from the supplied material. No conversation or round is created.",
+  title: "起草提交说明或会话标题", title_text: { key: "coding.action.drafts-write.title" },
+  description: "Draft a commit message or a session title from the supplied material. No conversation or round is created.",
   description_text: { key: "coding.action.drafts-write.description" },
   // Asked for as the person whose page or call wants the draft, and as Coding itself from its background jobs.
   audiences: ["user", "plugin"], permissions: ["model:invoke"], subject_kinds: [], scheduling: "concurrent", execution: { cost: "metered" }, invalidates: [],
@@ -48,6 +48,9 @@ export const codingWriteDraft = createActionDefinition<InferActionInput<typeof D
   output_schema: { type: "object", required: ["text", "truncated", "usage"], properties: { text: { type: "string" }, truncated: { type: "boolean" }, value: {}, json_invalid: { const: true },
     usage: { anyOf: [{ type: "null" }, closed({ input: { type: "integer", minimum: 0 }, output: { type: "integer", minimum: 0 } })] } } },
 });
+
+/** A passage kept for a session (excerpts.ts), read back by whoever its reference was given to: the round's Host, as Coding. It is listed nowhere. */
+export const CODING_EXCERPT_KIND = "coding_text_excerpt";
 
 const id = { type: "string", minLength: 1, maxLength: 200 } as const;
 const session = { session_id: id } as const;
@@ -87,6 +90,7 @@ const ACTION_TEXT = {
   "runs.list": ["coding.action.runs-list.title", "coding.action.runs-list.description"],
   "runs.start": ["coding.action.runs-start.title", "coding.action.runs-start.description"],
   "images.keep": ["coding.action.images-keep.title", "coding.action.images-keep.description"],
+  "excerpts.keep": ["coding.action.excerpts-keep.title", "coding.action.excerpts-keep.description"],
   "images.read": ["coding.action.images-read.title", "coding.action.images-read.description"],
   "sources.read": ["coding.action.sources-read.title", "coding.action.sources-read.description"],
   "runs.control": ["coding.action.runs-control.title", "coding.action.runs-control.description"],
@@ -166,6 +170,9 @@ const childSession = closed(childIdentity);
 const childParams = (input: InferActionInput<typeof childSession>) => ({ ...params(input), childId: input.child_id });
 const childInput = (request: PluginRouteRequest, keys: readonly string[] = []) => ({ ...fromRequest(request, keys), child_id: request.params.childId });
 
+const excerptReader = withActionText(defineSubjectContextAction("coding.excerpts.read", CODING_EXCERPT_KIND, "coding text excerpt", ["artifact:read"]),
+  "Read a passage the person brought into a coding session from elsewhere, as it was when they chose it.", "coding.action.excerpts-read.title", "coding.action.excerpts-read.description");
+
 /** Coding's business surface: the Runtime instance redeems these, and the matching routes only forward to them. */
 export const codingRouteActions: Readonly<Record<string, { definition: ActionDefinition<Record<string, unknown>, unknown> } & Translate<Record<string, unknown>>>> = {
   "coding.remove-writer-directory": entry(define<unknown>()("writers.remove", "移除独立工作树", "Request review before removing an independent worktree. Removal discards uncommitted changes and preserves the branch and its commits.",
@@ -224,7 +231,6 @@ export const codingRouteActions: Readonly<Record<string, { definition: ActionDef
       "query",
       closed({ ...session, before: { type: "integer", minimum: 0 }, history_before: {type:"integer",minimum:0}, limit: { type: "integer", minimum: 1, maximum: 50 } }, ["session_id"]), ["artifact:read"], READS), {
     toInput: request => fromRequest(request, ["before", "history_before", "limit"]), toRequest: input => ({ method: "GET", params: params(input), query: query(input, ["before", "history_before", "limit"]), body: {} }) }),
-  // A long session may first have the round's own model write a digest of its earlier rounds: that wait runs beside the project's queue.
   "coding.start-run": entry(define<unknown>()("runs.start", "开始一轮编码", "Start a turn in the chosen mode in an authorized workspace. The host checks permissions for each operation and requests review when required.",
       "local_write",
       open({ ...session, task: { type: "string", description: "The work for this turn. Optional when starting a confirmed plan or replying to a question from the previous turn." }, material_notice_offsets: MATERIAL_NOTICE_OFFSETS_SCHEMA, command_prompt: { const: true }, intent: { enum: ["discuss", "plan", "edit", "execute", "review", "collaborate", "parallel"] }, workspace_id: id, worktree_id: id, provider_id: id, model_id: id }, ["session_id", "intent", "workspace_id", "provider_id", "model_id"]),
@@ -240,6 +246,16 @@ export const codingRouteActions: Readonly<Record<string, { definition: ActionDef
       "local_write",
       closed({ ...session, name: { type: "string", minLength: 1 }, data: { type: "string", minLength: 1, maxLength: 7_000_000 } }), ["materials:read"], LOCAL, undefined, "concurrent"), {
     toInput: request => ({ ...body(request), session_id: request.params.sessionId }), toRequest: input => ({ method: "POST", params: params(input), query: {}, body: without(input, "session_id") }) }),
+  "coding.excerpts": entry(define<unknown>()("excerpts.keep", "存下一段摘录", "Keep a passage the person chose elsewhere, with where it came from, as a material for the session's next turn. Nothing is sent and no turn starts.",
+      "local_write",
+      closed({ ...session, text: { type: "string", minLength: 1, pattern: "\\S" },
+        source: closed({ kind: { type: "string", minLength: 1 }, id: { type: "string", minLength: 1 }, title: { type: "string" }, plugin_id: { type: "string" } }, ["kind", "id"]) }),
+      ["artifact:read", "artifact:write"], LOCAL, undefined, "concurrent"), {
+    toInput: request => ({ ...body(request), session_id: request.params.sessionId }), toRequest: input => ({ method: "POST", params: params(input), query: {}, body: without(input, "session_id") }) }),
+  // Read by the round that carries it; no outside client and no workflow is offered what the person chose elsewhere.
+  "coding.excerpt": entry({ ...excerptReader, action: { ...excerptReader.action, audiences: ["user", "agent", "plugin"] } }, {
+    toInput: request => ({ subject_id: request.params.excerptId, ...subjectRange(request) }),
+    toRequest: input => ({ method: "GET", params: { excerptId: input.subject_id }, query: query(input, ["cursor", "page_size"]), body: {} }) }),
   "coding.round-images": entry(define<unknown>()("images.read", "读取一轮带的图片", "Read back the images sent to the model in a specific turn. Read-only.",
       "query",
       roundInput, ["materials:read"], LOCAL, undefined, "concurrent"), {

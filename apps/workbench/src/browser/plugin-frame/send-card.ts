@@ -1,5 +1,7 @@
-import type { UiSendCardOutcome, UiSendCardTarget } from "@molis-ai/molis-work-contracts/platform/ui";
-import { SEND_CARD_HEIGHTS, sendCardFoot, sendCardHtml, type SendCardContent, type SendCardStage } from "../../send-card.js";
+import { withKeptEdits } from "@molis-ai/molis-work-contracts/services/project-approvals";
+import type { UiGrantCardTarget, UiSendCardOutcome, UiSendCardTarget } from "@molis-ai/molis-work-contracts/platform/ui";
+import { grantCardFoot, grantCardHtml, type GrantCardContent } from "../../grant-card.js";
+import { SEND_CARD_HEIGHTS, sendCardFoot, sendCardHtml, sendIsBlank, sendValue, withSendValue, type SendCardContent, type SendCardStage } from "../../send-card.js";
 import { childFramedAreaRequest, gateFramedAreaPress, type FramedArea, type PageFramedAreas } from "./framed-area.js";
 import { isSafePositiveId } from "./port-rpc.js";
 import type { FrameBox, FrameScope, SendCardDown, SendCardUp, Translate } from "./types.js";
@@ -7,6 +9,10 @@ import type { FrameBox, FrameScope, SendCardDown, SendCardUp, Translate } from "
 const UNAVAILABLE = "Unavailable";
 type Read = SendCardContent & { readonly sends: unknown };
 interface Entry {
+  /** What it would send as the page asked, before the person changed anything. */
+  from?: SendCardContent["input"];
+  /** Set for the card that lets work run with nobody there; it is only read and answered, never written in. */
+  readonly grants?: true; grant?: GrantCardContent & { readonly shown: unknown };
   readonly id: number; readonly target: UiSendCardTarget; readonly area: FramedArea; readonly heights: { narrow: number; wide: number };
   box: FrameBox | null; stage: SendCardStage; note: string; failure?: unknown; content?: Read; key?: string; arrives?: boolean;
 }
@@ -17,20 +23,29 @@ function sendTarget(value: unknown): UiSendCardTarget | null {
 }
 const written = (value: unknown): string => typeof value === "string" ? value : Array.isArray(value) && value.every(item => typeof item === "string" || typeof item === "number") ? value.join("\n") : JSON.stringify(value, null, 1);
 
+/**
+ * What the person wrote on a card they put off, by the send it was for: opened again, the card goes on from it, field by field where what the page
+ * asks for is still the same. Only this document keeps it, and the page is told nothing of it.
+ */
+const putOff = new Map<string, { readonly from: SendCardContent["input"]; readonly input: SendCardContent["input"] }>();
+const MOST_PUT_OFF = 50;
+
 /** The shell's half: one send at a time on a page. The page names what waits; everything the card says is the Host's, read from the command itself. */
 export function pageSendCard(port: MessagePort, scope: FrameScope, areas: PageFramedAreas, pageId: string, route: (path: string) => string, t: Translate, owner: string) {
   let entry: Entry | null = null;
   const send = (kind: string, id: number, more: object = {}) => { if (scope.alive) port.postMessage({ type: "send-card-" + kind, id, ...more } as SendCardDown); };
-  const ask = <T>(body: Record<string, unknown>) => molisWorkRequest<T>(route("/api/host/plugin-page-send"), { body, headers: { "x-molis-context-page": pageId }, scope });
+  const ask = <T>(own: Entry, body: Record<string, unknown>) => molisWorkRequest<T>(route(own.grants ? "/api/host/plugin-page-grant" : "/api/host/plugin-page-send"), { body, headers: { "x-molis-context-page": pageId }, scope });
+  const htmlOf = (own: Entry) => own.grants ? grantCardHtml(t, { stage: own.stage, note: own.note, content: own.grant }) : sendCardHtml(t, own);
+  const footOf = (own: Entry) => own.grants ? grantCardFoot(t, { stage: own.stage, note: own.note, content: own.grant }) : sendCardFoot(t, own);
   const fill = (own: Entry) => {
     const { surface } = own.area;
     if (!surface || !own.content) return;
     for (const field of surface.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("[data-send-field]")) {
-      field.value = String(own.content.input[field.dataset.sendField!]);
+      field.value = String(sendValue(own.content.input, own.content.rows[Number(field.dataset.sendField)]!.at));
       field.readOnly = own.stage === "sending";
       if (field instanceof HTMLTextAreaElement) window.molisFit?.(field);
     }
-    for (const output of surface.querySelectorAll<HTMLElement>("[data-send-value]")) output.textContent = written(own.content.input[output.dataset.sendValue!]);
+    for (const output of surface.querySelectorAll<HTMLElement>("[data-send-value]")) { const { at, words } = own.content.rows[Number(output.dataset.sendValue)]!; output.textContent = words ?? written(sendValue(own.content.input, at)); }
   };
   /** As tall as what is sent, up to a point; past it the words scroll between the head and the foot. */
   const fit = (own: Entry) => {
@@ -46,14 +61,14 @@ export function pageSendCard(port: MessagePort, scope: FrameScope, areas: PageFr
     const part = own.area.surface?.querySelector<HTMLElement>("[data-send-foot]");
     if (!part) return;
     const held = part.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.framedControl : undefined;
-    part.innerHTML = sendCardFoot(t, own);
+    part.innerHTML = footOf(own);
     if (own.failure) { const note = part.querySelector("[data-send-note]"); if (note) molisWorkRequest.show(note, own.failure, own.note); }
     if (held) part.querySelector<HTMLElement>(`[data-framed-control="${CSS.escape(held)}"]`)?.focus({ preventScroll: true });
     for (const field of own.area.surface!.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("[data-send-field]")) field.readOnly = own.stage === "sending";
   };
   const say = (own: Entry, stage: SendCardStage, note = "", failure?: unknown) => { Object.assign(own, { stage, note, failure }); if (entry === own) { foot(own); fit(own); } };
   const draw = (own: Entry) => {
-    own.area.redraw(sendCardHtml(t, own)); fill(own); foot(own); fit(own);
+    own.area.redraw(htmlOf(own)); fill(own); foot(own); fit(own);
     // The fields take the height of their words once they are laid out; then the page brings the whole card into view, buttons included.
     requestAnimationFrame(() => {
       if (entry !== own) return;
@@ -65,36 +80,54 @@ export function pageSendCard(port: MessagePort, scope: FrameScope, areas: PageFr
     if (!entry) return;
     const own = entry;
     entry = null;
+    if (own.stage !== "sending") keep(own);
     own.area.close();
     if (error) send("done", own.id, { error });
   };
   scope.own(() => close());
-  const settle = (own: Entry, status: UiSendCardOutcome["status"]) => { send("done", own.id, { outcome: { status } }); if (entry === own) close(); };
+  const keyOf = ({ target }: Entry) => JSON.stringify([route("/"), target.action, target.request_id]);
+  const keep = (own: Entry) => {
+    const { content, from } = own, key = keyOf(own);
+    putOff.delete(key);
+    if (!content || from === undefined || JSON.stringify(content.input) === JSON.stringify(from)) return;
+    putOff.set(key, { from, input: content.input });
+    if (putOff.size > MOST_PUT_OFF) putOff.delete(putOff.keys().next().value!);
+  };
+  const settle = (own: Entry, status: UiSendCardOutcome["status"]) => { if (status === "decided") putOff.delete(keyOf(own)); send("done", own.id, { outcome: { status } }); if (entry === own) close(); };
 
   const read = async (own: Entry) => {
     say(own, "asking");
     try {
-      const content = await ask<Read>({ operation: "read", ...own.target });
+      if (own.grants) {
+        const grant = await ask<GrantCardContent & { shown: unknown }>(own, { operation: "read", ...own.target });
+        if (entry !== own) return;
+        Object.assign(own, { grant, stage: "ready", note: "", failure: undefined, key: undefined });
+        draw(own);
+        own.area.unread();
+        return;
+      }
+      const content = await ask<Read>(own, { operation: "read", ...own.target });
       if (entry !== own) return;
       // The account it leaves from is named in what is approved: the one the step says, else the first the person has.
       const { accounts } = content, account = accounts?.some(row => row.account === content.input.account) ? content.input.account : accounts?.[0]?.account;
-      Object.assign(own, { content: account === undefined ? content : { ...content, input: { ...content.input, account } }, stage: "ready", note: "", failure: undefined, key: undefined });
+      const given = account === undefined ? content.input : { ...content.input, account }, kept = putOff.get(keyOf(own));
+      Object.assign(own, { from: given, content: { ...content, rows: content.rows.filter(row => !(accounts && row.at[0] === "account")), input: kept ? withKeptEdits(kept, given) : given }, stage: "ready", note: "", failure: undefined, key: undefined });
       draw(own);
       own.area.unread();
-    } catch (error) { if (entry === own && (error as { name?: string }).name !== "AbortError") say(own, "gone", t("workbench.send-card.unread"), error); }
+    } catch (error) { if (entry === own && (error as { name?: string }).name !== "AbortError") say(own, "gone", t(own.grants ? "workbench.grant-card.unread" : "workbench.send-card.unread"), error); }
   };
   const deliver = async (own: Entry) => {
-    const { sends, input } = own.content!;
     // The same press sent again after a lost answer is the same decision.
     own.key ??= crypto.randomUUID();
     say(own, "sending");
-    try { await ask({ operation: "send", ...own.target, sends, input, request_key: own.key }); settle(own, "decided"); }
+    const what = own.grants ? { operation: "allow", shown: own.grant!.shown } : { operation: "send", sends: own.content!.sends, input: own.content!.input };
+    try { await ask(own, { ...what, ...own.target, request_key: own.key }); settle(own, "decided"); }
     catch (error) {
       const { code, status } = error as { code?: string; status?: number };
       // Only a refusal the Host itself worded says that nothing was decided. Anything else is the plugin's record to tell.
       if (code === "actions.outcome_unknown" || !(typeof status === "number" && status >= 400)) { settle(own, "decided"); return; }
       own.key = undefined;
-      if (entry === own) say(own, "failed", t("workbench.send-card.not-sent"), error);
+      if (entry === own) say(own, "failed", t(own.grants ? "workbench.grant-card.not-on" : "workbench.send-card.not-sent"), error);
     }
   };
   const press = (own: Entry, event: MouseEvent) => {
@@ -102,11 +135,11 @@ export function pageSendCard(port: MessagePort, scope: FrameScope, areas: PageFr
     const name = gateFramedAreaPress(event, own.area, () => entry === own && own.stage !== "sending" && !control?.hasAttribute("disabled"), () => send("reveal", own.id), reason => {
       say(own, own.stage, t(reason === "moved" ? "common.connection-need.just-moved-press-again" : "common.connection-need.show-whole-area-first"));
     });
-    if (name === "send" && own.content) void deliver(own);
+    if (name === "send" && (own.content || own.grant)) void deliver(own);
     else if (name === "again") void read(own);
     else if (name === "later") settle(own, "declined");
   };
-  const open = (id: number, value: unknown) => {
+  const open = (id: number, value: unknown, grants: boolean) => {
     const target = sendTarget(value);
     if (!target || !scope.visible) { send("done", id, { error: UNAVAILABLE }); return; }
     close("AbortError");
@@ -117,31 +150,32 @@ export function pageSendCard(port: MessagePort, scope: FrameScope, areas: PageFr
     }, mount(surface) {
       surface.className = "mw-platform-area send-area";
       surface.dataset.sendArea = "";
-      surface.setAttribute("aria-label", t("workbench.send-card.label", { owner }));
+      surface.setAttribute("aria-label", t(grants ? "workbench.grant-card.label" : "workbench.send-card.label", { owner }));
       surface.addEventListener("click", event => press(own, event));
-      surface.addEventListener("change", event => { const picked = (event.target as Element).closest<HTMLSelectElement>("[data-send-account]"); if (picked && own.content) change(own, "account", picked.value); });
+      surface.addEventListener("change", event => { const picked = (event.target as Element).closest<HTMLSelectElement>("[data-send-account]"); if (picked && own.content) change(own, ["account"], picked.value); });
       surface.addEventListener("input", event => {
-        const field = event.target as HTMLInputElement, name = field.dataset.sendField;
-        if (!name || !own.content) return;
-        change(own, name, field.value);
+        const field = event.target as HTMLInputElement, row = own.content?.rows[Number(field.dataset.sendField ?? NaN)];
+        if (!row) return;
+        change(own, row.at, field.value);
         fit(own);
       });
-      surface.innerHTML = sendCardHtml(t, own);
+      surface.innerHTML = htmlOf(own);
       fill(own); foot(own);
       // It has no width yet, and its words no height to go by.
       requestAnimationFrame(() => { if (entry === own) fit(own); });
     } });
-    const change = (own: Entry, name: string, value: string) => {
-      own.content = { ...own.content!, input: { ...own.content!.input, [name]: value } }; own.key = undefined;
-      if (own.stage === "failed" || own.note) say(own, "ready");
+    const change = (own: Entry, at: readonly (string | number)[], value: string) => {
+      const blank = sendIsBlank(own.content!);
+      own.content = { ...own.content!, input: withSendValue(own.content!.input, at, value) }; own.key = undefined;
+      if (own.stage === "failed" || own.note || blank !== sendIsBlank(own.content)) say(own, "ready");
     };
-    const own: Entry = entry = { id, target, area, heights, box: null, stage: "asking", note: "" };
-    send("shown", id);
+    const own: Entry = entry = { ...(grants ? { grants: true as const } : {}), id, target, area, heights, box: null, stage: "asking", note: "" };
+    send("shown", id, grants ? { grants } : {});
     void read(own);
   };
   return (message: SendCardUp) => {
     if (!message || !isSafePositiveId(message.id)) return;
-    if (message.type === "send-card-open") { open(message.id, message.target); return; }
+    if (message.type === "send-card-open") { open(message.id, message.target, message.grants === true); return; }
     if (!entry || entry.id !== message.id) return;
     // A send on its way is not taken back by the page going on: the plugin's own record says what became of it.
     if (message.type === "send-card-close") close();
@@ -151,12 +185,15 @@ export function pageSendCard(port: MessagePort, scope: FrameScope, areas: PageFr
 
 /** The page's half: a place, what waits, and whether the person decided. */
 export function childSendCard(port: MessagePort, scope: FrameScope) {
-  return childFramedAreaRequest<UiSendCardTarget, UiSendCardOutcome, SendCardUp, SendCardDown>(port, scope, {
+  type Asked = UiSendCardTarget & { readonly grants?: true };
+  const ask = childFramedAreaRequest<Asked, UiSendCardOutcome, SendCardUp, SendCardDown>(port, scope, {
     prefix: "send-card-", unavailable: UNAVAILABLE, closedMessage: "Card closed", replaceAll: true, restoreLabel: true,
-    makeOpen: (id, { action, request_id }) => ({ type: "send-card-open", id, target: { action, request_id } }),
+    makeOpen: (id, { action, request_id, grants }) => ({ type: "send-card-open", id, target: { action, request_id }, ...(grants ? { grants } : {}) }),
     makeLayout: (id, box) => ({ type: "send-card-layout", id, box }),
     makeClose: id => ({ type: "send-card-close", id }),
-    onShown: element => { element.setAttribute("role", "note"); element.setAttribute("aria-label", globalThis.t.text("workbench.send-card.place")); },
+    onShown: (element, { grants }) => { element.setAttribute("role", "note"); element.setAttribute("aria-label", globalThis.t.text(grants ? "workbench.grant-card.place" : "workbench.send-card.place")); },
     normalizeOutcome: outcome => ({ status: outcome.status === "decided" ? "decided" : "declined" }),
   });
+  const grantCard: typeof ask = (place, target: UiGrantCardTarget, options) => ask(place, { ...target, grants: true }, options);
+  return { sendCard: ask, grantCard };
 }

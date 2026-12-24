@@ -2,6 +2,8 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contrac
 import { hasStorageBusinessFiles } from "@molis-ai/molis-work-storage";
 import { prologueModelConfiguration, type AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { createAgentConnectorPorts } from "@molis-ai/molis-work-service-connectors";
+import { MANAGED_CREDENTIAL_REF, managedAccountLease, managedModelRetryControl, recordManagedRuntimeResponse } from "./managed-models.js";
+import { savedModelIdleMinutes } from "./model-settings.js";
 import { homePrompts } from "./agent-definitions/instructions.js";
 import { flushPendingOfferedSkills, withSkillToolAttempt } from "./agent-definitions/skill-catalog-host.js";
 import { composeAgentHost, workspaceRefFor, type AgentHostComposition, type AgentHostCompositionOptions } from "./agent-host-composition.js";
@@ -10,7 +12,7 @@ import { hostBoardPermission } from "./board-permission.js";
 import { browserSurfacesFor } from "./browser/browser-http.js";
 import { projectOrNull } from "./catalog-lookup.js";
 import { computerSurfacesFor } from "./computer/computer-http.js";
-import { openConfiguredModels } from "./configured-models.js";
+import { configuredRunModel, openConfiguredModels } from "./configured-models.js";
 import { hostErrors } from "@molis-ai/molis-work-host-base";
 import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
 import { molisWorkHostProjectReference } from "./host-project-reference.js";
@@ -151,10 +153,17 @@ export function ensureSystemAgentService(localHost: MolisWorkLocalHost, homeDire
         },
         resolveMcpConnection: connectors.resolveMcpConnection, saveMcpConnection: connectors.saveMcpConnection,
         subscribeMcpConnections: connectors.subscribeMcpConnections,
-        modelIdleMinutes: () => localHost.assistantStore?.().preferences.modelIdleMinutes(LOCAL_PERSON_ACTOR_ID),
+        modelIdleMinutes: () => savedModelIdleMinutes(storageHome),
         // The person's execution reminder switches, for every Agent's rounds (62-4B-1f).
         executionReminders: () => localHost.assistantStore?.().preferences.executionReminders(LOCAL_PERSON_ACTOR_ID),
-        modelConfiguration: selection => models(store => prologueModelConfiguration(store?.resolveConfiguration(selection) ?? null)),
+        // Managed agent-runtime model calls share managed-models.ts retry control and bounded response metadata capture
+        // (the agent runtime does not call service.inference/completeTextResult).
+        managedModelRetry: managedModelRetryControl(),
+        observeManagedModelResponse: snapshot => recordManagedRuntimeResponse(storageHome, snapshot),
+        modelConfiguration: selection => models(store => {
+          const chosen = store ? configuredRunModel(storageHome, store, selection) : null;
+          return prologueModelConfiguration(chosen, chosen?.managed ? { managedResponseMetadata: true } : {});
+        }),
         // Work delegations and board access both ask the Host's one unified permission service (batch 113 P3b / P1-05).
         permissions: (() => {
           const service = localHost.permissions?.service;
@@ -162,8 +171,18 @@ export function ensureSystemAgentService(localHost: MolisWorkLocalHost, homeDire
           return service;
         })(),
         boardPermission: hostBoardPermission(localHost.permissions?.service),
-        resolveCredential: (ref, channel, control) => {
+        resolveCredential: async (ref, channel, control) => {
           if (channel === "mcp") return connectors.resolveMcpCredential(ref, control);
+          if (ref === MANAGED_CREDENTIAL_REF) {
+            const lease = managedAccountLease(storageHome);
+            if (!lease) return null;
+            try {
+              lease.assertCurrent();
+              return await lease.accessToken();
+            } catch {
+              return null;
+            }
+          }
           return models(store => {
             const provider = store?.list().find(entry => entry.credential_ref === ref);
             return provider ? store?.resolveConfiguration({ provider_id: provider.provider_id })?.api_key ?? null : null;

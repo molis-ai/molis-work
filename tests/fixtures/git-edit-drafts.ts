@@ -70,7 +70,11 @@ export async function decide(ctx: NonNullable<Awaited<ReturnType<typeof gitEdito
     return control.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
   })()`);
   await ctx.browser.click(selector);
-  const confirm = "[data-page-dialog=confirm][open] [type=submit]";
-  await ctx.browser.waitFor(`document.querySelector(${JSON.stringify(confirm)})?.checkVisibility()`);
-  await ctx.browser.click(confirm);
+  await confirmWhenAsked(ctx.browser, selector);
+}
+/** The Host asks again only about a card that does not show whole or has not stood still (S-47). Either way the person has decided once this returns. */
+export async function confirmWhenAsked(browser: { waitFor(condition: string, timeoutMs?: number): Promise<unknown>; evaluate<T>(expression: string): Promise<T>; click(selector: string): Promise<void> }, pressed: string) {
+  const asked = "[data-page-dialog=confirm][open] [type=submit]";
+  await browser.waitFor(`document.querySelector(${JSON.stringify(asked)})?.checkVisibility() || !document.querySelector(${JSON.stringify(pressed)})?.checkVisibility()`, 20_000);
+  if (await browser.evaluate<boolean>(`document.querySelector(${JSON.stringify(asked)}) !== null`)) await browser.click(asked);
 }

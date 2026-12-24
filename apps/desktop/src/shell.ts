@@ -12,7 +12,9 @@ export const NATIVE_DESKTOP_BOOTSTRAP_SCRIPT = `(()=>{
   root.style.setProperty("--desktop-window-safe-inline-start","88px");
   if(!globalThis.__TAURI__)return;
   globalThis.molisWorkPersonalAccountFetch=async(path,options={})=>{
-    const result=await globalThis.__TAURI__.core.invoke("personal_account_request",{path,method:options.method||"GET"});
+    const method=options.method||"GET";
+    const loginNonce=method==="POST"&&path==="/api/personal/login?entry=1"&&options.headers?.["X-Molis-Account-Login"];
+    const result=await globalThis.__TAURI__.core.invoke("personal_account_request",{path,method,...(loginNonce?{loginNonce}:{})});
     return new Response(JSON.stringify(result.body),{status:result.status,headers:{"Content-Type":"application/json"}});
   };
   globalThis.molisWorkUiTransport=(input,options)=>{
@@ -117,8 +119,8 @@ export const NATIVE_DESKTOP_BOOTSTRAP_SCRIPT = `(()=>{
           }
           const name=/filename\\*=UTF-8''([^;]+)/iu.exec(response.headers.get("content-disposition")||"")?.[1];
           const blob=await response.blob();
-          // The Host sends what it does not show in a page as plain bytes; without a type the message box goes by the name.
-          files.push(new File([blob],name?decodeURIComponent(name):entry.name,{type:blob.type==="application/octet-stream"?"":blob.type}));
+          // The Host sends what it does not show in a page as plain bytes; without a type the message box goes by the name. What the Shelf knows to be text is said to be.
+          files.push(new File([blob],name?decodeURIComponent(name):entry.name,{type:blob.type==="application/octet-stream"?(entry.words?"text/plain":""):blob.type}));
           read.push(id);
         }
         if(files.length&&!given({files}))reason=word("workbench.desktop-shelf.no-message-box");

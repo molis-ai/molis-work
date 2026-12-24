@@ -1,6 +1,6 @@
 {
-  "revision": "16c58363e0bc91f0fc22ba7a1232df189cc6bc8c",
-  "generatedAt": "2026-12-24T19:54:10Z",
+  "revision": "aaea7f9f5d35b01b3d6db92c6d37b06386bfecff",
+  "generatedAt": "2026-12-24T20:18:20Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -7274,12 +7274,10 @@
         "3971",
         "4001"
       ],
-      "openPrs": [
-        "4001"
-      ],
+      "openPrs": [],
       "parts": [],
       "who": "",
-      "note": "Gmail 全文与附件；YouTube 字幕按用户 2026-12-24 取消；真实 Gmail 归 BL-b124-2-acceptance 另有对应的开放 PR。",
+      "note": "Gmail 全文与附件；YouTube 字幕按用户 2026-12-24 取消；真实 Gmail 归 BL-b124-2-acceptance；#4001 合入后复查的 8 处加审查的 7 处修正；真实 Gmail 仍归 BL-b124-2-acceptance",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8992,7 +8990,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/16c58363e0bc91f0fc22ba7a1232df189cc6bc8c/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/aaea7f9f5d35b01b3d6db92c6d37b06386bfecff/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10137,10 +10135,6 @@
     {
       "number": 4006,
       "title": "项目列表重做：片尾字幕的排法，一处「找」，输入框自己标出归哪个项目"
-    },
-    {
-      "number": 4009,
-      "title": "登录页：眼睛按钮回到密码框里，其他登录方式不再列正在用的"
     },
     {
       "number": 4012,

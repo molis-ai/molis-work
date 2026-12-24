@@ -1,6 +1,6 @@
 {
-  "revision": "938c52ead8306b37505a98ea77534527e6a8a97c",
-  "generatedAt": "2026-12-24T19:29:37Z",
+  "revision": "16c58363e0bc91f0fc22ba7a1232df189cc6bc8c",
+  "generatedAt": "2026-12-24T19:54:10Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -7377,8 +7377,8 @@
       "batch": "125",
       "title": "应用内提醒、角标与系统通知",
       "kind": "实现",
-      "status": "实施中",
-      "progressText": "部分合入 · 实施中",
+      "status": "待评审",
+      "progressText": "部分合入 · 待评审",
       "condition": "",
       "group": "active",
       "prs": [
@@ -8992,7 +8992,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/938c52ead8306b37505a98ea77534527e6a8a97c/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/16c58363e0bc91f0fc22ba7a1232df189cc6bc8c/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10139,16 +10139,8 @@
       "title": "项目列表重做：片尾字幕的排法，一处「找」，输入框自己标出归哪个项目"
     },
     {
-      "number": 4008,
-      "title": "固定版本用例跟上问卷答卷新给出的问答全文"
-    },
-    {
       "number": 4009,
       "title": "登录页：眼睛按钮回到密码框里，其他登录方式不再列正在用的"
-    },
-    {
-      "number": 4011,
-      "title": "窗口窄、对话被面板盖住时，按任务栏里的一步也看得见结果"
     },
     {
       "number": 4012,
@@ -10165,6 +10157,10 @@
     {
       "number": 4015,
       "title": "修好 C-09 P2-1c(b) 安全用例的竞态：孙进程先忽略 SIGTERM 再写编号"
+    },
+    {
+      "number": 4016,
+      "title": "窄窗口下，从会话目录或成果面板按过去，结果都看得见"
     }
   ]
 }

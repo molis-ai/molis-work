@@ -180,26 +180,6 @@
     "goals.error.proposal-new-goals-only": "A structural proposal can only add goals. Open an existing goal to edit its outcome or requirements.",
     "goals.error.proposal-goal-title-required": "Enter a goal name for item {number} in the proposal.",
     "goals.error.proposal-requirement-empty": "Enter requirement {requirement} for item {item} in the proposal.",
-    "goals.error.proposal-narrative-required": {
-      "plural_arg": "count",
-      "forms": {
-        "one": "For this {count} change, explain why now, the problem, the main steps, the expected result and what’s out of scope.",
-        "other": "For these {count} changes, explain why now, the problem, the main steps, the expected result and what’s out of scope."
-      }
-    },
-    "goals.error.proposal-main-path-required": "Describe the main steps after the change.",
-    "goals.error.proposal-why-now-required": "Explain why this change is needed now.",
-    "goals.error.proposal-problem-required": "Describe the problem with the current goal or process.",
-    "goals.error.proposal-effect-required": "Describe the expected result of adopting this proposal.",
-    "goals.error.proposal-item-explanation-required": {
-      "plural_arg": "count",
-      "forms": {
-        "one": "Of the {count} change, item {number} needs more detail. Describe the problem, expected result, exclusions and dependencies.",
-        "other": "Of the {count} changes, item {number} needs more detail. Describe the problem, expected result, exclusions and dependencies."
-      }
-    },
-    "goals.error.proposal-item-problem-required": "Describe the problem item {number} addresses.",
-    "goals.error.proposal-item-effect-required": "Describe what item {number} is expected to change.",
     "goals.error.proposal-item-kind": "Item {number} must add a goal or add or remove a goal relationship.",
     "goals.error.proposal-item-depends-on-self": "Item {number} can’t depend on itself.",
     "goals.error.proposal-item-dependency-missing": "Item {number} depends on an item missing from this proposal.",
@@ -759,7 +739,6 @@
     "goals.proposal-presentation.no-source": "No source given",
     "goals.proposal-ui.apply-full-proposal-currently-unavailable": "Apply the full proposal (currently unavailable)",
     "goals.proposal-ui.becomes-child-parent": "Becomes a child Goal under “{parent}”.",
-    "goals.proposal-ui.can-be-understood-independently-no-prerequisite-change": "Can be understood independently; no prerequisite change",
     "goals.proposal-ui.can-still-review-rest-proposal-but-cannot-be": "You can still read the rest of the plan, but it can’t be applied yet. Send it back for AI to fix and resubmit.",
     "goals.proposal-ui.change-note": "Change note",
     "goals.proposal-ui.choose-option-have-runtime-complete-item": "Choose an option, or send back for AI to complete",
@@ -809,8 +788,6 @@
     "goals.proposal-ui.needs-decision": "Needs your decision",
     "goals.proposal-ui.needs-user-acceptance": "Needs user acceptance",
     "goals.proposal-ui.no-action-needed-these-items-right-now": "No action is needed on these items right now",
-    "goals.proposal-ui.no-additional-boundary": "No additional boundary",
-    "goals.proposal-ui.no-additional-non-goals": "No additional non-goals",
     "goals.proposal-ui.none-goal-relationship-changes-above-written-current-goal": "None of the changes above will be saved; your current Goals stay unchanged.",
     "goals.proposal-ui.only-can-decide-whether-plan-matches-intent": "Only you can decide whether the plan matches your intent.",
     "goals.proposal-ui.plan-version-version": "Plan version {version}",

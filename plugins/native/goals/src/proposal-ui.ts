@@ -194,15 +194,17 @@ function renderGoalTreeProposalDecision(proposal: GoalTreeProposalRecord, view: 
       .map((message) => title ? uiText.text("common.punctuation.label-value", { label: title, value: message }) : message);
   }))].join("\n");
   const narrative = proposal.narrative;
+  // A part the proposer left out has no row.
+  const fact = (label: string, value: string) => value ? `<div><dt>${label}</dt><dd>${value}</dd></div>` : "";
   const narrativeSummary = narrative
     ? `<section class="goal-tree-proposal-narrative" aria-label="${uiText("goals.proposal-ui.change-note")}">
         <h4>${uiText("goals.proposal-ui.what-problem-does-change-set-solve")}</h4>
         <dl>
-          <div><dt>${uiText("goals.proposal-ui.why-change-now")}</dt><dd>${escapeHtml(narrative.why_now)}</dd></div>
-          <div><dt>${uiText("goals.proposal-ui.what-no-longer-works-current-goal-tree")}</dt><dd>${escapeHtml(narrative.problem)}</dd></div>
-          <div><dt>${uiText("goals.proposal-ui.main-path-after-change")}</dt><dd><ol>${narrative.main_path.map((step) => `<li>${escapeHtml(step)}</li>`).join("")}</ol></dd></div>
-          <div><dt>${uiText("goals.proposal-ui.expected-effect")}</dt><dd>${escapeHtml(narrative.expected_effect)}</dd></div>
-          <div><dt>${uiText("goals.proposal-ui.what-change-does-not-alter")}</dt><dd>${narrative.non_goals.length ? `<ul>${narrative.non_goals.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>` : uiText("goals.proposal-ui.no-additional-non-goals")}</dd></div>
+          ${fact(uiText("goals.proposal-ui.why-change-now"), escapeHtml(narrative.why_now ?? ""))}
+          ${fact(uiText("goals.proposal-ui.what-no-longer-works-current-goal-tree"), escapeHtml(narrative.problem ?? ""))}
+          ${fact(uiText("goals.proposal-ui.main-path-after-change"), narrative.main_path ? `<ol>${narrative.main_path.map((step) => `<li>${escapeHtml(step)}</li>`).join("")}</ol>` : "")}
+          ${fact(uiText("goals.proposal-ui.expected-effect"), escapeHtml(narrative.expected_effect ?? ""))}
+          ${fact(uiText("goals.proposal-ui.what-change-does-not-alter"), narrative.non_goals ? `<ul>${narrative.non_goals.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>` : "")}
         </dl>
       </section>`
     : "";
@@ -212,10 +214,10 @@ function renderGoalTreeProposalDecision(proposal: GoalTreeProposalRecord, view: 
     const dependencyLabels = (explanation?.depends_on_item_ids ?? []).map((itemId) =>
       semanticItemCopies.get(itemId)?.title ?? itemId);
     const semanticExplanation = `<dl class="goal-tree-proposal-item-explanation">
-      <div><dt>${uiText("goals.proposal-ui.problem-addressed")}</dt><dd>${escapeHtml(explanation?.problem ?? item.reason)}</dd></div>
-      ${explanation ? `<div><dt>${uiText("goals.proposal-ui.what-changes")}</dt><dd>${escapeHtml(explanation.expected_effect)}</dd></div>
-      <div><dt>${uiText("goals.proposal-ui.what-stays-unchanged")}</dt><dd>${explanation.non_goals.length ? explanation.non_goals.map(escapeHtml).join("<br>") : uiText("goals.proposal-ui.no-additional-boundary")}</dd></div>
-      <div><dt>${uiText("goals.proposal-ui.related-changes")}</dt><dd>${dependencyLabels.length ? format.list(dependencyLabels) : uiText("goals.proposal-ui.can-be-understood-independently-no-prerequisite-change")}</dd></div>` : ""}
+      ${fact(uiText("goals.proposal-ui.problem-addressed"), escapeHtml(explanation?.problem ?? item.reason))}
+      ${fact(uiText("goals.proposal-ui.what-changes"), escapeHtml(explanation?.expected_effect ?? ""))}
+      ${fact(uiText("goals.proposal-ui.what-stays-unchanged"), (explanation?.non_goals ?? []).map(escapeHtml).join("<br>"))}
+      ${fact(uiText("goals.proposal-ui.related-changes"), dependencyLabels.length ? format.list(dependencyLabels) : "")}
     </dl>`;
     const issueCopy = issuesByItem.get(item.item_id) ?? [];
     const blocked = item.state === "conflict" || issueCopy.length > 0;

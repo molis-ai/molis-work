@@ -6,27 +6,29 @@ const account = { service_id: "airtable", methods: ["oauth", "token"] } as const
 const field = objectSchema({ id: str, name: str, type: str });
 const table = objectSchema({ id: str, name: str, fields: arraySchema(field) });
 const record = objectSchema({ id: str, createdTime: str, fields: objectSchema({}) });
+// A copied base keeps the ids of its tables and records, so each says which base it is from.
+const inBase = <P extends { readonly properties: object; readonly required: readonly string[] }>(item: P) => objectSchema({ base: str, ...item.properties } as { base: typeof str } & P["properties"], ["base", ...item.required]);
 const rows = { ...account, scopes: ["data.records:read"] };
 const path = (base: string, table: string) => "/v0/" + encodeURIComponent(base) + "/" + encodeURIComponent(table);
 
 const tables = serviceAction("airtable.table.list", {
   title: "Airtable · List tables", description: "List the tables and field types in an Airtable base.",
   title_text: { key: "airtable.table.list" }, description_text: { key: "airtable.table.list.help" },
-  account: { ...account, scopes: ["schema.bases:read"] }, effect: "read",
-  input: objectSchema({ base: segment, cursor }, ["base"]), output: objectSchema({ items: arraySchema(table), next_cursor: cursor }),
+  account: { ...account, scopes: ["schema.bases:read"] }, effect: "read", result_items: { list: "items", id: ["base", "id"], title: "name" },
+  input: objectSchema({ base: segment, cursor }, ["base"]), output: objectSchema({ items: arraySchema(inBase(table)), next_cursor: cursor }),
 }, async ({ base }, { request, cursor }) => {
   const offset = cursor.read();
   const url = "/v0/meta/bases/" + encodeURIComponent(base) + "/tables" + (offset ? "?offset=" + encodeURIComponent(offset) : "");
   const { data } = await request(url, { response: objectSchema({ tables: arraySchema(table), offset: str }, ["tables"]) });
-  return { items: data.tables.map(({ id, name, fields }) => ({ id, name, fields: fields.map(({ id, name, type }) => ({ id, name, type })) })),
+  return { items: data.tables.map(({ id, name, fields }) => ({ base, id, name, fields: fields.map(({ id, name, type }) => ({ id, name, type })) })),
     next_cursor: data.offset ? cursor.next(data.offset) : null };
 });
 
 const records = serviceAction("airtable.record.list", {
   title: "Airtable · Find records", description: "List records in an Airtable table, optionally filtered by formula.",
   title_text: { key: "airtable.record.list" }, description_text: { key: "airtable.record.list.help" },
-  account: rows, effect: "read", input: objectSchema({ base: segment, table: segment, formula: str, cursor }, ["base", "table"]),
-  output: objectSchema({ items: arraySchema(record), next_cursor: cursor }),
+  account: rows, effect: "read", result_items: { list: "items", id: ["base", "id"] }, input: objectSchema({ base: segment, table: segment, formula: str, cursor }, ["base", "table"]),
+  output: objectSchema({ items: arraySchema(inBase(record)), next_cursor: cursor }),
 }, async ({ base, table, formula }, { request, cursor }) => {
   const params = new URLSearchParams();
   const offset = cursor.read();
@@ -35,7 +37,7 @@ const records = serviceAction("airtable.record.list", {
   const { data } = await request(path(base, table) + "?" + params, {
     response: objectSchema({ records: arraySchema(record), offset: str }, ["records"]),
   });
-  return { items: data.records.map(({ id, createdTime, fields }) => ({ id, createdTime, fields })),
+  return { items: data.records.map(({ id, createdTime, fields }) => ({ base, id, createdTime, fields })),
     next_cursor: data.offset ? cursor.next(data.offset) : null };
 });
 

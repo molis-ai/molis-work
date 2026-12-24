@@ -164,7 +164,11 @@ export type ShelfReadable = "yes" | "sensitive" | "reference_only" | "no_ocr" | 
 /** Who can read an item: this device on its own, and a model through a request. */
 export interface ShelfItemReadable { readonly device: ShelfReadable; readonly model: ShelfReadable }
 /** An item on a snapshot, marked with who can read it now. Never stored: the readers are this device's. */
-export interface ShelfSnapshotItem extends ShelfItemRecord { readonly readable: ShelfItemReadable }
+export interface ShelfSnapshotItem extends ShelfItemRecord {
+  readonly readable: ShelfItemReadable;
+  /** What lies there is text to read as it is: a note, a table, code, a web address. Not a page's or a document's markup. */
+  readonly words: boolean;
+}
 
 export interface ShelfItemRecord {
   readonly material_use?: readonly ShelfMaterialUse[];

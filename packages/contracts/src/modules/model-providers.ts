@@ -32,7 +32,7 @@ export interface ImageModelTemplate {
 
 // R8 (A2#35): the person can adjust this provider-stream idle guard independently of any round budget.
 export const DEFAULT_MODEL_IDLE_MINUTES = 10;
-export const MODEL_IDLE_SETTING = "assistant.model_idle_minutes";
+export const MODEL_IDLE_SETTING = "model.idle_minutes";
 export const MILLISECONDS_PER_MINUTE = 60_000;
 // A duration must still be exactly representable in milliseconds at the SDK boundary.
 export const MODEL_IDLE_MINUTES_SCHEMA = { type: "integer", minimum: 1, maximum: Math.floor(Number.MAX_SAFE_INTEGER / MILLISECONDS_PER_MINUTE) } as const;

@@ -357,7 +357,7 @@ export function createHead(options: Options) {
   const tabMark = (mark: string, work?: AssistantWork | null) => { const node = el("span", "assistant-tab-mark"); if (mark) node.dataset.mwState = mark === "waiting" ? (work && WAITING.has(work.state) ? ringState(work.state) : "answer") : mark; node.setAttribute("aria-hidden", "true"); return node; };
   bindMoreMenu(island, session.signal);
   island.querySelector<HTMLElement>("[data-assistant-ask-assistant]")?.addEventListener("click", () => { leaveDiscussion(); askAssistant(); input.focus(); });
-  discDockRightBtn?.addEventListener("click", () => { leaveDiscussion(); void globalThis.molisWorkDiscussion?.dockRight?.(); input.focus(); });
+  discDockRightBtn?.addEventListener("click", () => { leaveDiscussion(); void globalThis.molisWorkDiscussion?.dockRight?.(); });
   const jump = island.querySelector<HTMLElement>("[data-assistant-jump]");
   const paintJump = () => {
     if (!jump) return;

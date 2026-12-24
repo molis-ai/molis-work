@@ -202,3 +202,36 @@ test("Q-modules-server-02 (A5): GET /im/api/session rate-limits anonymous issuan
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test("a device in use stays connected past thirty days; one left idle, disconnected or only reached from another local site does not", async t => {
+  const day = 24 * 3600 * 1000;
+  let clock = Date.now();
+  const directory = await mkdtemp(join(tmpdir(), "continuity-renew-"));
+  const collab = createLocalCollabService({ directory, now: () => clock });
+  const server = await startServer({ ...collab.serverOptions(), port: 0 });
+  t.after(async () => { await server.close(); collab.close(); await rm(directory, { recursive: true, force: true }); });
+  const lee = collab.identity.createMember("Lee");
+  const connect = async () => {
+    const { code } = collab.identity.code("bootstrap", lee.id);
+    const response = await fetch(server.origin + "/continuity/api/connect", { method: "POST", headers: { origin: server.origin, "content-type": "application/json" }, body: JSON.stringify({ code, display_name: "Lee", device_label: "Phone" }) });
+    assert.equal(response.status, 200);
+    return response.headers.get("set-cookie")!.split(";")[0]!;
+  };
+  const visit = async (cookie: string, path = "/im/api/session", headers: Record<string, string> = {}) => {
+    const response = await fetch(server.origin + path, { headers: { cookie, ...headers } });
+    return { member: (await response.json() as { member: { id: string } | null }).member?.id ?? null, renewed: response.headers.get("set-cookie") };
+  };
+  const used = await connect(), idle = await connect(), foreign = await connect(), gone = await connect();
+  assert.deepEqual(await visit(used), { member: lee.id, renewed: null }, "a session just issued has nothing to renew");
+  for (let visits = 0; visits < 4; visits++) {
+    clock += 20 * day;
+    const { member, renewed } = await visit(used, visits % 2 ? "/continuity/api/session" : "/im/api/session");
+    assert.equal(member, lee.id, `still connected ${20 * (visits + 1)} days on`);
+    assert.ok(renewed?.startsWith(used + ";") && renewed.includes("Max-Age=2592000"), "the browser keeps the same session for thirty days more");
+    assert.equal((await visit(used)).renewed, null, "once a day is enough");
+    if (visits === 0) {
+      assert.deepEqual(await visit(foreign, "/im/api/session", { "sec-fetch-site": "same-site" }), { member: lee.id, renewed: null }, "another local port using the cookie is not the person using it");
+      assert.equal((await fetch(server.origin + "/continuity/api/logout", { method: "POST", headers: { cookie: gone, origin: server.origin, "content-type": "application/json" }, body: "{}" })).status, 200);
+    } else for (const [why, cookie] of Object.entries({ idle, foreign, gone })) assert.equal((await visit(cookie)).member, null, why);
+  }
+});

@@ -2,7 +2,9 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import type { ExactRef, HookContext, HookVerdict } from "@prologue/sdk";
 import { DEVELOPMENT_PACKAGE_HOSTS, type CommandDispatchContext } from "@prologue/sdk/node";
+import { actionReachesNetwork, exactBoundActionView, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
 import { toolReply, GATEWAY_FEEDBACK } from "../gateway-prompts.js";
 import type { NodeHost, RoundState, RunToolAttempt } from "./prologue-node-kit.js";
@@ -15,8 +17,8 @@ import type { SessionIndexStore } from "./prologue-session-index.js";
  * elsewhere (SRV-9). The model's own calls are not the round's work and go on.
  *
  * Asked at each place that could reach out, before the person is asked to approve anything and again where it is sent: commands (the Host's
- * relay reads `commandHosts` for every command and connection), MCP servers (`toolVerdict`), actions (`actionReachesNetwork`, in the round's
- * gateway) and the side panel's browser (its binding, `prologue-surfaces.ts`).
+ * relay reads `commandHosts` for every command and connection), MCP servers (`toolVerdict`), actions (`actionReaches`, in the round's
+ * gateway and at each look of a wait, `prologue-checkers.ts`) and the side panel's browser (its binding, `prologue-surfaces.ts`).
  */
 export interface RoundNetwork {
   open(sessionId: string): boolean;
@@ -97,6 +99,21 @@ export function followNetworkCommands(node: NodeHost, sandboxed: () => boolean, 
     running: () => [...held.values()],
     portsOpened: hold,
   };
+}
+
+/**
+ * Whether calling this action reaches the network. One that must call another reaches what that one reaches; one that cannot be read is
+ * taken to reach out.
+ */
+export async function actionReaches(client: AgentActionClient, view: ActionView | undefined, seen = new Set<string>()): Promise<boolean> {
+  if (!view || actionReachesNetwork(view)) return true;
+  for (const required of view.action.required_actions ?? []) {
+    const key = `${required.provider_id}:${required.capability_id}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (await actionReaches(client, await exactBoundActionView(client, required), seen)) return true;
+  }
+  return false;
 }
 
 const COMMAND_TOOLS: ReadonlySet<string> = new Set(["run-command", "start-command"]);

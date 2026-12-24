@@ -32,6 +32,13 @@ function excerpt(body: string, text: string): string {
   return at > 60 ? "…" + cutTail(body, body.length - at + 30) : body;
 }
 
+/** Where the words were found. Those that someone quoted are shown, as that, where the message's own do not hold them. */
+function foundIn(message: ImMessage, text: string): string {
+  const holds = (words: string) => words.toLowerCase().includes(text.toLowerCase()),
+    quoted = holds(message.body) ? undefined : message.excerpts?.find((one) => holds(one.text));
+  return quoted ? globalThis.t.text("workbench.discussion.excerpt-only", { text: excerpt(quoted.text, text) }) : excerpt(wordsOf(message), text);
+}
+
 /**
  * Looking for a message and following one to where it came from. Every step away can be taken back: from the message to the
  * results it was opened from, and from there to where the person was reading.
@@ -131,6 +138,26 @@ export function createTrail(state: DiscussionState, reading: Reading, rooms: Roo
     if (origin) void returnTo(origin);
     else paint();
   };
+  /**
+   * They went on to the newest message by themselves: the way back ends there. What was looked for is still in its list. `keep`
+   * steps stay, for a conclusion that waits for them in another conversation.
+   */
+  const end = (keep: number) => {
+    state.trail = state.trail.slice(0, keep);
+    if (state.trail.includes("results")) return paintBack();
+    state.origin = null;
+    if (state.search?.hit) set({ hit: "" });
+    else paintBack();
+  };
+  /** A conversation chosen from the list. At the bottom the list can stand over the messages, and on a phone it leaves them no room anywhere. */
+  const choose = (threadId: string) => {
+    steps().leave();
+    if (!state.dockedRight || matchMedia("(max-width: 760px)").matches) {
+      uncover();
+      keepFocus(searchStart);
+    }
+    void rooms.selectTarget(threadId);
+  };
   const back = () => {
     const stop = state.trail.at(-1);
     if (!stop) return;
@@ -189,7 +216,7 @@ export function createTrail(state: DiscussionState, reading: Reading, rooms: Roo
         "mw-disc-msg-time",
         [titleOf(state, message.thread_id || ""), message.author?.display_name, globalThis.format.date(message.created_at, "datetime")].filter(Boolean).join(" · "),
       ),
-      el("span", "mw-disc-result-text", excerpt(wordsOf(message), search.text)),
+      el("span", "mw-disc-result-text", foundIn(message, search.text)),
     );
     row.addEventListener("click", () => openResult(message));
     return row;
@@ -223,11 +250,9 @@ export function createTrail(state: DiscussionState, reading: Reading, rooms: Roo
   /** The bar says where it leads. While the results are in view beside the messages, it leads past them. */
   const paintBack = () => {
     const stop = state.trail.at(-1),
-      toResults = stop === "results" && Boolean(state.search?.items.length) && !shownList(),
-      // Gone on to the newest message by themselves: there is no earlier place to put them back to.
-      open = stop === "results" ? toResults || Boolean(state.origin) : Boolean(stop);
+      toResults = stop === "results" && Boolean(state.search?.items.length) && !shownList();
     for (const button of document.querySelectorAll<HTMLElement>("[data-discussion-back]")) {
-      button.hidden = !open;
+      button.hidden = !stop;
       const label = button.querySelector("span") ?? button,
         text = toResults ? t.text("workbench.discussion.back-results") : t.text("workbench.discussion.back-place");
       if (label.textContent !== text) label.textContent = text;
@@ -266,13 +291,19 @@ export function createTrail(state: DiscussionState, reading: Reading, rooms: Roo
       if (place.dataset.backBound) continue;
       place.dataset.backBound = "1";
       place.addEventListener("keydown", (event) => {
-        if (event.key !== "Escape" || event.defaultPrevented || composing(event) || !backButton()) return;
-        // In a box it is the box's own, and what is open over a message closes first.
-        if ((event.target as Element).closest("input, textarea, dialog[open], [popover]:popover-open, .mw-presentation__more[open]"))
-          return;
+        if (event.key !== "Escape" || event.defaultPrevented || composing(event)) return;
+        const target = event.target as Element,
+          typing = target.closest("input, textarea");
+        // What is open over a message closes first.
+        if (target.closest("dialog[open], [popover]:popover-open, .mw-presentation__more[open]")) return;
+        // Then the lists on the right, from the box too, unless the step back is the one that leaves what was found in them.
+        if (place.querySelector("[data-discussion-dock-drawer]:not([hidden])") && (typing || state.trail.at(-1) !== "results")) {
+          uncover();
+          keepFocus(searchStart);
+        } else if (!typing && backButton()) back();
+        else return;
         event.preventDefault();
         event.stopPropagation();
-        back();
       });
     }
     for (const list of lists()) {
@@ -287,6 +318,6 @@ export function createTrail(state: DiscussionState, reading: Reading, rooms: Roo
       button.addEventListener("click", back);
     }
   };
-  return { bind, paint, follow };
+  return { bind, paint, follow, choose, end };
 }
 export type Trail = ReturnType<typeof createTrail>;

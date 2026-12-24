@@ -27,7 +27,7 @@ import { refusedPluginWorkspacePath, workspacePathRefusal } from "./workspace-pa
 
 /**
  * `services.vcs` (batch 109-2, `specs/unified-partition-plugins/git-plugin-contract-design.md` §2(a), S-git-plugin-command-scope): the only
- * way a plugin runs `git` or `gh`. Given only to a plugin the Host runs itself with host trust, whose Manifest declares `vcs` and `vcs:run`.
+ * way a plugin runs `git`. Given only to a plugin the Host runs itself with host trust, whose Manifest declares `vcs` and `vcs:run`.
  *
  * - Reading (`PluginVcsClient`, `services.vcs`) is bound to the running action call of that plugin: its signal, its authority and its
  *   `beforeEffect` are the call's, read here from the Runtime, never from the plugin.
@@ -102,7 +102,7 @@ class VcsExecutor implements VcsRuntimeCore {
         fact: "vcs.run",
         outcome: fact.outcome,
         detail: {
-          program: fact.program === "git" || fact.program === "gh" ? fact.program : "other",
+          program: fact.program === "git" ? fact.program : "other",
           subcommand: RECORDED.has(first) ? first : "other",
           mode: fact.mode,
           exit_code: fact.exit_code ?? -1,
@@ -113,7 +113,7 @@ class VcsExecutor implements VcsRuntimeCore {
   }
 
   async available(program: PluginVcsProgram): Promise<boolean> {
-    if (program !== "git" && program !== "gh") return false;
+    if (program !== "git") return false;
     if (!this.programs.has(program)) return false;
     let known = this.versions.get(program);
     if (!known) {
@@ -308,7 +308,7 @@ export function pluginVcsFor(options: {
 }): { client: PluginVcsClient; install: VcsInstall; dispose(): Promise<void> } | undefined {
   const { manifest, context } = options;
   const holds = manifest.permissions.some(item => item.permission === PLUGIN_VCS_PERMISSION);
-  // `vcs:run` alone lets the plugin drive actions that run git or gh, and gives it no service of its own; the programs it runs itself are
+  // `vcs:run` alone lets the plugin drive actions that run git, and gives it no service of its own; the programs it runs itself are
   // its `vcs` declaration, which needs `vcs:run` (batch 113 #2627, coordinator ruling 12-05, not the user's words).
   if (manifest.vcs === undefined) return undefined;
   if (!holds) throw pluginErrors.declaration_invalid(`Plugin ${manifest.plugin_uuid} declared vcs without ${PLUGIN_VCS_PERMISSION}`, { key: "common.error.invalid" });

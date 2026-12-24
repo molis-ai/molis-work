@@ -23,7 +23,18 @@ import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk/executi
 import { createPrologueError, isPrologueError, type ToolRunner } from "@prologue/sdk";
 import type { PrologueActionReviews } from "./prologue-action-reviews.js";
 
-type Gateway = NonNullable<AgentFrozenRole["action_gateway"]>;
+type Gateway = NonNullable<AgentFrozenRole["action_gateway"]> & {
+  /** The round's role may suggest (its `suggest-action`): with no caller keeping the suggestions, the run itself does (`AgentRunView.offers`). */
+  suggests?: boolean };
+
+/** Whether this round may suggest: into the caller's own record, or into the run's where its role may change things. */
+export const maySuggest = (gateway: Pick<Gateway, "client" | "suggests" | "operate">): boolean => !!gateway.client.offer || !!gateway.suggests && gateway.operate;
+
+/**
+ * The person is asked about each call of it, on the Host's own card: a send out, a deletion, a program. A plugin's button is no proof of
+ * their click (C-08), so a suggestion the run keeps never names one: clicking it would only be refused.
+ */
+export const asksEachTime = (view: ActionView): boolean => isIrreversible(view.action.effect) || view.action.effect === "exec";
 
 /** One exact identity as the round saw it offered: capability and provider together. */
 export const identityKey = (args: ExactActionReference) => JSON.stringify([args.provider_id, args.capability_id]);
@@ -113,7 +124,7 @@ export function declaredCapabilities(gateway: Gateway) {
   const fits = (tool: Tool, row: { view: ActionView; direct: boolean }) => {
     const reads = actionReads(row.view);
     if (tool === "read-capability") return reads;
-    if (tool === "suggest-action") return !!gateway.client.offer;
+    if (tool === "suggest-action") return maySuggest(gateway) && (!!gateway.client.offer || !asksEachTime(row.view));
     return gateway.operate && !reads && (tool === "change-capability" || row.direct);
   };
   // One bounded projection at a time. Match the entire declared branch when the SDK hands back
@@ -165,6 +176,12 @@ export function declaredCapabilities(gateway: Gateway) {
     if (view.availability.available) met.set(key, view);
     keep(met);
   };
+  /** No longer offered here: a shape already on the tools leaves with the next request. */
+  const drop = (reference: ExactActionReference): void => {
+    const key = identityKey(reference);
+    met.delete(key);
+    if (given.delete(key)) stale = true;
+  };
   const branches = (): ReadonlyMap<Tool, readonly Record<string, unknown>[]> => {
     if (!stale) return answer;
     stale = false;
@@ -183,7 +200,7 @@ export function declaredCapabilities(gateway: Gateway) {
     const view = met.get(identityKey({ provider_id, capability_id }));
     return view !== undefined && actionReads(view) && view.action.scheduling === "concurrent";
   };
-  return { meet, declare, parameterBranches, effects, concurrentRead };
+  return { meet, declare, drop, parameterBranches, effects, concurrentRead };
 }
 
 type HeldReview = ReturnType<PrologueActionReviews["forCall"]>;
@@ -273,7 +290,7 @@ export async function runActionTool(call: Parameters<ToolRunner>[0], runSignal: 
       // without reusing the one-shot approval or repeating the request.
       let assertReadCurrent = actionReads(view) ? review?.control.assertCurrent : undefined;
       const holdRead = reference.provider_id === SKILLS_PROVIDER_ID ? (check: () => void) => { assertReadCurrent = check; } : undefined;
-      const send = () => client.invoke(reference, input, signal, undefined, review?.control, holdRead);
+      const send = () => client.invoke(reference, input, signal, undefined, review?.control, holdRead, call.callId ? { call_id: call.callId } : undefined);
       const result = actionReads(view) ? send() : dispatchWrite(`${view.provider.provider_id} / ${view.capability_id}`, send, review);
       // Both continuations stay attached to the original call, including when it aborts synchronously inside invoke.
       const value = await lifetime.wait(result);
@@ -512,6 +529,10 @@ export function assertPinnedMaterialResult(
     throw toolFeedback(agentErrors.pinned_revision_mismatch(feedback("mixedRevision"), { key: "common.error.conflict" }));
   }
 }
+
+/** The two reads that take a Skill by the handle this round's list gives it. */
+export const takesSkillHandle = (reference: ExactActionReference): boolean => reference.provider_id === SKILLS_PROVIDER_ID
+  && (reference.capability_id === skillCatalogActions.readBodies.capability_id || reference.capability_id === skillCatalogActions.readResource.capability_id);
 
 /**
  * Translate per-round compact skill handles (`s1`..`sN`) into their frozen `SkillSelection`s

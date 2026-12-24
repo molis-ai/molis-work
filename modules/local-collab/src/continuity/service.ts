@@ -85,6 +85,13 @@ export class ContinuityService {
     return this.db.prepare("SELECT m.id,m.display_name FROM mw_projects p JOIN mw_members m ON m.id=p.owner_id WHERE p.id=?").get(projectId) as Member | undefined ?? null;
   }
   /**
+   * Everyone a registered project belongs to, the owner of the first one first. Only this machine's operator registers projects, so
+   * someone who was invited is never among them, whatever they can reach.
+   */
+  projectOwners(): Member[] {
+    return this.db.prepare("SELECT m.id,m.display_name FROM mw_projects p JOIN mw_members m ON m.id=p.owner_id GROUP BY m.id ORDER BY MIN(p.rowid)").all() as Member[];
+  }
+  /**
    * Closes every registered project that is not in `allowed`: its members lose access and its open invitations stop working.
    * The records and history stay, so listing a project again restores only its owner. Returns the ids it closed.
    */

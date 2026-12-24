@@ -487,7 +487,7 @@ export const projectDirectoryActions = {
     operation: "query",
     action: { title: "Project directory", description: "List directories linked to the current project with read-only or read-write access and identify the default workspace. Do not change these settings.", kind: "query", effect: "read", scope: "project", audiences: ["user", "plugin", "agent", "workflow", "mcp"],
       permissions: [], subject_kinds: ["project"], input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {} }),
-      output_schema: PROJECT_DIRECTORIES_SCHEMA, output_type: "project.directories" },
+      output_schema: PROJECT_DIRECTORIES_SCHEMA, output_type: "project.directories", result_items: { list: "directories", id: "workspace_id", title: "display_name" } },
   } as ActionDefinition<Record<string, never>, ProjectDirectories>,
   add: directoryCommand<AddDirectory>("projects.directories.add", "Link a folder",
     "Link a local folder to this project with read and write access by default or read-only access on request. A folder can be shared by several projects. Reject unverifiable paths.",

@@ -86,16 +86,29 @@ export function nativeFileInvoke() {
   return (shell as DesktopFileShell | null)?.__TAURI__?.core?.invoke;
 }
 
+const DRAG_OUT_MS = 5_000;
+/**
+ * One system drag of a page's files without a press of its own: for a row the person is dragging still, which the workbench saw reach the
+ * edge of the window. It is good for nothing else, once, and not for long (S-30). In a browser there is none to give.
+ */
+export function dragOutLeave(now = () => performance.now()) {
+  let until = 0;
+  return {
+    give(): boolean { if (!nativeFileInvoke()) return false; until = now() + DRAG_OUT_MS; return true; },
+    take(): boolean { const good = now() < until; until = 0; return good; },
+  };
+}
+
 /**
  * IPC stays in the trusted shell. The child can name only relative files owned by its active installation, and the window
  * never holds a file path: with its own session and grant the page registers this one operation on these files with the Host, and
  * the shell then asks the Host for exactly them, with the route and page id given here (PG-113).
  */
 export async function handoffPageFiles(port: MessagePort, scope: FrameScope, pageId: string, route: (path: string) => string,
-  message: Extract<FrameUp, { type: "native-files" }>, consumeGesture: FrameGestureCheck = fallbackGestureCheck): Promise<void> {
+  message: Extract<FrameUp, { type: "native-files" }>, consumeGesture: FrameGestureCheck = fallbackGestureCheck, dragOut?: ReturnType<typeof dragOutLeave>): Promise<void> {
   try {
     const invoke = nativeFileInvoke();
-    if (!invoke || !consumeGesture(message.credential) || !["copy", "drag", "open"].includes(message.operation)) throw new Error(uiText.text("workbench.plugin-frame.retry-file-action"));
+    if (!invoke || !(message.operation === "drag" && dragOut?.take() || consumeGesture(message.credential)) || !["copy", "drag", "open"].includes(message.operation)) throw new Error(uiText.text("workbench.plugin-frame.retry-file-action"));
     if (message.operation === "open" && (!Array.isArray(message.paths) || message.paths.length !== 1)) throw new Error(uiText.text("workbench.plugin-frame.choose-one-file"));
     if (message.itemIds !== undefined && (!Array.isArray(message.itemIds)
       || message.itemIds.some(id => typeof id !== "string" || id.length > 200))) throw new Error(uiText.text("workbench.plugin-frame.invalid-file-id"));

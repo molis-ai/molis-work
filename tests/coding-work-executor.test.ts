@@ -431,7 +431,7 @@ test("Long Goal and earlier words reach the directory reader in full, counting a
     // Several calls on this provider offer the same reader. Only the request holding this material may consume its page.
     const page = pages[0];
     if (!page || !request.tools?.some(tool => tool.name === "read-round-text")
-      || !roundPointers(JSON.stringify(request.messages)).has(page.id)) return cogniaModelResponse("Done.");
+      || !JSON.stringify(request.messages).includes(page.id)) return cogniaModelResponse("Done.");
     pages.shift();
     return cogniaScriptedResponse({ name: "read-round-text", input: { ...page, length: 1536 } });
   }, { plugins: [CODING, builtinPluginUuid("goals")], memoryExtractAside: true });
@@ -456,7 +456,7 @@ test("Long Goal and earlier words reach the directory reader in full, counting a
     assert.equal(ended.phase, "completed", ended.stop_reason);
     assert.ok(!ended.frozen.text_materials.some(item => item.material_id === "knowledge-catalog"));
     const messages = f.requests.slice(mark).filter(req => req.tools?.some(item => item.name === "read-round-text"))
-      .map(req => JSON.stringify(req.messages)).filter(text => !materialId || roundPointers(text).has(materialId));
+      .map(req => JSON.stringify(req.messages)).filter(text => !materialId || text.includes(materialId));
     assert.ok(messages.length, "the receiving turn was sent with its range reader");
     if (materialId) {
       assert.equal(pages.length, 0, "the SDK offered every requested page");
@@ -479,20 +479,21 @@ test("Long Goal and earlier words reach the directory reader in full, counting a
     return user.map(turn => turn.text);
   };
   const beforeRestart = await opening();
-  assert.equal((await f.call(project, path(history) + "/compact", { on: true })).status, 200);
+  assert.deepEqual((await f.call(project, path(history) + "/compact", {})).body, { status: "nothing" }, "the person's words alone are never compacted");
   const before = f.providerRequests.length;
   await assert.rejects(invoke("run.start", { session_id: history, task: "plain", material_notice_offsets: [0] }), { code: "agent.capability_unavailable" });
-  assert.equal(f.providerRequests.length, before, "no billable history summary on a rejected input");
-  const earlier = "coding-earlier-words-" + first.run_id;
+  assert.equal(f.providerRequests.length, before, "a rejected input costs nothing");
+  // Words too long for one reading travel as a pointer. A later round of the conversation still has it, and reads them whole.
+  const [earlier] = roundPointers(first.messages[0]!).keys();
+  assert.ok(earlier);
   pages.push({ id: earlier, offset: 20_900 });
   const unrelated = await run(await open(), "Check a separate session");
   assert.equal(unrelated.used, 0);
   assert.deepEqual(pages, [{ id: earlier, offset: 20_900 }], "an unrelated reader cannot take the history request");
-  const digest = await run(history, "继续", { read: earlier });
-  assert.equal(digest.material.find(item => item.material_id === earlier)?.delivery, "on-demand");
-  assert.ok(!digest.messages[0]!.includes("完整原件最后一句"));
-  assert.ok(digest.messages.at(-1)!.includes("完整原件最后一句🌏") && digest.messages.at(-1)!.includes("historical-evidence-tail"));
-  assert.equal(digest.used, 1, "the retrieved historical notice is counted for the digest round");
+  const later = await run(history, "继续", { read: earlier });
+  assert.ok(!later.messages[0]!.includes("完整原件最后一句"));
+  assert.ok(later.messages.at(-1)!.includes("完整原件最后一句🌏") && later.messages.at(-1)!.includes("historical-evidence-tail"));
+  assert.equal(later.used, 1, "the retrieved historical notice is counted for the later round");
 
   const outcome = "乙".repeat(21_000) + "目标最后一句🌲";
   const ref = molisWorkHostProjectReference({ databasePath: f.project.database_path, projectId: project });

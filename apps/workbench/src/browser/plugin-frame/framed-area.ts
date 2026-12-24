@@ -26,7 +26,7 @@ export interface FramedArea {
   readonly height: number;
   layout(box: PlaceBox | null): void;
   redraw(html: string, rearm?: boolean): void;
-  /** What there is to read has just appeared: the steady time starts now, and a press begun before it is not one on these words. */
+  /** What there is to read has just appeared: the steady time starts now, its controls say so at once, and a press begun before it is not one on these words. */
   unread(): void;
   gate(event: MouseEvent, control: Element): FramedAreaRefusal | null;
   close(): void;
@@ -97,7 +97,7 @@ function createAreaEntryApi(
   options: FramedAreaOptions,
   ctx: {
     scope: FrameScope; root: HTMLElement; areas: Set<AreaEntry>;
-    unmount(entry: AreaEntry): void; schedule(): void;
+    unmount(entry: AreaEntry): void; schedule(): void; readiness(): void;
     check(entry: AreaEntry, control: Element): FramedAreaRefusal | Rect;
     markUnplaced(): void;
   },
@@ -139,7 +139,7 @@ function createAreaEntryApi(
       } finally { entry.redrawing = false; }
       ctx.schedule();
     },
-    unread() { entry.movedAt = performance.now(); entry.press = null; if (entry.focus) entry.focus.at = entry.movedAt; ctx.schedule(); },
+    unread() { entry.movedAt = performance.now(); entry.press = null; if (entry.focus) entry.focus.at = entry.movedAt; ctx.readiness(); ctx.schedule(); },
     gate(event, control) {
       if (!event.isTrusted || closed) return { reason: "silent" };
       const press = entry.press; entry.press = null;
@@ -303,7 +303,7 @@ export function pageFramedAreas(scope: FrameScope, root: HTMLElement, frame: HTM
     open(options: FramedAreaOptions): FramedArea {
       const entry: AreaEntry = { dom: null, box: null, shown: null, movedAt: 0, height: -1, step: 0, crossed: false,
         focus: null, redrawing: false, press: null, reported: false, cramped: false, options };
-      return createAreaEntryApi(entry, options, { scope, root, areas, unmount, schedule, check, markUnplaced: () => { unplaced = true; } });
+      return createAreaEntryApi(entry, options, { scope, root, areas, unmount, schedule, readiness, check, markUnplaced: () => { unplaced = true; } });
     },
   };
 }

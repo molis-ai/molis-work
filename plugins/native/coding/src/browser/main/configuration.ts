@@ -32,8 +32,9 @@ export function applyConfiguration(page: Page) {
   if (config) {
     // Nobody chose a model for the session: it is offered the one a new session starts with, unless its last round named one (a round's provider is
     // recorded only then). What the last ran on by default is not the person's choice, and the default may have changed since.
+    // A named one that is no longer listed stays, said to be unavailable, until another is picked.
     const last = s.allRuns.at(-1)?.frozen;
-    const model = !unstarted && last?.provider_id ? s.state.models.find(one => one.model_id === last.model_id && one.provider_id === last.provider_id) : s.state.starting_model;
+    const model = !unstarted && last?.provider_id ? last : s.state.starting_model;
     const defaultWorkspace = unstarted ? s.state.workspace?.workspace_id || (s.state.workspaces?.length === 1 ? s.state.workspaces[0]!.workspace_id : "") : "";
     s.intent = config.intent || "discuss";
     composerModels.choose(config.provider_id && config.model_id ? JSON.stringify([config.provider_id, config.model_id]) : model ? JSON.stringify([model.provider_id, model.model_id]) : "");

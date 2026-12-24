@@ -30,7 +30,7 @@ import { backgroundReturnGuard, handsOut, sessionBinding, subagentExecution } fr
 import type { PluginDispatches } from "./dispatch/plugin-scene.js";
 import { askedNow } from "./dispatch/port.js";
 import { agentErrors } from "./errors.js";
-import { onDemandTextMaterial, planTextMaterial, parseAgentRunBudget } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { onDemandTextMaterial, planTextMaterial, parseAgentRunBudget, unreadMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { materialInstructions } from "./material-instructions.js";
 import { conversationText } from "./material-instructions.js";
 import type { AgentGoalCheckInput, AgentGoalCheckResult, AgentRoundMaterialsInput, AgentRoundMaterialsResult } from "@molis-ai/molis-work-contracts/services/agent-conversations";
@@ -89,7 +89,7 @@ export { reviewText } from "./review-decisions.js";
 export { pickedTextMaterial, readPickedMaterials, type AgentMaterialReaders, type AgentPickFailure, type AgentPickRead, type AgentPickText, type AgentSubjectReader } from "./start-materials.js";
 export type { AgentRoleSkillList, AgentRoundSkillCatalog, AgentSkillSource } from "./start-materials.js";
 export { roleWorksInFolder, type AgentHostWorktree } from "./run-start.js";
-export { agentActions, capabilityDirectory, ROUND_CATALOGUE, roundCapabilities, roundRoles, roundDirectory, roundMethods, spaceText, subjectReaderDirectory, type RoundDirectoryId, type SpacePlugin, type SpacePlugins } from "./rounds/catalogue.js";
+export { agentActions, capabilityDirectory, ROUND_CATALOGUE, roundCapabilities, roundRoles, roundDirectory, roundMethods, spaceText, unreadDirectory, subjectReaderDirectory, type RoundDirectoryId, type SpacePlugin, type SpacePlugins } from "./rounds/catalogue.js";
 import { ROUND_CATALOGUE, roundCatalogue, type SpacePlugins } from "./rounds/catalogue.js";
 import { type AgentDeclaration, completed, withDefaults } from "./rounds/declaration.js";
 export { withDefaults, type AgentConversationRules, type AgentDeclaration } from "./rounds/declaration.js";
@@ -454,7 +454,7 @@ export class AgentHost implements AgentHostApi {
     const dispatch = promptDispatch(this.#prompts, pluginId, authority.call_id);
     if (own) dispatch.add(own.use);
     return adapter.conversation.compact(session, { ...compaction, prompt: compaction.prompt.body }, { ...(signal && { signal }),
-      ...(authority.revocationSignal && { revocationSignal: authority.revocationSignal }), assertBeforeDispatch: () => authority.assertBeforeDispatch?.(),
+      ...(authority.revocationSignal && { revocationSignal: authority.revocationSignal }), assertBeforeDispatch: () => authority.assertBeforeDispatch?.(), goneSources: goneFor(authority),
       beforeDispatch: modelDispatch(async () => (await authority.beforeDispatch?.()) ?? (() => undefined), dispatch.sent, dispatch.select) });
   }
 
@@ -579,7 +579,7 @@ export class AgentHost implements AgentHostApi {
       return skill;
     });
     if (bindings.length) resolvedTextMaterials.push(planTextMaterial({
-      told_once: true, material_id: HOST_MATERIALS.bindings, title: "Skill connections and resources",
+      material_id: HOST_MATERIALS.bindings, title: "Skill connections and resources",
       text: JSON.stringify({ source: "skill-bindings", bindings }),
     }));
     const actionRefs = parseExactActionReferences(request.action_tools ?? []);
@@ -625,8 +625,8 @@ export class AgentHost implements AgentHostApi {
     const { conversation: rules } = authority.manifest;
     const materialsOf = ownAction<AgentRoundMaterialsInput, AgentRoundMaterialsResult>(authority, runtimeId, request, rules.materials_action);
     if (materialsOf) resolvedTextMaterials.push(...await within(MATERIALS_MS, signal => materialsOf({ session: session.session, role_id: role.role_id, task }, signal))
-      .then(({ materials }) => materials.map(({ id, title, text, quotes }, at) => planTextMaterial({ material_id: `plugin-${id}${materials.findIndex(other => other.id === id) < at ? `.${at}` : ""}`, title, text, ...(quotes ? { quotes } : {}) })))
-      .catch(() => [planTextMaterial({ material_id: HOST_MATERIALS.plugin, title: "Materials from the plugin", text: JSON.stringify({ source: "plugin-materials", unavailable: true }) })]));
+      .then(({ materials }) => materials.map(({ id, title, text, quotes }, at) => planTextMaterial({ material_id: `${HOST_MATERIALS.plugin}${id}${materials.findIndex(other => other.id === id) < at ? `.${at}` : ""}`, title, text, ...(quotes ? { quotes } : {}) })))
+      .catch(() => [unreadMaterial(HOST_MATERIALS.plugin, "Materials from the plugin")]));
     const compaction = frozenCompaction(adapter, promptAuthority);
     const { subagents, childWorkspaces, hostTools } = frozenSubagents(adapter, role, execution, request, { ...promptAuthority, folder_for_round_only: authority.folder_for_round_only }, characterTools, worktrees);
     const back = new Map([...checkReturn?.parts ?? [], ...handing?.returned ?? []].map(part => [part.child_run.run_id, part]));
@@ -634,7 +634,7 @@ export class AgentHost implements AgentHostApi {
       ? await childInformation(this, authority, session, [...back.values()]) : undefined;
     const heard = [...authority.delivered_questions ?? [], ...(handing ? askedNow(handing) : [])];
     if (questions) resolvedTextMaterials.push(planTextMaterial({
-      told_once: true, material_id: HOST_MATERIALS.questions, title: "Subtask information requests",
+      material_id: HOST_MATERIALS.questions, title: "Subtask information requests",
       text: JSON.stringify({ source: "subtask-questions", works: questions.works }),
     }));
     const directories = runDirectoriesOf(authority, place);
@@ -719,8 +719,7 @@ export class AgentHost implements AgentHostApi {
       },
     }), assertBeforeDispatch, disposeDispatch, ...(authority.revocationSignal ? { revocationSignal: authority.revocationSignal } : {}), ...(authority.handing ? { handing: authority.handing } : {}),
       ...(authority.readHeldText ? { readHeldText: authority.readHeldText } : {}),
-      // An owner that does not answer in time cannot vouch for its source: what repeats it goes, and the round starts.
-      goneSources: quotes => goneSources(authority.sourceStands && (quote => within(MATERIALS_MS, () => authority.sourceStands!(quote))), quotes, authority.revocationSignal),
+      goneSources: goneFor(authority),
       ...(heard.length ? { delivered_questions: heard } : {}),
       ...(gateway && subagents?.length ? { subagentGateway: subagentExecution(authority, runtimeId,
         { role_id: role.role_id, execution, host_tools: hostTools, character }, request, context, memory).subagentGateway } : {}),
@@ -743,6 +742,10 @@ function ownAction<Input, Result>({ actions }: StartAuthority, runtimeId: string
   if (!capability_id || !actions) return undefined;
   return async (input, signal) => await (await actions(runtimeId, { session })).invoke({ capability_id, provider_id: plugin_id }, input, signal) as Result;
 }
+
+/** The sources a caller can no longer read. An owner that does not answer in time cannot vouch for its own: what repeats it goes, and the round starts. */
+const goneFor = ({ sourceStands, revocationSignal }: Pick<AgentStartAuthority, "sourceStands" | "revocationSignal">): import("@molis-ai/molis-work-contracts/services/agent-host").AgentStartExecution["goneSources"] =>
+  quotes => goneSources(sourceStands && (quote => within(MATERIALS_MS, () => sourceStands(quote))), quotes, revocationSignal);
 
 /** How long a plugin has to say what a round is given to read. */
 const MATERIALS_MS = 30_000;

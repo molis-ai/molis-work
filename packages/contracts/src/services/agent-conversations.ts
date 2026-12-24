@@ -95,7 +95,7 @@ export interface AgentConversationCompactions {
 }
 
 /** Who asked: the plugin and its authority, checked again before each request is sent. Only `signal` belongs to the one call. */
-export type AgentCompactionExecution = Pick<import("./agent-host-start.js").AgentStartExecution, "beforeDispatch" | "assertBeforeDispatch" | "revocationSignal"> & { signal?: AbortSignal };
+export type AgentCompactionExecution = Pick<import("./agent-host-start.js").AgentStartExecution, "beforeDispatch" | "assertBeforeDispatch" | "revocationSignal" | "goneSources"> & { signal?: AbortSignal };
 
 /** How the owner has its conversations compacted, as its rounds are: `prompt` is what it adds to the platform's own words. */
 export interface AgentCompactionChoice { prompt: string; window_ratio: number; keep_ratio?: number }

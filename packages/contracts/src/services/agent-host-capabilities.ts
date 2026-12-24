@@ -244,9 +244,9 @@ const startInput = { type: "object", required: ["session", "task"], properties: 
   model_selection: { type: "object", required: ["provider_id", "model_id"], properties: { provider_id: entryId, model_id: entryId } },
   reasoning_effort: { enum: ["low", "medium", "high"] },
   text_materials: { type: "array", items: { anyOf: [
-    { type: "object", required: ["material_id", "title", "text"], properties: { ...materialFields, text: string, material_notice_offsets: MATERIAL_NOTICE_OFFSETS_SCHEMA, read_by_range: { const: true }, instruction_prompt_id: entryId, quotes: materialQuotes, told_once: { const: true }, this_round_only: { const: true } } },
+    { type: "object", required: ["material_id", "title", "text"], properties: { ...materialFields, text: string, material_notice_offsets: MATERIAL_NOTICE_OFFSETS_SCHEMA, read_by_range: { const: true }, instruction_prompt_id: entryId, quotes: materialQuotes, told_once: { const: true }, this_round_only: { const: true }, unread: entryId } },
     { type: "object", required: ["material_id", "title", "text", "source_version_uuid"],
-      properties: { ...materialFields, text: string, material_notice_offsets: MATERIAL_NOTICE_OFFSETS_SCHEMA, read_by_range: { const: true }, instruction_prompt_id: entryId, quotes: materialQuotes, told_once: { const: true }, this_round_only: { const: true }, ...materialSource } },
+      properties: { ...materialFields, text: string, material_notice_offsets: MATERIAL_NOTICE_OFFSETS_SCHEMA, read_by_range: { const: true }, instruction_prompt_id: entryId, quotes: materialQuotes, told_once: { const: true }, this_round_only: { const: true }, unread: entryId, ...materialSource } },
   ] } },
   image_materials: { type: "array", items: { type: "object", required: ["material_id", "title", "attachment", "media_type"], properties: { material_id: entryId, title: string,
     attachment: MATERIAL_REF_SCHEMA, media_type: entryId } } },

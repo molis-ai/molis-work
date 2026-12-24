@@ -173,8 +173,8 @@ const directoryWord = (material_id: string): string | undefined => {
   const id = material_id.replace(/\.\d+$/u, "");
   return Object.hasOwn(ROUND_DIRECTORY_WORDS, id) ? ROUND_DIRECTORY_WORDS[id] : undefined;
 };
-/** A directory every round is given, not a material of this one: the materials card leaves it out. */
-export const isRoundDirectory = (item: { material_id: string }): boolean => directoryWord(item.material_id) !== undefined;
+/** A directory every round is given, or the word that one could not be read, not a material of this one: the materials card leaves it out. */
+export const isRoundDirectory = (item: { material_id: string }): boolean => directoryWord(item.material_id) !== undefined || item.material_id.endsWith(":unread");
 
 /** Restore the current display language from the resource identity. */
 export function materialLabel(item: { material_id: string; title?: string }): string | undefined {

@@ -54,7 +54,7 @@ import { roundCharacter, roundChecks, hostSystemTools, roundMaterials, roundPane
 import { watchChild } from "./prologue-round-children.js";
 import { watchRoundLifecycle, roundReminders, attachStartedRound, roundHandle } from "./prologue-round-lifecycle.js";
 import { observationRetention } from "./prologue-frozen.js";
-import { roundOpenings, type MountedOpening } from "./prologue-openings.js";
+import { roundOpenings, type MountedOpening, type RoundOpenings } from "./prologue-openings.js";
 import { OPENING, materialOpening, type ToldOpening } from "../rounds/openings.js";
 import { markDispatchRefusal } from "../inference.js";
 
@@ -95,7 +95,7 @@ function assertRound(input: PrologueStartInput, index: SessionIndex | undefined)
  * The caller is checked once more, then only this invocation's prepared intent is recorded: acceptance is the SDK's
  * initial durable Run commit. `abandon` takes back an intent the SDK never accepted.
  */
-async function recordAttempt(deps: RunDeps, input: PrologueStartInput, attempt: SessionIndex["attempts"][number]) {
+async function recordAttempt(deps: RunDeps, input: PrologueStartInput, attempt: SessionIndex["attempts"][number], openings: Pick<RoundOpenings, "needed">) {
   const intent = structuredClone({ ...attempt, ...(input.memory ? { memory_context: {
     class_restrictions: input.memory.class_restrictions, consumer: input.memory.consumer, current_scene: input.memory.current_scene,
     ...(input.memory.facts ? { facts: input.memory.facts } : {}),
@@ -106,6 +106,8 @@ async function recordAttempt(deps: RunDeps, input: PrologueStartInput, attempt: 
   await deps.index.update(input.session_id, index => {
     attemptIndex = index.attempts.length;
     recordOriginalInput(index, intent, input.original_input);
+    const needed = openings.needed();
+    for (const round of [index.forked_from, ...index.attempts]) if (round?.told) round.told = round.told.filter(needed);
     index.attempts.push(intent);
   });
   const abandon = () => deps.effects.detach(() => deps.index.update(input.session_id, saved => {
@@ -523,8 +525,8 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       return { character, runTools, pinnedMemory, tail, tools, paged: delivery.materials.length };
     };
     let prepared = await prepareRole(false);
-    const ended = openings.ended(OPENING_NONE.body);
-    if (ended.length) { input.selectPrompt?.(OPENING_NONE); materials.textResources.push(...await openings.stage(ended)); }
+    const endings = async () => { const over = await openings.end(OPENING_NONE.body); if (over.length) input.selectPrompt?.(OPENING_NONE); return over; };
+    let ended = await endings();
     const referenceKinds = await roundReferenceKinds(deps.options, index.owner);
     // Exchange our reference for one Prologue can resolve, before the Run is started rather than when it first calls out.
     const credentialRef = await deps.credentials.modelRefFor(input.model.credential_ref);
@@ -543,7 +545,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       frozen_model: structuredClone(input.model), told: [...openings.told],
       ...(materials.stepBoard ? { plan_revision: materials.stepBoard.revision } : {}), ...(goingOn && !input.queued_wait_id ? { by_itself: true as const } : {}), ...(panel ? { side_panel: true as const } : {}), ...(childRoles.size ? { subagent_roles: [...childRoles], subagent_roots: childRoots } : {}),
       ...(input.delivered_questions?.length ? { delivered_questions: [...input.delivered_questions] } : {}),
-      ...(surface.desktop_target ? { desktop_target: surface.desktop_target } : {}) });
+      ...(surface.desktop_target ? { desktop_target: surface.desktop_target } : {}) }, openings);
     const dispatchCompaction = <T>(send: () => Promise<T>) =>
       deps.dispatchGuards.run({ ...dispatchGuard, bindModelDispatch: () => () => input.onModelDispatch?.(input.provenance.frozen.compaction!.prompt_id) }, send);
     state.replyScopes.set(input.session_id, { actions: reach.actions, reader: input.action_gateway?.client.reader ?? "person", task: input.task });
@@ -555,7 +557,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
         compactionConnection,
         childScope: enter => deps.dispatchGuards.run({ ...dispatchGuard, assertCurrent: assertChild,
           prepareDispatch: () => prepare(assertChild), beforeEffect: async () => (await prepare(assertChild))() }, enter),
-        attemptIndex, session, root, bare: reach.bare, credentialRef, childRoles, childMaterials, childDispatches, childRoots, isRevoked: () => revoked, usePolicy: (id, assert) => { appliedPolicies.set(id, assert); }, ...prepared, work, reader, readOpening, submitResult, textResources: materials.textResources, binding, referenceKinds,
+        attemptIndex, session, root, bare: reach.bare, credentialRef, childRoles, childMaterials, childDispatches, childRoots, isRevoked: () => revoked, usePolicy: (id, assert) => { appliedPolicies.set(id, assert); }, ...prepared, work, reader, readOpening, submitResult, textResources: [...materials.textResources, ...ended], binding, referenceKinds,
         ...(resolveCheck ? { resolveCheck } : {}),
         ...(modelIdleMs === undefined ? {} : { modelIdleMs }),
         repeatNotice: switches.repeat_notice,
@@ -575,6 +577,8 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
           const deferred = await prepareRole(true);
           if (deferred.paged <= prepared.paged) throw error;
           prepared = deferred;
+          // The role may go by page only now, and what it is given then has not ended.
+          ended = await endings();
           assertDispatchCurrent();
           await recordMaterials(input.provenance.frozen.text_materials, openings.told);
           return start();

@@ -104,7 +104,7 @@ function checkWire(body: Wire, expectedMemory: { id: string; scope: "user" }): v
     } else {
       assert.deepEqual(Object.keys(item).sort(), ["holds", "name", "origin", "source", "text"], "source hits carry no memory identity");
       assert.match((item as { name?: string }).name ?? "", /^(?:given|round|record):[\w.:-]{1,64}$/, "a name is the Host's, never words of what it names");
-      assert.equal((item as { holds?: string }).holds, "until data with this name is told again");
+      assert.equal((item as { holds?: string }).holds, "unless data with this name is told again further down; then the newest one holds");
     }
     assert.equal(typeof item.text, "string");
     for (const marker of MARKERS) if (item.text.includes(marker)) carried.add(marker);

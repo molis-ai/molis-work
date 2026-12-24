@@ -38,6 +38,9 @@ const sourceHits = (raw: string): { name?: string; text: string }[] => messageTe
 
 export const roundSourceTexts = (raw: string): string[] => sourceHits(raw).map(({ text }) => text);
 
+/** The last word a request holds under a name its rounds opened with. */
+export const roundOpening = (raw: string, name: string): string | undefined => sourceHits(raw).findLast(one => one.name === name)?.text;
+
 /** The text of a material as it stands: what earlier rounds were told stays in the conversation, and the newest under its name holds, which may be that there is none now. */
 export function roundMaterialText(raw: string, id: string): string | undefined {
   for (const { name, text: data } of sourceHits(raw).reverse()) {

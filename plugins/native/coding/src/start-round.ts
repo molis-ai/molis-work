@@ -8,12 +8,11 @@ import type { PluginJobControl, PluginStartContext, PluginActionClient } from "@
 import { GIT_ACTIONS, gitAnswers } from "./executor.js";
 import { codingDraft } from "./drafts.js";
 import { projectFolders, codingActions, codingActionControl, codingJobWrite, type CodingBeforeWrite, skillSelection, mcpSources } from "./route-entry.js";
-import { isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase, agentHostCapabilities as agent, type AgentRunView, type AgentSessionView, type AgentStartRequest, type AgentSubagentWorkspace, type AgentTextMaterial, type AgentRunRef, planTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase, agentHostCapabilities as agent, type AgentRunView, type AgentSessionView, type AgentStartRequest, type AgentSubagentWorkspace, type AgentTextMaterial, type AgentRunRef, planTextMaterial, unreadMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { characterSelection, characterSkillSelection, saveCharacter, savedCharacter, savedCharacterSkills } from "./characters.js";
 import { CODING_RUN_UPDATED_EVENT } from "./events.js";
 import { resolveGoalContext } from "./goal-context.js";
 import { joinMaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 import { codingData } from "./model-data.js";
 import { taskFields, noticeFields, codingErrors, codingRefusalText, codingText, knowledgeCatalogId } from "./words.js";
 import { planForExecution, planMaterial, type CodingFixedPlan } from "./plans.js";
@@ -323,8 +322,8 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   // 「请 AI 重新问」: the closed question and the person's draft, read here, never from the request.
   if (reask) text_materials.push(reask.material);
   // Read as Coding, given to the built-in AI: one the person turned listing off for is not handed the list this way either.
-  const catalog = await agentMayList(codingActions(context, beforeWrite), record.runtime_id)
-    ? await knowledgeCatalogMaterial(context.services?.actions, characterTools, `${record.title}\n${task.text}`, control) : null;
+  const mayList = await agentMayList(codingActions(context, beforeWrite), record.runtime_id);
+  const catalog = mayList === undefined ? unreadCatalog() : mayList ? await knowledgeCatalogMaterial(context.services?.actions, characterTools, `${record.title}\n${task.text}`, control) : null;
   if (catalog) text_materials.push(catalog);
   await beforeWrite(); beforeWrite.assert_current();
   const session = record.runtime_session_id ? { runtime_id: record.runtime_id, session_id: record.runtime_session_id }
@@ -500,19 +499,22 @@ export function codingMemoryLearning(activation: CodingActivation): void {
 // Merged from knowledge-tools.ts
 export type ToolControl = Pick<ActionExecutionContext, "signal" | "beforeEffect">;
 
-/** Whether the round's Agent may list project knowledge now (对外接入). A directory that cannot be read lists nothing, and the round goes on. */
-async function agentMayList(actions: Pick<PluginActionClient, "invoke">, runtimeId: string): Promise<boolean> {
+/** The catalog could not be read: the round goes on without it and is told so, and what an earlier one was given of it stands. */
+const unreadCatalog = () => unreadMaterial(knowledgeCatalogId, english.messages["coding.material.knowledge-catalog"]);
+
+/** Whether the round's Agent may list project knowledge now (对外接入); undefined when that could not be read. */
+async function agentMayList(actions: Pick<PluginActionClient, "invoke">, runtimeId: string): Promise<boolean | undefined> {
   try {
     return (await actions.invoke(agent.listActions, [runtimeId])).some(view => view.capability_id === knowledgeActions.list.capability_id
       && view.provider.provider_id === KNOWLEDGE_PROVIDER_ID && view.availability.available);
-  } catch (error) { rethrowIfCancelledOrDenied(error); return false; }
+  } catch (error) { rethrowIfCancelledOrDenied(error); return undefined; }
 }
 
 /**
  * 「项目资料目录」for a round that may list project knowledge (specs/project-knowledge §6.4, PMAT-36): the whole catalog when it is
  * small, otherwise the pieces related to the round's words, titles and briefs only, so the Agent picks what to pull with its
- * tools. Null when the round's Character names its actions and listing is not one (`character`), the plugin may not list knowledge,
- * there is none, or the listing fails: the round goes on without it.
+ * tools. Null when the round's Character names its actions and listing is not one (`character`), the plugin may not list knowledge or
+ * there is none. When the listing fails the round goes on and is told so (`unreadCatalog`).
  */
 export async function knowledgeCatalogMaterial(actions: Pick<PluginActionClient, "invoke"> | undefined, character: readonly ExactActionReference[] | null | undefined, words: string, control?: ToolControl): Promise<AgentTextMaterial | null> {
   const list = knowledgeActions.list;
@@ -522,13 +524,12 @@ export async function knowledgeCatalogMaterial(actions: Pick<PluginActionClient,
     const related = words.trim();
     const first = await actions.invoke(list, { ...(related ? { related_to: related } : {}), limit: KNOWLEDGE_CATALOG_WHOLE_PIECES }, control);
     const whole = knowledgeCatalogWhole(first);
-    // The whole of it in one order whatever this round asks, so an unchanged catalog is not said again.
-    const pieces = whole ? [...first.pieces].sort((a, b) => compareCodeUnits(a.ref, b.ref)) : first.pieces.slice(0, KNOWLEDGE_CATALOG_RELATED);
+    const pieces = whole ? first.pieces : first.pieces.slice(0, KNOWLEDGE_CATALOG_RELATED);
     if (!pieces.length) return null;
     return planTextMaterial({ material_id: knowledgeCatalogId, title: english.messages["coding.material.knowledge-catalog"],
       ...codingData("knowledge_catalog", knowledgeCatalogText({ total: first.total, whole, pieces })), quotes: pieces.map(({ subject, revision }) => ({ subject, pin: { mode: "current", read_revision: revision } })) });
   } catch (error) {
     if (control?.signal?.aborted) throw error;
-    return null;
+    return unreadCatalog();
   }
 }

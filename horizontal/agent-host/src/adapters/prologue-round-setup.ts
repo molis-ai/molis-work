@@ -189,7 +189,7 @@ export async function roundMaterials(deps: RunDeps, input: PrologueStartInput, i
   const digest = stepBoard ? await stepBoards.digest(stepBoard, session.ref.id) : earlier ? await stepBoards.standing(earlier, session.ref.id) : "";
   const blocks: OpeningText[] = (input.text_materials ?? []).map(item => {
     const text = agentTextMaterialContent(item, deps.options.budgets?.untrustedChars);
-    return { text, label: "agent-material", ...(item.this_round_only ? {} : item.told_once ? { name: recordOpening(text), once: true as const } : { name: materialOpening(item.material_id) }), ...(item.quotes ? { quotes: item.quotes } : {}) };
+    return { text, label: "agent-material", ...(item.this_round_only ? {} : item.told_once ? { name: recordOpening(text), once: true as const } : { name: materialOpening(item.material_id) }), ...(item.quotes ? { quotes: item.quotes } : {}), ...(item.unread === undefined ? {} : { unread: item.unread }) };
   });
   if (digest) {
     input.selectPrompt?.(PLAN_SNAPSHOT);

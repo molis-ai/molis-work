@@ -104,6 +104,6 @@ export function planMaterial(plan: CodingPlanDraft | CodingFixedPlan): AgentText
   const ref = plan.confirmed;
   const material = { material_id: ref.version_uuid, source_version_uuid: ref.version_uuid,
     subject: { kind: "coding_plan", id: plan.source.session_id }, read_revision: String(plan.revision), title: plan.content.title,
-    ...codingData("confirmed_plan", { revision: plan.revision, ...plan.content, grants_permissions: false, steps_verified: false }), told_once: true as const };
+    ...codingData("confirmed_plan", { revision: plan.revision, ...plan.content, grants_permissions: false, steps_verified: false }) };
   return planTextMaterial(material);
 }

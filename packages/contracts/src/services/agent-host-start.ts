@@ -159,6 +159,11 @@ export type AgentTextMaterial = MaterialNotices & {
    */
   this_round_only?: true;
   /**
+   * This text says that something could not be read for this round: what goes under the material ids that start with this. What the
+   * conversation was told under them stands as it was, for a failed read is no ending.
+   */
+  unread?: string;
+  /**
    * Optional registered instruction prompt ID owned by the calling plugin (`request.plugin_id`). When set, the Agent
    * Host resolves the effective prompt (user override or declared default) at run start, prepends it whole ahead of `text`
    * (the material keeps its own `title`), and records a use only on dispatch with that instruction. A reference
@@ -275,6 +280,10 @@ const inlineMaterialHeader = (material: AgentTextMaterial) => JSON.stringify(mat
 export function onDemandTextMaterial(material: AgentTextMaterial): AgentTextMaterial {
   return { ...material, read_by_range: true, delivery: "on-demand", total_chars: material.text.length, delivered_chars: 0 };
 }
+
+/** What a round is told instead of something that could not be read for it: what goes under the material ids that start with `under` (`AgentTextMaterial.unread`). */
+export const unreadMaterial = (under: string, title: string): AgentTextMaterial =>
+  ({ material_id: `${under}:unread`, title, text: JSON.stringify({ unavailable: true, told_before: "stands" }), unread: under });
 
 /** Keep a material whole through the range reader when its header and verbatim body exceed the inline budget. */
 export function planTextMaterial(material: AgentTextMaterial, maxChars = AGENT_TEXT_MATERIAL_CHARS): AgentTextMaterial {

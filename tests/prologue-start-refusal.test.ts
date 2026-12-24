@@ -98,8 +98,8 @@ test("BL-1002: existing history can require paging a second instruction before t
     });
   };
   assert.equal((await run(request, [])).phase, "completed");
-  const second = await run("Continue.", [resolvedPrompt("base", "a".repeat(75_000) + "BASE-END", { layer: "base" }),
-    resolvedPrompt("writer", "b".repeat(24_000) + "WRITER-END", { layer: "role" })]);
+  const prompts = [resolvedPrompt("base", "a".repeat(75_000) + "BASE-END", { layer: "base" }), resolvedPrompt("writer", "b".repeat(24_000) + "WRITER-END", { layer: "role" })];
+  const second = await run("Continue.", prompts);
   assert.equal(second.phase, "completed", second.stop_reason);
   assert.equal(bodies.length, 4, "no model dispatch during the packing retry");
   const data = JSON.stringify(bodies[1]!.messages);
@@ -111,6 +111,11 @@ test("BL-1002: existing history can require paging a second instruction before t
     .map(item => item.material_id).sort();
   assert.deepEqual(pointers(second.frozen.text_materials), ["role-prompt:base", "role-prompt:writer"]);
   assert.equal((await adapter.readSession(session)).runs.length, 2, "only the two accepted runs were recorded");
+  // The next round pages it once refused too: what it was not to give at first is given after all, and no name is mounted twice.
+  const third = await run("Go on.", prompts);
+  assert.equal(third.phase, "completed", third.stop_reason);
+  assert.deepEqual(pointers(third.frozen.text_materials), ["role-prompt:base", "role-prompt:writer"]);
+  assert.ok(!JSON.stringify(bodies.at(-1)!.messages).includes("Nothing is given under this name now."), "nor is it said to hold no longer");
 });
 
 // prologue#40 (BL-156): a normal shutdown parks a round whose only wait is the person's answer instead of cancelling it. It

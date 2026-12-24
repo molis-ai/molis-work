@@ -1,10 +1,10 @@
-import { pickedTextMaterial, promptBody, roundCapabilities, roundMethods, roundRoles, spaceText, type PromptMaterial, SKILL_BINDINGS, type SpacePlugins } from "@molis-ai/molis-work-service-agent-host";
+import { pickedTextMaterial, promptBody, roundCapabilities, roundMethods, roundRoles, spaceText, unreadDirectory, type PromptMaterial, SKILL_BINDINGS, type SpacePlugins } from "@molis-ai/molis-work-service-agent-host";
 import type { AssistantBudgets } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { readWorkSubject, whereNow, workPartition, workReference, type AssistantServicePorts, type RoundMaterials } from "./assistant-service-shared.js";
 import { earlierAttachments } from "./assistant-earlier-attachments.js";
 import { firstDayOfWeek, localDate, zonedTimestamp, questionDraftMaterial } from "@molis-ai/molis-work-plugin-sdk";
-import { methodKey, roundMaterialId, type MethodHandoff, landingMaterials, formatPageContextLines, formatSentMaterialBlock, afterItsRound, hasExternalSessionContext, isExternalSessionObject, type ReadMaterial, chunked, quoting } from "./assistant-external-sessions.js";
-import { agentTextMaterialContent, planTextMaterial, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { methodKey, roundMaterialId, type MethodHandoff, landingMaterials, formatPageContextLines, formatSentMaterialBlock, afterItsPage, afterItsRound, isExternalSessionObject, type ReadMaterial, chunked, quoting } from "./assistant-external-sessions.js";
+import { agentTextMaterialContent, planTextMaterial, unreadMaterial, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { PERSONAL_SPACE_PROJECT_ID, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HandedBackNow } from "@molis-ai/molis-work-service-agent-host";
 import { conversationOf, type AssistantDelegations } from "./assistant-delegation.js";
@@ -60,9 +60,9 @@ export function assertRoleMaterials(materials: readonly AssistantMaterial[], max
   }
 }
 
-/** A role is a scoped material. Keep its original intact even when it needs the range reader. */
+/** A role is a scoped material, for the message it was picked with. Keep its original intact even when it needs the range reader. */
 function rolePart(material: AssistantMaterial, maxChars: number): AgentTextMaterial {
-  const part = { material_id: roundMaterialId("role", material.material_id), title: material.title, text: material.text ?? "", told_once: true as const };
+  const part = { material_id: roundMaterialId("role", material.material_id), title: material.title, text: material.text ?? "" };
   if (!part.text) throw assistantErrors.invalid("Selected role has no instructions", { key: "workbench.brought-text.empty-role" });
   return planTextMaterial(part, maxChars);
 }
@@ -241,11 +241,13 @@ export class AssistantRoundMaterials {
     const deliveredJobs: string[] = [], handedBack: HandedBackNow = { delivered: [], unread: [], returned: [] }, resultChecks: Array<() => void> = [];
     // What its sub-tasks handed back that it has not had yet (marked with the rest once the round has started). The two are read at once (B-08).
     const [jobs, handed] = await Promise.all([this.link.jobs.material(work, deliveredJobs).catch(() => undefined), this.link.delegations.dispatches.returns.material(conversationOf(work), resultChecks, handedBack)]);
-    if (jobs) dynamic.push(...chunked({ title: "Background jobs", told_once: true }, "jobs", jobs));
+    if (!jobs) dynamic.push(unreadMaterial("jobs-running", "Background jobs under way"));
+    if (jobs?.running) dynamic.push(...chunked({ title: "Background jobs under way" }, "jobs-running", jobs.running));
+    if (jobs?.ended) dynamic.push(...chunked({ title: "Background jobs that ended", told_once: true }, "jobs", jobs.ended));
     dynamic.push(...handed);
     // Roles this work may hand a part to: semi-static per scope, so it sits before `situation`.
     const catalog = !work.delegated_by && !work.arrangement && this.ports.characters && work.executor.kind !== "plugin"
-      ? (() => this.ports.characters!(workReference(work)).catch(() => null))() : Promise.resolve(null);
+      ? (() => this.ports.characters!(workReference(work)).catch(() => undefined))() : Promise.resolve(null);
     // What the person selected on a page when it prepared a card here: kept for the rounds that follow.
     const selected = this.store.cards(work.work_id).filter(card => card.from && card.materials?.length);
     if (selected.length) dynamic.push(planTextMaterial({ material_id: "page-selection", title: "Selections for action cards",
@@ -256,11 +258,11 @@ export class AssistantRoundMaterials {
     }
     // Changes a stopped round left running, and how each ended (the base says not to submit an unsettled one again blindly).
     const unsettled = this.store.unsettled(this.actorId, work.work_id, true);
-    if (unsettled.length) {
-      dynamic.push(...chunked({ title: "Changes in progress when the round stopped", told_once: true }, "unsettled",
-        JSON.stringify(unsettled.map(({ action, state, failure_code }) => ({ action, state, error_code: failure_code })))));
-      told.unsettled = unsettled.filter(change => change.state !== "pending").map(change => change.change_id);
-    }
+    const pending = unsettled.filter(change => change.state === "pending"), settled = unsettled.filter(change => change.state !== "pending");
+    const changes = (some: typeof unsettled) => JSON.stringify(some.map(({ action, state, failure_code }) => ({ action, state, error_code: failure_code })));
+    if (pending.length) dynamic.push(...chunked({ title: "Changes still in progress" }, "unsettled-pending", changes(pending)));
+    if (settled.length) dynamic.push(...chunked({ title: "How changes in progress when the round stopped ended", told_once: true }, "unsettled", changes(settled)));
+    told.unsettled = settled.map(change => change.change_id);
     const objects = await this.link.workObjects(work);
     if (objects.length) dynamic.push(...chunked({ title: "Work objects", ...quoting(objects.filter(({ state }) => state === "current" || state === "changed").map(({ subject }) => subject)) }, "objects", describeObjects(objects)));
     // Work a professional Agent did for this work comes back here: its session, as its owner reports it.
@@ -280,11 +282,13 @@ export class AssistantRoundMaterials {
       const confirm = this.store.confirmAlways(this.actorId);
       semiStatic.push(...roundCapabilities(offered, unavailable, view => directEligible(view, offered, confirm)));
       if (directory.text) semiStatic.push(...chunked({ title: "Knowledge directory", ...quoting(directory.pieces) }, "knowledge", directory.text));
-      const methods = work.executor.kind === "plugin" || work.arrangement ? [] : await this.link.methods(work.project_ref, "model").catch(() => [] as AssistantMethod[]);
-      const { directory: methodsDirectory, handles: skillHandles, bindings: needsBindings } = assistantMethods(methods, materials, autoSkills);
+      if (directory.unread) semiStatic.push(unreadMaterial("knowledge", "Knowledge directory"));
+      const methods = work.executor.kind === "plugin" || work.arrangement ? [] : await this.link.methods(work.project_ref, "model").catch(() => undefined);
+      const { directory: methodsDirectory, handles: skillHandles, bindings: needsBindings } = assistantMethods(methods ?? [], materials, autoSkills);
       if (methodsDirectory) semiStatic.push(methodsDirectory);
-      const roles = roundRoles(await catalog);
+      const delegates = await catalog, roles = roundRoles(delegates);
       if (roles) semiStatic.push(roles);
+      semiStatic.push(...(methods ? [] : [unreadDirectory("methods")]), ...(delegates === undefined ? [unreadDirectory("roles")] : []));
       // The object the person is on, as its owner has it: where it stands and what it belongs to. The page's claim is
       // only a pointer; this is read again from the owner, so a work started in the plugin continues with its background.
       if (context?.object) {
@@ -293,14 +297,12 @@ export class AssistantRoundMaterials {
       }
       if (context) {
         const page = formatPageContextLines(context);
-        // What is selected on the page is the page's word for it: it stays while the object it is of can be read, and with no object, not at all.
-        const after = hasExternalSessionContext(context) || context.selection && !context.object ? { this_round_only: true as const } : context.object ? quoting([context.object]) : {};
-        dynamic.push(planTextMaterial({ material_id: "page", ...page, ...after }, budgets.untrustedChars), ...await landingMaterials(this.ports, workPartition(work), context));
+        dynamic.push(planTextMaterial({ material_id: "page", ...page, ...afterItsPage(context) }, budgets.untrustedChars), ...await landingMaterials(this.ports, workPartition(work), context));
       }
       const chosenRoles = materials.filter(material => material.method?.kind === "role").map(item => rolePart(item, budgets.untrustedChars));
       // What holds for every round stands with the role (assistant-round.md). Only what this one round needs is said here.
       const instructions = needsBindings || bindings ? [SKILL_BINDINGS] : [];
-      if (bindings) dynamic.push(planTextMaterial({ told_once: true, material_id: "skill-bindings", title: "Skill connections", text: bindings }, budgets.untrustedChars));
+      if (bindings) dynamic.push(planTextMaterial({ material_id: "skill-bindings", title: "Skill connections", text: bindings }, budgets.untrustedChars));
       return { instructions, deliveredJobs, handedBack, ...(earlier ? { earlierText: earlier.read } : {}), ...(resultChecks.length ? { assertResults: () => resultChecks.forEach(check => check()) } : {}), sourceStands: sourceStands(work, this.ports), materials: [...semiStatic, situationMaterial, ...dynamic, ...sentMaterialParts(materials, budgets), ...chosenRoles], told,
         ...(directory.control ? { knowledgeDispatch: directory.control } : {}), ...(skillHandles.size ? { skillHandles } : {}) };
     } catch (error) { directory.control?.dispose(); throw error; }
@@ -428,12 +430,12 @@ export function knowledgeFact(ports: AssistantRoundFactPorts, projectId: Partiti
  * tools, and each knowledge action's exact identity and input so it is called without looking it up. Empty when the round may
  * not list the partition's knowledge, or its catalog is unavailable or empty.
  */
-export async function knowledgeDirectory(ports: AssistantRoundFactPorts, projectId: PartitionId, offered: readonly ActionView[], words: string): Promise<{ text: string; pieces: readonly { kind: string; id: string; version: string }[]; control?: KnowledgeDispatchControl }> {
+export async function knowledgeDirectory(ports: AssistantRoundFactPorts, projectId: PartitionId, offered: readonly ActionView[], words: string): Promise<{ text: string; pieces: readonly { kind: string; id: string; version: string }[]; control?: KnowledgeDispatchControl; /** It could not be read. */ unread?: true }> {
   const none = { text: "", pieces: [] };
   const tools = offered.filter(view => view.provider.provider_id === KNOWLEDGE_PROVIDER_ID && view.action.audiences.includes("agent"));
   if (!ports.knowledgeCatalog || !tools.some(view => view.capability_id === knowledgeActions.list.capability_id)) return none;
   let catalog: Awaited<ReturnType<NonNullable<AssistantRoundFactPorts["knowledgeCatalog"]>>>;
-  try { catalog = await ports.knowledgeCatalog(projectId, offered, words); } catch { return none; }
+  try { catalog = await ports.knowledgeCatalog(projectId, offered, words); } catch { return { ...none, unread: true }; }
   if (!catalog?.catalog.pieces.length) { catalog?.control?.dispose(); return none; }
   const actions = tools.map(view => {
     const schema = view.action.input_schema as { properties?: Record<string, unknown>; required?: string[] };

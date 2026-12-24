@@ -17,6 +17,7 @@ import { conversationCharacterId } from "./prologue-round-setup.js";
 import { pluginRevocationSignal } from "./prologue-run.js";
 import type { PrologueUsageReceipt } from "./prologue-stream.js";
 import { sessionOpeningReader } from "./prologue-session-index.js";
+import { withdrawTold } from "./prologue-openings.js";
 
 /**
  * Compact a conversation because the person asked to, not because its window is full.
@@ -83,6 +84,12 @@ export async function compactConversation(deps: RunDeps, { session_id }: AgentSe
   };
   let status: "compacted" | "nothing";
   try {
+    await prepareDispatch().then(fence => fence());
+    signal.throwIfAborted();
+    // The summary is made by a model like any round: what may not be sent any more is out of the conversation before it is read. Only rounds
+    // that ran: one on its way has a record already, and what it brings is its own.
+    if (starting()) throw busy();
+    await withdrawTold(runtime, { ...index, attempts: index.attempts.filter(attempt => attempt.run_id || attempt.refused) }, execution.goneSources);
     await prepareDispatch().then(fence => fence());
     signal.throwIfAborted();
     // From this check to the runtime's own hold on the session nothing is awaited: a round on its way registers the same Character.

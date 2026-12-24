@@ -14,6 +14,7 @@ import { agentConversationActions } from "@molis-ai/molis-work-contracts/service
 import { AgentHost, AgentReviewQueue, type AgentStartAuthority, createPrologueNodeAdapter, goOn, nextRound, withDefaults } from "@molis-ai/molis-work-service-agent-host";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { agentPrompt, bodiesOf, declarationsOf, declaredPrompts } from "./fixtures/agent-prompts.js";
+import { roundMaterialText } from "./fixtures/round-parts.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { codingToolResponse } from "./fixtures/coding-sdk-runtime.js";
@@ -514,7 +515,8 @@ const FIELDS: Record<Field, { says: AgentConversationDeclaration; role?: object;
     assert.match(JSON.stringify(f.requests[0]), /12 tables, 3 empty\./);
     Object.assign(f.authority, asked(async () => { throw new Error("The notes cannot be read"); }));
     assert.equal((await f.round("Say hello again.")).phase, "completed", "the round goes on without them");
-    assert.match(JSON.stringify(f.requests[1]), /plugin-materials/, "and is told so");
+    // The first round's figures stand: a failed read is no ending.
+    assert.deepEqual([roundMaterialText(JSON.stringify(f.requests[1]), "plugin-today"), roundMaterialText(JSON.stringify(f.requests[1]), "plugin-:unread")], ["12 tables, 3 empty.", JSON.stringify({ unavailable: true, told_before: "stands" })], "and is told so");
     Object.assign(f.authority, given);
     assert.equal((await f.round("Say hello as before.")).phase, "completed");
     // One that never answers and heeds no signal holds nothing either.
@@ -522,7 +524,7 @@ const FIELDS: Record<Field, { says: AgentConversationDeclaration; role?: object;
     t.mock.method(AbortSignal, "timeout", (ms: number) => timeout(ms === 30_000 ? 50 : ms));
     Object.assign(f.authority, asked(() => new Promise(() => undefined)));
     assert.equal((await f.round("Say hello once more.")).phase, "completed");
-    assert.match(JSON.stringify(f.requests[3]!.messages.slice(-4)), /plugin-materials/);
+    assert.match(JSON.stringify(f.requests[3]!.messages.slice(-4)), /plugin-:unread/);
   } },
   effort: { says: { effort: "low" }, model: { reasoning_effort: true }, async sees(f, t) {
     assert.equal((await f.round("Say hello.")).frozen.reasoning_effort, "low");

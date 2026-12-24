@@ -18,7 +18,7 @@ import { installHostUiText, LocalHost } from "@molis-ai/molis-work-app-local-hos
 import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import { AssistantService } from "@molis-ai/molis-work-app-local-host";
 import { assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
-import { checkLanding, landingMaterials } from "../apps/local-host/dist/assistant/assistant-external-sessions.js";
+import { afterItsPage, checkLanding, landingMaterials } from "../apps/local-host/dist/assistant/assistant-external-sessions.js";
 import { MATERIAL_PART_UNITS } from "../apps/local-host/dist/assistant/assistant-external-sessions.js";
 import { roundMaterial, roundParts } from "./fixtures/round-parts.js";
 import { titleReply } from "./fixtures/background-calls.js";
@@ -369,4 +369,9 @@ test("decision 91 a landing keeps the selection, headings and object name whole 
     position: "selection", heading_path: headings });
   assert.equal(all.slice(split + 2), selected, "the parts joined hold the selection whole");
   assert.deepEqual(await landingMaterials({ readReferences: async () => [null] }, "project", { ...context, landing }), []);
+  // The saved object's words stay while it can be read; edits nobody saved, and a selection of no object, are lent to the round alone.
+  assert.deepEqual([parts[0]!.quotes?.map(one => one.subject), parts[0]!.this_round_only], [[{ kind: "note", id: "n1" }], undefined]);
+  const [unsaved] = await landingMaterials({ readReferences: async () => [{ label: title }] }, "project", { ...context, landing, unsaved: true });
+  assert.deepEqual([unsaved!.this_round_only, unsaved!.quotes], [true, undefined]);
+  assert.deepEqual(afterItsPage({ source: context.source, selection: { text: "x" }, captured_at: context.captured_at }), { this_round_only: true });
 });

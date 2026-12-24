@@ -92,9 +92,12 @@ export function knowledgeCatalogLine(piece: KnowledgeListEntry): string {
   const { ref, title, plugin_title, sections, brief } = piece;
   return JSON.stringify({ ref, title, plugin_title, sections, brief });
 }
-/** Data shared by knowledge consumers. The calling role owns the reading instructions. */
+/**
+ * Data shared by knowledge consumers. The calling role owns the reading instructions. The whole of it goes in one order whatever a round
+ * asks, so an unchanged catalog is the same words and is not said again; a part goes with the related pieces first.
+ */
 export function knowledgeCatalogText(catalog: { total: number; whole: boolean; pieces: readonly KnowledgeListEntry[] }): string {
-  const { total, whole, pieces } = catalog;
+  const { total, whole } = catalog, pieces = whole ? [...catalog.pieces].sort((a, b) => a.ref < b.ref ? -1 : a.ref > b.ref ? 1 : 0) : catalog.pieces;
   return [JSON.stringify({ total, whole, listed: pieces.length }), ...pieces.map(knowledgeCatalogLine)].join("\n");
 }
 /** Whether a listing of up to `KNOWLEDGE_CATALOG_WHOLE_PIECES` is the project's whole catalog and short enough to give whole. */

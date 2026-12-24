@@ -160,7 +160,8 @@ export function chunked(base: Pick<AgentTextMaterial, "title" | "quotes" | "told
 
 /**
  * What a material the person sent may do in the rounds after: a text the person gave as their own copy stays, and so does what a sub-task was
- * handed (the Assistant's own surface: only a hand-out names it); one an owner has stays for as long as that owner lets the person read it. The rest is lent to its round alone: an outside session's content (S-sessions-untrusted-text),
+ * handed (the Assistant's own surface: only a hand-out names it); one an owner has stays for as long as that owner lets the person read it. A
+ * Skill or capability picked for this message is picked for no other: the next round is told it no longer holds. The rest is lent to its round alone: an outside session's content (S-sessions-untrusted-text),
  * the person's terminal, words nobody saved or sent, and a page's copy of something that names no owner to ask again.
  */
 export function afterItsRound(material: ReadMaterial): Pick<AgentTextMaterial, "quotes" | "told_once" | "this_round_only"> {
@@ -168,7 +169,17 @@ export function afterItsRound(material: ReadMaterial): Pick<AgentTextMaterial, "
   if (isExternalSessionMaterial(material) || material.terminal || material.draft) return { this_round_only: true };
   if (object) return { ...quoting([object]), told_once: true };
   if (file_attachment) return { quotes: [file_attachment], told_once: true };
-  return source && source.surface !== "assistant" && (source.plugin_id || !material.url) && !material.method && !material.capability ? { this_round_only: true } : { told_once: true };
+  if (material.method || material.capability) return {};
+  return source && source.surface !== "assistant" && (source.plugin_id || !material.url) ? { this_round_only: true } : { told_once: true };
+}
+
+/**
+ * What the page says of itself is its word for it: which object is open, what is selected and the text around that. It stays while the object
+ * can be read. An outside session's page, a selection of no object, and one with edits not saved yet are lent to the round alone.
+ */
+export function afterItsPage(context: AssistantContextSnapshot): Pick<AgentTextMaterial, "quotes" | "this_round_only"> {
+  if (hasExternalSessionContext(context) || context.selection && !context.object || context.unsaved) return { this_round_only: true };
+  return context.object ? quoting([context.object]) : {};
 }
 
 /** What a text says of these things goes once the person can no longer read them: each is named as it is read again. One with no revision goes by the size no file is asked for by, which every reader takes. */
@@ -253,5 +264,5 @@ export async function landingMaterials(ports: AssistantLandingPorts, projectId: 
   const { position, heading_path, before, after, selected } = landing;
   const header = JSON.stringify({ source: "page", object: { label: owned.label, kind: landing.object.kind, id: landing.object.id },
     position, heading_path, before, after });
-  return chunked({ title: "Page insertion point and selection", ...quoting([landing.object]) }, "landing", selected ? header + "\n\n" + selected : header);
+  return chunked({ title: "Page insertion point and selection", ...afterItsPage(context) }, "landing", selected ? header + "\n\n" + selected : header);
 }

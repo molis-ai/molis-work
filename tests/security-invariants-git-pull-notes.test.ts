@@ -83,7 +83,7 @@ test("S-git-pull-notes the person's own words are handed over once, in their nam
   // What it waited for failed, and only the person can say whether it goes on: they are told of that once, and the next one waits still.
   s.end("completed");
   let wait = "wait-1";
-  const run_id = s.coding.runs[0]!.ref.run_id as string, stands = t.mock.method(handedWorksOf.get(s.home.home)!.ports, "conversation", async () => ({ next: "waiting" as const, wait, started: run_id, latest: run_id, end: async () => {} }));
+  const run_id = s.coding.runs[0]!.ref.run_id as string, stands = t.mock.method(handedWorksOf.get(s.home.home)!.ports, "conversation", async () => ({ next: "waiting" as const, wait, started: run_id, latest: run_id, busy: false, came: async () => true, wrote: async () => [], end: async () => {} }));
   await s.look(); await s.look(); await s.look();
   const held = ["note-stopped", "git.notes.notice.held", "pull:18"];
   assert.deepEqual([s.told(), s.coding.given.length], [[held], before + 1]);

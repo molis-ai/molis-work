@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import path from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentActionReviewControl } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ASSISTANT_PLUGIN_ID, type AssistantTerminal } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -67,7 +66,7 @@ export class AssistantTerminals {
   /** Ends it, unless something still runs in it and the person has not said to stop that: then it is left as it is, and the page asks. */
   async end(workId: string, stop: boolean, control: AgentActionReviewControl): Promise<void> {
     const work = this.store.get(this.actorId, workId);
-    if (!stop && this.#busy(this.#panel(work))) return;
+    if (!stop && await this.#host()?.busy(this.#panel(work), resolveLoginShell())) return;
     await control.beforeEffect(); control.assertCurrent();
     this.#let(workId);
     this.#host()?.kill(this.#panel(work));
@@ -97,12 +96,6 @@ export class AssistantTerminals {
 
   #material(terminal: NonNullable<ReadMaterial["terminal"]>, text: string, excerpt: boolean): ReadMaterial {
     return { material_id: `terminal-${randomUUID()}`, kind: "text", title: "Terminal", explicit: false, text, terminal, reading: { source: "terminal", excerpt } };
-  }
-
-  /** Something other than the shell itself holds the terminal. */
-  #busy(panelId: string): boolean {
-    const program = this.#host()?.foreground(panelId);
-    return Boolean(program) && path.basename(program!).replace(/^-/u, "") !== path.basename(resolveLoginShell());
   }
 
   #watch(work: Pick<StoredWork, "work_id" | "scope">, panelId: string): void {

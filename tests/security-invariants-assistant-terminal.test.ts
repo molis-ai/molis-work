@@ -155,12 +155,17 @@ test("S-assistant-terminal ④ · a plugin page neither opens, ends nor reads it
 
 test("S-assistant-terminal ⑤ · ending asks while something runs, and putting the conversation away ends it", { timeout: 60_000 }, async t => {
   const f = await open(t), { id } = await f.say("你好");
-  const first = (await f.command(id, { kind: "open" })).terminal!.panel_id, type = await f.typing(first);
-  // `cat` prints the note, then waits for more. Only once it has printed is it surely running: asked to end before that, an idle terminal rightly ends.
-  await type("echo still-r''unning > note; cat note -", "still-running");
-  assert.equal((await f.command(id, { kind: "end" })).terminal?.panel_id, first, "the running program noticed");
-  assert.equal((await f.read(id)).terminal!.panel_id, first, "left as it is until the person says so");
-  assert.equal((await f.command(id, { kind: "end", stop: true })).terminal, undefined);
+  const start = async () => { const { panel_id } = (await f.command(id, { kind: "open" })).terminal!; return { panel_id, type: await f.typing(panel_id) }; };
+  // Each prints the note, then waits for more. Only once it has printed is it surely running: asked to end before that, an idle terminal rightly ends.
+  for (const [what, line] of [["another program", "cat note -"], ["a script the same shell runs", "sh -c 'cat note; read more'"], ["what took the shell's place", "exec cat note -"]] as const) {
+    const { panel_id, type } = await start();
+    await type(`echo still-r''unning > note; ${line}`, "still-running");
+    assert.equal((await f.command(id, { kind: "end" })).terminal?.panel_id, panel_id, `${what} is noticed`);
+    assert.equal((await f.read(id)).terminal!.panel_id, panel_id, "left as it is until the person says so");
+    assert.equal((await f.command(id, { kind: "end", stop: true })).terminal, undefined);
+  }
+  await (await start()).type("echo ready");
+  assert.equal((await f.command(id, { kind: "end" })).terminal, undefined, "with nothing running it ends without asking");
   assert.ok((await f.command(id, { kind: "open" })).terminal);
   await f.ok(f.post(`/works/${id}/archive`, { archived: true }));
   assert.equal((await f.read(id)).terminal, undefined);

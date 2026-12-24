@@ -361,7 +361,7 @@ test("PG-113 files a page registered for the desktop shell are not given during 
   assert.equal((await personal(`prepare?action=ack&page=main-window&id=${leaving}`)).status, 200);
   assert.equal((await personal(`logout?page=main-window&preparation=${leaving}`)).status, 200);
   assert.equal((await ask(page, "open", [file])).status, 401);
-  assert.equal((await register(window, page, "open", [file])).status, 403, "the window's own session ended with it");
+  assert.equal((await register(window, page, "open", [file])).status, 401, "the window's own session ended with it");
 });
 
 test("RAC-119 Desktop Web normal signal waits for real HTTP and Host cleanup, then exits 0", async t => {

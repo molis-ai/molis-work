@@ -74,7 +74,7 @@ Former S-15 section entries: [Callers](security-invariants/S-15.md#callers), [Pe
 
 ### Content package checks and install
 
-For package structure, how long a preview stays valid and the person confirming the install, see [S-84](security-invariants/S-84.md); for a new-UUID plugin that declares `supersedes` reading its predecessor's data in the same partition read-only and inheriting optional permissions by intersection, see [S-predecessor-read](security-invariants/S-predecessor-read.md). For switching the local account environment and isolating test packaging (ENV-12/13), see [S-account-environment-isolation](security-invariants/S-account-environment-isolation.md).
+For package structure, how long a preview stays valid and the person confirming the install, see [S-84](security-invariants/S-84.md); for a new-UUID plugin that declares `supersedes` reading its predecessor's data in the same partition read-only and inheriting optional permissions by intersection, see [S-predecessor-read](security-invariants/S-predecessor-read.md). For permissions the person took back from a plugin, and the two presses that turn them on again, see [S-closed-permissions](security-invariants/S-closed-permissions.md). For switching the local account environment and isolating test packaging (ENV-12/13), see [S-account-environment-isolation](security-invariants/S-account-environment-isolation.md).
 
 ### Concurrent request dedupe and reference-counted cancellation (C-09 / C-11)
 

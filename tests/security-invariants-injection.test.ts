@@ -69,6 +69,8 @@ function reply(): Response {
 
 const MARKERS = ["HOSTILE-MEMORY", "HOSTILE-TITLE", "HOSTILE-OBJECT", "HOSTILE-SELECTION", "HOSTILE-FEED-TITLE", "HOSTILE-FEED-OBJECT", "HOSTILE-FEED-BODY", "HOSTILE-JELLY-TITLE", "HOSTILE-JELLY-BODY", "HOSTILE-COGNIA-TITLE", "HOSTILE-COGNIA-BODY"];
 
+const BOARD_NOTE = /^\[Runtime notice, not written by the person\. It holds until the next notice like it\.\]\nTask board "[\w-]+"; you hold step "[\w-]+"\.$/;
+
 /** The request body the model call carries. */
 interface Wire { system: unknown; tools: unknown; messages: Array<{ role: string; content: unknown }> }
 
@@ -89,6 +91,8 @@ function checkWire(body: Wire, expectedMemory: { id: string; scope: "user" }): v
   for (const message of messages.slice(1)) {
     assert.equal(typeof message.content, "string");
     const text = message.content as string;
+    // The runtime's own note of the round's place on its board: ids it checks, and not a word of anybody's.
+    if (BOARD_NOTE.test(text)) continue;
     assert.ok(text.startsWith(NOTICE), `a context message without the untrusted notice: ${text.slice(0, 120)}`);
     // What follows the notice is one JSON value: a forged end tag or role inside the text cannot end it.
     const item = JSON.parse(text.slice(NOTICE.length)) as { source: string; text: string; memory?: { id: string; scope: string } };
@@ -97,13 +101,17 @@ function checkWire(body: Wire, expectedMemory: { id: string; scope: "user" }): v
       assert.deepEqual(Object.keys(item).sort(), ["memory", "origin", "source", "text"], "only the declared memory Context data fields");
       assert.ok(item.memory); assert.deepEqual(Object.keys(item.memory).sort(), ["id", "scope"]);
       assert.deepEqual(item.memory, expectedMemory, "addressable identity is exactly the public write's canonical memory and SDK user scope");
-    } else assert.deepEqual(Object.keys(item).sort(), ["origin", "source", "text"], "source hits carry no memory identity");
+    } else {
+      assert.deepEqual(Object.keys(item).sort(), ["holds", "name", "origin", "source", "text"], "source hits carry no memory identity");
+      assert.match((item as { name?: string }).name ?? "", /^(?:given|round|record):[\w.:-]{1,64}$/, "a name is the Host's, never words of what it names");
+      assert.equal((item as { holds?: string }).holds, "unless data with this name is told again further down; then the newest one holds");
+    }
     assert.equal(typeof item.text, "string");
     for (const marker of MARKERS) if (item.text.includes(marker)) carried.add(marker);
     for (const marker of MARKERS) if (text.includes(marker)) assert.ok(item.text.includes(marker), `${marker} is outside the data string`);
   }
   assert.deepEqual([...carried].sort(), [...MARKERS].sort(), "every hostile text did reach the model, and each as data");
-  const memoryItem = messages.slice(1).map(message => JSON.parse((message.content as string).slice(NOTICE.length)) as { source: string; text: string }).find(item => item.source === "memory-recall");
+  const memoryItem = messages.slice(1).filter(message => !BOARD_NOTE.test(message.content as string)).map(message => JSON.parse((message.content as string).slice(NOTICE.length)) as { source: string; text: string }).find(item => item.source === "memory-recall");
   assert.ok(memoryItem?.text.includes("</memory-recall>"), "a forged end tag stays inside the string it was written in");
 }
 

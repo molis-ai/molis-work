@@ -191,16 +191,19 @@ export class AssistantJobs {
     return { ...view, tasks: tasks.flat() };
   }
 
-  /** Delivery is part of the started round. A failed graph read leaves every unseen ending eligible. */
-  async material(work: StoredWork, delivered: string[] = []): Promise<string | undefined> {
+  /**
+   * What runs now, and what ended since a round was last told: the first holds until the next round says otherwise, the second for good.
+   * Delivery is part of the started round. A failed graph read leaves every unseen ending eligible.
+   */
+  async material(work: StoredWork, delivered: string[] = []): Promise<{ running?: string; ended?: string }> {
     const seen = new Set(this.ports.store.rounds(work.work_id).flatMap(round => round.delivered_jobs ?? []));
     const graph = AssistantJobs.graphOf(work);
-    if (!graph) return undefined;
-    const told = (await this.#steps(graph)).filter(step => step.node_id.startsWith(`job.${work.work_id}.`)
-      && (!step.job.ended || !seen.has(step.node_id)));
-    if (!told.length) return undefined;
-    for (const step of told) if (step.job.ended) delivered.push(step.node_id);
-    return JSON.stringify(told.map(({ job }) => ({ action: job.action, job_id: job.job_id, state: job.ended ?? "running" })));
+    if (!graph) return {};
+    const steps = (await this.#steps(graph)).filter(step => step.node_id.startsWith(`job.${work.work_id}.`));
+    const running = steps.filter(step => !step.job.ended), ended = steps.filter(step => step.job.ended && !seen.has(step.node_id));
+    for (const step of ended) delivered.push(step.node_id);
+    const listed = (some: typeof steps) => JSON.stringify(some.map(({ job }) => ({ action: job.action, job_id: job.job_id, state: job.ended ?? "running" })));
+    return { ...(running.length ? { running: listed(running) } : {}), ...(ended.length ? { ended: listed(ended) } : {}) };
   }
 
   /** The authority the looks at the job on `at` are checked against: the work that follows it, as it may call now. */

@@ -258,6 +258,8 @@ export function createWorkWaits(runtime: Runtime, root: string, again: Continuat
       for (const run of runs) {
         for (const event of await readSdkRunEvents(session, run, terminal)) {
           if (event.type !== "prompt" || event.source !== "peer") continue;
+          // A letter that did not fit into the latest run waits for the next one, which reads it: nobody has heard it yet.
+          if (event.unread && run.id === last.run.id) continue;
           const notice = projectPeerNotice(runtime, last.session, event);
           if (notice.type === "prompt" && typeof notice.reportedRun === "string") settled.delete(notice.reportedRun);
         }
@@ -363,9 +365,12 @@ const isPart = (node: Node) => (node.parent === ROOT || isPartStep(node.id)) && 
 export const isWorkPart = (node: Node, session: string) => isPart(node)
   && node.assignee?.kind === "session" && node.assignee.id === session;
 
-/** This session has a part out with another one, on its own board. The Host waits for it again and again, a moment without an open wait included. */
-export const hasPartOut = (nodes: readonly Node[], session: string) =>
-  nodes.some(node => isPart(node) && node.assignee?.kind === "session" && node.assignee.id !== session && !ENDED.includes(node.state));
+/**
+ * This session has a part out with another one, on its own board. The Host waits for it again and again, a moment without an open wait included.
+ * On the board of the conversation that handed it a part itself, the other parts are not its to wait for.
+ */
+export const hasPartOut = (nodes: readonly Node[], session: string) => !nodes.some(node => isWorkPart(node, session))
+  && nodes.some(node => isPart(node) && node.assignee?.kind === "session" && node.assignee.id !== session && !ENDED.includes(node.state));
 
 /** Whether a step was handed over from another board. One that stands where a reworded step stood points at that one, on this same board. */
 export const handedOver = (node: Node, board: string) => node.from !== undefined && node.from.board !== board;

@@ -106,7 +106,9 @@ async function resume(probe: Probe) {
   const request = sent[0]!;
   const material = request.text_materials?.find(item => item.material_id.startsWith(STOPPED_ROUND_MATERIAL_PREFIX));
   assert.ok(material, "the round is given the Host's record of the stopped round");
-  return { request, material, record: JSON.parse(material.text), log };
+  // How to use the record stands ahead of it in the same material, not in the system part, which stays the same from round to round.
+  assert.ok(material.text.startsWith(RESUME.body + "\n\n"));
+  return { request, material, record: JSON.parse(material.text.slice(RESUME.body.length + 2)), log };
 }
 
 test("从断点继续：任务原样是本人的话；宿主按自己的回执说明写入、命令与未结束的操作，作为单独的英文数据材料", async () => {
@@ -147,8 +149,7 @@ test("从断点继续：任务原样是本人的话；宿主按自己的回执�
   assert.deepEqual(record.subtasks, { items: [], omitted: 0 }, "a round without subtasks lists none");
   assert.equal(record.result_tool, undefined);
   const tail = request.role.prompts.filter(prompt => prompt.position === "round_tail").map(prompt => prompt.prompt_id);
-  assert.ok(tail.includes(RESUME.prompt_id), "the registered instruction says how the record is used");
-  assert.equal(request.role.prompts.find(prompt => prompt.prompt_id === RESUME.prompt_id)?.body, RESUME.body);
+  assert.ok(!tail.includes(RESUME.prompt_id));
 });
 
 test("读不到的命令回执如实说未知；服务中断后继续时，按停止类别说是中断，轮次是它在会话里的位置", async () => {

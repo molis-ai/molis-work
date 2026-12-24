@@ -130,7 +130,7 @@ function createNodeCoordination(runtime: Runtime, index: SessionIndexStore, stat
       const owner = boards.owner(boardId);
       return owner?.kind === "project" ? boards.project.title(owner.project, sessionId) : undefined;
     },
-    lastStarted: async sessionId => lastStarted((await index.read(sessionId))?.attempts ?? []),
+    lastStarted: async (sessionId, upTo) => lastStarted((await index.read(sessionId))?.attempts ?? [], upTo),
   }, starts);
   starts.reads(waitsPort.due, waitsPort.kinds);
   const recordFact = (run: { readonly session_id: string; readonly run_id: string }, entry: () => { stepId: string; fact: StepFact }) => index.update(run.session_id, saved => {

@@ -279,7 +279,8 @@ export class Dispatches {
         // A follow-up is a step of its own beside the part, named after it: an ended step is never reopened. It is waited for too.
         const node_id = steps.length ? `${handout.node_id}.f${used + 1}` : handout.node_id;
         try {
-          await starts.assign(from, part, handout, { node_id, under, title: steps.length ? `Follow-up: ${cutHead(text.split("\n")[0]!, 60)}` : part.title }, { brief: text, materials: [] }, assertCurrent);
+          const called = scene.latestRun(from);
+          await starts.assign(from, part, { ...handout, ...(called ? { called_by: { session_id, run_id: called } } : {}) }, { node_id, under, title: steps.length ? `Follow-up: ${cutHead(text.split("\n")[0]!, 60)}` : part.title }, { brief: text, materials: [] }, assertCurrent);
         } catch (error) {
           if (scene.startOf(part, handoutRequest(node_id)) === "none") {
             const check = await starts.guard(from, part, assertCurrent);

@@ -311,7 +311,7 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
     const store = options.localHost.assistantStore;
     void started.then(() => {
       if (disposed || caller.signal?.aborted) return;
-      if (store && caller.declaration.manifest.agent) inHostContext(() => bindPluginDispatches(caller, project_id, agentHost, store, () => assertMayStart(caller), async () => (await preparePluginAgent(options, caller)).authority));
+      if (store && caller.declaration.manifest.agent) inHostContext(() => bindPluginDispatches(caller, project_id, options.homeDirectory ?? resolveConfiguredHome(), agentHost, store, () => assertMayStart(caller), async () => (await preparePluginAgent(options, caller)).authority));
       agentHost.adapter("prologue").collaboration?.ownerRuns({ project_id, plugin_id, install_id });
     });
     if (!store || !caller.declaration.manifest.agent) return;

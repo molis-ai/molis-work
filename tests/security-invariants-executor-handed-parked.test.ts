@@ -158,7 +158,7 @@ test("C-09 S-executor-handed S-continuation-start what a round handed to a role 
   await until("the round that handed it on did not end", async () => (await s.phases())[0] === "completed");
   const { session_id } = (await s.waits())!, asked = s.rounds.length, { boards } = s.f.adapter.collaboration!;
   await boards!.handouts.load(session_id);
-  const [{ part_id }] = boards!.handouts.of(session_id) as [{ part_id: string }], role = async () => (await s.f.adapter.readSession({ runtime_id: "prologue", session_id: part_id })).latest_run?.phase;
+  const { part_id } = boards!.handouts.of(session_id)[0]!, role = async () => (await s.f.adapter.readSession({ runtime_id: "prologue", session_id: part_id })).latest_run?.phase;
   assert.equal(await role(), "running");
   await s.back();
   await until("the role is still at it", async () => await role() === "stopped" && await s.waits() === undefined);

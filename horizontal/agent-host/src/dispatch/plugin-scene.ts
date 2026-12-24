@@ -1,6 +1,6 @@
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { characterRefKey } from "@molis-ai/molis-work-contracts/modules/characters";
-import type { AgentContinuationStartAnswer, AgentConversationBoardPort, AgentHandedBack } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import type { AgentContinuationStartAnswer, AgentConversationBoardPort, AgentHandedBack, AgentHandout } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { isTerminalAgentPhase, planTextMaterial, type AgentActionReviewControl, type AgentDelegation, type AgentRunHandle, type AgentRunPhase, type AgentRunRef, type AgentRunView, type AgentRuntimeAdapter, type AgentSessionOwner, type AgentSessionRef, type AgentStartRequest, type AgentSubagentRequestResult, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { queuedAnswerFor } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { PluginContinuation } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -34,8 +34,15 @@ export interface PluginDispatchPorts {
   assertMayStart(): void;
   /** What it may start now, outside any call of its own. */
   authorize(): Promise<AgentStartAuthority>;
+  /**
+   * Has a round of a part start, as far as the work it is for may still go on: `undefined`, with nothing started, once what another plugin handed over
+   * (S-executor-handed) was stopped or taken back. `round`: that of the conversation the part works for.
+   */
+  onward<T>(round: AgentRunRef, start: () => Promise<T>): Promise<T | undefined>;
 }
 
+/** What a round of a part is told. */
+type PartTold = Pick<AgentStartRequest, "task"> & Partial<Pick<AgentStartRequest, "text_materials" | "queued" | "resume_answer" | "original_input">>;
 /** How a round of a part is started beside what it is told. `request`: the key it starts under, once. `person`: their own words, which may use their fresh permission of the part. */
 interface PartStart { request?: string; round_instructions?: AgentStartAuthority["round_instructions"]; check?(): void; person?: NonNullable<AgentStartRequest["original_input"]> }
 
@@ -115,9 +122,22 @@ export class PluginDispatches {
     const part = this.#conversation(session.session_id);
     // What the person stopped goes on when they say so, and not before.
     if (!part || part.held === "stopped") return { later: { code: "agent.handout_changed" } };
-    const { authority, taken } = await this.#under(part), answer = await goOn(this.host, session, this.ports.owner, authority);
-    if ("run" in answer) await taken(answer.run);
-    return answer;
+    return await this.#onward(part, async () => {
+      const { authority, taken } = await this.#under(part), answer = await goOn(this.host, session, this.ports.owner, authority);
+      if ("run" in answer) await taken(answer.run);
+      return answer;
+    }) ?? { refused: { code: "agent.continuation_stopped" } };
+  }
+
+  /** The round a part works for: the one that handed it out, or that last called it back. */
+  #worksFor(handout: AgentHandout | undefined): AgentRunRef | undefined {
+    return handout?.called_by ?? (handout?.instruction_run && handout.instruction_session ? { session_id: handout.instruction_session, run_id: handout.instruction_run } : undefined);
+  }
+  /** Each round of a part but one the person starts themselves. */
+  #onward<T>(part: DispatchConversation, start: () => Promise<T>): Promise<T | undefined> {
+    const round = this.#worksFor(handoutOf(this.#boards, this.dispatches.scene.parentOf(part), part));
+    if (!round) throw handoutChanged();
+    return this.ports.onward(round, start);
   }
 
   /** The person answered what a part asks, or the conversation that handed it out did. A question kept over a restart has no round left to take the answer: the next one does. */
@@ -141,14 +161,15 @@ export class PluginDispatches {
     return ref;
   }
 
-  /** What a round of this session handed out, each as it stands now. */
+  /** What a round of this session handed out, each as it stands now. `works_for`: the round it is at work for; none once the person went on with it in their own words. */
   async parts(session: string) {
     await this.#boards.handouts.load(session);
     const parent = this.#conversation(session);
     if (!parent) return [];
     return Promise.all(this.dispatches.returns.parts(this.#boards, parent).map(async ({ part, handout }) => {
       await this.#boards.handouts.load(part.id);
-      return { part, handout, title: this.#boards.handouts.session(part.id)?.handed_from?.as?.title, state: await this.dispatches.scene.state(part) };
+      const at = this.#boards.handouts.session(part.id), theirs = !handout.pending && at?.rounds.filter(round => round.given).at(-1)?.given?.person;
+      return { part, handout, title: at?.handed_from?.as?.title, state: await this.dispatches.scene.state(part), works_for: theirs ? undefined : this.#worksFor(handout)?.run_id };
     }));
   }
 
@@ -179,13 +200,12 @@ export class PluginDispatches {
     return this.dispatches.endOpen(part, "This subtask was stopped", person, control);
   }
 
-  /** The person puts a conversation away: what it handed out (`rounds`: in these alone) and is not done ends first, and nothing of that starts a turn of it. */
+  /** The person puts a conversation away: what it handed out (`rounds`: what works for these alone) and is not done ends first, and nothing of that starts a turn of it. */
   async end(session: string, control: AgentActionReviewControl, rounds?: readonly AgentRunRef[]): Promise<void> {
-    await this.#boards.handouts.load(session);
-    const of = this.#conversation(session), parts = (of?.board && !of.handed_on ? this.dispatches.returns.parts(this.#boards, of) : [])
-      .filter(({ handout }) => !rounds || rounds.some(round => round.run_id === handout.instruction_run));
-    if (!parts.length) return;
-    await inHandoutEffect(this.#adapter, control, () => this.#boards.hold({ taskboard_id: of!.board!, note: "The user put this conversation away" }));
+    const all = await this.parts(session), parts = rounds ? all.filter(({ works_for }) => rounds.some(round => round.run_id === works_for)) : all;
+    const of = this.#conversation(session);
+    if (!of?.board || of.handed_on || !parts.length) return;
+    if (parts.length === all.length) await inHandoutEffect(this.#adapter, control, () => this.#boards.hold({ taskboard_id: of.board!, note: "The user put this conversation away" }));
     for (const { part } of parts) await this.stop(part, control);
     const over = [...this.#stopping.values()].flatMap(one => parts.some(({ part }) => part.id === one.part) ? [one.over] : []);
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -259,8 +279,12 @@ export class PluginDispatches {
   }
 
   /** Start a round of a part that is told something: its assignment, an answer, the person's words. Each is started alike. */
-  async #start(part: DispatchConversation, told: Pick<AgentStartRequest, "task"> & Partial<Pick<AgentStartRequest, "text_materials" | "queued" | "resume_answer" | "original_input">>,
-    also: PartStart = {}): Promise<AgentRunHandle> {
+  async #start(part: DispatchConversation, told: PartTold, also: PartStart = {}): Promise<AgentRunHandle> {
+    const start = () => this.#startNow(part, told, also), handle = also.person ? await start() : await this.#onward(part, start);
+    if (!handle) throw agentErrors.delegation_ended("The work this part is for was stopped or taken back", { key: "workbench.agent-host.error.grant-ended" });
+    return handle;
+  }
+  async #startNow(part: DispatchConversation, told: PartTold, also: PartStart): Promise<AgentRunHandle> {
     const { round, authority, taken } = await this.#under(part, also), { role } = part;
     const handle = await this.host.start(RUNTIME, { ...this.ports.owner, session: this.#ref(part.id), session_title: part.title, ...startedLike(round, withDefaults(authority.manifest).conversation),
       ...(role ? { character: dispatchRole(authority.roles?.() ?? null, role.id).ref } : {}), ...(round.frozen.action_gateway ? { action_gateway: true } : {}), ...told }, authority);

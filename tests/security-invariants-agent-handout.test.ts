@@ -42,7 +42,8 @@ async function world(t: TestContext, script: { parent: Array<(body: Body) => Rep
     const next = await (script[who].shift() ?? (() => "Done."))(body);
     return typeof next === "string" ? cogniaModelResponse(next) : cogniaScriptedResponse(next);
   });
-  let active = true, leave = true, chosen = true, asks: Partial<AgentStartRequest> = {}, extra: Partial<AgentStartAuthority> = {}, limit = more.limit ?? 3, limitChanged = () => {};
+  const worked: AgentRunRef[] = [];
+  let active = true, taken = false, leave = true, chosen = true, asks: Partial<AgentStartRequest> = {}, extra: Partial<AgentStartAuthority> = {}, limit = more.limit ?? 3, limitChanged = () => {};
   let stop = new AbortController();
   const failures: unknown[] = [];
   const queue = new AgentReviewQueue({ permissions: testPermissionService() });
@@ -61,7 +62,8 @@ async function world(t: TestContext, script: { parent: Array<(body: Body) => Rep
     actions: async () => ({ discover: async () => [], invoke: async () => { throw new Error("nothing here"); } }), ...extra });
   let host!: AgentHost, adapter!: Awaited<ReturnType<typeof createPrologueNodeAdapter>>, dispatches!: PluginDispatches;
   const bind = () => {
-    const bound = new PluginDispatches(host, { owner: OWNER, slots, failures: { failed: (_key, error) => failures.push(error), worked: () => {} }, limits: () => ({ materials: 3, followUps: 2 }), assertActive, assertMayStart, authorize: authority }, stop.signal);
+    const bound = new PluginDispatches(host, { owner: OWNER, slots, failures: { failed: (_key, error) => failures.push(error), worked: () => {} }, limits: () => ({ materials: 3, followUps: 2 }), assertActive, assertMayStart, authorize: authority,
+      onward: async (round, start) => { worked.push(round); return taken ? undefined : start(); } }, stop.signal);
     host.bindDispatches(OWNER, bound, stop.signal);
     return bound;
   };
@@ -84,7 +86,7 @@ async function world(t: TestContext, script: { parent: Array<(body: Body) => Rep
   t.after(async () => { dispatches.close(); await adapter.close(); slots.close(); await rm(home, { recursive: true, force: true }); });
   const session = await host.createSession("prologue", { ...OWNER, title: "Report", role_id: "editor" }, await authority());
   const parts = async () => { const { boards } = adapter.collaboration!; await boards!.handouts.load(session.session_id); return boards!.handouts.of(session.session_id); };
-  return { script, seen, failures, slots, session, start: (task: string, at = session) => start(at, task), parts, queue,
+  return { script, seen, failures, slots, session, /** For which rounds a part was to start, and that their work was stopped or taken back. */ worked, takeBack() { taken = true; }, start: (task: string, at = session) => start(at, task), parts, queue,
     get adapter() { return adapter; }, get dispatches() { return dispatches; }, asks(more: Partial<AgentStartRequest>) { asks = more; }, holds(more: Partial<AgentStartAuthority>) { extra = more; }, choose(yes: boolean) { chosen = yes; }, subtasks: () => withParts(adapter.subagents, adapter, dispatches),
     async restart() { dispatches.close(); await adapter.close(); await open(); },
     stopPlugin() { active = false; stop.abort(new Error("stopped")); },
@@ -609,4 +611,39 @@ test("S-agent-handout a part whose permission ended while it waited for its turn
   assert.deepEqual([(await shown()).state, (await shown()).queued], ["reconcile-required", undefined]);
   await stopPart(w, from, id);
   assert.deepEqual([(await shown()).state, (await w.rounds(id)).length], ["cancelled", 0]);
+});
+
+test("S-agent-handout S-executor-handed C-09 no round of a part starts by itself once the work it is for was taken back: not one in line, called back or going on, and the person's own does", { timeout: 60_000 }, async t => {
+  const held = Promise.withResolvers<void>();
+  t.after(() => held.resolve());
+  let working = false;
+  const w = await world(t, { parent: [() => step, () => handOut(), () => "Handed out."], part: [() => ({ name: "delegate-work", input: { subagent: { instruction: "CHECK_THE_FIGURES: find the sources", idempotencyKey: "sources", background: true } } }),
+    ...Array.from({ length: 4 }, () => async (body: Body) => {
+      if (!body.tools!.some(tool => tool.name === "delegate-work")) { working = true; await held.promise; return "Sources listed."; }
+      return said(body).includes("Just March") ? "March is right." : "The helper is looking.";
+    })] });
+  const { ref: from } = await w.start("WRITE_THE_REPORT");
+  await w.ended(from);
+  const id = (await w.parts())[0]!.part_id;
+  await until(async () => working && (await w.rounds(id))[0]?.ended_at);
+  assert.deepEqual(w.worked, [from], "asked for the round that handed it out");
+  w.takeBack(); held.resolve();
+  await until(() => w.worked.length === 2);
+  await until(async () => (await w.adapter.collaboration!.read(OWNER.project_id, id))[0]?.continuation?.reason?.code === "agent.continuation_stopped");
+  assert.equal((await w.rounds(id)).length, 1);
+  const shown = (await w.subtasks().list(from)).find(one => one.subagent_id === id)!;
+  assert.equal((await w.subtasks().command!(from, id, { kind: "continue", child_run: shown.child_run!, request_id: "go-on", text: "Just March." }, { actor_id: OWNER.actor_id, original_text: "Just March.", execution: {} })).state, "applied");
+  await until(async () => (await w.rounds(id))[1]?.ended_at);
+  assert.equal(w.worked.length, 2, "what they start themselves is theirs");
+  assert.equal((await w.dispatches.parts(w.session.session_id))[0]!.works_for, undefined);
+});
+
+test("S-agent-handout S-executor-handed C-09 a part that waited for its turn while the work was taken back never runs", { timeout: 60_000 }, async t => {
+  const w = await world(t, { parent: [() => step, () => handOut(), () => "Handed out.", ...Array.from({ length: 4 }, () => (body: Body) => finishSteps(body.messages as never) ?? "I stop here.")], part: [] }, { limit: 0 });
+  const { ref: from } = await w.start("WRITE_THE_REPORT");
+  await w.ended(from);
+  const id = (await w.parts())[0]!.part_id;
+  w.takeBack(); w.allow(3);
+  await until(async () => (await w.subtasks().list(from)).find(one => one.subagent_id === id)?.state === "failed");
+  assert.deepEqual([(await w.rounds(id)).length, w.seen.part.length, (await w.subtasks().list(from))[0]!.error_code], [0, 0, "agent.delegation_ended"]);
 });

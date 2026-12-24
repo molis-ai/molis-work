@@ -900,7 +900,7 @@ export function createPrologueWaits(runtime: Runtime, sessions: WaitSessions, st
   // A person's plan change (`revise`) is the step boards' own; the adapter adds it.
   const collaboration: Omit<AgentCollaborationPort, "revise" | "serveStarts" | "ownerRuns"> = {
     read,
-    lastStarted: sessionId => sessions.lastStarted(sessionId),
+    lastStarted: (sessionId, upTo) => sessions.lastStarted(sessionId, upTo),
     async control(project, control: AgentCollaborationControl, actorId) {
       const wait = await owned(project, control.wait_id), at = await now();
       if (wait.state !== "waiting") {

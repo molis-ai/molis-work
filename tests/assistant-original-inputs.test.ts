@@ -127,7 +127,7 @@ test("one-round folder writes require approval, read-only refuses the change and
   await send({});
   const later = await settled();
   const own = linked.directories.find(row => row.default)!, [again] = later.reviews;
-  assert.deepEqual(later.rounds.at(-1)?.folder, { workspace_id: own.workspace_id, name: own.display_name, access: "read_write", default: true });
+  assert.deepEqual(later.rounds.at(-1)?.folder, { workspace_id: own.workspace_id, name: own.display_name, access: "read_write", default: true, before: linked.directories.find(row => !row.default)!.display_name });
   assert.deepEqual(tools(6).filter(name => ["read", "list", "search", "write", "edit", "run-command"].includes(name)).sort(), ["edit", "list", "read", "search", "write"]);
   await home.web.post(path + "/reviews/" + again!.review_id, { decision: "approve", version: again!.version });
   assert.equal((await settled()).work.state, "completed");

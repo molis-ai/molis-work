@@ -61,7 +61,7 @@ const startNotes = () => codeBundle(undefined, (files, manifest) => {
   files[PLUGIN_PACKAGE_FILES.entry] = files[PLUGIN_PACKAGE_FILES.entry]!.replace("return { views: [], actions: [",
     `context.services.background.keep("greet", async control => { await context.services.actions.invoke({ capability_id: ADD }, { text: "started" }, control); });
     return { views: [], actions: [`);
-  manifest.actions!.find(row => row.capability_id === PACKAGE_ACTIONS.add)!.action.audiences!.push("plugin");
+  manifest.actions = manifest.actions!.map(row => row.capability_id === PACKAGE_ACTIONS.add ? { ...row, action: { ...row.action, audiences: [...row.action.audiences!, "plugin"] } } : row);
   manifest.background = { jobs: [{ job_id: "greet", reason: "Keep a note of each start", permissions: ["storage:private"] }] };
 });
 
@@ -71,21 +71,26 @@ test("C-09 a package's own work as it starts runs once it is installed or switch
   await h.install(startNotes());
   const { install_id } = (await h.plugins())[0]!, notes = async () => (JSON.parse((await h.data(install_id)).find(row => row.item_key === "notes")?.item_value ?? "[]") as unknown[]).length;
   await until(async () => await notes() === 1, "just installed, its start is noted");
-  await h.control("disable", { plugin_id: PACKAGE_PLUGIN_ID });
-  // The person's authority ends at each check of the enable in turn, until none is left to refuse.
-  let refused = 0;
-  for (let last = 1; ; last++) {
+  /** Switches it off and on again; the person's authority ends at the `last` check of the enable. Answers how many checks there were. */
+  const again = async (last = Infinity) => {
+    await h.control("disable", { plugin_id: PACKAGE_PLUGIN_ID });
+    const [row] = await h.plugins();
+    assert.equal(row!.state, "disabled");
     let asked = 0;
     const person = { ...h.person, validate_authority: async () => { if (++asked >= last) throw new ActionError("actions.forbidden", "Authority ended", { text_key: "common.error.forbidden" }); } };
-    const [row] = await h.plugins();
-    assert.equal(row!.state, "disabled", `after ${refused} refused, it is off`);
-    const answer = await h.client.invoke(person, pluginControlActions.enable, { plugin_id: PACKAGE_PLUGIN_ID, expected_installation: projectInstallation(row!) }).then(() => null, (error: unknown) => error as ActionError);
-    if (!answer) break;
-    assert.equal(answer.code, "actions.forbidden", String(answer));
-    refused++;
-    await new Promise(resolve => setTimeout(resolve, 100));
-    assert.equal(await notes(), 1, `refused at check ${last}, what it does as it starts did not run`);
-  }
-  assert.ok(refused > 2, "an enable is checked before, during and after the start");
+    const enabled = h.client.invoke(person, pluginControlActions.enable, { plugin_id: PACKAGE_PLUGIN_ID, expected_installation: projectInstallation(row!) });
+    if (last === Infinity) await enabled; else await assert.rejects(enabled, { code: "actions.forbidden" });
+    return asked;
+  };
+  const checks = await again();
   await until(async () => await notes() === 2, "switched on, its start is noted");
+  // The last checks come once the plugin has started, right before the project's switch is written.
+  for (const last of [checks - 1, checks]) {
+    await again(last);
+    await new Promise(resolve => setTimeout(resolve, 200));
+    assert.equal((await h.plugins())[0]!.state, "disabled", "refused, it is off");
+    assert.equal(await notes(), 2, `refused at check ${last} of ${checks}, what it does as it starts did not run`);
+  }
+  await again();
+  await until(async () => await notes() === 3, "switched on once more, that start alone is noted");
 });

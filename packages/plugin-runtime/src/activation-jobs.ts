@@ -74,8 +74,9 @@ export interface ActivationJobGate extends PluginInstance {
   /** Event-driven revocation subscription (e.g. `UnifiedPermissionService.onRevoked`), replacing fixed polling (`P1-11` / `C-09`). */
   subscribe?(onChange: () => void): () => void;
   /**
-   * While an install or enable is still starting this activation: settles once the project has the plugin on, and rejects when that did not come
-   * about. What `start()` keeps begins only then: until it is on its own actions are refused, and a start that is taken back writes nothing (C-09).
+   * While an install or enable is starting this activation in a project that does not have the plugin on yet: settles once it does, and rejects
+   * when that did not come about. What `start()` keeps begins only then: its own actions are refused until it is on, and an enable that is taken
+   * back writes nothing (C-09). None when the project has it on already: others may call it then, and a call may wait for such a job.
    */
   enabling?(): Promise<void> | undefined;
   /** Runs a job as an operation of its own (the Host gives it a call id of its own). */

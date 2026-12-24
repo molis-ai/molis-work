@@ -20,8 +20,8 @@ export const deskAction = (name: string, permissions: string[], more: Partial<Ac
 export interface DeskCall { readonly capability_id: string; readonly actor_id: string; readonly audience: string; readonly delegated_by: string | undefined; readonly title: string | undefined }
 
 /** A real Home with one project that runs Workflows, a provider whose actions a step can do, and the page's own routes: the production path of a request. */
-export async function openWorkflowsHome(t: TestContext, options: { targets?: readonly ActionDefinition[]; plugins?: readonly string[]; handle?: (capabilityId: string, input: unknown, caller: ActionExecutionContext) => unknown } = {}) {
-  const served = await openTestHome(t, { catalogPolicy: false });
+export async function openWorkflowsHome(t: TestContext, options: { targets?: readonly ActionDefinition[]; plugins?: readonly string[]; handle?: (capabilityId: string, input: unknown, caller: ActionExecutionContext) => unknown; /** The text model the Home is set up with answers, instead of none. */ model?: true } = {}) {
+  const served = await openTestHome(t, { catalogPolicy: false, ...(options.model ? { host: { completeText: undefined } } : {}) });
   const project = await served.createProject("工作流", ["workflows", ...options.plugins ?? []].map(builtinPluginUuid)), projectId = project.project_id;
   const reached: DeskCall[] = [];
   const offer = (definitions: readonly ActionDefinition[]) => served.host.actionRegistry(project.reference).registerProvider({ provider: { provider_id: DESK_PROVIDER, title: "台面", kind: "system" }, definitions: [...definitions],
@@ -50,21 +50,21 @@ export async function openWorkflowsHome(t: TestContext, options: { targets?: rea
       if (Date.now() > end) throw new Error(`run still going: ${JSON.stringify(now.run)}`);
     }
   };
-  /** What the shell asks for the platform's send card on the page of Workflows (`x-molis-context-page`), or what any other headers get. */
+  /** What the shell asks for the platform's card on the page of Workflows (`x-molis-context-page`), or what any other headers get. */
   let page: Promise<string> | undefined;
-  const card = async (body: unknown, headers?: Record<string, string>, project_id = projectId, signal?: AbortSignal) => {
+  const cardAt = (route: string) => async (body: unknown, headers?: Record<string, string>, project_id = projectId, signal?: AbortSignal) => {
     const post = (path: string, sent: unknown, more: Record<string, string> = {}) => fetch(served.origin + path, { method: "POST", body: JSON.stringify(sent), ...(signal ? { signal } : {}), headers: { origin: served.origin, "content-type": "application/json",
       "x-molis-work-control-token": served.controlToken, "x-molis-work-idempotency-key": randomUUID(), ...more } });
     page ??= post(`/projects/${projectId}/api/host/plugin-pages`, { plugin_id: WORKFLOWS_PLUGIN_ID }).then(async response => (await response.json() as { page_id: string }).page_id);
-    const page_id = await page, answer = await post(`/projects/${project_id}/api/host/plugin-page-send`, body, Object.fromEntries(Object.entries(headers ?? { "x-molis-context-page": "" }).map(([name, value]) => [name, value || page_id])));
+    const page_id = await page, answer = await post(`/projects/${project_id}/api/host/${route}`, body, Object.fromEntries(Object.entries(headers ?? { "x-molis-context-page": "" }).map(([name, value]) => [name, value || page_id])));
     return { status: answer.status, body: await answer.json() as Record<string, any> };
   };
-  return { ...served, project, projectId, reached, call, ok, view, settled, card,
+  return { ...served, project, projectId, reached, call, ok, view, settled, card: cardAt("plugin-page-send"), grantCard: cardAt("plugin-page-grant"),
     client: served.host.actionClient(project.reference),
     /** The same provider offering other definitions: a step saved before is now what `definitions` say it is. */
     reoffer: (definitions: readonly ActionDefinition[]) => { withdraw(); withdraw = offer(definitions); },
     log: (capabilityId: string) => served.host.callLog!.list(projectId).filter(row => row.capability_id === capabilityId),
-    save: async (title: string, steps: readonly object[]) => (await ok<{ workflow: Workflow }>("POST", "/workflows", { title, steps })).workflow,
+    save: async (title: string, steps: readonly object[], start?: object) => (await ok<{ workflow: Workflow }>("POST", "/workflows", { title, steps, ...(start ? { start } : {}) })).workflow,
     start: async (workflowId: string) => (await ok<RunView>("POST", `/workflows/${workflowId}/runs`)).run.run_id,
     person: (permissions: readonly string[] = WORKFLOWS_ACTION_PERMISSIONS): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: projectId, permissions: [...permissions] }) };
 }

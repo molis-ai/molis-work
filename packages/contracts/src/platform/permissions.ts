@@ -323,7 +323,7 @@ const MCP_TRUST_ANNOTATIONS = "mcp:trust-read-only-hint";
  * so a Manifest never grants itself one. `review:`, `surface:browser`, `vcs:run`, `workspace:read` and the like stay permissions a plugin may declare.
  */
 export const RESERVED_CAPABILITY_PREFIXES = [
-  "dir:", "local:", "asset:edit:", "asset:read:", "space:", "tool:", "action:", "mcp-tool:", MCP_TRUST_ANNOTATIONS, "exec:", "trust:", "sessions:", "operate:", "service:", "client:", "plugin:",
+  "dir:", "local:", "asset:edit:", "asset:read:", "space:", "tool:", "action:", "mcp-tool:", MCP_TRUST_ANNOTATIONS, "exec:", "trust:", "sessions:", "operate:", "service:", "client:", "plugin:", "run:",
 ] as const;
 
 export function isReservedCapability(name: string): boolean {
@@ -412,6 +412,12 @@ export const capability = {
    * writes pass on the space default); off, every call of the client in that space is refused (C-09).
    */
   clientUse: "client:use",
+  /**
+   * A workflow the person let run with nobody there (decision 119): a lasting allow in its project under `workflow:<id>`, recorded by the Host from
+   * the platform's own card and by nothing else. Its coverage is what that card listed (`UnattendedCoverage`): the work reaches those actions, each
+   * as it was then, and never a deletion or a send. Without it nothing is asked: the workflow does not run by itself.
+   */
+  runsByItself: "run:by-itself",
   spaceUse: (partitionId: string | "all") => `space:use:${partitionId}` as const,
   /**
    * The person's switch for the Assistant to publish from the personal space into one project (batch 111-1 §4): a lasting allow under

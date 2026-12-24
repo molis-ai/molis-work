@@ -549,7 +549,7 @@ export async function adoptContextJourney(home: string, id: string, input: Recor
   if (concurrent && !concurrent.stop) { await concurrent.done; assertCaller(); return readContextJourney(home, id); }
   const previousReading = concurrent?.stop ? concurrent : undefined;
   const pendingAdoption: NonNullable<ContextJourney["adoption"]> = journey.adoption
-    ?? { title, body, blank: input.blank === true, keep, ...(arranged ? { scene: arranged } : {}), ...(taker && root ? { take: { plugin_id: taker.plugin_id, surface: taker.surface, code_root: root } } : {}) };
+    ?? { title, body, blank: input.blank === true, keep, ...(arranged ? { scene: arranged } : {}), ...(taker && root ? { take: { plugin_id: taker.plugin_id, surface: taker.surface, code_root: root, first_task: typeof input.first_task === "string" ? input.first_task.trim() : "" } } : {}) };
   if (documents && keepsDocuments) pendingAdoption.documents ??= documents;
   const targetProjectId = landed?.project_id ?? journey.project_id;
   let persistedAdoption = false;

@@ -793,10 +793,10 @@ test('ONB-44, BCD-16, BCD-17: the person\'s own code folder goes only to a plugi
       files: [await staged(dir, id, 'package.json', '{"name":"my-app"}'), await staged(dir, id, 'README.md', '# My app\nShip the login page')] }] });
     startContextJourney(dir, id, ports); const ready = await waitContextJourney(dir, id); assert.equal(ready.phase, 'arranging', ready.error ?? '');
     return adoptContextJourney(dir, id, { adoption_id: await ports.land(pick ? 'Ticked' : 'Not ticked'),
-      ...pick ? { take: pick, code_root: '/tmp/not-the-folder', workspace_path: '/tmp/not-the-folder' } : {} }, ports);
+      ...pick ? { take: pick, first_task: ' Read it once ', code_root: '/tmp/not-the-folder', workspace_path: '/tmp/not-the-folder' } : {} }, ports);
   };
   const unticked = await journeyOf(undefined), ticked = await journeyOf(taker.plugin_id);
-  assert.equal(ticked.phase, 'complete', ticked.error ?? ''); assert.deepEqual(ticked.adoption?.take, { plugin_id: taker.plugin_id, surface: taker.surface, code_root: folder, default_set: true });
+  assert.equal(ticked.phase, 'complete', ticked.error ?? ''); assert.deepEqual(ticked.adoption?.take, { plugin_id: taker.plugin_id, surface: taker.surface, code_root: folder, first_task: 'Read it once', default_set: true });
   assert.deepEqual(ticked.take_result?.open, { item_id: 'session-1', title: 'From getting started' });
   await pagesPorts(dir).withCatalog({ homeDirectory: dir }, async catalog => {
     assert.ok(catalog.projectPluginMembership(ticked.project_id).plugins.includes(taker.plugin_id), 'the taker is in the project');
@@ -804,6 +804,7 @@ test('ONB-44, BCD-16, BCD-17: the person\'s own code folder goes only to a plugi
     assert.equal(output.canonical_path, await realpath(folder), 'the folder is the default working directory, set by the Host');
     assert.equal(calls.length, 1); assert.equal(calls[0]!.project, ticked.project_id);
     assert.deepEqual(calls[0]!.input.code_root, { workspace_id: output.workspace_id });
+    assert.equal(calls[0]!.input.first_task, 'Read it once', 'and what the person agreed to do first');
     assert.equal(calls[0]!.input.request_id, `onboarding:${ticked.id}:take`);
     const materials = calls[0]!.input.materials as { ref: { pin: { mode: string } } }[];
     assert.ok(materials.length >= 1 && materials.every(item => item.ref.pin.mode === 'fixed'), 'the round\'s fixed versions go with the folder');

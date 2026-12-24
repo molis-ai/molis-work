@@ -18,6 +18,11 @@ export interface OnboardingCodeRootTake {
   readonly code_root: { readonly workspace_id: string };
   /** The materials this round brought, by exact reference. */
   readonly materials: ReadonlyArray<{ readonly ref: MaterialRef; readonly title: string }>;
+  /**
+   * The first thing to do there, in the words the person agreed to; empty when there is none. The taker puts it where the person writes their
+   * next message, unless they have written there already. It is never sent for them.
+   */
+  readonly first_task: string;
 }
 
 /** Where the person goes on: the plugin's own item to open, or null for the plugin's page as it opens. */
@@ -31,6 +36,7 @@ export const ONBOARDING_CODE_ROOT_TAKE_INPUT_SCHEMA = closed({
   request_id: text,
   code_root: closed({ workspace_id: text }),
   materials: { type: "array", items: closed({ ref: MATERIAL_REF_SCHEMA, title: { type: "string" } }) },
+  first_task: { type: "string" },
 } as const);
 inputSchemaFor<OnboardingCodeRootTake>()(ONBOARDING_CODE_ROOT_TAKE_INPUT_SCHEMA);
 /** The take action's output, exactly. */

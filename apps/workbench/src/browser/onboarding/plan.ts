@@ -59,7 +59,10 @@ export function folderTaker(host: PlanHost): string {
 }
 /** Where the code goes: the folder that is handed over and to whom, or the default one, with a press to choose another. */
 function codeLine(host: PlanHost): string {
-  const { code_folder } = host.selection.journey!, to = folderTaker(host), folder = code_folder && !to && !host.usesFolder() ? null : codeFolder(host), taker = folder?.takers.find(one => one.plugin_id === to), pick = { "data-code-folder": true, title: say("workbench.arrange.press-to-change") };
+  const { code_folder, take_result } = host.selection.journey!, to = folderTaker(host);
+  // What was planned for the folder did not come about: only what happened is said (`notTaken`).
+  if (take_result?.not_taken === "not_default") return "";
+  const folder = code_folder && !to && !host.usesFolder() ? null : codeFolder(host), taker = folder?.takers.find(one => one.plugin_id === to), pick = { "data-code-folder": true, title: say("workbench.arrange.press-to-change") };
   const handed = folder ? sentence(say("workbench.arrange.plan.folder", { folder: FIRST, plugin: SECOND }), token(folder.name, pick),
     token(taker ? say("workbench.arrange.plan.folder-to", { name: taker.name }) : say("workbench.arrange.plan.folder-none"), { "data-take-next": true, title: say("workbench.arrange.press-to-change") }))
     + (taker && host.personal() ? " " + esc(say("workbench.arrange.plan.folder-personal")) : "") : "";

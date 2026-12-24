@@ -889,6 +889,26 @@ test("118-3 the folder the person chose for the code, in the system's own window
   const store = openPagesStore(dir, without.project_id); try { assert.equal(store.list().length, 1); } finally { store.close(); }
 });
 
+test("118-3 a folder brought as material and gone by the time the new project is made does not hold it up, and is let go of in the personal space", async t => {
+  const dir = await home(t), base = pagesPorts(dir), outside = await mkdtemp(join(tmpdir(), 'molis-brought-')), folder = join(outside, 'notes'), id = randomUUID();
+  t.after(() => rm(outside, { recursive: true, force: true }));
+  await mkdir(folder); const path = await realpath(folder);
+  await new MolisWorkLocalHost({ homeDirectory: dir, completeText: null }).close();
+  const held = new Map<string, string>([['linked', path]]), refused: string[] = [];
+  const ports = { ...base, folders: async (_home: string, project: string) => fakeBoundActionClient({ discover: async () => [], invoke: async (definition, input) => {
+    if (definition.capability_id.endsWith('.get')) return { directories: project === 'personal' ? [...held].map(([workspace_id, canonical_path]) => ({ workspace_id, canonical_path })) : [] } as never;
+    if (definition.capability_id.endsWith('.remove')) { held.delete((input as { workspace_id: string }).workspace_id); return {} as never; }
+    refused.push(project); throw new ActionError('projects.directory_missing', 'gone', { text_key: 'workbench.projects.error.folder-inaccessible', kind: 'invalid' });
+  } }) };
+  withContextJourneys(dir, store => store.create(id));
+  selectContextSources(dir, id, { sources: [{ kind: 'files', selected: true, files: [await staged(dir, id, 'brief.md', '# Brief\nLaunch')] }] });
+  startContextJourney(dir, id, ports); await waitContextJourney(dir, id);
+  withContextJourneys(dir, store => { const journey = store.get(id); journey.folders = [path]; store.save(journey); });
+  const done = await adoptContextJourney(dir, id, { adoption_id: await ports.land('Notes') }, ports);
+  assert.deepEqual([done.phase, held.size, refused], ['complete', 0, [done.project_id]], done.error ?? '');
+  const store = openPagesStore(dir, done.project_id); try { assert.equal(store.list().length, 1); } finally { store.close(); }
+});
+
 test("118-3 a ready-made scene picked after a talk with the Assistant does not take over what was said there: the project's introduction, and what is left to go on with", async t => {
   const dir = await home(t), ports = pagesPorts(dir), proposal = { source: { kind: 'draft' as const, draft_id: 'd', revision: 1 }, understanding: '像是一次线下放映的筹备', title: '河岸放映会', first_task: 'x', plugins: [], put_away: [], unknown_plugins: [], gaps: [] };
   await new MolisWorkLocalHost({ homeDirectory: dir, completeText: null }).close();

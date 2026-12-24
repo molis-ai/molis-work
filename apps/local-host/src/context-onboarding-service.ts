@@ -210,7 +210,9 @@ async function passFolders(home: string, journey: ContextJourney, ports: Context
   const listed = async (client: BoundActionClient) => new Map((await client.invoke(projectDirectoryActions.get, {})).directories.map(folder => [folder.canonical_path, folder.workspace_id]));
   const [here, there] = [await listed(from), await listed(to)];
   for (const path of journey.folders) {
-    if (!there.has(path)) await to.invoke(projectDirectoryActions.add, { workspace_path: path, access: "read" });
+    // One that is gone from the disk has nothing to pass on: what was read of it is kept with the round already.
+    if (!there.has(path)) await to.invoke(projectDirectoryActions.add, { workspace_path: path, access: "read" })
+      .catch(error => { if (!(error instanceof ActionError && error.code === "projects.directory_missing")) throw error; });
     const workspace_id = here.get(path);
     if (workspace_id) await from.invoke(projectDirectoryActions.remove, { workspace_id });
   }

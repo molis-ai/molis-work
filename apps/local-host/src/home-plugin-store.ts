@@ -1,3 +1,4 @@
+import { NOTIFICATION_HOME_TABLES } from "@molis-ai/molis-work-service-notifications";
 import { lstatSync, readdirSync } from "node:fs";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { CONTEXT_LEDGER_SCHEMA } from "@molis-ai/molis-work-module-context-ledger";
@@ -70,11 +71,6 @@ CREATE INDEX IF NOT EXISTS assistant_cards_by_work ON assistant_cards(work_id, c
 CREATE TABLE IF NOT EXISTS assistant_settings (
   actor_id TEXT NOT NULL, key TEXT NOT NULL, revision INTEGER NOT NULL, value TEXT NOT NULL, PRIMARY KEY(actor_id, key)
 );
-CREATE TABLE IF NOT EXISTS assistant_notices (
-  notice_id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, work_id TEXT, kind TEXT NOT NULL, state TEXT NOT NULL,
-  dedupe TEXT NOT NULL, created_at TEXT NOT NULL, body TEXT NOT NULL, UNIQUE(actor_id, dedupe)
-);
-CREATE INDEX IF NOT EXISTS assistant_notices_open ON assistant_notices(actor_id, state, created_at);
 CREATE TABLE IF NOT EXISTS assistant_followups (
   followup_id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, work_id TEXT NOT NULL, body TEXT NOT NULL
 );
@@ -105,8 +101,8 @@ export const ASSISTANT_HOME_TABLES: HomeTables = {
   schema: ASSISTANT_TABLES_SCHEMA,
 };
 
-/** Full standalone baseline (including `CONTEXT_LEDGER_SCHEMA`) for `:memory:` / direct-DB AssistantStore construction. */
-export const ASSISTANT_STORE_BASELINE: SqliteBaseline = { version: 1, schema: `${ASSISTANT_TABLES_SCHEMA}${CONTEXT_LEDGER_SCHEMA}` };
+/** Full standalone baseline (including `CONTEXT_LEDGER_SCHEMA` and the notifications) for `:memory:` / direct-DB AssistantStore construction. */
+export const ASSISTANT_STORE_BASELINE: SqliteBaseline = { version: 1, schema: `${ASSISTANT_TABLES_SCHEMA}${CONTEXT_LEDGER_SCHEMA}${NOTIFICATION_HOME_TABLES.schema}` };
 
 const PLACEMENT_SCHEMA = `
   CREATE TABLE IF NOT EXISTS placement_titles (kind TEXT NOT NULL, id TEXT NOT NULL, title TEXT NOT NULL, seen_at TEXT NOT NULL, PRIMARY KEY (kind, id));

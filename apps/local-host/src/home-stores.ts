@@ -20,6 +20,7 @@ import { OBSERVATION_HOLDS_HOME_TABLES, OBSERVATION_HOME_TABLES } from "@molis-a
 import { PERMISSIONS_HOME_TABLES } from "@molis-ai/molis-work-service-permissions";
 import { PROMPT_HOME_TABLES } from "@molis-ai/molis-work-service-prompts";
 import { DUE_REGISTRY_HOME_TABLES } from "@molis-ai/molis-work-service-scheduler";
+import { NOTIFICATION_HOME_TABLES } from "@molis-ai/molis-work-service-notifications";
 import { EXTERNAL_SESSIONS_HOME_TABLES } from "@molis-ai/molis-work-service-sessions";
 import {
   ASSET_BLOBS_DIRECTORY, ASSET_BLOBS_HOME_TABLES, EVIDENCE_HOME_TABLES, HOME_BLOCKS, HOME_SECURITY_DIRNAME,
@@ -37,11 +38,11 @@ import {
 import { CONNECTORS_HOME_TABLES, OUTBOUND_MCP_HOME_TABLES, WEB_SEARCH_HOME_TABLES } from "@molis-ai/molis-work-service-connectors";
 import { RUN_HOME_STORE } from "./host-endpoint.js";
 import { CONVERSATION_ATTACHMENTS_HOME_STORE, CONVERSATION_ATTACHMENTS_HOME_TABLES, ORIGINAL_FILES_HOME_TABLES } from "@molis-ai/molis-work-service-materials";
+import { MODEL_SETTINGS_HOME_TABLES } from "./model-settings.js";
 import { NAVIGATION_PINS_HOME_TABLES } from "./navigation-pins-store.js";
 import { PERSON_SETTINGS_HOME_TABLES } from "./person-settings/index.js";
 import { NATIVE_SESSION_FILE } from "./personal-auth.js";
-import { TEAM_PUBLICATION_TABLES } from "./team-memory-http.js";
-import { TEAM_PAGE_DRAFT_TABLES } from "./team-page-drafts.js";
+import { TEAM_PAGE_DRAFT_TABLES, TEAM_PUBLICATION_TABLES } from "./team-page-drafts.js";
 
 const owned = (owner: string, ...stores: readonly HomeStoreDeclaration[]): HomeStore[] => stores.map(store => ({ ...store, owner }));
 
@@ -74,12 +75,14 @@ export const HOME_DATABASE_TABLES: readonly HomeTables[] = [
   CONNECTORS_HOME_TABLES,
   OUTBOUND_MCP_HOME_TABLES,
   WEB_SEARCH_HOME_TABLES,
+  MODEL_SETTINGS_HOME_TABLES,
   NAVIGATION_PINS_HOME_TABLES,
   PERSON_SETTINGS_HOME_TABLES,
   ORIGINAL_FILES_HOME_TABLES,
   CONVERSATION_ATTACHMENTS_HOME_TABLES,
   FUNCTIONS_HOME_TABLES,
   DUE_REGISTRY_HOME_TABLES,
+  NOTIFICATION_HOME_TABLES,
   charactersOwner.tables,
   BLUEPRINTS_HOME_TABLES,
   EXTERNAL_SESSIONS_HOME_TABLES,

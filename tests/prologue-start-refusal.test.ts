@@ -32,7 +32,7 @@ test("a round the runtime refuses while packing its context leaves the session u
   const directory = { canonical_path: root, realpath_verified: true };
   const role = { role_id: "reader", execution: "read-only" as const, host_tools: ["read-file"],
     prompts: [resolvedPrompt("base", "Keep this instruction. ".repeat(200), { layer: "base" as const })] };
-  const start = (history?: "digest") => adapter.start({ plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", session, directory, role_id: "reader", task: "Say done.", role, ...(history ? { history } : {}) } as never);
+  const start = () => adapter.start({ plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", session, directory, role_id: "reader", task: "Say done.", role } as never);
   const settle = async (ref: { session_id: string; run_id: string }) => {
     for (const until = Date.now() + 20_000; ; await new Promise(resolve => setTimeout(resolve, 10))) {
       const view = await adapter.read(ref);
@@ -56,9 +56,8 @@ test("a round the runtime refuses while packing its context leaves the session u
     assert.deepEqual(first.usage.context, { tokens: 1234, coverage: "partial" }, "Anthropic-style cache fields were not reported, so the prompt is at least this");
 
     window = 64_000;
-    const digest = await settle((await start("digest")).ref);
-    assert.equal(digest.frozen.history, "digest");
-    assert.equal(digest.frozen.model_context?.window_tokens, 64_000, "a model's smaller window is the one packed against");
+    const smaller = await settle((await start()).ref);
+    assert.equal(smaller.frozen.model_context?.window_tokens, 64_000, "a model's smaller window is the one packed against");
 
     await adapter.close(); adapter = await make();
     const restored = await adapter.readSession(session);

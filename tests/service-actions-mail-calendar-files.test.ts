@@ -167,7 +167,7 @@ test("Zoom keeps private recording and host links out of results and never repea
   assert.equal(sent[0]!.url.searchParams.get("type"), "upcoming");
   const file = { id: "f1", file_type: "TRANSCRIPT", status: "completed" };
   answer({ recording_files: [{ ...file, download_url: "https://example.org/private" }] });
-  assert.deepEqual(await call("zoom.recording.list", { meetingId: 123 }), { items: [file] });
+  assert.deepEqual(await call("zoom.recording.list", { meetingId: 123 }), { items: [{ key: file.id, ...file }] });
   assert.equal(sent[1]!.url.pathname, "/v2/meetings/123/recordings");
   const input = { topic: meeting.topic, start_time: start, duration: 60 };
   await assert.rejects(call("zoom.meeting.create", input), (error: any) => {
@@ -193,7 +193,7 @@ test("Drive reads original bytes and exported documents as materials and renames
   const { home, owner, call, sent, answer, grant, write } = await worker(t, "google-drive");
   const file = { id: "abc", name: "Team's report", mimeType: "text/plain" };
   answer({ files: [file], incompleteSearch: true });
-  assert.deepEqual(await call("google-drive.file.search", { query: "Team's" }), { items: [file], next_cursor: null, incomplete: true });
+  assert.deepEqual(await call("google-drive.file.search", { query: "Team's" }), { items: [file], next_cursor: null, more: true });
   assert.equal(sent[0]!.url.pathname, "/drive/v3/files");
   assert.ok(sent[0]!.url.searchParams.get("q")?.includes("fullText contains 'Team\\'s'"));
   for (const format of ["original", "pdf"]) {

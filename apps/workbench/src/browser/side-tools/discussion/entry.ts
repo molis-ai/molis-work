@@ -84,6 +84,7 @@ function createBindings(
 ) {
   const { paintAll, setError, emitState } = view;
   const { ensureReady } = room;
+  let naming = false;
 
   return function bindDom() {
     for (const prefix of ["", "dock-"])
@@ -99,15 +100,25 @@ function createBindings(
       form.addEventListener("submit", async (event) => {
         event.preventDefault();
         const name = String(form.querySelector("input")?.value || "").trim();
-        if (!name) return;
+        if (!name || naming) return;
+        naming = true;
         try {
           setError("");
-          await imApi("/session", { display_name: name, client_id: crypto.randomUUID() });
+          // The form may have stood here while the person came in from another browser or the desktop app: ask again who they are.
           state.booted = false;
           await ensureReady();
+          if (state.booted && !state.member) {
+            await imApi("/session", { display_name: name, client_id: crypto.randomUUID() });
+            state.booted = false;
+            await ensureReady();
+          }
           paintAll();
+          // The name is given and its field is gone: on to what they came to write.
+          if (state.member && !document.activeElement?.closest("input, textarea")?.checkVisibility()) focusBox(state);
         } catch (error) {
           setError({ cause: error });
+        } finally {
+          naming = false;
         }
       });
     }
@@ -181,14 +192,15 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
     loadNewer: () => room.loadNewer(),
     openLatest: () => room.openLatest(),
     ended: () => {
-      state.origin = null;
+      trail.end(notes.away());
+      // Written where they are, it no longer has anything behind it to go back to.
+      notes.paint();
     },
   });
   const view = createView(
     state,
     drafts,
     {
-      selectTarget: (id) => room.selectTarget(id),
       roomPath: () => room.roomPath(),
       settle: () => sender.settle,
       steps: () => steps,
@@ -200,7 +212,7 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
     discussionObjects,
   );
   const room = createRoom(state, drafts, view, reading);
-  const sender = createSender(state, drafts, createOutgoing(state), view, reading, room);
+  const sender: Sender = createSender(state, drafts, createOutgoing(state, () => sender.recheck()), view, reading, room);
   const trail = createTrail(state, reading, room, () => steps);
   const steps = createSteps(state, drafts, {
     submit: sender.submit,
@@ -271,6 +283,11 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
       state.bottomActive = false;
       state.dockedRight = true;
       document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: "discussion" } }));
+      // What was being written has moved here, and so has whoever writes it. A conclusion takes the place of the box.
+      notes.paint();
+      const note = document.querySelector<HTMLElement>("[data-discussion-dock] [data-discussion-note-text]");
+      if (note) note.focus();
+      else focusBox(state);
       await show();
     },
     openInSide: async () => {

@@ -1,4 +1,5 @@
 import type { ModelTemplateChoice } from "@molis-ai/molis-work-app-workbench";
+import type { ModelWireTraits } from "@molis-ai/molis-work-service-agent-host";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -17,7 +18,6 @@ import {
   ALL_MODEL_API_FORMATS,
   COMPACT_AT_PERCENT,
   DEFAULT_PROMPT_CACHE_MODE,
-  TEXT_MODEL_API_FORMATS,
   inspectPromptCacheChoice,
   inspectThinkingChoice,
   isCompactAtPercent,
@@ -53,6 +53,11 @@ export type ModelSecretTarget = Pick<ModelProviderRecord, "credential_ref" | "ba
 export interface ModelSecretPort {
   get(authRef: string, provider?: ModelSecretTarget): string | null;
 }
+
+const providersChanged = new Set<(home: string) => void>();
+/** Hears every change of a Home's model providers, for as long as the process runs. */
+export function onModelProvidersChanged(listener: (home: string) => void): void { providersChanged.add(listener); }
+export function modelProvidersChanged(home: string): void { for (const listener of providersChanged) listener(home); }
 
 const modelProviderErrors = defineErrorCodes("model_provider", {
   invalid: "invalid",
@@ -319,37 +324,28 @@ export class ModelProviderStore {
   }
 
   /**
-   * The configuration one Run needs, or null when nothing usable is configured.
+   * One saved provider with its key, or null when it cannot be used as it is saved. Which model a call uses when none is named is
+   * `selectConfiguredTextModel`'s to say (`configured-models.ts`).
    *
    * Returns null rather than a half-filled object: a caller that got a record
    * with an empty key would fail at the provider instead of at setup, where the
    * user can actually fix it.
    */
-  resolveConfiguration(input?: { provider_id?: string; model_id?: string; api_formats?: readonly ModelApiFormat[] }): {
+  resolveConfiguration({ provider_id, model_id }: { provider_id: string; model_id?: string }): {
     provider: ModelProviderRecord;
     model: ModelRecord;
     api_key: string;
+    wire?: ModelWireTraits;
   } | null {
-    const candidates = input?.provider_id === undefined
-      ? this.list()
-      : [this.get(input.provider_id)].filter((entry): entry is ModelProviderRecord => entry !== null);
-    const allowedFormats = input?.api_formats ?? (input?.provider_id === undefined ? TEXT_MODEL_API_FORMATS : ALL_MODEL_API_FORMATS);
-    for (const provider of candidates) {
-      if (!provider.enabled || !allowedFormats.includes(provider.api_format)) continue;
-      let model = provider.models.find((entry) =>
-        entry.enabled && (input?.model_id === undefined || entry.model_id === input.model_id));
-      if (model === undefined && provider.api_format === "typesafe" && provider.models.length === 0) {
-        model = { model_id: input?.model_id?.trim() || "systemone", enabled: true };
-      }
-      if (model === undefined) continue;
-      // Reached without a key: the Run sends none (`auth_mode: "none"`, D-30).
-      if (provider.auth_mode === "none") return { provider, model, api_key: "" };
-      if (!provider.credential_ref) continue;
-      const apiKey = this.#secrets.get(provider.credential_ref, provider);
-      if (typeof apiKey !== "string" || apiKey.trim() === "") continue;
-      return { provider, model, api_key: apiKey };
-    }
-    return null;
+    const provider = this.get(provider_id);
+    const model = provider?.models.find(entry => entry.enabled && (model_id === undefined || entry.model_id === model_id));
+    if (!provider?.enabled || model === undefined) return null;
+    // Reached without a key: the Run sends none (`auth_mode: "none"`, D-30).
+    if (provider.auth_mode === "none") return { provider, model, api_key: "" };
+    const apiKey = provider.credential_ref ? this.#secrets.get(provider.credential_ref, provider) : null;
+    if (typeof apiKey !== "string" || apiKey.trim() === "") return null;
+    const wire = knownWireTraits(provider);
+    return { provider, model, api_key: apiKey, ...(wire ? { wire } : {}) };
   }
 }
 
@@ -382,6 +378,14 @@ interface ModelProviderTemplate {
   image?: Pick<ImageModelTemplate, "model" | "sizes" | "api_format"> & { base_url?: string };
   /** `none`: a model served on this machine, reached without a key (D-30). Absent: the provider needs a key. */
   auth_mode?: "none";
+  /** How this service reads a request, as tried against it. */
+  wire?: ModelWireTraits;
+}
+
+/** A saved provider is one of the known services when it is reached at the same address in the same format. The `/v1` at its end is optional. */
+function knownWireTraits(provider: Pick<ModelProviderRecord, "base_url" | "api_format">): ModelWireTraits | undefined {
+  const address = (url: string) => url.replace(/\/+$/, "").replace(/\/v1$/, "");
+  return MODEL_PROVIDER_TEMPLATES.find(known => known.wire && known.api_format === provider.api_format && address(known.base_url) === address(provider.base_url))?.wire;
 }
 
 /**
@@ -430,6 +434,9 @@ export const MODEL_PROVIDER_TEMPLATES: readonly ModelProviderTemplate[] = [
     // It thinks unless told not to: https://api-docs.deepseek.com/guides/thinking_mode (2026-12-22).
     thinking_off: true,
     price: { currency: "CNY", input: 1, output: 4, cache_read: 0.02 } }],
+    // Its cache goes by exact prefix (https://api-docs.deepseek.com/guides/kv_cache). Tried 2026-12-23: a changed system message ahead of the
+    // conversation leaves nothing after it cached, one behind it does not; reasoning left out changes how the earlier steps are read.
+    wire: { late_instructions: true, replay_reasoning: true },
   key_hint: TEMPLATE_KEY_HINT.deepseek! },
   // R8 (provider catalog): the settings form and the dev/test environment share MiniMax’s endpoint, protocol and model.
   // MiniMax states up to 1M for M3 and guarantees 512K (minimax.io/models/text/m3, 2026-12-12).

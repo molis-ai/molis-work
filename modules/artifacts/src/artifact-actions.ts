@@ -5,7 +5,7 @@ import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plu
 import { OWNED_TEXT_REF_SCHEMA, type OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import type { ConnectorConnectionView } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { arraySchema as array, bindDirectoryListHandler, bindFileEntriesHandler, bindSearchEntriesHandler, createActionDefinition, nullableSchema as nullable, objectSchema as object, workflowStartPage, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import { arraySchema as array, bindDirectoryListHandler, bindFileEntriesHandler, bindSearchEntriesHandler, createActionDefinition, nullableSchema as nullable, objectSchema as object, withResultItems, workflowStartPage, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { consumerTypes, externalImportInput, fileImportInput, id, projectReferenceInput, record, reference, text, version, type ArtifactExternalImport, type ArtifactFileImport, type ArtifactProjectReferenceInput } from "./action-schema.js";
@@ -67,8 +67,8 @@ export const artifactsActions = {
   searchEntries,
   fileEntries,
   directory: defineDirectoryListAction("artifacts.directory.list", read),
-  browser: define<ArtifactBrowserView>()("browse", "浏览项目成果", "Read project artifact versions, including specified pinned revisions. Preserve each producer, body and availability status.", "query",
-    object({ reference: nullable(reference), supported_types: consumerTypes }, []), browser),
+  browser: withResultItems(define<ArtifactBrowserView>()("browse", "浏览项目成果", "Read project artifact versions, including specified pinned revisions. Preserve each producer, body and availability status.", "query",
+    object({ reference: nullable(reference), supported_types: consumerTypes }, []), browser), { list: "versions", id: "version_uuid", title: "title" }),
   read: define<ArtifactReadView>()("read", "读取固定成果版本", "Read an artifact and compatibility by exact version ID. Never silently substitute the latest revision. Plugin-owned versions return metadata only unless with_content is true. bytes_up_to also returns, as base64, a body that is not JSON and the original an imported file keeps beside its body, when the version's bytes are no more than that (at most 96 MiB); otherwise it returns no body and withheld_bytes.", "query",
     object({ reference, supported_types: consumerTypes, with_content: { type: "boolean" }, bytes_up_to: { type: "integer", minimum: 0 } }, ["reference"]),
     object({ ...selection, content_base64: text, original_base64: text, withheld_bytes: { type: "integer", minimum: 0 } }, ["selected", "requested", "compatibility"])),

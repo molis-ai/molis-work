@@ -67,10 +67,6 @@ export const codingPrompts: readonly PromptDeclaration[] = [
     title: { key: "coding.agent-prompt.coding-commit-draft.title" }, purpose: { key: "coding.agent-prompt.coding-commit-draft.purpose" },
     used_by: [{ key: "coding.agent-prompt.coding-commit-draft.used-by-1" }],
     skills: [{ source: { kind: "plugin", plugin_id: CODING_PLUGIN_ID }, skill_id: "commit-messages" }] },
-  // Follows the language of the conversation it summarizes.
-  { prompt_id: "coding.history-summary", kind: "instruction", class: "editable", reply_language: "none",
-    title: { key: "coding.agent-prompt.coding-history-summary.title" }, purpose: { key: "coding.agent-prompt.coding-history-summary.purpose" },
-    used_by: [{ key: "coding.agent-prompt.coding-history-summary.used-by-1" }] },
   // A name for a conversation, written by the model: the person's first request stays whole and is never cut into a title (decision 91).
   { prompt_id: "coding.session-title", kind: "instruction", class: "editable", reply_language: "follow",
     title: { key: "coding.agent-prompt.coding-session-title.title" }, purpose: { key: "coding.agent-prompt.coding-session-title.purpose" },

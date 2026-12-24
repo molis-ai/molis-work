@@ -4,7 +4,7 @@
   "locale": "zh",
   "messages": {
     "salesforce.record.search": "搜索记录",
-    "salesforce.record.search.description": "在指定的 Salesforce 对象中搜索关键词，可按 API 名称选择返回字段。",
+    "salesforce.record.search.description": "在指定的 Salesforce 对象中搜索关键词，可按 API 名称选择返回字段。Salesforce 多数搜索最多返回 250 条，有的能到 2,000 条。",
     "salesforce.record.read": "读取记录",
     "salesforce.record.read.description": "按对象 API 名称和记录 ID 读取一条 Salesforce 记录。",
     "salesforce.record.create": "新建记录",

@@ -52,9 +52,9 @@ export const codingAgentManifest: AgentManifest = {
     { role_id: "coding-builder", name: "独立实现", parent_role_ids: ["writers"], execution: "operate", host_tools: ["ask-user", "read-file", "list", "search", "write", "edit-file", "run-command"] },
   ] },
   mcp: true,
-  // above_tokens applies only while the model's window is unknown: 75% of the runtime's 120,000 default, matching window_ratio.
-  // A builder round's prompts and tools alone take about 11,000, so a lower line compacts the work away after a few steps.
-  compaction: { prompt_id: "coding-compaction", above_tokens: 90_000, window_ratio: 0.75 },
+  // Compact when the window is nearly full (decision 118). above_tokens applies only while the model's window is unknown: 90% of the
+  // runtime's 120,000 default. The Host starts earlier when the reply needs more room than what is left.
+  compaction: { prompt_id: "coding-compaction", above_tokens: 108_000, window_ratio: 0.9 },
   skills: codingSkills.map(({ body: _body, ...declaration }) => ({ ...declaration, body: skillBodyPath(declaration.skill_id) })),
   roles: [
     {

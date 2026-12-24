@@ -3,7 +3,7 @@ import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { workReference, workPartition } from "./assistant-service-shared.js";
 import { ARRANGEMENT_SESSION } from "@molis-ai/molis-work-contracts/services/arrangement";
 import { actionCancelledBeforeDispatch, boundReferenceKinds, namedSkills, onRoundStopped, type AgentStartAuthority, type ReferenceKindProblem } from "@molis-ai/molis-work-service-agent-host";
-import type { AgentActionOffer, AgentDelegation, AgentDelivery, AgentMemoryTools, AgentActionReviewAuthority, AgentDelegationTargetOwner } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentActionOffer, AgentActionStep, AgentDelegation, AgentDelivery, AgentMemoryTools, AgentActionReviewAuthority, AgentDelegationTargetOwner } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { SkillRef, SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { SKILLS_PROVIDER_ID, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { MEMORY_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/memory";
@@ -121,8 +121,8 @@ export function assistantRoundActions(
   disabled: () => ReadonlySet<string>,
   /** Records a suggestion for the person, checked against the capabilities offered now. */
   offer?: (offer: AgentActionOffer, views: readonly ActionView[], signal?: AbortSignal) => Promise<{ offer_id: string }>,
-  /** Told after a command succeeded, with the action as offered, so the work can keep a relation to what it changed. */
-  changed?: (view: ActionView, input: unknown, output: unknown) => void,
+  /** Told after a command succeeded, with the action as offered and the step it was, so the work can keep a relation to what it changed and the round what it made. */
+  changed?: (view: ActionView, input: unknown, output: unknown, step?: AgentActionStep) => void,
   /** Hands independent sub-tasks to separate works (absent for a delegated work: one level deep). */
   delegation?: AgentDelegation,
   /** Told of a change its owner was still running when the round stopped or ran out of time, to learn how it ended. */
@@ -211,9 +211,9 @@ export function assistantRoundActions(
           if (!view) throw assistantErrors.action_revoked("Assistant action disabled or unavailable", { key: "workbench.assistant.error.action-unavailable" });
           assertActionInput(view.action.input_schema, input);
         },
-        invoke: (action, input, signal, memorySelection, review, holdRead) => invokeRoundAction({
+        invoke: (action, input, signal, memorySelection, review, holdRead, step) => invokeRoundAction({
           localHost, reference, base, sessionId, validate, catalog, currentContext, accountChoice, supplemented, unsettled, dispatched, changed,
-        }, action, input, signal, memorySelection, review, holdRead),
+        }, action, input, signal, memorySelection, review, holdRead, step),
       };
     },
   };
@@ -409,8 +409,8 @@ async function invokeRoundAction(deps: RoundActionCallBase & {
   validate: (() => void | Promise<void>) | undefined;
   unsettled?: (view: Omit<ActionView, "availability">, call: Promise<unknown>) => void;
   dispatched?: (view: ActionView) => void;
-  changed?: (view: ActionView, input: unknown, output: unknown) => void;
-}, action: ActionReference, input: unknown, signal: AbortSignal | undefined, memorySelection: Parameters<NonNullable<Awaited<ReturnType<NonNullable<AgentStartAuthority["actions"]>>>["invoke"]>>[3], review: Parameters<NonNullable<Awaited<ReturnType<NonNullable<AgentStartAuthority["actions"]>>>["invoke"]>>[4], holdRead: Parameters<NonNullable<Awaited<ReturnType<NonNullable<AgentStartAuthority["actions"]>>>["invoke"]>>[5]) {
+  changed?: (view: ActionView, input: unknown, output: unknown, step?: AgentActionStep) => void;
+}, action: ActionReference, input: unknown, signal: AbortSignal | undefined, memorySelection: Parameters<NonNullable<Awaited<ReturnType<NonNullable<AgentStartAuthority["actions"]>>>["invoke"]>>[3], review: Parameters<NonNullable<Awaited<ReturnType<NonNullable<AgentStartAuthority["actions"]>>>["invoke"]>>[4], holdRead: Parameters<NonNullable<Awaited<ReturnType<NonNullable<AgentStartAuthority["actions"]>>>["invoke"]>>[5], step?: AgentActionStep) {
   const { localHost, reference, base, sessionId, catalog, currentContext, accountChoice, supplemented, unsettled, dispatched, changed } = deps;
   const { knownViews, accepted, service } = catalog;
   memorySelection?.assert_current();
@@ -454,7 +454,7 @@ async function invokeRoundAction(deps: RoundActionCallBase & {
     ...(memorySelection ? { memory_context_selection: memorySelection } : {}), assert_authority_current: assertCurrent }, action, input), supplemented);
   observeUnsettledCommand(view, call, signal, unsettled);
   const output = await call;
-  if (view?.operation === "command" && changed && !signal?.aborted) publishResult(() => changed(view, input, output),
+  if (view?.operation === "command" && changed && !signal?.aborted) publishResult(() => changed(view, input, output, step),
     () => requireSynchronous(assertCurrent(action, view.action.permissions), "Final authority check must be synchronous"), view.capability_id);
   return output;
 }

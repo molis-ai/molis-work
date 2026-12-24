@@ -417,7 +417,7 @@ export const forkOrigin = (ref: AgentSessionRef, from: { session: string; run?: 
   ({ session: { ...ref, session_id: from.session }, ...(from.run ? { run: { session_id: from.session, run_id: from.run } } : {}) });
 
 /** A conversation's goal, its step pause and the sessions it runs in, on the records the runtime and the session index already keep. */
-export function conversationPort(deps: Pick<RunDeps, "runtime" | "index" | "state" | "conversationBoards" | "effects" | "network">): AgentConversationCapability {
+export function conversationPort(deps: Pick<RunDeps, "runtime" | "index" | "state" | "conversationBoards" | "effects" | "network">): Omit<AgentConversationCapability, "compact"> {
   const { runtime, index, state, conversationBoards: boards, effects } = deps;
   const open = async ({ session_id }: AgentSessionRef) => {
     const saved = await index.read(session_id), session = saved && await runtime.sessions.open(saved.ref);

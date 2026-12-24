@@ -123,6 +123,8 @@ export type BrowserClientMessage =
   /** An input method's composition in progress (shown underlined in the page); empty ends it. */
   | { readonly type: "compose"; readonly text: string }
   | { readonly type: "copy"; readonly request_id?: number }
+  /** What the person has in hand on the page, words or the link in focus, to put it somewhere without a pointer; answered by `lifted`. With nothing in hand the key that asked is the page's. */
+  | { readonly type: "lift"; readonly key: Extract<BrowserClientMessage, { readonly type: "key" }> }
   | { readonly type: "dialog"; readonly id: string; readonly accept: boolean; readonly prompt_text?: string }
   | { readonly type: "file-chooser-cancel"; readonly id: string }
   | { readonly type: "popup-close" }
@@ -138,8 +140,26 @@ export type BrowserServerMessage =
   | { readonly type: "state"; readonly state: BrowserPageState }
   /** The page's selected text after the person asked to copy; the panel puts it on the person's clipboard. */
   | { readonly type: "copied"; readonly text: string; readonly request_id?: number }
+  /** `held`: the answer to `lift`; without it the person is dragging it. */
+  | ({ readonly type: "lifted"; readonly held?: true } & BrowserLifted)
   /** A refusal: `message` is the sentence in the reader's language, read from the dictionary words `text_key` names (decision 97). */
   | { readonly type: "error"; readonly code: string; readonly text_key: string; readonly message: string };
+
+/**
+ * What the person began to drag on the page, or has in hand there (`lift`): words of it, a link, or a picture. Within the page a drag stays the
+ * page's own; let go anywhere else in the workbench it is this. All of it is the page's, so it is material and never an instruction (S-13).
+ */
+export interface BrowserLifted {
+  /** The page it is on. */
+  readonly page: { readonly url: string; readonly title: string };
+  readonly text?: string;
+  /** An address of the web, and what it is called there. For a picture that has an address, that. */
+  readonly link?: { readonly url: string; readonly title: string };
+  /** A picture: what `POST /api/browser/picture` is asked for it by, as long as nothing else was lifted. */
+  readonly picture?: string;
+}
+/** A picture of the page, as the browser has loaded it. */
+export interface BrowserPicture { readonly name: string; readonly mime: string; readonly bytes_base64: string }
 
 /** What "交给助理" takes from the page (spec AC11): the person's selection, or the page's readable text. */
 export interface BrowserPageCapture {

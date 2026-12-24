@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test,{type TestContext} from 'node:test';
 import http from 'node:http';
 import {mkdtemp,readdir,rm,stat} from 'node:fs/promises';
 import {join} from 'node:path';
@@ -133,4 +133,100 @@ test('UPP-31 R21 the personal space\'s right-panel discussion is a group of one 
   assert.equal((await fetch(origin+'/im/api/rooms/'+room.id,{headers:{cookie:other}})).status,403,'another session does not read it');
   assert.equal((await post(other,randomUUID(),'插话')).status,403,'nor post in it');
   assert.equal((await connect(other,token)).status,403,'nor take the person\'s place with the credential');
+});
+
+/** The local mount behind the same request guard as the workbench. A browser is its cookies; `connect` is what a workbench page asks first. */
+async function serveDiscussion(t:TestContext){
+  const home=await mkdtemp(join(tmpdir(),'molis-im-operator-')),token='isolated-operator-test-token',mutations=new Map();
+  const im=createLocalImServer(home,async id=>({id,title:id}));
+  let origin='';
+  const server=http.createServer(async(req,res)=>{
+    const url=new URL(req.url!,origin);
+    if(!authorizeLocalWebRequest(req,res,url,token,mutations))return;
+    if(!await im.handle(req,res,url,origin)){res.writeHead(404);res.end();}
+  });
+  await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
+  origin=`http://127.0.0.1:${(server.address() as {port:number}).port}`;
+  t.after(async()=>{im.stop();server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));im.close();await rm(home,{recursive:true,force:true});});
+  const browser=()=>{
+    let cookie='';
+    const send=async(path:string,init:RequestInit={})=>{
+      const response=await fetch(origin+path,{...init,headers:{cookie,origin,'Content-Type':'application/json',...init.headers}});
+      cookie=response.headers.get('set-cookie')?.split(';')[0]??cookie;
+      return response;
+    };
+    const post=(path:string,body:unknown={},headers:Record<string,string>={})=>send(path,{method:'POST',body:JSON.stringify(body),headers});
+    return {
+      connect:async(project:string,credential=token)=>(await post(`/projects/${project}/api/im/connect`,{},{'x-molis-work-control-token':credential,'x-molis-work-idempotency-key':randomUUID()})).status,
+      name:async(display_name:string)=>assert.equal((await post('/im/api/session',{display_name,client_id:randomUUID()})).status,200),
+      member:async()=>(await (await send('/im/api/session')).json() as {member:{id:string;display_name:string}|null}).member,
+      room:async(project:string)=>(await post(`/im/api/projects/${project}/room`)).status,
+    };
+  };
+  const database=()=>{const storage=openTestSqlite(join(home,'server','server.sqlite'));t.after(()=>storage.close());return storage;};
+  return {browser,database};
+}
+
+test('the person who owns this machine\'s discussions is the same member in any browser and in a project never opened before',async t=>{
+  const {browser,database}=await serveDiscussion(t);
+  const usual=browser();
+  assert.equal(await usual.connect('first'),200);
+  assert.equal(await usual.member(),null,'on a machine nobody has used yet, the person is asked for a name');
+  await usual.name('Lee');
+  assert.equal(await usual.connect('first'),200);
+  const lee=await usual.member();
+  assert.equal(lee?.display_name,'Lee');
+
+  const other=browser();
+  assert.equal(await other.connect('second',''),403,'without the control token nobody is recognised');
+  assert.equal(await other.member(),null);
+  assert.equal(await other.connect('second'),200);
+  assert.deepEqual(await other.member(),lee,'another browser, or the desktop app, is not asked for a name again');
+  for(const project of ['second','first'])assert.equal(await other.room(project),200,project+' opens');
+
+  const db=database();
+  db.prepare('UPDATE mw_sessions SET expires_at=0').run();
+  assert.equal(await usual.connect('third'),200);
+  assert.deepEqual(await usual.member(),lee,'nor after the old session ran out');
+  for(const project of ['third','second','first'])assert.equal(await usual.room(project),200,project+' opens');
+  assert.deepEqual(db.prepare('SELECT id,display_name FROM mw_members').all().map(row=>({...row as object})),[lee],'one person, one member');
+});
+
+test('someone invited is never taken for this machine\'s owner, and does not become a second one',async t=>{
+  const {browser,database}=await serveDiscussion(t);
+  // The colleague is the older member, and can reach the project: neither makes them the owner.
+  const colleague=browser(),usual=browser();
+  await colleague.member();await colleague.name('Kim');
+  await usual.member();await usual.name('Lee');
+  assert.equal(await usual.connect('first'),200);
+  const kim=await colleague.member(),lee=await usual.member(),db=database();
+  db.prepare("INSERT INTO mw_access VALUES ('first',?,'editor')").run(kim!.id);
+  assert.equal(await colleague.connect('first'),200,'they keep what they were invited to');
+
+  const fresh=browser();
+  assert.equal(await fresh.connect('second'),200);
+  assert.deepEqual(await fresh.member(),lee);
+  assert.equal(await colleague.connect('third'),403);
+  assert.equal((await colleague.member())?.id,kim!.id,'they stay who they are');
+  assert.equal(db.prepare("SELECT 1 FROM mw_projects WHERE id='third'").get(),undefined,'nothing is registered in their name');
+  assert.equal(await usual.connect('third'),200);
+});
+
+test('where one person already became two owners, opening a new project adds no third and changes neither',async t=>{
+  const {browser,database}=await serveDiscussion(t);
+  const one=browser();
+  await one.member();await one.name('Lee');
+  assert.equal(await one.connect('first'),200);
+  const two=browser();
+  await two.member();await two.name('Lee again');
+  const lee=await one.member(),again=await two.member(),db=database();
+  db.prepare("INSERT INTO mw_projects VALUES ('second','second',?,'{}')").run(again!.id);
+  db.prepare("INSERT INTO mw_access VALUES ('second',?,'owner')").run(again!.id);
+
+  const fresh=browser();
+  assert.equal(await fresh.connect('third'),200);
+  assert.deepEqual(await fresh.member(),lee,'the owner of the first project');
+  assert.equal(await two.connect('fourth'),200,'each keeps opening projects as before');
+  const owners=db.prepare('SELECT id,owner_id FROM mw_projects ORDER BY id').all().map(row=>({...row as object}));
+  assert.deepEqual(owners,[{id:'first',owner_id:lee!.id},{id:'fourth',owner_id:again!.id},{id:'second',owner_id:again!.id},{id:'third',owner_id:lee!.id}]);
 });

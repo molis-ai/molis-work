@@ -24,6 +24,7 @@ import {
 import { assertReadOnlyToolArgv, createHostSessionsPorts, hostReferenceKinds, projectReferenceKinds } from "@molis-ai/molis-work-app-local-host";
 import {
   SessionsService,
+  createCodexProtocolsPort,
   identifySessionDirectory,
   identifySessionDirectoryAsync,
   readSessionSourceFailure,
@@ -32,7 +33,6 @@ import {
   type SessionsPorts,
 } from "@molis-ai/molis-work-service-sessions";
 
-import { createHostCodexProtocolsPort } from "../apps/local-host/dist/sessions-codex-rpc.js";
 import { UNNAMED_TEST_PLUGIN } from "./fixtures/principals.js";
 import { testSessionsPermissions } from "./fixtures/test-permissions.js";
 const PERSON: ActionCallContext = {
@@ -1626,7 +1626,7 @@ readline.on("line", line => {
   }
 });
 `, { mode: 0o755 });
-  const rpc = createHostCodexProtocolsPort({ homeRoot: root, sourceEnv: {}, resolveBinary: async () => ({ binary, env: {} }) });
+  const rpc = createCodexProtocolsPort({ homeRoot: root, sourceEnv: {}, productVersion: "0.0.0", resolveBinary: async () => ({ binary, env: {} }) });
   assert.ok(rpc);
   t.mock.timers.enable({ apis: ["setTimeout"] });
   for (const cancel of [false, true]) {
@@ -1682,7 +1682,7 @@ process.stdin.on("data", chunk => {
 });
 `);
     await chmod(fakeCodex, 0o755);
-    const codexRpc = createHostCodexProtocolsPort({ homeRoot: userHome, sourceEnv: {}, resolveBinary: async () => ({ binary: fakeCodex, env: {} }) });
+    const codexRpc = createCodexProtocolsPort({ homeRoot: userHome, sourceEnv: {}, productVersion: "0.0.0", resolveBinary: async () => ({ binary: fakeCodex, env: {} }) });
 
     assert.ok(codexRpc);
     const base = createHostSessionsPorts(homeDir, () => undefined, () => {}, { homeRoot: userHome, env: { CODEX_HOME: codexDir } });

@@ -3,7 +3,7 @@ import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/ag
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import type { BlueprintAdoptionApplyResult, BlueprintAdoptionPreviewResult, BlueprintAdoptionTarget, BlueprintAdoptionUndoResult, BlueprintApplyStep, BlueprintLibraryResult } from "@molis-ai/molis-work-contracts/services/blueprints";
 import { readEventStream } from "../browser-utils.js";
-import { keepFirstTask } from "../first-task.js";
+import { ONBOARDING_ADOPTING_PREFIX, keepFirstTask } from "../first-task.js";
 import type { AskHost, Pack } from "./ask.js";
 import { heldOf } from "./materials.js";
 import { say, type Render } from "./parts.js";
@@ -12,8 +12,6 @@ import { directory, included, invalidateSource, type Sessions } from "./selectio
 import { api, contextPath, keepFailure, native, type Journey, type Problem, type Requests, type Saves, type SourceKind, type Space, type Talk } from "./state.js";
 import { answersOf, canGoOn, lastRound, packAnswer, packQuestions, packWords, questionOf, type Asking, type TalkHost } from "./talk.js";
 import { stageFiles, type Directories, type UploadStore } from "./uploads.js";
-
-const UNDERWAY = "molis-work:onboarding-adopting:";
 
 interface FlowHost extends Pick<AskHost, "selection" | "page" | "progress" | "sources"> {
   choices: PlanHost["choices"];
@@ -285,12 +283,12 @@ export function createFlow(host: FlowHost) {
   /** A reload in the middle goes on with the same request and what the person changed, so nothing is made twice or put back in. */
   function keepUnderway() {
     const { left, drafts, ...rest } = choices;
-    try { sessionStorage.setItem(UNDERWAY + journeyOf().id, JSON.stringify({ preview, request: applyRequest, choices: { ...rest, left: [...left], drafts: drafts && [...drafts] } })); } catch { /* Without it a reload shows the plan again. */ }
+    try { sessionStorage.setItem(ONBOARDING_ADOPTING_PREFIX + journeyOf().id, JSON.stringify({ preview, request: applyRequest, choices: { ...rest, left: [...left], drafts: drafts && [...drafts] } })); } catch { /* Without it a reload shows the plan again. */ }
   }
-  const dropUnderway = () => { try { sessionStorage.removeItem(UNDERWAY + journeyOf().id); } catch { /* Nothing was kept. */ } };
+  const dropUnderway = () => { try { sessionStorage.removeItem(ONBOARDING_ADOPTING_PREFIX + journeyOf().id); } catch { /* Nothing was kept. */ } };
   function takeUnderway(): boolean {
     try {
-      const kept = JSON.parse(sessionStorage.getItem(UNDERWAY + journeyOf().id) ?? "null");
+      const kept = JSON.parse(sessionStorage.getItem(ONBOARDING_ADOPTING_PREFIX + journeyOf().id) ?? "null");
       if (!kept) return false;
       preview = kept.preview; applyRequest = kept.request; planned = planAt();
       Object.assign(choices, kept.choices, { left: new Set(kept.choices.left), drafts: kept.choices.drafts && new Set(kept.choices.drafts) });

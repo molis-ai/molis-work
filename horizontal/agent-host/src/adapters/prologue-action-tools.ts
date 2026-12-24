@@ -1,16 +1,15 @@
 import { actionRefOf, repeatableRead } from "./prologue-common.js";
-import { GATEWAY_FEEDBACK, feedbackFor, type GatewayFeedback, GATEWAY_TOOLS, FIXED_SUGGEST, SUGGEST_TOOL_PREFIX } from "../gateway-prompts.js";
-import { createHash, randomUUID } from "node:crypto";
+import { feedbackFor, type GatewayFeedback, GATEWAY_TOOLS, FIXED_SUGGEST, SUGGEST_TOOL_PREFIX } from "../gateway-prompts.js";
+import { createHash } from "node:crypto";
 import { type DynamicTool, type EffectOrigin, type ToolRegistration, type ToolRunner, SYSTEM_TOOL_NAMES, type PolicyRule } from "@prologue/sdk";
 import { compareCodeUnits, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { actionSchemaForModel, ActionError, type ActionSubject, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { knowledgeRefFromDigestHex, knowledgeSubjectHashInput } from "@molis-ai/molis-work-contracts/services/knowledge";
-import type { AgentFrozenRole, AgentRunOffer, AgentTextMaterial, AgentRunSkillRead } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentFrozenRole, AgentTextMaterial, AgentRunSkillRead } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { changeExecutor, changeTool } from "./prologue-action-gateway.js";
 import { assertPinnedMaterialResult, withPinnedKnowledgeRevision } from "./prologue-action-invocation.js";
 import { capabilityInput, actionClientFailure, currentAction, runActionTool, toolFeedback, type RoundReadResults, actionReads, actionDescription, actionEffect } from "./prologue-action-invocation.js";
-import { offerWords } from "./prologue-gateway-review.js";
-import { actionDigest } from "../review-decisions.js";
+import { offerWords, roundOfferRecord } from "./prologue-gateway-review.js";
 import type { PrologueActionReviews } from "./prologue-action-reviews.js";
 import type { RunToolAttempt } from "./prologue-node-kit.js";
 import { AGENT_TOOLS, SURFACE_TOOLS } from "../tool-catalog.js";
@@ -62,9 +61,6 @@ export function actionToolRefs(refs: readonly ExactActionReference[]): ReadonlyM
 
 /** The host tool a role grants to suggest: its tool is the round's own (below), not a Prologue system tool. */
 export const SUGGEST_HOST_TOOL = GATEWAY_TOOLS.suggest;
-
-/** The suggestion preview fits the default SDK observation budget. */
-const SUGGEST_RESULT_BYTES = 32 * 1024;
 
 function knowledgeSubjectHashRef(subject: ActionSubject): string {
   return knowledgeRefFromDigestHex(createHash("sha256").update(knowledgeSubjectHashInput(subject)).digest("hex"));
@@ -213,12 +209,7 @@ function suggestTool(actions: NonNullable<AgentFrozenRole["actions"]>, byName: R
     try { await actions.client.check?.(reference, input); }
     catch (error) { throw actionClientFailure(view, error); }
     signal.throwIfAborted();
-    const offer: AgentRunOffer = { offer_id: randomUUID(), offered_at: new Date().toISOString(), ...offerWords(args, feedback), reference, input, action_digest: actionDigest(current) };
-    const result = JSON.stringify({ offered: offer.offer_id, offer, note: GATEWAY_FEEDBACK.offered.body });
-    // The record travels in this result (prologue-stream.ts reads it back): one the SDK would cut short is refused, never told "shown".
-    if (Buffer.byteLength(result) > SUGGEST_RESULT_BYTES) throw toolFeedback(new ActionError("actions.input_too_large", feedback("offerLimit", { limit: SUGGEST_RESULT_BYTES / 1024 }), { text_key: "common.error.too-large" }));
-    feedback("offered");
-    return result;
+    return roundOfferRecord(current, offerWords(args, feedback), input, feedback);
   }, feedback);
   return { executor: name, registration: { name,
     description: FIXED_SUGGEST.description.body,

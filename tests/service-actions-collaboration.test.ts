@@ -110,7 +110,29 @@ test("Slack worker separates bot channel grants from user search and refuses Sla
   assert.ok(check);
   const user = token("slack", key);
   rememberCandidateCheck(home, user, check);
-  assert.deepEqual(await call("slack.message.search", { account: user, query: "draft & spec" }), { items: [], next_cursor: null, omitted: 0 });
+  assert.deepEqual(await call("slack.message.search", { account: user, query: "draft & spec" }), { items: [], next_cursor: null, more: false, omitted: 0 });
+});
+
+test("a Slack message is known by its channel and time wherever it is read, and its first reply changes neither", async t => {
+  const { call, oauth, token, home } = await setup(t), message = { ts: "1790000000.000100", text: "Spec?", user: "U1" };
+  let replied = false;
+  oauthNetwork(t, url => {
+    const path = new URL(url).pathname, link = `https://t1.slack.com/archives/C1/p1790000000000100${replied ? "?thread_ts=1790000000.000100" : ""}`;
+    if (path === "/api/auth.test") return Response.json({ ok: true, user: "Ada", user_id: "U2", team_id: "T1" }, { headers: { "x-oauth-scopes": "search:read" } });
+    if (path === "/api/conversations.history") return Response.json({ ok: true, messages: [message], has_more: false });
+    assert.equal(path, "/api/search.messages");
+    return Response.json({ ok: true, messages: { matches: [{ ...message, channel: { id: "C1", name: "design" }, permalink: link }], paging: { pages: 1, total: 1 } } });
+  });
+  const identity = { ok: true, team_id: "T1", user_id: "U1", user: "Ada" };
+  await oauth("slack", identity, { connectionId: await oauth("slack", identity), additionalScopes: ["channels:history", "groups:history"] });
+  const read = await call("slack.channel.messages", { channel: "C1" }) as { items: object[] };
+  assert.deepEqual(read.items, [{ ...message, channel: { id: "C1" } }]);
+  const check = await checkCandidateKey(home, { serviceId: "slack", token: "fixture-search-key" });
+  const user = token("slack", "fixture-search-key");
+  rememberCandidateCheck(home, user, check!);
+  const known = async () => { const { items: [found] } = await call("slack.message.search", { account: user, query: "spec" }) as { items: { ts: string; channel: { id: string } }[] }; return [found!.channel.id, found!.ts]; };
+  const before = await known(); replied = true;
+  assert.deepEqual([before, await known()], [["C1", message.ts], ["C1", message.ts]]);
 });
 
 test("Slack HTTP throttling is a definite refusal without a second send", async t => {
@@ -123,18 +145,21 @@ test("Slack HTTP throttling is a definite refusal without a second send", async 
 
 test("Teams worker reads a chat with an opaque cursor and ignores the origin and path of nextLink", async t => {
   const { call, oauth } = await setup(t);
-  await oauth("teams", { id: "U1", userPrincipalName: "editor@example.org" });
+  const identity = { id: "U1", userPrincipalName: "editor@example.org" };
+  const connectionId = await oauth("teams", identity);
   const post = { id: "123", createdDateTime: "2026-10-01T12:00:00Z", body: { contentType: "text", content: "Working on it" } };
   const path = "https://graph.microsoft.com/v1.0/chats/19%3Atest%40thread.v2/messages";
   const sent = oauthNetwork(t, url => Response.json(url === path
-    ? { value: [post], "@odata.nextLink": "https://another.example.org/other?$skiptoken=next%2Bpage" } : { value: [] }));
+    ? { value: [post], "@odata.nextLink": "https://another.example.org/other?$skiptoken=next%2Bpage" } : { value: url.includes("/channels/") ? [post] : [] }));
   await assert.rejects(call("teams.channel.messages", { team_id: "team", channel_id: "channel" }), { code: "service.scope_required" });
   const chat = { chat_id: "19:test@thread.v2" };
   const page = await call("teams.chat.messages", chat) as { items: unknown[]; next_cursor: string };
-  assert.deepEqual(page.items, [post]);
+  assert.deepEqual(page.items, [{ ...post, chatId: chat.chat_id }], "the same number in another chat is another message");
   assert.ok(page.next_cursor);
   assert.deepEqual(await call("teams.chat.messages", { ...chat, cursor: page.next_cursor }), { items: [], next_cursor: null });
   assert.deepEqual(sent, [path, path + "?%24skiptoken=next%2Bpage"]);
+  await oauth("teams", identity, { connectionId, additionalScopes: ["ChannelMessage.Read.All"] });
+  assert.deepEqual(await call("teams.channel.messages", { team_id: "team", channel_id: "channel" }), { items: [{ ...post, channelId: "channel" }], next_cursor: null });
 });
 
 test("Discord worker only uses the bot for guild channels and keeps messages with unavailable content", async t => {
@@ -379,7 +404,7 @@ test("Notion binds each data source to one encoded path segment and keeps the qu
   assert.deepEqual(sent, []);
   const first = await call(id, input) as { items: unknown[]; next_cursor: string };
   assert.deepEqual(first.items, [row]);
-  assert.deepEqual(await call(id, { ...input, cursor: first.next_cursor }), { items: [], next_cursor: null, incomplete: true });
+  assert.deepEqual(await call(id, { ...input, cursor: first.next_cursor }), { items: [], next_cursor: null, more: true });
 });
 
 test("P1-74: figma 401, feishu/lark auth codes, and wechat auth/HTTP refusals map to definite failures", async t => {

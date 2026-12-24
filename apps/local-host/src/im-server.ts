@@ -179,10 +179,10 @@ export function discussionSurfaces(
         const query = body.query.trim();
         if (!query) throw discussionInvalid();
         const reference = await referenceFor(project, roomCurrent);
-        const items = await host.surfaceSearch(reference, query, signal, roomCurrent);
+        const found = await host.surfaceSearch(reference, query, signal, roomCurrent);
         roomCurrent();
-        if (!items) throw discussionDenied();
-        sendLocalWebJson(response, 200, { items });
+        if (!found) throw discussionDenied();
+        sendLocalWebJson(response, 200, found);
         return true;
       }
       // What a draft brings along, or is about to: the same proof as sending it, and what each is called now.
@@ -311,26 +311,32 @@ export function createLocalImServer(
             return true;
           }
           if (!project) throw new ActionError("actions.forbidden", "Discussion project not found", { text_key: "common.error.not-found" });
-          let session = current.collab.identity.session(request);
-          const stored = current.collab.continuity.projectOwner(project.id);
-          // Possession of the host control token authorizes this local operator.
-          // The persisted project owner is the authority; no browser-supplied ID/name is accepted.
-          if (!session?.member_id && stored) {
-            const { code } = current.collab.identity.code("bootstrap", stored.id);
-            session = current.collab.identity.connect({ code, display_name: stored.display_name, device_label: readWorkbenchText("workbench.discussion.local-device-label") }, request, response, false);
+          const { identity, continuity } = current.collab;
+          let session = identity.session(request);
+          const stored = continuity.projectOwner(project.id), owners = continuity.projectOwners();
+          // Possession of the host control token authorizes this local operator, who is the persisted owner of this project or, when
+          // nobody has opened its discussion yet, of this Home's first one. No browser-supplied ID/name is accepted.
+          const operator = stored ?? owners[0];
+          if (!session?.member_id && operator) {
+            const { code } = identity.code("bootstrap", operator.id);
+            session = identity.connect({ code, display_name: operator.display_name, device_label: readWorkbenchText("workbench.discussion.local-device-label") }, request, response, false);
           }
           if (session?.member_id) {
-            const member = current.collab.identity.requireMember(session);
-            if (!stored) current.collab.continuity.registerProject({ id: project.id, title: project.title, item_ids: [], artifacts: [] }, member.id);
-            current.collab.identity.access(session, project.id);
-            if (stored) current.collab.continuity.syncProjectTitle(project);
+            const member = identity.requireMember(session);
+            if (!stored) {
+              // This Home has its owner: another member's session, such as an invited colleague's, does not become a second one.
+              if (operator && !owners.some(owner => owner.id === member.id)) throw new ImError("im.identity.forbidden", "Session does not belong to this Home's owner", 403, { text_key: "workbench.local-collab.error.project-denied" });
+              continuity.registerProject({ id: project.id, title: project.title, item_ids: [], artifacts: [] }, member.id);
+            }
+            identity.access(session, project.id);
+            if (stored) continuity.syncProjectTitle(project);
           }
-          // A new project without an owner still needs the normal name form.
+          // In a Home where nobody has opened a discussion yet, the person still needs the normal name form.
           response.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
           response.end(JSON.stringify({ ok: true }));
         } catch (error) {
           sendLocalWebRefusal(response, error instanceof ImError
-            ? new ActionError(error.code, "Discussion connection refused", { kind: "forbidden", text_key: "common.error.forbidden", cause: error })
+            ? new ActionError(error.code, "Discussion connection refused", { kind: "forbidden", text_key: error.text_key ?? "common.error.forbidden", cause: error })
             : error);
         }
         return true;

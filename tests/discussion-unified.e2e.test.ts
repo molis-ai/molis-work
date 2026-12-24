@@ -3934,12 +3934,13 @@ test("IM-10 a card that could not be read says that, not that something may have
   await page.command("Network.enable");
   await page.command("Network.setBlockedURLs", { urls: ["*/surfaces"] });
   await page.click("[data-discussion-dock-send]");
-  const card = `${side} [data-im-object-part=message]`;
-  await page.wait(`document.querySelector('${card} [data-im-object-error]')`, { timeoutMs: 20_000 });
-  assert.equal(await page.evaluate(`document.querySelector('${card}').textContent.includes(t.text('common.request-client.we-can-t-tell-whether-finished-refresh-page'))`), false);
+  const card = `${side} [data-im-object-part=message]`, said = `document.querySelectorAll('${rail} [data-im-object-error]')`;
+  await page.wait(`${said}.length`, { timeoutMs: 20_000 });
+  assert.deepEqual(await page.evaluate(`[${said}.length, ${said}[0].textContent.includes(t.text('workbench.discussion.objects-unread')), ${said}[0].textContent.includes(t.text('common.request-client.we-can-t-tell-whether-finished-refresh-page')), document.querySelector('${card}').textContent]`),
+    [1, true, false, ""]);
   await page.command("Network.setBlockedURLs", { urls: [] });
-  await page.click(`${card} [data-im-object-error] button`);
-  await page.wait(`!document.querySelector('${card} [data-im-object-error]') && document.querySelector('${card}').textContent.includes('Release scope')`, { timeoutMs: 20_000 });
+  await page.click(`${rail} [data-im-object-error] button`);
+  await page.wait(`!${said}.length && document.querySelector('${card}').textContent.includes('Release scope')`, { timeoutMs: 20_000 });
 });
 
 test("IM-02 someone who is asked whether to leave and stays still sees what comes in", { timeout: 90_000 }, async t => {

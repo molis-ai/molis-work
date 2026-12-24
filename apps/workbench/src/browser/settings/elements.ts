@@ -68,6 +68,8 @@ interface Clients {
   sync: typeof import("./sync/entry.js");
   storage: typeof import("./storage/entry.js");
   usage: typeof import("./usage/entry.js");
+  notifications: typeof import("./notifications/entry.js");
+  notices: typeof import("../notifications/entry.js");
 }
 
 // Keep the synchronous path for an already opened section. Concurrent requests share

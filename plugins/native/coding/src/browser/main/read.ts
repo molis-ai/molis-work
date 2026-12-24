@@ -1,4 +1,4 @@
-import { isTerminalOrReconcilingAgentPhase, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalOrReconcilingAgentPhase, type AgentRunView, type AgentSavedHistoryRun } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { t as uiText, icon } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { sessionTitle, showFailure, el } from "../dom.js";
 import { SESSION_WINDOW, SESSION_PAGE } from "../../words.js";
@@ -221,7 +221,14 @@ export interface SavedHistory {
   readonly total: number;
   readonly state?: string;
   readonly offset: number;
-  readonly runs: readonly { readonly run_id: string; readonly outcome: string; readonly messages: readonly { readonly role: string; readonly text: string }[] }[];
+  readonly runs: readonly AgentSavedHistoryRun[];
+}
+/** What the model thought, folded and worded as in a round of this device: there to open, never on show as its answer. */
+function savedThought(words: string): HTMLElement {
+  const fold = el("details", "", "coding-activity coding-thinking"), summary = el("summary");
+  summary.append(el("span", uiText.text("coding.thinking.done"), "coding-thinking-text"));
+  fold.append(summary, el("div", words, "coding-tool-list coding-thinking-body"));
+  return fold;
 }
 /** Imported history is a transcript; original approval controls never become live. */
 export function showSavedHistory(turns: HTMLElement, history: SavedHistory | undefined, load: (before: number) => Promise<void>, force = false) {
@@ -273,6 +280,10 @@ export function showSavedHistory(turns: HTMLElement, history: SavedHistory | und
     item.append(label);
     item.open = true;
     for (const message of run.messages) {
+      if (message.role === "reasoning") {
+        item.append(savedThought(message.text));
+        continue;
+      }
       const line = document.createElement("pre");
       line.style.whiteSpace = "pre-wrap";
       line.style.overflowWrap = "anywhere";

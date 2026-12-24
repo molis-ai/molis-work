@@ -155,6 +155,10 @@ function trustedDecisionProblems(key: string, operation: unknown, action: Action
   if (sends !== undefined && (action.requires_trusted_decision !== true || !isRecord(sends) || !isOutputPath(sends.action) || !isOutputPath(sends.input))) {
     return [`Action ${key} trusted_send must give the input paths of the approved action and its input, on an action that requires a trusted decision`];
   }
+  const grants = action.trusted_grant;
+  if (grants !== undefined && (action.requires_trusted_decision !== true || sends !== undefined || !isRecord(grants) || !["id", "title", "version", "uses"].every(field => isOutputPath(grants[field])))) {
+    return [`Action ${key} trusted_grant must give the input paths of the work's id, title, version and uses, on an action that requires a trusted decision and approves no send`];
+  }
   if (action.requires_trusted_decision !== true) return [];
   if (reader === undefined) return [`Action ${key} must declare trusted_decision_request for the pending request`];
   if (operation === "command" && action.scope === "project" && action.effect !== "read"

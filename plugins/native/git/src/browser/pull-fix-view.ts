@@ -82,7 +82,7 @@ export function fixPart(state: FixState, pull: PullDetail, kind: PullFix["kind"]
   if (!fix) return { act, below: trouble };
   const files = fix.files.length && !goes(fix) ? `<ul class="pr-quiet">${fix.files.map(path => `<li>${icon("git-compare")}<button type="button" class="pr-at" data-pull-do="fix-file" data-value="${esc(path)}" title="${esc(path)}" translate="no">${esc(baseName(path))}</button></li>`).join("")}</ul>` : "";
   const mixed = fix.mixed.length && !goes(fix) ? `<p class="pr-hint">${uiText("git.fix.mixed", { files: format.list.text(fix.mixed.map(baseName)) })}</p>` : "";
-  const beside = fix.beside.length && !goes(fix) ? `<p class="pr-hint">${uiText("git.fix.beside", { files: format.list.text(fix.beside.slice(0, 5).map(baseName)) })}</p>` : "";
+  const beside = fix.beside.length && !goes(fix) ? `<p class="pr-hint">${uiText(fix.beside.length > 5 ? "git.fix.beside-more" : "git.fix.beside", { files: format.list.text(fix.beside.slice(0, 5).map(baseName)), count: fix.beside.length })}</p>` : "";
   const ship = shipPart(state, fix, inFile), sent = state.card?.place === shipPlace(fix) && state.card.stage === "sent";
   return { act, below: `<div class="pr-work" data-pull-anchor="fix:${esc(place)}"><p role="status">${renderStateRing({ state: RINGS[fix.state], size: 16 })}<span>${sent ? uiText("git.fix.shipped") : told(fix)}</span></p>${files}${mixed}${beside}${ship.above}<div class="pr-acts">${ship.act}${
     goes(fix) ? button("fix-stop", uiText("git.fix.stop"), fix.id) : ""}${fix.session ? button("fix-open", uiText(fix.state === "waiting" ? "git.fix.answer" : "git.fix.open"), fix.id, fix.state === "waiting" ? "secondary" : "ghost") : ""}</div>${trouble}</div>` };

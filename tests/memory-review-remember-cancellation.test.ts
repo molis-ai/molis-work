@@ -32,7 +32,7 @@ for (const { boundary, action } of scenarios) {
     const hasSupplement = action === "withdraw" || action === "withdraw-unrelated" || action === "revoke";
     const system = ensureSystemAgentService(home.host, home.home); await system.ready;
     const current = assistantServiceFor({ localHost: home.host, homeDirectory: home.home, projectReference: testProjectReference(home.host, home.home), agentHost: system.agentHost,
-      agentReady: () => system.ready, projectTitle: async () => null, pages: async () => ["home"] });
+      agentReady: () => system.ready, projectTitle: async () => null, });
     const adapter = system.agentHost.adapter("prologue"), capability = adapter.memory!;
     const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, consumer: "ui" as const, person: true,
       current_scene: "common", purpose: "management" as const };

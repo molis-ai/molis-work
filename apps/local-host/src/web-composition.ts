@@ -23,6 +23,7 @@ import { createLocalImServer } from "./im-server.js";
 import { LOCAL_OWNER_PERMISSIONS, localWebActionContext } from "./local-web-actions.js";
 import { onPartitionReminder } from "./partition-plugin-scope.js";
 import { withPersonNotices } from "./notifications/person-notices.js";
+import { bringBackWhenDue } from "./notifications/later.js";
 import { tellReminder } from "./notifications/reminders.js";
 import { createPeriodicTasks, type PeriodicTasks } from "./periodic-tasks.js";
 import type { PersonalAccountLease } from "./personal-auth.js";
@@ -256,7 +257,8 @@ export function attachWebAssistant(closed: AbortSignal, home: string, assistant:
   void agents.started.then(() => changed()).catch(error => { if (!closed.aborted) hostLog.warn("assistant", "background_failed", error); });
   const stopReminders = onPartitionReminder(home, reminder => look(async () => { withPersonNotices(home, true, notices => tellReminder(notices, reminder)); }));
   closed.addEventListener("abort", stopReminders, { once: true });
-  try { withPersonNotices(home, false, notices => notices.prune()); }
+  closed.addEventListener("abort", bringBackWhenDue(home), { once: true });
+  try { withPersonNotices(home, false, notices => notices.all.prune()); }
   catch (error) { hostLog.warn("notifications", "old_not_pruned", error); }
 }
 

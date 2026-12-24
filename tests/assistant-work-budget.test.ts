@@ -38,7 +38,7 @@ test("usage counts finished Assistant receipts by local end date and by delegati
   const actor = "web-user", priorDay = "2026-12-10T07:59:00.000Z", today = "2026-12-10T08:01:00.000Z";
   const receipts = new Map<string, Pick<AgentRunView, "phase"> & Partial<Pick<AgentRunView, "usage" | "ended_at">>>();
   const host = { adapter: () => ({ read: async ({ run_id }: { run_id: string }) => receipts.get(run_id) }) };
-  const service = new AssistantService(store, { personalSpace, pages: async () => [], host: async () => host as never,
+  const service = new AssistantService(store, { personalSpace, host: async () => host as never,
     authority: async () => { throw new Error("usage is a read"); }, timeZone: "America/Los_Angeles" }, actor, () => new Date(today));
   t.after(() => { service.continuations.close(); store.close(); });
   const parent = store.create({ actor_id: actor, title: "总稿", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });

@@ -506,6 +506,7 @@ export function createPrologueSubagents(
       return views;
     },
     sessionOf: (run, id) => childOf(run, id).session.id,
+    parentSession: child => runtime.subagents.list().find(one => one.session.id === child)?.parentSession.id,
     resultCandidates: parentSessionIds => runtime.subagents.list().flatMap(child => {
       if (child.queued || !parentSessionIds.has(child.parentSession.id)) return [];
       const parent_run = { session_id: child.parentSession.id, run_id: child.parentRun.id };

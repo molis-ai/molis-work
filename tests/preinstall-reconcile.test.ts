@@ -1,4 +1,5 @@
 // 129-6 ②: the release's preinstalled packages enter the install table like any other package, worked out from the list and the rows alone.
+import { toldNow } from "./fixtures/told-now.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -148,8 +149,8 @@ test("129-6 an update moves an installation onto the new package in place; what 
     const partitioned = existingPartitionPluginHost(home)!.plugins();
     assert.ok(!partitioned.includes(withdrawnId) && !partitioned.includes(removed!.plugin_uuid), "neither runs");
     assert.ok(listed.filter(entry => entry !== removed && !declaresOnly(entry.manifest)).every(entry => partitioned.includes(entry.plugin_uuid)), "every other listed plugin runs in each partition");
-    const notices = () => { const db = openHomeSqliteDatabase(home, ASSISTANT_STORE_NAME); try { return new AssistantStore(db).notices.open().filter(notice => notice.kind === "plugin"); } finally { db.close(); } };
-    assert.deepEqual(notices().map(notice => [notice.work_title, notice.settings_path]), [["Dropped plugin", "/projects/personal/settings/plugins"]]);
+    const notices = () => { const db = openHomeSqliteDatabase(home, ASSISTANT_STORE_NAME); try { return toldNow(new AssistantStore(db).notices).filter(notice => notice.channel_id === "upkeep"); } finally { db.close(); } };
+    assert.deepEqual(notices().map(notice => ["key" in notice.text && notice.text.args, notice.settings_path]), [[[{ name: "plugin", kind: "text", text: "Dropped plugin" }], "/projects/personal/settings/plugins"]]);
     const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const },
       permissions: [...pluginInstallActions.homeInstalled.action.permissions] };
     const listedViews = await host.homeActionClient().invoke(caller, pluginInstallActions.homeInstalled, {}) as { plugins: Array<{ plugin_id: string; recovery_error: string | null }> };
@@ -158,7 +159,7 @@ test("129-6 an update moves an installation onto the new package in place; what 
   // The same release again: nothing to tell.
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   const db = openHomeSqliteDatabase(home, ASSISTANT_STORE_NAME);
-  try { assert.equal(new AssistantStore(db).notices.open().filter(notice => notice.kind === "plugin").length, 1); } finally { db.close(); }
+  try { assert.equal(toldNow(new AssistantStore(db).notices).filter(notice => notice.channel_id === "upkeep").length, 1); } finally { db.close(); }
 });
 
 test("129-6 ⑤a a preinstalled plugin off or quarantined in the Home follows the one rule: no partition entry, as a person's package has none, and reconciling leaves its state", { timeout: 180_000 }, async t => {

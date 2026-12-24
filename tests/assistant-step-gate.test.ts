@@ -33,7 +33,7 @@ async function rig(t: TestContext, name: string) {
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
   // The start itself: a round asks for its authority with the reply language and Skills (a read of the work's titles asks with
   // the work alone), so a start that got this far is one the gate let through.
-  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host, authority: async (...asked: unknown[]) => { if (asked.length >= 3) starts++; throw Object.assign(new Error("fixture: no round"), { code: "fixture.no_round" }); } }, "user");
+  const service = new AssistantService(store, { personalSpace, host: async () => host, authority: async (...asked: unknown[]) => { if (asked.length >= 3) starts++; throw Object.assign(new Error("fixture: no round"), { code: "fixture.no_round" }); } }, "user");
   const work = store.update("user", store.create({ actor_id: "user", title: "整理周报", scope: personalPartition.project_id, project_ref: personalPartition, origin: null }).work_id, null, { session_id: "owned-session" });
   let key = "k1";
   // The wait ends once the test asks: attaching first finds nothing to take up.

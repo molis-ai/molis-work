@@ -1,4 +1,4 @@
-import type { AssistantNotice } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { syncBuiltinESMExports } from "node:module";
@@ -146,7 +146,8 @@ const notices = (home: string) => {
   const db = new DatabaseSync(path, { readOnly: true });
   try {
     if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'notifications'").get()) return [];
-    return db.prepare("SELECT content_json FROM notifications WHERE channel_id = 'directory-read'").all().map(row => JSON.parse(String(row.content_json)) as AssistantNotice);
+    return db.prepare("SELECT content_json, arrived_at FROM notifications WHERE channel_id = 'directory-read'").all()
+      .map(row => ({ ...JSON.parse(String(row.content_json)) as { text: OwnedTextRef }, arrived_at: String(row.arrived_at) }));
   } finally { db.close(); }
 };
 
@@ -285,9 +286,8 @@ test("S-83 RAC-663 a background caller reads with the grant; every read is recor
   assert.deepEqual(listed!.reads.map(read => [read.origin, read.outcome]), [["person", "denied"], ["mcp", "text"], ["person", "text"]]);
   assert.equal(listed!.reads[1]!.caller, "mcp-client");
   const told = notices(f.home);
-  assert.equal(told.length, 3, "one notice for each call that read");
+  assert.equal(told.length, 3, "one for each kind of read of the day: who began it and how it ended");
   // PG049-N01: the saved template reflects the real result; values remain separate for current-language rendering.
-  assert.deepEqual(told.map(notice => notice.directory_origin).sort(), ["mcp", "person", "person"]);
   assert.deepEqual(told.map(notice => "key" in notice.text && notice.text.key).sort(), [
     "workbench.assistant-directory.denied-person", "workbench.assistant-directory.read-mcp", "workbench.assistant-directory.read-person",
   ]);
@@ -318,14 +318,15 @@ test("S-83 RAC-666 a kept background job reads with the grant, and the person is
   mkdirSync(vaultOf(f.home)); writeFileSync(join(vaultOf(f.home), "inside.md"), "inside");
   const grant = await (await f.request(`/projects/${project.project_id}/api/host/directory-grants`, { method: "POST", body: { plugin_id: job.id } })).json();
   request = { grant_id: grant.grant_id, path: ["inside.md"], kind: "text" };
-  const outcomes: string[] = [];
+  const outcomes: string[] = [], arrivals: string[][] = [];
   job.behavior.work = async context => {
     const read = async () => { outcomes.push((await context.services!.directory!.read(request)).outcome); };
     t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+    const look = () => { arrivals.push(notices(f.home).map(notice => notice.arrived_at)); };
     try {
-      await read(); await read();
+      await read(); look(); await read(); look();
       outcomes.push((JSON.parse(await context.services!.actions!.invoke(own, { id: "own" }) as string) as PluginDirectoryReadResult).outcome);
-      t.mock.timers.tick(61 * 60_000); await read();
+      t.mock.timers.tick(61 * 60_000); await read(); look();
     } finally { t.mock.timers.reset(); }
   };
   assert.equal(await f.host.actionClient(project.reference).invoke(person(job.permissions, project.project_id), job.keep, { id: "scan" }), "kept");
@@ -334,9 +335,9 @@ test("S-83 RAC-666 a kept background job reads with the grant, and the person is
   const [listed] = await directoryForHome(f.home).list();
   assert.deepEqual(listed!.reads.map(read => read.origin), ["background", "background", "background", "background"], "every read of the job is recorded");
   const told = notices(f.home);
-  assert.equal(told.length, 3, "the job's first hour once, its own action's call once, and the job again an hour later");
-  // PG049-N04: the original four reads / three notices and hour window remain asserted above.
-  assert.equal(told[0]!.directory_origin, "background");
+  assert.deepEqual(arrivals[1], arrivals[0], "the job's first hour once");
+  assert.equal(new Set(arrivals.map(times => times.at(-1))).size, 2, "and again an hour later");
+  assert.ok(told.every(({ text }) => "key" in text && text.key === "workbench.assistant-directory.read-background"));
 });
 
 test("S-83 RAC-665 a folder moved away or replaced by a symlink is refused as changed without deleting the permanent grant, and explicit UPS deny blocks reads immediately (C-03, P2-02)", async t => {

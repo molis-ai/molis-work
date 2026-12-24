@@ -140,8 +140,7 @@ test("S-sessions-person-decides S-sessions-untrusted-text: Assistant @ with its 
     projectReference: testProjectReference(home.host, home.home), agentHost: system.agentHost,
     agentReady: () => system.ready,
     projectTitle: async () => "Alpha",
-    pages: async () => ["sessions"],
-  });
+      });
   const adapter = system.agentHost.adapter("prologue");
 
   const svc = home.host.sessions!.service;

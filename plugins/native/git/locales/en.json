@@ -386,8 +386,8 @@
     "git.error.commit-files.more": {
       "plural_arg": "count",
       "forms": {
-        "one": "Committed as {commit} and not pushed: a hook of the repository also committed {count} file the card did not show ({files}). Look at that commit, then push it or take it back.",
-        "other": "Committed as {commit} and not pushed: a hook of the repository also committed {count} files the card did not show ({files}). Look at that commit, then push it or take it back."
+        "one": "Committed as {commit} and not pushed: a hook of the repository also committed {count} file the card did not show ({files}); those show the other way round in the staging area. Settle it on the card first, then look at that commit: push it, or take it back, but do not commit again on top.",
+        "other": "Committed as {commit} and not pushed: a hook of the repository also committed {count} files the card did not show ({files}); those show the other way round in the staging area. Settle it on the card first, then look at that commit: push it, or take it back, but do not commit again on top."
       }
     },
     "git.error.commit-files.under-way": "A cherry-pick or revert is still under way here. Commit or abandon it first",
@@ -967,7 +967,7 @@
     "git.fix.done": "{executor} changed {count} files. If they look right, commit and push, and the checks run again.",
     "git.fix.nothing": "{executor} finished without changing any file. See what it said in the conversation.",
     "git.fix.failed": "{executor} did not finish. What it changed is kept.",
-    "git.fix.undone": "{executor} changed files, but those changes are no longer in the folder.",
+    "git.fix.undone": "The files {executor} changed hold no uncommitted changes any more.",
     "git.fix.committed": "What {executor} changed is committed ({commit}) and not pushed yet.",
     "git.fix.pushed": "What {executor} changed is committed and pushed ({commit}).",
     "git.fix.ship": "Commit and push…",
@@ -978,8 +978,15 @@
     "git.fix.message-check": "Fix {name}",
     "git.fix.message-talk": "Address review comments in {files}",
     "git.fix.reply": "Done in {commit}.",
-    "git.fix.mixed": "{files} already had uncommitted changes of yours, now mixed with this fix, so the fix cannot be committed on its own. Read them, then stage and commit in the file list below.",
+    "git.fix.mixed": "{files} already had other uncommitted changes, now mixed with this fix, so the fix cannot be committed on its own. Read them, then stage and commit in the file list below.",
     "git.fix.beside": "{files} changed meanwhile too. It is not known whether this fix did that, so it is not committed with it.",
+    "git.fix.beside-more": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{files} changed meanwhile too ({count} file). It is not known whether this fix did that, so it is not committed with it.",
+        "other": "{files} and others changed meanwhile too ({count} files). It is not known whether this fix did that, so they are not committed with it."
+      }
+    },
     "git.fix.stop": "Stop",
     "git.fix.open": "Open the conversation",
     "git.fix.answer": "Answer in the conversation",

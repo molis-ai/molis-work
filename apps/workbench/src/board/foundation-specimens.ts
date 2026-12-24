@@ -275,18 +275,18 @@ const select = (label: string, options: readonly string[]) =>
   renderSelect({ attrs: { "aria-label": text(label) }, optionsHtml: options.map(option => `<option>${escapeHtml(option)}</option>`).join("") });
 
 function settingRows(): string {
-  return renderSettingsSection({ title: text("workbench.settings-assistant.attention-rules"), body:
+  return renderSettingsSection({ title: text("workbench.settings-assistant.assistant"), body:
     renderSettingRow({ name: text("workbench.settings-assistant.let-assistant-use-computer"), hint: text("workbench.settings-row-specimens.switch-hint"), label: true, control: renderSwitch({ checked: true }) })
-    + renderSettingRow({ name: text("workbench.settings-assistant.pause-notices"), hint: text("workbench.settings-assistant.pause-notices-hint"),
-      control: select("workbench.settings-assistant.how-long", [text("workbench.settings-assistant.value-1-hour"), text("workbench.settings-assistant.until-end-today")]) })
+    + renderSettingRow({ name: text("workbench.settings-assistant.report-frequency"), hint: text("workbench.settings-assistant.report-effect"),
+      control: select("workbench.settings-assistant.report-frequency", [text("workbench.settings-assistant.report-daily"), text("workbench.settings-assistant.report-weekly")]) })
     + renderSettingRow({ name: text("workbench.settings-assistant.memory-in-use"), hint: text("workbench.settings-row-specimens.button-hint"), control: renderButton({ label: text("workbench.settings-assistant.open-personal-memories"), variant: "secondary" }) }) });
 }
 
 function openRow(): string {
   const places = ["Coding", "Pages", "Inbox", "Goals", "Feed", "Shelf", "Issue"];
-  return renderSettingsSection({ body: renderSettingRow({ name: text("workbench.settings-assistant.quiet-places"), hint: text("workbench.settings-assistant.quiet-places-hint"),
-    fold: { label: text("workbench.settings-assistant.places-count", { count: 3 }), open: true,
-      body: `<div class="mw-choice-group" role="group" aria-label="${t("workbench.settings-assistant.quiet-places")}">${places.map((label, index) => renderChoice({ label, selected: index < 3 })).join("")}</div>` } }) });
+  return renderSettingsSection({ body: renderSettingRow({ name: text("workbench.notification.quiet-pages"), hint: text("workbench.notification.quiet-pages-about"),
+    fold: { label: text("workbench.notification.quiet-pages-count", { count: 3 }), open: true,
+      body: `<div class="mw-choice-group" role="group" aria-label="${t("workbench.notification.quiet-pages")}">${places.map((label, index) => renderChoice({ label, selected: index < 3 })).join("")}</div>` } }) });
 }
 
 function objectRows(): string {

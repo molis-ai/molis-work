@@ -134,7 +134,7 @@ export async function runRound(api: Checkout, home: string, model: Model, path: 
       const store = new app.AssistantStore(db);
       assistant = new app.AssistantService(store, {
         personalSpace: async () => ({ project_id: api.PERSONAL_SPACE_PROJECT_ID, storage_key: ":memory:" }),
-        pages: async () => ["home"], host: async () => host, projectTitle: async () => "项目 A", timeZone: "Asia/Shanghai",
+        host: async () => host, projectTitle: async () => "项目 A", timeZone: "Asia/Shanghai",
         authority: async work => app.assistantRoundActions(local, work, () => store.disabledActions(actor),
           (offer, views) => assistant!.offers.recordOffer(work, offer, views),
           (view, input, output) => assistant!.outcomes.recordResult(work, view, input, output), undefined,

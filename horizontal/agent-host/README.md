@@ -41,6 +41,10 @@ The business meaning of Coding or the assistant, the content of a plugin's own r
 - **Images have no business limit on count or on the total per turn**: PNG/JPEG/GIF/WebP are queued through the Host's private path and released after the run ends or is cancelled. There is no hardcoded per-turn image count, and only the physical memory guard on the Prologue/Work side stays (`RUN_MATERIAL_BYTES`, `L5`).
 - **No mechanical wall-clock kill and no repeated-call breaker**: commands and AI runs have no business wall-clock kill by default (a manual stop at any time and a long-run reminder stay). Repeated tool calls and consecutive failures do not abort a Run automatically; the objective counts are injected into the model's context for the model to judge, and the person may stop it with one click. A stream disconnect retries at most 2 times by default. Products saved to disk that can be looked back at do not take the 512 MiB runtime memory pool, and when a project is deleted they are cleared with the conversation through `removeProject` (`src/adapters/prologue-recovery.ts`).
 
+### A read refused for lack of access
+
+After a query is dispatched, a generic access denial carries the original error code and the registered `readDenied` feedback. The assistant should stop that lookup until access changes, explain the gap and leave dependent actions undone. It can keep working with independent sources. A refusal alone says nothing about a source's contents or configuration. Specific platform errors, requests for account review, explicit recovery steps and a provider's public explanation keep their own handling. No denial is cached. A later call still checks the current authority.
+
 ### The task board prompt, action suggestions and evidence checks
 
 - **A single English task board usage text**: `prompts/taskboard.md` ([src/run-prompts.ts](src/run-prompts.ts)) is registered as `system:agent-host/taskboard` (`protected`) and is injected automatically into turns that have plan / dispatch / task board tools and into sub-tasks, so each role's prompt no longer repeats it.

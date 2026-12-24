@@ -286,10 +286,10 @@ for (const source of ["instruction", "brief", "missing", "person", "parked", "co
     if (answered < proposals.length) {
       const item = roundSourceTexts(wire).flatMap(text => {
         const split = text.indexOf("\n\n");
-        if (split < 0 || !text.startsWith("{") || !JSON.parse(text.slice(0, split)).material_id?.startsWith("subtask-questions-")) return [];
+        if (split < 0 || !text.startsWith("{") || JSON.parse(text.slice(0, split)).material_id !== "subtask-questions") return [];
         const data = JSON.parse(text.slice(split + 2));
-        return data.source === "subtask-questions" ? data.works : [];
-      })[0];
+        return data.source === "subtask-questions" ? [data.works] : [];
+      }).at(-1)?.[0];
       if (item) receivedField = item.information?.fields?.[0];
       if (item) return reply({ name: "follow-up-delegated-work", input: {
         work_id: item.work_id, pending_id: item.information.pending_id, facts: [proposals[answered++]] } });

@@ -120,7 +120,6 @@ export function createAccountMenuController(state: () => AccountMenuState, refre
     note.hidden = !expired;
     note.textContent = expired ? uiText.text("workbench.account-menu.login-expired-note") : "";
     const login = requiredElement(menu, "[data-personal-action=login]");
-    requiredElement(menu, "[data-unified-account-link]").hidden = document.body.hasAttribute("data-local-workbench");
     login.hidden = !!identity && !expired;
     requiredElement(login, "span").textContent = uiText.text(expired ? "workbench.account.sign-in-again" : "workbench.account.sign-in-register");
     // Expired, 重新登录 is the one thing to do: the note and a bounded primary button form one block above the other rows,

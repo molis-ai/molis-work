@@ -229,28 +229,11 @@ export function roundObjective(held: Objective | undefined, plan: string | undef
     params: { own: true, ...(plan ? { plan } : {}) } }] };
 }
 
-/** A sub-task in one of these states has nothing more to bring its parent. */
-const CHILD_ENDED: readonly string[] = ["completed", "failed", "cancelled", "tripped"];
-
-/**
- * Keeps a round to what `roundObjective` says, asked as it starts and right before each model request. While a wait, a sub-task, a part it
- * handed out or a question of its session is open it is kept to no steps: the runtime presses nobody who waits, and would end the round without looking
- * at what the person said during its last reply, or without marking what they said before as read, so they would say it twice (SDK).
- */
-export function stepKeeper(runtime: Runtime, session: Session, board: () => Promise<Board>, plan: string | undefined, reports: boolean, stuckAfter?: number): () => Promise<void> {
-  const id = session.ref.id;
-  const waits = async () => runtime.waits.list({ session: id, states: ["waiting"] }).some(wait => wait.scope.kind === "board-step") || runtime.effects.pendings.openOf(id).length > 0
-    || runtime.subagents.list().some(child => child.parentSession.id === id && (child.queued !== undefined || !CHILD_ENDED.includes(child.state)))
-    || hasPartOut((await board()).nodes, id);
-  let waited: boolean | undefined;
-  return async () => {
-    const now = reports && await waits();
-    if (now === waited) return;
-    const objective = roundObjective(await session.objective(), plan, reports && !now, stuckAfter);
-    if (objective === "close") await session.closeObjective();
-    else if (objective) await session.setObjective(objective);
-    waited = now;
-  };
+/** Keeps a round to what `roundObjective` says, once, as it starts. While something it waits for is open the runtime presses it to nothing. */
+export async function keepToSteps(session: Session, plan: string | undefined, reports: boolean, stuckAfter?: number): Promise<void> {
+  const objective = roundObjective(await session.objective(), plan, reports, stuckAfter);
+  if (objective === "close") await session.closeObjective();
+  else if (objective) await session.setObjective(objective);
 }
 
 /** This conversation's to do: nobody's yet, a role's it hands work to, or its own; not the person's, a sub-task's or another conversation's. */
@@ -265,10 +248,11 @@ const holdsBlocked = (board: Board, run: string) => board.nodes.some(node => nod
  * round, those of the plan the round executes, its earlier list once it has taken one of those up again, and what hangs under any of
  * these. What the person put on the list counts with it. A round that only answers a question, or lists something new after the person stopped the work, leaves the earlier list alone. A step that failed is reported,
  * not pressed. One whose wait is still open, or is over and starts a round of its own, is left to that round, and so is what a sub-task
- * handed back under it.
+ * handed back under it. With a part out with another session it may stop: the Host waits for that part again and again, and between one
+ * wait and the next the runtime sees none open.
  */
 function ownStanding(board: Board, scope: GoalScope, session: string, run: string): "continue" | "met" {
-  if (holdsBlocked(board, run)) return "met";
+  if (holdsBlocked(board, run) || hasPartOut(board.nodes, session)) return "met";
   const parents = new Set(board.nodes.map(node => node.parent)), byId = new Map(board.nodes.map(node => [node.id, node]));
   // The step a work or a part of it stands on is the Host's: what that waits for is not what a step under it waits for.
   const goesOnLater = (node: Node) => {

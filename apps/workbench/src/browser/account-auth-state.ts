@@ -13,12 +13,10 @@ export interface AuthReply {
   browserStartUrl?: string;
 }
 
-export function accountRequests(localWorkbench = false) {
+export function accountRequests() {
   const page = new URL(location.href);
   let loginNonce = page.searchParams.get("accountLogin");
   const directEntry = document.body.hasAttribute("data-account-entry") && !loginNonce;
-  const installation = directEntry || localWorkbench;
-  let attempt: string | undefined;
   const entryPath = "/api/personal/login?entry=1";
   const send = async <T = AuthReply>(
     path: string,
@@ -37,20 +35,17 @@ export function accountRequests(localWorkbench = false) {
   ): Promise<T> => {
     // Only a new user action can start a fresh attempt. Never replay a password, challenge or callback.
     if (
-      installation &&
+      directEntry &&
       body !== undefined &&
       (path.startsWith("/auth/providers/") ||
         ["/auth/login/password", "/auth/verification-codes", "/auth/transactions"].includes(path))
     ) {
       // The desktop bridge forwards the retry nonce only on the original entry URL.
-      // The Host retains the initial destination for that form's verified retries.
-      const start = localWorkbench && !loginNonce ? entryPath + "&space=local" : entryPath;
-      const entry = await globalThis.molisWorkRequest<{ loginUrl: string; loginAttempt: string }>(start, {
+      const entry = await globalThis.molisWorkRequest<{ loginUrl: string }>(entryPath, {
         control: true,
         body: {},
         ...(loginNonce ? { headers: { "X-Molis-Account-Login": loginNonce } } : {}),
       });
-      attempt = entry.loginAttempt;
       loginNonce = new URL(entry.loginUrl, location.origin).searchParams.get("accountLogin");
       if (!loginNonce) throw new Error(readText("common.error.account-page-expired"));
     }
@@ -86,7 +81,7 @@ export function accountRequests(localWorkbench = false) {
   };
 
   const methods = async (): Promise<LoginCapabilities["methods"]> => {
-    if (!installation) return (await send<LoginCapabilities>("/auth/capabilities")).methods;
+    if (!directEntry) return (await send<LoginCapabilities>("/auth/capabilities")).methods;
     const cached = document.body.dataset.loginMethods;
     return cached
       ? JSON.parse(cached)
@@ -98,14 +93,6 @@ export function accountRequests(localWorkbench = false) {
       send<T>(path, body, { ...(headers ? { headers } : {}), ...(method ? { method } : {}) }),
     methods,
     directEntry,
-    installation,
-    release() {
-      if (!localWorkbench || !attempt) return;
-      const id = attempt;
-      attempt = undefined;
-      void globalThis.molisWorkRequest("/api/personal/login-cancel?" + new URLSearchParams({attempt:id}),
-        {control:true,body:{}}).catch(() => { /* A superseded attempt cannot cancel the new owner. */ });
-    },
     get nonce() {
       return loginNonce;
     },
@@ -129,16 +116,15 @@ export function loginError(error: unknown) {
     TENANT_DISABLED: readText("workbench.account.tenant-disabled-contact-platform-administrator"),
     OWNER_TRANSFER_REQUIRED: readText("workbench.account.complete-ownership-transfer-before-leaving"),
     NOT_FOUND: readText("workbench.account.record-unavailable-refresh-try-again"),
-    "account.invalid_configuration": readText(
-      "workbench.account.account-service-not-configured-local-features-remain-available",
-    ),
+    "account.invalid_configuration": readText("workbench.account.account-service-not-configured"),
   };
   return {
     code,
     wait,
     text:
       texts[code || ""] ||
-      (code === "account.forbidden" && failure instanceof Error && failure.message) ||
+      // What only the Host can say: which part of the setup is missing, the port a sign-in needs, an operation still going on.
+      ((code === "account.forbidden" || code?.startsWith("actions.")) && failure instanceof Error && failure.message) ||
       readText("workbench.account.unable-complete-step-try-again-start-over"),
   };
 }

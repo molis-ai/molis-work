@@ -408,7 +408,8 @@ function placeReview(page: Page, block: HTMLElement, run: RunView, all: readonly
   if (inline.nextElementSibling !== footer || inline.parentElement !== block) block.insertBefore(inline, footer);
   if (known) return;
   const signal = s.viewSignal, target = inline;
-  void Promise.resolve(showReviews(page, target, [run.ref], s.runtimeSessionId)).then(() => {
+  // What the round has settled is told by its steps. Under the card it would be the conversation's end, and push the card's head out of view.
+  void Promise.resolve(showReviews(page, target, [run.ref], s.runtimeSessionId, undefined, { limit: 0 })).then(() => {
     if (!signal?.aborted) offerApproval(page, target);
   });
 }

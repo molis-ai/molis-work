@@ -8,7 +8,7 @@ import { knowledgeRefFromDigestHex, knowledgeSubjectHashInput } from "@molis-ai/
 import type { AgentFrozenRole, AgentTextMaterial, AgentRunSkillRead } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { changeExecutor, changeTool } from "./prologue-action-gateway.js";
 import { assertPinnedMaterialResult, withPinnedKnowledgeRevision } from "./prologue-action-invocation.js";
-import { capabilityInput, actionClientFailure, currentAction, runActionTool, toolFeedback, type RoundReadResults, actionReads, actionDescription, actionEffect } from "./prologue-action-invocation.js";
+import { capabilityInput, actionClientFailure, currentAction, rethrowFixedFailure, runActionTool, toolFeedback, type RoundReadResults, actionReads, actionDescription, actionEffect } from "./prologue-action-invocation.js";
 import { offerWords, roundOfferRecord } from "./prologue-gateway-review.js";
 import type { PrologueActionReviews } from "./prologue-action-reviews.js";
 import type { RunToolAttempt } from "./prologue-node-kit.js";
@@ -149,7 +149,7 @@ export function prologueActionTools(
       const { value: result, assertReadCurrent } = await execution.invoke(actions!.client, view, preparedInput, held);
       assertPinnedMaterialResult(reference, preparedInput, result, pinnedRevisions, feedback);
       return results && actionReads(view) ? results.encode(result, actions!.client, view, preparedInput, { callId: call.callId, signal: execution.signal, assertReadCurrent }) : JSON.stringify(result) ?? "null";
-    }, feedback, reviews).finally(() => reviews?.release(call.callId));
+    }, feedback, reviews).catch(rethrowFixedFailure).finally(() => reviews?.release(call.callId));
     return { executor: name, registration: { name, ...definitions[index]! } };
   });
   if (suggests) contributions.push(suggestTool(actions!, new Map(contributions.map((row, index) => [row.registration.name, tools[index]!])), scope, executors, feedback, runSignal));

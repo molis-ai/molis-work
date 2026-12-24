@@ -3,7 +3,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { DEFAULT_HOST_PORT, loopbackOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
 import {
   controlTokenMatches, hostErrors, localizeActionErrorResponse, readErrorWord, receiveUpgrades, renewOnWebSessionUse,
-  revokeWebSession, runWithLocale, trackHostListener, webPageToken, webRequestAuthenticated, webBrowserReadAuthenticated,
+  revokeWebSession, runWithLocale, trackHostListener, webPageToken, webRequestAuthenticated,
   WebSessions, webSurfaceSession, withWebSessionRequest,
 } from "@molis-ai/molis-work-host-base";
 import { newCallId, withCallId } from "@molis-ai/molis-work-kernel";
@@ -13,7 +13,6 @@ import { actionGatewayOperation, readActionGatewayBody } from "./action-gateway-
 import { serveHomeSnapshot } from "./home-backup.js";
 import { retainInitializationCleanup } from "./home-storage-lifetime.js";
 import { attachHostPresence } from "./host-endpoint.js";
-import { NATIVE_SESSION_HEADER } from "./personal-auth.js";
 import { resolveConfiguredHome } from "./product-home.js";
 import { serveAccountFrameFile } from "./project-plugin-http.js";
 import { serveSpaceSync } from "./space-sync-http.js";
@@ -64,7 +63,7 @@ interface SpaceSessionPools {
 function bindSpaceSockets(server: http.Server, sessions: WebSessions, { surface, selection, attach, account }: Pick<SpaceContext, "surface" | "selection" | "attach" | "account">): void {
   receiveUpgrades(server, async (request, socket, head) => {
     const selected = selection(request);
-    if (!selected.session && (account.current() || account.hasStoredOwner())) throw spaceChangedError();
+    if (!selected.session) throw spaceChangedError();
     const entry = await surface(selected);
     // Gone while the account was settling: there is no `close` left to take it out of the space's connections again.
     if (socket.destroyed) return true;
@@ -148,7 +147,8 @@ async function handleSpaceGateway(ctx: SpaceContext, options: WebServerOptions, 
 }
 
 async function handleSpaceSyncRoute(ctx: SpaceContext, selected: SelectedSpace, token: string, request: IncomingMessage, response: ServerResponse, url: URL): Promise<void> {
-  if (!selected.session && (ctx.account.current() || ctx.account.hasStoredOwner())) { refuseLocalWebRequest(response); return; }
+  const { session } = selected;
+  if (!session) { refuseLocalWebRequest(response); return; }
   const expectedSpace = request.headers["x-molis-sync-space"];
   if (expectedSpace && expectedSpace !== selected.space.spaceId) { sendLocalWebRefusal(response, spaceChangedError()); return; }
   if (!webRequestAuthenticated(request, token)) { sendLocalWebRefusal(response, new ActionError("actions.forbidden", "Account changed", { text_key: "common.error.account-changed" })); return; }
@@ -156,10 +156,10 @@ async function handleSpaceSyncRoute(ctx: SpaceContext, selected: SelectedSpace, 
   if (url.pathname.startsWith("/api/sync/copy/") && ctx.account.preparing()) { respondAccountPreparation(response); return; }
   await serveSpaceSync({
     request, response, url, spaceId: selected.space.spaceId,
-    local: selected.space.kind === "local", signedIn: !!selected.session, team: selected.space.kind === "team",
+    local: selected.space.kind === "local", team: selected.space.kind === "team",
     teamHome: selected.space.kind === "team" ? selected.directory : undefined,
     readOnly: () => ctx.surfaces.get(selected.space.spaceId)?.readOnly() === true,
-    expired: () => Boolean(selected.session?.auth.expired()),
+    expired: () => session.auth.expired(),
     service: () => { if (!selected.current?.()) throw spaceChangedError(); return ctx.syncFor(selected, request); },
     copy: () => ctx.copyContextFor(selected, request, response),
   });
@@ -173,12 +173,13 @@ function isTeamOrSpacesRoute(pathname: string): boolean {
   return pathname === "/api/team-ai" || pathname === "/api/team-memory" || pathname.startsWith("/api/team-memory/") || pathname === "/api/spaces";
 }
 
+/** Signed in already: a request with no session got no further than the sign-in page. */
 async function handleSpaceTeamAndSpacesRoute(ctx: SpaceContext, selected: SelectedSpace, token: string, request: IncomingMessage, response: ServerResponse, url: URL): Promise<void> {
   if (url.pathname === "/api/team-ai" || url.pathname === "/api/team-memory" || url.pathname.startsWith("/api/team-memory/")) {
     const page = webSurfaceSession();
-    if (!selected.session || selected.space.kind !== "team" || !selected.space.teamId || !page || !webRequestAuthenticated(request, token)) { refuseLocalWebRequest(response); return; }
+    if (selected.space.kind !== "team" || !selected.space.teamId || !page || !webRequestAuthenticated(request, token)) { refuseLocalWebRequest(response); return; }
     if (!authorizeLocalWebRequest(request, response, url, token, ctx.mutations)) return;
-    const entry = await ctx.surface(selected), valid = ctx.attach(entry, request), lease = selected.session.auth.accountLease();
+    const entry = await ctx.surface(selected), valid = ctx.attach(entry, request), lease = selected.session!.auth.accountLease();
     const authority = {
       lease, teamId: selected.space.teamId,
       assertCurrent: () => {
@@ -195,12 +196,11 @@ async function handleSpaceTeamAndSpacesRoute(ctx: SpaceContext, selected: Select
   if (!authorizeLocalWebRequest(request, response, url, token, ctx.mutations)) return;
   if (request.method !== "GET") { sendLocalWebJson(response, 405, { error: "Method not allowed" }); return; }
   if (url.searchParams.get("view") === "teams") {
-    if (!selected.session || !webRequestAuthenticated(request, token)) { refuseLocalWebRequest(response); return; }
+    if (!webRequestAuthenticated(request, token)) { refuseLocalWebRequest(response); return; }
     sendLocalWebJson(response, 200, await ctx.teamSpaces(selected));
     return;
   }
-  const personal = selected.session ? accountSpace(selected.session.auth.accountLease()) : null;
-  sendLocalWebJson(response, 200, { current: selected.space, spaces: personal ? [ctx.local, personal] : [selected.space] });
+  sendLocalWebJson(response, 200, { current: selected.space, spaces: [ctx.local, accountSpace(selected.session!.auth.accountLease())] });
 }
 
 /**
@@ -244,35 +244,28 @@ async function handleSpaceWebRequest(
   }
   if (url.pathname === "/health") { handleSpaceHealth(ctx, request, response, url, rootMaintenance); return; }
   if (url.pathname === ACTION_GATEWAY_PATH) { await handleSpaceGateway(ctx, options, rootMaintenance, request, response, url); return; }
-  if (ctx.surfaces.get(ctx.local.spaceId)?.owner?.aborted && !ctx.account.current()) await ctx.settleAccount();
   const selected = ctx.selection(request);
   renewOnWebSessionUse(request, connection => ctx.account.renew(request, connection));
   let token = selected.space.kind === "local" ? ctx.rootToken : ctx.tokenFor(selected);
   const callback = url.pathname === "/account/callback";
   const unifiedCallback = callback && (url.searchParams.has("transactionId") || url.searchParams.has("result"));
   const installationProtocol = ctx.account.protocol.owns(request, url) || (url.pathname.startsWith("/api/account/") && request.headers["x-molis-account-login"] !== undefined);
-  const idleEntry = selected.space.kind === "local" && url.pathname === "/" && url.searchParams.get("accountEntry") === "1" && !url.searchParams.has("accountLogin");
+  const idleEntry = !selected.session && url.pathname === "/" && url.searchParams.get("accountEntry") === "1" && !url.searchParams.has("accountLogin");
   const installationEntry = request.method === "GET" && !!accountEntry && (idleEntry || ctx.account.protocol.entry(url));
   const entryRequest = url.pathname === "/api/personal/login" && url.searchParams.get("entry") === "1" ||
     selected.space.kind === "local" && url.pathname === "/api/personal/login-cancel";
   const apiRequest = url.pathname.startsWith("/api/") || /^\/projects\/[^/]+\/api(?:\/|$)/.test(url.pathname);
   const documentRequest = request.method === "GET" && !apiRequest;
-  const ownerRequired = !selected.session && Boolean(ctx.account.current() || ctx.account.hasStoredOwner());
   const protocolToken = installationProtocol && request.headers["x-molis-work-page-session"] !== undefined ? ctx.rootToken : token;
   const accountPath = installationProtocol || url.pathname.startsWith("/api/personal/") || url.pathname === "/account" || (callback && !unifiedCallback);
-  if (!accountPath) {
-    // The shell acts for the person signed in (S-14). With nobody signed in, the space selected here is the device's own, which every
-    // account on this computer shares: what the shell carries is refused, as `account.connect` refuses the same pair, and never put there.
-    if (!selected.session && request.headers[NATIVE_SESSION_HEADER] !== undefined) { refuseSignedOut(response); return; }
-    admitDesktopShell(ctx, selected, token, request);
-  }
+  if (!accountPath) admitDesktopShell(ctx, selected, token, request);
   const proofScope = installationEntry || entryRequest ? ctx.rootToken : protocolToken;
   if ((entryRequest || installationProtocol) && request.headers["x-molis-work-page-session"] !== undefined) {
-    (ownerRequired ? entrySessions : sessions).bind(request, ctx.rootToken);
+    (selected.session ? sessions : entrySessions).bind(request, ctx.rootToken);
     if (!webRequestAuthenticated(request, ctx.rootToken)) loginSessions.bind(request, ctx.rootToken, response);
   } else if (installationEntry || installationProtocol || entryRequest) {
     loginSessions.bind(request, proofScope, response);
-  } else if (ownerRequired) {
+  } else if (!selected.session) {
     entrySessions.bind(request, proofScope, documentRequest && accountEntry ? response : undefined);
   } else {
     sessions.bind(request, proofScope, response);
@@ -300,25 +293,20 @@ async function handleSpaceWebRequest(
       if (entry && !ctx.account.preparing() && dispatchNativeAccountCallback(request, response, url, entry, () => ctx.isAccountReady(entry.space.spaceId))) return;
       refuseLocalWebRequest(response); return;
     }
-    if (ownerRequired || url.searchParams.has("accountLogin")) {
-      if (documentRequest && accountEntry) {
-        url.searchParams.delete("accountLogin");
-        response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-frame-options": "DENY", "content-security-policy": ACCOUNT_PAGE_CSP, "x-content-type-options": "nosniff" });
-        response.end(accountEntry.render(webPageToken(request), request, url, undefined, ctx.account.cachedCapabilities()?.methods));
-      } else refuseSignedOut(response);
-      return;
-    }
-    if (url.pathname.startsWith("/api/account/") || (url.pathname.startsWith("/api/") &&
-        !webRequestAuthenticated(request, ctx.rootToken) && !webBrowserReadAuthenticated(request, ctx.rootToken))) {
-      refuseSignedOut(response);
-      return;
-    }
+    // Signing in comes first (decision 70, ASR-02): with nobody signed in, the device's own space is as closed as any other, whatever
+    // credential the request holds, the desktop shell's pair (S-14) and the installation's control token included.
+    if (documentRequest && accountEntry) {
+      url.searchParams.delete("accountLogin");
+      response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-frame-options": "DENY", "content-security-policy": ACCOUNT_PAGE_CSP, "x-content-type-options": "nosniff" });
+      response.end(accountEntry.render(webPageToken(request), request, url, undefined, ctx.account.cachedCapabilities()?.methods));
+    } else refuseSignedOut(response);
+    return;
   }
   if (ctx.account.preparing()) {
     respondAccountPreparation(response, request.method === "GET" && !url.pathname.startsWith("/api/") && accountEntry ? () => accountEntry.render(webPageToken(request), request, url, readErrorWord("common.error.account-switching")) : undefined);
     return;
   }
-  if (selected.session && !ctx.isAccountReady(selected.space.spaceId)) {
+  if (!ctx.isAccountReady(selected.space.spaceId)) {
     await ctx.settleAccount();
     if (!ctx.isAccountReady(selected.space.spaceId) || ctx.account.context(request) !== selected.session) throw spaceChangedError();
   }

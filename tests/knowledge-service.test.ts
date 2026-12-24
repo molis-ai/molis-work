@@ -7,7 +7,7 @@ import test from "node:test";
 import { ActionError, type ActionCallContext, type ActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-import { knowledgeActions, type KnowledgeListEntry, type KnowledgeListRequest, type KnowledgeListResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
+import { knowledgeActions, knowledgeCatalogText, type KnowledgeListEntry, type KnowledgeListRequest, type KnowledgeListResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
 import { knowledgeCatalogMaterial } from "@molis-ai/molis-work-plugin-coding";
 import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -245,7 +245,12 @@ test("PMAT-36 a Coding round that may list project materials gets the catalog: w
   catalog(large, 50, 20);
   assert.deepEqual(asked, [{ related_to: "仓库着火", limit: 40 }], "one listing, the related pieces first");
   assert.equal(await knowledgeCatalogMaterial(actions(0), null, "仓库着火"), null, "nothing listed, nothing given");
-  assert.equal(await knowledgeCatalogMaterial(actions(3, true), null, "仓库着火"), null, "a listing that fails does not stop the round");
+  const failed = await knowledgeCatalogMaterial(actions(3, true), null, "仓库着火");
+  assert.deepEqual([failed?.unread, failed?.quotes, JSON.parse(failed!.text)], [small.material_id, undefined, { unavailable: true, told_before: "stands" }], "a listing that fails does not stop the round, which is told so");
+  // The whole of it is the same words whichever round asks; a part goes with the related pieces first.
+  const pieces = [piece(3), piece(1), piece(2)], text = (whole: boolean, order: typeof pieces) => knowledgeCatalogText({ total: 3, whole, pieces: order });
+  assert.equal(text(true, pieces), text(true, [...pieces].reverse()));
+  assert.notEqual(text(false, pieces), text(false, [...pieces].reverse()));
 });
 
 test("F-horiz-runtime-34 read, grep, organize, locate and glob enforce post-await beforeEffect/assertCurrent and rethrow AbortError", async t => {

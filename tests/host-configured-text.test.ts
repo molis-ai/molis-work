@@ -565,7 +565,7 @@ test("an Agent's round keeps how its service reads a request", async () => fixtu
   configure({ ...f, modelOrigin: "https://api.deepseek.com" }, "known");
   const opened = openConfiguredModels(f.home)!;
   try {
-    assert.deepEqual(configuredRunModel(f.home, opened.store)?.wire, { late_instructions: true, replay_reasoning: true });
+    assert.deepEqual(configuredRunModel(f.home, opened.store)?.wire, { replay_reasoning: true });
   } finally { opened.storage.close(); }
 }));
 

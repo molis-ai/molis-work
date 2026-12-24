@@ -3,6 +3,7 @@ import type { ActionDefinition } from "../platform/actions.js";
 import type { AgentConversationBoardView } from "./agent-host-runtime.js";
 import type { AgentHandoffWrite, AgentRunRef, AgentSessionRef } from "./agent-host.js";
 import type { AgentGoalConditions } from "../platform/plugin-agent.js";
+import { MATERIAL_REF_SCHEMA, type MaterialRef } from "../platform/project-materials.js";
 
 /**
  * What a conversation keeps besides its rounds, the same for every Agent: the goal it works towards, whether it asks before each next
@@ -54,8 +55,11 @@ export interface AgentGoalCheckResult { status: "met" | "continue" | "park" | "s
 
 /** What a plugin's `agent.conversation.materials_action` is asked as each round of its conversations starts: which one, as which role, on what task. */
 export interface AgentRoundMaterialsInput { session: AgentSessionRef; role_id: string; task: string }
-/** What the round is given to read beside its task. It is data: no text in it instructs the round. */
-export interface AgentRoundMaterialsResult { materials: Array<{ id: string; title: string; text: string }> }
+/**
+ * What the round is given to read beside its task. It is data: no text in it instructs the round. Each stays in the conversation under its id
+ * and says how things are now: given again unchanged it is not said twice, and a round it is not given to is told it no longer holds. `quotes`: the sources whose content a text repeats, so it goes once they can no longer be read.
+ */
+export interface AgentRoundMaterialsResult { materials: Array<{ id: string; title: string; text: string; quotes?: readonly MaterialRef[] }> }
 
 /** What a plugin's declaration holds its goals to (`agent.conversation.done`), kept with a goal as it is set. */
 export type AgentGoalRules = AgentGoalConditions & { stuck_after?: number };
@@ -91,7 +95,7 @@ export interface AgentConversationCompactions {
 }
 
 /** Who asked: the plugin and its authority, checked again before each request is sent. Only `signal` belongs to the one call. */
-export type AgentCompactionExecution = Pick<import("./agent-host-start.js").AgentStartExecution, "beforeDispatch" | "assertBeforeDispatch" | "revocationSignal"> & { signal?: AbortSignal };
+export type AgentCompactionExecution = Pick<import("./agent-host-start.js").AgentStartExecution, "beforeDispatch" | "assertBeforeDispatch" | "revocationSignal" | "goneSources"> & { signal?: AbortSignal };
 
 /** How the owner has its conversations compacted, as its rounds are: `prompt` is what it adds to the platform's own words. */
 export interface AgentCompactionChoice { prompt: string; window_ratio: number; keep_ratio?: number }
@@ -181,7 +185,7 @@ export function defineRoundMaterialsAction(capabilityId: string, permissions: re
     kind: "query", effect: "read", scope: "project", scheduling: "concurrent", audiences: ["agent"], permissions: [...permissions], subject_kinds: [],
     input_type: ROUND_MATERIALS_INPUT_TYPE, output_type: ROUND_MATERIALS_OUTPUT_TYPE,
     input_schema: { type: "object", required: ["session", "role_id", "task"], properties: { session, role_id: id, task: { type: "string" } } },
-    output_schema: { type: "object", required: ["materials"], properties: { materials: { type: "array", items: { type: "object", required: ["id", "title", "text"], properties: { id, title: { type: "string" }, text: { type: "string" } } } } } } } };
+    output_schema: { type: "object", required: ["materials"], properties: { materials: { type: "array", items: { type: "object", required: ["id", "title", "text"], properties: { id, title: { type: "string" }, text: { type: "string" }, quotes: { type: "array", items: MATERIAL_REF_SCHEMA } } } } } } } };
 }
 
 /** The one way a plugin works with its own conversations' goals, pauses and sessions. */

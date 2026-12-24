@@ -8,7 +8,7 @@ import { join } from "node:path";
 import type { TestContext } from "node:test";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { createSingleHomeTestWebServer } from "./local-web-core.js";
-import { ModelProviderStore } from "@molis-ai/molis-work-service-models";
+import { MODEL_PROVIDER_TEMPLATES, ModelProviderStore } from "@molis-ai/molis-work-service-models";
 import { ensureSystemAgentService, LOCALE_COOKIE, MolisWorkLocalHost, recordProjectEnabledConsentAtHome, workspaceRefFor } from "@molis-ai/molis-work-app-local-host";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { LocalSqliteStorage, createFileSecretStore, runWithMolisWorkHome, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
@@ -22,6 +22,29 @@ import { LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-host-ht
 
 export type CodingProviderRequest = { tools?: Array<{ name: string; description: string }>; system?: string | Array<{ type: string; text?: string }>; messages: Array<{ content: string | Array<{ type: string; text?: string }> }> };
 
+/** The same answer with what the model thought first, one of its own each time (`THOUGHT_<n>`), as the Messages API signs it. */
+function thinkingFirst(stream: string, thought: string): string {
+  const block = [{ type: "content_block_start", index: 0, content_block: { type: "thinking", thinking: "" } }, { type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking: thought } },
+    { type: "content_block_delta", index: 0, delta: { type: "signature_delta", signature: `signed-${thought}` } }, { type: "content_block_stop", index: 0 }];
+  const events = stream.split("\n\n").filter(Boolean).map(event => JSON.parse(event.slice(event.indexOf("data: ") + 6)) as { type: string; index?: number });
+  return [events[0]!, ...block, ...events.slice(1).map(event => event.index === undefined ? event : { ...event, index: event.index + 1 })].map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join("");
+}
+
+/** The same answer as a Chat Completions stream. */
+function chatFrames(stream: string): string {
+  const frames: string[] = [], send = (choice: object) => frames.push(`data: ${JSON.stringify({ choices: [{ index: 0, ...choice }] })}\n\n`);
+  for (const line of stream.split("\n")) {
+    if (!line.startsWith("data: ")) continue;
+    const { index, content_block, delta } = JSON.parse(line.slice(6)) as { index?: number; content_block?: { type: string; id: string; name: string }; delta?: { text?: string; thinking?: string; partial_json?: string; stop_reason?: string } };
+    if (content_block?.type === "tool_use") send({ delta: { tool_calls: [{ index, id: content_block.id, type: "function", function: { name: content_block.name, arguments: "" } }] } });
+    if (delta?.thinking) send({ delta: { reasoning_content: delta.thinking } });
+    if (delta?.text) send({ delta: { content: delta.text } });
+    if (delta?.partial_json) send({ delta: { tool_calls: [{ index, function: { arguments: delta.partial_json } }] } });
+    if (delta?.stop_reason) send({ delta: {}, finish_reason: delta.stop_reason === "tool_use" ? "tool_calls" : "stop" });
+  }
+  return frames.join("") + "data: [DONE]\n\n";
+}
+
 /** Real HTTP, catalog, workspace authorization, Agent Host and the installed SDK; only the provider response is controlled. */
 export async function codingProductHost(t: TestContext, respond: (request: CodingProviderRequest, turn: number) => Response | Promise<Response>, options: {
   pluginFixtures?: NonNullable<ConstructorParameters<typeof MolisWorkLocalHost>[0]>["pluginFixtures"];
@@ -32,6 +55,10 @@ export async function codingProductHost(t: TestContext, respond: (request: Codin
    * so `respond` and `requests` see only the rounds' own calls. Off for tests that script the extraction themselves.
    */
   memoryExtractAside?: boolean;
+  /** The provider speaks Chat Completions, as a service known to cache by exact prefix does (`ModelWireTraits`). */
+  chatCompletions?: true;
+  /** The model thinks before every answer, and the provider is set to it. */
+  thinking?: true;
   /** Where the sessions of other tools are, and the tools themselves. */
   sessions?: NonNullable<ConstructorParameters<typeof MolisWorkLocalHost>[0]>["sessions"];
 } = {}) {
@@ -63,10 +90,11 @@ export async function codingProductHost(t: TestContext, respond: (request: Codin
       providerRequests.push(body);
       const payload = JSON.parse(body) as CodingProviderRequest;
       // Naming a new Coding session is a separate draft. Keep that response out of the scripted turns of its running task.
-      const result = isCodingSessionTitle(JSON.stringify(payload.system ?? "")) ? cogniaModelResponse(CODING_SESSION_TITLE_ANSWER)
+      const result = isCodingSessionTitle(JSON.stringify(payload.system ?? payload.messages)) ? cogniaModelResponse(CODING_SESSION_TITLE_ANSWER)
         : isKnowledgeOrganize(body) ? cogniaModelResponse(organizedCard) : isWorkTitle(body) ? cogniaModelResponse(WORK_TITLE_ANSWER)
         : options.memoryExtractAside && isMemoryExtract(body) ? cogniaModelResponse(MEMORY_EXTRACT_EMPTY) : await respond(payload, requests.push(payload));
-      response.writeHead(result.status, Object.fromEntries(result.headers)); response.end(await result.text());
+      response.writeHead(result.status, Object.fromEntries(result.headers)); const text = await result.text(), answer = options.thinking && text.startsWith("event: ") ? thinkingFirst(text, `THOUGHT_${providerRequests.length}`) : text;
+      response.end(options.chatCompletions ? chatFrames(answer) : answer);
     } catch (error) { response.writeHead(500).end(error instanceof Error ? error.message : String(error)); }
   });
   {
@@ -74,12 +102,20 @@ export async function codingProductHost(t: TestContext, respond: (request: Codin
     t.after(async () => { provider.closeAllConnections(); await new Promise<void>(resolve => provider.close(() => resolve())); });
   }
   const providerAddress = provider.address(); assert.ok(providerAddress && typeof providerAddress === "object");
-  const endpoint = `http://127.0.0.1:${providerAddress.port}/v1/messages`, credential = randomUUID();
+  const base = `http://127.0.0.1:${providerAddress.port}`, endpoint = base + (options.chatCompletions ? "/chat/completions" : "/v1/messages"), credential = randomUUID();
+  const provides = options.chatCompletions ? { base_url: base, api_format: "openai-chat-completions" as const } : { base_url: endpoint, api_format: "anthropic-messages" as const };
+  if (options.chatCompletions) {
+    // How a service reads a request is known by its address, from the shipped list.
+    const known = MODEL_PROVIDER_TEMPLATES as Array<typeof MODEL_PROVIDER_TEMPLATES[number]>, wire = known.find(one => one.template_id === "deepseek")!.wire;
+    const here = { template_id: "fixture", display_name: "Fixture", ...provides, models: [], key_hint: "", ...(wire ? { wire } : {}) };
+    known.push(here);
+    t.after(() => { known.splice(known.indexOf(here), 1); });
+  }
   const connection = withConnectorConnections(home, store => store.createToken({ serviceId: "model-api", displayName: "Controlled SSE", token: credential }));
   withConnectorConnections(home, store => store.assertTarget(connection.connection_id, "model-api", endpoint));
   const database = new LocalSqliteStorage(join(home, "projects", "catalog.db"));
   try { new ModelProviderStore({ db: database.db, secrets: runWithMolisWorkHome(home, () => createFileSecretStore()) }).upsert({
-    provider_id: "fixture", display_name: "Controlled SSE", base_url: endpoint, api_format: "anthropic-messages", credential_ref: connection.credential_ref!,
+    provider_id: "fixture", display_name: "Controlled SSE", ...provides, ...(options.thinking ? { thinking: "adaptive" as const } : {}), credential_ref: connection.credential_ref!,
     models: [{ model_id: "fixture-model", enabled: true }],
   }); } finally { database.close(); }
   const open = async () => {

@@ -877,8 +877,6 @@
     "git.notes.notice.done": "照你在 PR #{number} 里的留话改好了",
     "git.notes.notice.done-files": "{executor} 改了 {count} 个文件，还没提交。去 Git 看过再提交、推送。",
     "git.notes.notice.failed": "PR #{number} 里的留话没做完",
-    "git.notes.notice.held": "照 PR #{number} 里的留话做到一半，等你决定",
-    "git.notes.notice.held-why": "{executor} 等的事没有成，或者连着自己做了太多轮。去那段对话里选接着做还是停下；在那之前，后面的留话先不做。",
     "git.notes.notice.refused": "没照 PR #{number} 里的留话做",
     "git.notes.notice.long": "PR #{number} 太长，听不到新的留话",
     "git.notes.notice.long-why": "评论或回复超过了一次能读的数量，最新的读不到。要做的事直接去 {executor} 里说。",

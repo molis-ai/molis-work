@@ -325,6 +325,6 @@ export interface ThreadReplyStatus {
 /** Discussion rounds consume only the owner-frozen snapshot; ordinary work memories and method catalogs stay out. */
 export function threadReplyMaterials(round: AssistantThreadRound) {
   const title = round.context.title + " · Thread context";
-  return { materials: [planTextMaterial({ material_id: "thread-" + round.attempt_id, title, text: round.context.text })],
+  return { materials: [planTextMaterial({ told_once: true, material_id: "thread-" + round.attempt_id, title, text: round.context.text })],
     told: { undos: [] as string[], unsettled: [] as string[] } };
 }

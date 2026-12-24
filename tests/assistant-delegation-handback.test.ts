@@ -154,7 +154,7 @@ test("a result that could not be read when it came back reaches the next round, 
   assert.equal(told()[2]!.delivered.length, 1);
   await service.send({ work_id: parentId, text: "谢谢", request_id: "req-unread-thanks" }, {});
   await until(async () => rounds().length === 5 && (await service.read(parentId)).work.state === "completed", "the last round");
-  assert.doesNotMatch(roundParts(later[3]!).data, /handed-back/, "and never told again");
+  assert.equal(roundParts(later[3]!).data.split("「开头」的草稿：三句话").length, roundParts(later[2]!).data.split("「开头」的草稿：三句话").length, "it stays where it was told, and is never told again");
 });
 
 // PA-08 (specs/prologue-adoption §5.3): both sub-tasks' results and the person's own round arrive together. Both results
@@ -197,7 +197,7 @@ test("PA-08: two sub-task results and the person's own round arriving together s
   // Taken up once: the person's next round is not told again.
   await reopened.send({ work_id: parentId, text: "谢谢", request_id: "req-together-thanks" }, {});
   await until(async () => (await reopened.read(parentId)).work.state === "completed" && rounds().length === 3, "the person's next round");
-  assert.doesNotMatch(roundParts(later.at(-1)!).data, /handed-back/, "what was handed back is not told again");
+  assert.equal(roundParts(later.at(-1)!).data.split("handed-back").length, roundParts(later[0]!).data.split("handed-back").length, "what was handed back stays where it was told, and is not told again");
 });
 
 test("assistant close withdraws a hand-back already waiting for start authority without a refusal notice", async t => {

@@ -17,7 +17,7 @@ import { installHostUiText, LocalHost } from "@molis-ai/molis-work-app-local-hos
 import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import { AssistantService } from "@molis-ai/molis-work-app-local-host";
 import { actionKey, assistantRoundActions } from "../apps/local-host/dist/assistant/assistant-round-actions.js";
-import { observeRoundCatalog, roundMaterial, roundParts } from "./fixtures/round-parts.js";
+import { observeRoundCatalog, roundMaterial, roundParts, roundSourceTexts } from "./fixtures/round-parts.js";
 import { answeringTitles } from "./fixtures/background-calls.js";
 import { inAssistantPage } from "./fixtures/assistant-saved-text.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
@@ -143,6 +143,18 @@ test("a change that can be undone runs when asked without a confirmation, and th
   } finally { unregister(); service.continuations.close(); await adapter.close(); await local.close(); notes.close(); await rm(home, { recursive: true, force: true }); }
 });
 
+test("an undo says whether it takes back the making of the object or an edit of it, also when one round did both", () => {
+  const store = new AssistantStore(new DatabaseSync(":memory:"));
+  const service = new AssistantService(store, { personalSpace, host: async () => { throw new Error("not used"); }, authority: async () => { throw new Error("not used"); } }, "web-user");
+  const work = store.create({ actor_id: "web-user", title: "交接", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
+  const about = (definition: ActionDefinition, more: object) => ({ ...definition, action: { ...definition.action, subject_kinds: ["note"], result_subject: { id: "note.id", revision: "note.version" }, ...more },
+    provider: { provider_id: noteAction.provider_id, kind: "plugin", title: "Notes" }, availability: { available: true } }) as never;
+  const record = (view: never, input: unknown, version: number, call_id: string) => service.outcomes.recordResult(work, view, input, { note: { id: "n1", version } }, true, { run_id: "run-1", call_id });
+  record(about(add, { intake: { item_kind: "note" } }), { text: "初稿" }, 1, "c1");
+  record(about(add, {}), { id: "n1", text: "改过" }, 2, "c2");
+  assert.deepEqual(store.undos("web-user", work.work_id).map(undo => undo.made), [{ run_id: "run-1", kind: "note", id: "n1", change: "created" }, { run_id: "run-1", kind: "note", id: "n1", change: "updated" }]);
+});
+
 test("a round that makes exactly an offered undo's change spends that undo: the panel stops offering a take-back that can only fail", () => {
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const service = new AssistantService(store, { personalSpace, host: async () => { throw new Error("not used"); }, authority: async () => { throw new Error("not used"); } }, "web-user");
@@ -239,7 +251,8 @@ test("W2-18-JOB-03: a round that could not start has told the next one nothing: 
     assert.deepEqual(untold(), { undos: 0, unsettled: 0 }, "told once the round has started");
     await f.service.send({ text: "再继续", request_id: "undo-told-4", work_id: workId }, {});
     await until(async () => { const v = await f.service.read(workId); return v.rounds.length === 3 && v.work.state === "completed"; }, "third round");
-    for (const id of ["undone", "jobs", "unsettled"]) assert.equal(roundMaterial(f.requests.at(-1)!, id), undefined, id + " is not repeated");
+    const told = (raw: string, id: string) => roundSourceTexts(raw).filter(text => text.startsWith("{") && JSON.parse(text.split("\n\n", 1)[0]!).material_id === id).length;
+    for (const id of ["undone", "jobs", "unsettled"]) assert.deepEqual([told(beforeRetry, id), told(f.requests.at(-1)!, id)], [1, 1], id + " is not repeated");
   } finally { await f.close(); }
 });
 

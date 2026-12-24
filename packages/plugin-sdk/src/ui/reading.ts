@@ -37,7 +37,7 @@ export interface MwProcessLineOptions {
 const PROCESS_MARK = { live: "running", waiting: "approval", paused: "paused" } as const;
 
 /** One step of the turn, inside its line. */
-export function renderProcessStep(step: MwProcessStep): string {
+function renderProcessStep(step: MwProcessStep): string {
   return `<li class="mw-process__step"${step.state ? ` data-state="${step.state}"` : ""}${renderAttrs(step.attrs ?? {})}><i>${step.state ? renderStateRing({ state: step.state, size: 14 }) : icon(step.icon)}</i>`
     + `<span>${escapeHtml(step.text)}${step.note ? `<small>${escapeHtml(step.note)}</small>` : ""}</span>${step.detail ? `<div class="mw-process__detail">${step.detail}</div>` : ""}</li>`;
 }
@@ -83,7 +83,7 @@ export interface MwMadeRow {
 }
 
 /** Lines added and removed, as numbers with a sign: the colour only repeats what the sign says. */
-export function renderChangeCounts({ added, removed }: { readonly added: number; readonly removed: number }): string {
+function renderChangeCounts({ added, removed }: { readonly added: number; readonly removed: number }): string {
   return added || removed ? `<span class="mw-made__count" translate="no">${added ? `<b data-added>+${added}</b>` : ""}${removed ? `<b data-removed>−${removed}</b>` : ""}</span>` : "";
 }
 

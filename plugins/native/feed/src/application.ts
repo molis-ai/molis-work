@@ -185,13 +185,8 @@ export class FeedApplication {
   ingestItemJudged(
     input: Parameters<FeedApplication["ingestItem"]>[0],
     caller?: ActionCallContext,
-    afterWrite?: (result: { item: FeedItemRecord; created: boolean; updated: boolean }) => void,
   ): Promise<{ item: FeedItemRecord; created: boolean; updated: boolean }> {
-    return this.judgments.own(() => {
-      const result = this.ingestItem(input);
-      afterWrite?.(result);
-      return result;
-    }, caller);
+    return this.judgments.own(() => this.ingestItem(input), caller);
   }
 
   evaluateItems(projectId: string, itemIds: readonly string[], caller?: ActionCallContext): Promise<{ evaluated: number }> {

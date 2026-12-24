@@ -1,4 +1,3 @@
-import { offeredAction } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -27,10 +26,8 @@ test("two live Coding Runs expand explicit reads into their own Context, with bo
     if (selection) return cogniaScriptedResponse({ name: "submit_answer", input: { positions: [] } });
     const key = JSON.stringify(request.messages).includes("C1_RUN_A") ? "A" : "B", turns = seen[key]; turns.push(request);
     if (turns.length <= 2) {
-      const tool = offeredAction(request.tools, MEMORY_PROVIDER_ID, memoryActions.list.capability_id);
-      assert.ok(tool, "the actual granted Memory Action is offered to this Run");
       if (turns.length === 1) { reached[key].resolve(); await release.promise; }
-      return cogniaScriptedResponse({ name: tool.name, input: { scope: "project", query: `C1_SOURCE_${key}` } });
+      return cogniaScriptedResponse({ name: "read-capability", input: { capability_id: memoryActions.list.capability_id, provider_id: MEMORY_PROVIDER_ID, input: { scope: "project", query: `C1_SOURCE_${key}` } } });
     }
     return cogniaScriptedResponse(undefined, "核对完成。");
   });
@@ -60,7 +57,7 @@ test("two live Coding Runs expand explicit reads into their own Context, with bo
     assert.equal(created.status, 200, JSON.stringify(created.body));
     const started = await f.call<{ run: AgentRunView }>(projects[key].project_id, `/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/${created.body.session.session_id}/runs`, {
       intent: "discuss", task: `C1_RUN_${key} 请两次调用所选能力核对项目记忆。`, workspace_id: workspaces[key],
-      action_tools: [action], provider_id: "fixture", model_id: "fixture-model",
+      provider_id: "fixture", model_id: "fixture-model",
     });
     assert.equal(started.status, 200, JSON.stringify(started.body)); return started.body.run;
   };

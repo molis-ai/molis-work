@@ -224,6 +224,8 @@
     "images.service.delete-action": "Delete service",
     "images.connection.model-detail": "Image model: {model}",
     "images.search.record-title": "Generation record",
-    "images.files.default-folder": "Generated images"
+    "images.files.default-folder": "Generated images",
+    "images.notification.unfinished": "Not finished",
+    "images.notification.unfinished-about": "Generation stopped partway and no image came out"
   }
 }

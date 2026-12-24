@@ -7,7 +7,7 @@ import { partitionPluginScope, pluginInstallRecords, runningPartitionPlatformSer
 import { SCHEDULE_PLUGIN_ID, scheduleActions, type ScheduleItem } from "@molis-ai/molis-work-plugin-schedule";
 import { LocalSqliteStorage, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { openTestHome } from "./test-home.js";
-import { createLocalFeedApplication } from "./feed-library.js";
+import { withPersonNotices } from "../../apps/local-host/dist/notifications/person-notices.js";
 
 interface OwnerOptions { name?: string; title?: string }
 
@@ -33,6 +33,10 @@ export async function fireScheduleDue(home: string, projectId: string, at: strin
   }
   return { invoked: before.length - failed, failed, skipped: 0 };
 }
+
+/** What Schedule has told the person in one project, oldest first. */
+export const scheduleTold = (home: string, projectId: string) =>
+  (withPersonNotices(home, false, ({ all }) => all.current()) ?? []).filter(row => row.owner_id === SCHEDULE_PLUGIN_ID && row.partition_id === projectId).reverse();
 
 /** A normal Runtime plugin consumes Schedule's public actions; the caller is the ordinary person, not a magic actor prefix. */
 export function scheduledOwnerPlugin(options: OwnerOptions = {}) {
@@ -72,13 +76,8 @@ export async function scheduleRuntimeFixture(t: TestContext, plugins: readonly s
   const item = async (id: string) => (await client.invoke(person, scheduleActions.get, { id }) as { item: ScheduleItem }).item;
   // The installation is the Home's one (batch 109), read as this project sees it.
   const record = async () => pluginInstallRecords((await store()).db).list().find(row => row.plugin_id === id)!;
-  const inbox = async () => {
-    const feed = createLocalFeedApplication((await store()).db, undefined, project.project_id);
-    // FBR-02: the directory carries metadata; delivery assertions read each notice's exact persisted body.
-    return feed.snapshot(project.project_id).feed_items.filter(item => item.source_id === "plugin-notifications:" + SCHEDULE_PLUGIN_ID)
-      .map(item => feed.getFeedItem(project.project_id, item.item_id));
-  };
-  return { ...f, project, id, client, prepare, store, scheduleDb, person, item, record, inbox, calls: owner.calls, execute: owner.execute,
+  const told = () => scheduleTold(f.home, project.project_id);
+  return { ...f, project, id, client, prepare, store, scheduleDb, person, item, record, told, calls: owner.calls, execute: owner.execute,
     get sdk() { return owner.actions(project.project_id); },
     tick: async (at: string) => fireScheduleDue(f.home, project.project_id, new Date(Date.parse(at) + 1000)),
     reopen: async () => { closeScheduleDb(); await f.host.closeProject(project.reference); await prepare(); },

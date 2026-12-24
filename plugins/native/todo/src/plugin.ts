@@ -8,7 +8,7 @@ import { todoOrganizeActions } from "./organize.js";
 import { todoDateActions } from "./date-reading.js";
 import { todoNudgeActions } from "./nudge.js";
 import { promptBodies } from "./native-markdown.js";
-import { todoDue } from "./store-support.js";
+import { keepFollowUps, sweepFollowUps, todoDue, type FollowUpChanges } from "./reminders.js";
 import { TodoStore, type TodoStores } from "./store.js";
 import { todoUiContribution } from "./ui.js";
 
@@ -19,16 +19,24 @@ import { todoUiContribution } from "./ui.js";
  */
 export function createTodoPlugin(): PluginDefinition {
   return { manifest: todoManifest,
-    syncProjection: (_id, scope) => ({ records: todoCollection(scope.projectId) }),
+    syncProjection(_id, { projectId, database, due }) {
+      const received: FollowUpChanges = new Map();
+      const refresh = () => { if (database && due) keepFollowUps(due, database, received, new Date()); };
+      return { records: todoCollection(projectId, received), afterApply: refresh, afterRetry: refresh };
+    },
     prompt_bodies: promptBodies, methods: todoSkills, async start(context) {
     // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
     const database = context.services?.database;
     if (!database) throw new ActionError("actions.unredeemed", "Todo needs its plugin database", { text_key: "common.error.unavailable" });
-    const stores: TodoStores = createPartitionStores(database, db => new TodoStore(db), { label: "Todo" });
-    const model = context.services?.model;
+    const { due, model } = context.services;
+    const stores: TodoStores = createPartitionStores(database, db => new TodoStore(db), { label: "Todo", afterWrite({ followUps }) {
+      // A caller whose access ended after the commit is refused here; what was written stands, and the next start puts the entries right.
+      if (due) try { keepFollowUps(due, database, followUps, new Date()); } catch { /* The write is not reported as failed. */ }
+    } });
+    if (due) sweepFollowUps(due, database, new Date());
     return { views: [todoUiContribution], routes: todoRoutes(context),
       onDue: entry => stores.read(store => todoDue(entry.entry_key, entry.due_at, store)),
-      actions: createTodoActionHandlers({ ...stores, fixedVersions: context.services.fixedVersions, ui: context.services?.ui,
+      actions: createTodoActionHandlers({ ...stores, fixedVersions: context.services.fixedVersions, ui: context.services.ui,
         modelAvailability: (): ActionAvailability => modelAvailabilityOf(model, "Todo needs a configured text model"),
         ...(model ? { complete: (prompt, options) => model.complete(prompt, options) } : {}) }) };
   } };

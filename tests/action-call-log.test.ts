@@ -93,15 +93,17 @@ test("B-06 two processes append complete diagnostics after a shared start signal
   const writer = `
     import { ActionCallLog } from ${JSON.stringify(moduleUrl)};
     const log = new ActionCallLog(process.argv[1]);
-    process.once("message", ({ caller, action, body, repeat }) => {
+    process.once("message", ({ caller, action, body, repeat, callIds }) => {
       const message = body.repeat(repeat);
-      process.once("message", () => log.record(caller, action, { ok: false, message }));
+      process.once("message", () => { for (const call_id of callIds) log.record({ ...caller, call_id }, action, { ok: false, message }); });
       process.send("ready");
     });
   `;
+  // Many rows each, so that short rows are written while a long one is only partly visible (Linux shows a growing file before the write ends).
+  const callIds = (count: number) => Array.from({ length: count }, () => randomUUID());
   const rows = [
-    { caller: callBy(), action: action("a.run"), body: "short", repeat: 1 },
-    { caller: callBy(), action: action("b.run"), body: "失败", repeat: 20_000 },
+    { caller: callBy(), action: action("a.run"), body: "short", repeat: 1, callIds: callIds(400) },
+    { caller: callBy(), action: action("b.run"), body: "失败", repeat: 20_000, callIds: callIds(60) },
   ];
   const writers = rows.map(row => {
     const child = spawn(process.execPath, ["--input-type=module", "--eval", writer, home], {
@@ -127,11 +129,11 @@ test("B-06 two processes append complete diagnostics after a shared start signal
     for (const { child } of writers) if (child.exitCode === null && child.signalCode === null) child.kill();
     await Promise.all(writers.map(writer => writer.closed));
   }
-  const expected = rows.map(row => [row.action.capability_id, row.caller.call_id, row.body.repeat(row.repeat)]);
+  const expected = rows.flatMap(row => row.callIds.map(id => [row.action.capability_id, id, row.body.repeat(row.repeat)])).sort();
   const file = lines(home).map(line => JSON.parse(line));
   assert.deepEqual(file.map(row => [row.capability_id, row.call_id, row.message]).sort(), expected);
   const reopened = new ActionCallLog(home).list(null);
-  assert.deepEqual(reopened.map(row => [row.capability_id, row.call_id, row.message]).sort(), expected);
+  assert.deepEqual(reopened.flatMap(row => (row.call_ids ?? [row.call_id]).map(id => [row.capability_id, id, row.message])).sort(), expected);
 }));
 
 test("B-06 long diagnostic lines from different writers are complete and consecutive repetitions still fold", () => {

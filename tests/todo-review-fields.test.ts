@@ -28,12 +28,13 @@ function reading<T>(locale: Locale, read: (label: (field: AgentToolReviewField) 
 }
 
 const view = (capability_id: string): ActionView => {
-  const definition = TODO_ACTIONS.find(item => item.capability_id === capability_id)!;
+  // The Manifest carries each action with its display words, as the directory offers it.
+  const definition = manifest.actions!.find(item => item.capability_id === capability_id)!;
   return { ...definition, provider: { provider_id: TODO_PLUGIN_ID, plugin_id: TODO_PLUGIN_ID, kind: "plugin", title: manifest.name, text_prefix: owner.prefix,
     title_text: { owner: TODO_PLUGIN_ID, key: "todo.directory.name" } }, availability: { available: true } } as ActionView;
 };
 
-const written = { title: "Title: 明天 9:00 交表", notes: "  原样 <b>保留</b>  ", remind_at: "2026-12-24T09:00:00+08:00",
+const written = { status: "waiting", title: "Title: 明天 9:00 交表", notes: "  原样 <b>保留</b>  ", remind_at: "2026-12-24T09:00:00+08:00",
   waiting: { who: "李雷", what: "回信", follow_up_on: "2026-12-25" } };
 
 test("creating and changing a to-do asks for approval with field names in the person's language, and shows what was written unchanged", () => {
@@ -59,7 +60,7 @@ test("the Host words the card from Todo's own package, outside any running plugi
   const document = actionToolReview(view("todo.items.create"), "change-capability", written);
   const request = { review_id: "r", reference: { version: "1" }, requested_at: "2026-12-23T00:00:00Z", document } as unknown as AgentReviewRequest;
   const decisions = { approve: { available: true }, reject: { available: true } } as AgentReviewDecisions;
-  for (const [locale, word] of [["zh", "提醒时间"], ["en", "Reminder time"], ["ja", "リマインダー日時"]] as const) {
+  for (const [locale, word, title, waiting] of [["zh", "提醒时间", "待办 · 新建待办", "等待他人"], ["en", "Reminder time", "Todo · Create to-do", "Waiting on others"], ["ja", "リマインダー日時", "ToDo · タスクを作成", "相手待ち"]] as const) {
     const review = runWithLocale(locale, () => {
       const pending = projectAssistantReview(request, () => null, decisions);
       drawAssistantReply({ work: { work_id: "w", state: "waiting-review", executor: { kind: "assistant" } }, rounds: [], cards: [], objects: [], reviews: [pending], steps: [] }, { say: readText, drafts: () => ({}), card: () => "" });
@@ -67,6 +68,10 @@ test("the Host words the card from Todo's own package, outside any running plugi
     });
     assert.ok(review.fields.some(field => field.label === word), locale);
     assert.ok(review.html.includes(`<dt><span translate="no">${word}</span></dt>`), locale);
+    assert.equal(review.summary, title);
+    const drawn = review.html.replace(/<[^>]*>/gu, "");
+    assert.ok(drawn.includes(title), `${locale} card title`);
+    assert.ok(drawn.includes(waiting), `${locale} status value`);
     // The page has no Todo dictionary: a word it was asked to read again would fall back to English.
     assert.match(review.html, /data-assistant-review-copy="[^"]*workbench\.assistant-review\./u, "the platform's own words can still be read again");
     assert.doesNotMatch(review.html, /data-assistant-review-copy="[^"]*todo\./u);
@@ -80,11 +85,18 @@ test("a background task's review and the Assistant's suggestion card read the sa
     decisions: { approve: { available: true }, reject: { available: true } } } as unknown as Parameters<typeof projectReviewForTask>[0];
   const at = "2026-12-23T00:00:00Z";
   const suggest = (capability: string, input: unknown) => cardView({ card_id: "c", work_id: "w", revision: 1, run_id: null, title: "", summary: "", provider: "", capability_title: "", effect: "local_write",
-    reference: { capability_id: capability, provider_id: TODO_PLUGIN_ID }, input, input_schema: view(capability).action.input_schema, text_owner: owner, editable: [], missing: [], status: "ready", created_at: at, updated_at: at } as StoredCard).fields.map(field => field.label);
-  for (const [locale, reminder, title, linked] of [["zh", "提醒时间", "标题", "关联对象"], ["en", "Reminder time", "Title", "Linked to"], ["ja", "リマインダー日時", "タイトル", "関連付ける対象"]] as const) runWithLocale(locale, () => {
+    reference: { capability_id: capability, provider_id: TODO_PLUGIN_ID }, input, input_schema: view(capability).action.input_schema, text_owner: owner, editable: [], missing: [], status: "ready", created_at: at, updated_at: at } as StoredCard).fields;
+  const labels = (capability: string, input: unknown) => suggest(capability, input).map(field => field.label);
+  for (const [locale, reminder, title, linked, who, day, kind] of [["zh", "提醒时间", "标题", "关联对象", "在等谁", "哪天跟进", "目标"], ["en", "Reminder time", "Title", "Linked to", "Waiting on", "Follow up on", "Goal"],
+    ["ja", "リマインダー日時", "タイトル", "関連付ける対象", "待っている相手", "フォローアップ日", "目標"]] as const) runWithLocale(locale, () => {
     assert.ok(projectReviewForTask(row)?.review_html?.includes(reminder), locale);
-    assert.deepEqual(suggest("todo.items.create", { title: "x", remind_at: written.remind_at }), [title, reminder]);
-    assert.deepEqual(suggest("todo.items.link", { add: { subject: { kind: "goal", id: "g" }, title: "x" } }), [linked, title]);
+    assert.deepEqual(labels("todo.items.create", { title: "x", remind_at: written.remind_at }), [title, reminder]);
+    assert.deepEqual(labels("todo.items.link", { add: { subject: { kind: "goal", id: "g" }, title: "x" } }), [linked, title]);
+    // A nullable object is shown field by field, each under its own name; a declared choice by its word, the value that runs unchanged.
+    assert.deepEqual(labels("todo.items.create", { waiting: { who: "李雷", follow_up_on: "2026-12-25" } }), [who, day]);
+    const [chosen] = suggest("todo.items.link", { add: { kind: "goal" } });
+    assert.equal(chosen!.value, kind); assert.equal(chosen!.raw, "goal");
+    assert.ok(chosen!.options?.every(option => option.label !== option.value), "every choice is named");
   });
 });
 

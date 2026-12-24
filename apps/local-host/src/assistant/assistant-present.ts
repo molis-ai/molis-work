@@ -11,7 +11,7 @@ import { AGENT_TOOLS, ROUND_TEXT_READER, reviewText } from "@molis-ai/molis-work
 import { isAgentHostNotice, isAgentPeerNotice, type AgentActivityKind, type AgentRecoveryReport, type AgentRunView, type AgentStopCategory, type AgentToolActivity, type AgentTurnView, readReviewWords, type AgentReviewRequest, type AgentReviewDecisions, type AgentReviewWords } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MODEL_FAILURE_TEXT_KEYS } from "@molis-ai/molis-work-contracts/services/models";
 import { PROJECT_FOLDER_QUESTION, assistantMaterialVersion, type AssistantActivity, type AssistantRecovery, type AssistantWorkState, type AssistantWorkObject, type AssistantRoundDiagnostics, type AssistantActivityFailure, type AssistantPendingReview } from "@molis-ai/molis-work-contracts/services/assistant";
-import { drawReviewWords } from "../ui-text-provider.js";
+import { drawReviewDocument } from "../ui-text-provider.js";
 import type { StoredRound, StoredWork } from "./assistant-store.js";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { AssistantReviewDisplay, AssistantReviewField } from "@molis-ai/molis-work-ui-host";
@@ -396,7 +396,7 @@ const wholeDocument = (document: Document) => ({ label: say.text(reviewText("wor
 export function describeReview(document: Document): RawReview {
   if (unreadable(document)) return { summary: say.text(UNREADABLE), fields: document.kind === "tool-operation" ? [] : [wholeDocument(document)] };
   switch (document.kind) {
-    case "tool-operation": return drawReviewWords(document.fields.map(field => field.label_text), () => ({ summary: reviewWordsText(document.summary_text),
+    case "tool-operation": return drawReviewDocument(document, () => ({ summary: reviewWordsText(document.summary_text),
       fields: document.fields.map(field => ({ label: reviewWordsText(field.label_text), value: field.value ?? reviewWordsText(field.value_text) })) }));
     case "text-edit": {
       const change = reviewTextChange(document);

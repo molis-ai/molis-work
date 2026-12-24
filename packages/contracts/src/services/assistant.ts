@@ -566,6 +566,8 @@ export interface AssistantFolder {
   access: "read" | "read_write" | null;
   /** On a round: the default folder, given because the person named none. */
   default?: true;
+  /** On a round: the name of the other folder the conversation was in before it. Files made there are not in this one. */
+  before?: string;
 }
 
 /** Reserved structured ask-user id, declared by the Assistant work prompt (62-1A). */
@@ -610,6 +612,12 @@ export interface AssistantSendInput extends Pick<AgentInputSend, "about"> {
    * rounds the Host writes (a timed one) and the Assistant writes (a sub-task's brief) are marked by Host code, never claimed from outside.
    */
   written_by?: "page";
+  /**
+   * With `written_by: "page"`: the round of this work the person had the workbench go on with (done again with other Skills, looked at again
+   * once they handed the browser back). As with a re-ask, it is in the default folder when that round was, and otherwise in the one the person
+   * chose for that round, until they have spoken again.
+   */
+  goes_on_run?: string;
   /** The running or queued turn the user addressed. Never retarget an in-flight input at a different turn. */
   steer_run_id?: string;
   /**

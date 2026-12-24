@@ -1,6 +1,6 @@
 import { methodBody } from "./native-markdown.js";
 import type { AgentSkillDefinition, PluginMethodDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import { autoCatalog, ownMethodText } from "./words.js";
+import { ownMethodText } from "./words.js";
 import { CODING_PLUGIN_ID } from "./contract.js";
 import type { PromptDeclaration } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { UiContributionDeclaration, UiPageContribution } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -71,9 +71,6 @@ export const codingPrompts: readonly PromptDeclaration[] = [
   { prompt_id: "coding.session-title", kind: "instruction", class: "editable", reply_language: "follow",
     title: { key: "coding.agent-prompt.coding-session-title.title" }, purpose: { key: "coding.agent-prompt.coding-session-title.purpose" },
     used_by: [{ key: "coding.agent-prompt.coding-session-title.used-by-1" }] },
-  { prompt_id: autoCatalog.prompt_id, kind: "instruction", class: "editable", reply_language: "none",
-    title: autoCatalog.title, purpose: { key: "coding.agent-prompt.coding-auto-skill-catalog.purpose" },
-    used_by: [{ key: "coding.agent-prompt.coding-auto-skill-catalog.used-by-1" }] },
 ];
 
 // Merged from ui.ts

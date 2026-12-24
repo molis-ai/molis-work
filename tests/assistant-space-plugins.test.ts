@@ -8,7 +8,7 @@ import { todoManifest } from "@molis-ai/molis-work-plugin-todo";
 import { isolatedEvalHome } from "@molis-ai/molis-work-service-evaluation/harness";
 import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { CONNECTOR_MCP_PROVIDER_PREFIX } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { spaceText } from "../apps/local-host/dist/assistant/assistant-round-materials.js";
+import { spaceText } from "@molis-ai/molis-work-service-agent-host";
 import { scriptedModelServer } from "./fixtures/connector-assistant-model.js";
 import { roundMaterial, roundPointers } from "./fixtures/round-parts.js";
 
@@ -63,10 +63,10 @@ test("a service connected in settings is listed by the name the person gave it, 
   const offered = (provider_id: string, title: string, kind: "system" | "plugin" | "mcp", plugin_id?: string, service_id?: string) =>
     ({ provider: { provider_id, title, kind, ...(plugin_id ? { plugin_id } : {}) }, action: service_id ? { account: { service_id, methods: ["oauth"] } } : {} }) as unknown as ActionView;
   const notion = `${CONNECTOR_MCP_PROVIDER_PREFIX}c1`;
-  const text = spaceText({ spacePlugins: () => ({ in_use: [{ plugin_id: "pages", name: "Pages", summary: "Documents" }], can_be_added: [] }), connectedServices: () => new Set(["github"]) }, "project" as never, [
+  const text = spaceText({ in_use: [{ plugin_id: "pages", name: "Pages", summary: "Documents" }], can_be_added: [] }, [
     offered("system.mainline", "Work line", "system"), offered(notion, "My Notion", "system"), offered("pages", "Pages", "plugin", "pages"), offered("pages.export", "Pages", "plugin", "pages"),
     offered("outside", "Outside", "mcp"), offered("svc-github", "GitHub", "plugin", "svc-github", "github"), offered("svc-gmail", "Gmail", "plugin", "svc-gmail", "gmail"),
-  ]);
+  ], () => new Set(["github"]));
   const space = JSON.parse(text!) as { also_here: Listed; platform: string[] };
   assert.deepEqual(space.also_here, [{ name: "Outside", provider_id: "outside" }, { name: "GitHub", provider_id: "svc-github" }, { name: "My Notion", provider_id: notion }], "Gmail has no account");
   assert.deepEqual(space.platform, ["system.mainline"]);

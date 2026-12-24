@@ -40,7 +40,7 @@ test("a kind has an id of its own, a name, a line saying when it is sent, and on
 });
 
 test("the due reminder is the platform's kind: a plugin has it already and may not declare it", () => {
-  assert.equal(kinds(channel({ channel_id: REMINDER_CHANNEL_ID })), "Notification kind reminder is the platform's: every plugin has it without declaring it");
+  assert.equal(kinds(channel({ channel_id: REMINDER_CHANNEL_ID })), "Notification kind reminder is the platform's: a plugin that keeps reminder times has it without declaring it");
 });
 
 test("localized words of a kind are checked like the Manifest's other declarations", () => {

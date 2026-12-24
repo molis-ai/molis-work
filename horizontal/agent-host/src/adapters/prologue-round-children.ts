@@ -17,7 +17,7 @@ import { READ_ROLE_PROMPT, promptInstruction, rolePromptDelivery } from "./prolo
 import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { createHash } from "node:crypto";
 import path from "node:path";
-import { AGENT_TOOLS, assertChildRoleTools } from "../tool-catalog.js";
+import { AGENT_TOOLS, assertChildRoleTools, worksInFolder } from "../tool-catalog.js";
 import { childGatewayTools } from "./prologue-action-gateway.js";
 import { ROUND_TEXT_READER } from "@molis-ai/molis-work-contracts/text-range";
 import { roundTextReader } from "./prologue-common.js";
@@ -162,9 +162,10 @@ export function watchChild(deps: RunDeps, input: PrologueStartInput, index: Sess
     }
     // A child with operations to review is tracked by the Host: one in its own directory, one in the main folder that may run
     // commands, and one that acts through the parent's gateway. A read-only child in the main folder has nothing to review.
-    const operatesInMain = role.execution === "operate" && Boolean(children.root && input.root_path);
-    if (!children.roots.length && !operatesInMain && !input.action_gateway) return;
-    const granted = children.roots.length ? children.roots.find(root => root.id === observed.workspace!.id)! : operatesInMain ? { rootRef: children.root!.ref, path: input.root_path! } : undefined;
+    const main = children.root && input.root_path && registered.root ? { rootRef: children.root.ref, path: input.root_path } : undefined;
+    if (!children.roots.length && !(role.execution === "operate" && main) && !input.action_gateway) return;
+    // Its folder is recorded whichever it is, reading ones included: a later attempt is held to the folder the first one had.
+    const granted = children.roots.length ? children.roots.find(root => root.id === observed.workspace!.id)! : main;
     const childRun = { session_id: observed.childSession.ref.id, run_id: observed.run.ref.id };
     // A child given a directory of its own works in one of the Host's worktrees of the default directory; one in the main folder works where the round does.
     const directories = input.provenance.frozen.directories;
@@ -353,7 +354,7 @@ export async function childSetup(deps: RunDeps, input: PrologueStartInput, actio
   }
   let childInstructions = "";
   if (childRoles.size) {
-    const scope = childRoots.length ? CHILD_ISOLATED : input.root_path !== undefined ? CHILD_SHARED : CHILD_NO_FOLDER;
+    const scope = childRoots.length ? CHILD_ISOLATED : input.root_path !== undefined && [...childRoles.values()].some(role => role.host_tools.some(worksInFolder)) ? CHILD_SHARED : CHILD_NO_FOLDER;
     input.selectPrompt?.(CHILD_LEAD);
     input.selectPrompt?.(scope);
     input.selectPrompt?.(CHILD_ROLES);

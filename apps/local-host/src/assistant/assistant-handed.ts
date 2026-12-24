@@ -26,7 +26,7 @@ export class AssistantHandedWorks {
     const surface = handingPlugin(caller), held = holdFolder(project.project_id), title = input.title.trim();
     return openHostedWork(this.ports, { kind: "handed", surface, request_id: input.request_id, title, text: input.text, project, mark: { handed_by: surface }, context: null,
       materials: (input.materials ?? []).map((item, index) => ({ material_id: `handed-${index}`, kind: "text" as const, title: item.title, text: item.text, explicit: false })),
-      intent: { byHost: true, ...(held ? { folder: held } : {}) },
+      intent: { byHost: true, ...(held ? { folder: held } : { no_folder: { default: true } }) },
       prepare: work => this.ports.asRole(work, input.character, () => { caller.signal?.throwIfAborted(); caller.assert_authority_current?.(); }) }, caller);
   }
 

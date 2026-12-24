@@ -11,6 +11,7 @@ import { identity, type WorkIdentity } from "./assistant-relations.js";
 import { memoryLearningSources } from "./assistant-inputs.js";
 import type { AssistantServicePorts } from "./assistant-service-shared.js";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
+import type { StoredNotice } from "../notifications/person-notices.js";
 import { LOOKBACK_DEFAULT, lookbackHours } from "./assistant-setting-records.js";
 import { findSubjectReader, WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, type ActionSubjectContext, type ActionView, type WorkEventCollection } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PersonActions } from "./assistant-executor.js";
@@ -43,17 +44,23 @@ export class AssistantNotices {
     if (before === state) return;
     this.store.observed.set(this.actorId, work.work_id, state);
     if (before === null) return;
+    // The plugin whose time opened this conversation is who tells how that one round ended.
+    const rounds = this.store.rounds(work.work_id), partition = workPartition(work), asked = rounds.length === 1 ? work.told_as : undefined;
     // What it asked before is answered, or asked anew below. What waits in the approval queue is told, and over, from there.
     this.store.notices.over("confirm", `${work.work_id}:`);
     if (state === "running") {
       // The last round's end is old news once another starts; what a job, a sub-task or a plugin handed back stays until the person sees it.
       this.store.notices.settle({ work_id: work.work_id, kinds: ["stuck"] }, "over");
       this.store.notices.over("done", `${work.work_id}:`, `${work.work_id}:result:`);
+      if (work.told_as) this.store.notices.all.close({ owner_id: work.told_as.plugin_id, partition_id: partition, key_prefix: `work:${work.work_id}:` }, "over");
     }
     // One round may ask more than once: each time it comes to ask is told.
-    const round = this.store.rounds(work.work_id).at(-1)?.run_id ?? "none", asks = assistantAsksPerson(state) ? `:${this.now().toISOString()}` : "";
-    const raise = (kind: "confirm" | "stuck" | "done", key: `workbench.assistant-notice.${string}`) =>
-      this.store.notices.raise(kind, workPartition(work), { work_id: work.work_id, text: assistantWords(key, { title: work.title }) }, `${work.work_id}:${round}:${state}${asks}`);
+    const round = rounds.at(-1)?.run_id ?? "none", asks = assistantAsksPerson(state) ? `:${this.now().toISOString()}` : "";
+    const raise = (kind: "confirm" | "stuck" | "done", key: `workbench.assistant-notice.${string}`) => {
+      const notice = { work_id: work.work_id, text: assistantWords(key, { title: work.title }) }, once = `${work.work_id}:${round}:${state}${asks}`;
+      if (asked && kind !== "confirm") this.store.notices.say({ ...asked, partition_id: partition }, asked[kind], notice, `work:${once}`);
+      else this.store.notices.raise(kind, partition, notice, once);
+    };
     // A delegated work reports to the work that asked for it; only what the person must decide reaches them directly.
     if (work.delegated_by && !assistantAsksPerson(state)) return;
     if (work.delegated_by && state === "waiting-input") {
@@ -131,19 +138,22 @@ export class AssistantNotices {
    * news: they already acted on it. Only works with such open notices are read.
    */
   async settleHandledNotices(): Promise<number> {
-    const open = this.store.notices.all.current().filter(({ channel_id, state, content: { text } }) => channel_id === "done" && state === "new"
+    const open = this.store.notices.all.current().filter(({ work_id, state, content: { text } }) => work_id !== undefined && state === "new"
       // Acting on a parent's earlier artifact does not read a child's later execution result.
       && !("key" in text && text.owner === "workbench" && text.key === SUBTASK_RESULT));
     let settled = 0;
-    for (const workId of new Set(open.flatMap(notice => notice.work_id ? [notice.work_id] : []))) {
+    /** Whether it says the work is done, under the platform's kind or the one of the plugin whose time it was. */
+    const isDone = ({ owner_id, channel_id }: StoredNotice, work: StoredWork) => channel_id === (owner_id === work.told_as?.plugin_id ? work.told_as.done.channel_id : "done");
+    for (const workId of new Set(open.map(notice => notice.work_id!))) {
       // A work that is gone leaves its notices as they are; one that cannot be read is written once and passed over, so the others still settle.
       let work: StoredWork | null;
       try { work = whenThere(() => this.store.get(this.actorId, workId)); this.#unreadableWorks.worked(workId); }
       catch (error) { this.#unreadableWorks.failed(workId, error, { work_id: workId }); continue; }
-      if (!work) continue;
+      const said = work ? open.filter(notice => notice.work_id === workId && isDone(notice, work)) : [];
+      if (!work || !said.length) continue;
       const objects = await this.link.workObjects(work).catch(() => [] as AssistantWorkObject[]);
       if (!objects.some(object => object.relation === "result" && (object.state === "changed" || object.state === "missing"))) continue;
-      for (const notice of open.filter(item => item.work_id === workId)) settled += this.store.notices.settle({ notice_id: notice.notification_id }, "seen");
+      for (const notice of said) settled += this.store.notices.settle({ notice_id: notice.notification_id }, "seen");
     }
     return settled;
   }

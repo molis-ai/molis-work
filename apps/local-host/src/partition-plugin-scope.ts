@@ -3,7 +3,9 @@ import { EventEmitter } from "node:events";
 import { existsSync, lstatSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { NotificationChannelDeclaration } from "@molis-ai/molis-work-contracts/platform/notifications";
 import type { PluginDueReminder } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { partitionRoot, ProjectsModule } from "@molis-ai/molis-work-module-projects";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { LocalSqliteStorage, pluginLibraryFile, realPathThroughExisting, resolveHomeDirectory } from "@molis-ai/molis-work-storage";
@@ -146,9 +148,12 @@ export interface PartitionReminder extends Pick<PluginDueReminder, "interrupted"
   readonly due_at: string;
   /** Reached well after its time: the Host was off or asleep. */
   readonly late: boolean;
-  /** The plugin's name, which the notice says it came from. */
-  readonly source_title: string;
+  /** Whether the time is a row's of its overview table or an entry it registered itself. */
+  readonly source: "overview" | "plugin";
+  /** The declared kind it is told under; without it, the platform's reminder kind. */
+  readonly channel?: Pick<NotificationChannelDeclaration, "channel_id" | "recommended">;
   readonly title: string;
+  readonly body?: OwnedTextRef;
   readonly open: { readonly surface: string; readonly id: string } | null;
 }
 

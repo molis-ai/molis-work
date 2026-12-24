@@ -38,6 +38,7 @@ import {
   type SourceAccountScope,
 } from "@molis-ai/molis-work-service-connectors";
 import { anonymousWebSearch } from "./anysearch-transport.js";
+import { existingPartitionPluginHost } from "./partition-plugin-hosts.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 
 /** A package's instance in one partition: what it contributes, whether it still runs as the installation recorded, and what that installation holds. */
@@ -284,7 +285,8 @@ export class IntegrationRegistry implements ConnectorIntegrations {
   }
 
   hasSource(serviceId: string): boolean {
-    return this.declarations.hasSource(serviceId);
+    // The declarations hold a plugin only while it runs somewhere. What is installed answers the same before and after a pull has started it.
+    return this.declarations.hasSource(serviceId) || !!existingPartitionPluginHost(this.home)?.declaring(one => one.kind === "source" && one.service_id === serviceId).length;
   }
 
   integration(integrationId: string): RegisteredIntegration | undefined {

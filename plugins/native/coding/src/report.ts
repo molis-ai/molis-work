@@ -1,6 +1,6 @@
 import { AGENT_QUESTION_UNAVAILABLE_KEYS } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { listArg, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { materialLabels, methodLabel, explainCodingFailure, codingUsageSummary, codingGoalVersionLabel, childStepLabel, codingErrors, codingText } from "./words.js";
+import { isRoundDirectory, materialLabels, methodLabel, explainCodingFailure, codingUsageSummary, codingGoalVersionLabel, childStepLabel, codingErrors, codingText } from "./words.js";
 import { isTerminalAgentPhase, type AgentCommandOutput, type AgentRunView, type AgentStepBoard } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { roundRequest, type CodingRunView, personalSupplement } from "./rounds.js";
 import { activeLeafSteps } from "./active-steps.js";
@@ -164,6 +164,7 @@ export function createCodingExecutionReport(input: {
   ].join(" ");
   const usage = codingUsageSummary(run.usage, codingText);
   const { directory: _directory, ...frozen } = run.frozen;
+  const materials = frozen.text_materials.filter(item => !isRoundDirectory(item));
   const fixedTitle = (reference: ArtifactReference) => frozen.text_materials.find(item => item.source_version_uuid === reference.version_uuid)?.title
     || codingText("coding.turn.material");
   const none = codingText("coding.report.doc.none-chosen");
@@ -199,9 +200,8 @@ export function createCodingExecutionReport(input: {
         codingText("coding.report.doc.config-role", { role: frozen.role_id }),
         codingText("coding.report.doc.config-prompts", { prompts: listArg(frozen.prompts.map(p => `${p.layer}: ${p.prompt_id}${p.user_revision === undefined ? "" : ` r${p.user_revision}`}`)) }),
         codingText("coding.report.doc.config-skills", { skills: listed(frozen.skills.map(methodLabel)) }),
-        codingText("coding.report.doc.config-mcp", { tools: listed(frozen.mcp_tools.map(t => `${t.server}/${t.tool} ${t.version} ${codingText("coding.report.doc.config-version", { version: String(t.configuration_version) })}`)) }),
         codingText("coding.report.doc.config-mcp-sources", { sources: listed((frozen.mcp_sources ?? []).map(s => `${s.server} ${codingText("coding.report.doc.config-version", { version: String(s.configuration_version) })}`)) }),
-        codingText("coding.report.doc.config-materials", { materials: listed(materialLabels(frozen.text_materials).map((label, at) => label || (frozen.text_materials[at]!.source_version_uuid ? codingText("coding.turn.material") : frozen.text_materials[at]!.material_id))) }),
+        codingText("coding.report.doc.config-materials", { materials: listed(materialLabels(materials).map((label, at) => label || (materials[at]!.source_version_uuid ? codingText("coding.turn.material") : materials[at]!.material_id))) }),
       ].join("\n"))),
       section(codingText("coding.report.doc.usage-heading"), `${usage}${!run.usage.compaction && run.activity.some(item => item.name === "compaction") ? `\n${codingText("coding.report.doc.usage-main-only")}` : ""}`),
       section(codingText("coding.report.doc.boundary-heading"), codingText("coding.report.doc.boundary")),

@@ -396,6 +396,8 @@ export class ImagesService {
       })),
     } : undefined;
     const job = await writeJobs(this.options, () => this.closed, control, store => store.deleteJob(snapshot.id, retained));
+    // With its time goes what that time told. The record is deleted, and its files go, also when that does not work.
+    try { this.options.due?.cancel(dueKey(job.id)); } catch { /* What was told stays until it is seen. */ }
     if (job.images.length) {
       try {
         await this.options.files.write(writer => {
@@ -543,7 +545,7 @@ export class ImagesService {
       return {};
     }
     if (row.status === "running") await writeJobs(this.options, () => this.closed, control, store => store.finish(id, "interrupted", [], INTERRUPTED));
-    return { reminder: { title: row.prompt, interrupted: true, open: { surface: IMAGES_PLUGIN_ID, id } } };
+    return { reminder: { channel_id: "unfinished", title: row.prompt, interrupted: true, open: { surface: IMAGES_PLUGIN_ID, id } } };
   }
 
   close(): void { this.closed = true; for (const controller of this.active.values()) controller.abort(); this.active.clear(); }

@@ -3,7 +3,7 @@ import { markNoFiles, refuseFiles } from "../../no-files.js";
 import { createReading, type Reading } from "./reading.js";
 import type { DiscussionIntake } from "./given.js";
 import { createObjectPicker, type ObjectPicker } from "./objects.js";
-import { createDrafts, type Drafts } from "./drafts.js";
+import { createDrafts, sweepDrafts, type Drafts } from "./drafts.js";
 import { createConclusionList } from "./conclusions.js";
 import { createNotes } from "./notes.js";
 import { createOutgoing, createSender, type Sender } from "./outgoing.js";
@@ -42,6 +42,8 @@ function bindDockComposer(
   const ime = createImeGuard();
   ime.bind(dockInput);
   const taking = new Set<string>();
+  // Kept as it is typed, unfinished words of an input method too. So nothing is left to save when the page is about to reload, and an
+  // older copy in this window never goes over what another one wrote since.
   dockInput.addEventListener("input", () => writeText(dockInput.value));
   dockInput.addEventListener("keydown", (event) => {
     if (ime.isActive(event)) return;
@@ -261,7 +263,7 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
   const bindDom = createBindings(state, drafts, view, room, reading, sender, steps, trail, objects);
   const { draftKey, draftAdapter } = drafts;
   const { ensureReady, selectTarget, refreshMessages, closeEvents } = room;
-  const { syncPrimaryYield, emitState, paintAll, activeTitle, totalUnreadCount } = view;
+  const { syncPrimaryYield, emitState, paintAll, activeTitle, totalUnreadCount, markLists } = view;
   const show = async () => {
     try {
       if (await ensureReady()) await refreshMessages();
@@ -272,6 +274,14 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
   };
   // On the list of projects another one can be chosen while the last one's room is still held: none of that is said of this one.
   const held = () => state.projectId === projectId();
+  /** The bottom hears this and goes back to the assistant with its own draft. */
+  const goRight = () => {
+    bindDom();
+    state.dockedRight = true;
+    if (!state.bottomActive) return;
+    state.bottomActive = false;
+    emitState();
+  };
   const api = {
     bind: () => {
       bindDom();
@@ -291,26 +301,21 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
       emitState();
     },
     dockRight: async () => {
-      bindDom();
-      state.bottomActive = false;
-      state.dockedRight = true;
+      goRight();
       document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: "discussion" } }));
       // What was being written has moved here, and so has whoever writes it. A conclusion takes the place of the box.
       if (onPhone()) setDrawer(false);
       notes.paint();
       const note = document.querySelector<HTMLElement>("[data-discussion-dock] [data-discussion-note-text]");
       if (note) note.focus();
-      else focusBox(state);
+      else {
+        drafts.bringCaret();
+        focusBox(state);
+      }
       await show();
     },
     openInSide: async () => {
-      bindDom();
-      state.dockedRight = true;
-      if (state.bottomActive) {
-        // The bottom hears this and goes back to the assistant with its own draft.
-        state.bottomActive = false;
-        emitState();
-      }
+      goRight();
       await show();
     },
     closeEvents,
@@ -330,6 +335,8 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
     topics: () => (held() ? sortTopics(state.threads, state.unread) : []),
     unread: () => (held() ? state.unread : {}),
     totalUnread: totalUnreadCount,
+    /** Spread over the page, the assistant's panel has a button of its own for the lists, which comes and goes with that. */
+    markLists,
     target: () => state.target,
     draftKey,
     draftAdapter,
@@ -345,5 +352,6 @@ export function mountDiscussion(discussionObjects?: DiscussionObjects) {
     if (projectId()) {
       bindDom();
     }
+    void sweepDrafts();
   }
 }

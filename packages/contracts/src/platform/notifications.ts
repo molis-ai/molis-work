@@ -15,8 +15,8 @@ export const NOTIFICATION_LEVELS = ["strong", "gentle", "silent", "off"] as cons
 export type NotificationLevel = (typeof NOTIFICATION_LEVELS)[number];
 
 /**
- * The kind every plugin has without declaring it: a reminder whose time has come. Its words and level are the platform's, so a plugin
- * that only keeps reminder times declares nothing, and none may declare a kind of this name.
+ * The kind a plugin has without declaring it once it keeps reminder times in its overview (`remind_at`): a reminder whose time has come. Its
+ * words and level are the platform's, so a plugin that only keeps those declares nothing, and none may declare a kind of this name.
  */
 export const REMINDER_CHANNEL_ID = "reminder";
 
@@ -41,7 +41,7 @@ export interface PluginNotificationsDeclaration {
   readonly channels: readonly NotificationChannelDeclaration[];
 }
 
-/** What a plugin says when something happened. It replaces `PluginNotificationInput` once `services.notifications` takes it (125-3a, PR 4). */
+/** What a plugin says when something happened. Who says it, and that it is at the level the person chose, is the platform's word. */
 export interface PluginNotificationPost {
   /** One of the kinds this plugin's Manifest declares. */
   readonly channel_id: string;
@@ -61,4 +61,24 @@ export interface PluginNotificationPost {
 export interface PluginNotificationSettle {
   /** The object's id, as given in `open.id`. A notification sent without `open` is about no object and is not reached this way. */
   readonly id: string;
+}
+
+/** `new`: first said; `changed`: said again in other words, so unseen again; `same`: said before, nothing changed. */
+export interface PluginNotificationReceipt {
+  readonly notification_id: string;
+  readonly outcome: "new" | "changed" | "same";
+}
+
+/**
+ * `services.notifications`: what this plugin tells the person, straight into their notifications. `send` is called in one of the plugin's own
+ * concurrent actions or jobs that declares `notifications:write`, after the business record is committed: a plugin that must not lose one
+ * keeps what it still has to say with that record, and says it again after a stop (the same key says nothing twice).
+ */
+export interface PluginNotificationClient {
+  send(input: PluginNotificationPost): Promise<PluginNotificationReceipt>;
+  /**
+   * Over: what this plugin said about the object, its reminders included, is taken down wherever it stands. Any call of the plugin's own that
+   * may write can do it, so the action that deletes the object does, with no permission of its own.
+   */
+  settle(target: PluginNotificationSettle): Promise<void>;
 }

@@ -1,11 +1,11 @@
 import { packageAuthor, codeBundle } from "./fixtures/code-package.js";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomUUID } from "node:crypto";
 import {accountPeer} from './fixtures/account-peer.js';
 import {completeInstallationLogin} from './fixtures/installation-login.js';
 import { changeMcpClientCredential } from "@molis-ai/molis-work-app-local-host";
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { type Server } from 'node:http';
+import { createServer, type Server, type ServerResponse } from 'node:http';
 import {mkdtempSync,mkdirSync,readFileSync,realpathSync,rmSync,existsSync,unlinkSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -116,4 +116,36 @@ test('ASR-02/03/06 shipped stdio and CLI explicitly connect current A/B/A while 
  }finally{
   starter.close();for(const peer of peers)await peer.close();await close(server);if(auth.listening)await close(auth);for(const[key,value]of Object.entries(before))if(value===undefined)delete process.env[key];else process.env[key]=value;rmSync(home,{recursive:true,force:true});rmSync(home+"-external",{recursive:true,force:true});
  }
+});
+
+test('a new process waits up to ten seconds for a workbench that listens but is busy, and is refused at once when none listens',{timeout:60_000},async t=>{
+ const home=realpathSync(mkdtempSync(join(tmpdir(),'account-busy-'))),token='busy-workbench-control-token-0123456789',account={homeDirectory:join(home,'spaces','one'),controlToken:'personal-space-control-token-0123456789'};
+ mkdirSync(join(home,'config'),{recursive:true});writeFileSync(join(home,'config','web-control-token'),token+'\n',{mode:0o600});
+ mkdirSync(join(home,NATIVE_SESSION_FILE,'..'),{recursive:true});writeFileSync(join(home,NATIVE_SESSION_FILE),'n'.repeat(43)+'\n',{mode:0o600});
+ let asked=Promise.withResolvers<() => void>(),connects=0;
+ const send=(response:ServerResponse,body:string,headers:Record<string,string>={})=>{response.writeHead(200,{'content-type':'application/json','content-length':String(Buffer.byteLength(body)),...headers});response.end(body);};
+ // It is asked, and says nothing until the test lets it.
+ const server=createServer((request,response)=>{
+  const url=new URL(request.url!,'http://127.0.0.1');
+  if(url.pathname!=='/health'){connects++;send(response,JSON.stringify(account));return;}
+  const body=JSON.stringify({status:'ok',desktop_tui:true});
+  asked.resolve(()=>send(response,body,{'x-molis-work-proof':createHmac('sha256',token).update(url.searchParams.get('challenge')+'\n'+body).digest('base64url')}));
+ });
+ const origin=await listen(server);
+ t.after(async()=>{server.closeAllConnections();if(server.listening)await close(server);rmSync(home,{recursive:true,force:true});});
+ t.mock.timers.enable({apis:['setTimeout']});
+ const refused={code:'actions.service_unavailable',text_key:'workbench.mcp-access.error.sign-in'};
+
+ const late=connectResidentAccount(home,origin,cliAccountUncertain),answer=await asked.promise;
+ t.mock.timers.tick(9_999);answer();
+ assert.deepEqual(await late,{...account,installation:true});assert.equal(connects,1);
+
+ asked=Promise.withResolvers();
+ const silent=assert.rejects(connectResidentAccount(home,origin,cliAccountUncertain),refused);await asked.promise;
+ t.mock.timers.tick(10_000);await silent;
+ assert.equal(connects,1,'a workbench that never answered is sent no credential');
+
+ server.closeAllConnections();await close(server);
+ // The clock stands still here: this refusal waits for nothing.
+ await assert.rejects(connectResidentAccount(home,origin,cliAccountUncertain),refused);
 });

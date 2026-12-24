@@ -245,7 +245,8 @@ function paintSummary({ part, state }: MemoryPage, data: MemoryData) {
       ? readText(scope === "project" ? "workbench.settings-memory.project-count" : "workbench.settings-memory.personal-count", { count: data.total.value })
       : readText(scope === "project" ? "workbench.settings-memory.project-memory" : "workbench.settings-memory.personal-memories") + " · " + readText("workbench.settings-memory.total-unknown"),
   ];
-  if (data.candidates?.length) parts.push(data.candidates.length + " " + readText("workbench.settings-memory.waiting-2"));
+  if (!data.candidates) parts.push(readText("workbench.assistant-island.memory-candidates-unavailable"));
+  else if (data.candidates.length) parts.push(data.candidates.length + " " + readText("workbench.settings-memory.waiting-2"));
   part("summary").textContent = parts.join(" · ");
 }
 
@@ -290,10 +291,16 @@ function paintChanges(page: MemoryPage, data: MemoryData) {
   paintSelection(page);
 }
 
+function unreadCandidates(page: MemoryPage) {
+  const row = el("li", "memory-row");
+  const retry = button(readText("common.control.retry"), "mw-btn--secondary");
+  retry.addEventListener("click", () => run(page, async () => {}));
+  row.append(el("span", "memory-row-copy settings-muted", readText("workbench.assistant-island.memory-candidates-unavailable")), retry);
+  return row;
+}
 function paintCandidates(page: MemoryPage, data: MemoryData) {
   const list = page.part("candidates");
-  const candidates = data.candidates || [];
-  placeRows(list, candidates.map((candidate) => {
+  placeRows(list, !data.candidates ? [unreadCandidates(page)] : data.candidates.map((candidate) => {
     const row = el("li", "memory-row memory-row--candidate");
     row.dataset.memoryCandidateId = candidate.candidate_id;
     const submit = mutation(page);
@@ -356,6 +363,7 @@ function paintUpkeep({ part }: MemoryPage, data: MemoryData) {
     last.unused ? readText("workbench.settings-memory.unused-n", { n: last.unused }) : "",
     last.merged ? readText("workbench.settings-memory.merged-n", { n: last.merged }) : "",
     last.basis_gone ? readText("workbench.settings-memory.basis-gone-n", { n: last.basis_gone }) : "",
+    last.resumed ? readText("workbench.settings-memory.resumed-n", { n: last.resumed }) : "",
     last.pairs ? readText("workbench.settings-memory.choose-n", { n: last.pairs }) : "",
   ].filter(Boolean).join(" · ");
   part("upkeep").textContent =

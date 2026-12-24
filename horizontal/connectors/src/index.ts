@@ -1,5 +1,5 @@
 export {
-  accountSources, assertProviderEvents, connectorReadyChecker, type ConnectorSourcePortOptions, listConnectorConnectionViews, runWebSearch,
+  accountSources, assertProviderEvents, connectorReadyChecker, type ConnectorSourcePortOptions, defaultWebSearchService, listConnectorConnectionViews, runWebSearch,
   setWebSearchDefault, supportsAccountSource, webSearchSettings,
 } from "./access-sources.js";
 export { resolveApiConnection } from "./access-transport.js";

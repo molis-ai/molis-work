@@ -14,6 +14,7 @@ export const WEB_SEARCH_QUOTA_EXHAUSTED = "connector.web_search.quota_exhausted"
 /**
  * How a source stands: usable, its account needs the person (signed out, refused, disabled), not connected yet, or (the built-in source)
  * its free quota was used up when it was last asked. The last one is still asked when it is the default: only an answer shows the quota is back.
+ * Once the person chooses another source it is `ready` again, meaning only that it can be chosen: nothing asks it, so nothing knows.
  */
 export const WEB_SEARCH_SOURCE_STATES = ["ready", "needs_attention", "not_connected", "quota_exhausted"] as const;
 export type WebSearchSourceState = (typeof WEB_SEARCH_SOURCE_STATES)[number];

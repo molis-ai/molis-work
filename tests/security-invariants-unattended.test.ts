@@ -6,7 +6,7 @@ import { partitionPluginActions } from "@molis-ai/molis-work-contracts/modules/p
 import type { PluginManifest, PluginStartContext, UnattendedCoverage } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host";
 import { WORKFLOWS_PLUGIN_ID, workflowsActions as w, type AutoView, type RunSummary, type RunView } from "@molis-ai/molis-work-plugin-workflows";
-import { PluginNotificationQueue } from "@molis-ai/molis-work-plugin-runtime";
+import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { existingPartitionPluginHost } from "../apps/local-host/dist/partition-plugin-hosts.js";
 import { pluginUnattendedFor } from "../apps/local-host/dist/plugin-unattended.js";
 import { invokeProjectReviewManagement } from "../apps/local-host/dist/project-review-entry.js";
@@ -100,15 +100,18 @@ test("C-08 S-irreversible-callers S-unattended-work a letter waits for the perso
   const run = await until(async () => (await s.runs(workflow_id))[0], "a run begins");
   assert.deepEqual((await s.settled(run.run_id)).run.steps.map(step => step.state), ["done", "waiting"]);
   // Nobody was looking: the platform tells the person, once.
-  const told = await s.host.withProject(s.project.reference, runtime => new PluginNotificationQueue(runtime.store.db).pending(s.projectId));
-  assert.deepEqual(told.map(row => [row.sender_plugin_id, row.open_plugin_id]), [[WORKFLOWS_PLUGIN_ID, WORKFLOWS_PLUGIN_ID]]);
-  assert.match(told[0]!.title, /早上发传单/u);
+  const told = () => (withPersonNotices(s.home, false, ({ all }) => all.current()) ?? []).filter(row => row.owner_id === WORKFLOWS_PLUGIN_ID);
+  // The notice is written after the run stands: wait for it, then see that it is the only one.
+  await until(() => told().length > 0, "the person is told");
+  assert.deepEqual(told().map(row => [row.partition_id, row.channel_id, row.level, row.content.text, row.content.open]), [[s.projectId, "waits", "gentle",
+    { owner: WORKFLOWS_PLUGIN_ID, key: "workflows.auto.notice.waits", args: [{ name: "title", kind: "text", text: "早上发传单" }] }, { surface: WORKFLOWS_PLUGIN_ID, id: workflow_id, project_id: s.projectId }]]);
   // The kernel refuses it to such a caller whatever the caller says it holds.
   const itself: ActionCallContext = { actor_id: `workflow:${workflow_id}`, audience: "workflow", principal: { kind: "workflow", workflow_id }, project_id: s.projectId, permissions: [], allowed_actions: [deskRef(LEAFLET)] };
   await assert.rejects(s.client.invoke(itself, deskRef(LEAFLET), { title: "传单" }), { code: "actions.person_required" });
   assert.deepEqual(s.reached.map(row => row.capability_id), [NOTE.capability_id]);
 
   await s.ok("POST", `/workflows/runs/${run.run_id}/stop`);
+  assert.deepEqual(told(), [], "stopped: nothing waits for the person any more");
   for (const effect of ["external_send", "destructive"] as const) {
     s.reoffer([{ ...NOTE, action: { ...NOTE.action, effect } }, LEAFLET]);
     await s.fire();

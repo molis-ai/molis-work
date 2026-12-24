@@ -85,7 +85,7 @@ test("RAC-32 all Lingguang business actions register before UI, enforce identity
     // Decision 119 ⑦: whoever was let take something in needs no other action for it, and still reaches no other.
     const receiver = (await bound.discover()).find(view => view.capability_id === content.receive.capability_id)!;
     const only = { ...caller, allowed_actions: [{ capability_id: receiver.capability_id, provider_id: receiver.provider.provider_id }] };
-    const alone = await client.invoke(only, content.receive, { title: "Alone", body: "Taken in", request_id: "workflow:workflow-1:2" });
+    const alone = await client.invoke(only, content.receive, { title: "Alone", body: "Taken in", request_id: "workflow:workflow-1:2" }) as { subject: { id: string } };
     assert.equal((await bound.invoke(actions.get, { id: alone.subject.id })).spark.title, "Alone");
     await bound.invoke(actions.discard, { ids: [alone.subject.id] });
     await assert.rejects(client.invoke(only, actions.create, { title: "Beside" }), { code: "actions.forbidden" });

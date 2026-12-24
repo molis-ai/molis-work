@@ -1141,6 +1141,8 @@
     "workbench.capability-library.system-arrangement--arrangement-proposal-save.description": "案を保存して確認できるようにします。承認するまで何も変わりません。",
     "workbench.capability-library.system-arrangement--arrangement-tidy-open.title": "整理を開く",
     "workbench.capability-library.system-arrangement--arrangement-tidy-open.description": "このプロジェクトを整理するページを開きます。今の様子を見て変更案を出し、まとめて元に戻せます。",
+    "workbench.capability-library.system-arrangement--arrangement-setup-open.title": "確かめてからひとまとめに保存",
+    "workbench.capability-library.system-arrangement--arrangement-setup-open.description": "このプロジェクトの構成を開き、何が残るかを確かめて保存します。ほかのプロジェクトを始めるときに使えます。文書、選んだ対象、アカウントは含みません。",
     "workbench.capability-library.system-arrangement--arrangement-proposal-undo.title": "案を取り消す",
     "workbench.capability-library.system-arrangement--arrangement-proposal-undo.description": "最新の案を取り消し、前の案に戻します。",
     "workbench.capability-library.system-blueprints--blueprints-drafts-save.title": "シナリオの下書きを保存",
@@ -6416,7 +6418,12 @@
     "workbench.setups.opening.row": "左右 2 画面",
     "workbench.setups.opening.column": "上下 2 画面",
     "workbench.setups.opening.one": "開いたときのタブ",
-    "workbench.setups.opening.panes": "{n} 分割",
+    "workbench.setups.opening.panes": {
+      "plural_arg": "n",
+      "forms": {
+        "other": "{n} 分割"
+      }
+    },
     "workbench.setups.opening.row-with": "左に {first}、右に {second}。",
     "workbench.setups.opening.column-with": "上に {first}、下に {second}。",
     "workbench.setups.opening.with": "{names} を開きます。",

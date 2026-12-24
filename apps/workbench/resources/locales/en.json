@@ -1213,6 +1213,8 @@
     "workbench.capability-library.system-arrangement--arrangement-proposal-save.description": "Save the proposed setup for you to preview. Nothing is set up until you accept it.",
     "workbench.capability-library.system-arrangement--arrangement-tidy-open.title": "Open the tidy-up",
     "workbench.capability-library.system-arrangement--arrangement-tidy-open.description": "Open the page that tidies up this project: how it is now, a list of changes, and one undo for all of it.",
+    "workbench.capability-library.system-arrangement--arrangement-setup-open.title": "Look at this project as a setup to keep",
+    "workbench.capability-library.system-arrangement--arrangement-setup-open.description": "Open the view that shows how this project is set up and keeps it for starting other projects. Documents, chosen objects and accounts stay behind.",
     "workbench.capability-library.system-arrangement--arrangement-proposal-undo.title": "Take back the proposal",
     "workbench.capability-library.system-arrangement--arrangement-proposal-undo.description": "Take back the latest proposed setup and return to the one before it.",
     "workbench.capability-library.system-blueprints--blueprints-drafts-save.title": "Save scenario draft",
@@ -6901,7 +6903,13 @@
     "workbench.setups.opening.row": "Two panes, side by side",
     "workbench.setups.opening.column": "Two panes, one above the other",
     "workbench.setups.opening.one": "Tabs it opens with",
-    "workbench.setups.opening.panes": "Split into {n} panes",
+    "workbench.setups.opening.panes": {
+      "plural_arg": "n",
+      "forms": {
+        "one": "Split into {n} pane",
+        "other": "Split into {n} panes"
+      }
+    },
     "workbench.setups.opening.row-with": "{first} on the left, {second} on the right. ",
     "workbench.setups.opening.column-with": "{first} above, {second} below. ",
     "workbench.setups.opening.with": "Opens at {names}. ",

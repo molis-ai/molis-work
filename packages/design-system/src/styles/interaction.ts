@@ -1,4 +1,5 @@
 import { renderPluginTintBindings } from "../palette.js";
+import { naturalFold } from "./micro-interactions.js";
 
 /**
  * Styles for the AI interaction parts (`../interaction.ts`). Kept out of PRIMITIVE_STYLES on purpose: a byte there
@@ -99,10 +100,9 @@ ${INTERACTION_OPTION_STYLES}.mw-ix-choices .mw-choice { min-width: 0; min-height
 .mw-ix-ask__line:focus-visible .mw-ix-ask__answer { outline: var(--focus-stroke); outline-offset: 2px; }
 .mw-ix-ask__line[aria-expanded="true"] .mw-ix-ask__answer > svg { transform: rotate(180deg); }
 .mw-ix-ask:has([aria-invalid="true"]) .mw-ix-ask__answer { box-shadow: 0 0 0 1px var(--red); }
-.mw-ix-ask[data-settled] .mw-ix-ask__answer { animation: mw-ix-settled var(--dur-settle, 900ms) var(--ease-quint); }
+.mw-ix-ask[data-settled] .mw-ix-ask__answer { animation: mw-ix-settled var(--dur-moment) var(--ease-quint); }
 @keyframes mw-ix-settled { from { background: var(--accent-soft); } }
-.mw-ix-ask__more { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows var(--dur-move) var(--ease-quint), opacity var(--dur-move) var(--ease-quint); }
-.mw-ix-ask__line[aria-expanded="true"] + .mw-ix-ask__more { grid-template-rows: 1fr; opacity: 1; }
+${naturalFold(".mw-ix-ask__more", '.mw-ix-ask__line:not([aria-expanded="true"]) + .mw-ix-ask__more')}
 .mw-ix-ask__more > div { min-height: 0; overflow: hidden; }
 .mw-ix-ask__line[aria-expanded="true"] + .mw-ix-ask__more > div { overflow: visible; }
 .mw-ix-ask .mw-ix-row { display: block; padding: 2px 1px 14px; }
@@ -116,7 +116,7 @@ ${INTERACTION_OPTION_STYLES}.mw-ix-choices .mw-choice { min-width: 0; min-height
 }
 @media (prefers-reduced-motion: reduce) {
   .mw-ix-ask[data-settled] .mw-ix-ask__answer { animation: none; }
-  :is(.mw-ix-ask__answer, .mw-ix-ask__answer > svg, .mw-ix-ask__more) { transition: none; }
+  :is(.mw-ix-ask__answer, .mw-ix-ask__answer > svg) { transition: none; }
 }
 .mw-ix-banner { display: grid; gap: 8px; padding: 10px 12px; border-radius: var(--r-control, 8px); background: var(--rail); color: var(--ink); }
 .mw-ix-banner[data-tone="waiting"] { background: color-mix(in srgb, var(--amber) 12%, var(--paper)); }

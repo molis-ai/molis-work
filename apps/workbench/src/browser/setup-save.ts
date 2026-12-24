@@ -1,5 +1,6 @@
 import type { BlueprintOpening } from "@molis-ai/molis-work-contracts/platform/blueprints";
 import type { BlueprintSetupCaptureResult, BlueprintSetupSaveResult } from "@molis-ai/molis-work-contracts/services/blueprints";
+import { overflowSides } from "@molis-ai/molis-work-design-system";
 import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { btn, glyph } from "../onboarding-parts.js";
 import { missedName, setupGroups, setupRows, setupWithout, toggledParts, SETUP_OPENING, type SetupWords } from "../setup-parts.js";
@@ -26,10 +27,13 @@ function open(host: SetupSaveHost): void {
   for (const pane of app.querySelectorAll<HTMLElement>("[data-tab-pane]")) pane.dataset.setupShown = host.shownIn(pane.dataset.tabPane!);
   view.className = "su-save"; view.setAttribute("role", "region"); view.setAttribute("aria-label", say("workbench.setups.save-title"));
   view.innerHTML = `<ul class="su-save__held" aria-hidden="true"></ul><form class="su-save__form" novalidate><label for="su-save-name">${esc(say("workbench.setups.save-as"))}</label><input id="su-save-name" data-mw-plain-input data-plain-field autocomplete="off" spellcheck="false" value="${esc(host.title)}">
-    <div data-setup-body></div><p>${esc(say("workbench.setups.stays"))}</p><p class="su-save__error" role="alert" hidden></p><footer>${btn({ variant: "primary", label: say("workbench.setups.keep"), attrs: { "data-setup-keep": true } })}${
+    <div data-setup-body data-overflow-fade="block"></div><p>${esc(say("workbench.setups.stays"))}</p><p class="su-save__error" role="alert" hidden></p><footer>${btn({ variant: "primary", label: say("workbench.setups.keep"), attrs: { "data-setup-keep": true } })}${
     btn({ variant: "ghost", label: say("workbench.setups.not-now"), attrs: { "data-setup-leave": true } })}</footer></form>`;
   const at = <T extends HTMLElement>(selector: string) => view.querySelector<T>(selector)!, name = at<HTMLInputElement>("#su-save-name"), body = at("[data-setup-body]"), held = at(".su-save__held"), keep = at<HTMLButtonElement>("[data-setup-keep]"), error = at(".su-save__error");
 
+  /** Where more is to be read than fits, the edge says so. */
+  const fade = () => { const more = overflowSides(body.scrollTop, body.scrollHeight - body.clientHeight); if (more) body.dataset.more = more; else delete body.dataset.more; };
+  const sized = new ResizeObserver(fade);
   const chosen = () => read ? setupWithout(read.blueprint, left) : null;
   /** Rows are drawn whole; ticks and folds after that only change what they are, so nothing jumps. */
   function draw() {
@@ -40,6 +44,8 @@ function open(host: SetupSaveHost): void {
       held.innerHTML = setupGroups(read.blueprint, say, words).filter(({ key }) => key !== "plugin" && key !== SETUP_OPENING && key !== "setting").flatMap(({ key, items }) => items.map(item =>
         `<li data-part="${esc(item.part_id)}">${key === "role" ? glyph("user") : ""}${esc(item.name)}</li>`)).join("");
     }
+    sized.disconnect();
+    for (const node of [body, ...body.children]) sized.observe(node);
     settle();
   }
   function settle() {
@@ -89,6 +95,7 @@ function open(host: SetupSaveHost): void {
     app!.classList.remove("is-one", "is-bare");
     app!.dataset.setupSave = "closing";
     view.classList.add("is-leaving");
+    sized.disconnect();
     const over = () => { view.remove(); delete app!.dataset.setupSave; for (const pane of app!.querySelectorAll<HTMLElement>("[data-setup-shown]")) delete pane.dataset.setupShown; };
     if (still()) over(); else setTimeout(over, 620);
     if (focus) back?.focus({ preventScroll: true });
@@ -131,6 +138,7 @@ function open(host: SetupSaveHost): void {
     else if ("setupLeave" in button.dataset) close();
     else if ("setupKeep" in button.dataset) void save();
   });
+  body.addEventListener("scroll", fade, { passive: true });
   document.addEventListener("keydown", keys, true);
   app.dataset.setupSave = "ready";
   app.append(view);

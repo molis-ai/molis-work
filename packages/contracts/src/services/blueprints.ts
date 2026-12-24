@@ -383,17 +383,17 @@ export const blueprintActions: {
   read: blueprintAction("blueprints.adoption.read", "Read scenario adoption history", "Read the adoption history and the result of the latest undo or removal.", "query", person, readInput, readResult),
   revert: blueprintAction("blueprints.adoption.revert", "Undo scenario adoption", "Use each owner's current receipt to attempt to restore the parts changed by this adoption.", "command", person, undoInput, undoOutput("revert")),
   remove: blueprintAction("blueprints.adoption.remove", "Remove an adopted scenario", "Detach this adoption and report the actual outcome for each part.", "command", person, undoInput, undoOutput("remove")),
-  setupCapture: blueprintAction("blueprints.setups.capture", "Read a project as a setup", "Read how this project is set up as something another project could start from: its open plugins, roles, changed Skills and settings, and what its plugins offer. Documents, chosen objects, accounts and folder paths are never in it. Nothing is saved.", "query", person, objectSchema({}), captureResult),
+  setupCapture: blueprintAction("blueprints.setups.capture", "Read a project as a setup", "Read how this project is set up as something another project could start from: its open plugins, roles, changed Skills and settings, and what its plugins offer. Documents, chosen objects, accounts and folder paths are never in it. Nothing is saved.", "query", person, objectSchema({}), captureResult, true, "project"),
   setupSave: blueprintAction("blueprints.setups.save", "Save my setup", "Save a setup for the person to start other projects from, or replace one of theirs. Returns what stood before, so the change can be taken back.", "command", person, setupSaveInput, objectSchema({ setup, previous: { oneOf: [setup, nullValue] } }), false),
   setupRead: blueprintAction("blueprints.setups.read", "Read my setup", "Read one of the person's saved setups in full.", "query", person, setupInput, setup, false),
   setupDelete: blueprintAction("blueprints.setups.delete", "Delete my setup", "Delete one of the person's saved setups and return it, so it can be put back. Projects already made with it stay as they are.", "command", person, setupInput, setup, false),
 };
 
 function blueprintAction<Input, Output>(capability_id: string, title: string, description: string,
-  operation: "query" | "command", audiences: readonly ActionAudience[], input_schema: ActionSchema, output_schema: ActionSchema, concurrent = true,
+  operation: "query" | "command", audiences: readonly ActionAudience[], input_schema: ActionSchema, output_schema: ActionSchema, concurrent = true, scope: "home" | "project" = "home",
 ): ActionDefinition<Input, Output> {
   return { capability_id, operation, action: {
-    title, description, audiences, input_schema, output_schema, scope: "home", permissions: [], subject_kinds: [],
+    title, description, audiences, input_schema, output_schema, scope, permissions: [], subject_kinds: [],
     kind: operation === "query" ? "query" : "operation", effect: operation === "query" ? "read" : "local_write",
     ...(audiences.includes("agent") && !audiences.includes("plugin") ? { plugin: false as const } : {}),
     ...(concurrent ? { scheduling: "concurrent" } : {}),

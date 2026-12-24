@@ -1141,6 +1141,8 @@
     "workbench.capability-library.system-arrangement--arrangement-proposal-save.description": "存下助理拟的摆法给你预览，你点了才会真的摆",
     "workbench.capability-library.system-arrangement--arrangement-tidy-open.title": "打开整理",
     "workbench.capability-library.system-arrangement--arrangement-tidy-open.description": "打开整理这个项目的页面：先看现状，再给一张改动单，整次能撤销。",
+    "workbench.capability-library.system-arrangement--arrangement-setup-open.title": "看一眼再存成一套",
+    "workbench.capability-library.system-arrangement--arrangement-setup-open.description": "打开这个项目的摆法：看清会存什么，存下来以后开新项目时直接用。文稿、选好的对象和账号不带走。",
     "workbench.capability-library.system-arrangement--arrangement-proposal-undo.title": "收回这份摆法",
     "workbench.capability-library.system-arrangement--arrangement-proposal-undo.description": "收回最近拟的摆法，回到上一份",
     "workbench.capability-library.system-blueprints--blueprints-drafts-save.title": "保存场景草稿",
@@ -6466,7 +6468,12 @@
     "workbench.setups.opening.row": "左右两栏",
     "workbench.setups.opening.column": "上下两栏",
     "workbench.setups.opening.one": "开场的页签",
-    "workbench.setups.opening.panes": "分成 {n} 格",
+    "workbench.setups.opening.panes": {
+      "plural_arg": "n",
+      "forms": {
+        "other": "分成 {n} 格"
+      }
+    },
     "workbench.setups.opening.row-with": "左边 {first}，右边 {second}。",
     "workbench.setups.opening.column-with": "上面 {first}，下面 {second}。",
     "workbench.setups.opening.with": "停在{names}。",

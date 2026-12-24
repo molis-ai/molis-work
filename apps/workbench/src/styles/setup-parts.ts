@@ -1,8 +1,10 @@
+import { naturalFold } from "@molis-ai/molis-work-design-system";
+
 /** The rows of a saved setup (`setup-parts.ts`): on the page that starts a project and in the workbench's save view. */
 export const SETUP_PART_STYLES = `
   .su-rows { display: grid; grid-template-columns: minmax(0, 1fr); }
   .su-head { display: flex; align-items: center; gap: 12px; min-height: 42px; }
-  .su-open { flex: 1; min-width: 0; min-height: 42px; display: flex; align-items: center; gap: 7px; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 16px; font-weight: var(--weight-control, 500); text-align: start; cursor: pointer; transition: opacity var(--dur-move) var(--ease-quint); }
+  .su-open { flex: 1; min-width: 0; min-height: 42px; display: flex; align-items: center; gap: 7px; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 15px; font-weight: var(--weight-control, 500); text-align: start; cursor: pointer; transition: opacity var(--dur-move) var(--ease-quint); }
   .su-open > span { min-width: 0; overflow-wrap: anywhere; }
   .su-open > svg { flex: none; width: 13px; height: 13px; color: var(--faint); opacity: 0; transition: transform var(--dur-move) var(--ease-quint), opacity var(--dur-move) var(--ease-quint); }
   .su-head:hover .su-open > svg, .su-open:is(:focus-visible, [aria-expanded="true"]) > svg { opacity: 1; }
@@ -12,17 +14,16 @@ export const SETUP_PART_STYLES = `
   .su-tick::before { content: ""; position: absolute; inset: -11px; }
   .su-tick svg { width: 11px; height: 11px; }
   .su-tick[aria-checked="true"] { background: var(--action); color: var(--action-ink); box-shadow: none; }
-  .su-fold { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows var(--dur-move) var(--ease-quint), opacity var(--dur-move) var(--ease-quint); }
-  .su-fold:not([inert]) { grid-template-rows: 1fr; opacity: 1; }
+  ${naturalFold(".su-fold", ".su-fold[inert]")}
   .su-fold > div { min-height: 0; overflow: hidden; }
-  .su-fold p { margin: 0 0 10px; color: var(--ink-soft); font-size: 14px; line-height: 1.65; white-space: pre-line; overflow-wrap: anywhere; }
+  .su-fold p { margin: 0 0 10px; color: var(--ink-soft); font-size: 13px; line-height: 1.65; white-space: pre-line; overflow-wrap: anywhere; }
   .su-item { padding-bottom: 4px; }
   .su-item header { display: flex; align-items: center; gap: 8px; min-height: 32px; }
-  .su-item strong { flex: 1; min-width: 0; font-size: 14px; font-weight: var(--weight-title, 600); overflow-wrap: anywhere; }
+  .su-item strong { flex: 1; min-width: 0; font-size: 13px; font-weight: var(--weight-title, 600); overflow-wrap: anywhere; }
   .su-item .su-tick { width: 17px; height: 17px; margin-right: 1.5px; }
   .su-rows > .mw-btn { justify-self: start; }
   .su-missed { margin: 0; padding: 8px 0; color: var(--red); font-size: 13px; }
-  .su-rows.is-small :is(.su-head, .su-open) { min-height: 36px; font-size: 14px; }
+  .su-rows.is-small :is(.su-head, .su-open) { min-height: 36px; font-size: 13px; }
   /* Scenes by their names alone: what one holds shows once it is pointed at, and the rest step back. */
   .su-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 30px; width: min(430px, 100%); justify-self: end; }
   .su-list > section { display: grid; grid-template-columns: minmax(0, 1fr); transition: opacity var(--dur-move) var(--ease-quint); }
@@ -35,7 +36,7 @@ export const SETUP_PART_STYLES = `
   .su-pick:is(:hover, :focus-visible) small { opacity: 1; transform: none; }
   .su-list:has(.su-pick:is(:hover, :focus-visible)) .su-pick:not(:hover, :focus-visible) { opacity: .45; }
   .su-carried { position: fixed; z-index: 60; transform-origin: 0 50%; white-space: nowrap; pointer-events: none; color: var(--ink); }
-  .su-folder { display: inline-flex; align-items: center; gap: 7px; justify-self: start; min-height: 32px; margin-left: 18px; padding: 0; border: 0; border-radius: 7px; background: none; color: var(--ink-soft); font: inherit; font-size: 14px; cursor: pointer; }
+  .su-folder { display: inline-flex; align-items: center; gap: 7px; justify-self: start; min-height: 32px; margin-left: 18px; padding: 0; border: 0; border-radius: 7px; background: none; color: var(--ink-soft); font: inherit; font-size: 13px; cursor: pointer; }
   .su-folder:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 4px; }
   .su-folder svg { width: 15px; height: 15px; color: var(--faint); }
   /* Both sides start from the same line and stay there: what opens grows downward and moves nothing beside it. */
@@ -56,5 +57,5 @@ export const SETUP_PART_STYLES = `
   @media (hover: none) { .su-pick small { display: none; } }
   @media (max-width: 760px) { .su-list { width: 100%; justify-self: stretch; } .su-edit.is-current .su-edit__row { flex-wrap: wrap; gap: 8px; padding-bottom: 8px; } .su-edit.is-current .su-name { flex-basis: 100%; } }
   @media (prefers-reduced-motion: reduce) { :is(.su-list > section, .su-pick, .su-pick small, .su-name, .su-acts, .stage-sheet > .ob-left) { transition: none; } }
-  @media (prefers-reduced-motion: reduce) { :is(.su-open, .su-open > svg, .su-tick, .su-fold) { transition: none; } }
+  @media (prefers-reduced-motion: reduce) { :is(.su-open, .su-open > svg, .su-tick) { transition: none; } }
 `;

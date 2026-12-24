@@ -183,14 +183,13 @@ test("a package carries the cards and what is on them; imported where they are n
   assert.deepEqual([broken.service.cards(person()), await broken.on("unfiled")], [[], ["票提前一天发"]]);
 });
 
-test("upkeep that merges two of the same keeps both cards; a suggestion drawn out of work goes on the card it was put on", { timeout: 60_000 }, async t => {
-  const f = await home(t), say = async (text: string, card_id: string, id: string) => {
-    const refs = [1, 2].map(index => f.originals.add(`session:x:${id}-${index}`, text)), draft = { text, kind: "convention" as const, basis: "repeated" as const, why: "说过两次", from: "extraction" as const, card_id };
-    const who = { ...assistant(), source_use: "learning" as const }, pending = await f.service.propose(who, draft, { sources: refs });
-    f.service.savePrefs(person("project-a"), "project", "assisted"); f.service.savePrefs(person(), "personal", "assisted");
-    return (await f.service.offer(who, { ...draft, candidate_id: pending.candidate_id, candidate_version: pending.version })).memory!;
+test("upkeep that merges two of the same keeps both cards; what is drawn out of work goes on the card it was put on", { timeout: 60_000 }, async t => {
+  const f = await home(t), say = async (text: string, card: string) => {
+    f.extraction.set([{ text, kind: "convention", basis: "explicit", quote: text, card }]);
+    const { learned } = await f.service.learnFromWork({ ...assistant(), operation_id: randomUUID() }, { said: [text], sources: [f.originals.add(randomUUID(), text)] });
+    return (await f.service.list(person())).items.find(item => item.memory_id === learned[0]!.memory_id)!;
   };
-  const a = await say("周报先写风险", VENUE, "a"), b = await say("周报要先写风险", KIT, "b");
+  const a = await say("周报先写风险", "Venue"), b = await say("周报要先写风险", "Equipment");
   assert.deepEqual([a.cards, b.cards], [[VENUE], [KIT]]);
   assert.equal((await f.service.upkeep(person(), { tidy: async () => ({ duplicates: [[a.memory_id, b.memory_id]], conflicts: [] }) })).merged, 1);
   const [left] = (await f.service.list(person())).items;

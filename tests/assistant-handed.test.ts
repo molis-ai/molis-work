@@ -63,6 +63,8 @@ test("124-8 what the handed round changes was changed for the work it was handed
   assert.deepEqual([behind(true), behind(false)], [pieces_of_work, undefined], "its answer to a question goes on with the same round");
   b.store.addRound(work_id, { run_id: "run-host", text: "", materials: [], context: null, written_by: "host", started_at: "2026-12-22T01:30:00.000Z" } as never);
   assert.deepEqual([behind(true), behind(false)], [pieces_of_work, undefined], "however often the Host goes on with it");
+  b.store.addRound(work_id, { run_id: "run-part", text: "", materials: [], context: null, written_by: "assistant", started_at: "2026-12-22T01:40:00.000Z" } as never);
+  assert.deepEqual(behind(true), pieces_of_work, "or the Assistant asks a part of it again");
   b.store.addRound(work_id, { run_id: "run-2", text: "再改一处", materials: [], context: null, started_at: "2026-12-22T02:00:00.000Z" } as never);
   assert.deepEqual([behind(true), behind(false)], [undefined, undefined]);
   assert.equal(work().handed_by, FLOWS);
@@ -81,4 +83,16 @@ test("a plugin asks about, and stops, only what it handed over", async () => {
   b.world.state = "completed";
   b.world.rounds.set("run-1", { phase: "completed", turns: [{ kind: "assistant", text: "办完了。" }] });
   assert.deepEqual(await b.read(work_id), { state: "succeeded", reply: "办完了。" });
+});
+
+test("handed work is over with the last round the Host went on with by itself, not with the first, and what the person says there later changes nothing of it", async () => {
+  const b = bench(), { work_id } = await b.run(), said = (text: string) => ({ phase: "completed", turns: [{ kind: "assistant", text }] });
+  b.world.rounds.set("run-1", said("我先派人去查。")); b.world.rounds.set("run-2", said("查完了，写好了。")); b.world.rounds.set("run-3", said("又改了一版。"));
+  const round = (run_id: string, written_by?: "host") => b.store.addRound(work_id, { run_id, text: "", materials: [], context: null, ...(written_by ? { written_by } : {}), started_at: "2026-12-22T02:00:00.000Z" } as never);
+  round("run-2", "host");
+  assert.equal((await b.read(work_id)).state, "running", "a part came back and it goes on");
+  b.world.state = "completed";
+  assert.deepEqual(await b.read(work_id), { state: "succeeded", reply: "查完了，写好了。" });
+  round("run-3");
+  assert.deepEqual(await b.read(work_id), { state: "succeeded", reply: "查完了，写好了。" });
 });

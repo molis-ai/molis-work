@@ -43,6 +43,7 @@ import type { PluginHostExecutorOptions } from "./plugin-executor.js";
 import { registerPluginAgentDefinitions } from "./plugin-instructions.js";
 import { pluginModelFor } from "./plugin-model-service.js";
 import { startPartitionPeer } from "./partition-plugin-hosts.js";
+import { declaredHere, openForReading } from "./unattended-reading.js";
 import { activePermissionService } from "./permission-host.js";
 import { pluginUnattendedFor } from "./plugin-unattended.js";
 import { partitionObjectsChanged, pluginDueFor, pluginPersonSettingsFor } from "./partition-platform-services.js";
@@ -110,7 +111,7 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
         const caller = currentPluginInvocation()?.caller;
         const { objects, ...target } = said ?? {};
         if (live) pages.events.invalidate(live.owner, target, commandFromPluginPage(caller ?? {}, context.plugin_id)?.origin_page);
-        if (options.project_id && target.subjects?.length && objects !== "same") partitionObjectsChanged(options.home.directory, options.project_id, context.plugin_id, target.subjects, caller, objects === "gone");
+        if (options.project_id && target.subjects?.length && objects !== "same") partitionObjectsChanged(options.home.directory, options.project_id, context.plugin_id, target.subjects, caller, { gone: objects === "gone" });
       }
     }, active: () => active });
   let disposeArtifacts = () => {};
@@ -663,6 +664,7 @@ function hostedContext(options: PluginHostExecutorOptions, manifest: PluginManif
     ...(options.dependencyCheck ? { dependencyCheck: options.dependencyCheck } : {}) }));
   const home = options.home?.directory, projectId = options.project_id;
   const unattended = home && projectId ? pluginUnattendedFor(manifest, context, { home, client: options.actions.client, project_id: projectId, permissions: () => activePermissionService(home), assertActive,
+    ...(options.partitionScope ? { declared: reference => declaredHere(home, options.partitionScope!.partition_id, reference), openForReading: (granted: Parameters<typeof openForReading>[2], offered: Parameters<typeof openForReading>[3]) => openForReading(home, options.partitionScope!.partition_id, granted, offered) } : {}),
     ...(options.partitionScope ? { startPeer: (pluginId: string) => outsidePluginAction(() => startPartitionPeer(home, options.partitionScope!.partition_id, pluginId)) } : {}) }) : undefined;
   const wiring = options.wiring;
   const artifacts = platformClient(artifactService.client);

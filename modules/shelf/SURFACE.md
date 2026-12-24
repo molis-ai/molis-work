@@ -21,8 +21,8 @@
 | [src/ui.ts](src/surface/ui.ts) | 目录与工作面 HTML |
 | [src/styles.ts](src/surface/styles.ts) | DropAgent 表面样式 |
 | [src/browser/](src/surface/browser) | 页面的客户端（TypeScript，`tsconfig.browser.json` 检查，esbuild 从 `factory.ts` 打成 `dist/shelf-client.js`）：选择、多选、动作栏（`bar.ts`）、确认（`confirm.ts`）、运行（`run.ts`）、与打开的项目交换（`result.ts`）；页面状态在一个 `ShelfPage` 对象里（`types.ts`），请求只经 `molisWorkRequest`（`request.ts`） |
-| [src/browser/settings/](src/surface/browser/settings) | 设置页的客户端，打成 `dist/shelf-settings-client.js`，由 [src/client.ts](src/surface/client.ts) 读出后交给设置页 |
-| [src/client.ts](src/surface/client.ts) | 读 `dist/shelf-client.js`，交给工作台的工厂 `SHELF_CLIENT_FACTORY_SCRIPT` |
+| [src/browser/settings/](src/surface/browser/settings) | 设置页的客户端，随 `src/surface/browser/factory.ts` 一并打入 `dist/surface/shelf-client.js`，由 [src/surface/surface.ts](src/surface/surface.ts) 读出后交给设置页 |
+| [src/surface/surface.ts](src/surface/surface.ts) | 读 `dist/surface/shelf-client.js`，交给工作台的工厂 `SHELF_CLIENT_FACTORY_SCRIPT` |
 | [locales/zh.json](locales/zh.json)、[locales/en.json](locales/en.json)、[locales/ja.json](locales/ja.json) | 页面文字的稳定键（中/英/日三语），`tests/plugin-client-bundles.test.ts` 钉住 |
 | [src/routes.ts](src/surface/routes.ts) | HTTP 路由表 |
 | [src/settings-ui.ts](src/surface/settings-ui.ts) | 六段用途堆叠的设置页 |
@@ -78,7 +78,7 @@ pnpm test:run tests/shelf-plugin.test.ts tests/shelf-project-knowledge-http.test
 - [Shelf 插件需求](../../specs/archive/shelf-plugin/spec.md)
 
 
-自动动作通过独立 AI 模型选择和共享 Prologue。确认页说明材料会发给所选模型、可能计费、原件不变以及模型不带终端或文件写入工具。本机提取单独声明无模型成本与权限。[按钮表](src/buttons.ts) 指定每个动作的选项和指令。[指令登记](src/surface/prompts.ts) 让六个模型动作和 Agent 共用 Shelf 自己的[材料处理方法](methods/)（[声明](src/surface/methods.ts)），宿主把它们作为自带内容列进技能目录。界面、MCP 与 Workflow 使用同一 Action 定义。
+自动动作通过独立 AI 模型选择和共享 Prologue。确认页说明材料会发给所选模型、可能计费、原件不变以及模型不带终端或文件写入工具。本机提取单独声明无模型成本与权限。[按钮表](src/buttons.ts) 指定每个动作的选项和指令。[指令登记](src/surface/prompts.ts) 让六个模型动作和 Agent 共用 Shelf 自己的[材料处理方法](methods/)（`shelfMethods` 声明在同一文件 [src/surface/prompts.ts](src/surface/prompts.ts)），宿主把它们作为自带内容列进技能目录。界面、MCP 与 Workflow 使用同一 Action 定义。
 
 Shelf 和结果面板使用 Host 注入的 UI 生命周期。卸载释放全局事件、请求、观察器及计时器；隐藏停止运行进度查询，返回时保留编辑/确认/运行中的交互，其余状态读取最新快照。迟到的旧快照不能覆盖较新的读取或命令结果。
 

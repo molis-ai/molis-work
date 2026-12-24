@@ -19,7 +19,7 @@ export interface SendCardContent {
   readonly press?: string;
   readonly accounts?: readonly { readonly account: string; readonly label: string }[];
 }
-export interface SendCardView { readonly stage: SendCardStage; readonly note: string; readonly content?: SendCardContent }
+export interface SendCardView { readonly stage: SendCardStage; readonly note: string; readonly content?: SendCardContent; /** Leaving it is for good (`UiSendCardTarget`). */ readonly drops?: true }
 type Say = (key: string, values?: Record<string, string | number>) => string;
 
 const button = (step: string, label: string, look: "primary" | "ghost" | "secondary", disabled = false) =>
@@ -35,7 +35,7 @@ export function withSendValue<T>(input: T, [step, ...rest]: SendCardRow["at"], v
 export const sendIsBlank = ({ input, rows }: SendCardContent): boolean => rows.some(({ at, needed }) => needed && !String(sendValue(input, at) ?? "").trim());
 
 /** What follows the stage: the account it leaves from, what happened, and what can be pressed. */
-export function sendCardFoot(t: Say, { stage, note, content }: SendCardView): string {
+export function sendCardFoot(t: Say, { stage, note, content, drops }: SendCardView): string {
   const accounts = content?.accounts, chosen = content?.input.account, busy = stage === "asking" || stage === "sending";
   const from = !accounts ? "" : accounts.length > 1 ? `<label class="send-area__from"><span>${escape(t("workbench.send-card.from"))}</span><select class="mw-select mw-select--sm" data-send-account${stage === "sending" ? " disabled" : ""}>${
     accounts.map(({ account, label }) => `<option value="${escape(account)}"${account === chosen ? " selected" : ""}>${escape(label)}</option>`).join("")}</select></label>`
@@ -43,7 +43,7 @@ export function sendCardFoot(t: Say, { stage, note, content }: SendCardView): st
   const none = accounts?.length === 0, press = content?.press;
   const said = note || (stage === "asking" ? t("workbench.send-card.reading") : stage === "sending" ? t("workbench.send-card.sending") : none ? t("workbench.send-card.no-account") : press ? t("workbench.send-card.at-once", { provider: content!.provider }) : t("workbench.send-card.for-good"));
   return `${from}<div class="send-area__acts">${stage === "gone" ? button("again", t("workbench.send-card.read-again"), "secondary") : button("send", press ?? t("workbench.send-card.send"), "primary", busy || none || Boolean(content && sendIsBlank(content)))}
-    ${button("later", t("workbench.send-card.not-now"), "ghost", stage === "sending")}<p class="send-area__note${stage === "failed" || stage === "gone" ? " is-error" : ""}" role="status" data-send-note>${escape(said)}</p></div>`;
+    ${button("later", t(drops ? "workbench.send-card.drop" : "workbench.send-card.not-now"), "ghost", stage === "sending")}<p class="send-area__note${stage === "failed" || stage === "gone" ? " is-error" : ""}" role="status" data-send-note>${escape(said)}</p></div>`;
 }
 
 /** The whole card. The words that go out are put into the fields by the caller, never into markup. */

@@ -123,10 +123,13 @@ export function readPagesOverview(db: PagesSql): PresentationOverview {
 export const PAGES_GENERATION_KIND = "pages_generation";
 const destinations = {
   document: { kind: PAGES_SUBJECT_KIND, topics: ["self", "search", "home"] },
+  // A pin is kept beside the document, which stays as it was.
+  pin: { kind: PAGES_SUBJECT_KIND, topics: ["self", "search", "home"], objects: "same" },
   folder: { kind: PAGES_FOLDER_KIND, topics: ["view:directory"] },
-  comments: { kind: PAGES_SUBJECT_KIND, topics: ["view:comments"] },
+  // Kept beside it too: what is said about a document is not the document.
+  comments: { kind: PAGES_SUBJECT_KIND, topics: ["view:comments"], objects: "same" },
   generation: { kind: PAGES_GENERATION_KIND, topics: ["self"] },
-} as const satisfies Record<string, { kind: string; topics: readonly InvalidateTopic[] }>;
+} as const satisfies Record<string, { kind: string; topics: readonly InvalidateTopic[]; objects?: "same" }>;
 type Change = keyof typeof destinations;
 export type RecordChange = (change: Change, id: string) => void;
 
@@ -140,8 +143,8 @@ export function createPagesChanges() {
   };
   const publish = (ui: Pick<PluginUiClient, "invalidate"> | undefined): void => {
     for (const [change, ids] of changed) {
-      const { topics, kind } = destinations[change];
-      try { ui?.invalidate({ topics, subjects: Array.from(ids, id => ({ kind, id })) }); }
+      const { kind, ...said } = destinations[change];
+      try { ui?.invalidate({ ...said, subjects: Array.from(ids, id => ({ kind, id })) }); }
       catch { return; } // The call or the activation can end after commit. Keep the successful write's receipt.
     }
   };

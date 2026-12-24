@@ -27,7 +27,7 @@ export async function openWorkflowsHome(t: TestContext, options: { targets?: rea
   const offer = (definitions: readonly ActionDefinition[]) => served.host.actionRegistry(project.reference).registerProvider({ provider: { provider_id: DESK_PROVIDER, title: "台面", kind: "system" }, definitions: [...definitions],
     handlers: definitions.map(definition => ({ ...definition, handle: async (caller: ActionExecutionContext, input: unknown) => {
       reached.push({ capability_id: definition.capability_id, actor_id: caller.actor_id, audience: caller.audience, delegated_by: caller.delegated_by, title: (input as { title?: string }).title });
-      return options.handle?.(definition.capability_id, input, caller) ?? { note: "记好了" };
+      return await options.handle?.(definition.capability_id, input, caller) ?? { note: "记好了" };
     } })) });
   let withdraw = offer(options.targets ?? []);
   t.after(() => withdraw());

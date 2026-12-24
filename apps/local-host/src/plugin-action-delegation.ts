@@ -459,13 +459,14 @@ export function pluginActionDirectory(context: PluginStartContext, manifest: Plu
       return await run();
     } finally { for (const lease of held) lease?.release(); }
   };
-  // Project only the person-facing directory. The checked target, schema, model descriptions and provider ids stay intact.
+  // Project only the person-facing directory: its titles, and the names of an action's blanks. The checked target, what a schema asks for, model
+  // descriptions and provider ids stay intact.
   const present = (views: readonly ActionView[], caller: ActionCallContext) => {
     if (caller.delegated_audience !== "user") return views;
-    const words = resolveActionLibraryWords(views, { projectReaders: options.projectReaders, locale: caller.locale });
+    const words = resolveActionLibraryWords(views, { projectReaders: options.projectReaders, locale: caller.locale, fields: true });
     return views.map(view => ({ ...view,
       provider: { ...view.provider, title: words.providers.get(view) ?? view.provider.title },
-      action: { ...view.action, title: words.titles.get(view) ?? view.action.title, description: words.descriptions.get(view) ?? view.action.description },
+      action: { ...view.action, title: words.titles.get(view) ?? view.action.title, description: words.descriptions.get(view) ?? view.action.description, ...words.fields.get(view) },
     }));
   };
   return {

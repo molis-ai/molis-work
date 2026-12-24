@@ -52,8 +52,11 @@ import {
   type WorkspaceFileResult,
 } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import {
+  apartFromPerson,
   failureReason,
   isAbortError,
+  isAlone,
+  isApart,
   knowledgeErrors,
   knowledgeReader,
   knowledgeRef,
@@ -208,7 +211,7 @@ export class KnowledgeService {
     const all = relatedFirst(kept, input.related_to ? this.related(project, kept, input.related_to) : []);
     const offset = input.offset ?? 0, limit = input.limit ?? DEFAULT_LIST, next = offset + limit;
     // Counted in the catalog, not in what this page gives: a piece whose owner no longer has it active takes up a place and is left out.
-    return { total: all.length, sources: [...sources.values()], listing, next_cursor: next < all.length ? next : null, pieces: await this.activeResults(access, all.slice(offset, offset + limit).map(entryOf), views) };
+    return { total: all.length, sources: [...sources.values()], more: listing || next < all.length, next_cursor: next < all.length ? next : null, pieces: await this.activeResults(access, all.slice(offset, offset + limit).map(entryOf), views) };
   }
 
   /** A round's catalog of the project's knowledge (§6.4): whole when small, otherwise most related to the round's words. */
@@ -287,7 +290,13 @@ export class KnowledgeService {
       read.push(...await Promise.all(subjects.slice(offset, offset + GREP_BATCH_SIZE).map(subject =>
         readSubject(this.options, access, subject, knowledgeActions.grep).then(context => ({ context }), (error: unknown) => ({ error })))));
     }
-    for (const outcome of read) if ("error" in outcome) throwIfAborted(access, outcome.error);
+    const asked = new Set([...named, ...found?.files.map(file => file.subject) ?? []].map(subjectKey));
+    read.forEach((outcome, index) => {
+      if (!("error" in outcome)) return;
+      throwIfAborted(access, outcome.error);
+      // What was asked for by name is not left out as "could not be read": the person's press reads it.
+      if (isApart(outcome.error) && asked.has(subjectKey(subjects[index]!))) throw outcome.error;
+    });
     throwIfAborted(access);
     await access.beforeEffect?.();
     const needsRecheck = this.options.sourceState && read.some(outcome => !("error" in outcome) && outcome.context.subject.kind !== WORKSPACE_FILE_SUBJECT_KIND);
@@ -440,11 +449,20 @@ async function isKindReadable(deps: Pick<SourceReaderDeps, "discoverViews">, cal
 
 /** Reads the piece as its owner has it now for this caller; an owner's refusal keeps its own code. */
 async function readSubject(deps: SourceReaderDeps, access: KnowledgeAccess, subject: ActionSubject, origin: { capability_id: string }): Promise<ActionSubjectContext> {
-  const project = projectOf(access);
   if (subject.kind === WORKSPACE_FILE_SUBJECT_KIND) return workspaceFile(access, subject, origin);
-  const known = storedCard(deps, project, subject);
-  await assertSubjectActive(deps, access, subject, undefined, known);
   const caller = retainActionAuthority(knowledgeReader(access), { capability_id: origin.capability_id, provider_id: KNOWLEDGE_PROVIDER_ID });
+  try { return await readPiece(deps, access, subject, caller); }
+  catch (error) {
+    throwIfAborted(access, error);
+    // Whatever it looked like from here, its owner answers the person alone.
+    if (isAlone(access) && !await isKindReadable(deps, caller, access, subject)) throw apartFromPerson();
+    throw error;
+  }
+}
+
+async function readPiece(deps: SourceReaderDeps, access: KnowledgeAccess, subject: ActionSubject, caller: ActionCallContext): Promise<ActionSubjectContext> {
+  const known = storedCard(deps, projectOf(access), subject);
+  await assertSubjectActive(deps, access, subject, undefined, known);
   try {
     const { context } = await resolveActionSubject(access.client, caller, subject);
     await assertSubjectActive(deps, access, subject);
@@ -486,7 +504,7 @@ async function workspaceReader(access: KnowledgeAccess, origin: Origin, target: 
   const caller = retainActionAuthority(access.workspace ?? access.caller, { ...origin, provider_id: KNOWLEDGE_PROVIDER_ID });
   const views = await access.client.discover(caller);
   const files = availableView(views, workspaceReadActions.file), get = availableView(views, projectDirectoryActions.get);
-  if (!files || !get) throw knowledgeErrors.unreadable("Workspace file read not authorized", { key: "workbench.knowledge.error.workspace-denied" });
+  if (!files || !get) throw isAlone(access) ? apartFromPerson() : knowledgeErrors.unreadable("Workspace file read not authorized", { key: "workbench.knowledge.error.workspace-denied" });
   const directories = await access.client.invoke(caller, get, {}) as ProjectDirectories;
   // A default location not made yet reads as an empty folder (SSC-24): nothing is found in it, and nobody is told to link one.
   const usable = directories.directories.filter(item => item.state !== "missing" && item.realpath_verified);

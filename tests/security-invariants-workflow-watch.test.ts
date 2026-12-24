@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
-import { runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host";
+import { partitionPluginScope, runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host";
+import { existingPartitionPluginHost } from "../apps/local-host/dist/partition-plugin-hosts.js";
+import { pluginDueFor } from "../apps/local-host/dist/partition-platform-services.js";
 import { WORKFLOWS_PLUGIN_ID, workflowsActions as w, type AutoView, type RunSummary } from "@molis-ai/molis-work-plugin-workflows";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { openWorkflowsHome } from "./fixtures/workflows-home.js";
@@ -9,7 +11,7 @@ import { openWorkflowsHome } from "./fixtures/workflows-home.js";
 // 124-8 ④ on a real Host: a workflow starts because one object of a plugin changed. The registry's own times are tests/scheduler.test.ts, and
 // what a workflow makes of a change tests/workflows-auto.test.ts; here is who is heard, and as whose change.
 const TODO = builtinPluginUuid("todo");
-const PAGES = builtinPluginUuid("pages"), RISK = builtinPluginUuid("risk"), COGNIA = builtinPluginUuid("cognia"), JELLY = builtinPluginUuid("jelly"), LINGGUANG = builtinPluginUuid("lingguang"), FEED = builtinPluginUuid("feed"), DATASET = builtinPluginUuid("dataset");
+const PAGES = builtinPluginUuid("pages"), RISK = builtinPluginUuid("risk"), COGNIA = builtinPluginUuid("cognia"), JELLY = builtinPluginUuid("jelly"), LINGGUANG = builtinPluginUuid("lingguang"), FEED = builtinPluginUuid("feed"), DATASET = builtinPluginUuid("dataset"), FORM = builtinPluginUuid("form"), PPT = builtinPluginUuid("ppt"), BRIEF = builtinPluginUuid("work-brief");
 interface Item { readonly id: string; readonly title: string; readonly notes: string }
 
 async function world(t: TestContext) {
@@ -35,7 +37,7 @@ async function world(t: TestContext) {
 }
 
 test("124-8 a plugin whose objects can be watched says exactly which one was changed or deleted, also when one command does it to several, and nothing for what only stands beside it", { timeout: 160_000 }, async t => {
-  const s = await openWorkflowsHome(t, { plugins: ["pages", "risk", "cognia", "jelly", "lingguang", "feed", "dataset", "todo"] }), { due } = runningPartitionPlatformServices(s.home)!;
+  const s = await openWorkflowsHome(t, { plugins: ["pages", "risk", "cognia", "jelly", "lingguang", "feed", "dataset", "todo", "form", "ppt", "work-brief"] }), { due } = runningPartitionPlatformServices(s.home)!;
   const call = async <T>(provider_id: string, capability_id: string, input: object) => await s.client.invoke(await s.host.localPersonContext(s.project.reference), { capability_id, provider_id }, input) as T;
   const owner = { install_id: "probe", plugin_id: WORKFLOWS_PLUGIN_ID, partition_id: s.projectId }, far = new Date(Date.now() + 86_400_000);
   /** What whoever waits for each of `ids` hears once `act` is done. */
@@ -70,6 +72,18 @@ test("124-8 a plugin whose objects can be watched says exactly which one was cha
   const { spark } = await call<{ spark: { id: string } }>(LINGGUANG, "lingguang.create", { body: "一个念头" });
   assert.deepEqual(await heard(LINGGUANG, "lingguang_spark", [spark.id], () => call(LINGGUANG, "lingguang.discard", { ids: [spark.id] })), ["gone"]);
   const { document } = await call<{ document: { id: string } }>(PAGES, "pages.create", { title: "稿子" });
+  const { form } = await call<{ form: { id: string } }>(FORM, "form.create", { title: "报名表" }), { presentation } = await call<{ presentation: { id: string } }>(PPT, "ppt.create", { title: "汇报" });
+  for (const [plugin, kind, id, pin] of [[PAGES, "pages_document", document.id, "pages"], [FORM, "form", form.id, "form"], [PPT, "presentation", presentation.id, "ppt"]] as const)
+    assert.deepEqual(await heard(plugin, kind, [id], () => call(plugin, `${pin}.artifacts.pin`, { subject_id: id })), ["nothing"], `${pin}: a version pinned beside it`);
+  const { brief } = await call<{ brief: { brief_id: string } }>(BRIEF, "work-brief.briefs.refresh", {});
+  assert.deepEqual(await heard(BRIEF, "brief", [brief.brief_id], () => call(BRIEF, "work-brief.briefs.refresh", {})), ["nothing"], "looked at again, and nothing was new");
+  assert.deepEqual(await heard(PAGES, "pages_document", [document.id], () => call(PAGES, "pages.comments.append", { page_id: document.id, thread_id: "one", anchor: { kind: "document", excerpt: "稿子" }, detached: false, body: "这里再想想", message_id: "m1", request_id: "r1" })), ["nothing"], "what is said about it");
+  // Saved again with nothing new in it: once it was heard at that version, there is nothing to hear.
+  due.watch(owner, "twice", { subject: { plugin_uuid: PAGES, kind: "pages_document", id: document.id }, quiet_ms: 3_600_000, most_ms: 3_600_000 });
+  const waits = () => due.dueNow({}, far).due.filter(entry => entry.entry_key === "twice"), save = (title: string) => call(PAGES, "pages.update", { id: document.id, title });
+  await save("定稿"); due.settle(waits()[0]!); await save("定稿");
+  assert.deepEqual(waits(), []);
+  await save("又改了"); assert.equal(waits().length, 1); due.cancel(owner, "twice");
   assert.deepEqual(await heard(PAGES, "pages_document", [document.id], () => call(PAGES, "pages.delete", { id: document.id })), ["gone"]);
 
   // An answer that names the object without a new version left it as it was; a delivery that cannot name the version is told where the table is written.
@@ -85,7 +99,7 @@ test("124-8 a plugin whose objects can be watched says exactly which one was cha
   assert.deepEqual(await heard(FEED, "source", [source.source_id], () => call(FEED, "feed.sources.delete", { source_id: source.source_id, history_decision: "retain_history" })), ["gone"]);
 });
 
-test("124-8 the object it watches is changed: it runs once when that is quiet; what its own step then does to it, and another object, start nothing", { timeout: 120_000 }, async t => {
+test("S-partition-wake-scope 124-8 the object it watches is changed: it runs once when that is quiet; what its own step then does to it, and another object, start nothing", { timeout: 120_000 }, async t => {
   const s = await world(t), item = await s.make("周六的报名"), beside = await s.make("别的事");
   const id = await s.watching("报名变了就记一笔", item, [s.step("step-note1", "update", { id: item, notes: "看过了" })]);
   assert.deepEqual([(await s.auto(id))?.on, s.waits()], [true, []]);
@@ -104,7 +118,7 @@ test("124-8 the object it watches is changed: it runs once when that is quiet; w
   assert.equal((await s.settledRun(id, 2)).state, "done");
 });
 
-test("124-8 two workflows that change what the other watches stop at the second turn, and one whose object is deleted is turned off", { timeout: 120_000 }, async t => {
+test("S-partition-wake-scope 124-8 two workflows that change what the other watches stop at the second turn, and one whose object is deleted is turned off", { timeout: 120_000 }, async t => {
   const s = await world(t), one = await s.make("甲"), two = await s.make("乙");
   const first = await s.watching("改了甲就改乙", one, [s.step("step-two-1", "update", { id: two, notes: "跟着甲" })]), second = await s.watching("改了乙就改甲", two, [s.step("step-one-1", "update", { id: one, notes: "跟着乙" })]);
   await s.todo("update", { id: one, title: "甲改了" });
@@ -115,4 +129,23 @@ test("124-8 two workflows that change what the other watches stop at the second 
   await s.todo("delete", { id: two });
   await s.quiet();
   assert.deepEqual([(await s.auto(second))?.on, (await s.auto(second))?.note?.kind, (await s.runs(second)).length, s.waits()], [false, "gone", 1, []]);
+});
+
+test("S-partition-wake-scope another plugin's object is watched, and what happened to it handed over, only while `actions:delegate` is held", { timeout: 120_000 }, async t => {
+  const s = await world(t), item = await s.make("报名"), platform = existingPartitionPluginHost(s.home)!.platform(WORKFLOWS_PLUGIN_ID, s.projectId)!, { install_id, installation_generation } = platform.runtime.list().find(row => row.plugin_id === WORKFLOWS_PLUGIN_ID)!;
+  const asked: string[] = [], refused = Object.assign(new Error("not held"), { code: "actions.forbidden" });
+  const due = pluginDueFor(s.home, partitionPluginScope(s.home, s.projectId, WORKFLOWS_PLUGIN_ID, install_id), { plugin_uuid: WORKFLOWS_PLUGIN_ID, permissions: [{ permission: "actions:delegate", reason: "declared" }] } as never,
+    { install_id, installation_generation, requireGrant: (permission: string) => { asked.push(permission); throw refused; } }, () => {})!;
+  assert.throws(() => due.watch("watch:x", { subject: { plugin_uuid: TODO, kind: "todo_item", id: item } }), refused);
+  await s.todo("update", { id: item, title: "报名（改）" });
+  assert.deepEqual([asked, s.waits()], [["actions:delegate"], []], "declared is not held, and nothing was registered");
+  due.watch("watch:x", { subject: { plugin_uuid: WORKFLOWS_PLUGIN_ID, kind: "workflow", id: "own" } });
+  assert.equal(asked.length, 1, "its own needs none");
+
+  const id = await s.watching("报名变了就记一笔", item, [s.step("step-note", "update", { id: item, notes: "看过了" })]), change = { works: [], others: true };
+  const hand = (needs: string) => platform.deliverDue(WORKFLOWS_PLUGIN_ID, { entry_key: `watch:${id}`, due_at: new Date().toISOString(), source: "plugin", late: false, delivered_at: new Date().toISOString(), change }, needs);
+  await hand("not:held");
+  assert.deepEqual(await s.runs(id), []);
+  await hand("actions:delegate");
+  assert.equal((await s.settledRun(id, 1)).state, "done");
 });

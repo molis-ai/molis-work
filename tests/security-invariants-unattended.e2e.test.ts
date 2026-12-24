@@ -5,6 +5,7 @@ import { molisWorkHostProjectReference, runningPartitionPlatformServices, type M
 import { createActionDefinition, objectSchema as object, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
 import { WORKFLOWS_PLUGIN_ID, type AutoView, type RunSummary, type Workflow } from "@molis-ai/molis-work-plugin-workflows";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { until } from "./fixtures/workbench-audit-browser.js";
 import { deskAction, DESK_PROVIDER } from "./fixtures/workflows-home.js";
@@ -24,7 +25,7 @@ test("S-unattended-work on its page the person sets a time, says what becomes of
     handlers: [bindActionHandler(note as never, async (input: { title: string }) => { noted.push(input.title); return { note: "记好了" } as never; }), bindActionHandler(answers as never, async () => ({ items: people }) as never)] }));
   const path = `/projects/${projectId}/api/plugins/${WORKFLOWS_PLUGIN_ID}/workflows`, { workflow: { workflow_id } } = await web.post<{ workflow: Workflow }>(path, { title: "每天理报名", steps: [
     { step_id: "step-read1", type: "ability", title: "查报名", group: "报名表", action: { capability_id: answers.capability_id, provider_id: DESK_PROVIDER }, input: {} },
-    { step_id: EACH, type: "each", uses: [{ step: "step-read1", path: "items" }], steps: [{ step_id: "step-note1", type: "ability", title: "记一笔", group: "报名表", action: { capability_id: note.capability_id, provider_id: DESK_PROVIDER }, input: { title: { step: EACH, path: "item.name" } } }] }] });
+    { step_id: EACH, type: "each", uses: [{ step: "step-read1", path: "items" }], steps: [{ step_id: "step-note1", type: "ability", title: "记一笔", group: "报名表", action: { capability_id: note.capability_id, provider_id: DESK_PROVIDER }, input: { title: { step: EACH, path: "item.name" } } }] }, { step_id: "step-look1", type: "review", uses: [{ step: EACH, path: "done" }] }] });
   const auto = async () => (await web.get<{ auto: AutoView | null }>(`${path}/${workflow_id}`)).auto, runs = async () => (await web.get<{ items: RunSummary[] }>(`${path}/${workflow_id}/runs`)).items;
   await browser.setViewport(1440, 960);
   const page = await pluginFrameBrowser(t, browser, WORKFLOWS_PLUGIN_ID);
@@ -62,9 +63,19 @@ test("S-unattended-work on its page the person sets a time, says what becomes of
   // Its time comes, with a new one on the list by then.
   people = [...people, { id: "3", name: "陈嘉" }];
   const services = runningPartitionPlatformServices(host.shelf!.homeDirectory)!, [next] = services.due.entries({ partition_id: projectId! }).items.filter(entry => entry.plugin_id === WORKFLOWS_PLUGIN_ID && entry.entry_key.startsWith("start:"));
+  // The person is elsewhere by then: they are told which one waits, and how much, and one press leads there.
+  await browser.click("[data-tab-home] .tab-item-trigger");
+  await browser.waitFor("document.querySelector('[data-tab-home] [aria-selected=true], [data-tab-home][aria-selected=true], [data-tab-home] [aria-current]')", 20_000);
   await services.timer.fire(new Date(Date.parse(next!.due_at) + 1000));
-  await page.waitFor("document.querySelectorAll('[data-wf-item] [data-mark=done]').length === 3", 20_000);
-  assert.deepEqual([noted, (await runs()).map(run => [run.state, run.by?.kind])], [["林夏", "周原", "陈嘉"], [["done", "time"]]]);
+  await browser.waitFor("document.querySelector('[data-bar-you]')?.dataset.dot", 20_000);
+  await browser.click("[data-bar-you]"); await browser.click("[data-bar-notices]");
+  await browser.waitFor("document.querySelector('[data-notice-open] .notice-row__text')?.textContent", 20_000);
+  const words = pageTextForPacks("zh", [shippedPagePack("workflows", "zh")]), row = await browser.evaluate<string>("document.querySelector('[data-notice-open]').textContent");
+  for (const said of [words("workflows.auto.notice.waits", { title: "每天理报名" }), words("workflows.auto.notice.count", { count: 1 })]) assert.ok(row.includes(said), `${said} is not in ${row}`);
+  await browser.click("[data-notice-open]");
+  await page.waitFor(`document.querySelector('[data-wf-read]') && document.querySelector('${SWITCH}')?.checked === true`, 20_000);
+  assert.equal(await page.evaluate("document.querySelectorAll('[data-wf-item] [data-mark=done]').length"), 3);
+  assert.deepEqual([noted, (await runs()).map(run => [run.state, run.by?.kind])], [["林夏", "周原", "陈嘉"], [["waiting", "time"]]]);
 
   await page.click(SWITCH);
   await page.waitFor(`document.querySelector('${SWITCH}')?.checked === false`, 20_000);

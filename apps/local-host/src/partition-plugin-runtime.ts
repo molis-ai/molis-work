@@ -30,6 +30,7 @@ import { readStorageSpace } from "@molis-ai/molis-work-storage";
 import { assertPersonalSpaceAuthority } from "./personal-space.js";
 import { closePartitionLibraries } from "./plugin-home-database-client.js";
 import { notePartitionInstalls, pluginInstallRecords } from "./plugin-install-records.js";
+import { ACTIONS_DELEGATE_PERMISSION } from "./plugin-callers.js";
 import { bindDeclaredDefaults, type PartitionPluginEntry, type PluginPlatform, type PluginPlatformEntry } from "./plugin-platform.js";
 import { sweepDeletedOriginals } from "./plugin-sync-database.js";
 import { forgetPreinstalled } from "./preinstall-reconcile.js";
@@ -263,7 +264,8 @@ async function deliverDue(state: PartitionHostState, entry: DueEntryRecord): Pro
   const outcome = await platform.deliverDue(entry.plugin_id, {
     entry_key: entry.entry_key, due_at: entry.due_at, source: entry.source, late, delivered_at: new Date(nowMs).toISOString(),
     ...(entry.change ? { change: { works: entry.change.works, others: entry.change.others, ...(entry.change.gone ? { gone: true } : {}) } } : {}),
-  });
+    // What happens to another plugin's object is told only while the permission it is watched under stands.
+  }, entry.change && entry.change.of !== entry.plugin_id ? ACTIONS_DELEGATE_PERMISSION : undefined);
   if (entry.source === "plugin" && entry.entry_key === OVERVIEW_REFRESH_ENTRY_KEY) return false;
   // An overview reminder the plugin does not speak for shows its overview row; `null` says it no longer stands.
   const reminder = outcome?.reminder !== undefined ? outcome.reminder : entry.source === "overview" ? await overviewReminder(state, entry, manifest) : null;

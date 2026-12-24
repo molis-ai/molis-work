@@ -49,6 +49,8 @@ test("PMAT-26 list shows what the project holds as cards the caller may see, by 
   assert.deepEqual([pages.total, pages.pieces.length, pages.sources.length], [1, 1, 2], "a filter narrows the pieces, the source counts stay whole");
   const paged = await f.knowledge.list(f.access(agent()), { limit: 2, offset: 2 });
   assert.deepEqual([paged.total, paged.pieces.length], [4, 2]);
+  const ends = async (listing: boolean) => [await f.knowledge.list(f.access(agent()), { limit: 2 }, listing), await f.knowledge.list(f.access(agent()), { limit: 2, offset: 2 }, listing)].map(page => [page.next_cursor, page.more]);
+  assert.deepEqual([await ends(false), await ends(true)], [[[2, true], [null, false]], [[2, true], [null, true]]], "while a source is still being listed, the last page does not pass for the end of the list");
 
   // Kept from agents, or from a source the caller cannot read, is not listed.
   f.manage.exclude(owner, { subject: { kind: "page", id: "p1" }, excluded: true });

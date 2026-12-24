@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { build } from "esbuild";
 import { ChromeHarness, locateTestChrome } from "@molis-ai/molis-work-test-kit/browser";
 
-// Jelly's and Todo's "another writer changed this" notes, and Workflows' list rows, are repainted on every keystroke or reread.
+// Jelly's and Todo's "another writer changed this" notes are repainted on every keystroke or reread, and so are lists of rows.
 // The page writes markup back in its own form, so comparing the renderer's string with `innerHTML` never matched and every repaint
 // replaced the nodes. A repaint with nothing new must keep the very nodes; a changed one must replace them.
 test("setHtmlIfChanged keeps the nodes when a repaint brings nothing new", { timeout: 60_000 }, async t => {
@@ -37,7 +37,7 @@ test("setHtmlIfChanged keeps the nodes when a repaint brings nothing new", { tim
     const box = document.createElement("div"); document.body.append(box);
     // What Jelly and Todo paint: notes whose words carry quotes (escaped by the renderer, written back plain by the page).
     const notes = [probe.renderNote({ text: 'Other title: "Q3 plan"', className: "jelly-other-edit" }), probe.renderNote({ text: "Line 2: Bob's notes & more" })].join("");
-    // What Workflows paints: a row with a boolean attribute (written back as data-overflow-fade="").
+    // A row of a list with a boolean attribute (written back as data-overflow-fade="").
     const row = '<button type="button" data-wf-open="a"><span data-overflow-fade>A &rarr; B</span></button>';
     const out = {};
     for (const [name, html] of [["notes", notes], ["row", row]]) {

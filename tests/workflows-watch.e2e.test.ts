@@ -6,7 +6,7 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 
-// 124-8 ④ on the page: which object it starts for is picked in the first line, by its name; what it does with a change is tests/workflows-watch.test.ts.
+// 124-8 ④ on the page: which object it starts for is picked in the first line, by its name; what it does with a change is tests/security-invariants-workflow-watch.test.ts.
 const TODO = builtinPluginUuid("todo"), CARD = "[data-send-area]", OPEN = `${CARD} [data-framed-control="send"]`, SWITCH = "[data-wf=auto]";
 
 test("a thing to watch is picked by its name, beside a time or alone; turned on, it runs once that thing was changed, and says so when it is deleted", { timeout: 170_000 }, async t => {

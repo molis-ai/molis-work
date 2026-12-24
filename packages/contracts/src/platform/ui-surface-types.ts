@@ -506,13 +506,15 @@ export interface UiViewDeclaration {
 // ── ui-send-card.ts ──
 
 /** One send of the page's plugin that waits for the person: the plugin's own command that sends (`trusted_send`) and the request it answers for. */
-export interface UiSendCardTarget { readonly action: string; readonly request_id: string }
+export interface UiSendCardTarget { readonly action: string; readonly request_id: string;
+  /** Leaving this one is for good: it does not wait any longer, and the card's other button says so. */
+  readonly drops?: true }
 /**
  * `decided`: the person pressed Send and the command ran; what came of it, a send nobody confirmed included, is the plugin's own record to read.
  * `declined`: the person does not want it sent now, and nothing was.
  */
 export interface UiSendCardOutcome { readonly status: "decided" | "declined" }
 /** Work of the page's plugin the person may let run with nobody there: the plugin's own command (`trusted_grant`) and the request it answers for. */
-export type UiGrantCardTarget = UiSendCardTarget;
+export type UiGrantCardTarget = Omit<UiSendCardTarget, "drops">;
 /** `decided`: the person turned it on and the command ran; the plugin reads what stands from its own record. `declined`: not now, and nothing changed. */
 export type UiGrantCardOutcome = UiSendCardOutcome;

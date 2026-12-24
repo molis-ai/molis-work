@@ -1,3 +1,5 @@
+import { characterRefKey, parseCharacterChoiceRef } from "@molis-ai/molis-work-contracts/modules/character-refs";
+import { characterRoleActions } from "@molis-ai/molis-work-contracts/modules/characters";
 import { ActionError, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { capability, permissionScopeKey, subjectKeyOf, type EffectClass } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -8,6 +10,7 @@ import { resolveActionLibraryWords } from "./action-words.js";
 import { homePermissionServiceFor } from "./permission-host.js";
 import { pageOwnerClient, trustedPluginPage } from "./plugin-connection-slots-http.js";
 import { unattendedSubject } from "./plugin-unattended.js";
+import { projectContent } from "./unattended-reading.js";
 import { readPendingGrant, type GrantShown } from "./project-review-commands.js";
 import { decideFromCard, projectReviewPerson } from "./project-review-entry.js";
 import { cardAccounts } from "./plugin-send-card-http.js";
@@ -24,11 +27,12 @@ const same = (left: unknown, right: unknown) => canonicalJsonText(left) === cano
 const RUNS: ReadonlySet<EffectClass> = new Set(["read", "local_write"]);
 
 /** One line of the card. `reads` and `changes` run by themselves; `asks` waits for the person each time. */
-export interface GrantCardLine { readonly group: "reads" | "changes" | "model" | "asks"; readonly provider?: string; readonly title?: string; readonly account?: string; readonly about?: string; readonly later?: true; /** The permission that stands now does not have it. */ readonly fresh?: true }
+export interface GrantCardLine { readonly group: "reads" | "changes" | "model" | "asks"; readonly provider?: string; readonly title?: string; readonly account?: string; /** The role it reads, by the name it is kept under. */ readonly role?: string; readonly about?: string; readonly later?: true; /** Everything of the project the person can see, for the actions named, but for what these plugins keep to the person. */ readonly project?: true; readonly by?: readonly string[]; readonly except?: readonly string[]; /** The permission that stands now does not have it. */ readonly fresh?: true }
 export interface GrantCardView { readonly title: string; readonly lines: readonly GrantCardLine[]; readonly shown: unknown }
 
 const isUse = (value: unknown): value is UnattendedUse => isRecord(value) && (value.about === undefined || typeof value.about === "string") && (isRecord(value.action)
-  ? typeof value.action.capability_id === "string" && typeof value.action.provider_id === "string" && (value.account === undefined || typeof value.account === "string") : value.kind === "model" || value.kind === "person");
+  ? typeof value.action.capability_id === "string" && typeof value.action.provider_id === "string" && (value.account === undefined || typeof value.account === "string")
+    && (value.role === undefined || parseCharacterChoiceRef(value.role) !== null) : value.kind === "model" || value.kind === "person");
 
 /** `POST /api/host/plugin-page-grant`: what the pending command lets run by itself, and the person's press on the card. */
 export async function pageGrantCard(context: WebRequestContext, reference: LocalHostProjectReference | undefined, body: Record<string, unknown>): Promise<GrantCardView | { decided: true }> {
@@ -52,7 +56,9 @@ export async function pageGrantCard(context: WebRequestContext, reference: Local
     if (!view?.availability.available) throw new ActionError("actions.unavailable", "An action this work uses is not available", { text_key: "workbench.unattended.error.missing" });
     // Nothing that deletes is let run by itself, and nothing asks for it each time either: the kernel refuses it to a workflow (C-08).
     if (view.action.effect === "destructive") throw new ActionError("actions.forbidden", "Work with nobody there never deletes", { text_key: "workbench.unattended.error.deletes" });
-    return { use, view };
+    // Read now as the work will read it, so that one that cannot be is said here and not in the morning.
+    const role = use.role && (await client.invoke(characterRoleActions.content, { role: use.role })).title;
+    return { use, view, role };
   }));
   // An action that uses an account of the person's says which: the step's own, or the only one there is.
   const accounts = listed.map(({ use, view }) => {
@@ -62,16 +68,20 @@ export async function pageGrantCard(context: WebRequestContext, reference: Local
     if (!row) throw new ActionError("actions.invalid", "A step does not say which account it uses", { kind: "invalid", text_key: "workbench.unattended.error.account" });
     return row;
   });
+  // An action that answers out of what others keep reads what the person can see here: that is a line of its own, and what there is to read is named in the grant.
+  const through = listed.flatMap(({ view }) => view && RUNS.has(view.action.effect) && view.action.reads_project ? [view] : []);
+  const content = through.length ? projectContent(await client.discover(), project.project_id) : undefined, apart = content?.apart.map(({ provider }) => provider.provider_id).sort();
   // What the person reads is what is granted: each action with the effect and the permissions it has now, and the account it uses.
-  const shown = { id, title, version, uses, as: listed.map(({ view }, index) => view ? { effect: view.action.effect, permissions: [...view.action.permissions].sort(), account: accounts[index]?.account ?? null } : null) };
+  const shown = { id, title, version, uses, ...(apart ? { apart } : {}), as: listed.map(({ view }, index) => view ? { effect: view.action.effect, permissions: [...view.action.permissions].sort(), account: accounts[index]?.account ?? null, ...(view.action.reads_project ? { reads_project: true } : {}) } : null) };
   const service = homePermissionServiceFor(serverOptions.homeDirectory!), scope = { kind: "partition", partitionId: project.project_id } as const, subjectKey = subjectKeyOf(unattendedSubject(id));
   const [held] = service.listGrantsSync({ scopeKey: permissionScopeKey(scope), subjectKey, capabilityPrefix: capability.runsByItself }), before = held?.coverage as UnattendedCoverage | undefined;
   if (operation === "read") {
     const had = before && new Set([...before.uses.map(({ action }) => action), ...before.asks].map(action => `${action.provider_id}\0${action.capability_id}`));
     // In the person's language: a plugin's words come so already, the platform's own actions name theirs apart.
-    const words = resolveActionLibraryWords(listed.flatMap(({ view }) => view ? [view] : []), { host, ...(serverOptions.homeDirectory ? { homeDirectory: serverOptions.homeDirectory } : {}) });
-    const named = (view: ActionView | undefined) => view && { provider: words.providers.get(view) ?? view.provider.title, title: words.titles.get(view) ?? view.action.title };
-    return { title, shown, lines: listed.map(({ use, view }, index) => ({ ...lineOf(use, view, accounts[index]?.label), ...named(view), ...(had && "action" in use && !had.has(`${use.action.provider_id}\0${use.action.capability_id}`) ? { fresh: true as const } : {}) })) };
+    const words = resolveActionLibraryWords([...listed.flatMap(({ view }) => view ? [view] : []), ...content?.apart ?? []], { host, ...(serverOptions.homeDirectory ? { homeDirectory: serverOptions.homeDirectory } : {}) });
+    const ownerOf = (view: ActionView) => words.providers.get(view) ?? view.provider.title, titleOf = (view: ActionView) => words.titles.get(view) ?? view.action.title;
+    const project: GrantCardLine[] = content ? [{ group: "reads", project: true, by: [...new Set(through.map(titleOf))], ...(content.apart.length ? { except: content.apart.map(ownerOf) } : {}), ...(before && !before.reads ? { fresh: true as const } : {}) }] : [];
+    return { title, shown, lines: [...project, ...listed.map(({ use, view, role }, index) => ({ ...lineOf(use, view && { group: groupOf(view), provider: ownerOf(view), title: titleOf(view) }, accounts[index]?.label, role), ...(had && "action" in use && !had.has(`${use.action.provider_id}\0${use.action.capability_id}`) ? { fresh: true as const } : {}) }))] };
   }
   if (typeof body.request_key !== "string") throw invalid("Invalid grant card fields");
   if (!same(body.shown, shown)) throw new ActionError("actions.conflict", "What this work does changed", { text_key: "workbench.project.error.review-changed" });
@@ -82,17 +92,19 @@ export async function pageGrantCard(context: WebRequestContext, reference: Local
     ...(serverOptions.assertAccountCurrent ? { accountCurrent: serverOptions.assertAccountCurrent } : {}), pageCurrent: page.assertCurrent }, read,
     { reference: pending.reference, choice_id: pending.choice_id, request_key: body.request_key });
   const coverage: UnattendedCoverage = { plugin_uuid: page.plugin_id, version, uses: listed.flatMap(({ use, view }, index) => "action" in use && view && RUNS.has(view.action.effect)
-    ? [{ action: { capability_id: use.action.capability_id, provider_id: use.action.provider_id }, effect: view.action.effect, permissions: [...view.action.permissions], ...(accounts[index] ? { account: accounts[index].account } : {}) }] : []),
+    ? [{ action: { capability_id: use.action.capability_id, provider_id: use.action.provider_id }, effect: view.action.effect, permissions: [...view.action.permissions], ...(accounts[index] ? { account: accounts[index].account } : {}), ...(use.role ? { role: characterRefKey(use.role) } : {}), ...(view.action.reads_project ? { reads_project: true as const } : {}) }] : []),
+    ...(content ? { reads: content.reads, apart } : {}),
     asks: listed.flatMap(({ use, view }) => "action" in use && view && !RUNS.has(view.action.effect) ? [{ capability_id: use.action.capability_id, provider_id: use.action.provider_id }] : []) };
   // Written last: until it is, the work is not on, whatever the plugin has noted.
   await service.recordActionGrant(person, { scope, subjectKey, capability: capability.runsByItself, source: "approval_card", subjectLabel: { literal: title }, coverage: { ...coverage } });
   return { decided: true };
 }
 
-function lineOf(use: UnattendedUse, view: ActionView | undefined, account: string | undefined): GrantCardLine {
-  const about = use.about ? { about: use.about } : {};
-  if (!("action" in use) || !view) return { group: "kind" in use && use.kind === "model" ? "model" : "asks", ...about };
-  // A judgment writes nothing but its own record: to the person it is the model at work.
-  return { group: view.action.kind === "judgment" ? "model" : view.action.effect === "read" ? "reads" : view.action.effect === "local_write" ? "changes" : "asks", provider: view.provider.title, title: view.action.title, ...about,
-    ...(account ? { account } : {}), ...(use.later ? { later: true as const } : {}) };
+/** A judgment writes nothing but its own record: to the person it is the model at work. */
+const groupOf = ({ action }: ActionView): GrantCardLine["group"] => action.kind === "judgment" ? "model" : action.effect === "read" ? "reads" : action.effect === "local_write" ? "changes" : "asks";
+
+function lineOf(use: UnattendedUse, what: Pick<GrantCardLine, "group" | "provider" | "title"> | undefined, account: string | undefined, role: string | undefined): GrantCardLine {
+  const about = use.about && role === undefined ? { about: use.about } : {};
+  if (!("action" in use) || !what) return { group: "kind" in use && use.kind === "model" ? "model" : "asks", ...about };
+  return { ...what, ...(role === undefined ? {} : { role }), ...about, ...(account ? { account } : {}), ...(use.later ? { later: true as const } : {}) };
 }

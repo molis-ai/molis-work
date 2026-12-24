@@ -123,6 +123,10 @@ test("a change that can be undone runs when asked without a confirmation, and th
     assert.equal(notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 0);
     assert.equal(undone.undoable![0]!.state, "undone");
     await assert.rejects(service.outcomes.undo(sent.work.work_id, done.undoable![0]!.undo_id), { code: "assistant.state", text_key: "workbench.assistant.error.undone" });
+    // What became of a change stays with the round that made it, however many come after.
+    const kept = store.undos("web-user", sent.work.work_id)[0]!;
+    for (let n = 0; n < 12; n++) store.saveUndo("web-user", { ...kept, undo_id: `later-${n}`, state: "available" });
+    assert.deepEqual((await service.read(sent.work.work_id)).undoable!.slice(0, 1).map(item => [item.undo_id, item.state]), [[kept.undo_id, "undone"]]);
     // The next round of the work hears it was taken back, once.
     await service.send({ text: "好", request_id: "undo-send-1b", work_id: sent.work.work_id }, {});
     await until(async () => { const v = await service.read(sent.work.work_id); return v.rounds.length === 2 && v.work.state === "completed"; }, "second round");

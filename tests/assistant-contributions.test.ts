@@ -16,6 +16,8 @@ test("a plugin that follows the conventions has no gaps; one that does not is to
   const good = [
     view("p.good", "notes.subject.read", { input_type: SUBJECT_REFERENCE_TYPE, output_type: SUBJECT_CONTEXT_TYPE, subject_kinds: ["note"] }),
     view("p.good", "notes.update", { subject_kinds: ["note"], input_schema: { type: "object", properties: { text: { type: "string", title: "内容" } } } }, "command"),
+    // It answers with something else than a note and says so: neither a result to link nor something missing.
+    view("p.good", "notes.draft", { subject_kinds: ["note"], result_subject: false }, "command"),
   ];
   const poor = [
     view("p.poor", "cards.list", { subject_kinds: ["card"] }),

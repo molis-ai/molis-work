@@ -104,8 +104,6 @@ html body.immersive-workbench[data-assistant-max] {
     & .assistant-msg--user { max-width:86%; margin-bottom:12px; padding:10px 17px; border-radius:19px; line-height:1.68 }
     & .assistant-msg--assistant { position:relative; max-width:100% }
     & .assistant-rich p { margin-bottom:12px }
-    & .assistant-round > :has(+ :is(.assistant-copy,.assistant-reply-keys)) { grid-column:1/-1 }
-    & .assistant-round > :is(.assistant-copy,.assistant-reply-keys) { grid-column:1/-1; justify-self:start; margin-left:-6px }
     & .assistant-main > :is(.assistant-strip,.assistant-placed,.assistant-board) { margin-inline:0; border-radius:10px }
     & .assistant-head [data-assistant-retract] { display:inline-grid }
     & .assistant-head [data-assistant-side-toggle] { display:none }

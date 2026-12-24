@@ -59,10 +59,11 @@ async function cards(t: TestContext, browser: Browser, page: Page, main: Page, v
   // Whether something other than the platform's own judgement took the card's half second away between the moment it was ready and the click: the card changed
   // place, or the whole page came to a stop, as on a busy runner. What the card says of itself (`data-unready`) is no such thing, nor is the time it takes over the
   // press, nor what comes after the click. A stop long enough for the platform to start the time again (`UNSEEN_MS` since its last look, one every `LOOK_MS`) is always seen.
-  await browser.evaluate(`void (view => { let last = view.performance.now(), place = "", pressed = false, done = false; view.calm = true;
+  await browser.evaluate(`void (view => { let last = view.performance.now(), stirred = last, place = "", pressed = false, done = false; view.calm = true;
     const look = () => { const at = view.document.querySelector("[data-framed-area] > section")?.getBoundingClientRect(); return at ? [at.x, at.y, at.width, at.height].join() : ""; };
-    const beat = () => { if (done) return; const now = view.performance.now(); if (now - last > ${UNSEEN_MS - LOOK_MS - 10} || !pressed && look() !== place) view.calm = false; last = now; };
-    view.isReady = () => { last = view.performance.now(); place = look(); pressed = done = false; view.calm = true; };
+    const beat = () => { if (done) return; const now = view.performance.now(), at = pressed ? place : look(); if (now - last > ${UNSEEN_MS - LOOK_MS - 10} || at !== place) { view.calm = false; stirred = now; } last = now; place = at; };
+    view.quietFor = () => { beat(); return view.performance.now() - stirred; };
+    view.isReady = () => { last = stirred = view.performance.now(); place = look(); pressed = done = false; view.calm = true; };
     view.setInterval(beat, ${LOOK_MS / 2}); for (const name of ["pointerdown", "keydown", "click"]) {
       view.addEventListener(name, () => { beat(); pressed = true; if (name === "click") done = true; }, true); view.addEventListener(name, () => { last = view.performance.now(); }); } })(${view})`);
   /** Where the middle of the card's button is, seen from the workbench's own window. */
@@ -86,12 +87,9 @@ async function cards(t: TestContext, browser: Browser, page: Page, main: Page, v
     if (said !== "written") assert.equal(await browser.evaluate("window.written"), 0);
     return said;
   };
-  /** Whether nothing disturbed the page since it was last said to be ready. Said in the test's report when something did, so that it is known how often. */
-  const calm = async (what: string): Promise<boolean> => {
-    const quiet = await browser.evaluate<boolean>(`${view}.calm`);
-    if (!quiet) t.diagnostic(`${what}: the page stood still or the card changed place before the click; pressed again`);
-    return quiet;
-  };
+  const calm = () => browser.evaluate<boolean>(`${view}.calm`);
+  /** Said in the test's report, so that it is known how often. */
+  const again = (what: string) => t.diagnostic(`${what}: the page stood still or the card changed place before the click; pressed again`);
   /**
    * One press on a card that is ready counts. This is no second run of a test that failed: a press refused while nothing disturbed the page fails at once, and what
    * must be refused is pressed once, with `press`. Only where the page itself says that it was disturbed does the person press again, as anybody would whom
@@ -100,17 +98,18 @@ async function cards(t: TestContext, browser: Browser, page: Page, main: Page, v
   const counts = async (kind: Kind, how = () => press(kind)): Promise<string> => {
     for (let tries = 1; ; tries++) {
       const said = await how();
-      if (said !== JUST_MOVED || tries === 4 || await calm(kind)) return said;
-      await ready(kind);
+      if (said !== JUST_MOVED || tries === 4 || await calm()) return said;
+      again(kind); await ready(kind);
     }
   };
-  /** The same for a box that is no card, whose press shows in what it leads to. */
+  /** The same for a box that is no card: it does not show when it is ready, so the page has to have been undisturbed for the steady time first. */
   const lands = async (what: string, press: () => Promise<void>, done: string): Promise<void> => {
     for (let tries = 1; ; tries++) {
-      await browser.evaluate(`${view}.isReady()`);
+      await browser.evaluate(`${view}.isReady()`); await browser.waitFor(`${view}.quietFor() > ${STEADY_MS + 200}`, 30_000); await browser.evaluate(`${view}.isReady()`);
       await press();
-      if (tries === 4 || await calm(what)) return browser.waitFor(done);
+      if (tries === 4 || await calm()) return browser.waitFor(done);
       if (await browser.waitFor(done, 3_000).then(() => true, () => false)) return;
+      again(what);
     }
   };
   return {
@@ -289,7 +288,6 @@ test("S-plugin-send-card S-plugin-letter-card S-plugin-connection-card S-package
     await press(gone + 50);
     await until(words, text => text === JUST_MOVED, `${name}: the toast went just before the press`);
     assert.equal(await browser.evaluate("window.written"), 0, name);
-    await browser.waitFor(`performance.timeOrigin + performance.now() > ${gone} + ${STEADY_MS + 200}`);
     await drawn.lands(name, press, "window.written === 1");
   };
   // The switch that lets this project's AI reach the network again.

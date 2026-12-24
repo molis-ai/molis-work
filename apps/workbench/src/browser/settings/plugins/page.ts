@@ -1,4 +1,5 @@
 import type {
+  ClosedPluginPermission,
   PluginInstalledView,
   PluginInstallPreview,
   ProjectPluginInstalledView,
@@ -46,6 +47,7 @@ export interface Preview {
   auth_pins?: { title: string; method: string; addresses: string[]; added?: string[] }[];
   local_access?: { files: boolean; network: boolean; reason: string };
   predecessor?: { plugin_id: string; name: string | null; can_inherit_grants: boolean };
+  closed_permissions?: readonly ClosedPluginPermission[];
 }
 
 export function pluginPage(root: HTMLElement) {
@@ -100,14 +102,14 @@ export function pluginPage(root: HTMLElement) {
     return item;
   };
   const permissionName = (permission: string) => permissionWords(PERMISSION_WORDS, permission).label(readText);
-  const permissions = (items: PluginInstallPreview["permissions"]) =>
+  const permissions = (items: PluginInstallPreview["permissions"], closed: readonly ClosedPluginPermission[] = [], mark = "") =>
     group(
       readText("workbench.settings-plugins.what-asks"),
       readText("workbench.settings-plugins.asks-no-permissions"),
       items.map((item) => {
         const words = permissionWords(PERMISSION_WORDS, item.permission);
         const said = words.own && item.reason ? readText("workbench.permission-words.it-says", { said: item.reason }) : item.reason;
-        return row(words.label(readText), said, words.describe(readText, item.permission));
+        return row(words.label(readText), closed.some((one) => one.permission === item.permission) ? readText(mark) : "", said, words.describe(readText, item.permission));
       }),
     );
   const jobs = (items: PluginInstallPreview["jobs"]) =>
@@ -279,13 +281,14 @@ function buildInstallReview(page: PluginPage, shown: Preview, fromRelease: boole
     if (shown.takes_over_uninstalled.agreements_kept) panel.append(el("p", "", readText("workbench.settings-plugins.takes-over-agreements")));
   }
   panel.append(el("p", "settings-muted", readText(seesWorkKey([...view.permissions.map(item => item.permission), ...(shown.local_access?.network ? ["local:network"] : [])]))));
-  panel.append(permissions(view.permissions), artifactReads(view.artifact_reads), jobs(view.jobs));
+  const closed = shown.closed_permissions ?? [], reopens = "workbench.closed-permissions.agreeing-reopens";
+  panel.append(permissions(view.permissions, closed, reopens), artifactReads(view.artifact_reads), jobs(view.jobs));
   if (shown.local_access) {
     const local = shown.local_access;
     panel.append(
       group(readText("workbench.settings-plugins.uses-this-computer"), "", [
-        ...(local.files ? [row(readText("workbench.settings-plugins.local-files"), local.reason)] : []),
-        ...(local.network ? [row(readText("workbench.settings-plugins.local-network"), local.reason)] : []),
+        ...(local.files ? [row(readText("workbench.settings-plugins.local-files"), closed.some((one) => one.permission === "local:files") ? readText(reopens) : "", local.reason)] : []),
+        ...(local.network ? [row(readText("workbench.settings-plugins.local-network"), closed.some((one) => one.permission === "local:network") ? readText(reopens) : "", local.reason)] : []),
       ]),
     );
   }
@@ -383,6 +386,8 @@ export function bindInstall(page: PluginPage, load: (added?: Preview) => void) {
           preview_id: shown.preview_id,
           consent: true,
           ...(inheritPredecessor ? { inherit_predecessor_grants: true } : {}),
+          // The sheet above marked each one the person had turned off.
+          ...(shown.closed_permissions?.length ? { reopen_permissions: true } : {}),
         });
         toast(readText("workbench.settings-plugins.installed"));
         load(shown);

@@ -126,6 +126,8 @@ interface Sheet {
   page_id: string;
   project_id: string;
   home: boolean;
+  /** It marked what the person had turned off, so agreeing on it turns that on again. */
+  marks_closed: boolean;
 }
 const homeSheets = homeSlot("plugin-install-sheets", () => new Map<string, Sheet>());
 const homelessSheets = new WeakMap<object, Map<string, Sheet>>();
@@ -153,6 +155,8 @@ export interface PageInstallPermission {
   permission: string;
   reason: string;
   fresh: boolean;
+  /** The person had turned it off for this plugin: the sheet says so, and agreeing turns it on again. */
+  closed?: true;
 }
 
 /** What only the trusted shell reads (never the frame): the package as the Host verified it, and how it stands against what is installed. */
@@ -175,7 +179,7 @@ export interface PageInstallView {
   artifact_reads?: readonly PluginArtifactReadView[];
   jobs: Array<{ reason: string }>;
   /** The package's own code reads and writes this computer's files or goes online by itself, and why (Manifest `local_access`). */
-  local_access?: { files: boolean; network: boolean; reason: string };
+  local_access?: { files: boolean; network: boolean; reason: string; closed?: readonly string[] };
   /** Present when the Manifest declares `supersedes` pointing at an existing installed predecessor (P1-08). */
   predecessor?: { plugin_id: string; name: string | null; can_inherit_grants: boolean };
   /** An integration package's services off the platform's request table, by name, with the exact addresses each reaches with the
@@ -227,12 +231,15 @@ export async function pagePackageInstall(
         row.plugin_id === shown.preview.plugin_id &&
         row.state !== "uninstalled",
     );
+    // The sheet that only adds what is installed elsewhere lists no permission, so it can turn none on again.
+    const elsewhere = shown.already_installed && !installed, closed = new Set(elsewhere ? [] : shown.closed_permissions?.map(row => row.permission));
     const { sheets } = sheetsForContext(context, true);
     if (sheets!.size >= MAX_SHEETS) sheets!.delete(sheets!.keys().next().value!);
     sheets!.set(shown.preview_id, {
       page_id: pageId,
       project_id: project.project_id,
       home,
+      marks_closed: closed.size > 0,
     });
     return {
       preview_id: shown.preview_id,
@@ -242,16 +249,17 @@ export async function pagePackageInstall(
       replacing: shown.replacing,
       ...(shown.replacing_author !== undefined ? { replacing_author: shown.replacing_author } : {}),
       ...(shown.takes_over_uninstalled ? { takes_over_uninstalled: shown.takes_over_uninstalled } : {}),
-      ...(shown.already_installed && !installed ? { installed_elsewhere: true as const } : {}),
+      ...(elsewhere ? { installed_elsewhere: true as const } : {}),
       runtime_scope: shown.runtime_scope,
       publisher: { label: shown.publisher.publisher_id },
       permissions: shown.preview.permissions.map((row) => ({
         permission: row.permission,
         reason: row.reason,
         fresh: Boolean(installed) && !installed?.permissions.some((item) => item.permission === row.permission),
+        ...(closed.has(row.permission) ? { closed: true as const } : {}),
       })),
       // The package's own use of this computer's files and network is agreed on the same sheet (spec §3.4), one row each.
-      ...(shown.local_access ? { local_access: shown.local_access } : {}),
+      ...(shown.local_access ? { local_access: { ...shown.local_access, ...(closed.size ? { closed: ["local:files", "local:network"].filter(name => closed.has(name)) } : {}) } } : {}),
       ...(shown.predecessor ? { predecessor: shown.predecessor } : {}),
       // The addresses an integration reaches with the person's account are on this sheet too, by service name (never its id).
       ...(shown.auth_pins?.length ? { auth_pins: shown.auth_pins } : {}),
@@ -282,6 +290,7 @@ export async function pagePackageInstall(
       preview_id,
       consent: true,
       ...(body.inherit_predecessor_grants === true ? { inherit_predecessor_grants: true } : {}),
+      ...(sheet.marks_closed ? { reopen_permissions: true } : {}),
     });
     // Where the installed plugin opens, for the sheet's own 「打开」: the shell's, never told to the page.
     const release = sheet.home
@@ -382,11 +391,12 @@ export async function handlePluginTrustHttp(request: IncomingMessage, response: 
       }
       if (route === "installed/disable") return { status: 200, body: await call(PLUGIN_INSTALL_PROVIDER_ID, pluginControlActions.disable, body) };
       if (route === "installed/enable") return { status: 200, body: await call(PLUGIN_INSTALL_PROVIDER_ID, pluginControlActions.enable, body) };
-      if (route === "installed/uninstall" || route === "installed/repair" || route === "installed/restore") {
+      if (route === "installed/uninstall" || route === "installed/repair" || route === "installed/restore" || route === "installed/permissions") {
         // Taking a plugin off is the project settings door's (S-94, BL-915): a plugin's own page cannot.
-        if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "Plugin pages cannot repair, restore or uninstall plugins", { text_key: "workbench.plugin-trust.error.manage-in-settings" });
+        if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "Plugin pages cannot repair, restore or uninstall plugins or turn permissions on", { text_key: "workbench.plugin-trust.error.manage-in-settings" });
         const caller = await installCaller();
         const { capability_id } = route.endsWith("/restore") ? pluginControlActions.restore
+          : route.endsWith("/permissions") ? pluginControlActions.permissions
           : route.endsWith("/repair") ? pluginControlActions.repair : pluginControlActions.uninstall;
         return { status: 200, body: await pluginPermissionSettingsDoor.enter(caller, null, entry =>
           client.invoke(entry, { capability_id, provider_id: PLUGIN_INSTALL_PROVIDER_ID }, body)) as object };

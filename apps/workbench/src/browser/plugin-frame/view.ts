@@ -398,7 +398,7 @@ export async function readFrameAssetsPage(
 }
 
 export async function replyPageData(port: MessagePort, id: number, root: HTMLElement, route: (path: string) => string,
-  pageId: string, scope: FrameScope, project: (page: UiPageData) => UiPageData, object?: { id: string; surface: string }, signal?: AbortSignal, input?: Readonly<Record<string, string>>): Promise<void> {
+  pageId: string, scope: FrameScope, project: (page: UiPageData) => UiPageData, object?: { id: string; surface: string }, signal?: AbortSignal, input?: Readonly<Record<string, string>>, refused?: (failure: unknown) => void): Promise<void> {
   try {
     if (input !== undefined && !validStageInput(input)) throw viewUnavailable();
     if (object !== undefined && (!object || typeof object !== "object" || Array.isArray(object)
@@ -409,6 +409,7 @@ export async function replyPageData(port: MessagePort, id: number, root: HTMLEle
     port.postMessage({ type: "page-data", id, page: project(page) } satisfies FrameDown);
   } catch (error) {
     if (!scope.alive || signal?.aborted) return;
+    refused?.(error);
     const failure = error as FrameReadError | null;
     const reason: FrameReadError = typeof failure?.status === "number" && typeof failure.code === "string"
       ? { message: failure.message, code: failure.code, status: failure.status, callId: failure.callId ?? null, recovery: isActionRecovery(failure.recovery) ? failure.recovery : null }

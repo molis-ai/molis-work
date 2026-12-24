@@ -21,7 +21,7 @@ import { hasPackage } from "./installed-release.js";
 import { homeIntegrationRegistry, integrationRegistryFor } from "./integration-registry.js";
 import { pluginKitHeaders, pluginsKitReport } from "./kit-actions.js";
 import { skillAudienceActive } from "./plugin-scenes.js";
-import { activePermissionService, hasInheritablePredecessorGrants, inheritPredecessorGrants, recordInstallConsent } from "./permission-host.js";
+import { activePermissionService, closedPluginPermissions, closePluginPermissions, hasInheritablePredecessorGrants, inheritPredecessorGrants, openPluginPermissions, recordInstallConsent } from "./permission-host.js";
 import { PLUGIN_INSTALL_PROVIDER_ID, PLUGIN_INSTALL_READ, pluginInstallDefinitions, pluginInstallHandlers, type SkillAuthoring } from "./plugin-install-actions.js";
 import { PluginInstallService } from "./plugin-install-service.js";
 import { PluginPackageStore } from "./plugin-package-store.js";
@@ -135,6 +135,9 @@ function pluginInstallServiceFor(home: string, source: ProjectPluginHost, permis
   const packages = new PluginPackageStore(home);
   return new PluginInstallService({ activeSkillScenes: (projectId, locale) => activeScopeSkillScenes(source, projectId, locale), skillStates: (scope, install) => new Map([...homeAgentDefinitions(home).skills.effectiveSettings(scope).values()].filter(row => row.install_id === install).map(row => [row.skill_id, row.state])), ledger: new HomeConsentLedger(home), packages,
     recordInstallConsent: (manifest, projectId, caller) => recordInstallConsent(permissions, manifest, projectId, caller),
+    closedPermissions: (manifest, projectId) => closedPluginPermissions(permissions, manifest, projectId),
+    openPermissions: (manifest, projectId, caller, shown) => openPluginPermissions(permissions, manifest, projectId, caller, shown),
+    closePermissions: (manifest, projectId, caller, rows) => closePluginPermissions(permissions, manifest, projectId, caller, rows),
     predecessorInfo: async (manifest, projectId) => {
       const oldUuid = manifest.supersedes!;
       const name = homeInstallationDirectory(home).get(oldUuid)?.manifest?.name ?? null;
@@ -143,7 +146,10 @@ function pluginInstallServiceFor(home: string, source: ProjectPluginHost, permis
     },
     inheritPredecessorGrants: (manifest, _projectId, caller) => inheritPredecessorGrants(permissions, manifest, caller),
     installInProject: (projectId, release, check, complete, beforeInstall) => installPackageInProject(source, projectId, release, check, complete, beforeInstall),
-    reloadInstalled: (projectId, pluginId) => reloadInstalledPackageInProject(source, projectId, pluginId),
+    reloadInstalled: async (projectId, pluginId, everywhere) => {
+      const projects = everywhere ? source.host.projects().map(row => row.project_id) : [projectId];
+      for (const id of projects) await reloadInstalledPackageInProject(source, id, pluginId);
+    },
     presentationCatalog: projectId => installationPresentationCatalog(source, projectId),
     assertIntegrationsFree: async manifest => (await homeIntegrationRegistry(home)).assertFree(manifest),
     integrationHolder: manifest => {

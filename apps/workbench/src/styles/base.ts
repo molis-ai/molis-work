@@ -127,6 +127,15 @@ export const TREE_DOCUMENT_STYLES = `
 export const STYLES = /* @__PURE__ */ (() => BASE_SHELL_STYLES + TREE_DOCUMENT_STYLES)();
 
 export const MORE_STYLES = `
+.closed-permissions{display:grid;gap:8px;font-size:13px}
+.closed-permissions>p{margin:0}
+.closed-permissions__list{display:flex;flex-direction:column;margin:0;padding:0;list-style:none}
+.closed-permissions__list>li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid var(--line)}
+.closed-permissions__copy{display:grid;gap:2px;min-width:0;overflow-wrap:anywhere}
+.closed-permissions__copy>strong{font-weight:var(--weight-control,500)}
+.closed-permissions__list>li>.mw-btn{flex:none}
+[data-closed-permission-notice]{position:absolute;z-index:30;top:12px;inset-inline:12px;max-width:480px;max-height:calc(100% - 24px);margin-inline:auto;overflow:auto;border-radius:var(--r-card,12px);background:var(--paper);box-shadow:var(--lift-2)}
+
   .inline-ref { width: fit-content; max-width: 100%; padding: 0; border: 0; background: transparent; color: var(--blue-dark); display: inline-flex; align-items: center; gap: 4px; cursor: pointer; text-decoration: none; }
   .inline-ref:hover span { text-decoration: underline; }
   .inline-ref svg { flex: 0 0 auto; font-size: 13px; }

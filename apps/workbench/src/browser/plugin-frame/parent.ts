@@ -9,6 +9,7 @@ import { barTakes, pageComposer } from "./composer-parent.js";
 import { pageConnectionNeed, pageConnectionSlot } from "./connection-need.js";
 import { pageLetter } from "./letter.js";
 import { pageSendCard } from "./send-card.js";
+import { closedPermissionNotice } from "./closed-notice.js";
 import { pageDialogs } from "./dialogs.js";
 import { pageFrameAssets, pageFrameAssetsConsumer } from "./frame-assets.js";
 import { frameDocument, framePage, frameRequests, pageDrafts } from "./frame-io.js";
@@ -123,6 +124,8 @@ interface MessageRouterDeps {
   setChildReady: () => void; setChildExpanded: (value: string) => void;
   setChildSubscribed: (active: boolean) => void;
   takePasted: (value: string | null) => void; getPasted: () => string | null;
+  /** A read or call of the page was refused (`closedPermissionNotice`); absent where the page is not in its own place. */
+  refused?: (failure: unknown) => void;
   claimReload: () => boolean; settleSlow: () => void; fail: (error: Error) => void;
   readyResolve: () => void; state: () => void; flushBridge: () => void;
   handlers: {
@@ -162,7 +165,7 @@ function handleEarlyFrameMessage(message: FrameUp, d: MessageRouterDeps): boolea
     if (!Number.isSafeInteger(message.id) || message.id <= 0 || d.pageReads.has(message.id)) return true;
     if (transition.preparing) { port.postMessage({ type: "page-data", id: message.id, error: { message: uiText.text("common.error.cancelled") } } satisfies FrameDown); return true; }
     const controller = new AbortController(); d.pageReads.set(message.id, controller);
-    void replyPageData(port, message.id, root, route, grant.page_id, scope, d.project, message.object, controller.signal, message.input)
+    void replyPageData(port, message.id, root, route, grant.page_id, scope, d.project, message.object, controller.signal, message.input, d.refused)
       .finally(() => { if (d.pageReads.get(message.id) === controller) d.pageReads.delete(message.id); });
     return true;
   }
@@ -344,12 +347,13 @@ function createFrameHandlers(ctx: {
   mount: ReturnType<typeof trustedMount>; slot: ReturnType<typeof embeddedView>; task?: TaskFrameContext;
   editor: boolean; placeKey: () => string; ready: Promise<void>; childReady: () => boolean;
   environment: ReturnType<typeof frameEnvironment>; getPasted: () => string | null; setPasted: (v: string | null) => void;
+  refused?: (failure: unknown) => void;
 }) {
   const { root, frame, host, pack, effectivePack, scope, businessScope, port, route, grant, storagePrefix, staticFrame, settingsSlot, mount, slot, task, environment } = ctx;
   const { visible } = environment;
   const pasteDialog = pageDialogs(businessScope, uiText.text, true);
   const requests = frameRequests(port, grant.page_id, businessScope, { root, pluginId: pack.plugin_id, actionPath: new URL(route("/api/host/plugin-page-actions"), location.origin).pathname },
-    value => { if (!businessScope.visible || !value || value !== ctx.getPasted()) return false; ctx.setPasted(null); return true; });
+    value => { if (!businessScope.visible || !value || value !== ctx.getPasted()) return false; ctx.setPasted(null); return true; }, ctx.refused);
   const terminal = frameTerminal(port, scope, grant.page_id);
   const interactionGate = createFrameInteractionGate({ frame, port, scope }), dragOut = dragOutLeave();
   const contextMessage = frameContext(port, scope, root, frame, pack.plugin_id, grant.page_id, { canFlushPlacement: () => !staticFrame && ctx.childReady(), consumeGesture: interactionGate.consume,
@@ -471,6 +475,9 @@ export async function mountFrame(
     }
     let readyResolve!: () => void, readyReject!: (error: Error) => void;
     const ready = new Promise<void>((resolve, reject) => { readyResolve = resolve; readyReject = reject; });
+    // A plugin's own place in the workbench, not a preview, a setting or a view inside another page: there the person is told at the place it belongs to.
+    const refused = staticFrame || settingsSlot || slot || task ? undefined
+      : closedPermissionNotice(root, pack.plugin_id, route, () => { scope.dispose(); return mountFrame(root, host, pack, { own: true }).catch(toastFailure); });
     const slow = () => { if (transition.preparing) { deadline = setTimeout(slow, 10000); return; } if (scope.alive && !childReady) dismissSlow = slowSurface(root, uiText.text, () => readyReject(reload)); };
     let deadline = setTimeout(slow, 10000);
     const settleSlow = () => { clearTimeout(deadline); dismissSlow?.(); };
@@ -478,7 +485,7 @@ export async function mountFrame(
     const environment = frameEnvironment(port, scope, root, frame);
     const { handlers, setChildSubscribed } = createFrameHandlers({
       root, frame, host, pack, effectivePack, scope, businessScope, port, route, grant, storagePrefix, staticFrame, settingsSlot,
-      mount, slot, task, editor: Boolean(editor), placeKey, ready, childReady: () => childReady, environment, getPasted: () => pasted, setPasted: v => { pasted = v; },
+      mount, slot, task, editor: Boolean(editor), placeKey, ready, childReady: () => childReady, environment, getPasted: () => pasted, setPasted: v => { pasted = v; }, ...(refused ? { refused } : {}),
     });
     const state = () => { const shown = environment.visible(); handlers.reviews.sync(shown); handlers.network.sync(); handlers.modal.sync(shown); environment.publishState(shown); handlers.refresh.setVisible(shown); };
     const stateChanges = environment.observeState(state);
@@ -495,12 +502,12 @@ export async function mountFrame(
       setChildExpanded: value => { childExpanded = value; }, setChildSubscribed,
       takePasted: v => { pasted = v; }, getPasted: () => pasted,
       claimReload: () => { if (!claimShellRefresh(grant.storage_scope, shellRefreshed)) return false; shellRefreshed = true; return true; },
-      settleSlow, fail, readyResolve, state, flushBridge, handlers,
+      settleSlow, fail, readyResolve, state, flushBridge, handlers, ...(refused ? { refused } : {}),
     }, slot);
     setupFrameStorageSync(staticFrame, storagePrefix, scope, port);
     setupFrameFocusAndSelection(root, frame, pack, scope, port, environment.visible, state, () => stateChanges.takeRecords(), placeKey, () => childExpanded);
     bindFrameDocument(frame, businessScope, challenge => frameDocument(root, effectivePack, challenge, environment.initial, code.module, content, code.style), channel.port2, async () => ({
-      initial: content?.query ? project(await readFrameData(root, route, grant.page_id, businessScope, { input: content.request })) : content?.initial,
+      initial: content?.query ? project(await readFrameData(root, route, grant.page_id, businessScope, { input: content.request }).catch(error => { refused?.(error); throw error; })) : content?.initial,
       ...(staticFrame ? { static: true, settingsForm: editor?.form } : {}),
       ...(bridge ? { bridge } : {}),
       interactionClaimSecret: handlers.interactionGate.claimSecret,

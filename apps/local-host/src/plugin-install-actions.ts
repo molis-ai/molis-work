@@ -2,14 +2,14 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { cliText } from "./cli-protocol.js";
 import { type ActionAvailability, type ActionDefinition, ActionError, type ActionHandlerBinding, type ActionReference, bindActionHandler, type InferActionInput, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { PLUGIN_RETAINED_KINDS, PLUGIN_RETAINED_REASONS, type PluginInstalledView, type PluginUninstallResult, type ProjectPluginInstalledView, type RestorablePlugin } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
+import { PLUGIN_RETAINED_KINDS, PLUGIN_RETAINED_REASONS, type ClosedPluginPermission, type PluginInstalledView, type PluginUninstallResult, type ProjectPluginInstalledView, type RestorablePlugin } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { SKILL_INSTALL_PREVIEW_SCHEMA, SKILL_SCENE_CHOICE_SCHEMA, skillAuthoringActions, skillImportActions, type SkillFieldsProposal } from "@molis-ai/molis-work-contracts/services/skills";
 import { actionErrorFromResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { ACTION_GATEWAY_PATH, actionGatewayHomeId } from "./action-gateway.js";
 import type { SkillCaseStore } from "./agent-definitions/skill-settings.js";
 import { projectOrNull } from "./catalog-lookup.js";
 import { molisWorkHostProjectReference } from "./host-project-reference.js";
-import { confirmInput, disableInput, enableInput, noInput, previewInput, repairInput, restoreInput, uninstallInput, uninstallTarget } from "./installed-plugin-consent-actions.js";
+import { confirmInput, disableInput, enableInput, noInput, permissionsInput, previewInput, repairInput, restoreInput, uninstallInput, uninstallTarget } from "./installed-plugin-consent-actions.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-web-actions.js";
 import { PLUGIN_INSTALL_PERMISSIONS, PLUGIN_INSTALL_PROVIDER_ID, PLUGIN_INSTALL_READ, PLUGIN_INSTALL_WRITE } from "./local-provider-permissions.js";
 import { localWebActionContext } from "./local-web-actions.js";
@@ -42,10 +42,12 @@ const consentRow = {
   properties: { consent_id: text, plugin_id: text, kind: { enum: ["default_wiring", "default_group", "local_directory"] }, subject: text, manifest_digest: text,
     granted_at: text, granted_by: { enum: ["user", "host_build"] }, revoked_at: { type: ["string", "null"] } },
 };
+const closedPermissions = { type: "array", items: { type: "object", required: ["permission", "scopes", "expected"],
+  properties: { permission: text, scopes: { type: "array", items: { enum: ["project", "home"] } }, expected: text } } };
 const installedView = {
   type: "object",
   required: ["install_id", "plugin_id", "name", "state", "manifest_available", "has_views", "permissions", "jobs", "consents", "pending_defaults", "recovery_error"],
-  properties: { install_id: text, plugin_id: text, name: text, state: text, manifest_available: { type: "boolean" }, has_views: { type: "boolean" }, mark_uri: text, service_id: text, ui_kind: text, permissions: { type: "array", items: permissionView },
+  properties: { install_id: text, plugin_id: text, name: text, state: text, manifest_available: { type: "boolean" }, has_views: { type: "boolean" }, mark_uri: text, service_id: text, ui_kind: text, permissions: { type: "array", items: permissionView }, closed_permissions: closedPermissions,
     jobs: { type: "array", items: { type: "object", required: ["job_id", "reason", "permissions"], properties: { job_id: text, reason: text, permissions: { type: "array", items: text } } } },
     consents: { type: "array", items: consentRow },
     pending_defaults: { type: "array", items: { type: "object", required: ["port", "source_plugin_id", "source_name", "source_port"],
@@ -74,6 +76,7 @@ export const pluginInstallActions = {
       local_access: { type: "object", required: ["files", "network", "reason"], properties: { files: { type: "boolean" }, network: { type: "boolean" }, reason: { type: "string" } } },
       // Predecessor plugin declared by `supersedes` (S14): read-only consent on install, optional grant inheritance.
       predecessor: { type: "object", required: ["plugin_id", "name", "can_inherit_grants"], properties: { plugin_id: text, name: { type: ["string", "null"] }, can_inherit_grants: { type: "boolean" } } },
+      closed_permissions: closedPermissions,
       preview: { type: "object", required: ["plugin_id", "permissions", "declarations", "jobs"], properties: {
         plugin_id: text,
         permissions: { type: "array", items: permissionView },
@@ -131,6 +134,9 @@ export const pluginControlActions = {
   restore: { capability_id: "plugins.installed.restore", operation: "command",
     action: { ...controlled("装回已卸载的插件", "本人从设置装回当前应用提供的插件，核对卸载记录和应用包摘要，沿用保留的数据。"),
       input_schema: restoreInput, output_schema: { type: "object", required: ["plugin_id"], properties: { plugin_id: text } } } } as ActionDefinition<InferActionInput<typeof restoreInput>, { plugin_id: string }>,
+  permissions: { capability_id: "plugins.installed.permissions", operation: "command",
+    action: { ...controlled("重新打开收回过的权限", "本人在宿主设置入口，重新打开自己为一个已装插件关掉的权限，或撤销刚才的打开。只动他看到的那几项。"),
+      input_schema: permissionsInput, output_schema: { type: "object", required: ["permissions"], properties: { permissions: closedPermissions } } } } as ActionDefinition<InferActionInput<typeof permissionsInput>, { permissions: readonly ClosedPluginPermission[] }>,
   repair: { capability_id: "plugins.installed.repair", operation: "command",
     action: { ...controlled("装回插件的已安装版本", "本人在宿主设置入口装回损坏的插件包。核对安装记录与完整包摘要，沿用已授予的权限和现有数据。"),
       input_schema: repairInput, output_schema: { type: "object", required: ["plugin_id"], properties: { plugin_id: text } } } } as ActionDefinition<InferActionInput<typeof repairInput>, { plugin_id: string }>,
@@ -208,6 +214,10 @@ export function pluginInstallHandlers(service: PluginInstallService, imports?: S
     bindActionHandler(pluginControlActions.restore, (input, caller) => {
       pluginPermissionSettingsDoor.entryOf(caller);
       return service.restore(input, pluginInstallPerson(caller).project_id, caller);
+    }),
+    bindActionHandler(pluginControlActions.permissions, (input, caller) => {
+      pluginPermissionSettingsDoor.entryOf(caller);
+      return service.permissions(input, pluginInstallPerson(caller).project_id, caller);
     }),
     bindActionHandler(pluginControlActions.repair, async ({ plugin_id, target, bundle }, caller) => {
       pluginPermissionSettingsDoor.entryOf(caller);

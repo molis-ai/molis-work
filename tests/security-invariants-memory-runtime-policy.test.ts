@@ -27,7 +27,7 @@ async function fixture(t: TestContext) {
   const access = { mayUse: (space: string) => !off.has(space), crosses: () => linked, projects: () => ["project-a"] };
   const prefsIn = (space: string) => prefs[switchesOf(space).scope];
   const policy = memoryRuntimePolicy(() => ({ alive: () => true, forgettingPhase: () => service.forgettingPhase(), prefsIn,
-    cards: () => ({ access: () => "usual", inFull: false }), lastKnown: id => known.get(id) ?? { spaces: [] }, bindableSpaces: (who, automatic) => bindableSpaces(who, { prefsFor: (_actor, scope) => prefs[scope], access }, automatic),
+    cards: () => ({ access: () => "usual", inFull: false }), lastKnown: id => known.get(id) ?? { spaces: [] }, bindableSpaces: (who, automatic) => bindableSpaces(who, { prefsFor: (_actor, scope) => prefs[scope], access, gives: () => true }, automatic),
     projectExists: async id => id === "project-a", deletingProject: () => undefined }));
   return { policy, off, known, decide: (who: AgentMemoryCaller, one: Request) => policy.authorize(who, one),
     allowed: async (who: AgentMemoryCaller, one: Request) => (await policy.authorize(who, one)).allowed,

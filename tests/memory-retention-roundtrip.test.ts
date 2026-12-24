@@ -29,7 +29,7 @@ async function fixture(t: TestContext) {
   for (const key of ["personal", "project-default"]) ledger.savePrefs(LOCAL_PERSON_ACTOR_ID, key, defaultPrefs("reviewed"));
   const owner: MemoryRuntimePolicyOwner = { alive: () => true,
     prefsIn: space => { const { scope, project_id } = switchesOf(space); return service.prefsFor(LOCAL_PERSON_ACTOR_ID, scope, project_id); },
-    cards: () => ({ access: () => "usual", inFull: false }), lastKnown: () => ({ spaces: [] }), bindableSpaces: (who, automatic) => bindableSpaces(who, { prefsFor: (...of) => service.prefsFor(...of), access: openAccess }, automatic),
+    cards: () => ({ access: () => "usual", inFull: false }), lastKnown: () => ({ spaces: [] }), bindableSpaces: (who, automatic) => bindableSpaces(who, { prefsFor: (...of) => service.prefsFor(...of), access: openAccess, gives: () => true }, automatic),
     forgettingPhase: () => service.forgettingPhase(),
     projectExists: async id => { await beforeProject?.(); return id === "project-a"; }, deletingProject: () => undefined };
   let calls = 0;

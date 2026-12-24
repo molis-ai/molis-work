@@ -23,8 +23,9 @@ export async function roundMemory(client: AgentActionClient, here: string | null
       return { ...(directory ? { directory } : {}), items: items.map(one => memoryLine(one, here)) };
     },
     ...(asks ? { async remember(asked: Parameters<NonNullable<AgentMemoryTools["remember"]>>[0], call: Control) {
-      const { outcome, candidate, memory } = await use(memoryActions.write, asked, call);
+      const { outcome, candidate, memory, incognito } = await use(memoryActions.write, asked, call);
       if (candidate) return { memory_id: "", candidate_id: candidate.candidate_id, note: "memoryWaits" as const };
+      if (incognito) return { memory_id: "", note: "memoryIncognito" as const };
       if (outcome === "refused" || !memory) throw new ActionError("memory.forbidden", "Memory service refused the write", { text_key: "common.error.forbidden" });
       if (memory.state === "active") return { memory_id: memory.memory_id, note: "memoryDuplicate" as const };
       return { memory_id: memory.memory_id, note: "memoryDisabled" as const };

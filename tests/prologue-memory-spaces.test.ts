@@ -37,7 +37,7 @@ async function fixture(t: { after(fn: () => Promise<void>): void }) {
   const off = new Set<string>(), access: MemoryReaderAccess = { ...openAccess, mayUse: space => !off.has(space) };
   const policy = memoryRuntimePolicy(() => ({ alive: () => alive, forgettingPhase: () => service.forgettingPhase(),
     prefsIn: space => { const { scope, project_id } = switchesOf(space); return service.prefsFor(caller.actor_id, scope, project_id); },
-    cards: () => ({ access: () => "usual", inFull: false }), lastKnown: () => ({ spaces: [] }), bindableSpaces: (who, automatic) => bindableSpaces(who, { prefsFor: (...of) => service.prefsFor(...of), access }, automatic),
+    cards: () => ({ access: () => "usual", inFull: false }), lastKnown: () => ({ spaces: [] }), bindableSpaces: (who, automatic) => bindableSpaces(who, { prefsFor: (...of) => service.prefsFor(...of), access, gives: () => true }, automatic),
     projectExists: async project => project === caller.project_id, deletingProject: () => undefined }));
   const open = () => createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
     memory: { ...policy, promotion: { policy: MEMORY_GATE_POLICY, version: MEMORY_GATE_VERSION,

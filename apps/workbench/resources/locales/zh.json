@@ -12731,6 +12731,7 @@
     "workbench.capability-library.system-assistant-panel--assistant-panel-works-cards-redo.title": "重新准备操作卡",
     "workbench.capability-library.system-assistant-panel--assistant-panel-works-cards-run.title": "执行卡片上的操作",
     "workbench.capability-library.system-assistant-panel--assistant-panel-works-control.title": "暂停、继续、停止或撤回工作",
+    "workbench.capability-library.system-assistant-panel--assistant-panel-works-conversation.title": "设置这个对话是否无痕",
     "workbench.capability-library.system-assistant-panel--assistant-panel-works-draft.title": "保存消息草稿",
     "workbench.capability-library.system-assistant-panel--assistant-panel-works-handoff.title": "在新对话继续",
     "workbench.capability-library.system-assistant-panel--assistant-panel-works-handoff_check.title": "核对交接结果",

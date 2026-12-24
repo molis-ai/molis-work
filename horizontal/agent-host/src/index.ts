@@ -292,7 +292,7 @@ export interface AgentStartAuthority {
    * The platform memory for this run, recalled by the Host for this consumer (the switches and scopes are the Host's).
    * Absent or null: the run is given no memory.
    */
-  memory?(task: string, context?: { character?: { character_id: string; title: string } }): Promise<import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory | null>;
+  memory?(task: string, context: { session_id: string; character?: { character_id: string; title: string } }): Promise<import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory | null>;
 }
 
 /** The Home's prompt register, as a round reads it: the text each prompt runs with now, the person's version when they edited it. */
@@ -600,7 +600,7 @@ export class AgentHost implements AgentHostApi {
       }
     }
     assertMaySuggest(characterTools, execution);
-    const memory = authority.memory ? await authority.memory(task, character ? { character: { character_id: character.character_id, title: character.title } } : {}).catch(() => null) : null;
+    const memory = authority.memory ? await authority.memory(task, { session_id: session.session.session_id, ...(character ? { character: { character_id: character.character_id, title: character.title } } : {}) }).catch(() => null) : null;
     // What the round's own tool calls to `system.skills` read as: the frozen consumer and named list (§2.3). Only the Host's calls carry it,
     // and only where the composition asks for `system.skills`; a tool call into any other plugin's action never does (§2.6, S-skill-delegation).
     const skillRound: ActionSkillRound = { consumer: skillConsumer, named: structuredClone(authority.skillCatalog?.named ?? []),

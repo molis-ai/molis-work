@@ -518,6 +518,8 @@ export const GATEWAY_FEEDBACK = {
     "\"{{field}}\" needs non-empty text."),
   memoryOff: internalPrompt("system:agent-host", "tool.feedback.memory-off",
     "Forming memories is switched off here; tell the person you did not keep it."),
+  memoryIncognito: internalPrompt("system:agent-host", "tool.feedback.memory-incognito",
+    "Nothing was saved: the person made this conversation incognito, so nothing said in it is remembered. If they asked you to remember this, tell them in one sentence, and that they can turn incognito off in this conversation's information. Do not save it anywhere else instead."),
   memoryCandidate: internalPrompt("system:agent-host", "tool.feedback.memory-candidate",
     "This was not saved directly. A suggestion on the work panel is waiting for the person's approval. Saving memories is on here. The card details explain why it was held."),
   memoryWaits: internalPrompt("system:agent-host", "tool.feedback.memory-waits",

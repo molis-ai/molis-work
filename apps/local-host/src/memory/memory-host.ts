@@ -252,12 +252,12 @@ function memoryBackgroundWork(input: {
  * The memories an Agent run is given, for Agent work (Coding, plugin Agents, scheduled runs): the platform recall with
  * this Home's person and the run's project, under the Agent consumer's switch. Null when there is no memory host yet.
  */
-export async function memoryForAgentRun(localHost: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostPluginReach & HostProjects, input: { project_id: string | null; task: string; used_for: string; plugin_id?: string;
+export async function memoryForAgentRun(localHost: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostPluginReach & HostProjects, input: { project_id: string | null; session_id: string; task: string; used_for: string; plugin_id?: string;
   memory_scene?: string; character?: { character_id: string; title: string } }): ReturnType<MemoryService["forRun"]> {
   const held = hosts.get(localHost);
   if (!held) return null;
   await held.host.refreshProjects();
-  return held.host.service.forRun({ actor_id: LOCAL_PERSON, project_id: input.project_id, consumer: "agent", current_scene: pluginMemoryScene(input.plugin_id, input.memory_scene, input.project_id, held.home), ...(input.plugin_id ? { plugin_id: input.plugin_id } : {}), ...(input.character ? { character: { id: input.character.character_id, title: input.character.title } } : {}) },
+  return held.host.service.forRun({ actor_id: LOCAL_PERSON, project_id: input.project_id, session_id: input.session_id, consumer: "agent", current_scene: pluginMemoryScene(input.plugin_id, input.memory_scene, input.project_id, held.home), ...(input.plugin_id ? { plugin_id: input.plugin_id } : {}), ...(input.character ? { character: { id: input.character.character_id, title: input.character.title } } : {}) },
     { query: input.task, used_for: input.used_for, ...(input.plugin_id ? { situation: { plugin_id: input.plugin_id } } : {}) });
 }
 

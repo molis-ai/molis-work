@@ -2,7 +2,7 @@ import { characterRefKey, parseCharacterChoiceRef } from "@molis-ai/molis-work-c
 import { characterRoleActions } from "@molis-ai/molis-work-contracts/modules/characters";
 import { ActionError, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { capability, permissionScopeKey, subjectKeyOf, type EffectClass } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { capability, permissionScopeKey, subjectKeyOf, unattendedWorkId, type EffectClass } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { UnattendedCoverage, UnattendedUse } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { webManagementAuthenticated } from "@molis-ai/molis-work-host-base";
 import { canonicalJsonText, isRecord } from "@molis-ai/molis-work-plugin-sdk";
@@ -73,8 +73,8 @@ export async function pageGrantCard(context: WebRequestContext, reference: Local
   const content = through.length ? projectContent(await client.discover(), project.project_id) : undefined, apart = content?.apart.map(({ provider }) => provider.provider_id).sort();
   // What the person reads is what is granted: each action with the effect and the permissions it has now, and the account it uses.
   const shown = { id, title, version, uses, ...(apart ? { apart } : {}), as: listed.map(({ view }, index) => view ? { effect: view.action.effect, permissions: [...view.action.permissions].sort(), account: accounts[index]?.account ?? null, ...(view.action.reads_project ? { reads_project: true } : {}) } : null) };
-  const service = homePermissionServiceFor(serverOptions.homeDirectory!), scope = { kind: "partition", partitionId: project.project_id } as const, subjectKey = subjectKeyOf(unattendedSubject(id));
-  const [held] = service.listGrantsSync({ scopeKey: permissionScopeKey(scope), subjectKey, capabilityPrefix: capability.runsByItself }), before = held?.coverage as UnattendedCoverage | undefined;
+  const service = homePermissionServiceFor(serverOptions.homeDirectory!), scope = { kind: "partition", partitionId: project.project_id } as const, subjectKey = subjectKeyOf(unattendedSubject(unattendedWorkId(page.plugin_id, id)));
+  const before = service.listGrantsSync({ scopeKey: permissionScopeKey(scope), subjectKey, capabilityPrefix: capability.runsByItself })[0]?.coverage as UnattendedCoverage | undefined;
   if (operation === "read") {
     const had = before && new Set([...before.uses.map(({ action }) => action), ...before.asks].map(action => `${action.provider_id}\0${action.capability_id}`));
     // In the person's language: a plugin's words come so already, the platform's own actions name theirs apart.
@@ -85,7 +85,6 @@ export async function pageGrantCard(context: WebRequestContext, reference: Local
   }
   if (typeof body.request_key !== "string") throw invalid("Invalid grant card fields");
   if (!same(body.shown, shown)) throw new ActionError("actions.conflict", "What this work does changed", { text_key: "workbench.project.error.review-changed" });
-  if (held && before?.plugin_uuid !== page.plugin_id) throw new ActionError("actions.conflict", "Another plugin's work has this id", { text_key: "common.error.conflict" });
   await page.beforeEffect();
   const read: GrantShown = { id, title, version, uses };
   await decideFromCard({ host, project, request, ...(serverOptions.cloudImLease ? { lease: serverOptions.cloudImLease } : {}),

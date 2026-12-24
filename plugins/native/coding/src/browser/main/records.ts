@@ -8,7 +8,7 @@ import { subtaskRecord } from "../subagents.js";
 import { boardVerified, drawBoardTab, tasksOf, tellColumn } from "./board.js";
 import { api, controls, focusWhenHere, following, sessionPath, status } from "./helpers.js";
 import type { Page } from "./page.js";
-import { closeReport } from "./report.js";
+import { closeReport, uncoverConversation } from "./report.js";
 
 /** What a record shows: a subtask's own conversation, a round of this one, the plan a round carries out, or the task board itself. */
 export type RecordTarget =
@@ -186,10 +186,9 @@ export async function openRecord(page: Page, target: RecordTarget, title: string
   } else {
     s.records = [...s.records, { key, title, target, ...of, ...(binding !== undefined ? { binding } : {}), ...(from instanceof HTMLElement && turns.contains(from) ? { from } : {}) }];
   }
-  if (s.record !== key) { showRecord(page, key); return; }
-  // Pressed again: a report over it is put away, and the keyboard comes to it all the same.
-  if (s.reportRun) closeReport(page);
-  focusTab(page);
+  uncoverConversation(page);
+  // Pressed again, the keyboard comes to it all the same.
+  if (s.record === key) focusTab(page); else showRecord(page, key);
 }
 
 /** Where the conversation itself was left, whatever record stands over it: its offset, or null when it was being followed. */

@@ -1,6 +1,6 @@
 import { watch } from "node:fs";
 import type { ArtifactsApplicationApi, ProcessItemsApplicationApi } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type PieceOfWork } from "@molis-ai/molis-work-contracts/platform/actions";
 import { CONTINUE_JOB, type PluginContinuation } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AgentContinuationStartAnswer } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { PluginDefinition, PluginDueContext, PluginDueDelivery, PluginDueOutcome, PluginInstanceRecord, PluginManifest, PluginPrivateStorage, PluginRuntimeRepository, PluginStartContext, PluginStartControl } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -9,7 +9,7 @@ import { portTypeKey } from "@molis-ai/molis-work-contracts/platform/plugin-wiri
 import { SYSTEM_OUTPUT_SOURCES, systemOutputSource } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import type { UiHostApi } from "@molis-ai/molis-work-contracts/platform/ui";
 import { afterTransaction, onVersionStoreWrite } from "@molis-ai/molis-work-module-artifacts";
-import { consentStands, consentSubject, definitionOrigin, holdsInstalledEdition, type InProcessAdmission, onPluginActivationRevoked, outsidePluginAction, platformRefusal, pluginActivationOpen, type PluginConsentLedger, PluginEventBus, type PluginEventsDatabase, pluginHoldsNow, PluginHostEvents, PluginInputGraph, type PluginLocaleReader, pluginRefusalDoor, PluginRouteRouter, PluginRuntime, PluginSupervisor, type PluginSupervisorEntry, type PluginSupervisorReport, type PluginUpgradeCandidate, type PluginWiringDatabase, SqlitePluginEventsRepository, SqlitePluginWiringRepository } from "@molis-ai/molis-work-plugin-runtime";
+import { consentStands, consentSubject, definitionOrigin, holdsInstalledEdition, type InProcessAdmission, ledBy, onPluginActivationRevoked, outsidePluginAction, platformRefusal, pluginActivationOpen, type PluginConsentLedger, PluginEventBus, type PluginEventsDatabase, pluginHoldsNow, PluginHostEvents, PluginInputGraph, type PluginLocaleReader, pluginRefusalDoor, PluginRouteRouter, PluginRuntime, PluginSupervisor, type PluginSupervisorEntry, type PluginSupervisorReport, type PluginUpgradeCandidate, type PluginWiringDatabase, SqlitePluginEventsRepository, SqlitePluginWiringRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { LocalSqliteJournal } from "@molis-ai/molis-work-storage";
 import { bindProjectArtifacts } from "./version-bodies.js";
@@ -189,9 +189,9 @@ export interface PluginPlatform {
   /**
    * Hands one due entry to the running plugin's `onDue` (batch 108), outside every action: what it does there is its own background work.
    * Answers its outcome, or undefined when it gives no handler or no longer holds the permission this entry `needs`; refused when the plugin is not
-   * running here.
+   * running here. What it does carries on the pieces of work `behind` the change it is told of.
    */
-  deliverDue(pluginId: string, delivery: PluginDueDelivery, needs?: string): Promise<PluginDueOutcome | undefined>;
+  deliverDue(pluginId: string, delivery: PluginDueDelivery, about?: DueAbout): Promise<PluginDueOutcome | undefined>;
   /**
    * Has the running installation start the next round of one of its sessions, as its job `continue`: with its own code
    * (`PluginContribution.onContinue`) when it brings any, else the way its last round was started (`goOn`).
@@ -294,6 +294,9 @@ function attachPlatformIntegrations(ctx: {
   ctx.integrations.add(detach);
 }
 
+/** What the Host knows of a due entry and does not tell the plugin. */
+interface DueAbout { readonly needs?: string; readonly behind?: readonly PieceOfWork[] }
+
 async function deliverPlatformDue(
   supervisor: PluginSupervisor,
   projectId: string,
@@ -301,7 +304,7 @@ async function deliverPlatformDue(
   isClosed: () => boolean,
   pluginId: string,
   delivery: PluginDueDelivery,
-  needs?: string,
+  { needs, behind = [] }: DueAbout = {},
 ): Promise<PluginDueOutcome | undefined> {
   const state = supervisor.state(pluginId), contribution = supervisor.contribution(pluginId);
   const installId = state?.install_id;
@@ -323,7 +326,7 @@ async function deliverPlatformDue(
   activeDue.add(active);
   try {
     const invoke = () => { beforeEffect(); return handler.call(contribution, structuredClone(delivery), context); };
-    const outcome = await outsidePluginAction(() => Promise.resolve().then(() => refusals ? refusals.guard(invoke) : invoke()));
+    const outcome = await outsidePluginAction(() => ledBy(behind, () => Promise.resolve().then(() => refusals ? refusals.guard(invoke) : invoke())));
     return outcome ?? undefined;
   } finally {
     activeDue.delete(active);
@@ -440,7 +443,7 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
       await wiring.close(); await events.close(); await hostEvents.close();
     },
     closeOwnedStores: () => { if (ownedInstalls?.isOpen) ownedInstalls.close(); },
-    deliverDue: (pluginId, delivery, needs) => deliverPlatformDue(supervisor, options.project_id, activeDue, () => closed, pluginId, delivery, needs),
+    deliverDue: (pluginId, delivery, about) => deliverPlatformDue(supervisor, options.project_id, activeDue, () => closed, pluginId, delivery, about),
     async continueRound({ plugin_id, install_id }, session) {
       const state = supervisor.state(plugin_id), contribution = supervisor.contribution(plugin_id);
       if (closed || state?.status !== "running" || state.install_id !== install_id) {

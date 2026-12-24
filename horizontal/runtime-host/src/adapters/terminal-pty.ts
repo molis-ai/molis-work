@@ -487,8 +487,9 @@ export class MolisWorkPtyHost {
     if (!session) return false;
     const read = async (...args: string[]) => (await promisify(execFile)("/bin/ps", args, { env: { LC_ALL: "C" }, timeout: 5_000 })).stdout.trim();
     try {
-      const own = /^(\S+)\s+(.+)$/u.exec(await read("-o", "tty=,comm=", "-p", String(session.pid)));
-      return !own || path.basename(own[2]!).replace(/^-/u, "") !== path.basename(shell) || await read("-o", "pid=", "-t", own[1]!) !== String(session.pid);
+      const [, own, front, tty, name] = /^(\d+)\s+(-?\d+)\s+(\S+)\s+(.+)$/u.exec(await read("-o", "pgid=,tpgid=,tty=,comm=", "-p", String(session.pid))) ?? [];
+      // Another process group in front counts by itself: some systems do not list another user's programs (`sudo`).
+      return !tty || !name || own !== front || path.basename(name).replace(/^-/u, "") !== path.basename(shell) || await read("-o", "pid=", "-t", tty) !== String(session.pid);
     } catch { return true; }
   }
 

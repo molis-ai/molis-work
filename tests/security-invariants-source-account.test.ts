@@ -545,7 +545,7 @@ test("S-95 C7: an execution sandbox integration loads lazily when a partition op
   const context: PluginStartContext = { plugin_id, install_id: "sandbox", provider_id: plugin_id, installation_generation: "g1",
     deployment: "local", grants: ["connections:use"], requireGrant() {} };
   const contribution = await definition.startOnFirstUse!(context);
-  registry.attach({ definition, installId: context.install_id, partitionId: PERSONAL_SPACE_PROJECT_ID, contribution: () => contribution, current: () => true, live: () => true, granted: () => false });
+  registry.attach({ definition, activation: context, installId: context.install_id, partitionId: PERSONAL_SPACE_PROJECT_ID, contribution: () => contribution, current: () => true, live: () => true, granted: () => false });
   assert.equal(started, false, "sandboxed integration starts lazily on first bind, not eagerly at enable");
   assert.equal(registry.hasSource("sandboxed-feed"), true);
   assert.equal(registry.sourceAccount("sandboxed-feed")?.requestService?.origins[0], ORIGIN);

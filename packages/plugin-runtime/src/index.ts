@@ -52,6 +52,7 @@ export {
   copyPluginRefusalOrigin,
   definitionOrigin,
   freezeCatalogManifest,
+  inPluginWords,
   isFrozenRegisteredManifest,
   isOwnedRefusal,
   isPluginRaised,

@@ -134,6 +134,18 @@ test("RAC-515: the material is the item's body once the source is still usable, 
   });
 });
 
+test("the material says when its source says it was published, and nothing where only the time it was fetched is known", async () => {
+  await withFeed(async feed => {
+    const fetched = "2026-12-23T08:00:00.000Z", published = "2026-11-30T09:00:00.000Z";
+    const material = (id: string, published_at: string | null) => ({ material: { material_id: id, canonical_url: null, title: id, source_name: "Reading list", published_at,
+      preview: "text", content_hash: null, content_ref: null, content_available: false, content_type: null, character_count: 4, captured_at: fetched, provenance: {} }, occurredAt: fetched });
+    const dated = ingest(feed, "p1", material("p1", published)), undated = ingest(feed, "p2", material("p2", null)), written = ingest(feed, "p3");
+    assert.equal(undated.source_created_at, fetched, "the item's own time is when it was fetched");
+    const { material: read } = handlers(feed);
+    assert.deepEqual(await Promise.all([dated, undated, written].map(async item => (await read(item.item_id)).published_at)), [published, null, null]);
+  });
+});
+
 test("RAC-515: briefs give the names an entry is shown under, skip what is not there, and carry no body", async () => {
   await withFeed(async feed => {
     const item = ingest(feed, "e1", { summary: "one line", body: "never in a brief" });

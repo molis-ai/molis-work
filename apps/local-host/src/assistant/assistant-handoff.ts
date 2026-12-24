@@ -18,10 +18,10 @@ const changed = () => assistantErrors.stale("Review the latest handoff facts", {
 const OPEN_STEP: ReadonlySet<AgentBoardTaskState> = new Set(["queued", "running", "waiting", "held", "checking", "failed"]);
 
 /**
- * The unfinished steps the AI wrote on this conversation's board and that are still this conversation's to do, however deep they sit.
+ * The unfinished steps the AI or the person wrote on this conversation's board and that are still this conversation's to do, however deep they sit.
  * One a person, a sub-task, another conversation or another tool holds is theirs to finish.
  */
-export const openSteps = (tasks: readonly AgentBoardTask[]) => tasks.filter(({ title_from, state, holder }) => title_from === "ai" && OPEN_STEP.has(state)
+export const openSteps = (tasks: readonly AgentBoardTask[]) => tasks.filter(({ title_from, state, holder }) => title_from !== "host" && OPEN_STEP.has(state)
   && (!holder || holder.kind === "role" || holder.kind === "session" && holder.relation === "self")).map(task => task.title);
 
 const busy = () => assistantErrors.busy("The source session has not settled", { key: "workbench.handoff.busy" });

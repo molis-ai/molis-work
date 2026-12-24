@@ -8,10 +8,11 @@ import {
   skippedStep as skipped,
   stepPointsBadge,
 } from "../page/recovery-parts.js";
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { AgentBoardChange, AgentBoardChangeResult, AgentBoardTask } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { boardHand, keepHand, renderBoardFoot, renderStepChange, t as uiText, type BoardHand } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { composing, svgIcon as svg } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { isValidFibonacciStoryPoints } from "../active-steps.js";
-import { stepActorText, el, type Amendment, type PlanEntry, type StepNode, type PagePorts, type Translate } from "./dom.js";
+import { stepActorText, el, type PlanEntry, type StepNode, type PagePorts, type Translate } from "./dom.js";
 
 /** The round the progress belongs to, as far as the card reads it. */
 export interface ProgressRun {
@@ -20,7 +21,15 @@ export interface ProgressRun {
   readonly frozen?: { readonly role_id?: string; readonly character?: { readonly title?: string } };
 }
 
-export interface ProgressPorts extends Pick<PagePorts, "lifetime" | "translate" | "api" | "current" | "status" | "refresh"> {
+export interface ProgressPorts extends Pick<PagePorts, "lifetime" | "translate" | "current" | "status" | "refresh"> {
+  /** The conversation's board as it is followed, none while it takes no changes: the card's steps are cells on it, and the person's hand is the board's own. */
+  readonly tasks: () => readonly AgentBoardTask[] | undefined;
+  /** Whether a round runs in the conversation. */
+  readonly running: () => boolean;
+  readonly change: (change: AgentBoardChange) => Promise<AgentBoardChangeResult>;
+  readonly goOn: () => unknown;
+  /** Draws the card again where it is on show. */
+  readonly redraw: () => void;
   /** Opens the reports of a step. */
   readonly openStep: (runId: string, stepId: string) => void;
   /** The receipt link of a step the person's words started, when there is one. */
@@ -51,8 +60,8 @@ interface Drawing {
   readonly editable: boolean;
   /** Who runs the plan's steps by default: the Character, the role, or "Agent". */
   readonly who: string;
-  readonly change: (amendment: Amendment) => Promise<void>;
-  readonly insert: (row: HTMLElement, after: string, label: string) => void;
+  readonly change: (change: AgentBoardChange) => Promise<void>;
+  readonly hand: BoardHand;
 }
 
 const MARK: Readonly<Record<string, string>> = { succeeded: "done", running: "running", failed: "failed", blocked: "blocked", cancelled: "cancelled", ready: "ready", "not-started": "waiting" };
@@ -70,16 +79,18 @@ const hueOf = (text: string) => {
   return hue;
 };
 
-/** Sends one change of the graph, then reads the session again. */
-async function amend(ports: ProgressPorts, card: HTMLElement, runId: string, amendment: Amendment) {
-  const { lifetime, api, current, status, refresh } = ports;
-  const id = current();
+/** A plan's step by its id on the conversation's board, and the cell that is doing it now: a step run again is a new one there. */
+const cellOf = (board: Board, node: StepNode) => `plan-${board.plan}.${node.id}`;
+const taskOf = (d: Pick<Drawing, "ports" | "board">, node: StepNode) =>
+  d.ports.tasks()?.filter(task => task.id === cellOf(d.board, node) || task.id.startsWith(`plan-${d.board.plan}.rerun--${node.id}--`)).at(-1);
+
+/** Sends one change of the board, then reads the session again. */
+async function send(ports: ProgressPorts, card: HTMLElement, change: AgentBoardChange) {
+  const { lifetime, current, status, refresh } = ports, id = current();
   card.dataset.busy = "true";
   try {
-    const result = await api<{ board?: { terminal?: boolean }; steered?: boolean; steer_error?: string }>("/sessions/" + encodeURIComponent(id) + "/runs/" + encodeURIComponent(runId) + "/plan-amendments", "POST", { amendment });
-    // A round that has ended hears of the change when the plan continues; only a live round is told right away.
-    if (card.dataset.live !== "true") status(result?.board?.terminal ? uiText.text("coding.board.saved-done") : uiText.text("coding.board.saved-continue"));
-    else status(result.steered ? uiText.text("coding.board.steered") : uiText.text("coding.board.steer-failed", { reason: result.steer_error || uiText.text("coding.common.unknown-reason") }), !result.steered);
+    const { told } = await ports.change(change);
+    status(uiText.text(told ? "common.board.told" : "common.board.saved"));
     delete card.dataset.editing;
   } catch (error) {
     if (!lifetime.alive) return;
@@ -92,7 +103,7 @@ async function amend(ports: ProgressPorts, card: HTMLElement, runId: string, ame
 }
 
 /** One inline form at a time, placed under the step it acts on. */
-function openForm(ports: ProgressPorts, card: HTMLElement, row: HTMLElement, fields: readonly FormField[], submit: (values: string[], checked: boolean) => Promise<void>, label: string, check?: string) {
+function openForm(ports: ProgressPorts, card: HTMLElement, row: HTMLElement, fields: readonly FormField[], submit: (values: string[]) => Promise<void>, label: string) {
   const { lifetime } = ports;
   card.querySelector(".coding-plan-form")?.remove();
   card.dataset.editing = "true";
@@ -106,14 +117,6 @@ function openForm(ports: ProgressPorts, card: HTMLElement, row: HTMLElement, fie
     box.append(input);
     return input;
   });
-  const choice = check === undefined ? undefined : el("input");
-  if (choice) {
-    const line = el("label", "", "mw-check-row");
-    choice.type = "checkbox";
-    choice.className = "mw-check";
-    line.append(choice, el("span", check!));
-    box.append(line);
-  }
   const actions = el("div", "", "coding-plan-form-actions"), cancel = el("button", uiText.text("coding.board.cancel"), "mw-btn mw-btn--ghost"), ok = el("button", label, "mw-btn mw-btn--primary");
   cancel.type = "button";
   ok.type = "submit";
@@ -135,7 +138,7 @@ function openForm(ports: ProgressPorts, card: HTMLElement, row: HTMLElement, fie
     event.preventDefault();
     if (inputs.some((input, idx) => !fields[idx]?.[3] && !input.value.trim())) return;
     ok.disabled = true;
-    void Promise.resolve(submit(inputs.map(input => input.value.trim()), choice?.checked ?? false)).finally(() => { ok.disabled = false; });
+    void Promise.resolve(submit(inputs.map(input => input.value.trim()))).finally(() => { ok.disabled = false; });
   });
   row.after(box);
   inputs[0]?.focus();
@@ -207,35 +210,35 @@ function stepLead(d: Drawing, node: StepNode, index: number, step: { readonly ti
   return lead;
 }
 
-/** The controls a person has on a step in its state. */
-function stepTools(d: Drawing, row: HTMLElement, node: StepNode, index: number, title: string) {
-  const { ports, board, card, change } = d, { lifetime } = ports;
+/** The controls a person has on a step in its state: what any step of a board takes opens under it, and beside that what only a plan's does. */
+function stepTools(d: Drawing, row: HTMLElement, node: StepNode, title: string) {
+  const { ports, card, change } = d, { lifetime } = ports, cell = cellOf(d.board, node), task = taskOf(d, node);
   const tools = el("span", "", "coding-board-tools coding-plan-tools");
-  const tool = (label: string, icon: string, action: () => void) => {
+  /** One without an action of its own is heard by the board's own changes (`boardHand`). */
+  const tool = (label: string, icon: string, action?: () => void) => {
     const button = el("button", "", "mw-btn mw-btn--ghost mw-btn--icon-only");
     button.type = "button";
     button.title = label;
     button.setAttribute("aria-label", uiText.text("common.punctuation.label-value", { label, value: title }));
     button.innerHTML = svg(icon);
-    lifetime.listen(button, "click", action);
+    if (action) lifetime.listen(button, "click", action);
     tools.append(button);
+    return button;
   };
   const form = (fields: readonly FormField[], submit: (values: string[]) => Promise<void>, label: string) => openForm(ports, card, row, fields, submit, label);
+  if (task?.changeable) Object.assign(tool(uiText.text("common.board.change"), "edit").dataset, { task: task.id, stepChange: "" });
   if (node.unknown_outcome) {
-    tool(uiText.text("coding.board.reconcile-confirm"), "check", () => form([["note", uiText.text("coding.board.reconcile-confirm-note"), "", true]], ([note]) => change({ kind: "reconcile", node: node.id, action: "confirm-done", note: note ?? "" }), uiText.text("coding.board.reconcile-confirm")));
-    tool(uiText.text("coding.board.reconcile-rerun"), "undo", () => form([["note", uiText.text("coding.board.reconcile-rerun-note"), "", true]], ([note]) => change({ kind: "reconcile", node: node.id, action: "rerun", note: note ?? "" }), uiText.text("coding.board.reconcile-rerun")));
+    tool(uiText.text("coding.board.reconcile-confirm"), "check", () => form([["note", uiText.text("coding.board.reconcile-confirm-note"), "", true]], ([note]) => change({ kind: "reconcile", node: cell, action: "confirm-done", note: note ?? "" }), uiText.text("coding.board.reconcile-confirm")));
+    tool(uiText.text("coding.board.reconcile-rerun"), "undo", () => form([["note", uiText.text("coding.board.reconcile-rerun-note"), "", true]], ([note]) => change({ kind: "reconcile", node: cell, action: "rerun", note: note ?? "" }), uiText.text("coding.board.reconcile-rerun")));
   }
   const waiting = WAITING.includes(node.state);
-  const before = board.nodes[index - 1], after = board.nodes[index + 1];
-  if (waiting && before && WAITING.includes(before.state)) tool(uiText.text("coding.board.move-up"), "chevron-up", () => void change({ kind: "move", node: node.id, direction: "up" }));
-  if (waiting && after && WAITING.includes(after.state)) tool(uiText.text("coding.board.move-down"), "chevron-down", () => void change({ kind: "move", node: node.id, direction: "down" }));
-  if (node.state === "blocked") tool(uiText.text("coding.board.decide"), "edit", () => form([["note", uiText.text("coding.plan.decide-note"), "", true]], ([note]) => change({ kind: "unblock", node: node.id, note: note ?? "" }), uiText.text("coding.board.decide-ok")));
-  if (waiting || node.state === "blocked" || node.state === "failed") tool(node.state === "failed" ? uiText.text("coding.board.pass-over") : uiText.text("coding.board.skip"), "minus", () => form([["reason", uiText.text("coding.board.skip-reason"), "", true]], ([reason]) => change({ kind: "skip", node: node.id, reason: reason ?? "" }), uiText.text("coding.board.skip")));
+  if (node.state === "blocked") tool(uiText.text("coding.board.decide"), "edit", () => form([["note", uiText.text("coding.plan.decide-note"), "", true]], ([note]) => change({ kind: "unblock", node: cell, note: note ?? "" }), uiText.text("coding.board.decide-ok")));
+  if (waiting || node.state === "blocked" || node.state === "failed") tool(node.state === "failed" ? uiText.text("coding.board.pass-over") : uiText.text("coding.board.skip"), "minus", () => form([["reason", uiText.text("coding.board.skip-reason"), "", true]], ([reason]) => change({ kind: "skip", node: cell, reason: reason ?? "" }), uiText.text("coding.board.skip")));
   if (node.state !== "cancelled") {
     tool(uiText.text("coding.board.estimate"), "edit", () => form([["points", uiText.text("coding.board.estimate-points"), typeof node.story_points === "number" ? String(node.story_points) : "", true], ["reason", uiText.text("coding.board.estimate-reason"), node.estimate_reason || "", true]], async ([pts, reason]) => {
       const cleaned = (pts ?? "").trim();
       if (!cleaned || cleaned === "0" || cleaned === "-") {
-        await change({ kind: "estimate", node: node.id, story_points: null, ...(reason ? { reason } : {}) });
+        await change({ kind: "estimate", node: cell, story_points: null, ...(reason ? { reason } : {}) });
         return;
       }
       const parsed = Number(cleaned);
@@ -243,7 +246,7 @@ function stepTools(d: Drawing, row: HTMLElement, node: StepNode, index: number, 
         ports.status(uiText.text("coding.server.plan-story-points"), true);
         return;
       }
-      await change({ kind: "estimate", node: node.id, story_points: parsed, ...(reason ? { reason } : {}) });
+      await change({ kind: "estimate", node: cell, story_points: parsed, ...(reason ? { reason } : {}) });
     }, uiText.text("coding.board.estimate-ok")));
     if (node.state !== "succeeded") {
       const initPct = node.progress !== undefined ? String(Math.round(node.progress * 100)) : "";
@@ -253,18 +256,10 @@ function stepTools(d: Drawing, row: HTMLElement, node: StepNode, index: number, 
           ports.status(uiText.text("coding.board.progress-percent"), true);
           return;
         }
-        await change({ kind: "progress", node: node.id, progress: fraction, basis: basis ?? "" });
+        await change({ kind: "progress", node: cell, progress: fraction, basis: basis ?? "" });
       }, uiText.text("coding.board.progress-save")));
-      tool(uiText.text("coding.board.remove-scope"), "x", () => form([["reason", uiText.text("coding.board.remove-scope-reason"), "", true]], ([reason]) => change({ kind: "remove-scope", node: node.id, reason: reason ?? "" }), uiText.text("coding.board.remove-scope")));
+      if (node.state === "failed") tool(uiText.text("common.board.remove"), "x", () => void change({ kind: "remove", node: cell }));
     }
-    tool(uiText.text("coding.board.insert"), "plus", () => d.insert(row, node.id, uiText.text("coding.board.insert-ok")));
-  }
-  const open = !["succeeded", "failed", "cancelled"].includes(node.state), kind = node.owner?.kind;
-  if (open && kind !== "person") tool(uiText.text("coding.board.mine"), "user", () => void change({ kind: "assign", node: node.id, to: "me" }));
-  if (open && kind && kind !== "session") tool(kind === "none" ? uiText.text("coding.board.give-session") : uiText.text("coding.board.return-session"), "undo", () => void change({ kind: "assign", node: node.id, to: "session" }));
-  if (open && kind === "person" && node.state !== "not-started") {
-    tool(uiText.text("coding.board.mark-done"), "check", () => form([["note", uiText.text("coding.board.mark-done-note"), "", true]], ([note]) => change({ kind: "resolve", node: node.id, state: "succeeded", note: note ?? "" }), uiText.text("coding.board.mark-done-ok")));
-    tool(uiText.text("coding.board.mark-failed"), "x", () => form([["note", uiText.text("coding.board.mark-failed-note"), "", true]], ([note]) => change({ kind: "resolve", node: node.id, state: "failed", note: note ?? "" }), uiText.text("coding.board.mark-failed")));
   }
   return tools;
 }
@@ -279,7 +274,11 @@ function stepRow(d: Drawing, node: StepNode, index: number) {
   const line = el("div", "", "coding-board-entry");
   line.append(stepLead(d, node, index, step), stateMark(d, node, decided), depsChip(d, node), stepMeta(d, node));
   row.append(line);
-  if (d.editable) line.append(stepTools(d, row, node, index, step.title));
+  if (d.editable) {
+    line.append(stepTools(d, row, node, step.title));
+    const task = taskOf(d, node);
+    if (task?.changeable && d.hand.at === task.id) row.insertAdjacentHTML("beforeend", renderStepChange(task, d.ports.tasks()!, 0, d.hand.words));
+  }
   return row;
 }
 
@@ -294,9 +293,21 @@ function drawHead(_L: Translate, card: HTMLElement, entry: PlanEntry, board: Boa
   card.append(head);
 }
 
+/** Draws the card again at once, whatever it was drawn from. */
+function again({ ports, card }: Pick<Drawing, "ports" | "card">) {
+  card.dataset.signature = "";
+  delete card.dataset.editing;
+  ports.redraw();
+}
+
+/** What the person can write in the changes of a step, or of a new one. */
+const fields = (card: HTMLElement) => [...card.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(".mw-step-change :is(textarea, input), .mw-step-add textarea")];
+
 /** The card of the running plan, in the conversation. */
-function drawCard(ports: ProgressPorts, card: HTMLElement, run: ProgressRun, entry: PlanEntry, board: Board, live: boolean, latest: boolean) {
-  const readText = ports.translate;
+function drawCard(ports: ProgressPorts, card: HTMLElement, hand: BoardHand, run: ProgressRun, entry: PlanEntry, board: Board, live: boolean, latest: boolean) {
+  const readText = ports.translate, before = card.dataset.hand === (hand.at ?? "") ? fields(card).map(one => ({ name: one.name, value: one.value, held: one === document.activeElement })) : [];
+  card.dataset.hand = hand.at ?? "";
+  delete card.dataset.composing;
   card.replaceChildren();
   drawHead(readText, card, entry, board);
   // The latest round's unfinished graph stays open to change after the round ends: a blocked step is decided, a
@@ -305,23 +316,47 @@ function drawCard(ports: ProgressPorts, card: HTMLElement, run: ProgressRun, ent
   const editable = (live || latest) && (!board.terminal || hasUnknown), list = el("ul", "", "coding-board-tree coding-board--compact coding-plan-steps");
   card.dataset.live = String(Boolean(live));
   const role = run.frozen?.role_id ? ports.roleLabel(run.frozen.role_id) : undefined, who = run.frozen?.character?.title || role || "Agent";
-  const d: Drawing = {
-    ports, card, run, entry, board, editable, who,
-    change: amendment => amend(ports, card, run.ref.run_id, amendment),
-    // A new step, after a step.
-    insert: (row, after, label) => openForm(ports, card, row, [["title", uiText.text("coding.board.insert-title")], ["acceptance", uiText.text("coding.board.insert-acceptance")]],
-      ([title, acceptance], mine) => amend(ports, card, run.ref.run_id, { kind: "insert", after, title: title ?? "", acceptance: acceptance ?? "", ...(mine ? { mine: true as const } : {}) }), label, uiText.text("coding.board.mine")),
-  };
+  const d: Drawing = { ports, card, run, entry, board, editable, who, hand, change: change => send(ports, card, change) };
   board.nodes.forEach((node, index) => list.append(stepRow(d, node, index)));
-  card.append(list, el("p", editable ? (live ? uiText.text("coding.plan.foot.live") : uiText.text("coding.plan.foot.ended")) : uiText.text("coding.plan.foot.fixed"), "coding-plan-foot"));
+  card.append(list);
+  if (editable && !board.terminal && ports.tasks()) card.insertAdjacentHTML("beforeend", `<div class="mw-tasks">${renderBoardFoot(hand, ports.tasks()!)}</div>`);
+  // What was being written in the changes is there again, with the keyboard still in it.
+  for (const field of fields(card)) {
+    const was = before.find(one => one.name === field.name);
+    if (was) { field.value = was.value; if (was.held) field.focus({ preventScroll: true }); }
+  }
+  card.append(el("p", editable ? (live ? uiText.text("coding.plan.foot.live") : uiText.text("coding.plan.foot.ended")) : uiText.text("coding.plan.foot.fixed"), "coding-plan-foot"));
 }
 
 /**
- * The running plan, in the conversation: every step of the round's own graph with its reported state, and — while
- * the round is live — the person's controls to skip, insert, reorder or unblock. Each control is one SDK graph
+ * The running plan, in the conversation: every step of the round's own graph with its reported state, the changes any step of the board
+ * takes (the same part, board-hand.ts) and what only a plan's step has: points, progress and a decision. Each control is one board
  * operation through the Host; the card never infers a step's state from the model's prose.
  */
 export function planProgress(ports: ProgressPorts): PlanProgress {
+  const hands = new WeakMap<HTMLElement, BoardHand>();
+  const take = (card: HTMLElement) => {
+    const hand: BoardHand = {}, { lifetime } = ports;
+    const changes = boardHand(card, hand, { goOn: ports.goOn, redraw: () => again({ ports, card }), explain: error => molisWorkRequest.text(error),
+      change: async change => { const result = await ports.change(change); void ports.refresh(); return result; } });
+    lifetime.listen(card, "click", event => changes.click(event));
+    lifetime.listen(card, "change", event => changes.choose(event));
+    lifetime.listen(card, "submit", event => changes.submit(event));
+    lifetime.listen(card, "keydown", event => changes.keydown(event as KeyboardEvent));
+    lifetime.listen(card, "compositionstart", () => { card.dataset.composing = "true"; });
+    lifetime.listen(card, "compositionend", () => { delete card.dataset.composing; });
+    // A list that is open closes when it is drawn anew.
+    lifetime.listen(card, "pointerdown", event => { if (event.target instanceof HTMLSelectElement) card.dataset.picking = "true"; });
+    lifetime.listen(card, "change", () => { delete card.dataset.picking; });
+    // The card held still while the person wrote catches up once they leave the field. A press on one of its buttons goes first: drawn anew
+    // under the pointer, the button would not hear it.
+    lifetime.listen(card, "focusout", () => {
+      delete card.dataset.picking;
+      const draw = () => { lifetime.timeout(ports.redraw, 0); };
+      if (card.matches(":active")) lifetime.listen(window, "pointerup", draw, { once: true }); else draw();
+    });
+    hands.set(card, hand);
+  };
   return {
     render(run, entry, live, latest = false) {
       const board = entry?.board;
@@ -331,13 +366,18 @@ export function planProgress(ports: ProgressPorts): PlanProgress {
         card = el("section", "", "coding-plan-progress");
         card.dataset.codingPlanProgress = run.ref.run_id;
         card.setAttribute("aria-label", uiText.text("coding.plan.progress"));
+        take(card);
       }
-      const signature = JSON.stringify([board.version, board.terminal, board.progress_summary, board.nodes.map(node => [node.id, node.state, node.skipped, node.unknown_outcome, node.scope_removed, node.story_points, node.progress]), live, latest, run.phase, entry.verdicts]);
-      // Never rebuild under the person's hands: an open form keeps the card as it is until they finish.
-      if (card.dataset.editing === "true" || card.dataset.busy === "true" || card.dataset.signature === signature) return card;
+      // Never rebuild under the person's hands: what they are writing keeps the card as it is until they finish, unless its step can no longer
+      // be changed. A field they have written nothing in does not.
+      const hand = hands.get(card)!;
+      keepHand(card, hand, ports.tasks(), ports.running());
+      const signature = JSON.stringify([board.version, board.terminal, board.progress_summary, board.nodes.map(node => [node.id, node.state, node.skipped, node.unknown_outcome, node.scope_removed, node.story_points, node.progress]), live, latest, run.phase, entry.verdicts, ports.tasks()?.map(task => [task.id, task.changeable]), hand.at, hand.paused, hand.said?.text]);
+      const writing = card.dataset.signature && card.dataset.hand === (hand.at ?? "") && fields(card).some(field => field === document.activeElement && (card.dataset.composing === "true" || field.value !== field.defaultValue));
+      if (writing || card.dataset.signature && card.dataset.picking === "true" || card.dataset.editing === "true" || card.dataset.busy === "true" || card.dataset.signature === signature) return card;
       card.setAttribute("aria-label", uiText.text("coding.plan.progress"));
       card.dataset.signature = signature;
-      drawCard(ports, card, run, entry, board, live, latest);
+      drawCard(ports, card, hand, run, entry, board, live, latest);
       return card;
     },
   };

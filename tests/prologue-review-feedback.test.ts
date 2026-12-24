@@ -43,7 +43,7 @@ test('AC-11: packed SDK: rejected review feedback reaches the next model request
     const prompts = homePrompts(root), host = new AgentHost({ prompts, reviews: queue });
     host.register(adapter);
     const handle = await host.start("prologue", { ...owner,directory,session,task:'Change a.ts after host review.', role_id: "writer" }, {
-      authorizedDirectories: [project], manifest: { directory_input_port: "project", roles: [{ name: "writer", role_id:'writer',execution:'text-edit',prompts:[],host_tools:['read-file','write'] }] },
+      authorizedDirectories: [project], manifest: { roles: [{ name: "writer", role_id:'writer',execution:'text-edit',prompts:[],host_tools:['read-file','write'] }] },
     });
     const first=await until(async()=>{const review=queue.list('board','pending')[0];const view=await adapter.read(handle.ref);if(!review && ['failed','completed'].includes(view.phase))throw new Error(JSON.stringify({view,requests}));return review;});assert.equal(await readFile(join(project,'a.ts'),'utf8'),'original\n');
     const note='第 1 行不要写 wrong，改为 revised。保留新提案供我批准。反馈标记 REVIEW-FEEDBACK-1。';
@@ -99,7 +99,7 @@ test('AC-11: packed SDK: a refused command carries its reason, naming the comman
     const prompts = homePrompts(root), host = new AgentHost({ prompts, reviews: queue });
     host.register(adapter);
     const handle = await host.start("prologue", { ...owner,directory,session,task:'Touch a file.', role_id: "builder" }, {
-      authorizedDirectories: [project], manifest: { directory_input_port: "project", roles: [{ name: "builder", role_id:'builder',execution:'operate',prompts:[],host_tools:['read-file','run-command'] }] },
+      authorizedDirectories: [project], manifest: { roles: [{ name: "builder", role_id:'builder',execution:'operate',prompts:[],host_tools:['read-file','run-command'] }] },
     });
     const asked=await until(async()=>{const review=queue.list('board','pending')[0];const view=await adapter.read(handle.ref);if(!review && ['failed','completed'].includes(view.phase))throw new Error(JSON.stringify({view,requests}));return review;});
     assert.equal(asked.document.kind,'command');

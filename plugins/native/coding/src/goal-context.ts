@@ -13,13 +13,23 @@ import { planTextMaterial, type AgentTextMaterial, type AgentRunView } from "@mo
 import { CODING_GOAL_CONTEXT_TYPE } from "./artifacts.js";
 import { codingData } from "./words.js";
 import { codingErrors, codingRefusalText } from "./words.js";
+import { codingActionControl, type CodingBeforeWrite } from "./route-entry.js";
 const PREFIX = "coding-goal-context:";
 /** Not `canonicalJsonText`: the digest of this text is the stored artifact id, and a Goal's open fields can hold integer-shaped keys, which it orders differently. */
 function serialize(value: unknown, indent?: number): string {
   return JSON.stringify(canonicalJsonValue(value), undefined, indent);
 }
-export function goalContextDigest(snapshot: GoalContextSnapshot): string {
-  return createHash("sha256").update(serialize(snapshot)).digest("hex");
+const digestOf = (value: unknown) => createHash("sha256").update(serialize(value)).digest("hex");
+/** What was read is kept under all of it, how far the Goal had come included: the same reading is one artifact. */
+const lineOf = (snapshot: GoalContextSnapshot) => PREFIX + digestOf(snapshot);
+const ASKED = ["title", "outcome", "why", "business_logic", "in_scope", "out_of_scope", "constraints", "required_inputs", "promised_outputs"] as const;
+/**
+ * What the Goal asks: its words and bounds, the agreement, the requirements and the decisions in force. How far it has come (its status,
+ * reports, events and times) is no part of it, so work on a Goal is never taken for a change of it.
+ */
+export function goalContextDigest({ goal, state, requirements }: GoalContextSnapshot): string {
+  return digestOf({ project_id: goal.project_id, goal_id: goal.goal_id, asked: ASKED.map(field => goal[field] ?? null),
+    agreement: state.agreement, decisions: state.current_decisions ?? null, requirements });
 }
 function material(snapshot: GoalContextSnapshot, reference?: ArtifactReference): AgentTextMaterial {
   const value = { material_id: PREFIX + (reference?.version_uuid ?? "preview"),
@@ -70,31 +80,33 @@ function readGoalSnapshot(context: PluginStartContext, reference: ArtifactRefere
   if (!record || record.artifact_type_id !== CODING_GOAL_CONTEXT_TYPE || record.schema_version !== 1
     || record.availability !== "available" || record.lifecycle_state !== "active") throw codingErrors.invalid("Cannot read the fixed goal", { key: "coding.server.goal-fixed-unreadable" });
   const snapshot = record.payload as unknown as GoalContextSnapshot;
-  if (snapshot?.goal?.project_id !== context.project_id || record.artifact_id !== PREFIX + goalContextDigest(snapshot) || record.version !== 1 || record.version_uuid !== reference.version_uuid || record.producer_plugin_id !== context.plugin_id) throw codingErrors.invalid("Fixed goal does not match its source", { key: "common.error.invalid" });
+  if (snapshot?.goal?.project_id !== context.project_id || record.artifact_id !== lineOf(snapshot) || record.version !== 1 || record.version_uuid !== reference.version_uuid || record.producer_plugin_id !== context.plugin_id) throw codingErrors.invalid("Fixed goal does not match its source", { key: "common.error.invalid" });
   return { snapshot, reference };
 }
 function readGoalContext(context: PluginStartContext, reference: ArtifactReference) {
   const value = readGoalSnapshot(context, reference);
   return { ...value, digest: goalContextDigest(value.snapshot), material: material(value.snapshot, reference) };
 }
-export function saveGoalContext(context: PluginStartContext, sessionId: string, value: Awaited<ReturnType<typeof currentGoalContext>>) {
-  const { snapshot, digest } = value;
-  const items = context.services!.processItems!, line = PREFIX + digest;
-  const head = items.head(line);
-  const { version_uuid } = head ?? items.record({ artifact_id: line, version: 1, artifact_type_id: CODING_GOAL_CONTEXT_TYPE, schema_version: 1,
+/** Keeps the Goal as it was read. `link` makes it the one the conversation goes by. */
+export function keepGoalContext(context: PluginStartContext, sessionId: string, { snapshot, material }: Awaited<ReturnType<typeof currentGoalContext>>) {
+  const items = context.services!.processItems!, line = lineOf(snapshot);
+  const { version_uuid } = items.head(line) ?? items.record({ artifact_id: line, version: 1, artifact_type_id: CODING_GOAL_CONTEXT_TYPE, schema_version: 1,
     content: { kind: "inline", payload: JSON.parse(JSON.stringify(snapshot)) },
-    metadata: { title: value.material.title, goal_id: snapshot.goal.goal_id } }).artifact;
-  const reference = { version_uuid };
-  if (readGoalContext(context, reference).digest !== digest) throw codingErrors.invalid("Fixed goal does not match its source", { key: "common.error.invalid" });
-  context.services!.storage!.set(`goal-context:${sessionId}`, JSON.stringify(reference));
+    metadata: { title: material.title, goal_id: snapshot.goal.goal_id } }).artifact;
+  return { ...readGoalContext(context, { version_uuid }), link: () => { context.services!.storage!.set(`goal-context:${sessionId}`, JSON.stringify({ version_uuid })); } };
 }
-export async function resolveGoalContext(context: PluginStartContext, sessionId: string, goalId: string | null, control?: Pick<ActionExecutionContext, "signal" | "beforeEffect" | "assert_authority_current">) {
+/**
+ * The linked Goal as a round starts: always as it is now, kept behind the round's own write check. `changed`: what it asks is not what the
+ * conversation last went by, so the page can say so; how far it has come is no change. The round links it once it has started. A deleted or
+ * archived one, or one no longer readable, still refuses.
+ */
+export async function resolveGoalContext(context: PluginStartContext, sessionId: string, goalId: string | null, beforeWrite: CodingBeforeWrite) {
   if (!goalId) return null;
   const saved = savedGoalContext(context, sessionId);
   if (!saved || saved.snapshot.goal.goal_id !== goalId) throw codingErrors.invalid("Linked goal has no fixed version", { key: "coding.server.goal-not-fixed" });
-  const current = await currentGoalContext(context, goalId, control);
-  if (current.digest !== saved.digest) throw codingErrors.invalid("Linked goal changed before submission", { key: "coding.server.goal-context-changed" });
-  return saved;
+  const current = await currentGoalContext(context, goalId, codingActionControl(beforeWrite));
+  await beforeWrite(); beforeWrite.assert_current();
+  return { ...keepGoalContext(context, sessionId, current), changed: current.digest !== saved.digest };
 }
 /** Reads only this Run's frozen source, never the session's later association. */
 export function runGoalContext(context: PluginStartContext, run: AgentRunView) {

@@ -317,7 +317,7 @@ const manifest = parsePluginManifest({
   }],
   agent: {
     roles: [{ role_id: "helper", name: "Note helper", prompts: ["notes-helper"], execution: "read-only", host_tools: [] }],
-    conversation_board: { goal_verifier_action: id("helper.check") },
+    conversation: { done: { done_action: id("helper.check") } },
   },
   state_machines: [{
     machine_id: `${PLUGIN_UUID}.result`,

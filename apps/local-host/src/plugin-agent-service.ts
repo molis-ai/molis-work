@@ -9,7 +9,7 @@ import { newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { assertCapturedPluginActionCurrent, createPluginBackgroundClient, currentPluginInvocation, inPluginInstance, markPluginActionChecked, pluginActivationOpen, type PluginInstance, pluginInvocationReadOnly, pluginModelErrors } from "@molis-ai/molis-work-plugin-runtime";
 import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
 import { t as uiText, textRefProblems } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { PROLOGUE_RUNTIME_ID, roleWorksInFolder } from "@molis-ai/molis-work-service-agent-host";
+import { PROLOGUE_RUNTIME_ID, roleWorksInFolder, withDefaults } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentHostComposition } from "./agent-host-composition.js";
 import { CARD_RESULT_OPEN, cardOutcomeSteps, interactionNextSteps } from "./agent-question-card.js";
 import { agentQuestionView } from "./agent-question-card.js";
@@ -39,7 +39,7 @@ export function pluginAgentsFor(home: PluginPlatformHome | null | undefined, man
         || "definition" in scope && (scope.definition.operation !== "command" || scope.definition.action.scheduling !== "concurrent" || !scope.definition.action.permissions.includes(permission))) {
         throw new ActionError("actions.forbidden", "Agent run requires a permitted concurrent command or background job", { text_key: "common.error.forbidden" });
       }
-      const role = manifest.agent?.roles.find(item => item.role_id === input.role_id);
+      const role = manifest.agent && withDefaults(manifest.agent).roles.find(item => item.role_id === input.role_id);
       if (!role) throw new ActionError("actions.forbidden", "Plugin did not declare the agent role", { text_key: "common.error.forbidden" });
       if (typeof input.task !== "string" || !input.task.trim() || typeof input.title !== "string" || !input.title.trim()
         || input.goal !== undefined && (typeof input.goal !== "string" || !input.goal.trim())
@@ -49,8 +49,9 @@ export function pluginAgentsFor(home: PluginPlatformHome | null | undefined, man
       }
       const reports = input.report_action !== undefined;
       if (reports && (typeof input.report_action !== "string" || !input.report_action)) throw new ActionError("actions.input_invalid", "Invalid agent report action name", { text_key: "common.error.invalid" });
-      const reads = role.execution === "read-only";
-      if (reports && role.execution !== undefined && !reads) {
+      // Only a role that says it is read-only is given the project to read. One that says nothing of its execution only reads too, and is given nothing.
+      const said = manifest.agent!.roles.find(item => item.role_id === role.role_id)!.execution, reads = said === "read-only";
+      if (reports && said !== undefined && !reads) {
         throw new ActionError("actions.forbidden", "Agent reporting requires a read-only role", { text_key: "common.error.forbidden" });
       }
       let continuation: RetainedActionAuthority | undefined;
@@ -112,7 +113,7 @@ export function pluginAgentsFor(home: PluginPlatformHome | null | undefined, man
           if (!chosen?.realpath_verified) throw new ActionError("actions.forbidden", "Project has no verified workspace for the agent", { text_key: "workbench.plugin-agent.error.workspace-required" });
           workspace = { directory: { canonical_path: chosen.canonical_path, realpath_verified: true } };
         }
-        const result = await runPreparedAgent(runtime, caller, input, workspace, { ...prepared.authority, beforeStart: beforeEffect, assertBeforeStart: assertCurrent, beforeDispatch: beforeEffect, assertBeforeDispatch: assertCurrent, revocationSignal: lifetime.signal }, { signal: lifetime.signal, deadline: clock?.signal }, assertCurrent, reads || reports, reported,
+        const result = await runPreparedAgent(runtime, caller, input, workspace, { ...prepared.authority, one_call: true, beforeStart: beforeEffect, assertBeforeStart: assertCurrent, beforeDispatch: beforeEffect, assertBeforeDispatch: assertCurrent, revocationSignal: lifetime.signal }, { signal: lifetime.signal, deadline: clock?.signal }, assertCurrent, reads || reports, reported,
           (adapter, handle) => {
             if ("definition" in scope && scope.caller.retainAuthority && scope.caller.current_action) {
               const source = scope.caller;
@@ -144,7 +145,7 @@ async function runPreparedAgent(runtime: AgentHostComposition, caller: HostPlugi
     check();
     const { goal } = input;
     if (goal !== undefined) {
-      await effect(() => adapter.conversation!.setGoal(session, { description: goal }));
+      await effect(() => adapter.conversation!.setGoal(session, { description: goal }, withDefaults(authority.manifest).conversation.done));
       check();
     }
     // Prologue keeps the full task and supplies a round-scoped reader when it exceeds the inline budget.
@@ -258,14 +259,15 @@ interface PluginJobGate {
 }
 
 export function pluginBackgroundFor(definition: PluginDefinition, context: PluginStartContext, assertActive: () => void, jobs: PluginJobGate) {
-  if (!hasPluginBackground(definition)) return undefined;
+  // A plugin with an Agent goes on with its sessions as a job of its activation (`runJob`), whether or not its own code keeps any.
+  if (!hasPluginBackground(definition) && !definition.manifest.agent) return undefined;
   const declarations = definition.manifest.background?.jobs ?? [];
   const home = jobs.home;
   const withLocale = home ? <T>(run: (locale: ActionLocale) => T) => runBackgroundWorkIn(home, run) : undefined;
   const subscribeGrantChanges = home ? (check: () => void) => onHomePermissionRevoked(home, check) : undefined;
   const background = createPluginBackgroundClient({ install_id: context.install_id, installation_generation: context.installation_generation, assertActive, requireGrant: permission => context.requireGrant(permission),
     installationPermissions: definition.manifest.permissions.map(row => row.permission), withLocale, subscribeGrantChanges,
-    ...(declarations.length ? { jobs: { declarations, activation: jobs.activation ?? context, actor_id: jobs.actor_id, plugin_uuid: definition.manifest.plugin_uuid, ...(jobs.project_id ? { project_id: jobs.project_id } : {}),
+    ...(declarations.length || definition.manifest.agent ? { jobs: { declarations, activation: jobs.activation ?? context, actor_id: jobs.actor_id, plugin_uuid: definition.manifest.plugin_uuid, ...(jobs.project_id ? { project_id: jobs.project_id } : {}),
       assertInstallationCurrent: installationCheck(jobs.record),
       subscribe: subscribeGrantChanges,
       enabling: () => jobs.project_id ? existingPartitionPluginHost(home)?.enabling(definition.manifest.plugin_uuid, jobs.project_id) : undefined,

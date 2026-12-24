@@ -2915,6 +2915,8 @@
     "workbench.catalog-board.ws.spec-marks": "8 つの状態",
     "workbench.catalog-board.ws.spec-offline": "オフライン",
     "workbench.catalog-board.ws.spec-unread": "読み込めないとき",
+    "workbench.catalog-board.ws.spec-change": "まだ始まっていないステップの変更",
+    "workbench.catalog-board.ws.spec-step-work": "ステップで行われたこと",
     "workbench.catalog-board.ws.spec-glance": "横に置けないとき、会話の最後の 1 行",
     "workbench.catalog-board.ws.spec-conversation": "タスクを押すと、会話のタブで過程が開きます",
     "workbench.catalog-board.ws.spec-deep": "4 段のパス",

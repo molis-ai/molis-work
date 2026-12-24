@@ -3,7 +3,8 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import type { ArtifactsApplicationApi, ProcessItemsApplicationApi } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { ActionError, type ExactActionReference, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
-import { type PluginDefinition, pluginErrors, type PluginExecutionControl, type PluginExecutor, type PluginInstallationCleanup, type PluginInstanceRecord, type PluginJobControl, type PluginManifest, type PluginPrivateStorage, type PluginRuntimeRepository, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { AgentContinuationStartAnswer } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import { type PluginContinuation, type PluginDefinition, pluginErrors, type PluginExecutionControl, type PluginExecutor, type PluginInstallationCleanup, type PluginInstanceRecord, type PluginJobControl, type PluginManifest, type PluginPrivateStorage, type PluginRuntimeRepository, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginDevelopmentInput, PluginDevelopmentResult } from "@molis-ai/molis-work-contracts/platform/tooling";
 import type { UiHostApi } from "@molis-ai/molis-work-contracts/platform/ui";
 import { forgetDeclaredRulesIn, forgetInstallJudgmentsIn } from "@molis-ai/molis-work-module-judgment-rules";
@@ -352,12 +353,19 @@ export class PluginHostExecutor implements PluginExecutor {
     }
   }
 
-  /** Runs what the platform gives a running installation as one of its declared jobs (`HostSession.runJob`). */
-  runJob<T>(installId: string, job: string, work: (control: PluginJobControl) => Promise<T>): Promise<T> {
+  /** The platform's own start of a session's next round, inside the job `runJob` runs for it (`HostSession.goOn`). */
+  goOn(installId: string, continuation: PluginContinuation, control: PluginJobControl): Promise<AgentContinuationStartAnswer> {
+    return this.running(installId).goOn(continuation, control);
+  }
+
+  private running(installId: string): HostSession {
     const session = this.sessions.get(installId)?.session;
     if (!session) throw new ActionError("actions.plugin_unavailable", "Plugin is not running", { text_key: "common.error.plugin-unavailable" });
-    return session.runJob(job, work);
+    return session;
   }
+
+  /** Runs what the platform gives a running installation as a job of its activation (`HostSession.runJob`). */
+  runJob<T>(installId: string, job: string, work: (control: PluginJobControl) => Promise<T>): Promise<T> { return this.running(installId).runJob(job, work); }
 
   async stopProjectJobs(projectId: string): Promise<void> {
     await Promise.all([...this.sessions.values()].map(held => held.session.stopProjectJobs(projectId)));

@@ -66,6 +66,7 @@ test("BRC-03 · navigation keeps shell owners, titles and enabled views", () => 
     [stalledId, "旧安装入口", "advance", "extend", false],
     ["artifacts", "成果", "make", null, true],
     ["sessions", "外部会话", "make", null, true],
+    ["memory", "记忆", "personal", null, true],
     [stageId, "原包名称", null, null, false],
   ]);
   assert.ok(rail.every(entry => !("chosen" in entry)));
@@ -88,6 +89,7 @@ test("BRC-03 U1 the tab directory carries platform icons and uses the plugin's o
   assert.equal(glyphs.get("market"), "grid");
   assert.equal(glyphs.get("artifacts"), "package");
   assert.equal(glyphs.get("sessions"), "history");
+  assert.equal(glyphs.get("memory"), "note");
   assert.equal(glyphs.get(stageId), "package", "the first declared stage has no icon, even though the rail places the file view first");
   assert.equal(railEntries([builtinPluginUuid("goals")], pagePluginDirectory()).find(entry => entry.surface === builtinPluginUuid("goals"))?.glyph, "target", "the navigator keeps its own icon");
 });

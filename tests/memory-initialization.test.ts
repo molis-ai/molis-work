@@ -105,7 +105,7 @@ test("a new Home notes things by itself; saving and reading work, and a later sa
     const foreignHome = join(home, "unrelated-home");
     assert.throws(() => ensureSystemAgentService(env.host, foreignHome), { code: "actions.home_mismatch" });
     assert.equal(existsSync(foreignHome), false, "a rejected Home binding does not initialize its target");
-    assert.equal(env.service.prefsFor(LOCAL_PERSON_ACTOR_ID, "project", PROJECT_A).auto, false);
+    assert.equal(env.service.prefsFor(LOCAL_PERSON_ACTOR_ID, "project", PROJECT_A).auto, true);
     assert.equal((await env.service.offer(worker, automatic)).outcome, "candidate");
     assert.equal((await env.service.list(person)).items.length, 0);
     const saved = await env.actions.invoke(memoryActions.write, { spaces: ["*"], text: "周报先写风险", kind: "preference" });

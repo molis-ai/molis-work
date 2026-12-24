@@ -904,8 +904,7 @@ test("an exact repeat is a duplicate and a formatting-only restatement is a new 
     ref: { kind: "memory-source", id: source.event_id, revision: source.version }, at: new Date(source.occurred_at_ms).toISOString() })),
   "both canonical original identities remain exact, with the words quoted");
   assert.doesNotMatch(JSON.stringify(env.ledger().changes(LOCAL_PERSON_ACTOR_ID, 200)), /NSM/, "the ledger holds none of them");
-  assert.equal(exact.memory!.evidence.length, 3);
-  assert.equal(exact.memory!.evidence[2]!.text, typedText);
+  assert.deepEqual(exact.memory!.evidence.slice(2).map(one => [one.kind, one.text]), [["work", undefined], ["said", typedText]], "the work they were said in, and what the person typed since");
 
   const variants = ["Use short headings", "use short headings", "Use  short headings", "Use\r\nshort headings", "Use short headings."];
   const original = await memory.write(person(), { text: variants[0]! });

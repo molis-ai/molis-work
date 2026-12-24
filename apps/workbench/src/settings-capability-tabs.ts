@@ -1,6 +1,7 @@
 import { t as uiText, renderSettingRow, renderSettingsSection, renderSwitch, escapeHtml, icon, renderButton, t, renderNote, renderObjectRow } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readFileSync } from "node:fs";
 import { CHARACTER_IMPORT_RUNTIMES } from "@molis-ai/molis-work-contracts/modules/characters";
+import { objectLink } from "@molis-ai/molis-work-contracts/platform/object-link";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { externalTool } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import { ANCHORED_MENU_CLIENT_SCRIPT } from "@molis-ai/molis-work-design-system";
@@ -33,7 +34,7 @@ export function renderMemorySettings({ scope, projectId, projects }: { scope: "p
     ${renderSettingsSection({ title: text("workbench.settings-memory.take"), id: "memory-take-title", body: `
       <div data-memory-unfinished hidden>${renderSettingRow({ name: text("workbench.settings-memory.unfinished"), hint: "", hintAttrs: { "data-memory-unfinished-count": true }, control: button(text("workbench.settings-memory.unfinished-go-on"), { "data-memory-go-on": "" }) })}</div>
       ${renderSettingRow({ name: text("workbench.settings-memory.open"), hint: text("workbench.settings-memory.open-hint"),
-        control: renderButton({ label: text("workbench.settings-memory.open-it"), size: "sm", variant: "secondary", href: `/projects/${encodeURIComponent(projectId ?? PERSONAL_SPACE_PROJECT_ID)}/?openPlugin=memory`, attrs: { "data-work-surface-link": "memory" } }) })}
+        control: renderButton({ label: text("workbench.settings-memory.open-it"), size: "sm", variant: "secondary", href: objectLink(projectId ?? PERSONAL_SPACE_PROJECT_ID, { surface: "memory" }), attrs: { "data-work-surface-link": "memory" } }) })}
       ${renderSettingRow({ name: text("workbench.settings-memory.export"), hint: text("workbench.settings-memory.export-hint"), control: button(text("workbench.settings-memory.export"), { "data-memory-export": "" }) })}
       ${renderSettingRow({ name: text("workbench.settings-memory.import"), hint: text("workbench.settings-memory.import-hint"),
         control: `<label class="mw-btn mw-btn--secondary mw-btn--sm">${uiText("workbench.settings-memory.import-choose")}<input type="file" accept="application/json,.json" data-memory-import hidden></label>` })}

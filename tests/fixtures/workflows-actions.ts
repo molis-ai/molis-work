@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import type { PluginExecutionControl, PluginNotificationInput } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginExecutionControl, PluginNotificationPost } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionService, assertActionInput } from "@molis-ai/molis-work-kernel";
 import { ActionError, type ActionAvailability, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionReference, type BoundActionClient, type WorkflowPayload } from "@molis-ai/molis-work-contracts/platform/actions";
 import { assistantHandedActions } from "@molis-ai/molis-work-contracts/services/assistant-handed";
@@ -25,7 +25,7 @@ export interface WorkflowsPortOptions {
 }
 
 /** The person's grants, the times and the notices, as the platform keeps them for one project; the Host's own have their own tests. */
-export interface AutoPlatform { /** The platform would not have it done just now. */ refuses?: true; readonly grants: Map<string, { version: string; since: string }>; readonly times: Map<string, unknown>; readonly missed: { entry_key: string; due_at: string }[]; readonly notices: PluginNotificationInput[] }
+export interface AutoPlatform { /** The platform would not have it done just now. */ refuses?: true; readonly grants: Map<string, { version: string; since: string }>; readonly times: Map<string, unknown>; readonly missed: { entry_key: string; due_at: string }[]; readonly notices: PluginNotificationPost[] }
 export const autoPlatform = (): AutoPlatform => ({ grants: new Map(), times: new Map(), missed: [], notices: [] });
 
 /** A store over a library of its own, as the Runtime opens one for a partition. */
@@ -57,7 +57,7 @@ export function workflowsTestPorts(store: WorkflowsStore, service: ActionClient,
       } },
     due: { register: entry => { auto.times.set(entry.entry_key, entry.due_at); return entry; }, repeat: (entry_key, timing) => { auto.times.set(entry_key, timing); return { entry_key, due_at: "" }; }, cancel: key => auto.times.delete(key),
       list: () => ({ items: [], next_cursor: null }), missed: page => ({ items: auto.missed.filter(one => one.entry_key === page?.entry_key), next_cursor: null }) },
-    notify: async input => { auto.notices.push(input); return {}; },
+    notifications: { send: async input => { auto.notices.push(input); return { notification_id: input.key, outcome: "new" }; }, settle: async () => {} },
   };
   const own = ownPartitionStores<WorkflowsStore>(run => run(store)), { heard } = options;
   const ports: WorkflowsActionPorts = { ...platform, ...own, ...(heard ? { write: async (run, more) => { const made = await own.write(run, more); await heard(); return made; } } : {}), fixedVersions: noFixedVersions,

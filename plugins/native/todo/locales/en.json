@@ -672,6 +672,10 @@
     "todo.agent-prompt.todo-nudge-draft.used-by-1": "Todo’s nudge panel",
     "todo.note.letter-unconfirmed": "That letter was not confirmed as sent. Check Sent in your mailbox; the letter is kept",
     "todo.note.letter-on-its-way": "The letter to {who} is still being sent. Look again in a moment",
-    "todo.note.nudge-not-recorded": "The letter went out, but it was not written down. Open the nudge again and choose “I sent it myself”"
+    "todo.note.nudge-not-recorded": "The letter went out, but it was not written down. Open the nudge again and choose “I sent it myself”",
+    "todo.notification.nudge": "Time to nudge",
+    "todo.notification.nudge-about": "Someone you’re waiting on hasn’t replied by the day you set",
+    "todo.notification.nudge-who": "Still waiting on {who}. It’s time to follow up",
+    "todo.notification.nudge-reply": "Still waiting for a reply. It’s time to follow up"
   }
 }

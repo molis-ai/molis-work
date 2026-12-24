@@ -1,8 +1,8 @@
 import { ActionError, RUN_MISSED_GRACE_MS, type ActionExecutionContext, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
-import { OVERVIEW_REFRESH_ENTRY_KEY, type PluginDueClient, type PluginDueDelivery, type PluginExecutionControl, type PluginNotificationInput, type PluginUnattendedClient } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { OVERVIEW_REFRESH_ENTRY_KEY, type PluginDueClient, type PluginDueDelivery, type PluginExecutionControl, type PluginNotificationClient, type PluginUnattendedClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { TRUSTED_REVIEW_OWNER_DRAFT_INPUT_SCHEMA, type TrustedReviewOffer } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import { nextRecurrenceTimes, objectSchema as object } from "@molis-ai/molis-work-plugin-sdk";
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t as uiText, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { addsNothing, agreedKeys, agreementOf, beyond, usesOf, versionOf, type AbilityNow, type AutoNote, type AutoRecord } from "./auto.js";
 import { characterRoleActions } from "@molis-ai/molis-work-contracts/modules/characters";
 import { isDirectPerson, type DirectPersonCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -17,7 +17,7 @@ import { flatSteps, type WorkflowStep } from "./steps.js";
 export interface AutoPorts extends WorkflowsStores {
   readonly unattended?: PluginUnattendedClient;
   readonly due?: PluginDueClient;
-  readonly notify?: (input: PluginNotificationInput) => Promise<unknown>;
+  readonly notifications?: PluginNotificationClient;
 }
 
 /** A workflow as its page shows whether it starts by itself. None of it is there for one that has no start written down and never had. */
@@ -248,10 +248,10 @@ export function createAuto({ ports, executor, stepTitle, abilityNow, assertRunna
 
   /** One notice each time a run that nobody is watching comes to stand still, with how much of it waits for the person. */
   const tell = async (run: WorkflowRun, why: "waits" | "cut"): Promise<void> => {
-    if (!ports.notify || why === "waits" && !OPEN_RUN_STATES.includes(run.state)) return;
-    const count = waitsIn(run).size || 1;
-    const title = uiText.text(why === "cut" ? "workflows.auto.notice.cut" : "workflows.auto.notice.waits", { title: run.title || uiText.text("workflows.flow.untitled") }), summary = uiText.text("workflows.auto.notice.count", { count });
-    await ports.notify({ key: `${run.run_id}:${why}:${run.updated_at}`, title, summary, body: summary, open_plugin_id: WORKFLOWS_PLUGIN_ID });
+    if (!ports.notifications || why === "waits" && !OPEN_RUN_STATES.includes(run.state)) return;
+    const args = textArgs({ title: run.title || uiText.text("workflows.flow.untitled") });
+    await ports.notifications.send({ channel_id: why, key: `${run.run_id}:${why}:${run.updated_at}`, title: { key: why === "cut" ? "workflows.auto.notice.cut" : "workflows.auto.notice.waits", args },
+      body: { key: "workflows.auto.notice.count", args: textArgs({ count: waitsIn(run).size || 1 }) }, open: { surface: WORKFLOWS_PLUGIN_ID, id: run.workflow_id } });
   };
 
   /** Only the work itself, as the platform's grant names it, may begin a run or carry one on as that work. */
@@ -296,6 +296,7 @@ export function createAuto({ ports, executor, stepTitle, abilityNow, assertRunna
     watch();
     // They are at it now: only what comes to wait after this is news to them.
     const known = waitsIn(run);
+    if (!known.size) await ports.notifications?.settle({ id: run.workflow_id });
     await carryOn(run, async () => { const stands = ports.read(store => standing(store, runId)); if ([...waitsIn(stands)].some(one => !known.has(one))) await tell(stands, "waits"); });
     return run;
   };

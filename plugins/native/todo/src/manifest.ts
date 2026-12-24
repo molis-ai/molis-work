@@ -7,6 +7,7 @@ import { TODO_PLUGIN_ID } from "./contract.js";
 import { methodBody } from "./native-markdown.js";
 import { todoPresentation } from "./presentation.js";
 import { todoSync } from "./replication.js";
+import { NUDGE_CHANNEL_ID } from "./reminders.js";
 import { TODO_DATABASE } from "./store-support.js";
 import { TODO_UI_CONTRIBUTION_ID } from "./ui.js";
 
@@ -136,6 +137,9 @@ export const todoManifest: PluginManifest = {
   databases: { partition: TODO_DATABASE },
   overview_projection: { kinds: ["task"], refresh: { revalidate_on_visible: true } },
   mainline: { refresh: { interval_ms: 60_000, revalidate_on_visible: true } },
+  notifications: { channels: [
+    { channel_id: NUDGE_CHANNEL_ID, name: "该催了", name_text: { key: "todo.notification.nudge" }, description: "等的人过了你定的日子还没回", description_text: { key: "todo.notification.nudge-about" }, recommended: "gentle" },
+  ] },
   routes: [
     { route_id: "todo.list", method: "GET", path: "/items" },
     { route_id: "todo.create", method: "POST", path: "/items", max_body_bytes: TODO_BODY_BYTES },

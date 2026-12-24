@@ -68,6 +68,8 @@ export interface AgentStartExecution extends ActionCallOrigin {
    * with the round, and never given to a child.
    */
   readHeldText?(id: string, signal: AbortSignal): Promise<string | undefined>;
+  /** Host-delivered child question pending IDs included in this round's opening materials, for durable delivery receipts. */
+  delivered_questions?: readonly string[];
   /** The work owner's exact subject for this Run, supplied only by the trusted Host. */
   delegation?: {
     readonly subject: Extract<AgentDelegationSubject, { kind: "work" }>;

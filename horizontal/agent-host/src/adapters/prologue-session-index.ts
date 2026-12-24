@@ -94,7 +94,9 @@ export interface SessionIndex {
     /** Trusted applicability facts for this attempt; body-free and never inferred from the model's query. */
     memory_context?: { class_restrictions?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentMemoryClassPolicy; consumer: string; current_scene: string; facts?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory["facts"]; usage?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory["usage"] };
     /** The round's after-write checks, by the SDK's key for each: which checker answered (prologue-write-checks.ts). */
-    write_checks?: Record<string, AgentWriteCheckNote> }>;
+    write_checks?: Record<string, AgentWriteCheckNote>;
+    /** Pending IDs of child information questions delivered to this attempt in its opening materials. */
+    delivered_questions?: string[] }>;
   /** Host context only, without credentials, account labels or a second copy of what the person sent; `relayed` is what a page wrote for them. */
   supplements?: Record<string, SupplementContext>;
   /**

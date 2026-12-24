@@ -106,7 +106,6 @@ test("S-47 one press approves only a card that has been whole, uncovered and sti
   await browser.evaluate("void (window.older = new Promise(resolve => { window.answer = resolve; }))"); await asksBack(); await still();
   await browser.evaluate("void (window.reread = 0, window.answer())"); await browser.waitFor("window.reread > 0");
   assert.equal(await pressed(), "decided", "read again, with nothing new in it");
-  await browser.evaluate("void (window.older = null)");
 
   await browser.evaluate(`void (document.querySelector('${APPROVE}').closest('[data-agent-review-item]').querySelector('.agent-review-doc p').append(" and more"))`); await wait(100);
   assert.equal(await pressed(), "asked", "it says something else than a moment ago");

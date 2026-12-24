@@ -2,6 +2,7 @@ export { feedRuleActions, createFeedRuleHandlers, type FeedRulePreview, type Fee
 export { feedItemActions, createFeedItemHandlers, promoteOffered, FEED_ITEM_ACTIONS, type FeedItemActionPorts, type FeedItemResult, type FeedPromoteResult } from "./item-actions.js";
 export { feedSourceActions, createFeedSourceHandlers, FEED_SOURCE_ACTIONS, type FeedSourceActionPorts, type FeedSourceRegistered } from "./source-actions.js";
 
+export { FeedAttachments, feedAttachmentActions, FEED_ATTACHMENT_KIND, FEED_OWNER_FILES, type FeedAttachmentPorts, type FeedAttachmentView } from "./attachments.js";
 export * from "./ui.js";
 export * from "./projection.js";
 

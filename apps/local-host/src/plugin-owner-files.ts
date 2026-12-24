@@ -1,5 +1,5 @@
 import { constants as bufferConstants } from "node:buffer";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { closeSync, constants, fchmodSync, fstatSync, ftruncateSync, lstatSync, mkdirSync, openSync, readdirSync, readSync, realpathSync, renameSync, rmdirSync, type Stats, unlinkSync, writeFileSync } from "node:fs";
 import { open as openAsync } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
@@ -14,6 +14,7 @@ import type { PluginPlatformHome } from "./home-side.js";
 
 export const ownerFileErrors = defineErrorCodes("host", {
   owner_file_invalid: "invalid", owner_file_unsafe: "forbidden", owner_file_exists: "conflict", owner_file_changed: "conflict",
+  owner_file_no_space: "unavailable", owner_file_busy: "conflict",
 });
 export const ownerFileHasCode = (error: unknown, code: string) => error instanceof Error && "code" in error && error.code === code;
 export const unsafeOwnerFile = () => ownerFileErrors.owner_file_unsafe("Unsafe owner file path or node type", { key: "workbench.plugin-owner-files.error.unsafe" });
@@ -271,6 +272,53 @@ export function openPluginOwnerFiles(base: string, declaration: PluginOwnerFiles
       });
     },
   });
+}
+
+/** Targets a file is arriving for in this process: a second one for the same target would write into the first one's part. */
+const arriving = new Set<string>();
+
+/**
+ * Keeps one file as it arrives from outside (`services.sourcePull.connector.saveAttachment`), under a plugin's declared entries and nowhere
+ * else. It is written beside its target and takes the target's name only after its last byte and after `commit`, so a reader finds the
+ * whole file or the one before it. The part has one name per target: a Host that ended in the middle leaves at most that one, which the
+ * next try writes over and which goes with the folder it sits in. The path is walked again before the rename, as `replaceFileAtomic` does.
+ */
+export async function receiveOwnerFile(base: string, declaration: PluginOwnerFilesDeclaration, relative: string, body: AsyncIterable<Uint8Array>,
+  commit: () => Promise<void>): Promise<{ byte_length: number }> {
+  const paths = ownerFilePaths(base, declaration), target = paths.inspect(relative, "file");
+  const part = join(dirname(target.path), `.owner-file-${createHash("sha256").update(basename(target.path)).digest("hex").slice(0, 32)}.part`);
+  if (arriving.has(target.path)) throw ownerFileErrors.owner_file_busy("Owner file is already being received", { key: "workbench.plugin-owner-files.error.busy" });
+  arriving.add(target.path);
+  try {
+    paths.directories(target.parts.slice(0, -1), true);
+    const old = ownerFileNode(part);
+    if (old && !old.isFile()) throw unsafeOwnerFile();
+    if (old) unlinkSync(part);
+    let byte_length = 0, kept = false;
+    const file = await openAsync(part, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
+    try {
+      try {
+        for await (const chunk of body) {
+          await file.writeFile(bytesOf(chunk));
+          byte_length += chunk.byteLength;
+        }
+        await file.sync();
+      } catch (error) {
+        if (ownerFileHasCode(error, "ENOSPC") || ownerFileHasCode(error, "EDQUOT")) throw ownerFileErrors.owner_file_no_space("No space left for the file", { key: "workbench.plugin-owner-files.error.no-space" });
+        throw error;
+      } finally { await file.close(); }
+      await commit();
+      paths.inspect(relative, "file");
+      renameSync(part, target.path);
+      kept = true;
+      return { byte_length };
+    } finally {
+      if (!kept) {
+        try { unlinkSync(part); }
+        catch (error) { if (!ownerFileHasCode(error, "ENOENT")) throw error; }
+      }
+    }
+  } finally { arriving.delete(target.path); }
 }
 
 /** The trusted shell receives paths only after checking the current owner's declaration, grants and filesystem. */

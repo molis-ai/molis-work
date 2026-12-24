@@ -5,7 +5,7 @@ import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { pluginErrors, type IntegrationProviderItem } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginConnectionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import type { PluginConnectorSourceClient } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
-import type { ConnectorHostApi, ConnectorRawEvent } from "@molis-ai/molis-work-contracts/services/connector-host";
+import type { ConnectorHostApi, ConnectorRawEvent, SourceAttachment } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { listenerErrors } from "./store/listener.js";
 import type { ConnectorAuthStatus } from "./source-sync-support.js";
 import type { FeedApplication } from "./application.js";
@@ -35,6 +35,7 @@ interface RuntimeConnectorSyncPorts {
   /** The call's own commit (`createFeedWriter().commit` for the caller). */
   commit<T>(operation: () => T): Promise<T>;
   acquireSync(projectId: string, sourceId: string): () => void;
+  wantAttachments?(itemId: string): void;
   appendEvent(projectId: string, sourceId: string, type: string, reason: string, payload: Record<string, unknown>): void;
 }
 
@@ -61,7 +62,7 @@ export function createRuntimeConnectorSync(ports: RuntimeConnectorSyncPorts): Fe
   // The name the person gave the account, read when a sync starts and written to the source with the sync's result.
   const labels = new Map<string, string>();
   return new FeedConnectorSync({
-    feed: ports.feed, caller: ports.caller, acquireSync: ports.acquireSync, commit: ports.commit, appendEvent: ports.appendEvent, transaction: operation => operation(),
+    feed: ports.feed, caller: ports.caller, wantAttachments: ports.wantAttachments, acquireSync: ports.acquireSync, commit: ports.commit, appendEvent: ports.appendEvent, transaction: operation => operation(),
     connectionAuthority(source) {
       const slot = connectorSlotOf(source);
       let original: string | undefined;
@@ -110,6 +111,8 @@ const ATTENTION_DETAIL_MAX_STRING = 500;
 const ATTENTION_DETAIL_MAX_DEPTH = 3;
 const ATTENTION_DETAIL_MAX_NODES = 128;
 const ATTENTION_DETAIL_MAX_BYTES = 4096;
+/** An id is part of the attachment's subject id, which one action input carries. */
+const ATTACHMENT_ID = 128;
 const ATTENTION_DETAIL_KEY_PATTERN = /^[a-zA-Z][a-zA-Z0-9_.-]{0,63}$/u;
 const ATTENTION_DANGEROUS_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const ATTENTION_FORBIDDEN_TOKENS = ["title", "summary", "body", "message", "content", "credential", "cursor"] as const;
@@ -203,7 +206,17 @@ export function providerItemOf(payload: ConnectorRawEvent["payload"]): Integrati
     ...(body === undefined ? {} : { body }), ...(url === undefined ? {} : { url }), ...(occurredAt === undefined ? {} : { occurredAt }), ...(author === undefined ? {} : { author }),
     ...(KINDS.has(kind) ? { kind: kind as IntegrationProviderItem["kind"] } : {}), ...(PRIORITIES.has(priority) ? { priority: priority as IntegrationProviderItem["priority"] } : {}),
     ...(Array.isArray(tags) ? { tags: tags.filter((tag): tag is string => typeof tag === "string") } : {}),
-    ...(attention === undefined ? {} : { attention }) };
+    ...(attention === undefined ? {} : { attention }),
+    ...(payload.body_omitted === "too_large" ? { body_omitted: "too_large" as const } : {}),
+    ...(Array.isArray(payload.attachments) ? { attachments: payload.attachments.flatMap(attachmentOf) } : {}) };
+}
+
+/** A file as the integration lists it; one that does not say which it is or what it is called is left out. Its name is shown and nothing else. */
+function attachmentOf(value: unknown): SourceAttachment[] {
+  if (!isPlainObject(value)) return [];
+  const { attachment_id, name, media_type, byte_length } = value;
+  if (typeof attachment_id !== "string" || !attachment_id || attachment_id.length > ATTACHMENT_ID || typeof name !== "string" || !name.trim() || typeof media_type !== "string" || !media_type) return [];
+  return [{ attachment_id, name, media_type, byte_length: typeof byte_length === "number" && Number.isSafeInteger(byte_length) && byte_length >= 0 ? byte_length : null }];
 }
 
 /** Whether an account source may be read now: the person bound an account to it and it still works. A public source needs none. */

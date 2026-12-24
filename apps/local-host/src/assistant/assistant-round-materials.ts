@@ -239,7 +239,7 @@ export class AssistantRoundMaterials {
       dynamic.push(...chunked({ title: "Tasks taken back by the person" }, "taken-back", JSON.stringify(taken)));
     }
     // Background work it started and any ending not delivered in a started round.
-    const deliveredJobs: string[] = [], handedBack: HandedBackNow = { delivered: [], unread: [], questions: [] }, resultChecks: Array<() => void> = [];
+    const deliveredJobs: string[] = [], handedBack: HandedBackNow = { delivered: [], unread: [], returned: [] }, resultChecks: Array<() => void> = [];
     // What its sub-tasks handed back that it has not had yet (marked with the rest once the round has started). The two are read at once (B-08).
     const [jobs, handed] = await Promise.all([this.link.jobs.material(work, deliveredJobs).catch(() => undefined), this.link.delegations.dispatches.returns.material(conversationOf(work), resultChecks, handedBack)]);
     if (jobs) dynamic.push(...chunked({ title: "Background jobs" }, "jobs", jobs));

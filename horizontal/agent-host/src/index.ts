@@ -27,6 +27,7 @@ export { deliverSubagentAnswer, factualQuestion, questionInformation, verifiedAn
 export * from "./dispatch/index.js";
 import { backgroundReturnGuard, handsOut, sessionBinding, subagentExecution } from "./run-start.js";
 import type { PluginDispatches } from "./dispatch/plugin-scene.js";
+import { askedNow } from "./dispatch/port.js";
 import { agentErrors } from "./errors.js";
 import { onDemandTextMaterial, planTextMaterial, parseAgentRunBudget } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { materialInstructions } from "./material-instructions.js";
@@ -606,7 +607,7 @@ export class AgentHost implements AgentHostApi {
     const back = new Map([...checkReturn?.parts ?? [], ...handing?.returned ?? []].map(part => [part.child_run.run_id, part]));
     const questions: ChildInformation | undefined = back.size && subagents?.length && hostTools.includes("dispatch-subagent")
       ? await childInformation(this, authority, session, [...back.values()]) : undefined;
-    const heard = [...authority.delivered_questions ?? [], ...handing?.questions ?? [], ...questions?.asked ?? []];
+    const heard = [...authority.delivered_questions ?? [], ...(handing ? askedNow(handing) : [])];
     if (questions) resolvedTextMaterials.push(planTextMaterial({
       material_id: `subtask-questions-${randomUUID()}`, title: "Subtask information requests",
       text: JSON.stringify({ source: "subtask-questions", works: questions.works }),

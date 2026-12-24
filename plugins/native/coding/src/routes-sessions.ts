@@ -160,7 +160,7 @@ const stopSubtasks = async (a: CodingActivation, record: CodingSessionRecord, gi
   const actions = codingActions(a.context, beforeWrite), session = { runtime_id: record.runtime_id, session_id: record.runtime_session_id };
   const { runs } = await actions.invoke(agent.readSession, [session]);
   const going = (await allSettledOrThrow(runs.map(async run => (await actions.invoke(agent.listSubagents, [session, run]))
-    .flatMap(child => child.child_run && (child.state === "running" || child.queued || child.queue_unconfirmed) ? [{ run, id: child.subagent_id, child_run: child.child_run }] : [])))).flat();
+    .flatMap(child => child.child_run && (["running", "reconcile-required"].includes(child.state) || child.queued || child.queue_unconfirmed) ? [{ run, id: child.subagent_id, child_run: child.child_run }] : [])))).flat();
   const given = new Set<string>();
   for (;;) {
     const next = (await a.waits.openWaitsOf(record)).find(wait => wait.wait.background_subtasks && !given.has(wait.wait.wait_id));

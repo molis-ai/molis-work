@@ -21,6 +21,8 @@ export interface AgentSubagentReturn {
   parent_run: AgentRunRef;
   subagent_id: string;
   child_run: AgentRunRef;
+  /** What it still works on and asks that no round of the assigning session was started with (`AgentConversationBoardPort.returned`): the pending ids. */
+  asks?: string[];
 }
 
 export interface AgentCollaborationWait {

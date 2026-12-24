@@ -6,7 +6,7 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { type MethodHandoff, carriesPrivateSessionInput, chosenFile, sourceMaterials, stripExternalSessionPersistence } from "./assistant-external-sessions.js";
 import { threadReplyMaterials } from "./assistant-threads.js";
 import type { AssistantContinuations } from "./assistant-continuations.js";
-import { agentActions, withRoundSkillHandles, type AgentHost, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
+import { agentActions, askedNow, withRoundSkillHandles, type AgentHost, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import { isTerminalAgentPhase, type AgentActionReviewControl, type AgentRunRef, type AgentRunView, type AgentSessionRef, type AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { requireSynchronous, WORK_EXECUTOR_TELLINGS, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { conversationOf, ensureRootWorkGraph, type AssistantDelegations } from "./assistant-delegation.js";
@@ -625,7 +625,7 @@ async function startFreshAssistantRound(deps: DispatchBaseDeps & {
           : intent?.event?.source === "delegation" || intent?.event?.source === "handback" || intent?.resume_wait === "subtask-update" ? { queued: "leave" as const } : {}),
         ...(intent?.report_only ? { report_only: true as const } : {}) }),
         { ...authority, ...intent?.folder?.authority, ...(delegation ? { delegation } : {}), ...(roundGetsSidePanel(work, intent?.report_only) ? { sidePanel: () => true } : {}),
-          ...(ready.handedBack?.questions.length ? { delivered_questions: ready.handedBack.questions } : {}),
+          ...(ready.handedBack ? { delivered_questions: askedNow(ready.handedBack) } : {}),
           round_instructions: directives, prompt_materials: work.thread_round ? undefined : intent?.roles,
           handing: () => intent?.handed?.() });
       handoff.accepted(started.ref.run_id); return started;

@@ -1,15 +1,13 @@
 import { questionAnswer } from "@molis-ai/molis-work-plugin-sdk";
 import type { AgentDelegatedWork, AgentRunRef, AgentSessionView, AgentStartExecution, AgentSubagentCommand, AgentSubagentRequestResult } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { AgentAnswerControl, AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
+import { type AgentAnswerControl, type AgentPendingQuestion, askedForFacts } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import type { AgentSubagentReturn } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { AgentHost, AgentStartAuthority } from "./index.js";
 import { sessionSubagentExecution } from "./run-start.js";
 import { agentErrors } from "./errors.js";
 
 export function factualQuestion(question: AgentPendingQuestion, session: string) {
-  return question.answerable && question.information?.parent_session === session
-    && (question.kind === "text" || question.questions?.every(field => ["text", "number", "date", "datetime"].includes(field.type)
-      || (field.type === "choice" && !field.multiple && field.options.length > 0)));
+  return question.answerable && question.information?.parent_session === session && askedForFacts(question);
 }
 
 /** Describe the question as frozen by the child, including whether verbatim free text is allowed. */
@@ -145,5 +143,5 @@ export async function childInformation(host: AgentHost, authority: AgentStartAut
     if (result.state === "unknown") throw agentErrors.collaboration_unknown("Subtask answer delivery needs verification", { key: "workbench.prologue.error.subtask-changed" });
     return { basis };
   };
-  return { inform, asked: requests.map(q => q.pending.pending_id), works: requests.map(q => ({ work_id: q.id, information: questionInformation(q.pending) })) };
+  return { inform, works: requests.map(q => ({ work_id: q.id, information: questionInformation(q.pending) })) };
 }

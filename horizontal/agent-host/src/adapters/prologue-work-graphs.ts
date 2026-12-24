@@ -13,6 +13,8 @@ import type { RoundState } from "./prologue-node-kit.js";
 import { TOOL_PROMPTS, toolReply } from "../gateway-prompts.js";
 import { sameSessionOwner, type SessionIndexStore } from "./prologue-session-index.js";
 import { isPartStep } from "../dispatch/parts.js";
+import { projectQuestion } from "./prologue-questions.js";
+import { askedForFacts } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import type { AgentBackgroundTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 type Board = ReturnType<Runtime["boards"]["get"]>;
@@ -218,7 +220,8 @@ export function createWorkWaits(runtime: Runtime, root: string, again: Continuat
       else {
         const pendings = runtime.effects.pendings.openOf(child.session.id)
           .filter(item => item.origin?.run === child.run.id && item.kind !== "effect-approval"
-            && item.purpose === "information" && item.questionParent?.session === last.session.id)
+            && item.purpose === "information" && item.questionParent?.session === last.session.id
+            && askedForFacts({ kind: item.kind, ...(item.kind === "questionnaire" ? { questions: item.questions.map(projectQuestion) } : {}) }))
           .map(item => item.ref.id);
         if (pendings.length) pendingQuestions.push({ child: subagentReturn(child), pendings });
       }
@@ -241,7 +244,8 @@ export function createWorkWaits(runtime: Runtime, root: string, again: Continuat
         });
       }
       for (const item of pendingQuestions) {
-        if (item.pendings.some(id => !heard.has(id))) questions.push(item.child);
+        const asks = item.pendings.filter(id => !heard.has(id));
+        if (asks.length) questions.push({ ...item.child, asks });
       }
     }
     if (settled.size) {

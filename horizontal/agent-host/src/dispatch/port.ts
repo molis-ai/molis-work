@@ -12,8 +12,10 @@ import type { DispatchSlots } from "./slots.js";
  * conversations are, and opens and runs them.
  */
 
-/** What the materials a round opens with say of the endings and questions behind them, by receipt. `questions`: those of its own helpers, for the runtime to keep with that round (`delivered_questions`). */
-export interface HandedBackNow extends AgentHandedBack { questions: string[] }
+/** What the materials a round opens with say of the endings and questions behind them, by receipt. `returned`: its own helpers that came back or ask while it waits for a part. */
+export interface HandedBackNow extends AgentHandedBack { returned: AgentSubagentReturn[] }
+/** Each question such a helper asks wakes the conversation once: the runtime keeps with the round it was started with (`delivered_questions`). */
+export const askedNow = ({ returned }: { readonly returned: readonly AgentSubagentReturn[] }): string[] => returned.flatMap(({ asks }) => asks ?? []);
 
 /** A conversation as its scene has it now. Asked for again by id at every check; nothing here keeps one. */
 export interface DispatchConversation {

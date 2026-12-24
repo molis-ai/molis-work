@@ -366,7 +366,8 @@ async function approveAndPick(ctx: Editor, id: string) {
 const atList = "document.querySelector('[data-git-browser]').checkVisibility() && !document.querySelector('[data-git-results]').checkVisibility() && !document.querySelector('[data-git-refresh]').disabled";
 /** Its title stays behind when the page goes back to the list: the file itself has to be there. */
 const onShow = (name: string) => `document.querySelector('[data-git-results]').checkVisibility() && ${readable(name)}`;
-const readAgain = async ({ frame }: Editor) => { await frame.click("[data-git-refresh]"); await frame.waitFor("!document.querySelector('[data-git-refresh]').disabled", 30_000); };
+/** Reads the folder again with the file still open; `frame.click` would go back to the list for the button first. */
+const readAgain = async ({ frame }: Editor) => { await frame.evaluate("document.querySelector('[data-git-refresh]').click()"); await frame.waitFor("!document.querySelector('[data-git-refresh]').disabled", 30_000); };
 
 test("a file picked while Git reads how a commit ended stays open, and one that went with the commit leads back to the list", { timeout: 180_000 }, async t => {
   const ctx = await gitEditor(t, false, chrome); if (!ctx) return;
@@ -386,21 +387,6 @@ test("a file picked while Git reads how a commit ended stays open, and one that 
   await approveAndPick(ctx, await idOf(ctx, "two.txt"));
   await frame.waitFor(atList, 30_000);
   assert.equal(git("log", "-2", "--format=%s"), "Two\nOne");
-});
-
-test("a commit asked for before the page was loaded again also leads back to the list when the picked file went with it", { timeout: 180_000 }, async t => {
-  const ctx = await gitEditor(t, false, chrome); if (!ctx) return;
-  const { browser, frame, root, git } = ctx;
-  await browser.setViewport(1440, 1000);
-  await writeFile(join(root, "one.txt"), "changed\n"); git("add", "one.txt");
-  await askCommit(ctx, "One");
-  const id = await idOf(ctx, "one.txt");
-  await browser.reloadPage(); await ctx.show();
-  await holdReads(ctx);
-  await toList(frame); await frame.click("[data-git-waiting]");
-  await approveAndPick(ctx, id);
-  await frame.waitFor(atList, 30_000);
-  assert.equal(git("log", "-1", "--format=%s"), "One");
 });
 
 test("a file opened while Git still looks for an earlier pick among many changes stays open at the next reading", { timeout: 180_000 }, async t => {

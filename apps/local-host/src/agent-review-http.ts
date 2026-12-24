@@ -1,4 +1,4 @@
-import { drawReviewWords } from "./ui-text-provider.js";
+import { drawReviewWords, drawWithPluginWords } from "./ui-text-provider.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { isDecidable, renderAgentReviewDocument, renderAgentReviewRecovery, renderAgentReviewSurface, reviewSourceSummary } from "@molis-ai/molis-work-app-workbench";
 export { reviewSourceSummary };
@@ -537,9 +537,10 @@ export async function handleAuthorizationManagementHttp(context: WebRequestConte
         platformTotal += part.total;
         platformRows.push(...part.rows);
       }
-      const rows = [...candidates.map(review => reviewSourceSummary({
+      // An operation is named in the words of the plugin that asked for it, which this page does not have.
+      const rows = [...candidates.map(review => drawWithPluginWords(review.plugin_id, () => reviewSourceSummary({
         request: review, receipt: queue.receipt(review.review_id) ?? undefined,
-      })), ...platformRows]
+      }))), ...platformRows]
         .sort((a, b) => b.at.localeCompare(a.at)).slice(0, historyLimit);
       control.assertCurrent();
       sendLocalWebJson(response, 200, { rows, omitted: Math.max(candidates.length + platformTotal - rows.length, 0) });

@@ -37,6 +37,17 @@ test("one occurrence is told once: saying it again, even after a restart or afte
   assert.equal(heard.times, 2, "only the first telling and putting it away are news to a page");
 });
 
+test("what still waits is there again when its owner said too early that it was over, unless the person put it away; news is not", t => {
+  const { all, texts } = setup(t), ask = occurrence({ key: "ask", waits: true, content: { text: "Approve?" } });
+  const { notification_id } = all.post(ask); all.post(occurrence());
+  all.close({ owner_id: OWNER, key_prefix: "" }, "over");
+  assert.deepEqual([all.post(ask), all.post(occurrence()).outcome], [{ notification_id, outcome: "changed" }, "same"]);
+  assert.deepEqual([texts(), all.claimBanners([notification_id])], [["Approve?"], []], "without another banner");
+  all.close({ notification_id }, "removed");
+  assert.equal(all.post(ask).outcome, "same");
+  assert.deepEqual(texts(), []);
+});
+
 test("the same occurrence in other words arrives again, though it was seen or put away", t => {
   const { all, clock } = setup(t);
   for (const state of ["seen", "removed", "over"] as const) {

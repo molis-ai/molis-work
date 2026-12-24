@@ -63,13 +63,18 @@ test("after a restart what still waits in a conversation is one notice, though t
   ask(asked("r1")); ask(asked("r2")); ask(asked("else", { run: { runtime_id: "prologue", session_id: "session-2", run_id: "run-2" } as AgentReviewRequest["run"] }));
   queue.cancel("r1", null);
   assert.equal(listed().length, 2);
-  // The next start: a queue that knows nothing yet, over the same Home, is handed what still waits.
-  const again = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store });
-  tellReviews(home, again);
-  t.after(() => again.close());
+  // The next start: a queue that knows nothing yet, over the same Home, is handed what still waits, in no certain order.
+  const restart = () => { const next = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store }); tellReviews(home, next); t.after(() => next.close()); return next; };
+  const again = restart();
   again.request(asked("r2"));
   assert.deepEqual(shown(home, again).map(one => one.asks), [["r2"]]);
   assert.equal(withPersonNotices(home, false, ({ all }) => all.current().filter(row => row.content.place === "session-1"))!.length, 1, "none is left behind that nothing answers any more");
+  // The one it was told under first comes back in front: it still waits, so it is told again.
+  for (const order of [["r1", "r2"], ["r2", "r1"], ["r1"]]) {
+    const next = restart();
+    for (const id of order) next.request(asked(id));
+    assert.deepEqual(shown(home, next).map(one => one.asks), [order], order.join());
+  }
 });
 
 test("an operation no round asked for is told in its plugin's own words, and is over once the person has decided", async t => {
@@ -182,6 +187,10 @@ test("what a plugin said is not shown while it is turned off in that project, or
   assert.deepEqual(texts(), [other.project_id, "platform"].sort(), "only there, and what the platform said stands");
   await home.web.post(path, await change());
   assert.deepEqual(texts(), all);
+  const turnOff = (disabled: boolean) => home.withCatalog({ homeDirectory: home.home }, catalog => { catalog.setPartitionPluginDisabled(project.project_id, todo, LOCAL_PERSON_ACTOR_ID, disabled); });
+  await turnOff(true);
+  assert.deepEqual(texts(), [other.project_id, "platform"].sort(), "turned off, and still added");
+  await turnOff(false);
   const putAway = (recycled: boolean) => home.withCatalog({ homeDirectory: home.home }, catalog => { catalog.recycle.change({ project_id: project.project_id, actor_id: LOCAL_PERSON_ACTOR_ID, operation_id: `put-away-${recycled}`, recycled }, () => {}); });
   await putAway(true);
   assert.deepEqual(texts(), [other.project_id]);

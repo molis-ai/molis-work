@@ -54,6 +54,29 @@ test("a synced mail carries its whole text and its files' names and sizes, asked
   assert.deepEqual(f.details().map(url => [url.pathname.split("/").at(-1), url.searchParams.get("format"), url.searchParams.has("fields")]), [["m1", "full", false], ["m2", "full", false]]);
 });
 
+test("words are words and files are files, however the sender wrote the mail", async () => {
+  const words = (value: string, more = {}) => ({ partId: "0", mimeType: "text/plain", filename: "", body: { size: value.length, data: text(value) }, ...more });
+  const html = { partId: "1", mimeType: "text/html", filename: "", body: { size: 9, data: text("<p>From the HTML</p>") } };
+  const attached = [{ name: "Content-Disposition", value: "attachment" }];
+  const payloads: Record<string, Record<string, unknown>> = {
+    blank: { mimeType: "multipart/alternative", headers, parts: [words("\r\n"), html] },
+    unnamed: { mimeType: "multipart/mixed", headers, parts: [words("Read the file"), { ...words("not said in the mail"), partId: "1", headers: attached }] },
+    whole: { partId: "", mimeType: "application/pdf", filename: "scan.pdf", headers: [...headers, ...attached], body: { size: 70, attachmentId: "A-0" } },
+  };
+  const provider = createGmailProvider({ accessToken: "token", fetchImpl: async input => {
+    const url = new URL(input), id = url.pathname.split("/").at(-1)!;
+    if (id === "profile") return Response.json({ historyId: "100", emailAddress: "me@example.com" });
+    return id === "messages" ? Response.json({ messages: Object.keys(payloads).map(one => ({ id: one })) }) : Response.json({ ...message, id, payload: payloads[id] });
+  } });
+  const result = await provider.sync({ cursor: null }, connectorControl());
+  assert.ok(result.ok);
+  assert.deepEqual(result.items.map(item => [item.externalId, item.body, item.attachments?.map(file => file.name)]),
+    [["gmail-msg-blank", "From the HTML", undefined], ["gmail-msg-unnamed", "Read the file", ["noname"]], ["gmail-msg-whole", undefined, ["scan.pdf"]]]);
+  const [file] = result.items[2]!.attachments!;
+  assert.deepEqual(await provider.attachment!({ item_id: "gmail-msg-whole", attachment_id: file!.attachment_id }, connectorControl()),
+    { url: "https://gmail.googleapis.com/gmail/v1/users/me/messages/whole/attachments/A-0", json_field: { name: "data", encoding: "base64url" } });
+});
+
 test("a mail larger than one read keeps its summary and its files, and the mails after it still come", async () => {
   const f = rig(url => {
     if (url.pathname.endsWith("/m2")) return Response.json({ ...message, id: "m2" });
@@ -75,6 +98,12 @@ test("a file is found by its part, whatever Google calls the download today", as
   assert.deepEqual(await locate("4.0"), { url: "https://gmail.googleapis.com/gmail/v1/users/me/messages/m1/attachments/A-4", json_field: { name: "data", encoding: "base64url" } });
   assert.deepEqual(await locate("2"), { content_base64: Buffer.from("hello").toString("base64") }, "a very small file is in the mail itself");
   assert.equal(await locate("9"), null);
+  // Forwarded within forwarded: deeper than the outline goes.
+  let deep: Record<string, unknown> = { partId: "deep", mimeType: "application/pdf", filename: "deep.pdf", headers: [], body: { size: 3, attachmentId: "A-deep" } };
+  for (let level = 0; level < 9; level++) deep = { partId: `l${level}`, mimeType: "multipart/mixed", filename: "", body: { size: 0 }, parts: [deep] };
+  const nested = rig(url => Response.json({ ...message, payload: url.searchParams.has("fields") ? { ...deep, parts: [] } : deep }));
+  assert.deepEqual(await nested.provider.attachment!({ item_id: "gmail-msg-m1", attachment_id: "deep" }, connectorControl()),
+    { url: "https://gmail.googleapis.com/gmail/v1/users/me/messages/m1/attachments/A-deep", json_field: { name: "data", encoding: "base64url" } });
   const asked = f.asked.length;
   assert.equal(await locate("1", "../../threads"), null);
   assert.equal(f.asked.length, asked, "an id that is not one is asked nowhere");

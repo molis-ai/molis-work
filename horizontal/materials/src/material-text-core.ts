@@ -92,7 +92,7 @@ export function boundedMaterialText(text: string, limits: Pick<MaterialLimits, "
 
 /** A page or an HTML file as its reader sees it: what it hides is not read. `markdown` keeps its structure and, of a web page, its own article. */
 export function extractMaterialHtml(source: string, markdown: boolean): { text: string; title?: string } {
-  return htmlText(source, { markdown, ...(markdown ? { article: { without: ["nav", "footer"] } } : {}) });
+  return htmlText(source, { markdown, scripted: true, ...(markdown ? { article: { without: ["nav", "footer"] } } : {}) });
 }
 
 export function decodeMaterialText(bytes: Uint8Array, options: { allowUtf16Bom?: boolean } = {}): string {

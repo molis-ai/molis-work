@@ -22,11 +22,15 @@ interface GmailPart { partId?: string; mimeType?: string; filename?: string; bod
 /** A mail's parts nest a few levels; one made to nest without end is read this far. */
 const PART_DEPTH = 12;
 
+const partHeader = (part: GmailPart, name: string) => part.headers?.find(header => header.name.toLowerCase() === name)?.value ?? "";
+/** A file of the mail, not words in it: it has a name, or its sender says it is one. */
+const isFile = (part: GmailPart) => Boolean(part.filename) || /^\s*attachment\b/iu.test(partHeader(part, "content-disposition"));
+
 /** The mail as its reader sees it: the plain text when the sender wrote one, otherwise the HTML's visible words, in Markdown. */
 export function messageText(part: GmailPart, depth = 0): string {
-  if (depth > PART_DEPTH || part.filename) return "";
+  if (depth > PART_DEPTH || isFile(part)) return "";
   if (part.parts?.length) {
-    const text = part.parts.map(p => messageText(p, depth + 1)).filter(Boolean);
+    const text = part.parts.map(p => messageText(p, depth + 1)).filter(one => one.trim());
     return part.mimeType === "multipart/alternative" ? text[0] ?? "" : text.join("\n\n");
   }
   if (!part.body?.data || !["text/plain", "text/html"].includes(part.mimeType ?? "")) return "";
@@ -34,7 +38,8 @@ export function messageText(part: GmailPart, depth = 0): string {
   return part.mimeType === "text/html" ? htmlText(decoded, { markdown: true, links: true }).text : decoded;
 }
 
-const partHeader = (part: GmailPart, name: string) => part.headers?.find(header => header.name.toLowerCase() === name)?.value ?? "";
+/** A mail that is itself one file has no part to name: Google's id of the whole mail is empty. */
+const WHOLE_MAIL = "mail";
 
 /**
  * The files a mail came with, by their `partId`: Google's own id of a part stays the same, while its `attachmentId` is another one on every
@@ -43,16 +48,16 @@ const partHeader = (part: GmailPart, name: string) => part.headers?.find(header 
 export function messageAttachments(part: GmailPart, depth = 0, related = false): SourceAttachment[] {
   if (depth > PART_DEPTH) return [];
   const media_type = /^[\w!#$&^.+-]+\/[\w!#$&^.+-]+$/u.test(part.mimeType ?? "") ? part.mimeType!.toLowerCase() : "application/octet-stream";
-  const attached = Boolean(part.filename) || /^\s*attachment\b/iu.test(partHeader(part, "content-disposition"));
-  if (attached) {
-    if (!part.partId || related && media_type.startsWith("image/") && partHeader(part, "content-id")) return [];
-    return [{ attachment_id: part.partId, name: part.filename || "noname", media_type, byte_length: Number.isSafeInteger(part.body?.size) ? part.body!.size! : null }];
+  if (isFile(part)) {
+    const attachment_id = part.partId || (depth === 0 ? WHOLE_MAIL : "");
+    if (!attachment_id || related && media_type.startsWith("image/") && partHeader(part, "content-id")) return [];
+    return [{ attachment_id, name: part.filename || "noname", media_type, byte_length: Number.isSafeInteger(part.body?.size) ? part.body!.size! : null }];
   }
   return (part.parts ?? []).flatMap(child => messageAttachments(child, depth + 1, part.mimeType === "multipart/related"));
 }
 
 function partOf(part: GmailPart, id: string, depth = 0): GmailPart | null {
-  if (part.partId === id && part.partId !== "") return part;
+  if (part.partId ? part.partId === id : depth === 0 && id === WHOLE_MAIL) return part;
   if (depth > PART_DEPTH) return null;
   for (const child of part.parts ?? []) { const found = partOf(child, id, depth + 1); if (found) return found; }
   return null;
@@ -433,19 +438,22 @@ async function fetchDetails(opts: { ctx: GmailFetchContext; ids: string[]; accou
 export async function locateAttachment(ctx: Pick<GmailFetchContext, "fetchImpl" | "token">, input: { item_id: string; attachment_id: string }): Promise<SourceAttachmentLocation | null> {
   const id = input.item_id.startsWith(EXTERNAL_ID) ? input.item_id.slice(EXTERNAL_ID.length) : "";
   if (!/^[a-zA-Z0-9_-]{1,128}$/u.test(id)) return null;
-  const read = async (outline: boolean): Promise<GmailPart | null> => {
+  const read = async (outline: boolean): Promise<{ part: GmailPart | null } | null> => {
     const response = await ctx.fetchImpl(`https://${GMAIL_HOST}${buildMessageDetailUrl(id, outline)}`, { headers: { Authorization: `Bearer ${ctx.token}` }, redirect: "error" });
     if (response.status === 404 || response.status === 410) return null;
     if (!response.ok) throw new Error(`Gmail message HTTP ${response.status}`);
     const json: unknown = await response.json();
-    return isRecord(json) && isRecord(json.payload) ? partOf(json.payload as GmailPart, input.attachment_id) : null;
+    return isRecord(json) && isRecord(json.payload) ? { part: partOf(json.payload as GmailPart, input.attachment_id) } : null;
   };
-  const part = await read(true);
+  const outline = await read(true);
+  if (!outline) return null;
+  // The outline goes a few levels down. A file deeper than that is looked for in the whole mail.
+  const part = outline.part ?? (await read(false))?.part;
   if (!part) return null;
   if (part.body?.attachmentId) {
     return { url: `https://${GMAIL_HOST}${MESSAGES_PATH}/${encodeURIComponent(id)}/attachments/${encodeURIComponent(part.body.attachmentId)}`, json_field: { name: "data", encoding: "base64url" } };
   }
   // Google puts a very small file into the message itself.
-  const data = (await read(false))?.body?.data;
+  const data = (await read(false))?.part?.body?.data;
   return data === undefined ? null : { content_base64: Buffer.from(data, "base64url").toString("base64") };
 }

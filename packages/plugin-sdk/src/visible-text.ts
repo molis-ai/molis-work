@@ -24,7 +24,7 @@ const LAYOUT_ATTRIBUTES = new Set("align valign width height href src srcset siz
 const NOT_SHOWN = new Set<string>([...NON_TEXT_TAGS, "template", "iframe", "object", "head", "title", "noembed", "noframes", "svg"]);
 export const VOID_TAGS = new Set("area base br col embed hr img input link meta param source track wbr".split(" "));
 /** CSS that leaves nothing to see. A property and its value, not a word list. */
-export const UNSEEN_STYLE = /(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*(?:hidden|collapse)|opacity\s*:\s*0(?:\.0*)?%?|font-size\s*:\s*0(?:\.0*)?(?:[a-z]+|%)?)\s*(?:!\s*important\s*)?(?=;|$)/iu;
+const UNSEEN_STYLE = /(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*(?:hidden|collapse)|opacity\s*:\s*0(?:\.0*)?%?|font-size\s*:\s*0(?:\.0*)?(?:[a-z]+|%)?)\s*(?:!\s*important\s*)?(?=;|$)/iu;
 const REFERENCE = /&(?:#\d{1,7}|#x[\da-f]{1,6}|[a-z][a-z\d]{1,31});/giu;
 
 const references = new Map<string, string>();

@@ -5,7 +5,7 @@ import { pluginRequestErrors } from "./access-transport.js";
 
 type Bytes = AsyncIterable<Uint8Array>;
 
-const broken = () => pluginRequestErrors.upstream("Attachment response is not the declared shape", { key: "common.error.upstream" });
+const broken = () => pluginRequestErrors.content_refused("Attachment response is not the declared shape", { key: "common.error.upstream" });
 
 /**
  * Refuses an answer that repeats the credential it was asked with (C-02): the file goes to a plugin that never holds one. The end of each
@@ -17,7 +17,7 @@ export async function* withoutCredentials(source: Bytes, secrets: readonly strin
   let held: Buffer = Buffer.alloc(0);
   for await (const chunk of source) {
     const seen = held.length ? Buffer.concat([held, chunk]) : Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength);
-    if (forms.some(form => seen.includes(form))) throw pluginRequestErrors.upstream("Service response contains credentials", { key: "common.error.upstream" });
+    if (forms.some(form => seen.includes(form))) throw pluginRequestErrors.content_refused("Service response contains credentials", { key: "common.error.upstream" });
     const ready = Math.max(0, seen.length - keep);
     if (ready) yield seen.subarray(0, ready);
     held = Buffer.from(seen.subarray(ready));

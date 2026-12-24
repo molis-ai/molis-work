@@ -1,5 +1,5 @@
 import { type HtmlTag, tagAt } from "./rich-text/raw-html.js";
-import { decoded, UNSEEN_STYLE, visibleCharacters, VOID_TAGS } from "./visible-text.js";
+import { decoded, visibleCharacters, VOID_TAGS } from "./visible-text.js";
 
 /**
  * A whole HTML document someone else wrote (a mail, a web page), as the words a reader of it would see. It goes by the document's structure:
@@ -11,6 +11,8 @@ export interface HtmlTextOptions {
   readonly markdown?: boolean;
   /** Links keep their address (`[words](https://…)`), and a `<` in the words is written so that Markdown does not read it as a tag. */
   readonly links?: boolean;
+  /** Read where its scripts run (a web page, not a mail): what stands at `opacity: 0` is waiting to fade in, so a reader does see it. */
+  readonly scripted?: boolean;
   /** A web page's own article when it marks one (`<article>`, `<main>`), without these parts around it. A mail is read whole. */
   readonly article?: { readonly without: readonly string[] };
 }
@@ -21,9 +23,31 @@ type Part = string | HtmlTag;
 const RAW = new Set(["script", "style", "title", "textarea", "xmp", "noscript", "iframe", "noembed", "noframes"]);
 /** Never shown either, whatever tags they hold. */
 const UNSEEN = new Set(["template", "object", "svg", "math"]);
-/** Hiding that mail writers use beside the ordinary ways: for Outlook, and a line folded to nothing. */
-const UNSEEN_MAIL = /(?:^|;)\s*(?:mso-hide\s*:\s*all|max-height\s*:\s*0(?:\.0*)?(?:[a-z]+|%)?)\s*(?:!\s*important\s*)?(?=;|$)/iu;
-const unseen = (style: string): boolean => UNSEEN_STYLE.test(style) || UNSEEN_MAIL.test(style);
+const declares = (declaration: string) => new RegExp(`(?:^|;)\\s*(?:${declaration})\\s*(?:!\\s*important\\s*)?(?=;|$)`, "iu");
+/** What takes an element away with everything in it, whatever that says of itself. */
+const GONE = declares("display\\s*:\\s*none"), FADED = declares("opacity\\s*:\\s*0(?:\\.0*)?%?");
+/** Folded to nothing, as the line a mail shows only in the inbox is. */
+const FOLDED = declares("max-height\\s*:\\s*0(?:\\.0*)?(?:[a-z]+|%)?"), CLIPPED = declares("overflow(?:-y)?\\s*:\\s*hidden");
+const INVISIBLE = declares("visibility\\s*:\\s*(?:hidden|collapse)"), VISIBLE = declares("visibility\\s*:\\s*visible");
+const FONT = /(?:^|;)\s*font(-size)?\s*:([^;]*)/giu;
+/** A size inside `font: 700 16px/1.5 Arial`; the weight has no unit. */
+const SHORTHAND_SIZE = /(?:^|\s)((?:\d*\.)?\d+(?:[a-z]+|%)|0|(?:xx?-)?(?:small|large)|medium)(?=[\s/]|$)/iu;
+
+/**
+ * What a style says of whether its element is seen. `gone` holds for all that is in it. Being invisible, and letters of no size, pass on to
+ * what is inside until an element there says otherwise: mail builders set a container to size 0 to close the gaps, and its texts to theirs.
+ */
+interface Seen { readonly gone: boolean; readonly visible?: boolean | undefined; readonly sized?: boolean | undefined }
+function seenBy(style: string, scripted: boolean): Seen {
+  let sized: boolean | undefined;
+  if (/font/iu.test(style)) for (const [, longhand, declared] of style.matchAll(FONT)) {
+    const size = longhand ? declared!.replace(/!\s*important/iu, "").trim() : SHORTHAND_SIZE.exec(declared!)?.[1];
+    // `em` and `%` are a share of the size around them: a share of nothing is nothing.
+    if (size) sized = /^0*(?:\.0*)?(?:[a-z]+|%)?$/iu.test(size) && /\d/u.test(size) ? false : /(?:[\d.]e[mx]|%)$|^(?:inherit|unset|larger|smaller)$/iu.test(size) ? sized : true;
+  }
+  return { gone: GONE.test(style) || !scripted && FADED.test(style) || FOLDED.test(style) && CLIPPED.test(style),
+    visible: INVISIBLE.test(style) ? false : VISIBLE.test(style) ? true : undefined, sized };
+}
 
 /** A new one of these ends the one before it that nobody closed. */
 const ENDS: Readonly<Record<string, readonly string[]>> = { li: ["li"], td: ["td", "th"], th: ["td", "th"], tr: ["tr", "td", "th"], dt: ["dt", "dd"], dd: ["dt", "dd"], option: ["option"] };
@@ -47,8 +71,17 @@ function withoutComments(css: string): string {
   }
 }
 
-/** The classes and ids a style sheet hides for every reader. What only some screens hide (`@media`) is still shown to somebody. */
-function hiddenBySheet(sheet: string, into: Set<string>): void {
+/** What the last part of a selector goes by: its last class or id, else its tag. */
+function lastName(selector: string): string | undefined {
+  const last = selector.split(/[\s>+~]+/u).at(-1)!.split(":", 1)[0]!, at = Math.max(last.lastIndexOf("."), last.lastIndexOf("#")), name = at < 0 ? last.toLowerCase() : last.slice(at);
+  return /^[.#]?[\w-]+$/u.test(name) ? name : undefined;
+}
+
+/**
+ * What a style sheet says for every reader, by class, id or tag. Hiding is taken from a rule for exactly that class or id; showing from
+ * whatever a rule ends in (`.menu li`), for showing too much loses nothing. What only some screens hide (`@media`) is still shown to somebody.
+ */
+function readSheet(sheet: string, scripted: boolean, into: Map<string, Seen>): void {
   const css = withoutComments(sheet);
   // `begun` is where the selector, then the declarations, began; `skipped` how many blocks of an at-rule are open.
   let begun = 0, selectors = "", inRule = false, atRule = false, skipped = 0;
@@ -59,9 +92,12 @@ function hiddenBySheet(sheet: string, into: Set<string>): void {
       else if (character === "}" ? --skipped <= 0 : character === ";" && skipped === 0) { atRule = false; skipped = 0; begun = at + 1; }
     } else if (inRule) {
       if (character !== "}") continue;
-      if (unseen(css.slice(begun, at))) for (const selector of selectors.split(",")) {
-        const named = /^[a-z\d]*([.#][\w-]+)$/iu.exec(selector.trim())?.[1];
-        if (named) into.add(named);
+      const says = seenBy(css.slice(begun, at), scripted);
+      if (says.gone || says.visible !== undefined || says.sized !== undefined) for (const selector of selectors.split(",")) {
+        const written = selector.trim(), exact = /^[a-z\d]*([.#][\w-]+)$/iu.exec(written)?.[1], ends = exact ?? lastName(written), before = ends === undefined ? undefined : into.get(ends);
+        if (ends !== undefined) into.set(ends, { gone: before?.gone === true || exact !== undefined && says.gone,
+          visible: says.visible || before?.visible || (exact === undefined ? before?.visible : says.visible ?? before?.visible),
+          sized: says.sized || before?.sized || (exact === undefined ? before?.sized : says.sized ?? before?.sized) });
       }
       inRule = false; begun = at + 1;
     } else if (character === "@") atRule = true;
@@ -71,17 +107,17 @@ function hiddenBySheet(sheet: string, into: Set<string>): void {
 }
 
 /** The style sheets of a document, wherever they stand: one may come after what it hides. */
-function sheetsOf(html: string): Set<string> {
-  const hidden = new Set<string>(), starts = /<style(?=[\s/>])/giu, ends = /<\/style(?=[\s/>])/giu;
+function sheetsOf(html: string, scripted: boolean): Map<string, Seen> {
+  const said = new Map<string, Seen>(), starts = /<style(?=[\s/>])/giu, ends = /<\/style(?=[\s/>])/giu;
   while (starts.exec(html)) {
     const from = html.indexOf(">", starts.lastIndex);
     if (from < 0) break;
     ends.lastIndex = from;
     const end = ends.exec(html)?.index ?? html.length;
-    hiddenBySheet(html.slice(from + 1, end), hidden);
+    readSheet(html.slice(from + 1, end), scripted, said);
     starts.lastIndex = end;
   }
-  return hidden;
+  return said;
 }
 
 const NUMBERED = /&#(?:x([\da-f]+)|(\d+));?/giu;
@@ -100,11 +136,16 @@ const words = (text: string): string => decoded(text.includes("&#") ? text.repla
 const attribute = (tag: HtmlTag, name: string): string | undefined => tag.attributes.find(([own]) => own === name)?.[1];
 
 /** The words and tags that are shown, in order. */
-function shownParts(html: string): { parts: Part[]; title: string } {
-  const parts: Part[] = [], open: { name: string; hidden: boolean }[] = [], sheet = sheetsOf(html);
-  const hides = (tag: HtmlTag): boolean => UNSEEN.has(tag.name) || attribute(tag, "hidden") !== undefined || unseen(attribute(tag, "style") ?? "")
-    || sheet.size > 0 && ((attribute(tag, "class") ?? "").split(/\s+/u).some(name => sheet.has(`.${name}`)) || sheet.has(`#${attribute(tag, "id") ?? ""}`));
-  const hidden = () => open.at(-1)?.hidden === true;
+function shownParts(html: string, scripted: boolean): { parts: Part[]; title: string } {
+  const parts: Part[] = [], open: { name: string; gone: boolean; visible: boolean; sized: boolean }[] = [], sheet = sheetsOf(html, scripted);
+  /** How an element stands inside what is around it: its own style, then its classes and id, then its tag, whichever says something first. */
+  const standing = (tag: HtmlTag) => {
+    const around = open.at(-1), said = [seenBy(attribute(tag, "style") ?? "", scripted)];
+    if (sheet.size) for (const key of [`#${attribute(tag, "id") ?? ""}`, ...(attribute(tag, "class") ?? "").split(/\s+/u).map(name => `.${name}`), tag.name]) { const says = sheet.get(key); if (says) said.push(says); }
+    return { name: tag.name, gone: around?.gone === true || UNSEEN.has(tag.name) || attribute(tag, "hidden") !== undefined || said.some(says => says.gone),
+      visible: said.find(says => says.visible !== undefined)?.visible ?? around?.visible ?? true, sized: said.find(says => says.sized !== undefined)?.sized ?? around?.sized ?? true };
+  };
+  const hidden = () => { const around = open.at(-1); return around !== undefined && (around.gone || !around.visible || !around.sized); };
   const say = (text: string) => { if (hidden()) return; if (typeof parts.at(-1) === "string") parts[parts.length - 1] += text; else parts.push(text); };
   /** Closes the nearest of these that is open, and what was left open inside it. */
   const close = (names: readonly string[]) => {
@@ -147,9 +188,8 @@ function shownParts(html: string): { parts: Part[]; title: string } {
     if (ENDS[name]) close(ENDS[name]);
     else if (BLOCKS.has(name) && open.at(-1)?.name === "p") open.pop();
     if (VOID_TAGS.has(name) || tag.empty && (UNSEEN.has(name))) { if (!hidden()) parts.push(tag); continue; }
-    const now = hidden() || hides(tag);
-    open.push({ name, hidden: now });
-    if (!now) parts.push(tag);
+    open.push(standing(tag));
+    if (!hidden()) parts.push(tag);
   }
   return { parts, title };
 }
@@ -179,8 +219,8 @@ function without(parts: readonly Part[], names: ReadonlySet<string>): Part[] {
 const ADDRESS = /^(?:https?|mailto):/iu;
 
 export function htmlText(source: string, options: HtmlTextOptions = {}): { text: string; title?: string } {
-  const { markdown = false, links = false, article } = options;
-  const shown = shownParts(source);
+  const { markdown = false, links = false, scripted = false, article } = options;
+  const shown = shownParts(source, scripted);
   let { parts } = shown;
   if (article) parts = without(within(parts, "article") ?? within(parts, "main") ?? parts, new Set(article.without));
   const written = (text: string) => links ? text.replace(/<(?=[a-zA-Z/!?])/gu, "\\<") : text;

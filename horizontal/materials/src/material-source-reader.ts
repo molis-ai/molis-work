@@ -146,5 +146,5 @@ export async function fetchMaterialPublicBytes(value: string, options: MaterialP
   });
 }
 export function materialHTMLArticle(html: string): { text: string; title?: string } {
-  return htmlText(html, { article: { without: ["nav", "header", "footer"] } });
+  return htmlText(html, { scripted: true, article: { without: ["nav", "header", "footer"] } });
 }

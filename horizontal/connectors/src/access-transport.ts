@@ -100,6 +100,8 @@ export async function resolveApiConnection(home: string, id: string, control: Co
 export const pluginRequestErrors = defineErrorCodes("connector.plugin_requests", {
   service_unknown: "invalid", origin_refused: "forbidden", connection_unavailable: "conflict",
   private_address: "forbidden", timeout: "timeout", too_large: "too_large", upstream: "upstream",
+  /** What arrived is not to be kept, and would not be the next time either: unlike `upstream`, it is not asked for again. */
+  content_refused: "upstream",
 });
 
 /**
@@ -442,7 +444,8 @@ export async function sendThrough(home: string, reader: AccountReader, service: 
         const target = new URL(dispatch.url);
         const header = exchange.as_query ? queryCredential(target, exchange.as_query, result.token) : credentialHeader(scheme, { token: result.token });
         attachTokenPartsHeader(dispatch.headers, target, header, parts);
-        return sendOnce({ ...dispatch, ...control, url: target }, header, undefined, options, [parts.token, result.token, ...(parts.header ? [parts.header.value] : [])]);
+        const sent = { ...dispatch, ...control, url: target }, secrets = [parts.token, result.token, ...(parts.header ? [parts.header.value] : [])];
+        return sent.receive ? receiveOnce(sent, sent.receive, header, undefined, options, secrets) : sendOnce(sent, header, undefined, options, secrets);
       }
       let header: Record<string, string>, parts: ReturnType<typeof tokenParts>, target: URL;
       try {
@@ -584,10 +587,10 @@ export async function sendOnce(dispatch: PluginConnectionDispatch, credential: R
  * arrives; any other answer is a status and nothing more. It asks for no encoding, so what arrives is the file (or its declared JSON) itself.
  */
 async function receiveOnce(dispatch: PluginConnectionDispatch, receive: NonNullable<AccountDispatch["receive"]>, credential: Record<string, string> | undefined,
-  check: (next: URL) => void, options: PluginConnectionsPortOptions, secrets: readonly string[]): Promise<PluginConnectionResponse> {
+  check: ((next: URL) => void) | undefined, options: PluginConnectionsPortOptions, secrets: readonly string[]): Promise<PluginConnectionResponse> {
   const response = await sendPublicHttpsResponse({ url: dispatch.url, method: dispatch.method,
     headers: { "user-agent": "Molis-Work", ...dispatch.headers, "accept-encoding": "identity", ...credential },
-    signal: dispatch.signal, beforeEffect: dispatch.beforeEffect, current: dispatch.current, redirect: { check, credentials: Object.keys(credential ?? {}) },
+    signal: dispatch.signal, beforeEffect: dispatch.beforeEffect, current: dispatch.current, redirect: check ? { check, credentials: Object.keys(credential ?? {}) } : "manual",
     ...(options.lookup ? { lookup: options.lookup } : {}),
     ...(options.allowAddress ? { allowAddress: options.allowAddress } : {}), ...(options.testServer ? { testServer: options.testServer } : {}),
     failure: reason => FAILURES[reason]() });

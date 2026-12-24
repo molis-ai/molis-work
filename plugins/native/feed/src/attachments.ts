@@ -57,20 +57,28 @@ function parseSubject(id: string): { item_id: string; attachment_id: string } {
 }
 const attachmentMissing = () => feedErrors.attachment_not_found("Attachment not found", { key: "feed.error.attachment-missing" });
 
-/** Named by the ids, never by what the sender called it; the ending is kept, so that the computer knows which program opens it. */
+/**
+ * What may be opened from here, as its type: a document, a picture or a recording the platform knows. A program, a script, an archive or an
+ * Office file with a program in it never is (C-06), and neither is a web page, which could be made to look like a sign-in.
+ */
+function openableType(name: string): string | null {
+  const format = materialFormatOf(name), type = format?.mime;
+  if (!type || type === "image/svg+xml") return null;
+  return format.office || format.extractor && format.extractor !== "html" || /^(?:image|audio|video)\//u.test(type) ? type : null;
+}
+
+/** Named by the ids, never by what the sender called it. What may be opened keeps its ending, so that the computer knows with which program. */
 function fileOf(itemId: string, attachment: Pick<FeedAttachmentRecord, "attachment_id" | "name">): string {
   const named = createHash("sha256").update(attachment.attachment_id).digest("hex").slice(0, 32);
-  const ending = materialFormatOf(attachment.name)?.mime ? /\.[a-z0-9]{1,8}$/iu.exec(attachment.name)?.[0]?.toLowerCase() ?? "" : "";
+  const ending = openableType(attachment.name) ? /\.[a-z0-9]{1,8}$/iu.exec(attachment.name)?.[0]?.toLowerCase() ?? "" : "";
   return `${FOLDER}/${itemId}/${named}${ending}`;
 }
 
 const mediaTypeOf = (attachment: FeedAttachmentRecord): string => materialFormatOf(attachment.name)?.mime ?? attachment.media_type;
 
 function opensOf(attachment: FeedAttachmentRecord): FeedAttachmentView["opens"] {
-  // Only what the platform knows as a document, a picture or a recording. A program, an archive or an Office file with a program in it is
-  // never opened from here (C-06), and neither is a web page, which could be made to look like a sign-in.
-  const type = materialFormatOf(attachment.name)?.mime;
-  if (!type || type === "text/html" || type === "image/svg+xml") return null;
+  const type = openableType(attachment.name);
+  if (!type) return null;
   return SHOWN_BESIDE.has(type) && (attachment.byte_length ?? 0) <= BESIDE_BYTES ? "beside" : "program";
 }
 const asksOf = (attachment: FeedAttachmentRecord): boolean => { const format = materialFormatOf(attachment.name); return Boolean(format?.extractor || format?.office); };
@@ -158,22 +166,35 @@ export class FeedAttachments {
 
   /** Puts the file into Feed's folder when it is not there. Several asks at once share one download. */
   async save(itemId: string, attachmentId: string, commit: Commit, signal?: AbortSignal): Promise<void> {
-    const { files } = this.ports, { item, file } = this.located(itemId, attachmentId), key = subjectId(itemId, attachmentId);
-    if (files?.stat(file)?.kind === "file") return;
-    const running = this.saving.get(key);
-    if (running) return waitFor(running, signal);
+    const { files, sql } = this.ports, { item, file } = this.located(itemId, attachmentId), key = subjectId(itemId, attachmentId);
+    for (;;) {
+      if (files?.stat(file)?.kind === "file") {
+        // Kept, but the app ended before it was noted: it is no longer waited for.
+        if (attachmentFetches(sql, itemId).has(attachmentId)) await this.settle(itemId, attachmentId, null, commit);
+        return;
+      }
+      const running = this.saving.get(key);
+      if (!running) break;
+      // When a download ends because whoever began it left, it is begun again here, by this caller.
+      try { return await waitFor(running, signal); }
+      catch (error) { if (signal?.aborted || isFetchFailure(error)) throw error; }
+    }
     const download = this.download(item, attachmentId, file, commit, signal).finally(() => this.saving.delete(key));
     this.saving.set(key, download);
     return download;
   }
 
-  private async download(item: FeedItemRecord, attachmentId: string, file: string, commit: Commit, signal: AbortSignal | undefined): Promise<void> {
-    const { connector, feed, projectId, sql } = this.ports;
-    const settle = (failure: FeedAttachmentFailure | null) => commit(() => {
-      settleAttachment(sql, item.item_id, attachmentId, failure, new Date().toISOString());
+  private settle(itemId: string, attachmentId: string, failure: FeedAttachmentFailure | null, commit: Commit): Promise<void> {
+    const { sql } = this.ports;
+    return commit(() => {
+      settleAttachment(sql, itemId, attachmentId, failure, new Date().toISOString());
       // The message itself is as it was; what is shown beside it is not.
-      sql.changed?.("feed_item", item.item_id, ["self"], "same");
+      sql.changed?.("feed_item", itemId, ["self"], "same");
     });
+  }
+
+  private async download(item: FeedItemRecord, attachmentId: string, file: string, commit: Commit, signal: AbortSignal | undefined): Promise<void> {
+    const { connector, feed, projectId } = this.ports;
     const source = item.source_id === null ? null : feed.sources.get(projectId, item.source_id);
     const slot_id = source && connectorSlotOf(source), integration_id = source && integrationKeyOf(source);
     try {
@@ -185,10 +206,10 @@ export class FeedAttachments {
       // The call that asked is over: nothing is known of the file, so nothing is written of it.
       if (signal?.aborted || actionErrorKind(error) === "cancelled") throw error;
       const failure = error instanceof ActionError && error.code === "feed.attachment_account" ? "account" : failureOf(error);
-      await settle(failure);
+      await this.settle(item.item_id, attachmentId, failure, commit);
       throw FAILURE_ERRORS[failure]();
     }
-    await settle(null);
+    await this.settle(item.item_id, attachmentId, null, commit);
   }
 
   /** Fetches what new mail came with, one file at a time, and clears away the files of messages that are gone. */
@@ -261,12 +282,11 @@ export class FeedAttachments {
       }),
       bindActionHandler(feedAttachmentActions.content, async (input, caller) => {
         const { attachment, file, files } = await here(input.subject.id, caller.signal), media_type = mediaTypeOf(attachment);
-        const about = { subject: input.subject, revision: String(files.stat(file)?.kind === "file" ? attachment.byte_length ?? "" : ""), title: attachment.name, media_type };
-        if (input.name_only) return fileContentOf({ ...about, revision: about.revision || "0", bytes: new Uint8Array() });
-        const size = files.open(file)?.info.size ?? 0;
+        const size = files.open(file)?.info.size ?? 0, about = { subject: input.subject, revision: String(size), title: attachment.name, media_type };
+        if (input.name_only) return fileContentOf({ ...about, bytes: new Uint8Array() });
         if (size > BESIDE_BYTES || !SHOWN_BESIDE.has(media_type)) throw feedErrors.attachment_not_shown("Attachment is not shown beside the page", { key: "feed.error.attachment-not-shown" });
         const bytes = files.read(file)!;
-        return fileContentOf({ ...about, revision: String(size), ...(media_type.startsWith("text/") || media_type === "application/json" ? { text: new TextDecoder().decode(bytes) } : { bytes }) });
+        return fileContentOf({ ...about, ...(media_type.startsWith("text/") || media_type === "application/json" ? { text: new TextDecoder().decode(bytes) } : { bytes }) });
       }),
     ];
   }

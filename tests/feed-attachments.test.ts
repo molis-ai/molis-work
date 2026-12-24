@@ -57,7 +57,8 @@ function rig(t: TestContext) {
     kind: "message", occurredAt: new Date().toISOString(), attention: false, attachments: list, signal: { signal_id: `signal-${external}`, revision } }).item;
   const caller = { actor_id: "owner", audience: "user", project_id: DEMO_PROJECT_ID, permissions: [] } as unknown as ActionExecutionContext;
   const handlers = attachments.handlers((_caller, body) => commit(body));
-  const run = async <Input, Output>(action: { capability_id: string }, input: Input): Promise<Output> => await handlers.find(one => one.capability_id === action.capability_id)!.handle(caller, input) as Output;
+  const run = async <Input, Output>(action: { capability_id: string }, input: Input, signal?: AbortSignal): Promise<Output> =>
+    await handlers.find(one => one.capability_id === action.capability_id)!.handle(signal ? { ...caller, signal } : caller, input) as Output;
   /** The job the installation keeps, until it has nothing left to do. */
   const work = async () => {
     const stop = new AbortController(), control = { signal: stop.signal, assert_authority_current() {}, async beforeEffect() {} } as unknown as PluginJobControl;
@@ -81,6 +82,12 @@ test("a message lists its files with what can be done with each: a program and a
     { name: "扫描.pdf", byte_length: 40_000_000, state: "listed", opens: "program", asks: true },
     { name: "sign-in.html", byte_length: 900, state: "listed", opens: null, asks: true },
   ]);
+  const named = (name: string) => f.view(f.message(name, [{ ...pdf, name }]).item_id)[0]!;
+  for (const name of ["run.py", "run.js", "run.mjs", "run.ts", "run.tsx", "site.css", "job.yaml", "run.sh", "run.command", "macro.xlsm", "all.zip", "drawing.svg", "nothing"]) {
+    assert.equal(named(name).opens, null, name);
+    assert.match(named(name).file, /\/[0-9a-f]{32}$/u, `${name} keeps no ending a computer would run it by`);
+  }
+  assert.deepEqual(["a.docx", "a.epub", "a.log", "a.csv", "a.heic", "a.mp3"].map(name => named(name).opens), ["program", "program", "beside", "beside", "program", "program"]);
   for (const { file, name } of f.view(item.item_id)) {
     assert.match(file, new RegExp(`^attachments/${item.item_id}/[0-9a-f]{32}(?:\\.[a-z0-9]+)?$`, "u"), "a sender's name is never a path");
     if (name.endsWith(".exe")) assert.doesNotMatch(file, /exe/u);
@@ -117,6 +124,27 @@ test("a question sent while its file is still coming waits for it, and presses a
   arrived.resolve(); await Promise.all(pressed);
   assert.equal((await question).content, "text of 布景清单.pdf");
   assert.equal(f.asked.length, 1);
+});
+
+test("a file kept just before the app ended is not fetched again, and the background goes on to the next", async t => {
+  const f = rig(t), item = f.message("m1");
+  f.ask(item.item_id);
+  f.box.kept.set(f.view(item.item_id)[0]!.file, Buffer.from("kept, but not noted"));
+  await f.work();
+  assert.equal(nextAskedAttachment(f.sql), null);
+  assert.deepEqual(f.view(item.item_id).map(file => file.state), files.map(() => "here"));
+  assert.ok(!f.asked.some(({ attachment_id }) => attachment_id === "1"));
+});
+
+test("when the person leaves a page whose download the background waits for, the background fetches it itself and goes on", async t => {
+  const f = rig(t), item = f.message("m1"), left = new AbortController();
+  let first = true;
+  f.fetches(async () => { if (!first) return; first = false; await new Promise((_, reject) => left.signal.addEventListener("abort", () => reject(left.signal.reason as Error))); });
+  const pressed = f.run(feedAttachmentActions.save, { item_id: item.item_id, attachment_id: "1" }, left.signal);
+  f.ask(item.item_id);
+  setTimeout(() => left.abort(), 30);
+  await Promise.all([assert.rejects(pressed, { name: "AbortError" }), f.work()]);
+  assert.deepEqual(f.view(item.item_id).map(file => file.state), files.map(() => "here"));
 });
 
 test("a file that could not be fetched says why, does not hold up the next one, and can be tried again", async t => {

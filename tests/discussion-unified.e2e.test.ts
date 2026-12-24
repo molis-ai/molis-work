@@ -2816,6 +2816,149 @@ const write = async (page: Page, id: string, words: string) => {
   await page.fill(`${rail} ${noteText}`, words);
 };
 
+/** Once what ends so is written, the messages can no longer be read. */
+const unreadableAfter = (ending: string) => `globalThis.written = false; globalThis.molisWorkRequest = Object.assign(async (path, options) => {
+  if (written && path.includes('/messages?')) throw Error('offline');
+  const answer = await imRequest(path, options);
+  if (path.endsWith('${ending}') && options?.body) globalThis.written = true;
+  return answer;
+}, imRequest)`;
+
+test("IM-05 IM-07 IM-11 what was saved, shared or started is said to be when it cannot be shown, until it can", { timeout: 150_000 }, async t => {
+  const page = await discussion(t), kim = await colleague(t, page), retry = "[data-discussion-dock-status] button";
+  await page.viewport(1440, 900);
+  const { agreed } = await decided(page, kim);
+  const told = (label: string) => page.wait(`document.querySelector('${retry}')?.checkVisibility() && ${railNotice}.textContent.includes(t.text('workbench.discussion.${label}'))`);
+  const shown = async (what: string) => {
+    await page.evaluate("globalThis.molisWorkRequest = imRequest");
+    await page.click(retry);
+    await page.wait(`${what} && ${railNotice}.hidden && !document.querySelector('${retry}')`);
+  };
+  await page.evaluate(unreadableAfter("/conclusions"));
+  await write(page, agreed, "Desktop ships Friday.");
+  await page.click(`${rail} ${noteSave}`);
+  await told("conclusion-saved");
+  assert.equal(await page.evaluate(`document.querySelector('${noteForm}')`), null);
+  await shown(`document.querySelector('${side} > [data-highlight=true]')?.textContent.includes('Desktop ships Friday.')`);
+
+  await page.evaluate(unreadableAfter("/share"));
+  await act(page, agreed, "share");
+  await page.wait(`document.querySelector('${rail} [data-discussion-step]')?.textContent.includes('Desktop first, then.')`);
+  await page.click(`${rail} ${stepSend}`);
+  await told("shared");
+  assert.equal(await page.evaluate("molisWorkDiscussion.target().threadId"), "");
+  await shown(`document.querySelector('${side} > [data-highlight=true] .mw-disc-msg-share')`);
+
+  await page.evaluate(unreadableAfter("/threads"));
+  await page.click("[data-discussion-dock-topics-toggle]");
+  await page.click(`${rail} [data-discussion-new-topic]`);
+  await page.fill(`${rail} ${stepTitle}`, "Posters");
+  await page.fill(`${rail} ${stepFirst}`, "One entrance only");
+  await page.click(`${rail} ${stepSend}`);
+  await told("topic-created");
+  await shown(`molisWorkDiscussion.activeTitle() === 'Posters' && document.querySelector('${side}').textContent.includes('One entrance only')`);
+});
+
+test("IM-08 a message that could not be read is still where the person is taken, unless they read on by themselves: then only asking again takes them", { timeout: 150_000 }, async t => {
+  const page = await discussion(t), kim = await colleague(t, page), retry = "[data-discussion-dock-status] button";
+  const ids = kim.say(numbered("line", 110)), far = ids[4]!;
+  await page.viewport(1440, 900);
+  const quoting = await page.evaluate<string>(`imRequest(roomPath + '/messages', {body:{client_id:crypto.randomUUID(),body:'about that',quote_id:'${far}'}}).then(r => r.message.id)`);
+  await page.evaluate(`imRequest(roomPath + '/read', {body:{client_id:crypto.randomUUID(),message_id:'${quoting}'}}).then(() => molisWorkDiscussion.openInSide())`);
+  const atEnd = () => page.wait(`document.querySelector('${side} > [data-message="${quoting}"]') && !document.querySelector('${side} > [data-message="${far}"]') &&
+    (stream => stream.scrollHeight - stream.scrollTop - stream.clientHeight < 2)(document.querySelector('${side}'))`);
+  /** How far a message is from the top of what is in view. */
+  const heightOf = (id: string) => page.evaluate<number>(`document.querySelector('${side} > [data-message="${id}"]').getBoundingClientRect().top - document.querySelector('${side}').getBoundingClientRect().top`);
+  await atEnd();
+  const follow = async () => {
+    await page.evaluate("globalThis.molisWorkRequest = Object.assign(async (path, options) => { if (path.includes('&before=')) throw Error('offline'); return imRequest(path, options); }, imRequest)");
+    await act(page, quoting, "open-quote");
+    await page.wait(`document.querySelector('${retry}')?.checkVisibility()`);
+  };
+  const heal = () => page.evaluate("globalThis.molisWorkRequest = imRequest");
+  const refresh = () => page.evaluate("molisWorkDiscussion.openInSide()");
+
+  await follow();
+  await wheel(page, side, -700);
+  const before = await view(page, side);
+  await heal();
+  await refresh();
+  await page.wait(`!document.querySelector('${retry}')`);
+  const after = await view(page, side);
+  assert.equal(after.first, before.first);
+  near(after.offset, before.offset, "what comes in moves nobody who has read on");
+  assert.equal(await page.evaluate(`document.querySelector('${side} > [data-message="${far}"]')`), null);
+
+  // Asked for again, it is where they go, also when it has failed once more by itself since.
+  await follow();
+  await wheel(page, side, 200);
+  await page.evaluate("globalThis.failures = 0; globalThis.molisWorkRequest = Object.assign(async (path, options) => { if (path.includes('/messages?')) { failures++; throw Error('offline'); } return imRequest(path, options); }, imRequest)");
+  await refresh();
+  await page.wait(`failures > 0 && document.querySelector('${retry}')?.checkVisibility()`);
+  await heal();
+  await page.click(retry);
+  await page.wait(`${highlighted(side)} === '${far}'`);
+
+  // Read, it is over: what fails later is asked for again as itself, and takes nobody back there.
+  await page.click("[data-discussion-dock-latest]");
+  await atEnd();
+  await page.evaluate("globalThis.molisWorkRequest = Object.assign(async (path, options) => { if (path.includes('/messages?')) throw Error('offline'); return imRequest(path, options); }, imRequest)");
+  await wheel(page, side, -6000);
+  await page.wait(`document.querySelector('${retry}')?.checkVisibility() && document.querySelector('${side}').scrollTop === 0`);
+  await refresh();
+  const { lastId } = await view(page, side), height = await heightOf(lastId);
+  await heal();
+  await page.click(retry);
+  await page.wait(`!document.querySelector('${retry}')`);
+  near(await heightOf(lastId), height, "asking again reads what failed, and moves nobody");
+  assert.equal(await page.evaluate(`document.querySelector('${side} > [data-highlight=true]')`), null);
+
+  // Down to the end in one step is reading on, too.
+  await page.click("[data-discussion-dock-latest]");
+  await atEnd();
+  await wheel(page, side, -300);
+  await follow();
+  await page.evaluate(`(stream => { stream.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true })); stream.scrollTop = stream.scrollHeight; return new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))); })(document.querySelector('${side}'))`);
+  await heal();
+  await refresh();
+  await page.wait(`!document.querySelector('${retry}')`);
+  await atEnd();
+
+  // Still where they were when it failed, they are taken there as soon as it can be read.
+  await follow();
+  await heal();
+  await refresh();
+  await page.wait(`${highlighted(side)} === '${far}'`);
+});
+
+test("IM-01 until a discussion has been read it says that it is being read, and only then that nothing is in it", { timeout: 90_000 }, async t => {
+  const page = await discussion(t), f = homes.get(page)!, here = await page.evaluate<string>("location.href");
+  await page.evaluate("imRequest(roomPath + '/messages', {body:{client_id:crypto.randomUUID(),body:'said before'}})");
+  const { project_id } = await f.project("Opened later", []);
+  await page.command("Page.enable");
+  await page.command("Page.addScriptToEvaluateOnNewDocument", { source: `{
+    const send = window.fetch, hold = Promise.withResolvers();
+    window.release = hold.resolve;
+    window.fetch = async (...args) => { if (String(args[0].url ?? args[0]).endsWith("/api/im/connect")) await hold.promise; return send(...args); };
+  }` });
+  const right = "molisWorkDiscussion.dockRight()", low = "document.dispatchEvent(new CustomEvent('molis:discussion-return-bottom', { detail: { threadId: '' } }))";
+  for (const [url, open, stream, empty, words] of [
+    [here, right, side, "[data-discussion-dock-empty]", "said before"],
+    [f.origin + "/projects/" + project_id + "/", right, side, "[data-discussion-dock-empty]", ""],
+    [here, low, bottom, "[data-discussion-empty]", "said before"],
+  ] as const) {
+    await page.command("Page.navigate", { url: "about:blank" });
+    await page.command("Page.navigate", { url });
+    await page.wait(`location.href.startsWith(${JSON.stringify(url)}) && globalThis.molisWorkDiscussion && document.readyState === 'complete'`);
+    await page.wait(`document.querySelector('${stream}').checkVisibility() || void ${open}`);
+    assert.deepEqual(await page.evaluate(`[document.querySelector('${empty}').checkVisibility(), getComputedStyle(document.querySelector('${stream}'), '::before').content]`),
+      [false, JSON.stringify(await page.evaluate<string>("t.text('workbench.discussion.reading')"))]);
+    await page.evaluate("release()");
+    await page.wait(words ? `document.querySelector('${stream} > [data-message]')?.textContent.includes('${words}')` : `document.querySelector('${empty}').checkVisibility()`);
+    assert.deepEqual(await page.evaluate(`[document.querySelector('${empty}').checkVisibility(), document.querySelector('${stream}').getAttribute('aria-busy')]`), [!words, "false"]);
+  }
+});
+
 test("IM-05 an answer that comes while the person looks at a source or writes elsewhere closes the form, saves one conclusion and moves nothing under their hands", { timeout: 150_000 }, async t => {
   const page = await discussion(t), kim = await colleague(t, page);
   await page.viewport(1440, 900);

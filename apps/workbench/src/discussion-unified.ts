@@ -28,8 +28,8 @@ export function renderDiscussionBottomStream(): string {
       ${renderButton({ variant: "ghost", size: "sm", label: uiText.text("workbench.discussion.jump-source"), attrs: { "data-discussion-jump-source": "", "data-discussion-act": "source" } })}
     </div>
     <p class="mw-disc-status" data-discussion-status role="alert" hidden></p>
-    <div class="mw-disc-scroll" data-discussion-messages data-reading="${uiText("workbench.discussion.reading")}" data-scroll="group" data-follow="following" role="log" aria-live="polite" aria-relevant="additions">
-      <p class="mw-disc-empty" data-discussion-empty>${uiText("workbench.discussion.empty")}</p>
+    <div class="mw-disc-scroll" data-discussion-messages aria-busy="true" data-reading="${uiText("workbench.discussion.reading")}" data-scroll="group" data-follow="following" role="log" aria-live="polite" aria-relevant="additions">
+      <p class="mw-disc-empty" data-discussion-empty hidden>${uiText("workbench.discussion.empty")}</p>
     </div>
     <div class="mw-disc-step" data-discussion-step hidden></div>
     <button type="button" class="mw-btn mw-btn--secondary mw-btn--sm mw-disc-latest" data-discussion-latest hidden>${uiText("workbench.discussion.back-latest")}</button>
@@ -118,8 +118,8 @@ export function renderDiscussionDockedPane(glyph: (name: PluginIconName) => stri
       <span class="mw-disc-source-copy" data-discussion-dock-source-copy></span>
       <button type="button" class="mw-btn mw-btn--ghost mw-btn--sm" data-discussion-dock-jump-source data-discussion-act="source">${uiText("workbench.discussion.jump-source")}</button>
     </div>
-    <div class="mw-disc-scroll" data-discussion-dock-messages data-reading="${uiText("workbench.discussion.reading")}" data-scroll="group" data-follow="following" role="log" aria-live="polite" aria-relevant="additions">
-      <p class="mw-disc-empty" data-discussion-dock-empty>${uiText("workbench.discussion.empty")}</p>
+    <div class="mw-disc-scroll" data-discussion-dock-messages aria-busy="true" data-reading="${uiText("workbench.discussion.reading")}" data-scroll="group" data-follow="following" role="log" aria-live="polite" aria-relevant="additions">
+      <p class="mw-disc-empty" data-discussion-dock-empty hidden>${uiText("workbench.discussion.empty")}</p>
     </div>
     <div class="mw-disc-step" data-discussion-step hidden></div>
     <button type="button" class="mw-btn mw-btn--secondary mw-btn--sm mw-disc-latest" data-discussion-dock-latest hidden>${uiText("workbench.discussion.back-latest")}</button>

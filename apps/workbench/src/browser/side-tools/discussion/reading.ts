@@ -427,6 +427,10 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
     look(stream);
   };
 
+  /** They read on by themselves: a message that could not be read before is not where the next refresh takes them. */
+  const readOn = () => {
+    if (state.retryRefresh) state.locate = "";
+  };
   const scrolled = (stream: HTMLElement) => {
     if (stream !== shown || key !== conversationKey(state)) return;
     if (Math.abs(stream.scrollTop - set) >= 1) {
@@ -434,6 +438,8 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
       moves++;
       found = "";
       if (!following(stream)) toEnd = false;
+      // At the end already, it is the follower that moves, when a line under the messages takes some of their room.
+      if (here || !following(stream)) readOn();
       here = following(stream) ? null : measure(stream);
       // A stretch of history opened from a search or a link is a visit, not where the person left off.
       if (atLatest()) save(key, here);
@@ -499,6 +505,7 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
       settle();
     }).observe(stream);
     latest?.addEventListener("click", () => {
+      readOn();
       if (state.back.length) {
         end();
         actions.openLatest();

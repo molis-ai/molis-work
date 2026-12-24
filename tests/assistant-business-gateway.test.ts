@@ -785,7 +785,7 @@ test("activity and review read in the person's terms", () => {
     { call_id: "a", name: "change-capability", activity_kind: "capability-change", target: "fixture.notes.write", capability, state: "failed", summary: "change-capability · EFFECT_NOT_AUTHORIZED", error_code: "EFFECT_NOT_AUTHORIZED", at: null },
     { call_id: "b", name: "find-capabilities", target: "Notes", state: "completed", summary: "find-capabilities", at: null },
   ]), [
-    { call_id: "a", verb: "change", target: "Notes · Save a note", provider: "Notes", state: "failed", capability_id: "fixture.notes.write", reason: "not-authorized", error_code: "EFFECT_NOT_AUTHORIZED" },
+    { call_id: "a", verb: "change", target: "Notes · Save a note", title: "Save a note", provider: "Notes", state: "failed", capability_id: "fixture.notes.write", reason: "not-authorized", error_code: "EFFECT_NOT_AUTHORIZED" },
     { call_id: "b", verb: "lookup", target: "Notes", state: "completed" },
   ]);
   // The person's “拒绝”, and an input refused before anyone was asked, read as what they were (as the stream recorded them).

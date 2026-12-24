@@ -207,7 +207,7 @@ export function createPositionPeek(root: HTMLElement, read: ReadPosition, host: 
     if (dialog) return;
     dialog = doc.createElement("dialog");
     dialog.className = "mw-dialog home-peek"; dialog.dataset.positionDialog = ""; dialog.setAttribute("aria-label", presentationWord("peek"));
-    dialog.innerHTML = '<div class="mw-dialog__shell">' + homeButton("close", uiText.text("common.control.close")) + "<div data-position-peek></div><div data-position-offers></div></div>";
+    dialog.innerHTML = '<div class="mw-dialog__shell"><div class="home-peek__bar">' + homeButton("close", uiText.text("common.control.close")) + "</div><div data-position-peek></div><div data-position-offers></div></div>";
     content = dialog.querySelector<HTMLElement>("[data-position-peek]")!; footer = dialog.querySelector<HTMLElement>("[data-position-offers]")!;
     (root.parentElement ?? doc.body).append(dialog);
     dialog.addEventListener("cancel", event => { event.preventDefault(); close(); });

@@ -221,7 +221,7 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   const { island, panel, compose, input, thread, side, sideToggle, sideDot, blocks, titleEl, stateEl, nowEl, metaEl, empty, eventHint, usageBox, nextRow, workNav, worksToggle } = nodes;
   const targeting: Selection = { nextScope: session.project ? "project" : "personal", nextExec: "assistant", nextMode: "", talkDraft: "" };
   const display: Display = { drawerOpen: false, discussionMode: false, discussionThreadId: "" };
-  const editorState: Editor = { boundPage: null, declined: null, mountedEditor: null, draftRestoredMount: null, itemScopeDismissed: false, handedOver: false, sending: 0 };
+  const editorState: Editor = { boundPage: null, declined: null, mountedEditor: null, draftRestoredMount: null, itemScopeDismissed: false, handedOver: null, sending: 0 };
   const tray: Tray = { files: [], sel: null, background: null, materialRevision: 0, joined: new Set(), removed: new Set(), delegatedMaterials: new WeakSet() };
   const keyless = window.matchMedia ? window.matchMedia("(hover: none), (max-width: 600px)") : null;
   const { inPartition, workAddress, request, api, claimOrder } = createIslandApi(host, session, readText);

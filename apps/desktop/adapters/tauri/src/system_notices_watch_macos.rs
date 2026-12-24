@@ -2,19 +2,19 @@
 //! words and how many (`GET /api/notifications/system`). The shell reads that again whenever something changed, whether or not a window is
 //! open. Do Not Disturb is the system's own: it holds back what is posted here and leaves the number alone.
 
+use crate::host_port;
 use crate::loopback_http::{self, ShellCall};
 use crate::native_card_macos::{self, Card};
 use crate::native_language::{text, words};
 use crate::shelf_http::{get_json, post_json};
-use crate::system_notices::Delivery;
+use crate::system_notices::{self, Delivery};
 use crate::system_notices_macos as system;
-use crate::{host_port, web_service::WebServiceState};
+use crate::web_service::{web_healthy, WebServiceState};
 use serde::Deserialize;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::Mutex;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
 
 const EVENTS: &str = "/api/events";
@@ -22,6 +22,13 @@ const CHANGES: &str = "/api/notifications";
 const SHOWN: &str = "/api/notifications/system";
 /// Changes come in bursts while work is under way: one read answers for all of them.
 const SETTLE: Duration = Duration::from_millis(1500);
+/// While work is under way changes do not stop: the shell reads no more often than this.
+const READ_GAP: Duration = Duration::from_secs(5);
+/// What did not get through is tried again, for the minute a banner waits to be claimed (`BANNER_MS` in `horizontal/notifications`).
+const RETRY: Duration = Duration::from_secs(5);
+const RETRIES: u32 = 12;
+/// The press of a button may have started the app, and its Host needs a while then.
+const HOST_WAIT: Duration = Duration::from_secs(25);
 /// What stops being news only by its age is noticed this late.
 const LOOK_AGAIN: Duration = Duration::from_secs(600);
 const RECONNECT: Duration = Duration::from_secs(3);
@@ -52,7 +59,6 @@ enum Heard {
 }
 
 static HEARD: Mutex<Option<Sender<Heard>>> = Mutex::new(None);
-static ASKED: AtomicBool = AtomicBool::new(false);
 
 pub(crate) fn install(app: &AppHandle) {
     system::install(app.clone());
@@ -100,37 +106,66 @@ fn tells_of_a_change(line: &str) -> bool {
 fn watch(app: &AppHandle, heard: &Receiver<Heard>) {
     let mut standing = None;
     let mut wait = LOOK_AGAIN;
+    let mut failed = 0;
+    let mut looked: Option<Instant> = None;
     loop {
         let last = match heard.recv_timeout(wait) {
             Ok(first) => {
-                thread::sleep(SETTLE);
+                failed = 0;
+                thread::sleep(settle(looked.map(|at| at.elapsed())));
                 heard.try_iter().last().unwrap_or(first)
             }
             Err(RecvTimeoutError::Timeout) => Heard::Changed,
             Err(RecvTimeoutError::Disconnected) => return,
         };
-        let shown = match last {
-            Heard::SignedOut => Shown::default(),
-            Heard::Changed => match read() {
-                Ok(shown) => shown,
-                // It stays as it was: the stream tells when the Host is back.
-                Err(error) => {
-                    eprintln!("system notices not read: {error}");
-                    wait = LOOK_AGAIN;
-                    continue;
-                }
-            },
-        };
-        show_badge(app, shown.badge);
-        if !shown.banners.is_empty() {
-            show_banners(&shown.banners);
+        let answer = match last {
+            Heard::SignedOut => Ok(Shown::default()),
+            Heard::Changed => read(),
         }
-        if standing.as_ref() != Some(&shown.standing) {
-            system::take_down_all_but(shown.standing.clone());
-            standing = Some(shown.standing);
+        .and_then(|shown| show(app, shown, &mut standing));
+        looked = Some(Instant::now());
+        if let Err(error) = &answer {
+            eprintln!("system notices not shown: {error}");
         }
-        wait = shown.again_ms.map_or(LOOK_AGAIN, Duration::from_millis);
+        wait = next_look(answer.map_err(|_| ()), &mut failed);
     }
+}
+
+/// How long a change waits for those that come with it.
+fn settle(since_last_read: Option<Duration>) -> Duration {
+    since_last_read.map_or(SETTLE, |since| SETTLE.max(READ_GAP.saturating_sub(since)))
+}
+
+/// How long until the shell looks again with no word from the Host. A Host too busy to answer is still there, and its stream says nothing.
+fn next_look(answer: Result<Option<u64>, ()>, failed: &mut u32) -> Duration {
+    match answer {
+        Ok(again_ms) => {
+            *failed = 0;
+            again_ms.map_or(LOOK_AGAIN, Duration::from_millis)
+        }
+        Err(()) if *failed < RETRIES => {
+            *failed += 1;
+            RETRY
+        }
+        Err(()) => LOOK_AGAIN,
+    }
+}
+
+/// Answers when a banner that has only just arrived may be asked for.
+fn show(
+    app: &AppHandle,
+    shown: Shown,
+    standing: &mut Option<Vec<String>>,
+) -> Result<Option<u64>, String> {
+    show_badge(app, shown.badge);
+    if standing.as_ref() != Some(&shown.standing) {
+        system::take_down_all_but(shown.standing.clone());
+        *standing = Some(shown.standing);
+    }
+    if !shown.banners.is_empty() {
+        show_banners(&shown.banners)?;
+    }
+    Ok(shown.again_ms)
 }
 
 fn read() -> Result<Shown, String> {
@@ -144,22 +179,22 @@ fn show_badge(app: &AppHandle, count: i64) {
 }
 
 /// Each banner is shown by whoever claims it first, a window or the system. While the system would not show it, it is left to the windows.
-fn show_banners(due: &[Banner]) {
-    match system::delivery() {
-        Delivery::On => match claim(due) {
-            Ok(claimed) => due
-                .iter()
+fn show_banners(due: &[Banner]) -> Result<(), String> {
+    match system_notices::delivery() {
+        Delivery::On => {
+            let claimed = claim(due)?;
+            due.iter()
                 .filter(|banner| claimed.contains(&banner.notification_id))
-                .for_each(system::post),
-            Err(error) => eprintln!("system notices not claimed: {error}"),
-        },
-        Delivery::Unasked if !ASKED.swap(true, Ordering::AcqRel) => system::ask(|granted| {
+                .for_each(system::post);
+        }
+        Delivery::Unasked => system_notices::ask(|granted| {
             if granted {
                 say_changed();
             }
         }),
-        Delivery::Unasked | Delivery::Off | Delivery::None => {}
+        Delivery::Waiting | Delivery::Off | Delivery::None => {}
     }
+    Ok(())
 }
 
 fn say_changed() {
@@ -190,6 +225,10 @@ fn claim(due: &[Banner]) -> Result<Vec<String>, String> {
 pub(crate) fn later(app: &AppHandle, notification_id: String, partition_id: Option<String>) {
     let app = app.clone();
     thread::spawn(move || {
+        let asked = Instant::now();
+        while !web_healthy() && asked.elapsed() < HOST_WAIT {
+            thread::sleep(Duration::from_millis(500));
+        }
         let body = serde_json::json!({ "until": system::in_an_hour(), "notification_id": notification_id, "partition_id": partition_id });
         let Err(error) = post_json(CHANGES, &body) else {
             return;
@@ -224,6 +263,32 @@ mod tests {
         ] {
             assert!(!tells_of_a_change(line), "{line}");
         }
+    }
+
+    #[test]
+    fn changes_that_do_not_stop_are_read_at_most_every_few_seconds() {
+        assert_eq!(settle(None), SETTLE);
+        assert_eq!(settle(Some(Duration::from_secs(60))), SETTLE);
+        assert_eq!(settle(Some(Duration::from_secs(1))), Duration::from_secs(4));
+    }
+
+    #[test]
+    fn what_did_not_get_through_is_tried_again_while_a_banner_waits() {
+        let mut failed = 0;
+        assert_eq!(
+            next_look(Ok(Some(900)), &mut failed),
+            Duration::from_millis(900)
+        );
+        for _ in 0..RETRIES {
+            assert_eq!(next_look(Err(()), &mut failed), RETRY);
+        }
+        assert_eq!(next_look(Err(()), &mut failed), LOOK_AGAIN);
+        assert_eq!(next_look(Ok(None), &mut failed), LOOK_AGAIN);
+        assert_eq!(
+            next_look(Err(()), &mut failed),
+            RETRY,
+            "a later failure starts over"
+        );
     }
 
     #[test]

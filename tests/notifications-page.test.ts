@@ -59,7 +59,7 @@ function openPage(t: { after(run: () => void): void }, options: { front?: string
   const read = (items: PersonNotification[] | null, started = performance.now()) => document.dispatchEvent(new CustomEvent("molis-work:attention", { detail: { started, notifications: items && { items, put_off: [] } } }));
   return { page, read, you, count, tile, plugins, discussion, settings, card, key, display, panel, session, sent, opened, place, document, lifetime, settingsPathOf,
     /** Another app comes in front of the desktop's window, or it is in front again. */
-    windowActive(active: boolean) { root.dataset.windowActive = String(active); rootChanged(); }, get refreshes() { return refreshes; } };
+    windowActive(active: boolean) { root.dataset.windowActive = String(active); rootChanged(); }, asked: 0, get refreshes() { return refreshes; } };
 }
 
 test("the number counts what interrupts until it is seen, and what waits until it is done; what is in front of the person is left out", t => {
@@ -148,14 +148,17 @@ test("what stands in a desktop window behind another app is not seen, and is onc
 test("where the system shows the banners, the window takes only those the person has in front of them", async t => {
   const home = openPage(t, { system: {}, front: TODO });
   home.windowActive(true);
-  const here = reminder({ banner: true }), away = notice({ level: "strong", work_id: "w2", banner: true });
-  home.read([here, away]); await settled(); await settled();
-  assert.deepEqual(home.sent, [{ banners: [here.notification_id] }], "so that it pops up nowhere; the other one is left to the system");
+  const here = reminder({ banner: true }), away = notice({ level: "strong", work_id: "w2", banner: true }), quiet = notice({ level: "strong", work_id: "w3", held: true });
+  home.read([here, away, quiet]); await settled(); await settled();
+  assert.deepEqual(home.sent, [{ banners: [here.notification_id, quiet.notification_id] }], "so that they pop up nowhere, what is quiet on this page included; the other one is left to the system");
 
-  const never = openPage(t, { system: { state: async () => "unasked" } });
+  const never = openPage(t, { system: { state: async () => { never.asked++; return "unasked"; } } });
   never.windowActive(false);
   never.read([notice({ level: "strong", banner: true })]); await settled(); await settled();
   assert.deepEqual(never.sent, [], "behind another app nobody would see it here: the shell asks them now");
+  assert.equal(never.asked, 1);
+  never.windowActive(true); await settled();
+  assert.equal(never.asked, 2, "back at the window it is offered again, whatever they answered");
 });
 
 test("a notification pressed outside the app opens once it is known here, or from the earlier ones, and only once", async t => {

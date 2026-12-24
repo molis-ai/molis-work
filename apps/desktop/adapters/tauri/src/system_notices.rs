@@ -1,10 +1,12 @@
 //! What a page asks about the system's own banners (125-3b): whether they are shown, a sample, their settings, and the notification the
 //! person pressed. Which banners there are is `system_notices_watch_macos`'s, showing them `system_notices_macos`'s.
 
+use crate::external_links::open_with_system;
 use crate::native_language::{text, words};
 #[cfg(target_os = "macos")]
 use crate::system_notices_macos as system;
 use serde::Serialize;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tauri::AppHandle;
@@ -26,6 +28,8 @@ pub(crate) enum Delivery {
     Off,
     /// The person was never asked.
     Unasked,
+    /// They were asked while the app runs and have not answered.
+    Waiting,
     /// Not started as an app: the system takes no notifications from a bare program.
     None,
 }
@@ -36,6 +40,8 @@ struct Pressed {
 }
 
 static PRESSED: Mutex<Option<Pressed>> = Mutex::new(None);
+static ASKED: AtomicBool = AtomicBool::new(false);
+
 /// The other platforms' windows show their own.
 #[cfg(not(target_os = "macos"))]
 mod system {
@@ -45,6 +51,25 @@ mod system {
     }
     pub(super) fn ask(_answered: impl Fn(bool) + 'static) {}
     pub(super) fn post_sample() {}
+}
+
+/// Waits for the system's answer: not for the main thread.
+pub(crate) fn delivery() -> Delivery {
+    said(system::delivery(), ASKED.load(Ordering::Acquire))
+}
+
+fn said(delivery: Delivery, asked: bool) -> Delivery {
+    match delivery {
+        Delivery::Unasked if asked => Delivery::Waiting,
+        other => other,
+    }
+}
+
+/// Has the system ask the person, once while the app runs.
+pub(crate) fn ask(answered: impl Fn(bool) + 'static) {
+    if !ASKED.swap(true, Ordering::AcqRel) {
+        system::ask(answered);
+    }
 }
 
 /// The person pressed a banner: the window comes forward and its page goes there. A page that is still loading asks for it when it is up,
@@ -78,7 +103,7 @@ pub(crate) fn system_notice_pressed() -> Option<String> {
 
 #[tauri::command]
 pub(crate) async fn system_notices() -> Delivery {
-    tauri::async_runtime::spawn_blocking(system::delivery)
+    tauri::async_runtime::spawn_blocking(delivery)
         .await
         .unwrap_or(Delivery::None)
 }
@@ -88,15 +113,15 @@ pub(crate) async fn system_notices() -> Delivery {
 #[tauri::command]
 pub(crate) async fn system_notices_try() -> Delivery {
     tauri::async_runtime::spawn_blocking(|| {
-        let delivery = system::delivery();
+        let delivery = delivery();
         match delivery {
             Delivery::On => system::post_sample(),
-            Delivery::Unasked => system::ask(|granted| {
+            Delivery::Unasked => ask(|granted| {
                 if granted {
                     system::post_sample();
                 }
             }),
-            Delivery::Off | Delivery::None => {}
+            Delivery::Waiting | Delivery::Off | Delivery::None => {}
         }
         delivery
     })
@@ -111,19 +136,21 @@ pub(crate) fn system_notices_open_settings(app: AppHandle) -> Result<(), String>
         "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id={}",
         app.config().identifier
     );
-    std::process::Command::new("/usr/bin/open")
-        .arg(address)
-        .spawn()
-        .map(|_| ())
-        .map_err(|error| {
-            eprintln!("notification settings not opened: {error}");
-            text(words::NOTICE_SETTINGS_FAILED).into()
-        })
+    open_with_system(address.into())
+        .then_some(())
+        .ok_or_else(|| text(words::NOTICE_SETTINGS_FAILED).into())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_person_who_was_asked_and_has_not_answered_is_told_by_the_windows() {
+        assert_eq!(said(Delivery::Unasked, false), Delivery::Unasked);
+        assert_eq!(said(Delivery::Unasked, true), Delivery::Waiting);
+        assert_eq!(said(Delivery::On, true), Delivery::On);
+    }
 
     #[test]
     fn a_pressed_notice_is_given_out_once_and_not_after_it_is_old() {

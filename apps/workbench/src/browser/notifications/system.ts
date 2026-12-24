@@ -1,8 +1,9 @@
 /**
  * Whether the system shows the person's banners (125-3b). `on`: it does, so no window does; it is also what keeps quiet while Do Not Disturb is
- * on, which no page can see. `off`: the person turned the app off in System Settings. `unasked`: they were never asked. `none`: it takes none.
+ * on, which no page can see. `off`: the person turned the app off in System Settings. `unasked`: they were never asked. `waiting`: they were
+ * and have not answered. `none`: it takes none.
  */
-export type SystemDelivery = "on" | "off" | "unasked" | "none";
+export type SystemDelivery = "on" | "off" | "unasked" | "waiting" | "none";
 
 declare global {
   /** Only in the desktop app's own window (`apps/desktop/src/shell.ts`). */

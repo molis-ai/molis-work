@@ -95,7 +95,6 @@ pub(crate) fn install(app: AppHandle) {
     std::mem::forget(delegate);
 }
 
-/// Waits for the system's answer: not for the main thread.
 pub(crate) fn delivery() -> Delivery {
     let Some(center) = center() else {
         return Delivery::None;

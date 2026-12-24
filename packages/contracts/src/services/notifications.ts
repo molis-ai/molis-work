@@ -122,6 +122,8 @@ export interface PersonNotification extends NotificationKindRef {
   readonly asks?: readonly string[];
   /** This window may show its banner, once it has claimed it. */
   readonly banner: boolean;
+  /** It would, but for a quiet time that holds it back with this page in front. The system does not know the page: the window sees to it. */
+  readonly held?: true;
 }
 
 /** What the badge counts: what interrupts the person, until it is seen, or done when it waits for them. */

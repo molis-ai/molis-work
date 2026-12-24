@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { PersonNotification } from "@molis-ai/molis-work-contracts/services/notifications";
-import { systemNotifications } from "../apps/local-host/dist/notifications/list.js";
+import { personNotifications, systemNotifications } from "../apps/local-host/dist/notifications/list.js";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { openTestHome } from "./fixtures/test-home.js";
 
@@ -45,4 +45,14 @@ test("the Host answers from the person's own notifications, and gives each banne
   await new Promise(resolve => setTimeout(resolve, first.again_ms! + 20));
   const next = await read();
   assert.deepEqual([next.badge, next.banners, next.again_ms], [1, [], undefined], "a window took it");
+});
+
+test("what a quiet time holds back on the page in front is said to that page, since the system does not know which page it is", async t => {
+  const { home } = await openTestHome(t), marks = (surface: string | null) => personNotifications(home, surface, () => undefined).items.map(({ banner, held }) => ({ banner, held: held === true }));
+  withPersonNotices(home, true, notices => {
+    notices.all.choose({ owner_id: "system.platform", channel_id: "stuck" }, "strong");
+    notices.all.saveQuietRule({ rule_id: "writing", kind: "places", surfaces: ["pages"], except: [], enabled: true, created_at: new Date().toISOString() });
+    notices.raise("stuck", null, { text: { literal: "Not sent" } }, "one");
+  });
+  assert.deepEqual([marks("pages"), marks("home"), marks(null)], [[{ banner: false, held: true }], [{ banner: true, held: false }], [{ banner: true, held: false }]]);
 });

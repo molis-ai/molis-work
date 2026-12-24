@@ -2,8 +2,8 @@
 //!
 //! Every request goes over a socket whose peer has first proved it holds this Home's control key
 //! (`web_identity::authenticate`, S-14 / SYS-14): nothing but the challenge is written before that
-//! proof, and the request then goes over that same socket. The account bridge, Shelf and the
-//! context-directory upload all use it; only `web_identity` itself speaks `/health`.
+//! proof, and the request then goes over that same socket. The account bridge, Shelf, the
+//! context-directory upload and the system's banners all use it; only `web_identity` itself speaks `/health`.
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::time::{Duration, Instant};
@@ -25,7 +25,7 @@ pub(crate) enum Failure {
     Invalid,
 }
 
-/// A call the shell makes for itself: Shelf, a page's files, onboarding uploads. The account bridge
+/// A call the shell makes for itself: Shelf, a page's files, onboarding uploads, the person's notifications. The account bridge
 /// (`personal_session`) makes the window's account calls and keeps its own rule for its reads.
 pub(crate) struct ShellCall<'a> {
     pub method: &'a str,

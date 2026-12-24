@@ -20,7 +20,7 @@ export function personNotifications(home: string, surface: string | null, stillW
   return withPersonNotices(home, false, ({ all }) => {
     const pause = all.quietRules().find(rule => rule.kind === "pause" && rule.enabled && rule.until !== undefined && Date.parse(rule.until) > Date.now());
     const now = all.current().flatMap(notice => { const still = notice.waits ? stillWaits(notice) : {}; return still ? [{ ...notice, ...still }] : []; });
-    return { items: shown(home, now, notice => notice.banner_due && !all.quiet(notice, surface)),
+    return { items: shown(home, now, notice => !notice.banner_due ? {} : all.quiet(notice, surface) ? { held: true } : { banner: true }),
       put_off: all.putOffs(), ...(pause?.until ? { paused: { rule_id: pause.rule_id, until: pause.until } } : {}) };
   }) ?? { items: [], put_off: [] };
 }
@@ -28,7 +28,7 @@ export function personNotifications(home: string, surface: string | null, stillW
 export function earlierNotifications(home: string, cursor: string | null): { items: readonly PersonNotification[]; next_cursor: string | null } {
   return withPersonNotices(home, false, ({ all }) => {
     const page: NotificationPage<StoredNotice["content"]> = all.earlier(cursor, EARLIER_PAGE);
-    return { items: shown(home, page.items, () => false).filter(notice => notice.level !== "silent"), next_cursor: page.next_cursor };
+    return { items: shown(home, page.items, () => ({})).filter(notice => notice.level !== "silent"), next_cursor: page.next_cursor };
   }) ?? { items: [], next_cursor: null };
 }
 
@@ -71,7 +71,7 @@ function readable(home: string): (ref: OwnedTextRef) => OwnedTextRef {
   };
 }
 
-function shown(home: string, notices: readonly (StoredNotice & Pick<PersonNotification, "asks">)[], banner: (notice: StoredNotice) => boolean): PersonNotification[] {
+function shown(home: string, notices: readonly (StoredNotice & Pick<PersonNotification, "asks">)[], banner: (notice: StoredNotice) => Partial<Pick<PersonNotification, "banner" | "held">>): PersonNotification[] {
   if (!notices.length) return [];
   const groups = new Map(notificationKinds(home).map(group => [group.owner_id, group])), stands = standsThere(home), read = readable(home);
   return notices.flatMap((notice): PersonNotification[] => {
@@ -81,6 +81,6 @@ function shown(home: string, notices: readonly (StoredNotice & Pick<PersonNotifi
     return [{ notification_id: notice.notification_id, owner_id: notice.owner_id, channel_id: notice.channel_id, partition_id: notice.partition_id, level,
       unseen: notice.state === "new", ...(notice.waits ? { waits: true } : {}), arrived_at: notice.arrived_at, from: by?.name ?? group.name, ...(kind ? { kind: kind.name } : {}),
       text: read(text), ...(detail ? { detail: read(detail) } : {}), ...(notice.work_id === undefined ? {} : { work_id: notice.work_id }), ...(content.open ? { open: content.open } : {}),
-      ...(content.settings_path === undefined ? {} : { settings_path: content.settings_path }), ...(notice.asks?.length ? { asks: notice.asks } : {}), banner: banner(notice) }];
+      ...(content.settings_path === undefined ? {} : { settings_path: content.settings_path }), ...(notice.asks?.length ? { asks: notice.asks } : {}), banner: false, ...banner(notice) }];
   });
 }

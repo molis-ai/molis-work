@@ -180,19 +180,22 @@ export function createNotifications({ host, session, display, panel, openWork, o
   const look = () => { seeInFront(); paint(); };
   /**
    * A banner is for what the person does not have in front of them as it arrives, in a window they can see. What was in front then has none
-   * later. Where the system shows them, this window only sees to it that what is in front gets none there either. One that comes while the
-   * window is behind another app is the shell's too when the person was never asked: that is when it asks them.
+   * later. Where the system shows them, this window only sees to it that what is in front, or quiet on this page, gets none there either. One
+   * that comes while the window is behind another app is the shell's too when the person was never asked: that is when it asks them.
    */
   const offerBanners = async () => {
     if (document.hidden) return;
-    const due = read.items.filter(one => one.banner && one.unseen && !offered.has(arrival(one))), away = due.filter(one => !inFront(one)), here = due.filter(one => !away.includes(one));
-    for (const one of due) offered.add(arrival(one));
+    const due = read.items.filter(one => (one.banner || system && one.held && !behind()) && one.unseen && !offered.has(arrival(one)));
     if (!due.length) return;
+    const away = due.filter(one => one.banner && !inFront(one)), here = due.filter(one => !away.includes(one));
+    for (const one of due) offered.add(arrival(one));
     try {
-      const delivery = await systemDelivery(), bySystem = delivery === "on" || delivery === "unasked" && behind();
-      if (bySystem && here.length) await change({ banners: here.map(one => one.notification_id) });
-      else if (!bySystem && away.length) (await view()).banners(away);
-    } catch { for (const one of away) offered.delete(arrival(one)); }
+      const delivery = await systemDelivery();
+      if (delivery === "on") { if (here.length) await change({ banners: here.map(one => one.notification_id) }); }
+      // Whatever they answer, it is offered again while it is news: the system may not show it after all.
+      else if (delivery === "unasked" && behind()) for (const one of away) offered.delete(arrival(one));
+      else if (away.length) await (await view()).banners(away);
+    } catch { for (const one of due) offered.delete(arrival(one)); }
   };
   /** Goes to the one the person pressed outside the app, once it is known here. One already seen elsewhere is among the earlier ones. */
   const goToPressed = async () => {
@@ -225,7 +228,7 @@ export function createNotifications({ host, session, display, panel, openWork, o
   document.addEventListener("molis-work:place-changed", () => queueMicrotask(look), { signal });
   document.addEventListener("molis-work:attention-unreachable", () => { lost = true; ui?.update(); }, { signal });
   if (system) {
-    const active = new MutationObserver(look);
+    const active = new MutationObserver(() => { look(); void offerBanners(); });
     active.observe(document.documentElement, { attributes: true, attributeFilter: ["data-window-active"] });
     void system.onPressed(askPressed).then(stop => { if (signal.aborted) stop(); else signal.addEventListener("abort", stop, { once: true }); }, () => { /* The next page asks when it is up. */ });
     signal.addEventListener("abort", () => active.disconnect(), { once: true });

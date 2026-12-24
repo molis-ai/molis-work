@@ -114,8 +114,8 @@ export class AssistantWorkReads {
       const own = stored.get(run.ref.run_id);
       // A round opened elsewhere, or a start whose reply was lost, can still have
       // an original in the executor's session. An unbound task is no such receipt.
-      // One that goes on by itself has those of the round it goes on from, which are shown there.
-      const original = run.frozen.continued_from ? undefined : run.original_input;
+      // One that goes on by itself has those of the round it goes on from, which are shown there. A plugin need not say how a round was started.
+      const { frozen }: Partial<Pick<AgentRunView, "frozen">> = run, original = frozen?.continued_from ? undefined : run.original_input;
       const view = projectRoundView(this.link, own ?? {
         run_id: run.ref.run_id, executor: "plugin", text: original?.text ?? "",
         ...(original?.written_by === "host" ? { written_by: "host" } : {}),

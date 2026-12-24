@@ -172,7 +172,7 @@ export async function roundChecks(deps: RunDeps, input: PrologueStartInput, inde
  * What the round is given to read beside its task: the person's text materials, where its plan stands, where its boards
  * are, and in a main round the messages left for it.
  */
-export async function roundMaterials(deps: RunDeps, input: PrologueStartInput, index: SessionIndex, session: Session, plan: PrologueStartInput["provenance"]["frozen"]["execution_plan"], reports: boolean) {
+export async function roundMaterials(deps: RunDeps, input: PrologueStartInput, index: SessionIndex, session: Session, onBoard: boolean, plan: PrologueStartInput["provenance"]["frozen"]["execution_plan"], reports: boolean) {
   const { runtime, stepBoards, conversationBoards, messages } = deps;
   const continued = input.provenance.frozen.continues_plan_of;
   // A confirmed plan's steps become cells on the conversation's board; a continued plan keeps its cells — with every
@@ -192,8 +192,18 @@ export async function roundMaterials(deps: RunDeps, input: PrologueStartInput, i
     if (!stepBoard) input.selectPrompt?.(PLAN_OPEN);
     blocks.push({ text: digest, label: "agent-board-digest" });
   }
-  // The board focus and board ids go right after where the plan stands, once the round knows where it stands (`roundBinding`).
+  // The board as the round starts on it goes right after where the plan stands, once the round knows where it stands (`roundFocus`).
   const boardAt = blocks.length;
+  // Where this round's board and its project's board are: a delegated part round stands on its parent work's board
+  // (`boardFor`), so `Conversation board` names that board rather than the part's own empty conversation board.
+  if (onBoard && !index.parent_run) {
+    const [ids, conversation] = await Promise.all([
+      conversationBoards.ids(session.ref.id),
+      conversationBoards.boardFor(session.ref.id, input.background_wait_id),
+    ]);
+    input.selectPrompt?.(BOARD_IDS);
+    blocks.push({ text: fillPrompt(BOARD_IDS.body, { conversation, project: ids.project }), label: "agent-boards" });
+  }
   let goal: ReturnType<typeof goalOf>;
   // Every round of the conversation's own is held to the goal it has; one that can report on steps is kept to those as well.
   const keepAtSteps = !index.parent_run ? stepKeeper(runtime, session, () => conversationBoards.read(session.ref.id), stepBoard?.prefix, reports, input.stuck_after) : undefined;
@@ -257,16 +267,6 @@ export async function stageMaterials(runtime: Runtime, blocks: ReadonlyArray<{ r
 export async function roundBinding(deps: RunDeps, index: SessionIndex, session: Session, onBoard: boolean, wait?: string) {
   if (index.parent_run || !onBoard) return undefined;
   return deps.workGraphs.binding(session.ref.id, index.owner.actor_id ?? "user", wait);
-}
-
-/**
- * Where this round's board and its project's board are: a delegated part round stands on its parent work's board
- * (`binding.board`), so `Conversation board` names that board rather than the part's own empty conversation board.
- */
-export async function roundBoardIds(deps: RunDeps, input: PrologueStartInput, session: Session, binding: { readonly board: string }): Promise<string> {
-  const ids = await deps.conversationBoards.ids(session.ref.id);
-  input.selectPrompt?.(BOARD_IDS);
-  return fillPrompt(BOARD_IDS.body, { conversation: binding.board, project: ids.project });
 }
 
 /**

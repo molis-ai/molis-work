@@ -50,7 +50,7 @@ import type { ReviewDecisionControl } from "../review-decisions.js";
 import { worksOnBoard } from "../tool-catalog.js";
 import { dimensionTags } from "./prologue-memory-values.js";
 import type { RunDeps, Session, ChildRole, ChildMaterials, ChildDispatches, Started } from "./prologue-node-port.js";
-import { roundCharacter, roundChecks, hostSystemTools, roundMaterials, roundPanel, roundSurface, roundBinding, roundBoardIds, roundFocus, systemTools, stageMaterials } from "./prologue-round-setup.js";
+import { roundCharacter, roundChecks, hostSystemTools, roundMaterials, roundPanel, roundSurface, roundBinding, roundFocus, systemTools, stageMaterials } from "./prologue-round-setup.js";
 import { watchChild } from "./prologue-round-children.js";
 import { watchRoundLifecycle, roundReminders, attachStartedRound, roundHandle } from "./prologue-round-lifecycle.js";
 import { RUN_MATERIAL_BYTES, addMaterialBytes, observationRetention } from "./prologue-frozen.js";
@@ -430,7 +430,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     // and is told once how the board is used.
     const roundTools = [...input.character.tools, ...(actionTools?.names ?? [])];
     const onBoard = Boolean(plan) || childRoles.size > 0 || worksOnBoard(roundTools);
-    const materials = await roundMaterials(deps, input, index, session, plan, roundTools.includes("board-report"));
+    const materials = await roundMaterials(deps, input, index, session, onBoard, plan, roundTools.includes("board-report"));
     stagedTextResources = materials.textResources;
     keepAtSteps = materials.keepAtSteps;
     const panel = roundPanel(deps, input, index);
@@ -494,24 +494,19 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     }
     // Read once and staged with the round's opening materials, so every model call of the round, a role retry included, reads the same bytes.
     const focus = binding ? await roundFocus(deps, input, session, binding, systemTools(input, toolOverrides, excludedHostTools)) : undefined;
-    const boardIds = binding ? await roundBoardIds(deps, input, session, binding) : undefined;
-    const boardBlocks = [
-      ...(focus ? [{ text: focus, label: "agent-board-focus" }] : []),
-      ...(boardIds ? [{ text: boardIds, label: "agent-boards" }] : []),
-    ];
-    if (boardBlocks.length) {
-      let bytes = materials.textResources.reduce(
+    if (focus) {
+      const bytes = materials.textResources.reduce(
         (total, item) => total + Math.max(runtime.resources.inspect(item.ref)?.byteLength ?? 0, RUN_MATERIAL_BYTES.minimumPerResource),
         0,
       );
       try {
-        for (const block of boardBlocks) bytes = addMaterialBytes(bytes, block.text);
+        addMaterialBytes(bytes, focus);
       } catch (error) {
         const code = (error as { code?: string })?.code;
         if (error instanceof Error && (code === "agent.material_too_large" || code === "agent.material_batch_too_large")) throw markDispatchRefusal(error);
         throw error;
       }
-      materials.textResources.splice(materials.boardAt, 0, ...await stageMaterials(runtime, boardBlocks));
+      materials.textResources.splice(materials.boardAt, 0, ...await stageMaterials(runtime, [{ text: focus, label: "agent-board-focus" }]));
     }
     const roleParts = { hasTextReader: !!reader, rewinds: materials.rewinds, methods, childInstructions, childNeedsReader: childMaterials.size > 0, childRoles, surface, stepBoard: materials.stepBoard, onBoard, actionTools, toolOverrides, excludedHostTools };
     // Packing against the real conversation can displace additional documents. The retry for the same

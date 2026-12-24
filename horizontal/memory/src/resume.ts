@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type {
-  MemoryBatchRequest, MemoryChangeRequest, MemoryForgettingDecision, MemoryLedgerPort, MemoryScope,
+  MemoryChangeRequest, MemoryForgettingDecision, MemoryLedgerPort, MemoryScope,
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { mergedInto } from "./facts.js";
 import type { MemoryForgettingApi } from "./forgetting.js";
@@ -14,15 +14,15 @@ export interface MemoryResumeResult { finished: number; waiting: number; failure
 /**
  * Carries on with the deletions the person already decided and a stop cut short. From here a cancel looks exactly like a stop, and
  * after a cancel nothing more is decided or changed (C-09): of a plan only what was accepted is removed, a pause is not carried
- * on, and the rest stays listed for the person. A plan accepted whole goes again as its own original request, exactly as the
- * person's own retry does; the decisions of any other are finished one by one.
+ * on, and the rest stays listed for the person. A clear accepted whole goes again as its own original request, exactly as the
+ * person's own retry does; the decisions of any other plan are finished one by one, as the person's own: the session or the
+ * plugin scene it was asked in may be gone.
  */
 export function createMemoryResume(ports: {
   ledger: MemoryLedgerPort; operations: MemoryOperations;
   change(caller: MemoryCaller, request: MemoryChangeRequest): Promise<unknown>;
   replaceAgain(caller: MemoryCaller, memoryId: string): Promise<unknown>;
   undo(caller: MemoryCaller, changeId: string): Promise<unknown>;
-  batch(caller: MemoryCaller, request: MemoryBatchRequest): Promise<{ complete: boolean }>;
   clearScope(caller: MemoryCaller, scope: MemoryScope): Promise<{ complete: boolean }>;
   recordPaused(caller: MemoryCaller, operationId: string): Promise<{ complete: boolean }>;
   finishDecision: MemoryForgettingApi["finish"];
@@ -79,10 +79,9 @@ export function createMemoryResume(ports: {
       const holder: MemoryCaller = { ...person(row.id, away ? null : project_id), consumer, current_scene,
         ...(memory_session && !away ? { memory_session, session_id: memory_session.session.session_id } : {}) };
       const done = plan.action === "disable" ? away && plan.scope !== "personal" ? null : (await ports.recordPaused(holder, row.id)).complete || null
-        : begun.all && !away ? (await ports.batch(holder, { scope: plan.scope, action: plan.action, items: plan.selection })).complete
         : await finishAccepted(holder.project_id, away, plan.groups.map(({ scope, owner, preview: { operation_id, items } }) => ({ operation_id, ask: id => `${operation_id}:${id}`,
           line: id => { if (items.some(item => item.memory_id === id)) ports.recordRemoved({ ...holder, operation_id }, { scope, owner, id }); } })));
-      if (done !== false && (away === "deleted" || away && plan.action === "remove" && begun.all)) saveTask(ledger, "batch", actor, row.id, { ...plan, complete: true, groups: plan.action === "disable" ? plan.groups
+      if (done !== false && (away === "deleted" || plan.action === "remove" && begun.all)) saveTask(ledger, "batch", actor, row.id, { ...plan, complete: true, groups: plan.action === "disable" ? plan.groups
         : plan.groups.map(group => ({ ...group, results: !decided(group.preview.operation_id) ? group.results
           : group.preview.items.map(({ memory_id }) => ({ memory_id, outcome: "completed" as const, forgetting: "accepted" as const, cleanup: "complete" as const })) })) }, row.at);
       return done;
@@ -117,19 +116,22 @@ export function createMemoryResume(ports: {
     const projectOf = (one: Pick<MemoryForgettingDecision, "scope" | "owner">) => one.scope === "project" ? one.owner
       : one.scope === "character" ? projects.find(id => ledger.owners(id).some(owner => owner.scope === "character" && owner.owner === one.owner)) ?? null : null;
     for (const decision of decisions) {
-      const left = decision.memories.filter(one => !ledger.removed(one.memory_id));
-      if (planned.has(decision.operation_id) || !left.length) continue;
+      const left = decision.memories.some(one => !ledger.removed(one.memory_id));
+      if (planned.has(decision.operation_id) || !left && !ledger.task("operation", actor, decision.operation_id)) continue;
       const holder = person(decision.operation_id, projectOf(decision));
       const asked = decision.memories.find(one => operations.find(holder, `change:${one.memory_id}`)), kind = asked && operations.find(holder, `change:${asked.memory_id}`)!.kind;
       const undoing = asked ? undefined : operations.undoing(holder);
       // A deleted project's own cleanup goes on with its project deletion.
       if (!asked && !undoing) continue;
+      // The original is gone, and what a move or an erase says of it in the log was still to be written.
+      if (!left && kind !== "move" && kind !== "erase") continue;
       await attempt(async () => {
         if (undoing) await ports.undo(holder, undoing);
         else if (kind === "remove") await ports.change(holder, { action: "remove", memory_id: asked!.memory_id });
         else {
           const copy = operations.find(holder, `${kind}-create`), into = copy?.scope === "project" ? copy.owner : holder.project_id;
           // Where it was moved to cannot be used any more; the original still goes.
+          if (!left && await unusable(into)) return null;
           if (decision.scope === "personal" && await unusable(into)) await ports.finishDecision(holder, decision, id => `${decision.operation_id}:${id}`, id => { if (id === asked!.memory_id) ports.recordRemoved(holder, { scope: decision.scope, owner: decision.owner, id }); });
           else await ports.replaceAgain({ ...holder, project_id: into }, asked!.memory_id);
         }

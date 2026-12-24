@@ -471,6 +471,14 @@ export interface ActionMetadata {
    * else the command calls gets that. Only with `requires_trusted_decision` (S-irreversible-callers, S-plugin-send-card).
    */
   readonly trusted_send?: { readonly action: string; readonly input: string };
+  /**
+   * This protected decision lets a piece of the plugin's work run with nobody there: the dot paths in this command's input to its id, its name, the
+   * version of it the person agrees to, and what it uses (`UnattendedUse[]`). The person decides on the platform's own card alone
+   * (`UiRenderHost.grantCard`), which lists each action as its owner declares it. Once the command succeeded the Host records the grant
+   * (`capability.runsByItself`), and the plugin runs the work through `services.unattended`. Only with `requires_trusted_decision`
+   * (S-unattended-work).
+   */
+  readonly trusted_grant?: { readonly id: string; readonly title: string; readonly version: string; readonly uses: string };
   /** Exact row and version check for a command whose project writer is a sandbox process. */
   readonly trusted_decision_row?: import("../services/project-approvals.js").TrustedReviewRow;
   readonly input_schema: ActionSchema;

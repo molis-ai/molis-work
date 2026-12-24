@@ -175,7 +175,8 @@ export const MORE_STYLES = `
   .relation-preview { margin: 8px 0 0; padding: 8px 8px; border-radius: 4px; color: var(--ink-soft); background: var(--nav-hover); font-size: 12px; overflow-wrap: anywhere; }
   .form-error { margin: 0; padding: 8px 12px; border-radius: 4px; color: var(--red); background: var(--red-soft); }
   .create-dialog footer { padding: 12px 24px; border-top: 1px solid var(--line); display: flex; justify-content: flex-end; gap: 8px; }
-  .toast { position: fixed; inset-inline: 0; margin-inline: auto; bottom: 24px; z-index: 30; }
+  /* Over the assistant's panel (50) too, as the shared one is (.mw-toast--host): what it says and offers must be reached. */
+  .toast { position: fixed; inset-inline: 0; margin-inline: auto; bottom: 24px; z-index: 90; }
   .bound-list { display: grid; gap: 8px; }
   .bound-list article { min-width: 0; display: grid; }
   .bound-list small { color: var(--muted); overflow-wrap: anywhere; }

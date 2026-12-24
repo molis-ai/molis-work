@@ -405,7 +405,7 @@ test("a run starts with the person's version of a registered prompt, and its rec
     resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const service: AssistantService = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
+  const service: AssistantService = new AssistantService(store, { personalSpace, host: async () => host,
     authority: async work => assistantRoundActions(local, work, () => store.disabledActions("web-user")) }, "web-user");
   try {
     const sent = await service.send({ text: "你好", request_id: "req-00000201" }, {});

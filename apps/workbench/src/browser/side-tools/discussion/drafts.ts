@@ -148,10 +148,12 @@ export function createDrafts(state: DiscussionState, changed: () => void) {
     if (dock?.dataset.draftFor === key) dock.toggleAttribute("data-draft-kept", kept);
     if (key === draftKey()) bottomField()?.toggleAttribute("data-draft-kept", kept);
   };
+  /** What a draft says and brings along, whoever holds it. */
+  const content = (draft: Pick<Draft, "text" | "subjects" | "excerpts"> & { quote: { id: string } | null }) =>
+    JSON.stringify([draft.text, draft.quote?.id, draft.subjects.map((s) => [s.kind, s.id]), draft.excerpts.map((e) => e.id)]);
   const save = (key: string, change: Partial<Draft>) => {
     const before = readDraft(key),
       next = { ...before, ...change };
-    const content = (draft: Draft) => JSON.stringify([draft.text, draft.quote?.id, draft.subjects.map((s) => [s.kind, s.id]), draft.excerpts.map((e) => e.id)]);
     if (change.sent === undefined && content(before) !== content(next)) next.sent = "";
     const was = store.onlyHere(key),
       worded = Boolean(before.text) !== Boolean(next.text);
@@ -336,8 +338,12 @@ export function createDrafts(state: DiscussionState, changed: () => void) {
       changed();
     },
     text: () => fieldFor(draftKey())?.value || readDraft().text,
-    /** What is kept for the open conversation is what its box here shows. */
-    inBox: () => (fieldFor(draftKey())?.value ?? readDraft().text) === readDraft().text,
+    /** What is kept for the open conversation is what its box here shows, with all it brings along. */
+    inBox: () => {
+      const kept = readDraft(),
+        { quote, subjects, excerpts } = state;
+      return content({ text: fieldFor(draftKey())?.value ?? kept.text, quote, subjects, excerpts }) === content(kept);
+    },
   };
 }
 export type Drafts = ReturnType<typeof createDrafts>;

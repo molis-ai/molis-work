@@ -1,6 +1,9 @@
 import { PERSONAL_SPACE_PROJECT_ID as personalSpaceId } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ASSISTANT_WORK_STATE_TRAITS, type AssistantSendInput, type AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
 import { afterPress } from "../browser-utils.js";
+import { createNotifications } from "../notifications/state.js";
+import { createAttentionObjects } from "./attention-objects.js";
+import { watchAutomationOffers } from "./automation-offers.js";
 import { createBrowserHandback } from "./browser-handback.js";
 import { createCatalog, createStarters } from "./catalog.js";
 import { createChoosers } from "./choosers.js";
@@ -13,7 +16,6 @@ import { followWork } from "./follow.js";
 import { createHandoff } from "./handoff.js";
 import { createHead, createInfo, createWorkList, requestedWork } from "./head.js";
 import { createMaterials } from "./materials.js";
-import { createNotices } from "./notices.js";
 import { createPageMessages } from "./page-messages.js";
 import { createPermissions } from "./permissions.js";
 import { createReceipts, requireSendReceipt } from "./receipts.js";
@@ -236,7 +238,7 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   const retry = el("button", "mw-btn mw-btn--ghost mw-btn--sm", readText("workbench.assistant-stream.refresh")); retry.type = "button"; retry.onclick = () => follower.refresh(); offline.append(retry);
   const release = (id: string) => { drafts.draftAdapters.delete(id); conversation.forgetQuestions(id); sender.release(id); materials.forgetRelated(); if (!lifetime.signal.aborted) observers.repaintMaterials(); };
   let seeWorksAgain: (() => void) | undefined;
-  const setPanel = (open: boolean) => { if (!open) { records.reset(); reading.remember(); display.presentation?.set(false); if (display.discussionMode) globalThis.molisWorkDiscussion?.leaveBottom?.(); } if (panel && panel.hidden === open) { panel.hidden = !open; if (open) { if (display.discussionMode) void globalThis.molisWorkDiscussion?.openInBottom?.(display.discussionThreadId); else { notifications.seeOpenWork(); seeWorksAgain?.(); } } } };
+  const setPanel = (open: boolean) => { if (!open) { records.reset(); reading.remember(); display.presentation?.set(false); if (display.discussionMode) globalThis.molisWorkDiscussion?.leaveBottom?.(); } if (panel && panel.hidden === open) { panel.hidden = !open; if (open) { if (display.discussionMode) void globalThis.molisWorkDiscussion?.openInBottom?.(display.discussionThreadId); else seeWorksAgain?.(); } notifications.look(); } };
   const switchTo = async (id: string | null) => { const to = id || null; if (to !== session.curId || session.curEvent) await showWork(to); else if (!id) heading.drawHead(); };
   const showWork = async (id: string | null, about: string | null = null) => {
     if (id && !about) about = session.eventTabs.find((one) => heading.aboutEvent(one.subject)?.work_id === id)?.key || null;
@@ -245,7 +247,7 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
     follower.stop(); if (!layout.spacious()) display.drawerOpen = false;
     thread.querySelectorAll<HTMLElement>(":scope > [data-round], :scope > [data-withdrawn], :scope > .assistant-problem").forEach((node) => node.remove());
     thread.querySelectorAll<HTMLElement>(":scope > [data-review]").forEach(conversation.removeReview);
-    renderer.render(); layout.paintLayout(); if (id) { notifications.seeOpenWork(); await reload(); poll(); }
+    renderer.render(); layout.paintLayout(); notifications.look(); if (id) { await reload(); poll(); }
   };
   const lifecycle = createViewLifecycle(session, readText, claimOrder, {
     render: () => renderer.render(), syncFollower: () => follower.sync(), streaming: () => follower.streaming(),
@@ -307,7 +309,11 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   const paintList = () => { paintFloating(); directory.paint(); };
   const renderer = createRender({ handoff: createHandoff(api, readText, side, panel, switchTo, reload, showError, lifetime.signal, handoffFlight, () => { if (!display.presentation?.on || layout.sideOpen()) return; const id = session.curId; layout.setSide(true); return () => { if (session.curId === id && display.presentation?.on) layout.setSide(false); }; }), panel, host, island, pathPanel, surroundings: { paint: work => materials.surroundings.paint(work) }, sideContext: { paint: () => materials.sideContext.paint() }, results, usagePane: { paint: work => materials.usagePane.paint(work) }, announceEffects: effects.announce, empty, showError, eventHint, receipts, kit, api, adoptView, showWorkError, readText, setPanel, paintAim, paintList, info, conversation, thread, session, heading, reading, besideInput: shown => Boolean(display.presentation?.problem(shown)) });
   const listing = createWorks({ api, host, island, input, remember, session, reload, poll, paintList, paintAim, info, heading, removed, release, streaming: follower.streaming });
-  const notifications = createNotices({ conversation, switchTo, setPanel, heading, paintList, panel, api, host, island, session, renderer });
+  const attention = createAttentionObjects({ host, island, session, you: document.querySelector<HTMLElement>("[data-bar-you]"), changed: () => { host.lineAttention?.(); } });
+  const notifications = createNotifications({ host, session, display, panel, openWork: id => { composer.leaveDiscussion(); composer.askAssistant(); void switchTo(id).then(() => setPanel(true)); }, openDiscussion: thread => composer.enterDiscussion(thread), openOnItsPage: conversation.openOnItsPage,
+    changed: () => { heading.drawHead(); paintList(); host.lineAttention?.(); }, putAway: () => attention.restorable ? () => attention.open(null) : undefined });
+  if (session.project) watchAutomationOffers(host, island, session.signal);
+  document.addEventListener("molis-work:model-ready", () => { if (session.problem?.recovery === "open_model_settings") { session.problem = null; renderer.render(); } }, { signal: session.signal });
   const settled = afterPress(target => island.contains(target), lifetime.signal);
   const materials = createMaterials({ getWork, isLive, choices, externalMentions: () => composer.externalMentions(), addFiles: (...args) => composer.addFiles(...args), toAssistant: () => composer.toAssistant(), pickFile: () => composer.pickFile(), conversation, stripPending: () => composer.stripPending(), api, blocks, kit, usageBox, panel, input, openRelated: id => { composer.askAssistant(); void switchTo(id); setPanel(true); }, heading, island, readText, session, settled, tray });
   const starters = createStarters({ signal: lifetime.signal, readText, tray, heading, materials, input });
@@ -315,7 +321,7 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   const drafts = createDrafts({ newDraftKey, store, host, api: request, session, workAddress, getDraft: () => composer.getDraft(), input });
   const sender = createSend({ said: () => terminal.said(layout.spacious()), inPartition, drafts, paintList, showError, readText, getWork, choices, materials, targeting, heading, scoped, tray, host, editorState, remember, setPanel, conversation, store, api, session, reload, streaming: follower.streaming, renderer, poll });
   const control = async (kind: string, extra?: object) => { const id = session.curId; if (!id) return; try { adoptView(id, await api(workApiPath(id, "/control"), "POST", { kind, ...extra })); } catch (error) { showWorkError(id, error); } finally { if (session.curId === id) poll(); } };
-  const composer = createComposer({ api, permissions, refreshDiscussion: () => recipients.refreshDiscussion(), switchTo, scopeLabel, info, targeting, choices, openSendTo: (...args) => recipients.openSendTo(...args), newDraftKey, heading, paintAim, drafts, catalog, control, closeSendTo: (...args) => recipients.closeSendTo(...args), isLive, paintItemPill: () => workItem.paintItemPill(), sender, starters, showError, host, readText, getWork, reload, poll, session, editorState, compose, workNav, setWorks, worksToggle, materials, notifications, layout, sideToggle, panel, display, island, setPanel, input });
+  const composer = createComposer({ api, permissions, refreshDiscussion: () => recipients.refreshDiscussion(), switchTo, scopeLabel, info, targeting, choices, openSendTo: (...args) => recipients.openSendTo(...args), newDraftKey, heading, paintAim, drafts, catalog, control, closeSendTo: (...args) => recipients.closeSendTo(...args), isLive, paintItemPill: () => workItem.paintItemPill(), sender, starters, showError, host, readText, getWork, reload, poll, session, editorState, compose, workNav, setWorks, worksToggle, materials, attention, layout, sideToggle, panel, display, island, setPanel, input });
   const workItem = createWorkItem({ display, readText, compose, choices, targeting, store, scoped, showWork, session, editorState, heading, input });
   const recipients = createRecipients({ island, compose, host, choices, WORK_KIND, heading, switchTo, setPanel, editorState, display, session, readText, composer, materials, input });
   const threadReply = createThreadReply({ api, listing, switchTo, setPanel, showError });
@@ -352,7 +358,7 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
     }).finally(() => { effects.start(); });
   });
   return {
-    targeting, display, session, materials, choices, catalog, composer, heading, info, notifications, subtasks,
+    targeting, display, session, materials, choices, catalog, composer, heading, info, attention, subtasks,
     starters, listing, poll, setPanel, setWorks, restoreList, switchTo, showWork, paintAim,
     dispose: () => { if (lifetime.signal.aborted) return; lifetime.abort(); subtasks.disposeSubtask(); choices.disposeChoosers(); workItem.disposeWorkItemPill(); document.removeEventListener("molis-work:attention", heading.placedMoved); follower.dispose(); conversation.dispose(); kit.retries.stop(); worksStream?.close(); observers.stop(); composer.destroyComposer(); },
   };
@@ -390,8 +396,8 @@ export function createAssistant(host: Host) {
     openEvent: mounted.heading.openEvent,
     dialog: (open: boolean) => mounted.setPanel(open),
     parked: (subject: Subject) => { if (subject.kind === WORK_KIND) { if (session.curId === subject.id) void mounted.switchTo(null); } else mounted.heading.closeEvent(mounted.heading.eventKey(subject)); mounted.setPanel(false); },
-    attention: () => mounted.notifications.attentionSubjects,
-    openAttention: (from: HTMLElement, only?: Subject[]) => { mounted.notifications.openAttention(from, only); },
+    attention: () => mounted.attention.subjects,
+    openAttention: (from: HTMLElement, only?: Subject[]) => { mounted.attention.open(from, only || []); },
     subtasks: () => {
       const sdk = session.view && session.view.work.work_id === session.curId && session.view.sdk_subtasks && session.view.sdk_subtasks.children || [];
       return [...session.works.filter((work) => work.delegated_by && !work.delegated_by.taken_back_at && !work.archived).map((work) => ({ parent: { kind: WORK_KIND, id: work.delegated_by!.work_id }, subject: { kind: WORK_KIND, id: work.work_id },
@@ -404,6 +410,8 @@ export function createAssistant(host: Host) {
     setProject: (next: Project | null) => {
       const chosen = next?.id ? next : null;
       if (chosen?.id === session.project?.id) { session.project = chosen; mounted.paintAim(); mounted.info.paintSum(); return; }
+      // The discussion that is open belongs to the project just left: what is written next is not for that one, nor sent to the next.
+      mounted.composer.leaveDiscussion();
       mounted.subtasks.closeSubtask(); session.project = chosen; mounted.materials.changeMaterialProject(); session.eventTabs = [];
       mounted.targeting.nextChar = undefined; mounted.targeting.talkDraft = ""; mounted.targeting.nextScope = session.project ? "project" : "personal";
       mounted.targeting.nextExec = "assistant"; mounted.targeting.nextMode = ""; mounted.choices.resetChoosers(); mounted.catalog.resetCatalog();

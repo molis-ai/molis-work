@@ -98,6 +98,7 @@ const OWNER_WORD = {
   "uninstalled-plugin": "workbench.authorization.uninstalled-plugin",
   "unsandboxed-commands": "workbench.authorization.unsandboxed-commands",
   "voice-transcription": "workbench.authorization.voice-transcription",
+  "unattended-work": "workbench.authorization.unattended-work",
 } as const;
 
 /**

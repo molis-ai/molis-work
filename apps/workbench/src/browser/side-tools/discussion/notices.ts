@@ -73,6 +73,9 @@ function outgoingRow(entry: Outgoing, settle: Sender["settle"], state: Discussio
   const words = wordsFor(entry),
     own = wordsIn(entry, state),
     { t } = globalThis,
+    carried = entry.ask.kind === "message" && own ? entry.ask.draft.subjects.length : 0,
+    // They left the box with the words, and are not lost.
+    along = carried ? " " + t.text("workbench.discussion.with-objects", { count: carried }) : "",
     text = entry.ask.kind === "message" ? saidIn({ body: entry.ask.draft.text, excerpts: entry.ask.draft.excerpts.map(({ text }) => ({ text })) }) || t.text("workbench.discussion.objects-only") : own;
   if (entry.state === "confirmed")
     return noticeRow(
@@ -87,11 +90,11 @@ function outgoingRow(entry: Outgoing, settle: Sender["settle"], state: Discussio
     );
   if (entry.asking || entry.state === "sending") {
     if ((!entry.slow && entry.state === "sending") || entry.watched?.()) return null;
-    return noticeRow(entry.state === "unsure" ? t.text("workbench.discussion.checking") : words.going, text, []);
+    return noticeRow((entry.state === "unsure" ? t.text("workbench.discussion.checking") : words.going) + along, text, []);
   }
   const refused = entry.state === "refused";
   return noticeRow(
-    refused ? words.refused : words.unsure,
+    (refused ? words.refused : words.unsure) + along,
     text,
     [
       [

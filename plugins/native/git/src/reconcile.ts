@@ -3,9 +3,9 @@ import type { PluginReviewField, PluginReviewReconcileAnswer } from "@molis-ai/m
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { GitOperation } from "./action-definitions.js";
 import { gitText } from "./errors.js";
-import { type GitStanding, readStanding, textEntry } from "./operations.js";
+import { type GitStanding, readStanding } from "./operations.js";
 import type { PushAttempt } from "./push-notices.js";
-import { askRemoteBranch, folder, type GitReadContext, optionalGit, reaches, remoteBranch, runGit } from "./vcs.js";
+import { askRemoteBranch, folder, type GitReadContext, indexRecords, optionalGit, reaches, remoteBranch, runGit } from "./vcs.js";
 
 /**
  * What became of an operation whose outcome nobody knows (its kind's `reconcile_action`): how the folder stands now, and where the branch is on
@@ -13,7 +13,7 @@ import { askRemoteBranch, folder, type GitReadContext, optionalGit, reaches, rem
  * the person to look at, never proof of what happened.
  */
 
-/** Kept when an approved operation begins, until it is known how it ended: a check after a restart still has something to compare with. */
+/** Kept when an approved operation begins, until the next one in its folder does: a check after a restart still has something to compare with. */
 export interface OperationStart {
   readonly head: string | null;
   readonly digest: string;
@@ -24,21 +24,24 @@ export interface OperationStart {
 /** What of an operation says what the folder should look like after it. */
 type OperationTarget =
   | { readonly action: "commit" | "commit-push" | "push" | "merge-abort" }
-  | { readonly action: "branch-create" | "branch-switch"; readonly branch: string }
-  | { readonly action: "merge" | "pull"; readonly source: string | null }
-  | { readonly action: "resolve"; readonly path: string; readonly text: string };
+  | { readonly action: "branch-create"; readonly made: string; readonly branch: string }
+  | { readonly action: "branch-switch"; readonly branch: string }
+  | { readonly action: "merge"; readonly source: string | null }
+  | { readonly action: "pull" }
+  | { readonly action: "resolve"; readonly path: string; readonly blob: string };
+
+/** The name Git gives a file with this content: how a file of any size is compared without reading it back. */
+const blobName = (text: string, hash: "sha1" | "sha256"): string => { const content = Buffer.from(text); return createHash(hash).update(`blob ${content.length}\0`).update(content).digest("hex"); };
 
 const tipOf = async (context: GitReadContext, workspaceId: string, name: string) =>
   (await optionalGit(context.vcs, folder(workspaceId), ["rev-parse", "-q", "--verify", "--end-of-options", name], 1))?.trim() || null;
 
 async function targetOf(context: GitReadContext, workspaceId: string, now: GitStanding, operation: GitOperation): Promise<OperationTarget> {
   switch (operation.action) {
-    case "branch-create": return { action: operation.action, branch: operation.checkout ? `refs/heads/${operation.name.trim()}` : now.branch };
+    case "branch-create": { const made = `refs/heads/${operation.name.trim()}`; return { action: operation.action, made, branch: operation.checkout ? made : now.branch }; }
     case "branch-switch": return { action: operation.action, branch: `refs/heads/${operation.name.trim()}` };
     case "merge": return { action: operation.action, source: await tipOf(context, workspaceId, `refs/heads/${operation.branch.trim()}`) };
-    // Where the upstream is, is what a pull finds out.
-    case "pull": return { action: operation.action, source: null };
-    case "resolve": return { action: operation.action, path: operation.path, text: createHash("sha256").update(operation.content).digest("hex") };
+    case "resolve": return { action: operation.action, path: operation.path, blob: blobName(operation.content, now.head?.length === 64 ? "sha256" : "sha1") };
     default: return { action: operation.action };
   }
 }
@@ -63,14 +66,18 @@ async function asIntended(context: GitReadContext, workspaceId: string, start: O
     case "commit": return committed();
     case "commit-push": return pushed && await committed();
     case "push": return pushed;
-    case "branch-create": case "branch-switch": return now.branch === target.branch && (target.action === "branch-switch" || now.digest !== start.digest);
+    case "branch-create": return now.branch === target.branch && start.head !== null && await tipOf(context, workspaceId, target.made) === start.head;
+    case "branch-switch": return now.branch === target.branch;
     case "merge-abort": return !now.merging && now.head === start.head;
     case "merge": return !now.merging && now.head !== null && target.source !== null && await reaches(context.vcs, workspaceId, now.head, target.source);
-    case "pull": return !now.merging && now.head !== null && now.head !== start.head;
+    case "pull": {
+      const followed = (await runGit(context.vcs, folder(workspaceId), ["for-each-ref", "--format=%(refname) %(upstream)", "refs/heads"])).split("\n").map(line => line.split(" ")).find(([branch]) => branch === now.branch)?.[1];
+      const upstream = followed ? await tipOf(context, workspaceId, followed) : null;
+      return !now.merging && now.head !== null && now.head !== start.head && upstream !== null && await reaches(context.vcs, workspaceId, now.head, upstream);
+    }
     case "resolve": {
-      if (now.conflicted.includes(target.path)) return false;
-      const { text } = await textEntry(context.vcs, workspaceId, target.path, false);
-      return text !== null && createHash("sha256").update(text).digest("hex") === target.text;
+      const records = await indexRecords(context.vcs, workspaceId, target.path);
+      return records.length === 1 && records[0]!.split("\t")[0]!.endsWith(` ${target.blob} 0`);
     }
   }
 }

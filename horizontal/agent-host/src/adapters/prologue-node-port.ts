@@ -213,6 +213,8 @@ export function createNodePluginOperations(options: PrologueNodeAdapterOptions, 
     decided?: Pick<AgentReviewReceipt, "status" | "decided_by" | "decided_at" | "note">) => {
     const record = await host.storage.get({ kind, id });
     if (record?.tombstoned || !record && !decided) throw agentErrors.review_unreadable("Original plugin review record unavailable", { key: "common.error.unavailable" });
+    // Going on with an unknown outcome adds to what is stored: why it is unknown, and that a finding was undone, still count.
+    if (patch.acknowledged && record) decided = undefined;
     // An explicit reconciliation uses the already restored decision, including
     // when the optional old projection never committed. No source is inferred here.
     const original = decided ? undefined : await host.storage.readSecure({ kind, id });

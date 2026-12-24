@@ -7,6 +7,7 @@ import {
   PLUGIN_VCS_PERMISSION, type PluginVcsClient, type PluginVcsDirectory, type PluginVcsFile, type PluginVcsProgram,
   type PluginVcsRunInput, type PluginVcsRunResult, type PluginVcsScratch, type PluginVcsSigningKeys, type PluginVcsWriteClient,
 } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
+import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { assertCapturedPluginActionCurrent, currentPluginInvocation, inPluginInstance, pluginInvocationOpen } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginCatalogFor } from "./home-side.js";
 import { liveObservation } from "./observation-live.js";
@@ -270,6 +271,15 @@ export function createVcsWriteClient(input: VcsWriteClientInput): PluginVcsWrite
 
 const activations = new WeakMap<object, VcsInstall>();
 
+/** Installations of which an uncertain operation is being checked now, by what the platform asked: how many at once. */
+const outcomeChecks = new Map<string, number>();
+/** Runs the platform's own question to a kind's `reconcile_action` about an operation whose outcome is unknown; a remote may be asked only within it. */
+export async function whileCheckingOutcome<T>(installId: string, ask: () => Promise<T>): Promise<T> {
+  outcomeChecks.set(installId, (outcomeChecks.get(installId) ?? 0) + 1);
+  try { return await ask(); }
+  finally { const left = outcomeChecks.get(installId)! - 1; if (left) outcomeChecks.set(installId, left); else outcomeChecks.delete(installId); }
+}
+
 /** The executor of a running installation, for the reviews service to bind a write client to (`createVcsWriteClient`); none without `vcs:run`. */
 export function pluginVcsInstall(activation: PluginStartContext): VcsInstall | undefined {
   return activations.get(activation);
@@ -348,7 +358,7 @@ export function pluginVcsFor(options: {
     return {
       ...(scope.signal ? { signal: scope.signal } : {}), project_id: scope.caller.project_id ?? options.project_id, origin: scope.caller,
       calling: scope.caller.host_plugin ? { plugin_id: scope.caller.host_plugin.plugin_id, install_id: scope.caller.host_plugin.install_id } : null,
-      reconciling: reconciles.has(scope.definition.capability_id),
+      reconciling: reconciles.has(scope.definition.capability_id) && outcomeChecks.has(context.install_id) && isDirectHuman(scope.caller) && !scope.caller.host_plugin,
       check: () => assertCapturedPluginActionCurrent(scope, context), beforeEffect: () => scope.caller.beforeEffect(), open: () => pluginInvocationOpen(scope),
     };
   };

@@ -73,6 +73,7 @@ import { PROJECT_RUNTIME_KEY, runtimeSettingsActions } from "./project-guidance-
 import { handleProjectWorkspaceHttp } from "./project-workspace-actions.js";
 import { handlePublishingHttp } from "./publishing-host.js";
 import { boundReviewFields } from "./plugin-reviews-service.js";
+import { whileCheckingOutcome } from "./plugin-vcs-service.js";
 import { runningPluginTextIn, type RunningPluginText, type RunningRelease } from "./running-plugin-text.js";
 import { handleSearchHttp } from "./search-actions.js";
 import { handleSideFilesHttp } from "./side-files-http.js";
@@ -461,7 +462,8 @@ export const agentReviewsRoute: WebRoute<ProjectRuntimeContext> = { id: "agent-r
       const view = await actions.discoverOne(operation.reconcile_action);
       if (!view || view.provider.plugin_install_id !== review.reference.owner.install_id) throw new ActionError("actions.unavailable", "Original review action unavailable", { text_key: "workbench.agent-review.reconcile-unavailable" });
       const input: PluginReviewReconcileInput = { review_id: review.review_id, operation_id: operation.operation_id, workspace_id: operation.workspace_id };
-      const answer = await actions.invoke(view, input) as PluginReviewReconcileAnswer;
+      const ask = () => actions.invoke(view, input) as Promise<PluginReviewReconcileAnswer>;
+      const answer = await (agentHost.reviews.receipt(review.review_id)?.effect_uncertain ? whileCheckingOutcome(review.reference.owner.install_id, ask) : ask());
       if (typeof answer?.revision !== "string" || !answer.revision || typeof answer.matches_before !== "boolean" || typeof answer.matches_after !== "boolean") {
         throw new ActionError("actions.execution_failed", "Invalid review observation", { text_key: "workbench.agent-review.recovery-unreadable" });
       }

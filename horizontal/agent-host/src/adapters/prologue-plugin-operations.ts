@@ -257,6 +257,7 @@ async function settleReview(ports: Ports, effect: Effect, request: AgentReviewRe
     }
     if (mayHaveReconciliation && saved?.reconciliation_undone && !saved?.reconciliation) {
       queue.uncertain(request.review_id, { code: "actions.outcome_unknown", text_key: "workbench.prologue.error.recheck-operation" }, { restored });
+      if (saved.acknowledged) queue.acknowledge(request.review_id, saved.acknowledged, { restored: true });
       return;
     }
     const reconciled = mayHaveReconciliation ? saved?.reconciliation : undefined;

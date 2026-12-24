@@ -602,6 +602,24 @@ test("APR-07/13: going on after an unknown outcome frees the folder and settles 
   } finally { await restored.close(); }
 });
 
+test("APR-07/13: a finding that was undone and then gone on from stays unknown in the real store, on refresh and after a restart", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "git-undone-")); let queue!: AgentReviewQueue, adapter!: Awaited<ReturnType<typeof createPrologueNodeAdapter>>;
+  const start = async () => { queue = new AgentReviewQueue({ permissions: testPermissionService() });
+    adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "molis.git.undone", appVersion: "1.0.0" }, storageRoot: path.join(root, "sdk"), reviewQueue: queue, modelConfiguration: async () => { throw new Error("no model"); } }); };
+  const intent = (operation_id: string) => gitIntent({ project_id: "board", workspace_id: "workspace", operation_id, proposal_fingerprint: reviewProposalVersion({ operation_id }) });
+  const observe = async () => ({ revision: "seen", observed_at: new Date().toISOString(), matches_before: true, matches_after: false }), control = { beforeEffect() {}, assertCurrent() {} };
+  try {
+    await start();
+    const { review_id, reference } = await adapter.pluginOperations!.prepare(intent("undone-operation"), { authority: held, check: async () => {}, execute: async () => { throw Object.assign(new Error("lost"), { code: "EFFECT_RECONCILE_REQUIRED" }); } });
+    await queue.respond({ review_id, version: reference.version, decision: "approve", actor_id: "person" });
+    for (const action of ["not-happened", "undo", "acknowledge"] as const) await queue.recover({ review_id, action, actor_id: "person", revision: "seen" }, observe, control);
+    const stillUnknown = () => { const receipt = queue.receipt(review_id)!; assert.ok(receipt.effect_uncertain); assert.equal(receipt.effect_error, null); assert.equal(receipt.acknowledged?.actor_id, "person"); };
+    await queue.refresh("board"); stillUnknown();
+    await adapter.close(); await start(); await queue.refresh("board"); stillUnknown();
+    await adapter.pluginOperations!.prepare(intent("later-operation"), { authority: held, check: async () => {}, execute: async () => {} });
+  } finally { await adapter.close(); await rm(root, { recursive: true, force: true }); }
+});
+
 test("worktree creation with a missing dispatch receipt remains unknown after restart and cannot be retried as an index operation", async () => {
   const root=await mkdtemp(path.join(tmpdir(),"worktree-uncertain-"));let queue=new AgentReviewQueue({ permissions: testPermissionService() }),calls=0;
   const make=()=>createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards,app:{appId:"molis.worktree.unknown",appVersion:"1.0.0"},storageRoot:path.join(root,"sdk"),reviewQueue:queue,modelConfiguration:async()=>{throw new Error("no model for directory preparation");}});

@@ -44,6 +44,7 @@ export interface GitRunOptions {
   readonly scratch_index?: PluginVcsScratchIndex;
   readonly stdout_to?: PluginVcsRunInput["stdout_to"];
   readonly program?: PluginVcsRunInput["program"];
+  readonly timeout_ms?: number;
 }
 
 /** One run's standard output; a non-zero exit throws `git.run_failed` (`gitRunFailed`), a platform refusal its own `ActionError`. */
@@ -54,6 +55,7 @@ export async function runGit(vcs: PluginVcsClient, directory: PluginVcsDirectory
     ...(options.presets ? { presets: options.presets } : {}),
     ...(options.scratch_index ? { scratch_index: options.scratch_index } : {}),
     ...(options.stdout_to ? { stdout_to: options.stdout_to } : {}),
+    ...(options.timeout_ms ? { timeout_ms: options.timeout_ms } : {}),
   });
   if (result.exit_code !== 0) throw gitRunFailed(result);
   return result.stdout;
@@ -112,8 +114,10 @@ export const wasUncertainRun = (error: unknown) => {
   return code === "vcs.uncertain" || code === "vcs.timeout";
 };
 
-/** What `uncertainGitResult` raises, and a run the platform stopped on its way: how it ended is not known. */
-export const unknownOutcome = (error: unknown) => (error as { code?: unknown } | null)?.code === "EFFECT_RECONCILE_REQUIRED" || wasUncertainRun(error);
+/** A write the platform stopped on its way, said as what it is: only the review protocol's own signal keeps an outcome open. */
+export const orUncertain = async <T>(write: Promise<T>, message: string, text: ActionErrorText): Promise<T> => {
+  try { return await write; } catch (error) { throw wasUncertainRun(error) ? uncertainGitResult(message, text, error) : error; }
+};
 
 /** The project folder a run happens in, as the platform resolves it. */
 export const folder = (workspace_id: string): PluginVcsDirectory => ({ workspace_id });
@@ -259,6 +263,8 @@ export async function apartFrom(vcs: PluginVcsClient, workspaceId: string, head:
 export async function remoteBranch(vcs: PluginVcsClient, workspaceId: string, remote: string, branch: string): Promise<string | null> {
   return (await optionalGit(vcs, folder(workspaceId), ["rev-parse", "-q", "--verify", "--end-of-options", `refs/remotes/${remote}/${branch}`], 1))?.trim() || null;
 }
+/** The person waits for the answer, and one that does not come must not keep them from the rest of the card. */
+const REMOTE_ANSWERS = 15_000;
 /**
  * What a branch on a remote is at now, asked of the remote itself at the address a push goes to: its commit, `null` where there is no such branch,
  * `undefined` when the remote did not answer or the platform does not ask it. Only in the check of an uncertain operation (S-git-plugin-command-scope 7).
@@ -266,11 +272,11 @@ export async function remoteBranch(vcs: PluginVcsClient, workspaceId: string, re
 export async function askRemoteBranch(vcs: PluginVcsClient, workspaceId: string, remote: string, branch: string): Promise<string | null | undefined> {
   const name = `refs/heads/${branch}`;
   try {
-    const listed = await runGit(vcs, folder(workspaceId), ["ls-remote", "--refs", "--end-of-options", remote, name], { presets: [{ pinned_push_remote: remote }] });
+    const listed = await runGit(vcs, folder(workspaceId), ["ls-remote", "--refs", "--end-of-options", remote, name], { presets: [{ pinned_push_remote: remote }], timeout_ms: REMOTE_ANSWERS });
     // Asked for by its last part, so `x/refs/heads/<branch>` would be told too.
     return listed.split("\n").map(line => line.split("\t")).find(([, ref]) => ref === name)?.[0] ?? null;
   } catch (error) {
-    if (runFailure(error) || (error as { code?: unknown } | null)?.code === "vcs.remote_refused") return undefined;
+    if (runFailure(error) || ["vcs.remote_refused", "vcs.timeout"].includes(String((error as { code?: unknown } | null)?.code))) return undefined;
     throw error;
   }
 }

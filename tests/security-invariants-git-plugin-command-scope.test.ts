@@ -5,7 +5,9 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
+import { once } from "node:events";
 import { rmSync } from "node:fs";
+import { type AddressInfo, createServer } from "node:net";
 import { cp, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -341,8 +343,8 @@ test("S-git-plugin-command-scope ⑦ a read asks a remote only where a branch is
   const checking = reader(true), pinned = [{ pinned_push_remote: "origin" }] as const;
   const ask = (client: PluginVcsClient, args: readonly string[], presets?: Parameters<PluginVcsClient["run"]>[0]["presets"]) => () => client.run({ program: "git", args: ["ls-remote", ...args], directory, ...(presets ? { presets } : {}) });
   const where = ["--refs", "--end-of-options", "origin", "refs/heads/asked"];
-  await refused(f, ask(reader(false), where, pinned), "vcs.call_unbound", "outside such a check");
-  await refused(f, ask(f.writer(), where, pinned), "vcs.call_unbound", "inside an execution");
+  await refused(f, ask(reader(false), where, pinned), "vcs.remote_refused", "outside such a check");
+  await refused(f, ask(f.writer(), where, pinned), "vcs.remote_refused", "inside an execution");
   await refused(f, ask(checking, where), "vcs.remote_refused", "without the pinned alias");
   await refused(f, ask(checking, ["--refs", "--end-of-options", "https://example.invalid/x.git", "refs/heads/asked"], pinned), "vcs.remote_refused", "URL");
   await refused(f, ask(checking, ["--refs", "--end-of-options", "upstream", "refs/heads/asked"], [{ pinned_push_remote: "upstream" }]), "vcs.remote_refused", "unconfigured remote");
@@ -350,17 +352,28 @@ test("S-git-plugin-command-scope ⑦ a read asks a remote only where a branch is
   await refused(f, ask(checking, ["--refs", "--end-of-options", "origin", "refs/tags/v1"], pinned), "vcs.ref_invalid", "no branch");
   await refused(f, ask(checking, ["--refs", "--end-of-options", "origin", "refs/heads/*"], pinned), "vcs.ref_invalid", "a pattern");
   await refused(f, ask(checking, ["--refs", "--upload-pack=/bin/sh", "--end-of-options", "origin", "refs/heads/asked"], pinned), "vcs.option_refused", "a program");
-  for (const [key, value] of [["core.sshCommand", "touch /tmp/x"], ["credential.helper", "!touch /tmp/x"], ["credential.https://example.invalid.helper", "!touch /tmp/x"], ["remote.origin.vcs", "x"], ["remote.origin.uploadpack", "/bin/sh"], ["protocol.ext.allow", "always"]] as const) {
+  for (const [key, value] of [["core.sshCommand", "touch /tmp/x"], ["credential.helper", "!touch /tmp/x"], ["credential.https://example.invalid.helper", "!touch /tmp/x"], ["remote.origin.vcs", "x"], ["remote.origin.uploadpack", "/bin/sh"]] as const) {
     await git(f.out, "config", key, value);
     await refused(f, ask(checking, where, pinned), "vcs.remote_refused", key);
     await git(f.out, "config", "--unset", key);
   }
-  // An address that is a command of its own is not started either.
-  const mark = path.join(f.root, "ext-ran");
-  await git(f.out, "remote", "add", "odd", `ext::touch ${mark}`);
-  assert.notEqual((await ask(checking, ["--refs", "--end-of-options", "odd", "refs/heads/asked"], [{ pinned_push_remote: "odd" }])()).exit_code, 0);
+  // An address that is reached through a program is refused, also where the person allows such ones for themselves.
+  const mark = path.join(f.root, "ext-ran"), person = path.join(f.root, "person.gitconfig");
+  await git(f.out, "config", "--file", person, "protocol.ext.allow", "always");
+  const odd = ask(checking, ["--refs", "--end-of-options", "odd", "refs/heads/asked"], [{ pinned_push_remote: "odd" }]);
+  for (const address of [`ext::touch ${mark}`, "helper://example.invalid/x"]) {
+    await git(f.out, "remote", "add", "odd", address);
+    await refused(f, odd, "vcs.remote_refused", address);
+    await git(f.out, "remote", "remove", "odd");
+  }
   await assert.rejects(lstat(mark), { code: "ENOENT" });
-  await git(f.out, "remote", "remove", "odd");
+  await git(f.out, "config", "--file", person, "--unset", "protocol.ext.allow");
+  // One that takes the connection and never answers is given up at the caller's deadline, which nothing else may name.
+  const silent = createServer(() => {}).listen(0, "127.0.0.1"); await once(silent, "listening");
+  await git(f.out, "remote", "add", "odd", `git://127.0.0.1:${(silent.address() as AddressInfo).port}/x`);
+  await assert.rejects(checking.run({ program: "git", args: ["ls-remote", "--refs", "--end-of-options", "odd", "refs/heads/asked"], directory, presets: [{ pinned_push_remote: "odd" }], timeout_ms: 1000 }), { code: "vcs.timeout" });
+  silent.close(); await git(f.out, "remote", "remove", "odd");
+  await refused(f, () => f.read.run({ ...status, timeout_ms: 1000 }), "vcs.value_invalid", "a deadline for anything else");
   const answered = await ask(checking, where, pinned)();
   assert.deepEqual([answered.exit_code, answered.stdout], [0, `${head}\trefs/heads/asked\n`]);
   assert.match(f.requests.at(-1)!.argv.join(" "), /molis-reviewed-/u, "the alias, not the name, is what ran");

@@ -19,7 +19,7 @@ import { gitPullFixes } from "./pull-fixes.js";
 import { gitPullSends } from "./pull-sends.js";
 import { gitSigning } from "./signing.js";
 import { gitDirectorySections, pageByKey, pageGitChanges, parsePorcelainStatus, projectGit } from "./porcelain.js";
-import { GIT_OPERATION_META_KEY, notRepository, operationMetaKey, proposalFingerprint, readStatusOrDiff, unknownOutcome, type GitPlatform, type OperationMeta } from "./vcs.js";
+import { GIT_OPERATION_META_KEY, notRepository, operationMetaKey, proposalFingerprint, readStatusOrDiff, type GitPlatform, type OperationMeta } from "./vcs.js";
 import { listWriters, prepareIntegration, prepareWriter, prepareWriterRemoval, readIntegration, readIntegrationResults, removedWriters } from "./writers.js";
 
 /** A folder that is not made yet, or where the executor does not run: a calm answer, never an error. */
@@ -28,8 +28,9 @@ const answerNotRepository = () => ({ outcome: "not-a-repository", message: gitSa
 const DETAILS = "git-operation-details";
 /** Why an operation that was approved did not go through, or is not known to have. The platform's own record cannot read a plugin's words, so it says only that much. */
 const REASONS = "git-operation-reasons";
-/** How the folder stood as an operation began, until it is known how it ended (`reconcile.ts`). */
+/** How each folder stood as the last operation in it began, and which that was (`reconcile.ts`). No other begins while one is not settled. */
 const STARTS = "git-operation-starts";
+interface KeptStart { readonly operation: string; readonly start: OperationStart }
 const RESULTS_KEY = "git-results";
 const RESOLVE_KEY = "git.review.resolve.action";
 const isResolve = (record: PluginReviewRecord) => record.document.action_text && "key" in record.document.action_text && record.document.action_text.key === RESOLVE_KEY;
@@ -91,10 +92,8 @@ async function prepareOperationReview(platform: GitPlatform, pushes: GitPushNoti
     ended(error);
     const reason = ownFailure(error);
     try { if (reason) platform.remember(REASONS, metaKey, reason); } catch { /* the refusal itself is what counts */ }
-    if (!unknownOutcome(error)) forgetStart();
     throw error;
   };
-  const forgetStart = () => { try { platform.forget(STARTS, metaKey); } catch { /* it only takes up room */ } };
   const document = prepared.document ?? {
     shape: "operation" as const, action_text: prepared.action_text,
     ...(prepared.boundary_text ? { boundary_text: prepared.boundary_text } : {}), fields: prepared.fields,
@@ -108,12 +107,12 @@ async function prepareOperationReview(platform: GitPlatform, pushes: GitPushNoti
       const run = async () => {
         if (!vcs) throw vcsUnavailable();
         await platform.writableFolder(input.workspace_id);
-        platform.remember(STARTS, metaKey, await operationStart(platform.readContext(vcs), input.workspace_id, input.operation, prepared.push));
+        const start = await operationStart(platform.readContext(vcs), input.workspace_id, input.operation, prepared.push);
+        platform.remember(STARTS, input.workspace_id, { operation: metaKey, start } satisfies KeptStart);
         return prepared.execute(vcs);
       };
       const detail = await run().catch(kept);
       ended();
-      forgetStart();
       try { platform.remember(DETAILS, metaKey, detail); } catch { /* the operation happened; only its description is missing */ }
     },
   });
@@ -179,8 +178,17 @@ async function reconcileIndex(platform: GitPlatform, input: { review_id: string;
   }
   const client = platform.vcs();
   if (!client) throw gitRefusal("Git is unavailable for this workspace", { key: "git.error.not-repository" }, gitErrors.not_a_repository);
-  const context = platform.readContext(client), found = await inspectGitIndex(context, record.workspace_id, { files: record.document.files });
-  return { ...found, fields: await standingFields(context, record.workspace_id, await readStanding(context, record.workspace_id), false) };
+  const context = platform.readContext(client);
+  try {
+    const found = await inspectGitIndex(context, record.workspace_id, { files: record.document.files });
+    return { ...found, fields: await standingFields(context, record.workspace_id, await readStanding(context, record.workspace_id), false) };
+  } catch (error) {
+    // The staging area is locked, or holds one of these files as something that cannot be compared any more: how the folder stands is still
+    // said, so the person can go on. What moved while it was read is only read again.
+    const { locked } = await client.indexState({ directory: { workspace_id: record.workspace_id } });
+    if (!locked && (!ownFailure(error) || (error as { code?: unknown }).code === "git.changed")) throw error;
+    return { ...await inspectOperation(context, record.workspace_id, undefined), observed_at: new Date().toISOString(), files: [] };
+  }
 }
 
 /** How the folder, and the remote of a push, stand after any other operation of Git's nobody knows the outcome of. */
@@ -189,7 +197,8 @@ async function reconcileOperation(platform: GitPlatform, input: { review_id: str
   if (!record || record.operation_id !== input.operation_id) throw gitRefusal("Operation review not found", { key: "git.error.not-operation-review" });
   const client = platform.vcs();
   if (!client || !await client.available("git")) throw gitRefusal("Git is unavailable for this workspace", { key: "git.error.not-repository" }, gitErrors.not_a_repository);
-  return inspectOperation(platform.readContext(client), record.workspace_id, platform.readJson<OperationStart>(STARTS)[operationMetaKey(record.kind, record.operation_id)]);
+  const kept = platform.readJson<KeptStart>(STARTS)[record.workspace_id];
+  return inspectOperation(platform.readContext(client), record.workspace_id, kept?.operation === operationMetaKey(record.kind, record.operation_id) ? kept.start : undefined);
 }
 
 const STATUS_KEYS: Readonly<Record<string, string>> = {

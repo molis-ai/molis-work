@@ -32,6 +32,8 @@ export interface SourcePullPortOptions {
   home?: string;
   /** Test Git process for repository snapshots. */
   git?: SnapshotGit;
+  /** Keeps the plugin a source is from running in this partition until released, starting it when it is asleep. */
+  startPeer?(pluginId: string): Promise<{ release(): void } | undefined>;
   /** Test seam for the account sources: the Home's integration registry, with providers of the test's own. Production uses the Home's. */
   integrations?: () => Promise<IntegrationRegistry>;
 }
@@ -66,6 +68,21 @@ export function createConnectorSourcePort(options: ConnectorSourcePortOptions & 
   return { ...accountSources(options), ...configuredSources({ ...options, requireKey: () => requireKey(content), write }) };
 }
 
+/** A plugin that was woken alone pulls through another plugin's source: that one is started with it, and no other (S-partition-wake-scope). */
+function withItsPlugin(port: PluginConnectorPort, registry: () => Promise<IntegrationRegistry>, startPeer: NonNullable<SourcePullPortOptions["startPeer"]>): PluginConnectorPort {
+  const awake = async <T>(integrationId: string, run: () => Promise<T>): Promise<T> => {
+    const owner = (await registry()).integration(integrationId)?.plugin_id, held = owner === undefined ? undefined : await startPeer(owner);
+    // It stays up a while after its last use, so what the pull keeps checking of it still stands when the caller writes what came.
+    try { return await run(); } finally { held?.release(); }
+  };
+  return { ...port,
+    configure: (request, retain) => awake(request.integration_id, () => port.configure(request, retain)),
+    pullConfigured: (request, run) => awake(request.integration_id, () => port.pullConfigured(request, run)),
+    open: (serviceId, integrationId) => awake(integrationId, () => port.open(serviceId, integrationId)),
+    pull: (target, request, run) => awake(request.integration_id, () => port.pull(target, request, run)),
+    adapt: (target, integrationId, event) => awake(integrationId, () => port.adapt(target, integrationId, event)) };
+}
+
 /**
  * `services.sourcePull`'s Host side (FI-4 step 4c, S-97 provisional): the transports and the evidence store of a plugin's pull.
  * Every body is announced to the plugin (`run.hold`) before it is written, so what the plugin keeps always includes every body that exists.
@@ -74,10 +91,10 @@ export function createSourcePullPort(options: SourcePullPortOptions): PluginSour
   const home = options.home ?? resolveConfiguredHome();
   const content = options.content ?? sourceContent(home, options.secretStore);
   const registry = options.integrations ?? (() => homeIntegrationRegistry(home));
+  const connector = createConnectorSourcePort({ home, partitionId: options.partitionId, content, git: options.git, fetch: options.fetch, registry });
   return {
     vocabulary: { presentation: async (id, input) => (await registry()).presentSource(id, input, options.partitionId) },
-    connector: createConnectorSourcePort({ home, partitionId: options.partitionId, content, git: options.git, fetch: options.fetch,
-      registry: options.integrations ?? (() => homeIntegrationRegistry(home)) }),
+    connector: options.startPeer ? withItsPlugin(connector, registry, options.startPeer) : connector,
     plan: request => ({ intent_fingerprint: webQueryFingerprint(request) }),
     async pull(request, run) {
       requireKey(content);
@@ -96,7 +113,7 @@ export function createSourcePullPort(options: SourcePullPortOptions): PluginSour
 }
 
 export function pluginSourcePullFor(definition: PluginDefinition, context: PluginStartContext, assertActive: () => void,
-  library: PluginDatabaseConnection | undefined, ports: Pick<SourcePullPortOptions, "fetch" | "home" | "git" | "integrations"> & { partitionId: string }): PluginSourcePullClient | undefined {
+  library: PluginDatabaseConnection | undefined, ports: Pick<SourcePullPortOptions, "fetch" | "home" | "git" | "integrations" | "startPeer"> & { partitionId: string }): PluginSourcePullClient | undefined {
   const { manifest } = definition;
   const db = library;
   if (!db || !isSqliteDatabase(db) || !manifest.permissions.some(item => SOURCE_PULL_PERMISSIONS.includes(item.permission))) return undefined;

@@ -46,11 +46,13 @@ function createRecorder(state: DiscussionState, drafts: Drafts, actions: NoteAct
     form.scrollIntoView({ block: "nearest" });
     part?.scrollIntoView({ block: "nearest" });
   };
-  // It has more room a moment after it opened, where the box below was, and less with the phone turned or its keyboard up.
+  // It has more room a moment after it opened, where the box below was, and less with the phone turned.
   const room = new ResizeObserver(() => {
     const active = document.activeElement;
     if (here(open) && attended()) show(active?.closest("[data-discussion-note]") && active);
   });
+  /** How the saving goes is said under the form. */
+  const showStatus = () => show(place()?.querySelector("[data-discussion-note] .mw-disc-step-status"));
   const here = (mine: Open | null) => mine !== null && open === mine && state.booted && mine.conversation === conversationKey(state);
 
   const read = (id: string): ImMessage | null | undefined =>
@@ -160,6 +162,7 @@ function createRecorder(state: DiscussionState, drafts: Drafts, actions: NoteAct
     mine.error = "";
     mine.paint();
     ticks(mine);
+    showStatus();
     const out = await actions.submit(
       { kind: "conclusion", note: { text: note.text, open: note.open, sources: note.sources, revises: note.revises } },
       id,
@@ -215,7 +218,7 @@ function createRecorder(state: DiscussionState, drafts: Drafts, actions: NoteAct
     mine.paint();
     if (!here(mine)) return;
     ticks(mine);
-    if (mine.error && attended()) show(place()?.querySelector("[data-discussion-note] .mw-disc-step-status"));
+    if (mine.error && attended()) showStatus();
   };
   const discard = (mine: Open) => {
     const { kept, name, note } = mine,

@@ -1,11 +1,11 @@
 {
-  "revision": "39e69402d4af35f3af1979c307df53835114de22",
-  "generatedAt": "2026-12-24T19:24:06Z",
+  "revision": "938c52ead8306b37505a98ea77534527e6a8a97c",
+  "generatedAt": "2026-12-24T19:29:37Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
     "next": 5,
-    "ready": 5,
+    "ready": 4,
     "design": 0,
     "check": 0,
     "paused": 3
@@ -30,7 +30,6 @@
       "114-1",
       "115-2A",
       "116-3",
-      "123-6",
       "124-8"
     ],
     "design": [],
@@ -7157,17 +7156,17 @@
       "batch": "123",
       "title": "文稿和数据整体验收",
       "kind": "验收运维",
-      "status": "部分合入",
-      "progressText": "部分合入",
-      "condition": "可继续",
-      "group": "ready",
+      "status": "已合入",
+      "progressText": "已合入",
+      "condition": "",
+      "group": "merged",
       "prs": [
         "3985"
       ],
       "openPrs": [],
       "parts": [],
       "who": "",
-      "note": "已完成隔离环境产品路径实测、六题基线与复测和实验账本，待一骏本人试用签认。",
+      "note": "已完成隔离环境产品路径实测、六题基线与复测和实验账本。一骏已确认按现有验收结果结项。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8993,7 +8992,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/39e69402d4af35f3af1979c307df53835114de22/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/938c52ead8306b37505a98ea77534527e6a8a97c/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -9435,7 +9434,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 114-4、115-15 等 12 项",
+      "condition": "等 114-4、115-15 等 11 项",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -9452,7 +9451,6 @@
         "120-6",
         "121-5",
         "122-4",
-        "123-6",
         "124-7",
         "125-5"
       ],
@@ -9467,7 +9465,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 57、73-B 等 61 项",
+      "condition": "等 57、73-B 等 60 项",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -9528,7 +9526,6 @@
         "122-2",
         "122-3",
         "122-4",
-        "123-6",
         "124-6",
         "124-8",
         "124-7",
@@ -10134,10 +10131,6 @@
       "title": "124-8 · 外来插件也用得上：授权编号不再撞，来回触发认得出，要本人来点的写明"
     },
     {
-      "number": 4004,
-      "title": "对话里的批准卡一出来就整张露着，下面不再列做过的"
-    },
-    {
       "number": 4005,
       "title": "116-3 · 范围：每条记忆写明在哪里能用，谁能用归统一权限服务（决定 122）"
     },
@@ -10168,6 +10161,10 @@
     {
       "number": 4014,
       "title": "116-3 · 卡片：记忆按分类和卡片放，AI 先看目录再翻开，插件能带自己的卡（决定 122）"
+    },
+    {
+      "number": 4015,
+      "title": "修好 C-09 P2-1c(b) 安全用例的竞态：孙进程先忽略 SIGTERM 再写编号"
     }
   ]
 }

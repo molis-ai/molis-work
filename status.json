@@ -1,6 +1,6 @@
 {
-  "revision": "626da5ca871d76d2c739a50650ef67c6f3bc449a",
-  "generatedAt": "2026-12-24T12:45:30Z",
+  "revision": "6de25167cdf768eb6583184c7b628b9a723f61c3",
+  "generatedAt": "2026-12-24T12:47:20Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -8966,7 +8966,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/626da5ca871d76d2c739a50650ef67c6f3bc449a/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/6de25167cdf768eb6583184c7b628b9a723f61c3/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10100,10 +10100,6 @@
       "title": "fix(agent-network): close offline guards for images, remote git, starting, and queryGateway"
     },
     {
-      "number": 3957,
-      "title": "工作流开始或跑完时，正按着的那一下不再丢"
-    },
-    {
       "number": 3959,
       "title": "116-3 · 记忆改版的方案和原型定稿（决定 122）"
     },
@@ -10150,6 +10146,10 @@
     {
       "number": 3974,
       "title": "fix(onboarding): forward C-09 caller authority in adopt, move jobs to homeSlot, remove e2e sleeps"
+    },
+    {
+      "number": 3976,
+      "title": "fix(agent-host,coding,local-host): harden delegation handback, board rewrite, subagent stop and waits (P1-5/6/7/10, P2-2a)"
     }
   ]
 }

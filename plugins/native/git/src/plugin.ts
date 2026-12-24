@@ -91,7 +91,7 @@ export function createGitPlugin(ports: GitPluginPorts = {}): PluginDefinition {
       const platform = gitPlatform(context), pushes = gitPushNotices(platform);
       // A delivery is no call of Git's own, and only a call can tell the person something or run git.
       const followPushes = async (delivery: PluginEventDeliveryContext, operation?: { kind: string; operation_id: string }) => {
-        if (pushes.waiting()) await context.services!.actions!.invoke(gitActions.pushesFollow, operation ? { operation } : {},
+        if (pushes.waiting(operation)) await context.services!.actions!.invoke(gitActions.pushesFollow, operation ? { operation } : {},
           { signal: delivery.signal, beforeEffect: async () => { delivery.beforeEffect(); }, assert_authority_current: delivery.beforeEffect });
       };
       if (pushes.waiting()) context.services!.background?.keep(GIT_PUSHES_JOB, async control => { await context.services!.actions!.invoke(gitActions.pushesFollow, {}, control); });

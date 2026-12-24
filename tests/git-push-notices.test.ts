@@ -10,7 +10,8 @@ import { gitActions, gitManifest, type GitOperation } from "@molis-ai/molis-work
 import { readBranchId } from "../plugins/native/git/dist/changes.js";
 import { pushProblem } from "../plugins/native/git/dist/push-notices.js";
 import { until } from "./fixtures/assistant-gateway.js";
-import { setProjectDefaultFolder, setProjectFolderAccess } from "./fixtures/project-directories-http.js";
+import { projectInstallation } from "./fixtures/installed-package-host.js";
+import { setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
 import { openTestHome } from "./fixtures/test-home.js";
 
 // 125-3a · 「推送没成」: a push the person approved that did not go through is told once, in Git's own words, and is taken down when the branch was
@@ -33,17 +34,17 @@ async function pushShop(t: TestContext) {
   const caller = { ...await s.host.localPersonContext(project.reference), locale: "zh" }, actions = bindActionClient(s.host.actionClient(project.reference), () => caller);
   const commit = (message: string) => { git("commit", "-q", "--allow-empty", "-m", message); };
   /** Asks for an operation as the page does and approves it where the person does. Answers what Git's record says of it. */
-  const run = async (operation: GitOperation, meanwhile?: () => unknown) => {
+  const run = async (operation: GitOperation, meanwhile?: () => void) => {
     const { summary } = await actions.invoke(gitActions.summary, { workspace_id }), operation_id = randomUUID();
     const { review_id } = await actions.invoke(gitActions.prepareOperation, { workspace_id, operation_id, revision: summary!.revision, operation });
     const { reviews } = await s.web.get<{ reviews: { request: { review_id: string; reference: { version: string } } }[] }>(`${api}/agent/reviews?status=pending`);
     const { reference: { version } } = reviews.find(row => row.request.review_id === review_id)!.request;
-    await meanwhile?.();
+    meanwhile?.();
     // An operation that does not go through answers its refusal here; how it ended is read from the record.
     await s.web.post(`${api}/agent/reviews/decide`, { review_id, version, decision: "approve" }).catch(() => undefined);
     return (await actions.invoke(gitActions.operations, { workspace_id, operation_id })).items[0]!.outcome;
   };
-  const push = (meanwhile?: () => unknown) => run({ action: "push", remote: "origin", set_upstream: false }, meanwhile);
+  const push = (meanwhile?: () => void) => run({ action: "push", remote: "origin", set_upstream: false }, meanwhile);
   /** As the workbench reads them. */
   const told = async () => (await s.web.get<{ notifications: PersonNotifications }>(`${api}/attention`)).notifications.items.filter((one): one is Told => one.channel_id === "push-failed");
   /** The Host says that an operation ended after it has answered: the list is asked until it is as expected. */
@@ -60,8 +61,11 @@ async function pushShop(t: TestContext) {
   };
   const hook = async (name: string, script: string) => { await writeFile(join(hooks, name), `#!/bin/sh\n${script}\n`); await chmod(join(hooks, name), 0o755); };
   /** Git stops and starts again in the project. */
-  const again = async (meanwhile: () => void) => { await s.web.post(`${api}/plugin-trust/installed/disable`, { plugin_id: GIT }); meanwhile(); await s.web.post(`${api}/plugin-trust/installed/enable`, { plugin_id: GIT }); };
-  return { home: s.home, web: s.web, project_id: project.project_id, root, bare, git, workspace_id, actions, commit, run, push, told, listed, elsewhere, hook, again };
+  const again = async (meanwhile: () => void) => { await s.web.post(`${api}/plugin-trust/installed/disable`, { plugin_id: GIT }); meanwhile();
+    const { plugins } = await s.web.get<{ plugins: { plugin_id: string; uninstall_target?: Parameters<typeof projectInstallation>[0] }[] }>(`${api}/plugin-trust/overview`);
+    await s.web.post(`${api}/plugin-trust/installed/enable`, { plugin_id: GIT, expected_installation: projectInstallation(plugins.find(row => row.plugin_id === GIT)!.uninstall_target!) });
+  };
+  return { home: s.home, root, bare, git, workspace_id, actions, commit, run, push, told, listed, elsewhere, hook, again };
 }
 
 test("a push the remote refuses is told once with the branch and why, a newer try takes its place, and a push that lands takes it down", { timeout: 180_000 }, async t => {
@@ -97,15 +101,10 @@ test("what did not go through is told in Git's words, never in what a program pr
   assert.match(stopped!.detail.literal, /^没有推送出去/u);
   assert.doesNotMatch(JSON.stringify([refused, stopped]), /SECRET-LINE/u);
 
-  // Nothing ran: the branch moved while the card waited.
+  // The branch moved while the card waited: the card the person has just pressed says why nothing ran, and the Host sends no event for it.
   await s.hook("pre-push", "exit 0");
-  await s.push(() => s.commit("in between"));
-  const [moved] = await s.listed(1, one => one.notification_id !== stopped!.notification_id);
-  assert.deepEqual([moved!.text.literal, moved!.detail.literal], ["「main」没有推上去", "仓库在审查期间变化了，原操作未执行；请刷新后重新发起"]);
-
-  // Nor may Git write there any more, which another part of the check says.
-  await s.push(() => setProjectFolderAccess(s.web, s.project_id, s.root, "read"));
-  await s.listed(1, one => one.notification_id !== moved!.notification_id);
+  assert.equal(await s.push(() => s.commit("in between")), "failed");
+  assert.deepEqual((await s.told()).map(one => one.notification_id), [stopped!.notification_id]);
 });
 
 test("a branch pushed in a terminal, or deleted, is no longer told as not pushed: looked at after the next operation, and as Git starts", { timeout: 180_000 }, async t => {

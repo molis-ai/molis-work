@@ -127,8 +127,9 @@ export function gitPushNotices(platform: GitPlatform) {
     ended(kind: string, operation_id: string, workspace_id: string, attempt: PushAttempt, error?: unknown): void {
       ended.set(operationMetaKey(kind, operation_id), { workspace_id, attempt, error });
     },
-    /** Whether there is anything to tell or to look after, asked before a call is made for it. */
-    waiting: (): boolean => services.notifications !== undefined && (ended.size > 0 || Object.keys(told()).length > 0),
+    /** Whether there is anything to tell of this operation or to look after, asked before a call is made for it. */
+    waiting: (operation?: { kind: string; operation_id: string }): boolean => services.notifications !== undefined
+      && (operation !== undefined && ended.has(operationMetaKey(operation.kind, operation.operation_id)) || Object.keys(told()).length > 0),
     /** Tells how the operation went that just ended, if it pushed, and takes down what is over. */
     async follow(operation: { kind: string; operation_id: string } | undefined, beforeWrite: () => Promise<void>): Promise<void> {
       const now = operation && await tell(operation, beforeWrite);

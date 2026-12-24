@@ -80,7 +80,8 @@ export class PersonalAuth {
       this.loading = this.active.authentication.capabilities(authControl(() => this.assertCurrent())).then(data => {
         this.assertCurrent();
         const value = Object.freeze({ methods: Object.freeze([...(data as LoginCapabilities).methods]) });
-        this.cached = { value, until: this.now() + 300_000 };
+        // An empty list is kept no more than a failure is: the next read asks again.
+        if (value.methods.length) this.cached = { value, until: this.now() + 300_000 };
         return value;
       }).finally(() => { this.loading = undefined; });
     }

@@ -111,6 +111,8 @@ test("a pinned memory that writes a system or fence marker reaches the model onl
   assert.equal((await bound.list(STORE.scope, STORE.owner)).find(entry => entry.memory_id === memory.memory_id)?.text, written, "the stored memory keeps its words");
 
   // MEM-64 P2-02: with no resident refs configured, startAgentRun performs zero resident reads/authorization checks and still records the recall receipt.
+  // In a conversation of its own: a memory an earlier round was told stays in the conversation and is read and authorized again for every round.
+  const quiet = await adapter.createSession({ ...owner, role_id: "reader", title: "No memory" });
   let spaceReadsDuringEmptyResident = 0;
   let prefsReadsDuringEmptyResident = 0;
   const origSpaces = authority.bindableSpaces.bind(authority);
@@ -119,7 +121,7 @@ test("a pinned memory that writes a system or fence marker reaches the model onl
   t.mock.method(ledger, "prefs", (actorId: string, key: string) => { prefsReadsDuringEmptyResident += 1; return origPrefs(actorId, key); });
   const handleEmptyResident = await adapter.start({
     ...owner,
-    session,
+    session: quiet,
     role_id: "reader",
     task: "Check release notes without task or resident recall",
     role: {

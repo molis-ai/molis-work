@@ -16,7 +16,7 @@ import { ACCEPTANCE_DECIDE_PERMISSION, ACCEPTANCE_PROVIDER_ID, ACCEPTANCE_READ_P
 import { backgroundPlugin, backgroundRig } from "./fixtures/home-background-plugin.js";
 import { openTestHome, serveTestHost } from "./fixtures/test-home.js";
 import { reply } from "./fixtures/fixture-replies.js";
-import { roundParts, roundEvent, roundMaterial } from "./fixtures/round-parts.js";
+import { roundEvent, roundMaterial } from "./fixtures/round-parts.js";
 import { answeringTitles } from "./fixtures/background-calls.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
@@ -100,7 +100,8 @@ test("PWA-144 PWA-145 PWA-146 S-assistant-delivery-own-object: a sub-task handed
     { id: "r2", statement: "年付有折扣", expected: "年付八折", requires_person: false },
     { id: "r3", statement: "文案由本人看过", requires_person: true },
   ]);
-  assert.match(roundParts(brief.raw).role, /report-delivery/);
+  const task = (JSON.parse(brief.raw) as { messages: { content: unknown }[] }).messages[0]!.content as string;
+  assert.ok(task.indexOf("report-delivery") > 0 && task.indexOf("report-delivery") < task.indexOf("起草「定价页」"), "how to report stands ahead of the task it is about");
   assert.ok(brief.tools.includes("report-delivery"));
   assert.ok(!requests.find(request => request.child && request.raw.includes("起草「页脚」"))!.tools.includes("report-delivery"), "a sub-task without requirements has no report tool");
   assert.ok(requests.filter(request => !request.child).every(request => !request.tools.includes("report-delivery")), "the delegating work has no report tool");

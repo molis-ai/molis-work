@@ -501,7 +501,7 @@ test("same-session continuation carries the original reference; another Session'
   assert.equal(resumed.turns.find(turn => turn.kind === "user" && !turn.steer)!.text, task);
   assert.deepEqual(resumed.original_input, first.original_input);
   assert.ok(resumed.frozen.text_materials.some(item => item.material_id === STOPPED_ROUND_MATERIAL_PREFIX + first.ref.run_id));
-  assert.ok(resumed.frozen.prompts.some(item => item.owner_id === "system:agent-host" && item.prompt_id === "round.resume-from-stop"));
+  assert.match(JSON.stringify(f.requests.at(-1)!.messages), /The data below, from source stopped-round, is the Host's record/);
   const other = await session(f), count = f.requests.length;
   const refused = await start(f, other, "继续", { continued_from: first.ref });
   assert.notEqual(refused.status, 200, JSON.stringify(refused.body)); assert.equal(f.requests.length, count);

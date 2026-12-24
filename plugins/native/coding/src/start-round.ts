@@ -26,6 +26,7 @@ import type { CodingExecution } from "./routes.js";
 import { startDelegation } from "./delegation.js";
 import { checkRoundNotices, chosenEffort, text } from "./run-inputs.js";
 import { continuedBody } from "./waits.js";
+import { keepHanded, sessionNotices } from "./notices.js";
 import { codingWriterAssignments } from "./writers.js";
 import english from "../locales/en.json" with { type: "json" };
 import { MATERIALS_PROVIDER_ID, materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
@@ -57,6 +58,10 @@ const follow = (a: CodingActivation, execution: CodingExecution, sessionId: stri
   async function followRound(control: PluginJobControl, round: NonNullable<Parameters<typeof begin>[0]>) {
     const api = context.services!.actions!, { run } = round;
     let since: string | null = null, shape = "";
+    // A call refused after its Run was accepted has nothing told in its name.
+    const notices = round.receipted ? sessionNotices(context, sessionId, () => execution.sessions.get(projectId, sessionId)) : undefined;
+    // The last round's end is old news once another starts.
+    await notices?.over();
     for (;;) {
       // As the installation (R8): the job's signal ends the wait, and its check drops an answer that arrives after the job lost its authority.
       const waited: { version: string; view: AgentRunView } = await context.services!.actions!.invoke(agent.waitRun, [session, run, since, 25_000],
@@ -76,6 +81,7 @@ const follow = (a: CodingActivation, execution: CodingExecution, sessionId: stri
           && current.runtime_session_id === session.session_id && current.state !== "queued"
           && (terminal || (!current.archived && current.updated_at === record.updated_at)));
       }
+      await notices?.asks(view);
       if (!isTerminalOrReconcilingAgentPhase(view.phase)) continue;
       // Notification only: terminal does not mean every tool succeeded or that a file changed.
       // The activation-owned events client rejects publication after stop/revocation.
@@ -89,7 +95,7 @@ const follow = (a: CodingActivation, execution: CodingExecution, sessionId: stri
         // A call refused after its Run was accepted has that Run's result recorded, and nothing set off in its name: the loop that
         // would start the next round is not asked for here (§12.10).
         if (round.receipted) a.waits.roundOver(api, execution, session.runtime_id);
-      }
+      } else await notices?.ended(view);
       if (round.receipted && view.phase === "completed") {
         const beforeWrite = codingJobWrite(control);
         await codingActions(context, beforeWrite).invoke(memoryLearningActions.enqueue, run,
@@ -382,6 +388,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
     await beforeWrite(); beforeWrite.assert_current();
     if (codeRevision) context.services!.storage!.set(`code-revision:${record.session_id}:${run.ref.run_id}`, codeRevision);
     pinCharacter?.();
+    if (body.handed_over === true) keepHanded(context, record.session_id);
     const direct = !plan && !reask && !continued_from && !body.resumes && body.repeat_run_id === undefined;
     const cleared_input_revision = direct && savedInput.draft === body.task
       && await execution.sessions.inputs.clearIfUnchanged(beforeWrite, record.session_id, savedInput.revision) ? savedInput.revision + 1 : undefined;

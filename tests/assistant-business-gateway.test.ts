@@ -2007,6 +2007,24 @@ test("a refusal under an owner's own code reaches the model with the sort its ow
   assert.equal(await answer(new ActionError("notes.denied", "public explanation", { kind: "forbidden", text_key: "" })), "notes.denied: public explanation");
 });
 
+test("a refused read gives fixed tools and the gateway the same complete SDK receipt without the private diagnostic", async () => {
+  const { prologueActionTools } = await import("../horizontal/agent-host/dist/adapters/prologue-action-tools.js");
+  const view = { ...count, provider: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", kind: "plugin", title: "Notes" }, availability: { available: true } } as ActionView;
+  const args = { capability_id: view.capability_id, provider_id: view.provider.provider_id, input: {} };
+  for (const code of ["notes.shut", "actions.forbidden"]) {
+    const client = { discover: async () => [view], invoke: async () => {
+      throw new ActionError(code, "private diagnostic", { kind: "forbidden", text_key: "common.error.forbidden" });
+    } };
+    const fixed = prologueActionTools({ client, tools: [view] });
+    const gateway = prologueActionGateway({ client, operate: true });
+    const expected = code === "notes.shut" ? `${code}: forbidden. ${GATEWAY_FEEDBACK.readDenied.body}` : `${code}: ${GATEWAY_FEEDBACK.readDenied.body}`;
+    for (const call of [
+      () => gateway.executors["read-capability"]!({ args } as never),
+      () => fixed.executors[fixed.names[0]!]!({ args: {} } as never),
+    ]) await assert.rejects(async () => call(), { code: "HOST_RESPONSE_INVALID", safeMessage: expected, message: expected });
+  }
+});
+
 test("a denied read explains the gap only on that call, keeping other sources and restored access usable", async () => {
   const sources = ["north", "south"].map(provider_id => ({ ...count, provider: { provider_id, kind: "plugin", title: provider_id },
     availability: { available: true } } as ActionView));

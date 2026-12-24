@@ -252,7 +252,7 @@ export function actionClientFailure(view: ActionView, error: unknown, dispatched
     const ownerDenied = error.kind === "forbidden" && !platformErrorKind(error.code);
     if (ownerDenied || error.code === "actions.forbidden") {
       const message = (ownerDenied ? `${error.kind}. ` : "") + say("readDenied");
-      return toolFeedback(Object.assign(codeForModel(error), { message }));
+      return Object.assign(codeForModel(error), { message, [TOOL_FEEDBACK]: "readDenied" });
     }
   }
   if (view.provider.kind !== "system" || error instanceof UnknownSkillHandle || isPrologueError(error)) return error;
@@ -274,6 +274,15 @@ function codeOnly(error: Pick<ActionError, "code" | "text_key">): boolean {
 export function modelActionFailure(error: Pick<ActionError, "code" | "message" | "text_key" | "kind">): string {
   if (!codeOnly(error)) return `${error.code}: ${error.message}`;
   return error.kind && !platformErrorKind(error.code) ? `${error.code}: ${error.kind}` : error.code;
+}
+
+/** Fixed actions bypass the gateway. The SDK shortens ordinary errors and discards their host code.
+ * Only the host-authored denial above is safe to expose as a complete SDK message. */
+export function rethrowFixedFailure(error: unknown): never {
+  if (error instanceof ActionError && TOOL_FEEDBACK in error && error[TOOL_FEEDBACK] === "readDenied") {
+    throw createPrologueError("HOST_RESPONSE_INVALID", modelActionFailure(error));
+  }
+  throw error;
 }
 
 /** Stop waiting even during discovery or a provider that ignores abort. Only a dispatched write needs its original receipt. */

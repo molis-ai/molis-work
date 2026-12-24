@@ -30,10 +30,10 @@ export async function readCodingSessions(a: CodingActivation, execution: CodingE
     }
   }
   // Parked sessions are read without starting their consumer; the activation job owns its recovery.
-  const parked = new Map<string, CodingWaitView>(), backgroundUnreadable = await codingBackgroundState(actions, records, execution.sessions, projectId, persist ? beforeWrite : undefined);
+  const parked = new Map<string, CodingWaitView>(), waitsUnreadable = new Set<string>(), backgroundUnreadable = await codingBackgroundState(actions, records, execution.sessions, projectId, persist ? beforeWrite : undefined);
   for (const runtimeId of new Set(records.filter(record => record.runtime_session_id).map(record => record.runtime_id))) {
     try { for (const [session, wait] of await a.waits.openWaits(runtimeId)) parked.set(`${runtimeId}:${session}`, wait); }
-    catch (error) { rethrowIfCancelledOrDenied(error); /* shown as not waiting */ }
+    catch (error) { rethrowIfCancelledOrDenied(error); waitsUnreadable.add(runtimeId); }
   }
   // One session after the other: each recorded state is its own write, and the writes keep the order the sessions are listed in.
   const describe = async (record: CodingSessionRecord) => {
@@ -63,6 +63,9 @@ export async function readCodingSessions(a: CodingActivation, execution: CodingE
       return { ...record, background_unreadable, checkpoint_busy: false, ...(steps ? { steps } : {}), queued: a.waits.waitView(wait),
         goal_title: record.goal_id ? execution.goalTitles.known(record.goal_id) ?? null : null };
     }
+    // It was waiting, and whether it still does cannot be read now: that is not over.
+    if (record.state === "queued" && waitsUnreadable.has(record.runtime_id)) return { ...record, background_unreadable, status_unreadable: true, checkpoint_busy: false, ...(steps ? { steps } : {}),
+      goal_title: record.goal_id ? execution.goalTitles.known(record.goal_id) ?? null : null };
     let status_unreadable = false;
     if (record.runtime_session_id) {
       if (status && !("error" in status)) {

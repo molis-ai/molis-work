@@ -282,11 +282,11 @@ test("what happened while nobody followed the round is told by the observation, 
     await sessions.create(noEffect, { project_id: "board", session_id: "s", title: "改登录", runtime_id: "prologue", at });
     await sessions.setRuntimeSession(noEffect, "board", "s", "sdk", at);
     await sessions.setState(noEffect, "board", "s", "running", at);
-    let phase = "awaiting-input", recovery = false, open: object | undefined;
+    let phase = "awaiting-input", recovery = false, open: object | undefined, unreadable = false;
     const following = new Map<string, unknown>(), check = Object.assign(async () => {}, { assert_current() {} });
     const actions = { invoke: async (definition: { capability_id: string }) => definition.capability_id === agent.readSessionStatuses.capability_id ? [{ session_id: "sdk", latest_phase: phase, recovery, checkpoint_busy: false }]
       : definition.capability_id === agent.readSession.capability_id ? { latest_run: run(phase, phase === "awaiting-input" ? ["q1"] : []) } : [] };
-    const activation = { projectId: "board", busy: new Set<string>(), following, waits: { openWaits: async () => new Map(open ? [["sdk", open]] : []), waitView: () => ({}), heldWhy: () => "没有完成" }, heldTold: new Set<string>(), context: { services: { ...services, actions } } };
+    const activation = { projectId: "board", busy: new Set<string>(), following, waits: { openWaits: async () => { if (unreadable) throw new Error("unreadable"); return new Map(open ? [["sdk", open]] : []); }, waitView: () => ({}), heldWhy: () => "没有完成" }, heldTold: new Set<string>(), context: { services: { ...services, actions } } };
     const look = async (persist = true) => { await readCodingSessions(activation as never, { sessions, goalTitles: { read: async () => {}, known: () => undefined } } as never, check, persist); return calls.splice(0); };
     const asked = "asks | asks:r1:q1:0 | coding.notice.asking | q1";
     assert.deepEqual(await look(false), [], "a page's read tells nothing");
@@ -304,7 +304,9 @@ test("what happened while nobody followed the round is told by the observation, 
     // It waits for the person to say that it goes on, and that was given up elsewhere: by Stop on Git's page, say.
     open = { session_id: "sdk", wait: { wait_id: "w1", run_id: "r1", by: "agent", state: "failed", mode: "all", conditions: [], reason: "" }, continuation: { state: "blocked", auto: true } };
     assert.deepEqual([await look(false), await look(), await look()], [[], ["over s", "asks | held:w1 | coding.notice.held | 没有完成"], []], "once for each wait");
-    open = undefined;
+    unreadable = true;
+    assert.deepEqual([await look(), sessions.get("board", "s").state], [[], "queued"], "a wait that cannot be read just now is not over");
+    unreadable = false; open = undefined;
     assert.deepEqual([await look(), await look()], [["over s"], []], "they decided, and how it ended is no news");
     phase = "running"; following.set("s", {});
     assert.deepEqual(await look(), [], "a round that is followed is its follower's to tell");

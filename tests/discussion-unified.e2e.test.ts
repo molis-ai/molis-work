@@ -3797,6 +3797,7 @@ test("IM-02 moved to the right, the discussion takes the empty panel along, and 
   const below = () => page.evaluate("document.dispatchEvent(new CustomEvent('molis:discussion-return-bottom', { detail: { threadId: '' } }))").then(() => page.wait(`document.querySelector('${bottom}').checkVisibility()`));
   await below();
   await page.fill(bottomInput, "half a sentence");
+  await page.click("[data-assistant-more]");
   await page.click("[data-discussion-dock-right]");
   await page.wait(`!${panel} && ${dockOpen} && document.activeElement.matches('${railInput}') && document.querySelector('${railInput}').value === 'half a sentence'`);
   assert.notEqual(await page.evaluate("document.querySelector('[data-assistant-island]').dataset.receiver"), "discussion");
@@ -3811,6 +3812,7 @@ test("IM-02 moved to the right, the discussion takes the empty panel along, and 
   await page.evaluate(`document.dispatchEvent(new CustomEvent('molis:assistant-open', { detail: { work_id: '${work}' } }))`);
   await page.wait(`document.querySelector('[data-assistant-head]')?.dataset.about === '${work}'`);
   await below();
+  await page.click("[data-assistant-more]");
   await page.click("[data-discussion-dock-right]");
   await page.wait(`${dockOpen} && document.querySelector('[data-assistant-head]').dataset.about === '${work}'`);
   assert.equal(await page.evaluate(panel), true);

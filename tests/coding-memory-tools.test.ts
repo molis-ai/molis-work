@@ -26,7 +26,7 @@ async function coding(t: TestContext) {
   const f = await codingProductHost(t, request => {
     if (!request.tools?.length) return cogniaScriptedResponse(undefined, "{}");
     // The parent hands the work out; only its subagent has the words without the tool that sent them.
-    if (JSON.stringify(request.messages).includes("SUBAGENT_LOOKS") && !request.tools.some(tool => tool.name === "delegate-work")) return cogniaScriptedResponse(child.push(request) === 1 ? { name: "list-memories", input: {} } : undefined, "看过了。");
+    if (JSON.stringify(request.messages).includes("SUBAGENT_LOOKS") && !request.tools.some(tool => tool.name === "delegate-work")) return cogniaScriptedResponse(child.push(request) === 1 ? { name: "list-memories", input: { card_id: "unfiled" } } : undefined, "看过了。");
     return cogniaScriptedResponse(script.shift()?.(request), "好的。");
   }, { memoryExtractAside: true });
   const projectId = f.project.project_id, sessions = `/api/plugins/${builtinPluginUuid("coding")}/sessions`;
@@ -48,7 +48,7 @@ test("115-2A: a Coding round looks up what is kept and asks to keep something, w
   const KEPT = "回答先给结论", ASKED = "提交说明用中文写", { memory, round, projectId } = await coding(t);
   assert.equal((await memory.invoke(memoryActions.write, { spaces: ["*"], text: KEPT, said: KEPT })).outcome, "written");
   let tools: string[] = [], listed = "", asked = "", guide = "";
-  await round("discuss", [request => { tools = offered(request); guide = request.tools!.find(tool => tool.name === "remember")!.description ?? ""; return { name: "list-memories", input: {} }; },
+  await round("discuss", [request => { tools = offered(request); guide = request.tools!.find(tool => tool.name === "remember")!.description ?? ""; return { name: "list-memories", input: { card_id: "unfiled" } }; },
     request => { listed = said(request); return { name: "remember", input: { text: ASKED, said: ASKED } }; },
     request => { asked = said(request); return undefined; }]);
   assert.deepEqual(tools, ["remember", "list-memories"], "it neither switches off nor erases what is kept");
@@ -66,7 +66,7 @@ test("115-2A: a Coding round looks up what is kept and asks to keep something, w
   // The person's switch for AI work holds for the tools as for what a round is given.
   for (const scope of ["personal", "project"] as const) await memory.invoke(memoryActions.saveReader, { scope, reader: "plugins", allowed: false });
   let refused = "";
-  await round("discuss", [() => ({ name: "list-memories", input: {} }), request => { refused = said(request); return undefined; }]);
+  await round("discuss", [() => ({ name: "list-memories", input: { card_id: "unfiled" } }), request => { refused = said(request); return undefined; }]);
   assert.ok(refused && !refused.includes(KEPT) && !refused.includes(ASKED), refused);
 });
 
@@ -87,7 +87,7 @@ test("115-2A: a helper of the Assistant looks up with the Assistant's own look-u
     actions: async () => ({ discover: async () => [], invoke: async () => assert.fail("not through its actions"), ...(memory ? { memory } : {}) }),
   } as never, "prologue", { role_id: "assistant", execution: "operate", host_tools: ["dispatch-subagent"] } as never, { actor_id: "person", project_id: "p1" });
   const given = async (memory: object | undefined) => (await execution(memory).subagentGateway!({ role_id: "helper", execution: "operate", host_tools: [] } as never, { session_id: "child", runtime_id: "prologue" })).client.memory!;
-  const kept = [{ memory_id: "m1", spaces: ["*"], text: "回答先给结论" }], call = { signal: new AbortController().signal, operation_id: "op" };
+  const kept = { items: [{ memory_id: "m1", used_in: "everywhere", text: "回答先给结论" }] }, call = { signal: new AbortController().signal, operation_id: "op" };
   const own = await given({ list: async () => kept, remember: async () => assert.fail("a helper keeps nothing"), forget: async () => assert.fail("nor forgets") });
   assert.deepEqual(Object.keys(own), ["list"]);
   assert.deepEqual(await own.list(call), kept);

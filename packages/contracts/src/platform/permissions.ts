@@ -305,6 +305,11 @@ export interface UnifiedPermissionService {
    * to every reader of that project, and the person's own to everything but an outside MCP client.
    */
   memoryUse(partitionId: string, subjectKeys: readonly string[]): boolean;
+  /**
+   * What the person chose for one card of their memories and one reader (谁会翻, `capability.memoryCard`), synchronous from the index and asked
+   * at every read like `memoryUse`. Undefined: they chose nothing, and what the reader's plugin declares or any AI is given goes for it.
+   */
+  memoryCard(cardId: string, subjectKeys: readonly string[]): "allow" | "deny" | undefined;
   patchToggle(
     caller: PermissionCaller,
     input: { readonly scope: PermissionScope; readonly subjectKey: string; readonly capability: string; readonly enabled: boolean },
@@ -382,6 +387,8 @@ export const capability = {
    * space) are under the personal space; a project's are under it, or under the Home for every project at once. Asked by `memoryUse`.
    */
   memoryUse: "trust:memory-use",
+  /** 谁会翻 (decision 122 ⑥): whether a reader may open one card of the person's memories, in the `home` scope. Asked by `memoryCard`. */
+  memoryCard: (cardId: string) => `trust:memory-card:${cardId}` as const,
   /**
    * The person's informed consent to let commands run while this computer has no working system sandbox (D-28, 65-0): a lasting allow
    * in the `home` scope under `human`, set and withdrawn only by the person in 「命令执行」. It changes nothing where the sandbox works.
@@ -460,9 +467,9 @@ export const capability = {
 export const isSidePanelGrant = (name: string): boolean => name === capability.sidePanel || name === capability.operateBrowser || name === capability.operateComputer;
 /**
  * What is asked for again at every use, so that taking it back refuses the next one (C-09) and stops no turn or call: the side panel, and
- * who may use the person's memories (`capability.memoryUse`, asked before each memory is handed over).
+ * who may use the person's memories or open one card of them (`capability.memoryUse`, `memoryCard`, asked before each memory is handed over).
  */
-export const askedAtEachUse = (name: string): boolean => isSidePanelGrant(name) || name === capability.memoryUse;
+export const askedAtEachUse = (name: string): boolean => isSidePanelGrant(name) || name === capability.memoryUse || name.startsWith(capability.memoryCard(""));
 
 /** D-22. Require the actual switch grant, never a scope default or the settings reader's human authority. */
 export function mcpReadTrust(service: Pick<UnifiedPermissionService, "check">, scope: PermissionScope, serverId: string, identity: string) {

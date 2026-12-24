@@ -6,7 +6,7 @@ import {
   MEMORY_CONSUMERS, MEMORY_FORMAL_KINDS, MEMORY_MERGED_REASON, isMemoryDisabledReason,
   type MemoryActor, type MemoryApplies, type MemoryCandidate, type MemoryCandidateRecord,
   type MemoryChange, type MemoryChangeRecord, type MemoryDisabledReason, type MemoryEvidence,
-  type MemoryExportPackage, type MemoryFormalKind, type MemoryLedgerPort, type MemoryMetaRecord,
+  type MemoryExportPackage, type MemoryPackedCategory, type MemoryFormalKind, type MemoryLedgerPort, type MemoryMetaRecord,
   type MemoryRecallRequest, type MemoryRevision, type MemoryRevisionView,
   type MemorySource, type MemoryState, type MemoryUseRecord,
 } from "@molis-ai/molis-work-contracts/services/memory";
@@ -305,6 +305,8 @@ export function readPackage(pack: unknown): MemoryExportPackage["entries"] {
     const character = item.character;
     if (character !== undefined && (!isRecord(character) || typeof character.id !== "string" || !character.id.trim() || character.title !== null && typeof character.title !== "string"))
       throw memoryErrors.invalid("Invalid memory character", { key: "workbench.memory.error.import-entry", args: { position } });
+    if (item.cards !== undefined && (!Array.isArray(item.cards) || item.cards.some(id => typeof id !== "string" || !id.trim() || id.length > 300)))
+      throw memoryErrors.invalid("Invalid memory cards", { key: "workbench.memory.error.import-entry", args: { position } });
     if (item.namespace !== undefined && (typeof item.namespace !== "string" || !item.namespace.trim()))
       throw memoryErrors.invalid("Invalid memory namespace", { key: "workbench.memory.error.import-entry", args: { position } });
     if (item.basis !== null && !["explicit", "repeated", "inferred"].includes(item.basis))
@@ -314,8 +316,18 @@ export function readPackage(pack: unknown): MemoryExportPackage["entries"] {
       text: item.text.trim(), kind: item.kind, source: "imported", basis: item.basis, applies: structuredClone(item.applies ?? {}), origin: item.origin, expires_at: item.expires_at ?? null,
       classification: structuredClone(classification), ...(session ? { session_ref: { ...session } } : {}), ...(item.namespace ? { namespace: item.namespace } : {}),
       ...(character ? { character: { id: character.id, title: character.title } } : {}), ...(normalizedState?.disabled ? { state: normalizedState } : {}),
+      ...(item.cards?.length ? { cards: [...new Set(item.cards)] } : {}),
     };
   });
+}
+
+/** The categories a package names. One that is not whole is left out: what was on it is imported all the same, unfiled. */
+export function readPackageCategories(pack: unknown): MemoryPackedCategory[] {
+  const line = (value: unknown, most: number): value is string => typeof value === "string" && value.length <= most && !/[\r\n]/u.test(value);
+  const whole = (one: Partial<MemoryPackedCategory> | null | undefined, id: unknown): boolean => line(id, 300) && !!id.trim() && line(one?.name, 80) && !!one!.name!.trim() && line(one?.keeps, 200) && line(one?.open_when, 200);
+  const { categories } = pack as Partial<MemoryExportPackage>;
+  return !Array.isArray(categories) ? [] : categories.filter(one => whole(one, one?.category_id) && Array.isArray(one.cards)).map(({ category_id, name, keeps, open_when, cards }) =>
+    ({ category_id, name, keeps, open_when, cards: cards.filter(card => whole(card as Partial<MemoryPackedCategory>, card?.card_id)).map(card => ({ card_id: card.card_id, name: card.name, keeps: card.keeps, open_when: card.open_when })) }));
 }
 
 /**

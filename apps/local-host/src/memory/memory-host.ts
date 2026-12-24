@@ -32,6 +32,7 @@ import { learnFromQueuedWork, pluginMemoryLearning } from "./memory-learning.js"
 import {
   memorySceneChoices, memoryWorkEvents, memoryWorkEventsAction, pluginMemoryScene, readMemoryInputSource,
 } from "./memory-plugin-scene.js";
+import { memoryCardsPort, readCardReaders, saveCardReader } from "./memory-cards.js";
 import { memoryReaderAccess, readersSpace, readMemoryReaders, saveMemoryReader } from "./memory-readers.js";
 import { memoryRuntimePolicy, memorySources, type MemoryRuntimePolicyOwner } from "./memory-runtime-policy.js";
 import { bindMemorySession, type AssistantMemoryBindingReader, type MemorySessionOwnerView } from "./memory-session-binding.js";
@@ -275,7 +276,8 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
   const access = memoryReaderAccess(permissions, () => known);
   // A session's memory page and clear include what was learned from what the person said in it (the source names its Runtime session).
   const sourceSession = (ref: AgentMemorySourceRef) => readMemoryInputSource(ref)?.session_id;
-  const servicePorts = { backend, ledger, access, startedAt: new Date().toISOString(), sourceSession, ...(ports.projectTitle ? { projectTitle: ports.projectTitle } : {}),
+  const cards = memoryCardsPort(ports.homeDirectory, permissions);
+  const servicePorts = { backend, ledger, access, cards, startedAt: new Date().toISOString(), sourceSession, ...(ports.projectTitle ? { projectTitle: ports.projectTitle } : {}),
     ...(ports.projectExists ? { projectExists: (id: string) => ports.projectExists!(id).catch(() => null) } : {}) };
   const projection = new MemoryService(servicePorts);
   const service = controlledMemoryService(servicePorts, control => prologueMemoryBackend(store, control),
@@ -330,6 +332,16 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
       await context.beforeEffect();
       return saveMemoryReader(permissions, context, where, input.reader, input.allowed);
     }),
+    bindActionHandler(memoryActions.cards, (_input, context) => ({ categories: forCall(context).cards(caller(context)) })),
+    bindActionHandler(memoryActions.changeCards, async (input, context) => { const call = forCall(context); await context.beforeEffect(); return call.changeCards(caller(context), input); }),
+    bindActionHandler(memoryActions.cardReaders, (input, context) => ({ readers: readCardReaders(ports.homeDirectory, permissions, forCall(context).cards(caller(context)), input.card_id) })),
+    bindActionHandler(memoryActions.saveCardReader, async (input, context) => {
+      if (!isDirectPerson(context)) throw memoryErrors.forbidden("Only the person chooses who opens a card", { key: "workbench.memory.error.person-only" });
+      const categories = forCall(context).cards(caller(context));
+      await context.beforeEffect();
+      await saveCardReader(permissions, context, categories, input);
+      return { readers: readCardReaders(ports.homeDirectory, permissions, categories, input.card_id) };
+    }),
     bindActionHandler(memoryActions.signal, async (input, context) => { const call = forCall(context); await context.beforeEffect(); return call.signal(caller(context), input); }),
     bindActionHandler(memoryActions.pairs, async (input, context) => ({ pairs: await forCall(context).pairs(caller(context), input) })),
     bindActionHandler(memoryActions.resolvePair, async (input, context) => { const call = forCall(context); await context.beforeEffect();
@@ -364,7 +376,7 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
       authorizeSessionPurge: (caller, target) => service.sessionClear.authorizePurge(caller, target),
       forgettingPhase: () => service.forgettingPhase(),
       prefsIn: space => { const { scope, project_id } = switchesOf(space); return service.prefsFor(LOCAL_PERSON, scope, project_id); },
-      bindableSpaces: (reader, automatic) => service.bindableSpaces(reader, automatic), lastSpaces: id => service.lastSpaces(id),
+      bindableSpaces: (reader, automatic) => service.bindableSpaces(reader, automatic), lastSpaces: id => service.lastSpaces(id), cards: reader => service.cardsFor(reader),
       projectExists: projectId => ports.projectExists?.(projectId) ?? Promise.resolve(null),
       deletingProject: deletion.deletingProject,
     },
@@ -564,12 +576,16 @@ export async function handleMemoryHttp(request: IncomingMessage, response: Serve
           ...(pluginTitles ? { plugin_titles: pluginTitles } : {}),
           labels: await pageLabels(page as MemoryPageResponse), scenes: memorySceneChoices(hosts.get(ports.localHost)!.home), last_upkeep: memoryHostFor(ports.localHost)?.service.lastUpkeep(LOCAL_PERSON) ?? null } };
       }
+      if (method === "GET" && parts.length === 1 && parts[0] === "cards") return { status: 200, body: await call(memoryActions.cards, {}) };
+      if (method === "GET" && parts.length === 1 && parts[0] === "card-readers") return { status: 200, body: await call(memoryActions.cardReaders, { card_id: url.searchParams.get("card") ?? "" }) };
       if (method === "GET" && parts.length === 1 && parts[0] === "pairs") return { status: 200,
         body: await call(memoryActions.pairs, { spaces: spacesOf(scope(url.searchParams.get("scope")) ?? (projectRef ? "project" : "personal")) }) };
       if (method === "GET" && parts.length === 3 && parts[0] === "items" && parts[2] === "history") return { status: 200, body: await call(memoryActions.history, { memory_id: parts[1] }) };
       if (method !== "POST") return null;
       if (session && parts.length === 1 && parts[0] === "clear") return { status: 200, body: await call(memoryActions.sessionClear, body) };
       if (parts.length === 1 && parts[0] === "recall") return { status: 200, body: await call(memoryActions.recall, body) };
+      if (parts.length === 1 && parts[0] === "cards") return { status: 200, body: await call(memoryActions.changeCards, body) };
+      if (parts.length === 1 && parts[0] === "card-readers") return { status: 200, body: await call(memoryActions.saveCardReader, body) };
       if (parts.length === 1 && parts[0] === "items") return { status: 200, body: await call(memoryActions.write, body) };
       if (parts.length === 1 && parts[0] === "batch") return { status: 200, body: await call(memoryActions.batch, body) };
       // One page route for every change of a memory; deleting is its own action (`memory.remove`, destructive).

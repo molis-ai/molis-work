@@ -4,7 +4,7 @@ import {
 } from "@molis-ai/molis-work-storage";
 import {
   isMemoryActor,
-  type MemoryCandidateRecord, type MemoryChangeRecord, type MemoryForgettingDecision, type MemoryForgettingFacts,
+  type MemoryCandidateRecord, type MemoryCardRow, type MemoryChangeRecord, type MemoryForgettingDecision, type MemoryForgettingFacts,
   type MemoryLedgerPort, type MemoryPrefs, type MemoryRevision, type MemoryTaskKind, type MemoryTaskRow, type MemoryUseRecord,
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -21,7 +21,9 @@ import { memoryErrors, sameFileStat, withoutContent } from "../support.js";
  * The Host's memory ledger: what the platform knows around Prologue memory entries, in the unified `home` block
  * (`<Home>/home/home.db`, SLIM-05). `memory_events` is what happened: every change, who made each version, where memories were
  * used, what was done in the interface, which messages a memory came from and which memories are gone. `memory_pending` is what
- * is not finished, waits for the person, or may not be done again. Neither holds the words of a memory or a suggestion.
+ * is not finished, waits for the person, or may not be done again. `memory_cards` is where memories are kept: the categories and cards the
+ * person made, changed or put something on (`category`, `card`), which memories are on which card (`item`), and the names Characters had
+ * when a memory of theirs was kept (`character`). None of them holds the words of a memory or a suggestion.
  */
 export const MEMORY_LEDGER_STORE = "home";
 
@@ -45,9 +47,11 @@ CREATE INDEX IF NOT EXISTS memory_pending_actor ON memory_pending(kind, actor_id
 CREATE TABLE IF NOT EXISTS memory_switches (
   actor_id TEXT NOT NULL, key TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (actor_id, key)
 );
-CREATE TABLE IF NOT EXISTS memory_characters (
-  character_id TEXT PRIMARY KEY, title TEXT NOT NULL
-);
+CREATE TABLE IF NOT EXISTS memory_cards (
+  kind TEXT NOT NULL CHECK (kind IN ('category', 'card', 'item', 'character')), actor_id TEXT NOT NULL, id TEXT NOT NULL, memory_id TEXT NOT NULL,
+  at TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (actor_id, kind, id, memory_id)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS memory_cards_memory ON memory_cards(memory_id) WHERE kind = 'item';
 `;
 
 export const MEMORY_LEDGER_HOME_TABLES: HomeTables = {
@@ -73,7 +77,8 @@ export const signalSpacePrefix = (space: string): string => JSON.stringify(space
 export const suggestionFingerprint = (text: string): string => createHash("sha256").update(text.trim()).digest("hex");
 const suggestionNote = (record: MemoryCandidateRecord): MemoryCandidateRecord => {
   const fingerprint = record.fingerprint ?? (record.text ? suggestionFingerprint(record.text) : undefined);
-  return { ...record, text: "", applies: {}, ...(record.why_in_origin ? { why: "" } : {}), ...(fingerprint ? { fingerprint } : {}) };
+  // The words of a card it brings are kept only while it waits.
+  return { ...record, text: "", applies: {}, ...(record.state === "pending" ? {} : { new_card: null }), ...(record.why_in_origin ? { why: "" } : {}), ...(fingerprint ? { fingerprint } : {}) };
 };
 
 function parseRevisionBody(body: string): MemoryRevision {
@@ -192,6 +197,7 @@ function createMemoryLedgerRetention(db: DatabaseSync, transaction: MemoryLedger
     forget: ((memoryId, selection_mode) => transaction(() => {
       db.prepare("INSERT OR IGNORE INTO memory_events(entry,id,memory_id,at,body) VALUES ('removed',?,?,?,'{}')").run(memoryId, memoryId, new Date().toISOString());
       db.prepare("DELETE FROM memory_events WHERE entry IN ('version', 'use', 'source') AND memory_id=?").run(memoryId);
+      db.prepare("DELETE FROM memory_cards WHERE kind='item' AND memory_id=?").run(memoryId);
       // Recent changes stay (what happened, when), with nothing left to read back or take back.
       const saveBody = db.prepare("UPDATE memory_events SET body=? WHERE entry='change' AND id=?"), gone = (step: OperationTaskBody) => step.memory_id === memoryId || step.drop?.memory_id === memoryId || step.result?.memory_id === memoryId;
       for (const row of db.prepare("SELECT id, body FROM memory_events WHERE entry='change' AND memory_id=?").all(memoryId)) {
@@ -276,6 +282,10 @@ export function openMemoryLedger(options: { homeDirectory: string; storageOwner?
   const visibleChange = (record: MemoryChangeRecord, facts?: MemoryForgettingFacts): MemoryChangeRecord =>
     record.memory_id && retention.isForgotten(record.memory_id, facts) ? withoutContent(record) : record;
   const proposalWrites = new Map<string, Promise<void>>();
+  const filings = new Map<string, { version: string; of: ReadonlyMap<string, readonly string[]> }>();
+  const putCard = (kind: string, actorId: string, id: string, memoryId: string, at: string, body: object) => {
+    db.prepare("INSERT INTO memory_cards(kind,actor_id,id,memory_id,at,body) VALUES (?,?,?,?,?,?) ON CONFLICT(actor_id,kind,id,memory_id) DO UPDATE SET body=excluded.body").run(kind, actorId, id, memoryId, at, JSON.stringify(body));
+  };
   const ledger: MemoryLedgerPort = {
     async withProposalIntake(key, submit) {
       // Authority-bound services share this Home's ledger. Never hold a SQLite transaction across an SDK call.
@@ -401,12 +411,29 @@ export function openMemoryLedger(options: { homeDirectory: string; storageOwner?
     }),
     lastUse: memoryId => retention.isForgotten(memoryId) ? null : parse<MemoryUseRecord>(db.prepare("SELECT body FROM memory_events WHERE entry='use' AND memory_id=? ORDER BY at DESC, rowid DESC LIMIT 1").get(memoryId)),
     characterTitle: characterId => {
-      const row = db.prepare("SELECT title FROM memory_characters WHERE character_id=?").get(characterId);
-      return row ? String(row.title) : null;
+      const row = db.prepare("SELECT body FROM memory_cards WHERE kind='character' AND actor_id='' AND id=? AND memory_id=''").get(characterId);
+      return row ? (JSON.parse(String(row.body)) as { title: string }).title : null;
     },
-    noteCharacter: input => {
-      db.prepare("INSERT INTO memory_characters(character_id,title) VALUES (?,?) ON CONFLICT(character_id) DO UPDATE SET title=excluded.title").run(input.character_id, input.title);
+    noteCharacter: input => { putCard("character", "", input.character_id, "", new Date().toISOString(), { title: input.title }); },
+    cards: actorId => db.prepare("SELECT kind, id, at, body FROM memory_cards WHERE kind IN ('category', 'card') AND actor_id=? ORDER BY at, id").all(actorId)
+      .map(row => ({ ...JSON.parse(String(row.body)) as Omit<MemoryCardRow, "kind" | "id" | "at">, kind: row.kind as MemoryCardRow["kind"], id: String(row.id), at: String(row.at) })),
+    saveCard: (actorId, { kind, id, at, ...body }) => { putCard(kind, actorId, id, "", at, body); },
+    filed: actorId => {
+      // Asked at every read of a memory, several times over: read again only once something was written, by any connection.
+      const version = `${String(db.prepare("PRAGMA data_version").get()!.data_version)}:${String(db.prepare("SELECT total_changes() AS n").get()!.n)}`;
+      const known = filings.get(actorId);
+      if (known?.version === version) return known.of;
+      const of = new Map<string, string[]>();
+      for (const row of db.prepare("SELECT id, memory_id FROM memory_cards WHERE kind='item' AND actor_id=? ORDER BY at, id").all(actorId))
+        of.set(String(row.memory_id), [...of.get(String(row.memory_id)) ?? [], String(row.id)]);
+      filings.set(actorId, { version, of });
+      return of;
     },
+    file: (actorId, cardId, memoryId, at) => ledger.transaction(() => {
+      retention.assertNotForgotten(memoryId);
+      db.prepare("INSERT OR IGNORE INTO memory_cards(kind,actor_id,id,memory_id,at,body) VALUES ('item',?,?,?,?,'{}')").run(actorId, cardId, memoryId, at);
+    }),
+    unfile: (actorId, cardId, memoryId) => { db.prepare("DELETE FROM memory_cards WHERE kind='item' AND actor_id=? AND id=? AND memory_id=?").run(actorId, cardId, memoryId); },
     pairs: actorId => db.prepare("SELECT body FROM memory_pending WHERE kind='pair' AND actor_id=? ORDER BY rowid").all(actorId).map(row => JSON.parse(String(row.body)) as ReturnType<MemoryLedgerPort["pairs"]>[number]).filter(one => !retention.isForgotten(one.a.memory_id) && !retention.isForgotten(one.b.memory_id)),
     savePair: (actorId, pair) => ledger.transaction(() => {
       retention.assertNotForgotten(pair.a.memory_id); retention.assertNotForgotten(pair.b.memory_id);

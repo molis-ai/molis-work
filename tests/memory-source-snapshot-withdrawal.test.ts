@@ -72,7 +72,7 @@ test(`source snapshot withdrawal: ${scenario}`, { timeout: 60_000 }, async t => 
   await connectorAssistantModel(t, home.home, async (body, turn) => {
     if (!heldModel && body.model === "fixture") { heldModel = true; modelReached.resolve(); await modelGate.promise; }
     return turn === 1
-    ? { name: "list-memories", input: {} } : turn === 2
+    ? { name: "list-memories", input: { card_id: "unfiled" } } : turn === 2
       ? scenario === "propose" ? { name: "suggest-memory", input: { text, why: "以后交付时使用", applies: "交付答复时" } }
         : { name: "remember", input: { text, said: text } } : "已处理。";
   }, home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog));

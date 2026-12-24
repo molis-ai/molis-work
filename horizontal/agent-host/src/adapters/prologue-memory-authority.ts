@@ -208,7 +208,7 @@ export function createPrologueMemoryAuthority(options: PrologueMemoryOptions | u
     }) } : {}),
     binding: { context, run: (caller, work, call = {}) => {
       const frame = { caller: Object.freeze(structuredClone(caller)), sources: createSourceObservations(sourcePort?.capture),
-        ...(call.formation ? { formation: structuredClone(call.formation) } : {}), ...(call.validateContext ? { validateContext: call.validateContext } : {}),
+        ...(call.formation ? { formation: structuredClone(call.formation) } : {}), ...(call.validateContext ? { validateContext: call.validateContext } : {}), ...(call.file ? { file: call.file } : {}),
         ...(call.target ? { target: Object.freeze(structuredClone(call.target)) } : {}), changing: [] };
       return calls.run(frame, async () => { try { return await work(); } finally { frame.sources.close(); } });
     }, changing: meta => { calls.getStore()?.changing.push(Object.freeze(structuredClone(meta))); } },

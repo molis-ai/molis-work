@@ -531,7 +531,7 @@ test("remember takes 'you said' only from the person's own messages in this work
     assert.deepEqual(await tools.forget!("no-such-memory", memoryToolControl()), { forgotten: false });
     assert.equal((await tools.forget!(kept.memory_id, memoryToolControl())).forgotten, true);
     assert.deepEqual((await service.memory.memories("project-a")).map(entry => [entry.text, entry.disabled]), [["以后周报都先写风险，别放最后", true]], "still the person's: switched off, not deleted");
-    assert.deepEqual(await tools.list(memoryToolControl()), [], "the Run selection excludes disabled bodies; the person still sees the disabled record above");
+    assert.deepEqual((await tools.list(memoryToolControl(), { card_id: "unfiled" })).items, [], "the Run selection excludes disabled bodies; the person still sees the disabled record above");
     const [change] = (await memory.changes(person, { spaces: ["project-a"] }));
     assert.deepEqual([change!.kind, change!.by, change!.undoable, change!.work?.work_id], ["disabled", "assistant", true, work.work_id]);
 
@@ -1179,7 +1179,7 @@ test("MEM-20 remember keeps an end the person named and turning formation off st
     assert.equal(readOnlyFormation?.remember, undefined, "the project's own 允许记住 cannot reopen formation");
     assert.equal(readOnlyFormation?.propose, undefined);
     assert.ok(readOnlyFormation?.forget);
-    assert.ok((await readOnlyFormation.list(memoryToolControl())).some(memory => memory.memory_id === item!.memory_id));
+    assert.ok((await readOnlyFormation.list(memoryToolControl(), { card_id: "unfiled" })).items.some(memory => memory.memory_id === item!.memory_id));
     assert.equal((await readOnlyFormation.forget(item!.memory_id, memoryToolControl())).forgotten, true);
     assert.equal((await memory.list(person)).items.find(memory => memory.memory_id === item!.memory_id)?.state, "disabled");
   } finally { service.continuations.close(); await adapter.close(); await rm(home, { recursive: true, force: true }); }

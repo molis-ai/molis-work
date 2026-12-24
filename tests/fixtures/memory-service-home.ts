@@ -1,3 +1,4 @@
+import { DatabaseSync } from "node:sqlite";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import type { TestContext } from "node:test";
 import { createRequire } from "node:module";
@@ -6,7 +7,7 @@ import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { createPrologueNodeAdapter, type PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
 import { type PrologueRunRef } from "@molis-ai/molis-work-service-agent-host/testing";
-import { bindableSpaces, MemoryService, switchesOf, type MemoryReaderAccess, type MemoryBackendPort, type MemoryCaller, type MemoryProposal, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
+import { type MemoryCardsPort, bindableSpaces, MemoryService, switchesOf, type MemoryReaderAccess, type MemoryBackendPort, type MemoryCaller, type MemoryProposal, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { memoryStorePlace, type AgentMemoryCaller, type AgentMemorySourceSnapshot, type AgentMemorySourceRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { MemoryLedgerPort } from "@molis-ai/molis-work-contracts/services/memory";
@@ -85,6 +86,8 @@ export async function memoryServiceHome(t: Pick<TestContext, "after" | "mock">, 
   sourceSession?: (ref: { event_id: string; version: string }) => string | undefined;
   /** What the permission service answers about readers. Left out: every reader may use memories, and the personal space reads across to no project. */
   access?: Partial<MemoryReaderAccess>;
+  /** The categories brought and who opens each card. Left out: none are, and any AI is given what it would be without cards. */
+  cards?: MemoryCardsPort;
   /** A Home that is there already; whoever made it removes it. */
   home?: string;
 }) {
@@ -100,7 +103,7 @@ export async function memoryServiceHome(t: Pick<TestContext, "after" | "mock">, 
   const owner: MemoryRuntimePolicyOwner = {
     authorizeSessionPurge: (caller, target) => service.sessionClear.authorizePurge(caller, target),
     alive: () => alive, prefsIn: space => { const { scope, project_id } = switchesOf(space); return service.prefsFor(LOCAL_PERSON_ACTOR_ID, scope, project_id); },
-    lastSpaces: id => service.lastSpaces(id), bindableSpaces: (caller, automatic) => bindableSpaces(caller, { prefsFor: (...of) => service.prefsFor(...of), access }, automatic),
+    cards: reader => service.cardsFor(reader), lastSpaces: id => service.lastSpaces(id), bindableSpaces: (caller, automatic) => bindableSpaces(caller, { prefsFor: (...of) => service.prefsFor(...of), access }, automatic),
     forgettingPhase: () => service.forgettingPhase(),
     projectExists: async id => projects.has(id), deletingProject: () => undefined,
   };
@@ -111,7 +114,7 @@ export async function memoryServiceHome(t: Pick<TestContext, "after" | "mock">, 
     adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
       memory: { ...memoryRuntimePolicy(() => owner, options.extractor ?? (options.generate ? memoryExtractor(home, () => options.generate) : undefined)), ...(options.sources ? { sources: options.sources } : {}),
         promotion: { policy: "memory.write-gate", version: 1, decide: (caller, request) => service.promotion.decide(caller, request) } }, modelConfiguration: async () => { throw new Error("Memory fixture does not call a model"); } });
-    service = new MemoryService({ backend: backend(), ledger, access, timeZone: "Asia/Shanghai", projectExists: async id => projects.has(id),
+    service = new MemoryService({ backend: backend(), ledger, access, ...(options.cards ? { cards: options.cards } : {}), timeZone: "Asia/Shanghai", projectExists: async id => projects.has(id),
       ...(options.now ? { now: options.now } : {}), ...(options.projectTitle ? { projectTitle: options.projectTitle } : {}),
       ...(options.sourceSession ? { sourceSession: options.sourceSession } : {}) });
     alive = true;
@@ -185,8 +188,14 @@ export async function purgeCandidate(bound: Pick<MemoryBackendPort, "tombstone" 
 export const openAccess: MemoryReaderAccess = { mayUse: () => true, crosses: () => false, projects: () => [] };
 
 /** What the runtime policy asks its owner, answered by a service made for one test and by `access`. */
-export const policyFacts = (service: () => MemoryService, access: MemoryReaderAccess = openAccess): Pick<MemoryRuntimePolicyOwner, "prefsIn" | "bindableSpaces" | "lastSpaces" | "forgettingPhase"> => ({
+export const policyFacts = (service: () => MemoryService, access: MemoryReaderAccess = openAccess): Pick<MemoryRuntimePolicyOwner, "prefsIn" | "bindableSpaces" | "lastSpaces" | "cards" | "forgettingPhase"> => ({
   prefsIn: space => { const { scope, project_id } = switchesOf(space); return service().prefsFor(LOCAL_PERSON_ACTOR_ID, scope, project_id); },
-  lastSpaces: id => service().lastSpaces(id), bindableSpaces: (reader, automatic) => bindableSpaces(reader, { prefsFor: (...of) => service().prefsFor(...of), access }, automatic),
+  cards: reader => service().cardsFor(reader), lastSpaces: id => service().lastSpaces(id), bindableSpaces: (reader, automatic) => bindableSpaces(reader, { prefsFor: (...of) => service().prefsFor(...of), access }, automatic),
   forgettingPhase: () => service().forgettingPhase(),
 });
+
+/** Everything these tables of the Home hold, to look for words that should not be there. */
+export function storedText(home: string, tables: readonly string[]): string {
+  const db = new DatabaseSync(join(home, "home", "home.db"), { readOnly: true });
+  try { return tables.map(table => JSON.stringify(db.prepare(`SELECT * FROM ${table}`).all())).join("\n"); } finally { db.close(); }
+}

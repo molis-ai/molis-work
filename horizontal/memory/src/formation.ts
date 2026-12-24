@@ -1,10 +1,11 @@
+import type { MemoryCardsApi } from "./cards.js";
 import { isDeepStrictEqual } from "node:util";
 import type {
   AgentMemoryExtractionDraft, AgentMemoryExtractionRequest, AgentMemoryFormationResult,
   AgentMemorySourceRef, AgentMemorySourceSnapshot,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
 import {
-  MEMORY_KINDS, memoryUsedIn, type MemoryApplies, type MemoryBasis, type MemoryCandidate, type MemoryCandidateRecord,
+  MEMORY_KINDS, memoryUsedIn, type MemoryApplies, type MemoryCardPlace, type MemoryBasis, type MemoryCandidate, type MemoryCandidateRecord,
   type MemoryEvidenceInput, type MemoryKind, type MemoryLedgerPort, type MemoryMetaRecord,
   type MemoryWriteResult,
 } from "@molis-ai/molis-work-contracts/services/memory";
@@ -61,8 +62,8 @@ export function formationSlots(caller: MemoryCaller, snapshot: FormationSnapshot
   return slots;
 }
 
-export function formationContext(caller: MemoryCaller, snapshot: FormationSnapshot, replaying = false): NonNullable<MemoryFormationInput["context"]> {
-  return { replaying, ...(caller.work ? { work_title: caller.work.title } : {}),
+export function formationContext(caller: MemoryCaller, snapshot: FormationSnapshot, cards: readonly MemoryCardPlace[] = [], replaying = false): NonNullable<MemoryFormationInput["context"]> {
+  return { replaying, ...(caller.work ? { work_title: caller.work.title } : {}), ...(cards.length ? { cards: [...cards] } : {}),
     existing: snapshot.existing.map(({ entry, meta }) => ({ memory_id: entry.memory_id, version: entry.version, used_in: memoryUsedIn(meta.spaces, spaceOf(caller)), kind: meta.kind, text: entry.text })),
     pending: snapshot.pending.map(({ note, entry }) => ({ candidate_id: entry.candidate_id, version: entry.version,
       kind: note.kind, text: entry.text, work_title: note.work?.title ?? null,
@@ -84,7 +85,7 @@ export function formationSources(caller: MemoryCaller, snapshot: FormationSnapsh
 
 /** A product note is only a projection of the SDK-confirmed candidate, never a second proposal. */
 export function formedRecord(caller: MemoryCaller, slot: FormationSlot, entry: MemoryBackendCandidate, snapshot: FormationSnapshot,
-  sources: ReturnType<typeof formationSources>, said: readonly string[]): MemoryCandidateRecord {
+  sources: ReturnType<typeof formationSources>, said: readonly string[], card_id: string | null = null): MemoryCandidateRecord {
   if (!MEMORY_KINDS.includes(entry.meta.kind as MemoryKind)) throw memoryErrors.invalid("Invalid kind on a generated memory suggestion", { key: "common.error.invalid" });
   const facts = fromEntryMeta({ memory_id: entry.candidate_id, meta: entry.meta,
     created_at_ms: entry.created_at_ms, updated_at_ms: entry.created_at_ms });
@@ -120,7 +121,7 @@ export function formedRecord(caller: MemoryCaller, slot: FormationSlot, entry: M
       : basis === "explicit"
         ? tryUiText("workbench.memory.formation.hold-single", { item: single }) ?? `${single} appeared in only one message, so it needs your approval before taking effect`
         : automaticMemoryHold(entry.meta.kind as MemoryKind, basis, snapshot.place!.auto)),
-    supersedes: entry.replacement?.memory_id ?? null, state: "pending",
+    supersedes: entry.replacement?.memory_id ?? null, card_id, new_card: null, state: "pending",
     created_at: new Date(entry.created_at_ms).toISOString(), memory_id: null };
 }
 
@@ -142,6 +143,7 @@ interface LearningPorts {
   backend: MemoryBackendPort;
   ledger: MemoryLedgerPort;
   scopes: { located(caller: MemoryCaller): Promise<LocatedMemory[]> };
+  cards: MemoryCardsApi;
   preferences: MemoryPreferencesApi;
   access: MemoryReaderAccess;
   operations: {
@@ -173,6 +175,8 @@ export function createMemoryLearning(ports: LearningPorts) {
     const kinds = MEMORY_KINDS.filter(kind => !caller.plugin_id || pluginReadsKind(kind, [space], space));
     return kinds.length ? { space, auto: prefs.auto, kinds } : undefined;
   };
+  /** Which cards what is drawn out may go on. */
+  const places = (caller: MemoryCaller, snap: FormationSnapshot) => { const of = ports.cards.of(caller); return ports.cards.places(caller, snap.existing.map(one => ({ cards: of(one.entry.memory_id) }))); };
   const waiting = (caller: MemoryCaller) => ports.backend.withCaller({ ...caller, purpose: "management", source_use: undefined, screened: true }).candidates.list();
   /** A waiting suggestion of this very space the round may see. The store narrows these reads by nothing, so it is done here. */
   const mine = (caller: MemoryCaller, entry: MemoryBackendCandidate): boolean => {
@@ -233,7 +237,7 @@ export function createMemoryLearning(ports: LearningPorts) {
 
   return {
     worthLearning,
-    context: async (caller: MemoryCaller) => formationContext(caller, await snapshot(caller)),
+    context: async (caller: MemoryCaller) => { const snap = await snapshot(caller); return formationContext(caller, snap, places(caller, snap)); },
     learn: async (caller: MemoryCaller, input: { said: readonly string[]; sources?: readonly AgentMemorySourceSnapshot[] }): Promise<MemoryLearningResult> => {
       caller = ports.operations.caller({ ...caller, source_use: "learning" });
       const backend = ports.backend.withCaller(caller);
@@ -246,9 +250,9 @@ export function createMemoryLearning(ports: LearningPorts) {
       const mark = ports.operations.begin(caller, "form", { kind: "form" });
       const slots = formationSlots(caller, snap, mark.at);
       if (!slots.length) return skipped();
-      const changed = { context: false };
+      const changed = { context: false }, cards = new Map<string, string>();
       const formation = await backend.candidates.form({ operation_id: mark.operation_id, trigger: "run-end", sources: sources.refs,
-        slots, context: formationContext(caller, snap, !!retrying), validate_context: answered => validateContext(caller, snap, changed, answered === true),
+        slots, context: formationContext(caller, snap, places(caller, snap), !!retrying), file: (slot, card) => { cards.set(slot, card); }, validate_context: answered => validateContext(caller, snap, changed, answered === true),
         ...optSignal(caller.signal) });
       const learned: MemoryLearned[] = [];
       try {
@@ -293,7 +297,7 @@ export function createMemoryLearning(ports: LearningPorts) {
           if (!placeFor(caller)) throw memoryErrors.off("Memory formation disabled during recording", { key: "workbench.memory.error.formation-off" });
           if (saved && saved.version !== entry.version) { changedMeanwhile(); continue; }
           const stale = !saved && changed.context;
-          const planned = saved ? suggestionWithWords(saved, entry) : formedRecord(caller, slot, entry, snap, sources, input.said);
+          const planned = saved ? suggestionWithWords(saved, entry) : formedRecord(caller, slot, entry, snap, sources, input.said, ports.cards.chosen(caller, cards.get(slot.id))?.card_id ?? null);
           const record = stale ? { ...planned, hold_reason: looksLikeInstruction(entry.text) ?? contextChangedText() } : planned;
           const twin = !saved && record.basis !== "repeated" ? ports.ledger.candidates(caller.actor_id).find(note => sameSpaces(note.spaces, record.spaces)
             && note.state === "pending" && note.kind === record.kind && sameSuggestion(note, entry.text, null) && Date.parse(note.created_at) > nowMs() - CANDIDATE_TTL_MS
@@ -340,6 +344,8 @@ export interface MemoryExtractionModelDraft {
   applies_when?: { task: string };
   suggested_basis: "explicit" | "inferred";
   evidence: Array<{ source_id: string; quote: string }>;
+  /** A card's short ID in the payload. One that is not there leaves the draft unfiled. */
+  card?: string;
 }
 
 /** Compact model-facing extraction payload alongside the destination-alias-to-SDK-slot queue. */
@@ -383,6 +389,7 @@ export function prepareMemoryExtraction(
     payload: {
       work_title: input.context?.work_title ?? null,
       sources: input.sources.map((source, index) => ({ id: `s${index}`, text: source.text })),
+      ...(input.context?.cards?.length ? { cards: input.context.cards.map(({ card_id: _id, ...card }, index) => ({ id: `c${index}`, ...card })) } : {}),
       ...(existing.length ? { existing: existing.map(({ memory_id, version: _version, ...entry }) => ({ id: memories.get(memory_id)!, ...entry })) } : {}),
       ...(pending.length ? { pending: pending.map(({ kind, text, work_title }, index) =>
         ({ id: `p${index}`, kind, text, ...(work_title === undefined ? {} : { work_title }) })) } : {}),
@@ -411,9 +418,10 @@ export function projectMemoryExtractionDrafts(
   };
   const projected: AgentMemoryExtractionDraft[] = drafts.flatMap(draft => {
     if (!draft.evidence.every(evidence => sources.has(evidence.source_id))) return [];
-    const slot_id = slotFor(draft.slot_id);
+    const slot_id = slotFor(draft.slot_id), card = input.context?.cards?.find((_, index) => `c${index}` === draft.card);
     return slot_id ? [{
       slot_id,
+      ...(card ? { card_id: card.card_id } : {}),
       text: draft.text,
       ...(draft.applies_when?.task.trim() ? { applies_when: { task: draft.applies_when.task } } : {}),
       suggested_basis: draft.suggested_basis,

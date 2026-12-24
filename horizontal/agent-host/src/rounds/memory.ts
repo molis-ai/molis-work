@@ -1,7 +1,7 @@
 import type { ActionDefinition, ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentActionClient, AgentMemoryTools } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { MEMORY_PROVIDER_ID, memoryActions, memoryUsedIn } from "@molis-ai/molis-work-contracts/services/memory";
+import { MEMORY_PROVIDER_ID, memoryActions, memoryLine } from "@molis-ai/molis-work-contracts/services/memory";
 
 type Control = Parameters<AgentMemoryTools["list"]>[0];
 const refOf = ({ capability_id }: { readonly capability_id: string }) => ({ capability_id, provider_id: MEMORY_PROVIDER_ID });
@@ -18,9 +18,9 @@ export async function roundMemory(client: AgentActionClient, here: string | null
   const use = <Input, Output>(action: ActionDefinition<Input, Output>, input: Input, { signal }: Control) =>
     client.invoke(refOf(action), input, signal, { assert_current: () => signal.throwIfAborted() }) as Promise<Output>;
   return {
-    async list(call) {
-      const { items } = await use(memoryActions.list, { states: ["active"] }, call);
-      return items.map(({ memory_id, spaces, text }) => ({ memory_id, used_in: memoryUsedIn(spaces, here), text }));
+    async list(call, asked = {}) {
+      const { directory, items } = await use(memoryActions.list, { states: ["active"], ...asked }, call);
+      return { ...(directory ? { directory } : {}), items: items.map(one => memoryLine(one, here)) };
     },
     ...(asks ? { async remember(asked: Parameters<NonNullable<AgentMemoryTools["remember"]>>[0], call: Control) {
       const { outcome, candidate, memory } = await use(memoryActions.write, asked, call);

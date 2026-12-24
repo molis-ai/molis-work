@@ -403,7 +403,7 @@ test("MEM-35: exact supplementary reads preserve first time across carry/restart
 test("MEM-35: protected Assistant supplements keep literal material markers intact; actual attached material stays derived", { timeout: 90_000 }, async t => {
   const first = Promise.withResolvers<void>(), second = Promise.withResolvers<void>(); t.after(() => { first.resolve(); second.resolve(); });
   const home = await openTestHome(t), model = await localModel(t, async turn => {
-    if (turn === 1) { await first.promise; return cogniaScriptedResponse({ name: "list-memories", input: {} }); }
+    if (turn === 1) { await first.promise; return cogniaScriptedResponse({ name: "list-memories", input: { card_id: "unfiled" } }); }
     if (turn === 2) await second.promise;
     return cogniaScriptedResponse(undefined, "已读完补充。");
   });

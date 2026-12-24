@@ -59,7 +59,7 @@ export function createMemoryEdits(ports: {
         text: entry.text, by: memoryActor(caller), rule: null, applied_version: entry.version,
         reason: tryUiText("workbench.memory.change.renewed", { expiry }) ?? `Renewed until ${expiry}`, undo: null });
     });
-    return { memory: ports.scopes.item({ ...located, entry, meta: facts }), change: changeView(change) };
+    return { memory: ports.scopes.item(caller, { ...located, entry, meta: facts }), change: changeView(change) };
   };
 
   const reclassify = async (caller: MemoryCaller, located: Located, request: MemoryChangeRequest, at: string): Promise<MemoryChangeResult> => {
@@ -93,7 +93,7 @@ export function createMemoryEdits(ports: {
       return ports.record(caller, { kind: "edited", spaces: facts.spaces, memory_id: entry.memory_id,
         text: entry.text, by: memoryActor(caller), rule: null, reason: null, applied_version: entry.version, undo: { action: "restore", version: where.expected_version } });
     });
-    return { memory: ports.scopes.item({ ...located, entry, meta: facts }), change: changeView(change) };
+    return { memory: ports.scopes.item(caller, { ...located, entry, meta: facts }), change: changeView(change) };
   };
 
   return {
@@ -128,7 +128,7 @@ export function createMemoryEdits(ports: {
             return ports.record(caller, { kind: "spaces", spaces: next, memory_id: entry.memory_id, text: entry.text, by, rule: null, reason: null, applied_version: entry.version,
               undo: { action: "restore", version: before, spaces: located.entry.version === before ? located.meta.spaces : [] } });
           });
-          return { memory: ports.scopes.item({ entry, meta: fromEntryMeta(entry)! }), change: changeView(change) };
+          return { memory: ports.scopes.item(caller, { entry, meta: fromEntryMeta(entry)! }), change: changeView(change) };
         }
         case "update": {
           const text = typeof request.text === "string" ? request.text.trim() : null;
@@ -147,7 +147,7 @@ export function createMemoryEdits(ports: {
             return ports.record(caller, { kind: "edited", spaces: meta.spaces, memory_id: entry.memory_id, text: entry.text, by, rule: null, reason: null, applied_version: entry.version,
               undo: undoing ? null : { action: "restore", version: baseVersion } });
           });
-          return { memory: ports.scopes.item({ entry, meta: fromEntryMeta(entry)! }), change: changeView(change) };
+          return { memory: ports.scopes.item(caller, { entry, meta: fromEntryMeta(entry)! }), change: changeView(change) };
         }
         case "restore": {
           const sdkHistory = await ports.backend.withCaller(caller).history({ memory_id: located.entry.memory_id, ...optSignal(caller.signal) });
@@ -175,7 +175,7 @@ export function createMemoryEdits(ports: {
               reason: tryUiText("workbench.memory.change.restored", { version: revision.version }) ?? `Restored to version ${revision.version}`,
               applied_version: entry.version, undo: undoing ? null : { action: "restore", version: baseVersion } });
           });
-          return { memory: ports.scopes.item({ entry, meta: fromEntryMeta(entry)! }), change: changeView(change) };
+          return { memory: ports.scopes.item(caller, { entry, meta: fromEntryMeta(entry)! }), change: changeView(change) };
         }
         default: throw memoryErrors.invalid("Unsupported memory edit action", { key: "common.error.invalid" });
       }
@@ -286,6 +286,8 @@ export function createMemoryErase(ports: {
             ledger.addRevision(created.entry.memory_id, { version: created.entry.version, change: "created", by: memoryActor(caller), at: stamp.at });
           // It says what those messages said: forgetting it later has to keep them from being learned again.
           ledger.addSources(caller.actor_id, created.entry.memory_id, ledger.sources(caller.actor_id, memory_id), stamp.at);
+          // It takes the original's place on every card.
+          for (const card of ledger.filed(caller.actor_id).get(memory_id) ?? []) ledger.file(caller.actor_id, card, created.entry.memory_id, stamp.at);
         });
       } catch (error) { unfinished(error); }
     }
@@ -298,7 +300,7 @@ export function createMemoryErase(ports: {
       throw memoryErrors.unavailable("Erasure completed without a change record",
         { key: "workbench.memory.error.erase-unrecorded" }, { operation_id: caller.operation_id, erase: "done-unrecorded", memory_id: destination.entry.memory_id, cause: (error as { code?: unknown } | null)?.code ?? null });
     }
-    return { memory: scopes.item(destination), change: changeView(change) };
+    return { memory: scopes.item(caller, destination), change: changeView(change) };
   };
 
   return {
@@ -340,7 +342,7 @@ export function createMemoryDuplicates(ports: {
         || additions.length > 0 && !isDeepStrictEqual(same.entry.meta.evidence?.slice(-additions.length), additions)))
       throw memoryErrors.conflict("Adoption facts or added evidence changed", { key: "workbench.memory.error.check-result" });
   };
-  const duplicateResult = (one: Located, appliesText: string): MemoryWriteResult => {
+  const duplicateResult = (caller: MemoryCaller, one: Located, appliesText: string): MemoryWriteResult => {
     if (ports.isForgotten("memory", one.entry.memory_id))
       throw memoryErrors.conflict("Duplicate target was forgotten", { key: "workbench.memory.error.forgotten" });
     const state = memoryDuplicateState(one.meta, ports.now());
@@ -349,7 +351,7 @@ export function createMemoryDuplicates(ports: {
       : state === "disabled"
         ? tryUiText("workbench.memory.duplicate.disabled") ?? "Already saved (currently paused)"
         : tryUiText("workbench.memory.duplicate.active") ?? "Already saved";
-    return { outcome: "duplicate", reason, applies_text: appliesText, memory: ports.scopes.item(one), candidate: null, change_id: null };
+    return { outcome: "duplicate", reason, applies_text: appliesText, memory: ports.scopes.item(caller, one), candidate: null, change_id: null };
   };
   const selected = async (caller: MemoryCaller, input: DuplicateInput, same: Located, appliesText: string, key: string, unsaid: string | null): Promise<MemoryWriteResult> => {
     const { operations, ledger } = ports;
@@ -372,7 +374,7 @@ export function createMemoryDuplicates(ports: {
         throw memoryErrors.conflict("Duplicate target has a newer version", { key: "workbench.memory.error.memory-changed" });
       if (adopting) assertAdoption(input, current, mark.expected_version!);
       await ports.beforeEffect?.(); caller.signal?.throwIfAborted();
-      return duplicateResult(current, appliesText);
+      return duplicateResult(caller, current, appliesText);
     }
     const facts = operations.find(caller, `facts:${same.entry.memory_id}`);
     if (same.entry.version !== mark.expected_version && !(adopting && facts && same.entry.version === mark.expected_version! + 1))
@@ -399,7 +401,7 @@ export function createMemoryDuplicates(ports: {
       const entrypoint = operations.find(caller, importing ? "import" : "write");
       if (entrypoint) operations.committed(caller, entrypoint, result);
     });
-    return duplicateResult(current, appliesText);
+    return duplicateResult(caller, current, appliesText);
   };
   return {
     settle: async (caller: MemoryCaller, input: DuplicateInput, entries: Located[], retrying: boolean, unsaid: string | null, appliesText: string): Promise<MemoryWriteResult | null> => {

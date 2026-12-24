@@ -19,6 +19,7 @@ import { createMemoryDuplicates, createMemoryEdits, createMemoryErase } from "./
 import { editUndo, type MemoryOperations, type MemoryPurgeTarget } from "./operations.js";
 import { assertFormationFacts, assertManagedMemorySession, automaticMemoryHold, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, memoryGateRuleText, newMemoryClassification, requestedMemoryClassification } from "./policy.js";
 import type { MemoryPreferencesApi } from "./preferences.js";
+import type { MemoryCardsApi } from "./cards.js";
 import { reachedFrom, viewedSpaces, type Located, type MemoryScopeCommandsApi } from "./scope-commands.js";
 import { DO_NOT_REMEMBER, theirMessage, uncheckedReason, unsaidReason } from "./spoken.js";
 import { newMemorySpaces, sameSpaces, spaceOf, switchesOf, usedIn } from "./spaces.js";
@@ -36,13 +37,13 @@ const ownEvidence = ({ evidence }: MemoryMetaRecord) => evidence.length ? { trig
 interface MemoryCommitInput {
   spaces: MemorySpaces; character?: { id: string; title: string | null } | null; text: string; kind: MemoryFormalKind; applies: MemoryApplies; expires_at: string | null; source: MemorySource; basis: MemoryBasis | null;
   evidence: MemoryEvidence[]; approved_by: MemoryApproval | null; replaces?: string; said?: string; originals?: readonly string[]; why?: string; from?: MemoryCandidate["from"]; origin?: string;
-  candidate_id?: string; candidate_version?: number; sources?: readonly AgentMemorySourceRef[];
+  candidate_id?: string; candidate_version?: number; sources?: readonly AgentMemorySourceRef[]; card_id?: string | null;
   classificationMeta?: Pick<AgentMemoryMeta, "classification" | "session_ref">; retainedMeta?: AgentMemoryMeta;
 }
 
 export interface MemoryWritesPorts {
   backend: MemoryBackendPort; ledger: MemoryLedgerPort; operations: MemoryOperations;
-  scopes: MemoryScopeCommandsApi; preferences: MemoryPreferencesApi; promotions: MemoryPromotionApi;
+  scopes: MemoryScopeCommandsApi; cards: MemoryCardsApi; preferences: MemoryPreferencesApi; promotions: MemoryPromotionApi;
   forgetting: MemoryForgettingApi; candidates: MemoryCandidatesApi;
   now(): Date; date(at?: string): string;
   beforeEffect?(): void | Promise<void>; assertCurrent?(): void;
@@ -178,7 +179,7 @@ export function createMemoryWrites(given: MemoryWritesPorts) {
           return change;
         });
         return { outcome: "replaced", reason: tryUiText("workbench.memory.write.auto-replaced") ?? "Automatic replacement recorded; you can undo it", applies_text: appliesText, candidate: null, change_id: recorded.change_id,
-          memory: ports.scopes.item({ entry: updated, meta }) };
+          memory: ports.scopes.item(caller, { entry: updated, meta }) };
       }
       const change = ports.ledger.transaction(() => {
         ports.operations.committed(caller, commitMark, { memory_id: updated.memory_id, version: updated.version });
@@ -194,7 +195,7 @@ export function createMemoryWrites(given: MemoryWritesPorts) {
         reason: personalWrite
           ? tryUiText("workbench.memory.write.replaced-undo") ?? "Replaced the previous memory; the older version stays in history and you can undo it"
           : tryUiText("workbench.memory.write.replaced") ?? "Replaced the previous memory; the older version stays in history",
-        applies_text: appliesText, memory: ports.scopes.item({ entry: updated, meta }), candidate: null, change_id: change.change_id };
+        applies_text: appliesText, memory: ports.scopes.item(caller, { entry: updated, meta }), candidate: null, change_id: change.change_id };
     }
     const origin = input.origin ?? formatOrigin(caller, input.spaces, input.source, ports.date(at), { said: input.said, why: input.why });
     const facts = { kind: input.kind, source: input.source, basis: input.basis, evidence: input.evidence.slice(-6), applies: input.applies, expires_at: input.expires_at,
@@ -222,7 +223,7 @@ export function createMemoryWrites(given: MemoryWritesPorts) {
         return recorded;
       });
       return { outcome: "written", reason: tryUiText("workbench.memory.write.auto-kept", { rule: memoryGateRuleText() }) ?? `Automatically saved (${memoryGateRuleText()}); you can undo it`, applies_text: appliesText,
-        memory: ports.scopes.item({ entry, meta }), candidate: null, change_id: change.change_id };
+        memory: ports.scopes.item(caller, { entry, meta }), candidate: null, change_id: change.change_id };
     }
     const kind: MemoryChangeKind = automatic ? "auto_kept" : input.source === "accepted" ? "accepted" : input.source === "imported" ? "imported" : "kept";
     const change = ports.ledger.transaction(() => {
@@ -244,10 +245,19 @@ export function createMemoryWrites(given: MemoryWritesPorts) {
           : tryUiText("workbench.memory.write.auto-kept", { rule }) ?? `Automatically saved (${rule}); you can undo it`
         : personalWrite ? tryUiText("workbench.memory.write.kept-undo") ?? "Saved; you can undo it"
           : tryUiText("workbench.memory.write.kept") ?? "Saved",
-      applies_text: appliesText, memory: ports.scopes.item({ entry, meta }), candidate: null, change_id: change.change_id };
+      applies_text: appliesText, memory: ports.scopes.item(caller, { entry, meta }), candidate: null, change_id: change.change_id };
   };
 
+  /** Saved, then put on its card: stopped in between, it is unfiled, and the same request sent again puts it there. */
   const commit = async (caller: MemoryCaller, input: MemoryCommitInput): Promise<MemoryWriteResult> => {
+    const card = ports.cards.chosen(caller, input.card_id);
+    const result = await save(caller, { ...input, card_id: card?.card_id ?? null }), memory = result.memory;
+    // What was there already stays on its cards; one that was on none takes the one named now.
+    if (!card || !memory || result.outcome === "duplicate" && memory.cards.length) return result;
+    ports.cards.file(caller.actor_id, card.card_id, [memory.memory_id]);
+    return { ...result, memory: { ...memory, cards: [...new Set([...memory.cards, card.card_id])] } };
+  };
+  const save = async (caller: MemoryCaller, input: MemoryCommitInput): Promise<MemoryWriteResult> => {
     caller = ports.operations.caller(caller);
     const here = spaceOf(caller), named = input.spaces.filter(space => space !== MEMORY_EVERYWHERE && space !== PERSONAL_SPACE_PROJECT_ID);
     if (input.sources && !ports.promotions.sourceAllowed(caller.actor_id, input.sources))
@@ -309,7 +319,7 @@ export function createMemoryWrites(given: MemoryWritesPorts) {
         return { outcome: "candidate", reason: held.hold_reason ?? why, applies_text: appliesText, memory: null, candidate: candidateView(held), change_id: null };
       }
       const candidate = await ports.candidates.propose(caller, { character_id: input.character?.id ?? null, text, kind: formationKind, applies: input.applies, basis, why: input.why ?? why,
-        from: input.from ?? "gate", hold_reason: why, supersedes: target?.entry.memory_id ?? null }, { gate: true, classificationMeta: target?.entry.meta ?? input.retainedMeta ?? input.classificationMeta ?? {},
+        from: input.from ?? "gate", card_id: input.card_id ?? null, hold_reason: why, supersedes: target?.entry.memory_id ?? null }, { gate: true, classificationMeta: target?.entry.meta ?? input.retainedMeta ?? input.classificationMeta ?? {},
         formal_expires_at: input.expires_at ?? target?.meta.expires_at ?? null, ...(input.sources ? { sources: input.sources } : {}) });
       return { outcome: "candidate", reason: why, applies_text: appliesText, memory: null, candidate, change_id: null };
     };
@@ -394,7 +404,7 @@ export function createMemoryWrites(given: MemoryWritesPorts) {
             reason: assistant ? tryUiText("workbench.memory.change.assistant-disabled") ?? "Paused by the Assistant at your request; you can undo it" : null,
             undo: undoing ? null : editUndo(stamp) });
         });
-        return { memory: ports.scopes.item({ ...located, entry, meta }), change: changeView(change) };
+        return { memory: ports.scopes.item(caller, { ...located, entry, meta }), change: changeView(change) };
       }
       case "remove": return { memory: null, change: changeView((await removed(caller, located, stamp.expected_version!, by, spaces))!) };
       default: throw memoryErrors.invalid("Unsupported memory action", { key: "common.error.invalid" });
@@ -424,9 +434,11 @@ export function createMemoryWrites(given: MemoryWritesPorts) {
     commit,
     write: async (caller: MemoryCaller, request: MemoryWriteRequest, options: { originals?: readonly string[]; sources?: readonly AgentMemorySourceRef[] } = {}): Promise<MemoryWriteResult> => {
       caller = ports.operations.caller({ ...caller, ...(options.originals || options.sources ? { source_use: "explicit" as const } : {}) });
-      const spaces = newMemorySpaces(caller, request.spaces), here = spaceOf(caller);
+      const card = ports.cards.chosen(caller, request.card_id), here = spaceOf(caller);
+      // The person had what is filed on this card used everywhere: their standing choice, unless they name the places for this one.
+      const spaces = card?.everywhere && !request.for_character && request.spaces === undefined ? [MEMORY_EVERYWHERE] : newMemorySpaces(caller, request.spaces);
       if (request.for_character && !caller.character) throw memoryErrors.scope("Character memory requires a character in this run", { key: "workbench.memory.error.no-character" }, { reason: "no-character" });
-      const place = { spaces, character: request.for_character ? caller.character! : null };
+      const place = { spaces, card_id: card?.card_id ?? null, character: request.for_character ? caller.character! : null };
       const stamp = ports.operations.begin(caller, "write", { kind: "write" });
       const said = typeof request.said === "string" ? request.said.trim() : "";
       if (caller.consumer === "plugin") {
@@ -451,7 +463,8 @@ export function createMemoryWrites(given: MemoryWritesPorts) {
       assertFormationFacts(input.basis, input.evidence);
       caller = ports.operations.caller({ ...caller, source_use: "learning" });
       const note = input.candidate_id ? ports.ledger.candidates(caller.actor_id).find(item => item.candidate_id === input.candidate_id) : undefined;
-      return commit(caller, { spaces: [spaceOf(caller)], text: input.text, kind: input.kind, applies: input.applies ?? {}, expires_at: note?.formal_expires_at ?? null, source: "auto", basis: input.basis,
+      const card = ports.cards.chosen(caller, note?.card_id);
+      return commit(caller, { spaces: card?.everywhere && !input.supersedes ? [MEMORY_EVERYWHERE] : [spaceOf(caller)], card_id: card?.card_id ?? null, text: input.text, kind: input.kind, applies: input.applies ?? {}, expires_at: note?.formal_expires_at ?? null, source: "auto", basis: input.basis,
         classificationMeta: newMemoryClassification(caller, null), evidence: input.evidence ?? [],
         approved_by: { by: "policy", policy: MEMORY_GATE_POLICY, version: MEMORY_GATE_VERSION }, why: input.why, from: input.from,
         ...(input.supersedes ? { replaces: input.supersedes } : {}), ...(input.candidate_id ? { candidate_id: input.candidate_id } : {}),

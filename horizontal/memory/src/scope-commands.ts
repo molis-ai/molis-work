@@ -5,15 +5,16 @@ import { pageCursor } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { memoryStorePlace, type AgentRecalledMemory } from "@molis-ai/molis-work-contracts/services/agent-host";
 import {
-  MEMORY_EVERYWHERE, MEMORY_KINDS, MEMORY_SOURCES, isMemorySpaces, memorySceneOfCaller,
-  type MemoryChange, type MemoryClearResult, type MemoryExportPackage, type MemoryHistoryResponse,
+  MEMORY_EVERYWHERE, MEMORY_KINDS, MEMORY_SOURCES, MEMORY_UNFILED, isMemorySpaces, memorySceneOfCaller,
+  type MemoryCardAccess, type MemoryChange, type MemoryClearResult, type MemoryExportPackage, type MemoryHistoryResponse,
   type MemoryItem, type MemoryLedgerPort, type MemoryListRequest, type MemoryListResponse,
   type MemoryManagementItem, type MemoryManagementKind, type MemoryMetaRecord,
   type MemoryPageRequest, type MemoryPageResponse, type MemoryRecallRequest,
   type MemoryRecallResponse, type MemoryRecalled, type MemorySpaces, type MemoryWriteResult,
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { readChangeContent } from "./change-content.js";
-import { memoryActor, applies, changeView, EXPLICIT_SOURCES, fromEntryMeta, isExpired, isMergedAway, MEMORY_PACKAGE_VERSION, mergedInto, packageFingerprint, readPackage, revisionView, useTitle } from "./facts.js";
+import { memoryActor, applies, changeView, EXPLICIT_SOURCES, fromEntryMeta, isExpired, isMergedAway, MEMORY_PACKAGE_VERSION, mergedInto, packageFingerprint, readPackage, readPackageCategories, revisionView, useTitle } from "./facts.js";
+import type { MemoryCardsApi } from "./cards.js";
 import { learnedInSession, type MemoryForgettingApi, type SpaceClearResult } from "./forgetting.js";
 import type { MemoryOperations } from "./operations.js";
 import { belongsToMemorySession } from "./policy.js";
@@ -40,6 +41,7 @@ export interface ScopeCommandsPorts {
   ledger: MemoryLedgerPort;
   preferences: MemoryPreferencesApi;
   access: MemoryReaderAccess;
+  cards: MemoryCardsApi;
   operations: MemoryOperations;
   forgetting: MemoryForgettingApi;
   now: () => Date;
@@ -84,7 +86,7 @@ export interface MemoryScopeCommandsApi {
    * (`viewedSpaces`); `anywhere` lifts that for a step of something already accepted, such as undoing a move away from the page's project.
    */
   find(caller: MemoryCaller, memoryId: string, also?: { anySession?: boolean; anywhere?: boolean }): Promise<Located>;
-  item(located: Located): MemoryItem;
+  item(caller: MemoryCaller, located: Located): MemoryItem;
   /** What an answer to this caller may say of a memory: another project, or work done there, is never named to an AI. */
   shown(caller: MemoryCaller, item: MemoryItem): MemoryItem;
   list(caller: MemoryCaller, request?: MemoryListRequest): Promise<MemoryListResponse>;
@@ -119,20 +121,20 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
     const now = bindableSpaces(caller, rule);
     if (!bound.every(space => now.includes(space))) throw memoryErrors.forbidden("Memory access changed during read", { key: "workbench.memory.error.access-changed" });
   };
-  const allowed = (caller: MemoryCaller, meta: MemoryMetaRecord, bound: readonly string[]): boolean => caller.person === true
-    || usedIn(meta.spaces, bound) && readableBy(caller, meta) && (!meta.character_id || meta.character_id === caller.character?.id);
+  const allowed = (caller: MemoryCaller, meta: MemoryMetaRecord, bound: readonly string[], access: MemoryCardAccess): boolean => caller.person === true
+    || usedIn(meta.spaces, bound) && readableBy(caller, meta, access) && (!meta.character_id || meta.character_id === caller.character?.id);
 
   const located: MemoryScopeCommandsApi["located"] = async (caller, also = {}) => {
     const bound = caller.person ? [] : boundSpaces(caller);
     if (!caller.person && !bound.length) return [];
     // An AI's read is always the store's task read, which each memory's spaces narrow; its management read is narrowed by nothing.
     const reader: MemoryCaller = caller.person ? caller : also.deciding ? { ...caller, spaces: bound, purpose: "management", screened: true } : { ...caller, spaces: bound, purpose: "task" };
-    const entries = await ports.backend.withCaller(reader).list(), forgetting = ports.forgetting.readPhase();
+    const entries = await ports.backend.withCaller(reader).list(), forgetting = ports.forgetting.readPhase(), access = ports.cards.access(caller);
     const result = entries.flatMap(entry => {
       if (forgetting.hidden("memory", entry.memory_id) || isMergedAway(entry) && !also.merged) return [];
       if (!belongsToMemorySession(caller, entry.meta) && !(also.anySession && !entry.meta.session_ref && entry.meta.classification?.lifecycle !== "session")) return [];
       const meta = fromEntryMeta(entry);
-      return meta && allowed(caller, meta, bound) ? [{ entry, meta }] : [];
+      return meta && allowed(caller, meta, bound, access(entry.memory_id)) ? [{ entry, meta }] : [];
     });
     if (!caller.person) assertBound(caller, bound);
     forgetting.assertCurrent();
@@ -147,10 +149,10 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
     return found;
   };
 
-  const item = (one: Located): MemoryItem => {
+  const item = (caller: MemoryCaller, one: Located): MemoryItem => {
     const meta = one.meta, use = ports.ledger.lastUse(one.entry.memory_id);
     const expired = meta.state === "active" && isExpired(meta, ports.now());
-    return { memory_id: one.entry.memory_id, version: one.entry.version, spaces: meta.spaces,
+    return { memory_id: one.entry.memory_id, version: one.entry.version, spaces: meta.spaces, cards: ports.cards.of(caller)(one.entry.memory_id),
       character_id: meta.character_id, character_title: meta.character_id ? ports.ledger.characterTitle(meta.character_id) : null,
       kind: meta.kind, text: one.entry.text, source: meta.source, basis: meta.basis, origin: one.entry.origin, evidence: meta.evidence, applies: meta.applies,
       state: expired ? "disabled" : meta.state, state_reason: expired ? "expired" : meta.state_reason, expires_at: meta.expires_at,
@@ -179,8 +181,13 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
       // only what applies to it.
       const reading = located(caller, { deciding: caller.purpose !== "task" });
       const read = (await (caller.person ? reading : refusedAsNothing(reading))).filter(one => usedIn(one.meta.spaces, wanted));
-      const items = read.map(one => shown(caller, item(one))).filter(view => (!request.kinds?.length || request.kinds.some(kind => kind === view.kind))
+      const all = read.map(one => shown(caller, item(caller, one))), named = request.card_id !== undefined || !!request.query?.trim();
+      // An AI finds its way by the directory first: only a card it names, or words it looks for, bring the memories themselves.
+      const active = all.filter(one => one.state === "active");
+      const directory = caller.person ? undefined : { ...ports.cards.directory(caller, active), places: ports.cards.places(caller, all) };
+      const items = !caller.person && !named ? [] : all.filter(view => (!request.kinds?.length || request.kinds.some(kind => kind === view.kind))
         && (!request.sources?.length || request.sources.includes(view.source)) && (!request.states?.length || request.states.includes(view.state))
+        && (request.card_id === undefined || (request.card_id === MEMORY_UNFILED ? !view.cards.length : view.cards.includes(request.card_id)))
         && (!request.query?.trim() || view.text.toLowerCase().includes(request.query.trim().toLowerCase())));
       items.sort((a, b) => compareCodeUnits(b.updated_at ?? "", a.updated_at ?? ""));
       const weekAgo = ports.now().getTime() - 7 * 24 * 60 * 60 * 1000, shownIn = wanted ?? (caller.person ? undefined : boundSpaces(caller));
@@ -192,7 +199,7 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
       const forgetting = ports.forgetting.readPhase();
       if (items.some(one => forgetting.hidden("memory", one.memory_id)))
         throw memoryErrors.conflict("Memory forgotten during read", { key: "workbench.memory.error.forgotten-during-read" });
-      return { items, counts: { total: read.length, auto_this_week, pending } };
+      return { items, ...(directory ? { directory } : {}), counts: { total: read.length, auto_this_week, pending } };
     },
 
     recall: async (caller, request = {}, options = {}) => {
@@ -322,7 +329,7 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
           if (!usedIn(meta.spaces, spaces) || character_id !== undefined && meta.character_id !== character_id) continue;
           if (unclassified !== undefined && unclassified !== (entry.meta.classification === undefined)) continue;
           if (query && !entry.text.toLowerCase().includes(query)) continue;
-          items.push({ ...item({ entry, meta }), kind: kind as MemoryManagementKind, state: meta.state, state_reason: meta.state_reason,
+          items.push({ ...item(caller, { entry, meta }), kind: kind as MemoryManagementKind, state: meta.state, state_reason: meta.state_reason,
             classification: entry.meta.classification ?? null, expired: isExpired(meta, now) });
         }
         scanned += result.scanned; token = result.cursor;
@@ -359,7 +366,7 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
         }
         return redacted;
       };
-      const entries: MemoryExportPackage["entries"] = [], selected = (await located(caller)).filter(one => usedIn(one.meta.spaces, spaces));
+      const entries: MemoryExportPackage["entries"] = [], selected = (await located(caller)).filter(one => usedIn(one.meta.spaces, spaces)), filed = ports.cards.of(caller);
       for (const one of selected) {
         const { applies: when, character_id: character } = one.meta, task = when.task === undefined ? {} : { task: await clean(when.task) };
         const constraints = {
@@ -373,11 +380,13 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
         const state = one.entry.disabled
           ? { state: { disabled: { reason: one.meta.state_reason ?? "person", at: one.entry.disabled.at_ms > 0 ? new Date(one.entry.disabled.at_ms).toISOString() : null } } }
           : {};
-        entries.push({ text: await clean(one.entry.text), kind: one.meta.kind, source: one.meta.source, basis: one.meta.basis, applies: { ...when, ...task }, origin: await clean(one.entry.origin), expires_at: one.meta.expires_at, ...constraints, ...state });
+        entries.push({ text: await clean(one.entry.text), kind: one.meta.kind, source: one.meta.source, basis: one.meta.basis, applies: { ...when, ...task }, origin: await clean(one.entry.origin), expires_at: one.meta.expires_at, ...constraints, ...(filed(one.entry.memory_id).length ? { cards: filed(one.entry.memory_id) } : {}), ...state });
       }
       if (selected.some(one => ports.forgetting.hidden("memory", one.entry.memory_id)))
         throw memoryErrors.conflict("Memory forgotten during export", { key: "workbench.memory.error.export-changed" });
-      return { format: "molis.memory", version: MEMORY_PACKAGE_VERSION, exported_at: ports.now().toISOString(), entries, redactions: [...redactions].map(([kind, count]) => ({ kind, count })) };
+      const categories = ports.cards.pack(caller, new Set(entries.flatMap(one => one.cards ?? [])));
+      for (const one of categories.flatMap(category => [category, ...category.cards])) for (const key of ["name", "keeps", "open_when"] as const) one[key] = await clean(one[key]);
+      return { format: "molis.memory", version: MEMORY_PACKAGE_VERSION, exported_at: ports.now().toISOString(), entries, ...(categories.length ? { categories } : {}), redactions: [...redactions].map(([kind, count]) => ({ kind, count })) };
     },
 
     importPackage: async (caller, spaces, pack) => {
@@ -394,7 +403,7 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
         const [earlier, at] = change.kind === "imported" ? change.operation_id?.split(":import:") ?? [] : [];
         return earlier !== undefined && earlier !== caller.operation_id && at === String(index) && ports.operations.find({ ...caller, operation_id: earlier }, "import-package")?.input_digest === digest;
       });
-      const written: string[] = [];
+      const written: string[] = [], cards = ports.cards.unpack(caller, readPackageCategories(pack));
       let skipped = 0, refused = 0;
       for (const [index, entry] of entries.entries()) {
         const child = { ...caller, operation_id: `${caller.operation_id}:import:${index}` };
@@ -423,6 +432,7 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
             failed_operation_id: child.operation_id, failed_outcome: "unknown", not_started: entries.length - index - 1,
           });
         });
+        if (result.memory && (result.outcome === "written" || !result.memory.cards.length)) for (const id of entry.cards ?? []) if (cards.has(id)) ports.cards.file(caller.actor_id, id, [result.memory.memory_id]);
         if (result.outcome === "written" && result.memory) written.push(result.memory.memory_id);
         else if (result.outcome === "duplicate") skipped += 1;
         else refused += 1;

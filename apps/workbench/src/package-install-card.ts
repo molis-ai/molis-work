@@ -31,6 +31,8 @@ export interface PackageInstallSheet {
   permissions: PackageInstallPermission[]; jobs: Array<{ reason: string }>;
   /** The package's own code reads and writes this computer's files or goes online by itself, and why (Manifest `local_access`, spec §3.4). */
   local_access?: { files: boolean; network: boolean; reason: string };
+  /** The categories of the person's memories its AI asks to read, each with its reason (Manifest `memory.reads`). What it brings is only a starting point, shown in the settings. */
+  memory?: { reads: Array<{ from: string; category: string; reason: string }> };
   /** An integration package's services the platform's request table does not have, each with the exact addresses its requests may reach
    * with the person's connected account, and in a replacement the ones the installed content lacked (C7). */
   origins?: Array<{ title: string; origins: string[]; added?: string[] }>;
@@ -44,11 +46,12 @@ export interface PackageInstallSheet {
 
 /**
  * Every row the sheet asks the person to agree to: the Manifest's permissions, then the package's own use of this computer's files and
- * network, one row each, under the plugin's own reason. Agreeing records those two as lasting, each one the person can turn off later.
+ * network and the memories its AI asks to read, one row each, under the plugin's own reason. Agreeing records those two as lasting, each one the person can turn off later.
  */
 export function packageInstallRows(sheet: PackageInstallSheet): PackageInstallPermission[] {
   const local = sheet.local_access, row = (permission: string) => ({ permission, reason: local!.reason, fresh: false });
-  return [...sheet.permissions, ...(local?.files ? [row("local:files")] : []), ...(local?.network ? [row("local:network")] : [])];
+  const memories = (sheet.memory?.reads ?? []).map(read => ({ permission: "memory:cards", reason: uiText("workbench.settings-plugins.memory-reads-why", { from: read.from, category: read.category, reason: read.reason }), fresh: false }));
+  return [...sheet.permissions, ...(local?.files ? [row("local:files")] : []), ...(local?.network ? [row("local:network")] : []), ...memories];
 }
 /** What the markup reads. */
 export interface PackageInstallView {

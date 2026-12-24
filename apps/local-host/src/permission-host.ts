@@ -585,7 +585,7 @@ export function actionPermission(service: () => ActionPermissionService | undefi
   };
 }
 
-type ConsentManifest = Pick<PluginManifest, "plugin_uuid" | "permissions" | "local_access" | "supersedes"> & Partial<Pick<PluginManifest, "runtime">>;
+type ConsentManifest = Pick<PluginManifest, "plugin_uuid" | "permissions" | "local_access" | "supersedes"> & Partial<Pick<PluginManifest, "runtime" | "memory">>;
 
 const consentScope = (partitionId: string | null): PermissionScope => partitionId === null
   ? { kind: "home" } : { kind: "partition", partitionId };
@@ -602,6 +602,8 @@ function confirmedConsent(manifest: Omit<ConsentManifest, "permissions">,
   for (const permission of grants) {
     if (HELD_SERVICES.includes(permission)) items.push([THIS_COMPUTER_SERVICES.includes(permission) ? computerScope : scope, capability.service(permission)]);
   }
+  // The categories of the person's memories its AI asks to read: the sheet said which and why, and each card can be closed again.
+  for (const read of manifest.memory?.reads ?? []) items.push([{ kind: "home" }, capability.memoryCard(`${read.provider_id}/${read.category_id}`)]);
   const subjectKey = pluginSubjectKey(manifest.plugin_uuid);
   return items.map(([target, item]) => ({ kind: "store", ifAbsent,
     input: { scope: target, subjectKey, capability: item, source: "install_consent", origin: "action_as_grant" } }));
@@ -678,7 +680,8 @@ export function recordEnabledPluginConsent(service: LocalPermissionService, home
   const enabled = new Set(pluginIds), scope = consentScope(caller.project_id);
   for (const { plugin_id, manifest, confirmedGrants } of installedPluginDeclarations(home)) {
     if (manifest && confirmedGrants && enabled.has(plugin_id)) {
-      service.applySync(caller, confirmedConsent(manifest, confirmedGrants, scope, scope));
+      // Which of the person's memories it asked to read is agreed at its install, where the sheet says so, never by enabling it somewhere.
+      service.applySync(caller, confirmedConsent({ ...manifest, memory: undefined }, confirmedGrants, scope, scope));
     }
   }
   if (home) invalidateExecutorOffers(home);

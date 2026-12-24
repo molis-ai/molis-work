@@ -52,7 +52,7 @@ for (const change of ["none", "revoke", "form-off"] as const) {
     };
     t.mock.method(capability, "withCaller", (who: Parameters<typeof withCaller>[0]) => observe(withCaller(who)));
     await connectorAssistantModel(t, home.home, (_body, turn) => turn === 1
-      ? { name: "list-memories", input: {} } : "已查看当前允许读取的记忆。", home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog));
+      ? { name: "list-memories", input: { card_id: "unfiled" } } : "已查看当前允许读取的记忆。", home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog));
     const sent = await home.web.post<AssistantSendResult>(`/projects/${project.project_id}/api/assistant/send`, {
       text: "列出你目前记住的内容", request_id: randomUUID(),
     });

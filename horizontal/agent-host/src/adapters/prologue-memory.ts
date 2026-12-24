@@ -31,6 +31,8 @@ export interface PrologueMemoryWriteTarget { meta?: AgentMemoryMeta; changing?: 
 export interface PrologueMemoryCallFrame {
   formation?: AgentMemoryFormationContext;
   validateContext?: (answered?: boolean) => Promise<void>;
+  /** Told which card the model put a slot's draft on. */
+  file?: (slotId: string, cardId: string) => void;
   target?: { meta: AgentMemoryMeta };
 }
 
@@ -156,7 +158,7 @@ function candidatesCapability(
 ): AgentMemoryCapability["candidates"] {
   return {
     form: input => call(async bound => formationView(await bound.candidates.form(formationInput(input))),
-      input.trigger === "none" ? undefined : { formation: input.context, ...(input.validate_context ? { validateContext: input.validate_context } : {}) }),
+      input.trigger === "none" ? undefined : { formation: input.context, ...(input.validate_context ? { validateContext: input.validate_context } : {}), ...(input.file ? { file: input.file } : {}) }),
     propose: input => call(async bound => candidateView(await bound.candidates.propose({ scope: input.scope, owner: input.owner,
       text: input.text, origin: input.origin, ...(input.tags ? { tags: input.tags } : {}), meta: toSdkMemoryMeta(input.meta),
       ...(input.sources ? { sources: input.sources.map(source => ({ eventId: source.event_id, version: source.version })) } : {}) }, mutation(input)))),

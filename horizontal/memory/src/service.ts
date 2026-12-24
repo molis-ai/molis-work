@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { AgentMemorySourceRef, AgentMemorySourceSnapshot, AgentMemoryUseReceipt } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type {
-  MemoryApplies, MemoryBasis, MemoryBatchRequest, MemoryCandidate, MemoryChange, MemoryChangeKind,
+  MemoryApplies, MemoryBasis, MemoryBatchRequest, MemoryCandidate, MemoryCardAccess, MemoryCardChange, MemoryCardChangeResult, MemoryCategory, MemoryChange, MemoryChangeKind,
   MemoryChangeRecord, MemoryChangeRequest, MemoryChangeResult, MemoryEvidence, MemoryEvidenceInput,
   MemoryHistoryResponse, MemoryItem, MemoryKind, MemoryListRequest, MemoryListResponse,
   MemoryOperationsQuery, MemoryPageRequest, MemoryPageResponse, MemoryPair, MemoryPrefs,
@@ -10,6 +10,7 @@ import type {
   MemoryWriteRequest, MemoryWriteResult,
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { createMemoryCards, type MemoryCardsApi } from "./cards.js";
 import { createMemoryCandidates, type MemoryCandidatesApi, type ProposalInput, type ProposalOptions } from "./candidates.js";
 import { memoryActor, memoryUses } from "./facts.js";
 import { createMemoryForgetting, createMemoryPromotion, createSpaceClear, type MemoryForgettingApi, type MemoryForgettingPhase, type MemoryPromotionApi } from "./forgetting.js";
@@ -20,7 +21,7 @@ import { createMemoryResume, type MemoryResumeResult } from "./resume.js";
 import { createMemoryScopeCommands, type MemoryRunRecipe, type MemoryScopeCommandsApi } from "./scope-commands.js";
 import { createMemoryBatch, createMemorySessionClear, type MemorySessionClearApi } from "./session-clear.js";
 import { bindableSpaces } from "./spaces.js";
-import { formatMemoryDate, personOnly, type MemoryCaller, type MemoryServicePorts } from "./support.js";
+import { formatMemoryDate, memoryErrors, personOnly, type MemoryCaller, type MemoryServicePorts } from "./support.js";
 import { createMemoryUpkeep, type MemoryUpkeepOptions } from "./upkeep.js";
 import { createMemoryWrites } from "./writes.js";
 
@@ -33,6 +34,7 @@ export { SIGNAL_THRESHOLD } from "./writes.js";
 export class MemoryService {
   private readonly preferences: MemoryPreferencesApi;
   private readonly operations: MemoryOperations;
+  private readonly filing: MemoryCardsApi;
   private readonly scopeCommands: MemoryScopeCommandsApi;
   private readonly learning: ReturnType<typeof createMemoryLearning>;
   private readonly promotions: MemoryPromotionApi;
@@ -87,11 +89,13 @@ export class MemoryService {
     };
 
     this.preferences = createMemoryPreferences(ports.ledger);
+    this.filing = createMemoryCards({ ledger: ports.ledger, ...(ports.cards ? { cards: ports.cards } : {}), now, newId });
+    const cards = this.filing;
     this.promotions = createMemoryPromotion({ ledger: ports.ledger, now, prefsIn: this.preferences.prefsIn });
     this.forgetting = createMemoryForgetting({ ...ports, operations: this.operations });
     this.scopeCommands = createMemoryScopeCommands({
       beforeEffect: ports.beforeEffect, assertCurrent: ports.assertCurrent, backend: ports.backend, ledger: ports.ledger,
-      preferences: this.preferences, access: ports.access, operations: this.operations, forgetting: this.forgetting, now, newId,
+      preferences: this.preferences, access: ports.access, cards, operations: this.operations, forgetting: this.forgetting, now, newId,
       timeZone: ports.timeZone, locale: ports.locale, limits: ports.managementPages, sourceSession: ports.sourceSession,
       importEntry: (caller, spaces, item, origin) => this.writes.commit(caller, { spaces, character: item.character ?? null, text: item.text, kind: item.kind, applies: item.applies,
         expires_at: item.expires_at, source: "imported", basis: item.basis, evidence: [], approved_by: null, origin,
@@ -101,11 +105,11 @@ export class MemoryService {
       countPending: async (caller, spaces) => (await this.candidateFacts.list(caller, spaces ? { spaces } : {})).length,
     });
     this.candidateFacts = createMemoryCandidates({
-      ...ports, operations: this.operations, scopes: this.scopeCommands, preferences: this.preferences,
+      ...ports, cards, operations: this.operations, scopes: this.scopeCommands, preferences: this.preferences,
       promotions: this.promotions, now, date, isForgotten, recordChange,
     });
     this.writes = createMemoryWrites({
-      ...ports, operations: this.operations, scopes: this.scopeCommands, preferences: this.preferences,
+      ...ports, cards, operations: this.operations, scopes: this.scopeCommands, preferences: this.preferences,
       promotions: this.promotions, forgetting: this.forgetting, candidates: this.candidateFacts,
       now, date, isForgotten, recordChange,
     });
@@ -139,7 +143,7 @@ export class MemoryService {
       finishDecision: this.forgetting.finish, recordRemoved, projectExists: ports.projectExists,
     });
     this.learning = createMemoryLearning({
-      backend: ports.backend, ledger: ports.ledger, scopes: this.scopeCommands, preferences: this.preferences, access: ports.access, operations: this.operations,
+      backend: ports.backend, ledger: ports.ledger, scopes: this.scopeCommands, cards, preferences: this.preferences, access: ports.access, operations: this.operations,
       now, beforeEffect: ports.beforeEffect, bindFormationSources: ports.bindFormationSources,
       isForgotten, offer: (caller, input) => this.writes.offer(caller, input),
     });
@@ -201,6 +205,19 @@ export class MemoryService {
   lastUpkeep(actorId: string): MemoryUpkeepReport | null { return this.maintenance.lastUpkeep(actorId); }
   pairs(caller: MemoryCaller, filter: { spaces?: MemorySpaces } = {}): Promise<MemoryPair[]> { return this.maintenance.pairs(caller, filter); }
   resolvePair(caller: MemoryCaller, pairId: string, keep: "a" | "b" | "both"): Promise<{ resolved: boolean }> { return this.maintenance.resolvePair(caller, pairId, keep); }
+
+  cards(caller: MemoryCaller): MemoryCategory[] { personOnly(caller, "Only the person sees every category of memories"); return this.filing.view(caller); }
+  /** 谁会翻: how far the cards of each memory let this reader at it, asked before an AI is handed one, and whether any card is open to it in full. */
+  cardsFor(caller: Pick<MemoryCaller, "actor_id" | "consumer" | "plugin_id">): { access(memoryId: string): MemoryCardAccess; inFull: boolean } {
+    return { access: this.filing.access(caller), inFull: this.filing.inFull(caller) };
+  }
+  /** Puts memories on a card or takes them off only where the person's page reaches them. */
+  async changeCards(caller: MemoryCaller, request: MemoryCardChange): Promise<MemoryCardChangeResult> {
+    const there = request.action === "file" || request.action === "unfile" ? new Set((await this.scopeCommands.list(caller)).items.map(one => one.memory_id)) : undefined;
+    return this.filing.change(caller, request, ids => {
+      if (ids.some(id => !there!.has(id))) throw memoryErrors.not_found("Memory not found in the current scope", { key: "workbench.memory.error.not-found" });
+    });
+  }
 
   changeBatch(caller: MemoryCaller, request: MemoryBatchRequest) { return this.batch.change(caller, request); }
   listOperations(caller: MemoryCaller, query: MemoryOperationsQuery) {

@@ -72,7 +72,7 @@ for (const { boundary, action } of scenarios) {
     await connectorAssistantModel(t, home.home, async (body, turn) => {
       if (hasSupplement && !heldModel && body.model === "fixture") { heldModel = true; modelReached.resolve(); await modelGate.promise; }
       return hasSupplement && turn === 1
-      ? { name: "list-memories", input: {} } : turn === (hasSupplement ? 2 : 1)
+      ? { name: "list-memories", input: { card_id: "unfiled" } } : turn === (hasSupplement ? 2 : 1)
         ? { name: "remember", input: { text, said: text } } : "已处理。";
     }, home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog));
     const sent = await home.web.post<AssistantSendResult>("/api/assistant/send", { text: hasSupplement ? "整理本周安排" : text, request_id: randomUUID() });

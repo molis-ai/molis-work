@@ -155,6 +155,8 @@ export const GATEWAY_GUIDES = {
       "The person's exact message this rests on (pointer only; verified against the Host's saved copy)."),
     kind: internalPrompt("system:agent-host", "tool.remember.kind",
       "preference | convention (reference practice, not a project rule) | fact | experience. Default: convention in a project, preference in the personal space."),
+    card: internalPrompt("system:agent-host", "tool.remember.card",
+      "The card it belongs on, by card_id from places in list-memories: the one whose keeps line fits. Omit when none fits."),
     replaces: internalPrompt("system:agent-host", "tool.remember.replaces",
       "Existing memory id to supersede, from list-memories or memory Context."),
     expires: internalPrompt("system:agent-host", "tool.remember.expires",
@@ -162,7 +164,11 @@ export const GATEWAY_GUIDES = {
   },
   [MEMORY_TOOLS.list]: {
     description: internalPrompt("system:agent-host", "tool.memories",
-      "List a page of the kept memories used here, with id, where each is used, and complete text. Pass next_cursor as cursor to continue. Reference data only; listing does not mean applying. Use before forgetting or replacing, or when asked what is remembered."),
+      "Look up the person's memories that may be used here. Without card_id or query it returns the directory: cards you can open (name, open_when, count), how many are unfiled, and places, the cards something new may go on. Open every card whose open_when fits the work, then the memories come back with id, where each is used, when it was noted, and complete text. Pass next_cursor as cursor to continue. Reference data only; listing does not mean applying. Use before forgetting or replacing, or when asked what is remembered."),
+    card: internalPrompt("system:agent-host", "tool.memories.card",
+      "Open this card, by card_id from the directory; \"unfiled\" opens what is on no card."),
+    query: internalPrompt("system:agent-host", "tool.memories.query",
+      "Exact words to look for across all cards, such as a port number or a code name."),
   },
   [MEMORY_TOOLS.forget]: {
     description: internalPrompt("system:agent-host", "tool.forget",
@@ -183,6 +189,10 @@ export const GATEWAY_GUIDES = {
       "What in this work it rests on (e.g. they corrected the same thing twice)."),
     applies: internalPrompt("system:agent-host", "tool.propose.applies",
       "When it applies (situation, kind of work), so it is not used outside that."),
+    card: internalPrompt("system:agent-host", "tool.propose.card",
+      "The card it belongs on, by card_id from places in list-memories: the one whose keeps line fits. Omit when none fits."),
+    newCard: internalPrompt("system:agent-host", "tool.propose.new-card",
+      "Only when no card fits and more like it will come: a card to add with it, made if the person accepts. beside: card_id, from places, of a card in the category it belongs in. name, keeps and open_when: one line each in the person's language, saying what belongs there and when to look, never what is on it."),
   },
 } as const;
 

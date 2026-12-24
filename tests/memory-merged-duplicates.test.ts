@@ -1,10 +1,8 @@
 import assert from "node:assert/strict";
-import { DatabaseSync } from "node:sqlite";
-import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MemoryService, type MemoryBackendPort, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
-import { openAccess, memoryServiceHome, observeMemoryBackend, originalMemorySources } from "./fixtures/memory-service-home.js";
+import { openAccess, memoryServiceHome, observeMemoryBackend, originalMemorySources, storedText } from "./fixtures/memory-service-home.js";
 
 // A duplicate that upkeep merges is switched off, not deleted: nothing shows it, undo brings it back as itself, and it is
 // forgotten with the memory it was merged into (specs/memory-redesign §4.3).
@@ -37,11 +35,6 @@ async function fixture(t: TestContext, sourceSession?: (ref: { event_id: string 
 }
 
 /** Every value the Home's own memory log and notes hold, as stored. */
-function storedText(home: string, tables: readonly string[]): string {
-  const db = new DatabaseSync(join(home, "home", "home.db"), { readOnly: true });
-  try { return tables.map(table => JSON.stringify(db.prepare(`SELECT * FROM ${table}`).all())).join("\n"); } finally { db.close(); }
-}
-
 test("a merged duplicate is in no view, and undo after a restart brings it back exactly as it was", async t => {
   const f = await fixture(t), kept = await f.seed(KEPT), twin = await f.seed(TWIN), before = (await f.entry(twin))!;
   assert.deepEqual((await f.service().page(person(), { spaces: ["project-a"] })).total, { kind: "exact", value: 2 });

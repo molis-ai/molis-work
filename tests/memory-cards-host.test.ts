@@ -1,0 +1,60 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { bindActionClient, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { pluginSubjectKey, type PluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
+import { MEMORY_PERMISSIONS, memoryActions, type MemoryCardReader, type MemoryCategory, type MemoryWriteResult } from "@molis-ai/molis-work-contracts/services/memory";
+import { recordInstallConsent } from "@molis-ai/molis-work-app-local-host";
+import { memoryHostFor } from "../apps/local-host/dist/memory/memory-host.js";
+import { recordEnabledPluginConsent } from "../apps/local-host/dist/permission-host.js";
+import { person } from "./fixtures/home-runtime.js";
+import { openTestHome } from "./fixtures/test-home.js";
+
+// The categories a Home really has: the Assistant's, and what installed plugins declare in their Manifests; who opens a card is the permission service's.
+const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8" as PluginUuid, TALK = "system.assistant/conversation";
+
+test("a new Home has the Assistant's cards and Coding's, in the person's language, and what is written says which card it is on", { timeout: 60_000 }, async t => {
+  const f = await openTestHome(t), { categories } = await f.web.get<{ categories: MemoryCategory[] }>("/api/memory/cards");
+  assert.deepEqual(categories.map(one => [one.category_id, one.name, one.from?.name, one.cards.map(card => card.name)]), [
+    [TALK, "会话", "助理", ["写通知", "做事方式", "起名", "出行"]],
+    [`${CODING}/coding`, "Coding", "Coding", ["项目约定", "回复风格"]]]);
+  assert.deepEqual(categories[1]!.cards.map(card => [card.suggests_everywhere, card.everywhere, card.ai_adds]), [[false, false, true], [true, false, true]], "Coding only suggests it; nothing is switched on");
+  const saved = await f.web.post<MemoryWriteResult>("/api/memory/items", { text: "通知先写时间和入口", card_id: `${TALK}/notices` });
+  assert.deepEqual(saved.memory!.cards, [`${TALK}/notices`]);
+  const { id } = await f.web.post<{ id: string }>("/api/memory/cards", { action: "add-category", name: "放映" });
+  const renamed = await f.web.post<{ categories: MemoryCategory[] }>("/api/memory/cards", { action: "edit", id, name: "放映会" });
+  assert.deepEqual(renamed.categories.at(-1)!.name, "放映会");
+});
+
+test("who opens a card is shown with why, and closing one is asked at the next read", { timeout: 60_000 }, async t => {
+  const f = await openTestHome(t), project = await f.createProject("甲", [CODING]), notices = `${TALK}/notices`;
+  const readers = async () => (await f.web.get<{ readers: MemoryCardReader[] }>(`/api/memory/card-readers?card=${encodeURIComponent(notices)}`)).readers;
+  const coding = async () => (await readers()).find(one => one.reader === CODING);
+  assert.deepEqual((await readers())[0], { reader: "assistant", name: "助理", opens: true, because: "own", reason: null });
+  assert.deepEqual(await coding(), { reader: CODING, name: "Coding", opens: true, because: "asked", reason: "照你跟助理说过的习惯来写、来做。" });
+  const own = bindActionClient(f.host.homeActionClient(), () => person(MEMORY_PERMISSIONS));
+  await own.invoke(memoryActions.write, { spaces: ["*"], text: "通知先写时间", kind: "convention", card_id: notices });
+  const service = memoryHostFor(f.host)!.service;
+  const given = async () => (await service.list({ actor_id: person([]).actor_id, project_id: project.project_id, consumer: "agent", plugin_id: CODING, current_scene: "common" }, { card_id: notices })).items.map(item => item.text);
+  assert.deepEqual(await given(), ["通知先写时间"]);
+  const closed = await f.web.post<{ readers: MemoryCardReader[] }>("/api/memory/card-readers", { card_id: notices, reader: CODING, opens: false });
+  assert.deepEqual([closed.readers.find(one => one.reader === CODING)!.opens, closed.readers.find(one => one.reader === CODING)!.because, await given()], [false, "person", []]);
+  await f.web.post("/api/memory/card-readers", { card_id: notices, reader: CODING, opens: true });
+  assert.deepEqual(await given(), ["通知先写时间"]);
+});
+
+test("the categories a plugin asks to read are agreed at its install and nowhere else", { timeout: 60_000 }, async t => {
+  const f = await openTestHome(t), permissions = f.host.permissions!.service, plugin = "36c0caec-8f06-4e7a-b6a8-e3842d06334e" as PluginUuid;
+  const asks = { plugin_uuid: plugin, permissions: [], memory: { reads: [{ provider_id: "system.assistant", category_id: "conversation", reason: "To write as the person likes." }] } };
+  const agreed = (id: string) => permissions.memoryCard(TALK, [pluginSubjectKey(id as PluginUuid)]);
+  assert.equal(agreed(plugin), undefined);
+  await recordInstallConsent(permissions as never, asks as never, null, { principal: { kind: "human", entry: "workbench" }, project_id: null });
+  assert.equal(agreed(plugin), "allow");
+  // Closed since, installing it again does not open it.
+  await permissions.patchToggle({ principal: { kind: "human", entry: "workbench" }, project_id: null }, { scope: { kind: "home" }, subjectKey: pluginSubjectKey(plugin), capability: capability.memoryCard(TALK), enabled: false });
+  await recordInstallConsent(permissions as never, asks as never, null, { principal: { kind: "human", entry: "workbench" }, project_id: null });
+  assert.equal(agreed(plugin), "deny");
+  // Coding came with the app: turning it on in a project agrees to what that page says, which is not this.
+  recordEnabledPluginConsent(permissions as never, f.home, { principal: { kind: "human", entry: "workbench" }, project_id: PERSONAL_SPACE_PROJECT_ID }, [CODING]);
+  assert.equal(agreed(CODING), undefined);
+});

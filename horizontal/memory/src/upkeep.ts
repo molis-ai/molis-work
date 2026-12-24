@@ -139,6 +139,8 @@ export function createMemoryUpkeep(ports: {
       // The duplicate's own earlier changes stay on record but act on something out of view; only the merge itself is taken back.
       for (const earlier of ports.ledger.changesOf(twin.memory_id))
         if (earlier.undoable && !earlier.merged) ports.ledger.saveChange({ ...earlier, undoable: false, undo: null });
+      // What was found on the duplicate's cards is found there still.
+      for (const card of ports.ledger.filed(caller.actor_id).get(twin.memory_id) ?? []) ports.ledger.file(caller.actor_id, card, entry.memory_id, step.at);
     }
     const change: MemoryChangeRecord = { change_id: step.change_id, operation_id: step.operation_id, applied_version: entry.version,
       actor_id: caller.actor_id, spaces: step.spaces,

@@ -6,6 +6,7 @@ export { memoryDuplicateState } from "./mutations.js";
 export { isUnreadableRow, memoryErrors } from "./support.js";
 export { purgeProjectMemories, type MemoryForgettingPhase } from "./forgetting.js";
 export { MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, MEMORY_GATE_RULE, MEMORY_UPKEEP_RULE } from "./policy.js";
+export { type BroughtCategories, type BroughtGuide, type MemoryCardsPort } from "./cards.js";
 export { bindableSpaces, pluginReadsKind, spaceOf, switchesOf, usedIn, type MemoryReaderAccess, type MemoryReaderIdentity } from "./spaces.js";
 export {
   defaultPrefs, completePrefs, isCompletePrefs, formationAllowed, CONSUMER_LABELS,

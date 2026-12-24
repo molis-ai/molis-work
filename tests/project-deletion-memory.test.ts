@@ -26,7 +26,7 @@ async function memoryHome(t: { after(fn: () => Promise<void> | void): void }, be
     authorizeSessionPurge: (caller, target) => service.sessionClear.authorizePurge(caller, target),
     forgettingPhase: () => service.forgettingPhase(),
     prefsIn: space => { const { scope, project_id } = switchesOf(space); return service.prefsFor(LOCAL_PERSON_ACTOR_ID, scope, project_id); },
-    lastSpaces: () => [], bindableSpaces: (caller, automatic) => bindableSpaces(caller, { prefsFor: (...of) => service.prefsFor(...of), access: openAccess }, automatic),
+    cards: () => ({ access: () => "usual", inFull: false }), lastSpaces: () => [], bindableSpaces: (caller, automatic) => bindableSpaces(caller, { prefsFor: (...of) => service.prefsFor(...of), access: openAccess }, automatic),
     projectExists: async id => projects.has(id), deletingProject: () => undefined };
   const open = () => createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
     memory: { ...memoryRuntimePolicy(() => owner), promotion: { policy: "memory.write-gate", version: 1,

@@ -140,7 +140,7 @@ interface GrantState {
 
 const keyOf = (scopeKey: string, subjectKey: string, capability: string) => `${scopeKey}\u0000${subjectKey}\u0000${capability}`;
 const conversationKey = (key: string, conversationId: string) => `${key}\u0000${conversationId}`;
-const keptOff = (capability: string) => capability === capabilities.workspaceAuto || capability === capabilities.memoryUse || capability === capabilities.agentNetwork || capability.startsWith("local:") || capability.startsWith(capabilities.service("")) || capability.startsWith(capabilities.action(""));
+const keptOff = (capability: string) => capability === capabilities.workspaceAuto || capability === capabilities.memoryUse || capability.startsWith(capabilities.memoryCard("")) || capability === capabilities.agentNetwork || capability.startsWith("local:") || capability.startsWith(capabilities.service("")) || capability.startsWith(capabilities.action(""));
 /** Durable revocation/tombstone state (`S-work-delegations`, `S-77`): direct `revoke()` transitions `allow` in-place to `deny` and never hard-deletes a `deny`. */
 const preserveDeny = (capability: string) => capability.startsWith("delegation:") || capability.startsWith("plugin:consent:");
 const forbidden = (floor: string, message: string, text_key: string) => new ActionError("actions.forbidden", message, { text_key, details: { floor } });
@@ -630,6 +630,11 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
       if (own.some(slot => slot.deny)) return false;
       if (own.some(slot => slot.allow)) return true;
       return partitionId === PERSONAL_SPACE_PROJECT_ID ? !subjectKeys.includes(ALL_MCP_CLIENTS_SUBJECT_KEY) : !at({ kind: "home" }).some(slot => slot.deny);
+    },
+    memoryCard: (cardId, subjectKeys) => {
+      ensureLoaded(state);
+      const slots = subjectKeys.map(key => lookup.find(permissionScopeKey({ kind: "home" }), key, capabilities.memoryCard(cardId)));
+      return slots.some(slot => slot.deny) ? "deny" : slots.some(slot => slot.allow) ? "allow" : undefined;
     },
     patchToggleSync,
     revokeSync,

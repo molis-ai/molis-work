@@ -167,6 +167,8 @@ export interface MemoryServicePorts {
   bindChangeTarget?(target: { spaces: readonly string[] }): void;
   /** Who may use the memories of which space, from the permission service. */
   access: import("./spaces.js").MemoryReaderAccess;
+  /** The categories plugins and platform parts bring, and who opens each card. None are brought and any AI opens all when absent. */
+  cards?: import("./cards.js").MemoryCardsPort;
   /** Current App authority for ledger side effects; SDK absence is not a delete grant. */
   beforeEffect?(): void | Promise<void>;
   assertCurrent?(): void;

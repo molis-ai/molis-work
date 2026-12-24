@@ -4,7 +4,7 @@ import { type AssistantMemory, type AssistantMemoryCandidate, type AssistantCont
 import { AssistantStore, type StoredWork, ASSISTANT_STORE_NAME, assistantWorkForSession } from "./assistant-store.js";
 import { assistantErrors, whenThere } from "./assistant-errors.js";
 import { assistantActionContext } from "./assistant-round-actions.js";
-import { MEMORY_EVERYWHERE, memoryUsedIn, type MemoryChange, type MemoryItem, type MemoryCandidate } from "@molis-ai/molis-work-contracts/services/memory";
+import { MEMORY_EVERYWHERE, memoryLine, type MemoryChange, type MemoryItem, type MemoryCandidate } from "@molis-ai/molis-work-contracts/services/memory";
 import { type MemoryCaller, type MemoryService, formationAllowed, memoryDuplicateState, memoryErrors, spaceOf, switchesOf, theirMessage, usedIn, type MemoryServicePorts } from "@molis-ai/molis-work-service-memory";
 import { memoryInputSnapshots, memoryInputSource } from "../memory/memory-plugin-scene.js";
 import { repeatingFailure } from "@molis-ai/molis-work-host-base";
@@ -270,7 +270,7 @@ export function assistantMemoryTools(input: AssistantMemoryToolsInput): AgentMem
     const invocation = await memoryInvocation(input, call, true, sources => sources, true), { sources } = invocation;
     try {
       const candidate = await invocation.memory.propose({ ...invocation.caller, source_use: "explicit" }, { text: request.text, kind: "preference", applies: request.applies.trim() ? { task: cutHead(request.applies.trim(), 200) } : {},
-        basis: "inferred", why: request.why, from: "work" }, sources.length ? { sources: sources.map(({ event_id, version }) => ({ event_id, version })) } : {});
+        basis: "inferred", why: request.why, from: "work", ...(request.card_id ? { card_id: request.card_id } : {}), ...(request.new_card ? { new_card: request.new_card } : {}) }, sources.length ? { sources: sources.map(({ event_id, version }) => ({ event_id, version })) } : {});
       return { candidate_id: candidate.candidate_id, note: "memorySuggested" };
     } finally { invocation.dispose(); }
   };
@@ -288,7 +288,7 @@ export function assistantMemoryTools(input: AssistantMemoryToolsInput): AgentMem
         return said === null ? sources : latest.filter(source => theirMessage(request.text, [source.text]) !== null).slice(0, 1);
       }), { sources: selected, originals } = invocation;
       try {
-        const result = await invocation.memory.write({ ...invocation.caller, ...(request.replaces ? { context_selection: true } : {}) }, { ...(request.for_character ? { for_character: true } : {}), text: request.text, said: request.said, ...(request.kind ? { kind: request.kind } : {}), ...(request.replaces ? { replaces: request.replaces } : {}),
+        const result = await invocation.memory.write({ ...invocation.caller, ...(request.replaces ? { context_selection: true } : {}) }, { ...(request.for_character ? { for_character: true } : {}), text: request.text, said: request.said, ...(request.card_id ? { card_id: request.card_id } : {}), ...(request.kind ? { kind: request.kind } : {}), ...(request.replaces ? { replaces: request.replaces } : {}),
           ...(request.expires_at ? { expires_at: request.expires_at } : {}) },
           { originals, ...(selected.length ? { sources: selected.map(({ event_id, version }) => ({ event_id, version })) } : {}) });
         // Only what really went into memory counts as kept; the reply must say what happened instead.
@@ -305,12 +305,12 @@ export function assistantMemoryTools(input: AssistantMemoryToolsInput): AgentMem
         return { ...kept, note: note[memoryDuplicateState(memory, new Date())] };
       } finally { invocation.dispose(); }
     } }),
-    list: async call => {
+    list: async (call, asked = {}) => {
       const invocation = await memoryInvocation(input, call);
       try {
-        const items = (await invocation.memory.list({ ...invocation.caller, context_selection: true })).items;
+        const { items, directory } = await invocation.memory.list({ ...invocation.caller, context_selection: true }, { states: ["active"], ...asked });
         call.signal.throwIfAborted();
-        return items.filter(item => item.state === "active").map(item => ({ memory_id: item.memory_id, used_in: memoryUsedIn(item.spaces, projectId), text: item.text }));
+        return { ...(directory ? { directory } : {}), items: items.map(item => memoryLine(item, projectId)) };
       } finally { invocation.dispose(); }
     },
     ...(work.delegated_by || !mayRead ? {} : { forget: async (memoryId: string, call: ToolControl) => {

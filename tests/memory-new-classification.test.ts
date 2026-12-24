@@ -29,7 +29,7 @@ async function fixture(t: TestContext) {
   let service!: MemoryService, projectCheck: (() => Promise<boolean>) | undefined;
   const owner: MemoryRuntimePolicyOwner = { alive: () => true,
     prefsIn: space => { const { scope, project_id } = switchesOf(space); return service.prefsFor(LOCAL_PERSON_ACTOR_ID, scope, project_id); },
-    lastSpaces: () => [], bindableSpaces: (reader, automatic) => service.bindableSpaces(reader, automatic),
+    cards: () => ({ access: () => "usual", inFull: false }), lastSpaces: () => [], bindableSpaces: (reader, automatic) => service.bindableSpaces(reader, automatic),
     forgettingPhase: () => service.forgettingPhase(),
     projectExists: async id => projectCheck ? projectCheck() : id === "project-a", deletingProject: () => undefined };
   const options = memoryRuntimePolicy(() => owner);

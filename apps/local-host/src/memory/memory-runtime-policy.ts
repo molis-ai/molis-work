@@ -8,7 +8,7 @@ import type {
 import { personalInputText } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { memoryStorePlace } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { MEMORY_CONSUMERS, MEMORY_EVERYWHERE, type MemoryConsumer, type MemoryPrefs } from "@molis-ai/molis-work-contracts/services/memory";
+import { type MemoryCardAccess, MEMORY_CONSUMERS, MEMORY_EVERYWHERE, type MemoryConsumer, type MemoryPrefs } from "@molis-ai/molis-work-contracts/services/memory";
 import type { PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
 import { formationAllowed, memoryErrors, pluginReadsKind, spaceOf, usedIn, type MemoryForgettingPhase, type MemoryReaderIdentity } from "@molis-ai/molis-work-service-memory";
 import { assistantMemorySourceWork } from "../assistant/assistant-memory-bridge.js";
@@ -32,6 +32,8 @@ export interface MemoryRuntimePolicyOwner {
   prefsIn(space: string): MemoryPrefs;
   /** The one rule for which spaces a reader may bind now. `automatic`: only those that come up by themselves. */
   bindableSpaces(caller: Reader, automatic?: boolean): readonly string[];
+  /** 谁会翻: how far the cards of one memory let this reader at it, and whether any card is open to it in full (`MemoryCardAccess`). */
+  cards(caller: Reader): { access(memoryId: string): MemoryCardAccess; inFull: boolean };
   /** Where a memory is used, as the log last recorded it; none for one it does not know. The store's question names a memory and says nothing of it. */
   lastSpaces(memoryId: string): readonly string[];
   /** Whether a started Session clear planned these exact entries; see `MemorySessionClear.authorizePurge`. */
@@ -148,10 +150,15 @@ function judgeMemoryOperation(caller: AgentMemoryCaller, request: Request, state
   const here = spaceOf(caller), prefs = state.owner.prefsIn(here), forms = formationAllowed(state.owner.prefsIn(MEMORY_EVERYWHERE), prefs);
   if (operation === "read") {
     if (!boundStill(caller, state)) return deny;
-    // What a plugin's AI is never given is closed in the store itself: of every memory when it names none, where what depends on the memory's
-    // spaces is checked for each one (`readable`, the service's own reads); of the ones it names, by where each is used.
-    const places = request.refs?.length ? request.refs.map(ref => state.owner.lastSpaces(ref.id)) : [[here]];
-    return { allowed: true, ...(caller.plugin_id ? { restrictions: [{ kinds: KINDS.filter(kind => !places.every(spaces => pluginReadsKind(kind, spaces, here))), read: "none" as const }] } : {}) };
+    // One on no card open to this reader is not handed over by name either.
+    const cards = state.owner.cards(readerOf(caller)), named = request.refs ?? [];
+    if (named.some(ref => cards.access(ref.id) === "none")) return deny;
+    // What a plugin's AI is never given is closed in the store itself, but for the cards it was let into: of every memory when it names none,
+    // where what depends on the memory's spaces is checked for each one (`readable`, the service's own reads); of the ones it names, by where
+    // each is used.
+    const places = named.length ? named.filter(ref => cards.access(ref.id) !== "full").map(ref => state.owner.lastSpaces(ref.id)) : cards.inFull ? [] : [[here]];
+    const closed = caller.plugin_id ? KINDS.filter(kind => !places.every(spaces => pluginReadsKind(kind, spaces, here))) : [];
+    return { allowed: true, ...(closed.length ? { restrictions: [{ kinds: closed, read: "none" as const }] } : {}) };
   }
   const mayUse = caller.spaces ? boundStill(caller, state) && caller.spaces.includes(here) : !caller.session_id && state.owner.bindableSpaces(readerOf(caller)).includes(here);
   if (operation === "manage-read") {
@@ -226,8 +233,9 @@ export function memoryRuntimePolicy(ownerFor: () => MemoryRuntimePolicyOwner | u
       // does not get here, and never one being forgotten.
       readable: (caller: AgentMemoryCaller, entry: { memory_id: string; kind?: string; spaces: readonly string[] }) => {
         const owner = ownerFor();
-        return !!owner?.alive() && !owner.forgettingPhase().cleanupPending(entry.memory_id) && usedIn(entry.spaces, owner.bindableSpaces(readerOf(caller), true))
-          && (!caller.plugin_id || pluginReadsKind(entry.kind, entry.spaces, spaceOf(caller)));
+        if (!owner?.alive() || owner.forgettingPhase().cleanupPending(entry.memory_id) || !usedIn(entry.spaces, owner.bindableSpaces(readerOf(caller), true))) return false;
+        const access = owner.cards(readerOf(caller)).access(entry.memory_id);
+        return access === "full" || access === "usual" && (!caller.plugin_id || pluginReadsKind(entry.kind, entry.spaces, spaceOf(caller)));
       } } } : {}),
     async authorize(caller, request, session, target) {
       const state = await current(caller);

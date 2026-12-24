@@ -94,7 +94,7 @@ test("C1 actual Assistant HTTP list returns ids and text as tool output, without
     seen.push(request);
     if (seen.length === 1) {
       assert.ok(request.tools?.some(tool => tool.name === "list-memories"));
-      return cogniaScriptedResponse({ name: "list-memories", input: {} });
+      return cogniaScriptedResponse({ name: "list-memories", input: { card_id: "unfiled" } });
     }
     if (seen.length === 2) {
       const target = listed(request).find(entry => entry.text === "ASSISTANT_BODY_ONLY_CONTEXT");
@@ -234,7 +234,7 @@ test("C1 what is kept for everywhere and what is kept for the project are listed
     const request = given as Request, aside = asideResponse(request);
     if (aside) return aside;
     seen.push(request);
-    if (seen.length === 1) return cogniaScriptedResponse({ name: "list-memories", input: {} });
+    if (seen.length === 1) return cogniaScriptedResponse({ name: "list-memories", input: { card_id: "unfiled" } });
     if (seen.length === 2) {
       const entries = listed(request).filter(entry => entry.text.startsWith("KEPT_FOR_"));
       assert.deepEqual(Object.fromEntries(entries.map(entry => [entry.used_in, entry.text])), texts);
@@ -268,7 +268,7 @@ test("A2-M1 C1 Assistant remember proposes replacing the target returned by list
     const request = given as Request, aside = asideResponse(request);
     if (aside) return aside;
     seen.push(request);
-    if (seen.length === 1) return cogniaScriptedResponse({ name: "list-memories", input: {} });
+    if (seen.length === 1) return cogniaScriptedResponse({ name: "list-memories", input: { card_id: "unfiled" } });
     if (seen.length === 2) {
       const target = listed(request).find(entry => entry.text === oldText); assert.ok(target);
       modelTarget = target.memory_id;

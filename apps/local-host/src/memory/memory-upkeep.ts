@@ -55,6 +55,7 @@ function draftSchema(input: AgentMemoryExtractionRequest, slotIds: string[]) {
     // Models often answer "no condition" with a blank task; it is read as no condition below rather than failing the batch (BL-1073).
     applies_when: { type: "object", properties: { task: { type: "string" } }, required: ["task"] },
     suggested_basis: { type: "string", enum: ["explicit", "inferred"] },
+    card: { type: "string" },
     evidence: { type: "array", minItems: 1, items: { type: "object",
       properties: { source_id: { type: "string", enum: input.sources.map((_, index) => `s${index}`) }, quote: { type: "string", minLength: 1 } },
       required: ["source_id", "quote"] } },
@@ -66,7 +67,7 @@ function draftSchema(input: AgentMemoryExtractionRequest, slotIds: string[]) {
 const FORMATION_SCHEMA = { type: "object", properties: { drafts: { type: "array", items: { type: "object", properties: {
   slot_id: { type: "string" }, text: { type: "string" },
   applies_when: { type: "object", properties: { task: { type: "string" } } },
-  suggested_basis: { type: "string", description: "explicit or inferred" },
+  suggested_basis: { type: "string", description: "explicit or inferred" }, card: { type: "string", description: "id from cards, or omitted" },
   evidence: { type: "array", items: { type: "object", properties: { source_id: { type: "string" }, quote: { type: "string" } } } },
 } } } }, required: ["drafts"] } satisfies PrologueStructuredRequest["schema"];
 

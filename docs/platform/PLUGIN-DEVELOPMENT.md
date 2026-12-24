@@ -425,7 +425,9 @@ What the AI remembers about the person is filed on cards, and cards sit in categ
 - **It is only a starting point.** The person can rename, reword, extend or delete all of it. Keep `category_id` and `card_id` stable: what they filed is kept under them.
 - **`suggested_scope: "everywhere"`** suggests that what is filed there apply in every project. It is shown as your suggestion; until the person chooses it, a memory applies only where it was noted.
 - **`reads`** names a category of another plugin, or of a platform part (`system.assistant`), that your own AI wants to read, each with the reason. Your own categories need no entry. The person can close each one at any time, so your AI must work without it. A plugin without code has no AI of its own and may only bring categories.
-- The Manifest check covers the shape of this block. The platform does not file by it, show it or open anything for it yet; that comes with the memory cards ([116-3](../../specs/memory-redesign/spec.md#step-116-3)).
+- **What the person agrees to when they install you**: the categories you bring and each `reads` with its reason are on the install sheet. Accepting it opens those categories to your AI in full, and nothing else does: enabling your plugin in one more project opens nothing new. Where a card is not open to it in full, your AI gets what any plugin's AI gets, preferences, conventions and this project's facts; where the person closed a card, nothing on it.
+- **Your AI finds its way by the directory.** `list-memories` first answers with the cards that hold something it may read here (name, `open_when`, how many), and gives the memories of the one it opens. What is on no card is counted as unfiled and opened the same way.
+- **When your plugin is uninstalled** its categories that hold something stay, as the person's own, with the memories on them. Installed again, it finds them where they were.
 
 ### Missed and upcoming runs (the menu bar's running panel)
 

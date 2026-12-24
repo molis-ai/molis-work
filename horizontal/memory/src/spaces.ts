@@ -1,7 +1,7 @@
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   isMemorySpaces, MEMORY_EVERYWHERE,
-  type MemoryConsumer, type MemoryFormalKind, type MemoryMetaRecord, type MemoryPrefs, type MemoryScope, type MemorySpaces,
+  type MemoryCardAccess, type MemoryConsumer, type MemoryFormalKind, type MemoryMetaRecord, type MemoryPrefs, type MemoryScope, type MemorySpaces,
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { memoryErrors, type MemoryCaller } from "./support.js";
 
@@ -56,10 +56,15 @@ export function bindableSpaces(reader: Reader, ports: { prefsFor: PrefsFor; acce
 export const pluginReadsKind = (kind: MemoryFormalKind | string | undefined, spaces: readonly string[], here: string): boolean =>
   kind === "preference" || kind === "convention" || kind === "fact" && here !== PERSONAL_SPACE_PROJECT_ID && spaces.includes(here);
 
-/** Whether a reader's call may be handed this memory once its spaces allow it: a plugin's own memories are read by that plugin alone. */
-export function readableBy(caller: Pick<MemoryCaller, "person" | "consumer" | "plugin_id" | "project_id">, meta: Pick<MemoryMetaRecord, "kind" | "spaces" | "plugin_id">): boolean {
+/**
+ * Whether a reader's call may be handed this memory once its spaces allow it: a plugin's own memories are read by that plugin alone, and
+ * what a card lets through is `access` (谁会翻), as any AI is given when no card says otherwise.
+ */
+export function readableBy(caller: Pick<MemoryCaller, "person" | "consumer" | "plugin_id" | "project_id">, meta: Pick<MemoryMetaRecord, "kind" | "spaces" | "plugin_id">,
+  access: MemoryCardAccess = "usual"): boolean {
   if (caller.person) return true;
-  if (meta.plugin_id && meta.plugin_id !== caller.plugin_id) return false;
+  if (meta.plugin_id && meta.plugin_id !== caller.plugin_id || access === "none") return false;
+  if (access === "full") return true;
   return !caller.plugin_id && caller.consumer !== "plugin" || pluginReadsKind(meta.kind, meta.spaces, spaceOf(caller));
 }
 

@@ -158,7 +158,7 @@ async function assertConsumption(f: Awaited<ReturnType<typeof ownerFixture>>, wa
   // depth (a line break as \n or \\n).
   const inJson = (text: string) => JSON.stringify(text).slice(1, -1);
   const carries = (seen: string, text: string) => [text, inJson(text), inJson(inJson(text))].some(form => seen.includes(form));
-  const own = await f.assistant("核对本项目约定与参考资料。", [() => ({ name: "list-memories", input: {} }), request => {
+  const own = await f.assistant("核对本项目约定与参考资料。", [() => ({ name: "list-memories", input: { card_id: "unfiled" } }), request => {
     assert.match(instructionText(request), new RegExp(RULE));
     assert.ok(carries(materialText(request), wanted)); assert.ok(materialText(request).includes("memory-recall"));
     assert.ok(!materialText(request).includes(RULE), "project instructions have no live Memory duplicate");
@@ -167,7 +167,7 @@ async function assertConsumption(f: Awaited<ReturnType<typeof ownerFixture>>, wa
     return "已核对当前项目规则和参考资料。";
   }]);
   assert.ok(own.view.rounds.at(-1)?.memories_used?.used.some(item => item.text === wanted));
-  for (const project of [f.other, null]) await f.assistant("核对当前范围资料。", [() => ({ name: "list-memories", input: {} }), request => {
+  for (const project of [f.other, null]) await f.assistant("核对当前范围资料。", [() => ({ name: "list-memories", input: { card_id: "unfiled" } }), request => {
     assert.ok(!instructionText(request).includes(RULE)); assert.ok(!materialText(request).includes(RULE));
     // All references passed to this helper are project-scoped. Personal preferences are checked separately.
     assert.ok(!carries(materialText(request), wanted)); return "这个范围没有该项目的资料。";
@@ -268,7 +268,7 @@ test("existing owners: mixed Assistant save keeps candidate/confirmation/unavail
     await f.reopen();
     assert.deepEqual(await f.person().invoke(projectGuidanceActions.read, {}), saved);
     await assertConsumption(f, BACKGROUND);
-    await f.assistant("显式查看我的偏好。", [() => ({ name: "list-memories", input: {} }), request => {
+    await f.assistant("显式查看我的偏好。", [() => ({ name: "list-memories", input: { card_id: "unfiled" } }), request => {
       assert.ok(materialText(request).includes(PREF)); assert.ok(!instructionText(request).includes(PREF)); return "个人偏好仍是参考资料。";
     }], { project: null });
   } finally { await f.closeCurrent(); }
@@ -303,7 +303,7 @@ test("existing owners: correction reports partial success, refuses revoked memor
       t.diagnostic(JSON.stringify({ provider_total: f.providerCalls, at_revocation: callsAtRevocation, allowed_knowledge: allowed, with_goals_rule: withGoalsRule }));
     };
     const partial = await f.assistant(CORRECTION, [
-      () => ({ name: "list-memories", input: {} }), request => {
+      () => ({ name: "list-memories", input: { card_id: "unfiled" } }), request => {
         assert.ok(materialText(request).includes(oldId) && materialText(request).includes(OLD_BACKGROUND));
         return { name: "remember", input: { text: BACKGROUND, said: CORRECTION, kind: "fact", replaces: oldId } };
       },
@@ -347,7 +347,7 @@ test("existing owners: correction reports partial success, refuses revoked memor
     await manager.invoke(memoryActions.saveReader, { scope: "project", reader: "assistant", allowed: true });
     assertRevokedWindow();
     const retried = await f.assistant("保留已保存的项目说明，继续原请求，停用那份旧记忆。", [
-      () => ({ name: "list-memories", input: {} }), request => {
+      () => ({ name: "list-memories", input: { card_id: "unfiled" } }), request => {
         assert.ok(materialText(request).includes(wrongId) && materialText(request).includes(RULE)); return proposeCall(input);
       },
       request => { assert.equal(toolField(request.messages, "replayed"), true); return { name: "forget-memory", input: { memory_id: wrongId } }; },

@@ -17,6 +17,11 @@ export type { MemoryManagementKind, MemoryManagementItem, MemoryPageFilter, Memo
 export { isMemoryPluginScene, isMemoryScene, isMemorySessionBindingAction, isMemorySessionScene, MEMORY_SCENE_SCHEMA, MEMORY_SESSION_BINDING_INPUT_TYPE, MEMORY_SESSION_BINDING_OUTPUT_TYPE, MEMORY_SESSION_SCENE_SCHEMA, type MemoryPluginScene, type MemoryScene, memorySceneOfCaller } from "./memory-parts.js";
 export type { MemoryForgettingSelection, MemoryForgettingDecision, MemoryForgettingFacts, MemoryForgettingPort } from "./memory-parts.js";
 
+import type { MemoryCardChange, MemoryCardChangeResult, MemoryCardReader, MemoryCategory, MemoryProposedCard } from "./memory-cards.js";
+export { MEMORY_UNFILED } from "./memory-cards.js";
+export type {
+  MemoryCard, MemoryCardAccess, MemoryCardChange, MemoryCardChangeResult, MemoryCardGuide, MemoryCardLine, MemoryCardPlace, MemoryCardReader, MemoryCardRow, MemoryCategory, MemoryCategoryOrigin, MemoryPackedCategory, MemoryProposedCard,
+} from "./memory-cards.js";
 export { isMemorySessionTarget };
 
 /** Platform memory (`specs/prologue-memory-strategy/spec.md`): Prologue Memory owns encrypted text, versions, deletion and isolation; Host Memory Service owns policy, write gate, recall orchestration and settings pages. */
@@ -47,6 +52,10 @@ export function memoryUsedIn(spaces: readonly string[], here: string | null): Me
   if (spaces.includes(PERSONAL_SPACE_PROJECT_ID)) return "personal_space";
   return here !== null && spaces.includes(here) ? "this_project" : "another_project";
 }
+/** One memory as an AI's tool hands it over: where it is used and the day it was noted, never whose project else. */
+export const memoryLine = ({ memory_id, spaces, text, created_at }: Pick<MemoryItem, "memory_id" | "spaces" | "text" | "created_at">, here: string | null) =>
+  ({ memory_id, used_in: memoryUsedIn(spaces, here), text, ...(created_at ? { noted_at: created_at.slice(0, 10) } : {}) });
+
 /** Which of the person's two sets of switches: their own (everywhere and the personal space), or a project's. */
 export type MemoryScope = "personal" | "project";
 /** What it is. Decides whether it may be written automatically, how it weighs in recall and who may read it. */
@@ -121,6 +130,8 @@ export interface MemoryItem {
   memory_id: string;
   version: number;
   spaces: MemorySpaces;
+  /** The cards it is on (`MemoryCard.card_id`), none when it is unfiled. An AI is told only of those that open to it. */
+  cards: string[];
   /** The one Character that uses it (its artifact id); null when it is not limited to one. */
   character_id: string | null;
   /** That Character's name as it was when the memory was kept; null otherwise. */
@@ -200,6 +211,10 @@ export interface MemoryCandidate {
   hold_reason: string | null;
   /** An existing memory it would replace or merge into. */
   supersedes: string | null;
+  /** The card it goes on once accepted; null: unfiled, or on `new_card`. */
+  card_id: string | null;
+  /** The card the AI suggests with it, for none there fits: accepting the suggestion makes it. */
+  new_card: MemoryProposedCard | null;
   state: "pending" | "accepted" | "discarded" | "expired" | "cancelled";
   created_at: string;
   memory_id: string | null;
@@ -310,11 +325,20 @@ export interface MemoryListRequest {
   kinds?: MemoryKind[];
   sources?: MemorySource[];
   states?: MemoryState[];
+  /** Only what is on this card; `MEMORY_UNFILED` for what is on none. */
+  card_id?: string;
+  /** Literal text to look for, across every card. */
   query?: string;
 }
 
 export interface MemoryListResponse {
+  /** Empty for an AI that named neither a card nor a query: it is given the directory first and opens the cards it needs. */
   items: MemoryItem[];
+  /**
+   * For an AI: the cards with something it may read here and how many are on none, and the cards it may keep something on. Absent for the
+   * person, who sees `memory.cards`.
+   */
+  directory?: { cards: import("./memory-cards.js").MemoryCardLine[]; unfiled: number; places: import("./memory-cards.js").MemoryCardPlace[] };
   counts: { total: number; auto_this_week: number; pending: number };
 }
 
@@ -334,6 +358,8 @@ export interface MemoryWriteRequest {
   expires_at?: string | null;
   /** An existing memory to correct. The Assistant proposes its replacement for the person to accept. */
   replaces?: string;
+  /** The card to keep it on. One that does not exist, or that an AI may not add to, leaves it unfiled. */
+  card_id?: string;
 }
 
 export interface MemoryWriteResult {
@@ -456,9 +482,13 @@ export interface MemoryExportPackage {
     character?: { id: string; title: string | null };
     classification?: import("./agent-host-memory.js").AgentMemoryMeta["classification"];
     session_ref?: import("./agent-host-memory.js").AgentMemoryMeta["session_ref"]; namespace?: string;
+    /** The cards it was on, from `cards` below. */
+    cards?: string[];
     state?: { disabled?: { reason: MemoryDisabledReason; at: string | null } } }>;
   /** What was taken out, by kind and count (never the text taken out). */
   redactions: Array<{ kind: string; count: number }>;
+  /** The categories and cards the entries were on, so an import finds them again or makes them as the person's own. */
+  categories?: import("./memory-cards.js").MemoryPackedCategory[];
 }
 
 export interface MemoryImportResult { written: number; skipped: number; refused: number }
@@ -490,7 +520,7 @@ const approvalSchema = { anyOf: [
   { type: "object", properties: { by: { const: "policy" }, policy: text, version: { type: "integer", minimum: 1 } }, required: ["by", "policy", "version"] },
 ] };
 const itemSchema = { type: "object", properties: {
-  memory_id: text, version: { type: "integer", minimum: 1 }, spaces: spacesSchema, character_id: nullableText, character_title: nullableText, kind: formalKindSchema, text, source: sourceSchema,
+  memory_id: text, version: { type: "integer", minimum: 1 }, spaces: spacesSchema, cards: { type: "array", items: text }, character_id: nullableText, character_title: nullableText, kind: formalKindSchema, text, source: sourceSchema,
   basis: { enum: ["explicit", "repeated", "inferred", null] }, origin: text, evidence: { type: "array", items: evidenceSchema }, applies: appliesSchema, state: stateSchema,
   state_reason: { enum: [...MEMORY_DISABLED_REASONS, null] }, expires_at: nullableText, approved_by: { anyOf: [{ type: "null" }, approvalSchema] }, plugin_id: nullableText, created_at: nullableText, updated_at: nullableText,
   last_used: { anyOf: [{ type: "null" }, useSchema] } },
@@ -499,9 +529,10 @@ const itemSchema = { type: "object", properties: {
 const workRef = { anyOf: [{ type: "null" }, { type: "object", properties: { work_id: text, title: text }, required: ["work_id", "title"] }] };
 const candidateSchema = { type: "object", properties: {
   candidate_id: text, version: { type: "integer", minimum: 1 }, spaces: spacesSchema, character_id: nullableText, kind: kindSchema, text, applies: appliesSchema, basis: { enum: ["explicit", "repeated", "inferred"] },
-  why: text, from: { enum: ["work", "extraction", "signal", "gate"] }, work: workRef, hold_reason: nullableText, supersedes: nullableText,
+  why: text, from: { enum: ["work", "extraction", "signal", "gate"] }, work: workRef, hold_reason: nullableText, supersedes: nullableText, card_id: nullableText,
+  new_card: { anyOf: [{ type: "null" }, { type: "object", properties: { category_id: text, name: text, keeps: text, open_when: text }, required: ["category_id", "name", "keeps", "open_when"] }] },
   state: { enum: ["pending", "accepted", "discarded", "expired", "cancelled"] }, created_at: text, memory_id: nullableText },
-  required: ["candidate_id", "version", "spaces", "character_id", "kind", "text", "applies", "basis", "why", "from", "work", "hold_reason", "supersedes", "state", "created_at", "memory_id"],
+  required: ["candidate_id", "version", "spaces", "character_id", "kind", "text", "applies", "basis", "why", "from", "work", "hold_reason", "supersedes", "card_id", "new_card", "state", "created_at", "memory_id"],
   };
 const actorSchema = { anyOf: [
   { enum: [...memoryActorKinds] },
@@ -531,6 +562,17 @@ const base = { scope: "home" as const, subject_kinds: [] as string[] };
 const batchRequestSchema = { type: "object", properties: { action: { enum: ["disable", "remove"] },
       items: { type: "array", minItems: 1, items: { type: "object", properties: { memory_id: memoryId, expected_version: { type: "integer", minimum: 1 } }, required: ["memory_id"] } } },
       required: ["action", "items"] } as const;
+const cardId = { type: "string", minLength: 1, maxLength: 300 } as const;
+const directorySchema = { type: "object", properties: { cards: { type: "array", items: { type: "object", properties: { card_id: text, category: text, name: text, open_when: text, count: { type: "integer" } },
+  required: ["card_id", "category", "name", "open_when", "count"] } }, unfiled: { type: "integer" },
+  places: { type: "array", items: { type: "object", properties: { card_id: text, category: text, name: text, keeps: text }, required: ["card_id", "category", "name", "keeps"] } } }, required: ["cards", "unfiled", "places"] } as const;
+const guideFields = { name: text, keeps: text, open_when: text, everywhere: { type: "boolean" }, ai_adds: { type: "boolean" }, suggests_everywhere: { type: "boolean" }, category_id: text } as const;
+const guideKeys = ["name", "keeps", "open_when", "everywhere", "ai_adds", "suggests_everywhere", "category_id"] as const;
+const categoriesSchema = { type: "array", items: { type: "object", properties: { ...guideFields,
+  from: { anyOf: [{ type: "null" }, { type: "object", properties: { provider_id: text, name: text, installed: { type: "boolean" } }, required: ["provider_id", "name", "installed"] }] },
+  cards: { type: "array", items: { type: "object", properties: { ...guideFields, card_id: text }, required: [...guideKeys, "card_id"] } } }, required: [...guideKeys, "from", "cards"] } } as const;
+const cardReadersSchema = { type: "object", properties: { readers: { type: "array", items: { type: "object", properties: { reader: text, name: text, opens: { type: "boolean" },
+  because: { enum: ["own", "asked", "usual", "person"] }, reason: nullableText }, required: ["reader", "name", "opens", "because", "reason"] } } }, required: ["readers"] } as const;
 const reads = { ...base, kind: "query" as const, effect: "read" as const };
 const writes = { ...base, kind: "operation" as const, effect: "local_write" as const };
 const person = ["user"] as ("user")[];
@@ -553,13 +595,13 @@ export const memoryActions = {
   list: { capability_id: "memory.list", operation: "query", action: { ...reads, ...notForPlugins, audiences: ["user", "agent"] as ("user" | "agent")[], permissions: [MEMORY_READ_PERMISSION],
     title: "List memories", description: "List the memories that may be read here, with contents, categories, sources, applicable contexts, states and the spaces each is used in (`*` is everywhere, `personal` is the personal space, anything else is a project). Filter by space, category, source or state to answer what the system remembers about the person.",
     input_schema: inputSchemaFor<MemoryListRequest>()({ type: "object", properties: { spaces: spacesSchema, kinds: { type: "array", maxItems: 4, items: kindSchema },
-      sources: { type: "array", maxItems: 6, items: sourceSchema }, states: { type: "array", maxItems: 3, items: stateSchema }, query: { type: "string" } } }),
-    output_schema: { type: "object", properties: { items: { type: "array", items: itemSchema },
+      sources: { type: "array", maxItems: 6, items: sourceSchema }, states: { type: "array", maxItems: 3, items: stateSchema }, card_id: cardId, query: { type: "string" } } }),
+    output_schema: { type: "object", properties: { items: { type: "array", items: itemSchema }, directory: directorySchema,
       counts: { type: "object", properties: { total: { type: "integer" }, auto_this_week: { type: "integer" }, pending: { type: "integer" } }, required: ["total", "auto_this_week", "pending"] } },
       required: ["items", "counts"] } } } as ActionDefinition<MemoryListRequest, MemoryListResponse>,
   write: { capability_id: "memory.write", operation: "command", action: { ...writes, ...notForPlugins, audiences: ["user", "agent"] as ("user" | "agent")[], permissions: [MEMORY_WRITE_PERMISSION],
     title: "Propose a memory", description: "Only on an explicit request, propose a preference, agreement, background fact or lesson for the person or current project. Include their exact words in said. An agent's copy is unverifiable. Every agent write or replacement here requires the person's acceptance and cannot be attributed to them. Only a separate host-verified assistant path can record a direct user statement. Instruction-like text requires review. Explicitly requested secrets are retained. Use memory.erase for erasure.",
-    input_schema: inputSchemaFor<MemoryWriteRequest>()({ type: "object", properties: { spaces: spacesSchema, for_character: { type: "boolean" }, text: memoryText, classification: classificationSchema, kind: kindSchema, applies: appliesSchema, said: { type: "string" },
+    input_schema: inputSchemaFor<MemoryWriteRequest>()({ type: "object", properties: { spaces: spacesSchema, for_character: { type: "boolean" }, text: memoryText, card_id: cardId, classification: classificationSchema, kind: kindSchema, applies: appliesSchema, said: { type: "string" },
       expires_at: nullableText, replaces: memoryId, rests_on: { type: "object", properties: { kind: { type: "string", minLength: 1, maxLength: 200 }, id: { type: "string", minLength: 1, maxLength: 200 } },
         required: ["kind", "id"] } }, required: ["text"] }),
     output_schema: { type: "object", properties: { outcome: { enum: ["written", "replaced", "duplicate", "candidate", "refused"] }, reason: text, applies_text: text,
@@ -627,6 +669,25 @@ export const memoryActions = {
     input_schema: inputSchemaFor<MemoryReaderWriteRequest>()({ type: "object", properties: { scope: scopeSchema,
       reader: { anyOf: [{ enum: ["assistant", "plugins", "mcp_clients"] }, { type: "string", pattern: UUID_PATTERN }] }, allowed: { type: "boolean" } }, required: ["reader", "allowed"] }),
     output_schema: readersSchema } } as ActionDefinition<MemoryReaderWriteRequest, MemoryReadersView>,
+  cards: { capability_id: "memory.cards.list", operation: "query", action: { ...reads, audiences: person, permissions: [MEMORY_READ_PERMISSION],
+    title: "View memory categories and cards", description: "Read the categories memories are kept in, their cards, and what each is for.",
+    input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {} }),
+    output_schema: { type: "object", properties: { categories: categoriesSchema }, required: ["categories"] } } } as ActionDefinition<Record<string, never>, { categories: MemoryCategory[] }>,
+  changeCards: { capability_id: "memory.cards.change", operation: "command", action: { ...writes, audiences: person, permissions: [MEMORY_WRITE_PERMISSION],
+    title: "Change memory categories and cards", description: "Add, edit, remove or bring back a category or card, or put memories on a card and take them off. Removing one never deletes a memory.",
+    input_schema: inputSchemaFor<MemoryCardChange>()({ type: "object", properties: { action: { enum: ["add-category", "add-card", "edit", "remove", "restore", "file", "unfile"] }, id: cardId, category_id: cardId,
+      name: { type: "string", minLength: 1, maxLength: 80 }, keeps: { type: "string", maxLength: 200 }, open_when: { type: "string", maxLength: 200 }, everywhere: { type: "boolean" }, ai_adds: { type: "boolean" },
+      memory_ids: { type: "array", minItems: 1, maxItems: 500, uniqueItems: true, items: memoryId } }, required: ["action"] }),
+    output_schema: { type: "object", properties: { id: nullableText, categories: categoriesSchema }, required: ["id", "categories"] } } } as ActionDefinition<MemoryCardChange, MemoryCardChangeResult>,
+  cardReaders: { capability_id: "memory.cards.readers.read", operation: "query", action: { ...reads, audiences: person, permissions: [MEMORY_CONFIGURE_PERMISSION],
+    title: "View who opens a card", description: "Read which AI may open one card of memories, and why.",
+    input_schema: inputSchemaFor<{ card_id: string }>()({ type: "object", properties: { card_id: cardId }, required: ["card_id"] }),
+    output_schema: cardReadersSchema } } as ActionDefinition<{ card_id: string }, { readers: MemoryCardReader[] }>,
+  saveCardReader: { capability_id: "memory.cards.readers.write", operation: "command", action: { ...writes, audiences: person, permissions: [MEMORY_CONFIGURE_PERMISSION],
+    title: "Change who opens a card", description: "Only the person can change this. Closed to a reader, nothing on the card is given to it unless another card with it is open to that reader.",
+    input_schema: inputSchemaFor<{ card_id: string; reader: string; opens: boolean }>()({ type: "object", properties: { card_id: cardId,
+      reader: { anyOf: [{ enum: ["assistant"] }, { type: "string", pattern: UUID_PATTERN }] }, opens: { type: "boolean" } }, required: ["card_id", "reader", "opens"] }),
+    output_schema: cardReadersSchema } } as ActionDefinition<{ card_id: string; reader: string; opens: boolean }, { readers: MemoryCardReader[] }>,
   signal: { capability_id: "memory.signals.report", operation: "command", action: { ...writes, audiences: person, permissions: [MEMORY_WRITE_PERMISSION], scheduling: "concurrent" as const,
     title: "Report a suggestion interaction", description: "Count acceptance, dismissal, edits or undo by suggestion and context without storing content. One event cannot create a memory. Reaching the threshold only creates a suggestion for approval.",
     input_schema: inputSchemaFor<MemorySignalReport>()({ type: "object", properties: { event_id: { type: "string", minLength: 8, maxLength: 120, pattern: "^[A-Za-z0-9_.:-]+$" },
@@ -848,6 +909,13 @@ export interface MemoryLedgerPort {
   /** The name a Character had when a memory of its own was last kept. */
   characterTitle(characterId: string): string | null;
   noteCharacter(input: { character_id: string; title: string }): void;
+  /** The categories and cards the person made, changed or put something on, those they removed included. */
+  cards(actorId: string): readonly import("./memory-cards.js").MemoryCardRow[];
+  saveCard(actorId: string, row: import("./memory-cards.js").MemoryCardRow): void;
+  /** The cards each memory was put on, by memory id, removed cards included. */
+  filed(actorId: string): ReadonlyMap<string, readonly string[]>;
+  file(actorId: string, cardId: string, memoryId: string, at: string): void;
+  unfile(actorId: string, cardId: string, memoryId: string): void;
   /** Pairs waiting for the person, and the pair keys ever raised (a pair kept both is not raised again). */
   pairs(actorId: string): Array<MemoryPair & { state: "pending" | "resolved" }>;
   savePair(actorId: string, pair: MemoryPair & { state: "pending" | "resolved" }): void;

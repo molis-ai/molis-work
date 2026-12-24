@@ -13,6 +13,7 @@ import type { MemoryPromotionApi } from "./forgetting.js";
 import type { MemoryOperations } from "./operations.js";
 import { assertFormationFacts, assertManagedMemorySession, belongsToMemorySession, CANDIDATE_TTL_MS, candidateExpired, newMemoryClassification } from "./policy.js";
 import type { MemoryPreferencesApi } from "./preferences.js";
+import type { MemoryCardsApi } from "./cards.js";
 import { viewedSpaces, type Located, type MemoryScopeCommandsApi } from "./scope-commands.js";
 import { learnedInSession } from "./forgetting.js";
 import { readableBy, sameSpaces, spaceOf, usedIn } from "./spaces.js";
@@ -30,6 +31,10 @@ export interface ProposalInput {
   /** The one Character it is for; only the space it is suggested from otherwise. */
   character_id?: string | null; text: string; kind: MemoryKind; applies?: MemoryApplies; basis: MemoryBasis; why: string;
   from: MemoryCandidate["from"]; hold_reason?: string | null; supersedes?: string | null; evidence?: MemoryEvidenceInput[];
+  /** The card it goes on once accepted. */
+  card_id?: string | null;
+  /** The card to make for it once accepted, beside one that is there. Not with `card_id`. */
+  new_card?: { beside: string; name: string; keeps: string; open_when: string };
 }
 export interface ProposalOptions {
   gate?: boolean; classificationMeta?: Pick<AgentMemoryMeta, "classification" | "session_ref" | "namespace">;
@@ -51,7 +56,7 @@ export interface MemoryCandidatesApi {
 /** SDK candidate facts, conditional proposal/accept/discard/expiry decisions and ledger projections. */
 export function createMemoryCandidates(ports: {
   backend: MemoryBackendPort; ledger: MemoryLedgerPort; operations: MemoryOperations;
-  scopes: MemoryScopeCommandsApi; preferences: MemoryPreferencesApi; promotions: MemoryPromotionApi;
+  scopes: MemoryScopeCommandsApi; cards: MemoryCardsApi; preferences: MemoryPreferencesApi; promotions: MemoryPromotionApi;
   sourceSession?: MemorySourceSession; beforeEffect?(): void | Promise<void>;
   bindEditTargets?(ids: readonly string[], effect?: "local_write" | "destructive"): void;
   now(): Date; date(at?: string): string;
@@ -139,7 +144,7 @@ export function createMemoryCandidates(ports: {
   const admitProposal = async (caller: MemoryCaller, here: string, input: ProposalInput, options: ProposalOptions): Promise<MemoryCandidate> => {
     caller.signal?.throwIfAborted();
     ports.preferences.assertFormation(caller.actor_id, here, input.from, options.gate === true);
-    const text = input.text.trim();
+    const text = input.text.trim(), new_card = input.new_card ? ports.cards.proposed(caller, input.new_card) : null;
     if (!text) throw memoryErrors.invalid("Memory text is empty", { key: "workbench.memory.error.text-required" });
     const candidateCaller: MemoryCaller = { ...caller, purpose: "management", source_use: caller.source_use ?? "explicit",
       candidate_access: { purpose: "proposal-check", operation_id: caller.operation_id! } };
@@ -187,7 +192,7 @@ export function createMemoryCandidates(ports: {
     const record: MemoryCandidateRecord = { candidate_id: held.candidate_id, version: held.version,
       ...(held.sources?.length ? { source_refs: held.sources.map(({ event_id, version }) => ({ event_id, version })) } : {}), actor_id: caller.actor_id, spaces: [here], character_id: input.character_id ?? null,
       formal_expires_at: formalExpiry, kind: input.kind, text, applies: input.applies ?? {}, basis: input.basis, why, ...(why ? { why_in_origin: true as const } : {}),
-      from: input.from, work, hold_reason: input.hold_reason ?? looksLikeInstruction(text), supersedes: input.supersedes ?? null, state: "pending", created_at: at, memory_id: null };
+      from: input.from, work, hold_reason: input.hold_reason ?? looksLikeInstruction(text), supersedes: input.supersedes ?? null, card_id: new_card ? null : input.card_id ?? null, new_card, state: "pending", created_at: at, memory_id: null };
     ports.ledger.transaction(() => {
       if (ports.operations.find(caller, "propose")?.phase === "committed") return;
       ports.ledger.saveCandidate(record);
@@ -271,7 +276,7 @@ export function createMemoryCandidates(ports: {
         for (const twin of duplicateSuggestions(holder, record, candidate ?? current.entry, candidateScope, text, true))
           await settle(holder, { ...twin, memory_id: current.entry.memory_id }, "discarded");
         if (ports.isForgotten("memory", current.entry.memory_id)) throw memoryErrors.conflict("Accepted memory was deleted", { key: "workbench.memory.error.forgotten" });
-        return { candidate: candidateView(record), memory: ports.scopes.item(current) };
+        return { candidate: candidateView(record), memory: ports.scopes.item(caller, current) };
       }
       // Only the words the person changed: the suggestion itself was checked when it was made.
       if (text !== record.text && (await backend.screen?.(text))?.vendor_key) throw vendorKeyRefused("Accepted words carry a provider key");
@@ -289,10 +294,11 @@ export function createMemoryCandidates(ports: {
       if (!target && record.formal_expires_at === undefined) throw memoryErrors.invalid("Suggestion lacks a retention decision", { key: "workbench.memory.error.suggestion-retention" });
       const formalExpiry = record.formal_expires_at === undefined ? target?.meta.expires_at ?? null : record.formal_expires_at;
       const held = candidate?.meta ?? (original ? entries.find(one => one.entry.memory_id === candidateId)?.entry.meta : undefined);
+      const added = record.new_card ? ports.cards.accepted(caller.actor_id, record.new_card, candidateId) : undefined, card = added ?? ports.cards.chosen(caller, record.card_id);
       const facts = { kind: record.kind, source: "accepted" as MemorySource, basis: record.basis,
         evidence: [{ kind: "work" as const, text: record.why.slice(0, 200), ...(record.work ? { ref: { kind: "work", id: record.work.work_id } } : {}), at }],
         applies: record.applies, expires_at: formalExpiry, approved_by: { by: "person" } as MemoryApproval,
-        spaces: target?.meta.spaces ?? record.spaces, character_id: target?.meta.character_id ?? record.character_id, plugin_id: target?.meta.plugin_id ?? held?.namespace ?? null };
+        spaces: target?.meta.spaces ?? (card?.everywhere ? [MEMORY_EVERYWHERE] : record.spaces), character_id: target?.meta.character_id ?? record.character_id, plugin_id: target?.meta.plugin_id ?? held?.namespace ?? null };
       let located: Located, change: MemoryChangeKind, revision: MemoryRevision;
       if (target) {
         const meta: MemoryMetaRecord = { ...target.meta, ...facts,
@@ -326,11 +332,13 @@ export function createMemoryCandidates(ports: {
           applied_version: located.entry.version, by: "person", rule: null,
           reason: basisReason(record.why), content: { reason: "basis" }, undo: null });
         ports.ledger.saveCandidate(kept);
+        added?.make();
+        if (card) ports.cards.file(caller.actor_id, card.card_id, [located.entry.memory_id]);
       });
       // Not turned down: the same words became this memory, and are forgotten with it.
       for (const twin of duplicates) await settle(holder, { ...twin, memory_id: located.entry.memory_id }, "discarded");
       if (ports.isForgotten("memory", located.entry.memory_id)) throw memoryErrors.conflict("Accepted memory was deleted", { key: "workbench.memory.error.forgotten" });
-      return { candidate: candidateView(kept), memory: ports.scopes.item(located) };
+      return { candidate: candidateView(kept), memory: ports.scopes.item(caller, located) };
     },
     discard: async (caller, candidateId, expectedVersion) => {
       caller = ports.operations.caller(caller);

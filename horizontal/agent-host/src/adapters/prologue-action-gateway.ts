@@ -6,7 +6,7 @@ import { ARTIFACT_REFERENCE_SCHEMA } from "@molis-ai/molis-work-contracts/module
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { pageSize, PAGE_REQUEST_PROPERTIES, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import { pageByKey } from "@molis-ai/molis-work-plugin-sdk";
+import { pageByKey, pageInOrder } from "@molis-ai/molis-work-plugin-sdk";
 import { randomUUID } from "node:crypto";
 import { createPrologueError, type EffectOrigin, type ToolRunner } from "@prologue/sdk";
 import type { RoundTool } from "./prologue-action-tools.js";
@@ -91,6 +91,9 @@ function memoryRefusal(error: ActionError, feedback: GatewayFeedback) {
   }
 }
 
+/** The cards one answer names; how many there are in all is said with it, and the rest follow by its cursor. */
+const DIRECTORY_CARDS = 60;
+
 function memoryExecutors(reader: string, given: AgentActionClient["memory"], guarded: (run: GatewayToolRun) => ToolRunner, feedback: GatewayFeedback): Record<string, ToolRunner> {
   const available = () => { if (!given) throw toolFeedback(new ActionError("actions.forbidden", feedback("memoryOff"), { text_key: "common.error.forbidden" })); return given; };
   const without = (tool: string): never => { throw toolFeedback(new ActionError("actions.forbidden", feedback("memoryUnavailable", { tool }), { text_key: "common.error.forbidden" })); };
@@ -117,7 +120,7 @@ function memoryExecutors(reader: string, given: AgentActionClient["memory"], gua
         throw toolFeedback(new ActionError("actions.reference_invalid", feedback("memoryExpires"), { text_key: "common.error.invalid" }));
       const remember = available().remember ?? without(MEMORY_TOOLS.remember);
       const result = await dispatchWrite(MEMORY_TOOLS.remember, () => remember({ text: text(args.text, "text"), ...(forCharacter ? { for_character: true } : {}), said: text(args.said, "said"),
-        ...(kind ? { kind } : {}), ...(args.replaces !== undefined ? { replaces: text(args.replaces, "replaces") } : {}),
+        ...(kind ? { kind } : {}), ...(args.card_id !== undefined ? { card_id: text(args.card_id, "card_id") } : {}), ...(args.replaces !== undefined ? { replaces: text(args.replaces, "replaces") } : {}),
         ...(expires === undefined ? {} : { expires_at: new Date(expires).toISOString() }) }, { signal, operation_id }));
       const applies = feedback(forCharacter ? "memoryCharacter" : "memoryHere");
       return JSON.stringify({ ...receipt(result), applies });
@@ -125,8 +128,15 @@ function memoryExecutors(reader: string, given: AgentActionClient["memory"], gua
     // What is kept comes back as this tool's output only: it is not put into the Run's memory Context, so listing never counts as using them.
     [MEMORY_TOOLS.list]: memoryTool(async (args, { signal }, operation_id) => {
       const request = lookupPage(args);
-      const memories = await available().list({ signal, operation_id });
-      return JSON.stringify(pageByKey(memories, request, 40, memory => memory.memory_id, reader, ["memories"]));
+      const card_id = args.card_id === undefined ? undefined : text(args.card_id, "card_id"), query = args.query === undefined ? undefined : text(args.query, "query");
+      const { directory, items } = await available().list({ signal, operation_id }, { ...(card_id ? { card_id } : {}), ...(query ? { query } : {}) });
+      // The directory first; a card, or words to look for, brings the memories.
+      if (!card_id && !query) {
+        const { cards = [], unfiled = 0, places = [] } = directory ?? {}, page = pageInOrder(cards, request, DIRECTORY_CARDS, reader, ["memory-cards"]);
+        return JSON.stringify({ cards: page.items, ...(page.next_cursor ? { cards_in_all: cards.length } : {}), ...(request.cursor ? {} : { unfiled, places: places.slice(0, DIRECTORY_CARDS),
+          ...(places.length > DIRECTORY_CARDS ? { places_in_all: places.length } : {}) }), next_cursor: page.next_cursor });
+      }
+      return JSON.stringify(pageByKey(items, request, 40, memory => memory.memory_id, reader, ["memories", card_id ?? "", query ?? ""]));
     }),
     [MEMORY_TOOLS.forget]: memoryTool(async (args, { signal, dispatchWrite }, operation_id) => {
       const forget = available().forget ?? without(MEMORY_TOOLS.forget);
@@ -142,7 +152,10 @@ function memoryExecutors(reader: string, given: AgentActionClient["memory"], gua
     [MEMORY_TOOLS.propose]: memoryTool(async (args, { signal, dispatchWrite }, operation_id) => {
       const propose = available().propose;
       if (!propose) throw toolFeedback(new ActionError("actions.forbidden", feedback("noProposal"), { text_key: "common.error.forbidden" }));
-      const result = await dispatchWrite(MEMORY_TOOLS.propose, () => propose({ text: text(args.text, "text"), why: text(args.why, "why"), applies: text(args.applies, "applies") }, { signal, operation_id }));
+      const card = args.new_card && typeof args.new_card === "object" ? args.new_card as Record<string, unknown> : undefined;
+      const result = await dispatchWrite(MEMORY_TOOLS.propose, () => propose({ text: text(args.text, "text"), why: text(args.why, "why"), applies: text(args.applies, "applies"),
+        ...(args.card_id !== undefined ? { card_id: text(args.card_id, "card_id") } : {}),
+        ...(card ? { new_card: { beside: text(card.beside, "beside"), name: text(card.name, "name"), keeps: text(card.keeps, "keeps"), open_when: text(card.open_when, "open_when") } } : {}) }, { signal, operation_id }));
       return JSON.stringify(receipt(result));
     }),
   };
@@ -398,9 +411,10 @@ function gatewayToolDefinitions(timeoutMs: number, concurrentRead: ReturnType<ty
         kind: { type: "string", enum: ["preference", "convention", "fact", "experience"], description: GATEWAY_GUIDES[MEMORY_TOOLS.remember].kind.body },
         replaces: { type: "string", description: GATEWAY_GUIDES[MEMORY_TOOLS.remember].replaces.body },
         expires_at: { type: "string", description: GATEWAY_GUIDES[MEMORY_TOOLS.remember].expires.body },
+        card_id: { type: "string", description: GATEWAY_GUIDES[MEMORY_TOOLS.remember].card.body },
       } }, "external_send"),
     tool(MEMORY_TOOLS.list,
-      { type: "object", properties: PAGE_REQUEST_PROPERTIES }, "read"),
+      { type: "object", properties: { card_id: { type: "string", description: GATEWAY_GUIDES[MEMORY_TOOLS.list].card.body }, query: { type: "string", description: GATEWAY_GUIDES[MEMORY_TOOLS.list].query.body }, ...PAGE_REQUEST_PROPERTIES } }, "read"),
     tool(MEMORY_TOOLS.forget,
       { type: "object", required: ["memory_id"], properties: { memory_id: { type: "string" } } }, "external_send"),
     tool(MEMORY_TOOLS.erase,
@@ -411,6 +425,9 @@ function gatewayToolDefinitions(timeoutMs: number, concurrentRead: ReturnType<ty
         text: { type: "string", description: GATEWAY_GUIDES[MEMORY_TOOLS.propose].text.body },
         why: { type: "string", description: GATEWAY_GUIDES[MEMORY_TOOLS.propose].why.body },
         applies: { type: "string", description: GATEWAY_GUIDES[MEMORY_TOOLS.propose].applies.body },
+        card_id: { type: "string", description: GATEWAY_GUIDES[MEMORY_TOOLS.propose].card.body },
+        new_card: { type: "object", description: GATEWAY_GUIDES[MEMORY_TOOLS.propose].newCard.body, required: ["beside", "name", "keeps", "open_when"], additionalProperties: false,
+          properties: { beside: { type: "string" }, name: { type: "string" }, keeps: { type: "string" }, open_when: { type: "string" } } },
       } }, "external_send"),
   ];
 }

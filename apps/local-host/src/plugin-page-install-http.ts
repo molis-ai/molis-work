@@ -1,3 +1,4 @@
+import type { PluginMemoryPreview } from "./memory/memory-cards.js";
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { type ActionCallContext, ActionError, type BoundActionClient, defineErrorCodes, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -176,6 +177,8 @@ export interface PageInstallView {
   jobs: Array<{ reason: string }>;
   /** The package's own code reads and writes this computer's files or goes online by itself, and why (Manifest `local_access`). */
   local_access?: { files: boolean; network: boolean; reason: string };
+  /** The categories of the person's memories it brings, and those of others its AI asks to read. */
+  memory?: PluginMemoryPreview;
   /** Present when the Manifest declares `supersedes` pointing at an existing installed predecessor (P1-08). */
   predecessor?: { plugin_id: string; name: string | null; can_inherit_grants: boolean };
   /** An integration package's services off the platform's request table, by name, with the exact addresses each reaches with the
@@ -252,6 +255,7 @@ export async function pagePackageInstall(
       })),
       // The package's own use of this computer's files and network is agreed on the same sheet (spec §3.4), one row each.
       ...(shown.local_access ? { local_access: shown.local_access } : {}),
+      ...(shown.memory ? { memory: shown.memory } : {}),
       ...(shown.predecessor ? { predecessor: shown.predecessor } : {}),
       // The addresses an integration reaches with the person's account are on this sheet too, by service name (never its id).
       ...(shown.auth_pins?.length ? { auth_pins: shown.auth_pins } : {}),

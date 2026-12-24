@@ -2160,7 +2160,7 @@ test("P1AH4-01 each dispatched Host write keeps an unknown outcome when its roun
       delegate: { start: (_input, signal) => dispatch(signal), follow_up: (_id, _text, signal) => dispatch(signal),
         stop: (_id, signal) => dispatch(signal), status: async () => [] },
       memory: { remember: (_input, control) => dispatch(control.signal), forget: (_id, control) => dispatch(control.signal),
-        propose: (_input, control) => dispatch(control.signal), list: async () => [] },
+        propose: (_input, control) => dispatch(control.signal), list: async () => ({ items: [] }) },
       deliver: { report: (_input, signal) => dispatch(signal) }, offer: (_input, signal) => dispatch(signal) };
     const round = new AbortController();
     const gateway = prologueActionGateway({ client, operate: true }, Number.MAX_SAFE_INTEGER, round.signal);
@@ -3099,7 +3099,7 @@ test("PEQ-01: the project layer of a project work is the project's guidance, rea
 test("PA-22: gateway tools say they read only when they change nothing; the Host-governed writers run without a new prompt", () => {
   const client = { discover: async () => [], invoke: async () => ({}), offer: async () => ({ offer_id: "o" }),
     delegate: { start: async () => ({}), status: async () => [], follow_up: async () => ({}), stop: async () => ({}) },
-    memory: { remember: async () => ({}), list: async () => [], forget: async () => ({ forgotten: true }), erase: async () => ({}), propose: async () => ({}) },
+    memory: { remember: async () => ({}), list: async () => ({ items: [] }), forget: async () => ({ forgotten: true }), erase: async () => ({}), propose: async () => ({}) },
     deliver: { report: async () => ["open", 0] }, direct: () => true };
   // Only what a round is offered is bound, so the client gives every tool something to call into.
   const { tools } = prologueActionGateway({ client, operate: true } as never);
@@ -3468,7 +3468,7 @@ test("capability inputs keep their declared shape, refusals explain bad input, a
 test("the memory gateway selects only the receipt for this outcome and never forwards owner diagnostics", async () => {
   const selected: string[] = [];
   const feedback = feedbackFor(part => { selected.push(part.prompt_id); return undefined; });
-  const memory: NonNullable<AgentActionClient["memory"]> = { list: async () => [] };
+  const memory: NonNullable<AgentActionClient["memory"]> = { list: async () => ({ items: [] }) };
   const client: AgentActionClient = { discover: async () => [], invoke: async () => assert.fail("no directory call"), memory };
   const run = async (name: string, args: Record<string, unknown>) => {
     selected.length = 0;
@@ -3521,13 +3521,23 @@ test("the memory gateway selects only the receipt for this outcome and never for
 test("SLIM-20-L1g BL-1076 memory lookup returns complete bodies and can resume at any requested page size", async () => {
   const memories = Array.from({ length: 120 }, (_, index) => ({ memory_id: "m" + String(index).padStart(3, "0"), used_in: "everywhere" as const,
     text: index === 0 ? "长".repeat(6_001) : "第 " + index + " 条" }));
-  const { executors } = prologueActionGateway({ client: { discover: async () => [], memory: { list: async () => memories } }, operate: true } as never);
+  const directory = { cards: [{ card_id: "system.assistant/conversation/notices", category: "Conversation", name: "Writing notices", open_when: "Before writing for others.", count: 3 }], unfiled: 117, places: [] }, asked: unknown[] = [];
+  const { executors } = prologueActionGateway({ client: { discover: async () => [], memory: { list: async (_call: unknown, what: { card_id?: string; query?: string }) => { asked.push(what); return { directory, items: what.card_id || what.query ? memories : [] }; } } }, operate: true } as never);
   const read = async (args: Record<string, unknown>) => JSON.parse(String(await executors["list-memories"]!({ args } as never))) as { items: typeof memories; next_cursor: string | null };
-  const first = await read({});
+  // First the directory; a card, or words to look for, brings the memories.
+  assert.deepEqual(await read({}), { ...directory, next_cursor: null });
+  const first = await read({ card_id: "unfiled" });
   assert.deepEqual(first.items, memories.slice(0, 40));
   assert.ok(first.next_cursor);
-  assert.deepEqual(await read({ cursor: first.next_cursor, page_size: 100 }), { items: memories.slice(40), next_cursor: null });
-  assert.deepEqual(await read({ page_size: memories.length }), { items: memories, next_cursor: null });
+  assert.deepEqual(await read({ card_id: "unfiled", cursor: first.next_cursor, page_size: 100 }), { items: memories.slice(40), next_cursor: null });
+  assert.deepEqual(await read({ query: "条", page_size: memories.length }), { items: memories, next_cursor: null });
+  assert.deepEqual(asked, [{}, { card_id: "unfiled" }, { card_id: "unfiled" }, { query: "条" }]);
+  // A long directory says how many cards there are, and the rest follow.
+  const cards = Array.from({ length: 70 }, (_, index) => ({ ...directory.cards[0]!, card_id: `own/${index}`, name: `Card ${index}` }));
+  directory.cards = cards;
+  const opening = await read({}) as unknown as { cards: typeof cards; cards_in_all: number; next_cursor: string };
+  assert.deepEqual([opening.cards, opening.cards_in_all], [cards.slice(0, 60), 70]);
+  assert.deepEqual(await read({ cursor: opening.next_cursor }), { cards: cards.slice(60), next_cursor: null });
 });
 
 test("assistantRoundActions discoverOne, check and validate_authority avoid full discover and inspectActions while enforcing live revocation", async t => {
@@ -3610,7 +3620,7 @@ test("decision 61: erase-from-memory runs the person's own memory erase at once,
   const erased: unknown[] = [];
   const client: AgentActionClient = { discover: async () => [], offer: async () => assert.fail("no card: asking is the consent"),
     invoke: async () => assert.fail("not through the round's directory: the Assistant's memory comes through its own tools"),
-    memory: { list: async () => [], forget: async () => ({ forgotten: true }),
+    memory: { list: async () => ({ items: [] }), forget: async () => ({ forgotten: true }),
       erase: async input => { erased.push(input); return { erased: true, memory_id: "m-new", text: "路由器密码 ••••" }; } } };
   const gateway = prologueActionGateway({ client, operate: true });
   assert.ok(gateway.names.includes("erase-from-memory"));
@@ -3618,7 +3628,7 @@ test("decision 61: erase-from-memory runs the person's own memory erase at once,
   assert.deepEqual(erased, [{ memory_id: "m-router", passage: "Tr0ub4dor" }]);
   assert.deepEqual([result.erased, result.memory_id, result.text], [true, "m-new", "路由器密码 ••••"], "the reply says which memory it was");
   // A work handed over by another, or a round without memory, has no erase.
-  const handed = prologueActionGateway({ client: { ...client, memory: { list: async () => [] } }, operate: true });
+  const handed = prologueActionGateway({ client: { ...client, memory: { list: async () => ({ items: [] }) } }, operate: true });
   assert.equal(handed.names.includes("erase-from-memory"), false);
   await assert.rejects(handed.executors["erase-from-memory"]!({ args: { memory_id: "m-router", passage: "Tr0ub4dor" } } as never), /actions\.forbidden: This work has no erase-from-memory tool/);
   assert.equal(erased.length, 1);

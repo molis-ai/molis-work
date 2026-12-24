@@ -225,7 +225,7 @@ export const ARRIVAL_STYLES = String.raw`
   /* The subtitle: centred over the input, where it always is, however long the list. */
   .credits-line { flex: none; min-height: 104px; box-sizing: border-box; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 7px; padding: 12px 0 20px; text-align: center; transition: opacity var(--dur-move) var(--ease-quint), visibility var(--dur-move); }
   .chooser .credits-say { display: flex; align-items: center; justify-content: center; gap: 10px; max-width: 44em; margin: 0; font-size: 15px; line-height: 1.6; letter-spacing: .02em; color: var(--ink-soft); overflow-wrap: anywhere; text-wrap: balance; .mw-btn { flex: none; } }
-  .chooser .credits-say[data-stale] { flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+  .chooser .credits-say[data-aside] { flex-wrap: wrap; font-size: 12px; color: var(--muted); }
   .credits-reading .mw-skeleton { display: block; width: 190px; height: 10px; margin: 7px 0; }
   .credits-waits { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 6px; max-width: 100%; }
   .credits-wait {
@@ -247,6 +247,7 @@ export const ARRIVAL_STYLES = String.raw`
   .runtime-row .mw-dir-row__copy small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .runtime-row__actions { display: flex; gap: 6px; }
   .runtime-row .runtime-failed { grid-column: 1 / -1; color: var(--red); font-size: 11px; }
+  .assistant-send-to__note { margin: 0; padding: 4px 8px 6px; }
   /* The search opens under its key at the top and grows down, so the field stays where the person is writing. */
   html body.immersive-workbench.arrival-page[data-arrival="chooser"] dialog.global-search-dialog[open] { position: fixed; inset: min(15dvh, 132px) 0 auto 0; margin: 0 auto; width: min(600px, calc(100vw - 32px)); max-height: min(70dvh, 560px); }
   .global-search-dialog [data-global-search-create] { display: inline-flex; margin: 0 12px 12px; }

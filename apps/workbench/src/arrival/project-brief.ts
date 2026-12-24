@@ -38,7 +38,7 @@ export interface ProjectBriefInput {
   /** When the person last opened it from this Home. */
   opened_at: string | null;
   description: string | null;
-  /** Null when no plugin publishes progress, or it could not be read (distinct from published progress with no items). */
+  /** Empty when no plugin publishes progress here, or what is published has no items; null when it could not be read. */
   progress: readonly BriefProgressItem[] | null;
   /** Null when Home's events could not be read. */
   events: readonly BriefEvent[] | null;
@@ -67,6 +67,8 @@ export interface ProjectBriefModel {
   now: string;
   line: BriefLine;
   waits: BriefWait[];
+  /** Some reader did not answer, so what is said may not be all there is. */
+  partial: boolean;
   summary: ProjectBriefSummary;
 }
 
@@ -76,6 +78,8 @@ export interface ProjectBriefSummary {
   /** How many things wait for the person there. */
   waiting: number;
   opened_at: string | null;
+  /** Read in part only: it does not take the place of a whole reading that was kept. */
+  partial: boolean;
 }
 
 /** The item being worked: of the open ones, the one touched last. The same rule decides what the brief reads further about. */
@@ -97,19 +101,20 @@ function briefLine(input: ProjectBriefInput): BriefLine | null {
   const last = quiet.find(event => event.recent);
   if (last) return { kind: "recent", title: last.title, at: last.occurred_at };
   if (input.description) return { kind: "description", text: input.description };
-  return input.events ? { kind: "begin" } : null;
+  return input.events && input.progress ? { kind: "begin" } : null;
 }
 
-/** Decide what the brief says from what the readers returned. Pure. Null when nothing that was read says anything and Home's events were not: that is a failed read, not a quiet project. */
+/** Decide what the brief says from what the readers returned. Pure. Null when what was read says nothing and something was not read: that is a failed read, not a quiet project. */
 export function composeProjectBrief(input: ProjectBriefInput): ProjectBriefModel | null {
   const line = briefLine(input);
   if (!line) return null;
+  const partial = !input.events || !input.progress;
   const waiting = (input.events ?? []).filter(event => event.needs_attention).sort((a, b) => b.occurred_at.localeCompare(a.occurred_at));
   return {
-    project_id: input.project_id, personal: input.personal, now: input.now, line,
+    project_id: input.project_id, personal: input.personal, now: input.now, line, partial,
     waits: waiting.slice(0, WAIT_LIMIT).map(event => ({ title: event.title, caption: event.summary || event.source_title, open: event.open })),
     summary: {
-      project_id: input.project_id, opened_at: input.opened_at,
+      project_id: input.project_id, opened_at: input.opened_at, partial,
       waiting: input.events ? waiting.length : (input.progress ?? []).filter(item => item.work_status === "open").reduce((sum, item) => sum + item.pending_decision_count, 0),
     },
   };
@@ -163,7 +168,8 @@ export function createWorkbenchProjectBriefRenderer(primitives: ProjectBriefPrim
     return `${base}?${params.toString()}`;
   };
 
-  const say = (text: string, more = "") => `<p class="credits-say"><span>${escapeHtml(text)}</span>${more}</p>`;
+  const say = (text: string, more = "", aside = false) => `<p class="credits-say"${aside ? " data-aside" : ""}><span>${escapeHtml(text)}</span>${more}</p>`;
+  const again = () => renderButton({ variant: "ghost", size: "sm", label: uiText.text("common.control.retry"), attrs: { "data-act": "retry-brief" } });
 
   function sentence({ line, personal, now }: ProjectBriefModel): string {
     switch (line.kind) {
@@ -178,15 +184,14 @@ export function createWorkbenchProjectBriefRenderer(primitives: ProjectBriefPrim
 
   function renderProjectBrief(model: ProjectBriefModel): string {
     const waits = model.waits.map(wait => `<a class="credits-wait" href="${escapeHtml(hrefFor(model.project_id, wait.open))}" data-act="enter-item"><i aria-hidden="true"></i><span class="mw-sr-only">${uiText("workbench.project-brief.needs-approval")}</span><strong>${escapeHtml(wait.title)}</strong><small>${escapeHtml(wait.caption)}</small></a>`).join("");
-    return say(sentence(model)) + (waits ? `<div class="credits-waits">${waits}</div>` : "");
+    return say(sentence(model)) + (waits ? `<div class="credits-waits">${waits}</div>` : "") + (model.partial ? say(uiText.text("workbench.project-brief.part-not-read"), again(), true) : "");
   }
 
-  /** Before the brief arrives: a quiet placeholder of the sentence's own height. */
-  const renderProjectBriefLoading = () => `<p class="credits-say" role="status" aria-busy="true" aria-label="${uiText("workbench.project-brief.loading-projects")}"><span class="credits-reading">${renderSkeleton()}</span></p>`;
+  /** Before the brief arrives: a quiet placeholder of the sentence's own height. It is not read out; the sentence is, once it comes. */
+  const renderProjectBriefLoading = () => `<p class="credits-say" aria-busy="true"><span class="credits-reading">${renderSkeleton()}</span></p>`;
 
   /** The brief that could not be read says so in its own place, and offers the retry. The project still opens. */
-  const renderProjectBriefError = () => say(uiText.text("workbench.project-arrival-http.can-t-read-project-summary-right-now"),
-    renderButton({ variant: "ghost", size: "sm", label: uiText.text("common.control.retry"), attrs: { "data-act": "retry-brief" } }));
+  const renderProjectBriefError = () => say(uiText.text("workbench.project-arrival-http.can-t-read-project-summary-right-now"), again());
 
   return { renderProjectBrief, renderProjectBriefLoading, renderProjectBriefError };
 }

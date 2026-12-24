@@ -39,14 +39,12 @@ interface Options {
   sideToggle: HTMLElement | null; panel: HTMLElement; display: Display; island: HTMLElement;
   setPanel: (open: boolean) => void; input: HTMLTextAreaElement;
 }
-/** What the receiver and the controls read of the composer itself. */
-interface ComposerNow { attached(): boolean }
 
 type Popover = [HTMLElement | null, (open: boolean) => void, ...(HTMLElement | null)[]];
 
-function buildReceiverAndControls(opts: Options & ComposerNow, leaveDiscussion: () => void, startNew: () => void, openConversation: () => boolean) {
+function buildReceiverAndControls(opts: Options, leaveDiscussion: () => void, startNew: () => void, openConversation: () => boolean) {
   const { display, session, targeting, heading, switchTo, input, readText, getWork, scopeLabel, choices, openSendTo, materials, setPanel, setWorks, island, paintAim, info } = opts;
-  /** On the project list, once something is written for a new conversation: the space it is about. What is attached belongs to that space, so with anything attached it stays there. */
+  /** On the project list, once something is written for a new conversation: the space it is about. */
   const spaceNow = () => !input.value.trim() && !opts.editorState.sending ? null : opts.host.spaces?.().find(one => one.current) ?? null;
   const receiverNow = () => {
     const work = getWork();
@@ -58,7 +56,7 @@ function buildReceiverAndControls(opts: Options & ComposerNow, leaveDiscussion: 
     const about = heading.eventOf();
     if (about && !work?.reply_target) return { open, icon: "sparkles" as const, label: about.title, reset: () => { void switchTo(null); input.focus(); }, resetLabel: readText("workbench.assistant-dock.start-new-work-instead") };
     const space = work ? null : spaceNow();
-    if (!work && !place && !globalThis.molisBarReceivers?.front() && targeting.nextExec === "assistant" && !targeting.nextChar) return space && { open: opts.attached() ? undefined : openSendTo, icon: "folder" as const, label: space.label };
+    if (!work && !place && !globalThis.molisBarReceivers?.front() && targeting.nextExec === "assistant" && !targeting.nextChar) return space && { open: openSendTo, icon: "folder" as const, label: space.label };
     if (!work) return { open, icon: "sparkles" as const, label: (space ? space.label + " · " : "") + place + (targeting.nextExec !== "assistant" ? choices.executorOffer(targeting.nextExec)?.title || choices.executorIssue() : targeting.nextChar ? targeting.nextChar.title : readText("workbench.common.assistant")) };
     const where = work.scope?.project_id !== session.project?.id ? scopeLabel(work.scope, work.scope_title) : "";
     const to = work.executor.kind === "plugin" ? work.executor.title : choices.chosenCharacter()?.title || (globalThis.molisBarReceivers?.front() ? readText("workbench.common.assistant") : "");
@@ -149,7 +147,7 @@ export function createComposer(options: Options) {
     if (display.discussionMode) { display.discussionThreadId = detail.target?.threadId || ""; heading.drawHead(); paintAim(true); refreshComposerWords(); }
     refreshDiscussion();
   }, { signal: session.signal });
-  const { receiverNow, controlsNow, deliveryNow } = buildReceiverAndControls({ ...options, attached: () => hasMaterials() }, leaveDiscussion, startNew, openConversation);
+  const { receiverNow, controlsNow, deliveryNow } = buildReceiverAndControls(options, leaveDiscussion, startNew, openConversation);
   let composer: ComposerHandle | null = null, mountedFor: string | null = null, draftHere: Draft | null = null, painted = "";
   const pageInFront = () => { const page = globalThis.molisBarReceivers?.front() || null; if (editorState.declined && page !== editorState.declined) editorState.declined = null; return !page || page === editorState.declined ? null : page; };
   const askAssistant = () => { const page = globalThis.molisBarReceivers?.front() || null; if (page && editorState.declined !== page) { editorState.declined = page; syncComposer(); heading.drawHead(); } };

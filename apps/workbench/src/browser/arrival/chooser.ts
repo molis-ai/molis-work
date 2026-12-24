@@ -138,7 +138,10 @@ function createCredits({ line, arrival, rows, rowOf, shown }: CreditsHost) {
     speak(row);
   };
   const say = (content: DocumentFragment) => {
+    // Someone on a control here stays on the same one, or goes to the name it is about; never to nowhere.
+    const held = line.contains(document.activeElement) ? document.activeElement as HTMLElement : null;
     line.replaceChildren(content);
+    if (held) ([...line.querySelectorAll<HTMLElement>("a, button")].find((one) => one.dataset.act === held.dataset.act && one.getAttribute("href") === held.getAttribute("href")) ?? rowOf(shown()))?.focus({ preventScroll: true });
     [...line.children].forEach((part, index) => arrival.arrive(part, [{ opacity: 0 }, { opacity: 1 }], { duration: 420, delay: 70 + index * 90, easing: "ease-out" }));
   };
   const fragment = (html: string) => {
@@ -173,7 +176,7 @@ function createCredits({ line, arrival, rows, rowOf, shown }: CreditsHost) {
       const result = await molisWorkRequest<Brief>("/api/projects/" + encodeURIComponent(id) + "/brief", { signal: controller.signal });
       if (controller.signal.aborted || shown() !== id) return;
       paintCount(result.summary);
-      writeStorage("local", cacheKey(id), JSON.stringify({ html: result.html, summary: result.summary, at: Date.now() }));
+      if (!result.summary.partial) writeStorage("local", cacheKey(id), JSON.stringify({ html: result.html, summary: result.summary, at: Date.now() }));
       // The line that is already there is left alone when nothing changed.
       if (cached?.html !== result.html) say(fragment(result.html));
     } catch (error) {
@@ -186,8 +189,8 @@ function createCredits({ line, arrival, rows, rowOf, shown }: CreditsHost) {
         note.dataset.briefCachedAt = "";
         note.textContent = globalThis.t.text("workbench.chooser-client.cached-at", { time: new Date(cached.at).toLocaleString(currentLocale()) });
         words.after(note);
-        sentence.dataset.stale = "";
-        line.querySelector("[data-stale]")?.remove();
+        sentence.dataset.aside = "";
+        line.querySelector("[data-aside]")?.remove();
         line.append(failed);
       } else say(failed);
     }
@@ -201,14 +204,13 @@ function createCredits({ line, arrival, rows, rowOf, shown }: CreditsHost) {
 }
 
 /**
- * What the project list carries instead: on the first press it fetches the program and opens the dialog from that button; from then on
- * the dialog's own listener answers the button. A fetch that fails says so under the button and leaves the next press to try again.
+ * What the project list carries instead: on the first press it fetches the program and opens the dialog; from then on the dialog's own
+ * listener answers the button. A fetch that fails says so and leaves the next press to try again. Returned is the way in by its key:
+ * closed again, the dialog gives the focus back to where it was opened from.
  */
-function bindSearch(): void {
-  document.addEventListener("click", (event) => {
-    const trigger = (event.target as Element).closest?.<HTMLElement>("[data-global-search-open]");
-    if (!trigger || globalThis.__CHOOSER_SEARCH__) return;
-    event.preventDefault();
+function bindSearch(): (from: HTMLElement) => void {
+  const load = (from: HTMLElement) => {
+    const trigger = $("[data-global-search-open]");
     if (trigger.getAttribute("aria-busy") === "true") return;
     const error = document.querySelector<HTMLElement>("[data-chooser-search-error]");
     if (error) {
@@ -220,7 +222,7 @@ function bindSearch(): void {
     script.src = CHOOSER_SEARCH_ASSET;
     script.onload = () => {
       trigger.removeAttribute("aria-busy");
-      globalThis.__CHOOSER_SEARCH__?.open(trigger);
+      globalThis.__CHOOSER_SEARCH__?.open(from);
     };
     script.onerror = () => {
       trigger.removeAttribute("aria-busy");
@@ -231,7 +233,14 @@ function bindSearch(): void {
       }
     };
     document.head.append(script);
+  };
+  document.addEventListener("click", (event) => {
+    const trigger = (event.target as Element).closest?.<HTMLElement>("[data-global-search-open]");
+    if (!trigger || globalThis.__CHOOSER_SEARCH__) return;
+    event.preventDefault();
+    load(trigger);
   });
+  return load;
 }
 
 export function startChooser(ui: Pick<ShellUi, "interaction" | "receipts">) {
@@ -240,8 +249,7 @@ export function startChooser(ui: Pick<ShellUi, "interaction" | "receipts">) {
     return id && id !== "personal" ? "/projects/" + encodeURIComponent(id) + path : path;
   };
   mountAttention({ translate: globalThis.t.text, route, projectId: null, home: true, openItem: () => {} });
-  bindSearch();
-  mountChooser(chooserAssistantHost(ui, route));
+  mountChooser(chooserAssistantHost(ui, route), bindSearch());
   // The Host sends an address with no page here (its fragment, which no server sees): say so once, and keep the projects' own address.
   if (location.hash === "#page-not-found") {
     history.replaceState(history.state, "", location.pathname + location.search);
@@ -309,7 +317,7 @@ const LEAVING_MS = 8000;
  * input is talking to, which only the person changes, on the input itself. A name is a link: it opens before anything has been read,
  * and in a new tab when asked to.
  */
-function mountChooser(host: Host): void {
+function mountChooser(host: Host, openSearch: (from: HTMLElement) => void): void {
   const arrival = window.molisArrival;
   const root = document.querySelector<HTMLElement>('.arrival[data-screen="chooser"]');
   const dataNode = document.getElementById("arrival-data");
@@ -344,8 +352,10 @@ function mountChooser(host: Host): void {
       // A list that could not be read says so until it is read again.
       if (!data.loadError) void credits.load(id);
     }
-    if (!focus) return;
+    // The keyboard's place goes with the name in focus, so Enter opens the one that says ↵.
+    if (!focus && !list.contains(document.activeElement)) return;
     row.focus({ preventScroll: true });
+    if (!focus) return;
     if (list.scrollHeight > list.clientHeight) row.scrollIntoView({ block: "center", behavior: arrival.still() ? "auto" : "smooth" });
   };
 
@@ -366,6 +376,10 @@ function mountChooser(host: Host): void {
       assistant?.setProject(target());
       show(id);
     } });
+
+  // A conversation that opens (a message just sent, one gone back to) is about one of the names: that one comes into focus with it.
+  const conversation = document.querySelector<HTMLElement>("[data-assistant-panel]");
+  if (conversation) new MutationObserver(() => { if (!conversation.hidden) show(stage.dataset.selected!); }).observe(conversation, { attributes: true, attributeFilter: ["hidden"] });
 
   /* ───────── Going in: the other names leave first, and the one that was opened stays until its page is there ───────── */
   let back: ReturnType<typeof setTimeout> | undefined;
@@ -402,19 +416,23 @@ function mountChooser(host: Host): void {
   });
   const ime = createImeGuard();
   ime.bind(root);
+  // Words pressed in the conversation or in a block at the right leave the focus on the page: its keys are not the names' then.
+  let reading = false;
+  document.addEventListener("pointerdown", (event) => { reading = (event.target as Element).closest?.("[data-assistant-panel], [data-side-panel]") != null; }, true);
   document.addEventListener("keydown", (event) => {
     if (event.defaultPrevented || ime.isActive(event)) return;
     const search = globalThis.__CHOOSER_SEARCH__;
     if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "k") {
       // The search's program arrives with the first press of its button; from then on it answers its own key.
       if (search) search.handleKeyboard(event);
-      else { event.preventDefault(); $("[data-global-search-open]").click(); }
+      else { event.preventDefault(); openSearch(document.activeElement as HTMLElement); }
       return;
     }
     if (search?.isOpen()) { search.handleKeyboard(event); return; }
     if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || document.querySelector("dialog[open], [popover]:popover-open")) return;
     const active = document.activeElement;
     if (active && active !== document.body && !list.contains(active)) return;
+    if (reading && !list.contains(active)) return;
     const all = rows(), at = all.findIndex((row) => row.dataset.id === shown);
     const next = event.key === "ArrowDown" ? at + 1 : event.key === "ArrowUp" ? at - 1 : event.key === "Home" ? 0 : event.key === "End" ? all.length - 1 : null;
     if (next !== null) {

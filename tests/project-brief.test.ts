@@ -55,7 +55,9 @@ test("what could not be read is not an empty project", () => {
   assert.equal(composeProjectBrief(input({ progress: null, events: null })), null);
   assert.equal(composeProjectBrief(input({ progress: [], events: null })), null, "progress with nothing in it does not stand in for the events nobody read");
   assert.deepEqual(line({ progress: null, events: null, description: "一句话。" }), { kind: "description", text: "一句话。" }, "what is known still says something true");
-  assert.deepEqual(line({ progress: null }), { kind: "begin" });
+  assert.equal(composeProjectBrief(input({ progress: null })), null, "a project whose progress was not read is not one with nothing going on");
+  assert.deepEqual([composed().partial, composed({ progress: null, description: "一句话。" }).partial, composed({ progress: [goal("a", "open", 1)], events: null }).partial], [false, true, true]);
+  assert.equal(composed({ progress: null, description: "一句话。" }).summary.partial, true, "the page does not keep it in place of a whole one");
 });
 
 test("what waits on the person is listed by itself, newest first, three at most, and counted in full", () => {
@@ -65,7 +67,7 @@ test("what waits on the person is listed by itself, newest first, three at most,
   ];
   const model = composed({ events, opened_at: hours(4) });
   assert.deepEqual(model.waits.map(wait => [wait.title, wait.caption]), [["事项 w2", "明早九点前"], ["事项 w3", "待办"], ["事项 w1", "来源"]], "a summary wins over the source's name");
-  assert.deepEqual(model.summary, { project_id: "p1", waiting: 4, opened_at: hours(4) });
+  assert.deepEqual(model.summary, { project_id: "p1", waiting: 4, opened_at: hours(4), partial: false });
   assert.deepEqual(model.line, { kind: "next", title: "事项 quiet" }, "what waits is not said twice");
 });
 
@@ -117,7 +119,10 @@ test("with nothing to tell, the line says how to begin and claims nothing; the p
 
 test("a brief that could not be read says so once, with the way to read it again; while it is read, a reader is told", () => inChinese(() => {
   assert.match(renderer.renderProjectBriefError(), /近况没读到，照样能打开。[\s\S]*data-act="retry-brief"[\s\S]*重试/);
-  assert.match(renderer.renderProjectBriefLoading(), /role="status" aria-busy="true" aria-label="正在读取项目…"/);
+  const part = drawn({ progress: [goal("a", "open", 1)], events: null });
+  assert.match(part, /在做「目标 a」[\s\S]*data-aside><span>有一部分没读到。<\/span>[\s\S]*data-act="retry-brief"/, "what was read is said, and that there may be more");
+  assert.doesNotMatch(drawn(), /有一部分没读到/);
+  assert.match(renderer.renderProjectBriefLoading(), /aria-busy="true"/);
 }));
 
 test("The arrival brief keeps the recorded progress with its own open item", () => {

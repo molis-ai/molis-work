@@ -233,7 +233,10 @@ export function createProjectArrivalHttp(ports: ProjectArrivalHttpPorts) {
         return settleBriefRead(read({}).then(summary => ({ summary, read })));
       }));
       const source = sources.flatMap(entry => entry.ok ? [entry.value] : []).find(entry => entry.summary.progress);
-      if (!source?.summary.progress) return null;
+      if (!source?.summary.progress) {
+        if (sources.some(entry => !entry.ok)) throw new ActionError("actions.service_unavailable", "Project progress was not read", { text_key: "workbench.project-arrival-http.can-t-read-project-summary-right-now" });
+        return null;
+      }
       const progress = await collectPages(async page => {
         const next = page.cursor == null ? source.summary : await source.read(page);
         if (!next.progress) throw new ActionError("actions.output_invalid", "Project summary has no progress field", { text_key: "common.error.internal" });
@@ -254,7 +257,7 @@ export function createProjectArrivalHttp(ports: ProjectArrivalHttpPorts) {
       // The introduction the person accepted at creation is kept here; a project made another way may carry long-term notes instead.
       remembered?.description || personal ? Promise.resolve({ ok: false as const }) : settleBriefRead(actions.invoke(pinnedProjectGuidanceRead, {})),
     ]);
-    const progressList: BriefProgressItem[] | null = resume.ok && resume.value !== null ? resume.value.items : null;
+    const progressList: BriefProgressItem[] | null = resume.ok ? resume.value?.items ?? [] : null;
     const eventList: BriefEvent[] | null = events.ok ? events.value.events.map(briefEvent) : null;
     const detail = resume.ok && resume.value !== null ? resume.value.detail : null;
     const context = guidance.ok ? guidance.value.entries.find(entry => entry.active && entry.kind === "context") : undefined;

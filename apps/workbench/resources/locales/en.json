@@ -8581,7 +8581,6 @@
       }
     },
     "workbench.project-brief.just-now": "Just now",
-    "workbench.project-brief.loading-projects": "Loading projects…",
     "workbench.project-brief.material-work-that-doesn-t-belong-any-project": "Material and work that doesn’t belong to any project. Not sure where something goes? Start here.",
     "workbench.project-brief.n-h-ago": "{n} h ago",
     "workbench.project-brief.n-min-ago": "{n} min ago",
@@ -8601,6 +8600,7 @@
     "workbench.project-brief.next-title": "Next: {title}",
     "workbench.project-brief.recent-title": "Latest: {title} ({when})",
     "workbench.project-brief.begin-here": "Nothing new yet. Say below what to do, or just open it.",
+    "workbench.project-brief.part-not-read": "Some of it couldn’t be read.",
     "workbench.project-deletion-service.close-running-terminals-project-before-deleting": "Terminals are still running in this project: {terminals}. End them before deleting it.",
     "workbench.project-deletion.assistant": "Assistant works in this project",
     "workbench.project-deletion.character-runs": "Roles in this project, its default role and the runs of characters in it",
@@ -13402,6 +13402,7 @@
     "workbench.assistant-composer.in-work-item": "In: {name}",
     "workbench.assistant-composer.clear-work-item": "Send to the whole project instead",
     "workbench.assistant-composer.which-space": "Where this belongs",
+    "workbench.assistant-composer.attached-stay": "What is attached was given to “{name}”, so this stays there.",
     "workbench.mainline.search-placeholder": "Search work items…",
     "workbench.mainline.recent": "Recent",
     "workbench.mainline.group-now": "Now",

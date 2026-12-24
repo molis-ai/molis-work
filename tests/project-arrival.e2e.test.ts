@@ -71,7 +71,7 @@ async function openChooser(t: TestContext) {
       window.fetch = (input, init) => {
         const url = String(input?.url ?? input);
         if (!/\\/api\\/projects\\/[^/]+\\/brief/.test(url) || window.__briefMode === 'pass') return real(input, init);
-        if (window.__briefMode === 'fail') return Promise.reject(new TypeError('Failed to fetch'));
+        if (window.__briefMode === 'fail') return Promise.resolve(Response.json({ error: '近况没读到，照样能打开。', code: 'actions.service_unavailable', text_key: 'workbench.project-arrival-http.can-t-read-project-summary-right-now', call_id: '00000000-0000-4000-8000-0000000000ff' }, { status: 503 }));
         return new Promise(() => {});
       };
     })()` }, sessionId)).identifier;
@@ -285,7 +285,7 @@ test("the arrow keys bring another name into focus and the line follows; what th
 test("the pointer brings a name into focus by stopping on it, not by passing over it on its way to the line", { timeout: 90_000 }, async t => {
   const chooser = await openChooser(t);
   if (!chooser) return;
-  const { evaluate, waitFor, view, open, settled, others, projectId } = chooser;
+  const { evaluate, waitFor, press, view, open, settled, others, projectId } = chooser;
   await view(1440);
   await open("/");
   await settled();
@@ -304,6 +304,12 @@ test("the pointer brings a name into focus by stopping on it, not by passing ove
   await move("resting");
   await waitFor(`${shown} === ${JSON.stringify(others[0])}`);
   assert.equal(await evaluate(selected), projectId);
+  // The keyboard's place goes along, so Enter opens the one that says ↵ and not the one the arrows left.
+  await press("Home");
+  assert.equal(await evaluate("document.activeElement.dataset.id"), projectId);
+  await move("resting");
+  await waitFor(`${shown} === ${JSON.stringify(others[0])}`);
+  assert.equal(await evaluate("document.activeElement.dataset.id"), others[0]);
 });
 
 test("moving quickly down the names asks the Host for the project it stops on, not for every one it passes", { timeout: 90_000 }, async t => {
@@ -374,6 +380,12 @@ test("BCS-01 BCS-02 BCS-03: ⌘K and 找 open the one search: projects first, th
   await waitFor(opened);
   await press("Escape");
   await waitFor(`!${dialog}.open && document.activeElement === document.querySelector('${find}')`);
+  // Opened by its key, the first time as any other, it gives the focus back to where the person was.
+  await evaluate(`${input}.focus()`);
+  await press("k", 4);
+  await waitFor(opened);
+  await press("Escape");
+  await waitFor(`!${dialog}.open && document.activeElement === ${input}`);
   // Nothing is called that: the words make a new project, by the button or by Enter.
   await press("k", 4);
   await waitFor(opened);
@@ -475,19 +487,22 @@ test("the personal space opens from the list with one click", { timeout: 60_000 
 test("a line that cannot be read says so where it would be, the project still opens, and retry reads it again", { timeout: 90_000 }, async t => {
   const chooser = await openChooser(t);
   if (!chooser) return;
-  const { evaluate, waitFor, navigate, click, press, view, open, briefs, projectId } = chooser;
+  const { evaluate, waitFor, navigate, press, view, open, briefs, projectId } = chooser;
   await view(1440);
   await open("/", "fail");
   await waitFor(`${lineText}.includes('近况没读到，照样能打开。')`);
   await briefs("pass");
-  await click("#chooser-line [data-act=retry-brief]");
+  await evaluate("document.querySelector('#chooser-line [data-act=retry-brief]').focus()");
+  await press("Enter");
   await waitFor(`${lineText}.startsWith('在做「')`);
+  assert.equal(await evaluate("document.activeElement.dataset.id"), projectId, "the button that was pressed is gone, and the keyboard is on the name it was about");
   // Read once, what it said stays when the next read fails, with how old it is and the way to report the failure.
   const said = await evaluate<string>("document.querySelector('#chooser-line .credits-say > span').textContent");
   await open("/", "fail");
   await waitFor("document.querySelector('#chooser-line [data-brief-cached-at]')");
   assert.equal(await evaluate("document.querySelector('#chooser-line .credits-say > span').textContent"), said);
-  assert.match(await evaluate<string>("document.querySelector('#chooser-line [data-stale]').textContent"), /近况没读到，照样能打开。[\s\S]*刷新失败，当前显示/);
+  assert.match(await evaluate<string>("document.querySelector('#chooser-line [data-aside]').textContent"), /近况没读到，照样能打开。[\s\S]*刷新失败，当前显示/);
+  assert.equal(await evaluate("document.querySelector('#chooser-line [data-aside] [data-molis-call-id]')?.dataset.molisCallId"), "00000000-0000-4000-8000-0000000000ff", "the failure can still be reported by its ID");
   await assertLayoutClean(evaluate, "a line that is no longer fresh");
   await evaluate("document.activeElement.blur()");
   await navigate(() => press("Enter"));
@@ -556,6 +571,29 @@ test("UIC-14: the input keeps speaking to one space whatever is looked at, and i
   // A long line in the bar stays inside it, whatever the width.
   await write("再补一句很长很长很长很长很长很长很长很长很长很长很长很长很长很长很长很长很长很长很长很长很长的话，看看输入框会不会顶到旁边的按钮".repeat(2));
   for (const width of [1440, 768, 390]) { await view(width, 900); await assertLayoutClean(evaluate, `a long line in the bar · ${width}`); }
+});
+
+test("what is attached stays with the space it was attached for, and the menu says why; a conversation that opens brings its name into focus and keeps its own keys", { timeout: 90_000 }, async t => {
+  const chooser = await openChooser(t);
+  if (!chooser) return;
+  const { evaluate, waitFor, click, press, view, open, settled, projectId, others } = chooser;
+  await view(1440);
+  await open("/");
+  await settled();
+  await press("End");
+  assert.equal(await evaluate(shown), others[2]);
+  // Opened with something for it, as a page hands it over: the conversation is about the space the input speaks to.
+  await evaluate("document.dispatchEvent(new CustomEvent('molis:assistant-open', { detail: { materials: [{ title: '排班表', text: '周六三个人' }] } }))");
+  await waitFor(`!document.querySelector('[data-assistant-panel]').hidden && ${shown} === ${JSON.stringify(projectId)}`);
+  // Words pressed in the conversation leave the focus on the page. Its keys are not the names' then.
+  await click("[data-assistant-empty]");
+  await evaluate("document.activeElement.blur()");
+  await press("ArrowDown"); await press("Enter");
+  assert.deepEqual([await evaluate(shown), await evaluate("location.pathname")], [projectId, "/"]);
+  await evaluate(`${input}.focus(); ${input}.value = '照这份排'; ${input}.dispatchEvent(new Event('input', { bubbles: true }))`);
+  await click("[data-assistant-composer] [data-composer-receiver]");
+  await waitFor("document.querySelector('[data-assistant-send-to]:popover-open')?.textContent.includes('附件是给「目录交互验证」的，带着附件时不能换。')");
+  assert.equal(await evaluate("document.querySelectorAll('[data-assistant-send-to]:popover-open [data-space]').length"), 0);
 });
 
 test("sixty projects scroll in their own place, the keys keep the one in focus in view, and the frame never moves", { timeout: 180_000 }, async t => {

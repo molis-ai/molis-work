@@ -113,10 +113,12 @@ export function createRecipients(options: Options) {
     const line = session.project && host.lineEvents ? host.lineEvents() : null, discGroup = discussionSendToGroup();
     // The project list: the tag that names the space the words are about leads to the other spaces and nothing else; from ＋ they follow who takes the words.
     const folder = pageGlyph(glyphSprite, "folder"), spaces = host.spaces?.();
-    const spaceGroup = spaces ? [sendToGroup(readText("workbench.assistant-composer.which-space"), spaces.map(one => {
+    // What is attached was given to the space it was attached for, so with anything attached the words stay there too, and the menu says why.
+    const attached = Boolean(spaces) && composer.hasMaterials() && !session.curId && !display.discussionMode;
+    const spaceGroup = !spaces ? [] : [sendToGroup(readText("workbench.assistant-composer.which-space"), attached ? [el("p", "mw-menu__desc assistant-send-to__note", readText("workbench.assistant-composer.attached-stay", { name: spaces.find(one => one.current)?.label ?? "" }))] : spaces.map(one => {
       const item = sendToItem(folder, one.label, "", one.current, () => { if (!one.current) options.carryTo(one.id); });
       item.dataset.space = one.id; return item;
-    }))] : [];
+    }))];
     const bySpace = Boolean(spaces && receiverTag()) && !display.discussionMode && !session.curId && !session.curEvent;
     if (bySpace || (!named && !line && !discGroup.length)) { sendTo.replaceChildren(...spaceGroup); return spaceGroup.length > 0; }
     const onPage = Boolean(named) && !display.discussionMode && editorState.boundPage === page, mark = named ? pageGlyph(glyphSprite, named.icon) : null, spark = glyphOf(sendToGlyphs.sparkles);

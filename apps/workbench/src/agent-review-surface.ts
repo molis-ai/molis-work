@@ -465,12 +465,14 @@ function renderDeckCard(row: AgentReviewRow, question: string, hidden: boolean, 
   const checks = document.kind === "text-edit" && readable ? reviewChecks(document).html : "";
   const blocked = approvalBlocked(row, readable);
   const notes = [
-    !readable ? `<p class="agent-review-error" role="alert">${word(document.kind === "text-edit" ? "workbench.agent-review.change-unavailable" : "workbench.agent-review.unreadable")}</p>` : "",
-    document.kind === "text-edit" && document.concurrent_text?.length ? `<p class="agent-review-concurrent" role="note">${p.escape(concurrentText(document.concurrent_text))}</p>` : "",
+    readable ? "" : document.kind === "text-edit" ? `<p class="agent-review-error" role="alert">${word("workbench.agent-review.change-unavailable")}</p>` : renderAgentReviewDocument(document, p),
+    document.kind === "text-edit" && Array.isArray(document.concurrent_text) && document.concurrent_text.length && document.concurrent_text.every(isReviewWords) ? `<p class="agent-review-concurrent" role="note">${p.escape(concurrentText(document.concurrent_text))}</p>` : "",
     document.kind === "command" && readable && leakedMarkup([document.command, ...document.args].join(" ")) ? `<p class="agent-review-warning" role="note">${word("workbench.agent-review.leaked-markup", { example: "</arg…>, <item>" })}</p>` : "",
   ].join("");
-  const more = renderButton({ variant: "ghost", icon: "chevron-down", label: uiText.text(document.kind === "text-edit" ? "workbench.agent-review.deck-more-diff" : "workbench.agent-review.deck-more-detail"),
-    attrs: { "data-deck-more": "", "data-deck-key": key("more"), "aria-expanded": "false", "aria-controls": `agent-review-more-${reviewId}` } });
+  // What the round asked in full, folded away; a card that cannot be read already says so above and has nothing to open.
+  const details = readable || document.kind === "text-edit" ? renderAgentReviewDocument(document, p, change, { checks: Boolean(checks) }) : "";
+  const more = details ? renderButton({ variant: "ghost", icon: "chevron-down", label: uiText.text(document.kind === "text-edit" ? "workbench.agent-review.deck-more-diff" : "workbench.agent-review.deck-more-detail"),
+    attrs: { "data-deck-more": "", "data-deck-key": key("more"), "aria-expanded": "false", "aria-controls": `agent-review-more-${reviewId}` } }) : "";
   const permission = readable && row.decisions.approve.available && row.work_permission_available
     ? renderButton({ variant: "ghost", label: uiText.text("workbench.authorization.choose"), attrs: { "data-agent-review-permission": "" } }) : "";
   const answers = options.map((option, index) => `<button type="button" class="agent-review-op${option.danger ? " is-danger" : ""}" data-deck-choice="${option.value}" data-deck-key="${key(`opt-${option.value}`)}" ${option.attrs} aria-pressed="false" aria-keyshortcuts="${index + 1}">
@@ -485,7 +487,7 @@ function renderDeckCard(row: AgentReviewRow, question: string, hidden: boolean, 
     <h4 class="agent-review-card__q" id="agent-review-q-${reviewId}">${question}</h4>
     ${checks}${blocked}${notes}
     <div class="agent-review-card__tools">${more}${permission}</div>
-    <div class="agent-review-card__more" id="agent-review-more-${reviewId}" data-deck-more-body hidden>${readable || document.kind === "text-edit" ? renderAgentReviewDocument(document, p, change, { checks: Boolean(checks) }) : ""}</div>
+    <div class="agent-review-card__more" id="agent-review-more-${reviewId}" data-deck-more-body hidden>${details}</div>
     <p class="agent-review-card__current" data-deck-current hidden></p>
     <div class="agent-review-card__returned" data-deck-returned role="note" hidden><p data-deck-returned-text></p><dl data-deck-returned-diff hidden><dt>${word("workbench.agent-review.deck-was")}</dt><dd translate="no" data-deck-was></dd><dt>${word("workbench.agent-review.deck-now")}</dt><dd translate="no" data-deck-now></dd></dl></div>
     <div class="agent-review-card__answers" role="group" aria-label="${p.escape(uiText.text("workbench.agent-review.deck-group", { target: reviewLabel(row) }))}">${answers}${other}</div>
@@ -664,7 +666,7 @@ export function renderAgentReviewDocument(document: AgentReviewDocument, p: Pick
     case "operation": return `<div class="agent-review-doc" data-agent-review-kind="operation"><p>${say(document.action_text)}</p>${renderFields(document.fields, p)}${document.boundary_text ? `<p>${say(document.boundary_text)}</p>` : ""}</div>`;
     case "text-edit": {
       const change = prepared === undefined ? reviewTextChange(document) : prepared;
-      if (!change) return `<p class="agent-review-error" role="alert">${uiText("workbench.agent-review.change-unavailable")}</p>`;
+      if (!change || !isReviewDocumentReadable(document, change)) return `<p class="agent-review-error" role="alert">${uiText("workbench.agent-review.change-unavailable")}</p>`;
       const diff = renderTextDiff(change.proposed, "full-change", p.escape), checks = reviewChecks(document);
       const asWritten = change.asWritten ? renderTextDiff(change.asWritten, "full-as-written", p.escape).html : "";
       return `<div class="agent-review-doc" data-agent-review-kind="text-edit">

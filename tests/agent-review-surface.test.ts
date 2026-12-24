@@ -285,6 +285,7 @@ test("a card that cannot be read, of any kind, offers only a rejection and says 
       assert.match(html, /data-agent-review-reject="r1"/, label);
       assert.doesNotMatch(html, /data-agent-review-approve/, label);
       assert.equal(times(html), 1, label);
+      assert.doesNotMatch(html, /data-deck-more=/, `${label}: nothing to open`);
     }
     const task = projectReviewForTask(broken);
     assert.deepEqual(task?.answers, [{ role: "reject" }], label);
@@ -295,6 +296,19 @@ test("a card that cannot be read, of any kind, offers only a rejection and says 
     assert.match(card, /data-assistant-decision="reject"/, label);
     assert.doesNotMatch(card, /data-assistant-decision="approve"/, label);
     assert.equal(times(card), 1, label);
+  }
+});
+
+test("an edit whose list of other conversations is damaged says it cannot be shown and can still be rejected", () => {
+  const reason = { owner: "workbench", key: "workbench.agent-review.change-unavailable" }, sentence = say.text(reason);
+  for (const damaged of ["not a list", [null], {}]) {
+    const edit = row({ decisions: { approve: { available: false, code: "agent.review_not_permitted", reason }, reject: { available: true } } });
+    edit.request.document = { ...edit.request.document, concurrent_text: damaged } as never;
+    const alone = { ...edit, request: { ...edit.request, run: null } };
+    for (const html of [...[edit, alone].map(one => renderAgentReviewSurface({ rows: [one], primitives: p })), projectReviewForTask(edit)?.review_html ?? ""]) assert.ok(html.includes(sentence));
+    assert.deepEqual(projectReviewForTask(edit)?.answers, [{ role: "reject" }]);
+    const pending = projectAssistantReview(edit.request, () => null, edit.decisions);
+    assert.ok(assistantReviewHtml(pending, pageText("zh"), assistantReviewDisplay(pending)).includes(sentence));
   }
 });
 

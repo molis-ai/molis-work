@@ -270,7 +270,8 @@ export function renderAssistantReviewHtml(review: AssistantPendingReview, ports:
   const copy = (words: AssistantReviewWords) => words.map(word => typeof word === "string" ? '<span translate="no">' + escaped(word) + '</span>' : fixedWord(word, read(word))).join("");
   const say = (key: string) => fixedWord({ owner: "workbench", key }, ports.say(key));
   const { approve, reject } = review.decisions;
-  const hint = (offered: string) => refusedAsUnreadable(approve) ? "" : `<p class="assistant-card-hint">${approve.available ? say(offered) : fixedWord(approve.reason, read(approve.reason))}</p>`;
+  // The page swaps this line when the decisions change (browser/assistant/review.ts), so it is always there, empty when the card already says why.
+  const hint = (offered: string) => refusedAsUnreadable(approve) ? `<p class="assistant-card-hint" hidden></p>` : `<p class="assistant-card-hint">${approve.available ? say(offered) : fixedWord(approve.reason, read(approve.reason))}</p>`;
   // 「接着做下一步？」 (PWA-156): nothing is held but the step itself, so it asks to go on, not to run something. The platform's step
   // continuation (`step-continuation`, any Agent's "ask before each next step") uses the same card with its batch-continuation hint.
   if (review.kind === ASSISTANT_NEXT_STEP_REVIEW || review.kind === "step-continuation") return `<div class="assistant-card-head"><span class="assistant-card-kicker is-attention"><span class="assistant-state-ring" data-mw-state="approval" aria-hidden="true"></span>${say("workbench.assistant-step-gate.kicker")}</span></div><p class="assistant-card-title">${copy([review.summary])}</p>`

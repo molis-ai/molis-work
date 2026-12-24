@@ -1,5 +1,5 @@
 import type { NewDocument, PagesCreateFolder, PagesImportDocuments, PagesUpdate, PagesUpdateFolder } from "./action-schema.js";
-import type { PagesVersionChoice } from "./operations.js";
+import { extractPagesParagraphs, type PagesVersionChoice } from "./operations.js";
 import { PAGES_DATABASE, PAGES_SUBJECT_KIND as PAGES_DOCUMENT_KIND, PagesComments, PagesGenerationStore, allItems, pageSize, pagesDisplayTitle, readPage, readPagesOverview, readPagesPresentation } from "./store-support.js";
 import type { PendingGenerationSave, RecordChange } from "./store-support.js";
 import { EMPTY_PAGES_BODY, extractFromPagesBody, mergeBody, pagesErrors, parseBlockStamps, parsePagesBody, sameBody, stampBody, unpublishedKnowledgePages } from "./document.js";
@@ -396,6 +396,13 @@ export class PagesStore extends PagesGenerationStore {
     return keepPagesChange(this.db, before, after);
   }
 
+  /** What one kept edit did, as Markdown before and after it. It is gone once the edit was taken back, or after a while. */
+  readChange(changeId: string): { title: string; before: string; after: string } {
+    const row = this.db.get("SELECT page_id, before_text, after_text FROM page_changes WHERE change_id = ?", [changeId]);
+    if (!row) throw pagesErrors.not_found("Edit to show was reverted or expired", { key: "pages.error.edit-expired", args: { days: CHANGE_RETENTION_DAYS } });
+    return { title: pagesDisplayTitle(this.get(String(row.page_id))), before: String(row.before_text), after: String(row.after_text) };
+  }
+
   /** Take one kept edit back: the document returns to what it was before, only if no one changed it since. */
   revertChange(changeId: string): PagesRecord {
     const row = this.db.get("SELECT page_id, to_version, before_json FROM page_changes WHERE change_id = ?", [changeId]);
@@ -516,8 +523,9 @@ function keepPagesChange(db: PagesSql, before: PagesRecord, after: PagesRecord):
   const changeId = crypto.randomUUID();
   const now = new Date();
   db.run("DELETE FROM page_changes WHERE created_at < ?", [new Date(now.getTime() - CHANGE_RETENTION_DAYS * 24 * 3600_000).toISOString()]);
-  db.run("INSERT INTO page_changes(change_id, page_id, to_version, before_json, created_at) VALUES (?, ?, ?, ?, ?)",
-    [changeId, after.id, after.version, JSON.stringify({ title: before.title, body: before.body, folder_id: before.folder_id, starred: before.starred, goal_id: before.goal_id }), now.toISOString()]);
+  const text = (record: PagesRecord) => `# ${pagesDisplayTitle(record)}\n\n${extractPagesParagraphs(record.body).map(block => block.text).join("\n\n")}\n`;
+  db.run("INSERT INTO page_changes(change_id, page_id, to_version, before_json, before_text, after_text, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    [changeId, after.id, after.version, JSON.stringify({ title: before.title, body: before.body, folder_id: before.folder_id, starred: before.starred, goal_id: before.goal_id }), text(before), text(after), now.toISOString()]);
   return changeId;
 }
 

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { showFailureWords } from "./fixtures/page-request.js";
 import test from "node:test";
-import { pageText, pageTextScript } from "./fixtures/page-text.js";
+import { pageText, pageTextScript, withPageText } from "./fixtures/page-text.js";
 import { assistantModule } from "./fixtures/assistant-browser-module.js";
 import { runInNewContext } from "node:vm";
 import { isConnectionLoginUrl } from "../apps/workbench/dist/connection-need-card.js";
@@ -522,15 +522,15 @@ test("losing a chosen executor during drafting cannot redirect the next message 
 test("CUI-19: the assistant page cursor keeps opened history alongside a refreshed executor window", () => {
   const { replaceWindow } = assistantModule("work-stream");
   const work = assistantWorkFixture;
-  const own = (run_id: string, started_at: string) => ({ run_id, started_at, executor: "assistant" });
-  const plugin = (run_id: string, started_at: string) => ({ run_id, started_at, executor: "plugin" });
+  const own = (run_id: string, started_at: string) => ({ run_id, started_at, executor: "assistant", materials: [] });
+  const plugin = (run_id: string, started_at: string) => ({ run_id, started_at, executor: "plugin", materials: [] });
   const pinned = own("opened-early", "01"), boundary = own("boundary", "03"), current = own("latest", "05");
-  const previous = { work, rounds: [pinned, plugin("before", "02"), boundary, plugin("retired", "04"), current], earlier_rounds: pinned.run_id };
-  const refreshed = { work, rounds: [plugin("before", "02"), boundary, plugin("new", "04"), current], earlier_rounds: boundary.run_id };
+  const previous = { work, objects: [], rounds: [pinned, plugin("before", "02"), boundary, plugin("retired", "04"), current], earlier_rounds: pinned.run_id };
+  const refreshed = { work, objects: [], rounds: [plugin("before", "02"), boundary, plugin("new", "04"), current], earlier_rounds: boundary.run_id };
   const shown = replaceWindow(previous, refreshed);
   assert.deepEqual(Array.from(shown.rounds, (row: { run_id: string }) => row.run_id), ["opened-early", "before", "boundary", "new", "latest"]);
   assert.equal(shown.earlier_rounds, pinned.run_id);
-  const latest = { work, rounds: [current], earlier_rounds: current.run_id };
+  const latest = { work, objects: [], rounds: [current], earlier_rounds: current.run_id };
   const reduced = replaceWindow(shown, latest);
   assert.deepEqual(Array.from(reduced.rounds, (row: { run_id: string }) => row.run_id), ["opened-early", "boundary", "latest"],
     "only the page before the assistant cursor survives, never an old plugin session");
@@ -539,6 +539,10 @@ test("CUI-19: the assistant page cursor keeps opened history alongside a refresh
   assert.deepEqual(Array.from(combined.rounds, (row: { run_id: string }) => row.run_id),
     ["older-than-opened", "opened-early", "before", "boundary", "new", "latest"]);
   assert.equal(replaceWindow(null, inserted), inserted);
+  // The same thing made in an earlier round and only given now is two relations: the earlier round keeps its own.
+  const subject = { kind: "pages_document", id: "d1" }, early = { ...pinned, made: [{ subject }] };
+  const both = replaceWindow({ ...previous, rounds: [early, boundary], objects: [{ relation: "result", subject }], earlier_rounds: pinned.run_id }, { ...latest, rounds: [boundary], earlier_rounds: boundary.run_id, objects: [{ relation: "material", subject }] });
+  assert.deepEqual(Array.from(both.objects, (object: { relation: string }) => object.relation), ["material", "result"]);
   assert.equal(replaceWindow(previous, { ...latest, work: { ...work, work_id: "other" } }).rounds.length, 1);
 });
 
@@ -717,6 +721,7 @@ test("91-3: conversation re-render keeps the fold button right after its user su
   const globals = {
     document: doc, window: { addEventListener: noop, removeEventListener: noop }, HTMLElement: MiniElement, Element: MiniElement,
     ResizeObserver: FakeResizeObserver, AbortController, CustomEvent, crypto, location: new URL("http://localhost/"), t,
+    get [Symbol.for("molis.work.ui-text.v1")]() { return Reflect.get(globalThis, Symbol.for("molis.work.ui-text.v1")); },
   };
   const conv = assistantModule("conversation", globals).createConversation({
     paintJump: noop, reaskQuestion: async () => {}, showError: noop, reviews: { mountWorkReview: noop },
@@ -734,13 +739,12 @@ test("91-3: conversation re-render keeps the fold button right after its user su
     thread,
     kit: {
       glyph: () => new MiniElement("svg"),
-      proc: { place: () => ({ box: new MiniElement("div") }), sweep: noop, memory: noop },
       retries: { mark: noop, line: () => "" },
     },
-    session,
+    session, reading: () => ({ objects: [], asked: new Map(), reports: new Map(), dismissedAiRead: new Set(), surface: () => "", glyph: () => "", undone: () => 0 }),
   });
 
-  const section = conv.renderRound(work, round) as MiniElement;
+  const draw = () => withPageText("en", [], () => conv.renderRound(work, round) as MiniElement), section = draw();
   const bubble = section.children.find(child => child.dataset.entry === "t:u1")!;
   assert.ok(bubble, "user supplement bubble rendered");
   assert.ok(observed.includes(bubble), "historical user bubble registered for folding");
@@ -754,8 +758,8 @@ test("91-3: conversation re-render keeps the fold button right after its user su
   assert.equal(more.nextElementSibling, receiptNode);
 
   // Re-render the round (e.g. snapshot update): fold button must stay immediately after bubble, before receipt and assistant reply.
-  conv.renderRound(work, round);
-  const order = section.children.map(child => child.dataset.entry);
+  draw();
+  const order = section.children.filter(child => !child.hidden).map(child => child.dataset.entry);
   assert.deepEqual(order.slice(0, 4), ["t:u1", "fold:t:u1", "receipt:u1", "t:a1"]);
   assert.equal(bubble.nextElementSibling, more, "fold button must not be detached to the bottom of the round");
 });
@@ -796,11 +800,11 @@ test("91-3: render cleans up stale data-withdrawn cards when withdrawn_reviews c
     conversation: {
       releaseQuestions: noop, pageCard: () => false, placeCard: noop, renderRound: () => new MiniElement("section"),
       refreshSources: noop, forgetQuestions: noop, removeReview: (card: MiniElement) => card.remove(), renderReview: noop,
-      pending: { draw: noop }, nearBottom: () => false, scrollOwner: () => null,
+      putReviews: noop, pending: { draw: noop }, nearBottom: () => false, scrollOwner: () => null,
     },
     thread, session,
     heading: { paintEmpty: noop, eventSurface: noop, eventOf: () => null, placedRows: noop, waitingRows: noop, drawHead: noop, paintJump: noop },
-    reading: { show: () => true }, besideInput: () => false,
+    reading: { show: () => true }, besideInput: () => false, acts: { sync: noop, clear: noop }, library: { paint: noop, close: noop },
   });
 
   renderer.render();

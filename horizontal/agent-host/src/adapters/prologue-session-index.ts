@@ -92,6 +92,7 @@ export interface SessionIndex {
     skill_read_pages?: import("./prologue-action-tools.js").SkillReadPages;
     /** What people call each capability this round used, as it was called then. */
     capability_words?: import("./prologue-stream-helpers.js").CapabilityWords;
+    step_subjects?: import("./prologue-stream-helpers.js").StepSubjects;
     /** Trusted applicability facts for this attempt; body-free and never inferred from the model's query. */
     memory_context?: { class_restrictions?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentMemoryClassPolicy; consumer: string; current_scene: string; facts?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory["facts"]; usage?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory["usage"] };
     /** The round's after-write checks, by the SDK's key for each: which checker answered (prologue-write-checks.ts). */

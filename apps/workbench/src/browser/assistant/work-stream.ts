@@ -49,7 +49,11 @@ export function replaceWindow(previous: View | null, view: View) {
   const earlier = previous.rounds.slice(0, start).filter(round => round.executor !== "plugin");
   if (!earlier.length) return view;
   const rounds = [...earlier, ...view.rounds].sort((a, b) => a.started_at.localeCompare(b.started_at));
-  return { ...view, rounds, earlier_rounds: previous.earlier_rounds };
+  // The new view has the objects of its own rounds. What the earlier ones were given and made stays with them, as it was last read.
+  const nameOf = ({ kind, id }: { kind: string; id: string }) => JSON.stringify([kind, id]), related = (object: View["objects"][number]) => object.relation + nameOf(object.subject), known = new Set(view.objects.map(related));
+  const theirs = new Set(earlier.flatMap(round => [...(round.made ?? []).map(item => nameOf(item.subject)), ...round.materials.flatMap(item => item.object ? [nameOf(item.object)] : [])]));
+  const objects = [...view.objects, ...previous.objects.filter(object => theirs.has(nameOf(object.subject)) && !known.has(related(object)))];
+  return { ...view, rounds, objects, earlier_rounds: previous.earlier_rounds };
 }
 
 interface Reader {
@@ -324,28 +328,10 @@ function bindReadingEvents(thread: HTMLElement, signal: AbortSignal, cancel: () 
       node.open = true; node.dataset.userToggled = "";
     }
   }, { signal, capture: true });
-  thread.addEventListener("toggle", event => {
-    const details = event.target;
-    if (!(details instanceof HTMLDetailsElement) || !details.matches(".assistant-steps, .assistant-activity-fold, .assistant-activity-raw")) return;
-    const body = details.firstElementChild?.nextElementSibling;
-    if (details.open) body?.removeAttribute("hidden");
-    else body?.setAttribute("hidden", "until-found");
-  }, { signal, capture: true });
-  thread.addEventListener("focusin", event => {
-    if (event.target instanceof Element) event.target.closest<HTMLElement>("[data-mw-step]")?.setAttribute("data-step-focus", "");
-  }, { signal });
-  thread.addEventListener("focusout", event => {
-    const row = event.target instanceof Element && event.target.closest("[data-mw-step]");
-    if (!row) return;
-    const release = () => { if (!row.contains(document.activeElement)) row.removeAttribute("data-step-focus"); };
-    if (event.relatedTarget === null) queueMicrotask(release);
-    else if (!(event.relatedTarget instanceof Node) || !row.contains(event.relatedTarget)) row.removeAttribute("data-step-focus");
-  }, { signal });
   thread.addEventListener("click", event => {
     if (!(event.target instanceof Element)) return;
     const summary = event.target.closest("summary");
     if (summary?.parentElement) {
-      if (summary.parentElement.dataset.plain === "true") { event.preventDefault(); return; }
       summary.parentElement.dataset.userToggled = "";
       summary.nextElementSibling?.removeAttribute("hidden");
     }

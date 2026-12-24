@@ -97,6 +97,11 @@ export function guardedSubagents(subagents: NonNullable<PrologueRuntimePort["sub
 export function guardedRecovery(store: PrologueRunStore, runtime: PrologueRuntimePort, recovery: AgentRecoveryCapability): AgentRecoveryCapability {
   return {
     inspect: async session => { await store.loadSession(session.session_id); return recovery.inspect(session); },
+    checkSteps: async run => {
+      const held = await store.loadSession(run.session_id);
+      if (!held.runs.some(one => one.run_id === run.run_id)) throw agentErrors.run_unknown("Run does not belong to this session", { key: "workbench.agent-host.error.round-wrong-session" });
+      return recovery.checkSteps(run);
+    },
     close: async (session, runId, expectedVersion) => {
       const held = await store.loadSession(session.session_id);
       // One of this session's rounds, or a subtask's interrupted round that this session's recovery lists as its own.

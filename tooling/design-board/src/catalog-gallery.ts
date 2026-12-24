@@ -377,7 +377,7 @@ const topics: Record<CatalogChapterId, string[]> = {
   motion: ["transfer", "reflow field-wash", "motion", "foundation"],
   display: ["charts stat usage-figure", "before-after text-count", "content-states overflow", "widths window-blur", "presentation-forms"],
   platform: ["subtask-conversation assistant conversation-reading", "interaction context-toolbar input-receipts", "service-connections connection-need send-card grant-card generated-connection", "install-sheet return-trips", "collab session-sources"],
-  workspace: ["workspace-frame", "task-board record-tabs", "text-directory side-column", "resident-bar bar", "work-line"],
+  workspace: ["workspace-frame", "task-board record-tabs", "text-directory side-column", "resident-bar bar", "work-line", "matters"],
 };
 
 const TOPIC_LABELS: Record<string, string> = {
@@ -433,6 +433,7 @@ const TOPIC_LABELS: Record<string, string> = {
   "text-directory": "workbench.catalog-board.gallery.topic-text-directory",
   "resident-bar": "workbench.catalog-board.gallery.topic-resident-bar",
   "work-line": "workbench.catalog-board.gallery.topic-work-line",
+  "matters": "workbench.catalog.matters.title",
 };
 
 export function topicNav(chapter: CatalogChapterId, title: string, entries: readonly { id: string; title: string }[], say: CatalogSay): string {

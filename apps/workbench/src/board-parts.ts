@@ -27,6 +27,8 @@ export { renderPersonalMenuItems, createWorkbenchSettingsNavigation } from "./se
 export { CONNECTION_NEED_AREA_STYLES, LETTER_AREA_STYLES, PACKAGE_INSTALL_AREA_STYLES, SEND_AREA_STYLES, PLATFORM_AREA_STYLES } from "./styles/platform-area.js";
 export { LETTER_CARD_HEIGHTS, letterCardHtml, type LetterCardView } from "./letter-card.js";
 export { type LineEventState, type LineEventView, type LineOwnerView, renderCardOwn, renderEventCard, renderEventPage, renderInfoLists, renderInfoTabs, renderLaterGroup, renderLineEvent, renderLineUnreadable, renderListEarlier, renderListGroup, renderOwnerMark, renderPlaceCard, renderReplyCarried, renderReplyPlaced, renderReplyReturned, renderReplyWaiting, renderStackCard, renderStackLook, renderTaskCard, renderTaskDecision, renderTaskRow, renderTaskSteps, renderWorkLine, workState, type TaskRowView } from "./work-line-parts.js";
+export { MATTERS_STYLES } from "./styles/matters.js";
+export { type PathNowView, type PathView, renderMatterDay, renderMatterList, renderMatterStart, renderMattersEmpty, renderMattersFailed, renderMattersHead, renderMattersLoading, renderMatterThings, renderPath, renderPathRail, renderPathStrip } from "./matters-parts.js";
 export * as onboardingParts from "./onboarding-parts.js";
 export { ONBOARDING_PART_STYLES } from "./styles/arrival.js";
 export { renderChoices, renderNoticeBanner, renderNoticeList, renderNoticeRow } from "./notification-parts.js";

@@ -127,6 +127,9 @@ for (const path of ["question card", "chat pending receipt", "chat disconnected"
     await service.outcomes.decide(sent.work.work_id, { review_id: review.review_id, version: review.version, decision: "reject" });
     await until(async () => (await service.read(sent.work.work_id)).work.state === "completed", "completion");
     assert.deepEqual(written, [], "a rejection is not an approval: nothing was written");
+    const settled = store.pathSince("web-user", "2000-01-01T00:00:00.000Z").map(({ note }) => note);
+    assert.deepEqual(settled.map(note => [note.by, note.text, note.said, note.decision]).sort((a, b) => Number(!!a[3]) - Number(!!b[3])),
+      [["person", question.prompt, [answer], undefined], ["person", review.summary, undefined, "reject"]], "the person's line keeps what they answered and turned down, once each");
     const reopened = await service.read(sent.work.work_id);
     assert.equal(reopened.rounds[0]!.activity.find(item => item.verb === "ask")?.answer, answer, "the saved receipt preserves the whole answer");
 

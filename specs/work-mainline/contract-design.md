@@ -35,7 +35,7 @@ interface MainlineGroup {
   items: Array<{ item_id: string; pinned: boolean }>;
 }
 interface Mainline {
-  /** 写入凭据：排列的每次写都要带上读到的这一个，别处改过就拒（conflict），带当前值。 */
+  /** 排列或装进的东西每变一次就换一个。写动作不带它；打开着的页面拿它判断要不要重读。 */
   revision: string;
   items: WorkItem[];
   groups: MainlineGroup[];
@@ -44,6 +44,8 @@ interface Mainline {
   current: string | null;
   /** 最近切过的，最近的在前，最多 3 件（MLN-23），不含已完成。 */
   recent: string[];
+  /** 本人说先做的那一样，排在线的最前；它不在线上了就不起作用。 */
+  first: ActionSubject | null;
 }
 ```
 
@@ -70,7 +72,10 @@ interface Mainline {
 | `mainline.subject.read@1`（查询） | 平台的主体读取形状 | `work_item` 作为主体：轻量事项给名字，由对象变成的给来源对象的标题（以调用方身份读）；placement、搜索、组合服务按它认事项（评审 M3） |
 | `mainline.items.create@1` | `{ name } \| { from: ActionSubject } \| { create_as: { kind, name } }`，可带 `group_id`、`request_id` → `{ mainline, item }` | 起个名字；把对象设为事项（先以调用方身份读一次对象，读不到就拒）；「建成 xx」以调用方身份调来源的新建动作，再把新对象设为事项。默认放进第一组的最后 |
 | `mainline.items.convert@1` | `{ item_id, kind }`，可带 `request_id` → `{ mainline, item }` | 「变成 xx」：在来源里新建对象并和轻量事项绑上，装的东西不变，名字改向来源读（MLN-21 在第 37 批走界面） |
+| `mainline.items.detach` | `{ item_id }` → `{ mainline, item }` | 「变回轻事项」：只解除和来源对象的绑定。名字照它当时显示的留下，那个对象改为装在事项里，再「变成」同一种时接回原来那个（MLN-30） |
 | `mainline.items.rename@1` | `{ item_id, name }` | 只对轻量事项 |
+| `mainline.first.set` | `{ subject: ActionSubject \| null }` → `{ mainline }` | 「换一件先做」；`null` 回到原来的先后 |
+| `mainline.objects.complete` | `{ subject, completed }` → `{ subject }` | 请对象的主人标完成或重开。主人没声明 `item.complete` 就拒。要 `mainline:control`：排事项的权限不含动别人的对象 |
 | `mainline.items.move@1` | `{ item_id, group_id, index, pinned? }` | 组内拖动、移到别的组、固定在前 |
 | `mainline.items.complete@1` | `{ item_id, completed: boolean }` | 收进已完成、撤销、放回；事项不存在或已在所求状态就返回当前排列 |
 | `mainline.items.remove@1` | `{ item_id }` | 从主线移出：删容器和它的「装进」关联，不删装的对象、不删来源对象（MLN-10） |
@@ -103,6 +108,8 @@ interface PresentationObject {
     readonly create?: string;
     /** 自家关联：这个插件里和这个对象相关的东西（`defineItemRelatedAction`）。 */
     readonly related?: string;
+    /** 本人在线上标完成、重开时调的动作（`defineItemCompleteAction`）。声明了它，这种对象到日子就是「要做的事」；没声明，日子只是一个时间。 */
+    readonly complete?: string;
     /** 下一步：一句话、能不能直接开始、开始时调哪个动作（`defineItemNextAction`）。 */
     readonly next?: string;
   };
@@ -112,8 +119,9 @@ interface PresentationObject {
 - 三个引用都是 `capability_id@version`，必须是本 Manifest 自己的、形状对得上的动作；SDK 的 `validatePresentationDeclaration` 检查，作者和平台跑同一份（`parsePluginManifest`）。装上的插件与内置插件同一条路，宿主没有按插件名的分支（MLN-14）。
 - **完成信号**（主线 §5 的一行）不另声明：完成就是状态映射到 done 家族；变化经第 32 批的「等你」读取那一个订阅送到页面（事项线合同设计稿 §11），不另起事件。
 - 动作形状（`platform/work-items.ts`，SDK 转出）：
-  - `create`：`{ name, request_id }` → `{ subject }`；同一 `request_id` 返回同一个对象。
-  - `related`：`{ subject }` → `{ subjects: ActionSubject[] }`，最多 200 个。
+  - `create`：`{ name, request_id }` → `{ subject }`；同一 `request_id` 返回同一个对象。少了日子就建不了的（日历），在声明里写明要 `date`，页面先问哪天再建，动作多收一个 `date`。
+  - `complete`：`{ subject, completed }` → `{ subject }`。
+  - `related`：`{ subject }` → `{ subjects: ActionSubject[] }`，最多 200 个。对 `work_item` 这一种声明它，说的是「哪些东西本来就属于这件事项」，不用再放一次：助理用它给出在事项里开的对话（MLN-16）。
   - `next`：`{ subjects: ActionSubject[] }` → `{ items: [{ subject, next: null | { text: string; waiting_on?: string; start?: { action: ExactActionReference; input: Record<string, unknown> } } }] }`：一次批量；`text` 是动词开头的短句，`waiting_on` 是「还差什么、在等谁」（本批文件设计语言建议）；`start` 只能是来源自己的动作。
 - 主线服务读声明：宿主从同一份可信目录交给它（同组合服务的 `SurfacePlugin`），插件不能自报别家的种类。
 
@@ -126,6 +134,13 @@ interface PresentationObject {
   - 背后任务照第 32 批：任务总表里为这些事件办的，以及装进这件事项的任务。
   - 时间角色：沿用呈现声明已有的 `due_at`（排在）、`happened_at`（发生于），不新增角色；日程的「开始于」随第 53 批接日程时再看（事项线合同设计稿 §8 已定）。
 - **安放的两种新去处。** `mainline.place@1` 的输入加一个与 `to` 并列的 `item`（评审 M5：「为哪个事件办」和「在哪件事项里」是两个维度）：`{ kind: "item", item_id }` 放进另一件事项——同时解除它在别的事项里的「装进」，所以只出现在一条线上；`{ kind: "none" }` 不归事项，从所有事项里拿出。任务进事项就是 `holds` 关联绑上任务对象，任务为哪个事件办以及授权、预算、数据范围照常。带 `item` 时须有 `mainline:place` 与 `mainline:arrange`；更换归属在主线库一次提交，原有归属在失败时保留。
+
+- **一条线的先后（122-2）。** `workPathOf`（`packages/contracts/src/services/work-line.ts`）把读到的事件、任务和排列排成「办完的 → 现在能做的 → 以后会来找人的 → 还没开始的」。页面在已经读到的内容上跑，服务替助理跑，两边是同一个函数。
+  - 先后只看事实：本人点了先做的 → 有人停下来等回答的（等得久的在前）→ 出错要看的 → 过期和今天到期的 → 新来的；一样时按本人排的事项顺序。
+  - 只对声明了 `complete` 的种类，到日子才算「要做的事」。
+  - 本人放一放的排到以后，菜单里的件数也不算它。
+  - 提供方报的一行只要打开的地方不对，就只少那个链接，并报一条问题；行本身照样显示。
+- **路上发生的事。** 事件可带 `along_the_way`：它说的是「那段对话里定过什么」，不代表那个对象结束了，所以不影响对象自己在线上的位置，也不计入「等你」。
 
 ## 6. 存储（`mainline/mainline.db`，`horizontal/mainline` 的 Home 库）
 

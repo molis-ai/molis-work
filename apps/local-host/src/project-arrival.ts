@@ -188,6 +188,7 @@ function briefEvent(event: HomeEventView): BriefEvent {
   const open = event.open;
   return {
     event_id: event.event_id, recent: event.recent, title: event.title, summary: event.summary, occurred_at: event.occurred_at, placement: event.placement, needs_attention: event.needs_attention,
+    ...(event.scheduled_at === undefined ? {} : { scheduled_at: event.scheduled_at }),
     open: open ? { surface: open.surface, id: open.kind === "surface" ? null : open.id, title: open.title } : null,
     source_title: event.origin.title,
   };

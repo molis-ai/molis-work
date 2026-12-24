@@ -6,6 +6,7 @@ import { ActionError, type ActionCallContext, type ActionDefinition, type Action
 import { mainlineItemActions, WORK_ITEM_KIND } from "@molis-ai/molis-work-contracts/services/mainline";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { ASSISTANT_CONVERSATION_ACTIONS, ASSISTANT_WORK_LINE_ACTIONS, answeredNotes, assistantWorkLineRegistration, keepMade, workItemOf, type AssistantWorkLineSource } from "../apps/local-host/dist/assistant/assistant-work-line.js";
+import { AssistantOutcomes } from "../apps/local-host/dist/assistant/assistant-outcomes.js";
 import { directEligible } from "../apps/local-host/dist/assistant/assistant-round-actions.js";
 import { mainlineRig, notesPlugin } from "./fixtures/mainline-items-plugin.js";
 
@@ -83,6 +84,27 @@ test("what a conversation newly made goes into its work item, a part's into the 
   assert.equal((await f.held(item_id)).held.length + (await f.held(second)).held.length, 4, "nobody said whose it is");
   await f.person.invoke(mainlineItemActions.complete, { item_id: second, completed: true });
   assert.equal((await workItemOf(work, f.person as never))?.item_id, item_id, "one that is done does not count");
+});
+
+test("a round's own record puts what it made into the work item once; an object it only changed, and one the person took out, stay out", { timeout: 90_000 }, async t => {
+  const f = await rigged(t), work = f.work("庆功宴"), { item_id } = await f.call<Joined>("join", { name: "安排庆功宴" }, f.round(work.session_id!));
+  const puts: string[] = [], signal = new AbortController().signal;
+  const outcomes = new AssistantOutcomes(f.store, { scopeActions: async () => ({ invoke: async (action: { capability_id: string }, input: { subject?: ActionSubject }) => {
+    if (action.capability_id === mainlineItemActions.holdsBind.capability_id) puts.push(input.subject!.id);
+    return f.person.invoke(action as never, input);
+  } }) } as never, PERSON, () => new Date("2026-12-24T02:00:00.000Z"), { jobs: { follow: async () => {} }, signal, parentOf: () => undefined } as never);
+  const view = (more: object): ActionView => ({ capability_id: "notes.save", operation: "command", provider: { provider_id: "fixture.notes", kind: "plugin", title: "Notes" }, availability: { available: true },
+    action: { title: "Save", description: "", kind: "operation", effect: "local_write", scope: "project", audiences: ["agent"], permissions: [], subject_kinds: ["note"], result_subject: { kind: "note", id: "id", revision: "version" }, ...more } }) as never;
+  const create = view({ intake: { item_kind: "note" } }), change = view({ input_subject: { id: "id" } }), put = async (n: number) => { for (let i = 0; i < 200 && puts.length < n; i++) await new Promise(resolve => setTimeout(resolve, 10)); await new Promise(resolve => setTimeout(resolve, 50)); return puts; };
+  for (const id of ["made", "there"]) f.notes.state.notes.set(id, { id, title: id, status: "open" });
+  const answer = (id: string, version: number) => ({ id, version }), step = (call_id: string) => ({ run_id: "r1", call_id });
+  outcomes.recordResult(work, create, { title: "made" }, answer("made", 1), false, step("c1"));
+  assert.deepEqual(await put(1), ["made"]);
+  outcomes.recordResult(work, change, { id: "there" }, answer("there", 2), false, step("c2"));
+  await f.person.invoke(mainlineItemActions.holdsRelease, { subject: { kind: "note", id: "made" }, target: { kind: WORK_ITEM_KIND, id: item_id } });
+  outcomes.recordResult(work, create, { title: "made" }, answer("made", 2), false, step("c3"));
+  assert.deepEqual(await put(2), ["made"]);
+  assert.deepEqual((await f.held(item_id)).held, [conversation(work)], "taken out by the person, it is not put back");
 });
 
 test("MLN-16 a conversation opened in a work item is listed there by the Assistant's own relation; to the person it has a name and a place, to anyone else it is not there", { timeout: 90_000 }, async t => {

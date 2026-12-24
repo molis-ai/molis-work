@@ -35,6 +35,7 @@
     "common.reading.working": "Working on it",
     "common.reading.stopped": "You stopped it. Finished work is kept",
     "common.reading.broken": "This turn was cut short. Finished work is kept",
+    "common.reading.stopped-one": "Stopped: {what}",
     "common.reading.declined": "You declined: {what}. It did not run",
     "common.reading.declined-many": {
       "plural_arg": "n",
@@ -52,6 +53,7 @@
     },
     "common.reading.step-declined": "You declined. It did not run",
     "common.reading.step-not-run": "The turn ended first. It did not run",
+    "common.reading.step-stopped": "Stopped",
     "common.reading.step-again": "It failed, then worked when done again",
     "common.reading.step-failed": "It did not finish",
     "common.reading.step-unsure": "Not confirmed yet",

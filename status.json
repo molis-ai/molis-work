@@ -1,6 +1,6 @@
 {
-  "revision": "19caa9000d00589ffdfbf9d0f8d0387bbb4306ff",
-  "generatedAt": "2026-12-24T01:46:16Z",
+  "revision": "1981644fef68e86d88990c94360c24942ec07cc1",
+  "generatedAt": "2026-12-24T01:52:33Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -8976,7 +8976,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/19caa9000d00589ffdfbf9d0f8d0387bbb4306ff/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/1981644fef68e86d88990c94360c24942ec07cc1/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10095,10 +10095,6 @@
       "title": "修复平台积分托管模型的开关口径、基线表、macOS 租约路径与文档同步"
     },
     {
-      "number": 3860,
-      "title": "本机 MCP 程序那条测试，在慢机器上不再抢跑"
-    },
-    {
       "number": 3874,
       "title": "模型从宿主搬成独立的包 horizontal/models"
     },
@@ -10165,6 +10161,10 @@
     {
       "number": 3902,
       "title": "记忆设置页照实说：没记住、没读到、恢复了几条都不再说错"
+    },
+    {
+      "number": 3903,
+      "title": "134-3 ④ · 改了又删、改了再发布，两件事都说得出来"
     }
   ]
 }

@@ -137,7 +137,9 @@ export function createMemoryEdits(ports: {
           if (text !== null && !text) throw memoryErrors.invalid("Memory text is empty", { key: "workbench.memory.error.text-required" });
           if (request.kind && !MEMORY_FORMAL_KINDS.includes(request.kind)) throw memoryErrors.invalid("Unsupported memory kind for this write", { key: "workbench.memory.error.kind-invalid" });
           const meta: MemoryMetaRecord = { ...located.meta, ...(request.kind ? { kind: request.kind } : {}), ...(request.applies ? { applies: request.applies } : {}),
-            ...(request.expires_at !== undefined ? { expires_at: request.expires_at } : {}), updated_at: at };
+            ...(request.expires_at !== undefined ? { expires_at: request.expires_at } : {}), updated_at: at,
+            // What an AI noted and the person reworded is theirs from then on: tidying and what an AI learns later leave it alone.
+            ...(caller.person && text !== null && text !== located.entry.text && located.meta.source === "auto" ? { source: "manual" as const, basis: "explicit" as const, approved_by: { by: "person" as const } } : {}) };
           const entry = await ports.backend.withCaller(caller).update({ memory_id: located.entry.memory_id,
             ...ports.operations.formal(caller, located, "update", baseVersion), change: { text: text ?? located.entry.text, meta: toEntryMeta(meta, keptUntil(located.entry.meta, request.expires_at)) } });
           const mark = ports.operations.find(caller, `update:${entry.memory_id}`)!;

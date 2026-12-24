@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import type { AssistantSendInput } from "@molis-ai/molis-work-contracts/services/assistant";
 import { sharedGoalChrome } from "./fixtures/goal-browser.js";
+import { openGlobalSearch } from "./fixtures/workbench-bar.js";
 import { pageText } from "./fixtures/page-text.js";
 import { CURRENT_WORK } from "./fixtures/assistant-current-work.js";
 import { openWork, putInput, readWork, seedWork, sendBarrier, sendBrowser, waitWork, type SendBrowser } from "./fixtures/assistant-send-journey.js";
@@ -288,14 +289,18 @@ for (const later of ["", "later words"]) test(`CUI-18: a first message delivered
   assert.equal(await browser.evaluate(`${field}.value`), "", "nothing of it is left for the next new conversation");
 });
 
-test("CUI-18: right after the first message is delivered the discussion takes the box, and its words", { timeout: 90_000 }, async t => {
+test("CUI-18: right after a question from the search founds a conversation, the discussion takes the box and its words", { timeout: 90_000 }, async t => {
   const browser = await projectPage(t); if (!browser) return;
   const barrier = await sendBarrier(browser, [{ urlPattern: "*/api/assistant/send", requestStage: "Response" }, { urlPattern: "*/api/assistant/works/work-*", requestStage: "Request" }]);
+  const asked = "[data-global-search-ask]", words = "xyzzy plugh";
   try {
-    await newWords(browser, "first words"); await browser.click(send);
-    const post = await barrier.next();
-    await newWords(browser, "later words");
-    await barrier.release(post);
+    await newWords(browser, "not sent yet");
+    await browser.evaluate(openGlobalSearch);
+    await browser.waitFor("document.querySelector('[data-global-search-dialog]').open");
+    await browser.evaluate(`(() => { const input = document.querySelector('[data-global-search]'); input.value = ${JSON.stringify(words)}; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await browser.waitFor(`document.querySelector('${asked}')`, 30_000);
+    await browser.click(asked);
+    await barrier.release(await barrier.next());
     // The new conversation is still being read, and stays so until the barrier goes.
     await barrier.next();
     await toDiscussion(browser);
@@ -303,10 +308,13 @@ test("CUI-18: right after the first message is delivered the discussion takes th
     await newWords(browser, "for the others");
   } finally { await barrier.close(); }
   await browser.waitFor(`${CURRENT_WORK} && ${idle}`);
+  assert.equal(await browser.evaluate(`${field}.value`), "for the others");
+  const id = await browser.evaluate<string>(CURRENT_WORK);
+  await waitWork(browser, id, one => one.work.state === "completed" && one.rounds[0]?.text === words && one.work.draft === "");
   await toAssistant(browser);
-  await browser.waitFor(`${field}.value === "later words"`);
-  await waitWork(browser, await browser.evaluate<string>(CURRENT_WORK), one => one.work.state === "completed" && one.work.draft === "later words");
-  await toDiscussion(browser); await browser.waitFor(`${field}.value === "for the others"`);
+  await browser.waitFor(`${field}.value === ""`);
+  await browser.evaluate("document.dispatchEvent(new CustomEvent('molis:assistant-open', { detail: { new: true } }))");
+  await browser.waitFor(`document.querySelector('[data-assistant-head]')?.dataset.about === 'new' && ${field}.value === "not sent yet"`);
 });
 
 for (const later of ["", "later words"]) test(`CUI-18: another window's new draft outlives a first message delivered here${later && ", whose later words stay its own"}`, { timeout: 120_000 }, async t => {

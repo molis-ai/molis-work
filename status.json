@@ -1,6 +1,6 @@
 {
-  "revision": "3856d5377cb17fd2c65cf2095479fbdbb6db1dbb",
-  "generatedAt": "2026-12-24T02:13:36Z",
+  "revision": "7807ee89a256e74bcf0ea6c0a8b95e987133e750",
+  "generatedAt": "2026-12-24T02:25:49Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 2,
@@ -8972,7 +8972,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/3856d5377cb17fd2c65cf2095479fbdbb6db1dbb/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/7807ee89a256e74bcf0ea6c0a8b95e987133e750/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10115,10 +10115,6 @@
       "title": "115-9 同类修复 · 插件页上平台画的卡，被提示条盖住时按了不算"
     },
     {
-      "number": 3889,
-      "title": "读不出来的审批卡，在审批列表和事项线都能拒绝"
-    },
-    {
       "number": 3892,
       "title": "132-4 后续 · 讨论里没发出的话，重启和重新登录后还在"
     },
@@ -10161,6 +10157,14 @@
     {
       "number": 3904,
       "title": "批准卡：电脑很慢时，按一次也算数"
+    },
+    {
+      "number": 3906,
+      "title": "没有名字的 Asana 任务不再让整次搜索和读取失败"
+    },
+    {
+      "number": 3907,
+      "title": "fix(assistant): 终端里还有后台程序时，结束前也先问"
     }
   ]
 }

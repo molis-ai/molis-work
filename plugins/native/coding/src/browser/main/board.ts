@@ -7,7 +7,7 @@ import { sessionTitle } from "../dom.js";
 import { boardActions, childIdOf, drawTasks, glanceHtml, type OpenedStages } from "../task-lines.js";
 import { loadEarlier, readCurrent } from "./read.js";
 import type { Page } from "./page.js";
-import { api, focusWhenHere, roundActive, sessionPath, status } from "./helpers.js";
+import { api, focusWhenHere, roundActive, sessionPath, status, untilHand } from "./helpers.js";
 import { continueRound } from "./configuration.js";
 import type { SessionData } from "./shapes.js";
 
@@ -125,10 +125,16 @@ async function loadRound(page: Page, run: string) {
 
 /**
  * Where a task's record is: its subtask's conversation, its card where it waits for the person, the plan it is a step of, the round doing
- * it, or the other conversation it was handed to. `asks`: the column showed it waiting for the person, whatever this page's board says yet.
+ * it, or the other conversation it was handed to. `asks`: the round the column showed waiting for the person, whatever this page's board
+ * says yet.
  */
-export async function openTask(page: Page, id: string, asks = false): Promise<void> {
-  const { s } = page, task = tasksOf(page).find(one => one.id === id), session = s.current;
+export async function openTask(page: Page, id: string, asks?: string): Promise<void> {
+  const { s } = page, session = s.current;
+  s.taskPress?.abort();
+  const press = s.taskPress = untilHand(page);
+  // What waits for the person is decided on its own card in the conversation.
+  if (asks && await reachCard(page, asks, press.signal)) return;
+  const task = tasksOf(page).find(one => one.id === id);
   if (!task || !boardVerified(page)) return;
   // A session of another tool is on the platform's page for those; the board only says where it stands.
   // Neither is a plugin's background work: it opens in its own plugin.
@@ -148,19 +154,25 @@ export async function openTask(page: Page, id: string, asks = false): Promise<vo
   const run = attempt?.session_id === s.runtimeSessionId ? attempt.run_id : undefined;
   if (run) await loadRound(page, run);
   if (s.current !== session) return;
-  // What waits for the person is decided on its own card in the conversation. The board hears of it before a read of the session brings
-  // the card: read again, then look.
-  if (run && (asks || task.state === "waiting")) {
-    if (toCard(page, run)) return;
-    await readCurrent(page);
-    if (s.current !== session || toCard(page, run)) return;
-  }
+  if (task.state === "waiting" && run && run !== asks && await reachCard(page, run, press.signal)) return;
   const plan = planOf(page, id);
   if (plan) { await page.refs.hooks.openRecord(page, { kind: "plan", run: plan.run }, task.title, { task: id, step: plan.step }); return; }
   if (run) { await page.refs.hooks.openRecord(page, { kind: "round", run }, task.title, { task: id }); return; }
   const other = holder?.kind === "session" ? s.state.sessions.find(item => item.runtime_session_id === holder.session_id) : undefined;
   if (other) { page.host.openItem(page.host.pluginId, other.session_id, sessionTitle(other)); return; }
   status(page, uiText.text("coding.records.unavailable"), true);
+}
+
+/**
+ * To the card a round waits on. The board hears of the question before a read of the session brings its card: read again, then look.
+ * False when there is none; true when it is on show, or the person went on to something else meanwhile.
+ */
+async function reachCard(page: Page, run: string, press: AbortSignal): Promise<boolean> {
+  const { s } = page, session = s.current;
+  await loadRound(page, run);
+  if (s.current === session && !press.aborted && toCard(page, run)) return true;
+  await readCurrent(page);
+  return s.current !== session || press.aborted || toCard(page, run);
 }
 
 /** Brings the question or the approval a round waits on into view, in the conversation. */
@@ -191,7 +203,7 @@ export function goOnBoard(page: Page) {
 /** What the column asks, the line at the conversation's end, and the board in its tab. */
 export function mountBoard(page: Page) {
   const { host, lifetime, q, s } = page, place = q("[data-coding-record-tasks]"), empty: OpenedStages = {};
-  const open = (task: string, asks = false) => void openTask(page, task, asks).catch(error => status(page, { error }));
+  const open = (task: string, asks?: string) => void openTask(page, task, asks).catch(error => status(page, { error }));
   // Hidden, the page cannot hear the column go; the column asks again when the two are side by side once more.
   lifetime.whenVisible(() => () => { s.boardBeside = false; s.boardAsk = null; drawBoard(page); });
   lifetime.own(host.messages.listen((message: UiPageMessage) => {

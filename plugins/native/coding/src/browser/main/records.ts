@@ -186,7 +186,8 @@ export async function openRecord(page: Page, target: RecordTarget, title: string
   } else {
     s.records = [...s.records, { key, title, target, ...of, ...(binding !== undefined ? { binding } : {}), ...(from instanceof HTMLElement && turns.contains(from) ? { from } : {}) }];
   }
-  showRecord(page, key);
+  // Pressed again while it is on show: the keyboard comes to it all the same.
+  if (s.record === key) focusTab(page); else showRecord(page, key);
 }
 
 /** Where the conversation itself was left, whatever record stands over it: its offset, or null when it was being followed. */

@@ -44,7 +44,7 @@ function emptyState(readText: Page["readText"]): Omit<State, "ports" | "follow" 
   return {
     ROLE_NAMES: roleNames(), SECTION_SHORT: {}, SESSION_STATE: sessionStateWords(readText),
     allRuns: [], answeredQuestions: new Set(), artifactRows: [], artifactTicket: 0,
-    board: null, boardAsk: null, boardBeside: false, boardOffered: new Set(), keyboardDue: null, changeItem: "", characterSelections: new Map(), characterSkills: new Map(), characterTitles: new Map(),
+    board: null, boardAsk: null, boardBeside: false, boardOffered: new Set(), keyboardDue: null, taskPress: null, changeItem: "", characterSelections: new Map(), characterSkills: new Map(), characterTitles: new Map(),
     checkpointBusy: false, checkpointKey: "", checkpointLoading: false,
     choiceDialogs: ["workspace", "goal", "writer-directories", "method", "mcp", "character", "delegate"], composerDrawn: "", composerSending: false, composerSendingSessions: new Set(),
     configurations: new Map(), creating: false, creatingCharacterSession: false, current: "", dialogueOffset: 0,

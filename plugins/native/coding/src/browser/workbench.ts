@@ -71,8 +71,8 @@ export function codingWorkbench(host: CodingWorkbenchHost): void {
 // Merged from browser/side-board.ts
 /** What the conversation answers the column (main/board.ts): which runtime session its board belongs to, the task whose record is open, and whether a round runs. */
 export interface BoardAnswer { readonly session: { readonly runtime_id: string; readonly session_id: string } | null; readonly current: string | null; readonly running: boolean }
-/** What the column asks of the conversation: `watch` is answered once the answer differs from `known`; `open` says whether the pressed line showed the task waiting for the person (`asks`); `go-on` lets a stopped conversation go on with the board; `away` says the column was put away. */
-export type BoardAsk = { readonly request_id: string } & ({ readonly kind: "watch"; readonly known: BoardAnswer | null } | { readonly kind: "open"; readonly task: string; readonly asks: boolean } | { readonly kind: "go-on" } | { readonly kind: "away" });
+/** What the column asks of the conversation: `watch` is answered once the answer differs from `known`; `open` names the round of this conversation the pressed line showed waiting for the person (`asks`); `go-on` lets a stopped conversation go on with the board; `away` says the column was put away. */
+export type BoardAsk = { readonly request_id: string } & ({ readonly kind: "watch"; readonly known: BoardAnswer | null } | { readonly kind: "open"; readonly task: string; readonly asks?: string } | { readonly kind: "go-on" } | { readonly kind: "away" });
 
 /**
  * The task board of the Coding conversation in front, in the workbench's right column. It follows the board itself, on its own page grant;
@@ -84,7 +84,7 @@ export function mountSideBoard(host: CodingWorkbenchHost): void {
   const place = root.querySelector<HTMLElement>("[data-coding-tasks]")!, opened: OpenedStages = {};
   const request = pluginRequest({ pluginRoute: path => host.pluginRoute(path) }, { scope, fallback: () => t.text("coding.error.request") });
   let hand: BoardHand = {};
-  let context: UiSideContext | null = null, epoch = -1, answer: BoardAnswer | null = null, asked = "", shown = false, opening: { readonly request: string; readonly task: string; readonly asks: boolean } | undefined;
+  let context: UiSideContext | null = null, epoch = -1, answer: BoardAnswer | null = null, asked = "", shown = false, opening: { readonly request: string; readonly task: string; readonly asks?: string } | undefined;
   let board: ReturnType<typeof followConversationBoard> | undefined, state: Parameters<typeof drawTasks>[1] = { kind: "loading" };
 
   const ask = (command: Omit<BoardAsk, "request_id"> & Record<string, unknown>, focus = false) => {
@@ -93,7 +93,10 @@ export function mountSideBoard(host: CodingWorkbenchHost): void {
     messages.send({ type: "molis:side-context-command", context_epoch: epoch, ...(focus ? { focus } : {}), command: { request_id, ...command } });
     return request_id;
   };
-  const asking = (task: string) => state.kind !== "loading" && Boolean(state.view?.tasks.some(one => one.id === task && one.state === "waiting"));
+  const asking = (id: string) => {
+    const task = state.kind === "loading" ? undefined : state.view?.tasks.find(one => one.id === id);
+    return task?.state === "waiting" && task.attempt?.session_id === answer?.session?.session_id ? task.attempt?.run_id : undefined;
+  };
   const open = (task: string, asks = asking(task)) => { opening = { request: ask({ kind: "open", task, asks }, true), task, asks }; };
   const watch = () => { asked = ask({ kind: "watch", known: answer }); };
   const draw = () => {

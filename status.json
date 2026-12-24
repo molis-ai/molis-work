@@ -1,6 +1,6 @@
 {
   "revision": "6de25167cdf768eb6583184c7b628b9a723f61c3",
-  "generatedAt": "2026-12-24T12:47:20Z",
+  "generatedAt": "2026-12-24T12:54:03Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -7247,8 +7247,8 @@
       "batch": "124",
       "title": "Gmail 全文和附件、YouTube 字幕",
       "kind": "实现",
-      "status": "实施中",
-      "progressText": "实施中",
+      "status": "待评审",
+      "progressText": "待评审",
       "condition": "",
       "group": "active",
       "prs": [

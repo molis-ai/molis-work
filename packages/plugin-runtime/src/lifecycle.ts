@@ -375,6 +375,16 @@ export function copyPluginRefusalOrigin<E extends object>(source: unknown, targe
 }
 
 /**
+ * A refusal of the Host's own that repeats what a plugin said when it caused it: `activation` is the instance whose door let those words
+ * through, and the key reads only in its dictionary. The refusal stays the Host's, so a plugin it is handed to passes it on as it was
+ * raised; that plugin's door would take another plugin's own failure for one naming words that are not its to name.
+ */
+export function inPluginWords<E extends object>(activation: object, refusal: E): E {
+  refusedBy.set(refusal, activation);
+  return refusal;
+}
+
+/**
  * A failure the platform raised itself around a plugin's call — the extension host's "this plugin is not answering" — whose words are the
  * Host's own: it passes the plugin's door as it is. Only Host code holds this; a plugin's code in the extension process cannot reach it.
  */

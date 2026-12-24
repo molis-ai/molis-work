@@ -129,8 +129,7 @@ function choiceCommands(page: Page): CommandItem[] {
       hint: held.character ? readText("coding.character.next", { title: s.characterTitles.get(s.current) || "" }) : readText("coding.character.none-next"),
       keywords: ["character", "角色"], adds: "user", enabled: open, run: () => refs.openCharacter() },
     { slash: "methods", label: counted(readText("coding.attach.method"), held.methods), hint: readText("coding.palette.methods-hint"), keywords: ["skill", "技能"], adds: "list", enabled: open, run: () => openMethods(page) },
-    { slash: "actions", label: counted(readText("coding.attach.actions"), held.actions), hint: readText("coding.actions.label"), keywords: ["action", "动作", "能力"], adds: "workflow", enabled: open, run: () => refs.openActions() },
-    { slash: "mcp", label: counted("MCP", held.mcp), hint: readText("coding.mcp.title"), keywords: ["tool", "工具"], adds: "network", enabled: open, run: () => page.refs.hooks.openMcp(page) },
+    { slash: "mcp", label: counted(readText("coding.attach.mcp"), held.mcp), hint: readText("coding.mcp.title"), keywords: ["resource", "资料"], adds: "network", enabled: open, run: () => page.refs.hooks.openMcp(page) },
     { slash: "delegate", label: readText("coding.delegate.title"), hint: readText("coding.palette.delegate-hint"), keywords: ["委派", "delegate"], adds: "share", enabled: open, run: () => refs.cooperationUi.openDialog() },
     // This session's memory: what it has learned and can clear, one press away rather than under 工作区与目标.
     { slash: "memory", label: readText("coding.memory.session"), hint: readText("coding.palette.memory-hint"), keywords: ["记忆", "memory", "清除"], adds: "sparkles", enabled: Boolean(s.current),

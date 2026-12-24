@@ -180,6 +180,7 @@ export {
   runWithMolisWorkHome,
   scopedMolisWorkHome,
   syncPath,
+  withFileLock,
 } from "./adapters/local-security-paths.js";
 export {
   KeychainUnavailableError,

@@ -75,8 +75,8 @@
 | `risk.create@1` | command，`concurrent` | `{ title, statement, impact, likelihood, treatment?, owner_name?, links? }` → `{ risk }`；`links` 每个先经对象读取器核对在、读得到；`result_subject` 指向新风险 |
 | `risk.update@1` | command | `{ risk_id, title?, statement?, impact?, likelihood?, treatment?, owner_name? }` → `{ risk }`；本机后存为准，只写这次给出的字段（决定 70，不比版本）；已关闭报 `risk.closed` |
 | `risk.status.set@1` | command，`concurrent` | `{ risk_id, status, note? }` → `{ risk, review_left? }`；关闭提交后归档这条风险的复查任务（委托 Schedule）；归档没成功时返回 `review_left`，页面提示并可重试（`risk.review.cancel@1`）；重新打开不自动恢复复查 |
-| `risk.links.add@1`／`risk.links.remove@1` | command，`concurrent` | `{ risk_id, subject }` → `{ links }`（加之前用读取器核一次这个对象在、读得到） |
-| `risk.notes.add@1` | command | `{ risk_id, text }` → `{ event }` |
+| `risk.links.add@1`／`risk.links.remove@1` | command，`concurrent` | `{ risk_id, subject }` → `{ risk_id, revision, links }`（加之前用读取器核一次这个对象在、读得到） |
+| `risk.notes.add@1` | command | `{ risk_id, text }` → `{ risk_id, revision, event }` |
 | `risk.review.get@1` | query，`concurrent` | `{ risk_id }` → `{ state: "ok"\|"unavailable", review }`：委托 Schedule `tasks.list`（按对象 `{ kind: "risk", id }` 筛）；`review` 是这条风险的那一个复查（时间、`scheduled`／`paused`／`done`、focus、上一轮结果或没跑成的原因分开给、这个任务的读取授权计数与 `risk` 组状态，平台说不出时为 null），没安排过为 null；项目没启用 Schedule 或调用者够不到它时 `state: "unavailable"`（目录不区分这两种）。实现时改：一条风险只有一个复查，不返回任务列表（见 §9） |
 | `risk.review.schedule@1` | command，`concurrent` | `{ risk_id, at, focus? }` → `{ review }`：没有复查就新建、有就改到新时间并重新打开（同一个任务，不另建）；Schedule 的一次性对象任务，标题是风险标题、说明是人写的 `focus`（不写时用风险的描述，都是用户的原话，不存译文）、对象是这条风险；已关闭的风险以 `risk.closed` 拒绝，过去的时间以 Schedule 的 `schedule.task_invalid` 拒绝 |
 | `risk.review.enabled@1`、`risk.review.cancel@1` | command，`concurrent` | `{ risk_id, enabled }`／`{ risk_id }`：只动按对象筛出的这条风险的任务（不收 `task_id`，所以碰不到别的任务），再委托 Schedule 暂停／恢复、归档；过了时间的复查恢复被 Schedule 拒绝，要重新安排；没有复查时 cancel 返回 `cancelled: false` |

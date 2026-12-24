@@ -305,8 +305,7 @@ export async function startRound(page: Page, id: string, input: string | Materia
       ...extra, task, ...(typeof input === "object" ? noticeFields(input.material_notice_offsets) : {}), intent, provider_id, model_id, ...composerModels.effort(), workspace_id: selection.workspace_id, skills: selection.skills,
       // The naming envelope the Host takes off before Coding reads the request: resending the session's Skills names them (§2.3).
       named_skills: selection.skills,
-      ...(selection.action_tools === undefined ? {} : { action_tools: selection.action_tools }),
-      mcp_tools: selection.mcp_tools, mcp_sources: selection.mcp_sources, materials: selection.materials, character: selection.character,
+      mcp_sources: selection.mcp_sources, materials: selection.materials, character: selection.character,
       character_skill_ids: s.characterSkills.get(id), ...(intent === "parallel" ? { writer_assignments: selection.writer_assignments } : {}),
       ...(selection.worktree_id ? { worktree_id: selection.worktree_id } : {}),
       ...(selection.images?.length ? { images: selection.images } : {}),
@@ -324,7 +323,7 @@ export async function startRound(page: Page, id: string, input: string | Materia
 export function currentSelection(page: Page, id: string): RoundSelection {
   const { s } = page;
   return {
-    workspace_id: s.workspaceId, ...(s.worktree ? { worktree_id: s.worktree.worktree_id } : {}), skills: structuredClone(s.methodSelections.get(id) || []), mcp_tools: structuredClone(s.mcpSelections.get(id) || []),
+    workspace_id: s.workspaceId, ...(s.worktree ? { worktree_id: s.worktree.worktree_id } : {}), skills: structuredClone(s.methodSelections.get(id) || []),
     mcp_sources: structuredClone(s.mcpSourceSelections.get(id) || []), materials: structuredClone(s.materialSelections.get(id) || []),
     character: structuredClone(s.characterSelections.get(id) ?? null), writer_assignments: [],
   };

@@ -5,7 +5,7 @@ import { ActionError, defineErrorCodes, type ActionSchema, type InferActionInput
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { PluginActionClient, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { agentHostCapabilities as agent, type AgentMcpToolRef, type AgentRunView, type AgentRunCodeIntelligence } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentHostCapabilities as agent, type AgentRunView, type AgentRunCodeIntelligence } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentSteerReceipt } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { codingExecutorActions } from "./executor-actions.js";
 import type { CodingActivation } from "./route-activation.js";
@@ -37,7 +37,6 @@ interface SessionRead {
   session: { session_id: string; title: string; runtime_session_id?: string | null; queued_inputs?: import("@molis-ai/molis-work-contracts/services/agent-inputs").AgentQueuedInput[] };
   runs: AgentRunView[];
   configuration: Settings | null;
-  mcp_tools?: AgentMcpToolRef[];
   recovery_required?: boolean;
   error?: string;
 }
@@ -74,18 +73,15 @@ async function settings(call: CodingActionCall, own: Settings | null, mode?: str
 const keep = (call: CodingActionCall, sessionId: string, configuration: Settings) =>
   call.routed("coding.update-session", { method: "PATCH", params: { sessionId }, query: {}, body: { configuration } });
 /**
- * What the page sends with every round it starts besides the settings (`client.ts` startRound): the Skills and MCP choices, and writer
+ * What the page sends with every round it starts besides the settings (`client.ts` startRound): the Skills and MCP material sources, and writer
  * assignments only for parallel writers. The start reads the session's other choices itself. The Skills are the ones the delegating round
  * hands over, then the session's own choice (`mergedSkills`); whether a `manual` one was named is the Host's to say, from the call.
  */
 const roundOf = (a: CodingActivation, sessionId: string, { writer_assignments, worktree, ...chosen }: Settings, task: string, delegated: readonly SkillSelection[]) => {
-  const saved = (key: string) => {
-    const value = a.context.services?.storage?.get(`${key}:${sessionId}`);
-    return typeof value === "string" ? JSON.parse(value) as unknown : undefined;
-  };
+  const sources = a.context.services?.storage?.get(`mcp-sources:${sessionId}`), saved = typeof sources === "string" ? JSON.parse(sources) as unknown : undefined;
   // The worktree the person pointed the session at runs the Assistant's rounds too, as it runs the page's.
   return { ...chosen, ...(chosen.intent === "parallel" && writer_assignments ? { writer_assignments } : {}), ...(worktree ? { worktree_id: worktree.worktree_id } : {}),
-    skills: mergedSkills(delegated, savedSkills(a.context, sessionId)), mcp_tools: saved("mcp"), mcp_sources: saved("mcp-sources"), task };
+    skills: mergedSkills(delegated, savedSkills(a.context, sessionId)), mcp_sources: saved, task };
 };
 
 /**
@@ -118,7 +114,7 @@ export function codingExecutor(a: CodingActivation): void {
       runtime_session_id: read.session.runtime_session_id ?? null,
       ...(read.session.queued_inputs ? { queued_inputs: read.session.queued_inputs } : {}),
       recovery: read.recovery_required ? { message: cutHead(read.error || t.text("coding.server.record-check-in-coding"), 2000) } : null,
-      workspace_id: read.configuration?.workspace_id ?? null, mcp_tools: read.mcp_tools ?? [] };
+      workspace_id: read.configuration?.workspace_id ?? null };
   });
   action(codingExecutorActions["session.update"], async (input, call) => {
     known(input.mode);

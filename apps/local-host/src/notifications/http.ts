@@ -87,7 +87,7 @@ export interface NotificationsHttpPorts extends Entry {
   readonly assertAccountCurrent?: () => void;
 }
 
-export const NOTIFICATIONS_PATH = "/api/notifications";
+const NOTIFICATIONS_PATH = "/api/notifications";
 type Change = (run: <Input>(definition: ActionDefinition<Input, unknown>) => Promise<unknown>) => Promise<unknown>;
 /** Each change by the field only it carries; the schema of the change checks the rest. */
 const CHANGES: readonly (readonly [field: string, change: Change])[] = [

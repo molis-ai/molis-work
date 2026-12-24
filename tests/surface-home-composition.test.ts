@@ -470,6 +470,61 @@ test("SCS-09 SCS-17 cancellation, retained overview authority, and catalog repla
   }
 });
 
+test("SCS-09 a page's first home outlives a slow plugin and action discovery, then its reads get their own three seconds", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let now = 0;
+  t.mock.method(performance, "now", () => now);
+  const pass = (ms: number) => { now += ms; t.mock.timers.tick(ms); };
+  const settle = () => new Promise<void>(resolve => setImmediate(resolve));
+  const notes = installation("notes", 0), slow = installation("slow", 1);
+  const views = [overview("notes", notes), overview("slow", slow)];
+  const open = (mode: "home" | "bounded", session = new AbortController()) => {
+    const admission = Promise.withResolvers<void>(), catalog = Promise.withResolvers<SurfacePlugin[]>(), directory = Promise.withResolvers<{ views: ActionView[]; retain: () => () => void }>();
+    const signals: AbortSignal[] = [], deadline = startSurfaceRead(session.signal, mode);
+    t.after(() => deadline.dispose());
+    const h = harness([notes, slow], views, { signal: session.signal, beforeEffect: () => admission.promise, catalog: () => catalog.promise, discover: () => directory.promise }, {
+      deadline, overview: async (view, signal) => {
+        signals.push(signal);
+        return view === views[1] ? new Promise<PresentationOverview>(() => undefined) : { summary: { key: "notes.home.summary" }, subjects: [], start: [] };
+      },
+    });
+    let settled = false;
+    const composing = h.compose().finally(() => { settled = true; });
+    composing.catch(() => undefined);
+    return { session, admission, catalog, directory, signals, composing, settled: () => settled };
+  };
+
+  const home = open("home");
+  pass(4_000); home.admission.resolve(); await settle();
+  pass(4_000); home.catalog.resolve([notes, slow]); await settle();
+  pass(4_000); await settle();
+  assert.equal(home.settled(), false, "discovery is still under way");
+  home.directory.resolve({ views, retain: () => () => undefined }); await settle();
+  assert.equal(home.signals.length, 2);
+  pass(2_999); await settle();
+  assert.equal(home.settled(), false, "the reads have three seconds of their own");
+  pass(1);
+  const result = await home.composing;
+  assert.equal(card(result, notes).state, "ok");
+  assert.equal(card(result, slow).state, "unreadable");
+  assert.ok(home.signals.every(signal => !signal.aborted), "a slow owner continues under the page's session");
+
+  const broken = open("home"), failure = new Error("Directory failed");
+  broken.admission.resolve(); broken.catalog.resolve([notes, slow]); broken.directory.reject(failure);
+  await assert.rejects(broken.composing, failure);
+
+  const left = open("home"), cancelled = new ActionError("actions.cancelled", "Page left", { text_key: "" });
+  left.admission.resolve(); left.catalog.resolve([notes, slow]); await settle();
+  left.session.abort(cancelled);
+  await assert.rejects(left.composing, cancelled);
+  assert.equal(left.signals.length, 0);
+
+  const bounded = open("bounded");
+  bounded.admission.resolve(); bounded.catalog.resolve([notes, slow]); await settle();
+  pass(3_000);
+  await assert.rejects(bounded.composing, { code: "surfaces.compose_failed" });
+});
+
 test("SCS-09 SCS-17 replacing the values registration during overview cannot attach the old directory row to a new provider token", { timeout: 10_000 }, async () => {
   const notes = installation("notes", 0), a = subject("note", "a");
   const read = overview("notes", notes, [object("note")]);

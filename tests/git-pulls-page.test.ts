@@ -151,13 +151,13 @@ test("a review asked of the person goes out only with something in it", () => {
 });
 
 test("what can be fixed is offered on one's own pull request where it can be done, and how it goes stands under it", () => {
-  const taker = { title: "Coder", problem: null, here: true }, local = { head: HEAD, upstream: HEAD, behind: 0, merging: false, remote: "origin" }, fixes = (more: Partial<NonNullable<State["fixes"]>> = {}) => ({ taker, local, fixes: [], ...more });
+  const taker = { title: "Coder", problem: null, here: true }, local = { head: HEAD, upstream: HEAD, behind: false, merging: false, remote: "origin" }, fixes = (more: Partial<NonNullable<State["fixes"]>> = {}) => ({ taker, local, fixes: [], ...more });
   const open: Partial<State> = { items: new Set(["checks", "talk"]), detail: detail({ here: true }) }, starts = (more: Partial<State>) => offered({ ...open, ...more }, "fix").map(([, value, on]) => [value, on]);
   assert.deepEqual(starts({ fixes: fixes() }), [["check:phone", true], ["thread:t1", true]]);
   // Nobody who changes files is on, GitHub was not asked yet, or it is somebody else's: nothing of it is shown.
   for (const none of [{ fixes: null }, { fixes: fixes({ taker: null }) }, { fixes: fixes(), detail: detail({ here: true, mine: false }) }]) assert.deepEqual(starts(none), []);
   assert.deepEqual(starts({ fixes: fixes(), starting: "check:phone" }), [["thread:t1", false]], "one at a time");
-  for (const [more, said] of [[{ detail: detail({ here: false }) }, /先切过去才能修。 切到这个分支/u], [{ detail: detail({ here: true, rules: ["AGENTS.md"] }) }, /改了项目规则/u], [{ detail: detail({ here: true, files_total: 140 }) }, /改了 140 个文件，看不全/u], [{ fixes: fixes({ local: { ...local, head: "x", behind: 1 } }) }, /先拉取才能修/u], [{ fixes: fixes({ taker: { ...taker, here: false } }) }, /另一个文件夹/u]] as [Partial<State>, RegExp][]) {
+  for (const [more, said] of [[{ detail: detail({ here: false }) }, /先切过去才能修。 切到这个分支/u], [{ detail: detail({ here: true, rules: ["AGENTS.md"] }) }, /改了项目规则/u], [{ detail: detail({ here: true, files_total: 140 }) }, /改了 140 个文件，看不全/u], [{ fixes: fixes({ local: { ...local, head: "x", behind: true } }) }, /先拉取才能修/u], [{ fixes: fixes({ taker: { ...taker, here: false } }) }, /另一个文件夹/u]] as [Partial<State>, RegExp][]) {
     assert.deepEqual(starts({ fixes: fixes(), ...more }), []);
     assert.match(words(drawn({ ...open, fixes: fixes(), ...more })), said);
   }
@@ -185,8 +185,36 @@ test("what can be fixed is offered on one's own pull request where it can be don
   for (const [one, said] of later) {
     assert.match(words(drawn({ ...open, fixes: fixes({ fixes: [{ ...done, ...one }] }) })), said);
   }
-  // A check is one of a commit: after a push, what was done about the last one is not told of this one.
-  assert.doesNotMatch(drawn({ ...open, fixes: fixes({ fixes: [{ ...done, head_sha: "b".repeat(40) }] }) }), /Coder 改了/u);
+  // A check is one of a commit: after a push, what was done about the last one is not told of this one, unless it is still to be committed.
+  const before = { ...done, head_sha: "b".repeat(40) };
+  assert.doesNotMatch(drawn({ ...open, fixes: fixes({ fixes: [{ ...before, left: [], commit: { id: "c".repeat(40), pushed: true } }] }) }), /已经提交/u);
+  assert.deepEqual(ships({}, before)[0], [["fix-ship", true]]);
+  // Where its own place is not on show, the check running again or the thread closed, it stands in a line of its own.
+  const again = { ...open, items: new Set(["fixes"]), detail: detail({ here: true, check_rows: [row("k1", "phone", "running")], checks: { total: 1, passed: 0, failed: 0, running: 1, skipped: 0 } }) };
+  assert.match(words(drawn({ ...again, fixes: fixes({ fixes: [before] }) })), /1 处改好了，还没提交 a\.ts .*Coder 改了 1 个文件.*提交并推送/u);
+  assert.doesNotMatch(drawn({ ...again, fixes: fixes({ fixes: [{ ...before, left: [] }] }) }), /还没提交/u);
+  assert.match(words(drawn({ ...again, talk: talk({ threads: [thread({ resolved: true })] }), fixes: fixes({ fixes: [{ ...done, kind: "thread" as const, target: "t1" }] }) })), /1 处改好了，还没提交/u);
+  // Jobs of two workflows can share a name: each is asked about, and told of, on its own.
+  const twice = { ...open, detail: detail({ here: true, check_rows: [row("k1", "phone", "failed"), row("k4", "phone", "failed")], checks: { total: 2, passed: 0, failed: 2, running: 0, skipped: 0 } }) };
+  assert.deepEqual(offered({ ...twice, fixes: fixes() }, "fix").map(([, value]) => value).slice(0, 2), ["check:phone", "check:phone\n#2"]);
+  assert.equal(words(drawn({ ...twice, fixes: fixes({ fixes: [{ ...fix, target: "phone\n#2" }] }) })).match(/Coder 在修/gu)?.length, 1);
+});
+
+test("what is answered about one pull request leaves the next one opened as it is", async () => {
+  const { writing } = await import("../plugins/native/git/src/browser/pull-writes.js"), { fixing } = await import("../plugins/native/git/src/browser/pull-fixes.js");
+  const draft = { ...NO_REVIEW, summary: "Two things", at: 1 }, sent = { id: "s1", kind: "review" as const, target: "", state: "unknown" as const, number: 18, problem: null, place_url: "", attempted_at: null, result: null };
+  let answer = (_given: unknown) => {}, refuse = (_error: Error) => {};
+  const edits: unknown[] = [], held = { workspace: "w", open: 18, detail: detail(), talk: null, card: null, sends: [sent] as unknown[], checking: null as string | null, trouble: null, review: { ...NO_REVIEW }, clock: 0, fixes: null, starting: null as string | null, fixTrouble: null };
+  const on = { page: { drafts: { edit: (...given: unknown[]) => edits.push(given) }, heard: {}, lifetime: { visible: true, assertCurrent() {} }, host: { request: () => new Promise((resolve, reject) => { answer = resolve; refuse = reject; }) } }, state: held, current: () => true, draw() {}, reveal() {}, again: async () => {} };
+  const settled = () => new Promise(resolve => setTimeout(resolve));
+  const goOn = () => Object.assign(held, { open: 21, detail: detail({ number: 21, mine: false }), sends: [], checking: null, review: draft, starting: "check:types" });
+  writing(on as unknown as Parameters<typeof writing>[0], "check-send", "s1", false);
+  goOn(); answer({ send: { ...sent, state: "sent" } }); await settled();
+  assert.deepEqual([held.review, held.sends, edits], [draft, [], []], "the review being written there stays");
+  Object.assign(held, { open: 18, detail: detail(), starting: null });
+  fixing(on as unknown as Parameters<typeof fixing>[0], "fix", "check:phone", false);
+  goOn(); refuse(new Error("busy")); await settled();
+  assert.deepEqual([held.fixTrouble, held.starting], [null, "check:types"]);
 });
 
 test("a fix is committed and pushed on its own branch only, also where the page had not seen the folder go to another", async t => {

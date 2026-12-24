@@ -86,7 +86,7 @@ const fixtureActions = (lookup: boolean, prefix = 'installedfixture'): Record<st
     body: "services.storage.set('value', input.value); return input.value;" },
   [prefix + '.read']: { operation: 'query', input: { type: 'null' }, body: "return services.storage.get('value') ?? 'empty';" },
   [prefix + '.schedule']: { operation: 'command', input: { type: 'string' },
-    body: "return (await services.actions.invoke({ capability_id: 'schedules.add', version: 1 }, { operation: '" + prefix + ".save', at: input, input: { value: 'scheduled' }, inbox: false })).scheduleId;" },
+    body: "return (await services.actions.invoke({ capability_id: 'schedules.add', version: 1 }, { operation: '" + prefix + ".save', at: input, input: { value: 'scheduled' }, notify_done: false })).scheduleId;" },
   ...(lookup ? { [prefix + '.lookup']: { operation: 'command' as const, input: { type: 'null' },
     body: "const value = await services.actions.invoke({ capability_id: 'fixture.lookup', version: 1 }, null); services.storage.set('value', value); return value;" } } : {}),
 });

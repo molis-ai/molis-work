@@ -2,7 +2,6 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { listTestFeedSourceCatalog } from "./fixtures/feed-library.js";
 import { scriptRssNetwork } from "./fixtures/source-network.js";
 import { attentionEntryKey, attentionEntryOfKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
-import { fireScheduleDue, scheduledOwnerPlugin } from "./fixtures/schedule-runtime.js";
 import { FEED_ACTION_PERMISSIONS, feedCaptureUse, feedSourceActions } from "@molis-ai/molis-work-plugin-feed";
 import { bindActionClient, JUDGMENT_RESULT_TYPE, type JudgmentUse } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
@@ -15,7 +14,6 @@ import test from "node:test";
 import vm from "node:vm";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost, molisWorkHostProjectReference, recordProjectEnabledConsentAtHome, projectActionAvailability } from "@molis-ai/molis-work-app-local-host";
-import { scheduledOperationActions, SCHEDULE_PLUGIN_ID } from "@molis-ai/molis-work-plugin-schedule";
 import { accountSourceRecord } from "./fixtures/feed-account-source.js";
 import { INBOX_ACTION_PERMISSIONS, INBOX_PLUGIN_ID, inboxActions, inboxJudgmentTrigger, inboxNextUse, type InboxJudgmentState, type InboxStageData } from "@molis-ai/molis-work-plugin-inbox";
 import { definePlugin, type PluginDefinition } from "@molis-ai/molis-work-plugin-sdk";
@@ -210,62 +208,6 @@ test("HTTP admission, ingestion, workflow and scheduler events judge by the rule
     assert.equal(localCalls, 5);
   } finally {
     if (server.listening) await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
-    await host.close(); await rm(home, { recursive: true, force: true });
-  }
-});
-
-test("a plugin reminder gets the saved Inbox next step like every other arrival, and a failing judgment never un-delivers it", { timeout: 60_000 }, async () => {
-  const home = await mkdtemp(join(tmpdir(), "automatic-inbox-reminder-"));
-  const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
-  const created = await catalog.createProject({ display_name: "提醒判断", actor_id: "test" });
-  const project = catalog.getProject(created.project_id);
-  catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("feed"), actor_id: "test" });
-  catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("inbox"), actor_id: "test" });
-  // The person turned these plugins on, as the product's enable records it (决定 70 行为即授权; batch 113 P3).
-  await recordProjectEnabledConsentAtHome(home, project.project_id, ["feed", "inbox"].map(builtinPluginUuid));
-  const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
-  const caller: ActionCallContext = { actor_id: "owner", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...INBOX_ACTION_PERMISSIONS, "evidence:read"] };
-  const inputs: string[] = [];
-  let failure = false;
-  const functions: FunctionsHostOptions = { provider: {
-    async evaluate(_record, input) {
-      inputs.push(input);
-      if (failure) throw new Error("provider down");
-      return { primitive: "choice", choice: "inbox.done", holds: null, probability: null, score: null, legend: null,
-        probabilities: { "inbox.done": 1 }, confidence: null, model: "fixture-model" };
-    },
-  } };
-  const policy = projectActionAvailability((options, run) => withCatalog(options, run), home);
-  const owner = scheduledOwnerPlugin();
-  catalog.close();
-  const host = new MolisWorkLocalHost({ homeDirectory: home, functions, actionAvailability: policy,  pluginFixtures: { project: [owner.definition] } });
-  const withCatalog = host.configurePersonalPlanning(home, host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog);
-  const history = () => withFunctionsService(home, service => service.listJudgments(), functions);
-  try {
-    await host.actionClient(reference).invoke(caller, inboxActions.writeJudgment, { function_key: "system_pick_inbox_next" });
-    const runtime = await host.withProject(reference, runtime => runtime);
-    const feed = createLocalFeedApplication(runtime.store.db);
-    const timed = owner.actions(project.project_id);
-    const due = new Date(Date.now() + 60_000);
-    const entryOf = (text: string) => {
-      const item = feed.snapshot(runtime.project_id).feed_items.find(row => row.source_id === "plugin-notifications:" + SCHEDULE_PLUGIN_ID && row.summary === text)!;
-      return feed.listInboxEntries(runtime.project_id).find(entry => entry.subject_id === item.item_id)!;
-    };
-
-    await timed.invoke(scheduledOperationActions.add, { at: due.toISOString(), operation: "summarize", input: { text: "复习《学而》" }, inbox: true });
-    await fireScheduleDue(home, project.project_id, new Date(due.getTime() + 1_000));
-    const first = entryOf("复习《学而》");
-    assert.equal(first.status, "open");
-    assert.equal(history().filter(record => record.subject.id === attentionEntryKey(first)).length, 1, "the result's Inbox entry got its next-step judgment");
-    assert.deepEqual(history().find(record => record.subject.id === attentionEntryKey(first))!.suggested_behavior_ids, ["inbox.done"]);
-
-    failure = true;
-    const secondDue = new Date(Date.now() + 120_000);
-    await timed.invoke(scheduledOperationActions.add, { at: secondDue.toISOString(), operation: "summarize", input: { text: "复习《为政》" }, inbox: true });
-    await fireScheduleDue(home, project.project_id, new Date(secondDue.getTime() + 1_000));
-    assert.equal(entryOf("复习《为政》").status, "open", "a judgment failure does not take the result out of the Inbox");
-    assert.ok(inputs.length >= 2, "the failing judgment was attempted");
-  } finally {
     await host.close(); await rm(home, { recursive: true, force: true });
   }
 });

@@ -7,9 +7,9 @@ import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-ho
 import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 
-// horizontal/agent-host README「开发要求」: a round's action pack is registered once per id in the SDK's process-wide catalog,
-// so its id covers everything the pack declares. Coding's 执行 (builder) role may suggest, 修改 (writer) may not: with the same
-// action tools, the two packs used to share an id, and the second round was refused (SCENARIO_PACK_INVALID).
+// horizontal/agent-host README「开发要求」: a round's tool pack is registered once per id in the SDK's process-wide catalog, so its id covers
+// everything the pack declares. Coding's 执行 (builder) role may change things and suggest, 修改 (writer) only reads through the gateway: two
+// packs that shared an id refused the second round (SCENARIO_PACK_INVALID).
 
 const roles = Object.fromEntries(codingManifest.actions!.flatMap(row => {
   const role = workExecutorRoleOf(row.action);
@@ -17,7 +17,7 @@ const roles = Object.fromEntries(codingManifest.actions!.flatMap(row => {
 })) as Record<WorkExecutorRole, ActionDefinition>;
 type Session = { session_id: string; mode: string | null; runs: AgentRunView[] };
 
-test("a session that ran 执行 runs 修改 next in the same Home: the two rounds' action packs do not collide", { timeout: 90_000 }, async t => {
+test("a session that ran 执行 runs 修改 next in the same Home: the two rounds' gateways do not collide", { timeout: 90_000 }, async t => {
   const f = await codingProductHost(t, async () => cogniaModelResponse("好的。"));
   const project = f.project.project_id;
   const owner: ActionCallContext = { actor_id: "web-user", project_id: project, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["artifact:read", "artifact:write", "storage:private"] };
@@ -43,11 +43,12 @@ test("a session that ran 执行 runs 修改 next in the same Home: the two round
   const edited = await round(session_id, "再改一下登录的提示");
   assert.equal(edited.phase, "completed", JSON.stringify({ phase: edited.phase, stop_reason: edited.stop_reason }));
 
-  // The case itself: both rounds froze the same action tools as their own pack (not the gateway), and only 执行 may suggest.
-  assert.ok(executed.frozen.action_tools?.length, "the 执行 round froze action tools");
-  assert.deepEqual(edited.frozen.action_tools, executed.frozen.action_tools);
-  assert.equal(executed.frozen.action_gateway ?? false, false);
-  assert.equal(edited.frozen.action_gateway ?? false, false);
+  // The case itself: both rounds go through the gateway, and only 执行 is offered changing and suggesting.
+  assert.deepEqual([executed.frozen.action_gateway, edited.frozen.action_gateway], [true, true]);
+  const offered = f.requests.filter(request => request.tools?.length).map(request => new Set(request.tools!.map(tool => tool.name)));
+  assert.equal(offered.length, 2);
+  assert.deepEqual(offered.map(names => ["find-capabilities", "read-capability", "change-capability", "suggest-action"].filter(name => names.has(name))),
+    [["find-capabilities", "read-capability", "change-capability", "suggest-action"], ["find-capabilities", "read-capability"]]);
   assert.ok(executed.frozen.host_tools.includes("suggest-action"), "执行 may suggest");
   assert.ok(!edited.frozen.host_tools.includes("suggest-action"), "修改 may not");
 });

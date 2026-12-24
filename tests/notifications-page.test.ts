@@ -34,7 +34,7 @@ function openPage(t: { after(run: () => void): void }, options: { front?: string
   const you = new Node_(), count = new Node_(), tile = new Node_(), panel = new Node_(), plugins = new Node_(), discussion = new Node_(), settings = new Node_(), card = new Node_(), lifetime = new AbortController();
   discussion.dataset = { sideTool: "discussion" }; card.hidden = true; card.dataset = { agentReviewItem: "r1" };
   tile.dataset = { pluginId: TODO, workSurfaceOpen: TODO }; panel.hidden = true; count.hidden = true;
-  const place = { front: options.front ?? "home", settings: "" }, sent: Record<string, unknown>[] = [];
+  const place = { front: options.front ?? "home", settings: "", object: undefined as string | undefined }, sent: Record<string, unknown>[] = [];
   const document = Object.assign(new EventTarget(), {
     hidden: false,
     querySelector: (selector: string) => selector === "[data-bar-you]" ? you : selector === "[data-bar-notices-count]" ? count : selector === "[data-bar-menu=plugins]" ? plugins : selector.startsWith(".mw-menu__item") ? settings
@@ -48,7 +48,7 @@ function openPage(t: { after(run: () => void): void }, options: { front?: string
     document, CustomEvent, performance, location: { hash: "" }, URL, setTimeout, Element: Node_, t: { text: pageText("zh") },
     molisWorkRequest: async (_path: string, { body }: { body: Record<string, unknown> }) => { sent.push(structuredClone(body)); return options.answer?.(body) ?? {}; },
   });
-  const page = createNotifications({ host: { openItem() {} }, session, display: { discussionMode: false }, panel, openWork() {}, openDiscussion() {}, openOnItsPage() {}, changed() {}, putAway: () => undefined });
+  const page = createNotifications({ host: { openItem() {} }, session, display: { discussionMode: false }, panel, openWork() {}, openDiscussion() {}, openObject: () => place.object, openOnItsPage() {}, changed() {}, putAway: () => undefined });
   t.after(() => lifetime.abort());
   const read = (items: PersonNotification[] | null, started = performance.now()) => document.dispatchEvent(new CustomEvent("molis-work:attention", { detail: { started, notifications: items && { items, put_off: [] } } }));
   return { page, read, you, count, tile, plugins, discussion, settings, card, panel, session, sent, place, document, lifetime, settingsPathOf, get refreshes() { return refreshes; } };
@@ -111,6 +111,11 @@ test("what happens in front of the person is seen there: the open conversation, 
   const mark = reminder({ level: "silent" }), narrow = reminder();
   home.read([narrow, mark]);
   assert.deepEqual(home.sent.slice(1), [{ state: "seen", notification_id: mark.notification_id }], "an object not opened yet stays unseen");
+  await settled();
+  home.place.object = "another"; home.page.look();
+  assert.equal(home.sent.length, 2);
+  home.place.object = narrow.open!.id; home.page.look();
+  assert.deepEqual(home.sent.slice(2), [{ state: "seen", notification_id: narrow.notification_id }], "opened on its own page, not from the notification");
 });
 
 test("a seen mark that cannot be kept is not asked again at once", async t => {
@@ -195,16 +200,19 @@ test("what is put off stays away while it stands the same, comes back when it do
   assert.equal(offs.has(one), false);
 
   assert.equal(read(), true);
-  sent.length = 0; offs.release(true);
+  sent.length = 0; offs.release(true, []);
   assert.deepEqual(sent, [], "it stands as it did");
-  now = { ...one, mark: "asked:2" }; offs.release(false); offs.release(false); await settled();
+  now = { ...one, mark: "asked:2" }; offs.release(false, []); offs.release(false, []); await settled();
   assert.deepEqual(sent, [{ until: null, object_id: "a", partition_id: "p" }], "what was told about it comes back with it, asked once");
-  now = undefined; sent.length = 0; offs.release(false);
+  now = undefined; sent.length = 0; offs.release(false, []);
   assert.deepEqual(sent, [], "not to be seen from here is not dealt with");
-  offs.release(true); await settled();
+  offs.release(true, []); await settled();
   assert.deepEqual(sent, [{ until: null, object_id: "a", partition_id: "p" }], "it waits no more: the next time it does is something new");
+  offs.take({ items: [], put_off: [{ partition_id: "p", object_id: "a", mark: 'asked:[["w1","r1"]]', until: "changed" }] }, performance.now());
+  sent.length = 0; offs.release(true, ["w1"]);
+  assert.deepEqual(sent, [], "a task that could not be read this time has not been dealt with");
   offs.take({ items: [], put_off: [{ partition_id: "p", object_id: "a", mark: '["blocked",""]', until: "changed" }] }, performance.now());
-  sent.length = 0; offs.release(true);
+  sent.length = 0; offs.release(true, []);
   assert.deepEqual(sent, [], "one no task stands behind may only be shown on its work item");
 });
 

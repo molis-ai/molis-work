@@ -81,6 +81,10 @@ export function createModelProviderTables(db: ModelProviderSqlite): void {
     );
     CREATE INDEX IF NOT EXISTS model_providers_enabled_idx
       ON model_providers(enabled, display_name);
+    CREATE TABLE IF NOT EXISTS model_preferences (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    );
   `);
 }
 
@@ -170,16 +174,11 @@ export class ModelProviderStore {
 
   /** Structured model-track preferences stored beside providers, never as provider credentials. */
   getPreference(key: string): string | null {
-    try {
-      const row = this.#db.prepare("SELECT value FROM model_preferences WHERE key = ?").get(key) as { value?: unknown } | undefined;
-      return typeof row?.value === "string" ? row.value : null;
-    } catch {
-      return null;
-    }
+    const row = this.#db.prepare("SELECT value FROM model_preferences WHERE key = ?").get(key) as { value?: unknown } | undefined;
+    return typeof row?.value === "string" ? row.value : null;
   }
 
   setPreference(key: string, value: string): void {
-    this.#db.exec("CREATE TABLE IF NOT EXISTS model_preferences (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
     this.#db.prepare("INSERT INTO model_preferences (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(key, value);
   }
 

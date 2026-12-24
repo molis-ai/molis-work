@@ -16,7 +16,11 @@ export function tellReviews(home: string, reviews: AgentReviewQueue, parentOf: (
   return reviews.observeWaiting((request, waiting) => {
     try {
       const key = `review:${waitingPlace(request)}:`;
-      withPersonNotices(home, waiting, notices => waiting ? notices.raise("confirm", request.project_id, reviewNotice(home, request, parentOf), `${key}${request.review_id}`) : notices.over("confirm", key));
+      withPersonNotices(home, waiting, notices => {
+        // What it was told under before a restart may be answered by now: the one that waits first is what stands.
+        notices.over("confirm", key, waiting ? `${key}${request.review_id}` : undefined);
+        if (waiting) notices.raise("confirm", request.project_id, reviewNotice(home, request, parentOf), `${key}${request.review_id}`);
+      });
       // After a restart the same one waits again under the notice it already has: the pages only have to look again. No project is named,
       // since nothing in it is new material.
       attentionChanged(null);

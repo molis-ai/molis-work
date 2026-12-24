@@ -163,6 +163,8 @@
     "git.cap.operations.title": "Git の操作記録を読み取る",
     "git.cap.pulls-list.title": "リポジトリの PR を読む",
     "git.cap.pulls-list.description": "選択した GitHub アカウントで、フォルダーに対応するリポジトリのオープン中と最近マージされた PR を読み、誰の番かを示します。",
+    "git.cap.pulls-here.title": "現在のブランチの PR を読み取る",
+    "git.cap.pulls-here.description": "同じフォルダーで作業するほかの画面に、現在のブランチの PR と前回読み取った時点の状態を伝えます。GitHub には問い合わせません。",
     "git.cap.pulls-read.title": "PR を読む",
     "git.cap.pulls-read.description": "PR のチェック、変更されたファイル、コミット、レビュー担当者、デプロイを読みます。",
     "git.cap.pulls-discussion.title": "PR のやり取りを読む",
@@ -272,6 +274,7 @@
     },
     "git.review.value.commits-new-branch": "ブランチ全体（リモートにはまだこのブランチがありません）",
     "git.review.value.commits-with": "このコミットと、まだプッシュしていない {count} 件",
+    "git.review.value.commits-with-some": "このコミットと、まだプッシュしていないほかのコミット",
     "git.review.value.behind": {
       "plural_arg": "count",
       "forms": {
@@ -781,6 +784,7 @@
     "git.fix.mixed": "{files} には未コミットの変更がもともとあり、今回の修正と混ざっているため、修正だけをコミットすることはできません。確認してから、下のファイル一覧で自分でステージしてコミットしてください。",
     "git.fix.beside": "その間に {files} も変わりました。この修正によるものか分からないため、一緒にはコミットしません。",
     "git.fix.beside-more": "その間に {files} など {count} 件も変わりました。この修正によるものか分からないため、一緒にはコミットしません。",
+    "git.fix.stray": "修正済みで未コミットのものが {count} 件",
     "git.fix.stop": "止める",
     "git.fix.open": "会話を開く",
     "git.fix.answer": "会話で答える",

@@ -60,7 +60,7 @@ export default definePlugin({
     const health = async () => ({ ok: true, status: "connected", message: "Local sample is ready" });
     // The declarations every plugin can make, the same as the built-in ones (batch 44 PEQ-05): a blank starting point, 「挂到…」 on its own
     // notes, a resume summary for outside Agents, a write the person confirms in the platform's decision, and a settings section.
-    const notes = sampleNotes(storage, services.database, manifest.plugin_uuid, services.materials);
+    const notes = sampleNotes(storage, services.database, manifest.plugin_uuid, services.materials, services.notifications);
     // The machines this code runs; the platform checks them against the Manifest's state_machines before the plugin starts.
     return {
       views: [{
@@ -101,13 +101,17 @@ export default definePlugin({
         ...Object.entries(notes).map(([name, handle]) => bindActionHandler(definition(name), (input, context) => handle(context, input))),
         // The helper's run has a goal, so it goes on until `helper.check` says it is reached: a reply that only claims the note is sent back.
         bindActionHandler(definition("helper.run"), async ({ request }) => {
-          const { session, phase } = await services.agents.run({ role_id: "helper", title: t.text("notes.helper.title"), task: request, goal: request, report_action: definition("helper.write").capability_id });
+          const { session, phase, report } = await services.agents.run({ role_id: "helper", title: t.text("notes.helper.title"), task: request, goal: request, report_action: definition("helper.write").capability_id });
+          // Said from here, under a kind the Manifest declares: the report itself may only write the plugin's own data. The key is this one
+          // occurrence, so a repeat says nothing twice.
+          if (report) await services.notifications.send({ channel_id: "helper-done", key: "written:" + report.note.id, title: { key: "notes.notification.helper-wrote" }, body: report.note.title,
+            open: { surface: manifest.plugin_uuid, id: report.note.id } });
           return { session, phase };
         }),
       ],
       async onDue(delivery, dueContext) {
         dueContext.beforeEffect();
-        return { reminder: { title: delivery.entry_key } };
+        return { reminder: { channel_id: "time-came", title: delivery.entry_key } };
       },
     };
   },
@@ -116,7 +120,7 @@ export default definePlugin({
 const NOTE = "sample_note";
 
 /** The sample's notes, kept in its project database (or private KV fallback): `{ id, title, bindings }`, with a revision that moves on every write. */
-function sampleNotes(storage, projectDatabase, pluginId, materials) {
+function sampleNotes(storage, projectDatabase, pluginId, materials, notifications) {
   const read = () => {
     if (projectDatabase) {
       const row = projectDatabase.get("SELECT revision, notes_json FROM sample_notes_state WHERE id = 1");
@@ -243,12 +247,10 @@ function sampleNotes(storage, projectDatabase, pluginId, materials) {
         target: { subject: { kind: NOTE, id: "all" }, version: String(state.revision) }, commands: { clear: {} } };
     },
     "notes.clear": async context => {
-      const cleared = await write(context, state => {
-        const count = state.notes.length;
-        state.notes = [];
-        return count;
-      });
-      return { cleared };
+      const cleared = await write(context, state => state.notes.splice(0).map(note => note.id));
+      // Nothing is left to open: what was said about these notes is over.
+      for (const id of cleared) await notifications.settle({ id });
+      return { cleared: cleared.length };
     },
     "settings.read": (_caller, input) => {
       const requested = input?.keys;

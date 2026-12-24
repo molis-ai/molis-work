@@ -15,10 +15,9 @@ import { codingToolResponse } from "./fixtures/coding-sdk-runtime.js";
 
 const prefix = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 type Host = Awaited<ReturnType<typeof codingProductHost>>;
-function namedTool(request: CodingProviderRequest, capability: string) {
-  const { tools } = request as CodingProviderRequest & { tools?: Array<{ name: string; description?: string }> };
-  return tools?.find(tool => tool.name === capability || tool.description?.includes(` / ${capability}]`))?.name;
-}
+const namedTool = (request: CodingProviderRequest, name: string) => request.tools?.find(tool => tool.name === name)?.name;
+/** The model reading one piece of project knowledge through the round's gateway. */
+const readKnowledge = (subject: unknown) => codingToolResponse("read-capability", { capability_id: "knowledge.read", provider_id: "system.knowledge", input: { subject } });
 async function material(f: Host, text: string) {
   const admitted = await f.call<{ item: { item_id: string } }>(f.project.project_id, "/api/platform/shelf/items", { filename: "selected.md", bytes_base64: Buffer.from(text).toString("base64") });
   assert.equal(admitted.status, 200, JSON.stringify(admitted.body));
@@ -51,8 +50,7 @@ for (const mode of ["next-boundary", "interrupt"] as const) test(`QEA-43: ${mode
   let picked: Awaited<ReturnType<typeof material>>, read = false;
   const f = await codingProductHost(t, async (request, turn) => {
     if (turn === 1) { await release.promise; return codingToolResponse("read", { path: "notes.md" }); }
-    const tool = namedTool(request, "knowledge.read");
-    if (!read && tool) { read = true; return codingToolResponse(tool, { subject: picked.ref.subject }); }
+    if (!read && namedTool(request, "read-capability")) { read = true; return readKnowledge(picked.ref.subject); }
     return cogniaModelResponse("已采用所选材料。");
   });
   await writeFile(join(f.directory, "notes.md"), "这一轮读取的工作区文件");
@@ -82,10 +80,9 @@ test("QEA-42 QEA-43: a selected fixed material with a long title reaches a real 
   const f = await codingProductHost(t, request => {
     const snapshot = compactionAnswer(request as never);
     if (snapshot !== undefined) return cogniaModelResponse(snapshot);
-    const tool = namedTool(request, "knowledge.read");
-    if (!read && tool && JSON.stringify(request.messages).includes("本人补充：请带上来源")) {
+    if (!read && namedTool(request, "read-capability") && JSON.stringify(request.messages).includes("本人补充：请带上来源")) {
       read = true;
-      return codingToolResponse(tool, { subject: picked.ref.subject });
+      return readKnowledge(picked.ref.subject);
     }
     return cogniaModelResponse("已核对。");
   });
@@ -93,7 +90,7 @@ test("QEA-42 QEA-43: a selected fixed material with a long title reaches a real 
   const s = await session(f);
   const first = await f.ended(await s.start({ materials: [picked] }));
   assert.equal(first.phase, "completed", first.stop_reason);
-  assert.equal(first.frozen.text_materials[0]!.source_version_uuid, picked.ref.subject.id);
+  assert.ok(first.frozen.text_materials.some(item => item.source_version_uuid === picked.ref.subject.id));
   assert.ok(JSON.stringify(f.requests).includes("青松与白鹭"));
   const raw = "  本人补充：请带上来源。\r\n保留这段原话。  ", inputId = randomUUID();
   const send = { kind: "steer", run_id: first.ref.run_id, text: raw, key: `send.${inputId}`, mode: "after-run", materials: [picked], original_input: { input_id: inputId, text: raw, use: "supplement" } };
@@ -136,8 +133,8 @@ test("QEA-42 QEA-43: a selected fixed material with a long title reaches a real 
   const current = await f.ended(await s.start({ task: "继续核查" }));
   assert.equal(current.phase, "completed", current.stop_reason);
   // As it was delivered: its own line end included, only the blank at its two ends trimmed (decision 91), however deep in the app's envelope it
-  // travels. Read from the round's own request, the only kind that offers tools: a background memory request carries the words too.
-  const sentAgain = JSON.stringify(f.requests.filter(request => (request as { tools?: unknown[] }).tools?.length).at(-1)), quoted = (text: string) => JSON.stringify(text).slice(1, -1);
+  // travels. Read from the round's own request: the background memory request carries the words too, before or after it.
+  const sentAgain = JSON.stringify(f.requests.filter(request => namedTool(request, "read-capability")).at(-1)), quoted = (text: string) => JSON.stringify(text).slice(1, -1);
   let depth = raw.trim(), said = 0;
   for (let level = 0; level < 3; level++) { depth = quoted(depth); said += sentAgain.split(depth).length - 1; }
   assert.equal(said, 1, "a compacted conversation keeps a material-backed personal supplement in the person's words, once");
@@ -154,8 +151,8 @@ test("Decision 91: a selected document keeps its full title when it is too long 
   const picked = { ref: { subject: { kind: "artifact", id: artifactSubjectId(reference) }, pin: { mode: "fixed", version: reference } }, title };
   const completed = await f.ended(await s.start({ materials: [picked] }));
   assert.equal(completed.phase, "completed", completed.stop_reason);
-  assert.equal(completed.frozen.text_materials[0]?.title, title);
-  assert.equal(completed.frozen.text_materials[0]?.delivery, "on-demand");
+  const kept = completed.frozen.text_materials.find(item => item.source_version_uuid === reference.version_uuid);
+  assert.deepEqual([kept?.title, kept?.delivery], [title, "on-demand"]);
 });
 
 test("QEA-44: a real overlapping round refuses unreadable materials before queue writes and rereads admitted materials when the wait ends", { timeout: 60_000 }, async t => {

@@ -28,13 +28,14 @@ export function renderDiscussionBottomStream(): string {
       ${renderButton({ variant: "ghost", size: "sm", label: uiText.text("workbench.discussion.jump-source"), attrs: { "data-discussion-jump-source": "", "data-discussion-act": "source" } })}
     </div>
     <p class="mw-disc-status" data-discussion-status role="alert" hidden></p>
-    <div class="mw-disc-scroll" data-discussion-messages data-reading="${uiText("workbench.discussion.reading")}" data-scroll="group" data-follow="following" role="log" aria-live="polite" aria-relevant="additions">
-      <p class="mw-disc-empty" data-discussion-empty>${uiText("workbench.discussion.empty")}</p>
+    <div class="mw-disc-scroll" data-discussion-messages aria-busy="true" data-reading="${uiText("workbench.discussion.reading")}" data-scroll="group" data-follow="following" role="log" aria-live="polite" aria-relevant="additions">
+      <p class="mw-disc-empty" data-discussion-empty hidden>${uiText("workbench.discussion.empty")}</p>
     </div>
     <div class="mw-disc-step" data-discussion-step hidden></div>
     <button type="button" class="mw-btn mw-btn--secondary mw-btn--sm mw-disc-latest" data-discussion-latest hidden>${uiText("workbench.discussion.back-latest")}</button>
     <div class="mw-disc-note-host" data-discussion-note></div>
     <div class="mw-disc-notices" data-discussion-notices role="status" hidden></div>
+    <span id="discussion-unread-elsewhere" hidden>${uiText("workbench.discussion.unread-elsewhere")}</span>
   </div>`;
 }
 
@@ -117,8 +118,8 @@ export function renderDiscussionDockedPane(glyph: (name: PluginIconName) => stri
       <span class="mw-disc-source-copy" data-discussion-dock-source-copy></span>
       <button type="button" class="mw-btn mw-btn--ghost mw-btn--sm" data-discussion-dock-jump-source data-discussion-act="source">${uiText("workbench.discussion.jump-source")}</button>
     </div>
-    <div class="mw-disc-scroll" data-discussion-dock-messages data-reading="${uiText("workbench.discussion.reading")}" data-scroll="group" data-follow="following" role="log" aria-live="polite" aria-relevant="additions">
-      <p class="mw-disc-empty" data-discussion-dock-empty>${uiText("workbench.discussion.empty")}</p>
+    <div class="mw-disc-scroll" data-discussion-dock-messages aria-busy="true" data-reading="${uiText("workbench.discussion.reading")}" data-scroll="group" data-follow="following" role="log" aria-live="polite" aria-relevant="additions">
+      <p class="mw-disc-empty" data-discussion-dock-empty hidden>${uiText("workbench.discussion.empty")}</p>
     </div>
     <div class="mw-disc-step" data-discussion-step hidden></div>
     <button type="button" class="mw-btn mw-btn--secondary mw-btn--sm mw-disc-latest" data-discussion-dock-latest hidden>${uiText("workbench.discussion.back-latest")}</button>
@@ -267,7 +268,13 @@ export const DISCUSSION_UNIFIED_STYLES = String.raw`
 .mw-disc-topic-item[aria-current="true"]{background:var(--accent-soft);border-color:color-mix(in srgb,var(--accent) 28%,transparent);font-weight:500}
 .mw-disc-topic-item[data-unread]{font-weight:600}
 .mw-disc-topic-name{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.mw-disc-unread-dot{flex:none;width:6px;height:6px;border-radius:50%;background:var(--accent)}
+.mw-disc-unread-dot{flex:none;width:6px;height:6px;border-radius:50%;background:var(--accent);forced-color-adjust:none}
+[data-discussion-elsewhere]:not([aria-expanded=true]){position:relative}
+[data-discussion-elsewhere]:not([aria-expanded=true])::after{content:"";position:absolute;top:4px;right:4px;width:6px;height:6px;border-radius:50%;background:var(--accent);forced-color-adjust:none;pointer-events:none}
+/* While the discussion has the panel, that button opens the discussion's lists: the assistant's own mark waits until it is back. */
+[data-assistant-island][data-receiver=discussion] .assistant-side-dot{display:none}
+html body.immersive-workbench[data-assistant-max]:has([data-assistant-island][data-receiver=discussion]) [data-assistant-info-toggle]:not([data-discussion-elsewhere])::after{content:none}
+html body.immersive-workbench[data-assistant-max]:has([data-assistant-island][data-receiver=discussion]) [data-assistant-info-toggle][data-discussion-elsewhere]::after{background:var(--accent)}
 .mw-disc-unread-badge{flex:none;display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border-radius:var(--r-tag,6px);background:var(--accent-soft);color:var(--accent);font-size:var(--type-note-size,12px);font-variant-numeric:tabular-nums;font-weight:600}
 /* A step (a topic's name, a reply about to be shared) takes the place of the messages and, on the right, of the box. The bottom's
    box stays in use, so what goes with its next message and what became of the last stay in view there. */
@@ -320,8 +327,10 @@ body.immersive-workbench .assistant-panel:has([data-discussion-bottom][data-reco
   body.immersive-workbench .assistant-panel:has([data-discussion-bottom][data-stepping]:not([hidden])){--assistant-foot:0px;max-height:var(--assistant-room-y)}
   [data-assistant-island][data-receiver=discussion]:has([data-assistant-panel]:not([hidden]) [data-stepping])>:is([data-assistant-composer],[data-discussion-carried]){display:none}
 }
-/* A notice passes over the foot of the bottom's panel. What is written there, or finishes it, is there too: then it passes above. */
-body.immersive-workbench:has([data-assistant-panel]:not([hidden]) [data-discussion-bottom]:is([data-recording],[data-stepping]):not([hidden])) :is(.toast,.mw-toast--host){top:calc(var(--desktop-titlebar-height,48px) + 8px);bottom:auto}
+/* A notice passes over the foot of the bottom's panel. What is written there, or finishes it, is there too, as are the steps for what is not
+   settled: then it passes above. So does one with a button, which takes the clicks under it, while the right side has its box there. */
+body.immersive-workbench:has([data-assistant-panel]:not([hidden]) [data-discussion-bottom]:is([data-recording],[data-stepping]):not([hidden]),[data-assistant-panel]:not([hidden]) [data-discussion-bottom]:not([hidden]) [data-discussion-notices]:not([hidden])) :is(.toast,.mw-toast--host){top:calc(var(--desktop-titlebar-height,48px) + 8px);bottom:auto}
+body.immersive-workbench[data-side-open=true]:has([data-side-block=discussion]:not([hidden])) :is(.toast,.mw-toast--host):has(.mw-toast__action){top:calc(var(--desktop-titlebar-height,48px) + 8px);bottom:auto}
 .mw-disc-step-head{display:flex;align-items:center;gap:6px;font-size:var(--type-control-size,13px)}
 .mw-disc-step-field{display:flex;flex-direction:column;gap:4px;font-size:var(--type-note-size,12px);color:var(--ink-soft)}
 .mw-disc-step-field textarea{resize:vertical;min-height:88px}

@@ -108,7 +108,7 @@ test("BCRC-02 current action controls keep the exact draft choice when the catal
   view.render(null);
   assert.equal(view.value(), null);
   assert.equal(field.hidden, true);
-  assert.equal(view.describe(null), "沿用任务选择");
+  assert.equal(view.describe(null), "使用空间里开着的能力");
   view.render([]);
   assert.deepEqual(view.value(), []);
   assert.equal(field.hidden, false);

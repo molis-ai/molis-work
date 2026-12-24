@@ -190,6 +190,8 @@
     "git.cap.operations.title": "Read Git operation log",
     "git.cap.pulls-list.title": "List the repository's pull requests",
     "git.cap.pulls-list.description": "Read the open and recently merged pull requests of the folder's GitHub repository with the account you chose, and whose turn each one is.",
+    "git.cap.pulls-here.title": "Read this branch’s pull request",
+    "git.cap.pulls-here.description": "Tell another page working in the same folder which pull request this branch is and where it stood when last read. GitHub is not asked again.",
     "git.cap.pulls-read.title": "Read a pull request",
     "git.cap.pulls-read.description": "Read a pull request's checks, changed files, commits, reviewers and deployments.",
     "git.cap.pulls-discussion.title": "Read a pull request's discussion",
@@ -300,6 +302,7 @@
       }
     },
     "git.review.value.commits-new-branch": "The whole branch (the remote doesn’t have this branch yet)",
+    "git.review.value.commits-with-some": "This one, and the others here that were not pushed yet",
     "git.review.value.commits-with": {
       "plural_arg": "count",
       "forms": {
@@ -984,6 +987,13 @@
       "forms": {
         "one": "{files} changed meanwhile too ({count} file). It is not known whether this fix did that, so it is not committed with it.",
         "other": "{files} and others changed meanwhile too ({count} files). It is not known whether this fix did that, so they are not committed with it."
+      }
+    },
+    "git.fix.stray": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} fix not committed yet",
+        "other": "{count} fixes not committed yet"
       }
     },
     "git.fix.stop": "Stop",

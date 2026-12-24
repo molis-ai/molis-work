@@ -158,6 +158,24 @@ export function actionFieldChoiceTextRef(value: string, declared?: unknown): Own
   return key ? { owner: "workbench", key } : undefined;
 }
 
+/** What a declaration says of one declared choice value for a person: its title, and `title_text`, a word of the declaring plugin. */
+export function actionFieldChoiceWords(value: string, declared?: unknown): { readonly title?: string; readonly title_text?: TextRef } | undefined {
+  const entry = parseChoiceEntries(declared)?.find(choice => choice.value === value);
+  return entry && { ...(entry.title ? { title: entry.title } : {}), ...(entry.title_text ? { title_text: entry.title_text } : {}) };
+}
+
+/** What a field says of one of its own fields, also where the object is nullable or one of several forms. */
+export function actionFieldChild<T extends object>(declared: T | undefined, child: string): T | undefined {
+  if (!declared) return undefined;
+  const { properties, anyOf, oneOf } = declared as { properties?: Record<string, T>; anyOf?: readonly T[]; oneOf?: readonly T[] };
+  if (properties && Object.hasOwn(properties, child)) return properties[child];
+  for (const form of [...anyOf ?? [], ...oneOf ?? []]) {
+    const found = actionFieldChild(form, child);
+    if (found) return found;
+  }
+  return undefined;
+}
+
 /**
  * Structured choices carry const, title and an optional text key, or `title_text`, a word of the declaring plugin that `readTitle` reads. A plain
  * enum keeps its values. Descriptions are prose.
@@ -195,9 +213,9 @@ const localMoment = (value: string): string | null => {
 };
 
 /** A field's value as a person reads it: a declared choice by its label, a moment in local time, rich text as its text, minutes-of-day as a time, the rest as it is. */
-export function actionFieldValue(key: string, value: unknown, declared?: unknown, readText?: ActionFieldTextReader): string {
+export function actionFieldValue(key: string, value: unknown, declared?: unknown, readText?: ActionFieldTextReader, readTitle?: (title: TextRef) => string | undefined): string {
   if (typeof value === "string" && actionFieldInput(declared) === "datetime") return localMoment(value) ?? value;
-  if (typeof value === "string") return actionFieldOptions(declared, readText)?.find(option => option.value === value)?.label ?? value;
+  if (typeof value === "string") return actionFieldOptions(declared, readText, readTitle)?.find(option => option.value === value)?.label ?? value;
   if (typeof value === "number" && /_time$/.test(key) && Number.isInteger(value) && value >= 0 && value < 1440) {
     return `${String(Math.floor(value / 60)).padStart(2, "0")}:${String(value % 60).padStart(2, "0")}`;
   }
@@ -208,7 +226,7 @@ export function actionFieldValue(key: string, value: unknown, declared?: unknown
     return ((value as { content?: unknown[] }).content ?? []).map(inline).join("\n");
   }
   if (Array.isArray(value) && value.every(item => typeof item === "string")) {
-    const options = actionFieldOptions(actionFieldItemsSchema(declared), readText);
+    const options = actionFieldOptions(actionFieldItemsSchema(declared), readText, readTitle);
     const labels = new Map(options?.map(option => [option.value, option.label]));
     const items = value.map(item => labels.get(item) ?? item);
     // A caller without a UI reader only has the runtime’s locale.

@@ -9,7 +9,7 @@ import { recurrenceTimingText, t, dateArg } from "@molis-ai/molis-work-plugin-sd
 import { cancelOperationInput, createTaskInput, id, listInput, operationInput, recoverOperationInput, text, timing, updateTaskInput, wakeInput, type ScheduleListRequest } from "./action-schema.js";
 import { assertProject, SCHEDULE_PLUGIN_ID, scheduleErrors, timingOf, type ScheduleTiming } from "./shared.js";
 import {
-  deleteOperation, deleteTask, dropRetries, getOperation, insertOperation, insertTask, latestRuns, listOperations, listTasks, mustOperation, mustTask, saveTask, setOperationEnabled, unknownRuns,
+  dropRetries, getOperation, insertOperation, insertTask, latestRuns, listOperations, listTasks, mustOperation, mustTask, saveTask, setOperationEnabled, unknownRuns,
   type ScheduleOperation, type ScheduleProblem, type ScheduleRun, type ScheduleTask,
 } from "./store.js";
 import { authorityOf, type ScheduleRuntime } from "./runtime.js";
@@ -25,7 +25,7 @@ export interface ScheduleItem extends ScheduleTiming {
   /** `review`: an operation's last run may or may not have taken effect, and it waits for the person. `ended`: no time is left. */
   state: "on" | "paused" | "review" | "ended"; updated_at: string;
   instructions: string | null; subject: { kind: string; id: string } | null;
-  operation: { plugin_id: string; plugin_title: string; input: unknown; inbox: boolean } | null;
+  operation: { plugin_id: string; plugin_title: string; input: unknown; notify_done: boolean } | null;
   runs: ScheduleRunView[];
 }
 
@@ -33,12 +33,14 @@ const nullable = <S extends ActionSchema>(schema: S) => ({ anyOf: [schema, { typ
 const problem = nullable({ type: "object" });
 const run = object({ due_at: text, state: { enum: ["running", "waiting", "succeeded", "failed", "unknown", "skipped", "missed", "gone"] }, work_id: nullable(text), result: nullable(text), problem, reply: nullable(text) });
 const item = object({ kind: { enum: ["task", "operation"] }, id, title: text, run_at: nullable(text), repeat: nullable(timing.repeat), next_at: nullable(text), state: { enum: ["on", "paused", "review", "ended"] }, updated_at: text,
-  instructions: nullable(text), subject: nullable(object({ kind: id, id })), operation: nullable(object({ plugin_id: id, plugin_title: text, input: {}, inbox: { type: "boolean" } })), runs: { type: "array", items: run } });
+  instructions: nullable(text), subject: nullable(object({ kind: id, id })), operation: nullable(object({ plugin_id: id, plugin_title: text, input: {}, notify_done: { type: "boolean" } })), runs: { type: "array", items: run } });
 
 const READ = ["schedule:read"], WRITE = ["schedule:write"];
 const upcoming = { invalidates: ["self", "search", "overview"], result_subject: { id: "item.id", revision: "item.updated_at" } } as const;
+/** Its times ran, or one was decided about: the task is what it was, so its answer names it without a new version. */
+const ran = { invalidates: upcoming.invalidates, result_subject: { id: "item.id" } } as const;
 const define = <O>() => <const S extends ActionSchema>(name: string, title: string, description: string, operation: ActionShape, input: S, output: ActionSchema,
-  options: Pick<Partial<ActionDefinition["action"]>, "invalidates" | "result_subject" | "scheduling" | "execution"> & { plugin?: false } = {}) =>
+  options: Pick<Partial<ActionDefinition["action"]>, "invalidates" | "result_subject" | "input_subject" | "scheduling" | "execution"> & { plugin?: false } = {}) =>
   createActionDefinition<InferActionInput<S>, O>(`schedule.${name}`, operation, { title, description, audiences: ["user", "workflow", "agent", "mcp"],
     permissions: operation === "query" ? READ : WRITE, subject_kinds: ["schedule_task"], input_schema: input, output_schema: output, ...options });
 
@@ -50,15 +52,15 @@ export const scheduleActions = {
   get: define<{ item: ScheduleItem }>()("tasks.get", "查看一个定时", "Read one scheduled task or operation by ID with its recent runs, missed ones included, and the last conversation's reply.", "query", object({ id }), object({ item })),
   create: define<{ item: ScheduleItem }>()("tasks.create", "新建定时",
     "Have the Assistant do something at a time. Each time opens a conversation of its own in this project, whose unattended round only reads. Give at to run once or repeat to run by a rule. Missed times are not made up.", "local_write", createTaskInput, object({ item }), upcoming),
-  update: define<{ item: ScheduleItem }>()("tasks.update", "修改定时", "Change only the given fields of a scheduled task. A new time or rule also turns a paused or ended one on.", "local_write", updateTaskInput, object({ item }), upcoming),
+  update: define<{ item: ScheduleItem }>()("tasks.update", "修改定时", "Change only the given fields of a scheduled task. A new time or rule also turns a paused or ended one on.", "local_write", updateTaskInput, object({ item }), { ...upcoming, input_subject: { id: "task_id" } }),
   setEnabled: define<{ item: ScheduleItem }>()("tasks.enabled", "停用或启用定时", "Turn a scheduled task or a plugin's timed operation off or on again. One whose single time has passed needs a new time first.", "local_write",
     object({ id, enabled: { type: "boolean" } }), object({ item }), upcoming),
-  run: define<{ item: ScheduleItem }>()("tasks.run", "现在跑一次", "Carry out a scheduled task once now, in a conversation of its own. Its schedule stays as it is.", "local_write", object({ id }), object({ item }), { ...upcoming, scheduling: "concurrent", execution: { cost: "metered" } }),
+  run: define<{ item: ScheduleItem }>()("tasks.run", "现在跑一次", "Carry out a scheduled task once now, in a conversation of its own. Its schedule stays as it is.", "local_write", object({ id }), object({ item }), { ...ran, scheduling: "concurrent", execution: { cost: "metered" } }),
   remove: define<{ deleted: true }>()("tasks.delete", "删除定时", "Permanently delete a scheduled task or timed operation and the list of its runs. The conversations it opened stay. This cannot be undone.", "destructive",
     object({ id }), object({ deleted: { const: true } }), { invalidates: upcoming.invalidates }),
   // C-08 / C-11: only the person says what to do about a run whose outcome is unknown.
   recover: define<{ item: ScheduleItem }>()("operations.recover", "核对定时操作",
-    "Record the person's choice about a timed operation's run whose outcome is unknown: retry runs that time again now and can repeat what it already did, skip leaves it. Pass the reviewed due_at so that a different run is left alone.", "local_write", recoverOperationInput, object({ item }), { ...upcoming, plugin: false }),
+    "Record the person's choice about a timed operation's run whose outcome is unknown: retry runs that time again now and can repeat what it already did, skip leaves it. Pass the reviewed due_at so that a different run is left alone.", "local_write", recoverOperationInput, object({ item }), { ...ran, plugin: false }),
   entries: defineSearchEntriesAction("schedule.search.entries", [{ kind: "schedule_task", title: "定时任务", surface: SCHEDULE_PLUGIN_ID, glyph: "workflow" }], "scheduled tasks", READ),
   subject: { ...subjectReader, action: { ...subjectReader.action, execution: { cost: "none" as const } } },
 };
@@ -113,7 +115,7 @@ export function createScheduleHandlers(runtime: ScheduleRuntime, services: { rea
       const runs = [...(kept.get(key) ?? []).map(runView), ...(missed.get(key) ?? [])].sort((a, b) => b.due_at.localeCompare(a.due_at)).slice(0, options.runs);
       return { kind: entry.kind, id: key, title: value.title, run_at: value.run_at, repeat: value.repeat, next_at: next, state: unknown.has(key) ? "review" : next ? "on" : value.enabled ? "ended" : "paused", updated_at: value.updated_at, runs,
         ...(entry.kind === "task" ? { instructions: entry.value.instructions, subject: entry.value.subject, operation: null }
-          : { instructions: null, subject: null, operation: { plugin_id: entry.value.plugin_id, plugin_title: entry.value.plugin_title, input: entry.value.input, inbox: entry.value.inbox } }) };
+          : { instructions: null, subject: null, operation: { plugin_id: entry.value.plugin_id, plugin_title: entry.value.plugin_title, input: entry.value.input, notify_done: entry.value.notify_done } }) };
     });
   }
   const find = (key: string): Listed => {
@@ -173,12 +175,8 @@ export function createScheduleHandlers(runtime: ScheduleRuntime, services: { rea
       return one(input.id, caller);
     }),
     bind(scheduleActions.remove, async (input, caller) => {
-      await runtime.write(caller, (tx, touched) => {
-        const operation = getOperation(tx, input.id);
-        if (operation) deleteOperation(tx, input.id); else deleteTask(tx, mustTask(tx, input.id).task_id);
-        touched(operation ? "operation" : "task", input.id);
-      });
-      runtime.stopOperation(input.id);
+      const operation = getOperation(runtime.db, input.id);
+      await runtime.remove(operation ? "operation" : "task", operation ? input.id : mustTask(runtime.db, input.id).task_id, caller);
       return { deleted: true as const };
     }),
     bind(scheduleActions.recover, async (input, caller) => {
@@ -212,7 +210,7 @@ export function createScheduleHandlers(runtime: ScheduleRuntime, services: { rea
       await runtime.check(action, input.input ?? {});
       const operation = await runtime.write(caller, (tx, touched) => {
         const made = insertOperation(tx, { plugin_id: installation.plugin_id, installation_id: installation.install_id, plugin_title: installation.name, action: input.operation, title: action.action.title,
-          input: (input.input ?? {}) as ScheduleOperation["input"], inbox: input.inbox === true, ...timing }, nowIso());
+          input: (input.input ?? {}) as ScheduleOperation["input"], notify_done: input.notify_done === true, ...timing }, nowIso());
         touched("operation", made.operation_id);
         return made;
       });
@@ -221,8 +219,7 @@ export function createScheduleHandlers(runtime: ScheduleRuntime, services: { rea
     bind(scheduledOperationActions.cancel, async (input, caller) => {
       const { plugin_id } = runtime.callingPlugin(caller);
       if (getOperation(runtime.db, input.scheduleId)?.plugin_id !== plugin_id) return { cancelled: false };
-      await runtime.write(caller, (tx, touched) => { deleteOperation(tx, input.scheduleId); touched("operation", input.scheduleId); });
-      runtime.stopOperation(input.scheduleId);
+      await runtime.remove("operation", input.scheduleId, caller);
       return { cancelled: true };
     }),
   ];

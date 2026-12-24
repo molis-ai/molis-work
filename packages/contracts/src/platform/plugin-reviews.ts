@@ -113,7 +113,7 @@ export interface PluginReviewRequest {
   readonly quiet_derived?: readonly string[];
   /** Exact derived worktree and data-loss choice shown by the Host and bound to this removal review. */
   readonly remove_derived?: { readonly name: string; readonly discard_changes: boolean };
-  /** For an `operation` that commits, merges or pulls; what is left out is as the person's Git is configured. */
+  /** For a review whose operation commits, merges or pulls; what is left out is as the person's Git is configured. */
   readonly commit_as?: PluginReviewCommitAs;
   /**
    * A finished agent run whose frozen place is the operation's source. The platform resolves it and checks, when the review is asked, when

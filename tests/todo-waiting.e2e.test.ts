@@ -77,13 +77,13 @@ test("125-2 waits by person: the drafted letter goes out only on the person's ow
   assert.match(sent[0]!, /To: terrace@venue\.example/u);
   assert.equal(Buffer.from(sent[0]!.split("\r\n\r\n")[1]!, "base64").toString(), "您好，露台周六几点能进？电源在哪一侧？");
   await page.waitFor("document.querySelector('[data-todo-side]').hidden && document.querySelector('[data-todo-note-text]').textContent === '记下了，催过场地方'");
-  for (const id of [hours, power]) assert.deepEqual([item(id).waiting!.follow_up_on, Boolean(item(id).waiting!.nudged_at), item(id).waiting!.contact, new Date(item(id).remind_at!).getHours()], [day(2), true, contact, 9]);
+  for (const id of [hours, power]) assert.deepEqual([item(id).waiting!.follow_up_on, Boolean(item(id).waiting!.nudged_at), item(id).waiting!.contact, item(id).remind_at], [day(2), true, contact, null]);
   assert.equal(item(credits).waiting!.nudged_at, null);
   assert.match(await page.evaluate<string>("document.querySelector('.todo-person-nudged').textContent"), /催过了；.*还没回再提醒你/u);
   assert.equal(await page.evaluate(`document.querySelector('[data-todo-nudge="mail:${contact.address}"]')`), null, "nudged, and the day to look again is still ahead");
   await page.click(".todo-dock [data-todo-undo]");
   await page.waitFor(`document.querySelector('[data-todo-nudge="mail:${contact.address}"]')`);
-  assert.deepEqual([item(hours).waiting!.nudged_at, item(power).remind_at], [null, null]);
+  assert.deepEqual([item(hours).waiting!.nudged_at, item(power).waiting!.nudged_at], [null, null]);
   assert.equal(sent.length, 1, "undo takes back the note, never the letter");
 
   // Closed while the letter is on its way: it still goes out, and the page still writes down that it did.

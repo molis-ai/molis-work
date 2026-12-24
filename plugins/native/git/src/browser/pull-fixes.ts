@@ -41,24 +41,26 @@ const going = (state: FixState) => state.fixes?.fixes.some(goes) ?? false;
 const wait = (on: FixingPage) => { clearTimeout(on.state.fixTimer); on.state.fixTimer = setTimeout(() => { if (on.current() && on.page.lifetime.visible) void readFixes(on); }, GOING_MS); };
 
 async function start(on: FixingPage, place: string): Promise<void> {
-  const { page, state } = on, at = place.indexOf(":"), kind = place.slice(0, at) as PullFix["kind"], target = place.slice(at + 1), { open } = state;
+  const { page, state } = on, at = place.indexOf(":"), kind = place.slice(0, at) as PullFix["kind"], target = place.slice(at + 1), { open } = state, here = () => on.current() && state.open === open;
   if (state.starting !== null || open === null) return;
   state.starting = place; state.fixTrouble = null;
   on.draw();
   on.reveal(`fix:${place}`);
   try {
     const { fix } = await request<{ fix: PullFix }>(page, "/pulls/fixes", "POST", { workspace_id: state.workspace, number: open, kind, target });
-    if (on.current() && state.open === open && state.fixes) state.fixes = { ...state.fixes, fixes: [...state.fixes.fixes.filter(one => one.id !== fix.id), fix] };
-  } catch (error) { if (on.current() && !isAbort(error)) state.fixTrouble = { place, error }; }
+    if (here() && state.fixes) state.fixes = { ...state.fixes, fixes: [...state.fixes.fixes.filter(one => one.id !== fix.id), fix] };
+  } catch (error) { if (here() && !isAbort(error)) state.fixTrouble = { place, error }; }
+  // Another pull request has its own.
+  if (!here()) return;
   state.starting = null;
-  if (!on.current()) return;
   on.draw();
   void readFixes(on);
 }
 
 async function stop(on: FixingPage, fix: PullFix): Promise<void> {
+  const { open } = on.state;
   try { await request(on.page, "/pulls/fixes/stop", "POST", { id: fix.id }); }
-  catch (error) { if (on.current() && !isAbort(error)) { on.state.fixTrouble = { place: fixPlace(fix), error }; on.draw(); } }
+  catch (error) { if (on.current() && on.state.open === open && !isAbort(error)) { on.state.fixTrouble = { place: fixPlace(fix), error }; on.draw(); } }
   if (on.current()) await readFixes(on);
 }
 

@@ -83,13 +83,13 @@ function sceneControls(page: Page): ComposerControl[] {
 }
 
 /**
- * What the next round is given (materials, methods, a Character, actions, MCP), as small tags over the box once chosen; each
+ * What the next round is given (materials, methods, a Character, MCP materials), as small tags over the box once chosen; each
  * opens its choice again. They were controls in the bar's bottom row until that row was kept to four (POLISH-28; the person
  * chose this place over the bottom row on 2026-11-22). Drawn with the composer (`refs.nextRound`), from the same commands ＋ lists.
  */
 function drawNextRound(page: Page): void {
   const { q, s } = page, row = q("[data-coding-next-round]"), held = counts(page);
-  const chosen: Record<string, number> = { materials: held.materials, character: held.character ? 1 : 0, methods: held.methods, actions: held.actions, mcp: held.mcp };
+  const chosen: Record<string, number> = { materials: held.materials, character: held.character ? 1 : 0, methods: held.methods, mcp: held.mcp };
   const tags = s.current && s.sessionOnShow ? codingCommands(page).filter(command => (chosen[command.slash] ?? 0) > 0) : [];
   row.hidden = !tags.length;
   row.replaceChildren(...tags.map(command => {
@@ -159,7 +159,7 @@ async function newRound(page: Page, id: string, task: string, materials: RoundSe
     const reason = missing(page);
     if (reason) throw new Unready(reason);
   }
-  const selection: RoundSelection = { ...currentSelection(page, id), materials, action_tools: structuredClone(s.actionSelections.get(id) || []), writer_assignments: structuredClone(s.configurations.get(id)?.writer_assignments || []), ...(images?.length ? { images } : {}) };
+  const selection: RoundSelection = { ...currentSelection(page, id), materials, writer_assignments: structuredClone(s.configurations.get(id)?.writer_assignments || []), ...(images?.length ? { images } : {}) };
   const intent = s.intent, model = refs.composerModels.value();
   rememberConfiguration(page);
   // The start reads the session's saved choices, so they are saved first.

@@ -235,10 +235,13 @@ const read = ["form:read"], write = ["form:read", "form:write"];
 const tableFields = { provider_id: id, item_id: id, title: text };
 const tableStatus = object({ link: { anyOf: [{ type: "null" }, object({ ...tableFields, automatic: { type: "boolean" }, state: { enum: ["ready", "stopped", "missing"] } })] }, waiting: count,
   tables: array(object({ ...tableFields, provider_title: text })), stations: array(object({ station: id, provider_id: id, title: text })) });
-const recordChange = { invalidates: indexedTopics, result_subject: { id: "form.id", revision: "form.version" } };
+const formResult = { result_subject: { id: "form.id", revision: "form.version" } } as const;
+const recordChange = { invalidates: indexedTopics, ...formResult };
 const commandRefresh: Readonly<Record<string, Pick<ActionDefinition["action"], "invalidates" | "result_subject">>> = {
   create: recordChange, "questions.add": recordChange,
-  update: afterWrite, delete: afterWrite, publish: afterWrite, close: afterWrite, "questions.draft": afterWrite, submit: afterWrite, "answers.import": afterWrite, "table.link": afterWrite, "table.new": afterWrite, "table.fill": afterWrite,
+  update: { ...afterWrite, ...formResult }, publish: { ...afterWrite, ...formResult }, close: { ...afterWrite, ...formResult }, "questions.draft": { ...afterWrite, ...formResult },
+  // An answer names the form it is for. The form itself stays as it was.
+  submit: { ...afterWrite, result_subject: { id: "submission.form_id" } }, delete: afterWrite, "answers.import": afterWrite, "table.link": afterWrite, "table.new": afterWrite, "table.fill": afterWrite,
 };
 /** These wait for a model or another plugin after saving, so they do not hold up the project's other work. */
 const WAITS_FOR_OTHERS: ReadonlySet<string> = new Set(["questions.draft", "submit", "answers.import", "table.link", "table.new", "table.fill"]);

@@ -15,9 +15,13 @@ import { tellDiscussions } from "../apps/local-host/dist/notifications/platform-
 import { tellReviews } from "../apps/local-host/dist/notifications/reviews.js";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { openHomeBlockDatabase } from "@molis-ai/molis-work-storage";
+import { projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { personalPartition } from "./fixtures/assistant-partition.js";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { reviewDecisionStorage } from "./fixtures/review-decision-storage.js";
+import { openTestHome } from "./fixtures/test-home.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 
 installHostUiText();
@@ -52,6 +56,25 @@ test("one round that asks for several approvals is one notice, there until the l
   ask(asked("r3"));
   assert.equal(listed().length, 1);
   assert.notEqual(listed()[0]!.notification_id, first!.notification_id);
+});
+
+test("after a restart what still waits in a conversation is one notice, though the approval it was told under was answered before", t => {
+  const { home, queue, ask, listed } = setup(t);
+  ask(asked("r1")); ask(asked("r2")); ask(asked("else", { run: { runtime_id: "prologue", session_id: "session-2", run_id: "run-2" } as AgentReviewRequest["run"] }));
+  queue.cancel("r1", null);
+  assert.equal(listed().length, 2);
+  // The next start: a queue that knows nothing yet, over the same Home, is handed what still waits, in no certain order.
+  const restart = () => { const next = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store }); tellReviews(home, next); t.after(() => next.close()); return next; };
+  const again = restart();
+  again.request(asked("r2"));
+  assert.deepEqual(shown(home, again).map(one => one.asks), [["r2"]]);
+  assert.equal(withPersonNotices(home, false, ({ all }) => all.current().filter(row => row.content.place === "session-1"))!.length, 1, "none is left behind that nothing answers any more");
+  // The one it was told under first comes back in front: it still waits, so it is told again.
+  for (const order of [["r1", "r2"], ["r2", "r1"], ["r1"]]) {
+    const next = restart();
+    for (const id of order) next.request(asked(id));
+    assert.deepEqual(shown(home, next).map(one => one.asks), [order], order.join());
+  }
 });
 
 test("an operation no round asked for is told in its plugin's own words, and is over once the person has decided", async t => {
@@ -143,4 +166,34 @@ test("others' words in a discussion are told once each, one notice for a discuss
   tellDiscussions(home, []);
   withPersonNotices(home, false, ({ all }) => all.comeBackDue());
   assert.deepEqual(listed(), [], "read meanwhile, it does not come back from where it was put off");
+});
+
+test("what a plugin said is not shown while it is turned off in that project, or the project is put away, and is there again after", { timeout: 60_000 }, async t => {
+  const home = await openTestHome(t), todo = builtinPluginUuid("todo"), project = await home.createProject("甲", ["todo"].map(builtinPluginUuid)), other = await home.createProject("乙", ["todo"].map(builtinPluginUuid));
+  withPersonNotices(home.home, true, notices => {
+    for (const { project_id } of [project, other]) notices.say({ plugin_id: todo, install_id: todo, partition_id: project_id }, { channel_id: "nudge", recommended: "gentle" }, { text: { literal: project_id }, open: { surface: todo, id: "1", project_id } }, "one");
+    notices.raise("done", project.project_id, { text: { literal: "platform" } }, "one");
+  });
+  const texts = () => personNotifications(home.home, null, () => ({})).items.map(one => (one.text as { literal: string }).literal).sort();
+  const path = `/api/settings/projects/${project.project_id}/plugins`, change = async () => ({ plugin_id: todo, expected_revision: await projectPluginRevision(home.web, project.project_id) });
+  const all = [project.project_id, other.project_id, "platform"].sort();
+  assert.deepEqual(texts(), all);
+  // A page has no dictionary of the plugin's: its sentence is read before it gets there, in the reader's language.
+  withPersonNotices(home.home, true, notices => { notices.say({ plugin_id: todo, install_id: todo, partition_id: project.project_id }, { channel_id: "nudge", recommended: "gentle" },
+    { text: { literal: project.project_id }, detail: { owner: todo, key: "todo.notification.nudge-who", args: [{ name: "who", kind: "text", text: "场地方" }] }, open: { surface: todo, id: "1", project_id: project.project_id } }, "one"); });
+  const details = (locale: "zh" | "en" | "ja") => runWithLocale(locale, () => personNotifications(home.home, null, () => ({})).items.flatMap(one => one.detail ?? []));
+  assert.deepEqual([details("zh"), details("en"), details("ja")], [[{ literal: "等场地方回复，到跟进的日子了" }], [{ literal: "Still waiting on 场地方. It’s time to follow up" }], [{ literal: "场地方 からの返信を待っています。フォローアップの日になりました" }]]);
+  await home.web.delete(path, await change());
+  assert.deepEqual(texts(), [other.project_id, "platform"].sort(), "only there, and what the platform said stands");
+  await home.web.post(path, await change());
+  assert.deepEqual(texts(), all);
+  const turnOff = (disabled: boolean) => home.withCatalog({ homeDirectory: home.home }, catalog => { catalog.setPartitionPluginDisabled(project.project_id, todo, LOCAL_PERSON_ACTOR_ID, disabled); });
+  await turnOff(true);
+  assert.deepEqual(texts(), [other.project_id, "platform"].sort(), "turned off, and still added");
+  await turnOff(false);
+  const putAway = (recycled: boolean) => home.withCatalog({ homeDirectory: home.home }, catalog => { catalog.recycle.change({ project_id: project.project_id, actor_id: LOCAL_PERSON_ACTOR_ID, operation_id: `put-away-${recycled}`, recycled }, () => {}); });
+  await putAway(true);
+  assert.deepEqual(texts(), [other.project_id]);
+  await putAway(false);
+  assert.deepEqual(texts(), all);
 });

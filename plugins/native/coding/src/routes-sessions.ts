@@ -4,7 +4,7 @@ import { characterSelection, characterSkillSelection, saveCharacter } from "./ch
 import { checkPicks, materialSelection, savedMaterials, worktreeReads, worktreeSplit } from "./materials.js";
 import { planForExecution } from "./plans.js";
 import { type Capabilities, type CodingActivation, runCoalescedRead, selected } from "./route-activation.js";
-import { codingActions, codingActionControl, type CodingBeforeWrite, bodyOf, skillSelection, mcpSelection, mcpSources, unlessMissing, projectDirectories, projectFolders } from "./route-entry.js";
+import { codingActions, codingActionControl, type CodingBeforeWrite, bodyOf, skillSelection, mcpSources, unlessMissing, projectDirectories, projectFolders } from "./route-entry.js";
 import type { CodingExecution } from "./routes.js";
 import { checkRoundNotices, roundImages, chosenEffort, nextConfiguration, runControl, text, filled, codingBudgetSelection } from "./run-inputs.js";
 import { projectRuntime, requireProjectRuntime, runtimeDirectory, supports } from "./runtime-choice.js";
@@ -16,7 +16,7 @@ import { codingStoreErrors, nextUpdatedAt, tellSessionChanged, type CodingSessio
 import type { CodingWaitView } from "./waits.js";
 import { stateFromStatus, type CodingSessionState, sessionState } from "./projection.js";
 import { inspectCodingEnvironment } from "./executor.js";
-import { ActionError, defineErrorCodes, parseExactActionReferences, searchRevisionOf, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, defineErrorCodes, searchRevisionOf, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginRouteBinding, PluginRouteRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { agentHostCapabilities as agent, isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentConversationActions } from "@molis-ai/molis-work-contracts/services/agent-conversations";
@@ -300,18 +300,14 @@ const ROUTES: RouteMaker[] = [
       // Keep the checked role reference and its title. The Host reads current content when the next round begins.
       const character = picked ? await execution.characters.chosen(picked, codingActionControl(beforeWrite)) : picked;
       const characterSkills = body.character_skill_ids === undefined ? undefined : characterSkillSelection(body.character_skill_ids);
-      const actionTools = body.action_tools === undefined ? undefined : parseExactActionReferences(body.action_tools);
       const sources = body.mcp_sources === undefined ? undefined : mcpSources(body.mcp_sources);
-      const tools = body.mcp_tools === undefined ? undefined : mcpSelection(body.mcp_tools);
       const skills = body.skills === undefined ? undefined : skillSelection(body.skills);
       const budget = body.budget === undefined ? undefined : codingBudgetSelection(body.budget);
       const title = body.title === undefined ? undefined : filled(body.title, "coding.field.session-title");
       const { session, savedInputs } = await execution.sessions.saveEdit(beforeWrite, record, { inputs: inputPatch, configuration, title });
       if (held) await execution.sessions.inputs.changeHeld(beforeWrite, record.session_id, held);
       await beforeWrite(); beforeWrite.assert_current();
-      if (actionTools !== undefined) context.services!.storage!.set(`actions:${record.session_id}`, JSON.stringify(actionTools));
       if (sources !== undefined) context.services!.storage!.set(`mcp-sources:${record.session_id}`,JSON.stringify(sources));
-      if (tools !== undefined) context.services!.storage!.set(`mcp:${record.session_id}`, JSON.stringify(tools));
       if (skills !== undefined) context.services!.storage!.set(`skills:${record.session_id}`, JSON.stringify(skills));
       if (character !== undefined) saveCharacter(context, record.session_id, character);
       if (characterSkills !== undefined) context.services!.storage!.set(`character-skills:${record.session_id}`, JSON.stringify(characterSkills));
@@ -383,9 +379,7 @@ const ROUTES: RouteMaker[] = [
           if (!availability?.available) throw availability?.reason ? new ActionError("actions.input_invalid", "Selected role is unavailable", { text_key: "coding.server.role-unavailable" }) : codingErrors.invalid("Selected role is unavailable", { key: "coding.server.role-unavailable" });
           if (body.character !== undefined) characterSelection(body.character);
           if (body.character_skill_ids !== undefined) characterSkillSelection(body.character_skill_ids);
-          if (body.action_tools !== undefined) parseExactActionReferences(body.action_tools);
           skillSelection(body.skills ?? []);
-          mcpSelection(body.mcp_tools ?? []);
           mcpSources(body.mcp_sources ?? []);
           const { overlaps } = await overlapsFor(a, api!, execution, record, body, beforeWrite, directory);
           const target = overlaps.find(overlap => overlap.runtime_session_id === body.wait_for);

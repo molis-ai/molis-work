@@ -6,10 +6,12 @@ import type { SourcePullMaterial, SourcePullRequest, SourcePullResult } from "@m
 import { isMaterialProxyConfigurationError } from "@molis-ai/molis-work-contracts/services/materials";
 import type { WebSearchQueryResponse, WebSearchSettingsView } from "@molis-ai/molis-work-contracts/services/web-search";
 import { evidenceContentRef, type EvidenceContentStore } from "@molis-ai/molis-work-storage";
-import { runWebSearch, setWebSearchDefault, webSearchSettings } from "@molis-ai/molis-work-service-connectors";
+import { defaultWebSearchService, runWebSearch, setWebSearchDefault, webSearchSettings } from "@molis-ai/molis-work-service-connectors";
 import { WEB_SEARCH_MANAGE, WEB_SEARCH_QUERY } from "./local-provider-permissions.js";
 import { readMaterialSource } from "@molis-ai/molis-work-service-materials";
 import { homeSiteReaders } from "./material-site-readers.js";
+import { withDeclaringPlugins } from "./partition-plugin-hosts.js";
+import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 
 export { WEB_SEARCH_MANAGE, WEB_SEARCH_QUERY };
 
@@ -48,11 +50,17 @@ export const webSearchActions = {
   } } as ActionDefinition<InferActionInput<typeof queryInput>, WebSearchQueryResponse>,
 };
 
+/** One search through the person's default source, with the plugin that source is from up. */
+const search: typeof runWebSearch = (home, input, call) => {
+  const service = defaultWebSearchService(home);
+  return withDeclaringPlugins(home, call.partitionId ?? PERSONAL_SPACE_PROJECT_ID, one => one.kind === "web_search" && one.service_id === service, () => runWebSearch(home, input, call));
+};
+
 export function webSearchHandlers(home: string): ActionHandlerBinding[] {
   return [
     bindActionHandler(webSearchActions.sources, (_input, caller) => webSearchSettings(home, caller.project_id ?? undefined)),
     bindActionHandler(webSearchActions.set_default, (input, caller) => setWebSearchDefault(home, input.source_id, async () => { await caller.beforeEffect(); }, caller.project_id ?? undefined)),
-    bindActionHandler(webSearchActions.query, (input, caller) => runWebSearch(home, { query: input.query, ...(input.count === undefined ? {} : { count: input.count }) }, {
+    bindActionHandler(webSearchActions.query, (input, caller) => search(home, { query: input.query, ...(input.count === undefined ? {} : { count: input.count }) }, {
       partitionId: caller.project_id ?? undefined, signal: caller.signal ?? new AbortController().signal, audience: caller.audience, beforeEffect: async () => { await caller.beforeEffect(); },
     })),
   ];
@@ -101,7 +109,7 @@ export async function pullWebQuery(home: string, request: WebQueryRequest, run: 
   const base = { operation_id: request.operation_id, intent_fingerprint: webQueryFingerprint(request), http_receipt: null, warnings: [] };
   let found: WebSearchQueryResponse;
   try {
-    found = await runWebSearch(home, { query, count: request.read_pages }, { partitionId: ports.partitionId, signal: run.signal, audience: "plugin", beforeEffect: () => run.beforeEffect() });
+    found = await search(home, { query, count: request.read_pages }, { partitionId: ports.partitionId, signal: run.signal, audience: "plugin", beforeEffect: () => run.beforeEffect() });
   } catch (error) {
     run.current();
     if (!searchRefusal(error)) throw error;

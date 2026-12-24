@@ -111,23 +111,24 @@ export function putAway(state: WritingPage["state"]): void { state.asking.now?.a
 
 const heardOf = (send: PullSend) => { const said = document.createElement("p"); said.innerHTML = notKnown(send); return said.textContent; };
 async function check(on: WritingPage, id: string, absent = false): Promise<void> {
-  const { page, state } = on;
+  const { page, state } = on, { open } = state, here = () => on.current() && state.open === open;
   if (state.checking) return;
   state.checking = id; state.trouble = null;
   on.draw();
   try {
     const { send } = await request<{ send: PullSend }>(page, "/pulls/sends/check", "POST", { id, ...(absent ? { absent } : {}) });
-    if (!on.current()) return;
+    // The person went on to another pull request: what it holds, the review being written there too, is not what this is about.
+    if (!here()) return;
     state.sends = [...state.sends.filter(one => one.id !== id), ...(send.state === "sent" ? [] : [send])];
     page.heard.textContent = send.state === "sent" ? globalThis.t.text("git.sends.arrived") : send.state === "waiting" ? send.problem ? globalThis.t.text("git.sends.not-there") : "" : heardOf(send);
     if (send.state === "sent" && send.kind === "review") keepReview(on, NO_REVIEW);
     if (send.state === "sent") await on.again();
   } catch (error) {
     const send = state.sends.find(one => one.id === id);
-    if (!isAbort(error) && send) state.trouble = { place: placeOf(send.kind, send.target), what: "check" };
+    if (here() && !isAbort(error) && send) state.trouble = { place: placeOf(send.kind, send.target), what: "check" };
   }
-  finally { state.checking = null; }
-  if (on.current()) on.draw();
+  finally { if (state.open === open) state.checking = null; }
+  if (here()) on.draw();
 }
 
 /** Said at once and kept; taken back when it could not be. */

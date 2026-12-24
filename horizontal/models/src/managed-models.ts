@@ -2,9 +2,10 @@ import { existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ModelProviderRecord, ModelRecord } from "@molis-ai/molis-work-contracts/services/models";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { PrologueInferenceError } from "@molis-ai/molis-work-service-agent-host";
 import type { ManagedModelRetryControl, ManagedResponseSnapshot, PrologueInferenceClient, PrologueTextInput } from "@molis-ai/molis-work-service-agent-host";
-import { LocalSqliteStorage, readStorageSpace } from "@molis-ai/molis-work-storage";
+import { LocalSqliteStorage, readStorageSpace, resolveHomeDirectory } from "@molis-ai/molis-work-storage";
 import type { StorageSpace } from "@molis-ai/molis-work-contracts/platform/storage";
 import type { ModelProviderStore } from "./model-provider-store.js";
 import { modelHost } from "./model-host.js";
@@ -223,22 +224,22 @@ export function managedPreferences(store: Pick<ModelProviderStore, "getPreferenc
   );
 }
 
+export function effectiveManagedTrack(preferences: Pick<ManagedPreferences, "active_track">): ManagedTrack {
+  return preferences.active_track === "managed" ? "managed" : "byok";
+}
+
 function withPreferenceDatabase<T>(home: string, create: boolean, run: (read: (key: string) => string | null, write: (key: string, value: string) => void) => T): T {
   const path = join(home, "projects", "catalog.db");
-  let storage: LocalSqliteStorage | undefined;
   const existed = existsSync(path);
-  if (!existed) {
-    if (!create) return run(() => null, () => undefined);
-    mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-    storage = new LocalSqliteStorage(path);
-    modelHost().catalog.initialize(storage);
-  } else {
-    storage = new LocalSqliteStorage(path);
-    modelHost().catalog.assertCurrent(storage, path);
-  }
+  if (!existed && !create) return run(() => null, () => undefined);
+  if (!existed) mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  const storage = create
+    ? new LocalSqliteStorage(path)
+    : new LocalSqliteStorage(path, { readonly: true, fileMustExist: true });
   try {
+    if (existed) modelHost().catalog.assertCurrent(storage, path);
+    else modelHost().catalog.initialize(storage);
     const db = storage.db;
-    db.exec("CREATE TABLE IF NOT EXISTS model_preferences (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
     const read = (key: string) => {
       const row = db.prepare("SELECT value FROM model_preferences WHERE key = ?").get(key) as { value?: unknown } | undefined;
       return typeof row?.value === "string" ? row.value : null;
@@ -311,6 +312,7 @@ export function clearManagedStatusCache(): void {
 }
 
 export function bindManagedAccount(home: string, authority: ManagedAccountAuthority): () => void {
+  const key = resolveHomeDirectory(home);
   const lease = authority.lease;
   const wrappedAuthority: ManagedAccountAuthority = {
     lease,
@@ -320,30 +322,31 @@ export function bindManagedAccount(home: string, authority: ManagedAccountAuthor
     },
   };
   const onAbort = () => {
-    const current = owners.get(home);
-    if (current?.authority === wrappedAuthority) owners.delete(home);
+    const current = owners.get(key);
+    if (current?.authority === wrappedAuthority) owners.delete(key);
     clearManagedStatusCache();
   };
   const entry = {
     authority: wrappedAuthority,
     release: () => { lease.signal.removeEventListener("abort", onAbort); },
   };
-  owners.set(home, entry);
+  owners.set(key, entry);
   lease.signal.addEventListener("abort", onAbort, { once: true });
   return () => {
-    const current = owners.get(home);
-    if (current === entry) owners.delete(home);
+    const current = owners.get(key);
+    if (current === entry) owners.delete(key);
     entry.release();
     clearManagedStatusCache();
   };
 }
 
 export function managedAccountLease(home: string): ManagedAccountLease | undefined {
-  const entry = owners.get(home);
+  const key = resolveHomeDirectory(home);
+  const entry = owners.get(key);
   if (!entry) return undefined;
   const lease = entry.authority.lease;
   const assertCurrent = () => {
-    if (owners.get(home) !== entry) {
+    if (owners.get(key) !== entry) {
       throw new ActionError("actions.forbidden", "managed model binding ended", { kind: "forbidden", text_key: "common.error.forbidden" });
     }
     entry.authority.assertCurrent();
@@ -351,7 +354,7 @@ export function managedAccountLease(home: string): ManagedAccountLease | undefin
   try {
     assertCurrent();
   } catch {
-    if (owners.get(home) === entry) owners.delete(home);
+    if (owners.get(key) === entry) owners.delete(key);
     return undefined;
   }
   return {
@@ -388,7 +391,7 @@ export function managedModelRecord(home: string, modelId: ManagedModelId = DEFAU
   };
   const provider: ModelProviderRecord = {
     provider_id: MANAGED_PROVIDER_ID,
-    display_name: "Molis 积分",
+    display_name: readWorkbenchText("workbench.settings-models.managed-track-title"),
     base_url: endpoint,
     api_format: "openai-chat-completions",
     credential_ref: MANAGED_CREDENTIAL_REF,
@@ -541,7 +544,7 @@ export async function managedSettingsView(home: string, options: ManagedSettings
   }
   const available = payload ? payload.available_credits : null;
   const balance = available === null ? null : BigInt(available);
-  const activeTrack = preferences.active_track ?? (signedIn && balance !== null && balance > 0n ? "managed" : "byok");
+  const activeTrack = effectiveManagedTrack(preferences);
   const models: ManagedModelChoice[] = MANAGED_MODEL_DEFINITIONS.map(definition => {
     const remote = payload?.models.get(definition.model_id);
     const defaultMax = remote?.default_max_output ?? definition.max_output_tokens;
@@ -740,11 +743,11 @@ const runtimeResponseSnapshots = new Map<string, ManagedResponseSnapshot>();
 
 /** Last managed gateway metadata observed by the real system agent runtime for one Home (never body or credentials). */
 export function recordManagedRuntimeResponse(home: string, snapshot: ManagedResponseSnapshot): void {
-  runtimeResponseSnapshots.set(home, snapshot);
+  runtimeResponseSnapshots.set(resolveHomeDirectory(home), snapshot);
 }
 
 export function managedRuntimeResponseSnapshot(home: string): ManagedResponseSnapshot | undefined {
-  return runtimeResponseSnapshots.get(home);
+  return runtimeResponseSnapshots.get(resolveHomeDirectory(home));
 }
 
 function abortableWait(delayMs: number, signal?: AbortSignal, sleep?: ManagedRetryOptions["sleep"]): Promise<void> {

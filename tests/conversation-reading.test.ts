@@ -150,6 +150,22 @@ test("CUI-26 a turn cut short still says what it deleted or sent, and a subtask 
   assert.deepEqual([held.process?.text, held.process?.steps[0]?.note], ["等你决定", "等你决定"], "one held for the person after its turn has not been called off");
 }));
 
+test("CUI-26 what the person stopped is said as stopped, never as a failure or as something that did not run", () => zh(() => {
+  const child = step("查三家报价", "stopped", { matters: true, same: "quotes" });
+  const ended = readTurn(turn([child]));
+  assert.deepEqual([ended.process?.text, ended.results.length, ended.unsettled.length], ["「查三家报价」已停止", 0, 0]);
+  assert.deepEqual(ended.process?.steps.map(one => [one.text, one.state, one.note]), [["查三家报价", undefined, "已停止"]]);
+  assert.equal(readTurn(turn([child], { phase: "stopped" })).process?.text, "你停下了，做完的都留着", "once is enough");
+  assert.equal(readTurn(turn([child, step("again", "done", { matters: true, shown: true, same: "quotes" })])).process?.text, "查看经过", "begun again and finished");
+}));
+
+test("CUI-26 a turn that edits a thing and then deletes it says both: the row speaks for the edit, the line for the delete", () => zh(() => {
+  // As the Assistant's record gives it: the entry of an object names only the steps that made or changed it (`AssistantRoundResult.call_ids`).
+  const made = { change: "updated" as const, call_ids: ["改旧稿"] }, said = (id: string) => made.call_ids.includes(id);
+  const parts = readTurn(turn(["改旧稿", "删旧稿"].map(id => step(id, "done", { matters: true, shown: said(id) })), { made: [{ verb: madeVerb(made.change), name: "旧稿", meta: "已经不在了", attention: true }] }));
+  assert.deepEqual([parts.process?.text, parts.made.length], ["删旧稿好了", 1]);
+}));
+
 test("CUI-27 the word before what was made says created or updated only when the record does", () => zh(() => {
   assert.deepEqual([madeVerb("created"), madeVerb("updated"), madeVerb(undefined)], ["已新建", "已更新", "动过"]);
 }));

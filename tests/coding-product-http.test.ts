@@ -96,7 +96,7 @@ test("Coding formal routes preserve drafts and isolate projects across server re
     const question_drafts={ '["run-1","question-1",1]': { answers: [{question:1,indexes:[2],other:'保留原输入'}] } };
     // Coding's own Skills are offered as exact references to this installation (specs/capability-pack §2.2, 9-4).
     const ownSkill=(await request(a+'/state')).body.skills.find((item:{ref:{skill_id:string}})=>item.ref.skill_id==='coding-review-change').ref;
-    assert.equal((await request(a+'/sessions/'+session,'PATCH',{draft,question_drafts,expected_input_revision:0,configuration,mcp_sources:[{server:'docs-service',configuration_version:3}],mcp_tools:[{server:'retained-server',tool:'retained-tool',version:'schema-1',configuration_version:2}],skills:[ownSkill]})).status,200);
+    assert.equal((await request(a+'/sessions/'+session,'PATCH',{draft,question_drafts,expected_input_revision:0,configuration,mcp_sources:[{server:'docs-service',configuration_version:3}],skills:[ownSkill]})).status,200);
     // D6 / S-117: local draft saves without expected_input_revision or with a stale revision succeed LWW and return previous_inputs for undo.
     const overwritten = await request(a+'/sessions/'+session,'PATCH',{expected_input_revision:0,draft:'later tab input'});
     assert.equal(overwritten.status,200); assert.equal(overwritten.body.input_revision,2);
@@ -158,7 +158,6 @@ test("Coding formal routes preserve drafts and isolate projects across server re
     assert.equal(reopened.body.input_revision,3);
     assert.deepEqual(reopened.body.configuration,configuration);
     assert.deepEqual(reopened.body.mcp_sources,[{server:"docs-service",configuration_version:3}]);
-    assert.deepEqual(reopened.body.mcp_tools,[{server:"retained-server",tool:"retained-tool",version:"schema-1",configuration_version:2}]);
     assert.equal((await request(a+'/sessions/'+session,'PATCH',{configuration:{...configuration,intent:'invented'}})).status,400);
     const second=await request(a+'/sessions','POST',{title:'独立配置'});
     assert.equal((await request(a+'/sessions/'+second.body.session.session_id)).body.configuration,null);

@@ -6,7 +6,7 @@ import { replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
 import { replyLanguage } from "../apps/local-host/dist/product-home.js";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { ASSISTANT_INSTALL_ID } from "@molis-ai/molis-work-contracts/services/assistant";
-import { agentActions, capabilityDirectory, subjectReaderDirectory } from "../apps/local-host/dist/assistant/assistant-round-materials.js";
+import { directEligible } from "../apps/local-host/dist/assistant/assistant-round-actions.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { agentPrompt, declarationsOf } from "./fixtures/agent-prompts.js";
 import { personalPartition } from "./fixtures/assistant-partition.js";
@@ -30,7 +30,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { AGENT_TOOLS, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { AGENT_TOOLS, AgentReviewQueue, agentActions, capabilityDirectory, createPrologueNodeAdapter, subjectReaderDirectory } from "@molis-ai/molis-work-service-agent-host";
 import { isAgentTool, prologueActionGateway, RUNTIME_TOOLS_NOT_OFFERED } from "@molis-ai/molis-work-service-agent-host/testing";
 import { ActionService, attachNonBlockingCall, assertActionInput, newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { ActionError, actionErrorFromAvailability, defineSubjectContextAction, PERSONAL_SPACE_PROJECT_ID, actionFieldLabelSource, type ActionView, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -528,6 +528,7 @@ test("a round says what it made: two rounds that touch one document each say so,
   const create = define("fixture.documents.create", { intake: { intake_id: "document", item_kind: "fixture_document", title: "Document", verb: "Save as a document", describe: "Make a document", accepts: [{ kind: "text" }], examples: ["Write tomorrow down"] } });
   const update = define("fixture.documents.update", {}), touch = define("fixture.documents.tidy", {});
   const remove = define("fixture.documents.delete", { output_schema: { type: "object", properties: { ok: { type: "boolean" } } }, result_subject: undefined });
+  const publish = define("fixture.documents.publish", { result_subject: { id: "document.id" } });
   const share = define("fixture.documents.share", { result_view: { summary: "Shared", link: { label: "Open", href_template: "/projects/{project_id}/documents/{/document/id}" } } });
   const call = (action: ActionDefinition, input: Record<string, unknown>) => () => reply({ name: "change-capability", input: { capability_id: action.capability_id, ...at, input } });
   const f = await fixture(t, [
@@ -570,10 +571,16 @@ test("a round says what it made: two rounds that touch one document each say so,
     const record = (action: ActionDefinition, input: unknown, output: unknown, run_id?: string) => f.service.outcomes.recordResult(work, { ...action, provider: { ...at, kind: "plugin", title: "Documents" }, availability: { available: true } }, input, output, true, run_id ? { run_id, call_id: "late" } : undefined);
     record(share, { id: "d4" }, { document: { id: "d4", version: 2, title: "Late" } }, runs[0]);
     record(remove, { id: "d2" }, { ok: true }, runs[1]);
+    // The turn also published what it made, and deleted what it had just edited: the entry stays at what it says, and those steps speak for themselves.
+    record(publish, { id: "d1" }, { document: { id: "d1", version: 9, title: "Tomorrow, first" } }, runs[0]);
+    record(remove, { id: "d1" }, { ok: true }, runs[1]);
     record(share, { id: "d5" }, { document: { id: "d5", version: 2, title: "Nobody's" } });
     const late = await f.service.read(work_id);
     assert.deepEqual(late.rounds.map(round => round.made?.map(item => [item.subject.id, item.change])), [[["d1", "created"], ["d4", "updated"]], [["d1", "updated"], ["d2", undefined]], undefined],
       "by the runtime's word, never by which round came last; a delete is not an update; a result without a round has none");
+    assert.deepEqual(late.rounds.slice(0, 2).map(round => round.made!.map(item => [item.subject.id, item.revision, item.call_ids])),
+      [[["d1", "2", steps[0]], ["d4", "2", ["late"]]], [["d1", "3", [steps[1]![0]]], ["d2", "1", [steps[1]![1], "late"]]]],
+      "created or updated speaks only for the steps that did it, at the revision they told; an entry that says neither keeps every step");
     assert.deepEqual(f.store.cards(work_id).map(card => card.run_id), [runs[0], null], "a receipt stands with the round that did it");
   } finally { await f.close(); }
 });
@@ -2296,7 +2303,7 @@ test("the initial directory groups only equal providers, effects and confirmatio
   const send: ActionDefinition = { ...write, action: { ...write.action, effect: "external_send" } };
   const offered = [offer("first", count, "notes.read"), offer("first", write, "notes.undo"), offer("first", count, "notes.count"),
     offer("first", reversible, "notes.edit"), offer("second", reversible, "notes.edit"), offer("first", send, "notes.send")];
-  const { available } = JSON.parse(capabilityDirectory(offered, [], new Set()));
+  const { available } = JSON.parse(capabilityDirectory(offered, [], view => directEligible(view, offered, new Set())));
   assert.deepEqual(available, [
     { provider_id: "first", name: "Notes", effect: "read", irreversible: false, reads: { "notes.read": "How many notes there are", "notes.count": "How many notes there are" } },
     { provider_id: "first", name: "Notes", effect: "local_write", irreversible: false, direct_with_undo: false, capability_ids: ["notes.undo"] },
@@ -2314,7 +2321,7 @@ test("the directory says what each source is and reads, and one lookup by its pr
   const views = [...Array.from({ length: 30 }, (_, index) => offer(`1${String(index).padStart(7, "0")}-0000-4000-8000-000000000000`, `Other ${index}`, "items.list", "Read items.")),
     offer(activity, "Project activity", "changes.recent", "Read what changed in this project recently."), offer(activity, "Project activity", "waiting.list", "Read what this project waits for."),
     offer(last, "Signups", "weekly", "Read weekly signups.")];
-  const listed = JSON.parse(capabilityDirectory(views, [], new Set())).available.find((row: { provider_id: string }) => row.provider_id === activity);
+  const listed = JSON.parse(capabilityDirectory(views, [], () => false)).available.find((row: { provider_id: string }) => row.provider_id === activity);
   assert.deepEqual([listed.name, listed.summary, listed.reads], ["Project activity", "About Project activity",
     { "changes.recent": "Read what changed in this project recently.", "waiting.list": "Read what this project waits for." }]);
 
@@ -2347,7 +2354,7 @@ test("system directory, blocked action and round report use the same model contr
     const { executors, tools } = prologueActionGateway({ operate: true, client, report: { view: report, submit: async () => ({}) } });
     const catalog = JSON.parse(await executors["find-capabilities"]!({ args: {} } as never) as string);
     const tool = tools.find(tool => tool.registration.name === "report-round")!.registration;
-    const unavailable = JSON.parse(capabilityDirectory([], [blocked], new Set()));
+    const unavailable = JSON.parse(capabilityDirectory([], [blocked], () => false));
     const error = await gatewayProblem({ operate: true, client }, "change-capability", { capability_id: blocked.capability_id, provider_id: provider.provider_id, input: {} });
     const sent = { catalog, tool, unavailable, error };
     assert.ok(!JSON.stringify(sent).includes(title));

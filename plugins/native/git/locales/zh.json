@@ -148,6 +148,8 @@
     "git.cap.operations.title": "读取 Git 操作记录",
     "git.cap.pulls-list.title": "读取仓库的 PR",
     "git.cap.pulls-list.description": "用你选的 GitHub 账号，读取这个文件夹对应仓库里开着的和最近合并的 PR，并标出轮到谁。",
+    "git.cap.pulls-here.title": "读取当前分支的 PR",
+    "git.cap.pulls-here.description": "告诉同一个文件夹里别的页面，现在这个分支是哪个 PR、上次读到时到了哪一步。不会再去问 GitHub。",
     "git.cap.pulls-read.title": "读取一个 PR",
     "git.cap.pulls-read.description": "读取一个 PR 的检查、改动的文件、提交、评审人和部署。",
     "git.cap.pulls-discussion.title": "读取 PR 上的讨论",
@@ -257,6 +259,7 @@
     },
     "git.review.value.commits-new-branch": "整个分支（远端还没有这个分支）",
     "git.review.value.commits-with": "这一个，和本机还没推送的 {count} 个",
+    "git.review.value.commits-with-some": "这一个，和本机还没推送的其他提交",
     "git.review.value.behind": {
       "plural_arg": "count",
       "forms": {
@@ -761,6 +764,7 @@
     "git.fix.mixed": "{files} 里原来就有别的没提交的修改，和这次改的混在一起了，不能只提交它改的。看过以后，在下面的文件列表里自己暂存、提交。",
     "git.fix.beside": "这期间 {files} 也变了，不知道是不是它改的，不会一起提交。",
     "git.fix.beside-more": "这期间 {files} 等 {count} 个文件也变了，不知道是不是它改的，不会一起提交。",
+    "git.fix.stray": "{count} 处改好了，还没提交",
     "git.fix.stop": "停下",
     "git.fix.open": "去对话里看",
     "git.fix.answer": "去对话里回答",

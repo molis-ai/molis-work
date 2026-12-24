@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { changeJellySeries, jellyAddDays, jellyDate, jellyOccurrences, validateJellyEntry, validateJellySeries, type JellyItem, type JellySeries } from "@molis-ai/molis-work-plugin-jelly";
+import { changeJellySeries, encodeJellyRow, JELLY_DATABASE, jellyAddDays, jellyDate, jellyOccurrences, jellyRowColumns, rollJellySeriesOverview, validateJellyEntry, validateJellySeries, type JellyItem, type JellySeries } from "@molis-ai/molis-work-plugin-jelly";
 
 const at = "2026-09-01T08:00:00.000Z", zone = "Asia/Shanghai";
 const categories = new Set(["uncategorized", "work"]);
@@ -130,4 +131,21 @@ test("a series in any unit is moved, split and ended by the platform's rule, and
   const fortnight = series({ start_date: "2026-09-21", end_date: "2026-09-21", rule: { unit: "week", every: 2, weekdays: [1, 5] } });
   const shifted = changeJellySeries(fortnight, "2026-10-09", "all", { start_date: "2026-10-12" }, at, "x").series!;
   assert.ok(jellyOccurrences([], [shifted], "2026-10-12", "2026-10-12").length === 1);
+});
+
+// 125-3a: a reminder is taken down once its row has no time, so the night a repeating entry's window moves on must not take one the person has not seen.
+test("a repeating entry's reminder stands for two days after its date, not once it is done; a date nobody was there for gets no row afterwards", () => {
+  const db = new DatabaseSync(":memory:");
+  db.exec(JELLY_DATABASE.schema);
+  const rows = { get: (sql: string, values: never[] = []) => db.prepare(sql).get(...values), all: (sql: string, values: never[] = []) => db.prepare(sql).all(...values), run: (sql: string, values: never[] = []) => db.prepare(sql).run(...values) } as never;
+  const pills = series({ title: "吃药", rule: { unit: "day", every: 1 }, start_date: "2026-12-01", end_date: "2026-12-01", start_time: 1260, end_time: null, time_zone: "UTC", reminder_minutes: 0 }), columns = jellyRowColumns("series");
+  const save = (row: JellySeries) => { db.prepare(`INSERT OR REPLACE INTO jelly_series (${columns.join(",")}) VALUES (${columns.map(() => "?").join(",")})`).run(...encodeJellyRow("series", row)); };
+  const roll = (day: string) => { rollJellySeriesOverview(rows, Date.parse(`${day}T00:00:10Z`)); return db.prepare("SELECT remind_at FROM molis_overview_rows WHERE remind_at < ? ORDER BY remind_at").all(`${day}T00:00:00`).map(row => String(row.remind_at).slice(0, 10)); };
+  save(pills);
+  assert.deepEqual(roll("2026-12-10"), []);
+  assert.deepEqual(roll("2026-12-11"), ["2026-12-10"]);
+  assert.deepEqual(roll("2026-12-12"), ["2026-12-10", "2026-12-11"]);
+  assert.deepEqual(roll("2026-12-13"), ["2026-12-11", "2026-12-12"]);
+  save({ ...pills, completions: { "2026-12-12": "2026-12-12T22:00:00.000Z" } });
+  assert.deepEqual(roll("2026-12-13"), ["2026-12-11"]);
 });

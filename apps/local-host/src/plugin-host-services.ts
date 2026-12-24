@@ -662,7 +662,7 @@ function hostedContext(options: PluginHostExecutorOptions, manifest: PluginManif
     ...(options.partitionScope ? { startPeer: (pluginId: string) => outsidePluginAction(() => startPartitionPeer(options.home?.directory, options.partitionScope!.partition_id, pluginId)) } : {}),
     ...(options.dependencyCheck ? { dependencyCheck: options.dependencyCheck } : {}) }));
   const home = options.home?.directory, projectId = options.project_id;
-  const unattended = home && projectId ? pluginUnattendedFor(manifest, context, { client: options.actions.client, project_id: projectId, permissions: () => activePermissionService(home), assertActive,
+  const unattended = home && projectId ? pluginUnattendedFor(manifest, context, { home, client: options.actions.client, project_id: projectId, permissions: () => activePermissionService(home), assertActive,
     ...(options.partitionScope ? { startPeer: (pluginId: string) => outsidePluginAction(() => startPartitionPeer(home, options.partitionScope!.partition_id, pluginId)) } : {}) }) : undefined;
   const wiring = options.wiring;
   const artifacts = platformClient(artifactService.client);

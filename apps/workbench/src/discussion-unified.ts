@@ -29,7 +29,7 @@ export function renderDiscussionBottomStream(): string {
     </div>
     <p class="mw-disc-status" data-discussion-status role="alert" hidden></p>
     <div class="mw-disc-scroll" data-discussion-messages tabindex="-1" aria-busy="true" data-reading="${uiText("workbench.discussion.reading")}" data-scroll="group" data-follow="following" role="log" aria-live="polite" aria-relevant="additions">
-      <p class="mw-disc-empty" data-discussion-empty hidden>${uiText("workbench.discussion.empty")}</p>
+      <p class="mw-disc-empty" data-discussion-empty hidden></p>
     </div>
     <div class="mw-disc-step" data-discussion-step hidden></div>
     <button type="button" class="mw-btn mw-btn--secondary mw-btn--sm mw-disc-latest" data-discussion-latest hidden>${uiText("workbench.discussion.back-latest")}</button>
@@ -119,7 +119,7 @@ export function renderDiscussionDockedPane(glyph: (name: PluginIconName) => stri
       <button type="button" class="mw-btn mw-btn--ghost mw-btn--sm" data-discussion-dock-jump-source data-discussion-act="source">${uiText("workbench.discussion.jump-source")}</button>
     </div>
     <div class="mw-disc-scroll" data-discussion-dock-messages tabindex="-1" aria-busy="true" data-reading="${uiText("workbench.discussion.reading")}" data-scroll="group" data-follow="following" role="log" aria-live="polite" aria-relevant="additions">
-      <p class="mw-disc-empty" data-discussion-dock-empty hidden>${uiText("workbench.discussion.empty")}</p>
+      <p class="mw-disc-empty" data-discussion-dock-empty hidden></p>
     </div>
     <div class="mw-disc-step" data-discussion-step hidden></div>
     <button type="button" class="mw-btn mw-btn--secondary mw-btn--sm mw-disc-latest" data-discussion-dock-latest hidden>${uiText("workbench.discussion.back-latest")}</button>
@@ -133,7 +133,7 @@ export function renderDiscussionDockedPane(glyph: (name: PluginIconName) => stri
       <div class="mw-disc-excerpts" data-discussion-excerpts hidden></div>
       <div class="mw-disc-subjects-bar" data-im-draft-objects hidden></div>
       <div class="mw-disc-dock-input-row">
-        <textarea class="mw-textarea mw-disc-dock-input" rows="1" data-fit data-discussion-dock-input placeholder="${uiText("workbench.discussion.write-placeholder")}" aria-label="${uiText("workbench.discussion.write-placeholder")}"></textarea>
+        <textarea class="mw-textarea mw-disc-dock-input" rows="1" data-fit data-discussion-dock-input></textarea>
       </div>
       <div class="mw-disc-dock-foot">
         <button type="button" class="mw-btn mw-btn--ghost mw-btn--sm" data-im-add-object>${glyph("plus")}${uiText("workbench.discussion.add-object")}</button>

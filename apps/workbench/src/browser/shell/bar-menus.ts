@@ -170,6 +170,9 @@ export function createBarTools() {
       const item = menu.lastElementChild!;
       item.role = "menuitemcheckbox";
       item.ariaChecked = String(open);
+      // The dot on the key that opened this menu is about one of these.
+      if (tool.dataset.dot) (item as HTMLElement).dataset.dot = tool.dataset.dot;
+      item.ariaDescription = tool.ariaDescription;
       item.addEventListener("click", () => {
         closeMenu(false);
         tool.click();

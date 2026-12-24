@@ -211,7 +211,7 @@ test("S-43 S-unattended-work the work reaches the actions of its grant as they w
   let effect = "local_write", permissions = ["desk:write"];
   const client = { discoverOne: async (_: ActionCallContext, reference: ActionReference) => ({ ...reference, action: { effect, permissions } }), invoke: async (caller: ActionCallContext) => { seen.push(caller); return {}; } };
   const own = { capability_id: "fixture.begin", operation: "command" as const, action: { ...NOTE.action, permissions: ["desk:own"], trusted_grant: { id: "id", title: "title", version: "version", uses: "uses" } } };
-  const port = pluginUnattendedFor({ plugin_uuid: WORKFLOWS_PLUGIN_ID, actions: [own] } as unknown as PluginManifest, { provider_id: WORKFLOWS_PLUGIN_ID } as PluginStartContext, { client: client as never, project_id: s.projectId, permissions: () => service, assertActive: () => {} })!;
+  const port = pluginUnattendedFor({ plugin_uuid: WORKFLOWS_PLUGIN_ID, actions: [own] } as unknown as PluginManifest, { provider_id: WORKFLOWS_PLUGIN_ID } as PluginStartContext, { home: s.home, client: client as never, project_id: s.projectId, permissions: () => service, assertActive: () => {} })!;
   const run = (id: string, version = "v1", command: unknown = own) => port.run(id, version, command as never, {});
 
   await assert.rejects(run(work), { code: "actions.forbidden" });

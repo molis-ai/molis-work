@@ -128,15 +128,21 @@ test("S-voice-input: a recording goes to a service only at the address the perso
   await c.f.web.post("/api/settings/authorizations", { owner: row!.owner, id: row!.id, expected: row!.expected, kind: "revoke" });
   const failed = await second.until("failed");
   assert.equal(failed.code, "voice.service_unavailable");
+  assert.equal(failed.retry, false);
   assert.match(failed.message, /可能已经发给它|may have reached it/u);
+  assert.equal(c.mic.asked.at(-1), "discard", "withdrawing releases the held recording at once");
   release.resolve();
   assert.deepEqual([(await c.settings()).chosen, (await c.settings()).availability], [null, { available: true, route: { kind: "device" } }], "the choice was that permission and nothing else");
   assert.equal(second.said.some(message => message.type === "text"), false);
   second.said.length = 0;
   second.send({ type: "retry" });
-  assert.match((await second.until("failed")).message, /可能已经发给它|may have reached it/u, "another try does not take back what was said about the first");
+  const third = await c.connect();
+  third.send({ type: "start", language: "en" });
+  await third.until("recording");
+  third.send({ type: "finish" });
+  assert.equal((await third.until("text")).text, "heard here", "another input can dictate without voice.busy after revocation");
   assert.equal(studio.got.length, 2, "another try sends nothing either");
-  assert.equal(second.said.some(message => message.type === "text"), false);
+  assert.equal(second.said.length, 0, "a released take ignores retry and never takes back what was said");
 });
 
 test("S-voice-input: a service that moved or was switched off is not the one the person agreed to, and nothing stands in for it", { timeout: 60_000 }, async t => {
@@ -167,8 +173,13 @@ test("S-voice-input: what a service heard is not used when it was switched off m
   release.resolve();
   const failed = await page.until("failed");
   assert.equal(failed.code, "voice.service_unavailable");
+  assert.equal(failed.retry, true);
   assert.match(failed.message, /可能已经发给它|may have reached it/u, "the person is not told that nothing was sent");
   assert.equal(page.said.some(message => message.type === "text"), false);
+  page.said.length = 0;
+  page.send({ type: "retry" });
+  assert.match((await page.until("failed")).message, /可能已经发给它|may have reached it/u, "another try does not take back what was said about the first");
+  assert.equal(studio.got.length, 1, "another try sends nothing while the service is still off");
   await c.provide(studio.base);
   page.send({ type: "retry" });
   assert.equal((await page.until("text")).text, "written by the service");
@@ -186,9 +197,17 @@ test("S-voice-input: a recording begun for one service is never sent to another 
   await page.until("recording");
   await choose("other");
   page.send({ type: "finish" });
-  assert.equal((await page.until("failed")).code, "voice.service_unavailable");
+  const failed = await page.until("failed");
+  assert.equal(failed.code, "voice.service_unavailable");
+  assert.equal(failed.retry, false);
+  assert.equal(c.mic.asked.at(-1), "discard", "switching service releases the held recording at once");
   page.said.length = 0;
   page.send({ type: "retry" });
-  await page.until("failed");
-  assert.deepEqual([studio.got, other.got], [[], []]);
+  const next = await c.connect();
+  next.send({ type: "start", language: "en" });
+  await next.until("recording");
+  next.send({ type: "finish" });
+  assert.equal((await next.until("text")).text, "written by the service", "another input can dictate with the newly chosen service without voice.busy");
+  assert.deepEqual([studio.got.length, other.got.length], [0, 1]);
+  assert.equal(page.said.length, 0);
 });

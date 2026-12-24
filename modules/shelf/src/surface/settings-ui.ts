@@ -168,7 +168,7 @@ function machinePane(model: ShelfSettingsUiModel): string {
   const encode = (value: { provider_id: string; model_id: string }) => JSON.stringify([value.provider_id, value.model_id]);
   const modelOptions = (model.ai?.choices ?? []).map(choice => `<option value="${p.escape(encode(choice))}"${selection && encode(selection) === encode(choice) ? " selected" : ""}>${p.escape(choice.label)}${choice.vision ? ` · ${uiText.text("shelf.settings-ui.supports-images")}` : ""}</option>`).join("");
   const missingModel = selection && !(model.ai?.choices ?? []).some(choice => encode(selection) === encode(choice))
-    ? `<option value="${p.escape(encode(selection))}" selected>${uiText("shelf.settings-ui.selected-model-unavailable")}</option>` : "";
+    ? `<option value="${p.escape(encode(selection))}" selected>${model.ai?.available ? p.escape(selection.model_id) : uiText("shelf.settings-ui.selected-model-unavailable")}</option>` : "";
   return `<div class="shelf-settings-block mw-settings-section__block">
       <h3>${uiText("shelf.settings-ui.ai-model-automatic-actions")}</h3>
       <label>${uiText("shelf.settings-ui.model")} <select class="mw-select" data-shelf-model><option value=""${!selection ? " selected" : ""}>${uiText("shelf.settings-ui.choose-available-model-automatically")}</option>${missingModel}${modelOptions}</select></label>

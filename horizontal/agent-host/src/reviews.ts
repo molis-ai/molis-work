@@ -710,6 +710,7 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
     }
     delete row.receipt.delivery_error;
     delete row.receipt.effect_uncertain;
+    delete row.receipt.acknowledged;
     row.receipt = {
       ...row.receipt,
       effect_settled: outcome.ok,
@@ -727,6 +728,14 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
     const notice = reviewNotice(reason);
     if (isDeepStrictEqual(row.receipt.effect_uncertain, notice)) return;
     row.receipt.effect_uncertain = notice;
+    if (!options?.restored) this.#notifySettlement(row);
+  }
+
+  /** A person looked at how the place stands and goes on: the outcome stays unknown, and only the hold on the folder ends. */
+  acknowledge(reviewId: string, value: NonNullable<AgentReviewReceipt["acknowledged"]>, options?: { restored?: boolean }): void {
+    const row = this.#rows.get(reviewId);
+    if (!row?.receipt.effect_uncertain || row.receipt.acknowledged) return;
+    row.receipt.acknowledged = structuredClone(value);
     if (!options?.restored) this.#notifySettlement(row);
   }
 

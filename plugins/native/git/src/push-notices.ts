@@ -12,6 +12,8 @@ export type PushProblem = "behind" | "refused" | "access" | "unreachable" | "sto
 export interface PushAttempt {
   readonly remote: string;
   readonly branch: string;
+  /** How many addresses the remote is pushed to. */
+  readonly addresses: number;
   /** What the branch was at as the operation was asked for. */
   readonly head: string | null;
   /** What is pushed; nothing while the commit it waits for was not made. */
@@ -81,9 +83,11 @@ export function gitPushNotices(platform: GitPlatform) {
   const { services } = platform, ended = new Map<string, { workspace_id: string; attempt: PushAttempt; error: unknown }>();
   const told = () => platform.readJson<Told>(TOLD_KEY);
 
-  /** Whether the branch is gone, or everything on it is on its remote as this folder knows it. What cannot be read now is left as it is. */
-  async function over({ workspace_id, remote, branch, uncommitted_at, remote_at }: Told): Promise<boolean> {
+  /** Whether the person settled it, the branch is gone, or everything on it is on its remote as this folder knows it. What cannot be read now is left as it is. */
+  async function over({ workspace_id, remote, branch, operation_id, uncommitted_at, remote_at }: Told): Promise<boolean> {
     try {
+      // Not known to be pushed, and the person looked at how it stands and went on: there is nothing left to tell them.
+      if ((await platform.reviews().list({ workspace_id })).some(record => record.operation_id === operation_id && record.acknowledged)) return true;
       const row = await platform.folderOf(workspace_id), client = platform.vcs();
       if (!row) return true;
       if (row.state !== "ok" || !client || !await client.available("git")) return false;

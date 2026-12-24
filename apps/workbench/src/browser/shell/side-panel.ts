@@ -201,7 +201,7 @@ function saySideShown(key: string, open: boolean, target: unknown = null, restor
   document.dispatchEvent(new CustomEvent("molis:side-shown", { detail: { tab: key, target, open, restore } }));
 }
 
-function drawSidePanel(c: SideCtx, asked?: { key: string; target?: unknown; restore?: () => void }, moved = false) {
+function drawSidePanel(c: SideCtx, asked?: { key: string; target?: unknown; restore?: () => void; pressed?: boolean }, moved = false) {
   const { panel, views, phone, host } = c;
   const side = sideState(c);
   const here = side.open
@@ -280,7 +280,7 @@ function drawSidePanel(c: SideCtx, asked?: { key: string; target?: unknown; rest
   }
   for (const key of before) if (!c.seen.has(key)) saySideShown(key, false);
   for (const key of c.seen) {
-    if (key === "discussion" && !before.has(key)) void globalThis.molisWorkDiscussion?.openInSide?.();
+    if (key === "discussion" && !before.has(key)) void globalThis.molisWorkDiscussion?.openInSide?.(asked?.key === key && asked.pressed);
     loadSideFrame(c, key);
     if (key === asked?.key) {
       const frame = asked.target ? sideFrameOf(c, key) : null;
@@ -293,7 +293,8 @@ function drawSidePanel(c: SideCtx, asked?: { key: string; target?: unknown; rest
   }
 }
 
-function openSideBlock(c: SideCtx, key: string, target?: unknown, focus: boolean | "content" = false) {
+/** `pressed`: by its own button among the tools, or that button's keys. */
+function openSideBlock(c: SideCtx, key: string, target?: unknown, focus: boolean | "content" = false, pressed = false) {
   const { ops, getState } = c.host;
   if (sideBlockOf(c, key)?.kind !== "pane" && !sideOffered(c, key)) return false;
   c.back = null;
@@ -315,7 +316,7 @@ function openSideBlock(c: SideCtx, key: string, target?: unknown, focus: boolean
     drawSidePanel(c, undefined, true);
     c.save();
   };
-  drawSidePanel(c, { key, target, restore: target ? restore : undefined }, true);
+  drawSidePanel(c, { key, target, restore: target ? restore : undefined, pressed }, true);
   if (focus) focusSideBlock(c, key, focus === "content");
   c.save();
   if (target !== undefined && target !== null) requestTransfer({ to: { kind: "side-panel", tab: key } });
@@ -378,7 +379,7 @@ function requestSideBlock(c: SideCtx, { tab, view, target, focus, close: shut }:
 const pressSideTool = (c: SideCtx, key: string, ready: boolean) =>
   sideShows(c, key)
     ? closeSideBlock(c, key)
-    : openSideBlock(c, key, undefined, ready && sideFrameOf(c, key) ? "content" : false);
+    : openSideBlock(c, key, undefined, ready && sideFrameOf(c, key) ? "content" : false, true);
 
 function sideChord(c: SideCtx, keys: string) {
   const matches = c.views

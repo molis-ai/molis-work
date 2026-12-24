@@ -69,7 +69,7 @@ for (const scope of ["personal", "project"] as const satisfies readonly Space[])
     delete route.stream; route.method = "GET";
     const f = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.definition] } });
     const path = `${await served(f, scope, "Raster preview")}/api/plugins/${probe.id}/direct`;
-    for (const mime of ["image/png", "image/jpeg", "image/webp"]) {
+    for (const mime of ["image/png", "image/jpeg", "image/webp", "image/gif"]) {
       for (const disposition of [undefined, "inline", "attachment"] as const) {
         const bytes = Buffer.from("raster response bytes"), filename = "图片.bin";
         probe.behavior.route = async () => ({ status: 200, bytes, mime, filename, disposition });

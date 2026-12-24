@@ -8,6 +8,7 @@ import {
   agentAuthorizationActions,
   type AgentReviewDecisionAvailability,
   type AgentReviewObservation,
+  type AgentReviewRecoveryView,
   type AgentReviewRequest,
   type AgentReviewRow,
   type AgentReviewStatus,
@@ -61,10 +62,10 @@ export interface AgentReviewHttpPorts {
   pluginWords?: (release: RunningRelease) => Promise<RunningPluginText | null>;
 }
 
-type RowWords = (row: AgentReviewRow, draw: () => string) => string;
+type RowWords = (row: Pick<AgentReviewRow, "request">, draw: () => string) => string;
 
 /** Each asking installation's language files, read once for the rows drawn now: only the very installation that asked words its cards. */
-async function reviewRowWords(rows: readonly AgentReviewRow[], words: AgentReviewHttpPorts["pluginWords"]): Promise<RowWords> {
+async function reviewRowWords(rows: readonly Pick<AgentReviewRow, "request">[], words: AgentReviewHttpPorts["pluginWords"]): Promise<RowWords> {
   const readers = new Map<string, PluginTextReader | null>();
   if (words) for (const { request: { reference: { owner } } } of rows) {
     if (owner.kind !== "agent-review" || readers.has(owner.install_id)) continue;
@@ -172,8 +173,8 @@ export const agentReviewActions = {
     } catch (error) { throw conflict(error, "decide"); }
   }),
   recover: door.define({ capability_id: "agent.reviews.recover", scope: "home", effect: "local_write",
-    title: "核对一项结果未知的原操作", description: "本人按原执行记录重新核对，一步按未发生收口，或撤销未发生收口（SUP-04）。",
-    input_schema: { type: "object", properties: { review_id: reviewId, action: { enum: ["refresh", "not-happened", "undo"] },
+    title: "核对一项结果未知的原操作", description: "本人按原执行记录重新核对，一步按未发生收口，看过现状后继续用这个文件夹（结果仍未知），或撤销未发生收口（SUP-04）。",
+    input_schema: { type: "object", properties: { review_id: reviewId, action: { enum: ["refresh", "not-happened", "acknowledge", "undo"] },
       revision: { type: "string", maxLength: 200 }, reason: { type: "string" } }, required: ["review_id", "action"] } },
   async ({ ports, page }, input, caller) => {
     const assertCurrent = () => {
@@ -289,17 +290,23 @@ async function handleReviewPermissionHttp(request: IncomingMessage, response: Se
   return true;
 }
 
+/** How the place stands and why it could not be read are the asking plugin's words, so they are drawn with its language files. */
+async function recoveryHtml(view: AgentReviewRecoveryView, ports: AgentReviewHttpPorts): Promise<string> {
+  const request = ports.agentHost.reviews.get(view.review_id), draw = () => renderAgentReviewRecovery(view, escapeHtml);
+  return request ? (await reviewRowWords([{ request }], ports.pluginWords))({ request }, draw) : draw();
+}
+
 async function handleReviewRecoveryHttp(request: IncomingMessage, response: ServerResponse, url: URL, ports: AgentReviewHttpPorts): Promise<true> {
   if (request.method === "POST") {
     const control = webEffectControl(request, response, ports.host, ports.assertAccountCurrent);
     const body = await readLocalWebBody(request);
     if (typeof body.review_id !== "string" || body.review_id === "") { refuse(response, missingOperation()); return true; }
-    if (body.action !== "refresh" && body.action !== "not-happened" && body.action !== "undo") { refuse(response, new ActionError("actions.conflict", "Invalid recovery action", { text_key: "workbench.agent-review.bad-recovery-action" })); return true; }
+    if (body.action !== "refresh" && body.action !== "not-happened" && body.action !== "acknowledge" && body.action !== "undo") { refuse(response, new ActionError("actions.conflict", "Invalid recovery action", { text_key: "workbench.agent-review.bad-recovery-action" })); return true; }
     try {
       const { view } = await door.invoke({ ...asPerson(request, ports, responseAbortSignal(response)), assertCurrent: control.assertCurrent },
         agentReviewActions.recover.definition, { review_id: body.review_id, action: body.action,
         ...(typeof body.revision === "string" ? { revision: body.revision } : {}), ...(typeof body.reason === "string" ? { reason: body.reason } : {}) });
-      sendLocalWebJson(response, 200, { view, html: renderAgentReviewRecovery(view, escapeHtml) });
+      sendLocalWebJson(response, 200, { view, html: await recoveryHtml(view, ports) });
     } catch (error) { refuse(response, error); }
     return true;
   }
@@ -312,7 +319,7 @@ async function handleReviewRecoveryHttp(request: IncomingMessage, response: Serv
   if (!ports.observe) { refuse(response, unavailable()); return true; }
   try {
     const view = await ports.agentHost.reviews.inspectRecovery(id, ports.observe);
-    sendLocalWebJson(response, 200, { view, html: renderAgentReviewRecovery(view, escapeHtml) });
+    sendLocalWebJson(response, 200, { view, html: await recoveryHtml(view, ports) });
   } catch (error) {
     refuse(response, conflict(error, "check"));
   }
@@ -362,7 +369,7 @@ async function handleReviewListHttp(request: IncomingMessage, response: ServerRe
   pluginPageRequest(request)?.assertCurrent();
   const currentProject = pluginPageRequest(request) ? ports.projectId : reviewProjectFor(ports.projectId, runSessionId, ports.computerHolder?.() ?? null);
   const matched = currentProject === projectId ? projected.filter(row => !status || row.receipt?.status === status) : [];
-  const open = (row: typeof matched[number]) => !row.receipt || row.receipt.status === "pending" || row.receipt.status === "approved" && !row.receipt.effect_settled && !row.receipt.effect_error;
+  const open = (row: typeof matched[number]) => !row.receipt || row.receipt.status === "pending" || row.receipt.status === "approved" && !row.receipt.effect_settled && !row.receipt.effect_error && !row.receipt.acknowledged;
   const settled = matched.filter(row => !open(row));
   const kept = limit === undefined ? null : new Set(settled.sort((a, b) => b.request.requested_at.localeCompare(a.request.requested_at)).slice(0, limit));
   const rows = (kept ? matched.filter(row => open(row) || kept.has(row)) : matched).map(row =>

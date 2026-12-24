@@ -84,7 +84,7 @@ test("125-3a S-notification-source the first round's end is told under the plugi
     await assert.rejects(b.run("one", KEEPER, keeper, { tell }), { code: "plugin.notification_channel_not_declared" }, JSON.stringify(tell));
   }
   assert.equal(b.store.list("person", { archived: "any", limit: -1 }).length, 0, "a kind it does not declare opens nothing");
-  const notices = new AssistantNotices(b.store, {} as never, "person", () => new Date("2026-12-14T01:00:00.000Z"), {} as never, new AbortController().signal);
+  const notices = new AssistantNotices(b.store, {} as never, "person", () => new Date("2026-12-14T01:00:00.000Z"), { assistantPart: async () => ({ sourceViews: [] }) } as never, new AbortController().signal);
   const told = () => b.store.notices.all.current().filter(row => row.state === "new").map(row => [row.owner_id, row.install_id, row.partition_id, row.channel_id, row.level, row.work_id]);
   const own = (channel: string, level: string, work_id: string) => [KEEPER, "keeper-install", PROJECT, channel, level, work_id];
 

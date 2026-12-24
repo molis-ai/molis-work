@@ -59,7 +59,7 @@ function fixture(t: TestContext, projectId = DEMO_PROJECT_ID, options: { readonl
       title: "Deliver", description: "Deliver a notification with a business record", kind: "operation", effect: "local_write", scope: "project", audiences: ["user"],
       permissions: declare ? ["notifications:write"] : [], scheduling: "concurrent", subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "object" } } };
     const query: ActionDefinition = { ...command, capability_id: name + ".read", operation: "query", action: { ...command.action, kind: "query" } };
-    const serial: ActionDefinition = { ...command, capability_id: name + ".serial", action: { ...command.action, scheduling: undefined } };
+    const serial: ActionDefinition = { ...command, capability_id: name + ".serial", action: { ...command.action, permissions: [], scheduling: undefined } };
     const definition: PluginDefinition = { manifest: { plugin_uuid: id, name,
       publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       ...(declare ? { notifications: { channels } } : {}),
@@ -184,7 +184,7 @@ test("SYS-15-N2: turned off by the person, unauthorized, query and serial notifi
   assert.equal(f.told().length, 1, "a query changes nothing");
   // Taking down one's own tells nothing: an action that deletes the object does it, and still once the person turned the telling off.
   await f.turnOff(a.id, "notifications:write");
-  await assert.rejects(a.invoke(send), { code: "plugin.grant_denied" });
+  await assert.rejects(a.invoke(send), { code: "actions.plugin_permission" });
   await a.invoke(settle, {}, "serial");
   assert.deepEqual(f.told(), []);
 });

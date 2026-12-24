@@ -139,7 +139,8 @@ function tableChange<I, O>(definition: ActionDefinition<I, O>, resultId?: string
 const define = <O>() => <const S extends ActionSchema>(name: string, title: string, description: string, operation: ActionShape, input: S, output: ActionSchema, permissions: readonly string[] = operation === "query" ? read : write, execution?: ActionDefinition["action"]["execution"]) =>
   createActionDefinition<InferActionInput<S>, O>(`dataset.${name}`, operation, { title, description,
     ...(operation !== "query" ? { invalidates: name === "snapshot" ? ["view:directory"] : tableTopics,
-      ...(name === "delete" ? {} : { result_subject: { id: name === "snapshot" ? "version.dataset_id" : "dataset.id" } }) } : {}),
+      // A snapshot is kept beside the table and leaves its version as it was, so it names the table without a new one.
+      ...(name === "delete" ? {} : { result_subject: name === "snapshot" ? { id: "version.dataset_id" } : { id: "dataset.id", revision: "dataset.version" } }) } : {}),
     ...(execution ? { execution } : {}), audiences: ["user", "workflow", "agent", "mcp"], subject_kinds: ["dataset"], input_schema: input, output_schema: output, permissions, ...(name === "columns.ai" ? { scheduling: "concurrent" as const } : {}) });
 const artifactPin = defineArtifactPinAction("dataset.artifacts.pin", "dataset", "数据表", [...write, "artifact:write"]);
 

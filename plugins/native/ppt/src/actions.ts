@@ -182,7 +182,8 @@ const outlineInput = { ...object({ ...identity, read_version: version, text: { .
 } as const;
 /** Exactly one source: pasted text, or a document read with the caller's own authority. */
 type OutlineInput = InferActionInput<typeof outlineInput>;
-const recordChange = { invalidates: indexedTopics, result_subject: { id: "presentation.id", revision: "presentation.version" } };
+const deckResult = { result_subject: { id: "presentation.id", revision: "presentation.version" } } as const;
+const recordChange = { invalidates: indexedTopics, ...deckResult }, deckChange = { ...afterWrite, ...deckResult };
 const pageRequest = object(PAGE_REQUEST_PROPERTIES, []);
 /** One table column a chart can use, and the choice of table a chart is drawn from. */
 const tableChoice = { provider_id: id, item_id: id, group_by: id, value: { type: ["string", "null"], minLength: 1 } } as const;
@@ -191,7 +192,7 @@ const documentPage = object({ next_cursor: PAGE_REQUEST_PROPERTIES.cursor, items
 const forPeople = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I, O> => ({ ...definition, action: { ...definition.action, audiences: ["user", "workflow"] } });
 const commandRefresh: Readonly<Record<string, Pick<ActionDefinition["action"], "invalidates" | "result_subject">>> = {
   create: recordChange, outline: recordChange, outline_ai: recordChange,
-  update: afterWrite, delete: afterWrite, "images.add": afterWrite, "charts.set": afterWrite, "charts.refresh": afterWrite,
+  update: deckChange, "images.add": deckChange, "charts.set": deckChange, "charts.refresh": deckChange, delete: afterWrite,
 };
 /** They wait for a model, another plugin or the version store, so they do not hold the project's queue. */
 const CONCURRENT = new Set(["outline", "outline_ai", "charts.set", "charts.refresh"]);

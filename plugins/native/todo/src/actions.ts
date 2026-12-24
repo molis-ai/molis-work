@@ -212,7 +212,7 @@ export const todoActions = {
   dueReminders: define<Page<{ item: TodoItem; late: boolean }>>()("reminders.due", "到了时间的提醒", "List unfinished to-dos with unacknowledged reminders that have fallen due, however long ago. The late flag identifies reminders missed while nobody was watching.", "query",
     object(pageFields, []), pageOutput(object({ item: itemSchema, late: { type: "boolean" } }))),
   acknowledgeReminder: define<{ item: TodoItem }>()("reminders.acknowledge", "知道了", "Dismisses the current due reminder without changing the to-do or its reminder time.", "local_write",
-    object({ id, remind_at: { ...instant, format: "date-time" } }), object({ item: itemSchema }), { invalidates: [], result_subject: resultSubject }),
+    object({ id, remind_at: { ...instant, format: "date-time" } }), object({ item: itemSchema }), { invalidates: [], result_subject: { id: resultSubject.id } }),
   placementExport: described(defineObjectExportAction("todo.placement.export", [TODO_SUBJECT_KIND, TODO_BATCH_SUBJECT_KIND], "待办", TODO_READ),
     "Read a to-do with its history or a review batch for transfer to another personal space or project."),
   placementPut: described(onCommit(defineObjectPutAction("todo.placement.put", [TODO_SUBJECT_KIND, TODO_BATCH_SUBJECT_KIND], "待办", TODO_WRITE)),

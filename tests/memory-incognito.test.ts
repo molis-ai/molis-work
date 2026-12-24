@@ -51,7 +51,7 @@ test("with nothing from before either, its AI is given no memory at all, by any 
   const run = await service.forRun({ ...quiet, spaces: undefined }, query);
   assert.deepEqual([run?.spaces, run?.task], [[], false], "a round started in it binds nothing");
   // A round already running when the person chose it holds the spaces it was started with: its next read is refused.
-  await assert.rejects(service.recall(quiet, query)); await assert.rejects(service.list(quiet));
+  for (const read of [service.recall(quiet, query), service.list(quiet)]) await assert.rejects(read, { code: "memory.forbidden" });
   assert.deepEqual((await service.recall(talking("open"), query)).items.map(one => one.memory_id), [memory_id]);
   assert.deepEqual((await service.list(person)).items.map(one => one.memory_id), [memory_id]);
   assert.deepEqual(service.saveConversation(person, "quiet", { incognito: false, no_earlier: true }), { incognito: false, no_earlier: false }, "it is a choice inside 无痕 only");

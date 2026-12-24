@@ -751,6 +751,8 @@
   "tests/memory-forgetting-service.test.ts": 7,
   "tests/memory-formation-spaces.test.ts": 7,
   "tests/memory-formation.test.ts": 9,
+  "tests/memory-incognito.e2e.test.ts": 12,
+  "tests/memory-incognito.test.ts": 16,
   "tests/memory-initialization.test.ts": 18,
   "tests/memory-learning.test.ts": 43,
   "tests/memory-ledger-transaction.test.ts": 6,

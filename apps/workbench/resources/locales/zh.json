@@ -4668,6 +4668,7 @@
     "workbench.assistant-notice.task-report-failed": "后台任务「{title}」没有办成（{from}）",
     "workbench.assistant-notice.folder-unused": "回答已送达。这次没有用到「{name}」，需要时请重新选择。",
     "workbench.assistant-notice.handoff-blocked": "「{title}」的子任务都已交回，但没有自动接着做：",
+    "workbench.assistant-notice.held": "「{title}」停下来等你决定要不要接着做",
     "workbench.assistant-notice.material": "{source} 有新内容「{item}」，和这项工作关注的「{goal}」有关",
     "workbench.assistant-notice.material-more": "{source} 有新内容「{item}」，和这项工作关注的「{goal}」有关（另有 {count} 条）",
     "workbench.assistant-notice.material-untitled": "{source} 有新内容「{item}」，和这项工作关注的对象有关",

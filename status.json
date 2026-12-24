@@ -1,6 +1,6 @@
 {
-  "revision": "92dfadf68930263b9bee078c209daea3fce75e9b",
-  "generatedAt": "2026-12-24T13:34:17Z",
+  "revision": "c1f355e9512254ecc527df21bd1429c8a172b4bf",
+  "generatedAt": "2026-12-24T13:37:59Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 2,
@@ -8962,7 +8962,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/92dfadf68930263b9bee078c209daea3fce75e9b/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/c1f355e9512254ecc527df21bd1429c8a172b4bf/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10096,10 +10096,6 @@
       "title": "116-3 · 记忆改版的方案和原型定稿（决定 122）"
     },
     {
-      "number": 3963,
-      "title": "fix(workflows): invalidate views on stop/undo/answer and validate synced step links"
-    },
-    {
       "number": 3970,
       "title": "115-2A · 2A-3 把活分给帮手和角色，每个插件的 AI 都是同一套"
     },
@@ -10112,12 +10108,12 @@
       "title": "124-8 · 文档和灵光只凭一个放行就能列、读、收下、新建（决定 119 ⑦）"
     },
     {
-      "number": 3974,
-      "title": "fix(onboarding): forward C-09 caller authority in adopt, move jobs to homeSlot, remove e2e sleeps"
-    },
-    {
       "number": 3976,
       "title": "fix(agent-host,coding,local-host): harden delegation handback, board rewrite, subagent stop and waits (P1-5/6/7/10, P2-2a)"
+    },
+    {
+      "number": 3977,
+      "title": "115-9 收尾 · 五条没跟上的用例按现在的样子核对"
     }
   ]
 }

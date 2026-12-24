@@ -1,6 +1,6 @@
 {
-  "revision": "aaea7f9f5d35b01b3d6db92c6d37b06386bfecff",
-  "generatedAt": "2026-12-24T20:20:13Z",
+  "revision": "2eb732330e1a11a73db466c6768f13446d673100",
+  "generatedAt": "2026-12-24T20:37:18Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -8990,7 +8990,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/aaea7f9f5d35b01b3d6db92c6d37b06386bfecff/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/2eb732330e1a11a73db466c6768f13446d673100/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10123,10 +10123,6 @@
     {
       "number": 3972,
       "title": "116-3 · 插件能带记忆分类和默认卡，写明要读谁的记忆（合同）"
-    },
-    {
-      "number": 3991,
-      "title": "124-8 · 外来插件也用得上：授权编号不再撞，来回触发认得出，要本人来点的写明"
     },
     {
       "number": 4005,

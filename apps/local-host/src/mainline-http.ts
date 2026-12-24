@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { HostPersonEntry } from "./project-host-ports.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
-  ActionError,
+  ActionError, isItemPartAction,
   type ActionDefinition, type ActionSubject, type BoundActionClient, type OpenTarget,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -43,6 +43,8 @@ export interface MainlineItemDisplay {
 
 export interface MainlineSourceDisplay extends MainlineItemSource {
   readonly label: string;
+  /** What making one is called, in its plugin's own words. */
+  readonly create_title?: string;
 }
 
 export interface MainlineContentEntry {
@@ -108,7 +110,10 @@ async function creationDisplay(host: HostPersonEntry, project: LocalHostProjectR
   }
   const becomes = new Set(sources.filter((source) => source.create).map((source) => source.kind));
   return {
-    sources: sources.map((source) => ({ ...source, label: titlesByOwner.get(source.owner) ?? source.kind })),
+    sources: sources.map((source) => {
+      const making = source.create ? discovered.find((view) => view.provider.plugin_id === source.owner && isItemPartAction(view, "create", source.kind, source.date)) : undefined, create_title = making && (words.verbs.get(making)?.title ?? making.action.title);
+      return { ...source, label: titlesByOwner.get(source.owner) ?? source.kind, ...(create_title ? { create_title } : {}) };
+    }),
     makes: discovered.flatMap((view) => {
       const station = view.action.workflow_content;
       return station?.role === "create" && view.availability.available && !view.action.subject_kinds.some((kind) => becomes.has(kind))

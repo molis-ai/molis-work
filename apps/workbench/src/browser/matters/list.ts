@@ -1,7 +1,6 @@
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { showUndoOrToast } from "../mainline-ui.js";
 import { type Choice, openChoices } from "../notifications/later.js";
-import { groupDisplayName } from "../mainline-ui.js";
+import { groupDisplayName, showUndoOrToast } from "../mainline-names.js";
 import { type Arranged, itemName } from "./model.js";
 import type { MattersHost } from "./ports.js";
 
@@ -41,7 +40,7 @@ export function openMatterMenu(ports: ListPorts, from: HTMLElement, id: string):
   const { host, state, draw, change, root } = ports, view = host.view.read(), item = view.resolved[id], home = view.mainline.groups.find(group => group.items.some(entry => entry.item_id === id));
   if (!home) return;
   const at = home.items.findIndex(entry => entry.item_id === id), pinned = home.items[at]!.pinned, focus = tail(id);
-  const turn: Choice[] = item?.light ? view.sources.filter(source => source.create).map(source => ({ label: t.text("workbench.mainline.convert-to", { kind: source.label }), note: "", pick: () => {
+  const turn: Choice[] = item?.light ? view.sources.filter(source => source.create).map(source => ({ label: source.create_title ?? t.text("workbench.mainline.convert-to", { kind: source.label }), note: "", pick: () => {
     if (source.date) { state.asking = { id, kind: source.kind }; draw(`[data-mt-item="${CSS.escape(id)}"] .mt-day button`); }
     else void change("/api/mainline/items/convert", { item_id: id, kind: source.kind, request_id: crypto.randomUUID() }, focus); } }))
     : item?.state === "ok" ? [{ label: t.text("workbench.matters.back-to-light"), note: t.text("workbench.matters.source-stays", { kind: item.plugin_title ?? "" }), pick: () => void change("/api/mainline/items/detach", { item_id: id }, focus) }] : [];

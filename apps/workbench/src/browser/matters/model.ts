@@ -2,7 +2,8 @@ import { workPathOf, type WorkPath, type WorkPathAhead, type WorkPathNow, type W
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import { format, localDate, t, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { MatterGroupView, MatterRowView, PathNowView, PathRowView } from "../../matters-parts.js";
-import { groupDisplayName, itemDisplayTitle, type MainlineViewResponse } from "../mainline-ui.js";
+import { groupDisplayName, itemDisplayTitle } from "../mainline-names.js";
+import type { MainlineViewResponse } from "../mainline-ui.js";
 import type { MattersLine } from "./ports.js";
 
 export const subjectId = (subject: ActionSubject) => `${subject.kind}:${subject.id}`;

@@ -26,6 +26,8 @@ export interface PathNowView {
   readonly source?: PathSourceView;
   readonly actions: string;
   readonly after?: { readonly lead: string; readonly rows: readonly string[] };
+  /** The way on once the page it stands on is in front. */
+  readonly there?: string;
   readonly canPutOff: boolean;
 }
 export interface PathRowView { readonly key: string; readonly title: string; readonly when?: string; readonly note?: string; readonly running?: boolean; readonly open?: boolean; readonly inside?: string }
@@ -39,6 +41,8 @@ export interface PathView {
   /** Said when nothing is left for the person: what comes to them next. */
   readonly clear: string;
   readonly ahead: readonly PathRowView[];
+  /** Open matters nothing on the line belongs to: with something in them already, and with nothing yet. */
+  readonly resting: readonly PathRowView[];
   readonly idle: readonly PathRowView[];
 }
 
@@ -57,7 +61,9 @@ const rowBody = (row: PathRowView, attrs: string, hint = "") => `<button class="
 
 /** The line as a page: what is behind, the one thing before the person, what follows, where it ends, and what comes by itself. */
 export function renderPath(view: PathView): string {
-  const head = (key: string, words: string) => stop("head", key, "", `<small>${e(words)}</small>`);
+  const head = (key: string, words: string) => stop("head", key, "", `<small data-mt-text>${e(words)}</small>`);
+  // Both hold nothing for anyone to do now; which of them was ever begun is what the person wants to tell apart.
+  const quiet = (key: "resting" | "idle", rows: readonly PathRowView[], hint: string) => rows.length ? head(key, t.text(`workbench.matters.${key}`)) + rows.map(row => stop("idle", "idle:" + row.key, "", rowBody(row, `data-mt-start="${e(row.key)}"`, hint))).join("") : "";
   return `<div class="mt-line">`
     + (view.earlierMore ? stop("old", "old", "", button(t.text("workbench.matters.earlier"), { "data-mt-earlier": "" }, "ghost")) : "")
     + view.earlier.map(row => stop("old", "old:" + row.key, "", `<time>${e(row.when)}</time><span>${e(row.title)}</span>`)).join("")
@@ -66,7 +72,7 @@ export function renderPath(view: PathView): string {
     + view.next.map((row, at) => stop(at ? "far" : "next", row.key, "", rowBody(row, `data-mt-first="${e(row.key)}"`, t.text("workbench.matters.do-first")))).join("")
     + (view.now ? stop("end", "end", icon("flag"), `<span data-mt-text>${e(t.text("workbench.matters.end"))}</span>`) : "")
     + (view.ahead.length ? head("ahead", t.text("workbench.matters.ahead")) + view.ahead.map(row => stop(row.running ? "running" : "ahead", "ahead:" + row.key, "", rowBody(row, `data-mt-ahead="${e(row.key)}" aria-expanded="${row.open === true}"`))).join("") : "")
-    + (view.idle.length ? head("idle", t.text("workbench.matters.idle")) + view.idle.map(row => stop("idle", "idle:" + row.key, "", rowBody(row, `data-mt-start="${e(row.key)}"`, t.text("workbench.matters.start-this")))).join("") : "")
+    + quiet("resting", view.resting, t.text("workbench.matters.carry-on")) + quiet("idle", view.idle, t.text("workbench.matters.start-this"))
     + `</div>`;
 }
 
@@ -80,7 +86,7 @@ export function renderPathRail(view: Pick<PathView, "settled" | "now" | "next">,
   const stage = !now ? stop("clear", "clear", icon("check"), `<b class="mt-title" data-mt-text>${e(t.text("workbench.matters.clear"))}</b><p>${e(t.text("workbench.matters.rest-comes"))}</p>${button(t.text("workbench.matters.leave"), { "data-mt-leave": "" })}`)
     : stop(just ? "just" : "now", now.key, just ? icon("check") : "", `<button class="mt-title" type="button" data-mt-text data-mt-go="${e(now.key)}">${e(now.title)}</button>`
       + (just ? "" : `<p>${e(here && now.body ? t.text("workbench.matters.decide-there") : now.why)}</p>`)
-      + (just ? now.actions : here ? now.body ? "" : now.actions : button(t.text("workbench.matters.back-to-this"), { "data-mt-go": now.key })));
+      + (just ? now.actions : here ? now.body ? "" : now.there ?? now.actions : button(t.text("workbench.matters.back-to-this"), { "data-mt-go": now.key })));
   return head + `<div class="mt-line mt-rail">${view.settled.map(row => stop("done", row.key, icon("check"), `<span data-mt-text title="${e(row.title)}">${e(row.title)}</span>`)).join("")}${stage}`
     + view.next.map((row, at) => stop(at ? "far" : "next", row.key, "", rowBody(row, `data-mt-first="${e(row.key)}"`))).join("")
     + (now ? stop("end", "end", icon("flag"), `<span data-mt-text>${e(t.text("workbench.matters.end-short"))}</span>`) : "") + `</div>`;
@@ -89,7 +95,7 @@ export function renderPathRail(view: Pick<PathView, "settled" | "now" | "next">,
 /** Where the column has no room: the step in hand as one line over the page. */
 export const renderPathStrip = (now: PathNowView | undefined, here: boolean): string => `<div class="mt-strip" data-stop="${now ? now.state : "clear"}"><i aria-hidden="true">${now?.state === "now" ? "" : icon("check")}</i>`
   + `<button class="mt-title" type="button" data-mt-text ${now ? `data-mt-go="${e(now.key)}"` : "data-mt-wide"}>${e(now?.title ?? t.text("workbench.matters.clear"))}</button>`
-  + (!now ? button(t.text("workbench.matters.leave"), { "data-mt-leave": "" }) : now.state === "just" || here && !now.body ? now.actions : here ? "" : button(t.text("workbench.matters.back-to-this"), { "data-mt-go": now.key }))
+  + (!now ? button(t.text("workbench.matters.leave"), { "data-mt-leave": "" }) : now.state === "just" ? now.actions : here ? now.body ? "" : now.there ?? now.actions : button(t.text("workbench.matters.back-to-this"), { "data-mt-go": now.key }))
   + renderButton({ variant: "ghost", size: "sm", icon: "maximize", iconOnly: true, label: t.text("workbench.matters.whole-line"), attrs: { "data-mt-wide": "" } }) + `</div>`;
 
 export interface MatterThingView { readonly key: string; readonly title: string; readonly plugin: string; readonly gone: boolean; readonly removable: boolean }

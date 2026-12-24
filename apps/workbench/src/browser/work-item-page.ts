@@ -5,8 +5,9 @@ import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { runBusy } from "./browser-utils.js";
 import {
   escapeHtml as e, icon, renderButton, t as uiText,
-  type MainlineContentEntryView, type MainlineSourceView, type WorkItemChangedDetail, type WorkItemSummary, showUndoOrToast,
+  type MainlineContentEntryView, type MainlineSourceView, type WorkItemChangedDetail, type WorkItemSummary,
 } from "./mainline-ui.js";
+import { showUndoOrToast } from "./mainline-names.js";
 import { requestTransfer } from "./shell/spatial-transfer.js";
 
 const WORK_ITEM_SYSTEM_OWNER = "work-item";
@@ -95,7 +96,7 @@ function renderWorkItemPageHtml(
   item: WorkItemSummary, sources: readonly MainlineSourceView[], renaming: boolean, bodyHtml: string, contentsPaneOpen: boolean,
 ): string {
   const convertButtons = (item.light ? sources.filter((s) => s.create) : []).map((src) => renderButton({
-    variant: "secondary", size: "sm", label: uiText.text("workbench.mainline.convert-to", { kind: src.label }),
+    variant: "secondary", size: "sm", label: src.create_title ?? uiText.text("workbench.mainline.convert-to", { kind: src.label }),
     attrs: { "data-item-page-convert": src.kind, "data-item-page-id": item.item_id },
   })).join("");
   const titleArea = renaming

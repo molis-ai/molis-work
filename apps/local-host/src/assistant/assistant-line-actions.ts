@@ -96,7 +96,7 @@ const taskTableInput = { type: "object", properties: {} } as const;
 const LINE_ROW = { subject: SUBJECT, title: { type: "string" }, work_item_id: { type: "string" }, day: { type: "string" } } as const;
 
 export const ASSISTANT_TASK_TABLE_ACTION = own<InferActionInput<typeof taskTableInput>, AssistantTaskTable>({ capability_id: "assistant.background.read", operation: "query", action: { title: "后台任务办到哪了",
-  description: "Read this project’s running and waiting tasks, their progress, executors, linked events and pending decisions, and the person’s work line: what is theirs to do now in order and why, what comes later, which work items have not started. Use for status questions and for what to do next. You cannot stop tasks or answer for the person with this tool.",
+  description: "Read this project’s running and waiting tasks, their progress, executors, linked events and pending decisions, and the person’s work line: what is theirs to do now in order and why, what comes later, which work items nobody is on. Use for status questions and for what to do next. You cannot stop tasks or answer for the person with this tool.",
   kind: "query", effect: "read", scope: "project", scheduling: "concurrent", audiences: ["agent"], permissions: [], subject_kinds: [],
   input_schema: taskTableInput,
   output_schema: { type: "object", properties: { tasks: { type: "array", items: { type: "object", properties: { subject: SUBJECT, title: { type: "string" }, state: { type: "string" }, step: { type: "string" },
@@ -104,7 +104,7 @@ export const ASSISTANT_TASK_TABLE_ACTION = own<InferActionInput<typeof taskTable
     required: ["subject", "title", "state", "waiting", "who", "from", "serves", "asks", "updated_at"] } },
     line: { type: "object", properties: { now: { type: "array", items: { type: "object", properties: { ...LINE_ROW, why: { enum: ["chosen", "asked", "stuck", "overdue", "due", "arrived"] } }, required: ["subject", "title", "why"] } },
       ahead: { type: "array", items: { type: "object", properties: { ...LINE_ROW, how: { enum: ["dated", "put_off", "running", "paused"] } }, required: ["subject", "title", "how"] } },
-      not_started: { type: "array", items: { type: "string" } } }, required: ["now", "ahead", "not_started"] },
+      quiet: { type: "array", items: { type: "string" } } }, required: ["now", "ahead", "quiet"] },
     unreadable: { type: "array", items: { type: "string" } } },
     required: ["tasks", "line", "unreadable"] } } });
 

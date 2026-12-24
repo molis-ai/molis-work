@@ -1,5 +1,6 @@
 import type { ActionSubject, OpenTarget } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { Mainline, MainlineCounts, MainlineGroup, MainlineItemSource } from "@molis-ai/molis-work-contracts/services/mainline";
+import type { Mainline, MainlineCounts, MainlineItemSource } from "@molis-ai/molis-work-contracts/services/mainline";
+import { itemDisplayTitle } from "./mainline-names.js";
 import type * as sdk from "@molis-ai/molis-work-plugin-sdk/ui";
 
 type Renderers = Pick<typeof sdk, "escapeHtml" | "icon" | "renderAlert" | "renderBadge" | "renderButton" | "renderPopover" | "renderStatusMark" | "t">;
@@ -31,6 +32,8 @@ export interface MainlineResolvedItem {
 
 export interface MainlineSourceView extends MainlineItemSource {
   readonly label: string;
+  /** What making one is called, in its plugin's own words. */
+  readonly create_title?: string;
 }
 
 export interface MainlineViewResponse {
@@ -81,20 +84,6 @@ export interface WorkItemChangedDetail {
   readonly task_items: Readonly<Record<string, { readonly item_id: string; readonly name: string }>>;
 }
 
-export function groupDisplayName(group: MainlineGroup): string {
-  if (group.name) return group.name;
-  if (group.default === "now") return t.text("workbench.mainline.group-now");
-  if (group.default === "next") return t.text("workbench.mainline.group-next");
-  if (group.default === "waiting") return t.text("workbench.mainline.group-waiting");
-  return group.group_id;
-}
-
-export function itemDisplayTitle(resolved: MainlineResolvedItem | undefined, fallbackName?: string): string {
-  if (resolved?.state === "missing") return t.text("workbench.mainline.item-missing");
-  if (resolved?.state === "denied") return t.text("workbench.mainline.item-denied");
-  return resolved?.title || fallbackName || "";
-}
-
 export function otherItemsWaitingCount(view: MainlineViewResponse, currentId: string | null): number {
   if (!currentId) return 0;
   let total = 0;
@@ -131,9 +120,3 @@ export function buildWorkItemSummaries(view: MainlineViewResponse): WorkItemSumm
 }
 
 /** Says what was done with 「撤销」 beside it; without the workbench's card, the plain toast. */
-export function showUndoOrToast(message: string, onUndo: () => void, showToast: (message: string) => void): void {
-  const { card } = (globalThis as typeof globalThis & { molisPlacement?: { card?(title: string, detail: string,
-    actions: Array<{ label: string; primary?: boolean; run(): void }>, tone?: string): void } }).molisPlacement ?? {};
-  if (card) card(message, "", [{ label: t.text("workbench.mainline.undo"), run: onUndo }], "done");
-  else showToast(message);
-}

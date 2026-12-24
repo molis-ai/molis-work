@@ -265,7 +265,7 @@ test("S-49 WLN-39: the Assistant's own round reads its project's task table as a
   const round = (more: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: "local-person", project_id: "p1", audience: "agent", principal: { kind: "assistant" }, permissions: [], skill_round: { consumer: "assistant", named: [] }, ...more });
   const table = await invoke<{ tasks: Array<Record<string, unknown>>; unreadable: string[] }>(T.capability_id, {}, round());
   assert.deepEqual(table, { unreadable: ["坏掉的提供方"], line: { now: [{ subject: subject("tracked"), title: "整理访谈", work_item_id: "it-1", why: "asked" }],
-    ahead: [{ subject: { kind: "coding_session", id: "s1" }, title: "修登录", how: "running" }], not_started: ["it-2"] }, tasks: [
+    ahead: [{ subject: { kind: "coding_session", id: "s1" }, title: "修登录", how: "running" }], quiet: ["it-2"] }, tasks: [
     { subject: { kind: "coding_session", id: "s1" }, title: "修登录", state: "running", step: "跑了 3 项", waiting: false, who: "Coding", from: "Coding", serves: [{ kind: "coding_session", id: "s1" }], asks: [], updated_at: at(48) },
     { subject: subject("tracked"), title: "整理访谈", state: "approval", waiting: true, who: "助理", from: "助理", serves: [subject("tracked")], asks: ["把访谈整理成三段"], updated_at: at(47) }] });
   const copy = JSON.stringify(table);

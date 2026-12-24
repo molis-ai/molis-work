@@ -1328,7 +1328,7 @@
     "goals.actions.presentation-values.description": "現在の権限の範囲で指定された目標の表示情報を読み取ります。取得できない項目や削除済み項目はそのまま示し、データは変更しません。",
     "goals.actions.presentation-overview.title": "目標のホーム概要",
     "goals.actions.presentation-overview.description": "目標の概要、進捗ツリー、開始入口を読み取ります。読み取り専用で、モデルは呼び出しません。",
-    "goals.actions.items-create.title": "事項から目標を作成",
+    "goals.actions.items-create.title": "目標にする",
     "goals.actions.items-create.description": "指定した名前でメインライン用の新しい目標を作成します。同じリクエストでは 1 件だけ作成します。",
     "goals.actions.items-next.title": "目標の次のステップを読み取る",
     "goals.actions.items-next.description": "複数の目標それぞれの次のステップ（確認待ちや最新の次の予定）をまとめて読み取ります。完了・キャンセル済みの目標にはありません。",

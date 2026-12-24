@@ -1351,7 +1351,7 @@
     "goals.actions.presentation-values.description": "Reads display fields for the requested goals within your current access, marking unavailable or deleted items without modifying data.",
     "goals.actions.presentation-overview.title": "Goals home overview",
     "goals.actions.presentation-overview.description": "Reads a brief Goals overview, progress tree, and quick entry points. Read-only and doesn’t call a model.",
-    "goals.actions.items-create.title": "Create goal from line item",
+    "goals.actions.items-create.title": "Make it a goal",
     "goals.actions.items-create.description": "Creates a goal from the given title for use as a mainline item. Retrying the same request won’t create duplicates.",
     "goals.actions.items-next.title": "Read goal next steps",
     "goals.actions.items-next.description": "Reads the next step for multiple goals at once (pending decisions or latest next step); completed and canceled goals have none. Read-only.",

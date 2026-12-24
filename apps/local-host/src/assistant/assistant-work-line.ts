@@ -71,13 +71,13 @@ export interface AssistantLineOrder {
   /** What the person can do now, first to last, and why it stands there. */
   now: Array<AssistantLineRow & { why: WorkPath["now"][number]["reason"]["code"]; day?: string }>;
   ahead: Array<AssistantLineRow & { how: WorkPath["ahead"][number]["way"]["code"]; day?: string }>;
-  /** Open work items nothing on the line belongs to. */
-  not_started: string[];
+  /** Open work items nothing on the line belongs to: nobody is on them now. */
+  quiet: string[];
 }
 const row = ({ subject, title, item_id }: WorkPath["now"][number] | WorkPath["ahead"][number]): AssistantLineRow => ({ subject: { kind: subject.kind, id: subject.id }, title, ...(item_id === undefined ? {} : { work_item_id: item_id }) });
 export const lineOrder = (path: WorkPath): AssistantLineOrder => ({
   now: path.now.map(step => ({ ...row(step), why: step.reason.code, ...("at" in step.reason ? { day: step.reason.at } : {}) })),
-  ahead: path.ahead.map(step => ({ ...row(step), how: step.way.code, ...("at" in step.way && step.way.at !== null ? { day: step.way.at } : {}) })), not_started: path.idle });
+  ahead: path.ahead.map(step => ({ ...row(step), how: step.way.code, ...("at" in step.way && step.way.at !== null ? { day: step.way.at } : {}) })), quiet: path.idle });
 
 /** The person's line and its task table, read as them through the mainline service and put in order by the rule their page runs. */
 export async function readPersonPath(client: Client, putOffs: WorkPathInput["putOffs"], at = new Date()): Promise<{ path: WorkPath; table: WorkLineReadResult["table"] }> {

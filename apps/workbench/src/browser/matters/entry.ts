@@ -51,9 +51,10 @@ export function createMatters(host: MattersHost) {
     const go = source ? renderButton({ variant: questions ? "ghost" : "primary", size: "sm", label: t.text(can ? "workbench.matters.go-on" : "workbench.matters.go-look"), attrs: { "data-mt-go": step.key } }) : "";
     const pass = questions ? "" : can ? renderButton({ variant: go ? "secondary" : "primary", size: "sm", label: t.text("workbench.matters.is-done"), attrs: { "data-mt-finish": step.key } })
       : renderButton({ variant: "secondary", size: "sm", label: t.text("workbench.matters.next-one"), attrs: { "data-mt-pass": step.key } });
+    const there = questions ? undefined : renderButton({ variant: "primary", size: "sm", label: t.text(can ? "workbench.matters.done-next" : "workbench.matters.next-one"), attrs: { [can ? "data-mt-finish" : "data-mt-pass"]: step.key } });
     const who = step.reason.code === "asked" || step.reason.code === "chosen" && step.asks.length ? step.asks[0]!.executor.label : "";
     return { key: step.key, state: "now", lead: leadOf(step.reason), why: whyOf(step, matterOf(step)), title: titleOf(step), canPutOff: true, ...(questions ? { body: questions } : {}), ...(source ? { source } : {}),
-      actions: questions ? "" : go + pass, ...(who && questions ? { after: { lead: t.text("workbench.matters.after"), rows: [t.text("workbench.matters.goes-on", { who, title: step.asks[0]!.title })] } } : {}) };
+      actions: questions ? "" : go + pass, ...(there ? { there } : {}), ...(who && questions ? { after: { lead: t.text("workbench.matters.after"), rows: [t.text("workbench.matters.goes-on", { who, title: step.asks[0]!.title })] } } : {}) };
   };
   const justView = ({ step, title, undo }: Just): PathNowView => {
     const on = path().ahead.find(one => one.key === step.key || one.item_id !== undefined && one.item_id === step.item_id);
@@ -63,18 +64,21 @@ export function createMatters(host: MattersHost) {
   };
   const days = () => { const now = localDate(new Date()); return [0, 1, 2].map(after => { const date = addLocalDays(now, after); return { date, label: dayWords(new Date(date + "T00:00").toISOString()) }; }); };
   const dayAsk = (asked: { id: string; kind: string } | undefined, id: string) => { const source = asked?.id === id ? view().sources.find(one => one.kind === asked.kind) : undefined; return source ? renderMatterDay(id, source.kind, days(), source.date === "optional") : ""; };
-  const startView = (id: string): PathNowView => ({ key: "idle:" + id, state: "now", lead: t.text("workbench.matters.lead-start"), why: t.text("workbench.matters.why-start"), title: itemName(view(), id), canPutOff: false,
-    body: dayAsk(askingDay, id) || renderMatterStart(id, [...view().resolved[id]?.light ? view().sources.filter(source => source.create).map(source => ({ key: "convert:" + source.kind, label: t.text("workbench.mainline.convert-to", { kind: source.label }), icon: "flag" as PluginIconName })) : [],
+  /** Something is in it or it is an object of a plugin: it was begun, though nothing about it goes on now. */
+  const begunBefore = (id: string) => Object.values(view().subject_items).includes(id) || view().mainline.items.some(item => item.item_id === id && item.source);
+  const startView = (id: string): PathNowView => ({ key: "idle:" + id, state: "now", lead: t.text(begunBefore(id) ? "workbench.matters.carry-on" : "workbench.matters.lead-start"), why: t.text(begunBefore(id) ? "workbench.matters.why-resting" : "workbench.matters.why-start"), title: itemName(view(), id), canPutOff: false,
+    body: dayAsk(askingDay, id) || renderMatterStart(id, [...view().resolved[id]?.light ? view().sources.filter(source => source.create).map(source => ({ key: "convert:" + source.kind, label: source.create_title ?? t.text("workbench.mainline.convert-to", { kind: source.label }), icon: "flag" as PluginIconName })) : [],
       ...view().makes.map(make => ({ key: "make:" + make.station, label: t.text("workbench.matters.make", { kind: make.label }), icon: make.icon as PluginIconName }))]) + inside(id), actions: "" });
+  const quiet = (read: WorkPath, begun: boolean) => read.idle.filter(id => id !== starting && begunBefore(id) === begun).map(id => ({ key: id, title: itemName(view(), id) }));
   const pathView = (read: WorkPath): PathView => {
     const now = just ? justView(just) : starting ? startView(starting) : read.now[0] ? nowView(read.now[0]) : undefined, rest = just || starting ? read.now : read.now.slice(1);
     return { earlier: read.done.slice(0, earlierOpen ? undefined : EARLIER).map(event => ({ key: event.id, when: dayWords(event.occurred_at), title: event.title })).reverse(), earlierMore: !earlierOpen && read.done.length > EARLIER,
       settled: settled.map(one => ({ key: one.key, title: one.title, undo: Boolean(one.undo) })), ...(now ? { now } : {}), next: rest.map(step => ({ key: step.key, title: titleOf(step) })), clear: clearWords(read, view()),
-      ahead: read.ahead.map(step => ({ ...aheadRow(step, view()), ...(open === "ahead:" + step.key && step.item_id ? { open: true, inside: inside(step.item_id) } : {}) })), idle: read.idle.filter(id => id !== starting).map(id => ({ key: id, title: itemName(view(), id) })) };
+      ahead: read.ahead.map(step => ({ ...aheadRow(step, view()), ...(open === "ahead:" + step.key && step.item_id ? { open: true, inside: inside(step.item_id) } : {}) })), resting: quiet(read, true), idle: quiet(read, false) };
   };
 
   /* ---- drawing ---- */
-  const holds = () => { const at = document.activeElement; return at instanceof HTMLElement && page?.contains(at) && at.matches("input,textarea"); };
+  const holds = () => { const at = document.activeElement; return at instanceof HTMLElement && page?.contains(at) && at.matches("input:not([type=checkbox]),textarea"); };
   const scroller = () => page?.querySelector<HTMLElement>(".mt-scroll") ?? null;
   /** What stands before the person stays at one height; what is done goes up past it. */
   const park = () => {
@@ -157,7 +161,7 @@ export function createMatters(host: MattersHost) {
     if (!beside) { beside = { side: "line", was: host.column.isOpen() }; keep(); host.column.open(true); }
     if (place) host.openPlace(place); else void host.openObject(step.subject);
     if (path().now[0]?.key !== step.key) void change("/api/mainline/first", { subject: step.subject });
-    requestAnimationFrame(() => { drawBeside(); if (rail) fly(from, rail, 720); });
+    requestAnimationFrame(() => { drawBeside(); (rail ?? strip)?.querySelector<HTMLElement>(".mt-title")?.focus({ preventScroll: true }); if (rail) fly(from, rail, 720); });
   };
   const leave = () => { if (!beside) return; const { was } = beside; beside = null; keep(); drawBeside(); if (!was) host.column.open(false); };
   const wide = () => { const from = marksOf(rail); leave(); face = "line"; host.openPage(); requestAnimationFrame(() => { draw(); park(); if (page) fly(from, page, 720); }); };

@@ -5,9 +5,10 @@ import { runBusy } from "./browser-utils.js";
 import { installMatters, openMatters } from "./matters/loader.js";
 import type { MattersHost } from "./matters/ports.js";
 import {
-  buildWorkItemSummaries, escapeHtml as e, groupDisplayName, icon, itemDisplayTitle, otherItemsWaitingCount,
-  renderButton, t as uiText, type MainlineResolvedItem, type MainlineViewResponse, type WorkItemChangedDetail, showUndoOrToast,
+  buildWorkItemSummaries, escapeHtml as e, icon, otherItemsWaitingCount,
+  renderButton, t as uiText, type MainlineResolvedItem, type MainlineViewResponse, type WorkItemChangedDetail,
 } from "./mainline-ui.js";
+import { groupDisplayName, itemDisplayTitle, showUndoOrToast } from "./mainline-names.js";
 
 const EMPTY_VIEW: MainlineViewResponse = {
   mainline: { revision: "", current: null, items: [], groups: [], recent: [], completed: [], completed_total: 0, first: null },

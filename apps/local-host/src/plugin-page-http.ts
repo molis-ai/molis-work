@@ -531,7 +531,7 @@ export async function handlePluginPageHttp(context: WebRequestContext, project?:
       const person = (project?.project_id ?? null) === page.project_id
         ? () => pagePerson(context, project, page.signal) : undefined;
       const control = { project_id: page.project_id, signal: page.signal, assertCurrent: page.assertCurrent, beforeEffect, beforeBackgroundEffect, ...(person ? { person } : {}) };
-      const result = await page.invoke({ ...control, reference: body.reference as ActionReference, input: body.input, ...(availability ? { mode: "availability" } : {}) });
+      const result = await page.invoke({ ...control, reference: body.reference as ActionReference, input: body.input, changedNothing: () => markSyncUnchanged(response), ...(availability ? { mode: "availability" } : {}) });
       if (availability) markSyncUnchanged(response);
       sendLocalWebJson(response, 200, result); return true;
     }

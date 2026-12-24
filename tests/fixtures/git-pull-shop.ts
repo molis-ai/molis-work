@@ -18,10 +18,10 @@ import { openTestHome } from "./test-home.js";
  * A person's own pull request, with its branch in the project's folder: GitHub and the plugin that changes files are stand-ins, everything between
  * them is the product's. A push goes to a bare repository beside it; the address the pull requests are read from is never pushed to.
  */
-export async function pullShop(t: TestContext) {
+export async function pullShop(t: TestContext, more: readonly string[] = []) {
   const { world: coding, definition } = coder(), s = await openTestHome(t, { host: { pluginFixtures: { project: [definition] } } }), git = builtinPluginUuid("git");
   await homeIntegrationRegistry(s.home);
-  const project = await s.createProject("Shop", [git, CODER]), root = join(s.home, "shop"), { world, respond } = fakeGithub();
+  const project = await s.createProject("Shop", [git, CODER, ...more]), root = join(s.home, "shop"), { world, respond } = fakeGithub();
   await mkdir(root);
   const run = (...args: string[]) => execFileSync("git", ["-c", "user.name=F", "-c", "user.email=f@example.test", "-c", "commit.gpgsign=false", ...args], { cwd: root, encoding: "utf8" }).trim();
   run("init", "-q", "-b", "main");

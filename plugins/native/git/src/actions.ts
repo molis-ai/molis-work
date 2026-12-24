@@ -317,6 +317,11 @@ export function gitActionHandlers(context: PluginStartContext): ActionHandlerBin
     }),
     bindOwnerPluginAction(context, gitActions.signingKnown, input => pulls.knowsKey(input.public_key)),
     bindOwnerPluginAction(context, gitActions.withdrawOperation, async (input, beforeWrite) => { await beforeWrite(); return { withdrawn: await platform.reviews().withdraw({ review_id: input.review_id }) }; }),
+    // Only of the folder Git's page opens on: pressed, any other one would lead to whatever has that number there.
+    bindOwnerPluginAction(context, gitActions.pullsHere, async input => {
+      const { workspace_id } = await scope.workspace(input.workspace_id);
+      return { pull: (await scope.findWorkspace())?.workspace_id === workspace_id ? await pulls.here(workspace_id) : null };
+    }),
     // These wait on GitHub, and what they call is checked as it is called. An availability of their own would be asked of this plugin again at every
     // step of that wait, for half a second a read.
     bindOwnerPluginAction(context, gitActions.pullsList, async input => pulls.list((await scope.workspace(input.workspace_id)).workspace_id)),

@@ -440,6 +440,8 @@ export type PageActionRequest = {
   beforeBackgroundEffect(): Promise<void>;
   /** The person whose page this is, as the Host's own local entry builds them. Read only for a plugin that holds `actions:delegate` (S-43). */
   person?(): Promise<ActionCallContext>;
+  /** It was a query, which can write nothing (`pluginInvocationReadOnly`): no reason to sync. */
+  changedNothing?(): void;
 };
 
 type PageActionOptions = {
@@ -496,7 +498,9 @@ export function pluginPageActions(manifest: PluginManifest, context: PluginStart
     try {
       const result = await options.actions.invoke({ capability_id: view.capability_id, provider_id: view.provider.provider_id,
         operation: view.operation, action: view.action }, request.input, route.control);
-      await request.beforeEffect(); return result;
+      await request.beforeEffect();
+      if (view.operation === "query") request.changedNothing?.();
+      return result;
     } finally { route.end(); }
   };
 }

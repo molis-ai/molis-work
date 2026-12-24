@@ -7,7 +7,7 @@ import { clearResultSelection, createPage, gitRequests, inItem, openKey, reading
 import { afterDecision, clearOutcome, installBranches, installSource, loadSource, openReview, paintFoot, paintSource, prepare, refreshPrepared, refusedElsewhere, remember, settleFocus } from "./source.js";
 import type { GitFactoryHost } from "./types.js";
 import { installPullRequest, openPullRequest, paintPullRequest } from "./pull-create.js";
-import { installPulls, readPulls, showPull, paintWaiting } from "./pulls.js";
+import { installPulls, leavePull, readPulls, showPull, paintWaiting } from "./pulls.js";
 import { installSigning } from "./signing.js";
 import { renderGitStage } from "./workbench.js";
 
@@ -49,6 +49,7 @@ function gitClient(page: GitPage): void {
     if (pull !== undefined) { event.preventDefault(); page.directoryItem = undefined; if (inItem(page)) home(page); void showPull(page, pull); return; }
     page.directoryItem = id ? readChangeId(id) : undefined;
     if (!page.directoryItem) return;
+    leavePull(page);
     event.preventDefault();
     if (id === openKey(page)) page.directoryItem = undefined; else openDirectoryItem(page);
   });

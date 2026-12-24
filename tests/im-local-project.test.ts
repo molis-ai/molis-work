@@ -235,7 +235,7 @@ test('a project deleted for good takes its whole discussion with it, and another
   const f=await serveHomeRuntime(t),gone=(await f.project('要删除的项目')).project_id,kept=(await f.project('留下的项目')).project_id;
   const opened=await fetch(f.origin+'/im/api/session'),cookie=opened.headers.get('set-cookie')!.split(';')[0]!;
   const api=async(path:string,body?:object)=>{
-    const response=await fetch(f.origin+'/im/api'+path,{method:body?'POST':'GET',headers:{cookie,origin:f.origin,'Content-Type':'application/json'},...(body?{body:JSON.stringify({client_id:randomUUID(),...body})}:{})});
+    const response=await f.request('/im/api'+path,{headers:{cookie},...(body?{method:'POST',body:{client_id:randomUUID(),...body}}:{})});
     return {status:response.status,body:await response.json() as Record<string,any>};
   };
   const connect=async(project:string)=>(await f.request(`/projects/${project}/api/im/connect`,{method:'POST',body:{},headers:{cookie}})).status;

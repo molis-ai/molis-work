@@ -31,8 +31,8 @@
 | S02 全局搜索 | 用户之后会按名字或正文找回记录 | 提供可搜索对象、可见内容、按标识回读和打开位置。搜索、助理等按各自权限取用。 |
 | S03 跨项目总览 | 某个状态需要跨项目查看 | 提供这个分区的汇总行及来源。跨项目总览与 Work Brief 所读的首页概况各有合同。 |
 | S04 主线与后台运行 | 有交办、事项进展或持续执行的任务 | 提供事项、任务状态、进展事件和适用的操作，供主线和[「在办」圆钮](#status-circle-capability)读取。执行与记录仍归插件。 |
-| S05 快速创建、选区、拖放、指令 | 用户有独立的新建动作，或希望从选中文本、文件等开始 | 声明真正能接收的输入、创建入口和处理动作；若支持承接其他插件对象晋升／转建，可按需声明 `promote_target`（[`124-6`](batches/124.md#batch-124-item-6)）。可只做其中一种。 |
-| S06 资料引用、上下文和提及 | 对象可能作为证据、材料或会话上下文 | 提供对象读取、引用和适用的材料入口；按需消费平台本机提取原语 `services.materials.extract(blobHandle)`（[`119-5`](batches/119.md#batch-119-item-5)）与材料变更重看查询 `services.materials.watchChanges` / `material_change`（[`124-6`](batches/124.md#batch-124-item-6)）。保留身份、原处及调用者可读范围。 |
+| S05 快速创建、选区、拖放、指令 | 用户有独立的新建动作，或希望从选中文本、文件等开始 | 声明真正能接收的输入、创建入口和处理动作；要让别的插件的东西能转成自己的，声明内容站的接收，或「挂到…」关系的 `create`（[决定 123](decisions.md#decision-123)）。可只做其中一种。 |
+| S06 资料引用、上下文和提及 | 对象可能作为证据、材料或会话上下文 | 提供对象读取、引用和适用的材料入口；按需消费平台本机提取原语 `services.materials.extract(blobHandle)`（[`119-5`](batches/119.md#batch-119-item-5)）；要知道引用过的东西后来变没变，存下当时的版本，再用 `services.due` 盯住它（[决定 119](decisions.md#decision-119)）。保留身份、原处及调用者可读范围。 |
 | S07 成果、文件和数据导出 | 有值得留存引用的固定结果、可处理的文件或自己的持久业务数据 | 固定成果注册成果类型；过程数据走交换接口；支持的文件声明预览或导入导出。114-4 已明确生成插件的数据导出要求，有旧记录须验证能完整导出。 |
 | S08 定时、到期与重试 | 用户要求在未来或定期执行 | 提供唤醒条件、到期处理和适用的重试行为，由平台调度。 |
 | S09 通知、待处理与徽标 | 用户需要被提醒或有事项等待处理 | 提供有对象和去向的提醒、待处理状态或计数。可按需声明接入[「在办」圆钮及第一层智能 UI](#status-circle-capability)。 |
@@ -80,7 +80,6 @@ S11 目录只做导航。只产生成果时可省略发布。S13 发布原件需
 | `conversation_board` / Goal / `/plan→cells` / `agent.conversation.end` | S12 | [`62-4A`](batches/62.md#batch-62-item-4a) | Manifest `agent.conversation_board: { goal_verifier_action }` + SDK `agentConversationActions`、`defineGoalCheckAction` 与 `services.agents.run({ goal })`（[实际做法](batches/62.md#conversation-goal)）；普通工具插件可不声明、零开销 |
 | 统一侧栏挂载位 `ui.views[slot="side"]` | S11 | [`91B-0`](batches/91b.md#batch-91b-item-0) | 平台侧栏页签与全部插件共享同一套声明式侧栏槽合同，废止平台私有侧栏硬编码分支 |
 | 声明式交互与审批卡 `ActionCardDeclaration`（退役裸 HTML `services.interaction`） | S11 / S20 | [`121-2`](batches/121.md#batch-121-item-2)（消费 [`62-4B`](batches/62.md#batch-62-item-4b) `AgentReviewRow`） | 取代返回裸 HTML 字符串的旧 `services.interaction`，由宿主 `packages/ui-host` 统一渲染（守 `C-02`/`C-08` 宿主决定隔离） |
-| 晋升目标 `promote_target` + 材料变更查询 `services.materials.watchChanges` / `material_change` | S05 / S06 | [`124-6`](batches/124.md#batch-124-item-6) | 声明跨插件对象晋升／转建落点（消除硬编码耦合），并向所有插件开放材料变更重看查询口 |
 | 「东西变了就叫醒我」登记，和「列表里每一条靠什么认」声明 | S08 / S06 | [`124-8`](batches/124.md#batch-124-8-scope) | `services.due` 加一种登记，盯一件东西，变了就叫醒；动作输出写明哪一格是编号，供逐条处理时认出做过的（[决定 119](decisions.md#decision-119)） |
 | 本机材料提取原语 `services.materials.extract(blobHandle)` | S06 | [`119-5`](batches/119.md#batch-119-item-5) | 从纯平台 `modules/shelf` 抽成通用平台能力并补入 `PluginMaterialsClient`，供任意插件平等调用 |
 

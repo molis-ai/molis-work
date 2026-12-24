@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { CONTEXT_RELATION_TYPES, type ContextAccess, type ContextEdge, type ContextLedgerApi, type ObjectRef } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import {
   ActionError, defineErrorCodes, isObjectCopier, isObjectExporter, isObjectMover, isObjectPutter, isObjectRemover, isPlacementRelationPart, isSharedRefusalTextKey, isSubjectReader,
-  type ActionCallContext, type ActionClient, type ActionReference, type ActionSubject, type ActionSubjectContext, type ActionView, type BoundActionClient,
+  type ActionCallContext, type ActionClient, type ActionReference, type ActionSubject, type ActionSubjectContext, type ActionView,
   type PlacementExport, type PlacementRelationCandidates, type PlacementRelationRole, type PlacementRelationResult, type PlacementResult, type WorkflowItemRef,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
@@ -55,6 +55,8 @@ export interface PlacementPorts {
   publishes?(kind: string): boolean;
   /** Reads a Workbench key in the caller's language. */
   text?(key: string, vars?: TextArgs): string;
+  /** What a relation's owner calls its other end in the caller's language, by the relation's `list` part. */
+  noun?(list: ActionView): string | undefined;
   /**
    * Takes the versions an owner keeps of a carried object along with it (batch 111): their records go to the owner's library at `to`,
    * their bytes count as `to`'s. Called once the object is only at `to`; the same call again finds them there and does nothing.
@@ -246,7 +248,7 @@ const NO_RELATIONS: AttachRelations = { all: [], of: () => null, noun: () => nul
  * relation, or two relations ending on the same kind, would make "who keeps this binding" a guess, so that is refused, naming the
  * providers, and none of their actions is called.
  */
-export async function attachRelationsOf(scope: PlacementScope): Promise<AttachRelations> {
+export async function attachRelationsOf(ports: Pick<PlacementPorts, "noun">, scope: PlacementScope): Promise<AttachRelations> {
   const views = (await matching(scope, ({ action }) => action.placement_relation !== undefined && isPlacementRelationPart(action, action.placement_relation.role)))
     .filter(view => view.availability.available);
   const byName = new Map<string, ActionView[]>();
@@ -272,7 +274,7 @@ export async function attachRelationsOf(scope: PlacementScope): Promise<AttachRe
     if (!list || !target) continue;
     const kinds = list.action.subject_kinds;
     all.push({
-      relation: name, plugin_id: list.provider.plugin_id ?? list.provider.provider_id, noun: target.noun, target_kind: target.kind, ...(target.open_view ? { open_view: target.open_view } : {}),
+      relation: name, plugin_id: list.provider.plugin_id ?? list.provider.provider_id, noun: ports.noun?.(list) ?? target.noun, target_kind: target.kind, ...(target.open_view ? { open_view: target.open_view } : {}),
       relates: kind => kinds.length === 0 || kinds.includes(kind),
       list: play("list"), bind: play("bind"), release: play("release"), candidates: play("candidates"), create: play("create"),
     });
@@ -287,7 +289,7 @@ export async function attachRelationsOf(scope: PlacementScope): Promise<AttachRe
 
 /** Like `attachRelationsOf`, for a partition that may be gone: it has no relations. */
 async function attachRelations(ports: PlacementPorts, projectId: string): Promise<AttachRelations> {
-  try { return await attachRelationsOf(await ports.scope(projectId)); } catch (error) {
+  try { return await attachRelationsOf(ports, await ports.scope(projectId)); } catch (error) {
     // A partition that is gone has no relation; a relation with two owners is a refusal, not an absence.
     if (error instanceof ActionError && error.code === "placement.relation_ambiguous") throw error;
     return NO_RELATIONS;
@@ -427,7 +429,7 @@ export async function describePlacement(ports: PlacementPorts, self: PlacementIn
 export async function placementAttachTargets(ports: PlacementPorts, access: PlacementInstanceAccess, projectId: string, object: PlacedObject, page: PlacementTargetPage): Promise<PlacementAttachKindView[]> {
   const scope = await ports.scope(projectId);
   const kinds: PlacementAttachKindView[] = [];
-  for (const relation of (await attachRelationsOf(scope)).all) {
+  for (const relation of (await attachRelationsOf(ports, scope)).all) {
     if (!relation.candidates || !relation.bind || !relation.relates(object.kind)) continue;
     const reference = relation.candidates;
     const subject = { kind: object.kind, id: object.id };
@@ -497,7 +499,7 @@ export async function convertPlacement(ports: PlacementPorts, access: PlacementI
   const views = await scope.client.discover(scope.caller);
   let created: PlacedObject, noun: string | undefined;
   if ("attach_kind" in request.to) {
-    const relation = (await attachRelationsOf(scope)).of(request.to.attach_kind);
+    const relation = (await attachRelationsOf(ports, scope)).of(request.to.attach_kind);
     if (!relation?.create) throw new ActionError("placement.target_unavailable", "Attachment target cannot be created", { text_key: "workbench.index.attach-create-unavailable" });
     // The owner makes a target named so and attaches the source to it; it returns what the source is attached to, the new one first.
     const result = await scope.client.invoke(scope.caller, relation.create, {
@@ -540,26 +542,27 @@ export async function convertPlacement(ports: PlacementPorts, access: PlacementI
 
 /**
  * Discovers convert destinations from an already-authorized catalog view list: available `workflow_content` receivers
- * (deduplicated by station id) followed by unambiguous `placement_relation` target kinds that offer both `list` and `create`.
+ * (deduplicated by station id) followed by unambiguous `placement_relation` target kinds that offer both `list` and `create` in the shape
+ * placement calls (a background task's own relation is not one). `words` names each as its owner does in the reader's language.
  */
-export function discoverConvertTargets(views: readonly ActionView[]): PlacementConvertTargetView[] {
+export function discoverConvertTargets(views: readonly ActionView[], words: { station?(receive: ActionView): string; noun?(list: ActionView): string | undefined } = {}): PlacementConvertTargetView[] {
   const targets: PlacementConvertTargetView[] = [];
   const seenStations = new Set<string>();
   for (const view of views) {
     const station = view.action.workflow_content;
     if (station?.role === "receive" && view.availability.available && !seenStations.has(station.id)) {
       seenStations.add(station.id);
-      targets.push({ kind: "station", id: station.id, title: station.title, icon: station.icon });
+      targets.push({ kind: "station", id: station.id, title: words.station?.(view) ?? station.title, icon: station.icon });
     }
   }
   const byRelation = new Map<string, { providerId: string; listTarget?: { kind: string; noun: string }; hasCreate: boolean; ambiguous: boolean }>();
   for (const view of views) {
     const rel = view.action.placement_relation;
-    if (!rel || !view.availability.available) continue;
+    if (!rel || !view.availability.available || !isPlacementRelationPart(view.action, rel.role)) continue;
     let entry = byRelation.get(rel.relation);
     if (!entry) { entry = { providerId: view.provider.provider_id, hasCreate: false, ambiguous: false }; byRelation.set(rel.relation, entry); }
     else if (entry.providerId !== view.provider.provider_id) { entry.ambiguous = true; continue; }
-    if (rel.role === "list" && rel.target) entry.listTarget = { kind: rel.target.kind, noun: rel.target.noun };
+    if (rel.role === "list" && rel.target) entry.listTarget = { kind: rel.target.kind, noun: words.noun?.(view) ?? rel.target.noun };
     if (rel.role === "create") entry.hasCreate = true;
   }
   const attachCounts = new Map<string, number>();
@@ -574,11 +577,6 @@ export function discoverConvertTargets(views: readonly ActionView[]): PlacementC
     }
   }
   return targets;
-}
-
-/** Lists convert destinations available through the caller's bound action client. */
-export async function listConvertTargets(client: Pick<BoundActionClient, "discover">): Promise<{ targets: PlacementConvertTargetView[] }> {
-  return { targets: discoverConvertTargets(await client.discover()) };
 }
 
 /** One partition library's kept-version rows, opened by the Host for a single carry pass. */

@@ -370,7 +370,7 @@ export function feedStage(page: FeedPage) {
     const convert = target.closest<HTMLElement>("[data-feed-convert]");
     if (convert) {
       event.preventDefault();
-      window.dispatchEvent(new CustomEvent("molis:placement-convert", { detail: { source: { kind: "feed_item", id: convert.dataset.feedConvert }, except: ["feed", "goal"] } }));
+      window.dispatchEvent(new CustomEvent("molis:placement-convert", { detail: { source: { kind: "feed_item", id: convert.dataset.feedConvert }, except: ["feed", "goal", "inbox"] } }));
       return;
     }
     const action = target.closest<HTMLButtonElement>("[data-feed-action]");

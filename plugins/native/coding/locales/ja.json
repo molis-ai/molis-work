@@ -635,6 +635,8 @@
     "coding.failure.suggestion.hint": "形式が2回続けて正しくなかったため、ここで止めました。完了した分は残っています。調整方法を伝えて再開してください。",
     "coding.failure.supplement": "補足で使った指示や方法はもう使えません",
     "coding.failure.supplement.hint": "選び直してから送信してください。",
+    "coding.failure.no-progress": "進展がないため、いったん止めました",
+    "coding.failure.no-progress.hint": "終わっていないステップが残っています。完了した分は保持されています。要件を補足するか、別の方法を伝えてから続けてください。",
     "coding.failure.interrupted": "このラウンドは中断されました",
     "coding.failure.interrupted.hint": "確認済みの操作はすべて残っています。新しい依頼を送ると続けられます。",
     "coding.feedback.added": "行コメントを元のタスクの下書きに追加しました。実行方式を確認して送信してください。",

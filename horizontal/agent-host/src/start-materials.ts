@@ -448,7 +448,6 @@ const skillRefusals = {
   requires_unmet: "workbench.agent-host.error.skill-requirements",
   connection_missing: "workbench.agent-host.error.skill-connection",
   native_only: "workbench.agent-host.error.skill-desktop",
-  not_applicable: "workbench.agent-host.error.skill-inapplicable",
   not_current: "workbench.agent-host.error.skill-changed",
   off: "workbench.agent-host.error.skill-off",
   not_named: "workbench.agent-host.error.skill-not-selected",

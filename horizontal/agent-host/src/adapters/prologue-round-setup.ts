@@ -11,7 +11,7 @@ import { ACTION_QUERY_CHECKER, FILE_PRESENT_CHECKER } from "./prologue-checkers.
 import { READ_ROLE_PROMPT, rolePromptDelivery } from "./prologue-model-switch.js";
 import { BOARD_FOCUS, BOARD_FOCUS_FOLLOWED, BOARD_FOCUS_READ, BOARD_IDS, CHECKPOINT, CONFIRMED_PLAN, GOAL_OPEN, PLAN_OPEN, PLAN_SNAPSHOT, SESSION_HANDOFF, hostNote, ROLE_POINTER, DESKTOP_GUIDANCE, SURFACE_GUIDANCE, SURFACE_UNAVAILABLE, TASKBOARD_PROMPT } from "../run-prompts.js";
 import { boardFocus, boardFocusText, hasFollowed } from "./prologue-plan-progress.js";
-import { conversationBoardPort, goalOf } from "./prologue-board-view.js";
+import { conversationBoardPort, goalOf, stepKeeper } from "./prologue-board-view.js";
 import { fillPrompt, instructionBudgetText, type InstructionPart } from "@molis-ai/molis-work-service-prompts";
 import { addMaterialBytes } from "./prologue-frozen.js";
 import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
@@ -171,7 +171,7 @@ export async function roundChecks(deps: RunDeps, input: PrologueStartInput, inde
  * What the round is given to read beside its task: the person's text materials, where its plan stands, where its boards
  * are, and in a main round the messages left for it.
  */
-export async function roundMaterials(deps: RunDeps, input: PrologueStartInput, index: SessionIndex, session: Session, onBoard: boolean, plan: PrologueStartInput["provenance"]["frozen"]["execution_plan"]) {
+export async function roundMaterials(deps: RunDeps, input: PrologueStartInput, index: SessionIndex, session: Session, onBoard: boolean, plan: PrologueStartInput["provenance"]["frozen"]["execution_plan"], reports: boolean) {
   const { runtime, stepBoards, conversationBoards, messages } = deps;
   const continued = input.provenance.frozen.continues_plan_of;
   // A confirmed plan's steps become cells on the conversation's board; a continued plan keeps its cells — with every
@@ -200,7 +200,12 @@ export async function roundMaterials(deps: RunDeps, input: PrologueStartInput, i
     input.selectPrompt?.(BOARD_IDS);
     blocks.push({ text: fillPrompt(BOARD_IDS.body, { conversation: ids.conversation, project: ids.project }), label: "agent-boards" });
   }
-  const goal = onBoard && !index.parent_run ? goalOf(await session.objective()) : undefined;
+  let goal: ReturnType<typeof goalOf>;
+  const keepAtSteps = onBoard && !index.parent_run ? stepKeeper(runtime, session, () => conversationBoards.read(session.ref.id), stepBoard?.prefix, reports) : undefined;
+  if (keepAtSteps) {
+    await keepAtSteps();
+    goal = goalOf(await session.objective());
+  }
   if (goal?.state === "open") {
     input.selectPrompt?.(GOAL_OPEN);
     input.selectPrompt?.(MATERIALS_NOTICE);
@@ -225,7 +230,7 @@ export async function roundMaterials(deps: RunDeps, input: PrologueStartInput, i
   }
   // The board and inbox can add text after the submitted materials passed the first check.
   const textResources = await stageMaterials(runtime, blocks);
-  return { textResources, boardAt, stepBoard, projectDirectory, rewinds: Boolean(rewinds) };
+  return { textResources, boardAt, stepBoard, projectDirectory, rewinds: Boolean(rewinds), ...(keepAtSteps ? { keepAtSteps } : {}) };
 }
 
 /**

@@ -174,7 +174,8 @@ test("BL-222, CHO-12, CHO-35: succeeded step with unknown command outcome deduct
       });
       assert.equal(continuedRun.status, 200, JSON.stringify(continuedRun.body));
       const continuedEnded = await settle(continuedRun.body.run.ref);
-      assert.equal(continuedEnded.phase, "completed");
+      // This round only reads where the plan stands. It is kept to the plan's open steps, so it ends for want of progress.
+      assert.deepEqual([continuedEnded.phase, continuedEnded.stop_category], ["failed", "no-progress"]);
       assert.match(probeText, /rerun--step-1--1/, "continue_plan_of resumes from the replacement ready node");
     } else {
       const skippedStep2 = await call<{ board: AgentStepBoard }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/runs/${runId}/plan-amendments`, {

@@ -147,6 +147,8 @@ export const AGENT_STOP_CATEGORIES = [
   // The Host stopped the round itself: a question or a suggestion for the person came malformed twice, or an instruction or method
   // a supplement named is gone.
   "question-unreadable", "suggestion-unreadable", "supplement-unavailable",
+  // Several replies in a row moved nothing forward while steps of the AI's own, or a goal's, were still open.
+  "no-progress",
 ] as const;
 export type AgentStopCategory = (typeof AGENT_STOP_CATEGORIES)[number];
 

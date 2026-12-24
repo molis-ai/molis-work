@@ -365,8 +365,9 @@ function wireAssistantCollaborators(
     host: () => ports.host(),
     ...(ports.onProgress ? { onProgress: ports.onProgress } : {}),
     notify: (work, text, key) => void store.notices.raise("stuck", workPartition(work), { work_id: work.work_id, text }, key),
-    start: (work, wait, current, continued_from) => hostStarted(() => service.dispatcher.dispatch(work, wait.reason, [], null, undefined, "host", current, undefined, undefined,
-      { byHost: true, resume_wait: wait.background_subtasks ? "subtask-update" : "explicit", continued_from })),
+    handedBack: (...args) => delegations.handedBack(...args),
+    start: (work, from, current) => hostStarted(() => service.dispatcher.dispatch(work, "event" in from ? from.event.results.join("\n") : from.wait.reason, [], null, undefined, "host", current, undefined, undefined,
+      "event" in from ? { byHost: true, event: from.event } : { byHost: true, resume_wait: from.wait.background_subtasks ? "subtask-update" : "explicit", continued_from: from.continued_from })),
     changed: async (work, alive) => { const current = store.get(actorId, work.work_id), state = await service.reads.stateSafely(current); if (alive() && store.get(actorId, work.work_id).revision === current.revision) service.notices.notice(current, state); void delegations.roundEnded(current).catch(() => undefined); } });
   const jobs = new AssistantJobs({ store, actorId, host: () => ports.host(), actions: async work => (await ports.authority(work)).actions?.(RUNTIME) });
   const offers = new AssistantOffers({ store, actorId, now, ...(ports.timeZone ? { timeZone: ports.timeZone } : {}), ...(ports.scopeActions ? { personActions: ports.scopeActions } : {}),
@@ -390,10 +391,10 @@ function wireAssistantCollaborators(
     sdkQuestions: work => service.sdkSubtasks.questions(work), sdkInform: (...args) => service.sdkSubtasks.inform(...args),
     prepare: (work, current) => service.dispatcher.prepareDelegation(work, current),
     answer: (...args) => service.outcomes.answer(...args),
-    subtaskReports: { read: (...args) => service.subtaskReports.read(...args), kick: id => service.subtaskReports.kick(id), attach: () => service.subtaskReports.attach() }, stepGate: continuations.stepGate, host: () => ports.host(), ...(ports.characters ? { characters: project => ports.characters!(project) } : {}),
+    subtaskReports: { read: (...args) => service.subtaskReports.read(...args), kick: id => service.subtaskReports.kick(id), attach: () => service.subtaskReports.attach() }, host: () => ports.host(), ...(ports.characters ? { characters: project => ports.characters!(project) } : {}),
     stateOf: (host, work, inspectActual) => service.reads.stateFor(host, work, inspectActual), latestRun: (host, work) => service.reads.latestRun(host, work), chooseCharacter: (work, choice, assertCurrent) => chooseCharacter(store, actorId, ports.characters, work, choice, assertCurrent),
-    lastReply: async work => {
-      const round = (await service.reads.assistantPart(work)).rounds.at(-1);
+    replyOf: async (work, attempt) => {
+      const round = (await service.reads.assistantPart(work)).rounds.find(one => one.run_id === attempt);
       if (!round || round.phase === "unknown") return;
       const text = [...round.turns].reverse().find(turn => turn.kind === "assistant" && turn.text?.trim())?.text;
       return { run_id: round.run_id, phase: round.phase, ...(text ? { text } : {}) };
@@ -406,30 +407,29 @@ function wireAssistantCollaborators(
       return actions ? { invoke: async (action, input) => await actions.invoke({ capability_id: action.capability_id, provider_id: ACCEPTANCE_PROVIDER_ID }, input, signal) as never } : undefined;
     },
     notify: (work, text, key) => void store.notices.raise("stuck", workPartition(work), { work_id: work.work_id, text }, key),
-    // A start the Host writes happens once per key: a repeated settle finds it claimed.
-    dispatch: async (work, event, materialsList, writtenBy, request, stillCurrent) => {
-      const text = event.source === "delegation" ? event.brief : event.results.join("\n");
+    // A part starts once per key: a repeated settle finds it claimed.
+    dispatch: async (work, event, materialsList, request, stillCurrent) => {
       assertSendCurrent(stillCurrent);
-      if (request && !store.requests.claimRequest(actorId, request, work.work_id).claimed) return;
+      if (!store.requests.claimRequest(actorId, request, work.work_id).claimed) return;
       let handed = false;
       const { signal } = background;
-      // Return an unstarted hand-back while the store is still open. A handed-off request may already be running.
-      const release = () => { if (request && !handed) store.requests.releaseRequest(actorId, request); };
-      if (request) signal.addEventListener("abort", release, { once: true });
+      // Return an unstarted part while the store is still open. A handed-off request may already be running.
+      const release = () => { if (!handed) store.requests.releaseRequest(actorId, request); };
+      signal.addEventListener("abort", release, { once: true });
       try {
-        const result = await hostStarted(() => service.dispatcher.dispatch(work, text, materialsList, null, undefined, writtenBy, stillCurrent, undefined, undefined, { byHost: true, event, handed: () => { handed = true; } }));
-        if (request && !signal.aborted) store.requests.finishRequest(actorId, request, result);
+        const result = await hostStarted(() => service.dispatcher.dispatch(work, event.brief, materialsList, null, undefined, "assistant", stillCurrent, undefined, undefined, { byHost: true, event, handed: () => { handed = true; } }));
+        if (!signal.aborted) store.requests.finishRequest(actorId, request, result);
         return result;
       } catch (error) {
         if (!signal.aborted) release();
         throw error;
-      } finally { if (request) signal.removeEventListener("abort", release); }
+      } finally { signal.removeEventListener("abort", release); }
     } });
   const materialAccess = new AssistantMaterialAccess(store, actorId, ports.attachments, (work, item, signal) => checkMaterialEdition(work, item, ports, signal));
   const reads = new AssistantWorkReads(store, ports, actorId, now, { startingAt: (...a) => service.dispatcher.startingAt(...a), capabilityTitles: (...a) => service.outcomes.capabilityTitles(...a), executorOf: (...a) => service.dispatcher.executorOf(...a), holdsImage: (...a) => materialAccess.holdsImage(...a), continuations, delegations });
   const handoff = new AssistantHandoff(store, actorId, () => ports.host(), service, (id, control, transfer) => service.archive(id, true, control, transfer));
   const dispatcher = new AssistantDispatch(store, ports, actorId, now, w.starting, w.titles, w.chosenMemory, { assistantPart: (...a) => reads.assistantPart(...a), workObjects: (...a) => reads.workObjects(...a), stateSafely: (...a) => reads.stateSafely(...a), executorGone: (...a) => reads.executorGone(...a), summary: work => reads.summary(work), roundMaterials: (...a) => materials.roundMaterials(...a), memoryForRound: (...a) => memory.memoryForRound(...a), notice: (...a) => notices.notice(...a), read: (...a) => service.read(...a), continuations, delegations });
-  const outcomes = new AssistantOutcomes(store, ports, actorId, now, w.titles, { signal: background.signal, executorOf: (...a) => dispatcher.executorOf(...a), dispatch: (...a) => dispatcher.dispatch(...a), latestRun: (...a) => reads.latestRun(...a), read: (...a) => service.read(...a), jobs, stepGate: continuations.stepGate });
+  const outcomes = new AssistantOutcomes(store, ports, actorId, now, w.titles, { signal: background.signal, executorOf: (...a) => dispatcher.executorOf(...a), dispatch: (...a) => dispatcher.dispatch(...a), latestRun: (...a) => reads.latestRun(...a), read: (...a) => service.read(...a), jobs });
   const workSubtasks = new AssistantWorkSubtasks(store, ports, actorId, { outcomes, dispatch: (...args) => dispatcher.dispatch(...args), executorOf: (...args) => dispatcher.executorOf(...args), parentOf: work => delegations.parentOf(work), read: workId => service.read(workId), summary: work => reads.summary(work),
     publicWork: (work, state) => reads.publicWork(work, state),
     applyControl: (work, control, caller) => controlAssistantWork(work, control, w.controlPorts(), caller) });

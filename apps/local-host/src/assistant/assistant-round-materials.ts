@@ -1,10 +1,9 @@
-import { capabilityDirectory, pickedTextMaterial, promptBody, roundDirectory, SKILL_READING, skillRow, spaceText, subjectReaderDirectory, type PromptMaterial, SKILL_BINDINGS, type SpacePlugins } from "@molis-ai/molis-work-service-agent-host";
+import { pickedTextMaterial, promptBody, roundCapabilities, roundDirectory, roundMethods, spaceText, type PromptMaterial, SKILL_BINDINGS, type SpacePlugins } from "@molis-ai/molis-work-service-agent-host";
 import type { AssistantBudgets } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { choosableRoles, roleKey, readWorkSubject, whereNow, workPartition, workReference, type AssistantServicePorts, type RoundMaterials } from "./assistant-service-shared.js";
 import { earlierAttachments } from "./assistant-earlier-attachments.js";
 import { firstDayOfWeek, localDate, zonedTimestamp, questionDraftMaterial } from "@molis-ai/molis-work-plugin-sdk";
 import { methodKey, roundMaterialId, type MethodHandoff, landingMaterials, formatPageContextLines, formatSentMaterialBlock, isExternalSessionObject, type ReadMaterial, chunked } from "./assistant-external-sessions.js";
-import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { agentTextMaterialContent, planTextMaterial, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { PERSONAL_SPACE_PROJECT_ID, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantDelegations, ToldDelegations } from "./assistant-delegation.js";
@@ -135,38 +134,18 @@ async function chooseAssistantMethods(reads: Pick<AssistantWorkReads, "readRole"
     ...(bindings.length ? { bindings: JSON.stringify({ source: "skill-bindings", bindings }) } : {}) };
 }
 
-function buildMethodsDirectory(methods: readonly AssistantMethod[], materials: readonly AssistantMaterial[], autoSkills: boolean, hasBindings: boolean) {
+/** What the work may follow: the Skills the round may take up itself or was given with their files still to read, and the role material of the space's plugins. */
+function assistantMethods(methods: readonly AssistantMethod[], materials: readonly AssistantMaterial[], autoSkills: boolean) {
   const chosen = new Map(materials.flatMap(item => item.kind === "method" && item.method
     ? [[methodKey(item.method), roundMaterialId("material", item.material_id)] as const] : []));
-  const methodsHeader = {
-    source: "methods",
-    skill: SKILL_READING,
-    role: { provider_id: ASSISTANT_METHOD_ACTIONS.read.provider_id, read: ASSISTANT_METHOD_ACTIONS.read.capability_id, read_input: { plugin_id: "<plugin_id>", role_id: "<role_id>" } },
-  };
-  const methodRows: object[] = [], names: { skills: Record<string, string>; roles: string[] } = { skills: {}, roles: [] };
-  const skillHandles = new Map<string, SkillSelection>();
-  let needsBindings = hasBindings, counted = 0;
-  for (const method of methods) {
-    // Counted before any is left out: a list from an earlier round is still in the conversation, and leaving one out must not move the others' numbers.
-    const handle = method.kind === "skill" ? `s${++counted}` : "";
-    const named = chosen.get(methodKey(method));
-    if (named ? method.kind !== "skill" || !method.skill.resources.length
-      : method.kind === "skill" && (!autoSkills || method.skill.state !== "auto")) continue;
-    if (method.kind === "skill") {
-      skillHandles.set(handle, structuredClone(method.skill.ref));
-      const row = skillRow(method.skill, handle);
-      needsBindings ||= Boolean(row.resources || method.skill.connector_categories.length);
-      names.skills[handle] = row.name;
-      methodRows.push({ ...row, ...(named ? { selected: true, material_id: named } : {}) });
-    } else {
-      names.roles.push(method.name);
-      methodRows.push({ kind: method.kind, plugin_id: method.plugin_id, role_id: method.role_id, name: method.name, purpose: method.summary });
-    }
-  }
-  // Every name stands at the start: a model often reads only the first few thousand characters, and a method past them was never used.
-  // The header holds the only provider id. A row's package id stood beside it under the same name, and models called the read with that.
-  const methodsEntry = methodRows.length ? roundDirectory("methods", `${JSON.stringify({ ...methodsHeader, names })}\n${JSON.stringify(methodRows)}`) : undefined;
-  return { skillHandles, needsBindings, methodsEntry };
+  return roundMethods(methods.flatMap(method => method.kind === "skill" ? [method.skill] : []), skill => {
+    const material_id = chosen.get(methodKey({ kind: "skill", ref: skill.ref }));
+    return material_id ? skill.resources.length > 0 && { selected: true, material_id } : autoSkills && skill.state === "auto" && {};
+  }, {
+    reading: { role: { provider_id: ASSISTANT_METHOD_ACTIONS.read.provider_id, read: ASSISTANT_METHOD_ACTIONS.read.capability_id, read_input: { plugin_id: "<plugin_id>", role_id: "<role_id>" } } },
+    rows: methods.flatMap(method => method.kind === "role" && !chosen.has(methodKey(method))
+      ? [{ kind: method.kind, plugin_id: method.plugin_id, role_id: method.role_id, name: method.name, purpose: method.summary }] : []),
+  });
 }
 
 const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"] as const;
@@ -300,13 +279,11 @@ export class AssistantRoundMaterials {
       const space = work.arrangement ? undefined : spaceOf(this.ports, workPartition(work), offered);
       if (space) semiStatic.push(...chunked({ title: "What this space has" }, "space", space));
       const confirm = this.store.confirmAlways(this.actorId);
-      semiStatic.push(roundDirectory("capabilities", capabilityDirectory(offered, unavailable, view => directEligible(view, offered, confirm))));
-      const readers = subjectReaderDirectory(offered);
-      if (readers) semiStatic.push(roundDirectory("readers", readers));
+      semiStatic.push(...roundCapabilities(offered, unavailable, view => directEligible(view, offered, confirm)));
       if (directory.text) semiStatic.push(...chunked({ title: "Knowledge directory" }, "knowledge", directory.text));
       const methods = work.executor.kind === "plugin" || work.arrangement ? [] : await this.link.methods(work.project_ref, "model").catch(() => [] as AssistantMethod[]);
-      const { skillHandles, needsBindings, methodsEntry } = buildMethodsDirectory(methods, materials, autoSkills, Boolean(bindings));
-      if (methodsEntry) semiStatic.push(methodsEntry);
+      const { directory: methodsDirectory, handles: skillHandles, bindings: needsBindings } = assistantMethods(methods, materials, autoSkills);
+      if (methodsDirectory) semiStatic.push(methodsDirectory);
       const rolesCatalog = await rolesText, choosable = rolesCatalog ? choosableRoles(rolesCatalog) : [];
       if (choosable.length) semiStatic.push(roundDirectory("roles", JSON.stringify(choosable.map(item => ({ id: roleKey(item.ref), title: item.title })))));
       // The object the person is on, as its owner has it: where it stands and what it belongs to. The page's claim is
@@ -321,7 +298,7 @@ export class AssistantRoundMaterials {
       }
       const roles = materials.filter(material => material.method?.kind === "role").map(item => rolePart(item, budgets.untrustedChars));
       // What holds for every round stands with the role (assistant-round.md). Only what this one round needs is said here.
-      const instructions = needsBindings ? [SKILL_BINDINGS] : [];
+      const instructions = needsBindings || bindings ? [SKILL_BINDINGS] : [];
       if (bindings) dynamic.push(planTextMaterial({ material_id: "skill-bindings", title: "Skill connections", text: bindings }, budgets.untrustedChars));
       return { instructions, deliveredJobs, delegations, ...(earlier ? { earlierText: earlier.read } : {}), ...(resultChecks.length ? { assertResults: () => resultChecks.forEach(check => check()) } : {}), materials: [...semiStatic, situationMaterial, ...dynamic, ...sentMaterialParts(materials, budgets), ...roles], told,
         ...(directory.control ? { knowledgeDispatch: directory.control } : {}), ...(skillHandles.size ? { skillHandles } : {}) };

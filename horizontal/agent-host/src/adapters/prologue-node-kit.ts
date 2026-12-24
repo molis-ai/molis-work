@@ -124,6 +124,8 @@ export type NodeHost = ReturnType<typeof createNodeHost>;
 export type DispatchGuard = NonNullable<AgentStartExecution["beforeDispatch"]>;
 
 export type DispatchControl = ReviewDecisionControl & { readonly mcp?: McpDispatch; readonly modelIdleMs?: number; prepareDispatch?: DispatchGuard; bindModelDispatch?(callId: string, idle: () => boolean): (() => void) | undefined;
+  /** What the round settles right before each of its own model requests; never what allows or refuses it. */
+  beforeModel?(): Promise<void>;
   /** A single call's check of the exact target before each model send (104-1): a backup's binding is rechecked as the primary's is. */
   approveModelAttempt?(attempt: ModelDispatchAttempt): Promise<void> };
 
@@ -184,7 +186,13 @@ export interface RoundState {
   readonly childActionControllers: Map<string, AbortController>;
   /** Who hears each model request the runtime's rounds send (the run store, which records it against its round). */
   readonly modelRequests: Set<(request: ModelRequestObserved) => void>;
+  /** Who hears that a round asks the person before its next step, and that the question is over (the run store: the round waits for approval meanwhile). */
+  readonly stepAsks: Set<StepAskListener>;
+  /** By conversation, the question it stands at before its next step: called, the question is taken back unanswered and the step begins. */
+  readonly stepLets: Map<string, () => void>;
 }
+
+export type StepAskListener = (run: AgentRunRef, review_id: string, asking: boolean) => void;
 
 export function createRoundState(): RoundState {
   return {
@@ -192,7 +200,7 @@ export function createRoundState(): RoundState {
     gatewayHooks: new Set(), actionReviews: new Map(), writeChecks: new Map(),
     replyScopes: new Map(), replyIds: new Map(), heldSteps: new Set(), actionControllers: new Map(), runRoots: new Map(), activeRuns: new Map(), sessionRuns: new Set(), runSessions: new Map(),
     runRefs: new Map(), reviewEffects: new Map(), commandEvents: new Map(), subagentBridgeErrors: new Map(), unconfirmedQueues: new WeakSet(), queueChanges: new Set(),
-    liveSessions: new Map(), dispatchChecks: new Map(), childSlots: new Map(), childAdmissions: new Map(), subagentListeners: new Set(), childActionControllers: new Map(), modelRequests: new Set(),
+    liveSessions: new Map(), dispatchChecks: new Map(), childSlots: new Map(), childAdmissions: new Map(), subagentListeners: new Set(), childActionControllers: new Map(), modelRequests: new Set(), stepAsks: new Set(), stepLets: new Map(),
   };
 }
 
@@ -503,6 +511,8 @@ export interface PrologueRuntimePort {
   /** Hear each model request a round sends, as the runtime handed it to the Host; returns how to stop hearing. */
   /** Each model request the runtime settles, with the runs above it when a subagent sent it (nearest first; empty for a round of ours). */
   listenModelRequests?(listen: (request: import("@prologue/sdk").ModelRequestObserved, lineage: () => readonly string[]) => void): () => void;
+  /** Hear each question a round puts to the person before its next step, and its end. */
+  listenStepAsks?(listen: StepAskListener): () => void;
   readWriteChecks?(sessionId: string, runId: string, writeIds: string[]): Promise<AgentWriteCheckResult[]>;
   readCommandOutput?(sessionId: string, ref: AgentCommandOutputRef): Promise<AgentCommandOutput>;
   /** The Host's original gateway refusals (label and code) and SDK approval decisions, addressed by this run and its call ids. */

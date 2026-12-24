@@ -73,9 +73,11 @@ test("PRM-17 writing, commit drafts and Skill editing each send the named Agent 
     const read = () => h.client.invoke(agent, ref(skillCatalogActions.readBodies), { refs }) as Promise<{ results: SkillBodyReadResult[] }>;
     const platform = pluginId === ASSISTANT_PLUGIN_ID;
     if (!platform) {
+      const set = (state: "off" | "manual") => h.client.invoke(person, ref(skillCatalogActions.setState),
+        { scope: "project", install_id: entry.ref.install_id, skill_id: skillId, state });
+      await set("off");
       assert.deepEqual((await read()).results, [{ ref: entry.ref, ok: false, reason: "off" }]);
-      await h.client.invoke(person, ref(skillCatalogActions.setState),
-        { scope: "project", install_id: entry.ref.install_id, skill_id: skillId, state: "manual" });
+      await set("manual");
     }
     const { results } = await read();
     assert.deepEqual(results.map(result => result.ref), refs);

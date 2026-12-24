@@ -335,7 +335,7 @@ for (const scope of ["project", "home"] as const) test(`SKC-10 SPC-15 S-skill-im
         { capability_id: skillCatalogActions.list.capability_id }, {}) as { skills: SkillCatalogEntry[] };
       const imported = catalog.skills.find(skill => skill.pack.plugin_id === result.plugin_id && skill.ref.skill_id === "notes")!;
       assert.equal(imported.pack.authored_here, undefined, "a folder import is separate from the personal editor");
-      assert.equal(imported.state, "off");
+      assert.equal(imported.state, "auto");
       assert.equal(imported.availability.available, false);
       if (!imported.availability.available) assert.equal(imported.availability.reason, "native_only");
       const plain = catalog.skills.find(skill => skill.pack.plugin_id === result.plugin_id && skill.ref.skill_id === "plain")!;

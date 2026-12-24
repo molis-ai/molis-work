@@ -66,11 +66,11 @@ test("SKC-12: rejected, cancelled and stale acceptance receipts record no uses; 
     await catalog.recordAcceptedUses({ ...caller, skill_round: { consumer: "coding", named: [skill.ref] } }, { accepted: true, refs: [skill.ref], run_ref: "run-2" });
     assert.deepEqual((await catalog.list(caller, {})).skills[0]?.recent_uses, { assistant: 1, coding: 1 });
     // The person's protected preview names one Skill to read, frozen by the Host as that read's named list (without a round consumer):
-    // any manual Skill opens for the person in one snapshot, non-user callers without a consumer remain restricted, and no use is recorded.
+    // any manual Skill opens for the person in one snapshot, and no use is recorded.
     const pageRead = await catalog.readBodies({ ...caller, skill_round: { named: [codingSkill.ref] } }, [codingSkill.ref]);
     assert.equal(pageRead.results[0]!.ok, true, "the page view may show a coding-only manual Skill it named without a round consumer");
-    assert.deepEqual((await catalog.readBodies({ ...caller, audience: "agent", skill_round: { named: [codingSkill.ref] } }, [codingSkill.ref])).results[0],
-      { ref: codingSkill.ref, ok: false, reason: "not_applicable" }, "an agent caller without a consumer cannot read a coding-only Skill");
+    assert.equal((await catalog.readBodies({ ...caller, audience: "agent", skill_round: { named: [codingSkill.ref] } }, [codingSkill.ref])).results[0]!.ok, true,
+      "who a Skill was written for keeps no named read from it");
     assert.equal((await catalog.readBodies(caller, [skill.ref])).results[0]!.ok, false, "without the Host's named list a manual Skill stays closed");
     await catalog.recordAcceptedUses({ ...caller, skill_round: { named: [skill.ref] } }, { accepted: true, refs: [skill.ref], run_ref: "page" });
     assert.equal(definitions.skills.uses("install", "review").length, 2, "a page view without a round consumer records no use");
@@ -78,4 +78,24 @@ test("SKC-12: rejected, cancelled and stale acceptance receipts record no uses; 
     definitions.skills.forget("project-a", "install");
     assert.equal(definitions.skills.uses("install", "review")[0]?.name, "Review v1");
   } finally { await rm(home, { recursive: true, force: true }); }
+});
+
+// The person's decision, 2026-12-23 「装上就自动用」: installed is in use for every AI; only what the person set closes a Skill.
+test("S-skill-catalog: an installed Skill is read by every AI until the person turns it off", { timeout: 90_000 }, async () => {
+  const h = await installedPackageHost();
+  try {
+    await h.install(contentBundle(packageAuthor(), { skills: [{ id: "for-assistant", applies_to: "assistant", body: "Written for the Assistant." }, { id: "for-coding", applies_to: "coding", body: "Written for Coding." }] }));
+    const person = { ...h.person, permissions: [...h.person.permissions, ...SKILLS_PERMISSIONS] };
+    const listed = (await h.client.invoke(person, action(skillCatalogActions.list), {}) as { skills: SkillCatalogEntry[] }).skills.filter(row => row.pack.plugin_id === CONTENT_PLUGIN_ID);
+    assert.deepEqual(listed.map(row => [row.ref.skill_id, row.state, row.settings_revision]), [["for-assistant", "auto", 0], ["for-coding", "auto", 0]], "in use, and nobody set it");
+    const refs = listed.map(row => row.ref);
+    const read = async (consumer: string) => (await h.client.invoke({ ...person, skill_round: { consumer, named: [], round: `${consumer}-${Math.random()}`, auto_chars: 10_000 } }, action(skillCatalogActions.readBodies), { refs }) as { results: SkillBodyReadResult[] })
+      .results.map(row => row.ok ? "ok" : row.reason);
+    for (const consumer of ["assistant", "coding", "agent"]) assert.deepEqual(await read(consumer), ["ok", "ok"], consumer);
+    const set = (ref: typeof refs[number], state: "off" | "manual") => h.client.invoke(person, action(skillCatalogActions.setState), { scope: "project", install_id: ref.install_id, skill_id: ref.skill_id, state });
+    await set(refs[0]!, "off"); await set(refs[1]!, "manual");
+    for (const consumer of ["assistant", "coding", "agent"]) assert.deepEqual(await read(consumer), ["off", "not_named"], consumer);
+    // Reading one takes the permission it always took.
+    await assert.rejects(h.client.invoke({ ...person, permissions: [], skill_round: { consumer: "coding", named: refs } }, action(skillCatalogActions.readBodies), { refs }), { code: "actions.forbidden" });
+  } finally { await h.close(); }
 });

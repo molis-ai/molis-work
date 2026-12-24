@@ -564,6 +564,23 @@ async function replaceDelegation(f: Awaited<ReturnType<typeof delegationFixture>
 function delegationLimit(f: Awaited<ReturnType<typeof delegationFixture>>, activeDelegations: number) {
   f.store.preferences.set("web-user", "budgets", JSON.stringify({ ...f.store.preferences.budgets("web-user"), activeDelegations }));
 }
+/** The person paused the work: what its sub-tasks bring back is held until they let it go on. */
+const holdWork = (f: Awaited<ReturnType<typeof delegationFixture>>, id: string) => { f.store.update("web-user", id, null, { continuation_hold: "paused" }); };
+const letGoOn = async (f: Awaited<ReturnType<typeof delegationFixture>>, id: string) => {
+  const work = f.store.update("web-user", id, null, { continuation_hold: undefined });
+  await f.service.continuations.again(work); await f.service.delegations.roundEnded(work);
+};
+/** A native child's question as its own conversation shows it, whether or not the work may take it up now. */
+const childAsks = async (f: Awaited<ReturnType<typeof delegationFixture>>, id: string) => {
+  const [child] = await f.service.sdkSubtasks.list(id);
+  return child?.child_run ? (await f.service.sdkSubtasks.read(id, child.parent_run.run_id, child.subagent_id)).conversation.questions.length : 0;
+};
+/** What the Assistant answers when the Home's one starter asks for the work a part came back to: each start that was called off, as `later`. */
+const calledOff = (t: import("node:test").TestContext, f: { service: AssistantService }) => {
+  const starts = t.mock.method(f.service.continuations, "startFor");
+  return async () => { const [first] = starts.mock.calls; return first?.result ? "later" in await first.result : false; };
+};
+
 const survey = (title: string) => () => reply({ name: "delegate-work", input: { title, brief: "核查" + title, acceptance: "给出结论和依据" } });
 
 const sdkSurvey = (last: () => string, id: string, background = true) => () => {
@@ -790,7 +807,7 @@ test("native slot: a synchronous result already delivered during mixed dispatch 
 });
 
 for (const mixed of [false, true]) for (const replaced of [false, true]) {
-  test(`native slot: restart with a finished report held at the step gate, mixed=${mixed} replaced=${replaced}`, { timeout: 60_000 }, async t => {
+  test(`native slot: restart with a finished report held for the person, mixed=${mixed} replaced=${replaced}`, { timeout: 60_000 }, async t => {
     const end = Promise.withResolvers<void>();
     const f = await delegationFixture(t, [sdkSurvey(() => f.parentBodies.at(-1)!, "held-result"), ...(mixed ? [survey("甲")] : []),
       () => reply(undefined, "我会汇总报价。")], async () => { await end.promise; return reply(undefined, "乙 1280"); }, surveyChild);
@@ -800,15 +817,14 @@ for (const mixed of [false, true]) for (const replaced of [false, true]) {
       const id = work.work_id, read = () => f.service.read(id);
       await until(async () => (await read()).rounds[0]?.phase === "completed", "parent finished");
       delegationLimit(f, 0);
-      f.store.update("web-user", id, null, { ask_each_step: true });
+      holdWork(f, id);
       end.resolve();
-      const gate = await until(() => f.store.get("web-user", id).step_gate, "result held at step gate");
-      assert.equal((await f.service.sdkSubtasks.list(id))[0]?.state, "completed");
-      assert.equal(gate.path, mixed ? "hand-back" : "continuation");
+      await until(async () => (await f.service.sdkSubtasks.list(id))[0]?.state === "completed", "result held for the person");
       if (replaced) await replaceDelegation(f, id);
       await f.restartHost();
       await f.service.notices.attachSchedule();
-      await f.service.continuations.stepGate.answer(id, gate.id, gate.request_key, "approve");
+      assert.equal((await read()).rounds.length, 1, "a held result starts nothing, after a restart either");
+      await letGoOn(f, id);
       if (!replaced) {
         await until(async () => (await read()).rounds[1]?.phase === "completed", "original parent received the held result");
         assert.ok(f.parentBodies.at(-1)!.includes("乙 1280"));
@@ -816,15 +832,14 @@ for (const mixed of [false, true]) for (const replaced of [false, true]) {
         await f.service.notices.attachSchedule();
       }
       const other = await f.service.send({ text: "现在几点？", request_id: "unrelated-foreground" }, { project_ref: f.project });
-      await until(async () => (await f.service.read(other.work.work_id)).rounds[0]?.phase === "completed" && !f.service.delegations.isHandingBack(id), "foreground finished");
+      await until(async () => (await f.service.read(other.work.work_id)).rounds[0]?.phase === "completed" && !f.service.continuations.starting(id), "foreground finished");
       assert.equal((await read()).rounds.length, replaced ? 1 : 2);
-      assert.ok(!f.store.get("web-user", id).step_gate);
       assert.equal(f.parentBodies.length, (mixed ? 4 : 3) + (replaced ? 0 : 1));
     } finally { end.resolve(); await f.close(); }
   });
 }
 
-test("native slot: mixed step gate still surfaces the pending question after restart", { timeout: 60_000 }, async t => {
+test("native slot: a mixed work held for the person still surfaces the pending question after restart", { timeout: 60_000 }, async t => {
   const ask = Promise.withResolvers<void>();
   const f = await delegationFixture(t, [sdkSurvey(() => f.parentBodies.at(-1)!, "region"), survey("甲"),
     () => reply(undefined, "正在核对甲乙。"), () => reply(undefined, "需要确认地区。")], async () => {
@@ -837,13 +852,13 @@ test("native slot: mixed step gate still surfaces the pending question after res
     const id = work.work_id, read = () => f.service.read(id);
     await until(async () => (await read()).rounds[0]?.phase === "completed", "parent finished");
     delegationLimit(f, 0);
-    f.store.update("web-user", id, null, { ask_each_step: true });
+    holdWork(f, id);
     ask.resolve();
-    const gate = await until(() => f.store.get("web-user", id).step_gate, "mixed step gate");
+    await until(() => childAsks(f, id), "the question");
     await f.restartHost();
     await f.service.notices.attachSchedule();
     assert.equal((await read()).delegated![0]!.state, "queued");
-    await f.service.continuations.stepGate.answer(id, gate.id, gate.request_key, "approve");
+    await letGoOn(f, id);
     await until(async () => (await read()).rounds[1]?.phase === "completed", "parent considers parked question");
     assert.equal(f.parentBodies.length, 4);
     assert.ok(f.parentBodies[3]!.includes("核对哪个地区"));
@@ -860,10 +875,10 @@ for (const restart of [false, true]) {
       const { work } = await f.service.send({ text: "核对乙", request_id: "native-person-" + restart }, { project_ref: f.project });
       const id = work.work_id, read = () => f.service.read(id);
       await until(async () => (await read()).rounds[0]?.phase === "completed", "parent finished");
-      f.store.update("web-user", id, null, { ask_each_step: true });
+      holdWork(f, id);
       ask.resolve();
-      // Held at the step gate: no round of the Host's has taken the question to the parent.
-      await until(() => f.store.get("web-user", id).step_gate, "question at the step gate");
+      // Held: no round of the Host's has taken the question to the parent.
+      await until(() => childAsks(f, id), "the question");
       if (restart) { await f.restartHost(); await f.service.notices.attachSchedule(); }
       assert.equal((await read()).rounds.at(-1)!.awaiting_input.length, 0, "the parent has not had its turn");
       await f.service.send({ text: "怎么样了？", work_id: id, request_id: "native-person-asks-" + restart }, {});
@@ -985,11 +1000,11 @@ for (const source of ["known", "missing", "missing-restart", "personal", "parked
       const { work } = await f.service.send({ text: source === "known" || restart ? "核查华东的报价" : "核查乙的报价", request_id: "sdk-ask-" + source }, { project_ref: f.project });
       await until(async () => (await f.service.read(work.work_id)).rounds[0]?.phase === "completed" && calls.length === 1, "initial parent complete");
       delegationLimit(f, 0);
-      if (restart) f.store.update("web-user", work.work_id, null, { ask_each_step: true });
+      if (restart) holdWork(f, work.work_id);
       ask.resolve();
       const child = async () => (await f.service.sdkSubtasks.list(work.work_id))[0]!;
       if (restart) {
-        const gate = await until(() => f.store.get("web-user", work.work_id).step_gate, "native step gate");
+        await until(() => childAsks(f, work.work_id), "the held question");
         if (source === "revoked") await replaceDelegation(f, work.work_id);
         await f.restartHost();
         await f.service.notices.attachSchedule();
@@ -1004,7 +1019,7 @@ for (const source of ["known", "missing", "missing-restart", "personal", "parked
           assert.deepEqual(calls, [0]);
           return;
         }
-        await f.service.continuations.stepGate.answer(work.work_id, gate.id, gate.request_key, "approve");
+        await letGoOn(f, work.work_id);
       }
       const view = await until(async () => {
         const result = await f.service.read(work.work_id);
@@ -1496,7 +1511,7 @@ test("a status wait yields to a queued assignment or its pending question before
     delegationLimit(f, 0);
     const id = (await f.service.send({ text: "核价，送货地区华东", request_id: "req-status-question" }, { project_ref: f.project })).work.work_id;
     const child = await until(async () => { const v = await f.service.read(id); return v.work.state === "completed" ? v.delegated?.[0] : undefined; });
-    f.store.update("web-user", id, null, { ask_each_step: true });
+    holdWork(f, id);
     const delegate = f.service.delegation(f.store.get("web-user", id))!;
     const status = () => delegate.status({ work_ids: [child.work_id], wait_ms: 50_000 }, t.signal);
     assert.equal((await status())[0]?.state, "queued");
@@ -1688,7 +1703,7 @@ for (const [fact, accepted] of [
   } finally { ask.resolve(); finish.resolve(); await f.close(); }
 });
 
-for (const path of ["brief", "material", "choice", "open-choice", "closed-choice", "missing", "paid", "step", "limit", "restart"] as const) test(`assigned question follows its original board and authority (${path})`, { timeout: 60_000 }, async t => {
+for (const path of ["brief", "material", "choice", "open-choice", "closed-choice", "missing", "paid", "limit", "restart"] as const) test(`assigned question follows its original board and authority (${path})`, { timeout: 60_000 }, async t => {
   const ask = Promise.withResolvers<void>(), finish = Promise.withResolvers<void>();
   const childBodies: string[] = [];
   const known = path !== "missing" && path !== "material", region = "华东";
@@ -1727,7 +1742,7 @@ for (const path of ["brief", "material", "choice", "open-choice", "closed-choice
   try {
     const id = (await f.service.send({ text: known ? "调研华东公开报价" : "调研公开报价", request_id: "req-delegated-" + path }, { project_ref: f.project })).work.work_id;
     const child = await until(async () => { const view = await f.service.read(id); return view.work.state === "completed" ? view.delegated?.[0]?.work_id : undefined; }, "assignment");
-    if (path === "step" || path === "restart") f.store.update("web-user", id, null, { ask_each_step: true });
+    if (path === "restart") holdWork(f, id);
     if (path === "limit") f.store.preferences.set("web-user", "budgets", JSON.stringify({ ...f.store.preferences.budgets("web-user"), autoRounds: 0 }));
     ask.resolve();
     if (path === "paid" || path === "limit") {
@@ -1745,13 +1760,12 @@ for (const path of ["brief", "material", "choice", "open-choice", "closed-choice
       assert.equal((await f.service.read(child)).rounds.at(-1)?.awaiting_input[0]?.pending_id, pending.pending_id);
       return;
     }
-    if (path === "step" || path === "restart") {
-      const gate = await until(() => f.store.get("web-user", id).step_gate, "question at the step gate");
+    if (path === "restart") {
+      await until(async () => (await f.service.read(child)).rounds.at(-1)?.awaiting_input[0], "the held question");
       assert.equal(f.store.rounds(id).length, 1);
-      if (path === "step") return;
       await f.restartHost();
       await f.service.notices.attachSchedule();
-      await f.service.continuations.stepGate.answer(id, gate.id, gate.request_key, "approve");
+      await letGoOn(f, id);
     }
     if (path === "missing") {
       script[3] = () => reply(undefined, "华东公开报价为三十元。");
@@ -1787,7 +1801,6 @@ for (const path of ["brief", "material", "choice", "open-choice", "closed-choice
     if (path !== "missing" && path !== "restart") assert.ok((await f.service.read(child)).rounds.at(-1)?.activity.some(step => step.answered_by_parent));
     assert.ok(!childBodies[1]!.includes("未经交办的内容"));
     await until(async () => (await f.service.read(id)).work.state === "completed", "parent finished clarification");
-    if (path === "restart") f.store.update("web-user", id, null, { ask_each_step: undefined });
     finish.resolve();
     await until(async () => (await f.service.read(id)).rounds.at(-1)?.turns.some(turn => turn.kind === "assistant" && turn.text.includes("三十元")), "final report");
     assert.equal(f.store.rounds(id).length, 3);
@@ -1861,6 +1874,75 @@ test("W2-18-DELEGATION-PLACED-01: a round in a finished sub-task that does not s
         && later.at(-1)!.written_by === "host" && (await f.service.read(sent.work.work_id)).work.state === "completed";
     }, "the three parts handed back");
   } finally { held.resolve(); await f.close(); }
+});
+
+// Results that come close together are gathered for a moment before the work goes on, so the person can get in between.
+test("WLN-RETURN-02: what the person says to a part that just came back does not keep its result from the work", { timeout: 60_000 }, async t => {
+  const held = Promise.withResolvers<void>();
+  const f = await delegationFixture(t, [
+    () => reply({ name: "delegate-work", input: { title: "Draft", brief: "写一段。", acceptance: "一段文字" } }),
+    () => reply(undefined, "交出去了，等它交回。"),
+  ], async round => { if (round > 0) await held.promise; return reply(undefined, `第 ${round + 1} 段文字。`); });
+  try {
+    const sent = await f.service.send({ text: "委托起草", request_id: "req-said-between" }, { project_ref: f.project }), id = sent.work.work_id;
+    const part = async (suffix: RegExp) => (await f.adapter.collaboration!.boards!.read(f.store.get("web-user", id).taskboard_id!)).find(node => node.parent === "work" && suffix.test(node.node_id));
+    const settled = (rounds: number) => until(async () => f.store.rounds(id).length === rounds && (await f.service.read(id)).work.state === "completed", `round ${rounds}`);
+    await until(async () => (await part(/^p-[\w-]+$/))?.state === "succeeded", "the part came back");
+    const childId = f.store.delegatedBy("web-user", f.store.get("web-user", id))[0]!.work_id;
+    await f.service.send({ work_id: childId, text: "再改一下", request_id: "req-said-between-child" }, { project_ref: f.project });
+    await settled(2);
+    assert.equal(f.store.rounds(id)[1]!.written_by, "host", "the work goes on with what the part was given to do");
+    assert.match(JSON.stringify(f.parentBodies.at(-1)), /第 1 段文字。/u);
+    held.resolve();
+    await until(async () => (await part(/\.r1$/))?.state === "succeeded", "the part answered the person");
+    await f.service.send({ work_id: id, text: "现在怎么样了", request_id: "req-said-between-next" }, { project_ref: f.project });
+    await settled(3);
+    assert.equal(f.store.rounds(id)[2]!.written_by, undefined, "what it told the person started no round of the work");
+    assert.match(JSON.stringify(f.parentBodies.at(-1)), /第 2 段文字。/u, "and is there for the person's next one");
+  } finally { held.resolve(); await f.close(); }
+});
+
+test("WLN-RETURN-02: a part that did its work is told as done, though what the person said to it afterwards failed", { timeout: 60_000 }, async t => {
+  const f = await delegationFixture(t, [
+    () => reply({ name: "delegate-work", input: { title: "Draft", brief: "写一段。", acceptance: "一段文字" } }),
+    () => reply(undefined, "交出去了，等它交回。"),
+  ], async round => round > 0 ? new Response("refused", { status: 400 }) : reply(undefined, "第 1 段文字。"));
+  try {
+    const sent = await f.service.send({ text: "委托起草", request_id: "req-said-failed" }, { project_ref: f.project }), id = sent.work.work_id;
+    const part = async (suffix: RegExp) => (await f.adapter.collaboration!.boards!.read(f.store.get("web-user", id).taskboard_id!)).find(node => node.parent === "work" && suffix.test(node.node_id));
+    await until(async () => (await part(/^p-[\w-]+$/))?.state === "succeeded", "the part came back");
+    const childId = f.store.delegatedBy("web-user", f.store.get("web-user", id))[0]!.work_id;
+    await f.service.send({ work_id: childId, text: "再改一下", request_id: "req-said-failed-child" }, { project_ref: f.project });
+    await until(async () => (await part(/\.r1$/))?.state === "failed", "the person's own exchange failed");
+    await until(async () => f.store.rounds(id).length === 2 && (await f.service.read(id)).work.state === "completed", "the work goes on");
+    const told = roundMaterial(f.parentBodies.at(-1)!, "handed-back").results as { state: string; acceptance?: string; asked_by?: string }[];
+    assert.deepEqual(told.map(result => [result.state, result.acceptance, result.asked_by]), [["completed", "一段文字", undefined], ["failed", undefined, "person"]],
+      "each exchange is told by its own ending, and which one the person asked for");
+  } finally { await f.close(); }
+});
+
+test("WLN-RETURN-02: a question a part asks is told as a question, though the person had said something to it before", { timeout: 60_000 }, async t => {
+  const answered = Promise.withResolvers<void>();
+  let childId = "";
+  const f: Awaited<ReturnType<typeof delegationFixture>> = await delegationFixture(t, [
+    () => reply({ name: "delegate-work", input: { title: "Draft", brief: "写一段。", acceptance: "一段文字" } }),
+    () => reply(undefined, "交出去了，等它交回。"),
+    async () => { await answered.promise; return reply({ name: "follow-up-delegated-work", input: { work_id: childId, text: "补上地区。" } }); },
+    () => reply(undefined, "让它补上地区了。"),
+    () => reply(undefined, "还缺调研地区。"),
+  ], async round => round < 2 ? reply(undefined, `第 ${round + 1} 段文字。`) : reply({ name: "ask-user", input: { purpose: "information", why: "调研地区是哪里？" } }));
+  try {
+    const sent = await f.service.send({ text: "委托起草", request_id: "req-said-asked" }, { project_ref: f.project }), id = sent.work.work_id;
+    const part = async (suffix: RegExp) => (await f.adapter.collaboration!.boards!.read(f.store.get("web-user", id).taskboard_id!)).find(node => node.parent === "work" && suffix.test(node.node_id));
+    await until(async () => (await part(/^p-[\w-]+$/))?.state === "succeeded", "the part came back");
+    childId = f.store.delegatedBy("web-user", f.store.get("web-user", id))[0]!.work_id;
+    await f.service.send({ work_id: childId, text: "再改一下", request_id: "req-said-asked-child" }, { project_ref: f.project });
+    await until(async () => (await part(/\.r1$/))?.state === "succeeded", "the part answered the person");
+    answered.resolve();
+    await until(async () => f.store.rounds(id).length === 3 && (await f.service.read(id)).work.state === "completed", "the question reached the work");
+    const told = roundMaterial(f.parentBodies.at(-1)!, "handed-back").results as { state: string; information?: { prompt: string } }[];
+    assert.deepEqual(told.filter(result => result.information).map(result => [result.state, result.information!.prompt]), [["waiting-input", "调研地区是哪里？"]]);
+  } finally { answered.resolve(); await f.close(); }
 });
 
 // W2-18-DELEGATION-PLACED-02 (BL-154): two sends in a finished sub-task at once. The first adds the step both stand on and
@@ -1961,13 +2043,13 @@ for (const stage of ["authority", "before-start", "sdk-prepared-start"] as const
         }
       };
     }
+    const off = calledOff(t, f);
     finishChild.resolve(); await entered.promise;
-    const returned = t.mock.method(f.store.requests, "releaseRequest");
     if (stage !== "sdk-prepared-start") await f.service.archive(sent.work.work_id, true);
     const notices = toldNow(f.store.notices);
     release.resolve();
     if (stage === "sdk-prepared-start") await until(() => f.store.get("web-user", sent.work.work_id).archived, "archive at commit");
-    else await until(() => returned.mock.calls.some(call => call.arguments[1].startsWith("hand-back-")), "cancelled hand-back released its Send");
+    else await until(off, "the archived work's hand-back is called off");
     await new Promise<void>(resolve => setImmediate(resolve));
     assert.deepEqual(toldNow(f.store.notices), notices, "no new notice after archive");
     const after = await f.adapter.readSession({ runtime_id: "prologue", session_id: before.session_id });
@@ -2008,8 +2090,8 @@ for (const change of ["stop", "new-round"] as const) test(`W2-18-HANDBACK-CURREN
     await waiting.promise; await until(async () => (await f.service.read(sent.work.work_id)).work.state === "completed");
     const parent = f.store.get("web-user", sent.work.work_id); assert.ok(parent.session_id);
     f.flags.beforeAuthority = async () => { entered.resolve(); await release.promise; };
+    const off = calledOff(t, f);
     childRelease.resolve(); await entered.promise; f.flags.beforeAuthority = undefined;
-    const returned = t.mock.method(f.store.requests, "releaseRequest");
     if (change === "stop") await f.service.control(parent.work_id, { kind: "stop" });
     else {
       await f.service.send({ work_id: parent.work_id, text: "按我这次新要求继续核对", request_id: "new-parent-round" }, { project_ref: f.project });
@@ -2017,7 +2099,7 @@ for (const change of ["stop", "new-round"] as const) test(`W2-18-HANDBACK-CURREN
     }
     const notices = toldNow(f.store.notices);
     release.resolve();
-    await until(() => returned.mock.calls.some(call => call.arguments[1].startsWith("hand-back-")), "superseded hand-back released its Send");
+    await until(off, "the superseded hand-back is called off");
     await new Promise<void>(resolve => setImmediate(resolve));
     assert.deepEqual(toldNow(f.store.notices), notices, "no stale notice after stop or supersession");
     assert.equal((await f.adapter.readSession({ runtime_id: "prologue", session_id: parent.session_id })).runs.length, change === "stop" ? 1 : 2);
@@ -2559,7 +2641,7 @@ for (const parked of [false, true]) test(`SAI-06/08/09/15: delegated Work answer
   } finally { await f.close(); }
 });
 
-for (const takenBack of [false, true]) test(`SAI-06/08/09: scoped Work next-step review ${takenBack ? 'refuses a take-back at its final write' : 'uses the original step owner'}`, { timeout: 90_000 }, async t => {
+for (const takenBack of [false, true]) test(`SAI-06/08/09: scoped Work review ${takenBack ? 'refuses a take-back at its final write' : 'uses the original step owner'}`, { timeout: 90_000 }, async t => {
   const f = await delegationFixture(t, [
     () => reply({ name: "delegate-work", input: { title: "Read the note", brief: "整理记录", acceptance: "一句话" } }),
     () => reply(undefined, "收到。"),
@@ -2568,25 +2650,17 @@ for (const takenBack of [false, true]) test(`SAI-06/08/09: scoped Work next-step
     const parent = await f.service.send({ text: "委托整理记录", request_id: `sai-review-parent-${takenBack}` }, { project_ref: f.project });
     const view = await until(async () => { const current = await f.service.read(parent.work.work_id); return current.rounds.length === 2 && current.work.state === "completed" ? current : undefined; });
     const childId = view.delegated![0]!.work_id, binding = (await f.service.readSubtask(childId)).binding!;
-    await f.service.continuations.stepGate.set(childId, true);
-    assert.equal(f.service.continuations.stepGate.pass(f.store.get("web-user", childId), "continuation", "sai-original-step", binding.run.run_id), false);
-    const gate = f.store.get("web-user", childId).step_gate!;
-    const answer = f.service.continuations.stepGate.answer.bind(f.service.continuations.stepGate);
-    const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
-    if (takenBack) t.mock.method(f.service.continuations.stepGate, "answer", async (...args: Parameters<typeof answer>) => { entered.resolve(); await release.promise; return answer(...args); });
-    const deciding = f.service.workSubtasks.review(childId, { subtask: binding, review_id: gate.id, version: gate.request_key, decision: "reject" }, {});
-    if (takenBack) {
-      await entered.promise;
-      const work = f.store.get("web-user", childId);
-      f.store.update("web-user", childId, null, { delegated_by: { ...work.delegated_by!, taken_back_at: new Date().toISOString() } }, false);
-      release.resolve(); await assert.rejects(deciding, { code: "assistant.stale" });
-      assert.equal(f.store.get("web-user", childId).step_gate?.id, gate.id);
-      assert.equal(f.store.get("web-user", childId).step_answer, undefined, "a refused original decision leaves no answer record");
-    } else {
-      await deciding;
-      assert.equal(f.store.get("web-user", childId).step_gate, undefined);
-      assert.deepEqual(f.store.get("web-user", childId).step_answer, { request_key: "sai-original-step", decision: "reject" });
-    }
+    const reviewId = `sai-original-step-${takenBack}`, entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+    f.queue.request({ review_id: reviewId, reference: { owner: { kind: "agent-review", project_id: "board", plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID }, id: reviewId, version: "sai-step-v1" }, project_id: "board", plugin_id: ASSISTANT_PLUGIN_ID, run: binding.run, kind: "step-continuation",
+      document: { kind: "step-continuation", next: { cell_id: "polish", title: "Polish it" } }, requested_at: new Date().toISOString() });
+    f.queue.registerDecisionHandler(reviewId, async (_input, commit) => { entered.resolve(); await release.promise; return commit(); });
+    const deciding = f.service.workSubtasks.review(childId, { subtask: binding, review_id: reviewId, version: "sai-step-v1", decision: "reject" }, {});
+    await entered.promise;
+    const work = f.store.get("web-user", childId);
+    if (takenBack) f.store.update("web-user", childId, null, { delegated_by: { ...work.delegated_by!, taken_back_at: new Date().toISOString() } }, false);
+    release.resolve();
+    if (takenBack) await assert.rejects(deciding, { code: "assistant.stale" }); else await deciding;
+    assert.equal(f.queue.receipt(reviewId)!.status, takenBack ? "pending" : "rejected", "a refused decision leaves no answer record");
     assert.equal((await f.service.read(parent.work.work_id)).rounds.length, view.rounds.length);
   } finally { await f.close(); }
 });

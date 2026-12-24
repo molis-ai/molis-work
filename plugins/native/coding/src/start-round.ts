@@ -341,8 +341,6 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
     queued, ...(answer ? { resume_answer: answer } : {}),
     // What the space has reaches the round through the platform's gateway; the role and its Character narrow it (decision 118).
     action_gateway: true,
-    // No turn limit of Coding's own. Left out, the Runtime would stop the round at its default of 20.
-    budget: { max_turns: Number.MAX_SAFE_INTEGER },
     model_selection: { provider_id: model.provider_id, model_id: model.model_id }, ...(effort ? { reasoning_effort: effort } : {}), skills: chosenSkills, ...(body.auto_skills === false ? { auto_skills: false as const } : {}), mcp_sources: chosenMcpSources }]);
   if (planStartKey) { await beforeWrite(); beforeWrite.assert_current(); context.services!.storage!.set(planStartKey, PLAN_STARTING); }
   const follower = follow(a, execution, record.session_id, session, workspace.workspace_id, { provider_id: model.provider_id, model_id: model.model_id });

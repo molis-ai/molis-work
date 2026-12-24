@@ -13,6 +13,7 @@ import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { codingSdkRuntime, codingToolResponse } from "./fixtures/coding-sdk-runtime.js";
 import { cogniaModelResponse, planningResponse } from "./fixtures/cognia-model-response.js";
+import { finishStep } from "./fixtures/external-checks.js";
 import { projectInstallation } from "./fixtures/installed-package-host.js";
 import { keepLibraryVersion } from "./fixtures/library-versions.js";
 import { setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
@@ -117,7 +118,10 @@ async function parkedSession(t: TestContext) {
     if (requests.length === 1) return codingToolResponse("board-open", { id: "controlled-command", title: "Run the controlled command", onFailure: "block-for-human" });
     if (requests.length === 2) return codingToolResponse("start-command", { executable: "sh", argv: ["-c", "while [ ! -e gate ]; do sleep 0.1; done"] });
     if (requests.length === 3) return codingToolResponse("await-commands", { handles: [messages.match(/started (\S+) in the background/)![1]], park: true, reason: "Wait for the controlled command." });
-    return requests.length === 4 ? "Parked without polling." : "WENT_ON_AFTER_THE_COMMAND";
+    if (requests.length === 4) return "Parked without polling.";
+    // The round that goes on finishes the step that waited before its last words: it reads where the board stands, then reports it.
+    const next = finishStep(requests.length, messages, 5, "controlled-command");
+    return next ? codingToolResponse(next.tool, next.input) : "WENT_ON_AFTER_THE_COMMAND";
   });
   await mkdir(folder);
   const open = async (step: TestContext) => {

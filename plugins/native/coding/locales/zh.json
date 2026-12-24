@@ -625,6 +625,8 @@
     "coding.failure.suggestion.hint": "格式连续两次不对，这一轮先停在这里；已完成的都保留着，说明怎么调整后继续。",
     "coding.failure.supplement": "补充用到的指令或方法已不可用",
     "coding.failure.supplement.hint": "重新选择后再发送。",
+    "coding.failure.no-progress": "连着几次没有进展，先停下了",
+    "coding.failure.no-progress.hint": "还有步骤没做完；已完成的都保留着，补充要求或换个做法后再继续。",
     "coding.failure.interrupted": "这一轮被中断了",
     "coding.failure.interrupted.hint": "已核实的操作都保留着；发送新要求就可以继续。",
     "coding.feedback.added": "行级意见已加入原任务草稿；请确认执行方式后发送。",

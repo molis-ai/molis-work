@@ -279,6 +279,7 @@ export function runtimeStopCategory(code: string, safeMessage = "", budgetKind?:
     case "RUN_INTERRUPTED": return "interrupted";
     case "GUARDRAIL_FAILED": return "guardrail-error";
     case "CANCELLED": return "cancelled";
+    case "SESSION_OBJECTIVE_STALLED": return "no-progress";
     case "AGENT_BUDGET_EXCEEDED": case "MODEL_BUDGET_EXCEEDED":
       if (budgetKind === "turns") return "turn-limit";
       if (budgetKind === "duration") return "time-limit";
@@ -439,6 +440,14 @@ export function noteSkill(state: PrologueStreamState, event: Extract<ModelEvent,
   const result = status === "failed" ? "failed" as const : "completed" as const;
   if (prior) replaceActivity(state.activity, prior, { skill, ...(prior.state === "started" || prior.state === "completed" ? { state: result } : {}) });
   else state.activity.push({ call_id: callId, name: "skill", target: "", state: result, summary: "", at, sequence: state.next_sequence++, skill });
+  return true;
+}
+
+/** The round stands still until the person decides. */
+export function waitForApproval(state: PrologueStreamState, waiting: PrologueApprovalWaiting): boolean {
+  closeStreaming(state);
+  state.awaiting_approval.push(waiting);
+  state.phase = "awaiting-review";
   return true;
 }
 

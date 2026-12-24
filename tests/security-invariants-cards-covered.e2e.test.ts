@@ -78,11 +78,13 @@ async function cards(browser: Browser, page: Page, main: Page, view: string, pla
       assert.equal(await browser.evaluate(`(() => { const at = ${point}, frame = ${view}.frameElement, box = frame?.getBoundingClientRect() ?? { x: 0, y: 0 };
         return (!frame || document.elementFromPoint(at.x, at.y) === frame) && ${button(kind)}.contains(${view}.document.elementFromPoint(at.x - box.x, at.y - box.y)); })()`), true, `${kind}: the pointer goes through the toast to the button`);
     },
-    /** Until the toast is out of sight, a short one in place of the long: when that was, since the epoch. */
-    uncover: async () => {
+    /** Until no toast lies over the card any more, a short one in place of the long: when that was, since the epoch. */
+    uncover: async (kind: Kind) => {
+      const card = await browser.evaluate(`(() => { const box = ${find(kind)}.getBoundingClientRect(), around = ${view}.frameElement?.getBoundingClientRect() ?? { x: 0, y: 0 }; return { left: around.x + box.left, top: around.y + box.top, right: around.x + box.right, bottom: around.y + box.bottom }; })()`);
       await main.evaluate("pageHost.showToast('好了', { duration: 1200 })");
-      return browser.evaluate<number>(`new Promise(resolve => { const seen = () => [...document.querySelectorAll("[data-toast], [data-molis-host-toast]")].some(toast => toast.checkVisibility({ visibilityProperty: true, opacityProperty: true }));
-        const look = () => seen() ? requestAnimationFrame(look) : resolve(performance.timeOrigin + performance.now()); look(); })`);
+      return browser.evaluate<number>(`new Promise(resolve => { const card = ${JSON.stringify(card)}, over = () => [...document.querySelectorAll("[data-toast], [data-molis-host-toast]")].some(toast => { const box = toast.getBoundingClientRect();
+        return toast.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && box.left < card.right && box.right > card.left && box.top < card.bottom && box.bottom > card.top; });
+        const look = () => over() ? requestAnimationFrame(look) : resolve(performance.timeOrigin + performance.now()); look(); })`);
     },
     /** A layer of the workbench's that lets the pointer through, over one line of the card and not its button. */
     line: (kind: Kind) => browser.evaluate(`void (() => { const box = ${find(kind)}.getBoundingClientRect(), around = ${view}.frameElement?.getBoundingClientRect() ?? { x: 0, y: 0 }, over = document.body.appendChild(document.createElement("div"));
@@ -98,7 +100,7 @@ async function pressedUncovered(drawn: Awaited<ReturnType<typeof cards>>, kind: 
   assert.equal(await press(kind), "written", `${kind}: one press on a card that shows`);
   await ask(kind); await cover(kind);
   assert.equal(await press(kind), SHOW_WHOLE, `${kind}: under a toast that says what the page wants`);
-  assert.equal(await press(kind, await uncover() + 50), JUST_MOVED, `${kind}: the toast went just before the press`);
+  assert.equal(await press(kind, await uncover(kind) + 50), JUST_MOVED, `${kind}: the toast went just before the press`);
   await ready(kind);
   assert.equal(await press(kind), "written", `${kind}: the toast is gone`);
   await ask(kind); await line(kind);
@@ -164,7 +166,8 @@ test("S-plugin-send-card S-plugin-letter-card S-plugin-connection-card S-package
   await turn();
   await browser.waitFor(`${offer}.querySelector("[data-side-enable-error]").textContent === ${JSON.stringify(SHOW_WHOLE)}`);
   assert.equal(await browser.evaluate("window.written"), 0);
-  await drawn.uncover();
+  await stage.evaluate("pageHost.showToast('好了', { duration: 1200 })");
+  await browser.waitFor("![...document.querySelectorAll('[data-toast], [data-molis-host-toast]')].some(toast => toast.checkVisibility({ visibilityProperty: true, opacityProperty: true }))");
   await turn();
   await browser.waitFor("window.written > 0");
 });

@@ -25,7 +25,6 @@ import type { MemoryService } from "@molis-ai/molis-work-service-memory";
 import type { ExecutorHanded } from "./assistant-action-policy.js";
 import { AssistantInputs, addressesRound, assertRoundToAddress, inputEvent, inputsOf, type SendIntent } from "./assistant-inputs.js";
 import { assertAssistantSessionSettled, assistantEndControl, assistantWorkEnding, assistantWorkPermission, holdAssistantWorkLifetime } from "./assistant-work-permissions.js";
-import { activityLocale, activityTitles, type CapabilityTitles } from "./assistant-present.js";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
 import type { AssistantMemoryBridge } from "./assistant-memory-bridge.js";
 import type { AssistantNotices } from "./assistant-notices.js";
@@ -93,7 +92,7 @@ export async function reportTurn(adapter: ReportTurnAdapter, ref: AgentSessionRe
  * collaborators come through `link`.
  */
 export class AssistantDispatch {
-  constructor(private readonly store: Pick<AssistantStore, "addRound" | "preferences" | "get" | "permissionTransitions" | "markTold" | "relations" | "rounds" | "saveUnsettled" | "update" | "workChanged">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly starting: Map<string, string>, private readonly titles: Map<string, CapabilityTitles>, private readonly chosenMemory: Map<string, Awaited<ReturnType<MemoryService["forRun"]>>>, private readonly link: AssistantDispatchLinks) {}
+  constructor(private readonly store: Pick<AssistantStore, "addRound" | "preferences" | "get" | "permissionTransitions" | "markTold" | "relations" | "rounds" | "saveUnsettled" | "update" | "workChanged">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly starting: Map<string, string>, private readonly chosenMemory: Map<string, Awaited<ReturnType<MemoryService["forRun"]>>>, private readonly link: AssistantDispatchLinks) {}
 
   /** Where the person's words to a round under way go: its open question, or a supplement. */
   private readonly inputs = new AssistantInputs();
@@ -352,7 +351,7 @@ export class AssistantDispatch {
     intent = this.inFolder(work, intent, writtenBy);
     return startFreshAssistantRound({
       store: this.store, ports: this.ports, actorId: this.actorId, now: this.now,
-      starting: this.starting, titles: this.titles, chosenMemory: this.chosenMemory,
+      starting: this.starting, chosenMemory: this.chosenMemory,
       prepared: ready => { prepared = ready; }, accepted: () => assignment?.accepted(),
       link: this.link, host, adapter, role, autoSkills, original_input, inputEffect, handoff,
       refreshAuthority: async () => { base = await roundAuthority(); authority = startAuthority(); return authority; },
@@ -559,7 +558,6 @@ async function dispatchToExecutor(deps: DispatchBaseDeps & {
 
 async function startFreshAssistantRound(deps: DispatchBaseDeps & {
   starting: Map<string, string>;
-  titles: Map<string, CapabilityTitles>;
   chosenMemory: Map<string, Awaited<ReturnType<MemoryService["forRun"]>>>;
   link: AssistantDispatchLinks;
   host: AgentHost;
@@ -576,7 +574,7 @@ async function startFreshAssistantRound(deps: DispatchBaseDeps & {
   /** The runtime took the round: an explicit new Send to a delegated work adopts its fresh grant. */
   accepted(): void;
 }, work: StoredWork, text: string, materials: AssistantMaterial[], context: AssistantContextSnapshot | null, writtenBy?: StoredRound["written_by"], stillCurrent?: () => boolean, intent?: SendIntent): Promise<AssistantSendResult> {
-  const { store, ports, actorId, now, starting, titles, chosenMemory, link, host, adapter, role, autoSkills, original_input, inputEffect, handoff } = deps;
+  const { store, actorId, now, starting, chosenMemory, link, host, adapter, role, autoSkills, original_input, inputEffect, handoff } = deps;
   const clearPending = () => { chosenMemory.delete(work.work_id); starting.delete(work.work_id); };
   const previousWaitWithdrawn = !intent?.byHost && await link.continuations.withdraw(work, "用户更新了任务，接下来按最新要求处理", inputEffect);
   if (writtenBy) starting.delete(work.work_id); else starting.set(work.work_id, text);
@@ -589,13 +587,9 @@ async function startFreshAssistantRound(deps: DispatchBaseDeps & {
     let authority = await deps.refreshAuthority();
     const { offered, unavailable } = await deps.actionTools(authority);
     if (!work.thread_round) materials = sourceMaterials(materials);
-    const [ready, activityTitleMap]: [RoundMaterials, CapabilityTitles] = await Promise.all([
-      work.thread_round ? threadReplyMaterials(work.thread_round) : link.roundMaterials(work, materials, context, offered, unavailable, previousWaitWithdrawn, autoSkills, intent?.bindings, intent?.folder?.folder ?? (intent?.no_folder ? { unavailable: intent.no_folder.default ? "the default folder" : intent.no_folder.name } : undefined)),
-      activityTitles(ports, work, offered),
-    ]);
+    const ready: RoundMaterials = await (work.thread_round ? threadReplyMaterials(work.thread_round) : link.roundMaterials(work, materials, context, offered, unavailable, previousWaitWithdrawn, autoSkills, intent?.bindings, intent?.folder?.folder ?? (intent?.no_folder ? { unavailable: intent.no_folder.default ? "the default folder" : intent.no_folder.name } : undefined)));
     prepared = ready;
     deps.prepared(ready);
-    titles.set(activityLocale(work), activityTitleMap);
     if (ready.earlierText) authority = { ...authority, readHeldText: ready.earlierText };
     const knowledge = ready.knowledgeDispatch;
     if (knowledge) {
@@ -629,7 +623,7 @@ async function startFreshAssistantRound(deps: DispatchBaseDeps & {
         ...((intent?.subtask || intent?.parent_answer) && intent.resume_answer ? { queued: [intent.resume_answer.queued_input_id] }
           : intent?.event?.source === "delegation" || intent?.event?.source === "handback" || intent?.resume_wait === "subtask-update" ? { queued: "leave" as const } : {}),
         ...(intent?.report_only ? { report_only: true as const } : {}) }),
-        { ...authority, ...intent?.folder?.authority, ...(delegation ? { delegation } : {}), ...(roundGetsSidePanel(work, intent?.report_only) ? { sidePanel: true as const } : {}),
+        { ...authority, ...intent?.folder?.authority, ...(delegation ? { delegation } : {}), ...(roundGetsSidePanel(work, intent?.report_only) ? { sidePanel: () => true } : {}),
           round_instructions: directives, prompt_materials: work.thread_round ? undefined : intent?.roles,
           handing: () => intent?.handed?.() });
       handoff.accepted(started.ref.run_id); return started;

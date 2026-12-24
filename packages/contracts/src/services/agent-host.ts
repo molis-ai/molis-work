@@ -118,6 +118,7 @@ export type {
   AgentToolActivityState,
   AgentToolActivityEnd,
   AgentToolActivity,
+  AgentCapabilityWords,
   AgentActivityKind,
   AgentRunSkillRead,
   AgentTokenCount,
@@ -134,7 +135,7 @@ export type {
   AgentSessionView,
   AgentSessionStatus,
 } from "./agent-host-run-view.js";
-export { AGENT_ACTIVITY_KINDS, AGENT_HOST_NOTICES, AGENT_PEER_NOTICES, agentHostNoticeText, isAgentHostNotice, isAgentPeerNotice } from "./agent-host-run-view.js";
+export { AGENT_ACTIVITY_KINDS, capabilityStepName, AGENT_HOST_NOTICES, AGENT_PEER_NOTICES, agentHostNoticeText, isAgentHostNotice, isAgentPeerNotice } from "./agent-host-run-view.js";
 export { agentRunPatch, applyAgentRunFrame, freezeAgentRunView } from "./agent-host-run-view.js";
 export { AGENT_REVIEW_KINDS, AGENT_REVIEW_REMEMBER, type AgentReviewRemember, readReviewWords } from "./agent-host-reviews.js";
 export type { AgentRunListTail, AgentRunStreamFrame } from "./agent-host-run-view.js";

@@ -1,7 +1,7 @@
 import { AGENT_QUESTION_UNAVAILABLE_KEYS } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { listArg, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isRoundDirectory, materialLabels, methodLabel, explainCodingFailure, codingUsageSummary, codingGoalVersionLabel, childStepLabel, codingErrors, codingText } from "./words.js";
-import { isTerminalAgentPhase, type AgentCommandOutput, type AgentRunView, type AgentStepBoard } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { capabilityStepName, isTerminalAgentPhase, type AgentCommandOutput, type AgentRunView, type AgentStepBoard } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { roundRequest, type CodingRunView, personalSupplement } from "./rounds.js";
 import { activeLeafSteps } from "./active-steps.js";
 import type { ArtifactReference, ArtifactVersionRecord, FixedVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
@@ -119,7 +119,7 @@ export function createCodingExecutionReport(input: {
   // Model reasoning is not evidence of anything done, so the report's activity lists only operations.
   const activity = run.activity.filter(item => item.name !== "reasoning").map(item => item.name === "subagent"
     ? `${codingText("coding.field.subtask")} · ${item.target} · ${childStepLabel(item)}`
-    : `${item.name} · ${item.name === "compaction" ? item.target || codingText("common.agent.compaction.target") : item.target} · ${
+    : `${item.name} · ${capabilityStepName(item) ?? (item.name === "compaction" ? item.target || codingText("common.agent.compaction.target") : item.target)} · ${
     codingText(item.state === "completed" ? "coding.report.doc.activity-returned" : item.ended_by === "person-declined" ? "coding.timeline.declined" : item.state === "failed" ? "coding.report.doc.activity-failed" : "coding.report.doc.activity-unknown")
   }`).join("\n");
   const changedFiles = [...new Set(run.activity.filter(item => item.activity_kind === "file-change" && item.state === "completed" && item.target).map(item => item.target))];

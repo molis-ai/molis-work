@@ -138,11 +138,12 @@ function assertSessionCreation(input: import("@molis-ai/molis-work-contracts/ser
 export interface AgentStartAuthority {
   childSlot?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentStartExecution["childSlot"];
   /**
-   * In-process Host callers only: the round may use the project's side panel (browser, desktop), under the person's own switches for it.
-   * A plugin's start (`agent.run.start`, `services.agents.run`) can never ask for it: who may drive the person's screen is not yet a grant
-   * a plugin can hold.
+   * The Host's word that the round may use the side panel's browser and the computer, under the person's own switches for them; no start
+   * request can ask for it. It is asked again before each look and act (`AgentFrozenRole.side_panel`).
    */
-  sidePanel?: true;
+  sidePanel?: () => boolean;
+  /** A job of the plugin starts this round, no action of the person's: it gets the side panel only as it goes on from a round that had it. */
+  startedByJob?: true;
   /** A declared child whose tools and reviews also govern this owner's own roleless subtasks. */
   rolelessSubagent?: string;
   /** Original text from the protected Host entry/current Action, never a plugin's start DTO. */
@@ -626,7 +627,7 @@ export class AgentHost implements AgentHostApi {
           && (directories.execution.kind === "worktree" || directories.execution.workspace_id === directories.default) ? { instructions_trusted: true as const } : {}),
         ...(character ? { character, character_instructions: importedCharacterInstructions(character, request.directory?.canonical_path, characterSkillIds) } : {}),
         ...(characterSkillIds === undefined ? {} : { character_skill_ids: characterSkillIds }),
-        ...(authority.sidePanel ? { side_panel: true as const } : {}),
+        ...(authority.sidePanel ? { side_panel: authority.sidePanel } : {}), ...(authority.startedByJob ? { started_by_job: true as const } : {}),
         prompts: prompts.map((prompt) => ({ ...prompt })),
         ...(memory ? { memory: structuredClone(memory) } : {}),
         skills,

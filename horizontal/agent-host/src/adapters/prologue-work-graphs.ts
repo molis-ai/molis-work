@@ -7,7 +7,7 @@ import { readSdkRunEvents } from "./prologue-refusals.js";
 import type { ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ACTION_QUERY_CHECKER, jobQueryRef, jobQueryTool, FILE_PRESENT_CHECKER, matchedState } from "./prologue-checkers.js";
 import type { ConversationBoards } from "./prologue-conversation-board.js";
-import type { ContinuationStarts, DueContinuation } from "./prologue-collaboration.js";
+import { goingOnFrom, type ContinuationStarts, type DueContinuation } from "./prologue-collaboration.js";
 import type { RoundState } from "./prologue-node-kit.js";
 import { TOOL_PROMPTS, toolReply } from "../gateway-prompts.js";
 import type { SessionIndexStore } from "./prologue-session-index.js";
@@ -692,6 +692,21 @@ function waitingRound(runtime: Runtime, wait: StepWait): string | undefined {
     .filter(attempt => attempt.session.id === wait.session.id && attempt.run && attempt.startedAtMs <= wait.createdAtMs).at(-1)?.run?.id;
 }
 
+/** A round the person queued behind another conversation: the wait the Host armed on that queue's own cell, never on a work's root. */
+const personQueued = (runtime: Runtime, { wait_id, node_id }: DueContinuation) => node_id !== ROOT && runtime.waits.get(wait_id)?.by === "app";
+
+/**
+ * What the Host is having this very session go on from now: a round queued behind another conversation, or the round that waited. Undefined
+ * when it is not having it go on, or that round cannot be told.
+ */
+export function goesOnFrom(runtime: Runtime, sessionId: string): { readonly queued: true } | { readonly run: string } | undefined {
+  const next = goingOnFrom(runtime, sessionId), wait = next && runtime.waits.get(next.wait_id);
+  if (!wait || !isStepWait(wait)) return undefined;
+  if (personQueued(runtime, next)) return { queued: true };
+  const run = waitingRound(runtime, wait);
+  return run === undefined ? undefined : { run };
+}
+
 const waitView = async (runtime: Runtime, sessions: WaitSessions, wait: StepWait): Promise<AgentCollaborationWait> => {
   const conditions: AgentCollaborationCondition[] = [];
   for (const [index, condition] of wait.on.entries()) {
@@ -732,8 +747,7 @@ export function createPrologueWaits(runtime: Runtime, sessions: WaitSessions, st
     const next = wait.afterwards === "end-step" ? undefined : continuationOf(wait);
     return next?.state === "eligible" && next.auto ? [{ session_id: next.session_id, request_key: next.request_key, wait_id: wait.ref.id, taskboard_id: next.taskboard_id, node_id: next.node_id }] : [];
   });
-  /** A round the person queued behind another conversation: the wait the Host armed on that queue's own cell, never on a work's root. */
-  const queuedByPerson = ({ wait_id, node_id }: DueContinuation) => node_id !== ROOT && runtime.waits.get(wait_id)?.by === "app";
+  const queuedByPerson = (next: DueContinuation) => personQueued(runtime, next);
   /**
    * A continuation held for the person stays held while its step does: once the person starts a round or gives the wait
    * up, the step is given back and the continuation is left as it was (the SDK has no way out of it but a new wait).

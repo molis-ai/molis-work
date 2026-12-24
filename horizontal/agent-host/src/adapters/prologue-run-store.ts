@@ -12,7 +12,7 @@ import { observeRun, type RoundObserver, type RunObservationStart } from "./prol
 import { WORKSPACE_COMMAND_RECEIPT_KIND, type ExactRef, type Runtime } from "@prologue/sdk";
 import type { RunDeps } from "./prologue-node-port.js";
 import { readSdkRunEvents } from "./prologue-refusals.js";
-import { closeInterruptedPrologueStream, replaceActivity, settleProloguePending, waitForApproval } from "./prologue-stream-helpers.js";
+import { closeInterruptedPrologueStream, nameCapabilitySteps, replaceActivity, settleProloguePending, waitForApproval } from "./prologue-stream-helpers.js";
 
 /** Restore only immutable observations. SDK reads and active execution stay with their existing owners. */
 function restoredSessionRecords(restored: PrologueRestoredSession, readCall?: PrologueRuntimePort["unexecutedApprovalCall"]): { session: SessionRecord; records: RunRecord[] } {
@@ -412,6 +412,7 @@ export class PrologueRunStore {
       return;
     }
     record.stale = false;
+    nameCapabilitySteps(record.state);
     const controlPhase = prologuePhaseOf(record.control.state);
     const ledgerEnded = isTerminalAgentPhase(record.state.phase);
     if (isTerminalAgentPhase(controlPhase) || ledgerEnded) record.memory_binding?.close();

@@ -8,9 +8,11 @@ import { format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { withPageText } from "./fixtures/page-text.js";
 import { agentToolActivityKind, applyRunEvent, applyToolFailures, emptyPrologueStreamState, type ToolFailureRecords, type PrologueEvent, type PrologueRunPort } from "@molis-ai/molis-work-service-agent-host/testing";
 import { runStreamState } from "../horizontal/agent-host/dist/adapters/prologue-stream.js";
+import { nameCapabilitySteps } from "../horizontal/agent-host/dist/adapters/prologue-stream-helpers.js";
+import { identityKey } from "../horizontal/agent-host/dist/adapters/prologue-action-invocation.js";
 import { GUARDED_TOOL_NAMES } from "../horizontal/agent-host/dist/adapters/internal-ids.js";
 import { PrologueRunStore, type RunRecord } from "../horizontal/agent-host/dist/adapters/prologue-run-store.js";
-import { activityTitles, roundDiagnostics, type CapabilityTitles } from "../apps/local-host/src/assistant/assistant-present.js";
+import { roundDiagnostics } from "../apps/local-host/src/assistant/assistant-present.js";
 import { presentActivity } from "../apps/local-host/src/assistant/assistant-service.js";
 import { roundDirectory } from "@molis-ai/molis-work-service-agent-host";
 import { roundMaterialId } from "../apps/local-host/src/assistant/assistant-external-sessions.js";
@@ -21,7 +23,7 @@ test("every tool a round with actions can be given reads in the person's words i
   const process = assistantModule("process", { t: { text: (key: string) => key } }).createProcess({});
   for (const name of GUARDED_TOOL_NAMES) {
     const kind = agentToolActivityKind(name);
-    const [shown] = presentActivity([{ call_id: "c", name, ...(kind ? { activity_kind: kind } : {}), target: "", state: "completed", summary: "", at: null }], undefined);
+    const [shown] = presentActivity([{ call_id: "c", name, ...(kind ? { activity_kind: kind } : {}), target: "", state: "completed", summary: "", at: null }]);
     if (!shown) continue;
     assert.notEqual(shown.verb, name, `${name} reaches the panel under its own name`);
     const line = process.activityLine(shown);
@@ -59,7 +61,7 @@ test("child steps and diagnostics use the current language and distinguish all t
     call_id: "child-" + index, name: "subagent", target: "reviewer", state, at: null, summary: "",
     ...(index === 3 ? { error_code: "CANCELLED" } : {}),
   }));
-  const shown = presentActivity(activity, undefined);
+  const shown = presentActivity(activity);
   assert.equal(shown.length, 5);
   const languages = new Set<string>();
   for (const locale of ["zh","en","ja"] as const) runWithLocale(locale, () => withPageText(locale, [], () => {
@@ -82,7 +84,7 @@ test("child steps and diagnostics use the current language and distinguish all t
 function played(events: PrologueEvent[]) {
   const state = emptyPrologueStreamState();
   for (const event of events) applyRunEvent(state, event, "2026-10-10T00:00:00.000Z");
-  return presentActivity(state.activity, undefined);
+  return presentActivity(state.activity);
 }
 
 test("activity failure reasons follow recorded codes and facts, never lookalike prose", () => {
@@ -127,7 +129,7 @@ test("Memory candidate and false/true receipts retain their distinct business re
 test("Memory exceptions and missing, truncated or incomplete receipts never become a successful change", () => {
   const failed = memoryReceipt("forget-memory", "memory.forbidden: current access is withdrawn", "failed");
   assert.equal(failed.state, "failed");
-  const absent = presentActivity([{ call_id: "missing", name: "remember", target: "", state: "completed", summary: "", at: null }], undefined)[0]!;
+  const absent = presentActivity([{ call_id: "missing", name: "remember", target: "", state: "completed", summary: "", at: null }])[0]!;
   assert.equal(absent.state, "unknown");
   for (const text of ["not JSON", JSON.stringify({ forgotten: "true" }), JSON.stringify({}),
     JSON.stringify({ forgotten: true, note: "x".repeat(17_000) })]) {
@@ -173,7 +175,7 @@ function refusedStep(text: string, errorCode = "HOST_RESPONSE_INVALID", name = "
   for (const event of [{ type: "tool-call", call: { id: "c", name, input: {} } },
     { type: "tool-result", callId: "c", name, text, outcome: "failed", errorCode, deniedBy }] as PrologueEvent[]) applyRunEvent(state, event, "2026-10-10T00:00:00.000Z");
   applyToolFailures(state.activity, recorded ? { c: recorded } : {});
-  return presentActivity(state.activity, undefined)[0]!;
+  return presentActivity(state.activity)[0]!;
 }
 const hostRefused = (code: string, words: string) => refusedStep(`HOST_RESPONSE_INVALID: ${code}: ${words}`, "HOST_RESPONSE_INVALID", "change-reversible", { code });
 
@@ -206,7 +208,7 @@ test("CUI-25: a browser action the person declined reads as declined, though its
     for (const event of [{ type: "tool-call", call: { id: "c", name, input: {} } },
       { type: "tool-result", callId: "c", name, text: "denied; 0 action(s) performed\nThis effect is denied; the decision was \"rule-ask\"", outcome: "returned" }] as PrologueEvent[]) applyRunEvent(state, event, "2026-12-22T00:00:00.000Z");
     applyToolFailures(state.activity, { c: { reason: "declined" } });
-    return { step: state.activity[0]!, shown: presentActivity(state.activity, undefined)[0] };
+    return { step: state.activity[0]!, shown: presentActivity(state.activity)[0] };
   };
   const { step, shown } = read("surface-act");
   assert.deepEqual([step.state, step.ended_by, step.output], ["failed", "person-declined", ""]);
@@ -222,7 +224,7 @@ test("a provider's error kind survives unrelated wording or no output and never 
   state.activity.push(step, { ...step, call_id: "second", output: "" }, duplicate, { ...duplicate, state: "completed" });
   applyToolFailures(state.activity, { first: { code: "plugin.unreachable", kind: "not_found" },
     second: { kind: "forbidden" }, duplicate: { kind: "invalid" } });
-  assert.deepEqual(presentActivity(state.activity, undefined).map(item => item.failure?.kind), ["not_found", "forbidden", undefined, undefined]);
+  assert.deepEqual(presentActivity(state.activity).map(item => item.failure?.kind), ["not_found", "forbidden", undefined, undefined]);
   assert.equal(state.activity[0]!.output, step.output);
 });
 
@@ -243,7 +245,7 @@ test("why a step did not happen comes from how it ended and its code, never from
     assert.equal(step.failure?.kind, "invalid", words);
   }
   // A summary that happens to say 拒绝 is not a decline either.
-  assert.equal(presentActivity([{ call_id: "s", name: "change-capability", target: "", state: "failed", summary: "change-capability · 拒绝", at: null }], undefined)[0]!.reason, undefined);
+  assert.equal(presentActivity([{ call_id: "s", name: "change-capability", target: "", state: "failed", summary: "change-capability · 拒绝", at: null }])[0]!.reason, undefined);
 });
 
 test("a professional Agent's own steps read as file and command work, never as business capabilities", () => {
@@ -251,7 +253,7 @@ test("a professional Agent's own steps read as file and command work, never as b
     { call_id: "a", name: "list", target: ".", state: "completed", summary: "list", at: null },
     { call_id: "b", name: "edit", target: "calc.js", state: "completed", summary: "edit", at: null },
     { call_id: "c", name: "run-command", target: "npm test", state: "started", summary: "run-command", at: null },
-  ], undefined), [
+  ]), [
     { call_id: "a", verb: "file-list", target: ".", state: "completed" },
     { call_id: "b", verb: "file-change", target: "calc.js", state: "completed" },
     { call_id: "c", verb: "command", target: "npm test", state: "started" },
@@ -260,7 +262,7 @@ test("a professional Agent's own steps read as file and command work, never as b
   assert.deepEqual(presentActivity([
     { call_id: "d", name: "write", target: "calc.js", state: "started", summary: "write", at: null },
     { call_id: "e", name: "write", target: "README.md", state: "failed", summary: "write · TOOL_INTERRUPTED", output: "TOOL_INTERRUPTED: this run was cancelled before the tool ran.", error_code: "TOOL_INTERRUPTED", at: null },
-  ], undefined, true), [
+  ], true), [
     { call_id: "d", verb: "file-change", target: "calc.js", state: "unknown" },
     { call_id: "e", verb: "file-change", target: "README.md", state: "failed", reason: "interrupted", detail: "this run was cancelled before the tool ran.", error_code: "TOOL_INTERRUPTED" },
   ]);
@@ -270,7 +272,7 @@ test("a professional Agent's own steps read as file and command work, never as b
 test("a call whose approval never came when the round ended reads as not executed", () => {
   assert.deepEqual(presentActivity([
     { call_id: "c", name: "edit", target: "report.md", state: "failed", summary: "edit", ended_by: "round-ended", at: null },
-  ], undefined, true), [
+  ], true), [
     { call_id: "c", verb: "file-change", target: "report.md", state: "failed", reason: "interrupted" },
   ]);
 });
@@ -470,14 +472,14 @@ test("CUI-10: a directory and two same-name originals keep distinct, translated 
       assert.equal(state.activity.at(-1)?.read_material_id, undefined, "a request is not evidence of a read");
       applyRunEvent(state, { type: "tool-result", name: call.name, callId: call.id, outcome: "returned", text: "[]" }, null);
     });
-    const rows = presentActivity(state.activity, undefined, false, materials);
+    const rows = presentActivity(state.activity, false, materials);
     assert.deepEqual(rows.map(row => row.read_material_id), ids);
     const targets = rows.map(row => row.target);
     assert.equal(new Set(targets.slice(0, 6)).size, 6);
     assert.ok(targets.slice(0, 4).every(title => title && !ids.includes(title)));
     assert.deepEqual(targets.slice(6), ["", ""]);
     assert.ok(targets[4]!.includes("Summary") && targets[5]!.includes("Summary"));
-    const named = (versions: (string | number)[]) => presentActivity(state.activity, undefined, false,
+    const named = (versions: (string | number)[]) => presentActivity(state.activity, false,
       materials.map((item, i) => ({ ...item, object: { kind: "note", id: item.material_id, version: versions[i] } })))
       .slice(4, 6).map(row => row.target);
     assert.deepEqual(named([1, "1"]), targets.slice(4, 6), "identical visible editions use the attachment number");
@@ -497,18 +499,19 @@ test("CUI-16: concurrent same-id reads keep the material of each call in SDK rec
   assert.deepEqual(state.activity.map(step => step.read_material_id), ["old", "current"]);
 });
 
-test("CUI-10: the exact selected provider owns a step's display name, ambiguous and unavailable providers do not borrow it", async () => {
-  const views = ["one", "two"].map(provider_id => ({ capability_id: "shared.read", action: { title: "Technical name" }, provider: { provider_id, title: "Same label" } }));
-  const titles = await activityTitles({ activityWords: async () => ({
-    titles: new Map([[views[0], "读取初稿"], [views[1], "读取终稿"]]), providers: new Map([[views[0], "甲"], [views[1], "乙"]]),
-  }) } as never, {} as never, views as never);
+test("CUI-10: a step is named by the capability it called, never by a namesake of another provider or by its id", () => {
   const state = emptyPrologueStreamState();
+  const words = (title: string, provider: string) => ({ title, provider: { provider_id: provider, kind: "plugin" as const, title: provider } });
+  state.capability_words = { [identityKey({ capability_id: "shared.read", provider_id: "one" })]: words("读取初稿", "甲"), [identityKey({ capability_id: "shared.read", provider_id: "two" })]: words("读取终稿", "乙") };
   for (const provider_id of ["two", "one", undefined, "removed"]) applyRunEvent(state, {
     type: "tool-call", call: { id: "same-id", name: "read-capability", input: { capability_id: "shared.read", provider_id } },
   }, null);
-  const rows = presentActivity(state.activity, titles);
+  nameCapabilitySteps(state);
+  const rows = presentActivity(state.activity), named = [...state.activity];
   assert.deepEqual(rows.map(item => item.target), ["乙 · 读取终稿", "甲 · 读取初稿", "", ""]);
   assert.ok(rows.every(item => item.capability_id === "shared.read"));
+  nameCapabilitySteps(state);
+  assert.ok(state.activity.every((item, index) => item === named[index]), "a step named already is not sent to an open page again");
 });
 
 test("BL-batch27-audit-followups 3a: missing capability titles hide internal capability_id from main lines while keeping capability_id in details and diagnostics", () => {
@@ -516,15 +519,15 @@ test("BL-batch27-audit-followups 3a: missing capability titles hide internal cap
   const rawChangeId = "todo.internal.patch_v3";
   const rawSuggestId = "mail.draft.prepare_secret_v1";
   const knownId = "notes.weekly.read";
-  const titles: CapabilityTitles = new Map([[knownId, { provider: "笔记", title: "读取周报" }]]);
 
   const activity = [
     { call_id: "c-read", name: "read-capability", activity_kind: "capability-read" as const, target: rawReadId, state: "completed" as const, summary: "", at: null },
     { call_id: "c-change", name: "change-capability", activity_kind: "capability-change" as const, target: rawChangeId, state: "started" as const, summary: "", at: null },
     { call_id: "c-suggest", name: "suggest-action", activity_kind: "suggest" as const, target: rawSuggestId, state: "failed" as const, summary: "suggest-action · failed", error_code: "actions.unavailable", at: null },
-    { call_id: "c-known", name: "read-capability", activity_kind: "capability-read" as const, target: knownId, state: "completed" as const, summary: "", at: null },
+    { call_id: "c-known", name: "read-capability", activity_kind: "capability-read" as const, target: knownId, capability: { title: "读取周报", provider: { provider_id: "notes", kind: "plugin" as const, title: "笔记" } },
+      state: "completed" as const, summary: "", at: null },
   ];
-  const presented = presentActivity(activity, titles);
+  const presented = presentActivity(activity);
   assert.equal(presented[0]?.target, "");
   assert.equal(presented[0]?.capability_id, rawReadId);
   assert.equal(presented[1]?.target, "");
@@ -644,7 +647,7 @@ test("BL-batch27-audit-followups 3b: mirrorPending failure hides effectRef.id an
   assert.equal(diag.failures[0]?.target, "");
   assert.match(diag.failures[0]?.detail ?? "", /effect_id=effect-internal-99: SQLITE_BUSY: mirror queue database is locked/);
 
-  const [presented] = presentActivity(record.view.activity, undefined);
+  const [presented] = presentActivity(record.view.activity);
   assert.ok(presented);
   assert.equal(presented.verb, "approval");
   assert.equal(presented.target, "");

@@ -87,7 +87,7 @@ const good = (host: Host, overrides: Record<string, string | undefined> = {}) =>
   origin: host.origin, "content-type": "application/json", "x-molis-work-control-token": TOKEN, "x-molis-work-idempotency-key": randomUUID(), ...overrides });
 /** A mutation route that exists and that this test never lets do anything: the action gateway refuses an empty body with 400. */
 const GATEWAY = "/api/internal/action-service";
-const ASSISTANT_SWITCH = "/api/browser/assistant";
+const ASSISTANT_SWITCH = "/api/browser/ai";
 
 // ---- S-01 ------------------------------------------------------------------------------------------------------
 

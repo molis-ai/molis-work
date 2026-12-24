@@ -41,12 +41,31 @@ test("2A-2 what the round used of the space reads in words: looked up, queried, 
   const frozen = { text_materials: [{ material_id: "capabilities", title: "Capability directory" }, { material_id: "page:1", title: "退款规则" }] };
   const only = (item: Step) => line(round([item], { frozen })).text;
   assert.equal(only(step("f", "find-capabilities", "")), "查找能力");
-  assert.equal(only(step("c", "change-capability", "todo.items.create")), "执行操作 todo.items.create");
+  const capability = { title: "新建待办", provider: { provider_id: "todo", kind: "plugin" as const, title: "待办" } };
+  assert.equal(only(step("c", "change-capability", "todo.items.create", "completed", { capability })), "执行操作 待办 · 新建待办");
+  assert.equal(only(step("c", "change-capability", "todo.items.gone", "failed")), "执行操作", "one the Host could not find is never shown by its id");
   assert.equal(only(step("d", "read-round-text", "", "completed", { read_material_id: "capabilities" })), "读取资料 可用能力", "a directory by its own name, never the id the model reads it with");
   assert.equal(only(step("m", "read-round-text", "", "completed", { read_material_id: "page:1" })), "读取资料 退款规则");
   assert.equal(line(round([step("f", "find-capabilities", ""), step("a", "read-capability", "todo.items.list"), step("b", "read-capability", "todo.items.get"), step("c", "change-capability", "todo.items.create")])).text,
     "查询 2 次 · 执行操作 1 次", "looking up is its own housekeeping, not counted as work");
-  assert.match(now(round([step("c", "change-capability", "todo.items.create", "started")])).text, /^正在执行操作/);
+  assert.equal(now(round([step("c", "change-capability", "todo.items.create", "started", { capability })])).text, "正在执行操作 待办 · 新建待办");
+});
+
+test("2A-2 the side panel's browser and the computer read in words, each as what it is", () => {
+  const look = step("l", "surface-observe", ""), click = step("a", "surface-act", ""), app = { surface: "desktop" as const };
+  assert.equal(line(round([step("s", "surface-list", ""), look, step("m", "surface-observe", ""), click])).text, "查看网页 2 次 · 操作网页 1 次", "finding the page is its own housekeeping");
+  assert.equal(line(round([step("l", "surface-observe", "", "completed", app), step("a", "surface-act", "", "completed", app)])).text, "查看应用窗口 1 次 · 操作应用 1 次");
+  assert.equal(now(round([step("a", "surface-act", "", "started")])).text, "正在操作网页");
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const pack = [shippedPagePack("coding", locale)], read = pageTextForPacks(locale, pack);
+    withPagePacks(locale, pack, () => {
+      const { kindOf, tally } = codingTimelineWords(read);
+      for (const name of ["surface-list", "surface-observe", "surface-act"]) for (const surface of [undefined, "desktop"]) {
+        const kind = kindOf({ name, ...(surface ? { surface } : {}) });
+        for (const words of [kind.verb, kind.doing, tally(kind, 2)]) assert.ok(words && !words.includes("coding.") && !words.includes(name), `${locale} ${name}: ${words}`);
+      }
+    });
+  }
 });
 
 test("2A-2 the round's directories are not counted among its materials", () => {

@@ -106,6 +106,13 @@ export interface PluginInstallationClient {
 export const SURFACE_BROWSER_PERMISSION = "surface:browser";
 
 /**
+ * The permission that lets the AI of a plugin's own conversations use the side panel's browser and, while the person has turned AI's use of
+ * the computer on, the computer. Held like running a command: agreed when the plugin is installed or enabled in a project, taken back by the
+ * person at any time. Sub-tasks and background Agents never get it.
+ */
+export const AGENT_SIDE_PANEL_PERMISSION = "agent:side-panel";
+
+/**
  * Where a provider's own routes are served: `/api/plugins/<id>` for a plugin, `/api/platform/<name>` for a platform part the runtime
  * hosts (`system.shelf` → `/api/platform/shelf`, 第 44B 批).
  */

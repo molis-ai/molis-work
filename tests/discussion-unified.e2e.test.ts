@@ -2175,6 +2175,13 @@ test("IM-06 what the person lets go of before it is settled leaves this device, 
   await page.click(undo);
   assert.ok(await told("undo-later"));
   await waits(next);
+  // On a phone what it asks for first is not under it, in either place.
+  await page.viewport(390, 780);
+  await pointOf(page, `${rail}${noticeButton}`);
+  await page.evaluate("document.querySelector('[data-discussion-return-bottom]').click()");
+  await pointOf(page, `[data-discussion-bottom]${noticeButton}`);
+  await page.evaluate("molisWorkDiscussion.dockRight()");
+  await page.viewport(1440, 900);
   await page.evaluate("globalThis.answered = true");
   await act("check-send");
   await confirmed();

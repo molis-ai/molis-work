@@ -126,7 +126,7 @@ export interface PluginBackgroundClient {
   /**
    * A job declared in the Manifest's `background.jobs`, kept for as long as this activation runs (PG-038). It is kept only from three
    * places: this installation's command once its last authority check passed (`beforeEffect()` returned), the activation's `start()`
-   * before it returns, and another job of this activation. It reaches actions only as this installation, never as the caller. It stops
+   * before it returns (it begins once the project has the plugin on), and another job of this activation. It reaches actions only as this installation, never as the caller. It stops
    * when the call that registered it is cancelled or revoked (C-09), the plugin stops, the installation is revoked or replaced, its
    * project is closed or deleted, or the Home closes; from then on every write through the platform is refused. Record what is
    * unfinished before registering, so the next `start()` can pick it up.

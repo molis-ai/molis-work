@@ -23,7 +23,7 @@ import {
   dropPartitionPluginHost, existingPartitionPluginHost, keepPartitionPluginHost, partitionHostHome,
 } from "./partition-plugin-hosts.js";
 import {
-  closePartitionHost, entryOf, fixtureManifestOf, holdPartitionInstall, installDatabaseOf, manifestOf,
+  closePartitionHost, entryOf, fixtureManifestOf, holdPartitionInstall, installDatabaseOf, manifestOf, partitionEnabling,
   notePartitionStore, openPluginInstance, type PartitionHostState, type PartitionOpener, type PartitionPeer,
   PartitionPeers, type PartitionPluginInstance, partitionMembersOf, partitionPluginFailure, reconcile,
   releasePartition, runningPlatform, runningPlatforms, type StartInstance, startPartitionPlugin,
@@ -267,6 +267,9 @@ export class PartitionPluginHost {
 
   /** Holds a package install in flight so membership rounds leave its instance to that install until it commits (`P0-1 / host-01`). */
   holdInstall(pluginId: string, partitionId: string): () => void { return holdPartitionInstall(this.state, pluginId, partitionId); }
+
+  /** What a plugin does by itself as it starts waits for this while the install or enable that starts it has not committed; none when it is on here. */
+  enabling(pluginId: string, partitionId: string): Promise<void> | undefined { return partitionEnabling(this.state, pluginId, partitionId); }
 
   /**
    * Has the plugin that owns a session start its next round (`onContinue`), its instance started for it when it does not run there. A plugin

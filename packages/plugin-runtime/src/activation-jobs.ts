@@ -73,6 +73,11 @@ export interface ActivationJobGate extends PluginInstance {
   assertInstallationCurrent(): void;
   /** Event-driven revocation subscription (e.g. `UnifiedPermissionService.onRevoked`), replacing fixed polling (`P1-11` / `C-09`). */
   subscribe?(onChange: () => void): () => void;
+  /**
+   * While an install or enable is still starting this activation: settles once the project has the plugin on, and rejects when that did not come
+   * about. What `start()` keeps begins only then: until it is on its own actions are refused, and a start that is taken back writes nothing (C-09).
+   */
+  enabling?(): Promise<void> | undefined;
   /** Runs a job as an operation of its own (the Host gives it a call id of its own). */
   operation?<T>(run: (locale?: ActionLocale) => Promise<T>): Promise<T>;
 }
@@ -230,7 +235,11 @@ export function createActivationJobs(gate: ActivationJobGate) {
     ensureSubscribed();
     const run = (locale?: ActionLocale) => outsidePluginAction(() => runInPluginJob({ ...scope, caller: { ...caller, locale } }, () => work(control)));
     const stopped = new Promise<never>((_, reject) => controller.signal.addEventListener("abort", () => reject(controller.signal.reason), { once: true }));
-    const pending = Promise.resolve().then(() => outsidePluginAction(() => { check(); return gate.operation ? gate.operation(run) : run(); }));
+    const begin = () => outsidePluginAction(() => { check(); return gate.operation ? gate.operation(run) : run(); });
+    const pending = Promise.resolve().then(() => {
+      const enabling = begun === undefined ? gate.enabling?.() : undefined;
+      return enabling ? Promise.race([enabling, stopped]).then(begin) : begin();
+    });
     settling.set(pending, { project, called });
     void pending.finally(() => settling.delete(pending)).catch(() => undefined);
     const done = Promise.race([pending, stopped]).finally(() => {

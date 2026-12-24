@@ -1,6 +1,6 @@
 {
-  "revision": "6de25167cdf768eb6583184c7b628b9a723f61c3",
-  "generatedAt": "2026-12-24T12:54:03Z",
+  "revision": "0f084b52f29b8a5d6c019132a378d736699ea38c",
+  "generatedAt": "2026-12-24T13:02:12Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -8966,7 +8966,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/6de25167cdf768eb6583184c7b628b9a723f61c3/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/0f084b52f29b8a5d6c019132a378d736699ea38c/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10106,10 +10106,6 @@
     {
       "number": 3963,
       "title": "fix(workflows): invalidate views on stop/undo/answer and validate synced step links"
-    },
-    {
-      "number": 3964,
-      "title": "docs(skills,handbooks): sync skills and low-contention handbooks with current contracts"
     },
     {
       "number": 3965,

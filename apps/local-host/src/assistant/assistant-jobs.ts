@@ -237,7 +237,7 @@ export class AssistantJobs {
       return;
     }
     const text = assistantWords(JOB_KEYS[step.job.ended], { title: step.title });
-    this.ports.store.notices.raise(step.job.ended === "done" ? "done" : "stuck", workPartition(work), { kind: step.job.ended === "done" ? "result" : "failed", work_id: work.work_id, work_title: work.title, text }, told);
+    this.ports.store.notices.raise(step.job.ended === "done" ? "done" : "stuck", workPartition(work), { work_id: work.work_id, text }, told);
     this.#settleCards(work.work_id, step);
   }
 

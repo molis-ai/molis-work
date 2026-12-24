@@ -900,6 +900,11 @@ test("an exact repeat is a duplicate and a formatting-only restatement is a new 
   assert.deepEqual((await memory.history(person(), id)).revisions.map(item => item.text), variants);
   const repeat = await memory.write(person(), { scope: "personal", text: `  ${variants.at(-1)} ` });
   assert.deepEqual([repeat.outcome, repeat.memory!.memory_id], ["duplicate", id]);
+
+  const adopted = await auto("Answer with the conclusion first");
+  assert.deepEqual([(await memory.write(person(), { scope: "personal", text: "Answer with the conclusion first" })).memory!.source], ["manual"]);
+  assert.deepEqual((await memory.history(person(), adopted.memory!.memory_id)).revisions.map(item => [item.text, item.by]), [["Answer with the conclusion first", "policy"], ["Answer with the conclusion first", "unknown"]],
+    "making it the person's own is a version of its own: shown at once, though its line comes with the next upkeep");
 });
 
 test("a correction or a suggestion that differs from a memory only by a symbol or a comma is neither 'already kept' nor lost: it replaces, it waits, and what the person accepts is what the memory says", { timeout: 90_000 }, async t => {

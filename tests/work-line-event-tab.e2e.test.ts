@@ -468,13 +468,14 @@ test("WLN-03 WLN-07 WLN-08 WLN-12 WLN-13 POLISH-66: a press on an event turns th
   // hiding the popup without restoring keyboard focus cannot satisfy either assertion.
   for (const [name, trigger, popup] of [
     ["composer add menu", "[data-assistant-composer] [data-composer-add]", "[data-assistant-composer] .mw-composer__start [data-compose-menu]"],
-    ["notices", "[data-bar-notices]", "[data-assistant-notices]"],
+    ["notices", "[data-bar-notices]", "[data-notifications]"],
   ] as const) {
     if (name === "notices") await browser.click("[data-bar-you]");
     const button = `document.querySelector('${trigger}')`, panel = `document.querySelector('${popup}')`;
-    await waitFor(`${button}?.checkVisibility() && ${panel}?.hidden`);
+    // The list of notifications is not on the page before it is first opened.
+    await waitFor(`${button}?.checkVisibility() && ${panel}?.hidden !== false`);
     await evaluate(`${INPUT}.focus(); ${button}.click()`);
-    await waitFor(`${panel}.checkVisibility() && document.activeElement !== ${button}`);
+    await waitFor(`${panel}?.checkVisibility() && ${panel}.contains(document.activeElement)`);
     await evaluate(`${panel}.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`);
     await waitFor(`${panel}.hidden`);
     assert.equal(await evaluate(name === "notices" ? "document.activeElement.matches('[data-bar-you]')" : `document.activeElement === ${button}`), true, "Escape returns focus to the button for " + name);

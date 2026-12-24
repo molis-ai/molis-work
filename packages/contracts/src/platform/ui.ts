@@ -4,7 +4,7 @@ import type { ActionAvailability, ActionRecovery, ActionReference, ActionSubject
 import type { AgentRuntimeDescriptor, AgentStepBoard } from "../services/agent-host.js";
 import type { AgentInputQuestion, AgentTurnSteer } from "../services/agent-inputs.js";
 import type { UiConnectionNeedOutcome, UiConnectionNeedTarget, UiConnectionSlotChoice, UiConnectionSlotRequest, UiPackageInstallOutcome, UiPackageInstallTarget, UiSlotDescriptor } from "./ui-core-types.js";
-import type { UiLetterCard, UiLetterDraft, UiLetterOptions, UiPageDrafts, UiPageReturns, UiSendCardOutcome, UiSendCardTarget } from "./ui-surface-types.js";
+import type { UiLetterCard, UiLetterDraft, UiLetterOptions, UiPageDrafts, UiPageReturns, UiGrantCardOutcome, UiGrantCardTarget, UiSendCardOutcome, UiSendCardTarget } from "./ui-surface-types.js";
 import type { UiPageTransfer } from "./ui-transfer.js";
 
 export type { UiLetterCard, UiLetterDraft, UiLetterOptions, UiLetterOutcome } from "./ui-surface-types.js";
@@ -16,7 +16,7 @@ export { APPEARANCE_PROVIDER_ID, APPEARANCE_READ_PERMISSION, APPEARANCE_WRITE_PE
 export { UI_COMPONENT_VALUES, UI_FILE_LIMITS, UI_FILE_PATTERNS, UI_FONT_METRICS, UI_FONT_ROLE_NAMES, UI_FORMAT_VERSIONS, UI_RESOURCE_KINDS, UI_RESOURCE_LOADS, UI_ROLE_TYPES, UI_ROLE_VARIES_BY, type UiComponentIntent, type UiComponentSpec, type UiDefinitionRef, type UiFileProblem, type UiFileResult, type UiFontFace, type UiFontFamily, type UiFontRole, type UiFontRoleName, type UiFontRoleSpec, type UiFontSchemeFile, type UiFrameLanguage, type UiLanguageCatalog, type UiLanguageDescriptor, type UiLocalePack, type UiProjectedLocalePack, type UiResourceKind, type UiResourceLicense, type UiResourceLoad, type UiResourceRegistry, type UiResourceRow, type UiRgba, type UiRoleSpec, type UiShadowLayer, type UiSkinFile, type UiSpecFile, type UiTextDirection, type UiTokenGroup, type UiTokenMap, type UiTokenValue } from "./ui-core-types.js";
 export { LOCALE_TAG, OWNED_TEXT_REF_SCHEMA, type OwnedTextRef, type PluginLocalesDeclaration, readTextArgs, TEXT_DATE_STYLES, TEXT_NUMBER_STYLES, TEXT_REF_SCHEMA, type TextArg, type TextArgs, type TextArgValue, type TextDateOptions, type TextDateStyle, type TextNumberStyle, type TextRef, type UiFormatTool, type UiLanguageTag, type UiMessage, type UiSayOptions, type UiSayTool, type UiTextProvider, type UiTextTool } from "./ui-surface-types.js";
 export { STATE_RING_FAMILIES, type StateRingFamily, type StateRingState } from "./ui-core-types.js";
-export type { InteractionAction, InteractionBadge, InteractionCalendar, InteractionControl, InteractionEvidence, InteractionField, InteractionNextStep, InteractionOperationView, InteractionOption, InteractionQuestionView, InteractionReference, InteractionReferenceLabels, InteractionStepRow, InteractionTone, UiSendCardOutcome, UiSendCardTarget } from "./ui-surface-types.js";
+export type { InteractionAction, InteractionBadge, InteractionCalendar, InteractionControl, InteractionEvidence, InteractionField, InteractionNextStep, InteractionOperationView, InteractionOption, InteractionQuestionView, InteractionReference, InteractionReferenceLabels, InteractionStepRow, InteractionTone, UiGrantCardOutcome, UiGrantCardTarget, UiSendCardOutcome, UiSendCardTarget } from "./ui-surface-types.js";
 export type { UiIconDeclaration, UiViewCreateEntry, UiViewDeclaration, UiViewIntakeEntries, UiViewToolbarActionDeclaration } from "./ui-surface-types.js";
 export type { UiSlotDescriptor } from "./ui-core-types.js";
 export type { UiHelpDeclaration, UiHelpSectionDeclaration, UiHelpTopicDeclaration } from "./ui-core-types.js";
@@ -755,6 +755,12 @@ export interface UiPluginClientHost<Element = unknown, Dialog = Element, Media =
    * what was typed. Rejects with an `AbortError` when `signal` aborts, the view changes or the page closes, and with one fixed message when unavailable.
    */
   sendCard(place: Element, target: UiSendCardTarget, options?: { signal?: AbortSignal }): Promise<UiSendCardOutcome>;
+  /**
+   * The platform's card for work of this plugin that may run with nobody there, at `place` (S-unattended-work). The platform lists what the work
+   * reads, changes and stops for, each action as its owner declares it, and writes the grant when the person turns it on there. The page cannot
+   * say what the card shows, or press it. One card at a time on a page, this one or `sendCard`'s. Rejects as `sendCard` does.
+   */
+  grantCard(place: Element, target: UiGrantCardTarget, options?: { signal?: AbortSignal }): Promise<UiGrantCardOutcome>;
   /**
    * The platform's install sheet at `place`, an empty element the page leaves where a package it holds is to be installed
    * or upgraded. The shell draws the sheet outside the page: what the package may do, the switches for what is optional, the keys

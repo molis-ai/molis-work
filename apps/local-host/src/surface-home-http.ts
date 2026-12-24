@@ -24,9 +24,9 @@ import type { pluginRouteControl } from "./plugin-actions-client.js";
 import type { MolisWorkProjectRuntime } from "./project-host-options.js";
 import { UNSTARTED_GENERATION, type HomeDirectoryEntry, type SurfaceHomeCatalogReader } from "./surface-home-directory.js";
 import {
-  assertHomeDisplayReader, grantSurfaceHomeText, homeObjectClick, homeReference as reference,
+  assertHomeDisplayReader, grantSurfaceHomeText, grantSurfaceRowText, homeObjectClick, homeReference as reference,
   openHomeObject, openProvedHomeObject, ownerReader, projectHomeDisplay, projectHomePeek, stageNavigation,
-  type HomeReadSample,
+  type HomeReadSample, type SurfaceTextScope,
 } from "./surface-home-display.js";
 import type { SurfaceSlotRecord } from "./surface-installation.js";
 import {
@@ -293,12 +293,14 @@ export async function handleSurfaceSlotHttp(context: ProjectRequestContext): Pro
           const control = render.binding.controls.get(input.control);
           if (!control) throw slotExpired();
           const result = await operation.activate(control);
-          operation.current();
-          if (result.preparation) {
-            const id = randomUUID();
-            render.prepared = { id, value: result.preparation };
-            deliver({ preparation: id, label: control.label, consequence: control.warning ?? [] });
-          } else deliver(result);
+          try {
+            operation.current();
+            if (result.preparation) {
+              const id = randomUUID();
+              render.prepared = { id, value: result.preparation };
+              deliver({ preparation: id, label: control.label, consequence: control.warning ?? [] });
+            } else deliver(result);
+          } catch (error) { operation.releaseText(); throw error; }
         }
         return true;
       })) throw slotExpired();
@@ -322,7 +324,7 @@ const homeOutcomeUnknown = (cause: unknown) => new ActionError("actions.outcome_
 
 interface HomeClick {
   owner: HostPersonEntry; project: LocalHostProjectReference; runtime: MolisWorkProjectRuntime; homeDirectory: string; caller: ActionCallContext;
-  client: ActionClient; prefix: string; transport: ReturnType<typeof pluginRouteControl>; deliver(value: unknown): void;
+  client: ActionClient; prefix: string; transport: ReturnType<typeof pluginRouteControl>; textScope: SurfaceTextScope; deliver(value: unknown): void;
 }
 
 function homeIntent(body: Record<string, unknown>, click: boolean): HomeIntent {
@@ -410,7 +412,7 @@ async function enableMembership({ owner, project, runtime, transport, deliver }:
 }
 
 async function clickHomeCard(intent: Extract<HomeIntent, { kind: "click" }>, sample: HomeReadSample, click: HomeClick) {
-  const { runtime, homeDirectory, caller, client, prefix, transport, deliver } = click;
+  const { runtime, homeDirectory, caller, client, prefix, transport, textScope, deliver } = click;
   const object = homeObjectClick(intent.target, intent.owner, sample);
   if (object) {
     const fallback = object.item && assertHomeDisplayReader(sample, object.entry, object.item);
@@ -425,7 +427,9 @@ async function clickHomeCard(intent: Extract<HomeIntent, { kind: "click" }>, sam
     if (object.kind === "peek" && object.item) {
       const row = await projectHomePeek(sample, object.item, transport.signal!, displayValues(sample, client, caller, transport));
       sample.assertCurrent();
-      return deliver({ kind: "peek", row });
+      const words = grantSurfaceRowText(row, { ...textScope, once: true });
+      try { return deliver({ kind: "peek", row, ...(words.text.length ? { surface_text: words.text } : {}) }); }
+      catch (error) { words.release(); throw error; }
     }
     const reader = ownerReader(sample, object.entry, object.subject);
     if (!reader) throw homeCardChanged();
@@ -542,11 +546,8 @@ export function projectSurfaceHome(host: LocalHost<MolisWorkProjectRuntime>, own
             display.slice_partitions = partitions;
           }
           sample.assertCurrent();
-          const words = homeDirectory ? grantSurfaceHomeText(sample, display, {
-            home: homeDirectory, project_id: reference.project_id, actor_id: caller.actor_id,
-            record: installation => installation.scope === "home" ? owner.shelf?.installation(installation.install_id) : pluginInstallRecords(runtime.store.db).get(installation.install_id),
-          }) : undefined;
-          const layout = intent.slice ? undefined : await layoutCall<Record<string, never>>(homeLayoutActions.read, {}).catch(error => { words?.release(); throw error; });
+          const words = grantSurfaceHomeText(sample, display, context.textScope);
+          const layout = intent.slice ? undefined : await layoutCall<Record<string, never>>(homeLayoutActions.read, {}).catch(error => { words.release(); throw error; });
           const customBlocks = layout?.layout?.blocks.filter((block): block is Extract<HomeBlock, { kind: "custom_page" }> => block.kind === "custom_page" && !block.hidden) ?? [];
           let customPages: Record<string, HomeCustomPageAsset> | undefined;
           if (customBlocks.length) {
@@ -562,8 +563,8 @@ export function projectSurfaceHome(host: LocalHost<MolisWorkProjectRuntime>, own
               if (Object.keys(found).length) customPages = found;
             }
           }
-          try { deliverCurrent({ ...display, ...(words?.text.length ? { surface_text: words.text } : {}), ...(layout ? { layout } : {}), ...(customPages ? { custom_pages: customPages } : {}) }); }
-          catch (error) { words?.release(); throw error; }
+          try { deliverCurrent({ ...display, ...(words.text.length ? { surface_text: words.text } : {}), ...(layout ? { layout } : {}), ...(customPages ? { custom_pages: customPages } : {}) }); }
+          catch (error) { words.release(); throw error; }
         } else if (intent.kind === "correct") {
           deliverCurrent(await correctSurfacePosition(sample, context, { kind: "home" }, sample.description.groups, intent.correction, displayValues(sample, client, caller, transport)));
         } else if (isPlacementKind(intent.target.kind)) {
@@ -572,7 +573,7 @@ export function projectSurfaceHome(host: LocalHost<MolisWorkProjectRuntime>, own
           const current = () => { requireSynchronous(transport.assert_authority_current?.()); sample.assertCurrent(); };
           const result = await preparePositionPlacement(sample, context, object.item, intent.target.kind, object.revision, { window }, current);
           current(); deliverCurrent(result);
-        } else await clickHomeCard(intent, sample, { owner, project: reference, runtime, homeDirectory: context.homeDirectory, caller, client, prefix, transport, deliver: deliverCurrent });
+        } else await clickHomeCard(intent, sample, { owner, project: reference, runtime, homeDirectory: context.homeDirectory, caller, client, prefix, transport, textScope: context.textScope, deliver: deliverCurrent });
         return true;
       } finally { deadline?.dispose(); }
     }, window);

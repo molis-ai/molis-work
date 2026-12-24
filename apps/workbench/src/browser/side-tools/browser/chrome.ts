@@ -673,6 +673,7 @@ export function bindBrowserReviews({ routePrefix, approval, tool, visible, curre
     reviewing = row.request.review_id;
     reviewMode = mode;
     approval.dataset.reviewVersion = row.request.reference.version;
+    approval.dataset.agentReviewItem = row.request.review_id;
     const { html, site, summary } = approvalHtml(row, held, state?.origin || "");
     approval.innerHTML = html;
     approval.dataset.site = site;

@@ -2414,13 +2414,8 @@
   body.immersive-workbench .assistant-strip-act{flex:none;width:32px;height:32px;padding:0;border:0;border-radius:var(--capsule-radius);background:transparent;color:var(--muted);font:inherit;cursor:pointer}
   body.immersive-workbench :is(.assistant-strip-act,.is-work):hover{background:var(--nav-hover);color:var(--ink)}
   body.immersive-workbench :is(.assistant-strip-act,.is-work):focus-visible{outline:var(--focus-stroke);outline-offset:var(--focus-stroke-inset,-1px)}
-  body.immersive-workbench .assistant-notice-actions{display:flex;gap:6px;justify-content:flex-end}
   body.immersive-workbench .assistant-notices { left: auto; right: 0; gap: 8px; }
   body.immersive-workbench .assistant-notices > [hidden] { display: none; }
-  body.immersive-workbench .assistant-notice { display: flex; flex-direction: column; gap: 4px; padding: 8px; border-radius: 8px; background: var(--nav-hover); }
-  body.immersive-workbench .assistant-notice-text { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
-  body.immersive-workbench .assistant-notices-held > summary { cursor: pointer; color: var(--muted); font-size: 12px; padding: 7px 2px; }
-  body.immersive-workbench .assistant-notices-held > .assistant-notice { margin-top: 6px; }
   body.immersive-workbench .assistant-popover-title { margin: 0 0 4px; padding: 0 8px; font-size: 11px; color: var(--faint); }
   body.immersive-workbench .assistant-material-origin { font-size: 11px; color: var(--faint); white-space: nowrap; }
   body.immersive-workbench .assistant-exact summary { cursor: pointer; font-size: 12px; color: var(--muted); }

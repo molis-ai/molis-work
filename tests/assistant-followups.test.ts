@@ -1,3 +1,4 @@
+import { toldNow } from "./fixtures/told-now.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { personalSpace } from "./fixtures/assistant-partition.js";
 import { noticeText, savedText } from "./fixtures/assistant-saved-text.js";
@@ -56,7 +57,7 @@ test("a standing request waits in the platform's registry: it runs once per due 
   // A rule keeps time by the minute: this clock stands two seconds before one, so that the first time comes while the test waits.
   const ahead = 58_000 - Date.now() % 60_000;
   const store = new AssistantStore(new DatabaseSync(":memory:")), now = () => new Date(Date.now() + ahead), clock = dueClock({ live: true, now });
-  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host, authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "项目", timeZone: "Asia/Shanghai", due: clock.port }, "web-user", now);
+  const service = new AssistantService(store, { personalSpace, host: async () => host, authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "项目", timeZone: "Asia/Shanghai", due: clock.port }, "web-user", now);
   try {
     assert.equal(await service.notices.attachSchedule(), true);
     const sent = await service.send({ text: "帮我跟进今天的工作", request_id: "req-followups-1" }, { project_ref: project });
@@ -89,7 +90,7 @@ test("a standing request waits in the platform's registry: it runs once per due 
     const missed = await until(() => service.followUps.list(sent.work.work_id)[0]!.last?.outcome === "missed" ? service.followUps.list(sent.work.work_id)[0] : undefined, "missed");
     assert.equal(requests.length, before, "a missed time starts nothing late");
     assert.equal((await service.read(sent.work.work_id)).rounds.length, 2);
-    assert.match(noticeText(service.notices.notices(null).find(notice => notice.work_id === sent.work.work_id && /错过/.test(noticeText(notice)))!), /错过了「每天六点汇总」/);
+    assert.match(noticeText(toldNow(store.notices).find(notice => notice.work_id === sent.work.work_id && /错过/.test(noticeText(notice)))!), /错过了「每天六点汇总」/);
     assert.ok(Date.parse(missed!.next_at!) > now().getTime(), "the next time is in the future");
     await assert.rejects(service.followUps.save({ work_id: sent.work.work_id, text: "x", at: "2026-09-01T00:00:00.000Z", label: "过去" }), { code: "assistant.invalid", text_key: "workbench.assistant.error.schedule-time" });
     // Decision 91: what the person asks a timed round to do, and what they call it, are kept as written, including when the request exceeds one inline context item.
@@ -157,7 +158,7 @@ test("archiving a work puts its timed rounds away: their times are let go, a tim
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:")), clock = dueClock({ live: true });
-  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host, authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "项目", timeZone: "Asia/Shanghai", due: clock.port }, "web-user");
+  const service = new AssistantService(store, { personalSpace, host: async () => host, authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "项目", timeZone: "Asia/Shanghai", due: clock.port }, "web-user");
   let release: (() => void) | undefined;
   try {
     assert.equal(await service.notices.attachSchedule(), true);

@@ -1,4 +1,4 @@
-import { ASSISTANT_NEXT_STEP_REVIEW, DIRECTORY_NOTICE_KEYS, type AssistantNotice, type AssistantPendingReview, type AssistantSavedText, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ASSISTANT_NEXT_STEP_REVIEW, type AssistantPendingReview, type AssistantSavedText, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { readReviewWords } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { OwnedTextRef, UiSayTool } from "@molis-ai/molis-work-contracts/platform/ui";
 import { citationHtml, citationOf, escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -250,22 +250,6 @@ export function renderAssistantSavedText(text: AssistantSavedText, read: UiSayTo
   return "original" in text ? text.label ? read(text.label) + "\n" + text.original : text.original : read(text);
 }
 
-/** The stored owner and facts are the same in any language. Self-contained with the saved text reader for the browser. */
-export function renderAssistantNoticeText(notice: AssistantNotice, read: UiSayTool["text"], saved: typeof renderAssistantSavedText, directory: typeof DIRECTORY_NOTICE_KEYS): string {
-  const { text, directory_origin: origin, additional_count: count } = notice;
-  if (notice.kind === "directory-read") {
-    if (!origin || !("key" in text) || !Object.values(directory).some(keys => Object.hasOwn(keys, origin) && keys[origin] === text.key))
-      return read({ owner: "workbench", key: "workbench.assistant-directory.invalid" });
-    return read(text);
-  }
-  if (notice.kind === "material" && count && count > 0 && "key" in text)
-    return read({ ...text, key: text.key === "workbench.assistant-notice.material"
-      ? "workbench.assistant-notice.material-more" : "workbench.assistant-notice.material-untitled-more", args: [...(text.args ?? []), { name: "count", kind: "number", number: count }] });
-  if ("key" in text && text.owner === "workbench" && text.key === "workbench.assistant-notice.followup-missed")
-    return read({ ...text, args: text.args?.map(arg => arg.name === "at" && arg.kind === "date" ? { ...arg, style: "datetime-with-seconds" } : arg) });
-  return saved(text, read);
-}
-
 // R8 display catalog keyed by the review owner's document kind.
 const REVIEW_KIND = {
   command: ["workbench.assistant-review.run-command", "terminal"],
@@ -278,7 +262,8 @@ const REVIEW_KIND = {
 } satisfies Record<Exclude<AssistantPendingReview["kind"], typeof ASSISTANT_NEXT_STEP_REVIEW | "step-continuation">, readonly [string, string]>;
 
 const escaped = (original: string) => escapeHtml(original).replaceAll("\r", "&#13;");
-const fixedWord = (ref: OwnedTextRef, words: string) => '<span data-assistant-review-copy="' + escaped(JSON.stringify(ref)) + '" translate="no">' + escaped(words) + '</span>';
+/** The page holds only the platform's dictionary. A plugin's word stays as the Host read it: read again there, it would fall back to English. */
+const fixedWord = (ref: OwnedTextRef, words: string) => '<span' + ("key" in ref && ref.owner === "workbench" ? ' data-assistant-review-copy="' + escaped(JSON.stringify(ref)) + '"' : "") + ' translate="no">' + escaped(words) + '</span>';
 
 /** The review owns the exact source words and the display role of each field. The browser only retitles fixed spans. */
 export function renderAssistantReviewHtml(review: AssistantPendingReview, ports: AssistantTextPorts, read: UiSayTool["text"], display?: AssistantReviewDisplay): string {

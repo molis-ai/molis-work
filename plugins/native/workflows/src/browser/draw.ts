@@ -1,18 +1,17 @@
 import { setHtmlIfChanged } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { dateArg, escapeHtml as esc, icon, say, t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml as esc, icon, recurrenceTimingText, say, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { RunStep, WorkflowRun } from "../run.js";
 import { asText, OPEN_RUN_STATES, type EachStep, type JudgeStep, type ReviewStep, type RunState, type WorkflowStep } from "../shape.js";
 import { definitionAt, laneSteps, numberOf } from "../tree.js";
 import { abilityFor, type Ui, type WorkflowsPage } from "./page.js";
+import { button, note, problem, when } from "./parts.js";
 import { pickerHtml } from "./picker.js";
+import { startHtml } from "./start.js";
 import type { ItemView } from "../actions.js";
 import { answersLeft, answerWords, listFor, pathSentence, restSentence, stepSentence } from "./words.js";
 
-const button = (label: string, action: string, attrs: Record<string, string> = {}, look = "secondary") =>
-  `<button type="button" class="mw-btn mw-btn--${look} mw-btn--sm" data-wf="${action}"${Object.entries(attrs).map(([name, value]) => ` data-${name}="${esc(value)}"`).join("")}>${label}</button>`;
 const words = (ref: OwnedTextRef | undefined) => ref ? esc(say.text(ref)) : "";
-export const when = (iso: string) => t.text("workflows.page.at", { time: dateArg(iso, "datetime") });
 const open = (state: RunState | undefined) => !!state && OPEN_RUN_STATES.includes(state);
 /** The run shown now goes on or waits: the steps are read as they run, not edited. */
 export const isLive = (ui: Ui) => open(ui.run?.run.state) && !ui.run!.imported;
@@ -28,6 +27,9 @@ export function runWords(state: RunState): string {
 
 // ── The list ──
 
+/** How a run came out, and that nobody pressed for it. */
+const ranWords = ({ by, state }: Pick<WorkflowRun, "by" | "state">) => by ? t.text("workflows.start.ran-itself", { state: runWords(state) }) : runWords(state);
+
 export function drawList({ ui, listEl }: WorkflowsPage): void {
   if (!ui.loaded) return;
   if (!ui.list.length) {
@@ -37,7 +39,7 @@ export function drawList({ ui, listEl }: WorkflowsPage): void {
   }
   const rows = ui.list.map(flow => {
     const title = flow.title || t.text("workflows.flow.untitled"), last = flow.last_run, here = ui.flow?.workflow_id === flow.workflow_id;
-    const note = !last ? "" : open(last.state) ? runWords(last.state) : when(last.updated_at);
+    const note = last && open(last.state) ? runWords(last.state) : flow.on && flow.start?.time ? recurrenceTimingText(flow.start.time) : last ? when(last.updated_at) : "";
     return `<button type="button" class="wf-row directory-list-row${here ? " is-selected" : ""}" data-wf-open="${esc(flow.workflow_id)}" data-frame-asset-title="${esc(title)}"${here ? ' aria-current="page"' : ""}>`
       + `<span class="wf-row__title">${esc(title)}</span><span class="wf-row__note"${last && last.state !== "running" && open(last.state) ? " data-you" : ""}>${esc(note)}</span></button>`;
   }).join("");
@@ -46,8 +48,6 @@ export function drawList({ ui, listEl }: WorkflowsPage): void {
 
 // ── What a step did, under it ──
 
-const note = (html: string) => `<div class="wf-note">${html}</div>`;
-const problem = (html: string, actions: string) => `<div class="wf-problem" role="status"><span>${html}</span>${actions}</div>`;
 
 /** A step that needs a text model where there is none: the way to the model settings, and back to this workflow. */
 const noModel = () => `<div class="wf-nomodel" role="status"><span>${t("workflows.ready.no-model")}</span>${button(t("workflows.page.model-settings"), "model")}</div>`;
@@ -195,7 +195,7 @@ function eachHtml(drawing: Drawing, step: EachStep): string {
     + (rest ? `<button type="button" class="wf-split" data-wf="each-fold" data-step="${esc(id)}" data-item="items">${t("workflows.each.more", { count: rest })}</button>` : "") + fold;
 }
 
-const listHtml = (drawing: Drawing, list: readonly WorkflowStep[]): string => list.length ? `<ol class="wf-steps"${drawing.locked ? " data-locked" : ""}>${list.map((_, index) => stepHtml(drawing, list, index)).join("")}</ol>` : "";
+const listHtml = (drawing: Drawing, list: readonly WorkflowStep[], first = ""): string => list.length ? `<ol class="wf-steps"${drawing.locked ? " data-locked" : ""}>${first}${list.map((_, index) => stepHtml(drawing, list, index)).join("")}</ol>` : "";
 
 function stepHtml(drawing: Drawing, list: readonly WorkflowStep[], at: number): string {
   const { page, steps, run, locked } = drawing, { ui } = page, step = list[at]!, index = laneSteps(drawing.lane).indexOf(step), number = numberOf(steps, step.step_id)!, state = run?.steps[index]?.state, lacks = !run || !locked ? ui.gaps[step.step_id] : undefined, mark = state && MARK[state];
@@ -219,10 +219,10 @@ export function drawFlow(page: WorkflowsPage): void {
   // After an edit the last run no longer matches the steps, so it is only in the list below.
   const shown = run && (locked || sameSteps(run.definition, flow.steps)) ? run : undefined;
   const start = live ? button(t("workflows.page.stop"), "stop") : ui.past || !flow.steps.length ? "" : `<button type="button" class="mw-btn mw-btn--primary mw-btn--sm" data-wf="start"${ui.busy ? " disabled" : ""}>${icon("play")}<span>${shown ? t("workflows.page.again") : t("workflows.page.start")}</span></button>`;
-  const past = ui.past && run ? `<div class="wf-past"><span>${t("workflows.page.that-run", { time: when(run.created_at) })}</span><span class="wf-low">${esc(ui.run!.imported ? t.text("workflows.error.run-other-device") : runWords(run.state))}</span>${button(t("workflows.page.back"), "back")}</div>` : "";
-  const list = steps.length ? `${listHtml({ page, steps, lane: steps, run: shown, locked }, steps)}${locked ? "" : `<button type="button" class="wf-add" data-wf="add" data-after="${esc(steps.at(-1)!.step_id)}"><span>${icon("plus")}</span>${t("workflows.page.add")}</button>`}`
+  const past = ui.past && run ? `<div class="wf-past"><span>${t("workflows.page.that-run", { time: when(run.created_at) })}</span><span class="wf-low">${esc(ui.run!.imported ? t.text("workflows.error.run-other-device") : ranWords(run))}</span>${button(t("workflows.page.back"), "back")}</div>` : "";
+  const list = steps.length ? `${listHtml({ page, steps, lane: steps, run: shown, locked }, steps, startHtml(page, ui.past))}${locked ? "" : `<button type="button" class="wf-add" data-wf="add" data-after="${esc(steps.at(-1)!.step_id)}"><span>${icon("plus")}</span>${t("workflows.page.add")}</button>`}`
     : `<p class="wf-low wf-lead">${t("workflows.page.lead")}</p><div class="wf-picker" data-inline>${pickerHtml(ui, true)}</div>`;
-  const runs = !locked && ui.runs.length ? `<section class="wf-runs"><h2>${t("workflows.page.past")}</h2>${ui.runs.map(one => `<button type="button" class="wf-row" data-wf="run" data-run="${esc(one.run_id)}"><span class="wf-row__title">${esc(when(one.created_at))}</span><span class="wf-row__note">${esc(runWords(one.state))}</span></button>`).join("")}${ui.runsCursor ? button(t("workflows.page.more"), "more-runs", {}, "ghost") : ""}</section>` : "";
+  const runs = !locked && ui.runs.length ? `<section class="wf-runs"><h2>${t("workflows.page.past")}</h2>${ui.runs.map(one => `<button type="button" class="wf-row" data-wf="run" data-run="${esc(one.run_id)}"><span class="wf-row__title">${esc(when(one.created_at))}</span><span class="wf-row__note">${esc(ranWords(one))}</span></button>`).join("")}${ui.runsCursor ? button(t("workflows.page.more"), "more-runs", {}, "ghost") : ""}</section>` : "";
   const title = `<h1 class="wf-title" data-wf-title role="textbox" aria-label="${t("workflows.page.name")}" data-placeholder="${t("workflows.page.new")}"${locked ? "" : ' contenteditable="plaintext-only"'}>${esc(ui.past && run ? run.title : flow.title)}</h1>`;
   redraw(view, `<div class="wf-head">${title}<div class="wf-head__go">${start}</div></div>${past}${list}${runs}`);
 }
@@ -236,8 +236,9 @@ function bare(node: Element): Element {
   for (const name of copy.getAttributeNames()) if (!drawn.has(name)) copy.removeAttribute(name);
   return copy;
 }
-/** The platform's card stands over this very place: it stays while the same send waits. */
-const samePlace = (old: Node, next: Node) => old instanceof HTMLElement && next instanceof HTMLElement && !!old.dataset.wfSend && old.dataset.wfSend === next.dataset.wfSend && old.dataset.version === next.dataset.version;
+/** The platform's card, or the repeat editor, stands in this very place: it stays while the place is for the same thing. */
+const placed = ({ dataset }: HTMLElement) => dataset.wfSend ?? dataset.wfGrant ?? dataset.wfKeep;
+const samePlace = (old: Node, next: Node) => old instanceof HTMLElement && next instanceof HTMLElement && !!placed(old) && placed(old) === placed(next) && old.dataset.version === next.dataset.version;
 /** Makes `shown` what `next` is and leaves alone every part that did not change, so a press under way on it still lands. `stays` is not touched where `at` stands for it. */
 function renew(shown: ParentNode & Node, next: ParentNode & Node, stays?: { readonly node: Node; readonly at: Node }): void {
   const now = [...shown.childNodes], then = [...next.childNodes];
@@ -260,7 +261,7 @@ function redraw(view: HTMLElement, html: string): void {
   // The word whose menu is open keeps its mark even when it now says something else, so closing the menu leads back to it.
   const opened = view.querySelector<HTMLElement>("[data-open]"), again = opened && keyOf(opened);
   if (again) queueMicrotask(() => { if (!opened.isConnected) view.querySelector(again)?.setAttribute("data-open", ""); });
-  if (typing && key && (typing.isContentEditable || typing instanceof HTMLInputElement || typing instanceof HTMLTextAreaElement)) {
+  if (typing && key && (typing.isContentEditable || typing instanceof HTMLInputElement && typing.type !== "checkbox" || typing instanceof HTMLTextAreaElement)) {
     const place = next.content.querySelector(key);
     // The very node stays: moving it keeps its selection, which writing its text again would lose.
     if (place) {

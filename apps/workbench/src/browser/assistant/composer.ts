@@ -7,12 +7,12 @@ import { sameFile } from "../browser-utils.js";
 import type { BarReceiver } from "../plugin-frame/composer-bridge.js";
 import { markNoFiles, refuseFiles } from "../no-files.js";
 import { createAttachments } from "./attachments.js";
+import type { createAttentionObjects } from "./attention-objects.js";
 import type { createCatalog, createStarters } from "./catalog.js";
 import type { createChoosers } from "./choosers.js";
 import type { createDrafts, Draft } from "./drafts.js";
 import type { createHead, createInfo } from "./head.js";
 import type { createMaterials } from "./materials.js";
-import type { createNotices } from "./notices.js";
 import type { createPermissions } from "./permissions.js";
 import { folderPicker } from "./question-editors.js";
 import type { createSend, Extra, ProjectOnce, SendError } from "./send.js";
@@ -33,7 +33,7 @@ interface Options {
   reload: () => Promise<void>; poll: () => void; session: Session; editorState: Editor;
   compose: HTMLElement; workNav: HTMLElement | null; setWorks: (open: boolean, source?: "add") => void;
   worksToggle: HTMLElement | null; materials: ReturnType<typeof createMaterials>;
-  notifications: ReturnType<typeof createNotices>; layout: ReturnType<typeof createLayout>;
+  attention: ReturnType<typeof createAttentionObjects>; layout: ReturnType<typeof createLayout>;
   sideToggle: HTMLElement | null; panel: HTMLElement; display: Display; island: HTMLElement;
   setPanel: (open: boolean) => void; input: HTMLTextAreaElement;
 }
@@ -60,7 +60,8 @@ function buildReceiverAndControls(opts: Options, leaveDiscussion: () => void, st
     return label ? { open, icon: "sparkles" as const, label, reset: startNew, resetLabel: readText("workbench.assistant-dock.start-new-work-instead") } : null;
   };
   const controlsNow = (): ComposerControl[] => {
-    if (display.discussionMode) return [{ kind: "button", id: "object", icon: "package", label: readText("workbench.discussion.add-object"), run: () => void globalThis.molisWorkDiscussion?.addObject() }];
+    // The picker is part of the discussion's place on the right, which the list of projects does not have.
+    if (display.discussionMode) return !document.querySelector("[data-discussion-object-dialog]") ? [] : [{ kind: "button", id: "object", icon: "package", label: readText("workbench.discussion.add-object"), run: () => void globalThis.molisWorkDiscussion?.addObject() }];
     const work = getWork(), list: ComposerControl[] = [], needsTo = Boolean(session.project) && !receiverNow();
     const page = materials.pageToAdd();
     if (page) list.push({ kind: "button", id: "page:" + page.key, icon: "file", label: readText("workbench.assistant-composer.quote-page"), title: page.title, disabled: page.disabled, run: () => { page.add(); input.focus(); } });
@@ -90,7 +91,7 @@ function bindComposerEvents(
   opts: Options, imeTail: Pick<ImeGuard, "bind" | "isActive">,
   openConversation: () => boolean,
 ) {
-  const { compose, editorState, island, session, workNav, setWorks, worksToggle, notifications, input, materials, display, panel, layout, sideToggle, setPanel } = opts;
+  const { compose, editorState, island, session, workNav, setWorks, worksToggle, attention, input, materials, display, panel, layout, sideToggle, setPanel } = opts;
   imeTail.bind(island, session.signal);
   compose.addEventListener("keydown", (event) => {
     if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey) || event.shiftKey || imeTail.isActive(event)) return;
@@ -98,7 +99,7 @@ function bindComposerEvents(
     if (openConversation()) event.preventDefault();
   }, true);
   refuseFiles(compose, () => display.discussionMode, () => opts.host.showToast?.(opts.readText("workbench.discussion.no-files"), true), session.signal);
-  const popovers = (): Popover[] => [[workNav, setWorks, island.querySelector<HTMLElement>("[data-assistant-more]"), worksToggle, island.querySelector<HTMLElement>("[data-assistant-panel-close]")], [notifications.noticePop, notifications.setNotices, notifications.noticeTrigger, notifications.you]];
+  const popovers = (): Popover[] => [[workNav, setWorks, island.querySelector<HTMLElement>("[data-assistant-more]"), worksToggle, island.querySelector<HTMLElement>("[data-assistant-panel-close]")], [attention.pop, attention.close, attention.trigger]];
   document.addEventListener("pointerdown", (event) => {
     const t = event.target as Node;
     if (!island.isConnected || t?.nodeType !== 1) return;
@@ -107,11 +108,11 @@ function bindComposerEvents(
   document.addEventListener("keydown", (event) => {
     if (!island.isConnected || event.key !== "Escape" || event.defaultPrevented || imeTail.isActive(event) || (event.target as Element)?.closest?.("dialog[open], [popover]:popover-open, .mw-presentation__more[open]") || island.querySelector("dialog[open]")) return;
     const stop = () => { event.preventDefault(); event.stopPropagation(); }, put = ([pop, close, btnEl]: Popover) => pop && !pop.hidden && (stop(), close(false), (materials.visible(btnEl) ? btnEl : input)?.focus(), true);
-    const [worksOpen, notices] = popovers();
+    const [worksOpen, objects] = popovers();
     if (put(worksOpen)) return;
     if (display.presentation?.on && island.closest("[data-assistant-directory=over]")) { stop(); display.presentation.closeDrawer(); document.querySelector<HTMLElement>("[data-directory-toggle], .arrival-titlebar [data-assistant-chrome]")?.focus(); return; }
     if (island.contains(event.target as Node) && panel && !panel.hidden && !layout.spacious() && display.drawerOpen) { stop(); layout.setSide(false); (island.closest("[data-workspace]")?.querySelector<HTMLElement>("[data-assistant-info-toggle]") ?? sideToggle)?.focus(); return; }
-    if (put(notices)) return;
+    if (put(objects)) return;
     if (!panel || panel.hidden || !island.contains(event.target as Node)) return;
     stop();
     if (display.presentation?.on) display.presentation.restore(); else { setPanel(false); input.focus(); }

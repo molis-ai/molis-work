@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { COMPOSER_LOADER_CLIENT_SCRIPT, THEME_BOOTSTRAP_SCRIPT, VISUAL_FOUNDATION_CLIENT_SCRIPT, renderIconSprite } from "@molis-ai/molis-work-design-system";
 import { escapeHtml, icon, renderButton, renderComposer, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {
-  appearanceHead, assistantComposerLabels, renderCardOwn, renderEventCard, renderEventPage, renderInfoLists, renderInfoTabs,
+  appearanceHead, assistantComposerLabels, renderCardOwn, renderEventCard, renderEventPage, renderInfoLists, renderInfoTabs, renderLaterGroup,
   renderInlinePageText, renderLanguageHead, renderLineEvent, renderLineUnreadable, renderListEarlier, renderListGroup,
   renderOwnerMark, renderPlaceCard, renderReplyCarried, renderReplyPlaced, renderReplyReturned, renderReplyWaiting,
   renderStackCard, renderStackLook, renderTaskCard, renderTaskDecision, renderTaskRow, renderTaskSteps, renderWorkLine,
@@ -645,7 +645,8 @@ export function renderWorkLineSpecimens(htmlLang: string): string {
     + `<button type="button" data-wl-undo>${escapeHtml(text("workbench.catalog-board.line.undo"))}</button></div></template>`;
   const stack = specimen("wl-stack", text("workbench.catalog-board.line.stack"), uiText.text("workbench.work-line-specimens.stack-note"), [
     [text("workbench.catalog-board.line.single"), pile(decisionCard)],
-    [text("workbench.catalog-board.line.multiple"), pile(renderStackCard({ id: e.talk.id, title: e.talk.title, owner: e.talk.owner, more: 2, ask: e.talk.note || e.talk.stateLabel }))],
+    [text("workbench.catalog-board.line.multiple"), pile(renderStackCard({ id: e.talk.id, title: e.talk.title, owner: e.talk.owner, more: 2, ask: e.talk.note || e.talk.stateLabel, later: true }))],
+    [text("workbench.catalog.notifications.later"), pile(renderLaterGroup([{ id: "put-off-quote", title: e.quote.title, when: "18:00" }, { id: "put-off-talk", title: e.talk.title, when: uiText.text("workbench.notification.later-changed") }]))],
     [text("workbench.catalog-board.line.review"), pile(renderStackLook({ n: 3, more: 0 }))],
   ]);
   const lists = specimen("wl-lists", text("workbench.catalog-board.line.lists"), text("workbench.catalog-board.line.list-note"), WORK_LIST_IDS.map(id => [

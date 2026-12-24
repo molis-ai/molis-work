@@ -70,7 +70,7 @@ const position = { type: "integer", minimum: 0 } as const;
 const landingFields = { id, expected_version: { type: "integer", minimum: 1, description: "Version at the landing point. If the document has since changed, append the text at the end to preserve other edits." }, anchor: position, head: position,
   text: { type: "string", minLength: 1, description: "Plain text to insert, one paragraph per line." } } as const;
 /** Only for a quote: what the text came from, written under it. */
-const source = object({ title: { type: "string", minLength: 1 }, url: { type: "string", maxLength: 2000 } }, ["title"]);
+const source = object({ title: { type: "string", minLength: 1 }, url: { type: "string" } }, ["title"]);
 export const landingInput = object(landingFields);
 export const quoteInput = object({ ...landingFields, source });
 /** A whole object of any plugin, put in as a link that leads back to it. */

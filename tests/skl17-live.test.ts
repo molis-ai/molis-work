@@ -141,7 +141,7 @@ async function setup(t: TestContext, position: 2 | 30, endpoint: string) {
   t.after(async () => { await adapter.close(); queue.close(); });
   agentHost.register(adapter);
   const { service, store } = assistantServiceFor({ localHost: h.host, homeDirectory: h.home, projectReference: testProjectReference(h.host, h.home),
-    agentHost, agentReady: async () => {}, projectTitle: async () => "客户会议", pages: async () => [] });
+    agentHost, agentReady: async () => {}, projectTitle: async () => "客户会议", });
   t.after(() => service.continuations.close());
 
   // Exercise refusals by exact reference independently of whether the model tries to use a hidden Skill.

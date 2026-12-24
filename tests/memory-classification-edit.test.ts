@@ -92,6 +92,13 @@ test("D-16 disabling and enabling each return Undo for the original state", asyn
   const off = await toggle("off", "disable", active.memory!.version); assert.equal(off.change.undoable, true);
   await service.undo(caller("undo-disable"), off.change.change_id);
   assert.equal((await read()).state, "active");
+  // Why it was off before is part of that state: upkeep switches one back on whose basis is there again, never one the person switched off.
+  await f.raw().disable({ scope: "project", owner: "project-a", memory_id: saved.memory_id, expected_version: (await read()).version, operation_id: "basis-gone", reason: "basis-gone" });
+  const on = await toggle("on-again", "enable", (await read()).version);
+  await service.undo(caller("undo-on-again"), on.change.change_id);
+  assert.deepEqual([(await read()).state, (await read()).state_reason], ["disabled", "basis-gone"]);
+  const moved = (await service.change(caller("move"), { action: "move", memory_id: saved.memory_id, to: "personal" })).memory!;
+  assert.deepEqual([moved.scope, moved.state, moved.state_reason], ["personal", "disabled", "basis-gone"]);
 });
 
 test("one change identity rejects changed targets, actions, class, text and deadline before and after restart", async t => {

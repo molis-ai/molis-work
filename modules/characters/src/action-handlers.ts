@@ -292,13 +292,15 @@ export type CharactersActionHandlers = ReturnType<typeof createCharactersActionH
 const ownerAvailability = (actorId: string) => (caller: ActionCallContext): ActionAvailability => caller.actor_id === actorId ? { available: true }
   : { available: false, code: "actions.owner_mismatch", reason: "Character actions require the local owner", text_key: "common.error.forbidden" };
 
+/** Work this person let run with nobody there reads the role its step names; the grant it runs under says so (S-unattended-work). */
+const readerAvailability = (actorId: string) => (caller: ActionCallContext): ActionAvailability => caller.principal?.kind === "workflow" ? { available: true } : ownerAvailability(actorId)(caller);
+
 /**
  * Every Characters action bound for its owner, for the Host's provider: a command makes its write checks before the handler runs
  * and hands them on (a handler that waits again checks again), and a launch keeps them up to the start of the native Agent.
  */
 export function bindCharactersActions(actorId: string, handlersFor: (caller: ActionExecutionContext, guard: CharacterCallGuard, effect: EffectClass) => CharactersActionHandlers): ActionHandlerBinding[] {
-  const availability = ownerAvailability(actorId);
-  const own = <I, O>(definition: ActionDefinition<I, O>, handle: (handlers: CharactersActionHandlers, input: I, guard: CharacterCallGuard, caller: ActionExecutionContext) => O | Promise<O>): ActionHandlerBinding =>
+  const own = <I, O>(definition: ActionDefinition<I, O>, handle: (handlers: CharactersActionHandlers, input: I, guard: CharacterCallGuard, caller: ActionExecutionContext) => O | Promise<O>, availability = ownerAvailability(actorId)): ActionHandlerBinding =>
     bindActionHandler(definition, async (input, caller) => {
       const owner = availability(caller);
       if (!owner.available) throw actionErrorFromAvailability(owner);
@@ -316,7 +318,7 @@ export function bindCharactersActions(actorId: string, handlersFor: (caller: Act
     own(a.subject, (h, input, _guard, caller) => h.subject(input, caller)),
     own(a.rolesList, h => h.rolesList()),
     own(a.resolve, (h, input) => h.resolve(input)),
-    own(a.content, (h, input) => h.content(input)),
+    own(a.content, (h, input) => h.content(input), readerAvailability(actorId)),
     own(a.rolesRead, (h, input) => h.rolesRead(input)),
     own(a.memberAdd, (h, input) => h.memberAdd(input)),
     own(a.memberSave, (h, input) => h.memberSave(input)),

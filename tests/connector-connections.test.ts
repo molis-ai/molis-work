@@ -1,3 +1,4 @@
+import { toldNow } from "./fixtures/told-now.js";
 import { startService } from "./fixtures/integration-plugins.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { existsSync, mkdirSync, writeFileSync, readFileSync } from "node:fs";
@@ -291,7 +292,7 @@ for (const service of ["gmail", "notion"] as const) test(`S-37 ASC-19 ASC-35 ${s
     assert.equal(secret(fresh.connection_id, "access"), null);
     const openConnectionNotices = () => {
       const db = openHomeSqliteDatabase(home, ASSISTANT_STORE_NAME);
-      try { return new AssistantStore(db).notices.open().filter(notice => notice.kind === "connection"); }
+      try { return toldNow(new AssistantStore(db).notices).filter(notice => notice.channel_id === "upkeep"); }
       finally { db.close(); }
     };
     for (const phase of ["consent", "exchange"]) {

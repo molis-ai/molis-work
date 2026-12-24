@@ -105,7 +105,8 @@ export function pageLetter(port: MessagePort, scope: FrameScope, areas: PageFram
     if (name === "copy") void navigator.clipboard.writeText(own.draft.text).then(() => say(own, own.stage, t("workbench.letter-card.copied")), () => say(own, own.stage, t("workbench.letter-card.not-copied")));
     else if (name.startsWith("connect:")) trip(name.slice("connect:".length), null, () => { if (entry === own) void read(own); });
     else if (name === "send") {
-      if (performance.now() - own.changedAt < FRAMED_AREA_STEADY_MS) { say(own, own.stage, t("workbench.letter-card.just-changed")); return; }
+      // By when the press was made: a busy shell can get to it long after, and the words it then finds had not been there when the person pressed.
+      if (event.timeStamp - own.changedAt < FRAMED_AREA_STEADY_MS) { say(own, own.stage, t("workbench.letter-card.just-changed")); return; }
       void deliver(own);
     }
   };

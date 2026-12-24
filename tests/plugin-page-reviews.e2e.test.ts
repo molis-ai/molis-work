@@ -63,16 +63,23 @@ for (const holdLayout of [false, true]) test(`SYS-15-U10 S-47 Git's reviews show
   };
   /**
    * The person reads the card, which stands still, and presses once: the Host asks nothing more. Only where the page itself stalled right before the
-   * press, so that nobody could see the card, is it right to ask; the person says no there, reads the card and presses again.
+   * press, so that nobody could see the card, is it right to ask; the person says no there, reads the card and presses again. With `slowLook` the
+   * Host's own close look at the press takes longer than a card may go unlooked at, as on a slow computer: that is no reason to ask.
    */
-  const pressCard = async (button: string) => {
+  const pressCard = async (button: string, slowLook = false) => {
     const at = `[data-host-review-slot] ${button}`, control = `document.querySelector('${at}')`, asked = "[data-page-dialog=confirm]";
     for (let presses = 1; ; presses++) {
       await browser.waitFor(`${control}?.checkVisibility({ visibilityProperty: true }) && !${control}.disabled`);
       const pressed = await cardStandsUntilPressed(browser, at);
+      if (slowLook) await browser.evaluate(`void (() => { const real = Document.prototype.elementFromPoint, sheets = document.adoptedStyleSheets.length; window.slowLooks = 0;
+        Document.prototype.elementFromPoint = function (...at) {
+          if (!window.slowLooks && this.adoptedStyleSheets.length > sheets) { window.slowLooks++; for (const end = performance.now() + 700; performance.now() < end;); Document.prototype.elementFromPoint = real; }
+          return real.apply(this, at); }; })()`);
       await browser.click(at);
+      if (slowLook) assert.equal(await browser.evaluate("window.slowLooks"), 1, "the close look at the press was the slow one");
       if (!await browser.evaluate(`!!document.querySelector('${asked}')`)) return;
       const { stalled, saw } = await pressed();
+      assert.equal(slowLook, false, `the Host's own look is no time the card went unseen (${saw})`);
       assert.ok(stalled, `one press on the whole card is the decision (${saw})`);
       t.diagnostic(`the page stalled before press ${presses}, so the Host asked: ${saw}`);
       assert.ok(presses < 5, "the page stalled before every one of five presses");
@@ -146,7 +153,7 @@ for (const holdLayout of [false, true]) test(`SYS-15-U10 S-47 Git's reviews show
   await browser.waitFor("!document.querySelector('[data-page-dialog=confirm]')");
   await browser.evaluate("document.getElementById('over-the-card').remove()");
   assert.equal(git("diff", "--cached", "--name-only"), "", "taking the question back decides nothing");
-  await pressCard("[data-agent-review-approve]");
+  await pressCard("[data-agent-review-approve]", true);
   await child.waitFor("[...document.querySelectorAll('[data-git-path]')].some(node=>node.textContent.includes('note.md'))");
   await browser.waitFor("!document.querySelector('[data-host-review-slot] [data-agent-review-approve]')");
   // Batch 109-2: the review is Git's own kind, and Git publishes the index after the person's decision settles it, so the card can leave

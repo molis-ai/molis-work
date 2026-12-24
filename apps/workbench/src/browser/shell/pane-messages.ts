@@ -442,7 +442,7 @@ function bindSideContextEvents(state: SideContextState) {
     // naming the pane it went to, also after the person pressed in the tool again.
     if (event.data.focus === true && state.frameOf(entry)?.contentDocument?.hasFocus()) {
       const page = state.owner!.querySelector<HTMLIFrameElement>("iframe[data-plugin-frame]");
-      page?.focus();
+      if (document.activeElement !== page) page?.focus();
       page?.contentWindow?.focus();
     }
     state.owner!.dispatchEvent(new CustomEvent("molis:side-context-command", { bubbles: true, detail: message }));

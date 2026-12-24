@@ -102,6 +102,7 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
   /** Whether a conversation has a main round running now. */
   live: (session: string) => boolean) {
   const owners = new Map<string, BoardOwner>();
+  const conversationOf = (board: string) => { const owner = owners.get(board); return owner?.kind === "conversation" ? owner.session : undefined; };
   const scopes = new Map<string, Record<string, ConversationScope>>();
   const writes = new Map<string, Promise<unknown>>();
   // One project's scopes change one after another.
@@ -210,7 +211,10 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
      * AI that reads the project board can name that board, and another conversation can queue behind it.
      */
     async sync(projectId: string, session: string, reserveWait = false): Promise<void> {
-      const saved = await indexOf(session), mine = await conversation(session), board = runtime.boards.get(mine);
+      const saved = await indexOf(session);
+      // A part is on the board of the conversation that handed it out, and that one is the project's.
+      if (saved.handed_from) return;
+      const mine = await conversation(session), board = runtime.boards.get(mine);
       const ref = await projectBoard(projectId), cell = runtime.boards.get(ref).nodes.find(node => node.id === mine.id);
       await mirror(ref, board);
       const title = await project.title(projectId, session) ?? saved.title;
@@ -236,10 +240,12 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
      * a queued round's cell is unfinished, waiting for the person while other cells are; with what overlaps a given scope.
      */
     async read(projectId: string, probe?: { session_id?: string; directory: string; paths: string[] }): Promise<{ items: AgentProjectConversation[]; overlaps: AgentProjectConversationOverlap[] }> {
-      const held = await scopesOf(projectId), cells = runtime.boards.get(await projectBoard(projectId)).nodes, items: AgentProjectConversation[] = [];
+      const held = await scopesOf(projectId), cells = runtime.boards.get(await projectBoard(projectId)).nodes, items: AgentProjectConversation[] = [], parts: Array<{ of: string | undefined; scope: ConversationScope }> = [];
       for (const [session, scope] of Object.entries(held)) {
         const saved = await index.read(session).catch(() => undefined);
         if (!saved) continue;
+        // A part a conversation handed out is that conversation's work, and so are the files it works on.
+        if (saved.handed_from) { parts.push({ of: conversationOf(saved.handed_from.board), scope }); continue; }
         const mine = await conversation(session), cell = cells.find(node => node.id === mine.id);
         const { nodes } = runtime.boards.get(mine), queued = scope.queue && nodes.find(node => node.id === scope.queue!.cell && !ENDED_CELL.includes(node.state));
         // A session of another tool goes on by itself: only one that asks is the person's.
@@ -248,6 +254,10 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
         items.push({ session_id: session, title: scope.title ?? saved.title, doing: scope.task, state, directory: scope.directory,
           paths: [...new Set([...scope.paths, ...scope.touched])], updated_at_ms: cell?.reports.at(-1)?.atMs ?? 0,
           ...(queued ? { waits_for: [scope.queue!.after], ...(scope.queue!.wait_id ? { wait_id: scope.queue!.wait_id } : {}) } : {}) });
+      }
+      for (const { of, scope } of parts) {
+        const item = items.find(one => one.session_id === of && one.directory === scope.directory);
+        if (item) item.paths = [...new Set([...item.paths, ...scope.paths, ...scope.touched])];
       }
       items.sort((a, b) => b.updated_at_ms - a.updated_at_ms);
       const overlaps = probe ? items.flatMap(conversation => {
@@ -262,7 +272,7 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
       const found: SessionIndex[] = [];
       for (const session of Object.keys(await scopesOf(projectId))) {
         const saved = await index.read(session).catch(() => undefined);
-        if (saved && !saved.continued_by && plugins.includes(saved.owner.plugin_id)) found.push(saved);
+        if (saved && !saved.continued_by && !saved.handed_from && plugins.includes(saved.owner.plugin_id)) found.push(saved);
       }
       const startedAt = ({ attempts }: SessionIndex) => Date.parse(attempts.at(-1)?.started_at ?? "") || 0;
       for (const saved of found.sort((a, b) => startedAt(b) - startedAt(a))) {
@@ -384,6 +394,8 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
 
   return {
     owner: (board: string): BoardOwner | undefined => owners.get(board),
+    /** The conversation a board is of. */
+    conversationOf,
     /** The board a conversation has, once one was opened for it. */
     boardOf: (session: string): string | undefined => { for (const [board, owner] of owners) if (owner.kind === "conversation" && owner.session === session) return board; return undefined; },
     /** The conversation's board; the same key reopens it, and after a reset its first use makes it again. */

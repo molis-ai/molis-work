@@ -9,6 +9,7 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import { ASSISTANT_PLUGIN_ID, type AssistantCharacterRef, type AssistantMaterial, type AssistantSubtaskBinding, type AssistantWork, type AssistantWorkState, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { ACCEPTANCE_PROVIDER_ID, acceptanceActions as acceptanceContract, type AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import type { NoticeContent } from "../notifications/person-notices.js";
+import { ASSISTANT_DELEGATED_ROLE_ID } from "./assistant-agent.js";
 import { assistantErrors, delegationError, handoffBlocked, savedFailure, whenThere } from "./assistant-errors.js";
 import type { DelegationEvent, HandBackEvent } from "./assistant-inputs.js";
 import { acceptanceSubjectOf, eventBehind } from "./assistant-line-actions.js";
@@ -158,7 +159,13 @@ function assistantScene(ports: DelegationPorts, { hear, stopping, ended }: { hea
       } catch (error) { assertCurrent(); store.discard(actorId, child.work_id); throw error; }
     },
     discard: part => store.discard(actorId, part.id),
-    session: async (part, current) => conversationOf(await ports.prepare(work(part), current)),
+    async session(part, current) {
+      const opened = conversationOf(await ports.prepare(work(part), current)), { character } = work(part);
+      // Whose part its session is, as with any plugin's: its network follows the conversation that handed it out.
+      await (await ports.host()).adapter(RUNTIME).collaboration!.boards!.handouts.adopt(opened.session_id!, { board: part.handed_on!, role_id: ASSISTANT_DELEGATED_ROLE_ID, as: part.role && character ? { ...part.role, title: character.title } : null });
+      current();
+      return opened;
+    },
     start: async (part, { brief, acceptance, materials, scene }, request, check) => {
       const child = work(part);
       if (part.taken) hear(part);

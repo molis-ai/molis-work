@@ -9,7 +9,7 @@ import type { TestContext } from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
-import type { AgentFrozenCharacter, AgentRunRef, AgentSessionRef } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentFrozenCharacter, AgentRunRef, AgentSessionRef, AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, goOn, DispatchSlots, PluginDispatches, withParts, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { agentPrompt, declaredPrompts } from "./agent-prompts.js";
@@ -40,12 +40,13 @@ export async function world(t: TestContext, script: { parent: Array<(body: Body)
     const next = await (script[who].shift() ?? (() => "Done."))(body);
     return typeof next === "string" ? cogniaModelResponse(next) : cogniaScriptedResponse(next);
   });
-  let active = true, leave = true, limit = more.limit ?? 3, limitChanged = () => {};
-  const stop = new AbortController(), failures: unknown[] = [];
+  let active = true, leave = true, chosen = true, asks: Partial<AgentStartRequest> = {}, extra: Partial<AgentStartAuthority> = {}, limit = more.limit ?? 3, limitChanged = () => {};
+  let stop = new AbortController();
+  const failures: unknown[] = [];
   const queue = new AgentReviewQueue({ permissions: testPermissionService() });
   const slots = new DispatchSlots({ limit: () => limit, onLimit: changed => { limitChanged = changed; return () => {}; }, changed: () => {}, failures: { failed: (_key, error) => failures.push(error), worked: () => {} } });
   const catalog = (): CharacterRoleCatalog => ({ in_project: false, members: [], defaults: { personal: null, project: null }, effective: { kind: "assistant" } as never,
-    originals: [{ ...EDITOR, availability: { available: true } }, { ...AWAY, availability: { available: false, reason: "disabled" } }] as never,
+    originals: [{ ...EDITOR, availability: chosen ? { available: true } : { available: false, reason: "disabled" } }, { ...AWAY, availability: { available: false, reason: "disabled" } }] as never,
     plugin_roles: [{ ref: { kind: "plugin", plugin_id: "other", role_id: "layout" }, title: "Layout", purpose: "Lays a page out", plugin_title: "Pages", state: "active", availability: { available: true }, host_tools: null }] as never });
   const snapshot = (): AgentFrozenCharacter => ({ ...EDITOR, character_id: "checker", project_id: null, owner_actor_id: OWNER.actor_id, saved_at: "2026-12-01T00:00:00.000Z",
     instructions: "You check every figure against its source.", host_tools: more.tools === undefined ? null : more.tools });
@@ -55,17 +56,21 @@ export async function world(t: TestContext, script: { parent: Array<(body: Body)
     assertBeforeStart: assertActive, assertBeforeDispatch: assertActive, revocationSignal: stop.signal, sessionInstallation: { generation: "1",
       childSlot: async (child, _subject, grant) => slots.slot(child, `sub-task ${child} under ${grant.version}`, () => { assertActive(); grant.assertCurrent(); }, null) }, space: () => undefined,
     roles: catalog, resolveCharacter: snapshot, readCharacter: snapshot,
-    actions: async () => ({ discover: async () => [], invoke: async () => { throw new Error("nothing here"); } }) });
+    actions: async () => ({ discover: async () => [], invoke: async () => { throw new Error("nothing here"); } }), ...extra });
   let host!: AgentHost, adapter!: Awaited<ReturnType<typeof createPrologueNodeAdapter>>, dispatches!: PluginDispatches;
   const { taker, takers, goOn: theyGoOn } = workTaker(() => ({ host, adapter }), home, OWNER);
+  const bind = () => {
+    const bound = new PluginDispatches(host, { owner: OWNER, slots, failures: { failed: (_key, error) => failures.push(error), worked: () => {} }, limits: () => ({ materials: 3, followUps: 2 }), assertActive, assertMayStart, authorize: authority, ...(more.taker ? { takers } : {}) }, stop.signal);
+    host.bindDispatches(OWNER, bound, stop.signal);
+    return bound;
+  };
   const open = async () => {
     host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
     adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "io.molis.dispatch-roles", appVersion: "1.0.0" }, storageRoot: join(home, "runtime"), reviewQueue: queue,
       checks: { directoryAuthorized: async (_project, path) => path === home, holdWorkspaceDirectory: async (_project, path) => path === home ? { identity: "folder", beforeEffect: async () => {}, assertCurrent: () => {} } : undefined },
-      modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
+      modelConfiguration: async chosen => ({ protocol: "anthropic-compatible", endpoint, model: chosen?.model_id ?? "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
     host.register(adapter);
-    dispatches = new PluginDispatches(host, { owner: OWNER, slots, failures: { failed: (_key, error) => failures.push(error), worked: () => {} }, limits: () => ({ materials: 3, followUps: 2 }), assertActive, assertMayStart, authorize: authority, ...(more.taker ? { takers } : {}) }, stop.signal);
-    host.bindDispatches(OWNER, dispatches, stop.signal);
+    dispatches = bind();
     adapter.collaboration!.serveStarts!(async request => {
       assertActive();
       if (request.stopped) return { refused: { code: "agent.stopped_by_person" } };
@@ -74,19 +79,20 @@ export async function world(t: TestContext, script: { parent: Array<(body: Body)
       return goOn(host, request, OWNER, { ...await authority(), startedBy: "job", assertBeforeStart: () => { assertActive(); assertMayStart(); } });
     });
   };
-  const start = async (session: AgentSessionRef, task: string) => host.start("prologue", { ...OWNER, session, role_id: "editor", task, action_gateway: true, directory: { canonical_path: home, realpath_verified: true } }, await authority());
+  const start = async (session: AgentSessionRef, task: string) => host.start("prologue", { ...OWNER, session, role_id: "editor", task, action_gateway: true, directory: { canonical_path: home, realpath_verified: true }, ...asks }, await authority());
   await open();
   t.after(async () => { dispatches.close(); await adapter.close(); slots.close(); await rm(home, { recursive: true, force: true }); });
   const session = await host.createSession("prologue", { ...OWNER, title: "Report", role_id: "editor" }, await authority());
   const parts = async () => { const { boards } = adapter.collaboration!; await boards!.handouts.load(session.session_id); return boards!.handouts.of(session.session_id); };
-  return { script, seen, failures, taker, slots, session, start: (task: string) => start(session, task), parts, queue,
-    get adapter() { return adapter; }, subtasks: () => withParts(adapter.subagents, adapter, dispatches),
+  return { script, seen, failures, taker, slots, session, start: (task: string, at = session) => start(at, task), parts, queue,
+    get adapter() { return adapter; }, get dispatches() { return dispatches; }, asks(more: Partial<AgentStartRequest>) { asks = more; }, holds(more: Partial<AgentStartAuthority>) { extra = more; }, choose(yes: boolean) { chosen = yes; }, subtasks: () => withParts(adapter.subagents, adapter, dispatches),
     async restart() { dispatches.close(); await adapter.close(); await open(); },
-    stopPlugin() { active = false; stop.abort(new Error("stopped")); }, letStart(yes: boolean) { leave = yes; }, allow(n: number) { limit = n; limitChanged(); },
+    stopPlugin() { active = false; stop.abort(new Error("stopped")); },
+    async startPlugin() { active = true; stop = new AbortController(); dispatches = bind(); }, letStart(yes: boolean) { leave = yes; }, allow(n: number) { limit = n; limitChanged(); },
     rounds: async (id = session.session_id) => { const view = await adapter.readSession({ runtime_id: "prologue", session_id: id }); return Promise.all(view.runs.map(run => adapter.read(run))); },
     ended: async (ref: AgentRunRef) => until(async () => { const view = await adapter.read(ref); return view.ended_at ? view : undefined; }) };
 }
 
 export const step = { name: "board-open", input: { id: "figures", title: "Check the figures", onFailure: "block-for-human" } };
-export const handOut = (role: string | undefined = "personal:checker") => ({ name: "delegate-work", input: { title: "Figures", brief: "CHECK_THE_FIGURES in the draft.", acceptance: "Each figure has a source.", ...(role ? { role } : {}) } });
+export const handOut = (role: string | undefined = "personal:checker", brief = "CHECK_THE_FIGURES in the draft.") => ({ name: "delegate-work", input: { title: "Figures", brief, acceptance: "Each figure has a source.", ...(role ? { role } : {}) } });
 export const said = (body: Body) => JSON.stringify(body.messages);

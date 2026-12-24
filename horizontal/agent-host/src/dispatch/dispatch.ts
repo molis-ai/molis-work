@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import type { AgentBoardCell } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import type { AgentBoardCell, AgentHandout } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { isTerminalAgentPhase, type AgentActionReviewControl, type AgentDelegatedWork, type AgentDelegation, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
-import { boardsOf, checked, followUps, handoutChanged, handoutOf, handoutRequest, inHandoutEffect, lastEnded, newPartStep, openSteps, partSteps, permissionOf, personStep } from "./parts.js";
+import { boardsOf, checked, followUps, handoutChanged, handoutOf, handoutRequest, inHandoutEffect, lastEnded, newPartStep, openSteps, partSteps, permissionOf, personStep, unstartedOf } from "./parts.js";
 import type { DispatchConversation, DispatchScene } from "./port.js";
 import { holdPermit, permitAgain, permitFor, placeOf, roleNamed } from "./hand-over.js";
 import { DispatchReturns, partReply, type MayGoOn } from "./returns.js";
@@ -20,6 +20,8 @@ const refusal = {
   archived: () => agentErrors.handout_invalid("Subtask archived", { key: "workbench.agent-host.error.handout-archived" }, { reason: "delegateArchived" }),
   elsewhere: () => agentErrors.handout_invalid("Subtask was given to someone else", { key: "workbench.agent-host.error.handout-elsewhere" }, { reason: "delegateElsewhere" }),
   stopped: () => agentErrors.handout_invalid("The person stopped the subtask", { key: "workbench.agent-host.error.handout-stopped" }, { reason: "delegateStopped" }),
+  withdrawn: () => agentErrors.handout_invalid("The subtask was withdrawn before it started", { key: "workbench.agent-host.error.handout-withdrawn" }, { reason: "delegateWithdrawn" }),
+  "not-started": () => agentErrors.handout_invalid("The subtask could not be started", { key: "workbench.agent-host.error.handout-not-started" }, { reason: "delegateNotStarted" }),
   running: () => agentErrors.handout_state("Subtask still running", { key: "workbench.agent-host.error.handout-running" }, { reason: "delegateRunning" }),
   followUps: (limit: number) => agentErrors.handout_limit("Delegation follow-up limit reached", { key: "workbench.agent-host.error.handout-follow-ups", args: { limit } }, { reason: "delegateFollowUps", limit }),
   gone: () => agentErrors.handout_changed("Helper can no longer be sent on", { key: "workbench.prologue.error.subtask-changed" }, { reason: "delegateGone" }),
@@ -74,8 +76,8 @@ export class Dispatches {
     }
   }
 
-  /** The person ends what of a part is not done: its round can no longer report on it (the generation moved on). */
-  async endOpen(part: DispatchConversation, note: string, actor_id: string, control?: Pick<AgentActionReviewControl, "beforeEffect" | "assertCurrent">): Promise<void> {
+  /** What of a part is not done ends: its round can no longer report on it (the generation moved on). `actor_id`: the person's doing; without one, that of the conversation that handed it out. */
+  async endOpen(part: DispatchConversation, note: string, actor_id: string | undefined, control?: Pick<AgentActionReviewControl, "beforeEffect" | "assertCurrent">): Promise<void> {
     const parent = this.scene.parentOf(part);
     if (!parent?.board || !parent.session_id) return;
     const { adapter, boards } = await boardsOf(this.scene), { board } = parent;
@@ -85,7 +87,7 @@ export class Dispatches {
     const steps = openSteps(partSteps(await boards.read(board), handout.node_id));
     if (steps.some(step => step.session_id !== part.session_id)) throw handoutChanged("The original step has been reassigned");
     for (const step of steps) {
-      const end = () => boards.end({ taskboard_id: board, node_id: step.node_id, note, actor_id });
+      const end = () => boards.end({ taskboard_id: board, node_id: step.node_id, note, ...(actor_id ? { actor_id } : {}) });
       if (control) await inHandoutEffect(adapter, control, end); else await end();
     }
   }
@@ -177,12 +179,12 @@ export class Dispatches {
       if (!handout || part.handed_on !== at.board) throw refusal.scope();
       return { ...at, part, handout };
     };
-    const view = async (part: DispatchConversation, node_id: string, nodes: readonly AgentBoardCell[]): Promise<AgentDelegatedWork> => {
+    const view = async (part: DispatchConversation, handout: Pick<AgentHandout, "node_id" | "unstarted">, nodes: readonly AgentBoardCell[]): Promise<AgentDelegatedWork> => {
       const state = await scene.state(part), question = state === "waiting-input" || state === "needs-check" ? await returns.question(now(), part) : undefined;
-      const steps = partSteps(nodes, node_id), [active] = openSteps(steps), step = active ?? lastEnded(steps);
+      const steps = partSteps(nodes, handout.node_id), [active] = openSteps(steps), step = active ?? lastEnded(steps), unstarted = unstartedOf(handout, steps);
       // The run may settle during this read. The text and receipt must describe the same attempt.
       const reply = await partReply(scene, part, step?.attempt_run), facts = await scene.facts?.(part);
-      return { work_id: part.id, title: part.title, state: !active && step && !reply ? "needs-check" : state,
+      return { work_id: part.id, title: part.title, state: unstarted?.state ?? (!active && step?.attempt_run && !reply ? "needs-check" : state),
         ...(reply && isTerminalAgentPhase(reply.phase as AgentRunView["phase"]) ? { result_run_id: reply.run_id } : {}),
         ...(question ? { information: question.information } : {}), ...(reply?.text ? { reply: reply.text } : {}),
         follow_ups: followUps(steps), ...facts?.shown, ...(part.taken_back ? { taken_back: true } : {}) };
@@ -221,7 +223,7 @@ export class Dispatches {
         const node_id = newPartStep(), { part, instruction_run, scene: kept } = await scene.open(from, { ...input, node_id, as: role, ...(there ? { there } : {}) }, assertCurrent, signal);
         try {
           assertCurrent();
-          await starts.assign(from, part, { node_id, part_id: part.id, title: input.title, acceptance: input.acceptance, role: part.role?.id ?? null, ...(instruction_run ? { instruction_run } : {}), ...(there && permit?.once ? { let_once: true as const } : {}) },
+          await starts.assign(from, part, { node_id, part_id: part.id, title: input.title, acceptance: input.acceptance, role: part.role?.id ?? null, ...(instruction_run ? { instruction_run, instruction_session: session_id } : {}), ...(there && permit?.once ? { let_once: true as const } : {}) },
             { node_id, title: part.title, under }, { brief: input.brief, acceptance: input.acceptance, materials: input.materials ?? [], ...(kept ? { scene: kept } : {}) }, assertCurrent);
         } catch (error) {
           // A part that never started leaves nothing behind.
@@ -234,7 +236,7 @@ export class Dispatches {
           await scene.discard(part);
           throw error;
         }
-        return view(scene.conversation(part.id) ?? part, node_id, await boards.read(board));
+        return view(scene.conversation(part.id) ?? part, { node_id }, await boards.read(board));
       },
       ...(scene.readReport ? { readReport: (range, signal) => scene.readReport!(now(), range, signal) } : {}),
       status: async (input, signal) => {
@@ -268,7 +270,7 @@ export class Dispatches {
           for (const { part } of selected) void inspect(part.id).catch(finish);
         });
         const nodes = await boards.read(board);
-        return Promise.all(chosen().map(({ part, handout }) => view(part, handout.node_id, nodes)));
+        return Promise.all(chosen().map(({ part, handout }) => view(part, handout, nodes)));
       },
       inform: async (id, pending, facts, signal) => {
         const from = now(), assertParent = await scene.holdParent(from, signal);
@@ -281,12 +283,13 @@ export class Dispatches {
         const { adapter, boards, board, session_id, part, handout } = await own(id), from = now(), holdParent = await scene.holdParent(from, signal);
         if (part.taken_back) throw refusal.takenBack();
         if (part.gone) throw part.gone === "archived" ? refusal.archived() : refusal.elsewhere();
+        const steps = partSteps(await boards.read(board), handout.node_id), used = followUps(steps), unstarted = unstartedOf(handout, steps);
+        if (unstarted) throw refusal[unstarted.state]();
         if (part.held === "stopped") throw refusal.stopped();
         // What the person let go there this once they let for as long as it takes; what they let for good, only while they do.
         const leave = part.taken && (permit ?? { plugin_id: part.taken.plugin_id, once: handout.let_once === true }), holds = leave && await holdPermit(scene, from, leave);
         const assertParent = () => { holdParent(); holds?.(); }, permission = await permissionOf(scene, part, assertParent);
         const assertCurrent = () => { assertParent(); permission.assertCurrent(); permission.assertSettled?.(); if (scene.conversation(id)?.taken_back) throw refusal.takenBack(); };
-        const steps = partSteps(await boards.read(board), handout.node_id), used = followUps(steps);
         const under = boards.standing(board, session_id);
         if (openSteps(steps).some(step => step.session_id !== part.session_id)) throw refusal.elsewhere();
         if (openSteps(steps).length || !part.session_id) throw refusal.running();
@@ -304,13 +307,13 @@ export class Dispatches {
           }
           throw error;
         }
-        return view(scene.conversation(id) ?? part, handout.node_id, await boards.read(board));
+        return view(scene.conversation(id) ?? part, handout, await boards.read(board));
       },
       stop: async (id, signal) => {
-        const { boards, board, part, handout } = await own(id), assertCurrent = await scene.holdParent(now(), signal);
-        if (handout.pending) await starts.withdraw(part, checked(assertCurrent));
+        const { boards, board, session_id, part, handout } = await own(id), assertCurrent = await scene.holdParent(now(), signal);
+        if (handout.pending) await starts.withdraw(part, checked(assertCurrent), "conversation");
         await scene.stop(part, assertCurrent);
-        return view(scene.conversation(id) ?? part, handout.node_id, await boards.read(board));
+        return view(scene.conversation(id) ?? part, boards.handouts.of(session_id).find(one => one.part_id === id) ?? handout, await boards.read(board));
       },
     };
   }

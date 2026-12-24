@@ -197,6 +197,14 @@ test("a work hands an independent part to a work of its own, waits for it, reads
     await service.list();
     assert.deepEqual(toldNow(store.notices).filter(notice => notice.work_id === child.work.work_id), [], "a delegated work reports to its parent, not to the person");
 
+    // S-agent-network: its session has no switch of its own that anyone sees, so it follows the work that handed it out, both ways.
+    const at = (view: typeof child) => ({ runtime_id: "prologue", session_id: store.get("web-user", view.work.work_id).session_id! });
+    for (const network of ["off", "on"] as const) {
+      await adapter.conversation!.setNetwork(at(done), network);
+      assert.equal((await adapter.conversation!.read(at(child))).network, network);
+    }
+    await assert.rejects(adapter.conversation!.setNetwork(at(child), "off"), { code: "agent.session_unknown" });
+
     // WG-01: the work's own graph — its root held by its session, the part a step under it held by the part's session,
     // ended as the part's round ended; the part keeps only that step, and which work asked is read from the graph.
     const works = host.adapter("prologue").collaboration!.boards!, parentStored = store.get("web-user", sent.work.work_id), childStored = store.get("web-user", child.work.work_id);

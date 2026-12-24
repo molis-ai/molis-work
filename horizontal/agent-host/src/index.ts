@@ -621,8 +621,8 @@ export class AgentHost implements AgentHostApi {
     }
     const tailAt = prompts.at(-1)?.position === "round_tail" ? prompts.length - 1 : prompts.length;
     const instructions = [...authority.round_instructions ?? []];
-    // Whoever carries out a part is told what an assignment is, whichever plugin's conversation it became.
-    if (adapter.collaboration?.boards?.handouts.session(session.session.session_id)?.handed_from) instructions.push(ASSIGNMENT);
+    // One that another plugin's conversation handed out is told what an assignment is, as its own parts are when they are started.
+    if (adapter.collaboration?.boards?.handouts.session(session.session.session_id)?.handed_from?.taken_as) instructions.push(ASSIGNMENT);
     if (character?.import_snapshot && !instructions.includes(CHARACTER_IMPORT)) instructions.push(CHARACTER_IMPORT);
     if (request.reask) instructions.push(REASK_QUESTION);
     if (request.resume_answer && !instructions.includes(PARKED_ANSWER)) instructions.push(PARKED_ANSWER);

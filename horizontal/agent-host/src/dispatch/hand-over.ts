@@ -17,7 +17,7 @@ import { dispatchRole, type DispatchRole, type RolePlaces } from "./roles.js";
 
 const refusal = {
   declined: () => agentErrors.handout_scope("The person did not let this work go to another plugin", { key: "workbench.agent-host.error.handout-declined" }, { reason: "delegateDeclined" }),
-  withdrawn: () => agentErrors.handout_scope("The person no longer lets work go to that plugin", { key: "workbench.agent-host.error.handout-withdrawn" }, { reason: "delegateDeclined" }),
+  withdrawn: () => agentErrors.handout_scope("The person no longer lets work go to that plugin", { key: "workbench.agent-host.error.handout-let-withdrawn" }, { reason: "delegateDeclined" }),
   folder: () => agentErrors.handout_invalid("The plugin does not work in that folder", { key: "workbench.agent-host.error.handout-folder" }, { reason: "delegateFolder" }),
   gone: (title: string) => agentErrors.handout_invalid("The plugin takes no work now", { key: "workbench.agent-host.error.handout-role", args: { title } }, { reason: "delegateRoleUnavailable" }),
 };

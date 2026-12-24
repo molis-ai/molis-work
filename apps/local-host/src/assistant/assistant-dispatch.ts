@@ -650,12 +650,12 @@ async function startFreshAssistantRound(deps: DispatchBaseDeps & {
     throw error;
   }
   await deps.accepted();
-  if (prepared.handedBack && work.session_id) await adapter.collaboration?.boards?.handouts.tell(work.session_id, prepared.handedBack);
   const persisted = stripExternalSessionPersistence(materials, context);
   store.markTold(actorId, prepared.told);
   store.addRound(work.work_id, { ...(intent?.submission_id ? { submission_id: intent.submission_id } : {}), run_id: handle.ref.run_id, ...(intent?.folder ? { folder: intent.folder.folder } : intent?.no_folder ? { no_folder: intent.no_folder } : {}), ...(prepared.deliveredJobs?.length ? { delivered_jobs: prepared.deliveredJobs } : {}),
     text, materials: persisted.materials, context: persisted.context, started_at: startedAt, ...(writtenBy ? { written_by: writtenBy } : {}), opening: opening(intent, work.title), ...(intent?.report_only ? { report_only: true as const } : {}), ...(work.character ? { character: { ...work.character } } : {}) });
-  clearPending();
-  link.continuations.watch(work, handle.ref);
+  // Told only once the round is the work's: until then what came back is still to be handed over.
+  try { if (prepared.handedBack && work.session_id) await adapter.collaboration?.boards?.handouts.tell(work.session_id, prepared.handedBack); }
+  finally { clearPending(); link.continuations.watch(work, handle.ref); }
   return deps.result(work, "started", handle.ref.run_id, stillCurrent, intent?.draftCurrent, intent?.event?.source === "report");
 }

@@ -4,6 +4,8 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { internalPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { partSteps } from "@molis-ai/molis-work-service-agent-host";
 import { boardReport, finishSteps } from "./fixtures/board-report.js";
@@ -325,4 +327,146 @@ test("S-surface-round S-agent-handout a part is given none of the side panel, an
   held.resolve();
   await until(async () => { const all = await w.rounds(); return all.length === 2 && all[1]!.ended_at; });
   assert.deepEqual(w.failures, []);
+});
+
+test("S-agent-network S-agent-handout a part follows the network switch of the conversation that handed it out, off and on, and has none of its own", { timeout: 60_000 }, async t => {
+  const held = Promise.withResolvers<void>(), at: string[] = [];
+  t.after(() => held.resolve());
+  let id = "";
+  const net = async (session_id: string) => (await w.adapter.conversation!.read({ runtime_id: "prologue", session_id })).network;
+  const w = await world(t, { parent: [() => step, () => handOut(), () => "Handed out.", () => ({ name: "follow-up-delegated-work", input: { work_id: id, text: "April is missing." } }), body => { assert.equal(refused(body), undefined); return "Sent back."; }],
+    part: [async () => { await held.promise; return "March is right."; }, async () => { at.push(await net(id)); return "April too."; }] });
+  await w.ended((await w.start("WRITE_THE_REPORT")).ref);
+  id = (await w.parts())[0]!.part_id;
+  await until(() => w.seen.part.length);
+  for (const network of ["off", "on", "off"] as const) {
+    await w.adapter.conversation!.setNetwork!(w.session, network);
+    assert.deepEqual([await net(w.session.session_id), await net(id)], [network, network]);
+  }
+  await assert.rejects(w.adapter.conversation!.setNetwork!({ runtime_id: "prologue", session_id: id }, "on"), { code: "agent.session_unknown" });
+  held.resolve();
+  await until(async () => (await w.rounds(id))[1]?.ended_at);
+  assert.deepEqual(at, ["off"], "sent on by a conversation that is offline, it works offline");
+  await w.restart();
+  assert.equal(await net(id), "off", "also after a restart");
+  assert.deepEqual(w.failures, []);
+});
+
+test("S-agent-handout C-09 the place of a part that runs is the next one's once the plugin is turned off", { timeout: 60_000 }, async t => {
+  const reached = Promise.withResolvers<void>(), held = Promise.withResolvers<void>();
+  t.after(() => held.resolve());
+  const w = await world(t, { parent: [() => step, () => handOut(), () => "Handed out."], part: [async () => { reached.resolve(); await held.promise; return "Too late."; }] }, { limit: 1 });
+  await w.ended((await w.start("WRITE_THE_REPORT")).ref);
+  await reached.promise;
+  const { part_id } = (await w.parts())[0]!;
+  assert.equal(w.slots.reserved(part_id), true);
+  w.stopPlugin();
+  await until(() => !w.slots.reserved(part_id));
+  assert.equal(w.slots.reserve("someone else's"), true);
+  assert.equal((await w.rounds()).length, 1, "and nothing is told");
+});
+
+for (const why of ["its role is turned off", "its start fails"] as const) test(`S-agent-handout a part that waited for its turn and cannot start because ${why} ends, its conversation is told once, and the person sees why`, { timeout: 60_000 }, async t => {
+  let id = "";
+  const codes: Array<string | undefined> = [], told: string[] = [];
+  const w = await world(t, { parent: [() => step, () => handOut(), () => "Handed out.",
+    body => { told.push(said(body)); return { name: "check-delegated-work", input: {} }; }, body => { told.push(said(body)); return { name: "follow-up-delegated-work", input: { work_id: id, text: "Try again." } }; },
+    body => { codes.push(refused(body)); return finishSteps(body.messages as never) ?? "I did it myself."; }, ...Array.from({ length: 4 }, () => (body: Body) => finishSteps(body.messages as never) ?? "I did it myself.")], part: [] }, { limit: 0 });
+  const { ref } = await w.start("WRITE_THE_REPORT");
+  await w.ended(ref);
+  id = (await w.parts())[0]!.part_id;
+  if (why === "its role is turned off") w.choose(false); else w.holds({ readCharacter: () => { throw new ActionError("characters.unreadable", "Role unreadable", { text_key: "common.error.unavailable" }); }, resolveCharacter: () => { throw new ActionError("characters.unreadable", "Role unreadable", { text_key: "common.error.unavailable" }); } });
+  w.allow(3);
+  await until(async () => { const all = await w.rounds(); return all.length === 2 && all[1]!.ended_at; });
+  assert.match(told[0]!, /Figures[^}]*not-started/u);
+  assert.match(told[1]!.slice(told[0]!.length), /not-started/u, "and reads as such when it is asked about");
+  assert.deepEqual(codes, ["agent.handout_invalid"]);
+  const [shown] = await w.subtasks().list(ref), code = why === "its role is turned off" ? "agent.handout_invalid" : "characters.unreadable";
+  assert.deepEqual([shown!.state, shown!.queued, shown!.error_code], ["failed", undefined, code]);
+  assert.ok(shown!.error);
+  assert.deepEqual([(await w.rounds(id)).length, w.slots.reserved(id), w.slots.waiting(id)], [0, false, false]);
+  w.choose(true); w.holds({});
+  await w.ended((await w.start("WRITE_THE_REPORT and close it.")).ref);
+  assert.doesNotMatch(JSON.stringify(w.seen.parent.at(-1)!.messages.slice(-3)), /not-started/u, "once");
+  assert.equal(w.failures.length, 1, "it is logged too");
+});
+
+test("S-agent-handout the AI cannot call back a part it withdrew itself, and is not told the person stopped it", { timeout: 60_000 }, async t => {
+  let id = "", answer = "";
+  const w = await world(t, { parent: [() => step, () => handOut(), body => { id = /"work_id\\*":\\*"([\w-]+)/u.exec(said(body))![1]!; return { name: "stop-delegated-work", input: { work_id: id } }; }, body => { assert.match(said(body), /withdrawn/u); return { name: "follow-up-delegated-work", input: { work_id: id, text: "Do it after all." } }; },
+    body => { answer = JSON.stringify(body.messages.at(-1)); return finishSteps(body.messages as never) ?? "Fine."; }, ...Array.from({ length: 4 }, () => (body: Body) => finishSteps(body.messages as never) ?? "Fine.")], part: [] }, { limit: 0 });
+  const { ref } = await w.start("WRITE_THE_REPORT");
+  await w.ended(ref);
+  assert.match(answer, /You withdrew this task/u);
+  assert.equal((await w.subtasks().list(ref))[0]!.state, "cancelled");
+  const { boards } = w.adapter.collaboration!, { node_id } = (await w.parts())[0]!;
+  assert.equal((await boards!.read(boards!.handouts.session(w.session.session_id)!.board!)).find(node => node.node_id === node_id)!.ended_by_person, undefined);
+  assert.deepEqual(w.failures, []);
+});
+
+test("a part is started the way its round was: its choices, on the model the person left it on, without what that call alone was told", { timeout: 60_000 }, async t => {
+  const w = await world(t, { parent: [async () => { await until(() => ref); await w.adapter.control(ref!, { kind: "switch-model", provider_id: "other", model_id: "second" }); return step; }, () => handOut(), () => "Handed out."], part: [() => "All right."] });
+  let ref: AgentRunRef | undefined;
+  w.asks({ auto_skills: false, budget: { max_total_tokens: 50_000 } });
+  w.holds({ round_instructions: [internalPrompt("system:agent-host", "round.scheduled", "THIS_IS_THE_SCHEDULE")] });
+  ({ ref } = await w.start("WRITE_THE_REPORT"));
+  await w.ended(ref);
+  const { part_id } = (await w.parts())[0]!;
+  await until(async () => (await w.rounds(part_id))[0]?.ended_at);
+  const [parent] = await w.rounds(), [part] = await w.rounds(part_id);
+  assert.deepEqual([part!.frozen.provider_id, part!.frozen.model_id], ["other", "second"]);
+  assert.deepEqual([part!.frozen.auto_skills, part!.frozen.budget], [false, parent!.frozen.budget]);
+  assert.match(JSON.stringify(w.seen.parent[0]), /THIS_IS_THE_SCHEDULE/u);
+  assert.doesNotMatch(JSON.stringify(w.seen.part[0]), /THIS_IS_THE_SCHEDULE/u);
+});
+
+for (const how of ["works", "asks", "waits for its turn"] as const) test(`S-agent-handout putting a conversation away ends a part of it that ${how} first, and nothing starts`, { timeout: 60_000 }, async t => {
+  const held = Promise.withResolvers<void>();
+  t.after(() => held.resolve());
+  const w = await world(t, { parent: [() => step, () => handOut(), () => "Handed out."], part: [how === "asks" ? () => ({ name: "ask-user", input: { purpose: "person", why: "Which month counts?" } }) : async () => { await held.promise; return "Too late."; }] }, { limit: how === "waits for its turn" ? 0 : 3 });
+  const { ref } = await w.start("WRITE_THE_REPORT");
+  await w.ended(ref);
+  const { part_id, node_id } = (await w.parts())[0]!;
+  if (how === "works") await until(() => w.seen.part.length);
+  if (how === "asks") await until(async () => (await w.rounds(part_id))[0]?.awaiting_input.length);
+  await w.dispatches.end(w.session.session_id, { beforeEffect: async () => {}, assertCurrent: () => {} });
+  await w.adapter.sessionLifecycle!.archive(w.session);
+  const { boards } = w.adapter.collaboration!, cells = async () => boards!.read(boards!.handouts.session(w.session.session_id)!.board!);
+  await until(async () => (await cells()).find(node => node.node_id === node_id)!.state === "cancelled" && (await w.rounds(part_id)).every(round => round.ended_at));
+  const rounds = await w.rounds(part_id);
+  assert.deepEqual(rounds.map(round => round.phase), how === "waits for its turn" ? [] : ["stopped"]);
+  if (how === "asks") assert.deepEqual((await w.subtasks().conversation!(ref, part_id)).questions, [], "nobody is asked any more");
+  assert.deepEqual([w.slots.reserved(part_id), w.slots.waiting(part_id)], [false, false]);
+  assert.equal((await w.rounds()).length, 1);
+  assert.deepEqual(w.failures, []);
+});
+
+test("S-agent-handout what was handed out before the conversation went on in a fresh session is called back from there", { timeout: 60_000 }, async t => {
+  let id = "";
+  const codes: Array<string | undefined> = [];
+  const w = await world(t, { parent: [() => step, () => handOut(), () => "Handed out.", ...Array.from({ length: 5 }, () => (body: Body) => finishSteps(body.messages as never) ?? "Ready.")], part: [() => "March is right.", () => "April too."] });
+  await w.start("WRITE_THE_REPORT");
+  await until(async () => { const all = await w.rounds(); return all.length === 2 && all[1]!.ended_at; });
+  id = (await w.parts())[0]!.part_id;
+  const next = await w.adapter.conversation!.continue!(w.session);
+  w.script.parent.splice(0, Infinity, () => ({ name: "board-open", input: { id: "again", title: "Again", onFailure: "block-for-human" } }), () => ({ name: "follow-up-delegated-work", input: { work_id: id, text: "April is missing." } }),
+    body => { codes.push(refused(body)); return "Sent back."; }, ...Array.from({ length: 5 }, () => (body: Body) => { assert.match(said(body), /April too/u); return finishSteps(body.messages as never) ?? "Done."; }));
+  await w.start("WRITE_THE_REPORT with April.", next);
+  await until(async () => { const all = await w.rounds(next.session_id); return all.length === 2 && all[1]!.ended_at; });
+  assert.deepEqual(codes, [undefined]);
+  assert.deepEqual((await w.rounds(id)).map(round => round.phase), ["completed", "completed"]);
+  assert.deepEqual(w.failures, []);
+});
+
+test("a part is its conversation's in the project's list: its files count there, and its own conversation is never named as another at work on them", { timeout: 60_000 }, async t => {
+  const held = Promise.withResolvers<void>();
+  t.after(() => held.resolve());
+  const w = await world(t, { parent: [() => step, () => handOut(undefined, "CHECK_THE_FIGURES in draft.md first."), () => "Handed out."], part: [async () => { await held.promise; return "All right."; }] });
+  const { ref, frozen } = await w.start("WRITE_THE_REPORT");
+  await w.ended(ref);
+  await until(() => w.seen.part.length);
+  const probe = { directory: frozen.directory!.canonical_path, text: "Edit draft.md" }, { items } = await w.adapter.projectBoard!.read(OWNER.project_id);
+  assert.deepEqual(items.map(item => item.session_id), [w.session.session_id]);
+  assert.deepEqual((await w.adapter.projectBoard!.read(OWNER.project_id, { ...probe, session_id: w.session.session_id })).overlaps, []);
+  assert.deepEqual((await w.adapter.projectBoard!.read(OWNER.project_id, probe)).overlaps.map(({ conversation, paths }) => [conversation.session_id, paths]), [[w.session.session_id, ["draft.md"]]], "another conversation is still warned");
 });

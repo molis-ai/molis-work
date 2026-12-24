@@ -293,13 +293,18 @@ export function createWorkWaits(runtime: Runtime, root: string, again: Continuat
     /** A round of the conversation is over, or its owner is back: a sub-task that came back meanwhile moves it on. */
     look: wakeMixed,
     hold: (input => serially(input.taskboard_id, async () => {
-      await cancelOwn(input.taskboard_id, root, input.note);
-      // Over already, or being started now: taken from the work's next round (the SDK's board offers the Host no hold for a continuation;
-      // handing the root over to its own holder cancels it), if the Host armed it. The person's next round goes on without it.
-      const step = stepOf(input.taskboard_id, root), continuation = step?.continuation;
-      if (step && (continuation?.state === "eligible" || continuation?.state === "claimed" && continuation.claim?.mode === "start") && runtime.waits.get(continuation.wait.ref.id)?.by === "app")
-        await runtime.boards.handOver({ ref: boardRef(input.taskboard_id), nodeId: root, from: step.assignee, to: step.assignee, scope: { node: root, generation: step.generation },
-          note: input.note, atMs: await now() });
+      const graph = input.taskboard_id, forItsParts = (wait: ReturnType<Runtime["waits"]["get"]>) => wait?.by === "app" && isStepWait(wait) && partsOf(graph, wait).length > 0;
+      for (const { id } of runtime.boards.get(boardRef(graph)).nodes) {
+        const waited = (continuation = stepOf(graph, id)?.continuation) => continuation && runtime.waits.get(continuation.wait.ref.id);
+        if (id !== root && !open(graph, id).some(forItsParts) && !forItsParts(waited())) continue;
+        await cancelOwn(graph, id, input.note);
+        // Over already, or being started now: taken from the conversation's next round (the SDK's board offers the Host no hold for a continuation;
+        // handing the step over to its own holder cancels it), if the Host armed it. The person's next round goes on without it.
+        const step = stepOf(graph, id), continuation = step?.continuation;
+        if (step && (continuation?.state === "eligible" || continuation?.state === "claimed" && continuation.claim?.mode === "start") && waited()?.by === "app")
+          await runtime.boards.handOver({ ref: boardRef(graph), nodeId: id, from: step.assignee, to: step.assignee, scope: { node: id, generation: step.generation },
+            note: input.note, atMs: await now() });
+      }
     })) satisfies AgentConversationBoardPort["hold"],
   };
 }
@@ -546,7 +551,7 @@ export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boa
   const port: AgentConversationBoardPort = {
     handouts: { ...index.handouts,
       session: id => { const held = index.handouts.session(id), board = held && boards.boardOf(id); return held && { ...held, ...(board ? { board } : {}) }; },
-      conversationOf: board => { const owner = boards.owner(board); return owner?.kind === "conversation" ? owner.session : undefined; },
+      conversationOf: boards.conversationOf,
       async parents(owner) {
         const found: string[] = [];
         for (const ref of runtime.boards.refs()) {
@@ -589,11 +594,11 @@ export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boa
     hold: waits.hold,
     follow: jobs.follow,
     onJobEnded: jobs.onJobEnded,
-    /** A step nobody ran brought nothing back: the work stops waiting for it before it ends, so its end wakes nothing. */
+    /** A step nobody ran brought nothing back: the work stops waiting for it before it ends, so its end wakes nothing. That it could not be started is an `outcome` like any other. */
     async end(input) {
       const node = runtime.boards.get(boardRef(input.taskboard_id)).nodes.find(one => one.id === input.node_id);
       if (!node) throw agentErrors.collaboration_unknown("Work graph step not found", { key: "workbench.prologue.error.step-missing" });
-      if (node.attempts.length) return endStep(input);
+      if (node.attempts.length || input.outcome) return endStep(input);
       await waits.withdraw(input.taskboard_id, input.node_id, () => endStep(input));
     },
   };

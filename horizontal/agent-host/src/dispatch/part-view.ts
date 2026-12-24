@@ -1,11 +1,11 @@
 import { isTerminalAgentPhase, type AgentRunRef, type AgentRunView, type AgentRuntimeAdapter, type AgentSubagentCommand, type AgentSubagentControl, type AgentSubagentConversation, type AgentSubagentRequestResult, type AgentSubagentsCapability, type AgentSubagentView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { refusalWords } from "../adapters/prologue-refusals.js";
+import { refusalWords, savedRefusalWords } from "../adapters/prologue-refusals.js";
 import type { DispatchConversation } from "./port.js";
 import type { PluginDispatches } from "./plugin-scene.js";
 
 /** How a part stands, in the words its page has for a sub-task. What waits for the person is still under way; what they stopped was cancelled. */
-const STATE: Readonly<Record<string, AgentSubagentView["state"]>> = { completed: "completed", failed: "failed", stopped: "cancelled", cancelled: "cancelled", "needs-check": "reconcile-required" };
+const STATE: Readonly<Record<string, AgentSubagentView["state"]>> = { completed: "completed", failed: "failed", stopped: "cancelled", cancelled: "cancelled", withdrawn: "cancelled", "not-started": "failed", "needs-check": "reconcile-required" };
 
 type Shown = Pick<AgentSubagentsCapability, "list" | "conversation" | "subscribe" | "command" | "checkRequest">;
 
@@ -25,7 +25,9 @@ export function withParts(native: AgentSubagentsCapability | undefined, adapter:
       // One whose turn has not come is named by the step it waits on, so it can be stopped like any other.
       child_run: latest?.ref ?? { session_id: part.id, run_id: handout.node_id },
       ...(latest ? { activity: latest.activity, usage: latest.usage, host_tools: latest.frozen.host_tools } : {}),
-      ...(latest?.stop_reason ? { error: latest.stop_reason } : {}), ...(latest?.error_code ? { error_code: latest.error_code } : {}), ...(latest?.stop_category ? { stop_category: latest.stop_category } : {}), ...(latest?.model_failure ? { model_failure: latest.model_failure } : {}) };
+      ...(latest?.stop_reason ? { error: latest.stop_reason } : {}), ...(latest?.error_code ? { error_code: latest.error_code } : {}), ...(latest?.stop_category ? { stop_category: latest.stop_category } : {}), ...(latest?.model_failure ? { model_failure: latest.model_failure } : {}),
+      // What it was handed last could not be started: that is what the person is told, not how a round before ended.
+      ...(state === "not-started" && handout.unstarted?.failure ? { error: savedRefusalWords(handout.unstarted.failure), error_code: handout.unstarted.failure.code } : {}) };
   };
   const conversation = async (run: AgentRunRef, found: Awaited<ReturnType<typeof handed>>[number]): Promise<AgentSubagentConversation> => {
     const rounds = await runs(found.part), latest = rounds.at(-1);
@@ -39,7 +41,7 @@ export function withParts(native: AgentSubagentsCapability | undefined, adapter:
         return given ? [{ ...at, kind: given.written_by === "person" ? "user" as const : "notice" as const, text: given.text }] : [];
       });
     });
-    return { child: view(run, found, rounds), messages, phase: latest?.phase ?? "running", questions: [...latest?.awaiting_input ?? []], approvals: await of.approvals(latest?.ref) };
+    return { child: view(run, found, rounds), messages, phase: latest?.phase ?? "running", questions: latest && !isTerminalAgentPhase(latest.phase) ? [...latest.awaiting_input] : [], approvals: await of.approvals(latest?.ref) };
   };
   const result = async (run: AgentRunRef, id: string, request: string): Promise<AgentSubagentRequestResult | undefined> => {
     const found = await one(run, id), started = found && (await runs(found.part)).find(round => round.original_input?.ref.input_id === request);

@@ -132,7 +132,7 @@ export interface DispatchScene {
   /** What became of that start: none was sent, `run` is the round it began, or something else happened (it cannot be told, or another run did). */
   startOf(part: DispatchConversation, request: string, run?: string): "none" | "this" | "other";
   stop(part: DispatchConversation, assertCurrent: () => void): Promise<void>;
-  /** The part waits for the person from here on: it was withdrawn, or could not start. */
+  /** Nothing of the part starts by itself any more: it was withdrawn, or could not start. Which one is on its record (`AgentHandout.unstarted`). */
   hold(part: DispatchConversation): void | Promise<void>;
   /** It could not be started and nothing of it ran: the person is told why. */
   blocked(part: DispatchConversation, error: unknown, key: string): void;

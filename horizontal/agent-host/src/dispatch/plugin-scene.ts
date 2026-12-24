@@ -1,23 +1,27 @@
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { characterRefKey } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { AgentContinuationStartAnswer, AgentConversationBoardPort, AgentHandedBack } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import { isTerminalAgentPhase, planTextMaterial, type AgentActionReviewControl, type AgentDelegation, type AgentFrozenStart, type AgentRunHandle, type AgentRunPhase, type AgentRunRef, type AgentRunView, type AgentRuntimeAdapter, type AgentSessionOwner, type AgentSessionRef, type AgentStartRequest, type AgentSubagentRequestResult, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalAgentPhase, planTextMaterial, type AgentActionReviewControl, type AgentDelegation, type AgentRunHandle, type AgentRunPhase, type AgentRunRef, type AgentRunView, type AgentRuntimeAdapter, type AgentSessionOwner, type AgentSessionRef, type AgentStartRequest, type AgentSubagentRequestResult, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { queuedAnswerFor } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { PluginContinuation } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AgentHost, AgentStartAuthority } from "../index.js";
 import type { ChildInformation } from "../delegation-facts.js";
 import { agentErrors } from "../errors.js";
 import { withinCharacter } from "../rounds/character-scope.js";
-import { PARKED_ANSWER } from "../run-prompts.js";
-import { goOn } from "../rounds/going-on.js";
+import { ASSIGNMENT, PARKED_ANSWER } from "../run-prompts.js";
+import { withDefaults } from "../rounds/declaration.js";
+import { goOn, startedLike } from "../rounds/going-on.js";
 import { sessionSubagentExecution } from "../run-start.js";
 import { Dispatches } from "./dispatch.js";
 import { eachRound, openThere, replyIn, rolesFor, takenState } from "./hand-over.js";
-import { checked, handoutChanged, handoutOf, inHandoutEffect, openSteps, partSteps } from "./parts.js";
+import { checked, handoutChanged, handoutOf, inHandoutEffect, openSteps, partSteps, unstartedOf } from "./parts.js";
 import type { DispatchConversation, DispatchInput, DispatchScene, DispatchTaken, DispatchTakers } from "./port.js";
 import { dispatchRole } from "./roles.js";
 
 const RUNTIME = "prologue";
+
+/** A round that is stopped is over in a moment. One that takes longer holds up nobody who puts its conversation away. */
+const STOPS_WITHIN_MS = 10_000;
 
 /** What a running installation gives for the conversations of its Agent in one project. Nothing in it is the plugin's own code. */
 export interface PluginDispatchPorts {
@@ -64,8 +68,9 @@ export class PluginDispatches {
   readonly #followed = new Map<string, () => void>();
   /** Parts in another plugin whose rounds are heard as they start there. */
   readonly #taken = new Map<string, () => void>();
-  /** Rounds stopped from here and not over yet. */
-  readonly #stopping = new Set<string>();
+  /** Rounds stopped from here and not over yet: whose part, by the person (or, without one, by the conversation that handed it out), and that its step has ended too. */
+  readonly #stopping = new Map<string, { readonly part: string; readonly person?: string; readonly over: Promise<void>; settle(): void }>();
+  #closed = false;
   readonly #attached: Promise<void>;
 
   constructor(private readonly host: AgentHost, private readonly ports: PluginDispatchPorts, signal?: AbortSignal) {
@@ -77,9 +82,12 @@ export class PluginDispatches {
     signal?.addEventListener("abort", () => this.close(), { once: true });
   }
 
+  /** Nothing of it starts or is told any more. What still runs is being stopped, and is followed to its end: its place is the next one's (`#follow`). */
   close(): void {
+    this.#closed = true;
     this.dispatches.close();
-    for (const heard of [this.#followed, this.#taken]) { for (const off of heard.values()) off(); heard.clear(); }
+    for (const off of this.#taken.values()) off();
+    this.#taken.clear();
   }
 
   /** Whether this session is a part the platform carries on, not a conversation of the plugin's own: one it took from elsewhere is its own. */
@@ -99,6 +107,8 @@ export class PluginDispatches {
     await handouts.load(id);
     const of = this.#conversation(id);
     if (!of || of.handed_on || !hands && !handouts.of(id).length) return undefined;
+    // The person's words a part may be told again can be in the session this one went on from.
+    for (const { instruction_session } of handouts.of(id)) if (instruction_session) await handouts.load(instruction_session);
     const checks: Array<() => void> = [], told: AgentHandedBack = { delivered: [], unread: [] };
     const materials = await this.dispatches.returns.material(of, checks, told), delegate = hands ? this.dispatches.tools(of) : undefined;
     const inform: AgentDelegation["inform"] = (work, ...answer) => {
@@ -172,23 +182,39 @@ export class PluginDispatches {
   }
 
   /** Stop the round of a part that is under way, or end what no round of it is at. A round being stopped writes nothing more, so its step is ended once it is over (`#follow`). */
-  async #stopRound(part: DispatchConversation, control: Pick<AgentActionReviewControl, "beforeEffect" | "assertCurrent">): Promise<void> {
+  async #stopRound(part: DispatchConversation, control: Pick<AgentActionReviewControl, "beforeEffect" | "assertCurrent">, person?: string): Promise<void> {
     const latest = (await this.#adapter.readSession(this.#ref(part.id))).latest_run;
     control.assertCurrent();
     const active = Boolean(latest && !isTerminalAgentPhase(latest.phase));
     // One in another plugin that goes on by itself is stopped there too; it has no round whose end is still to come.
-    if (!latest || !active && !(part.taken && (await this.ports.takers!.read(part.space, part.taken)).state === "waiting")) return this.#endOpen(part, control);
+    if (!latest || !active && !(part.taken && (await this.ports.takers!.read(part.space, part.taken)).state === "waiting")) return this.#endOpen(part, control, person);
     const { run_id } = latest.ref;
-    if (active) this.#stopping.add(run_id);
+    if (active) {
+      let settle!: () => void;
+      const over = new Promise<void>(resolve => { settle = resolve; });
+      this.#stopping.set(run_id, { part: part.id, ...(person ? { person } : {}), over, settle });
+    }
     try {
       if (part.taken) await this.ports.takers!.control(part.space, part.taken, run_id, { kind: "stop" }, () => { requireSynchronous(control.assertCurrent()); });
       else await this.#adapter.control(latest.ref, { kind: "stop" });
     } catch (error) { this.#stopping.delete(run_id); throw error; }
-    if (!active) await this.#endOpen(part, control);
+    if (!active) await this.#endOpen(part, control, person);
   }
 
-  #endOpen(part: DispatchConversation, control: Pick<AgentActionReviewControl, "beforeEffect" | "assertCurrent">): Promise<void> {
-    return this.dispatches.endOpen(part, "This subtask was stopped", this.ports.owner.actor_id, control);
+  #endOpen(part: DispatchConversation, control: Pick<AgentActionReviewControl, "beforeEffect" | "assertCurrent">, person?: string): Promise<void> {
+    return this.dispatches.endOpen(part, "This subtask was stopped", person, control);
+  }
+
+  /** The person puts a conversation away: what it handed out and is not done ends first, and nothing of that starts a turn of it. */
+  async end(session: string, control: AgentActionReviewControl): Promise<void> {
+    await this.#boards.handouts.load(session);
+    const of = this.#conversation(session), parts = of?.board && !of.handed_on ? this.dispatches.returns.parts(this.#boards, of) : [];
+    if (!parts.length) return;
+    await inHandoutEffect(this.#adapter, control, () => this.#boards.hold({ taskboard_id: of!.board!, note: "The user put this conversation away" }));
+    for (const { part } of parts) await this.stop(part, control);
+    const over = [...this.#stopping.values()].flatMap(one => parts.some(({ part }) => part.id === one.part) ? [one.over] : []);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try { await Promise.race([Promise.all(over), new Promise<void>(resolve => { timer = setTimeout(resolve, STOPS_WITHIN_MS); })]); } finally { clearTimeout(timer); }
   }
 
   /**
@@ -200,7 +226,7 @@ export class PluginDispatches {
     if (!board || !handout || !openSteps(partSteps(await this.#boards.read(board), handout.node_id)).length) return;
     await inHandoutEffect(this.#adapter, control, () => this.#hold(part, true));
     await this.dispatches.starts.withdraw(part, control);
-    await this.#stopRound(part, control);
+    await this.#stopRound(part, control, this.ports.owner.actor_id);
   }
 
   /** Kept with the part, beside whose it is: it stays stopped over a restart. */
@@ -229,28 +255,30 @@ export class PluginDispatches {
   }
 
   /** The role of the plugin's a conversation stands on its permission with: the one it was handed out in, or hands out in. */
-  #roleOf(of: DispatchConversation): string | undefined {
-    const { handouts } = this.#boards, at = handouts.session(of.id), last = handouts.of(of.id).at(-1);
-    return at?.handed_from?.role_id ?? (at?.rounds.find(round => round.run_id === last?.instruction_run) ?? at?.rounds.at(-1))?.role_id;
+  async #roleOf(of: DispatchConversation): Promise<string | undefined> {
+    const { handouts } = this.#boards, at = handouts.session(of.id), last = handouts.of(of.id).at(-1), from = last?.instruction_session ?? of.id;
+    if (at?.handed_from) return at.handed_from.role_id;
+    await handouts.load(from);
+    return (handouts.session(from)?.rounds.find(round => round.run_id === last?.instruction_run) ?? at?.rounds.at(-1))?.role_id;
   }
 
-  /** How the round that handed `part` out was started: where its rounds work, on what model, and what they may use at most. */
-  async #handedIn(part: DispatchConversation): Promise<{ run: AgentRunRef; frozen: AgentFrozenStart }> {
-    const parent = this.dispatches.scene.parentOf(part), run_id = handoutOf(this.#boards, parent, part)?.instruction_run;
-    if (!parent || !run_id) throw handoutChanged();
-    const run = { session_id: parent.id, run_id };
-    return { run, frozen: (await this.#adapter.read(run)).frozen };
+  /** The round that handed `part` out: where its rounds work, on what model, and what they may use at most. */
+  async #handedIn(part: DispatchConversation): Promise<AgentRunView> {
+    const handout = handoutOf(this.#boards, this.dispatches.scene.parentOf(part), part);
+    if (!handout?.instruction_run || !handout.instruction_session) throw handoutChanged();
+    return this.#adapter.read({ session_id: handout.instruction_session, run_id: handout.instruction_run });
   }
 
   /** What a round of a part starts under: what the round that handed it out had, and nothing more, checked again for as long as it runs. `taken`: the runtime took the round. */
   async #under(part: DispatchConversation, also: PartStart = {}) {
     const { starts } = this.dispatches, { owner, slots } = this.ports, { check, accepted } = await starts.guardRound(part, also.person !== undefined);
-    const { frozen } = await this.#handedIn(part);
-    // What the call that handed it out carried is that call's: the person's words in it, who made it, and the side panel, which no part has (S-surface-round).
-    const { original_input: _words, startedBy: _starter, sidePanel: _panel, ...authority } = await this.ports.authorize();
+    const round = await this.#handedIn(part), { frozen } = round;
+    // What the call that handed it out carried is that call's: the person's words in it, what a schedule or an outside task told it, who made it,
+    // and the side panel, which no part has (S-surface-round).
+    const { original_input: _words, round_instructions: _told, executor_task: _task, startedBy: _starter, sidePanel: _panel, ...authority } = await this.ports.authorize();
     const current = (purpose?: "stop-record") => { this.ports.assertActive(); check(purpose); };
     const under: AgentStartAuthority = { ...authority, within: frozen, ...(authority.actions ? { actions: async (runtime, round) => ({ ...withinCharacter(await authority.actions!(runtime, round), frozen.character), reader: "work" as const }) } : {}),
-      round_instructions: [...authority.round_instructions ?? [], ...also.round_instructions ?? []],
+      round_instructions: [ASSIGNMENT, ...also.round_instructions ?? []],
       ...(also.person ? { original_input: { ...also.person, install_id: owner.install_id } } : {}),
       assertBeforeStart: () => {
         requireSynchronous(authority.assertBeforeStart?.()); this.ports.assertMayStart(); current(); also.check?.();
@@ -259,17 +287,15 @@ export class PluginDispatches {
       beforeDispatch: async () => { await slots.enter(part.id); current(); return authority.beforeDispatch?.(); },
       assertBeforeDispatch: purpose => { requireSynchronous(authority.assertBeforeDispatch?.(purpose)); current(purpose); },
       handing: () => { if (also.request) this.#sent.add(also.request); } };
-    return { frozen, authority: under, taken: async (run: AgentRunRef) => { this.#follow(part.id, run); await accepted(); await this.#hold(part, false); } };
+    return { round, authority: under, taken: async (run: AgentRunRef) => { this.#follow(part.id, run); await accepted(); await this.#hold(part, false); } };
   }
 
   /** Start a round of a part that is told something: its assignment, an answer, the person's words. Each is started alike. */
   async #start(part: DispatchConversation, told: Pick<AgentStartRequest, "task"> & Partial<Pick<AgentStartRequest, "text_materials" | "queued" | "resume_answer" | "original_input">>,
     also: PartStart = {}): Promise<AgentRunHandle> {
-    const { frozen, authority, taken } = await this.#under(part, also), { role } = part;
-    const handle = await this.host.start(RUNTIME, { ...this.ports.owner, session: this.#ref(part.id), session_title: part.title, role_id: frozen.role_id,
-      ...(role ? { character: dispatchRole(authority.roles?.() ?? null, role.id).ref } : {}), ...(frozen.directory ? { directory: frozen.directory } : {}),
-      ...(frozen.provider_id ? { model_selection: { provider_id: frozen.provider_id, model_id: frozen.model_id } } : {}), ...(frozen.reasoning_effort ? { reasoning_effort: frozen.reasoning_effort } : {}),
-      ...(frozen.action_gateway ? { action_gateway: true } : {}), ...told }, authority);
+    const { round, authority, taken } = await this.#under(part, also), { role } = part;
+    const handle = await this.host.start(RUNTIME, { ...this.ports.owner, session: this.#ref(part.id), session_title: part.title, ...startedLike(round, withDefaults(authority.manifest).conversation),
+      ...(role ? { character: dispatchRole(authority.roles?.() ?? null, role.id).ref } : {}), ...(round.frozen.action_gateway ? { action_gateway: true } : {}), ...told }, authority);
     await taken(handle.ref);
     return handle;
   }
@@ -308,20 +334,23 @@ export class PluginDispatches {
     this.#followed.get(id)?.();
     let last: AgentRunPhase | undefined;
     const off = this.#adapter.observe(run, view => {
-      for (const watcher of [...this.#watchers]) watcher(id);
+      if (!this.#closed) for (const watcher of [...this.#watchers]) watcher(id);
       if (view.phase === last) return;
       last = view.phase;
-      const part = this.#conversation(id);
+      const part = this.#conversation(id), over = isTerminalAgentPhase(view.phase);
       this.ports.slots.phase(id, run.run_id, view.phase);
+      const stopping = over ? this.#stopping.get(run.run_id) : undefined;
+      if (over) { this.#followed.get(id)?.(); this.#followed.delete(id); this.#stopping.delete(run.run_id); }
+      if (this.#closed) { stopping?.settle(); return; }
       for (const listener of [...this.#listeners]) listener(id);
-      if (!part) return;
+      if (!part) { stopping?.settle(); return; }
       if (view.phase === "awaiting-input") this.dispatches.returns.asked(part);
-      if (!isTerminalAgentPhase(view.phase)) return;
-      this.#followed.get(id)?.(); this.#followed.delete(id);
-      // The runtime ends no step for a round that was stopped here. One the person stopped where it runs, in the plugin that took it, is stopped by them as well.
-      const here = this.#stopping.delete(run.run_id), there = !here && part.taken && (view.phase === "stopped" || view.phase === "cancelled");
-      const settled = (there ? this.#hold(part, true) : Promise.resolve()).then(() => here || there ? this.#endOpen(part, checked(() => { this.ports.assertActive(); })) : undefined);
-      void settled.then(() => this.dispatches.returns.roundEnded(part)).catch(error => { if (!this.dispatches.returns.over) this.ports.failures.failed(id, error); });
+      if (!over) return;
+      // The runtime ends no step for a round that was stopped here. One stopped where it runs, in the plugin that took it, the person stopped as well.
+      const there = !stopping && part.taken && (view.phase === "stopped" || view.phase === "cancelled"), person = there ? this.ports.owner.actor_id : stopping?.person;
+      const settled = (there ? this.#hold(part, true) : Promise.resolve()).then(() => stopping || there ? this.#endOpen(part, checked(() => { this.ports.assertActive(); }), person) : undefined);
+      void settled.then(() => this.dispatches.returns.roundEnded(part)).catch(error => { if (!this.dispatches.returns.over) this.ports.failures.failed(id, error); })
+        .finally(() => stopping?.settle());
     });
     this.#followed.set(id, off);
   }
@@ -345,7 +374,7 @@ export class PluginDispatches {
       conversation: id => this.#conversation(id),
       parentOf: part => { const id = part.handed_on && handouts.conversationOf(part.handed_on); return id ? this.#conversation(id) : undefined; },
       permission: async (of, accepting) => {
-        const grants = host.workDelegations(RUNTIME), generation = (await ports.authorize()).sessionInstallation?.generation, role_id = this.#roleOf(of);
+        const grants = host.workDelegations(RUNTIME), generation = (await ports.authorize()).sessionInstallation?.generation, role_id = await this.#roleOf(of);
         if (!grants || !generation || !role_id) throw handoutChanged();
         const subject = { kind: "work" as const, actor_id: owner.actor_id, project_id: owner.project_id, work: { owner_id: owner.plugin_id, id: of.id },
           executor: { plugin_id: owner.plugin_id, install_id: owner.install_id, installation_generation: generation, role_id } };
@@ -380,10 +409,13 @@ export class PluginDispatches {
       },
       startOf: (part, request, run) => run ? handouts.session(part.id)?.rounds.some(round => round.run_id === run) ? "this" : "other" : this.#sent.has(request) ? "other" : "none",
       stop: (part, assertCurrent) => this.#stopRound(part, checked(assertCurrent)),
-      hold: part => this.#hold(part, true), blocked: (_part, error, key) => ports.failures.failed(key, error),
+      // The person's stop is on the part itself (`stop`); why another never ran is on its record.
+      hold: () => {}, blocked: (_part, error, key) => ports.failures.failed(key, error),
       state: async part => {
         const view = await adapter.readSession(this.#ref(part.id)), parent = this.dispatches.scene.parentOf(part), phase = view.latest_run?.phase, handout = handoutOf(this.#boards, parent, part);
         if (ports.slots.waiting(part.id) || handout?.pending) return "queued";
+        const unstarted = handout?.unstarted && parent?.board ? unstartedOf(handout, partSteps(await this.#boards.read(parent.board), handout.node_id)) : undefined;
+        if (unstarted) return unstarted.state;
         if (this.#conversation(part.id)?.held === "stopped" && (!phase || isTerminalAgentPhase(phase))) return "stopped";
         if (part.taken) return takenState(await ports.takers!.read(part.space, part.taken));
         // One the Host stopped with a question open is still the person's to answer, not something to check.
@@ -399,7 +431,7 @@ export class PluginDispatches {
         return () => { this.#listeners.delete(listener); };
       },
       words: (parent, handout) => [
-        ...(handouts.session(parent.id)?.rounds ?? []).flatMap(round => round.given?.person && round.run_id === handout.instruction_run ? [{ key: "instruction/" + round.run_id, text: round.given.text }] : []),
+        ...(handouts.session(handout.instruction_session ?? parent.id)?.rounds ?? []).flatMap(round => round.given?.person && round.run_id === handout.instruction_run ? [{ key: "instruction/" + round.run_id, text: round.given.text }] : []),
         ...(handouts.session(handout.part_id)?.rounds ?? []).flatMap(round => round.given && !round.given.person ? [{ key: "brief/" + round.run_id, text: round.given.text }] : [])],
       answer: async (part, run, answer, assertCurrent, from) => { await this.answer(part, run, { kind: "answer", ...answer }, assertCurrent, from); },
       latestRun: of => handouts.session(of.id)?.rounds.at(-1)?.run_id,

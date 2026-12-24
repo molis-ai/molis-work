@@ -244,11 +244,14 @@ function toolReply(name: string, input: unknown, opening?: string): Response {
   return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
 }
 
-test("a queued role disabled before a slot opens keeps the original assignment unexecuted", { timeout: 60_000 }, async t => {
+test("a queued part whose role is disabled before a slot opens never runs: it ends, the person is told why, and the work that handed it out is told once", { timeout: 60_000 }, async t => {
   let calls = 0;
-  const f = await fixture(t, async () => ++calls === 1
-    ? toolReply("delegate-work", { role: "project:m-editor", title: "润色", brief: "润色开头", acceptance: "一版" })
-    : reply("后台任务排队中。"));
+  const told: unknown[] = [];
+  const f = await fixture(t, async body => {
+    const messages = body.messages as { role: string }[], raw = JSON.stringify(messages.slice(messages.findLastIndex(message => message.role === "assistant") + 1));
+    if (roundEvent(raw)?.source === "handback") { told.push(roundMaterial(raw, "handed-back").results); return reply("这一份没能开始，我自己来。"); }
+    return ++calls === 1 ? toolReply("delegate-work", { role: "project:m-editor", title: "润色", brief: "润色开头", acceptance: "一版" }) : reply("后台任务排队中。");
+  });
   try {
     const budget = (activeDelegations: number) => f.store.preferences.set("web-user", "budgets", JSON.stringify({ ...f.store.preferences.budgets("web-user"), activeDelegations }));
     budget(0);
@@ -257,14 +260,18 @@ test("a queued role disabled before a slot opens keeps the original assignment u
       const view = await f.service.read(parent);
       return view.work.state === "completed" && view.delegated?.[0]?.state === "queued" ? view.delegated[0].work_id : undefined;
     }, "editor queued");
-    const work = f.store.get("web-user", id), notices = toldNow(f.store.notices);
     f.set("disabled");
     budget(1);
-    await until(async () => (await f.service.read(id)).work.state === "needs-check", "disabled role withheld");
-    assert.deepEqual(f.store.get("web-user", id), work);
-    assert.deepEqual(toldNow(f.store.notices), notices);
-    assert.equal(calls, 2);
-    assert.equal(f.store.rounds(id).length, 0);
+    await until(async () => f.store.rounds(parent).length === 2 && (await f.service.read(parent)).work.state === "completed", "the work goes on");
+    assert.deepEqual(told, [[{ title: "润色", state: "not-started", reason: "agent.handout_invalid" }]]);
+    assert.equal((await f.service.read(id)).work.state, "stopped");
+    assert.deepEqual(toldNow(f.store.notices).filter(notice => notice.work_id === id).map(({ text }) => "key" in text && [text.key, text.failure?.key]), [["workbench.assistant-notice.handoff-blocked", "workbench.agent-host.error.handout-role"]]);
+    // On again, nothing of it starts by itself, and the next turn is not told a second time.
+    f.set("active");
+    await f.service.send({ work_id: parent, text: "继续", request_id: "req-after-disabled" }, {});
+    await until(async () => f.store.rounds(parent).length === 3 && (await f.service.read(parent)).work.state === "completed", "the next turn");
+    assert.deepEqual([told.length, calls, f.store.rounds(id).length], [1, 3, 0]);
+    assert.doesNotMatch(JSON.stringify(f.requests.at(-1).messages.slice(-2)), /not-started/u);
   } finally { await f.close(); }
 });
 

@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { AgentBoardCell, AgentConversationBoardPort, AgentHandout } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { AgentBoardCell, AgentConversationBoardPort, AgentHandout, AgentUnstartedReason } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { AgentActionReviewControl, AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
 import { agentErrors } from "../errors.js";
 import type { DispatchConversation, DispatchPermission, DispatchScene } from "./port.js";
 
@@ -30,6 +31,16 @@ export const personStep = (node_id: string, steps: readonly AgentBoardCell[]) =>
 
 export const lastEnded = (steps: readonly AgentBoardCell[]) => steps.filter(step => step.ended_at).sort((a, b) => a.ended_at!.localeCompare(b.ended_at!)).at(-1);
 
+/**
+ * How a part stands whose last step ended before anything ran on it, and not by the person: withdrawn by the conversation that handed it
+ * out, or not to be started. Once anything else happened to it, that is how it stands.
+ */
+export function unstartedOf(handout: Pick<AgentHandout, "unstarted">, steps: readonly AgentBoardCell[]): { state: "withdrawn" | "not-started"; failure?: AgentUnstartedReason } | undefined {
+  const { unstarted } = handout, last = lastEnded(steps);
+  if (!unstarted || !last || last.node_id !== unstarted.node_id || last.attempt_run || openSteps(steps).length) return undefined;
+  return unstarted.failure ? { state: "not-started", failure: unstarted.failure } : { state: "withdrawn" };
+}
+
 /** What a round keeps to say this ending was handed to it: the attempt, or the step itself when it ended before any attempt. */
 export const receiptOf = (step: AgentBoardCell) => step.attempt_run ?? step.node_id;
 
@@ -56,9 +67,17 @@ export async function inHandoutEffect<T>(adapter: AgentRuntimeAdapter, control: 
 }
 export const checked = (check: () => void) => ({ beforeEffect: async () => check(), assertCurrent: () => check() });
 
+/** The plugin that has a part is off, gone or takes no work now: the part is started, told and gone on from by nobody until it is back, and what others brought still is. */
+const away = (error: unknown) => error instanceof ActionError && ["forbidden", "not_found", "unavailable"].includes(actionErrorKind(error)) ? handoutChanged("The plugin that has it takes no work now") : error;
+
 /** What a conversation may do now: by its scene, or for a part in another plugin by the installation there that has it. */
-export const permissionOf = (scene: Pick<DispatchScene, "permission" | "takers">, of: DispatchConversation, accepting?: () => void): Promise<DispatchPermission> =>
-  of.taken ? scene.takers!.standing(of.space, of.taken.plugin_id) : scene.permission(of, accepting);
+export async function permissionOf(scene: Pick<DispatchScene, "permission" | "takers">, of: DispatchConversation, accepting?: () => void): Promise<DispatchPermission> {
+  if (!of.taken) return scene.permission(of, accepting);
+  try {
+    const standing = await scene.takers!.standing(of.space, of.taken.plugin_id);
+    return { ...standing, assertCurrent: () => { try { standing.assertCurrent(); } catch (error) { throw away(error); } } };
+  } catch (error) { throw away(error); }
+}
 
 /** What `parent` handed to this conversation, as recorded; undefined for one it never handed anything. */
 export const handoutOf = (boards: AgentConversationBoardPort, parent: DispatchConversation | undefined, part: Pick<DispatchConversation, "id">): AgentHandout | undefined =>

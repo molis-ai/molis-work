@@ -1,6 +1,6 @@
 {
   "revision": "f47f61d0bbed7ae900aa4689bfd6a2f6f8d93d34",
-  "generatedAt": "2026-12-24T11:05:30Z",
+  "generatedAt": "2026-12-24T11:13:33Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 0,
@@ -10117,6 +10117,10 @@
     {
       "number": 3957,
       "title": "工作流开始或跑完时，正按着的那一下不再丢"
+    },
+    {
+      "number": 3958,
+      "title": "卡还在滑进来时按下，说「刚移动过」"
     }
   ]
 }

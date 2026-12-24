@@ -769,8 +769,10 @@ test("RAC-518 the platform's clock wakes Feed at each source's own time, stays i
 
 /** What the person has been told by Feed: what counts now, and everything they can still find. */
 const told = (home: string) => withPersonNotices(home, true, notices => ({
-  now: notices.all.current().map(({ channel_id, level, content }) => ({ channel_id, level, open: content.open?.id, body: (content.detail as { literal?: string } | undefined)?.literal,
-    ...Object.fromEntries(((content.text as { args?: Array<{ name: string; text?: string; number?: number }> }).args ?? []).map(arg => [arg.name, arg.number ?? arg.text])) })),
+  now: notices.all.current().map(({ channel_id, level, content }) => {
+    const args = (content.text as { args?: Array<{ name: string; text?: string; number?: number }> }).args, arg = (name: string) => args?.find(one => one.name === name);
+    return { channel_id, level, open: content.open?.id, source: arg("source")?.text, count: arg("count")?.number, body: (content.detail as { literal?: string } | undefined)?.literal };
+  }),
   listed: notices.all.current().length + notices.all.earlier(null, 50).items.length,
 }))!;
 /** A followed source with an account of what each scheduled pull finds; `wake` is the platform's clock coming for it. */
@@ -869,6 +871,12 @@ test("new mail: a source pointed at another address, or connected again after a 
   // The settings form sends the address along with a new name.
   await f.client.invoke(caller(CONFIGURE).context, feedSourceActions.update, { source_id: f.sourceId, name: "Renamed", description: "", values: { feed_url: f.entry.feed_url } });
   assert.ok(lastPull(), "so does a new name");
+  // One synced from another device comes without its address, and takes the one the person gives it here.
+  const { config_json } = f.feedDb.prepare("SELECT config_json FROM feed_sources WHERE source_id = ?").get(f.sourceId) as { config_json: string };
+  f.feedDb.prepare("UPDATE feed_sources SET config_json = '{}' WHERE source_id = ?").run(f.sourceId);
+  await f.client.invoke(caller(CONFIGURE).context, feedSourceActions.update, { source_id: f.sourceId, values: { feed_url: f.entry.feed_url } });
+  assert.deepEqual(JSON.parse((f.feedDb.prepare("SELECT config_json FROM feed_sources WHERE source_id = ?").get(f.sourceId) as { config_json: string }).config_json), JSON.parse(config_json));
+  await f.client.invoke(caller(SYNC).context, feedSourceActions.sync, { source_id: f.sourceId });
   const elsewhere = "https://example.com/elsewhere.xml";
   f.feeds.set(elsewhere, feedXml([{ id: "old-a", title: "Old A" }, { id: "old-b", title: "Old B" }]));
   await f.client.invoke(caller(CONFIGURE).context, feedSourceActions.update, { source_id: f.sourceId, values: { feed_url: elsewhere } });

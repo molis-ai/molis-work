@@ -128,7 +128,7 @@ export function createFeedSourceHandlers(board: string, ports: FeedSourceActionP
         // The plan's guard holds the pull's own writes only: what the pull brought in is judged after it, when the source has moved on.
         outcome = await pullDueSource(ports.sources(caller), (source, key, authority) => sync({ source_id: source.source_id }, caller, key, authority.beforeEffect), input.source_id, input.due_at, caller);
       } finally { ports.afterWake?.(); }
-      // The pull is over whatever comes of telling it: a batch that could not be told is told with the next message.
+      // The pull is over whatever comes of telling it: its messages are in Feed, and the next ones are told as usual.
       if (followed) await ports.tellNewMail?.(input.source_id, from, caller).catch(() => undefined);
       return { outcome };
     }),

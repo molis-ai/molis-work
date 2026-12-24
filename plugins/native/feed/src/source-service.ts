@@ -62,7 +62,8 @@ async function normalizeRegistration(input: Exclude<FeedSourceRegistration, { ki
   const { values } = await connector.configure({ integration_id, values: original, ...(preset_id ? { preset_id } : {}) });
   return {
     kind: entry.service_id, definitionId: integration_id, config: { input: original, values, ...(preset ? { preset_id } : {}) },
-    matches: config => config.preset_id === preset_id && (preset !== undefined || Object.entries(values).every(([key, value]) => (config.values as SourceValues)[key] === value)),
+    // A source synced from another device has no address here until the person gives it one.
+    matches: config => config.preset_id === preset_id && (preset !== undefined || Object.entries(values).every(([key, value]) => (config.values as SourceValues | undefined)?.[key] === value)),
     name: input.name?.trim() || preset?.label || entry.title!, description: preset?.limitations?.join(" · ") ?? "",
   };
 }

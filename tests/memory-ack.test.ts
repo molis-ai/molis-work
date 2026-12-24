@@ -2,11 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { AssistantActivity, AssistantMemoryChange } from "@molis-ai/molis-work-contracts/services/assistant";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
-import { memoryAck } from "../apps/workbench/src/browser/assistant/memory-ack.js";
+import type { memoryAck as Ack } from "../apps/workbench/src/browser/assistant/memory-ack.js";
 import { pageText } from "./fixtures/page-text.js";
+import { browserModule } from "./fixtures/workbench-browser-module.js";
 
 // Under the answer that kept something: where it is used now, and what can be done about it there (116-3, decision 122 ③).
-Object.assign(globalThis, { t: { text: pageText("zh") } });
+const { memoryAck } = browserModule("assistant/memory-ack", { t: { text: pageText("zh") }, Intl, URL }) as { memoryAck: typeof Ack };
 const kept = (memory_id: string) => ({ call_id: "call-" + memory_id, verb: "memory-keep", target: "", state: "completed", memory_id }) as AssistantActivity;
 const change = (memory_id: string, now: string[] | null | undefined, more: Partial<AssistantMemoryChange> = {}) => ({ change_id: "change-" + memory_id, kind: "kept", memory_id, spaces: ["river"], text: "通知里别用感叹号", state: "active", undoable: true, ...(now === undefined ? {} : { now }), ...more }) as AssistantMemoryChange;
 const drawn = (activity: AssistantActivity[], changes: AssistantMemoryChange[]) => memoryAck(activity, { work: {} as never, memory_changes: changes }, "河岸 <放映会>");

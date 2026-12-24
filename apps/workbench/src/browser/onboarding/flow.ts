@@ -3,7 +3,7 @@ import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/ag
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import type { BlueprintAdoptionApplyResult, BlueprintAdoptionPreviewResult, BlueprintAdoptionTarget, BlueprintAdoptionUndoResult, BlueprintApplyStep, BlueprintLibraryResult } from "@molis-ai/molis-work-contracts/services/blueprints";
 import { readEventStream } from "../browser-utils.js";
-import { ONBOARDING_ADOPTING_PREFIX, forgetFirstTask, keepFirstTask } from "../first-task.js";
+import { ONBOARDING_ADOPTING_PREFIX, forgetFirstTask, keepFirstTask, readFirstTask } from "../first-task.js";
 import type { AskHost, Pack } from "./ask.js";
 import { heldOf } from "./materials.js";
 import { say, type Render } from "./parts.js";
@@ -347,10 +347,10 @@ export function createFlow(host: FlowHost) {
   /** The space this round set up: what the adoption answered, or the round's own once the Host has filed it there. */
   const landing = () => { const target = adopted?.target ?? made?.target; return !target ? journeyOf().project_id : target.kind === "project" ? target.project_id : PERSONAL_SPACE_PROJECT_ID; };
   /** Once a plugin has the code folder, it has the first task too, in its own box: that is the page the person lands on. */
-  const taken = () => { const { adoption, take_result: result } = journeyOf(); return Boolean(adoption?.take && result && !result.not_taken); };
+  const handedOver = () => { const { adoption, take_result: result } = journeyOf(); return Boolean(adoption?.take && result && !result.not_taken); };
   function putFirstTask() {
     const task = page.tidy ? "" : firstTask().trim();
-    if (taken()) forgetFirstTask();
+    if (handedOver()) forgetFirstTask();
     else if (task) keepFirstTask(landing(), task);
   }
   function land() {
@@ -398,7 +398,7 @@ export function createFlow(host: FlowHost) {
       // A project the person has knows which scenes it already holds.
       packs = (await api<BlueprintLibraryResult>((journey.existing ? inProject(journey.project_id) : "") + "/api/blueprints/library")).packs;
       // Loaded again once it was done: what was kept of the first task stands, with the person's own words, unless the plugin has it.
-      if (journey.phase === "complete") { if (taken()) forgetFirstTask(); goIn(); return; }
+      if (journey.phase === "complete") { if (handedOver() && readFirstTask(landing())) forgetFirstTask(); goIn(); return; }
       if (journey.requires_reselection) await start();
       if (journeyOf().phase === "selecting") {
         journeyOf().sources = sources.kinds.map(kind => journeyOf().sources.find(source => source.kind === kind) ?? { kind, selected: false, days: 30 });

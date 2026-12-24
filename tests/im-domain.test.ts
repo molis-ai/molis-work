@@ -172,7 +172,23 @@ test("IM shares original group context, isolates Threads, shares replies with ba
     const oldest = (await f.call(bob.session, "GET", `/rooms/${room.id}/messages?limit=3&before=${earlier.next_before}`)).body as ImMessagePage;
     assert.deepEqual(oldest.messages.map(m => m.body), ["原文 0", "原文 1"]); assert.equal(oldest.has_more, false); assert.equal(oldest.next_before, null);
     const state = (await f.call(bob.session, "GET", `/rooms/${room.id}`)).body;
-    assert.equal(state.threads.length, 2); assert.ok(state.threads.every((t: { reply_count: number }) => t.reply_count === 1));
+    assert.equal(state.threads.length, 2);
+  } finally { await f.close(); }
+});
+
+test("IM reading a discussion never walks every message of it once for each topic", async t => {
+  const f = await fixture();
+  try {
+    const alice = await f.person("一骏"), room = (await f.post(alice.session, "/rooms", { title: "产品讨论" })).body.room as ImRoom, main = `/rooms/${room.id}`;
+    for (const title of ["入口", "海报"]) assert.equal((await f.post(alice.session, `${main}/threads`, { title, body: `说说${title}` })).status, 200);
+    const { db } = f, prepare = db.prepare.bind(db), asked = new Set<string>();
+    const recorded = t.mock.method(db, "prepare", (sql: string) => { asked.add(sql); return prepare(sql); });
+    const state = (await f.call(alice.session, "GET", main)).body as ImRoomState;
+    recorded.mock.restore();
+    assert.deepEqual(state.threads.map(({ title }) => title), ["入口", "海报"]);
+    const plans = [...asked].filter(sql => sql.includes("im_messages")).map(sql => ({ sql, steps: prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...Array.from(sql.matchAll(/\?/gu), () => null)) as { detail: string }[] }));
+    assert.ok(plans.length);
+    for (const { sql, steps } of plans) assert.deepEqual(steps.filter(({ detail }) => /^SCAN (?:im_messages|m)\b/u.test(detail)), [], sql);
   } finally { await f.close(); }
 });
 
@@ -528,7 +544,6 @@ test("IM-05 words quoted from outside go out exactly as taken and never say that
     const found = (await f.call(bob.session, "GET", `${main}/search?q=${encodeURIComponent("嘉宾名单")}`)).body as ImSearchPage;
     assert.deepEqual(found.items.map(item => item.id), [message.id]);
     const state = (await f.call(bob.session, "GET", main)).body as ImRoomState;
-    assert.equal(state.threads[0]!.latest_reply, "第一位");
     assert.equal(state.room.latest_message, "第一位");
     const seen = JSON.stringify([sent.body, quote, reply, share, found, state, (await f.call(bob.session, "GET", `${main}/messages`)).body]);
     assert.doesNotMatch(seen, /shelf_item|shelf-1|"object"|"none"/u);

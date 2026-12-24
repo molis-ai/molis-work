@@ -123,15 +123,12 @@ function listRooms(db: ImDatabase, memberId: string): ImRoom[] {
 }
 
 function readThread(db: ImDatabase, roomId: string, threadId: string): ImThread {
-  const row = db.prepare(`SELECT t.*, (SELECT COUNT(*) FROM im_messages WHERE thread_id = t.id) AS reply_count,
-    (SELECT ${saidIn("m")} FROM im_messages m WHERE m.thread_id = t.id ORDER BY m.sequence DESC LIMIT 1) AS latest_reply
-    FROM im_threads t WHERE t.id = ? AND t.room_id = ?`).get(threadId, roomId) as unknown as Row | undefined;
+  const row = db.prepare("SELECT * FROM im_threads WHERE id = ? AND room_id = ?").get(threadId, roomId) as unknown as Row | undefined;
   if (!row) throw new ImError("im.thread_not_found", "Thread not found in this room", 404, { text_key: "workbench.local-collab.error.thread-missing" });
   return {
     id: String(row.id), room_id: String(row.room_id), title: String(row.title),
     source_message_id: row.source_message_id === null ? null : String(row.source_message_id), created_by: String(row.created_by),
     created_at: String(row.created_at), updated_at: String(row.updated_at),
-    reply_count: Number(row.reply_count), latest_reply: row.latest_reply === null ? null : String(row.latest_reply),
   };
 }
 

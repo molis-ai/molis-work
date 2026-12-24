@@ -251,13 +251,19 @@ test("UIC-10 the start-up sweep names the drafts whose project or plugin is gone
   assert.equal(response.status, 200, await response.clone().text());
   assert.deepEqual(await response.json(), { remove: gone }, "a project no longer in the Home goes whole, a framed page's too; one in the recycle bin keeps what it can come back to; this project's plugin, the Workbench's own, Home drafts and other keys stay");
   assert.equal((await f.request("/api/composer/drafts/sweep", { method: "GET" })).status, 405);
-  // A project list that cannot be read says nothing of what is gone.
-  const rename = (from: string, to: string) => { const db = openTestSqlite(join(f.home, "projects", "catalog.db")); db.exec(`ALTER TABLE ${from} RENAME TO ${to}`); db.close(); };
-  rename("projects", "projects_hidden");
+  // A catalog refused for its version gives the Home's own pages an empty project list, which says nothing of what is gone.
+  const version = (value?: string) => {
+    const db = openTestSqlite(join(f.home, "projects", "catalog.db"));
+    const { value: was } = db.prepare("SELECT value FROM catalog_meta WHERE key='schema_version'").get() as { value: string };
+    if (value !== undefined) db.prepare("UPDATE catalog_meta SET value=? WHERE key='schema_version'").run(value);
+    db.close();
+    return was;
+  };
+  const current = version("99999");
   const refused = await f.request("/api/composer/drafts/sweep", { method: "POST", body: { keys: [...kept, ...gone] } });
   assert.ok(refused.status >= 400, String(refused.status));
   assert.equal("remove" in await refused.json(), false);
-  rename("projects_hidden", "projects");
+  version(current);
 });
 
 test("S-composer-source-call item 4: a picked note the target cannot read stops the send; nothing is written", async (t) => {

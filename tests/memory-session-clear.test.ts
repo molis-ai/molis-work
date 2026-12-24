@@ -262,11 +262,13 @@ test("Session view and clear include what was learned in the session: long-term 
   assert.deepEqual(page.total, { kind: "exact", value: 2 });
   const later = await service.propose(person("later"), { text: "周报附项目进度", kind: "preference", basis: "inferred",
     why: "在另一个会话里建议修改这条记忆", from: "extraction", supersedes: learned.memory_id }, { sources: [elsewhere] });
+  assert.deepEqual(await service.sessionClear.noted(who), [learned.memory_id], "shown beside the conversation before anything is cleared");
   const result = await service.sessionClear.clear(who);
   assert.equal(result.complete, true, JSON.stringify(result));
   const left = (await service.list(person("after"), { spaces: ["*"] })).items.map(item => item.memory_id);
   assert.ok(!left.includes(learned.memory_id), "the long-term memory learned in this session is forgotten with it");
   assert.ok(left.includes(kept.memory_id), "one learned elsewhere stays");
+  assert.deepEqual(await service.sessionClear.noted(who), []);
   assert.ok(!(await service.candidates(person("after-candidates"))).some(item => item.candidate_id === suggestion.candidate_id));
   assert.ok((await f.raw().candidates.list()).some(item => item.candidate_id === later.candidate_id), "a candidate created after preview in another session is not selected by its replacement target");
   assert.ok((await service.changes(person("changes"), { spaces: ["*"] })).some(change => change.memory_id === learned.memory_id && change.kind === "removed"));

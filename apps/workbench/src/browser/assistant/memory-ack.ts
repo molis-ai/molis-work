@@ -18,7 +18,7 @@ export function memoryAck(activity: readonly AssistantActivity[], view: Pick<Vie
     const { now = change.spaces, change_id } = change, everywhere = now.includes(MEMORY_EVERYWHERE);
     const where = everywhere ? say("workbench.memory-page.ack-everywhere") : now.includes(PERSONAL_SPACE_PROJECT_ID) ? say("workbench.memory-page.ack-personal")
       : now.length === 1 && project ? say("workbench.memory-page.ack-project", { project }) : say("workbench.memory-page.ack-projects", { count: now.length });
-    return [`<div class="memory-ack"><span>${escapeHtml(where)}</span>${button(say("workbench.memory-page.ack-show"), "show", change_id)}${everywhere ? "" : button(say("workbench.memory-page.ack-everywhere-do"), "everywhere", change_id)}${button(say("common.control.undo"), "undo", change_id, "ghost")}</div>`];
+    return [`<div class="memory-ack"><span>${escapeHtml(where)}</span>${button(say("workbench.memory-page.ack-show"), "show", change_id)}${everywhere ? "" : button(say("workbench.memory-page.ack-everywhere-do"), "everywhere", change_id)}${KEPT.has(change.kind) || change.undoable ? button(say("common.control.undo"), "undo", change_id, "ghost") : ""}</div>`];
   }).join("");
 }
 

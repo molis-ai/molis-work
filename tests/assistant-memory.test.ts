@@ -248,6 +248,8 @@ test("what the person asks to keep is remembered in Prologue Memory, recalled on
     const firstView = await service.read(first.work.work_id);
     assert.deepEqual(firstView.memory_changes?.map(change => [change.kind, change.text, change.undoable]).sort(),
       [["kept", "回答用要点列表", false], ["kept", "项目甲里 NSM 指北极星指标", true]], "once the person changed where one is used, its first keep is no longer taken back on its own");
+    assert.deepEqual(firstView.memory_changes?.map(change => [change.text, change.spaces, change.now]).sort(),
+      [["回答用要点列表", ["project-a"], ["*"]], ["项目甲里 NSM 指北极星指标", ["project-a"], ["project-a"]]], "the line under the answer says where it is used now");
     // Project A's work sees both.
     const inA = await round("NSM 这周怎么样", projectA, "req-memory-003");
     assert.match(recalled(inA.first), /memory-recall[\s\S]{0,400}项目甲里 NSM 指北极星指标/);
@@ -277,6 +279,7 @@ test("what the person asks to keep is remembered in Prologue Memory, recalled on
     const personal = await round("记住 x", null, "req-memory-007");
     const keptHere = (await service.read(personal.work.work_id)).rounds[0]!.activity.find(item => item.verb === "memory-keep");
     assert.equal(keptHere?.state, "completed");
+    assert.equal(keptHere?.memory_id, (await service.memory.memories(PERSONAL_SPACE_PROJECT_ID)).find(item => item.text === "记住 x")?.memory_id, "the step names what it kept");
     assert.deepEqual((await service.memory.memories(PERSONAL_SPACE_PROJECT_ID)).filter(item => item.spaces.includes(PERSONAL_SPACE_PROJECT_ID)).map(item => [item.text, item.spaces]), [["记住 x", [PERSONAL_SPACE_PROJECT_ID]]]);
 
     // Forming memories switched off: the round is not given the tools at all; what is kept is still used.

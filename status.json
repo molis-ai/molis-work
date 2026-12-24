@@ -1,9 +1,9 @@
 {
-  "revision": "f9e6536473ff8fe580b584262068a566b37087dd",
-  "generatedAt": "2026-12-24T16:22:19Z",
+  "revision": "28c2eddafde07a8db13ccab58e1dd7dd1832070b",
+  "generatedAt": "2026-12-24T16:24:08Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 6,
+    "active": 5,
     "next": 2,
     "ready": 7,
     "design": 0,
@@ -15,7 +15,6 @@
       "115-2A",
       "118-4",
       "123-6",
-      "124-5",
       "124-6",
       "134-4"
     ],
@@ -4366,7 +4365,7 @@
       "code": "70-3",
       "anchor": "batch-70-item-3",
       "batch": "70",
-      "title": "`70-3` · YouTube 纯文本字幕轨提取（PR B） （→ `124-5`，决定 73）",
+      "title": "`70-3` · YouTube 纯文本字幕轨提取（PR B） （不做，用户 2026-12-24 定，见 `124-5`；原经决定 73 改归 `124-5`）",
       "kind": "无需处理",
       "status": "无需处理",
       "progressText": "无需处理",
@@ -7258,21 +7257,19 @@
       "code": "124-5",
       "anchor": "batch-124-item-5",
       "batch": "124",
-      "title": "Gmail 全文和附件、YouTube 字幕",
+      "title": "Gmail 全文和附件",
       "kind": "实现",
-      "status": "待评审",
-      "progressText": "待评审",
+      "status": "已合入",
+      "progressText": "已合入",
       "condition": "",
-      "group": "active",
+      "group": "merged",
       "prs": [
         "3971"
       ],
-      "openPrs": [
-        "3971"
-      ],
+      "openPrs": [],
       "parts": [],
-      "who": "yijunw0212",
-      "note": "开放 PR：#3971 lane/124-5-mail-attachments",
+      "who": "",
+      "note": "Gmail 全文与附件；YouTube 字幕按用户 2026-12-24 取消；真实 Gmail 归 BL-b124-2-acceptance",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8309,7 +8306,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 124-5、124-6",
+      "condition": "等 124-6",
       "group": "next",
       "prs": [],
       "openPrs": [],
@@ -8317,7 +8314,6 @@
       "who": "",
       "note": "",
       "waiting": [
-        "124-5",
         "124-6"
       ],
       "partial": [],
@@ -8981,7 +8977,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/f9e6536473ff8fe580b584262068a566b37087dd/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/28c2eddafde07a8db13ccab58e1dd7dd1832070b/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -9455,7 +9451,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 57、73-B 等 62 项",
+      "condition": "等 57、73-B 等 61 项",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -9517,7 +9513,6 @@
         "122-3",
         "122-4",
         "123-6",
-        "124-5",
         "124-6",
         "124-8",
         "124-7",

@@ -296,7 +296,8 @@ function showMaterialRecovery(page: Page, id: string, failures: readonly FailedM
 
 /** One way to start a round, shared by the composer and by continuing from a breakpoint. */
 export async function startRound(page: Page, id: string, input: string | MaterialText | undefined, intent: string, modelValue: string, selection: RoundSelection, extra: Record<string, unknown> = {}) {
-  const { s } = page, { composerModels } = page.refs, [provider_id, model_id] = JSON.parse(modelValue || "[]") as [string, string];
+  if (!modelValue) throw new Error(page.readText("coding.model.choose-first"));
+  const { s } = page, { composerModels } = page.refs, [provider_id, model_id] = JSON.parse(modelValue) as [string, string];
   const task = typeof input === "object" ? input.text : input;
   let started: (StartedRound & { readonly run?: { readonly ref?: { readonly run_id?: string } } }) | null;
   try {

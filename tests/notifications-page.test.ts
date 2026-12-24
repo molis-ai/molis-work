@@ -31,27 +31,27 @@ class Node_ extends EventTarget {
 
 /** The page's part of the notifications on a project page `p`, with the conversation, the plugin page in front and the Host given by the test. */
 function openPage(t: { after(run: () => void): void }, options: { front?: string; answer?: (body: Record<string, unknown>) => unknown } = {}) {
-  const you = new Node_(), count = new Node_(), tile = new Node_(), panel = new Node_(), plugins = new Node_(), discussion = new Node_(), settings = new Node_(), card = new Node_(), lifetime = new AbortController();
+  const you = new Node_(), count = new Node_(), tile = new Node_(), panel = new Node_(), plugins = new Node_(), discussion = new Node_(), settings = new Node_(), card = new Node_(), key = new Node_(), lifetime = new AbortController();
   discussion.dataset = { sideTool: "discussion" }; card.hidden = true; card.dataset = { agentReviewItem: "r1" };
   tile.dataset = { pluginId: TODO, workSurfaceOpen: TODO }; panel.hidden = true; count.hidden = true;
   const place = { front: options.front ?? "home", settings: "", object: undefined as string | undefined }, sent: Record<string, unknown>[] = [];
   const document = Object.assign(new EventTarget(), {
     hidden: false,
-    querySelector: (selector: string) => selector === "[data-bar-you]" ? you : selector === "[data-bar-notices-count]" ? count : selector === "[data-bar-menu=plugins]" ? plugins : selector.startsWith(".mw-menu__item") ? settings
+    querySelector: (selector: string) => selector === "[data-bar-you]" ? you : selector === "[data-bar-notices-count]" ? count : selector === "[data-work-keys] [data-dialog-open]" ? key : selector === "[data-bar-menu=plugins]" ? plugins : selector.startsWith(".mw-menu__item") ? settings
       : selector.startsWith("[data-settings-panel") ? { checkVisibility: () => selector.includes(`"${place.settings}"`) } : selector.startsWith(".plugin-rail-items") ? { dataset: { workSurfaceOpen: place.front } } : null,
     querySelectorAll: (selector: string) => selector.startsWith(".plugin-rail-item[") ? [tile] : selector === "[data-side-tool]" ? [discussion] : selector.startsWith("[data-agent-review-item]") ? [card] : [],
   });
-  const session = { signal: lifetime.signal, project: { id: "p" }, curId: null as string | null, urgentWorks: new Set<string>(), unreadWorks: new Set<string>() };
+  const session = { signal: lifetime.signal, project: { id: "p" }, curId: null as string | null, urgentWorks: new Set<string>(), unreadWorks: new Set<string>() }, display = { discussionMode: false };
   let refreshes = 0;
   document.addEventListener("molis-work:attention-refresh", () => refreshes++);
   const { createNotifications, settingsPathOf } = browserModule("notifications/state", {
     document, CustomEvent, performance, location: { hash: "" }, URL, setTimeout, Element: Node_, t: { text: pageText("zh") },
     molisWorkRequest: async (_path: string, { body }: { body: Record<string, unknown> }) => { sent.push(structuredClone(body)); return options.answer?.(body) ?? {}; },
   });
-  const page = createNotifications({ host: { openItem() {} }, session, display: { discussionMode: false }, panel, openWork() {}, openDiscussion() {}, openObject: () => place.object, openOnItsPage() {}, changed() {}, putAway: () => undefined });
+  const page = createNotifications({ host: { openItem() {} }, session, display, panel, openWork() {}, openDiscussion() {}, openObject: () => place.object, openOnItsPage() {}, changed() {}, putAway: () => undefined });
   t.after(() => lifetime.abort());
   const read = (items: PersonNotification[] | null, started = performance.now()) => document.dispatchEvent(new CustomEvent("molis-work:attention", { detail: { started, notifications: items && { items, put_off: [] } } }));
-  return { page, read, you, count, tile, plugins, discussion, settings, card, panel, session, sent, place, document, lifetime, settingsPathOf, get refreshes() { return refreshes; } };
+  return { page, read, you, count, tile, plugins, discussion, settings, card, key, display, panel, session, sent, place, document, lifetime, settingsPathOf, get refreshes() { return refreshes; } };
 }
 
 test("the number counts what interrupts until it is seen, and what waits until it is done; what is in front of the person is left out", t => {
@@ -89,6 +89,16 @@ test("what only marks its place lights the discussion's tool, or the settings be
   assert.deepEqual([home.settings.dataset.dot, home.you.dataset.dot], [undefined, undefined]);
   assert.deepEqual(home.sent, [{ state: "seen", notification_id: upkeep.notification_id }]);
   await settled();
+});
+
+test("the key that opens the conversation tells of the assistant's only while that is what it opens", t => {
+  const home = openPage(t);
+  home.read([notice({ level: "silent", work_id: "w1" })]);
+  assert.equal(home.key.dataset.dot, "news");
+  home.display.discussionMode = true; home.page.look();
+  assert.equal(home.key.dataset.dot, undefined, "the bar is set to the discussion");
+  home.display.discussionMode = false; home.page.look();
+  assert.equal(home.key.dataset.dot, "news", "and back");
 });
 
 test("the conversations' own marks tell what waits from what is only new", t => {

@@ -12,6 +12,7 @@ import { createPluginProject, packPluginProject, runPluginCli, validatePluginMan
 import { PLUGIN_INSTALL_PERMISSIONS, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
 import { parsePluginManifest, type ManifestAdvisory } from "@molis-ai/molis-work-plugin-sdk";
 import { createTextReader } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { declarationRefusal } from "./fixtures/declaration-manifest.js";
 import { ref } from "./fixtures/home-sandbox.js";
 import { openTestHome } from "./fixtures/test-home.js";
 
@@ -32,6 +33,24 @@ function manifest() {
 test("public Manifest parser preserves author declarations", () => {
   const input = manifest();
   assert.deepEqual(parsePluginManifest(input), input);
+});
+
+test("S-105 an unknown field of the conversation declaration is refused by name when the package is checked and when it is made", async t => {
+  const directory = mkdtempSync(join(tmpdir(), "molis-agent-conversation-"));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const file = join(directory, "manifest.json");
+  const authored = (conversation: unknown) => ({ ...manifest(), entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
+    prompts: [{ prompt_id: "reviewer", kind: "agent", class: "editable", reply_language: "follow", title: { literal: "Reviewer" } }],
+    agent: { roles: [{ role_id: "reviewer", name: "Reviewer" }], conversation } });
+  mkdirSync(join(directory, "prompts"), { recursive: true });
+  writeFileSync(join(directory, "index.mjs"), "export default {};");
+  writeFileSync(join(directory, "prompts/reviewer.md"), "Review each item carefully.\n");
+  writeFileSync(file, JSON.stringify(authored({ full: { window_ratio: 0.8 } })));
+  await packPluginProject(directory, join(directory, "bundle.json"));
+  writeFileSync(file, JSON.stringify(authored({ full: { window_ration: 0.8 } })));
+  await assert.rejects(validatePluginManifestFile(file), declarationRefusal(/agent\.conversation\.full\.window_ration is not a field of the conversation declaration/));
+  await assert.rejects(packPluginProject(directory, join(directory, "refused.json")), declarationRefusal(/agent\.conversation\.full\.window_ration/));
+  assert.equal(existsSync(join(directory, "refused.json")), false);
 });
 
 test("RAC-2637 S-105 validating and packing an unknown Agent field succeeds and reports one author warning", async t => {

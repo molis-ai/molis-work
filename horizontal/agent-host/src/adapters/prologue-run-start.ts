@@ -116,7 +116,8 @@ function startInput(request: AgentStartRequest, role: FrozenRole, persona: Retur
       ...(role.host_tools.includes(SUBMIT_RESULT_TOOL) && role.result_schema ? { result_schema: role.result_schema } : {}),
     },
     ...(roundTail.length ? { round_tail: roundTail } : {}),
-    ...(role.compaction ? { compaction: { prompt: role.compaction.prompt.body, above_tokens: provenance.frozen.compaction?.above_tokens ?? role.compaction.above_tokens } } : {}),
+    ...(role.compaction ? { compaction: { prompt: role.compaction.prompt.body, above_tokens: provenance.frozen.compaction!.above_tokens, keep_ratio: role.compaction.keep_ratio } } : {}),
+    ...(role.stuck_after === undefined ? {} : { stuck_after: role.stuck_after }),
     task: request.task,
     ...(role.memory ? { memory: structuredClone(role.memory) } : {}),
     ...(role.subagents ? { subagents: structuredClone(role.subagents) } : {}),
@@ -133,7 +134,7 @@ function startInput(request: AgentStartRequest, role: FrozenRole, persona: Retur
     ...(request.background_wait_id ? { background_wait_id: request.background_wait_id } : {}),
     ...(request.queued_wait_id ? { queued_wait_id: request.queued_wait_id } : {}), ...(request.queued ? { queued: request.queued } : {}),
     ...(request.session_title ? { session_title: request.session_title } : {}),
-    ...(role.side_panel ? { side_panel: role.side_panel } : {}), ...(role.started_by_job ? { started_by_job: true as const } : {}),
+    ...(role.side_panel ? { side_panel: role.side_panel } : {}), ...(role.started_by ? { started_by: role.started_by } : {}),
   };
 }
 
@@ -161,12 +162,27 @@ export async function takeImagesIn(runtime: PrologueRuntimePort, wanted: readonl
   return { materials, release };
 }
 
+/**
+ * The request with what the plugin declares filled in where it says nothing itself. What this model cannot take is dropped, never refused:
+ * the person chose the model, and the declaration only prefers.
+ */
+export function withPreferred(request: AgentStartRequest, { preferred }: FrozenRole, model: PrologueModelConfiguration): AgentStartRequest {
+  const { reasoning_effort, max_output_tokens, max_total_tokens } = preferred ?? {};
+  // A model that thinks to a budget needs room above it for the answer (`runModelParams` refuses less).
+  const thinking = typeof model.thinking === "object" ? Math.max(1_024, model.thinking.budget_tokens) : 0;
+  const budget = { ...(max_total_tokens === undefined ? {} : { max_total_tokens }),
+    ...(max_output_tokens === undefined || max_output_tokens <= thinking ? {} : { max_output_tokens }), ...request.budget };
+  return { ...request, ...(Object.keys(budget).length ? { budget } : {}),
+    ...(request.reasoning_effort === undefined && reasoning_effort && model.reasoning_effort === true ? { reasoning_effort } : {}) };
+}
+
 /** Start one round of a session already checked as idle: the runtime runs it, and the store follows it from its first event. */
-export async function startPrologueRun(context: RunStartContext, request: AgentStartRequest, session: SessionRecord, execution?: AgentStartExecution): Promise<AgentRunHandle> {
+export async function startPrologueRun(context: RunStartContext, asked: AgentStartRequest, session: SessionRecord, execution?: AgentStartExecution): Promise<AgentRunHandle> {
   const { runtime, store } = context;
-  if ((request.original_input || request.continued_from) && !runtime.sessions.originalInput) throw agentErrors.capability_unavailable("Original input reader unavailable", { key: "common.error.invalid" });
-  const original = await runtime.sessions.originalInput?.(request.session.session_id, request);
-  const { textMaterials, imageMaterials, taskMaterialId, model, role, mode } = await checkRoundStartable(context, request);
+  if ((asked.original_input || asked.continued_from) && !runtime.sessions.originalInput) throw agentErrors.capability_unavailable("Original input reader unavailable", { key: "common.error.invalid" });
+  const original = await runtime.sessions.originalInput?.(asked.session.session_id, asked);
+  const { textMaterials, imageMaterials, taskMaterialId, model, role, mode } = await checkRoundStartable(context, asked);
+  const request = withPreferred(asked, role, model);
   const at = store.now().toISOString();
   const frozen = { ...freezeRunStart({ request, role, model, textMaterials, imageMaterials, defaultWindow: runtime.defaultContextWindowTokens, callId: execution?.call_id }),
     ...(original ? { original_input: original.ref } : {}), ...(request.continued_from ? { continued_from: request.continued_from } : {}) };

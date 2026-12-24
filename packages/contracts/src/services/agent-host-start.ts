@@ -43,7 +43,7 @@ export interface AgentStartExecution extends ActionCallOrigin {
   subagentGateway?(role: AgentFrozenSubagentRole, session: AgentSessionRef): Promise<NonNullable<AgentFrozenRole["action_gateway"]>>;
   /** Current declaration and execution ceiling, checked again at the child's actual dispatch. */
   assertSubagent?(role: Pick<AgentFrozenSubagentRole, "role_id" | "execution" | "host_tools">): void;
-  /** The plugin's own check of the conversation's goal (`conversation_board.goal_verifier_action`), called with this round's grant. */
+  /** The plugin's own check of the conversation's goal (`agent.conversation.done.done_action`), called with this round's grant. */
   checkGoal?(input: import("./agent-conversations.js").AgentGoalCheckInput, signal: AbortSignal): Promise<import("./agent-conversations.js").AgentGoalCheckResult>;
   /** Same owner check at the final write/answer boundary; must outlive the start invocation. */
   assertBeforeDispatch?(purpose?: "stop-record"): void;
@@ -462,6 +462,10 @@ interface AgentFrozenStartFields {
     /** Present when the run used the person's edit of this prompt (its revision) instead of the default. */
     user_revision?: number }>;
   skills: AgentFrozenSkill[];
+  /** The person asked for this round without Skills of the model's own choosing. */
+  auto_skills?: false;
+  /** One call of its plugin's owned the round (`services.agents.run`): it could not wait past that call, and nothing goes on from it by itself. */
+  one_call?: true;
   /** The language the round was told to reply in (`AgentStartAuthority.reply_language`); absent when it was told none. */
   reply_locale?: UiLanguageTag;
   /**
@@ -726,8 +730,10 @@ export interface AgentFrozenRole {
    * switches; a round that may not operate only looks. Asked again before each look and act: false once the person took the permission back.
    */
   side_panel?: () => boolean;
-  /** A job of the plugin starts the round, no action of the person's: with `side_panel`, only as it goes on from a round that had it. */
-  started_by_job?: true;
+  /** The round belongs to one call of its plugin's (`frozen.one_call`). */
+  one_call?: true;
+  /** Who starts the round: the person, or a job of the plugin with nobody there: with `side_panel`, only as it goes on from a round that had it. */
+  started_by?: "person" | "job";
   /** Trusted Host composition only: where the round works, frozen into its record (`directories`). */
   directories?: RunDirectories;
   subagents?: AgentFrozenSubagentRole[];
@@ -737,7 +743,11 @@ export interface AgentFrozenRole {
   role_id: string;
   execution: AgentRoleExecution;
   /** Separate selection prompt: never composed into the executing role. */
-  compaction?: { prompt: AgentPromptText; above_tokens: number; window_ratio?: number };
+  compaction?: { prompt: AgentPromptText; window_ratio: number; keep_ratio?: number };
+  /** What the plugin declares for a round where neither its request nor the person's settings say. The adapter drops what the model cannot take. */
+  preferred?: Pick<AgentStartInputFields, "reasoning_effort"> & Pick<AgentRunBudget, "max_output_tokens" | "max_total_tokens">;
+  /** Replies in a row that moved nothing on before the round stops and says so. */
+  stuck_after?: number;
   /** Separate review prompt, the same: never composed into the executing role. */
   /**
    * The Host assigns project and task prompts to the slot after the selected Character. The reply language is `round_tail`: the
@@ -804,7 +814,8 @@ interface AgentStartInputFields extends MaterialNotices {
   session: AgentSessionRef;
   /** The assembled task for this Run; it may contain Host-derived text and is not proof of personal authorship. */
   task: string;
-  role_id: string;
+  /** One of the plugin's own roles. Absent: the one the conversation's last round ran as, or the one it declares for a new conversation. */
+  role_id?: string;
   /** A configured provider/model selected for this run, resolved by the Host. */
   model_selection?: { provider_id: string; model_id: string };
   /** Refused unless the selected model is marked as taking a reasoning effort. */
@@ -845,6 +856,7 @@ export type AgentStartInput = AgentStartInputFields & AgentWorkspace;
 
 /** The Host's request to a runtime: the plugin's input, who it is for (from the call) and the role the Host froze. Host and adapters only. */
 export type AgentStartRequest = AgentStartInput & AgentSessionOwner & {
+  role_id: string;
   /**
    * Filled in by the Host before the adapter is called. Absent only on a direct
    * adapter call, which an adapter must refuse rather than guess around.

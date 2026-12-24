@@ -4,12 +4,14 @@ import { capabilityStepReader } from "../action-words.js";
 import { projectActionLocaleReaders } from "../web-mcp-action-settings.js";
 import { hostWorkTitler, AssistantService, type AssistantServicePorts } from "./assistant-service.js";
 import { ASSISTANT_ATTACHMENT_OWNER, assistantAttachmentImage, assistantAttachments, assertPinnedMaterialNotCredential, c03WorkspaceMaterialForbidden } from "./assistant-attachments.js";
+import { AGENT_BOARD_CHANGE_SCHEMA } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { AgentStartAuthority, AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ASSISTANT_DUE_OWNER } from "./assistant-followups.js";
 import { attachPlatformDue, platformDueEntries } from "../partition-platform-services.js";
 import { asHanded, assistantHandedRegistration } from "./assistant-handed.js";
-import { ExecutorHandedWorks, executorHandedRegistration } from "./executor-handed.js";
+import { ExecutorHandedWorks, executorHandedRegistration, handedWorksOf } from "./executor-handed.js";
+import { handedConversation } from "./handed-conversation.js";
 import type { HoldFolder } from "./assistant-hosted.js";
 import { assistantScheduledRegistration } from "./assistant-scheduled.js";
 import { holdRoundFolder, RUNTIME, workReference, assistantResolveRole, assistantRoleCatalog } from "./assistant-service-shared.js";
@@ -74,6 +76,10 @@ import { questionAnswer } from "@molis-ai/molis-work-plugin-sdk";
 import { questionErrors } from "../agent-question-card.js";
 import { cancelConnectorAuthorizationsForSession } from "@molis-ai/molis-work-service-connectors";
 import { assistantSetupMaterial } from "./assistant-round-materials.js";
+import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
+import { startPartitionPeer } from "../partition-plugin-hosts.js";
+import { homePermissionServiceFor } from "../permission-host.js";
+import { unattendedGrant, unattendedTakenBack } from "../plugin-unattended.js";
 import { assistantTurnContext } from "./assistant-turn-context.js";
 import { handleAssistantActions, handleAssistantSurfaceHttp, memoryActions, questionDrafts, WEB_ACTOR } from "./assistant-http-routes.js";
 import { hasStorageBusinessFiles } from "@molis-ai/molis-work-storage";
@@ -308,14 +314,22 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
   // Deleting a project also stops the round its works still run and cancels their timed follow-ups, which only this service can do.
   const disposeProjectOwner = projectDeletedRegistrar(ports.homeDirectory).register({ id: "assistant", label: { key: "workbench.project-deletion.assistant" }, alive: () => ports.localHost.lifecycle() === "running",
     clear: async projectId => { await purgeAssistantProject(ports.homeDirectory, projectId, { stop: id => service.closeForProjectDeletion(id) }); } });
-  const workChanges = () => { progressClosed = true; if (progressTimer !== undefined) { clearTimeout(progressTimer); progressTimer = undefined; } stopStoreChanges(); disposeProjectOwner(); };
+  let letGoHanded = () => {};
+  const workChanges = () => { progressClosed = true; letGoHanded(); if (progressTimer !== undefined) { clearTimeout(progressTimer); progressTimer = undefined; } stopStoreChanges(); disposeProjectOwner(); };
   const entry = { home: ports.homeDirectory, service, store, threads, surroundings, terminals, reports: watchTaskReports(ports, taskTable, service.reports), workChanges };
   services.set(ports.localHost, entry);
   // The runtime looks at the background jobs these works follow with the work's own authority, from its first look on.
   registerWorkAuthority(ports.localHost, at => service.jobs.authority(at));
   const scheduledActions = assistantScheduledRegistration(() => service.scheduled, id => ports.projectReference(id), defaultFolder);
   const handedActions = assistantHandedRegistration(() => service.handed, id => ports.projectReference(id), defaultFolder);
-  const executorActions = executorHandedRegistration(new ExecutorHandedWorks({ homeDirectory: ports.homeDirectory, person: project => bindLocalWebActions(ports.localHost, project, LOCAL_OWNER_PERMISSIONS) }), id => ports.projectReference(id));
+  const handedWorks = new ExecutorHandedWorks({ homeDirectory: ports.homeDirectory, project: id => ports.projectReference(id),
+    person: (project, alone) => alone === undefined ? bindLocalWebActions(ports.localHost, project, LOCAL_OWNER_PERMISSIONS) : executorInputActions(ports.localHost, project, LOCAL_OWNER_PERMISSIONS, { alone: true }, alone),
+    awake: (project, pluginId) => outsidePluginAction(() => startPartitionPeer(ports.homeDirectory, project.project_id, pluginId)),
+    takenBack: (project, id, ended) => unattendedTakenBack(homePermissionServiceFor(ports.homeDirectory), project.project_id, id, ended),
+    standing: (project, pluginId, id) => unattendedGrant(homePermissionServiceFor(ports.homeDirectory), project.project_id, pluginId, id)?.createdAt ?? null,
+    conversation: async (project, pluginId, sessionId) => { await ports.agentReady(); return handedConversation(ports.agentHost.adapter(RUNTIME), project.project_id, pluginId, sessionId, WEB_ACTOR); } });
+  const executorActions = executorHandedRegistration(handedWorks);
+  letGoHanded = handedWorksOf.bind(ports.homeDirectory, handedWorks);
   const threadActions = assistantThreadRegistration(threads), relatedActions = assistantRelatedRegistration(() => relatedSource(service)), lineActions = assistantLineRegistration(() => assistantLineSource(store, taskTable, service, WEB_ACTOR,
     () => undefined, assistantLineAcceptance(ports)));
   try { registerAssistantRuleActions(ports.localHost.actionRegistry(), () => service, ports.homeDirectory,
@@ -526,6 +540,8 @@ export const assistantPanelActions = {
   }),
   askEachStep: panel("works.ask_each_step", "local_write", "设定每步先问我", ofWork,
     async (entry, input) => { await of(entry).service.dispatcher.setAskEachStep(input.work_id, input.body.on); return of(entry).service.read(input.work_id); }),
+  steps: panel("works.steps", "local_write", "改任务板上的步骤", { type: "object", required: ["work_id", "change"], properties: { work_id: { type: "string", minLength: 1 }, change: AGENT_BOARD_CHANGE_SCHEMA } } as const,
+    (entry, input, caller) => of(entry).service.changeStep(input.work_id, input.change, assistantPermissionCaller(caller, entry.page))),
   results: panel("works.results", "local_write", "交回页面里的结果", ofWork, (entry, input) => of(entry).service.outcomes.receiveResult(input.work_id, input.body)),
   handoff: panel("works.handoff", "local_write", "在新对话继续", ofWork, async (entry, input, caller) => {
     if (entry.page) throw assistantErrors.scope("Only the workbench can start a handoff", { key: "common.error.forbidden" });
@@ -619,6 +635,7 @@ async function panelWrite(parts: readonly string[], body: Readonly<Record<string
   if (parts.length === 2 && parts[0] === "followups" && parts[1] === "remove") return run(a.followupRemove.definition, { body });
   if (parts[0] !== "works" || !parts[1]) return undefined;
   const work_id = parts[1];
+  if (parts.length === 3 && parts[2] === "steps") return run(a.steps.definition, { work_id, change: body.change as InferActionInput<typeof AGENT_BOARD_CHANGE_SCHEMA> });
   if (parts.length === 3) {
     const own = named<Panel<typeof ofWork>>({ control: a.control, draft: a.draft, "held-draft": a.draft, rename: a.rename, mode: a.mode, "take-back": a.takeBack, "ask-each-step": a.askEachStep, terminal: a.terminal,
       results: a.results, handoff: a.handoff, "handoff-check": a.handoffCheck, handover: a.handover, recovery: a.recovery, archive: a.archive, answer: a.answer, "resume-answer": a.resumeAnswer, "question-draft": a.questionDraft }, parts[2]);

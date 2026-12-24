@@ -129,6 +129,8 @@ export interface State {
   /** The records open beside the conversation, and the key of the one on show ("" the conversation itself) (records.ts). */
   records: import("./records.js").RecordTab[];
   record: string;
+  /** What was done at the step whose record is on show, as last read for that handling of it. */
+  stepWork: { readonly key: string; work?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentBoardStepWork; failure?: string } | null;
   /** Where the conversation was being read when a record took its place; null while it followed the newest line. */
   talkPlace: number | null;
   recovery: boolean;
@@ -144,6 +146,8 @@ export interface State {
   reportTrigger: HTMLElement | undefined;
   /** Tells when a round of the conversation has been laid out (round-heights.ts). */
   roundSizes: ResizeObserver;
+  /** The session last read here and its name, for its tab while the list does not have it. */
+  read: { readonly id: string; readonly title: string } | null;
   /** What the approvals on show were last asked for (run-block.ts). */
   reviewsOf: string;
   runtimeSessionId: string | null;

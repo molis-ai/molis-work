@@ -55,7 +55,7 @@ export class NewMail {
         channel_id: NEW_MAIL_CHANNEL_ID, key: `${sourceId}:${since}`,
         title: { key: "feed.notification.new-mail-count", args: textArgs({ source: source.name, count }) },
         body: this.#messages.latestTitle(sourceId, since) || { key: "feed.ui.untitled-message" },
-        open: { surface: FEED_PLUGIN_ID, id: sourceId },
+        open: { surface: FEED_PLUGIN_ID, id: sourceId, title: source.name },
       });
     });
   }

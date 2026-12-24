@@ -14,7 +14,7 @@ import { pluginPageActions } from "./plugin-actions-client.js";
 import { ActionError, type ActionInvokeTransport, type RetainedActionAuthority } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { BlobSource } from "@molis-ai/molis-work-contracts/platform/asset-ref";
-import { declaresOnly, pluginErrors, type PluginActionClient, type PluginActionDirectory, type PluginContextLedgerClient, type PluginDatabase, type PluginDefinition, type PluginExecutionControl, type PluginJobControl, type PluginManifest, type PluginModelClient, type PluginOwnerFilesClient, type PluginOwnerFilesReader, type PluginOwnerFilesWriter, type PluginPredecessorClient, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { declaresOnly, pluginErrors, type PluginActionClient, type PluginActionDirectory, type PluginContextLedgerClient, type PluginContinuation, type PluginDatabase, type PluginDefinition, type PluginExecutionControl, type PluginJobControl, type PluginManifest, type PluginModelClient, type PluginOwnerFilesClient, type PluginOwnerFilesReader, type PluginOwnerFilesWriter, type PluginPredecessorClient, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginSourcePullClient } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import type { PluginDirectoryService } from "@molis-ai/molis-work-contracts/platform/plugin-directory";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
@@ -53,13 +53,14 @@ import { pluginMaterialsFor } from "./plugin-local-tools-service.js";
 import { pluginLocalToolsFor } from "./plugin-local-tools-service.js";
 import { pluginConnectionsFor } from "./plugin-local-tools-service.js";
 import { pluginSourcePullFor } from "./plugin-source-pull-service.js";
-import { pluginBackgroundFor } from "./plugin-agent-service.js";
+import { hasPluginBackground, pluginBackgroundFor } from "./plugin-agent-service.js";
 import { syncActivation, copyActivation } from "./sync-activation.js";
 import { directoryForHome, type DirectoryGrantService } from "./plugin-directory-service.js";
 import { DIRECTORY_READ_PERMISSION } from "./plugin-callers.js";
 import { servicesUntilStopped } from "./plugin-database-client.js";
 import { pluginTerminalFor } from "./plugin-terminal-service.js";
 import { createVcsWriteClient, pluginVcsFor, pluginVcsInstall } from "./plugin-vcs-service.js";
+import type { AgentContinuationStartAnswer } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { registerPluginText } from "@molis-ai/molis-work-ui-host";
 import { installedLocalePacks } from "./installed-code-definition.js";
 
@@ -69,8 +70,10 @@ export interface HostSession {
   readonly context: PluginStartContext;
   /** Runs the Plugin's `start()`: until it settles, the activation may keep its jobs outside every action (PG-038). */
   starting<T>(run: () => T): T;
-  /** Runs what the platform gives the running plugin as one of its declared jobs. */
+  /** Runs what the platform gives the running plugin as a job of its activation. */
   runJob<T>(job: string, work: (control: PluginJobControl) => Promise<T>): Promise<T>;
+  /** The platform's own start of a session's next round, for a plugin that brings no `onContinue`; called in the job `runJob` runs. */
+  goOn(session: PluginContinuation, control: PluginJobControl): Promise<AgentContinuationStartAnswer>;
   /** The plugin runs: what its Agent sessions left waiting for it goes on. */
   resumeAgents(): void;
   stopProjectJobs(projectId: string): Promise<void>;
@@ -205,6 +208,11 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
         if (!background) throw new ActionError("actions.plugin_unavailable", "Plugin has no background execution", { text_key: "common.error.plugin-unavailable" });
         return background.runJob(job, work);
       },
+      goOn: async (session, control) => {
+        const agents = options.home && manifest.agent ? pluginAgentRuntime(options.home) : undefined;
+        if (!agents) throw new ActionError("actions.plugin_unavailable", "Plugin has no Agent to go on with", { text_key: "common.error.plugin-unavailable" });
+        return agents.goOn(pluginCaller, session, control);
+      },
       resumeAgents: () => {
         if (options.home && manifest.agent && pluginCaller.project_id) pluginAgentRuntime(options.home)?.resumeAgents(pluginCaller);
       },
@@ -271,7 +279,7 @@ function buildSessionParts(input: {
     sourcePull: pluginSourcePullFor(definition, context, assertActive, options.projectLibrary?.db,
       { partitionId: options.project_id, ...(options.sourcePullFetch ? { fetch: options.sourcePullFetch } : {}), ...(options.sourcePullGit ? { git: options.sourcePullGit } : {}), ...(options.sourcePullIntegrations ? { integrations: options.sourcePullIntegrations } : {}), ...(options.home ? { home: options.home.directory } : {}) }),
     evidence: pluginEvidenceFor(context, options.project_id, options.home?.directory, assertActive),
-    background: background?.client, directory: directory?.client, terminal: terminal?.client, vcs: vcs?.client,
+    background: hasPluginBackground(definition) ? background?.client : undefined, directory: directory?.client, terminal: terminal?.client, vcs: vcs?.client,
     // Person-reviewed operations of the plugin's own declared kinds (batch 109-2, S-50). An approved execution gets the writing executor
     // bound to that one execution (S-git-plugin-command-scope ⑩); the service closes it when it settles.
     reviews: !options.home && !options.reviewPorts ? undefined : pluginReviewsFor({ manifest, context, caller: pluginCaller, project_id: options.project_id,
@@ -654,7 +662,7 @@ function hostedContext(options: PluginHostExecutorOptions, manifest: PluginManif
     ...(options.partitionScope ? { startPeer: (pluginId: string) => outsidePluginAction(() => startPartitionPeer(options.home?.directory, options.partitionScope!.partition_id, pluginId)) } : {}),
     ...(options.dependencyCheck ? { dependencyCheck: options.dependencyCheck } : {}) }));
   const home = options.home?.directory, projectId = options.project_id;
-  const unattended = home && projectId ? pluginUnattendedFor(manifest, context, { client: options.actions.client, project_id: projectId, permissions: () => activePermissionService(home), assertActive,
+  const unattended = home && projectId ? pluginUnattendedFor(manifest, context, { home, client: options.actions.client, project_id: projectId, permissions: () => activePermissionService(home), assertActive,
     ...(options.partitionScope ? { startPeer: (pluginId: string) => outsidePluginAction(() => startPartitionPeer(home, options.partitionScope!.partition_id, pluginId)) } : {}) }) : undefined;
   const wiring = options.wiring;
   const artifacts = platformClient(artifactService.client);

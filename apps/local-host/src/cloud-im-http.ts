@@ -48,7 +48,6 @@ function topic(room: string, t: CloudThread) {
     source_message_id: t.sourceMessageId,
     created_at: iso(t.createdAt),
     updated_at: iso(t.createdAt),
-    latest_reply: null,
   };
 }
 function text(v: unknown) {

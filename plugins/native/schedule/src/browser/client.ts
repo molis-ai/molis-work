@@ -11,7 +11,7 @@ import { renderDetail, renderForm, renderHead, renderList, type Draft, type Sche
 const uiText = globalThis.t;
 const PAGE = 100;
 
-type ScheduleHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "root" | "scope" | "pluginId" | "invokeAction" | "actionAvailability" | "showToast" | "readRefusal" | "onRefresh" | "confirm" | "returns" | "view">;
+type ScheduleHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "root" | "scope" | "pluginId" | "invokeAction" | "actionAvailability" | "showToast" | "readRefusal" | "onRefresh" | "confirm" | "returns" | "view" | "recordSelected">;
 type ListPage = Page<ScheduleItem> & { readonly model_ready: boolean };
 type ScheduleAction = "schedule.tasks.get" | "schedule.tasks.create" | "schedule.tasks.update" | "schedule.tasks.enabled" | "schedule.tasks.run" | "schedule.tasks.delete" | "schedule.operations.recover";
 type Failure = Error & { status?: number; code?: string };
@@ -83,6 +83,8 @@ export function scheduleClient(host: ScheduleHost): void {
     const item = state.draft ? null : state.detail;
     root.setAttribute("data-assistant-context", JSON.stringify({ plugin_id: host.pluginId, surface_title: uiText.text("schedule.directory.name"),
       ...(item?.kind === "task" ? { object: { kind: "schedule_task", id: item.id, version: item.updated_at, title: item.title } } : {}) }));
+    // Whoever opened its tab may have known it by an older name.
+    if (item) host.recordSelected?.(item.id, item.title);
   }
   function paintSide(): void {
     const { draft, detail } = state;

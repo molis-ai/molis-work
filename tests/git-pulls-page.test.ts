@@ -15,9 +15,9 @@ const summary = (more: Partial<PullSummary> = {}): PullSummary => ({ id: "PR_18"
 const row = (id: string, name: string, state: "passed" | "failed" | "running" | "skipped") => ({ id, kind: "run" as const, name, state, required: true, seconds: 72, url: "https://github.com/corner/shop/actions/runs/1", note: null, job_id: 9001 });
 const detail = (more: Partial<PullDetail> = {}): PullDetail => ({ ...summary(), viewer: "linwan", body: "", hidden: [], head_repository: "corner/shop", additions: 3, deletions: 2, files_total: 1, files: [{ path: "src/order.ts", change: "modified", additions: 3, deletions: 2 }], rules: [],
   reviewers: [{ name: "lixiang", state: "requested", current: true }], commits_total: 1, commits: [{ sha: HEAD, title: "one", at: "2026-12-23T00:00:00Z", signature: "none" }], check_rows: [row("k1", "phone", "failed"), row("k2", "types", "passed"), row("k3", "nightly", "skipped")], checks_total: 3, deployments: [], merge_methods: ["squash", "merge"], read_at: "2026-12-23T01:00:00Z", ...more });
-const message = (more: Partial<PullMessage> = {}): PullMessage => ({ id: "c1", body: "Closed by then.", hidden: [], url: null, at: "2026-12-23T00:00:00Z", author: "lixiang", bot: false, mine: false, edited_at: null, edited_by: null, outside: false, ...more });
+const message = (more: Partial<PullMessage> = {}): PullMessage => ({ id: "c1", body: "Closed by then.", hidden: [], url: null, at: "2026-12-23T00:00:00Z", author: "lixiang", bot: false, mine: false, edited_at: null, edited_by: null, outside: false, note: null, ...more });
 const thread = (more: Partial<PullTalk["threads"][number]> = {}): PullTalk["threads"][number] => ({ id: "t1", comment_id: 77, can_reply: true, can_resolve: true, path: "src/order.ts", line: 8, original_line: 8, start_line: null, side: "after", resolved: false, outdated: false, hunk: "@@ -1,40 +1,41 @@\n a\n-b\n+c\n d", comments: [message()], comments_total: 1, ...more });
-const talk = (more: Partial<PullTalk> = {}): PullTalk => ({ head_sha: HEAD, read_at: null, threads: [thread()], comments: [], reviews: [], more: false, ...more });
+const talk = (more: Partial<PullTalk> = {}): PullTalk => ({ head_sha: HEAD, read_at: null, threads: [thread()], comments: [], reviews: [], more: false, cut: false, ...more });
 const state = (more: Partial<State> = {}): State => ({ answer: { state: "ready", repository: { owner: "corner", name: "shop" }, viewer: "linwan", open: [summary()], open_total: 1, merged: [], read_at: "2026-12-23T01:00:00Z" }, failed: false, reading: false, connecting: false, rest: false, open: 18, detail: detail(), talk: talk(), detailFailed: false, talkFailed: false,
   items: new Set(), files: new Set(), patches: new Map(), checks: new Map(), more: new Set(), card: null, sends: [], checking: null, trouble: null, posted: null, clock: 0, behind: false, review: NO_REVIEW, method: null, fixes: null, starting: null, fixTrouble: null, messages: new Map(), waits: null, switchable: true, ...more });
 const drawn = (more: Partial<State> = {}) => withPageText("zh", ["git"], () => sectionHtml(state(more)));
@@ -54,6 +54,33 @@ test("a pull request that can be merged is said to be ready only by what was rea
   assert.match(said({ ...objected, review: "changes_requested" }), /还差 1 件才能合并.*lixiang 要求修改/u);
   // GitHub counts all the checks and lists a hundred.
   assert.match(said({ checks: { total: 130, passed: 128, failed: 2, running: 0, skipped: 0 } }, { items: new Set(["checks"]) }), /2 项检查没过.*还有 2 项没过的没有列出/u);
+});
+
+test("under a comment that begins with /molis stands what became of it, while the person lets their own be gone by", () => {
+  const taker = { title: "Coder", problem: null, here: true }, local = { head: HEAD, upstream: HEAD, behind: false, merging: false, remote: "origin" }, on = { on: true, since: "2026-12-23T00:00:00Z", taken: [] as { id: string; refused: string | null }[] };
+  const own = (more: Partial<PullMessage> = {}) => ({ ...message({ id: "n1", mine: true, author: "linwan", body: "/molis Shorter title", note: "own", at: "2026-12-23T02:00:00Z", ...more }), handled: false });
+  const page = (comment: ReturnType<typeof own>, notes: Partial<typeof on> = {}, more: Partial<State> = {}, fixes: object[] = []) => {
+    const html = drawn({ items: new Set(["talk"]), detail: detail({ here: true }), talk: talk({ threads: [], comments: [comment] }), fixes: { taker, local, fixes, notes: { ...on, ...notes } } as never, ...more });
+    return [/data-pull-note="n1">([^<]*)</u.exec(html)?.[1] ?? null, html.includes('data-value="note:n1"')] as const;
+  };
+  assert.deepEqual(page(own()), ["看到后会接着做。", false]);
+  assert.deepEqual(page(own({ at: "2026-12-22T00:00:00Z" })), ["打开之前写的，不会自己开工。", true]);
+  assert.deepEqual(page(own(), { taken: [{ id: "n1", refused: "要修的文件在 pickup 分支上，先切过去才能修。" }] }), ["没有照做：要修的文件在 pickup 分支上，先切过去才能修。", true]);
+  assert.deepEqual(page(own(), { taken: [{ id: "n1", refused: null }] }), ["没有开工。要它做，点「去修复」。", true], "this computer stopped right as it was to begin");
+  assert.deepEqual(page(own(), { on: false }), [null, true], "off, the person can still have it done by a press");
+  for (const [note, said] of [["stranger", /不是你本人写的/u], ["edited", /发出去以后改过/u], ["folded", /被折叠了/u], ["unseen", /看不见的内容/u], ["empty", /没写要做什么/u]] as const) {
+    const [words, button] = page(own({ note, mine: note !== "stranger" }));
+    assert.match(words!, said);
+    assert.equal(button, false, note);
+    assert.deepEqual(page(own({ note }), { on: false }), [null, false], "nothing is said of anybody's while it is off");
+  }
+  assert.deepEqual(page(own(), {}, { detail: detail({ here: true, mine: false }) }), [null, false], "somebody else's pull request");
+  // Begun, it is told as any other fix, with the way to commit it.
+  const fix = { id: "f1", kind: "note", target: "n1", head_sha: HEAD, executor: "Coder", state: "succeeded", doing: null, files: ["src/a.ts"], mixed: [], beside: [], left: ["src/a.ts"], commit: null, session: null };
+  const html = drawn({ items: new Set(["talk"]), detail: detail({ here: true }), talk: talk({ threads: [thread({ comments: [message(), own()] })] }), fixes: { taker, local, fixes: [fix], notes: { ...on, taken: [{ id: "n1", refused: null }] } } as never });
+  assert.match(words(html), /Shorter title.*Coder 改了 1 个文件/u);
+  assert.match(html, /data-fix-message="f1"[^>]*>按 PR 里的留话修改 a\.ts</u);
+  assert.equal(html.split('data-fix-message="f1"').length, 2, "in one place only");
 });
 
 test("what others wrote and named reaches the page as text", () => {
@@ -151,7 +178,7 @@ test("a review asked of the person goes out only with something in it", () => {
 });
 
 test("what can be fixed is offered on one's own pull request where it can be done, and how it goes stands under it", () => {
-  const taker = { title: "Coder", problem: null, here: true }, local = { head: HEAD, upstream: HEAD, behind: false, merging: false, remote: "origin" }, fixes = (more: Partial<NonNullable<State["fixes"]>> = {}) => ({ taker, local, fixes: [], ...more });
+  const taker = { title: "Coder", problem: null, here: true }, local = { head: HEAD, upstream: HEAD, behind: false, merging: false, remote: "origin" }, fixes = (more: Partial<NonNullable<State["fixes"]>> = {}) => ({ taker, local, fixes: [], notes: { on: false, since: null, taken: [] }, ...more });
   const open: Partial<State> = { items: new Set(["checks", "talk"]), detail: detail({ here: true }) }, starts = (more: Partial<State>) => offered({ ...open, ...more }, "fix").map(([, value, on]) => [value, on]);
   assert.deepEqual(starts({ fixes: fixes() }), [["check:phone", true], ["thread:t1", true]]);
   // Nobody who changes files is on, GitHub was not asked yet, or it is somebody else's: nothing of it is shown.

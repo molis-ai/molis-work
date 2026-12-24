@@ -1,4 +1,4 @@
-import { workflowStartPage } from "@molis-ai/molis-work-plugin-sdk";
+import { isActionError, workflowStartPage } from "@molis-ai/molis-work-plugin-sdk";
 import { createHash } from "node:crypto";
 import { ActionError, bindWorkflowContentHandlers, defineWorkflowContentActions } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ActionDefinition, ActionExecutionContext, BoundActionClient, WorkflowPicture } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -57,7 +57,16 @@ export function createPagesContentHandlers(actions: BoundActionClient) {
         if (src) shown.push({ src, alt: String(node.attrs.alt ?? "") });
       });
       for (const { src, alt } of shown) {
-        const held = isPictureRef(src) ? await invoke(pagesActions.picture, { src }, caller) : dataPicture(src);
+        let held: { readonly media_type: string; readonly base64: string } | null;
+        if (isPictureRef(src)) {
+          try { held = await invoke(pagesActions.picture, { src }, caller); }
+          catch (error) {
+            if (!isActionError(error, "pages.not_found")) throw error;
+            held = null;
+          }
+        } else {
+          held = dataPicture(src);
+        }
         if (held) pictures.push({ alt, media_type: held.media_type, data: held.base64 });
         else linked += 1;
       }

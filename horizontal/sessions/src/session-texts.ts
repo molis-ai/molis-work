@@ -15,6 +15,7 @@ import {
 } from "@molis-ai/molis-work-contracts/services/sessions";
 import { redactSecrets, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import { cutHead, cutTail } from "@molis-ai/molis-work-plugin-sdk/whole-units";
+import { homeTransaction } from "@molis-ai/molis-work-storage";
 import type { SessionsPorts } from "./ports.js";
 import { assertPersonalCaller, isPersonalCaller, type SessionsCaller } from "./runtime-view.js";
 import { buildSearchEntry, precheckHistoryRead, stillReadable, type ActiveSessionOperations } from "./session-queries.js";
@@ -95,22 +96,24 @@ export class SessionTexts {
 
   /** The person no longer lets Molis read this source: its copies go with the permission (C-09). */
   forget(entryId: string, locationKey: string): void {
-    this.db?.prepare("DELETE FROM lines WHERE session_key IN (SELECT session_key FROM texts WHERE source = ?)").run(`${entryId}\0${locationKey}`);
-    this.db?.prepare("DELETE FROM texts WHERE source = ?").run(`${entryId}\0${locationKey}`);
+    if (!this.db?.isOpen) return;
+    this.db.prepare("DELETE FROM lines WHERE session_key IN (SELECT session_key FROM texts WHERE source = ?)").run(`${entryId}\0${locationKey}`);
+    this.db.prepare("DELETE FROM texts WHERE source = ?").run(`${entryId}\0${locationKey}`);
   }
 
-  get any(): boolean { return Boolean(this.db?.prepare("SELECT 1 FROM texts LIMIT 1").get()); }
+  get any(): boolean { return Boolean(this.db?.isOpen && this.db.prepare("SELECT 1 FROM texts LIMIT 1").get()); }
 
   /** The read scope changed: the copies it no longer covers go too. */
   forgetUncovered(covers: (session: StoredExternalSessionRow) => boolean): void {
-    for (const { session_key } of (this.db?.prepare("SELECT session_key FROM texts").all() ?? []) as Array<{ session_key: string }>) {
+    if (!this.db?.isOpen) return;
+    for (const { session_key } of this.db.prepare("SELECT session_key FROM texts").all() as Array<{ session_key: string }>) {
       const session = this.store.getSession(session_key);
       if (session && covers(session)) continue;
-      for (const table of ["lines", "texts"]) this.db!.prepare(`DELETE FROM ${table} WHERE session_key = ?`).run(session_key);
+      for (const table of ["lines", "texts"]) this.db.prepare(`DELETE FROM ${table} WHERE session_key = ?`).run(session_key);
     }
   }
 
-  close(): void { this.db?.close(); this.db = null; }
+  close(): void { if (this.db?.isOpen) this.db.close(); this.db = null; }
 
   /** Reads one session's record from the tool and keeps the redacted copy, unless its scope changed on the way. */
   private async read(sessionKey: string, caller: SessionsCaller): Promise<Line[]> {
@@ -132,7 +135,7 @@ export class SessionTexts {
   }
 
   private library(): DatabaseSync {
-    if (!this.db) {
+    if (!this.db?.isOpen) {
       this.db = new DatabaseSync("");
       this.db.exec(`CREATE TABLE texts (session_key TEXT PRIMARY KEY, source TEXT NOT NULL, stamp TEXT NOT NULL);
         CREATE TABLE lines (session_key TEXT NOT NULL, ordinal INTEGER NOT NULL, position TEXT NOT NULL, role TEXT NOT NULL, at TEXT, text TEXT NOT NULL, PRIMARY KEY (session_key, ordinal)) WITHOUT ROWID;`);
@@ -142,14 +145,12 @@ export class SessionTexts {
 
   private keep({ session }: Checked, lines: readonly Line[]): void {
     const db = this.library();
-    db.exec("BEGIN");
-    try {
+    homeTransaction(db, () => {
       db.prepare("DELETE FROM lines WHERE session_key = ?").run(session.session_key);
       const add = db.prepare("INSERT INTO lines (session_key, ordinal, position, role, at, text) VALUES (?, ?, ?, ?, ?, ?)");
       lines.forEach((line, ordinal) => add.run(session.session_key, ordinal, line.position, line.role, line.at, line.text));
       db.prepare("INSERT OR REPLACE INTO texts (session_key, source, stamp) VALUES (?, ?, ?)").run(session.session_key, `${session.entry_id}\0${session.location_key}`, session.last_activity_at);
-      db.exec("COMMIT");
-    } catch (error) { db.exec("ROLLBACK"); throw error; }
+    }, "horizontal/sessions texts");
   }
 
   private kept(sessionKey: string): Line[] {

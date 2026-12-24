@@ -124,6 +124,21 @@ test("ASC-61 a saved provider reads as four plain rows: its key, whether it answ
   assert.match(inAdvanced(false), /这个服务的接口地址；换代理或自己部署的服务时改这里。/);
 });
 
+test("while platform credits are on, no service of the person's own is called the default, and no backup is offered for it", () => {
+  const second = provider({ provider_id: "alpha-2", display_name: "Alpha 备用" });
+  const page = (active_track: "managed" | "byok", selected?: string) => render({
+    providers: [provider(), second], health: [providerHealth(provider(), true), providerHealth(second, true)], selected_provider_id: selected ?? null,
+    managed: { signed_in: true, space_kind: "local", owner_kind: "USER", active_track, selected_model_id: "molis/deepseek-flash", available_credits: "100", monthly_used_credits: "0", monthly_request_count: 0,
+      cache_hit_ratio: null, plan_name: null, period_ends_at: null, billing_console_url: null, unavailable_reason: null, models: [] },
+  });
+  assert.match(page("byok", "alpha-1"), /默认模型：没指定模型的地方都用它/);
+  assert.doesNotMatch(page("managed", "alpha-1"), /默认模型：没指定模型的地方都用它/);
+  assert.match(page("managed", "alpha-1"), /只在选了它的地方用/);
+  // The backup is chosen on the list of services.
+  assert.match(page("byok"), /data-model-fallback-choice/);
+  assert.doesNotMatch(page("managed"), /data-model-fallback-choice/);
+});
+
 test("ASC-62 a save whose check the service refuses is coded, writes nothing, and the page reads the provider's last check", { timeout: 60_000 }, async (t) => {
   const good = "stand-in-good-key-0123456789", wrong = "stand-in-wrong-key-0123456789", throttled = "stand-in-throttled-key-0123456789";
   const standIn = await startModelStandIn(good, "MOLIS_OK", { throttledKey: throttled });

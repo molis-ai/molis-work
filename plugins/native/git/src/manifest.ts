@@ -25,11 +25,16 @@ export const GIT_RUN_CHANGESET_INPUT_PORT = "run-changeset";
 export const GIT_CHANGESET_OUTPUT_PORT = "changeset";
 export const GIT_RESULT_OUTPUT_PORT = "result";
 
+/** Looks once for the person's notes on GitHub when Git starts. */
+export const GIT_NOTES_JOB = "git-notes";
 export const GIT_UI_CONTRIBUTION_ID = "io.molis.work.native.git.ui.v1";
 
 export const gitUiContribution: UiPageContribution = definePrimaryPageContribution(GIT_UI_CONTRIBUTION_ID, "Git");
 
 export const gitUiDescriptor: UiContributionDeclaration = gitUiContribution.descriptor;
+
+/** What the platform asks when the outcome of any operation but staging is not known. */
+const RECONCILE = { capability_id: gitActions.reconcileOperation.capability_id };
 
 /**
  * Git: what is in the working tree, and what a Run wants put there.
@@ -69,27 +74,32 @@ export const gitManifest: PluginManifest = {
     { permission: "actions:invoke", reason: "请 GitHub 插件读取 PR、检查和评论", reason_text: { key: "git.permission.actions-invoke.reason" } },
     // What the person approved on the platform's card goes out as their own act, through the action directory (S-plugin-send-card).
     { permission: "actions:delegate", reason: "发出你在平台的卡上看过并按下发出的内容，或把你点了「去修复」的事交给别的插件做", reason_text: { key: "git.permission.actions-delegate.reason" } },
-    { permission: "agent:run", reason: "你点「去修复」时，请能改项目文件的插件新开一段对话去修", reason_text: { key: "git.permission.agent-run.reason" } },
-    { permission: "notifications:write", reason: "你批准的推送没成时告诉你", reason_text: { key: "git.permission.notifications-write.reason" } },
+    { permission: "agent:run", reason: "你点「去修复」，或打开了「听我在 PR 里留的话」时，请能改项目文件的插件新开一段对话去修", reason_text: { key: "git.permission.agent-run.reason" } },
+    { permission: "notifications:write", reason: "你批准的推送没成，或者照你在 PR 里的留话做完了、没能做，告诉你一声", reason_text: { key: "git.permission.notifications-write.reason" } },
     { permission: "vcs:run", reason: "经平台的受限通道运行 git：读取仓库，或执行你批准过的操作", reason_text: { key: "git.permission.vcs-run.reason" } },
   ],
   databases: { partition: GIT_DATABASE },
   notifications: { channels: [
     { channel_id: PUSH_FAILED_CHANNEL, name: "推送没成", name_text: { key: "git.notification.kind-push-failed" }, description: "你批准的推送没有成功，或者没能确认成功", description_text: { key: "git.notification.kind-push-failed-about" }, recommended: "gentle" },
+    { channel_id: "note-done", name: "照留话改好了", name_text: { key: "git.notes.channel.done" }, description: "你在 PR 里留的话做完了，等你看过再提交、推送", description_text: { key: "git.notes.channel.done-about" }, recommended: "gentle" },
+    { channel_id: "note-stopped", name: "没能照留话做", name_text: { key: "git.notes.channel.stopped" }, description: "你在 PR 里留的话没有开工、没做完，或者不再听了", description_text: { key: "git.notes.channel.stopped-about" }, recommended: "gentle" },
   ] },
-  background: { jobs: [{ job_id: GIT_PUSHES_JOB, reason: "启动时核对说过没推成的分支，推上去了或删掉了就撤下", permissions: ["storage:private"] }] },
+  background: { jobs: [
+    { job_id: GIT_PUSHES_JOB, reason: "启动时核对说过没推成的分支，推上去了或删掉了就撤下", permissions: ["storage:private"] },
+    { job_id: GIT_NOTES_JOB, reason: "启动时看一眼有没有新的留话", permissions: ["storage:private", "connections:use", "actions:invoke", "workspace:read", "vcs:run", "notifications:write"] },
+  ] },
   vcs: { programs: ["git"] },
   connections: { slots: [{ slot_id: GITHUB_SLOT, service_id: "github", reason: "Read this repository's pull requests, checks and comments", reason_text: { key: "git.permission.connections-use.reason" } }] },
   // The person-reviewed operations Git starts, each with its permission above; the platform draws the card by its shape (batch 109-2).
   reviews: { kinds: [
     { kind: "git-index", document: "file-changes", title_text: { key: "git.review.git-index.title" }, writes_workspace: true,
       reconcile_action: { capability_id: gitActions.reconcileIndex.capability_id } },
-    { kind: "git-operation", document: "operation", title_text: { key: "git.review.git-operation.title" }, writes_workspace: true },
-    { kind: "git-commit-push", document: "file-changes", title_text: { key: "git.review.git-commit-push.title" }, writes_workspace: true },
+    { kind: "git-operation", document: "operation", title_text: { key: "git.review.git-operation.title" }, writes_workspace: true, reconcile_action: RECONCILE },
+    { kind: "git-commit-push", document: "file-changes", title_text: { key: "git.review.git-commit-push.title" }, writes_workspace: true, reconcile_action: RECONCILE },
     // A worktree is made beside the output, never in it: other writers of the output are not told the folder is busy.
-    { kind: "git-worktree-remove", document: "operation", title_text: { key: "git.review.git-worktree-remove.title" }, writes_workspace: true },
-    { kind: "git-worktree", document: "operation", title_text: { key: "git.review.git-worktree.title" }, writes_workspace: false },
-    { kind: "git-integration", document: "file-changes", title_text: { key: "git.review.git-integration.title" }, writes_workspace: true },
+    { kind: "git-worktree-remove", document: "operation", title_text: { key: "git.review.git-worktree-remove.title" }, writes_workspace: true, reconcile_action: RECONCILE },
+    { kind: "git-worktree", document: "operation", title_text: { key: "git.review.git-worktree.title" }, writes_workspace: false, reconcile_action: RECONCILE },
+    { kind: "git-integration", document: "file-changes", title_text: { key: "git.review.git-integration.title" }, writes_workspace: true, reconcile_action: RECONCILE },
   ] },
   capabilities: {
     provides: [],
@@ -166,6 +176,8 @@ export const gitManifest: PluginManifest = {
     { route_id: "git.pulls.ask", method: "POST", path: "/pulls/sends", max_body_bytes: CHUNKED_JSON_POST_BYTES },
     { route_id: "git.pulls.sends", method: "GET", path: "/pulls/sends" },
     { route_id: "git.pulls.check-send", method: "POST", path: "/pulls/sends/check" },
+    { route_id: "git.notes.read", method: "GET", path: "/notes" },
+    { route_id: "git.notes.close", method: "POST", path: "/notes/close" },
     { route_id: "git.conflict", method: "GET", path: "/conflict" },
     { route_id: "git.operations", method: "GET", path: "/operations" },
     { route_id: "git.prepare-operation", method: "POST", path: "/operations", max_body_bytes: CHUNKED_JSON_POST_BYTES },

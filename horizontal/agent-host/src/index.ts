@@ -29,6 +29,7 @@ import { agentErrors } from "./errors.js";
 import { onDemandTextMaterial, planTextMaterial, parseAgentRunBudget } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { materialInstructions } from "./material-instructions.js";
 import { conversationText } from "./material-instructions.js";
+import type { AgentGoalCheckInput, AgentGoalCheckResult, AgentRoundMaterialsInput, AgentRoundMaterialsResult } from "@molis-ai/molis-work-contracts/services/agent-conversations";
 import { turnContext } from "./turn-context.js";
 import { ActionError, parseExactActionReferences, requireSynchronous, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { importedCharacterInstructions } from "./run-prompts.js";
@@ -48,7 +49,9 @@ import type {
   AgentRuntimeAdapter,
   AgentRuntimeCapabilityMatrix,
   AgentRuntimeDescriptor,
+  AgentStartInput,
   AgentStartRequest,
+  AgentSessionOwner,
   AgentSkillOwner,
   AgentFrozenCharacter,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -59,7 +62,7 @@ import { freezeExecutionPlan, STEP_TOOLS } from "./tool-catalog.js";
 import {
   assertKnownRoleTools, assertMaySuggest, checkStartRole, checkStartSession, composeRolePrompts, missingRuntimeCapabilities,
   frozenActions, frozenGateway, frozenMcp, frozenCompaction, frozenSubagents, projectLayer, runDirectoriesOf, selectStartCharacter, startGuards, widensFrozen, worktreesFor,
-  type ActionSource, type AgentHostWorktree, type AgentProjectGuidance,
+  type ActionSource, type AgentHostWorktree, type AgentProjectGuidance, type StartAuthority,
 } from "./run-start.js";
 
 export { AgentReviewQueue, waitingPlace } from "./reviews.js";
@@ -84,6 +87,9 @@ export type { AgentRoleSkillList, AgentRoundSkillCatalog, AgentSkillSource } fro
 export { roleWorksInFolder, type AgentHostWorktree } from "./run-start.js";
 export { agentActions, capabilityDirectory, ROUND_CATALOGUE, roundCapabilities, roundDirectory, roundMethods, spaceText, subjectReaderDirectory, type RoundDirectoryId, type SpacePlugin, type SpacePlugins } from "./rounds/catalogue.js";
 import { ROUND_CATALOGUE, roundCatalogue, type SpacePlugins } from "./rounds/catalogue.js";
+import { type AgentDeclaration, completed, withDefaults } from "./rounds/declaration.js";
+export { withDefaults, type AgentConversationRules, type AgentDeclaration } from "./rounds/declaration.js";
+export { goOn, nextRound } from "./rounds/going-on.js";
 import { roundMemory } from "./rounds/memory.js";
 import { WORK_POLICIES } from "./run-prompts.js";
 export { WORK_POLICIES };
@@ -142,8 +148,10 @@ export interface AgentStartAuthority {
    * request can ask for it. It is asked again before each look and act (`AgentFrozenRole.side_panel`).
    */
   sidePanel?: () => boolean;
-  /** A job of the plugin starts this round, no action of the person's: it gets the side panel only as it goes on from a round that had it. */
-  startedByJob?: true;
+  /** Who starts this round: the person, or a job of the plugin with nobody there, which gets the side panel only as it goes on from a round that had it. */
+  startedBy?: "person" | "job";
+  /** The round belongs to one call of the plugin's, which ends with its answer: it cannot wait past that call, and nothing goes on from it. */
+  one_call?: true;
   /** A declared child whose tools and reviews also govern this owner's own roleless subtasks. */
   rolelessSubagent?: string;
   /** Original text from the protected Host entry/current Action, never a plugin's start DTO. */
@@ -376,8 +384,8 @@ export class AgentHost implements AgentHostApi {
    * Roles this Runtime can actually carry, with a reason for each one it cannot.
    * The product shows an unavailable role as unavailable instead of hiding it.
    */
-  availableRoles(runtimeId: string, manifest: AgentManifest) {
-    const adapter = this.adapter(runtimeId), capabilities = adapter.descriptor.capabilities;
+  availableRoles(runtimeId: string, declared: AgentManifest) {
+    const manifest = withDefaults(declared), adapter = this.adapter(runtimeId), capabilities = adapter.descriptor.capabilities;
     return manifest.roles.map(role => {
       const role_id = role.role_id;
       const unavailable = (reason: string, code = "agent.capability_unavailable", text_key = "workbench.agent-host.error.role-unsupported", text_args?: ActionError["text_args"]) =>
@@ -390,7 +398,7 @@ export class AgentHost implements AgentHostApi {
       }
       if (role.subagent_workspaces && (!adapter.subagents?.workspaces || !manifest.subagents?.parent_role_ids.includes(role_id))
         || manifest.subagents?.parent_role_ids.includes(role_id) && capabilities.subagents === "unsupported") return unavailable("Runtime does not support this collaboration mode");
-      const missing = missingRuntimeCapabilities(adapter, role.host_tools ?? []);
+      const missing = missingRuntimeCapabilities(adapter, role.host_tools);
       return missing.length === 0 ? { role_id, available: true as const } : unavailable(`Runtime ${runtimeId} lacks ${missing.join(", ")}`);
     });
   }
@@ -403,18 +411,18 @@ export class AgentHost implements AgentHostApi {
     return adapter.createSession(input, { beforeStart: authority.beforeStart, assertBeforeStart: authority.assertBeforeStart });
   }
 
-  /** Compact one of the caller's conversations now, with the compaction its Manifest declares and the prompt in force for it. */
-  async compactConversation(session: import("@molis-ai/molis-work-contracts/services/agent-host").AgentSessionRef, pluginId: string, authority: AgentStartAuthority, signal?: AbortSignal) {
-    const adapter = this.adapter(session.runtime_id), wanted = authority.manifest.compaction?.prompt_id;
+  /** Compact one of the caller's conversations now, the way its rounds are: in the platform's words and the plugin's own prompt in force, when it declares one. */
+  async compactConversation(session: import("@molis-ai/molis-work-contracts/services/agent-host").AgentSessionRef, pluginId: string, given: AgentStartAuthority, signal?: AbortSignal) {
+    const authority = completed(given), adapter = this.adapter(session.runtime_id), wanted = authority.manifest.conversation.full.prompt_id;
     const definition = authority.prompts?.find(prompt => prompt.kind === "agent" && prompt.prompt_id === wanted);
-    const prompt = definition && this.#prompts?.inForce(pluginId, definition.prompt_id, definition);
-    const compaction = definition && prompt && frozenCompaction(adapter, { manifest: authority.manifest,
-      prompts: [{ prompt_id: definition.prompt_id, body: prompt.body, hash: prompt.use.hash }] });
-    if (!compaction || !adapter.conversation) throw agentErrors.capability_unavailable("Agent or runtime does not compact conversations", { key: "common.error.invalid" });
+    const own = definition && this.#prompts?.inForce(pluginId, definition.prompt_id, definition);
+    const compaction = frozenCompaction(adapter, { manifest: authority.manifest,
+      prompts: own ? [{ prompt_id: definition.prompt_id, body: own.body, hash: own.use.hash }] : [] });
+    if (!compaction || !adapter.conversation) throw agentErrors.capability_unavailable("Runtime does not compact conversations", { key: "common.error.invalid" });
     await authority.beforeStart?.();
     requireSynchronous(authority.assertBeforeStart?.(), "Final authorization check must be synchronous");
     const dispatch = promptDispatch(this.#prompts, pluginId, authority.call_id);
-    dispatch.add(prompt.use);
+    if (own) dispatch.add(own.use);
     return adapter.conversation.compact(session, { ...compaction, prompt: compaction.prompt.body }, { ...(signal && { signal }),
       ...(authority.revocationSignal && { revocationSignal: authority.revocationSignal }), assertBeforeDispatch: () => authority.assertBeforeDispatch?.(),
       beforeDispatch: modelDispatch(async () => (await authority.beforeDispatch?.()) ?? (() => undefined), dispatch.sent, dispatch.select) });
@@ -426,21 +434,30 @@ export class AgentHost implements AgentHostApi {
     return { library, owner: authority.mcp_owner };
   }
 
+  /** The role of a round that names none: the last round's while the plugin still has it, else the one a new conversation starts as. */
+  async #standingRole(runtimeId: string, session: AgentSessionRef, { roles, conversation }: AgentDeclaration): Promise<string> {
+    const last = (await this.adapter(runtimeId).readSession(session)).latest_run?.frozen.role_id;
+    return roles.find(role => role.role_id === last)?.role_id ?? conversation.role_id ?? "";
+  }
+
   /**
    * Check the Host's own preconditions, then hand the request to the Runtime.
    * Nothing reaches an adapter until the role, capability and directory all pass.
    */
   async start(
     runtimeId: string,
-    request: AgentStartRequest,
-    authority: AgentStartAuthority,
+    asked: AgentStartInput & AgentSessionOwner,
+    given: AgentStartAuthority,
   ): Promise<AgentRunHandle> {
+    const authority = completed(given);
     const originalDispose = authority.disposeDispatch;
     let disposed = false;
     // The authority object stays the caller's own (its checks read live state, such as a Character switched off mid-start);
     // only this once-only release is wrapped, and it is handed to the Runtime on its own.
     const disposeDispatch = () => { if (!disposed) { disposed = true; originalDispose?.(); } };
     try {
+    const role_id = asked.role_id ?? await this.#standingRole(runtimeId, asked.session, authority.manifest);
+    let request: AgentStartRequest = { ...asked, role_id };
     request = { ...request, original_input: trustedOriginalInput(request, authority.original_input), continued_from: request.continued_from && structuredClone(request.continued_from), budget: parseAgentRunBudget(request.budget), execution_plan: freezeExecutionPlan(request) };
     // The person's picks are read now, under the caller's own authority, and join its materials where it put them.
     const picked = await withPickedMaterials(request, authority.materialReaders, authority.revocationSignal);
@@ -484,7 +501,8 @@ export class AgentHost implements AgentHostApi {
     if (continues) resolvedTextMaterials.push(onDemandTextMaterial({ material_id: `conversation-${continues.session_id}`,
       title: "Earlier in this conversation", text: await conversationText(adapter, continues) }));
     const { delegation, childSlot } = sessionBinding(this, authority, session, role.role_id);
-    const { character, hostTools: characterTools } = selectStartCharacter(role, request, authority);
+    const { character, hostTools: heldTools } = selectStartCharacter(role, request, authority);
+    const characterTools = authority.one_call ? heldTools.filter(tool => tool !== "board-wait") : heldTools;
     if (request.background_wait_id && (request.queued !== "leave" || request.queued_wait_id || request.resume_answer || request.original_input || request.continued_from))
       throw agentErrors.capability_unavailable("A background return cannot take personal input", { key: "common.error.invalid" });
     const checkReturn = request.background_wait_id ? await backgroundReturnGuard(adapter, session, request.background_wait_id, childSlot) : undefined;
@@ -554,6 +572,12 @@ export class AgentHost implements AgentHostApi {
       resolvedTextMaterials.unshift(...catalogue.materials);
     }
     const { mcp, sources } = await frozenMcp(request, execution, character, characterTools, () => this.mcpLibrary(runtimeId, authority));
+    // What the plugin gives each round to read, asked under the round's own grant. A failure costs the round that and says so, as with its catalogue; it stops nothing.
+    const { conversation: rules } = authority.manifest;
+    const materialsOf = ownAction<AgentRoundMaterialsInput, AgentRoundMaterialsResult>(authority, runtimeId, request, rules.materials_action);
+    if (materialsOf) resolvedTextMaterials.push(...await within(MATERIALS_MS, signal => materialsOf({ session: session.session, role_id: role.role_id, task: request.task }, signal))
+      .then(({ materials }) => materials.map(({ id, title, text }, at) => planTextMaterial({ material_id: `plugin-${at}-${id}`, title, text })))
+      .catch(() => [planTextMaterial({ material_id: "plugin-materials", title: "Materials from the plugin", text: JSON.stringify({ source: "plugin-materials", unavailable: true }) })]));
     const compaction = frozenCompaction(adapter, promptAuthority);
     const { subagents, childWorkspaces, hostTools } = frozenSubagents(adapter, role, execution, request, promptAuthority, characterTools, worktrees);
     const questions = checkReturn && subagents?.length && hostTools.includes("dispatch-subagent")
@@ -599,10 +623,10 @@ export class AgentHost implements AgentHostApi {
       const use = uses.get(key);
       if (use) dispatch.add(use);
     }
-    const compactionUse = compaction && uses.get(promptKey(request.plugin_id, compaction.prompt.prompt_id));
+    const compactionUse = compaction && uses.get(promptKey(compaction.prompt.owner_id ?? request.plugin_id, compaction.prompt.prompt_id));
     if (compactionUse) dispatch.add(compactionUse, compaction.prompt.prompt_id);
     const images = await attachedImages(request, authority);
-    const checkGoal = goalCheckOf(authority, runtimeId, request);
+    const checkGoal = ownAction<AgentGoalCheckInput, AgentGoalCheckResult>(authority, runtimeId, request, rules.done.done_action);
     // The memories this run is given: the Host's recall for this consumer. A failed recall runs without memory, never stops the run.
     await beforeStart();
     // Everything was checked: a default location not made yet is made now, before the Runtime is asked to run in it.
@@ -629,12 +653,14 @@ export class AgentHost implements AgentHostApi {
           && (directories.execution.kind === "worktree" || directories.execution.workspace_id === directories.default) ? { instructions_trusted: true as const } : {}),
         ...(character ? { character, character_instructions: importedCharacterInstructions(character, request.directory?.canonical_path, characterSkillIds) } : {}),
         ...(characterSkillIds === undefined ? {} : { character_skill_ids: characterSkillIds }),
-        ...(authority.sidePanel ? { side_panel: authority.sidePanel } : {}), ...(authority.startedByJob ? { started_by_job: true as const } : {}),
+        ...(authority.sidePanel ? { side_panel: authority.sidePanel } : {}), ...(authority.startedBy ? { started_by: authority.startedBy } : {}), ...(authority.one_call ? { one_call: true as const } : {}),
         prompts: prompts.map((prompt) => ({ ...prompt })),
         ...(memory ? { memory: structuredClone(memory) } : {}),
         skills,
         ...(authority.reply_language ? { reply_locale: authority.reply_language.locale } : {}),
         ...(compaction ? { compaction } : {}),
+        preferred: { reasoning_effort: rules.effort, max_output_tokens: rules.max_output_tokens, max_total_tokens: rules.max_total_tokens },
+        stuck_after: rules.done.stuck_after,
         host_tools: hostTools,
       },
     }, { beforeStart, assertBeforeStart, childSlot, ...(questions && { informChild: questions.inform }), beforeDispatch: modelDispatch(beforeDispatch, dispatch.sent, dispatch.select, {
@@ -660,11 +686,20 @@ export class AgentHost implements AgentHostApi {
   }
 }
 
-/** The plugin's own check of a goal, read as the round reads any action of the plugin's: under the round's grant, as it is when asked. */
-function goalCheckOf(authority: AgentStartAuthority, runtimeId: string, { plugin_id, session }: AgentStartRequest): import("@molis-ai/molis-work-contracts/services/agent-host").AgentStartExecution["checkGoal"] {
-  const capability_id = authority.manifest.conversation_board?.goal_verifier_action, actions = authority.actions;
+/** A query of the plugin's own that its declaration names, read as the round reads any action of the plugin's: under the round's grant, as it is when asked. */
+function ownAction<Input, Result>({ actions }: StartAuthority, runtimeId: string, { plugin_id, session }: AgentStartRequest, capability_id: string | undefined): ((input: Input, signal?: AbortSignal) => Promise<Result>) | undefined {
   if (!capability_id || !actions) return undefined;
-  return async (input, signal) => await (await actions(runtimeId, { session })).invoke({ capability_id, provider_id: plugin_id }, input, signal) as import("@molis-ai/molis-work-contracts/services/agent-conversations").AgentGoalCheckResult;
+  return async (input, signal) => await (await actions(runtimeId, { session })).invoke({ capability_id, provider_id: plugin_id }, input, signal) as Result;
+}
+
+/** How long a plugin has to say what a round is given to read. */
+const MATERIALS_MS = 30_000;
+
+/** What `ask` answers in that time. One that heeds its signal ends with it; one that does not is left behind, so it holds neither the round nor the person's way out of it. */
+async function within<T>(ms: number, ask: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const signal = AbortSignal.timeout(ms), answer = ask(signal);
+  answer.catch(() => undefined);
+  return Promise.race([answer, new Promise<never>((_, late) => { signal.addEventListener("abort", () => late(signal.reason), { once: true }); })]);
 }
 
 export { PrologueInferenceError, inferenceServiceUnavailableReason, isDispatchRefusal, modelFailureReason } from "./inference.js";

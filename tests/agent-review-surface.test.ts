@@ -350,9 +350,14 @@ test('a plugin operation with an unknown result shows a separate recovery entry,
   assert.match(html, /data-agent-review-inspect/); assert.doesNotMatch(html, /data-agent-review-approve/);
   // S-review-decision-provenance: the card names the plugin it is from, by the name the platform recorded, escaped as data.
   assert.match(html, /data-agent-review-origin="[^"]*">[^<]*&lt;Git&gt;/); assert.doesNotMatch(html, /<Git>/);
-  const recovery = renderAgentReviewRecovery({ review_id: 'r1', receipt: item.receipt!, observation: { revision: 'v1', observed_at: 'now', matches_before: false, matches_after: true }, can_confirm_not_happened: false, message: '<img src=x>' }, p.escape);
+  const recovery = renderAgentReviewRecovery({ review_id: 'r1', receipt: item.receipt!, observation: { revision: 'v1', observed_at: 'now', matches_before: false, matches_after: true, fields: [{ label_text: { literal: 'Branch' }, value: '<main>' }] }, can_confirm_not_happened: false, can_acknowledge: true, message: '<img src=x>' }, p.escape);
+  assert.match(recovery, /data-review-acknowledge >/);
   assert.match(recovery, /data-review-confirm-not disabled/); assert.doesNotMatch(recovery, /data-review-recovery-confirm/); assert.match(recovery, /&lt;img src=x&gt;/); assert.doesNotMatch(recovery, /<img src=x>/);
   assert.doesNotMatch(recovery, /maxlength/i, "决定 91: the person's reason is never cut short by the field");
+  assert.match(recovery, /<dt>Branch<\/dt><dd translate="no">&lt;main&gt;<\/dd>/, 'what the plugin read is data');
+  item.receipt = receipt({ effect_uncertain: notice('回执不可读'), acknowledged: { actor_id: 'user', at: '2026-09-22T00:00:00Z' } });
+  const wentOn = renderAgentReviewSurface({ rows: [item], primitives: p });
+  assert.match(wentOn, /没能确认/); assert.doesNotMatch(wentOn, /已完成|原操作未发生/); assert.match(wentOn, /data-agent-review-inspect/);
   item.receipt = receipt({ effect_error: notice('原操作未发生'), reconciliation: { actor_id: 'user', at: '2026-09-22', reason: '<evidence>' } });
   const settled = renderAgentReviewSurface({ rows: [item], primitives: p });
   assert.match(settled, /已核对：原操作未发生/); assert.match(settled, /&lt;evidence&gt;/); assert.match(settled, /data-review-undo-not/); assert.doesNotMatch(settled, /data-agent-review-inspect|已完成/);

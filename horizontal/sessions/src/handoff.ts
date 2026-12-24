@@ -130,6 +130,7 @@ export class SessionHandoffs {
   private async retried(input: ExternalSessionHandoffRefInput, caller: SessionsCaller): Promise<ExternalSessionHandoffView> {
     const handoff = this.of(input, caller);
     if (handoff.stage !== "failed") throw changed();
+    await this.control.checked(handoff.session_key, caller);
     // It was handed over as stopped; it may have been taken up again since.
     if (handoff.original !== "parallel" && await this.control.isOpen(handoff.session_key, caller)) throw errors.open_elsewhere("The original session is running", { key: "workbench.sessions.error.handoff-original-open" });
     await caller.beforeEffect?.();
@@ -138,6 +139,13 @@ export class SessionHandoffs {
       // Written again where the message says it is: the scope may have been closed in between, and the conversation gone on.
       await files.discardConversation(handoff.handoff_id);
       await files.writeConversation(handoff.handoff_id, this.conversation(handoff.session_key, caller));
+    }
+    try {
+      await this.control.checked(handoff.session_key, caller);
+      caller.assert_authority_current?.();
+    } catch (error) {
+      if (files) await files.discardConversation(handoff.handoff_id);
+      throw error;
     }
     await this.go(this.save(handoff, { stage: "ready", failure: null }));
     return this.store.handoff(input.handoff_id)!;

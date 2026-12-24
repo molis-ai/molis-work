@@ -192,8 +192,9 @@ export interface PluginPlatform {
    */
   deliverDue(pluginId: string, delivery: PluginDueDelivery): Promise<PluginDueOutcome | undefined>;
   /**
-   * Has the running installation start the next round of one of its sessions (`PluginContribution.onContinue`), as its job `continue`.
-   * Refused when that installation does not run here, or starts no round itself.
+   * Has the running installation start the next round of one of its sessions, as its job `continue`: with its own code
+   * (`PluginContribution.onContinue`) when it brings any, else the way its last round was started (`goOn`).
+   * Refused when that installation does not run here.
    */
   continueRound(owner: { plugin_id: string; install_id: string }, session: PluginContinuation): Promise<AgentContinuationStartAnswer>;
   /** Grants effective right now for an installation. */
@@ -439,10 +440,11 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
     deliverDue: (pluginId, delivery) => deliverPlatformDue(supervisor, options.project_id, activeDue, () => closed, pluginId, delivery),
     async continueRound({ plugin_id, install_id }, session) {
       const state = supervisor.state(plugin_id), contribution = supervisor.contribution(plugin_id);
-      if (closed || state?.status !== "running" || state.install_id !== install_id || !contribution?.onContinue) {
+      if (closed || state?.status !== "running" || state.install_id !== install_id) {
         throw new ActionError("actions.plugin_unavailable", "Plugin does not start this session's rounds here", { text_key: "common.error.plugin-unavailable" });
       }
-      return executor.runJob(install_id, CONTINUE_JOB, control => contribution.onContinue!(structuredClone(session), control));
+      return executor.runJob(install_id, CONTINUE_JOB, control =>
+        contribution?.onContinue ? contribution.onContinue(structuredClone(session), control) : executor.goOn(install_id, session, control));
     },
     router: () => buildPlatformRouter(supervisor),
     consents, upgradeCandidates: () => supervisor.upgradeCandidates(),

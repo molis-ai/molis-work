@@ -213,7 +213,7 @@ test("PA-24: after a restart the ended round still shows the model it switched t
   const reopened = await f.reopen();
   try {
     const view = await reopened.read(handle.ref);
-    assert.deepEqual(view.model_switch, { now: "large" }, "read cold from the ledger after a restart");
+    assert.deepEqual(view.model_switch, { now: "large", now_provider_id: "p" }, "read cold after a restart: the runtime's record names the model, and whose it is was kept with the switch");
     assert.equal(view.frozen.provider_id, "p");
   assert.equal(view.frozen.model_id, "small", "and the round still records what it started with");
     assert.ok(view.activity.some(item => item.name === "model-switch" && item.target === "small → large"));

@@ -1,3 +1,4 @@
+import { resolveActionLibraryWords } from "./action-words.js";
 import { createHash } from "node:crypto";
 import {
   ActionError,
@@ -434,7 +435,7 @@ function unattendedAuthorization(ports: AuthorizationManagementPorts, grant: Per
   return {
     owner: "unattended-work", id: grant.grantId, expected: grant.grantId, project_id: projectId,
     title: subjectLabel && "literal" in subjectLabel && subjectLabel.literal ? subjectLabel.literal : grant.subjectKey, actor: coverage.plugin_uuid,
-    scope: [...new Set(coverage.uses.map(({ action }) => actionTitle(ports, action, projectId)))],
+    scope: [...new Set(coverage.uses.map(({ action }) => actionTitle(ports, action, projectId, "workflow")))],
     mode: "automatic", lifetime: "ongoing", expires_at: null, status: "active", source: personSource(grant), recent_use_at: null, changes: ["revoke"],
   };
 }
@@ -467,15 +468,18 @@ function grantTitle(ports: AuthorizationManagementPorts, grant: PermissionGrantR
   return target ? actionTitle(ports, target, grantProjectId(grant)) : undefined;
 }
 
-/** What an action is called where the project has it running, else as its installed plugin declares it; no project is opened to say so. */
-function actionTitle(ports: AuthorizationManagementPorts, target: ExactActionReference, projectId: string | null): string {
+/**
+ * What an action is called where the project has it running, else as its installed plugin declares it; no project is opened to say so. `workflow`: one that
+ * work with nobody there comes to, which may be offered to nobody else, in the words its card had.
+ */
+function actionTitle(ports: AuthorizationManagementPorts, target: ExactActionReference, projectId: string | null, audience: "user" | "workflow" = "user"): string {
   const ref = projectId ? ports.projects.get(projectId) : undefined;
-  const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: projectId, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [] };
-  const live = ports.host.inspectActionMetadata(caller, ref).find(view => view.capability_id === target.capability_id && view.provider.provider_id === target.provider_id)?.action.title;
-  if (live !== undefined) return live;
+  const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: projectId, audience, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [] };
+  const live = ports.host.inspectActionMetadata(caller, ref).find(view => view.capability_id === target.capability_id && view.provider.provider_id === target.provider_id);
+  if (live) return audience === "workflow" ? resolveActionLibraryWords([live], { host: ports.host, homeDirectory: ports.home }).titles.get(live) ?? live.action.title : live.action.title;
   const installed = installedProjectPlugins(ports.home).find(entry => entry.plugin_id === target.provider_id);
   const manifest = installed?.manifest;
-  const declared = manifest?.actions?.find(row => row.capability_id === target.capability_id && actionReachesAudience(row.action, "user"));
+  const declared = manifest?.actions?.find(row => row.capability_id === target.capability_id && actionReachesAudience(row.action, audience));
   if (!manifest || !declared) return target.capability_id;
   const reader = declarationText(installed, ports.home);
   return resolveManifestText(pluginTextOwner(manifest), declared.action.title, declared.action.title_text, manifestWordResolver(reader));

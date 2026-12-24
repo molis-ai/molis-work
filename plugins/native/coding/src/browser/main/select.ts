@@ -110,6 +110,9 @@ export async function openCodingItem(page: Page, itemId: string) {
       closeReport(page);
       changeReview.close();
       renderArtifacts(page);
+      // Whoever opened this tab may have known the session by an older name. The list has the newest one: both reads write it there.
+      const listed = s.state.sessions.find(item => item.session_id === itemId), title = listed ? sessionTitle(listed) : s.read?.id === itemId ? s.read.title : "";
+      if (title) page.host.recordSelected?.(itemId, title);
     }
     return;
   }
@@ -361,6 +364,8 @@ function placeCards(page: Page, block: HTMLElement, run: RunView, all: readonly 
   const title = entry?.plan?.content.title ?? "", problem = entry?.error || entry?.board_error || "";
   const under = Math.max(ordered.findIndex(node => node.dataset.kind === "user"), ordered.findIndex(node => node.hasAttribute("data-coding-prep"))) + 1;
   placeLine(block, ordered, "data-coding-round-plan", under, !entry ? [] : problem ? [problem] : [uiText.text("coding.records.plan"), lineLink(title, { codingPlanRecord: run.ref.run_id, title })], problem || title);
+  const goal = run.round?.goal_changed ? uiText.text("coding.turn.goal-changed") : "";
+  placeLine(block, ordered, "data-coding-goal-changed", under, goal ? [goal] : [], goal);
   const unread = s.subagentGroups.find(found => found.run_id === run.ref.run_id)?.error || "";
   placeLine(block, ordered, "data-coding-subtasks-unread", ordered.length, unread ? [unread] : [], unread);
 }

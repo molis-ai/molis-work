@@ -141,7 +141,8 @@ export class AssistantContinuations {
   end(id: string): void { const count = this.busy.get(id) ?? 0; if (count > 1) this.busy.set(id, count - 1); else this.busy.delete(id); }
   async withdraw(work: StoredWork, note: string, authority?: AgentActionReviewControl): Promise<boolean> {
     const view = await this.view(work);
-    if (!view?.wait || view.continuation?.state === "started" || view.continuation?.state === "cancelled") return false;
+    // One whose round is being started is not the Host's to give up any more: the hold or the newer Send this follows refuses that start.
+    if (!view?.wait || view.continuation?.starting || view.continuation?.state === "started" || view.continuation?.state === "cancelled") return false;
     const adapter = (await this.ports.host()).adapter(RUNTIME);
     const cancel = () => adapter.collaboration!.control(owner(work), { kind: "cancel-wait", wait_id: view.wait!.wait_id, note }, this.ports.actorId);
     if (authority) await inAssistantWorkEffect(adapter, authority, cancel);

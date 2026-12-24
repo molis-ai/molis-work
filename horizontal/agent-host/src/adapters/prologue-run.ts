@@ -8,10 +8,10 @@ import { ROLE_POINTER } from "../run-prompts.js";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { DEFAULT_MODEL_IDLE_MINUTES } from "@molis-ai/molis-work-contracts/services/models";
 import { modelIdleMsOf } from "./prologue-common.js";
-import { goesOnByItself } from "./prologue-collaboration.js";
+import { goingOnFrom, heldByStop, stillThere } from "./prologue-collaboration.js";
 import { resultSubmissionTool } from "./prologue-round-lifecycle.js";
 import { roundTextReader } from "./prologue-common.js";
-import { bindChildGateway, attachChildTail, childSetup, limitRolelessTools } from "./prologue-round-children.js";
+import { bindChildGateway, attachChildTail, childSetup, keepWithinCall, limitRolelessTools } from "./prologue-round-children.js";
 import { sessionOpeningReader } from "./prologue-session-index.js";
 import { recordOriginalInput } from "./prologue-model-switch.js";
 import { randomUUID } from "node:crypto";
@@ -188,7 +188,7 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
       ...(input.project_trusted ? { projectTrusted: true } : {}),
       // A round never ends for want of room (decision 118): a compaction that fails goes on with what fits, and what no longer
       // fits gives way in the runtime, in the same round.
-      ...(input.compaction ? { compactAboveTokens: input.compaction.above_tokens, continueWhenCompactionFails: true, ...observationRetention(input.provenance.frozen.model_context?.window_tokens) } : {}),
+      ...(input.compaction ? { compactAboveTokens: input.compaction.above_tokens, continueWhenCompactionFails: true, ...(input.compaction.keep_ratio === undefined ? {} : { keepTailRatio: input.compaction.keep_ratio }), ...observationRetention(input.provenance.frozen.model_context?.window_tokens) } : {}),
       ...(input.provenance.frozen.model_context ? { windowTokens: input.provenance.frozen.model_context.window_tokens } : {}),
     } } : {}),
     ...(input.compaction ? {
@@ -309,6 +309,12 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
   input.provenance.frozen.execution_reminders = structuredClone(switches);
   const ref = state.sessions.get(input.session_id);
   const stopping: { current: Promise<void> | undefined; replyOnly?: true } = { current: undefined };
+  // What the Host is having the session go on from, when this is the round it asked for: the person may start one of their own meanwhile.
+  const goingOn = input.started_by === "person" ? undefined : goingOnFrom(runtime, input.session_id);
+  // A round of theirs may have taken it up, or it was given up: then this one starts nothing (S-continuation-start). One they queued is taken out of its queue below, and that says the same.
+  const assertStillThere = () => {
+    if (goingOn && !input.queued_wait_id && !stillThere(runtime, goingOn)) throw agentErrors.queue_given_up("What the session was to go on from was given up or taken up", { key: "workbench.agent-host.error.wait-given-up" });
+  };
   const runDone = new AbortController();
   let aborted = false;
   let revoked = false;
@@ -417,6 +423,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     // selection, even if several children were given the same role and frozen documents.
     const { childRoots, childRoles, childInstructions, childMaterials, roleless } = await childSetup(deps, input, actionTools?.names ?? [], work);
     if (roleless) limitRolelessTools(runtime, input.session_id, roleless.tools, runDone.signal);
+    if (input.provenance.frozen.one_call) keepWithinCall(runtime, input.session_id, feedbackFor(input.selectPrompt)("oneCall"), runDone.signal);
     const plan = input.provenance.frozen.execution_plan;
     // A round works on the board when it carries a plan, may hand out sub-tasks, or holds any tool the catalog marks as
     // working on the board (a delegation tool of the capability gateway included): it stands on its conversation's board,
@@ -543,10 +550,13 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       await surfaceControl.beforeEffect();
       await withoutQueuedReminders(index, session);
     }
+    // For what a plugin's job starts: the Assistant has its own word on a stop, and a part it handed out still comes back after one.
+    if (goingOn && input.started_by === "job" && await heldByStop(runtime, goingOn)) throw agentErrors.queue_given_up("The person stopped the session while this round was prepared", { key: "workbench.agent-host.error.wait-given-up" });
+    assertStillThere();
     const { attemptIndex, abandon, recordMaterials } = await recordAttempt(deps, input, { ...input.provenance, task: input.task, ...(root ? { root_ref: root.ref } : {}),
       ...(input.model_selection ? { model_selection: structuredClone(input.model_selection) } : {}),
       frozen_model: structuredClone(input.model),
-      ...(materials.stepBoard ? { plan_revision: materials.stepBoard.revision } : {}), ...(goesOnByItself(runtime, input.session_id) ? { by_itself: true as const } : {}), ...(panel ? { side_panel: true as const } : {}), ...(childRoles.size ? { subagent_roles: [...childRoles], subagent_roots: childRoots } : {}),
+      ...(materials.stepBoard ? { plan_revision: materials.stepBoard.revision } : {}), ...(goingOn && !input.queued_wait_id ? { by_itself: true as const } : {}), ...(panel ? { side_panel: true as const } : {}), ...(childRoles.size ? { subagent_roles: [...childRoles], subagent_roots: childRoots } : {}),
       ...(input.delivered_questions?.length ? { delivered_questions: [...input.delivered_questions] } : {}),
       ...(surface.desktop_target ? { desktop_target: surface.desktop_target } : {}) });
     const dispatchCompaction = <T>(send: () => Promise<T>) =>
@@ -566,6 +576,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
         repeatNotice: switches.repeat_notice,
       });
       const compact = config.compactor;
+      assertStillThere();
       return runtime.startAgentRun(compact ? { ...config, compactor: request => dispatchCompaction(() => compact(request)) } : config);
     };
     const started = await deps.memoryAuthority.forAttempt(input.session_id, attemptIndex, () =>

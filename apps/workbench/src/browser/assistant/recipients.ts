@@ -78,7 +78,7 @@ function createRecipientMenuHelpers(opts: Options, closeSendTo: (back?: boolean)
       ...topics.map((topic) => sendToItem(msgMark, topic.title, formatAgo(topic.updated_at), display.discussionMode && display.discussionThreadId === topic.id, () => composer.enterDiscussion(topic.id), unread[topic.id])),
     ];
     items.forEach((item, index) => { item.dataset.discussionTarget = index ? topics[index - 1]!.id : ""; });
-    const group = sendToGroup(readText("workbench.discussion.group-label"), items); group.dataset.discussions = "";
+    const group = sendToGroup(readText("workbench.discussion.group-in", { space: disc?.space() || session.project.title || readText("workbench.assistant-island.project") }), items); group.dataset.discussions = "";
     return [group];
   };
   return { sendToGlyphs, sendToItem, addRoles, discussionSendToGroup };

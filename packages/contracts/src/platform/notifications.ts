@@ -53,8 +53,8 @@ export interface PluginNotificationPost {
   /** The person's own words are given as they are; the plugin's sentence as a reference to its dictionary, so it follows the language. */
   readonly title: string | TextRef;
   readonly body?: string | TextRef;
-  /** The object it opens: the page of a plugin enabled in this partition, and the object's id there. */
-  readonly open?: { readonly surface: string; readonly id: string };
+  /** The object it opens: the page of a plugin enabled in this partition, the object's id there, and its name, which its tab carries. */
+  readonly open?: { readonly surface: string; readonly id: string; readonly title: string };
 }
 
 /** What is over: every notification of this plugin about one object, whichever kind it was. */
@@ -78,7 +78,8 @@ export interface PluginNotificationClient {
   send(input: PluginNotificationPost): Promise<PluginNotificationReceipt>;
   /**
    * Over: what this plugin said about the object, its reminders included, is taken down wherever it stands. Any call of the plugin's own that
-   * may write can do it, so the action that deletes the object does, with no permission of its own.
+   * may write can do it, so the action that deletes the object does, with no permission of its own. It counts from when it is called: a `send`
+   * called before it is taken down too, though still on its way; something new said after it stands.
    */
   settle(target: PluginNotificationSettle): Promise<void>;
 }

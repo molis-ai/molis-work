@@ -502,6 +502,15 @@ test("124-3a a Home with no judging service judges with the person's default mod
     f.catalog.models.upsert({ ...typesafe, enabled: false });
     assert.equal((await service.preview(rule.id, "input")).last_preview!.model, "configured-model");
     assert.equal(judgmentModelStatus(f.home).unavailable?.label, "judge");
+    // With no text model left, TypeSafe judges without being picked; not while platform credits are on and cannot be used, since it is the person's own key.
+    pickJudge(f.home, { provider_id: "gone", model_id: "gone" });
+    f.catalog.models.upsert({ ...typesafe, enabled: true });
+    for (const id of ["configured", "quick"]) f.catalog.models.upsert({ ...f.catalog.models.get(id)!, enabled: false });
+    assert.equal(judgmentModelStatus(f.home).current?.provider_id, "judge");
+    f.catalog.models.setPreference("model.active_track", "managed");
+    assert.equal(judgmentModelStatus(f.home).current, null);
+    pickJudge(f.home, { provider_id: "judge", model_id: "judge-model" });
+    assert.equal(judgmentModelStatus(f.home).current?.provider_id, "judge", "picked, it judges");
   });
 }));
 

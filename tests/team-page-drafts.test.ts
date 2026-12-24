@@ -60,16 +60,18 @@ test('T7 recovery refuses a Home or database owned by another tenant', t => {
   assert.deepEqual([...pendingTeamDrafts(foreign, otherTenant.spaceId)].map(draft => draft.text), ['other tenant pending draft']);
 });
 
-test("a new conversation's held messages are recovered whole beside its draft", t => {
+test("every window's new conversation is recovered: its messages whole, its draft without what the team's page filled in", t => {
   const home = mkdtempSync(join(tmpdir(), 'team-held-drafts-'));
   t.after(() => { releaseHeldHomeSqlite(home); rmSync(home, { recursive: true, force: true }); });
   ensureStorageSpace(home, teamStorageSpace('https://auth.test', 'work', 'held'));
   const owner = { actor_id: LOCAL_PERSON_ACTOR_ID, plugin_id: 'assistant', install_id: 'install', project_id: 'p' };
-  teamPageDraft(home, owner, { key: 'molis.assistant.new-draft', value: 'next words', typedBase: '' });
-  teamPageDraft(home, owner, { key: 'molis.assistant.new-draft:held', value: JSON.stringify([{ id: 'one', text: '  first\n\nkept ' }, { id: 'two', text: 'second' }]) });
+  teamPageDraft(home, owner, { key: 'molis.assistant.new-drafts', value: JSON.stringify([
+    { id: 'zero', text: 'next words', from: 'a', draft: true, base: '' }, { id: 'one', text: '  first\n\nkept ', from: 'a' }, { id: 'two', text: 'second', from: 'b' },
+    { id: 'three', text: 'Team text: my part', from: 'b', draft: true, base: 'Team text: ' }, { id: 'four', text: 'Only team text', from: 'c', draft: true },
+  ]) });
   const recovered = readSqliteStore(homeSqlitePath(home, 'home'), db => recoverPageDrafts(db));
-  assert.deepEqual(recovered.map(draft => draft.text), ['next words', '  first\n\nkept ', 'second']);
-  assert.equal(new Set(recovered.map(draft => draft.key)).size, 3);
+  assert.deepEqual(recovered.map(draft => draft.text), ['next words', '  first\n\nkept ', 'second', 'my part']);
+  assert.equal(new Set(recovered.map(draft => draft.key)).size, 4);
 });
 
 test('recovered text keeps a mid-sentence edit whole, in any language, never a few of its letters', () => {

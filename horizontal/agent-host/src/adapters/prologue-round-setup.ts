@@ -195,7 +195,8 @@ export async function roundMaterials(deps: RunDeps, input: PrologueStartInput, i
   // The board focus and board ids go right after where the plan stands, once the round knows where it stands (`roundBinding`).
   const boardAt = blocks.length;
   let goal: ReturnType<typeof goalOf>;
-  const keepAtSteps = onBoard && !index.parent_run ? stepKeeper(runtime, session, () => conversationBoards.read(session.ref.id), stepBoard?.prefix, reports) : undefined;
+  // Every round of the conversation's own is held to the goal it has; one that can report on steps is kept to those as well.
+  const keepAtSteps = !index.parent_run ? stepKeeper(runtime, session, () => conversationBoards.read(session.ref.id), stepBoard?.prefix, reports, input.stuck_after) : undefined;
   if (keepAtSteps) {
     await keepAtSteps();
     goal = goalOf(await session.objective());
@@ -294,7 +295,7 @@ export async function roundFocus(deps: RunDeps, input: PrologueStartInput, sessi
  * Host is having this very session go on, and then no more than the round that waited had. A round queued for later stands as its queueing.
  */
 export function roundPanel(deps: RunDeps, input: PrologueStartInput, index: SessionIndex): PrologueStartInput["side_panel"] {
-  if (!input.side_panel || !input.started_by_job) return input.side_panel;
+  if (!input.side_panel || input.started_by !== "job") return input.side_panel;
   const from = goesOnFrom(deps.runtime, index.ref.id);
   return from && ("queued" in from || index.attempts.some(attempt => attempt.run_id === from.run && attempt.side_panel)) ? input.side_panel : undefined;
 }

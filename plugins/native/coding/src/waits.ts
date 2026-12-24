@@ -46,6 +46,8 @@ export const holdReason = (view: CodingWaitView): string | undefined => {
     return waitWord("coding.wait.hold-reconcile", `${on}：服务重启后结果需要核对，这一轮还在等你决定：现在开始，或取消等待。`, { on });
   }
   if (continuation?.state === "eligible" && continuation.reason) {
+    if (continuation.reason.code === "agent.stopped_by_person")
+      return waitWord("coding.wait.hold-stopped", `${on}已经有结果。你停下过这个对话，所以没有自动接着做：现在开始，或取消等待。`, { on });
     return continuation.reason.code === "agent.auto_round_cap"
       ? waitWord("coding.wait.hold-rounds", `已经连着自动做了 ${AGENT_ROUNDS_ALONE} 轮，先停下等你：现在开始，或取消等待。`, { count: AGENT_ROUNDS_ALONE })
       : waitWord("coding.wait.hold-start", "自动开始没有成功，这一轮等你决定：现在开始，或取消等待。");

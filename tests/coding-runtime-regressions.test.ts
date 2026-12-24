@@ -1,24 +1,19 @@
 import { compactionAnswer } from "./fixtures/compaction.js";
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import test, { type TestContext } from "node:test";
+import test from "node:test";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import type { AgentRunRef, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { artifactSubjectId, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import { DEMO_PROJECT_ID, ensureSystemAgentService, existingPartitionPluginHost } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { codingSdkRuntime, codingToolResponse } from "./fixtures/coding-sdk-runtime.js";
 import { cogniaModelResponse, planningResponse } from "./fixtures/cognia-model-response.js";
-import { finishStep } from "./fixtures/external-checks.js";
 import { projectInstallation } from "./fixtures/installed-package-host.js";
 import { keepLibraryVersion } from "./fixtures/library-versions.js";
 import { setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
-import { recordingTextModel } from "./fixtures/recording-text-model.js";
-import { openTestHome } from "./fixtures/test-home.js";
+import { parkedSession } from "./fixtures/parked-session.js";
 
 const configuration = { intent: "execute", workspace_id: "work", provider_id: "fixture", model_id: "fixture" };
 type Started = { run: { ref: AgentRunRef } };
@@ -103,36 +98,6 @@ test("a failed SDK background read preserves the last actual command observation
   assert.equal(recovered.sessions.find(row => row.session_id === "A")?.background_unreadable, false); assert.deepEqual(fixture.sessions.backgroundOf("A"), observed);
 });
 
-/**
- * A Coding session in the product's own Home whose first round started a command and parked on it: `waits` reads the session's wait back,
- * `finish` lets the command end, and `requests` are the model requests of the session's rounds.
- */
-async function parkedSession(t: TestContext) {
-  const home = await realpath(await mkdtemp(join(tmpdir(), "coding-goes-on-"))), folder = join(home, "repository"), gate = join(folder, "gate");
-  const requests: string[] = [];
-  await recordingTextModel(t, home, async body => {
-    const messages = JSON.stringify(body.messages);
-    if (!messages.includes("PARK_ON_COMMAND") || !(body.tools as unknown[] | undefined)?.length) return "Goes on by itself";
-    requests.push(messages);
-    // A wait hangs on a step this round holds (SDK): the round takes one up before it parks.
-    if (requests.length === 1) return codingToolResponse("board-open", { id: "controlled-command", title: "Run the controlled command", onFailure: "block-for-human" });
-    if (requests.length === 2) return codingToolResponse("start-command", { executable: "sh", argv: ["-c", "while [ ! -e gate ]; do sleep 0.1; done"] });
-    if (requests.length === 3) return codingToolResponse("await-commands", { handles: [messages.match(/started (\S+) in the background/)![1]], park: true, reason: "Wait for the controlled command." });
-    if (requests.length === 4) return "Parked without polling.";
-    // The round that goes on finishes the step that waited before its last words: it reads where the board stands, then reports it.
-    const next = finishStep(requests.length, messages, 5, "controlled-command");
-    return next ? codingToolResponse(next.tool, next.input) : "WENT_ON_AFTER_THE_COMMAND";
-  });
-  await mkdir(folder);
-  const open = async (step: TestContext) => {
-    const f = await openTestHome(step, { homeDirectory: home, host: { completeText: undefined } }), system = ensureSystemAgentService(f.host, home);
-    await system.ready;
-    // Hooks run in the order they were given: the folder goes once the Home, whose close was registered just above, is closed.
-    t.after(() => rm(home, { recursive: true, force: true }));
-    return { ...f, agentHost: system.agentHost, adapter: system.agentHost.adapter("prologue"), plugins: () => existingPartitionPluginHost(home)! };
-  };
-  return { home, requests, open, folder, finish: () => writeFile(gate, "") };
-}
 type ParkedHome = Awaited<ReturnType<Awaited<ReturnType<typeof parkedSession>>["open"]>>;
 const CODING = codingManifest.plugin_uuid;
 /** Sends the round that parks, through the page's own route, and gives the project once it is parked. */
@@ -225,6 +190,21 @@ test("S-continuation-start a parked session whose model is gone when its wait en
   assert.equal(parked.requests.length, 4, "no model was asked");
 });
 
+// The person cannot write to a Coding session while it waits for a command, so its stopped round is told to the platform here as the runtime's side would
+// (`stoppedByPerson`; the whole way is in security-invariants-plugin-conversation.test.ts): from there on everything is Coding's own.
+test("S-continuation-start a parked session whose latest round the person stopped says so when its wait ends, and goes on when they start it", { timeout: 120_000 }, async t => {
+  const parked = await parkedSession(t), f = await parked.open(t), { project, session_id, page } = await park(f, parked.folder), plugins = f.plugins(), continueRound = plugins.continueRound.bind(plugins);
+  t.mock.method(plugins, "continueRound", (request: Parameters<typeof continueRound>[0]) => continueRound({ ...request, stopped: true }));
+  await parked.finish();
+  const held = async () => (await f.adapter.collaboration!.read(project.project_id))[0];
+  await until("nothing says why it waits", async () => (await held())?.continuation?.reason?.code === "agent.stopped_by_person", 30_000);
+  const { session } = await f.web.get<{ session: { queued: { note?: string } } }>(page);
+  assert.match(session.queued.note ?? "", /你停下过这个对话/);
+  assert.equal((await f.adapter.readSession({ runtime_id: "prologue", session_id })).runs.length, 1, "nothing started by itself");
+  await f.web.post(page + "/queued", { action: "start", wait_id: (await held())!.wait!.wait_id });
+  await wentOn(f, project.project_id, session_id, parked.requests);
+});
+
 for (const asks of ["runtime", "Host"]) test(`S-continuation-start a wait whose round is being started, asked for by the ${asks}, can no longer be given up, and the person is told so`, { timeout: 120_000 }, async t => {
   const parked = await parkedSession(t), f = await parked.open(t), { project, session_id, page } = await park(f, parked.folder);
   const { wait } = (await f.adapter.collaboration!.read(project.project_id))[0]!, entered = Promise.withResolvers<void>(), go = Promise.withResolvers<void>();
@@ -280,8 +260,7 @@ test("a real inserted SDK step and its verdict are saved in a fixed report that 
   const material = executing.frozen.text_materials.find(item => item.source_version_uuid === confirmed.plan.confirmed.version_uuid);
   assert.deepEqual(material?.subject, { kind: "coding_plan", id: "A" });
   assert.equal(material?.read_revision, String(confirmed.plan.revision));
-  const acceptance = "New evidence: 完成条件：x < 10；由用户处理\n完成条件：x > 10";
-  await fixture.adapter.collaboration!.revise(execution, { kind: "insert", after: "step-1", title: "Inserted test", acceptance }, "user");
+  await fixture.adapter.collaboration!.revise(execution.session_id, { kind: "add", title: "Inserted test" }, "user");
   release.resolve(); await finished;
   const board = (await fixture.adapter.read(execution)).step_board!;
   assert.deepEqual(board.nodes.map(node => [node.id, node.state]), [["step-1", "succeeded"], ["user-1", "succeeded"]]);
@@ -308,10 +287,9 @@ test("a real inserted SDK step and its verdict are saved in a fixed report that 
   assert.deepEqual(found.artifacts.map(entry => entry.reference), [saved.reference]);
   assert.ok(material?.title && saved.report.body_markdown.includes(material.title));
   assert.ok(!saved.report.body_markdown.includes(confirmed.plan.confirmed.version_uuid), "the report must show a title instead of a raw version UUID");
-  assert.deepEqual(saved.report.steps.board, board); const criterionLines = saved.report.body_markdown.split("Inserted test\n")[1]!.split("\n");
-  assert.ok(criterionLines[0]!.endsWith(acceptance.split("\n")[0]!));
-  assert.equal(criterionLines[1], acceptance.split("\n")[1]);
-  assert.deepEqual(board.nodes[1]!.inserted, { acceptance, author: { kind: "person", actor_id: "user" } });
+  assert.deepEqual(saved.report.steps.board, board);
+  assert.match(saved.report.body_markdown, /Inserted test\n/);
+  assert.deepEqual(board.nodes[1]!.inserted, { author: { kind: "person", actor_id: "user" } });
   // The report is worded in the reader's language; the verdict it fixes is read from its saved evidence.
   assert.equal(saved.report.steps.verdicts["user-1"]?.status, "accepted"); assert.equal(Object.hasOwn(saved.report.steps, "unavailable_reason"), false);
   body(await fixture.call(evaluation, { action: "needs-work", taskboard_id: board.taskboard_id, board_version: board.version, expected_revision: 1, notes: "A later opinion." }));

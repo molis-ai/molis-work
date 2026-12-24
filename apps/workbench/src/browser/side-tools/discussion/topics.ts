@@ -3,7 +3,6 @@ export interface DiscussionTopicSummary {
   readonly id: string;
   readonly title: string;
   readonly updated_at: string;
-  readonly reply_count?: number;
   readonly source_message_id?: string | null;
 }
 

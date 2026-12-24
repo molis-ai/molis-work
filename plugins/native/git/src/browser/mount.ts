@@ -53,13 +53,13 @@ function gitClient(page: GitPage): void {
       event.preventDefault();
       // The workbench says what its tab holds again at any press in the page: that closes nothing the person has just opened.
       if (intent === "restore" && there) return;
-      page.directoryItem = undefined;
+      page.directoryItem = undefined; page.reopen = null;
       leavePull(page);
       if (inItem(page)) home(page);
       host.recordSelected?.(id!, branch.branch);
       return;
     }
-    if (pull !== undefined) { event.preventDefault(); page.directoryItem = undefined; if (inItem(page)) home(page); void showPull(page, pull); return; }
+    if (pull !== undefined) { event.preventDefault(); page.directoryItem = undefined; page.reopen = null; if (inItem(page)) home(page); void showPull(page, pull); return; }
     page.directoryItem = id ? readChangeId(id) : undefined;
     if (!page.directoryItem) return;
     leavePull(page);

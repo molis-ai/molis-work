@@ -111,12 +111,32 @@ test("S-executor-handed a question it stopped on is still waited for after a res
   });
   await t.test("after a restart", async step => {
     const f = await parked.open(step), read = reading(f, page.split("/")[2]!);
-    assert.deepEqual([(await read()).state, (await read()).held, told()], ["waiting", undefined, ["asks"]]);
+    assert.deepEqual([(await read()).state, told()], ["waiting", ["asks"]]);
     const { runs } = await f.web.get<{ runs: AgentRunView[] }>(page), asked = runs.at(-1)!, [question] = asked.awaiting_input;
     await f.web.post(page + "/control", { run_id: asked.ref.run_id, kind: "answer", pending_id: question!.pending_id, pending_revision: question!.pending_revision, answers: [{ question: 0, value: "this one" }] });
     await until("it did not go on", async () => (await read()).state === "succeeded");
     // Nothing else tells of it here, as when the person had a check fixed: its end is told too, in place of the question.
     await until("its end is not told", () => told().join() === "round-done");
+  });
+});
+
+test("S-executor-handed stopped by the person after a restart, a round that had stopped on a question is closed with its question, and is no news to them", { timeout: 240_000 }, async t => {
+  const parked = await parkedSession(t, undefined, () => codingToolResponse("ask-user", { why: "way", questions: [{ id: "way", type: "text", prompt: "Which way?" }] }) as never);
+  const told = () => (withPersonNotices(parked.home, false, ({ all }) => all.current()) ?? []).filter(row => row.owner_id === CODING).map(row => row.channel_id);
+  let page = "";
+  await t.test("asked", async step => {
+    const { project, read, run } = await letRun(step, parked), { session_id } = await run("HANDED_OVER look at the label", {}, PERSON.principal);
+    page = `/projects/${project.project_id}/api/plugins/${CODING}/sessions/${session_id}`;
+    await until("it did not ask", async () => (await read()).state === "waiting" && told().length > 0);
+  });
+  await t.test("after a restart", async step => {
+    const f = await parked.open(step), call = calling(f, page.split("/")[2]!), read = () => call<ExecutorHandedWork>(executorHandedActions.read, {}, PERSON.principal), rounds = async () => (await f.web.get<{ runs: AgentRunView[] }>(page)).runs.map(({ phase, awaiting_input }) => [phase, awaiting_input.filter(({ answerable }) => answerable).length]);
+    assert.deepEqual([(await read()).state, await rounds()], ["waiting", [["awaiting-input", 1]]]);
+    await call(executorHandedActions.stop, {}, PERSON.principal);
+    assert.deepEqual([(await read()).state, (await rounds()).map(([, open]) => open)], ["failed", [0]]);
+    await until("its question is still told", () => told().length === 0);
+    // Coding looks at its conversations every five seconds: how the round ended is not told then either.
+    for (const last = Date.now() + 6_000; Date.now() < last; await new Promise(resolve => setTimeout(resolve, 100))) assert.deepEqual(told(), []);
   });
 });
 

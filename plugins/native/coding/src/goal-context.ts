@@ -11,7 +11,7 @@ import { planTextMaterial, type AgentTextMaterial, type AgentRunView } from "@mo
 
 /** Coding's immutable copy of the Goal facts used for a task, not a second Goal. */
 import { CODING_GOAL_CONTEXT_TYPE } from "./artifacts.js";
-import { codingData } from "./words.js";
+import { codingData } from "./model-data.js";
 import { codingErrors, codingRefusalText } from "./words.js";
 import { codingActionControl, type CodingBeforeWrite } from "./route-entry.js";
 const PREFIX = "coding-goal-context:";
@@ -35,7 +35,7 @@ function material(snapshot: GoalContextSnapshot, reference?: ArtifactReference):
   const value = { material_id: PREFIX + (reference?.version_uuid ?? "preview"),
     title: snapshot.goal.title,
     ...(reference ? { source_version_uuid: reference.version_uuid } : {}),
-    ...codingData("goal_snapshot", snapshot) };
+    ...codingData("goal_snapshot", snapshot), quotes: [{ subject: { kind: "goal", id: snapshot.goal.goal_id }, pin: { mode: "current" as const, read_revision: String(snapshot.state.goal_event_cursor) } }] };
   return planTextMaterial(value);
 }
 /** Coding's current goal directory retains the original Host bridge's page size. */

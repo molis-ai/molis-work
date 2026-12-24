@@ -371,7 +371,7 @@ test("P1-6: nativeBack uses delivery receipts rather than clock comparisons for 
   const childRef = { kind: "subagent" as const, id: "sub-1", revision: 1 };
   const injectRef = { kind: "envelope" as const, id: "env-1", revision: 1 };
   let childState: "running" | "completed" = "running";
-  let deliveredToRun1 = false;
+  let deliveredToRun1 = false, unreadIn: string | undefined;
   let attempts: Array<{ run_id?: string; refused?: { code: string; at: string }; stop_intent?: "stopped" | "cancelled"; delivered_questions?: string[] }> = [];
   // Clock-skewed / equal timestamps: both settledAtMs and preparedAtMs are strictly earlier than last.startedAtMs.
   const rootNode = {
@@ -439,7 +439,7 @@ test("P1-6: nativeBack uses delivery receipts rather than clock comparisons for 
       open: async () => ({
         terminalRuns: async () => [parentRun1, parentRun2],
         replay: async (run: { id: string }) => run.id === parentRun1.id && deliveredToRun1
-          ? [{ type: "prompt", role: "user", source: "peer", text: "child report", injection: injectRef }] : [],
+          || run.id === unreadIn ? [{ type: "prompt", role: "user", source: "peer", text: "child report", injection: injectRef, ...(run.id === unreadIn ? { unread: true } : {}) }] : [],
         readRunProgress: async () => [],
       }),
     },
@@ -466,6 +466,12 @@ test("P1-6: nativeBack uses delivery receipts rather than clock comparisons for 
   assert.equal((await works.returned("g")).length, 1, "undelivered settled child earlier than last.startedAtMs still wakes");
   deliveredToRun1 = true;
   assert.deepEqual(await works.returned("g"), [], "verified peer notice in an earlier run suppresses duplicate wake even when last.run is newer");
+
+  // 3. A letter the latest run had no room for was heard by nobody; the run after it reads it, so it wakes once.
+  deliveredToRun1 = false; unreadIn = parentRun2.id;
+  assert.equal((await works.returned("g")).length, 1, "a letter the latest run did not read still wakes");
+  unreadIn = parentRun1.id;
+  assert.deepEqual(await works.returned("g"), [], "one that was not read by the run before is read by the latest");
 });
 
 test("P1-7: delegated part receives its parent board as Conversation board and rewrites board-read, board-report, board-revise, and board-plan when naming its own board", { timeout: 60_000 }, async t => {
@@ -484,7 +490,7 @@ test("P1-7: delegated part receives its parent board as Conversation board and r
     }
     // Round 2 runs on the delegated part step on `parentBoard` and deliberately passes `ownBoard` to all 4 board tools.
     if (callIndex === 2) {
-      assert.equal(/Conversation board: ([\w-]+)/u.exec(body)?.[1], parentBoard, "delegated part prompt names parent work board");
+      assert.equal([...body.matchAll(/Conversation board: ([\w-]+)/gu)].at(-1)?.[1], parentBoard, "delegated part prompt names parent work board, below the one it was told before");
       return reply({ name: "board-plan", input: { board: ownBoard, nodes: [{ id: "step-a", title: "Step A" }] } });
     }
     if (callIndex === 3) return reply({ name: "board-read", input: { board: ownBoard } });

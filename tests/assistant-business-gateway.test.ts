@@ -51,7 +51,7 @@ import { capabilityInput } from "../horizontal/agent-host/dist/adapters/prologue
 import { actionToolReview, inputFields } from "../horizontal/agent-host/dist/adapters/prologue-gateway-review.js";
 import { withObservedSdk, type ObservedSdk } from "./fixtures/observed-prologue-sdk.js";
 import { declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
-import { observeRoundCatalog, roundEvent, roundMaterial, roundParts, roundPointers } from "./fixtures/round-parts.js";
+import { observeRoundCatalog, roundEvent, roundMaterial, roundParts, roundPointers, roundSourceTexts } from "./fixtures/round-parts.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
 
@@ -1658,7 +1658,7 @@ test("W2-18-JOB-01: background work a round or a card starts is followed on the 
     () => reply({ name: "change-capability", input: { capability_id: "fixture.jobs.start", provider_id: "b3596e29-a4af-47c7-be6f-c26022b0e278", input: { topic: "市场" } } }),
     () => reply(undefined, "已开始研究，后台进行中。"),
     body => { assert.deepEqual(roundMaterial(JSON.stringify(body.messages), "jobs"), [{ action: { provider_id: "b3596e29-a4af-47c7-be6f-c26022b0e278", capability_id: "fixture.jobs.status" }, job_id: "job-1", state: "done" }]); return reply(undefined, "研究已完成。"); },
-    body => { assert.equal(roundMaterial(JSON.stringify(body.messages), "jobs"), undefined, "told once"); return reply({ name: "suggest-action", input: { title: "再研究一次", summary: "再开一轮研究", capability_id: "fixture.jobs.start", provider_id: "b3596e29-a4af-47c7-be6f-c26022b0e278", input: { topic: "成本" } } }); },
+    body => { assert.equal(roundSourceTexts(JSON.stringify(body.messages)).filter(text => text.includes('"material_id":"jobs"')).length, 1, "told once"); return reply({ name: "suggest-action", input: { title: "再研究一次", summary: "再开一轮研究", capability_id: "fixture.jobs.start", provider_id: "b3596e29-a4af-47c7-be6f-c26022b0e278", input: { topic: "成本" } } }); },
     () => reply(undefined, "给了一个按钮。"),
   ]);
   const jobs = jobActions(state);
@@ -1730,17 +1730,16 @@ test("same-numbered jobs are delivered once per provider, including after a temp
     const ask = async (round: number) => {
       await f.service.send({ work_id, text: "查看进度", request_id: "jobs-status-" + round }, {});
       await finished(round);
-      return roundMaterial(JSON.stringify(f.requests.at(-1).messages), "jobs");
+      return roundMaterial(JSON.stringify(f.requests.at(-1).messages), "jobs-running");
     };
+    /** How the jobs of each round ended, as its rounds were told. */
+    const endings = () => roundSourceTexts(JSON.stringify(f.requests.at(-1).messages)).filter(text => text.includes('"material_id":"jobs"')).map(text => JSON.parse(text.slice(text.indexOf("\n\n") + 2)));
     await until(async () => (await f.service.read(work_id)).jobs?.some(job => job.state === "completed"), "first result");
     const second = await ask(2);
     const job = (provider_id: string, state: string) => ({
       action: { provider_id, capability_id: "fixture.jobs.status" }, job_id: "1", state,
     });
-    assert.equal(second.length, 2);
-    assert.deepEqual(new Set(second), new Set([
-      job(research.provider.provider_id, "done"), job(accounting.provider.provider_id, "running"),
-    ]));
+    assert.deepEqual([second, endings()], [[job(accounting.provider.provider_id, "running")], [[job(research.provider.provider_id, "done")]]]);
     later.value = "failed";
     await until(async () => (await f.service.read(work_id)).jobs?.some(job => job.state === "failed"), "second result");
     const boards = f.adapter.collaboration!.boards!;
@@ -1748,12 +1747,11 @@ test("same-numbered jobs are delivered once per provider, including after a temp
     let misses = 0;
     try {
       boards.read = async () => { misses++; throw new Error("temporary board failure"); };
-      assert.equal(await ask(3), undefined);
+      assert.deepEqual([await ask(3), endings().length], [second, 1], "a board that cannot be read ends nothing: what was told stands");
+      assert.ok(roundMaterial(JSON.stringify(f.requests.at(-1).messages), "jobs-running:unread"));
       assert.ok(misses > 0);
     } finally { boards.read = read; }
-    const recovered = await ask(4);
-    assert.deepEqual(recovered, [job(accounting.provider.provider_id, "failed")]);
-    assert.equal(await ask(5), undefined);
+    for (const round of [4, 5]) assert.deepEqual([await ask(round), endings()], [undefined, [[job(research.provider.provider_id, "done")], [job(accounting.provider.provider_id, "failed")]]], "nothing runs any more, and each ending was told once");
   } finally { await f.close(); }
 });
 
@@ -2079,10 +2077,54 @@ test("a refusal under an owner's own code reaches the model with the sort its ow
     return Promise.resolve(executors["read-capability"]!({ args: { capability_id: view.capability_id, provider_id: view.provider.provider_id, input: {} } } as never)).then(() => assert.fail("refused"), (thrown: Error) => thrown.message);
   };
   const text_key = "common.error.internal";
-  assert.equal(await answer(new ActionError("notes.shut", "private diagnostic", { kind: "forbidden", text_key })), "notes.shut: forbidden");
+  const hint = GATEWAY_FEEDBACK.readDenied.body;
+  assert.equal(await answer(new ActionError("notes.shut", "private diagnostic", { kind: "forbidden", text_key })), `notes.shut: forbidden. ${hint}`);
   assert.equal(await answer(new ActionError("notes.busy", "private diagnostic", { kind: "unavailable", text_key })), "notes.busy: unavailable");
-  // A platform code already says it.
-  assert.equal(await answer(new ActionError("actions.forbidden", "private diagnostic", { text_key })), "actions.forbidden");
+  assert.equal(await answer(new ActionError("actions.forbidden", "private diagnostic", { text_key })), `actions.forbidden: ${hint}`);
+  assert.equal(await answer(new ActionError("actions.plugin_disabled", "private diagnostic", { text_key })), "actions.plugin_disabled");
+  assert.equal(await answer(new ActionError("notes.expired", "private diagnostic", { kind: "forbidden", text_key, recovery: "reconnect" })), "notes.expired: forbidden");
+  assert.equal(await answer(new ActionError("notes.try_later", "private diagnostic", { kind: "forbidden", text_key, recovery: "retry" })), "notes.try_later: forbidden");
+  assert.equal(await answer(new ActionError("notes.denied", "public explanation", { kind: "forbidden", text_key: "" })), "notes.denied: public explanation");
+});
+
+test("a refused read gives fixed tools and the gateway the same complete SDK receipt without the private diagnostic", async () => {
+  const { prologueActionTools } = await import("../horizontal/agent-host/dist/adapters/prologue-action-tools.js");
+  const view = { ...count, provider: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", kind: "plugin", title: "Notes" }, availability: { available: true } } as ActionView;
+  const args = { capability_id: view.capability_id, provider_id: view.provider.provider_id, input: {} };
+  for (const code of ["notes.shut", "actions.forbidden"]) {
+    const client = { discover: async () => [view], invoke: async () => {
+      throw new ActionError(code, "private diagnostic", { kind: "forbidden", text_key: "common.error.forbidden" });
+    } };
+    const fixed = prologueActionTools({ client, tools: [view] });
+    const gateway = prologueActionGateway({ client, operate: true });
+    const expected = code === "notes.shut" ? `${code}: forbidden. ${GATEWAY_FEEDBACK.readDenied.body}` : `${code}: ${GATEWAY_FEEDBACK.readDenied.body}`;
+    for (const call of [
+      () => gateway.executors["read-capability"]!({ args } as never),
+      () => fixed.executors[fixed.names[0]!]!({ args: {} } as never),
+    ]) await assert.rejects(async () => call(), { code: "HOST_RESPONSE_INVALID", safeMessage: expected, message: expected });
+  }
+});
+
+test("a denied read explains the gap only on that call, keeping other sources and restored access usable", async () => {
+  const sources = ["north", "south"].map(provider_id => ({ ...count, provider: { provider_id, kind: "plugin", title: provider_id },
+    availability: { available: true } } as ActionView));
+  const selected: string[] = [], called: string[] = [];
+  let allowed = false;
+  const { executors } = prologueActionGateway({ operate: true, feedback: feedbackFor(part => { selected.push(part.prompt_id); return undefined; }),
+    client: { discover: async () => sources, invoke: async ({ provider_id }) => {
+      called.push(provider_id);
+      if (provider_id === "north" && !allowed) throw new ActionError("notes.private", "internal diagnostic", { kind: "forbidden", text_key: "common.error.forbidden" });
+      return { count: 0 };
+    } } });
+  const read = (provider_id: string) => Promise.resolve(executors["read-capability"]!({
+    callId: `read-${called.length}`, args: { capability_id: count.capability_id, provider_id, input: {} },
+  } as never));
+  await assert.rejects(read("north"), { message: `notes.private: forbidden. ${GATEWAY_FEEDBACK.readDenied.body}` });
+  assert.deepEqual(JSON.parse(await read("south") as string), { count: 0 });
+  allowed = true;
+  assert.deepEqual(JSON.parse(await read("north") as string), { count: 0 });
+  assert.deepEqual(called, ["north", "south", "north"]);
+  assert.deepEqual(selected, [GATEWAY_FEEDBACK.readDenied.prompt_id]);
 });
 
 test("a dispatched change still waits after a minute and reports an unknown outcome if the runtime stops it", async t => {

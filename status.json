@@ -1,6 +1,6 @@
 {
   "revision": "e32fd97be85b43c5ba041de6dd4746e9d6686e56",
-  "generatedAt": "2026-12-24T11:40:10Z",
+  "generatedAt": "2026-12-24T11:47:13Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 0,
@@ -10107,6 +10107,10 @@
     {
       "number": 3959,
       "title": "116-3 · 记忆改版的方案和原型定稿（决定 122）"
+    },
+    {
+      "number": 3960,
+      "title": "docs(backlog): fix invalid backlog type, add BL-043 tombstone, and repair living-doc links"
     }
   ]
 }

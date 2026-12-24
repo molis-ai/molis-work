@@ -10,6 +10,7 @@ import { checkRoundNotices, roundImages, chosenEffort, nextConfiguration, runCon
 import { projectRuntime, requireProjectRuntime, runtimeDirectory, supports } from "./runtime-choice.js";
 import { chosenWorktree, roleForIntent, roundAfterParkedAnswer, startRound } from "./start-round.js";
 import { codingSkillChoices } from "./skills.js";
+import { sessionNotices } from "./notices.js";
 import { codingHeldChange, codingInputPatch } from "./inputs.js";
 import { codingWriterAssignments } from "./writers.js";
 import { codingStoreErrors, nextUpdatedAt, tellSessionChanged, type CodingSessionRecord } from "./store.js";
@@ -574,6 +575,7 @@ export async function changeCodingSessionLifecycle(a: CodingActivation, executio
     current();
     // A later request finishing the other half finds the business record already there; the store refuses a repeat write.
     if (expected.archived !== archived) expected = await execution.sessions.archive(beforeWrite, projectId, record.session_id, nextUpdatedAt(expected.updated_at), current, archived);
+    if (archived) await sessionNotices(a.context, record.session_id, current).over();
     return current();
   } catch (error) {
     // Keep both durable facts. A later explicit request may finish either action; there is no inverse write here.

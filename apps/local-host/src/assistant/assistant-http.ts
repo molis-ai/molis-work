@@ -536,7 +536,7 @@ export const assistantPanelActions = {
     return service.read(input.work_id);
   }),
   askEachStep: panel("works.ask_each_step", "local_write", "设定每步先问我", ofWork,
-    async (entry, input) => { await of(entry).service.continuations.stepGate.set(input.work_id, input.body.on); return of(entry).service.read(input.work_id); }),
+    async (entry, input) => { await of(entry).service.dispatcher.setAskEachStep(input.work_id, input.body.on); return of(entry).service.read(input.work_id); }),
   results: panel("works.results", "local_write", "交回页面里的结果", ofWork, (entry, input) => of(entry).service.outcomes.receiveResult(input.work_id, input.body)),
   handoff: panel("works.handoff", "local_write", "在新对话继续", ofWork, async (entry, input, caller) => {
     if (entry.page) throw assistantErrors.scope("Only the workbench can start a handoff", { key: "common.error.forbidden" });

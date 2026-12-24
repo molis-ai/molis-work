@@ -1,3 +1,4 @@
+import { boardReport } from "./board-report.js";
 import { compactionAnswer } from "./compaction.js";
 import { codingPrompts, registeredCodingPrompts } from "./shipped-prompts.js";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -250,5 +251,13 @@ export async function externalChecks(t: TestContext, script: (turn: number, mess
  * holds none, so it first takes one up with `board-open`, as the taskboard prompt tells it.
  */
 export const openStep = (id = "wait") => ({ tool: "board-open", input: { id, title: "等外面的结果", onFailure: "block-for-human" } });
+const reported = (messages: string, node: string, state: string, note: string) => { const { name: tool, input } = boardReport(messages, node, state, note); return { tool, input }; };
+/** The step it holds put down again: blocked, so that the round may end with it unfinished. `messages` is what the model was sent. */
+export const setAside = (messages: string, node = "wait") => reported(messages, node, "blocked", "没有可以等的");
+/** The round that goes on once the wait is over: from its turn `from` it reads where the board stands, then reports its step done. */
+export const finishStep = (turn: number, messages: string, from = 4, node = "wait") => {
+  const { input: { board } } = reported(messages, node, "", "");
+  return turn === from ? { tool: "board-read", input: { board } } : turn === from + 1 ? reported(messages, node, "succeeded", "等到了") : undefined;
+};
 /** The model's call that registers the wait, as `board-wait` takes it. */
 export const boardWait = (checker: string, params: unknown) => ({ tool: "board-wait", input: { on: [{ kind: "external", checker, params }], reason: "等外面的结果" } });

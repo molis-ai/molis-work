@@ -61,7 +61,6 @@ const WHY = {
   requires_unmet: "workbench.settings-skills.a-required-capability-is-unavailable",
   connection_missing: "workbench.settings-skills.connect-the-required-service-first",
   native_only: "workbench.settings-skills.this-skill-requires-a-local-agent",
-  not_applicable: "workbench.settings-skills.not-applicable-to-the-current-execution-mode",
 } satisfies Record<SkillUnavailableReason, string>;
 
 let scenes: SkillSceneChoice[] = [];

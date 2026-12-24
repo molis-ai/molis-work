@@ -202,6 +202,21 @@ export class AssistantDispatch {
     return this.link.read(workId);
   }
 
+  /** 「每步先问我」 of a work, as its conversation has it. `undefined`: it has no such switch (a plugin's or a comment's work), or its conversation cannot be read now. */
+  async asksEachStep(work: StoredWork): Promise<boolean | undefined> {
+    if (work.executor.kind === "plugin" || work.reply_target) return undefined;
+    if (!work.session_id || work.ask_each_step) return Boolean(work.ask_each_step);
+    return (await this.ports.host()).adapter(RUNTIME).conversation?.read(sessionRef(work)).then(state => state.step_pause_mode === "ask_before_next_step", () => undefined);
+  }
+
+  async setAskEachStep(workId: string, on: unknown): Promise<void> {
+    if (typeof on !== "boolean") throw assistantErrors.invalid("The step switch requires a boolean", { key: "common.error.invalid" });
+    const work = this.store.get(this.actorId, workId);
+    if (work.executor.kind === "plugin" || work.reply_target) throw assistantErrors.invalid("Plugin controls its own steps", { key: "workbench.assistant.error.plugin-steps" });
+    if (work.session_id) await (await this.ports.host()).adapter(RUNTIME).conversation!.setStepPause(sessionRef(work), on ? "ask_before_next_step" : "auto");
+    this.store.update(this.actorId, workId, null, { ask_each_step: on && !work.session_id ? true : undefined }, false);
+  }
+
   /** A work carried by a plugin: its round starts or continues in the plugin's own session. */
   executorDispatch(work: StoredWork, text: string, materials: AssistantMaterial[], context: AssistantContextSnapshot | null, mode?: string, writtenBy?: StoredRound["written_by"], stillCurrent?: () => boolean, intent?: SendIntent, beforeStart?: () => Promise<void>, assertBeforeStart?: () => void, handoff?: MethodHandoff): Promise<AssistantSendResult> {
     return dispatchToExecutor({
@@ -309,6 +324,7 @@ export class AssistantDispatch {
       assertStartCurrent();
       base = await roundAuthority(); authority = startAuthority();
     }
+    if (this.store.get(this.actorId, work.work_id).ask_each_step) await this.setAskEachStep(work.work_id, true);
     assertSendCurrent(stillCurrent);
     const snapshot = await adapter.readSession(sessionRef(work));
     assertFreshReport(Boolean(snapshot.latest_run));
@@ -608,7 +624,7 @@ async function startFreshAssistantRound(deps: DispatchBaseDeps & {
       if (event) directives.push(event.prompt);
       if (intent?.schedule_label) directives.push(intent.report_only ? SCHEDULED_CONVERSATION : SCHEDULED_REQUEST);
       const task = intent?.reask ? { text: QUESTION_REASK.task } : event ? fencedMaterialText(event.event, "EVENT_" + randomUUID()) : { text };
-      const started = await host.start(RUNTIME, roundStartInput(work, { directory: intent?.folder?.directory, maxTurns: store.preferences.budgets(actorId).roundTurns, actor_id: actorId, session: sessionRef(work), role_id: role, task, reask: intent?.reask, text_materials: ready.materials, materials, original_input, continued_from: intent?.continued_from, resume_answer: intent?.resume_answer,
+      const started = await host.start(RUNTIME, roundStartInput(work, { directory: intent?.folder?.directory, actor_id: actorId, session: sessionRef(work), role_id: role, task, reask: intent?.reask, text_materials: ready.materials, materials, original_input, continued_from: intent?.continued_from, resume_answer: intent?.resume_answer,
         ...(!autoSkills ? { auto_skills: false as const } : {}),
         ...((intent?.subtask || intent?.parent_answer) && intent.resume_answer ? { queued: [intent.resume_answer.queued_input_id] }
           : intent?.event?.source === "delegation" || intent?.event?.source === "handback" || intent?.resume_wait === "subtask-update" ? { queued: "leave" as const } : {}),

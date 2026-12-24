@@ -9,6 +9,7 @@ import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-a
 import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import { readyWithin } from "./fixtures/continuation-ready.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { boardReport } from "./fixtures/board-report.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 
@@ -64,7 +65,7 @@ test("sessions hand work over, tell everyone whose work overlaps, and are stoppe
         project = (messages + system).match(/Project board: (\S+) \(read only\)/)![1]!;
         return response("", { name: "board-read", input: { board } });
       }
-      // A takes step-1 up; it holds it while it adds B's cell, and ends its round with it unfinished.
+      // A takes step-1 up; it holds it while it adds B's cell, and only talks from then on, so its round stops with it unfinished.
       if (turn === 2) return response("", { name: "board-open", input: { node: `${prefix}.step-1` } });
       // B's conversation has unfinished work, so it has a cell on the project's board; that cell's id is B's board.
       if (turn === 3) { aVersion = versionIn(messages); return response("", { name: "board-read", input: { board: project } }); }
@@ -77,15 +78,16 @@ test("sessions hand work over, tell everyone whose work overlaps, and are stoppe
       return response("改 b.ts 交给了 B，我这边只做 step-1。");
     }
     if (who === "B") {
-      // B's first round leaves work of its own unfinished, so B's conversation shows on the project's board.
+      // B's first round leaves work of its own waiting, so B's conversation shows on the project's board.
       if (turn === 1) return takeUp("b-own");
-      if (turn === 2) return response("先停在这里。");
+      if (turn === 2) return response("", boardReport(messages, "b-own", "blocked", "等本人说接着做"));
+      if (turn === 3) return response("先停在这里。");
       // B's next round finds A's cell on its own board, takes it up and finishes it.
       const mine = (messages + system).match(/Conversation board: (\S+)\. Project board:/)![1]!;
-      if (turn === 3) return response("", { name: "board-read", input: { board: mine } });
+      if (turn === 4) return response("", { name: "board-read", input: { board: mine } });
       // A held step is the run's: this round holds nothing yet, so it takes A's cell up and finishes it.
-      if (turn === 4) return response("", { name: "board-open", input: { node: "from-a" } });
-      if (turn === 5) return response("", { name: "board-report", input: { board: mine, node: "from-a", state: "succeeded", note: "b 的测试通过", version: versionIn(messages) } });
+      if (turn === 5) return response("", { name: "board-open", input: { node: "from-a" } });
+      if (turn === 6) return response("", { name: "board-report", input: { board: mine, node: "from-a", state: "succeeded", note: "b 的测试通过", version: versionIn(messages) } });
       return response("A 交来的那一格做完了。");
     }
     // C and D hold work naming src/a.ts until E has sent its notice; F works elsewhere.
@@ -93,6 +95,7 @@ test("sessions hand work over, tell everyone whose work overlaps, and are stoppe
     if (who === "E") {
       if (turn === 1) return takeUp("rename");
       if (turn === 2) return response("", { name: "session-send", input: { to: "overlapping", kind: "notice", body: "src/a.ts 的导出改名了：a → alpha", idempotencyKey: "e-broadcast" } });
+      if (turn === 3) return response("", boardReport(messages, "rename", "succeeded", "导出改名了"));
       return response("通知发了。");
     }
     if (who === "G") {
@@ -116,11 +119,13 @@ test("sessions hand work over, tell everyone whose work overlaps, and are stoppe
       if (turn === 2) return response("", { name: "session-send", input: { to: ids.B, kind: "handoff", body: "把 b.ts 加 pb2 交给你", idempotencyKey: "i-handoff-1", board: "第 1 号项目任务图", steps: ["在 b.ts 加 pb2"] } });
       if (turn === 3) return response("", { name: "session-send", input: { to: ids.B, kind: "handoff", body: "把 b.ts 加 pb2 交给你；我这边没有动 b.ts。", idempotencyKey: "i-handoff-2" } });
       if (turn === 4) return response("", { name: "session-send", input: { to: ids.B, kind: "request", body: "请在 b.ts 加 pb2；我这边没有动 b.ts。", idempotencyKey: "i-ask" } });
+      if (turn === 5) return response("", boardReport(messages, "pb2", "blocked", "等 B 做"));
       return response("请 B 做了。");
     }
     // H, asked by G, would wait on G's answer in turn: a circle.
     if (turn === 1) return takeUp("ask-g");
     if (turn === 2) return response("", { name: "session-send", input: { to: ids.G, kind: "request", body: "你先告诉我 Y", idempotencyKey: "h-ask", wait: true } });
+    if (turn === 3) return response("", boardReport(messages, "ask-g", "blocked", "等 G"));
     return response("H 结束。");
   });
   const authority = { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] };
@@ -154,7 +159,7 @@ test("sessions hand work over, tell everyone whose work overlaps, and are stoppe
     const bFirst = (await b.start()).ref;
     await ended(bFirst);
     const aRound = await a.start();
-    await ended(aRound.ref);
+    assert.equal((await ended(aRound.ref)).stop_category, "no-progress", "it said it was done with step-1 still under way");
     assert.match(seen.A![4]!, /board \S+ at version \d+\\nnodes ready to start: from-a/, "A's cell is on B's board, ready");
     // Handing B a cell starts nothing in B (the user's 12-01 decision: B takes it up in its next round): a wait's
     // continuation goes only to the session that armed it, so B's board waits, untouched, for a round the person starts
@@ -168,12 +173,12 @@ test("sessions hand work over, tell everyone whose work overlaps, and are stoppe
     await ended(bNext);
     assert.deepEqual((await adapter.readSession(b.session)).runs.map(one => one.run_id), [bFirst.run_id, bNext.run_id],
       "no round of B ran between A's hand-off and the person's next start in B");
-    assert.match(seen.B![3]!, /from-a \[ready\] — 改 b\.ts（A 交来） — owner you \(this session\)/);
-    const deliveredLetter = hostNotes(seen.B![2]!).flatMap(note => note.incoming ?? []).find(item => item.from === "A");
+    assert.match(seen.B![4]!, /from-a \[ready\] — 改 b\.ts（A 交来） — owner you \(this session\)/);
+    const deliveredLetter = hostNotes(seen.B![3]!).flatMap(note => note.incoming ?? []).find(item => item.from === "A");
     assert.equal(deliveredLetter?.kind, "notice", "A's letter reaches B at the start of its round");
     assert.equal(deliveredLetter.session, ids.A);
-    assert.match(seen.B![4]!, /you hold from-a/);
-    assert.match(seen.B![5]!, /board at version \d+; from-a is succeeded/);
+    assert.match(seen.B![5]!, /you hold from-a/);
+    assert.match(seen.B![6]!, /board at version \d+; from-a is succeeded/);
     assert.deepEqual((await adapter.messages!.read("b", b.session.session_id)).map(message => [message.kind, message.state]), [["notice", "delivered"]], "B's round was handed the notice");
     // Broadcast: E's notice goes to the sessions whose work names the same file (C, D), not to F.
     const c = await run("C", { task: "C_TASK 改 src/a.ts 的调用" }), d = await run("D", { task: "D_TASK 给 src/a.ts 补测试" }), f = await run("F", { task: "F_TASK 改 src/z.ts" });

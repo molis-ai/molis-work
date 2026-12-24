@@ -331,6 +331,7 @@ const FAILURE_KEYS = {
   question: ["coding.failure.question", "coding.failure.question.hint"],
   suggestion: ["coding.failure.suggestion", "coding.failure.suggestion.hint"],
   supplement: ["coding.failure.supplement", "coding.failure.supplement.hint"],
+  "no-progress": ["coding.failure.no-progress", "coding.failure.no-progress.hint"],
   interrupted: ["coding.failure.interrupted", "coding.failure.interrupted.hint"],
 } as const;
 type FailureKind = keyof typeof FAILURE_KEYS;
@@ -368,6 +369,7 @@ const STOP_CATEGORY_FAILURE: Readonly<Record<Exclude<AgentStopCategory, "stopped
   "question-unreadable": "question",
   "suggestion-unreadable": "suggestion",
   "supplement-unavailable": "supplement",
+  "no-progress": "no-progress",
 };
 /**
  * Explain a failed run or subagent strictly from its structured fields: the provider's reason, the runtime's code, the stop's

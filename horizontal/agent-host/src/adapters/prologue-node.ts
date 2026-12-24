@@ -3,7 +3,7 @@ import { SESSION_HANDOFF, PLAN_UPDATE } from "../run-prompts.js";
 import { createHash } from "node:crypto";
 import { type Runtime, createPrologueError, isSupportedProtocol, listBuiltInProtocols } from "@prologue/sdk";
 import { agentErrors } from "../errors.js";
-import { createConversationBoards, type ConversationBoards, registerStepPause } from "./prologue-conversation-board.js";
+import { createConversationBoards, type ConversationBoards, registerStepPause, registerStepResume } from "./prologue-conversation-board.js";
 import { prepareInferenceCredential, PrologueCredentialBridge, withDispatchControl, createCommandDispatchGuard, prepareDispatchFence } from "./prologue-approvals.js";
 import { createPrologueInference, type TrackTextRun } from "./prologue-inference.js";
 import { createSessionMessages, sessionsReach } from "./prologue-messages.js";
@@ -348,6 +348,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
     ...networkCommands.host,
     async prepareModelNetwork(request) {
       const isModelCall = request.channel === "model" && !request.imageDownloadOf;
+      if (isModelCall) await dispatchGuards.getStore()?.beforeModel?.();
       const idleMs = isModelCall
         ? (request.idleTimeoutMs ?? (request.timeoutMs < MAX_TIMER_MS ? undefined : dispatchGuards.getStore()?.modelIdleMs))
         : undefined;
@@ -557,7 +558,8 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   const stopFollowing = conversationBoards.follow((board, error) => { boardFailures.push({ board, error: error instanceof Error ? error.message : String(error) }); });
   const closeBoardFollowing = onFailureClose(async () => stopFollowing());
   if (options.reviewQueue) registerStepPause({ runtime, index, conversationBoards, state, queue: options.reviewQueue });
-  const workGraphs = createWorkGraphs(runtime, index, conversationBoards);
+  registerStepResume({ runtime, index, conversationBoards, state });
+  const workGraphs = createWorkGraphs(runtime, index, conversationBoards, starts.again);
   registerWorkSteps({ runtime, conversationBoards, state });
   // Recover the owner’s own steps now. Cross-session work waits for its owner to recheck the assignment (§6.0n).
   await workGraphs.reconcile();

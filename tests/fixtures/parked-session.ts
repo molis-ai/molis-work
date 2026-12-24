@@ -4,14 +4,15 @@ import { join } from "node:path";
 import type { TestContext } from "node:test";
 import { ensureSystemAgentService, existingPartitionPluginHost } from "@molis-ai/molis-work-app-local-host";
 import { codingToolResponse } from "./coding-sdk-runtime.js";
+import { finishStep } from "./external-checks.js";
 import { recordingTextModel } from "./recording-text-model.js";
 import { openTestHome } from "./test-home.js";
 
 /**
  * A Coding session in the product's own Home whose first round started a command and parked on it: `waits` reads the session's wait back,
- * `finish` lets the command end, `requests` are the model requests of the session's rounds, and `afterwards` is what the round it goes on in answers.
+ * `finish` lets the command end, `requests` are the model requests of the session's rounds, and `afterwards` answers for the round it goes on in, which else finishes the step and says so.
  */
-export async function parkedSession(t: TestContext, afterwards: () => string | Promise<string> = () => "WENT_ON_AFTER_THE_COMMAND") {
+export async function parkedSession(t: TestContext, afterwards?: () => Promise<string>) {
   const home = await realpath(await mkdtemp(join(tmpdir(), "coding-goes-on-"))), folder = join(home, "repository"), gate = join(folder, "gate");
   const requests: string[] = [];
   await recordingTextModel(t, home, async body => {
@@ -22,7 +23,11 @@ export async function parkedSession(t: TestContext, afterwards: () => string | P
     if (requests.length === 1) return codingToolResponse("board-open", { id: "controlled-command", title: "Run the controlled command", onFailure: "block-for-human" });
     if (requests.length === 2) return codingToolResponse("start-command", { executable: "sh", argv: ["-c", "while [ ! -e gate ]; do sleep 0.1; done"] });
     if (requests.length === 3) return codingToolResponse("await-commands", { handles: [messages.match(/started (\S+) in the background/)![1]], park: true, reason: "Wait for the controlled command." });
-    return requests.length === 4 ? "Parked without polling." : afterwards();
+    if (requests.length === 4) return "Parked without polling.";
+    if (afterwards) return afterwards();
+    // The round that goes on finishes the step that waited before its last words: it reads where the board stands, then reports it.
+    const next = finishStep(requests.length, messages, 5, "controlled-command");
+    return next ? codingToolResponse(next.tool, next.input) : "WENT_ON_AFTER_THE_COMMAND";
   });
   await mkdir(folder);
   const open = async (step: TestContext) => {

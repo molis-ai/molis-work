@@ -16,7 +16,7 @@ The body of `plugin-development/` comes from `skills/` and `docs/design/DESIGN.m
 
 Two ways to ship (decided by `pack-content.json`, and `scripts/build-bundled-drafts.mjs` in `pnpm build` packs according to it):
 
-- **Shipped with the installer, not installed yet** (the default): packed into `apps/local-host/dist/bundled-plugins/<plugin_uuid>.json`, and the person installs it in settings when needed (not signed, decision 70; rule `S-bundled-packages`). After installation, the Skills are off by default.
+- **Shipped with the installer, not installed yet** (the default): packed into `apps/local-host/dist/bundled-plugins/<plugin_uuid>.json`, and the person installs it in settings when needed (not signed, decision 70; rule `S-bundled-packages`). Once installed, the Skills are in use: the AI picks one when it fits, and the person can turn one off or set it to manual.
 - **Built into the system**: `pack-content.json` has `"system": { "default_state": "auto" }` (or `manual`), and it is packed into `apps/local-host/dist/system-skills/<plugin_uuid>.json`. It needs no installation and cannot be uninstalled. Every Home has it in the Skill catalog from the first start, and each Skill is at the state written there by default. The person can change them one by one in settings (turning one off is remembered too). It is the Host's own content and is treated the same as the Skills of built-in plugins (user ruling of 2026-11-14, section 10 of the [Skill strategy](../../specs/prologue-strategies/skill.md)).
 
 Every package directory has:

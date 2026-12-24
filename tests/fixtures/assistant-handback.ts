@@ -23,7 +23,11 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
  */
 export async function handbackFixture(t: TestContext, name: string, children: string[], options: { refuse?: () => string | undefined; assertChildCurrent?: () => void;
   /** What a released child calls before its draft, one per model request; `said` is its whole context. */
-  childCalls?: Array<(said: string) => Parameters<typeof reply>[0]> } = {}) {
+  childCalls?: Array<(said: string) => Parameters<typeof reply>[0]>;
+  /** What the parent's later model requests are answered with, by number: a call, or its last words held half-way until `held`. */
+  laterReply?: (n: number) => { call: Parameters<typeof reply>[0] } | { held: Promise<void> } | undefined;
+  /** What the parent calls once its parts are handed out, one per model request. */
+  laterCalls?: Array<(said: string) => Parameters<typeof reply>[0]> } = {}) {
   const home = await mkdtemp(join(tmpdir(), `molis-handback-${name}-`));
   const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
   const project = { project_id: "board", storage_key: "memory:project" };
@@ -45,7 +49,12 @@ export async function handbackFixture(t: TestContext, name: string, children: st
     }
     if (parentStep < parentScript.length) return parentScript[parentStep++]!();
     later.push(raw);
-    return reply(undefined, "已核对子任务的结果，汇总好了。");
+    const call = options.laterCalls?.shift();
+    if (call) return reply(call(said));
+    const next = options.laterReply?.(later.length), words = next && "call" in next ? reply(next.call) : reply(undefined, "已核对子任务的结果，汇总好了。");
+    if (!next || "call" in next) return words;
+    const whole = await words.text(), half = whole.indexOf("event: content_block_stop"), bytes = new TextEncoder();
+    return new Response(new ReadableStream({ async start(out) { out.enqueue(bytes.encode(whole.slice(0, half))); await next.held; out.enqueue(bytes.encode(whole.slice(half))); out.close(); } }), { headers: words.headers });
   }));
   const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: `be1771d4-198c-4b0a-ac9f-c3ce5688b8a1${name}`, appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,

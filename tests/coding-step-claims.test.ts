@@ -155,13 +155,13 @@ test("a person takes a step on, records its result, adds a step for themselves a
     // The round's own request comes first; the ending review that follows also quotes the person's words, and is not the round.
     if (JSON.stringify(body.messages).includes("现在每一步谁在负责")) { later ||= JSON.stringify(body.messages); return response("step-1 用户已完成，step-2 在本会话，插入的一步由用户处理。"); }
     if (turn === 1) { ({ board, prefix } = placeIn(JSON.stringify(body.system))); return response("", { name: "board-read", input: { board } }); }
-    // The round stops early, leaving the graph unfinished for the person.
+    // The round only talks and takes no step up, so it stops for want of progress, leaving the graph as it was for the person.
     return response(messages.includes("board at version") ? "先停在这里，等用户安排。" : "…");
   });
   try {
     const started = await b.start();
     const done = await b.settle(started.ref);
-    assert.equal(done.phase, "completed");
+    assert.deepEqual([done.phase, done.stop_category], ["failed", "no-progress"]);
     let view = done.step_board!;
     const amend = async (amendment: object) => { view = await b.adapter.collaboration!.revise(started.ref, amendment as never, "user"); return view; };
     await assert.rejects(amend({ kind: "resolve", node: "step-1", state: "succeeded", note: "做完了" }), { code: "agent.plan_step_refused", text_key: "workbench.agent-host.error.step-claim" });

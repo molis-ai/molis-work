@@ -44,7 +44,7 @@ test("the model preferences route saves whole idle minutes, rejects a look-alike
   assert.equal(assistant.some(key => key.startsWith("model.")), false, "the Assistant keeps none of the model settings");
 });
 
-test("personal run budgets accept a turn count above the old ceiling, reject fractional counts and restore inherited values", async t => {
+test("personal budgets accept a count above the default, reject fractional counts and restore inherited values", async t => {
   const { web, host } = await openTestHome(t);
   const route = "/api/assistant/preferences";
   const write = async (change: { set: typeof DEFAULT_ASSISTANT_BUDGETS } | { inherit: true }) => {
@@ -55,10 +55,10 @@ test("personal run budgets accept a turn count above the old ceiling, reject fra
   const effective = () => host.assistantStore!().preferences.budgets(LOCAL_PERSON_ACTOR_ID);
   assert.equal(effective().activeDelegations, 999);
   assert.equal(effective().autoRounds, 8);
-  const chosen = { ...effective(), roundTurns: 131, activeDelegations: 1, autoRounds: 0, observationLines: 70 };
+  const chosen = { ...effective(), childTurns: 131, activeDelegations: 1, autoRounds: 0, observationLines: 70 };
   await write({ set: chosen });
   assert.deepEqual(effective(), chosen);
-  await assert.rejects(write({ set: { ...chosen, roundTurns: 1.5 } }), { code: "assistant.setting_invalid" });
+  await assert.rejects(write({ set: { ...chosen, childTurns: 1.5 } }), { code: "assistant.setting_invalid" });
   for (const activeDelegations of [-1, 1.5]) {
     await assert.rejects(write({ set: { ...chosen, activeDelegations } }), { code: "assistant.setting_invalid" });
   }

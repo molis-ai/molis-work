@@ -19,6 +19,7 @@ import type {
 import type { AgentInputRef } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { AgentCollaborationPort } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { subtaskTitle } from "./prologue-board-view.js";
+import { planPrefix } from "./prologue-session-index.js";
 import { agentErrors } from "../errors.js";
 import { isValidStoryPoints, STEP_PROGRESS_TOOL } from "../tool-catalog.js";
 import { checkOrigin } from "../material-instructions.js";
@@ -65,7 +66,6 @@ interface PrologueStepBinding {
   step_facts?: StepFactLog;
 }
 
-export const planPrefix = (revision: number) => `plan-${revision}`;
 const ENDED = ["succeeded", "failed", "cancelled"];
 const fullId = (place: PlanPlace, id: string) => `${place.prefix}.${id}`;
 const localId = (place: PlanPlace, id: string) => id.startsWith(`${place.prefix}.`) ? id.slice(place.prefix.length + 1) : undefined;

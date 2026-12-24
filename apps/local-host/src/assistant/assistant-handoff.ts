@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, assistantStateUnknown, assistantUnderWay, requiredHandoffFact, type AssistantHandoffChoice, type AssistantHandoffFact, type AssistantHandoffPreview, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
-import { isTerminalAgentPhase, type AgentActionReviewControl, type AgentBoardTask, type AgentBoardTaskState, type AgentHandoffWrite, type AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { type AgentActionReviewControl, type AgentBoardTask, type AgentBoardTaskState, type AgentHandoffWrite, type AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { inAssistantWorkEffect, stopOriginalRun } from "./assistant-work-permissions.js";
@@ -118,13 +118,13 @@ function operationTitle(host: AgentHost, view: AssistantWorkView, write: AgentHa
 
 export interface SessionTransfer {
   readonly checking: boolean;
-  withdraw?(host: AgentHost, adapter: AgentRuntimeAdapter, control: AgentActionReviewControl): Promise<StoredWork | undefined>;
+  withdraw?(host: AgentHost, adapter: AgentRuntimeAdapter, control: AgentActionReviewControl): Promise<void>;
   commit(adapter: AgentRuntimeAdapter, control: AgentActionReviewControl, remember: (selection: NonNullable<StoredWork["handoff_preview"]>) => void): Promise<void>;
 }
 
 export class AssistantHandoff {
   constructor(private readonly store: AssistantStore, private readonly actor: string, private readonly host: () => Promise<AgentHost>,
-    private readonly source: Pick<AssistantService, "read" | "rounds" | "continuations">,
+    private readonly source: Pick<AssistantService, "read" | "rounds">,
     private readonly archive: (id: string, control: AgentActionReviewControl, transfer?: SessionTransfer) => Promise<unknown>) {}
 
   private work(id: string, project: string) {
@@ -162,11 +162,8 @@ export class AssistantHandoff {
     const state = view.work.state;
     const last = view.rounds.at(-1), children = view.sdk_subtasks;
     const reviews = view.reviews.map(({ review_id, version }) => ({ review_id, version }));
-    const step = work.step_gate && work.step_gate.run_id === last?.run_id && reviews.length === 1 && reviews[0]?.review_id === work.step_gate.id;
     const canWithdraw = state === "waiting-review" && last && !last.awaiting_input.length &&
-      (step ? last.phase !== "unknown" && isTerminalAgentPhase(last.phase) :
-        last.phase === "awaiting-review" && reviews.length > 0 && view.reviews.every(row => row.kind !== "next-step" &&
-          row.run_id === last.run_id && row.decisions.reject.available));
+      last.phase === "awaiting-review" && reviews.length > 0 && view.reviews.every(row => row.run_id === last.run_id && row.decisions.reject.available);
     const revision = digest([work.session_id, last?.run_id, facts, writes.map(w => [w.run_id, w.effect_id, w.revision]), handoffReviews(view).map(row => [row.review_id, row.version])]);
     const checking = writes.length > 0;
     const blocked = work.archived || assistantStateUnknown(state) || (assistantUnderWay(state) && !canWithdraw && !(checking && state === "needs-check")) ||
@@ -203,20 +200,11 @@ export class AssistantHandoff {
     const facts = selectHandoff(preview, choice);
     if (preview.busy) throw busy();
     const title = work.title;
-    let revision = work.revision;
     const withdraw: SessionTransfer["withdraw"] = async (host, adapter, control) => {
       if (!adapter.sessionLifecycle?.handoff || !adapter.withEffect) throw assistantErrors.unsupported("Session handoff unavailable", { key: "common.error.unavailable" });
       const fresh = await this.preview(id, project);
       if (fresh.busy || fresh.revision !== preview.revision || !run_id || this.work(id, project).revision !== work.revision) throw changed();
       const note = readWorkbenchText("workbench.handoff.withdrawn");
-      if (work.step_gate) {
-        await control.beforeEffect();
-        if (work.step_gate.path === "continuation") await this.source.continuations.withdraw(work, note, control);
-        control.assertCurrent();
-        const updated = this.source.continuations.stepGate.withdrawForHandoff(work);
-        revision = updated.revision;
-        return updated;
-      }
       const run = { session_id: work.session_id!, run_id };
       // Denial can wake the model. Hold the original round before delivering any of its decisions.
       await inAssistantWorkEffect(adapter, control, () => adapter.control(run, { kind: "pause" }));
@@ -231,13 +219,12 @@ export class AssistantHandoff {
       });
       if (results.some(row => !("receipt" in row) || row.receipt.status !== "rejected" || row.receipt.delivery_error || row.receipt.decision_save_error)) throw changed();
       await stopOriginalRun(adapter, run, control);
-      return undefined;
     };
     const commit: SessionTransfer["commit"] = async (adapter, control, remember) => {
       const lifecycle = adapter.sessionLifecycle;
       if (!lifecycle?.handoff || !adapter.withEffect) throw assistantErrors.unsupported("Session handoff unavailable", { key: "common.error.unavailable" });
       const current = this.work(id, project);
-      if (current.session_id !== work.session_id || current.revision !== revision) throw changed();
+      if (current.session_id !== work.session_id || current.revision !== work.revision) throw changed();
       if (writes) {
         const fresh = await this.preview(id, project);
         if (fresh.busy || fresh.revision !== preview.revision) throw changed();
@@ -252,7 +239,7 @@ export class AssistantHandoff {
       // Record the SDK's acceptance even if the browser disconnects. A retry uses the same permanent successor.
       if (session.checkFirst.length !== checks.length || session.checkFirst.some((id, i) => id !== checks[i]?.effect_id)) throw changed();
       next = this.store.create({ actor_id: this.actor, title, origin: null, scope: work.scope.project_id,
-        character: work.character, ask_each_step: work.ask_each_step,
+        character: work.character,
         project_ref: work.project_ref, scope_title: work.scope_title, work_item_id: work.work_item_id,
         handoff: { source: id, key, session_id: session.session_id, facts: facts.filter(item => item.kind !== "unknown"), checks } });
     };

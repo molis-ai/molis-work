@@ -467,7 +467,6 @@ test("CORE-02 AssistantService.control deferred stop settles remaining child del
       boards: {
         hold: async () => {},
         read: async () => [],
-        onReady: () => () => {},
       },
     },
     delegations: {
@@ -702,7 +701,7 @@ test("the SDK successor starts with just the selected facts, and replay opens th
   const source = (await service.send({ text: original, request_id: "handoff-source" }, caller)).work.work_id;
   await completed(source);
   await service.rename(source, "Festival programme");
-  await service.continuations.stepGate.set(source, true);
+  await service.dispatcher.setAskEachStep(source, true);
   const prior = await service.handoff.preview(source, project.project_id);
   await service.send({ work_id: source, text: "skip-me-52", request_id: "handoff-next" }, caller);
   const old = await completed(source);
@@ -717,7 +716,7 @@ test("the SDK successor starts with just the selected facts, and replay opens th
   assert.equal(store.successor("another-person", source), undefined);
   const fresh = await service.read(next.work_id);
   assert.notEqual(fresh.work.session_id, old.work.session_id);
-  assert.equal(fresh.work.ask_each_step, true);
+  assert.equal(fresh.ask_each_step, true);
   assert.equal(fresh.work.title, "Festival programme");
   assert.deepEqual(fresh.handoff, [{ kind: "request", text: original }]);
   assert.equal((await service.read(source)).work.archived, true);
@@ -818,25 +817,29 @@ test("handoff withdraws the old review without execution and a new round needs a
   assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 1);
 });
 
-test("handoff declines a held Host step without starting it or turning off ask_each_step", { timeout: 30_000 }, async t => {
-  const { store, service, project, completed, requests } = await assistantJourney(t, [() => reply()]);
-  const sent = await service.send({ text: "Check Saturday", request_id: "held-before" }, { project_ref: project });
-  const id = sent.work.work_id;
+test("handoff declines the step a work asks about without starting it, and the new conversation asks too", { timeout: 30_000 }, async t => {
+  const seen: any[] = [];
+  const report = (node: string, state: string) => () => { const said = JSON.stringify(seen.at(-1)); return reply({ name: "board-report", input: { board: said.match(/Conversation board: ([\w-]+)/u)![1]!,
+    version: Number([...said.matchAll(/at version (\d+)/gu)].at(-1)?.[1] ?? 0), node, state, note: "Checked." } }); };
+  const { service, project, completed, adapter } = await assistantJourney(t, [() => reply(),
+    () => reply({ name: "board-plan", input: { nodes: [{ id: "guide", title: "Replace the guide" }, { id: "print", title: "Print the signs" }] } }), report("guide", "running"), report("guide", "succeeded"), report("print", "running")], seen);
+  const caller = { project_ref: project }, id = (await service.send({ text: "Check Saturday", request_id: "held-before" }, caller)).work.work_id;
   await completed(id);
-  const active = await service.continuations.stepGate.set(id, true);
-  assert.equal(service.continuations.stepGate.pass(active, "hand-back", "check-time", sent.run_id!), false);
-  const held = (await service.read(id)).reviews[0]!;
-  assert.equal(held.kind, "next-step");
+  await service.dispatcher.setAskEachStep(id, true);
+  await service.send({ work_id: id, text: "Prepare the signs", request_id: "held-steps" }, caller);
+  const [held] = await until(async () => { const { reviews } = await service.read(id); return reviews.length ? reviews : undefined; }, "the question before the next step");
+  assert.equal(held!.kind, "step-continuation");
   const preview = await service.handoff.preview(id, project.project_id);
   assert.equal(preview.busy, false);
   const { work_id } = await service.handoff.start(id, project.project_id, { revision: preview.revision, omit: [] },
     { beforeEffect() {}, assertCurrent() {} });
-  const next = await service.read(work_id);
-  assert.equal(next.work.ask_each_step, true);
-  assert.equal(store.get("web-user", id).step_answer?.decision, "reject");
-  assert.equal((await service.read(id)).withdrawn_reviews?.[0]?.review_id, held.review_id);
-  assert.deepEqual(next.handoff?.find(f => f.kind === "approval"), { kind: "approval", text: held.summary });
-  assert.equal(requests.length, 1);
+  const next = await service.read(work_id), source = await service.read(id);
+  assert.equal(next.ask_each_step, true);
+  assert.equal(source.withdrawn_reviews?.[0]?.review_id, held!.review_id);
+  assert.deepEqual(next.handoff?.filter(f => f.kind === "approval" || f.kind === "todo"), [{ kind: "approval", text: "Print the signs" }, { kind: "todo", text: "Print the signs" }]);
+  const { tasks } = await adapter.conversationBoard!.read({ session_id: source.work.session_id!, runtime_id: "prologue" });
+  assert.notEqual(tasks.find(task => task.title === "Print the signs")?.attempt?.run_id, held!.run_id, "the step never started");
+  assert.equal(seen.length, 5, "the refusal wakes no model");
 });
 
 test("a handoff carries the AI's own unfinished steps at any depth, and none that is finished, the Host's or someone else's to do", () => {
@@ -860,7 +863,8 @@ test("the assistant keeps its steps on the conversation's board: it plans them, 
   const { service, project, completed, adapter } = await assistantJourney(t, [
     () => reply({ name: "ask-user", input: { why: "Which entrance?" } }),
     () => reply({ name: "board-plan", input: { nodes: [{ id: "guide", title: "Replace the guide" }, { id: "english", title: "Check English", dependsOn: ["guide"] }, { id: "print", title: "Print the signs" }] } }),
-    report("guide", "running"), report("guide", "succeeded"), report("print", "running"), () => reply(),
+    // It then only says it is done, with two steps open: after three such replies that change nothing the round stops.
+    report("guide", "running"), report("guide", "succeeded"), report("print", "running"), ...Array.from({ length: 4 }, () => () => reply()),
     // The work's own step stays the round's: another is not taken up, it is not reported finished, and steps are not nested out of reach.
     () => reply({ name: "board-open", input: { node: "english" } }), then(read), then(report("work", "succeeded")), then(read), then(report("work", "running")),
     then(() => reply({ name: "board-plan", input: { nodes: [{ id: "deep", title: "Too deep", parent: "english" }] } })), then(read), then(() => reply()),
@@ -870,7 +874,7 @@ test("the assistant keeps its steps on the conversation's board: it plans them, 
   const id = sent.work.work_id;
   const ask = await until(async () => (await service.read(id)).rounds[0]?.awaiting_input[0], "entrance question");
   await service.outcomes.answer(id, { run_id: sent.run_id!, pending_id: ask.pending_id, pending_revision: ask.pending_revision, text: "East gate" }, caller);
-  await completed(id);
+  await until(async () => (await service.read(id)).work.state === "failed", "the round stopped with steps open");
   const tasks = async () => (await adapter.conversationBoard!.read({ session_id: (await service.read(id)).work.session_id!, runtime_id: "prologue" })).tasks.map(task => [task.title, task.state, task.title_from]);
   assert.deepEqual(await tasks(), [["Replace the guide", "done", "ai"], ["Check English", "queued", "ai"], ["Print the signs", "held", "ai"]], "a step left running is held once nobody is doing it");
   await service.send({ work_id: id, text: "Go on", request_id: "gate-later" }, caller);

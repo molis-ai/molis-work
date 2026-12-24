@@ -111,14 +111,16 @@ test("SKP-02 SKP-04 SKC-07 a round lists the catalog's Skills for the Assistant;
   const offered = async () => (await service.reads.methods(h.reference)).flatMap(item => item.kind === "skill" && item.skill.ref.source.plugin_id === CONTENT_PLUGIN_ID ? [item.skill] : []);
   try {
     await h.install(contentBundle(packageAuthor()));
-    assert.deepEqual(await offered(), [], "installed and off: the person has not turned it on");
     const person = { ...h.person, permissions: [...h.person.permissions, ...SKILLS_PERMISSIONS] }, ref = (action: { capability_id: string }) => ({ capability_id: action.capability_id });
-    const [off] = ((await h.client.invoke(person, ref(skillCatalogActions.list), {})) as { skills: SkillCatalogEntry[] }).skills.filter(row => row.ref.source.plugin_id === CONTENT_PLUGIN_ID);
-    assert.ok(off);
-    await h.client.invoke(person, ref(skillCatalogActions.setState), { install_id: off.ref.install_id, skill_id: off.ref.skill_id, scope: "project", state: "auto" });
+    const [installed] = ((await h.client.invoke(person, ref(skillCatalogActions.list), {})) as { skills: SkillCatalogEntry[] }).skills.filter(row => row.ref.source.plugin_id === CONTENT_PLUGIN_ID);
+    assert.ok(installed);
+    const set = (state: "auto" | "off") => h.client.invoke(person, ref(skillCatalogActions.setState), { install_id: installed.ref.install_id, skill_id: installed.ref.skill_id, scope: "project", state });
+    await set("off");
+    assert.deepEqual(await offered(), [], "turned off by the person");
+    await set("auto");
     const [skill] = await offered();
     assert.ok(skill, "a content-only package's Skill is offered to the Assistant");
-    assert.deepEqual(skill.ref, off.ref, "the same SkillSelection as the catalog's, no second reference");
+    assert.deepEqual(skill.ref, installed.ref, "the same SkillSelection as the catalog's, no second reference");
 
     // Chosen with “/”: its body goes with this round, said as the person's choice; it is recorded once the round accepted it.
     const sent = await service.send({ text: "整理一下：周三定了双周会", request_id: "method-send-1",
@@ -222,9 +224,8 @@ test("SKC-07 reading 20 offered roles and Skills reads the install records once 
   assert.deepEqual([counts.readSkills, counts.refs], [1, 20], "20 chosen Skills are one body read");
 });
 
-// B1 + B3 (round-2 review, fixed): the round's tool calls carry the Assistant's `skill_round`, so the model can read an `auto`,
-// assistant-only Skill's body through the catalog; a `manual` one is refused `not_named` unless the person named it. Before the fix
-// the auto read was refused `not_applicable`, although the materials told the model to read it.
+// B1 + B3 (round-2 review, fixed): the round's tool calls carry the Assistant's `skill_round`, so the model can read an `auto` Skill's body
+// through the catalog; a `manual` one is refused `not_named` unless the person named it.
 test("B1 B3 SKP-10: an Assistant round reads an auto assistant-only Skill through its action port, and a manual one only when named", { timeout: 120_000 }, async () => {
   const h = await installedPackageHost();
   try {
@@ -562,6 +563,7 @@ test(`M3: Assistant reads automatic and named Skill resources by compact handle 
       }
       if (delivery === "replace") await h.install(contentBundle(author, { version: "edited", skills: [MEETING_NOTES] }));
     };
+    let handle = "";
     const check = async (picked: "auto" | "named") => {
       named = picked === "named";
       inputs.length = 0;
@@ -573,7 +575,8 @@ test(`M3: Assistant reads automatic and named Skill resources by compact handle 
       const rows = methodRows(roundCatalogResult(inputs[1]!, "methods")).filter(item => item.kind === "skill");
       const row = rows.find(item => item.name === MEETING_NOTES.id);
       assert.ok(row && typeof row.handle === "string", JSON.stringify({ picked, choices: rows.map(item => item.name) }));
-      assert.equal(row.handle, `s${rows.indexOf(row) + 1}`);
+      if (named) assert.equal(row.handle, handle, "listed alone, it keeps its number");
+      else assert.equal(handle = row.handle, `s${rows.indexOf(row) + 1}`);
       assert.equal(Boolean(row.selected), named);
       assert.deepEqual(row.resources, ["skills/meeting-notes/references/template.md"]);
       assert.ok(!inputs[0]!.includes(lastLine) && !inputs[1]!.includes(lastLine), "listing references must not load them");

@@ -47,6 +47,9 @@ test("RCPT-350/351 a supplement is not a step until the person adds it; the roun
     // RCPT-351: the round tries to add the step itself, pointing at the supplement. No role is given board-revise (the Agent tool set does not
     // offer it: the person confirms a plan), so the call is refused and nothing is written.
     if (round === 2) return sse({ tool: { name: "board-revise", input: { board: place.board, version, node: `${place.prefix}.extra`, change: "add", title: "覆盖注册接口", forInputs: [input] } } }, round);
+    // The step it has waits for the person's word on the supplement.
+    if (round === 3) return sse({ tool: { name: "board-open", input: { node: `${place.prefix}.step-1` } } }, round);
+    if (round === 4) return sse({ tool: { name: "board-report", input: { board: place.board, node: `${place.prefix}.step-1`, state: "blocked", note: "等你定要不要覆盖注册接口", version } } }, round);
     return sse({ text: "记下了，等你确认。" }, round);
   });
   const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "molis.board-origins.test", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }),

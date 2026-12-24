@@ -71,7 +71,7 @@ test("2A-2 a Coding round finds an action nobody ticked and uses it, with no tur
   assert.equal((await h.decide(review, "approve")).status, 200);
   const run = await h.ended(round.ref);
   assert.deepEqual([run.frozen.action_gateway, run.frozen.action_tools], [true, undefined]);
-  assert.equal(run.frozen.budget?.max_turns, Number.MAX_SAFE_INTEGER);
+  assert.equal(run.frozen.budget, null);
   assert.match(wholeRequest(round.requests()[0]!), new RegExp(TODO), "the round opens with what the space has");
   assert.match(h.answers[1]!, /todo\.items\.create/, "looked up by the plugin's id");
   assert.match(h.answers[3]!, /补上退款金额校验/, "the change it made is read back");

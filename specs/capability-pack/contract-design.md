@@ -152,7 +152,7 @@ readonly skill_round?: { readonly consumer: "assistant" | "coding" | "agent"; re
 - 第三方执行方与 Coding 同一待遇。
 
 **读的一侧**：
-- `SkillCatalog` 的 `applicable()` 改读 `caller.skill_round?.consumer`，`not_named` 改读 `caller.skill_round?.named`。
+- `consumer` 只用来排先后：写给当前执行方的 Skill 排在前面，别的照样能读（`applies_to` 不拒读，2026-12-23）。`not_named` 改读 `caller.skill_round?.named`。
 - 删掉 `skill-selection.ts`，以及它在 `apps/local-host/src/index.ts` 的导出。
 - 目录照旧每次读都核引用是不是当前的；名单只决定「点没点名」。
 
@@ -988,7 +988,7 @@ export function isAgentTool(name: string): boolean;
 | CPK-13 | 9-10 | `tests/kit-catalog.test.ts`：<ul><li>角色点名的提示词挂在这个角色下；</li><li>带 `role_id` 的指令提示词挂在那个角色下；</li><li>都没有的，挂在包里的「个人助理」一行下，条目只有一个；</li><li>`role_id` 不是同一主人的角色，登记被拒。</li></ul> |
 | CPK-14 | 9-10 | `tests/kit-catalog.test.ts`：<ul><li>插件停用后包是 `disabled`；</li><li>卸载、数据保留后是 `uninstalled`，只有包头；</li><li>一个技能缺连接时，包是 `attention`，`items` 指到它；</li><li>一个工具被两个包的角色点名时，`in_packs` 有两个，条目只有一个。</li></ul> |
 | SKP-02、SKP-04、SKC-07 | 9-2、9-4、9-5 | `tests/assistant-methods.test.ts`（助理读目录、同一 `SkillRef`）、`tests/agent-host-skill-reads.test.ts`（SKC-07：一轮只读一次目录与正文）、`tests/skill-catalog-runtime.test.ts`（SKC-05～09：三档设置、冻结命名与精确读取）；`tests/assistant-methods.test.ts`、`tests/plugin-methods-runtime.test.ts` 的旧「按动作过滤」断言改成读目录（预期变化，PR 写明） |
-| SKP-03 | 9-4 | `applies_to: "assistant"` 的技能不在 Coding 的菜单与目录读里 |
+| SKP-03 | 9-4 | `applies_to` 只把写给它的技能排在前面，不藏也不拒读（用户 2026-12-23 改；原为助理的技能不在 Coding 的菜单与目录读里） |
 | SKP-06、SKP-07、SKC-08 | 9-4、9-5 | `tests/agent-host-skill-reads.test.ts`：停用、撤销、卸载、世代变化后开轮被拒；`S-skill-delegation` 第 12 条 |
 | SKC-06 | 9-1 | `S-skill-delegation` 第 1、3～11 条；原 `security-invariants-skill-catalog` 用例改读新字段 |
 | SKC-11 | 9-4、9-5 | `git grep` 不到 `molis-coding-method`、`agent.skills.discover`、`agent.skills.install`、`AgentSkillLibrary` 和 Coding 方法页 |

@@ -18,6 +18,7 @@ import { oauthNetwork } from "./fixtures/oauth-network.js";
 import { testProjectReference, openTestHome } from "./fixtures/test-home.js";
 import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import { scriptedModelServer, takingUpSteps, untilSetup } from "./fixtures/connector-assistant-model.js";
+import { setAside } from "./fixtures/external-checks.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 
@@ -26,10 +27,11 @@ async function fixture(t: TestContext, read: Checker["read"], allowed: () => boo
   const root = await mkdtemp(join(tmpdir(), "molis-owned-checks-"));
   const owner = { project_id: "p", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" };
   let sessionId = "";
-  // A wait belongs to a step the round holds: the round opens one right before it waits.
-  const model = await scriptedModelServer(t, takingUpSteps((_body, turn) => turn === 1 ? { name: "board-wait", input: {
+  // A wait belongs to a step the round holds: the round opens one right before it waits, and puts it aside when the wait is refused.
+  const refused = (body: Record<string, unknown>) => { const { tool, input } = setAside(JSON.stringify(body.messages), "request"); return { name: tool, input }; };
+  const model = await scriptedModelServer(t, takingUpSteps((body, turn) => turn === 1 ? { name: "board-wait", input: {
     on: [{ kind: "external", checker: "molis.owned-fixture", params: { request: "mine" } }], reason: "等待本会话的请求", onFailure: "block",
-  } } : "已经登记，等待请求完成。", [[1, { name: "board-open", input: { id: "request", title: "等本会话的请求", onFailure: "block-for-human" } }]]));
+  } } : turn === 2 && !allowed() ? refused(body) : "已经登记，等待请求完成。", [[1, { name: "board-open", input: { id: "request", title: "等本会话的请求", onFailure: "block-for-human" } }]]));
   const checker: Checker = { id: "molis.owned-fixture", params: { type: "object", properties: { request: { type: "string" } }, required: ["request"] },
     checkParams: () => undefined,
     authorize: async scope => {

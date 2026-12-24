@@ -225,7 +225,7 @@ function registerSubagentActions<C extends Call>(register: Register<C>, ports: A
         || original.written_by !== "person" || original.input_id !== input.request_id || original.text !== input.text)) {
         throw agentErrors.capability_unavailable("Missing proof of original subtask input", { key: "common.error.invalid" });
       }
-      const execution = sessionSubagentExecution(ports.agentHost(context), authority, view, parent.frozen);
+      const execution = sessionSubagentExecution(ports.agentHost(context), authority, view, parent);
       return adapter.subagents.command(run, id, input, { actor_id: caller.actor_id, original_text: original?.text,
         execution: { ...execution, beforeStart: async () => { await context.invocation.beforeEffect(); await execution.beforeStart?.(); },
           assertBeforeStart: () => { context.invocation.assertAuthorityCurrent(); execution.assertBeforeStart?.(); } } });

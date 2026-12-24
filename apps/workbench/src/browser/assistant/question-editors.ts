@@ -90,7 +90,7 @@ interface Options {
   showError(error: unknown): void;
   adoptView(id: string, view: View, surfaceProblem?: boolean): boolean;
   poll(): void;
-  reload(): Promise<void>;
+  refresh(): Promise<void>;
 }
 
 interface UnsavedQuestion {
@@ -101,7 +101,7 @@ function mountQuestionCard(
   ctx: Options & { unsaved: Map<string, UnsavedQuestion>; submitDraft: Parameters<typeof questionDraft>[2] },
   card: RecordElement, work: AssistantWork, round: Round, question: Question, id: string, key: string,
 ) {
-  const { session, api, host, readText, drawn, reaskQuestion, showError, adoptView, poll, reload, unsaved, submitDraft } = ctx;
+  const { session, api, host, readText, drawn, reaskQuestion, showError, adoptView, poll, refresh, unsaved, submitDraft } = ctx;
   const original = question.delegated_from;
   const path = workUrl(original ? { ...work, work_id: original.work_id } : work, session, host.route, "");
   const prior = unsaved.get(id);
@@ -131,7 +131,8 @@ function mountQuestionCard(
         if (write) await write;
         if (!current()) return;
         const next = await api("", "POST", { ...target, values }, path + "/answer");
-        if (original) { if (current()) { await reload(); poll(); } }
+        // A sub-task's question went back to it: this conversation hears of that only with its next round, so it is read again now.
+        if (original) { if (current()) { await refresh(); poll(); } }
         else if (adoptView(work.work_id, next, true)) poll();
       } catch (cause) {
         const error = cause as Problem;

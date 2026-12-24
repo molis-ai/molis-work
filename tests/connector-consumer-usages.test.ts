@@ -155,8 +155,8 @@ test("RAC-2669 ASC-10 ASC-13 BL-920: the plugin slots bound to a connection are 
   assert.deepEqual(rows(platform(atHome)), rows([
     // An installation this Home no longer has keeps its ids: there is no Manifest left to name it by.
     { title: "dec7366b-5606-4651-95c9-9dedbbc10990 · account", detail: "插件这个安装发出的请求都用这个账号", enabled: true },
-    { title: "Feed · Read the account you selected for this source", detail: "项目「A」里 2 条记录用这个账号", enabled: true },
-    { title: "Feed · Read the account you selected for this source", detail: "项目「B」里 1 条记录用这个账号", enabled: true },
+    { title: "Feed · 读取你为这个来源选的账号", detail: "项目「A」里 2 条记录用这个账号", enabled: true },
+    { title: "Feed · 读取你为这个来源选的账号", detail: "项目「B」里 1 条记录用这个账号", enabled: true },
   ] as Usage[]));
   assert.equal(atHome.usages.some(usage => usage.source.capability_id.startsWith("feed.")), false, "Feed reports nothing of its own");
   assert.doesNotMatch(JSON.stringify(atHome), /source-[123]|fixture-feed-usage-key|credential_ref/);

@@ -71,16 +71,18 @@ test("RAC-563 a plugin's project data is what it declares, and the confirmation 
     // tables live in `home/home.db` (`HOME_DATABASE_TABLES`), so their `forgetProject` steps run together via `homeBlockProjectOwners`.
     // Batch 111 adds `asset-blobs`: the bodies of fixed versions kept for this project. Batch 111-3b removes `artifacts`: the 成果库's big
     // originals are assets of the project now, which `asset-blobs` forgets with the bodies. 125-3a adds `notifications`: what the person was told there.
+    // 115-9 adds Git, whose library in each partition goes with it (its declared order 66), and `executor-handed`: the work one plugin handed to
+    // another there. Batch 132 adds `discussion`: what was said in the project.
     assert.deepEqual(owners.map(owner => owner.id), [
-      ...["goals", "pages", "form", "dataset", "ppt", "work-brief", "feed", "workflows", "inbox", "todo", "schedule", "risk", "coding", "lingguang", "images",
-        "cognia", "issues", "jelly"].map(builtinPluginUuid), "assistant", "mainline", "context-onboarding", "knowledge", "asset-blobs", "team-page-drafts", "outbound-mcp", "plugin-originals", "conversation-attachments",
-      "functions", "notifications", "characters", "blueprints", "external-sessions", "plugin-connections", "automation-recommendations", "partition-platform", "memory", "agent-sessions", "search", "observation-holds", "observation", "evaluation",
+      ...["goals", "pages", "form", "dataset", "ppt", "work-brief", "feed", "workflows", "inbox", "todo", "schedule", "git", "risk", "coding", "lingguang", "images",
+        "cognia", "issues", "jelly"].map(builtinPluginUuid), "assistant", "mainline", "context-onboarding", "knowledge", "asset-blobs", "executor-handed", "team-page-drafts", "outbound-mcp", "plugin-originals", "conversation-attachments",
+      "functions", "notifications", "characters", "blueprints", "external-sessions", "discussion", "plugin-connections", "automation-recommendations", "partition-platform", "memory", "agent-sessions", "search", "observation-holds", "observation", "evaluation",
     ]);
     assert.deepEqual(runWithLocale("zh", () => owners.flatMap(owner => owner.label ? [ownerLabel(owner)] : [])), [
-      "项目里的目标、关系、进展与治理记录", "Pages 文稿与文件夹", "Forms 问卷及收到的全部回答", "Dataset 数据表", "PPT 演示稿", "简报、它的版本与修改", "Feed 订阅来源、消息与捕捉规则", "工作流和跑过的记录", "Inbox 的下一步规则配置与处理记录", "这里的待办与修改记录", "定时和每次的结果", "这里的风险、关联与变更记录",
+      "项目里的目标、关系、进展与治理记录", "Pages 文稿与文件夹", "Forms 问卷及收到的全部回答", "Dataset 数据表", "PPT 演示稿", "简报、它的版本与修改", "Feed 订阅来源、消息与捕捉规则", "工作流和跑过的记录", "Inbox 的下一步规则配置与处理记录", "这里的待办与修改记录", "定时和每次的结果", "还没发完的 PR 内容、修复记录和处理过的留话", "这里的风险、关联与变更记录",
       "Coding 会话、计划草稿与保存的历史", "灵光里的想法与对话", "图片生成记录和已生成的图片",
       "Cognia 在这个项目里的数据", "Issue 在这个项目里的数据", "Jelly 在这个项目里的数据", "助理在这个项目里的工作", "这个项目主线上的事项与排列", "项目资料的卡片与整理记录",
-      "这个项目用哪些判断规则，以及判断记录", "这个项目的角色、默认角色与角色的执行记录", "这个项目的外部会话 AI 读取许可与归属建议",
+      "这个项目用哪些判断规则，以及判断记录", "这个项目的角色、默认角色与角色的执行记录", "这个项目的外部会话 AI 读取许可与归属建议", "这个项目讨论里的消息、话题和结论",
       "这个项目及其角色的记忆", "这个项目里和 AI 的对话、它们的子任务与存下的输出", "这个项目的工作记录与核验备份",
     ]);
     // No catalog entry carries code that clears a project's data.
@@ -89,7 +91,7 @@ test("RAC-563 a plugin's project data is what it declares, and the confirmation 
       const label = entry.manifest.databases?.partition?.deletion?.label;
       return label ? [{ id: entry.manifest.plugin_uuid, label }] : [];
     });
-    assert.deepEqual(declared.map(entry => entry.id).sort(), ["coding", "dataset", "feed", "form", "goals", "images", "inbox", "lingguang", "pages", "ppt", "risk", "schedule", "todo", "work-brief", "workflows"].map(builtinPluginUuid).sort());
+    assert.deepEqual(declared.map(entry => entry.id).sort(), ["coding", "dataset", "feed", "form", "git", "goals", "images", "inbox", "lingguang", "pages", "ppt", "risk", "schedule", "todo", "work-brief", "workflows"].map(builtinPluginUuid).sort());
     assert.deepEqual(catalog.filter(entry => "project_data" in entry).map(entry => entry.manifest.plugin_uuid), []);
     for (const entry of declared) assert.equal(owners.find(owner => owner.id === entry.id)?.label, entry.label, entry.id);
   });

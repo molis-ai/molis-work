@@ -65,12 +65,15 @@ export type GmailLiveCursor = {
   account_email?: string;
   /** Next unread part of one immutable history record; historyId still excludes only complete records. */
   position?: { historyId: string; offset: number };
+  /** Google's token of the next page of a full sync still under way; historyId is from before its first page. */
+  listing?: string;
 };
 
 type GmailFullSyncReason =
   | "missing"
   | "fixture"
-  | "scope_changed";
+  | "scope_changed"
+  | "listing";
 
 type GmailCursorInvalidReason =
   | "malformed"
@@ -83,6 +86,8 @@ export type GmailSyncEntryDecision =
   | {
       decision: "full_sync";
       reason: GmailFullSyncReason;
+      /** Where a full sync under way goes on. */
+      from?: GmailLiveCursor;
     }
   | {
       decision: "incremental";
@@ -139,7 +144,7 @@ export type GmailHistoryPageDecision =
       message: string;
     };
 
-function fullSync(reason: GmailFullSyncReason): GmailSyncEntryDecision {
+function fullSync(reason: GmailFullSyncReason): Extract<GmailSyncEntryDecision, { decision: "full_sync" }> {
   return {
     decision: "full_sync",
     reason,
@@ -257,6 +262,7 @@ export function buildGmailLiveCursor(input: {
   scope?: GmailScope;
   accountEmail?: string;
   position?: GmailLiveCursor["position"];
+  listing?: string;
 }): { ok: true; cursor: GmailLiveCursor } | { ok: false; message: string } {
   if (!isValidGmailHistoryId(input.historyId)) {
     return {
@@ -285,6 +291,10 @@ export function buildGmailLiveCursor(input: {
   }
   const position = historyPosition(input.position, input.historyId);
   if (position === null) return { ok: false, message: "Gmail history record position is invalid" };
+  const { listing } = input;
+  if (listing !== undefined && (typeof listing !== "string" || !listing || listing.length > MAX_PAGE_TOKEN_CHARS || input.provenance !== "full_sync")) {
+    return { ok: false, message: "Gmail live cursor list position is invalid" };
+  }
   return {
     ok: true,
     cursor: {
@@ -296,6 +306,7 @@ export function buildGmailLiveCursor(input: {
       ...(input.scope ? { scope: input.scope } : {}),
       ...(accountEmail ? { account_email: accountEmail } : {}),
       ...(position ? { position } : {}),
+      ...(listing ? { listing } : {}),
     },
   };
 }
@@ -323,7 +334,7 @@ export function decideGmailSyncFromCursor(raw: unknown): GmailSyncEntryDecision 
   }
 
   try {
-    if (JSON.stringify(raw).length > MAX_CURSOR_JSON_CHARS) {
+    if (JSON.stringify(raw).length > MAX_CURSOR_JSON_CHARS + (typeof raw.listing === "string" ? MAX_PAGE_TOKEN_CHARS : 0)) {
       return invalid("oversized", "Gmail cursor payload exceeds the safe size bound");
     }
   } catch {
@@ -377,10 +388,12 @@ export function decideGmailSyncFromCursor(raw: unknown): GmailSyncEntryDecision 
     scope,
     accountEmail,
     position: raw.position as GmailLiveCursor["position"],
+    listing: raw.listing as string | undefined,
   });
   if (!built.ok) {
     return invalid("unsafe", built.message);
   }
+  if (built.cursor.listing) return { ...fullSync("listing"), from: built.cursor };
 
   return {
     decision: "incremental",

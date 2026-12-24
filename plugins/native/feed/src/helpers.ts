@@ -26,6 +26,9 @@ export function feedItemBody(item: FeedItemRecord): string {
   return item.body || item.materials.map(material => material.content || material.preview).filter(Boolean).join("\n\n") || item.summary || "";
 }
 
+/** The body as it is handed on, to a workflow or as chosen material: it says so when it is not the whole text. */
+export const feedItemWhole = (item: FeedItemRecord): string => [feedItemBody(item), item.body_omitted ? uiText.text("feed.reader.body-omitted") : ""].filter(Boolean).join("\n\n");
+
 /** BL-917: GitHub notifications and Gmail scopes have dedicated source kinds and setup forms. */
 export function accountSyncKind(service: string, integration: string) {
   return service === integration && (service === "github" || service === "gmail") ? service : "connector";

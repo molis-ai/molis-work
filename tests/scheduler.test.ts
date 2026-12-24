@@ -254,3 +254,118 @@ test("a registry that cannot be read is said so and looked at again later; nothi
   await b.settled();
   assert.deepEqual(b.woken, ["reminder"]);
 });
+
+test("124-8 a change the Host was off for is handed over once by the timer, and one whose wake keeps failing is tried again later, not at once", async t => {
+  const home = mkdtempSync(join(tmpdir(), "due-watch-timer-")), OWNER = { install_id: "inst", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", partition_id: "p1" }, form = { plugin_uuid: "form", kind: "form", id: "signups" };
+  let now = Date.parse("2026-12-20T10:00:00.000Z"), fails = false, looks = 0;
+  const registry = openDueRegistry(home, { now: () => new Date(now) }), woken: string[] = [], dueNow = registry.dueNow.bind(registry);
+  registry.dueNow = (...asked) => { looks += 1; return dueNow(...asked); };
+  const timer = new DueTimer(registry, { now: () => new Date(now), wake: async entry => { woken.push(entry.entry_key); if (fails) throw new Error("not now"); } });
+  t.after(() => { timer.close(); registry.close(); rmSync(home, { recursive: true, force: true }); });
+  registry.watch(OWNER, "watch:a", { subject: form, quiet_ms: 120_000, most_ms: 1_800_000 });
+  registry.changed("p1", form);
+  now += 60 * 60_000;
+  await timer.fire();
+  assert.deepEqual([woken, registry.entries().items], [["watch:a"], []]);
+  registry.changed("p1", form);
+  now += 60 * 60_000; fails = true; looks = 0;
+  await timer.fire();
+  // The timer is its own now: what cannot be handed over does not keep it looking.
+  await new Promise(resolve => setTimeout(resolve, 200));
+  assert.deepEqual([woken.length, looks <= 3], [2, true], `looked ${looks} times`);
+  now += 60 * 60_000; fails = false;
+  await timer.fire();
+  assert.deepEqual([woken.length, registry.entries().items], [3, []]);
+  // A time kept under the same name before it waits for an object is no time of the object's.
+  registry.register(OWNER, { entry_key: "watch:b", due_at: new Date(now + 1000).toISOString() });
+  registry.watch(OWNER, "watch:b", { subject: form, quiet_ms: 120_000, most_ms: 1_800_000 });
+  assert.deepEqual(registry.entries().items, []);
+});
+
+test("124-8 an entry that waits for an object falls due a while after its last change, at the latest so long after the first, and says who changed it", async t => {
+  const home = mkdtempSync(join(tmpdir(), "due-registry-watch-")), OWNER = { install_id: "inst", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", partition_id: "p1" };
+  let now = "2026-12-20T10:00:00.000Z";
+  const c = { now: () => new Date(now), set: (at: string) => { now = at; } }, registry = openDueRegistry(home, { now: c.now });
+  t.after(() => { registry.close(); rmSync(home, { recursive: true, force: true }); });
+  const form = { plugin_uuid: "form", kind: "form", id: "signups" }, minutes = 60_000;
+  registry.watch(OWNER, "watch:a", { subject: form, quiet_ms: 2 * minutes, most_ms: 30 * minutes });
+  const due = () => registry.entries().items.map(entry => entry.due_at), hand = () => registry.dueNow({}, c.now()).due;
+  assert.deepEqual(due(), [], "nothing is due until it changed");
+  assert.deepEqual([registry.changed("p1", { ...form, id: "another" }), registry.changed("p2", form), registry.changed("p1", form)], [false, false, true], "another object, and the same one in another partition, wake nothing");
+  assert.deepEqual(due(), ["2026-12-20T10:02:00.000Z"]);
+  // It goes on changing: put off each time, and no longer than half an hour from the first.
+  for (let minute = 1; minute <= 29; minute += 1) { c.set(`2026-12-20T10:${String(minute).padStart(2, "0")}:00.000Z`); registry.changed("p1", form, [{ plugin_uuid: OWNER.plugin_id, work: "run-1" }, { plugin_uuid: "other", work: "x" }]); }
+  assert.deepEqual(due(), ["2026-12-20T10:30:00.000Z"]);
+  c.set("2026-12-20T10:30:00.000Z");
+  const [first] = hand();
+  assert.deepEqual([first!.change!.works, first!.change!.others], [["run-1"], true]);
+  // What changes while the wake is under way is the next one's, with its own time and its own account of who did it.
+  c.set("2026-12-20T10:31:00.000Z");
+  registry.changed("p1", form, [{ plugin_uuid: OWNER.plugin_id, work: "run-2" }]);
+  assert.equal(registry.settle(first!), true);
+  assert.deepEqual(due(), ["2026-12-20T10:33:00.000Z"]);
+  c.set("2026-12-22T08:00:00.000Z");
+  const [second] = hand();
+  assert.deepEqual([second!.change!.works, second!.change!.others], [["run-2"], false], "a Host that was off for two days still hands it over");
+  registry.settle(second!);
+  assert.deepEqual([due(), registry.expired().items], [[], []]);
+  // Deleted, and taken back out of the trash in time: only the last word on it counts.
+  registry.changed("p1", form); registry.changed("p1", form, [], { gone: true });
+  c.set("2026-12-22T08:10:00.000Z");
+  assert.equal(hand()[0]!.change!.gone, true);
+  registry.changed("p1", form);
+  c.set("2026-12-22T08:20:00.000Z");
+  const [back] = hand();
+  assert.equal(back!.change!.gone, undefined);
+  registry.settle(back!);
+  // Saved again as it was is no change; the same words again after others are one.
+  const told = (revision?: string) => registry.changed("p1", form, [], revision === undefined ? {} : { revision });
+  assert.deepEqual([told("v1"), told("v1"), told("v2"), told("v1"), told(), told("v1"), told("v1")], [true, false, true, true, true, true, false]);
+  registry.settle(registry.dueNow({}, new Date("2026-12-22T09:00:00.000Z")).due[0]!);
+  assert.deepEqual([told("v1"), due()], [false, []], "also once the change it was is dealt with");
+  // The same watch again keeps what was noted; another object, a time under the same key, or taking it off lets go of it.
+  registry.changed("p1", form);
+  registry.watch(OWNER, "watch:a", { subject: form, quiet_ms: 2 * minutes, most_ms: 30 * minutes });
+  assert.equal(due().length, 1);
+  registry.watch(OWNER, "watch:a", { subject: { ...form, id: "another" }, quiet_ms: 2 * minutes, most_ms: 30 * minutes });
+  assert.deepEqual([due(), registry.changed("p1", form)], [[], false]);
+  registry.changed("p1", { ...form, id: "another" });
+  assert.deepEqual([registry.cancel(OWNER, "watch:a"), due(), registry.changed("p1", { ...form, id: "another" })], [true, [], false]);
+  registry.watch(OWNER, "watch:a", { subject: form, quiet_ms: minutes, most_ms: minutes });
+  registry.clearInstall(OWNER.install_id);
+  assert.equal(registry.changed("p1", form), false, "it goes with the plugin");
+  assert.throws(() => registry.watch(OWNER, "watch:a", { subject: { ...form, id: "" }, quiet_ms: minutes, most_ms: minutes }), { code: "actions.input_invalid" });
+});
+
+test("followClock deletes finite local-clock entries that ended after moving east across time zones", async t => {
+  const keptTz = process.env.TZ;
+  const home = mkdtempSync(join(tmpdir(), "due-follow-clock-"));
+  let now = new Date("2026-12-14T15:00:00.000Z"); // 07:00 PST / 2026-12-15 00:00 JST
+  const owner = { install_id: "inst", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", partition_id: "personal" };
+  const due = openDueRegistry(home, { now: () => now }), woken: string[] = [];
+  const timer = new DueTimer(due, { now: () => now, wake: async entry => { woken.push(entry.entry_key); } });
+  t.after(async () => {
+    if (keptTz === undefined) delete process.env.TZ; else process.env.TZ = keptTz;
+    await timer.close();
+    due.close();
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  process.env.TZ = "America/Los_Angeles";
+  assert.equal(due.repeat(owner, "ending-local", { rule: { unit: "day", every: 1, until: "2026-12-14" }, start: "2026-12-14", time: "09:00", time_zone: null })?.due_at, "2026-12-14T17:00:00.000Z");
+  assert.equal(due.repeat(owner, "ongoing-local", { rule: { unit: "day", every: 1 }, start: "2026-12-14", time: "09:00", time_zone: null })?.due_at, "2026-12-14T17:00:00.000Z");
+  assert.equal(due.repeat(owner, "ending-fixed", { rule: { unit: "day", every: 1, until: "2026-12-14" }, start: "2026-12-14", time: "09:00", time_zone: "America/Los_Angeles" })?.due_at, "2026-12-14T17:00:00.000Z");
+
+  // Computer moves east to Tokyo: 2026-12-14 09:00 JST is already in the past, so ending-local has no time left.
+  process.env.TZ = "Asia/Tokyo";
+  due.followClock();
+
+  const entries = new Map(due.entries().items.map(entry => [entry.entry_key, entry.due_at]));
+  assert.equal(entries.has("ending-local"), false, "expired local-clock row must be deleted");
+  assert.equal(entries.get("ongoing-local"), "2026-12-15T00:00:00.000Z", "ongoing local-clock row advances to the next time in the new zone");
+  assert.equal(entries.get("ending-fixed"), "2026-12-14T17:00:00.000Z", "fixed-zone row stays untouched");
+
+  now = new Date("2026-12-14T17:00:00.000Z");
+  await timer.fire();
+  assert.deepEqual(woken, ["ending-fixed"], "deleted local-clock entry must never fire at its stale time");
+});

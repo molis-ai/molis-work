@@ -146,7 +146,7 @@ function rulesWord(page: Page): { label: string; title: string } {
 /** What ＋ says beside 「本轮设置」: the model chosen and the rules, so both are read without opening it. */
 export function roundSettingsHint(page: Page): string {
   const model = page.refs.composerModels.summary();
-  return [model || page.readText("coding.model.none"), rulesWord(page).label].join(" · ");
+  return [model || page.readText(page.s.state.models.length ? "coding.model.choose-first" : "coding.model.none"), rulesWord(page).label].join(" · ");
 }
 
 /**
@@ -435,7 +435,7 @@ export interface HostReceipts extends ReceiptLinks {
 export type HostInteraction = InteractionClient;
 
 /** What the workbench gives Coding's page (`host`): navigation, the shared receipts and reviews, and the page's own requests. */
-export interface CodingHost extends Pick<UiPluginClientHost, "onRefresh" | "showToast" | "projectId" | "route" | "runs" | "boards" | "messages"> {
+export interface CodingHost extends Pick<UiPluginClientHost, "onRefresh" | "showToast" | "projectId" | "route" | "runs" | "boards" | "messages" | "recordSelected"> {
   readonly root: HTMLElement;
   /** Makes the page's lifetime from its root; none when the root is gone or already mounted. */
   mountPluginClient(root: Element): Lifetime | null;

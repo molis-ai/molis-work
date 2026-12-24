@@ -359,7 +359,7 @@ body.immersive-workbench .git-list .git-row { display: grid; grid: auto / 16px m
 .git-b.is-new { margin-top: 4px; }
 
 /* How this project's commits are signed, over the page it is changed from. */
-.git-signing { width: min(460px, calc(100% - 16px)); padding: 12px 16px 8px; }
+.git-signing { width: min(460px, calc(100% - 16px)); max-height: min(680px, calc(100% - 60px)); padding: 12px 16px 8px; }
 .git-signing > header { display: flex; align-items: center; gap: 8px; }
 .git-signing > header > h2 { margin: 0; font-size: 13px; line-height: 20px; font-weight: var(--weight-title, 600); }
 .git-signing > header > small { flex: 1; font-size: 12px; color: var(--muted); }

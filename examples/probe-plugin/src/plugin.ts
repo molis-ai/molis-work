@@ -72,7 +72,7 @@ export function createProbePlugin(): PluginDefinition {
             const { version } = await fixedVersions.fix({ ...NOTE_TYPE, object_kind: PROBE_SUBJECT_KIND, object_id: id, title: note.title,
               content: { json: { text: note.title } }, source_revision: note.updated_at });
             const { version_uuid } = outputs.select({ port: "shared", reference: { version_uuid: version.version_uuid } });
-            const receipt = await notifications.send({ channel_id: "shared", key: version_uuid, title: { key: "probe.notification.is-shared" }, body: note.title, open: { surface: PROBE_PLUGIN_ID, id } });
+            const receipt = await notifications.send({ channel_id: "shared", key: version_uuid, title: { key: "probe.notification.is-shared" }, body: note.title, open: { surface: PROBE_PLUGIN_ID, id, title: note.title } });
             return { version_uuid, notified: receipt.outcome !== "same" };
           }),
           bindArtifactPreview(probeActions.preview, NOTE_TYPE.artifact_type_id, artifact => ({ media_type: "text/plain", text: artifact.title })),

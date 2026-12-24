@@ -123,9 +123,9 @@ export class WorkExecutor {
    * A new round with the session's own settings, or the executor's defaults: it refuses in its own words when it cannot. The Skills go
    * by their exact references; whether a `manual` one was named is what the Host bound to this call, not this input (§2.3).
    */
-  async start(sessionId: string, { text: task, material_notice_offsets }: MaterialText, skills: readonly SkillSelection[] = [], resumeAnswer?: WorkExecutorCalls["run.start"]["input"]["resume_answer"], material?: WorkExecutorCalls["run.start"]["input"]["material"]): Promise<string> {
+  async start(sessionId: string, { text: task, material_notice_offsets }: MaterialText, skills: readonly SkillSelection[] = [], resumeAnswer?: WorkExecutorCalls["run.start"]["input"]["resume_answer"], material?: WorkExecutorCalls["run.start"]["input"]["material"], asksPerson = false): Promise<string> {
     return (await this.call("run.start", { session_id: sessionId, task, ...(material_notice_offsets ? { material_notice_offsets } : {}),
-      ...(material ? { material } : {}), ...(skills.length ? { skills: [...skills] } : {}), ...(resumeAnswer ? { resume_answer: resumeAnswer } : {}) })).run_id;
+      ...(material ? { material } : {}), ...(skills.length ? { skills: [...skills] } : {}), ...(resumeAnswer ? { resume_answer: resumeAnswer } : {}), ...(asksPerson ? { asks_person: true as const } : {}) })).run_id;
   }
 
   async control(sessionId: string, runId: string, control: ExecutorRunControl): Promise<WorkExecutorCalls["run.control"]["output"]> {

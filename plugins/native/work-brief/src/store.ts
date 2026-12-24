@@ -130,11 +130,13 @@ const PEOPLE_AND_TOOLS: Audiences = ["user", "agent", "plugin", "mcp"], WRITERS:
 /** `define<Output>()(…)`: the input type comes from the schema, so no handler writes an input type of its own. */
 const define = <O>() => <const S extends ActionSchema>(name: string, title: string, description: string, operation: ActionShape,
   audiences: Audiences, input: S, output: ActionSchema,
-  extra: { concurrent?: true; result?: "brief" | "brief_id"; artifact?: true; invalidates?: readonly InvalidateTopic[] } = {}) =>
+  extra: { concurrent?: true; /** What it answers comes from the other plugins of the project. */ reads_project?: true; /** `brief`: the brief at its new revision. `refreshed`: at a new one only when it moved on. `brief_kept`, `brief_id`: which one, as it was. */
+    result?: "brief" | "refreshed" | "brief_kept" | "brief_id"; artifact?: true; invalidates?: readonly InvalidateTopic[] } = {}) =>
   createActionDefinition<InferActionInput<S>, O>(`work-brief.${name}`, operation, {
     title, description, audiences: [...audiences], subject_kinds: [BRIEF_KIND], input_schema: input, output_schema: output,
-    permissions: [...(operation === "query" ? WORK_BRIEF_READ : WORK_BRIEF_WRITE), ...(extra.artifact ? ["artifact:write"] : [])], ...(extra.concurrent ? { scheduling: "concurrent" as const } : {}),
-    ...(extra.result ? { result_subject: extra.result === "brief" ? { id: "brief.brief_id", revision: "brief.revision" } : { id: "brief_id" } } : {}),
+    permissions: [...(operation === "query" ? WORK_BRIEF_READ : WORK_BRIEF_WRITE), ...(extra.artifact ? ["artifact:write"] : [])], ...(extra.concurrent ? { scheduling: "concurrent" as const } : {}), ...(extra.reads_project ? { reads_project: true as const } : {}),
+    ...(extra.result ? { result_subject: extra.result === "brief_id" ? { id: "brief_id" }
+      : { id: "brief.brief_id", ...(extra.result === "brief" ? { revision: "brief.revision" } : extra.result === "refreshed" ? { revision: "revision" } : {}) } } : {}),
     ...(extra.invalidates ? { invalidates: extra.invalidates } : {}),
   });
 
@@ -149,7 +151,8 @@ export interface BriefView {
   changes?: BriefChange[];
 }
 export interface BriefSaved { brief: BriefRecord; version: BriefVersion | null; proposal: BriefProposal | null }
-export interface BriefRefreshed { brief: BriefRecord; version: BriefVersion; changed: boolean; changes: BriefChange[] }
+/** `revision`: the brief's new one, only when a version was saved. */
+export interface BriefRefreshed { brief: BriefRecord; version: BriefVersion; changed: boolean; changes: BriefChange[]; revision?: number }
 
 const savedSchema = object({ brief: briefSchema, version: nullableSchema(loose), proposal: nullableSchema(loose) });
 
@@ -177,7 +180,7 @@ export const workBriefActions = {
   refresh: define<BriefRefreshed>()("briefs.refresh", "刷新简报",
     "Recheck source overviews and current citations as the caller without using a model. Omit brief_id for the main brief, creating it if missing. Return only differences in changes. Save a version only when something changes, otherwise return changed=false. Mark inaccessible sources as unauthorized and failed reads as stale with the last content and time or unreadable if none. A narrower agent view cannot erase previously available evidence. Preserve manual wording and pinned versions.",
     "local_write", ["user", "agent", "workflow"], object({ brief_id: idSchema, task: ACTION_SUBJECT_SCHEMA }, []),
-    object({ brief: briefSchema, version: loose, changed: { type: "boolean" }, changes: changesSchema }), { concurrent: true, result: "brief", invalidates: [] }),
+    object({ brief: briefSchema, version: loose, changed: { type: "boolean" }, changes: changesSchema, revision: { type: "integer", minimum: 1 } }, ["brief", "version", "changed", "changes"]), { concurrent: true, reads_project: true, result: "refreshed", invalidates: [] }),
   edit: define<BriefSaved>()("briefs.edit", "修改简报的一句",
     "Only the person can edit the current brief. Supply claim_id and text to replace a sentence, null text to remove it, or text without claim_id to add the person’s words. Editing a sentence removed since it was read restores it as the person’s words. Save a new version and protect manual edits from conflicting drafts.",
     "local_write", PERSON, object({ brief_id: idSchema, claim_id: idSchema, text: nullableSchema(textSchema()) },
@@ -189,7 +192,7 @@ export const workBriefActions = {
   fix: define<{ brief: BriefRecord; version: BriefVersion; artifact: { version_uuid: string } }>()("versions.fix", "固定简报版本",
     "Pin the currently visible content of a specified brief version (default current) as a read-only artifact to keep, cite or share. Reuse the latest pin that has not been withdrawn only if its content matches. Later edits do not change a pinned version.",
     "local_write", PERSON, object({ brief_id: idSchema, version: revisionSchema }, ["brief_id"]),
-    object({ brief: briefSchema, version: loose, artifact: ARTIFACT_REFERENCE_SCHEMA }), { concurrent: true, result: "brief", artifact: true, invalidates: [] }),
+    object({ brief: briefSchema, version: loose, artifact: ARTIFACT_REFERENCE_SCHEMA }), { concurrent: true, result: "brief_kept", artifact: true, invalidates: [] }),
   runNext: define<{ brief_id: string; mark: NextMark }>()("next.run", "执行简报的下一步",
     "Run a prepared step from the current version once, only when the person selects it. Act as the person and record the outcome. If the target changed or the action is no longer available, refuse with work_brief.option_stale without running it.",
     "local_write", PERSON, object({ brief_id: idSchema, option_id: idSchema }), object({ brief_id: idSchema, mark: loose }), { concurrent: true, result: "brief_id" }),

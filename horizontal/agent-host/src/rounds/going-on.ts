@@ -2,7 +2,7 @@ import { type ExactActionReference } from "@molis-ai/molis-work-contracts/platfo
 import { stableRefOf } from "@molis-ai/molis-work-contracts/modules/character-refs";
 import { fencedMaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginContinuation } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { AgentCollaborationWait, AgentContinuationStartAnswer } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import { queuedByPerson, type AgentCollaborationWait, type AgentContinuationStartAnswer } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { type AgentRunView, type AgentSessionOwner, type AgentStartInput, isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { SKILLS_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/skills";
 import type { AgentHost, AgentStartAuthority } from "../index.js";
@@ -70,7 +70,7 @@ export async function goOn(host: AgentHost, { runtime_id, session_id, request_ke
   // Taken up or given up since the runtime asked.
   if (!view?.wait || view.continuation?.request_key !== request_key) return later("agent.continuation_settled");
   // A round queued behind another conversation is known only to the plugin that queued it. The Host's other wait is for what was handed to roles.
-  if (view.wait.by === "app" && !view.wait.background_subtasks || !view.wait.run_id) return { refused: { code: "agent.continuation_unknown" } };
+  if (queuedByPerson(view.wait) || !view.wait.run_id) return { refused: { code: "agent.continuation_unknown" } };
   const { title, latest_run: last, recovery } = await adapter.readSession(session);
   if (recovery || last && !isTerminalAgentPhase(last.phase)) return later("agent.session_busy", true);
   const waited = await adapter.read({ session_id, run_id: view.wait.run_id });

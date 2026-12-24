@@ -10,7 +10,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { AgentFrozenCharacter, AgentRunRef, AgentSessionRef, AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, goOn, DispatchSlots, PluginDispatches, withParts, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
+import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, goOn, DispatchSlots, PluginDispatches, takenFor, withParts, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { agentPrompt, declaredPrompts } from "./agent-prompts.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./cognia-model-response.js";
@@ -40,7 +40,8 @@ export async function world(t: TestContext, script: { parent: Array<(body: Body)
     const next = await (script[who].shift() ?? (() => "Done."))(body);
     return typeof next === "string" ? cogniaModelResponse(next) : cogniaScriptedResponse(next);
   });
-  let active = true, leave = true, chosen = true, asks: Partial<AgentStartRequest> = {}, extra: Partial<AgentStartAuthority> = {}, limit = more.limit ?? 3, limitChanged = () => {};
+  const worked: AgentRunRef[] = [];
+  let active = true, takenBack = false, leave = true, chosen = true, asks: Partial<AgentStartRequest> = {}, extra: Partial<AgentStartAuthority> = {}, limit = more.limit ?? 3, limitChanged = () => {};
   let stop = new AbortController();
   const failures: unknown[] = [];
   const queue = new AgentReviewQueue({ permissions: testPermissionService() });
@@ -59,8 +60,10 @@ export async function world(t: TestContext, script: { parent: Array<(body: Body)
     actions: async () => ({ discover: async () => [], invoke: async () => { throw new Error("nothing here"); } }), ...extra });
   let host!: AgentHost, adapter!: Awaited<ReturnType<typeof createPrologueNodeAdapter>>, dispatches!: PluginDispatches;
   const { taker, takers, goOn: theyGoOn } = workTaker(() => ({ host, adapter }), home, OWNER);
+  const onward = async <T,>(round: AgentRunRef, start: () => Promise<T>): Promise<T | undefined> => { worked.push(round); return takenBack ? undefined : start(); };
   const bind = () => {
-    const bound = new PluginDispatches(host, { owner: OWNER, slots, failures: { failed: (_key, error) => failures.push(error), worked: () => {} }, limits: () => ({ materials: 3, followUps: 2 }), assertActive, assertMayStart, authorize: authority, ...(more.taker ? { takers } : {}) }, stop.signal);
+    const bound = new PluginDispatches(host, { owner: OWNER, slots, failures: { failed: (_key, error) => failures.push(error), worked: () => {} }, limits: () => ({ materials: 3, followUps: 2 }), assertActive, assertMayStart, authorize: authority, ...(more.taker ? { takers } : {}),
+      onward }, stop.signal);
     host.bindDispatches(OWNER, bound, stop.signal);
     return bound;
   };
@@ -75,7 +78,11 @@ export async function world(t: TestContext, script: { parent: Array<(body: Body)
       assertActive();
       if (request.stopped) return { refused: { code: "agent.stopped_by_person" } };
       if (await dispatches.carries(request.session_id)) return dispatches.goOn(request);
-      if (adapter.collaboration!.boards!.handouts.session(request.session_id)?.owner.plugin_id === TAKER) return theyGoOn(request);
+      if (adapter.collaboration!.boards!.handouts.session(request.session_id)?.owner.plugin_id === TAKER) {
+        // As the platform asks for it (`goOnHanded`).
+        const from = await takenFor(adapter.collaboration!.boards!, request.session_id);
+        return from?.round ? await onward(from.round, () => theyGoOn(request)) ?? { refused: { code: "agent.continuation_stopped" } } : theyGoOn(request);
+      }
       return goOn(host, request, OWNER, { ...await authority(), startedBy: "job", assertBeforeStart: () => { assertActive(); assertMayStart(); } });
     });
   };
@@ -84,7 +91,7 @@ export async function world(t: TestContext, script: { parent: Array<(body: Body)
   t.after(async () => { dispatches.close(); await adapter.close(); slots.close(); await rm(home, { recursive: true, force: true }); });
   const session = await host.createSession("prologue", { ...OWNER, title: "Report", role_id: "editor" }, await authority());
   const parts = async () => { const { boards } = adapter.collaboration!; await boards!.handouts.load(session.session_id); return boards!.handouts.of(session.session_id); };
-  return { script, seen, failures, taker, takers, slots, session, start: (task: string, at = session) => start(at, task), parts, queue,
+  return { script, seen, failures, taker, takers, /** For which rounds a part was to start, and that their work was stopped or taken back. */ worked, takeBack() { takenBack = true; }, slots, session, start: (task: string, at = session) => start(at, task), parts, queue,
     get adapter() { return adapter; }, get dispatches() { return dispatches; }, asks(more: Partial<AgentStartRequest>) { asks = more; }, holds(more: Partial<AgentStartAuthority>) { extra = more; }, choose(yes: boolean) { chosen = yes; }, subtasks: () => withParts(adapter.subagents, adapter, dispatches),
     async restart() { dispatches.close(); await adapter.close(); await open(); },
     stopPlugin() { active = false; stop.abort(new Error("stopped")); },

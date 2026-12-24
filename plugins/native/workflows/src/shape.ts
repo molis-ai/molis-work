@@ -69,9 +69,14 @@ export interface EachStep extends StepBase { readonly type: "each"; readonly use
 export type WorkflowStep = AbilityStep | AiStep | JudgeStep | ReviewStep | EachStep;
 
 /** When a workflow starts besides the person's own press. Anyone who edits it may write this down; only the person turns it on (`workflows.auto.open`). */
-export interface WorkflowStart { readonly time?: RecurrenceTiming }
-/** What started a run that nobody pressed for. */
-export interface StartedBy { readonly kind: "time"; readonly at: string; /** The person took it up once the workflow was off: from then on it goes on as them, and no longer as the workflow. */ readonly taken?: true }
+export interface WorkflowStart { readonly time?: RecurrenceTiming; readonly watch?: WatchedObject }
+/** An object of a plugin that a workflow starts for when it changes; `title` is what it was called when it was chosen. */
+export interface WatchedObject { readonly owner: string; readonly kind: string; readonly id: string; readonly title: string }
+/**
+ * What started a run that nobody pressed for. A change made by runs of other workflows names them: that is how two that set each other off are told.
+ * `taken`: the person took it up once the workflow was off; from then on it goes on as them, and no longer as the workflow.
+ */
+export type StartedBy = ({ readonly kind: "time"; readonly at: string } | { readonly kind: "change"; readonly at: string; readonly from?: readonly string[] }) & { readonly taken?: true };
 
 export const isStepValue = (source: ValueSource | string): source is StepValue => typeof source === "object" && "step" in source;
 
@@ -84,6 +89,31 @@ export function asText(value: unknown): string {
   if (Array.isArray(value) && value.every(item => !record(item) && !Array.isArray(item))) return value.map(asText).filter(Boolean).join(", ");
   return typeof value === "object" ? JSON.stringify(value, null, 2) : String(value);
 }
+
+/** The value at a path of a step's result; `undefined` when the result has none there. `rows[].email` is the `email` of every row that has one. */
+export function valueAt(result: unknown, path: string): unknown {
+  if (!path) return result;
+  const [head, ...rest] = path.split(".");
+  const list = head!.endsWith("[]"), name = list ? head!.slice(0, -2) : head!;
+  const found = name === "" ? result : record(result) && Object.hasOwn(result, name) ? result[name] : undefined;
+  if (!list) return rest.length ? valueAt(found, rest.join(".")) : found;
+  if (!Array.isArray(found)) return undefined;
+  return rest.length ? found.map(item => valueAt(item, rest.join("."))).filter(item => item !== undefined && item !== null) : found;
+}
+
+/**
+ * Why the platform or this plugin keeps a step from being done with nobody there: the words ask for the person's press, and nothing went wrong. Their
+ * press does it as them (C-11).
+ */
+export const asksForPress = ({ problem }: { readonly problem?: object }): boolean => !!problem && "key" in problem && PRESS_KEYS.includes(problem.key as string);
+const PRESS_KEYS: readonly string[] = ["workflows.work.press", "workflows.error.action-absent", "workbench.unattended.error.narrow", "workbench.unattended.error.unread", "workbench.unattended.error.apart", "workbench.unattended.error.beyond"];
+/** A field that only tells things apart, by how it is named: `id`, `form_id`. */
+export const namesOnly = (path: string): boolean => /(?:^|[._])id$/u.test(path.replaceAll("[]", ""));
+/** What tells one thing in a list from the others; nothing when a part of that is missing. */
+export const itemIdOf = (paths: string | readonly string[], value: unknown): string => {
+  const parts = [paths].flat().map(path => asText(valueAt(value, path)));
+  return parts.length === 1 ? parts[0]! : parts.every(Boolean) ? JSON.stringify(parts) : "";
+};
 
 export type ValueType = "text" | "number" | "boolean" | "list" | "object";
 

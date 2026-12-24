@@ -848,7 +848,7 @@ test("55-3 T3-02 reopened decisions survive pagination and explicit close across
   const notices: InvalidateTarget[] = [];
   const f = fixture(t, () => exampleAnswer(), target => notices.push(target ?? {}));
   const { batch } = await f.inA.invoke(organize.extract, { materials: [MAIL] });
-  assert.deepEqual(notices.splice(0), [{ topics: ["self"], subjects: [{ kind: TODO_BATCH_SUBJECT_KIND, id: batch.batch_id }] }]);
+  assert.deepEqual(notices.splice(0).map(({ topics, subjects }) => ({ topics, subjects })), [{ topics: ["self"], subjects: [{ kind: TODO_BATCH_SUBJECT_KIND, id: batch.batch_id }] }]);
   const db = f.storeOf("project-a").database();
   const handled = await f.inA.invoke(organize.apply, { id: batch.batch_id, decisions: batch.candidates.map<TodoCandidateDecision>((candidate, index) =>
     ({ candidate_id: candidate.candidate_id, action: index === 2 ? "ignore" : "add" })) });

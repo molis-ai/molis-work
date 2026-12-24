@@ -235,6 +235,70 @@ for (const how of ["works", "asks", "waits for its turn", "waits for something o
   assert.deepEqual([(await w.rounds()).length, w.slots.reserved(part_id), w.slots.waiting(part_id), w.taker.up, w.failures], [1, false, false, 0, []]);
 });
 
+const helper = (instruction: string) => ({ name: "delegate-work", input: { subagent: { instruction, idempotencyKey: instruction, background: true } } });
+test("S-agent-handover S-executor-handed C-09 no round of a part in another plugin starts by itself once the work it is for was taken back, and the person's own there does", { timeout: 120_000 }, async t => {
+  const held = Promise.withResolvers<void>();
+  t.after(() => held.resolve());
+  let working = false;
+  const w = await world(t, { parent: [() => step, () => handOut(MAKER), () => "Handed over."], part: [() => helper("CHECK_THE_FIGURES: find the sources"),
+    ...Array.from({ length: 5 }, () => async (body: Body) => {
+      if (!body.tools!.some(tool => tool.name === "delegate-work")) { working = true; await held.promise; return "Sources listed."; }
+      if (!said(body).includes("Just March")) return "The helper is looking.";
+      return said(body).includes("CHECK_THE_FIGURES of March") ? "March is right." : helper("CHECK_THE_FIGURES of March");
+    })] }, { taker: true });
+  const starts = t.mock.method(w.adapter, "start"), { ref: from } = await w.start("WRITE_THE_REPORT");
+  await answer(w, "approve");
+  await w.ended(from);
+  const id = (await w.parts())[0]!.part_id;
+  await until(async () => working && (await w.rounds(id))[0]?.ended_at);
+  assert.deepEqual(w.worked, [from], "asked for the round that handed it out");
+  assert.deepEqual(starts.mock.calls.map(({ arguments: [request] }) => "side_panel" in (request as { role: object }).role), [true, false], "S-surface-round: that plugin gives its rounds the side panel, and a part has none");
+  w.takeBack(); held.resolve();
+  await until(async () => (await w.adapter.collaboration!.read(OWNER.project_id, id))[0]?.continuation?.reason?.code === "agent.continuation_stopped");
+  assert.deepEqual([w.worked.length, (await w.rounds(id)).length], [2, 1]);
+  const { child_run } = (await w.subtasks().list(from))[0]!;
+  assert.equal((await w.subtasks().command!(from, id, { kind: "continue", child_run: child_run!, request_id: "go-on", text: "Just March." }, { actor_id: OWNER.actor_id, original_text: "Just March.", execution: {} } as never)).state, "applied");
+  await until(async () => (await w.rounds(id))[2]?.ended_at);
+  assert.deepEqual([w.worked.length, (await w.dispatches.parts(w.session.session_id))[0]!.works_for], [2, undefined], "what they start themselves is theirs, and goes on by itself when its helper is back");
+});
+
+test("S-agent-handover S-executor-handed C-09 a part for another plugin that waited for its turn while the work was taken back never runs", { timeout: 120_000 }, async t => {
+  const w = await world(t, { parent: [() => step, () => handOut(MAKER), () => "Handed over.", ...Array.from({ length: 4 }, () => (body: Body) => finishSteps(body.messages as never) ?? "I stop here.")], part: [] }, { taker: true, limit: 0 });
+  const { ref: from } = await w.start("WRITE_THE_REPORT");
+  await answer(w, "approve");
+  await w.ended(from);
+  w.takeBack(); w.allow(3);
+  await until(async () => (await w.subtasks().list(from))[0]?.state === "failed");
+  assert.deepEqual([w.taker.started, w.seen.part.length, (await w.subtasks().list(from))[0]!.error_code], [[], 0, "agent.delegation_ended"]);
+});
+
+for (const [who, role] of [["a role", undefined], ["another plugin", MAKER]] as const) test(`S-agent-handout S-agent-handover S-executor-handed C-09 what ${who} did is called back only while the work it is for may go on, also after the person went on with it, and with room for it at once`, { timeout: 120_000 }, async t => {
+  let id = "", codes = "";
+  const again = [() => ({ name: "board-open", input: { id: "again", title: "Again", onFailure: "block-for-human" } }), () => ({ name: "follow-up-delegated-work", input: { work_id: id, text: "April is missing." } }), (body: Body) => { codes = last(body); return "Sent back."; }];
+  const w = await world(t, { parent: [() => step, () => handOut(role), () => "Handed out.", ...Array.from({ length: 4 }, () => (body: Body) => finishSteps(body.messages as never) ?? "Ready.")], part: [() => "March is right.", () => "May as well.", () => "April too."] }, { taker: true });
+  const { ref: from } = await w.start("WRITE_THE_REPORT");
+  if (role) await answer(w, "approve", { remember: "permanent" });
+  await until(async () => { const all = await w.rounds(); return all.length === 2 && all[1]!.ended_at; });
+  id = (await w.parts())[0]!.part_id;
+  const goOn = async () => w.subtasks().command!(from, id, { kind: "continue", child_run: (await w.subtasks().list(from))[0]!.child_run!, request_id: "go-on", text: "And May?" }, { actor_id: OWNER.actor_id, original_text: "And May?", execution: {} } as never);
+  await goOn();
+  await until(async () => (await w.rounds(id))[1]?.ended_at);
+  assert.equal(w.worked.length, 1, "the person's own round asks nobody");
+  w.script.parent.splice(0, Infinity, ...again, ...Array.from({ length: 6 }, () => (body: Body) => finishSteps(body.messages as never) ?? "Ready."));
+  const { ref: calls } = await w.start("WRITE_THE_REPORT with April.");
+  await until(async () => (await w.rounds(id))[2]?.ended_at);
+  assert.deepEqual([w.worked.length, w.worked[1]], [2, calls], "the round that calls it back is the one it is for from then on");
+  assert.equal((await w.dispatches.parts(w.session.session_id))[0]!.works_for, calls.run_id);
+  await until(async () => (await w.rounds()).every(round => round.ended_at) && (await w.rounds()).length >= 4);
+  // The same once that work was taken back: refused, and nothing of it runs.
+  w.takeBack(); codes = "";
+  w.script.parent.splice(0, Infinity, ...again.map((one, at) => at ? one : () => ({ name: "board-open", input: { id: "once-more", title: "Once more", onFailure: "block-for-human" } })), ...Array.from({ length: 6 }, () => (body: Body) => finishSteps(body.messages as never) ?? "Ready."));
+  await w.start("WRITE_THE_REPORT once more.");
+  await until(() => Promise.resolve(codes));
+  assert.match(codes, /delegation_ended/u);
+  assert.equal((await w.rounds(id)).length, 3);
+});
+
 test("S-agent-handover C-09 「以后都行」 taken back between the yes and the opening, or before the start, lets nothing more out", { timeout: 120_000 }, async t => {
   for (const at of ["open", "start"] as const) await t.test(at, async t => {
     const w = await world(t, { parent: [() => step, () => handOut(MAKER), body => { assert.match(last(body), /handout_scope/u); return "Not handed over."; }], part: [] }, { taker: true });

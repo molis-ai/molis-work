@@ -92,7 +92,7 @@ function fixture(t: TestContext, projectId = DEMO_PROJECT_ID, options: { readonl
 
 test("SLIM-20-L1o the person's words are kept whole; who says it, where and at which level is the platform's word", async t => {
   const f = fixture(t), sender = await f.start("notifier");
-  const input = { channel_id: KIND, key: "k".repeat(301), title: "t".repeat(1001), body: "字".repeat(100_001), open: { surface: sender.id, id: "result-1" } };
+  const input = { channel_id: KIND, key: "k".repeat(301), title: "t".repeat(1001), body: "字".repeat(100_001), open: { surface: sender.id, id: "result-1", title: "名".repeat(1001) } };
   await sender.invoke(async () => {
     const outcomes: string[] = [];
     for (const forged of [{}, { level: "strong", waits: true, owner_id: "system.platform", partition_id: "elsewhere", install_id: "another" }]) outcomes.push((await sender.notifications!.send({ ...input, ...forged })).outcome);
@@ -102,11 +102,11 @@ test("SLIM-20-L1o the person's words are kept whole; who says it, where and at w
   assert.equal(more.length, 0);
   assert.deepEqual([row!.owner_id, row!.install_id, row!.partition_id, row!.channel_id, row!.level, row!.waits, row!.object_id],
     [sender.id, sender.installation().install_id, DEMO_PROJECT_ID, KIND, "gentle", undefined, "result-1"]);
-  assert.deepEqual([row!.content.text, row!.content.detail, row!.content.open], [{ literal: input.title }, { literal: input.body }, { surface: sender.id, id: "result-1", project_id: DEMO_PROJECT_ID }]);
+  assert.deepEqual([row!.content.text, row!.content.detail, row!.content.open], [{ literal: input.title }, { literal: input.body }, { ...input.open, project_id: DEMO_PROJECT_ID }]);
 });
 
 test("SYS-15-N1: a notification follows its committed business record, once for a key, news again in other words, and is over when its object is", async t => {
-  const f = fixture(t), a = await f.start("notifier"), b = await f.start("another"), about = (plugin: string) => ({ ...notice, open: { surface: plugin, id: "42" } });
+  const f = fixture(t), a = await f.start("notifier"), b = await f.start("another"), about = (plugin: string) => ({ ...notice, open: { surface: plugin, id: "42", title: "周报" } });
   await a.invoke(async () => {
     await a.database.transaction(tx => { tx.run("INSERT INTO notifier_notes VALUES ('kept')"); });
     const first = await a.notifications!.send(about(a.id)), again = await a.notifications!.send(about(a.id)), changed = await a.notifications!.send({ ...about(a.id), body: "Another result." });
@@ -123,7 +123,7 @@ test("S-notification-source a plugin says something only under a kind it declare
   await a.invoke(async () => {
     for (const channel_id of ["other", "reminder", "confirm", "", undefined]) await assert.rejects(a.notifications!.send({ ...notice, channel_id } as never), { code: "plugin.notification_channel_not_declared" }, String(channel_id));
     for (const title of [{ key: "workbench.notification.kind-confirm" }, { key: "another.title" }]) await assert.rejects(a.notifications!.send({ ...notice, title }), { code: "ui.text_ref_invalid" }, title.key);
-    for (const wrong of [{ key: " " }, { title: " " }, { body: "" }, { open: { surface: a.id, id: "" } }]) await assert.rejects(a.notifications!.send({ ...notice, ...wrong }), { code: "actions.input_invalid" }, JSON.stringify(wrong));
+    for (const wrong of [{ key: " " }, { title: " " }, { body: "" }, { open: { surface: a.id, id: "", title: "周报" } }, { open: { surface: a.id, id: "1", title: " " } }, { open: { surface: a.id, id: "1" } as never }]) await assert.rejects(a.notifications!.send({ ...notice, ...wrong }), { code: "actions.input_invalid" }, JSON.stringify(wrong));
     await a.notifications!.send({ ...notice, title: { key: `${a.id}.ready`, args: [] } });
   });
   assert.deepEqual(f.told().map(row => row.content.text), [{ owner: a.id, key: `${a.id}.ready`, args: [] }]);
@@ -149,11 +149,48 @@ test("SYS-15-N1: rollback, async writes and cancellation leave neither notificat
   assert.equal(a.count(), 0); assert.deepEqual(f.told(), []);
 });
 
+test("SYS-15-N1: what is taken down is what was asked to be told before it, whichever call is let through first; nothing when it is refused", async t => {
+  const f = fixture(t), a = await f.start("notifier"), about = (id: string, key = id) => ({ ...notice, key, open: { surface: a.id, id, title: "周报" } });
+  /** A call whose own check, from inside its work on, is done only when `go` says so. */
+  const slow = async (work: () => Promise<unknown>) => {
+    const asked = Promise.withResolvers<void>(), go = Promise.withResolvers<void>();
+    let inside = false;
+    const done = a.invoke(async () => { inside = true; await work(); }, { validate_authority: async () => { if (inside) { asked.resolve(); await go.promise; } } });
+    done.catch(() => undefined);
+    // Refused before it came to its check, it fails here instead of being waited for.
+    await Promise.race([asked.promise, done]);
+    return { done, go };
+  };
+  const send = (id: string, key?: string) => () => a.notifications!.send(about(id, key)), settle = (id: string) => () => a.notifications!.settle({ id }), now = async (work: () => Promise<unknown>) => { await a.invoke(async () => { await work(); }); };
+  const told = () => f.told().map(row => row.key).sort();
+
+  const over = await slow(send("1")), other = await slow(send("2"));
+  await now(settle("1"));
+  over.go.resolve(); other.go.resolve(); await over.done; await other.done;
+  assert.deepEqual(told(), ["own:2"], "told too late: only what is about the other object stands");
+
+  const taking = await slow(settle("2"));
+  await now(send("2", "2-next"));
+  taking.go.resolve(); await taking.done;
+  assert.deepEqual(told(), ["own:2-next"], "what was told after it was asked stands");
+
+  const telling = await slow(send("3")), refused = await slow(settle("3"));
+  refused.go.reject(new ActionError("actions.forbidden", "revoked", { text_key: "common.error.forbidden" }));
+  await assert.rejects(refused.done, { code: "actions.forbidden" });
+  telling.go.resolve(); await telling.done;
+  assert.deepEqual(told(), ["own:2-next", "own:3"], "refused, it takes nothing down");
+
+  const again = await slow(settle("3"));
+  await now(send("3"));
+  again.go.resolve(); await again.done;
+  assert.deepEqual(told(), ["own:2-next"], "the same said once more is not news: it goes too");
+});
+
 test("SYS-15-N2: notification clients reject foreign targets, borrowed clients and stopped installations", async t => {
   const f = fixture(t), a = await f.start("notifier"), b = await f.start("another");
   const other = fixture(t, "another-project"), elsewhere = await other.start("notifier");
   await a.invoke(async () => {
-    await assert.rejects(a.notifications!.send({ ...notice, open: { surface: "9a903d36-2794-4606-886d-299f0c0e6422", id: "1" } }), { code: "actions.input_invalid" });
+    await assert.rejects(a.notifications!.send({ ...notice, open: { surface: "9a903d36-2794-4606-886d-299f0c0e6422", id: "1", title: "周报" } }), { code: "actions.input_invalid" });
     await assert.rejects(b.notifications!.send(notice), { code: "actions.forbidden" });
     await assert.rejects(elsewhere.notifications!.send(notice), { code: "actions.forbidden" });
     for (const client of [b, elsewhere]) await assert.rejects(client.notifications!.settle({ id: "1" }), { code: "actions.forbidden" });
@@ -179,7 +216,7 @@ test("SYS-15-N2: turned off by the person, unauthorized, query and serial notifi
   await assert.rejects(a.invoke(send, {}, "query"), { code: "actions.forbidden" });
   await assert.rejects(a.invoke(send, {}, "serial"), { code: "actions.forbidden" });
   assert.deepEqual(f.told(), []);
-  await a.invoke(async () => { await a.notifications!.send({ ...notice, open: { surface: a.id, id: "1" } }); });
+  await a.invoke(async () => { await a.notifications!.send({ ...notice, open: { surface: a.id, id: "1", title: "周报" } }); });
   const settle = async () => { await a.notifications!.settle({ id: "1" }); };
   await assert.rejects(a.invoke(settle, {}, "query"), { code: "actions.forbidden" });
   assert.equal(f.told().length, 1, "a query changes nothing");

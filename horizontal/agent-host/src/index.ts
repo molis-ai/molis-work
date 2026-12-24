@@ -621,8 +621,9 @@ export class AgentHost implements AgentHostApi {
     }
     const tailAt = prompts.at(-1)?.position === "round_tail" ? prompts.length - 1 : prompts.length;
     const instructions = [...authority.round_instructions ?? []];
-    // One that another plugin's conversation handed out is told what an assignment is, as its own parts are when they are started.
-    if (adapter.collaboration?.boards?.handouts.session(session.session.session_id)?.handed_from?.taken_as) instructions.push(ASSIGNMENT);
+    // One that another plugin's conversation handed out is told what an assignment is, as its own parts are when they are started, and like them it has no side panel (S-surface-round).
+    const taken = adapter.collaboration?.boards?.handouts.session(session.session.session_id)?.handed_from?.taken_as !== undefined;
+    if (taken) instructions.push(ASSIGNMENT);
     if (character?.import_snapshot && !instructions.includes(CHARACTER_IMPORT)) instructions.push(CHARACTER_IMPORT);
     if (request.reask) instructions.push(REASK_QUESTION);
     if (request.resume_answer && !instructions.includes(PARKED_ANSWER)) instructions.push(PARKED_ANSWER);
@@ -674,7 +675,7 @@ export class AgentHost implements AgentHostApi {
           && (directories.execution.kind === "worktree" || directories.execution.workspace_id === directories.default) ? { instructions_trusted: true as const } : {}),
         ...(character ? { character, character_instructions: importedCharacterInstructions(character, request.directory?.canonical_path, characterSkillIds) } : {}),
         ...(characterSkillIds === undefined ? {} : { character_skill_ids: characterSkillIds }),
-        ...(authority.sidePanel ? { side_panel: authority.sidePanel } : {}), ...(authority.startedBy ? { started_by: authority.startedBy } : {}), ...(authority.one_call ? { one_call: true as const } : {}),
+        ...(authority.sidePanel && !taken ? { side_panel: authority.sidePanel } : {}), ...(authority.startedBy ? { started_by: authority.startedBy } : {}), ...(authority.one_call ? { one_call: true as const } : {}),
         prompts: prompts.map((prompt) => ({ ...prompt })),
         ...(memory ? { memory: structuredClone(memory) } : {}),
         skills,

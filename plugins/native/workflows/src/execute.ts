@@ -5,14 +5,15 @@ import {
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginExecutionControl, PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
+import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { ACTION_ERROR_TEXT_KEYS, isActionErrorKind, platformErrorKind, isPlatformTextKey } from "@molis-ai/molis-work-contracts/platform/actions";
 import { characterRoleActions } from "@molis-ai/molis-work-contracts/modules/characters";
 import { assistantHandedActions, type AssistantHandedWork } from "@molis-ai/molis-work-contracts/services/assistant-handed";
 import { pluginTextOwner, textArgs, tryOwnedTextRef, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { abilityGap, abilityOf, asksPerson, isAbility, ownerOf, unavailableReason, type Ability } from "./catalog.js";
 import { asCodedError, WORKFLOWS_PLUGIN_ID, workflowsErrors } from "./errors.js";
-import { currentStep, doneAgain, endedAt, endsAs, goesOn, isSettled, newItem, nothingToDo, onPath, openSteps, OPEN_RUN_STATES, resultsOf, runOf, stepToGoOn, wholeOf, withStep, type RunItem, type RunStep, type Verdict, type Workflow, type WorkflowRun } from "./run.js";
-import { asText, brokenValue, definitionAt, fillValue, flatSteps, numberOf, passesTest, readValue, type AbilityStep, type AiStep, type EachStep, type JudgeStep, type ReviewStep, type StepValue, type WorkflowStep } from "./steps.js";
+import { currentStep, ITEM_ID_CHARACTERS, doneAgain, endedAt, endsAs, goesByItself, goesOn, isSettled, newItem, nothingToDo, onPath, openSteps, OPEN_RUN_STATES, resultsOf, runOf, stepToGoOn, wholeOf, withStep, type RunItem, type RunStep, type Verdict, type Workflow, type WorkflowRun } from "./run.js";
+import { asText, brokenValue, definitionAt, fillValue, flatSteps, itemIdOf, numberOf, passesTest, readValue, type AbilityStep, type AiStep, type EachStep, type JudgeStep, type ReviewStep, type StepValue, type WorkflowStep } from "./steps.js";
 import type { WorkflowsStore, WorkflowsStores } from "./store.js";
 
 /**
@@ -22,6 +23,8 @@ import type { WorkflowsStore, WorkflowsStores } from "./store.js";
 
 /** The rest of the directory, as the running call reaches it. */
 export interface ActionReach {
+  /** For the person who pressed this one step, in a run that began by itself. */
+  readonly person?: true;
   discover(): Promise<readonly ActionView[]>;
   find(reference: ActionReference): Promise<ActionView | undefined>;
   /** One that names no provider is a platform action, answered by the platform's own. */
@@ -135,18 +138,14 @@ const materialsOf = (run: WorkflowRun, uses: readonly StepValue[], titleOf: Exec
   return { from_step: numberOf(whole, use.step)!, from: titleOf(from), part: use.path, content: asText(readValue(use, resultsOf(run))) };
 });
 
-/** What a request made for one step is known by to whoever answers it: the same again after a cut-off, another for each thing. */
-const requestOf = (run: WorkflowRun, stepId: string) => [run.run_id, ...(run.outer ? [run.outer.step.step_id, run.outer.item.id] : []), stepId].map(encodeURIComponent).join(":");
-/** Where in what `stepId` hands on the list is that a step of this run goes through thing by thing. */
-const listGoneThrough = (run: WorkflowRun, stepId: string) => run.definition.find((step): step is EachStep => step.type === "each" && step.uses[0]?.step === stepId)?.uses[0]?.path;
+/**
+ * What a request made for one step is known by to whoever answers it: the same again after a cut-off, another for each thing, and another once the
+ * person has that thing done again. As long for every thing: its own id may be longer than a receiver takes.
+ */
+const requestOf = (run: WorkflowRun, { step_id, again = 0 }: RunStep) => `${run.run_id}:${sha256Json([run.outer?.step.step_id ?? null, run.outer?.item.id ?? null, step_id, again])}`;
+/** Where in what `stepId` hands on the lists are that steps of this run go through thing by thing. */
+const listsGoneThrough = (run: WorkflowRun, stepId: string) => [...new Set(run.definition.flatMap(step => step.type === "each" && step.uses[0]?.step === stepId ? [step.uses[0].path ?? ""] : []))];
 
-/** As long as an id can be for the platform to keep and sync it. */
-const ITEM_ID_CHARACTERS = 2_000;
-/** What tells one thing in a list from the others; nothing when a part of that is missing. */
-const itemIdOf = (paths: string | readonly string[], value: unknown): string => {
-  const parts = [paths].flat().map(path => asText(actionDotPathValue(value, path)));
-  return parts.length === 1 ? parts[0]! : parts.every(Boolean) ? JSON.stringify(parts) : "";
-};
 /** What a step done for each thing hands on: how many went which way. */
 const counts = (items: readonly Pick<RunItem, "state">[]) => { const settled = items.filter(isSettled), skipped = settled.filter(item => item.state === "skipped").length; return { done: settled.length - skipped, skipped }; };
 
@@ -174,7 +173,7 @@ export function createExecutor(ports: ExecutionPorts) {
     return saved;
   };
   const finish = (run: WorkflowRun, index: number, result: Partial<RunStep>): WorkflowRun =>
-    withStep(run, index, { ...result, state: "done", ended_at: now() }, ["attempted_at", "problem", "send"]);
+    withStep(run, index, { ...result, ...(run.steps[index]!.send ? { sent: true as const } : {}), state: "done", ended_at: now() }, ["attempted_at", "problem", "send"]);
 
   /** Background work a step started is followed to its end by the query its action names; the wait grows from one second to fifteen. */
   const followed = async (control: PluginExecutionControl, reach: ActionReach, view: ActionView, output: unknown): Promise<unknown> => {
@@ -208,11 +207,13 @@ export function createExecutor(ports: ExecutionPorts) {
     // The last page says itself that it is not the end, and gives no way to ask for the rest.
     if ((pages.at(-1) as { more?: unknown } | null)?.more === true) unread();
     if (pages.length === 1) return first;
-    return { ...withListAt(first as Record<string, unknown>, list.split("."), pages.flatMap(listOf)), next_cursor: null };
+    return { ...withListAt(first as Record<string, unknown>, list.split("."), pages.flatMap(listOf)), next_cursor: null, ...("more" in (first as object) ? { more: false } : {}) };
   };
 
   const ability = async (control: PluginExecutionControl, reach: ActionReach, run: WorkflowRun, index: number, step: AbilityStep): Promise<Moved> => {
     const view = await reach.find(step.action), known = view && isAbility(view) ? abilityOf(view) : undefined;
+    // Offered to the person and not to work with nobody there (their roles, a list another plugin has to give): it is theirs to press.
+    if (!reach.person && goesByItself(run.outer?.run ?? run) && abilityGap(step, known)?.why === "off") say("workflows.error.action-absent", { action: step.title });
     assertReady(wholeOf(run), step, { ability: known });
     const input = inputOf(step, known!, run);
     if (asksPerson(view!)) {
@@ -227,12 +228,21 @@ export function createExecutor(ports: ExecutionPorts) {
   const perform = async (control: PluginExecutionControl, reach: ActionReach, run: WorkflowRun, index: number, view: ActionView, given: Record<string, unknown>, stood = run): Promise<WorkflowRun> => {
     const action = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
     // A receiver answers the same request with the same object, so doing it again after a cut-off makes no second one.
-    const input = view.action.workflow_content?.role === "receive" ? { ...given, request_id: `workflow:${requestOf(run, run.steps[index]!.step_id)}` } : given;
+    const input = view.action.workflow_content?.role === "receive" ? { ...given, request_id: `workflow:${requestOf(run, run.steps[index]!)}` } : given;
     if (!asksPerson(view)) await reach.check(action, input);
     const marked = view.action.effect === "read" ? run : await save(control, stood, withStep(run, index, { state: "running", attempted_at: now(), changed: true }, ["problem"]));
     let output: unknown, answered = false;
-    const list = view.action.effect === "read" && !run.outer ? listGoneThrough(run, run.steps[index]!.step_id) : undefined, by = list !== undefined && view.action.result_items?.list === list ? view.action.result_items : undefined;
-    try { const answer = await reach.invoke(action, input); answered = true; output = await (list ? wholeList(control, reach, view, input, answer, list) : followed(control, reach, view, answer)); }
+    const lists = view.action.effect === "read" && !run.outer ? listsGoneThrough(run, run.steps[index]!.step_id) : [], declares = view.action.result_items, by = declares && lists.includes(declares.list) ? declares : undefined;
+    try {
+      const answer = await reach.invoke(action, input);
+      answered = true;
+      output = lists.length ? answer : await followed(control, reach, view, answer);
+      // Each list is read to its own end, from the answer as it came.
+      for (const list of lists) if (list) {
+        const whole = await wholeList(control, reach, view, input, answer, list);
+        output = output === answer ? whole : withListAt(output as Record<string, unknown>, list.split("."), actionDotPathValue(whole, list) as readonly unknown[]);
+      }
+    }
     catch (error) {
       if (control.signal?.aborted) throw error;
       // What was accepted, or may have been, is not started a second time by trying again: the person looks first.
@@ -261,7 +271,7 @@ export function createExecutor(ports: ExecutionPorts) {
       // Conversations are opened for the person: a run their Assistant or an external tool started stops here until they press.
       if (!(await reach.find(assistantHandedActions.run))?.availability.available) throw workflowsErrors.not_ready("Work with tools starts from the person's own press", { key: "workflows.work.press" });
       const title = step.instructions.trim().split("\n")[0]!;
-      const opened = await reach.invoke(assistantHandedActions.run, { request_id: `${requestOf(run, step.step_id)}:${run.steps[index]!.started_at ?? ""}`, title, text: step.instructions,
+      const opened = await reach.invoke(assistantHandedActions.run, { request_id: `${requestOf(run, run.steps[index]!)}:${run.steps[index]!.started_at ?? ""}`, title, text: step.instructions,
         materials: materialsOf(run, step.uses, ports.titleOf).map(item => ({ title: item.from, text: item.content })), ...(step.role ? { character: step.role.ref } : {}) }) as { work_id: string };
       id = opened.work_id;
       run = await save(control, run, withStep(run, index, { state: "running", conversation: id, changed: true }, ["problem"]));
@@ -347,7 +357,7 @@ export function createExecutor(ports: ExecutionPorts) {
 
   /** The things a step is to be done for, saved with it; or why it goes no further: none is left to do, or the person says first what becomes of those that were there before. */
   const gather = async (control: PluginExecutionControl, run: WorkflowRun, index: number, step: EachStep): Promise<Moved> => {
-    const use = step.uses[0]!, list = readValue(use, resultsOf(run)), by = run.steps.find(one => one.step_id === use.step)?.items_by;
+    const use = step.uses[0]!, list = readValue(use, resultsOf(run)), declared = run.steps.find(one => one.step_id === use.step)?.items_by, by = declared?.list === use.path ? declared : undefined;
     if (!Array.isArray(list)) throw workflowsErrors.not_ready("Nothing to go through", { key: "workflows.ready.no-list" });
     const { found, unknown } = thingsOf(list, by), { range, known_as } = listNamed(run.definition, step), all = step.all || !by, said = run.steps[index]!.answer;
     if (unknown && !found.size) throw workflowsErrors.not_ready("Nothing in the list can be told apart", { key: "workflows.each.no-ids" });
@@ -362,9 +372,10 @@ export function createExecutor(ports: ExecutionPorts) {
       if (said === "none") store.know(run.workflow_id, known_as, old, true);
       const todo = said === "none" ? open.filter(item => !old.includes(item.id)) : open;
       if (!todo.length) return store.mergeRun(run, nothingToDo(run, index, counted(0), now()));
-      store.know(run.workflow_id, known_as, todo.map(item => item.id), false);
+      // Things without an id are only counted: that count says nothing about the next list.
+      if (by) store.know(run.workflow_id, known_as, todo.map(item => item.id), false);
       store.addItems(run, step, todo.map(item => newItem(step, item, now())));
-      return store.mergeRun(run, withStep(run, index, { state: "running", known_as, found: counted(todo.length) }, ["problem", "asks", "answer"]));
+      return store.mergeRun(run, withStep(run, index, { state: "running", ...(by ? { known_as } : {}), found: counted(todo.length) }, ["problem", "asks", "answer"]));
     });
     ports.moved(next);
     return { run: next, go: next.state === "running" };
@@ -470,7 +481,7 @@ export function createExecutor(ports: ExecutionPorts) {
 
   /** Does just this step of a run, or of one thing in it, to its end: work with tools, for the person who pressed. */
   const pressed = async (control: PluginExecutionControl, runId: string, stepId: string, item?: { readonly step: EachStep; readonly id: string }): Promise<void> => {
-    const reach = ports.reach(control), stored: Stored = store => { const run = store.run(runId); return item ? runOf(run, item.step, store.item(runId, item.step.step_id, item.id)) : run; };
+    const reach = { ...ports.reach({ ...control, work: runId }), person: true as const }, stored: Stored = store => { const run = store.run(runId); return item ? runOf(run, item.step, store.item(runId, item.step.step_id, item.id)) : run; };
     for (let wait = 1_000; ;) {
       const place = await follow(control, reach, stored, stepId), stands = place.steps[currentStep(place)];
       if (stands?.step_id !== stepId || stands.state !== "waiting" || !stands.conversation) return;
@@ -481,7 +492,8 @@ export function createExecutor(ports: ExecutionPorts) {
 
   /** Carries a run on until nothing in it can go on without the person. */
   const advance = async (control: PluginExecutionControl, runId: string): Promise<WorkflowRun> => {
-    const reach = ports.reach(control);
+    // What its steps change is known as changed by this run: a workflow does not start again for what it did itself.
+    const reach = ports.reach({ ...control, work: runId });
     for (let wait = 1_000; ;) {
       const run = await follow(control, reach, store => store.run(runId));
       if (ports.read((store: WorkflowsStore) => ready(store, runId))) {

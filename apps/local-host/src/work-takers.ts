@@ -26,7 +26,13 @@ export function workTakers({ localHost, homeDirectory, project }: WorkTakerPorts
     const reference = await project(space), caller = await localWebActionContext(localHost, reference, LOCAL_OWNER_PERMISSIONS);
     return { caller, client: (as: ActionCallContext = caller) => bindActionClient(localHost.actionClient(reference), () => as) };
   };
-  const executor = async (space: string, plugin_id: string, check: () => void) => WorkExecutor.bind((await person(space)).client(), plugin_id, { beforeEffect: async () => check(), assert_authority_current: check });
+  const awake = (space: string, plugin_id: string) => outsidePluginAction(() => startPartitionPeer(homeDirectory, space, plugin_id));
+  /** That plugin found again, and up for the call: with the project closed it may be asleep. Why it cannot be had is said by looking for it. */
+  const there = async <T>(space: string, plugin_id: string, ask: (executor: WorkExecutor, as: Awaited<ReturnType<typeof person>>) => Promise<T>): Promise<T> => {
+    const up = await awake(space, plugin_id).catch(() => undefined);
+    try { const as = await person(space); return await ask(await WorkExecutor.bind(as.client(), plugin_id), as); } finally { up?.release(); }
+  };
+  const during = (check: () => void) => ({ beforeEffect: async () => check(), assert_authority_current: check });
   return {
     async list(space) {
       const executors = await knownExecutors((await person(space)).client(), { homeDirectory, projectId: space });
@@ -38,24 +44,24 @@ export function workTakers({ localHost, homeDirectory, project }: WorkTakerPorts
         return { plugin_id, title, roles: state && (folders.length || !state.workspaces) ? state.modes.map(({ role_id, title }) => ({ role_id, title, ...purposes.get(`${plugin_id}/${role_id}`) })) : [], folders, folder: state?.workspace_id ?? null };
       });
     },
-    async standing(space, plugin_id) {
-      const { caller, client } = await person(space), { provider: { roles, title, session_kind } } = await WorkExecutor.bind(client(), plugin_id), start = roles["run.start"];
-      const reference = { capability_id: start.capability_id, provider_id: start.provider.provider_id };
+    standing: (space, plugin_id) => there(space, plugin_id, async ({ provider: { roles, title, session_kind } }, { caller }) => {
+      const start = roles["run.start"], reference = { capability_id: start.capability_id, provider_id: start.provider.provider_id };
       return { title, session_kind, version: JSON.stringify([plugin_id, start.provider.plugin_install_id ?? null]), stoppedByPerson: () => false,
         assertCurrent: () => { requireSynchronous(caller.assert_authority_current?.(reference, start.action.permissions), "The taker's check must be synchronous"); } };
-    },
-    open: async (space, { plugin_id, role_id, workspace_id }, { title, done_when }, check) => (await executor(space, plugin_id, check)).open(title, { role_id, done_when, ...(workspace_id ? { workspace_id } : {}) }),
-    async start(space, { plugin_id, session_id }, { task, materials, resume_answer, original_input }, check) {
-      const { caller, client } = await person(space), { provider: taker } = await WorkExecutor.bind(client(), plugin_id), { capability_id, provider } = taker.roles["run.start"];
+    }),
+    open: (space, { plugin_id, role_id, workspace_id }, { title, done_when }, check) => there(space, plugin_id, ({ provider }, { client }) =>
+      new WorkExecutor(client(), provider, during(check)).open(title, { role_id, done_when, ...(workspace_id ? { workspace_id } : {}) })),
+    start: (space, { plugin_id, session_id }, { task, materials, resume_answer, original_input }, check) => there(space, plugin_id, async ({ provider: taker }, { caller, client }) => {
+      const { capability_id, provider } = taker.roles["run.start"];
       // Whose words the round opens with is the Host's to say, for this one call of this installation's.
       const as = original_input && provider.plugin_install_id ? { ...caller, original_input: { input_id: original_input.input_id, text: original_input.text, written_by: original_input.written_by, occurred_at: original_input.occurred_at,
         install_id: provider.plugin_install_id, action: { capability_id, provider_id: provider.provider_id } } } : caller;
       const [only] = materials ?? [], brought = materials && materials.length > 1 ? materials : only;
-      return { run_id: await new WorkExecutor(client(as), taker, { beforeEffect: async () => check(), assert_authority_current: check }).start(session_id, { text: task }, [], resume_answer,
+      return { run_id: await new WorkExecutor(client(as), taker, during(check)).start(session_id, { text: task }, [], resume_answer,
         brought && { material_id: "handed-over", title: only!.title, ...fencedMaterialText(brought) }) };
-    },
-    awake: (space, plugin_id) => outsidePluginAction(() => startPartitionPeer(homeDirectory, space, plugin_id)),
-    read: async (space, { plugin_id, session_id }) => (await executor(space, plugin_id, () => {})).read(session_id, 1),
-    control: async (space, { plugin_id, session_id }, run_id, control, check) => { await (await executor(space, plugin_id, check)).control(session_id, run_id, control); },
+    }),
+    awake,
+    read: (space, { plugin_id, session_id }) => there(space, plugin_id, executor => executor.read(session_id, 1)),
+    control: (space, { plugin_id, session_id }, run_id, control, check) => there(space, plugin_id, async ({ provider }, { client }) => { await new WorkExecutor(client(), provider, during(check)).control(session_id, run_id, control); }),
   };
 }

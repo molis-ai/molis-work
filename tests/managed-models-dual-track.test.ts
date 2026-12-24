@@ -10,17 +10,11 @@ import { LocalSqliteStorage, ensureStorageSpace, teamStorageSpace } from "@molis
 import type { StorageSpace } from "@molis-ai/molis-work-contracts/platform/storage";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
-  ModelProviderStore,
-  bindManagedAccount,
-  clearManagedStatusCache,
-  configuredModelChoices,
-  hostCompleteText,
-  managedModelRecord,
-  managedSettingsView,
-  readManagedPreferences,
-  saveManagedPreferences,
-  type HostTextOptions,
+  ModelProviderStore, bindManagedAccount, clearManagedStatusCache, configuredModelChoices, configuredRunModel, defaultTextModel, hostCompleteText, judgmentModelOptions,
+  judgmentModelStatus, managedModelRecord, managedSettingsView, openConfiguredModels, readManagedPreferences, saveManagedPreferences, type HostTextOptions,
 } from "@molis-ai/molis-work-service-models";
+import { JUDGMENT_MODEL_SETTING } from "@molis-ai/molis-work-contracts/services/models";
+import { keepModelSetting } from "./fixtures/model-settings.js";
 import { MolisWorkLocalHost, ensureSystemAgentService, initializeCatalog } from "@molis-ai/molis-work-app-local-host";
 import { prepareMemoryHome } from "../apps/local-host/dist/memory/memory-plugin-scene.js";
 import { defaultPrefs, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
@@ -219,6 +213,48 @@ test("managed track 402 stays on managed and never silently falls back to a conf
   assert.equal(calls[0].endpoint, "https://sync.example.test/v1/ai/local/chat/completions");
 });
 
+test("a model the person named stays theirs while platform credits are on; only a call that names none uses the platform's", async t => {
+  withCloudOrigin(t);
+  const home = makeHome(t);
+  addKeylessByokProvider(home);
+  const { controller } = bindLease(home, t);
+  saveManagedPreferences(home, { active_track: "managed", model_id: "molis/deepseek-flash" });
+  const own = { provider_id: "ollama", model_id: "llama-local" };
+  const { calls, resolveInference } = fakeResolver(answer);
+  const named = () => hostCompleteText({ homeDirectory: home, selection: own, resolveInference });
+  await named()!("named");
+  await hostCompleteText({ homeDirectory: home, resolveInference })!("unnamed");
+  assert.deepEqual(calls.map(call => call.endpoint), ["http://127.0.0.1:11434/v1/chat/completions", "https://sync.example.test/v1/ai/local/chat/completions"]);
+
+  // An Agent's round, and a judgment the person gave a model of its own.
+  const round = (selection?: typeof own) => {
+    const opened = openConfiguredModels(home)!;
+    try { const run = configuredRunModel(home, opened.store, selection); return run && [run.provider.provider_id, run.managed]; } finally { opened.storage.close(); }
+  };
+  assert.deepEqual([round(own), round()], [["ollama", false], ["molis-managed", true]]);
+  assert.equal(round({ provider_id: "molis-managed", model_id: "molis/gone" }), null, "a platform model that is gone is not replaced by another");
+  keepModelSetting(home, JUDGMENT_MODEL_SETTING, own);
+  const { current, follows_default } = judgmentModelStatus(home);
+  assert.deepEqual([current?.provider_id, current?.label, follows_default], ["ollama", "Llama Local", false]);
+
+  // It can still be picked, after the platform's.
+  assert.deepEqual([...new Set(configuredModelChoices(home).map(choice => choice.provider_id))], ["molis-managed", "ollama"]);
+  assert.ok(judgmentModelOptions(home).some(option => option.provider_id === "ollama"));
+
+  for (const model_id of ["molis/deepseek-v4-pro", "molis/deepseek-flash"] as const) {
+    saveManagedPreferences(home, { model_id });
+    assert.deepEqual([defaultTextModel(home)?.model_id, configuredModelChoices(home)[0]?.model_id], [model_id, model_id], "the platform model set as the default is the one a list starts from");
+  }
+
+  // Signed out: a call that names none has no model, but the named one goes on and can still be picked.
+  controller.abort();
+  assert.deepEqual(configuredModelChoices(home).map(choice => choice.provider_id), ["ollama"]);
+  assert.deepEqual([defaultTextModel(home), round(), hostCompleteText({ homeDirectory: home, resolveInference })], [undefined, null, undefined]);
+  assert.equal(judgmentModelStatus(home).current?.provider_id, "ollama");
+  await named()!("named again");
+  assert.equal(calls.at(-1)!.endpoint, "http://127.0.0.1:11434/v1/chat/completions");
+});
+
 test("BYOK track errors never silently switch to platform credits", async t => {
   withCloudOrigin(t);
   const home = makeHome(t);
@@ -374,7 +410,7 @@ test("managed provider display name follows the active workbench locale", t => {
   assert.match(zh.choices[0]?.label ?? "", /^Molis 平台积分 · /u);
 });
 
-test("saving a non-text model provider keeps managed active_track while saving a text provider switches to BYOK", async t => {
+test("saving a model service of the person's own leaves the platform credit switch as they left it", async t => {
   withCloudOrigin(t);
   const home = makeHome(t);
   saveManagedPreferences(home, { active_track: "managed" });
@@ -388,10 +424,9 @@ test("saving a non-text model provider keeps managed active_track while saving a
       storage.close();
     }
   };
-  const postProvider = async (providerId: string, body: unknown) => {
-    const urlPath = `/api/settings/models/${providerId}`;
-    const req = Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]), {
-      method: "POST",
+  const call = async (urlPath: string, body?: unknown) => {
+    const req = Object.assign(Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))]), {
+      method: body === undefined ? "GET" : "POST",
       url: urlPath,
       headers: { "content-type": "application/json" },
       aborted: false,
@@ -410,8 +445,11 @@ test("saving a non-text model provider keeps managed active_track while saving a
     }) as typeof res.end;
     const handled = await handleModelSettingsHttp(req, res, new URL(`http://127.0.0.1${urlPath}`), withCatalog as never, home, {});
     assert.equal(handled, true);
-    assert.equal(res.statusCode, 200, Buffer.concat(chunks).toString("utf8"));
+    const answer = Buffer.concat(chunks).toString("utf8");
+    assert.equal(res.statusCode, 200, answer);
+    return JSON.parse(answer) as { default_ready?: boolean; first_model_ready?: boolean; platform_credits?: boolean };
   };
+  const postProvider = (providerId: string, body: unknown) => call(`/api/settings/models/${providerId}`, body);
 
   await postProvider("local-images", {
     display_name: "Local Images",
@@ -423,7 +461,7 @@ test("saving a non-text model provider keeps managed active_track while saving a
   });
   assert.equal(readManagedPreferences(home).active_track, "managed", "saving an image provider must not disable managed text models");
 
-  await postProvider("local-text", {
+  const saved = await postProvider("local-text", {
     display_name: "Local Text",
     base_url: "http://127.0.0.1:11434/v1",
     api_format: "openai-chat-completions",
@@ -431,5 +469,22 @@ test("saving a non-text model provider keeps managed active_track while saving a
     enabled: true,
     models: [{ model_id: "llama-local", enabled: true }],
   });
-  assert.equal(readManagedPreferences(home).active_track, "byok", "saving a text provider switches the text track to BYOK");
+  assert.equal(readManagedPreferences(home).active_track, "managed", "saving a text service does not turn platform credits off");
+  // Nobody is signed in: the service is there to be named, and a call that names none still has no model, so nothing that waits is told it is ready.
+  assert.deepEqual([saved.first_model_ready, saved.platform_credits], [false, true]);
+  assert.equal((await call("/api/settings/models")).default_ready, false);
+  // Signed in, the platform's model is there only while there are credits left.
+  const { controller } = bindLease(home, t, "alice-default-ready");
+  for (const [available_credits, ready] of [["0", false], ["50000", true]] as const) {
+    clearManagedStatusCache();
+    t.mock.method(globalThis, "fetch", async () => Response.json({ available_credits, reserved_credits: "0", monthly_used_credits: "0", models: [] }));
+    assert.equal((await call("/api/settings/models")).default_ready, ready, `${available_credits} credits`);
+  }
+  controller.abort();
+  await postProvider("managed", { model_id: "molis/deepseek-v4-pro" });
+  assert.deepEqual(readManagedPreferences(home), { active_track: "managed", model_id: "molis/deepseek-v4-pro" }, "changing the default platform model leaves the switch alone");
+  assert.equal((await postProvider("managed", { active_track: "byok" })).default_ready, true, "turned off by the person, their own is the default");
+  assert.equal((await call("/api/settings/models")).default_ready, true);
+  await postProvider("local-text-2", { display_name: "Local Text 2", base_url: "http://127.0.0.1:11434/v1", api_format: "openai-chat-completions", auth_mode: "none", enabled: true, models: [{ model_id: "llama-local", enabled: true }] });
+  assert.equal(readManagedPreferences(home).active_track, "byok", "nor on");
 });

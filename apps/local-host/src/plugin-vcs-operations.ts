@@ -17,7 +17,7 @@ import {
 } from "./plugin-vcs-files.js";
 import {
   GIT, NO_HOOKS, NO_SIGNATURES, VCS_MAX_FILE_BYTES, VCS_OUTPUT_LIMIT, type VcsCall, type VcsProcessResult, type VcsRuntimeCore,
-  NO_INVENTED_IDENTITY, agentSigningKeys, exactKeys, gitIndexEntries, gitObjectFormat, gitPinnedRemote, gitRemotes, identityConfiguration, isVettingCurrent, plain, probeGit,
+  NO_INVENTED_IDENTITY, agentSigningKeys, exactKeys, gitIndexEntries, gitObjectFormat, gitPinnedRemote, gitRemotes, remoteReadConfiguration, identityConfiguration, isVettingCurrent, plain, probeGit,
   recheckVcsPlace, resolveVcsPlace, reusableVetting, topLevelOnlyVetting, vcsEnvironment, vetPlace, withVettingEffect,
 } from "./plugin-vcs-process.js";
 import { credentialPathForbidden } from "./workspace-path-permission.js";
@@ -92,6 +92,11 @@ async function substituteRunPlan(
     const area = core.scratchOf(call, file.scratch_id);
     argv[file.index] = path.join(area.directory, file.name);
   }
+  if (plan.asksRemote) {
+    if (!call.reconciling) throw vcsErrors.remote_refused("A remote is asked only while the person checks an uncertain operation", { key: "common.error.forbidden" });
+    if (pinned === undefined || pinned !== plan.pushRemote?.name) throw vcsErrors.remote_refused("ls-remote requires the pinned remote", { key: "common.error.forbidden" });
+    configuration.push(...await remoteReadConfiguration(core, call, place, pinned));
+  }
   if (pinned !== undefined && plan.pushRemote?.name !== pinned) throw vcsErrors.remote_refused("Pinned remote does not match the push target", { key: "common.error.forbidden" });
   if (plan.pushRemote) {
     if (pinned !== undefined) {
@@ -156,10 +161,11 @@ async function startVcsRunProcess(
     readonly env: Record<string, string>;
     readonly stdin: unknown;
     readonly stdoutPath: string | undefined;
+    readonly timeout_ms: number | undefined;
     readonly markStarted: () => void;
   },
 ): Promise<VcsProcessResult> {
-  const { plan, argv, place, env, stdin, stdoutPath, markStarted } = params;
+  const { plan, argv, place, env, stdin, stdoutPath, timeout_ms, markStarted } = params;
   const stream = stdoutPath === undefined ? undefined : await open(stdoutPath,
     constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
   const runAbort = new AbortController();
@@ -186,6 +192,7 @@ async function startVcsRunProcess(
       env,
       ...(typeof stdin === "string" ? { stdin } : {}),
       ...(stream ? { stdout_fd: stream.fd } : {}),
+      ...(timeout_ms === undefined ? {} : { timeout_ms }),
       signal: processSignal,
       purpose: "run",
     });
@@ -208,12 +215,14 @@ export async function executeVcsRun(core: VcsRuntimeCore, call: VcsCall, input: 
   let plan: VcsPlan | undefined, started = false;
   try {
     core.alive(call);
-    if (!plain(input) || !exactKeys(input, ["program", "args", "directory", "stdin", "presets", "scratch_index", "stdout_to"])) throw vcsErrors.value_invalid("Invalid VCS run fields", { key: "common.error.invalid" });
+    if (!plain(input) || !exactKeys(input, ["program", "args", "directory", "stdin", "presets", "scratch_index", "stdout_to", "timeout_ms"])) throw vcsErrors.value_invalid("Invalid VCS run fields", { key: "common.error.invalid" });
     const document = call.review?.document, stdin = input.stdin;
     // Hashing a large conflict resolution is limited to the exact bytes of a file the person approved in this execution.
     const reviewedBlob = typeof stdin === "string" && stdin.length > VCS_LIMITS.stdin
       && document?.shape === "file-changes" && document.files.some(file => file.after_text === stdin);
     plan = planVcsRun({ program: input.program, args: input.args, stdin, hasScratchIndex: input.scratch_index !== undefined, reviewedBlob }, call.mode, core.programs);
+    const { timeout_ms } = input;
+    if (timeout_ms !== undefined && !(plan.asksRemote && Number.isInteger(timeout_ms) && Number(timeout_ms) >= 1000 && Number(timeout_ms) <= 60_000)) throw vcsErrors.value_invalid("timeout_ms is for ls-remote, 1 to 60 seconds", { key: "common.error.invalid" });
     const stdout = input.stdout_to;
     let stdoutPath: string | undefined;
     if (stdout !== undefined) {
@@ -272,7 +281,7 @@ export async function executeVcsRun(core: VcsRuntimeCore, call: VcsCall, input: 
     const env = vcsEnvironment(core.environment(), { ceiling: path.dirname(place.root), configuration, ...(indexFile ? { indexFile } : {}) });
     const runPlan = plan;
     const start = () => startVcsRunProcess(core, call, {
-      plan: runPlan, argv, place, env, stdin, stdoutPath, markStarted: () => { started = true; },
+      plan: runPlan, argv, place, env, stdin, stdoutPath, timeout_ms: timeout_ms as number | undefined, markStarted: () => { started = true; },
     });
     const result = effecting ? await withVettingEffect(core, call, start) : await start();
     core.record(call, { program: plan.program, args: argv, mode: plan.mode, outcome: result.exit_code === 0 ? "succeeded" : "failed", exit_code: result.exit_code });

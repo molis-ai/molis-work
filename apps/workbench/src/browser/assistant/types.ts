@@ -12,6 +12,13 @@ import type { subscribeShellEvents } from "../shell-event-stream.js";
 export type ReadText = typeof globalThis.t.text;
 export type Subject = { kind: string; id: string };
 export type WorkItem = { id: string; name: string };
+/** What the key that opens the conversation has to tell; what is left out stays as it was. */
+export interface ConversationKey {
+  /** The assistant answered while the conversation was away. */
+  unread?: true;
+  /** The bar is set to the discussion, and whether the open conversation there has something new; null when it is set to the assistant. */
+  discussion?: boolean | null;
+}
 export type Project = { id: string; title?: string };
 export interface LineEvent { subject: Subject; title: string; mark: string; owner?: string; group?: string }
 export interface WaitingRow { key: string; at: string; settled: boolean; html: string }
@@ -34,7 +41,7 @@ export interface Host {
   lineEvents?(): LineEvent[];
   lineFocus?(subject: Subject | null): void;
   lineAttention?(): void;
-  lineConversation?(state: { unread: boolean }): void;
+  lineConversation?(state: ConversationKey): void;
   lineCard?(node: HTMLElement, event: LineEvent & { composed: boolean }): { destroy(): void; update(): void };
   linePlaced?(row: { subject: Subject; title: string; serves: Subject[]; own: boolean }): string;
   linePlace?(subject: Subject): void;
@@ -129,8 +136,6 @@ export interface Editor {
   boundPage: BarReceiver | null; declined: BarReceiver | null;
   mountedEditor: string | null; draftRestoredMount: string | null;
   itemScopeDismissed: boolean; sending: number;
-  /** The conversation the box went along to when its first message founded it, until the box is mounted for that one. */
-  handedOver: string | null;
 }
 export type Put = (child: HTMLElement) => void;
 

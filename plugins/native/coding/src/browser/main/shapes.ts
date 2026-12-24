@@ -356,6 +356,8 @@ export interface SkillChoice {
 export interface StateRead {
   sessions: SessionRecord[];
   models: ModelChoice[];
+  /** The model a session that has none yet starts with. */
+  starting_model?: ModelChoice | null;
   workspaces: WorkspaceRecord[];
   workspace?: WorkspaceRecord | null;
   readonly mcp?: readonly McpServer[];

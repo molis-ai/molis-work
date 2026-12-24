@@ -5,9 +5,9 @@ import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent
 import type { AssistantContextSnapshot, AssistantMaterial, AssistantSendResult, AssistantWorkState } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { SendIntent } from "./assistant-inputs.js";
 import { stateOf } from "./assistant-present.js";
-import type { AssistantStore, StoredWork } from "./assistant-store.js";
+import type { AssistantStore, StoredRound, StoredWork } from "./assistant-store.js";
 
-/** Conversations the Host opens for something a plugin keeps: a time that came, a step of a workflow. One request opens one, and its first round is that request's. */
+/** Conversations the Host opens for something a plugin keeps: a time that came, a step of a workflow. One request opens one, and its first round is that request's, with those the Host goes on with. */
 export interface HostedPorts {
   readonly actorId: string;
   readonly store: Pick<AssistantStore, "create" | "discard" | "get" | "requests" | "rounds">;
@@ -36,7 +36,7 @@ interface HostedRequest {
   readonly text: string;
   readonly materials?: AssistantMaterial[];
   readonly project: LocalHostProjectReference;
-  readonly mark: Pick<StoredWork, "scheduled_by" | "handed_by" | "told_as">;
+  readonly mark: Pick<StoredWork, "scheduled_by" | "handed_by" | "handed_for" | "told_as">;
   readonly context: AssistantContextSnapshot | null;
   readonly intent: SendIntent;
   /** The conversation before its first round: the role it runs as. */
@@ -71,10 +71,15 @@ export async function openHostedWork(ports: HostedPorts, request: HostedRequest,
   }
 }
 
-/** How the request's own round went: the first. What the person went on to say there changes neither how it went nor what it answered. */
+/** A round nobody but the Host or the Assistant itself asked for. */
+export const goesOnWithIt = ({ written_by }: Pick<StoredRound, "written_by">): boolean => written_by === "host" || written_by === "assistant";
+/**
+ * How the request went: the round it was asked in, and those the Host went on with by itself, after a wait or a part handed back. It is over with the
+ * last of them. What the person went on to say there changes neither how it went nor what it answered.
+ */
 export async function hostedOutcome(ports: HostedPorts, work: StoredWork, withReply: boolean): Promise<{ state: HostedState; reply: string | null }> {
-  const [first, later] = ports.store.rounds(work.work_id);
-  const read = first && (later || withReply) ? await ports.round(work, first.run_id).catch(() => null) : null;
+  const rounds = ports.store.rounds(work.work_id), at = rounds.findIndex((round, index) => index > 0 && !goesOnWithIt(round)), later = at > 0, own = (later ? rounds.slice(0, at) : rounds).at(-1);
+  const read = own && (later || withReply) ? await ports.round(work, own.run_id).catch(() => null) : null;
   const state = HOSTED_STATE[!later ? await ports.state(work) : read ? stateOf(read.phase, false) : "unreadable"];
   const said = state === "running" ? undefined : read?.turns.filter(turn => turn.kind === "assistant" && turn.text?.trim()).at(-1);
   return { state, reply: withReply ? said?.text ?? null : null };

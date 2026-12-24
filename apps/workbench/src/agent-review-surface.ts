@@ -11,7 +11,7 @@ import type {
 import { readReviewNotice, readReviewWords } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { PluginReviewField } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import { compareTexts, isOwnedTextRef, isReviewDocumentReadable, isReviewWords, reviewTextChange, type ReviewTextChange } from "@molis-ai/molis-work-plugin-sdk";
-import { refusedAsUnreadable, renderTextDiff, reviewChecks } from "./agent-review-diff.js";
+import { refusedAsUnreadable, renderReviewFields, renderTextDiff, reviewChecks } from "./agent-review-diff.js";
 
 /**
  * The Host's review surface: where a user decides whether an Agent's side
@@ -76,6 +76,7 @@ export const AGENT_REVIEW_STYLES = `
 .agent-review-doc details { margin-top:8px; }
 .agent-review-doc details > summary { cursor:pointer; color:var(--muted); font-size:12px; }
 .agent-review-doc dl { display:grid; grid-template-columns:max-content minmax(0,1fr); gap:4px 12px; margin:8px 0 0; }
+.agent-review-doc > dl + .mw-btn,.agent-review-doc > .mw-btn + .mw-field { margin-top:12px; }
 .agent-review-doc dt { color:var(--muted); }
 .agent-review-doc dd { margin:0; }
 .agent-review-fields dd { white-space:pre-wrap; max-height:220px; overflow:auto; }
@@ -248,6 +249,8 @@ export const AGENT_REVIEW_STYLES = `
  */
 export type AgentReviewPhase =
   | "reconcile"
+  /** Never known to have happened or not; a person looked and went on (`AgentReviewReceipt.acknowledged`). */
+  | "unconfirmed"
   | "pending"
   | "approved"
   | "done"
@@ -256,7 +259,7 @@ export type AgentReviewPhase =
   | "cancelled";
 
 export function reviewPhase(row: Pick<AgentReviewRow, "receipt">): AgentReviewPhase {
-  if (row.receipt?.effect_uncertain) return "reconcile";
+  if (row.receipt?.effect_uncertain) return row.receipt.acknowledged ? "unconfirmed" : "reconcile";
   const status: AgentReviewStatus = row.receipt?.status ?? "pending";
   if (status !== "approved") return status;
   if (row.receipt?.effect_error !== null && row.receipt?.effect_error !== undefined) return "failed";
@@ -283,6 +286,7 @@ const PHASE_MARK: Record<AgentReviewPhase, { state: StateRingState; tone: string
   reconcile: { state: "verify", tone: "blocked", get label() { return uiText.text("workbench.agent-review.reconcile"); } },
   pending: { state: "approval", tone: "attention", get label() { return uiText.text("workbench.agent-review.pending"); } },
   approved: { state: "waiting", tone: "progress", get label() { return uiText.text("workbench.agent-review.approved-pending"); } },
+  unconfirmed: { state: "interrupted", tone: "idle", get label() { return uiText.text("workbench.agent-review.unconfirmed"); } },
   done: { state: "done", tone: "done", get label() { return uiText.text("workbench.agent-review.completed"); } },
   failed: { state: "failed", tone: "blocked", get label() { return uiText.text("workbench.agent-review.approved-failed"); } },
   rejected: { state: "cancelled", tone: "blocked", get label() { return uiText.text("workbench.agent-review.rejected"); } },
@@ -581,10 +585,7 @@ export function leakedMarkup(text: string): boolean {
 }
 
 /** A plugin card's labelled values: labels in the plugin's words, values as data or, for `value_text`, in the plugin's words too. */
-function renderFields(fields: readonly PluginReviewField[], p: Pick<AgentReviewPrimitives, "escape">): string {
-  return fields.length ? `<dl class="agent-review-fields">${fields.map(field => `<dt>${say(field.label_text)}</dt>${field.value_text
-    ? `<dd>${say(field.value_text)}</dd>` : `<dd translate="no">${p.escape(field.value)}</dd>`}`).join("")}</dl>` : "";
-}
+const renderFields = (fields: readonly PluginReviewField[], p: Pick<AgentReviewPrimitives, "escape">): string => renderReviewFields(fields, p.escape);
 
 /**
  * Who a plugin's operation is from (S-review-decision-provenance): the asking plugin's name as its Manifest words it, recorded by the
@@ -629,6 +630,7 @@ function renderFooter(row: AgentReviewRow, decidable: boolean, readable: boolean
       : source?.kind === "policy" && source.owner === "agent.workspace-tier" ? `<p class="agent-review-rule">${p.escape(source.set_by === "molis-work" ? uiText.text("workbench.agent-review.workspace-tier-default") : uiText.text("workbench.agent-review.workspace-tier", { actor: source.set_by, time: dateArg(source.set_at, "datetime") }))}${p.commandTierOn ? ` ${renderButton({ variant: "ghost", label: uiText.text("workbench.agent-review.workspace-tier-off"), attrs: { "data-agent-review-tier-off": "" } })}` : ""}</p>` : note === null || note === undefined ? "" : `<p>${p.escape(noticeText(note))}</p>`}
     ${error === null || error === undefined ? "" : `<p class="agent-review-error">${p.escape(noticeText(error))}</p>`}
     ${row.receipt?.effect_uncertain ? `<p class="agent-review-error">${p.escape(noticeText(row.receipt.effect_uncertain))}</p>` : ""}
+    ${row.receipt?.acknowledged ? `<p>${p.escape(uiText.text("workbench.agent-review.acknowledged", { actor: row.receipt.acknowledged.actor_id, time: dateArg(row.receipt.acknowledged.at, "datetime") }))}</p>` : ""}
     ${row.receipt?.effect_uncertain && pluginOperation(row)?.reconcile_action ? `<button class="mw-btn" type="button" data-agent-review-inspect="${p.escape(row.request.review_id)}">${uiText("workbench.agent-review.reconcile")}</button><div data-review-recovery></div>` : ""}
     ${row.receipt?.reconciliation && !row.receipt.effect_uncertain ? `<p>${p.escape(row.receipt.reconciliation.actor_id)} · ${p.escape(p.formatDate(row.receipt.reconciliation.at))}</p>${row.receipt.reconciliation.reason ? `<p>${p.escape(uiText.text("workbench.agent-review.evidence") + row.receipt.reconciliation.reason)}</p>` : ""}${pluginOperation(row)?.reconcile_action ? `<button class="mw-btn mw-btn--ghost" type="button" data-review-undo-not="${p.escape(row.request.review_id)}">${uiText("workbench.agent-review.undo-not-happened")}</button><div data-review-recovery></div>` : ""}` : ""}
     ${row.receipt?.delivery_error ? `<p class="agent-review-error">${p.escape(uiText.text("workbench.agent-review.not-delivered") + noticeText(row.receipt.delivery_error))}</p>` : ""}

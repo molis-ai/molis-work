@@ -383,7 +383,7 @@ async function refreshBrief(ports: BriefPorts, { brief_id, task }: RefreshInput,
   if (stored.changed) ports.invalidate(stored.brief, "version");
   const version = await shown(stored.version);
   const changes = stored.changed ? compareBriefBodies(current && await shown(current), version) : [];
-  return { brief: stored.brief, version, changed: stored.changed, changes };
+  return { brief: stored.brief, version, changed: stored.changed, changes, ...(stored.changed ? { revision: stored.brief.revision } : {}) };
 }
 
 function editBrief(ports: BriefPorts, { brief_id, claim_id, text }: EditInput, caller: ActionExecutionContext): Promise<BriefSaved> {

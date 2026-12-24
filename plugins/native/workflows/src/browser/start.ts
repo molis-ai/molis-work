@@ -3,7 +3,7 @@ import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { mountRecurrenceEditor } from "@molis-ai/molis-work-plugin-sdk/recurrence-editor";
 import { dateArg, escapeHtml as esc, icon, listArg, recurrenceTimingText, renderSwitch, renderToggle, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AutoLook, AutoView } from "../auto-actions.js";
-import type { WorkflowStart, WorkflowStep } from "../shape.js";
+import type { WatchedObject, WorkflowStart, WorkflowStep } from "../shape.js";
 import { flatSteps } from "../tree.js";
 import type { Asking, WorkflowsPage } from "./page.js";
 import { button, note, problem, when } from "./parts.js";
@@ -26,15 +26,25 @@ const same = (left: unknown, right: unknown) => JSON.stringify(left ?? null) ===
 // ── The first line ──
 
 export function startHtml(page: WorkflowsPage, past: boolean): string {
-  const { ui } = page, time = ui.flow!.start?.time;
-  const says = time ? sentence(slots => t.text("workflows.start.on-time", slots), { time: word("", "when", esc(recurrenceTimingText(time))), how: word("", "start", t("workflows.start.itself")) })
-    : sentence(slots => t.text("workflows.start.by-hand", slots), { press: word("", "start", t("workflows.start.press")) });
-  const under = past ? "" : (ui.timing ? timingHtml(!!time) : "") + (time ? switchHtml(ui.auto) : ui.timing ? "" : note(t("workflows.start.hint"))) + noteHtml(page) + (ui.asking ? askingHtml(page, ui.asking) : "");
-  return `<li class="wf-step wf-step--start"><span class="wf-node">${icon(time ? "clock" : "play")}</span><div class="wf-body"><div class="wf-say">${says}</div>${under}</div></li>`;
+  const { ui } = page, { time, watch } = ui.flow!.start ?? {}, itself = !!(time || watch);
+  const pieces = { how: word("", "start", t("workflows.start.itself")), ...(time ? { time: word("", "when", esc(recurrenceTimingText(time))) } : {}), ...(watch ? { thing: word("", "thing", icon("file") + esc(thingTitle(page, watch))) } : {}) };
+  const says = !itself ? sentence(slots => t.text("workflows.start.by-hand", slots), { press: word("", "start", t("workflows.start.press")) })
+    : sentence(slots => time && watch ? t.text("workflows.start.on-both", slots) : watch ? t.text("workflows.start.on-watch", slots) : t.text("workflows.start.on-time", slots), pieces);
+  const under = past ? "" : (ui.timing ? timingHtml(!!time) : "") + (itself ? switchHtml(page) : ui.timing ? "" : note(t("workflows.start.hint"))) + noteHtml(page) + (ui.asking ? askingHtml(page, ui.asking) : "");
+  return `<li class="wf-step wf-step--start"><span class="wf-node">${icon(time ? "clock" : watch ? "eye" : "play")}</span><div class="wf-body"><div class="wf-say">${says}</div>${under}</div></li>`;
 }
 
-const switchHtml = (auto: AutoView | null) => `<div class="wf-auto">${renderSwitch({ label: t.text("workflows.start.switch"), checked: auto?.on ?? false, attrs: { "data-wf": "auto" } })}<span class="wf-low">${
-  !auto?.on ? t("workflows.start.off") : auto.next ? t("workflows.start.on", { time: dateArg(auto.next, "month-day-time") }) : t("workflows.start.over")}</span></div>`;
+/** What a watched object is called now, where the page knows it; else what it was called when it was chosen. */
+export const thingTitle = ({ ui }: WorkflowsPage, { owner, kind, id, title }: WatchedObject): string => ui.objects?.find(one => one.owner === owner && one.kind === kind && one.id === id)?.title || title || t.text("workflows.page.untitled");
+const quoted = (page: WorkflowsPage, watch: WatchedObject) => t.text("common.punctuation.quoted", { value: thingTitle(page, watch) });
+
+function standsHtml(page: WorkflowsPage): string {
+  const { auto, flow } = page.ui, watch = flow!.start?.watch;
+  if (!auto?.on) return t("workflows.start.off");
+  if (watch) return auto.next ? t("workflows.start.on-both-now", { time: dateArg(auto.next, "month-day-time"), thing: quoted(page, watch) }) : t("workflows.start.watching", { thing: quoted(page, watch) });
+  return auto.next ? t("workflows.start.on", { time: dateArg(auto.next, "month-day-time") }) : t("workflows.start.over");
+}
+const switchHtml = (page: WorkflowsPage) => `<div class="wf-auto">${renderSwitch({ label: t.text("workflows.start.switch"), checked: page.ui.auto?.on ?? false, attrs: { "data-wf": "auto" } })}<span class="wf-low">${standsHtml(page)}</span></div>`;
 
 /** The shared repeat editor, in place: `settleStart` puts it there once this is drawn, and drawing again leaves it alone. */
 const timingHtml = (has: boolean) => `<div class="wf-card" role="group" aria-label="${t("workflows.start.pick-time")}" data-wf-keep="when"><div data-wf-recurrence></div><p class="wf-low wf-quiet">${t("workflows.start.time-rule")}</p>
@@ -45,7 +55,7 @@ const timingHtml = (has: boolean) => `<div class="wf-card" role="group" aria-lab
 function noteHtml(page: WorkflowsPage): string {
   const { ui } = page, { auto } = ui, flow = ui.flow!;
   if (!auto) return "";
-  const look = ui.asking || !flow.start?.time ? "" : button(t("workflows.start.look"), "auto-look");
+  const look = ui.asking || !flow.start?.time && !flow.start?.watch ? "" : button(t("workflows.start.look"), "auto-look");
   const back = auto.was && !(same(auto.was.steps, flow.steps) && same(auto.was.start, flow.start)) ? (label: string) => button(label, "auto-back", {}, "ghost") : () => "";
   if (auto.added) return problem(auto.added.length ? t("workflows.start.added", { what: listArg(auto.added.map(one => one.title)) }) : t("workflows.start.added-unknown"), look + back(t("workflows.start.back-on")));
   if (auto.taken) return problem(t("workflows.start.taken"), look);
@@ -54,6 +64,9 @@ function noteHtml(page: WorkflowsPage): string {
     const words = said.by === "assistant" ? t("workflows.start.changed-assistant", { time: at! }) : said.by === "tool" ? t("workflows.start.changed-tool", { time: at! }) : t("workflows.start.changed-computer", { time: at! });
     return problem(words, look + back(t("workflows.start.back"))) + (auto.was ? changesHtml(page, auto.was) : "");
   }
+  if (said?.kind === "gone") return problem(t("workflows.start.gone", { thing: flow.start?.watch ? quoted(page, flow.start.watch) : "" }), button(t("workflows.start.other-thing"), "word", { step: "", about: "thing" }) + (flow.start?.time ? button(t("workflows.start.time-only"), "watch-off", {}, "ghost") : ""));
+  if (said?.kind === "loop") return problem(t("workflows.start.loop", { title: said.title || t.text("workflows.flow.untitled") }), `<button type="button" class="mw-btn mw-btn--secondary mw-btn--sm" data-wf-open="${esc(said.workflow_id)}">${t("workflows.start.see-other")}</button>` + (flow.start?.time && flow.start.watch ? button(t("workflows.start.time-only"), "watch-off", {}, "ghost") : ""));
+  if (auto.owes && flow.start?.watch) return problem(t("workflows.start.owes", { thing: quoted(page, flow.start.watch) }), "");
   if (said?.kind === "cut") return problem(t("workflows.start.cut", { time: at! }), "");
   if (said?.kind === "busy") return problem(t("workflows.start.busy", { time: at! }), "");
   return auto.missed ? problem(t("workflows.start.missed", { time: when(auto.missed) }), button(t("workflows.start.run-now"), "start")) : "";
@@ -67,7 +80,9 @@ function changesHtml(page: WorkflowsPage, was: NonNullable<AutoView["was"]>): st
   const own = (step: WorkflowStep) => step.type === "each" ? { ...step, steps: null } : step.type === "judge" ? { ...step, paths: step.paths?.map(path => path.when) } : step;
   const told = (steps: readonly WorkflowStep[], step: WorkflowStep) => words([stepSentence(ui, steps, step), ...(step.type === "ai" ? [esc(step.instructions)] : []), ...(step.type === "judge" && step.paths ? [...step.paths.map(path => pathSentence(step, path)), restSentence(ui, step)] : [])].filter(Boolean).join(" "));
   const before = new Map(flatSteps(was.steps).map(step => [step.step_id, step])), now = new Map(flatSteps(flow.steps).map(step => [step.step_id, step]));
-  const pairs: { readonly was?: string; readonly now?: string }[] = same(was.start, flow.start) ? [] : [{ ...(was.start?.time ? { was: recurrenceTimingText(was.start.time) } : {}), ...(flow.start?.time ? { now: recurrenceTimingText(flow.start.time) } : {}) }];
+  const pairs: { readonly was?: string; readonly now?: string }[] = same(was.start, flow.start) ? [] : [{ ...(was.start?.time ? { was: recurrenceTimingText(was.start.time) } : {}), ...(flow.start?.time ? { now: recurrenceTimingText(flow.start.time) } : {}) }].filter(pair => pair.was !== pair.now);
+  const thing = (start: WorkflowStart | undefined) => start?.watch && t.text("workflows.start.thing-changes", { thing: quoted(page, start.watch) }), [saw, sees] = [thing(was.start), thing(flow.start)];
+  if (saw !== sees) pairs.push({ ...(saw ? { was: saw } : {}), ...(sees ? { now: sees } : {}) });
   for (const [id, step] of before) { const next = now.get(id); if (!next || !same(own(step), own(next))) pairs.push({ was: told(was.steps, step), ...(next ? { now: told(flow.steps, next) } : {}) }); }
   for (const [id, step] of now) if (!before.has(id)) pairs.push({ now: told(flow.steps, step) });
   const more = pairs.length - MOST_CHANGES;
@@ -103,7 +118,7 @@ async function ask(page: WorkflowsPage, hands: StartHands): Promise<void> {
 }
 
 async function close(page: WorkflowsPage, hands: StartHands): Promise<void> {
-  const { ui } = page, own = ui.run && ["running", "waiting", "held", "checking"].includes(ui.run.run.state) && ui.run.run.by && !ui.run.imported;
+  const { ui } = page, own = ui.run && ["running", "waiting", "held", "checking"].includes(ui.run.run.state) && ui.run.run.by && !ui.run.run.by.taken && !ui.run.imported;
   await page.api(`/${encodeURIComponent(ui.flow!.workflow_id)}/auto/close`, {});
   await hands.reread();
   page.host.showToast(own ? t.text("workflows.start.closed-stopped") : t.text("workflows.start.closed"));
@@ -113,7 +128,7 @@ async function close(page: WorkflowsPage, hands: StartHands): Promise<void> {
 
 /** Answers whether the press was one of this part. */
 export function startPressed(page: WorkflowsPage, pressed: HTMLElement, hands: StartHands): boolean {
-  const { ui } = page, { wf, about, answer } = pressed.dataset, run = (work: Promise<void>) => { work.catch(error => { if (!isAbort(error)) page.failure(error); }); };
+  const { ui } = page, { wf, about, answer, owner, kind, object } = pressed.dataset, run = (work: Promise<void>) => { work.catch(error => { if (!isAbort(error)) page.failure(error); }); };
   if (wf === "auto") { run(ui.auto?.on ? close(page, hands) : ask(page, hands)); return true; }
   if (wf === "auto-look") { run(ask(page, hands)); return true; }
   if (wf === "auto-back") {
@@ -125,7 +140,13 @@ export function startPressed(page: WorkflowsPage, pressed: HTMLElement, hands: S
   }
   if (wf === "auto-choice") { if (ui.asking) { ui.asking = { ...ui.asking, [about as "old"]: answer as "do" }; hands.draw(); } return true; }
   if (wf === "when-done") { const { timing } = page; if (timing?.editor.usable()) { const { rule, start, time, time_zone } = timing.editor.value(); hands.change({ ...ui.flow!.start, time: { rule, start, time: time!, time_zone } }); } return true; }
-  if (wf === "when-off") { hands.change(null); return true; }
+  if (wf === "when-off") { const { time: _time, ...rest } = ui.flow!.start ?? {}; hands.change(rest); return true; }
+  if (wf === "watch-off") { const { watch: _watch, ...rest } = ui.flow!.start ?? {}; hands.change(rest); return true; }
+  if (wf === "watch-thing") {
+    const found = ui.objects?.find(one => one.owner === owner && one.kind === kind && one.id === object);
+    if (found) hands.change({ ...ui.flow!.start, watch: { owner: found.owner, kind: found.kind, id: found.id, title: found.title } });
+    return true;
+  }
   if (wf === "when-cancel") { ui.timing = false; hands.draw(); return true; }
   return false;
 }
@@ -145,7 +166,9 @@ export function settleStart(page: WorkflowsPage, hands: StartHands): void {
     await hands.reread();
     // The card they pressed is gone: they are back at the switch it turned.
     view.querySelector<HTMLElement>('[data-wf="auto"]')?.focus({ preventScroll: true });
+    const watch = ui.flow?.start?.watch;
     if (ui.auto?.on && ui.auto.next) host.showToast(t.text("workflows.start.opened", { time: dateArg(ui.auto.next, "month-day-time") }));
+    else if (ui.auto?.on && watch) host.showToast(t.text("workflows.start.opened-watch", { thing: quoted(page, watch) }));
   }).catch(error => { if (!isAbort(error)) page.failure(error); });
 }
 

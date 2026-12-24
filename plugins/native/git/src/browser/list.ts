@@ -114,9 +114,11 @@ export function openDirectoryItem(page: GitPage): boolean {
   if (!item || !page.lifetime.visible || !page.workspace || page.refreshButton.disabled) return false;
   const row = rowOf(page, item.id);
   if (!row && page.changesCursor) { void moreChanges(page); return true; }
-  page.directoryItem = undefined;
+  // What is picked takes the place of what was to be opened again, which is only for a pick that is no longer there.
+  const place = page.reopen;
+  page.directoryItem = undefined; page.reopen = null;
   if (row) void openRowItem(page, row);
-  else if (page.reopen) { const place = page.reopen; page.reopen = null; void openPlace(page, place); }
+  else if (place) void openPlace(page, place);
   return Boolean(row);
 }
 
@@ -175,6 +177,7 @@ function quiet(page: GitPage, say: (status: HTMLElement) => void, help = "", fol
 /** Reads the workspace's changes and where its branch stands, and draws both. `then` decides what to open after it. */
 export async function refresh(page: GitPage, then?: () => void): Promise<void> {
   if (!page.lifetime.visible) return;
+  if (then) page.afterRead = then;
   const epoch = ++page.generation, end = begin(page);
   reading(page, true);
   const slow = page.view ? 0 : setTimeout(() => { if (active(page, epoch)) page.status.textContent = uiText.text("git.list.reading"); }, 250);
@@ -186,7 +189,7 @@ export async function refresh(page: GitPage, then?: () => void): Promise<void> {
       clearResultSelection(page, true);
       resetEditors(page);
       page.picks.staged.clear(); page.picks.changes.clear(); page.unshown.clear();
-      page.reopen = null;
+      page.reopen = null; if (!then) page.afterRead = null;
     }
     page.workspace = value.workspace.workspace_id;
     page.workspaceName = value.workspace.name ?? "";
@@ -208,7 +211,8 @@ export async function refresh(page: GitPage, then?: () => void): Promise<void> {
     paint(page);
     page.landed = new Set();
     page.hooks.readPulls();
-    if (then) { page.reopen = null; then(); }
+    const next = page.afterRead; page.afterRead = null;
+    if (next) next();
     else settlePlace(page);
   } catch (error) {
     if (active(page, epoch)) {
@@ -224,9 +228,13 @@ export async function refresh(page: GitPage, then?: () => void): Promise<void> {
   }
 }
 
-function settlePlace(page: GitPage): void {
-  if (page.directoryItem) return;
+export function settlePlace(page: GitPage): void {
   const { reopen, resultSelection: selection } = page;
+  if (page.directoryItem) {
+    // The pick opens next. One that is gone leads back to where the review was opened from, once that is settled and has nothing more to show.
+    if (selection.kind === "review" && !page.waiting) page.reopen ??= selection.back;
+    return;
+  }
   page.reopen = null;
   if (reopen) { void openPlace(page, reopen); return; }
   if (selection.kind === "review") {

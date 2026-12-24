@@ -14,6 +14,7 @@ import { assistantErrors, delegationError, handoffBlocked, savedFailure, whenThe
 import type { DelegationEvent, HandBackEvent } from "./assistant-inputs.js";
 import { acceptanceSubjectOf, eventBehind } from "./assistant-line-actions.js";
 import { carriedIn } from "./assistant-executor.js";
+import { asHanded } from "./assistant-handed.js";
 import { identity } from "./assistant-relations.js";
 import { conversationOf, roleKey, RUNTIME, workReference } from "./assistant-service-shared.js";
 import type { AssistantStore, StoredRound, StoredWork } from "./assistant-store.js";
@@ -131,7 +132,7 @@ function assistantScene(ports: DelegationPorts, { hear, stopping, ended }: { hea
         ...(there ? { executor: { kind: "plugin" as const, plugin_id: there.plugin_id, title: there.title, session_id: null } } : {}),
         // Done for the event the round named; else, unless it is registered as an event of its own, for the event this work is (or is done for).
         ...(input.for_event ? { serves: [{ kind: input.for_event.kind, id: input.for_event.id }] } : input.track ? {} : { serves: eventBehind(parent) }),
-        ...(input.track ? { line_event: true as const } : {}) });
+        ...(input.track ? { line_event: true as const } : {}), handed_for: asHanded(store, parent, true).handed_for });
       try {
         // Decision 107 (3C #22, resolving work-line/spec.md:639): subtasks dispatched from a Character conversation belong to
         // the project/partition work line with only a Character origin label; only an explicit `role` assigns one.

@@ -20,7 +20,7 @@ export function workTaker(at: () => { readonly host: AgentHost; readonly adapter
     before: async (_what: "open" | "start"): Promise<void> => {} };
   const standing = () => { if (!taker.on) throw new ActionError("actions.unavailable", "It takes no work now", { text_key: "common.error.unavailable" }); };
   const slots = new DispatchSlots({ limit: () => 3, onLimit: () => () => {}, changed: () => {}, failures: { failed: (_key, error) => { throw error; }, worked: () => {} } });
-  const authority = (): AgentStartAuthority => ({ startedBy: "person", sessionInstallation: { generation: "1", childSlot: async (child, _subject, grant) => slots.slot(child, `sub-task ${child} under ${grant.version}`, () => { standing(); grant.assertCurrent(); }, null) }, manifest: MANIFEST, prompts: [agentPrompt("maker", "You make what is asked.")], authorizedDirectories: [home], assertBeforeStart: standing, assertBeforeDispatch: standing,
+  const authority = (): AgentStartAuthority => ({ startedBy: "person", sidePanel: () => true, sessionInstallation: { generation: "1", childSlot: async (child, _subject, grant) => slots.slot(child, `sub-task ${child} under ${grant.version}`, () => { standing(); grant.assertCurrent(); }, null) }, manifest: MANIFEST, prompts: [agentPrompt("maker", "You make what is asked.")], authorizedDirectories: [home], assertBeforeStart: standing, assertBeforeDispatch: standing,
     actions: async () => ({ discover: async () => [], invoke: async () => { throw new Error("nothing here"); } }) });
   const directory = { canonical_path: home, realpath_verified: true as const };
 
@@ -33,7 +33,7 @@ export function workTaker(at: () => { readonly host: AgentHost; readonly adapter
   const start = async (id: string, { task, resume_answer, original_input }: Pick<Start, "task" | "resume_answer" | "original_input">, check: () => void) => {
     await taker.before("start"); check();
     const session = runtimeOf(id), { ref } = await at().host.start("prologue", { ...owner, session, role_id: "maker", task, action_gateway: true, directory, ...(original_input ? { original_input } : {}),
-      ...(resume_answer ? { resume_answer: { ...resume_answer, run_id: resume_answer.run_id } } : {}) }, authority());
+      ...(resume_answer ? { resume_answer: { ...resume_answer, run_id: resume_answer.run_id } } : {}) }, { ...authority(), ...(original_input ? { original_input: { ...original_input, install_id: owner.install_id } } : {}) });
     taker.started.push(task);
     return { run_id: ref.run_id };
   };

@@ -3,7 +3,7 @@
  * editor all use, in the page and in the Host. It counts civil days, so the months' lengths, leap years and daylight saving never move an
  * occurrence; a clock time becomes an instant only at the end (`clockInstant`).
  */
-import type { RecurrenceDay, RecurrenceRule, RecurrenceTiming } from "@molis-ai/molis-work-contracts/platform/recurrence";
+import { RECURRENCE_MAX_COUNT, type RecurrenceDay, type RecurrenceRule, type RecurrenceTiming } from "@molis-ai/molis-work-contracts/platform/recurrence";
 import { zonedParts } from "./card-values.js";
 import { localDate } from "./local-date.js";
 
@@ -56,7 +56,7 @@ export function recurrenceProblem(rule: RecurrenceRule, start: string): Recurren
     const until = parseDate(rule.until);
     if (until === null || until < first) return "until";
   }
-  if (rule.count !== undefined && (!Number.isSafeInteger(rule.count) || rule.count < 1)) return "count";
+  if (rule.count !== undefined && (!Number.isSafeInteger(rule.count) || rule.count < 1 || rule.count > RECURRENCE_MAX_COUNT)) return "count";
   return occurrences(rule, start).next().done ? "never" : null;
 }
 
@@ -84,15 +84,20 @@ function* occurrences(rule: RecurrenceRule, start: string, from = start): Genera
   // The first month of the period the start falls in, and the month within it that the rule names.
   const base = Math.floor(startMonth / monthsApart) * monthsApart + (rule.month ?? 1) - 1;
   const daysApart = rule.unit === "day" ? 1 : 7;
-  // A counted rule is counted from its start. Any other goes straight to the period `wanted` is in.
-  let period = 0;
-  if (rule.count === undefined) {
+  const weekdays = [...(rule.weekdays ?? [])].sort((a, b) => a - b);
+  if (rule.unit === "week" && weekdays.length === 0) return;
+  // An uncounted rule jumps straight to the period `wanted` is in. Counted day/week rules do too: every period's count is exact.
+  let period = 0, counted = 0;
+  if (rule.count === undefined || inDays(rule)) {
     const at = new Date(wanted * DAY_MS), month = at.getUTCFullYear() * 12 + at.getUTCMonth();
     const steps = inDays(rule) ? (wanted - (rule.unit === "day" ? first : monday)) / (daysApart * rule.every) : (month - base) / (monthsApart * rule.every);
     period = Math.max(0, Math.floor(steps));
+    if (rule.count !== undefined && period > 0) {
+      counted = rule.unit === "day" ? period : weekdays.filter(weekday => weekday >= weekdayOf(first)).length + (period - 1) * weekdays.length;
+      if (counted >= rule.count) return;
+    }
   }
-  const weekdays = [...(rule.weekdays ?? [])].sort((a, b) => a - b);
-  let counted = 0, skipped: string[] = [];
+  let skipped: string[] = [];
   for (let empty = 0; empty <= CALENDAR_CYCLE; period += 1, empty += 1) {
     const days: { day: number; moved: boolean }[] = [];
     if (rule.unit === "day") days.push({ day: first + period * rule.every, moved: false });

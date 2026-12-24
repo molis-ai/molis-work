@@ -31,7 +31,7 @@ export interface AgentCollaborationWait {
   /** The conversation board the waiting cell is on, and the cell. */
   taskboard_id: string;
   node_id: string;
-  /** "agent": the model waits; "app": the Host waits for the person (a round queued behind another). */
+  /** "agent": the model waits; "app": the Host waits, for the person (`queuedByPerson`) or for what a round handed to roles (`background_subtasks`). */
   by: "agent" | "app";
   /** What it waits for, in the words of whoever registered it. */
   reason: string;
@@ -51,6 +51,9 @@ export interface AgentCollaborationWait {
   settled_at?: string;
   note?: string;
 }
+
+/** The round the person queued behind another conversation: the Host's wait, and not the one for what a round handed out. */
+export const queuedByPerson = (wait: Pick<AgentCollaborationWait, "by" | "background_subtasks">): boolean => wait.by === "app" && !wait.background_subtasks;
 
 export type AgentContinuationState = "armed" | "eligible" | "claimed" | "started" | "blocked" | "cancelled" | "needs-reconciliation";
 
@@ -139,6 +142,8 @@ export interface AgentCollaborationPort {
    * function withdraws it. Without one, every ask is answered `later` and the continuation stays eligible.
    */
   serveStarts(starter: AgentContinuationStarter): () => void;
+  /** The round of a session that somebody last started, and its latest one (`upTo`: as of that round of it): what lies between came by itself, one wait after another. None before its first round. */
+  lastStarted(sessionId: string, upTo?: string): Promise<{ started: string; latest: string } | undefined>;
   /**
    * The owner can start again, in one project or in every one: what may go on in its sessions is asked for once more, a refused start
    * included. With a session, in that one alone: the person let it go on.
@@ -230,6 +235,8 @@ export interface AgentHandout {
   instruction_run?: string;
   /** The session that round was in: the conversation may have gone on in a fresh one since (`agent.conversation.continue`). */
   instruction_session?: string;
+  /** The round that last called it back: what it does since is for that one. */
+  called_by?: AgentRunRef;
   /** The two permissions it was handed out under. A later grant of either never takes it up. */
   parent_version: string;
   child_version: string;

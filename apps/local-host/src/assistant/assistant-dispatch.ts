@@ -24,6 +24,7 @@ import { assertSendCurrent, assertStoredCharacter, type AssistantServicePorts, c
 import { randomUUID } from "node:crypto";
 import type { MemoryService } from "@molis-ai/molis-work-service-memory";
 import type { ExecutorHanded } from "./assistant-action-policy.js";
+import { asHanded } from "./assistant-handed.js";
 import { AssistantInputs, addressesRound, assertRoundToAddress, inputEvent, inputsOf, type SendIntent } from "./assistant-inputs.js";
 import { assertAssistantSessionSettled, assistantEndControl, assistantWorkEnding, assistantWorkPermission, holdAssistantWorkLifetime, inAssistantWorkEffect } from "./assistant-work-permissions.js";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
@@ -179,8 +180,8 @@ export class AssistantDispatch {
     if (!this.ports.personActions) throw assistantErrors.unsupported("No executor action client", { key: "common.error.invalid" });
     const id = pluginId ?? ("executor" in work && work.executor.kind === "plugin" ? work.executor.plugin_id : undefined);
     if (!id) throw assistantErrors.invalid("Work is not assigned to a plugin", { key: "workbench.assistant.error.not-plugin" });
-    const handed = dispatch?.original || dispatch?.relayed || dispatch?.skills?.length || dispatch?.scheduled || dispatch?.roles
-      ? { original: dispatch.original, relayed: dispatch.relayed, skills: dispatch.skills, scheduled: dispatch.scheduled, roles: dispatch.roles } : undefined;
+    const handed = dispatch?.original || dispatch?.relayed || dispatch?.skills?.length || dispatch?.scheduled || dispatch?.roles || dispatch?.pieces_of_work?.length
+      ? { original: dispatch.original, relayed: dispatch.relayed, skills: dispatch.skills, scheduled: dispatch.scheduled, roles: dispatch.roles, pieces_of_work: dispatch.pieces_of_work } : undefined;
     return WorkExecutor.bind(await this.ports.personActions(work, dispatch ? "dispatch" : undefined, handed, id), id, dispatch?.control);
   }
 
@@ -478,7 +479,7 @@ async function buildHandoverBrief(store: Pick<AssistantStore, "rounds">, link: P
 type DispatchResultFn = (work: StoredWork, outcome: AssistantSendResult["outcome"], runId: string, current?: () => boolean, draftCurrent?: () => boolean, quiet?: boolean) => Promise<AssistantSendResult>;
 
 interface DispatchBaseDeps {
-  store: Pick<AssistantStore, "addRound" | "get" | "update" | "relations" | "preferences" | "markTold">;
+  store: Pick<AssistantStore, "addRound" | "get" | "update" | "relations" | "preferences" | "markTold" | "rounds">;
   ports: AssistantServicePorts;
   actorId: string;
   now: () => Date;
@@ -510,7 +511,7 @@ async function dispatchToExecutor(deps: DispatchBaseDeps & {
   const relayed = intent?.byHost && intent.id && !intent.event && !intent.schedule_label && !intent.roles?.length && !skills.length && text.trim() ? { key: `send.${intent.id}`, text } : undefined;
   const executor = await deps.executorOf(work, undefined, { original: !intent?.byHost ? intent?.original_input : undefined, relayed, skills,
     roles: intent?.roles?.length ? { start: () => openingTask().delivery, uses: intent.roles.map(item => item.use) } : undefined,
-    ...(intent?.schedule_label ? { scheduled: true as const } : {}),
+    ...(intent?.schedule_label ? { scheduled: true as const } : {}), pieces_of_work: asHanded(deps.store, work, intent?.byHost === true).handed_for,
     control: { beforeEffect: async () => { await beforeStart?.(); assertCurrent(); },
       assert_authority_current: assertCurrent, ...(locale ? { locale } : {}) } });
   if (work.executor.kind !== "plugin") throw assistantErrors.invalid("Work is not assigned to a plugin", { key: "workbench.assistant.error.not-plugin" });

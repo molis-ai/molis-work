@@ -42,7 +42,7 @@ import { createMcpRequestGuard } from "./prologue-mcp-dispatch.js";
 import { createPrologueMemory } from "./prologue-memory.js";
 import { createPrologueMemoryAuthority } from "./prologue-memory-authority.js";
 import { goalVerifier } from "./prologue-board-view.js";
-import { type ContinuationStarts, createContinuationStarts, roundsAlone, stoppedByPerson } from "./prologue-collaboration.js";
+import { type ContinuationStarts, createContinuationStarts, lastStarted, roundsAlone, stoppedByPerson } from "./prologue-collaboration.js";
 import { createRoundResourceExpiry } from "./prologue-round-setup.js";
 import { createNodePluginOperations, createNodePort, createNodeRuntime, directoriesIdle, nodeMemoryConfig } from "./prologue-node-port.js";
 import { createApprovals, createPendingPort, restoreReviewHistory } from "./prologue-review-documents.js";
@@ -130,6 +130,7 @@ function createNodeCoordination(runtime: Runtime, index: SessionIndexStore, stat
       const owner = boards.owner(boardId);
       return owner?.kind === "project" ? boards.project.title(owner.project, sessionId) : undefined;
     },
+    lastStarted: async (sessionId, upTo) => lastStarted((await index.read(sessionId))?.attempts ?? [], upTo),
   }, starts);
   starts.reads(waitsPort.due, waitsPort.kinds);
   const recordFact = (run: { readonly session_id: string; readonly run_id: string }, entry: () => { stepId: string; fact: StepFact }) => index.update(run.session_id, saved => {

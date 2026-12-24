@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { type ActionCallContext, ActionError, type ActionProgressEvent, actionResultSubject, isActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionCallContext, type ActionSubject, ActionError, type ActionProgressEvent, actionDotPathValue, actionResultSubject, isActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
 import { contributionPolicies, type PluginContribution, type PluginExecutionControl, type PluginManifest, type PluginRouteResponse, type PluginRouteStreamLine, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { InvalidateTarget, InvalidateTopic, PluginRefreshInput, PluginRefreshOutput, PluginRefreshPolicy } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { MATERIAL_PASTED_FIELD_HEADER } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -16,6 +16,7 @@ import { offeredOriginalFile } from "./material-entry.js";
 import { commandFromPluginPage, offerRoutedMaterialLink, offerRoutedNamedSkills, offerRoutedOriginalFile, offerRoutedOriginalInput } from "./plugin-actions-client.js";
 import { withPluginInteraction } from "./plugin-callers.js";
 import type { PluginPageAuthority } from "./plugin-page-authority.js";
+import { partitionObjectsChanged } from "./partition-platform-services.js";
 import type { PluginPlatform } from "./plugin-platform.js";
 import { runRefreshAction } from "./shell-events.js";
 import { runningPluginText } from "./running-plugin-text.js";
@@ -40,11 +41,32 @@ export function settledInvalidation(manifest: PluginManifest, capability_id: str
   return { target: { topics: definition.action.invalidates ?? ["self"], ...(subject ? { subjects: [subject] } : {}) } };
 }
 
-export function settledPluginRefresh(pages: PluginPageAuthority, caller: ActionCallContext, action: CallDescription, observation: CallObservation): void {
-  if (!action.plugin || !observation.outcome.ok || observation.aborted) return;
+/**
+ * The object a command that ended well changed, for whatever waits for it to (`services.due.watch`): the one its declaration says its result is
+ * (`result_subject`), when it answers with a new version of it, or that it deletes (`removes_subject`). An action that leaves that open says nothing
+ * here; its plugin still can, where it writes (`services.ui.invalidate`).
+ */
+export function settledChange(manifest: PluginManifest, capability_id: string, input: unknown, output: unknown): { readonly subject: ActionSubject; readonly gone?: true; readonly revision?: string } | undefined {
+  const definition = manifest.actions?.find(item => item.capability_id === capability_id);
+  if (definition?.operation !== "command" || definition.action.effect === "read") return undefined;
+  const { removes_subject, input_subject, result_subject, subject_kinds: [kind] } = definition.action;
+  if (removes_subject) {
+    const id = actionDotPathValue(input, input_subject?.id ?? "id");
+    return kind !== undefined && typeof id === "string" && id ? { subject: { kind, id }, gone: true } : undefined;
+  }
+  const made = result_subject && actionResultSubject(definition.action, input, output);
+  // Named without a version: a snapshot of it, a run started from it, or nothing to change left it as it was.
+  return made && made.revision !== null ? { subject: made.subject, revision: made.revision } : undefined;
+}
+
+export function settledPluginRefresh(home: string, pages: PluginPageAuthority, caller: ActionCallContext, action: CallDescription, observation: CallObservation): void {
+  if (!action.plugin || !observation.outcome.ok) return;
   const live = pages.refreshOwner(action.plugin.uuid, action.plugin.partition);
-  const settled = live && settledInvalidation(live.manifest, action.capability_id, observation.input, observation.result);
+  const settled = live && !observation.aborted && settledInvalidation(live.manifest, action.capability_id, observation.input, observation.result);
   if (settled) pages.events.invalidate(live.owner, settled.target, commandFromPluginPage(caller, action.plugin.uuid)?.origin_page, settled.onlyIfChanged);
+  // What was changed stays changed when whoever asked is gone by the time it ends.
+  const changed = live && action.plugin.partition !== null && settledChange(live.manifest, action.capability_id, observation.input, observation.result);
+  if (changed) partitionObjectsChanged(home, action.plugin.partition!, action.plugin.uuid, [changed.subject], caller, changed);
 }
 
 /**
@@ -411,7 +433,7 @@ export async function answerPluginRoute(target: RoutedInstallation, request: Inc
   if (result.bytes !== undefined) {
     const bytes = Buffer.from(result.bytes);
     const etag = `"${createHash("sha256").update(bytes).digest("hex")}"`;
-    const raster = ["image/png", "image/jpeg", "image/webp"].includes(result.mime ?? "");
+    const raster = ["image/png", "image/jpeg", "image/webp", "image/gif"].includes(result.mime ?? "");
     const disposition = raster && result.disposition === "inline" ? "inline" : "attachment";
     response.writeHead(result.status, { etag, "content-type": raster ? result.mime! : "application/octet-stream",
       "content-disposition": disposition + "; filename*=UTF-8''" + encodeURIComponent(result.filename ?? "material"),

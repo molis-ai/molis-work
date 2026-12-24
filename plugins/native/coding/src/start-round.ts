@@ -382,7 +382,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
       ...(chosenSkills.length ? { skills: chosenSkills } : {}),
       ...(chosenMcpSources.length ? { mcp_sources: chosenMcpSources } : {}),
       ...(body.auto_skills === false ? { auto_skills: false } : {}),
-      ...(body.handed_over === true ? { handed_over: true } : {}),
+      ...(body.handed_over === true ? { handed_over: true, ...(body.asks_person === true ? { asks_person: true } : {}) } : {}),
       ...savedOrigin, origin_run_id: run.ref.run_id });
     receipted = true;
     return { run, ...(cleared_input_revision===undefined?{}:{cleared_input_revision}) };

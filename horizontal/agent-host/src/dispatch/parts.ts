@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentBoardCell, AgentConversationBoardPort, AgentHandout, AgentUnstartedReason } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import type { AgentActionReviewControl, AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentActionReviewControl, AgentRunRef, AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
 import { agentErrors } from "../errors.js";
 import type { DispatchConversation, DispatchPermission, DispatchScene } from "./port.js";
@@ -33,12 +33,14 @@ export const lastEnded = (steps: readonly AgentBoardCell[]) => steps.filter(step
 
 /**
  * How a part stands whose last step ended before anything ran on it, and not by the person: withdrawn by the conversation that handed it
- * out, or not to be started. Once anything else happened to it, that is how it stands.
+ * out, or not to be started. Once anything else happened to it, that is how it stands. `before`: it was only called back so, and what it
+ * did before that stands.
  */
-export function unstartedOf(handout: Pick<AgentHandout, "unstarted">, steps: readonly AgentBoardCell[]): { state: "withdrawn" | "not-started"; failure?: AgentUnstartedReason } | undefined {
+export function unstartedOf(handout: Pick<AgentHandout, "unstarted">, steps: readonly AgentBoardCell[]): { state: "withdrawn" | "not-started"; failure?: AgentUnstartedReason; before?: AgentBoardCell } | undefined {
   const { unstarted } = handout, last = lastEnded(steps);
   if (!unstarted || !last || last.node_id !== unstarted.node_id || last.attempt_run || openSteps(steps).length) return undefined;
-  return unstarted.failure ? { state: "not-started", failure: unstarted.failure } : { state: "withdrawn" };
+  const before = lastEnded(steps.filter(step => step.attempt_run));
+  return { ...(unstarted.failure ? { state: "not-started", failure: unstarted.failure } : { state: "withdrawn" }), ...(before ? { before } : {}) };
 }
 
 /** What a round keeps to say this ending was handed to it: the attempt, or the step itself when it ended before any attempt. */
@@ -82,3 +84,11 @@ export async function permissionOf(scene: Pick<DispatchScene, "permission" | "ta
 /** What `parent` handed to this conversation, as recorded; undefined for one it never handed anything. */
 export const handoutOf = (boards: AgentConversationBoardPort, parent: DispatchConversation | undefined, part: Pick<DispatchConversation, "id">): AgentHandout | undefined =>
   parent?.session_id ? boards.handouts.of(parent.session_id).find(one => one.part_id === part.id) : undefined;
+
+/** The round that handed a part out, or that last called it back. */
+export const calledBy = ({ called_by, instruction_run, instruction_session }: AgentHandout): AgentRunRef | undefined =>
+  called_by ?? (instruction_run && instruction_session ? { session_id: instruction_session, run_id: instruction_run } : undefined);
+
+/** The round a part (`session`) is at work for. None once the person went on with it in their own words, until it is called back. */
+export const worksFor = ({ handouts }: AgentConversationBoardPort, session: string, handout: AgentHandout): AgentRunRef | undefined =>
+  !handout.pending && handouts.session(session)?.rounds.filter(round => round.given).at(-1)?.given?.person ? undefined : calledBy(handout);

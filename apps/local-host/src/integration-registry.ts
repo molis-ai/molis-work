@@ -286,7 +286,8 @@ export class IntegrationRegistry implements ConnectorIntegrations {
 
   hasSource(serviceId: string): boolean {
     // The declarations hold a plugin only while it runs somewhere. What is installed answers the same before and after a pull has started it.
-    return this.declarations.hasSource(serviceId) || !!existingPartitionPluginHost(this.home)?.declaring(one => one.kind === "source" && one.service_id === serviceId).length;
+    return this.declarations.hasSource(serviceId) || acceptsAccounts(this.connectionService(serviceId))
+      && !!existingPartitionPluginHost(this.home)?.declaring(one => one.kind === "source" && one.service_id === serviceId).length;
   }
 
   integration(integrationId: string): RegisteredIntegration | undefined {

@@ -108,8 +108,8 @@ export function hostCallReports(host: { readonly callLog?: ActionCallLog; readon
       try { host.observation?.observed(caller, action, observation); }
       finally {
         const directory = home();
-        if (directory && action.plugin && observation.outcome.ok && !observation.aborted) {
-          settledPluginRefresh(pluginPagesFor(directory), caller, action, observation);
+        if (directory && action.plugin && observation.outcome.ok) {
+          settledPluginRefresh(directory, pluginPagesFor(directory), caller, action, observation);
         }
       }
     },

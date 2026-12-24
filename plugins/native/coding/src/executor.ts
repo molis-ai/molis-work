@@ -90,12 +90,12 @@ async function standing(a: CodingActivation, { session: { session_id }, runs, re
 const kept = (a: CodingActivation, sessionId: string): Settings | null => savedConfiguration(a.execution.sessions.configuration(sessionId));
 /**
  * Settings a round starts with: the session's own, in the mode given; with none, Coding's defaults (execute, the current directory). Nobody
- * chose a model then, so none is named and the person's own default holds.
+ * chose a model then, so none is named and the person's own default holds; without one the refusal says why.
  */
 async function settings(call: CodingActionCall, own: Settings | null, mode?: string): Promise<Settings> {
   if (own) return mode === undefined ? own : { ...own, intent: mode };
+  call.execution.models.requireDefault();
   const workspace = await currentWorkspace(call.api);
-  if (!call.execution.models.list().length) throw new ActionError("actions.model_required", "No model available to the executor", { text_key: "common.error.model-required" });
   if (!workspace) throw executorErrors.executor_unprepared("Executor requires a default project directory", { key: "coding.error.link-folder" });
   return { intent: mode ?? DEFAULT_MODE, provider_id: "", model_id: "", workspace_id: workspace.workspace_id };
 }
@@ -157,7 +157,7 @@ export function codingExecutor(a: CodingActivation): void {
   action(codingExecutorActions["run.start"], async (input, call) => {
     const own = kept(a, input.session_id), chosen = await settings(call, own);
     const started = await call.routed("coding.start-run", { method: "POST", params: { sessionId: input.session_id }, query: {},
-      body: { ...roundOf(a, input.session_id, chosen, input.task, input.skills ?? []), ...noticeFields(input.material_notice_offsets), ...(input.material ? { executor_material: input.material } : {}), ...(input.resume_answer ? { resume_answer: input.resume_answer } : {}), handed_over: true } }) as { run: { ref: { run_id: string } } };
+      body: { ...roundOf(a, input.session_id, chosen, input.task, input.skills ?? []), ...noticeFields(input.material_notice_offsets), ...(input.material ? { executor_material: input.material } : {}), ...(input.resume_answer ? { resume_answer: input.resume_answer } : {}), handed_over: true, ...(input.asks_person ? { asks_person: true } : {}) } }) as { run: { ref: { run_id: string } } };
     // Kept once the round runs, so a refused start leaves the session as it was; settings the person chose meanwhile stay theirs.
     if (!own) {
       await call.beforeWrite();

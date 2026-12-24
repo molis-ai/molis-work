@@ -544,6 +544,8 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
     },
     count,
     unreadFrom,
+    /** Something in the open conversation was new as the person came to it, read since or not. */
+    news: () => mark !== null,
     refresh: async () => {
       await positions.refresh();
       void positions.send();

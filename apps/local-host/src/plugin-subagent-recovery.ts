@@ -2,6 +2,7 @@ import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/a
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { PluginDispatches, sessionSubagentExecution, type AgentHost, type AgentStartAuthority, type DispatchTakers } from "@molis-ai/molis-work-service-agent-host";
 import type { SharedAssistantStore } from "./assistant/assistant-store.js";
+import { onwardHanded } from "./assistant/executor-handed.js";
 import { repeatingFailure } from "@molis-ai/molis-work-host-base";
 
 const recovery = repeatingFailure("agent-host", "plugin_subagent_recovery_failed");
@@ -9,10 +10,11 @@ const recovery = repeatingFailure("agent-host", "plugin_subagent_recovery_failed
 const dispatching = repeatingFailure("agent-host", "plugin_dispatch_failed");
 
 /** What the Agent of a running installation hands to roles in this project, on the Home's one budget of what runs at once (dispatch/plugin-scene.ts). `takers`: the other plugins there that take work. */
-export function bindPluginDispatches(caller: HostPluginCaller, project_id: string, host: AgentHost, store: SharedAssistantStore, assertMayStart: () => void, authorize: () => Promise<AgentStartAuthority>, takers?: DispatchTakers): void {
+export function bindPluginDispatches(caller: HostPluginCaller, project_id: string, homeDirectory: string, host: AgentHost, store: SharedAssistantStore, assertMayStart: () => void, authorize: () => Promise<AgentStartAuthority>, takers?: DispatchTakers): void {
   const owner = { project_id, plugin_id: caller.plugin_id, install_id: caller.install_id, actor_id: caller.actor_id }, home = store();
   if (host.dispatches(owner) || caller.signal?.aborted) return;
   host.bindDispatches(owner, new PluginDispatches(host, { owner, slots: home.dispatchSlots(LOCAL_PERSON_ACTOR_ID), failures: dispatching, assertActive: () => caller.assertActive(), assertMayStart, authorize, ...(takers ? { takers } : {}),
+    onward: (round, start) => onwardHanded(homeDirectory, host.adapter("prologue"), project_id, caller.plugin_id, round, start),
     limits: () => { const { materialsPerSend, followUps } = home.preferences.budgets(LOCAL_PERSON_ACTOR_ID); return { materials: materialsPerSend, followUps }; } }, caller.signal), caller.signal);
 }
 
@@ -56,10 +58,12 @@ export function recoverPluginSubagents(caller: HostPluginCaller, host: AgentHost
         // Verify the sealed attempt here. The SDK conditionally replaces it under its board lock.
         // The following fences must keep checking the installation, permission and slot through that replacement.
         port.assertCurrent!(parent_run, subagent_id, child_run);
-        await port.resumeQueued!(parent_run, subagent_id, child_run, { actor_id, execution: {
+        // One that works for what another plugin handed over begins only while that may still go on (S-executor-handed).
+        const begun = await host.dispatches(owner)?.onward(parent_run, async () => { await port.resumeQueued!(parent_run, subagent_id, child_run, { actor_id, execution: {
           ...execution, childSlot: async () => slot,
           assertBeforeStart: () => { execution.assertBeforeStart?.(); check(); fence(); },
-        } });
+        } }); return true; });
+        if (!begun) throw new Error("The work this sub-task is for was stopped or taken back");
         recovery.worked(key);
       };
       // A stopped sealed attempt has no live Run to release its place. Never remove a retry of the same session.

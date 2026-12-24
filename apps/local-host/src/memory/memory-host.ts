@@ -280,6 +280,11 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
     memoryEditCheck(permissions, context));
   const caller = memoryCaller;
   const { upkeepNow, learnLater, pluginLearning } = memoryBackgroundWork({ ports, service, servicePorts, store, businessAlive, assertBusiness, shutdownSignal: shutdown.signal });
+  // Only words known to carry a provider's key: the store's code also stands for a changed retry and a damaged row, whose outcome is not known.
+  const vendorKeyInWords = (error: unknown): never => {
+    if (error instanceof ActionError && error.details?.outcome === "refused") throw memoryErrors.invalid(error.message, { key: "workbench.memory.refused.vendor-key" }, error.details);
+    throw error;
+  };
   const bindings: ActionHandlerBinding[] = [
     ...memorySettingHandlers(ledger, assertBusiness),
     bindActionHandler(memoryWorkEventsAction, async (input, context) => {
@@ -296,11 +301,7 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
     bindActionHandler(memoryActions.list, (input, context) => forCall(context).list(caller(context), input)),
     bindActionHandler(memoryActions.write, async (input, context) => { const call = forCall(context); await context.beforeEffect(); return call.write(caller(context), input); }),
     bindActionHandler(memoryActions.change, async (input, context) => { const call = forCall(context); await context.beforeEffect();
-      return call.change(caller(context), input).catch((error: unknown) => {
-        // Only the edit known to carry a provider's key: the store's code also stands for a changed retry and a damaged row, whose outcome is not known.
-        if (error instanceof ActionError && error.details?.outcome === "refused") throw memoryErrors.invalid(error.message, { key: "workbench.memory.refused.vendor-key" }, error.details);
-        throw error;
-      }); }),
+      return call.change(caller(context), input).catch(vendorKeyInWords); }),
     bindActionHandler(memoryActions.remove, async (input, context) => { const call = forCall(context); await context.beforeEffect();
       return call.change(caller(context), { ...input, action: "remove" }); }),
     bindActionHandler(memoryActions.erase, async (input, context) => { const call = forCall(context); await context.beforeEffect();
@@ -308,7 +309,7 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
     bindActionHandler(memoryActions.history, (input, context) => forCall(context).history(caller(context), input.memory_id)),
     bindActionHandler(memoryActions.candidates, async (input, context) => ({ candidates: await forCall(context).candidates(caller(context), input) })),
     bindActionHandler(memoryActions.accept, async (input, context) => { const call = forCall(context); await context.beforeEffect();
-      return call.accept(caller(context), input.candidate_id, input); }),
+      return call.accept(caller(context), input.candidate_id, input).catch(vendorKeyInWords); }),
     bindActionHandler(memoryActions.discard, async (input, context) => { const call = forCall(context); await context.beforeEffect();
       return call.discard(caller(context), input.candidate_id, input.expected_version); }),
     bindActionHandler(memoryActions.changes, async (input, context) => ({ changes: await forCall(context).changes(caller(context), input) })),

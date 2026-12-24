@@ -171,6 +171,12 @@ export function roundsAlone(attempts: readonly { readonly run_id?: string; reado
   return count;
 }
 
+/** The round somebody last started, and the latest (`upTo`: as of that one): the rounds `roundsAlone` counts are those after the first of the two. */
+export function lastStarted(attempts: readonly { readonly run_id?: string; readonly by_itself?: true }[], upTo?: string): { started: string; latest: string } | undefined {
+  const rounds = attempts.slice(0, upTo === undefined ? attempts.length : attempts.findIndex(attempt => attempt.run_id === upTo) + 1).filter((attempt): attempt is typeof attempt & { readonly run_id: string } => attempt.run_id !== undefined), started = rounds.filter(attempt => !attempt.by_itself).at(-1);
+  return started && { started: started.run_id, latest: rounds.at(-1)!.run_id };
+}
+
 /**
  * Whether the person stopped the session and no round of theirs has run since: what sub-tasks bring back may have run some of its own in
  * between. A stop of the Host's own says why it was (`stop_category`); a round whose plugin was turned off has neither.

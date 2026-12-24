@@ -2080,7 +2080,7 @@
     "coding.images.too-large": "{name} は {size} あり、上限の 5 MB を超えています",
     "coding.images.shrink": "5 MB 未満に縮小",
     "coding.images.no-vision": "{model} は画像に対応していません。このまま送信するとテキストのみ届きます",
-    "coding.images.use-sighted": "画像対応モデルに切り替え",
+    "coding.images.use-sighted": "{model} に切り替え",
     "coding.images.text-only": "画像なしで送信",
     "coding.images.unmarked": "モデル設定に {model} の画像対応有無が記載されていません。画像は送信されますが、読み取れない場合があります",
     "coding.images.shrink-first": "先に 5 MB を超える画像を縮小するか外してください",

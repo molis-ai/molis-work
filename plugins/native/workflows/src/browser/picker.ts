@@ -1,4 +1,4 @@
-import { escapeHtml as esc, icon, t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml as esc, icon, listArg, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { Ability, HandedValue, ValueType } from "../catalog.js";
 import { isStepValue, TEST_OPERATORS, type JudgeStep, type StepValue, type ValueSource, type WorkflowStep } from "../shape.js";
 import { listsIn, numberOf, stepsBefore } from "../tree.js";
@@ -11,6 +11,11 @@ const row = (label: string, data: Record<string, string>, extra: { note?: string
   `<button type="button" class="wf-pick"${Object.entries(data).map(([name, value]) => ` data-${name}="${esc(value)}"`).join("")}${extra.now ? ' aria-current="true"' : ""}${extra.off ? ` aria-disabled="true" title="${esc(extra.off)}"` : ""}>`
   + `${extra.glyph ? icon(extra.glyph as "plus") : ""}<span>${esc(label)}</span>${extra.note || extra.now ? `<small>${extra.now ? icon("check") : esc(extra.note!)}</small>` : ""}</button>`;
 const group = (label: string) => `<div class="wf-group">${esc(label)}</div>`;
+/** Rows whose owner gave them no name a person would know come last, folded away: a press shows them. */
+const folded = <T extends { readonly unnamed?: true }>(all: readonly T[], html: (one: T) => string, isNow: (one: T) => boolean = () => false): string => {
+  const named = all.filter(one => !one.unnamed), rest = all.filter(one => one.unnamed);
+  return named.map(html).join("") + (rest.length ? `<details class="wf-rest"${named.length && !rest.some(isNow) ? "" : " open"}><summary>${t("workflows.pick.unnamed", { count: rest.length })}</summary>${rest.map(html).join("")}</details>` : "");
+};
 const quiet = (words: string) => `<p class="wf-low wf-quiet">${words}</p>`;
 
 /** What choosing an ability means, beside its name: that it changes something, or that it is shown before it goes out. */
@@ -37,8 +42,22 @@ const glyphOf = (ui: Ui, owner: string, kind?: string) => { const kinds = ui.sou
 const providerRow = (ui: Ui, one: Ability) => row(one.group, { wf: "within", owner: one.owner, group: one.group }, { glyph: glyphOf(ui, one.owner) ?? (one.from === "service" ? "link" : "workflow") });
 const back = (label: string) => `<button type="button" class="wf-pick wf-pick--back" data-wf="within-none">${icon("chevron-left")}<span>${esc(label)}</span></button>`;
 
+/** Not everything there is has been looked through yet. */
+const restHtml = (ui: Ui): string => ui.query.trim() && ui.rest.length ? quiet(ui.seeking ? t("workflows.pick.seeking") : t("workflows.pick.not-all")) : "";
+
+/** The objects a workflow can start for when one changes. Those whose owner does not say which one it changed are named in one line, and found as such by their own name. */
+function thingRows(ui: Ui): string {
+  if (!ui.objects) return quiet(t("workflows.page.loading"));
+  const query = ui.query.trim().toLocaleLowerCase(), now = ui.flow?.start?.watch, tells = (one: PickedObject) => ui.sources.some(source => source.owner === one.owner && source.kinds.some(kind => kind.kind === one.kind && kind.tells));
+  const found = ui.objects.filter(one => !query || one.title.toLocaleLowerCase().includes(query) || one.group.toLocaleLowerCase().includes(query)).map(one => ({ one, can: tells(one) })).filter(({ can }) => can || query).sort((left, right) => Number(right.can) - Number(left.can)).slice(0, FOUND * 2);
+  const away = [...new Set(ui.objects.filter(one => !tells(one)).map(one => one.group))];
+  return (now && !query ? row(t.text("workflows.start.watch-none"), { wf: "watch-off" }, { glyph: "x" }) : "")
+    + (found.map(({ one, can }) => row(one.title, { wf: "watch-thing", owner: one.owner, kind: one.kind, object: one.id }, { glyph: glyphOf(ui, one.owner, one.kind) ?? "file", note: can ? one.group : t.text("workflows.start.cannot-watch"), now: now?.owner === one.owner && now.kind === one.kind && now.id === one.id, ...(can ? {} : { off: t.text("workflows.start.cannot-watch-why", { owner: one.group }) }) })).join("") || (ui.rest.length && query ? "" : quiet(t("workflows.pick.none")))) + restHtml(ui) + (away.length && !query ? quiet(t("workflows.start.cannot-watch-of", { plugins: listArg(away) })) : "") + quiet(t("workflows.start.watch-hint"));
+}
+
 /** Step one of adding: a thing or a plugin; step two: what to do with it. Typing finds either at once. */
 export function pickerRows(ui: Ui): string {
+  if (ui.menu?.kind === "thing") return thingRows(ui);
   if (!ui.abilities) return quiet(t("workflows.page.loading"));
   const query = ui.query.trim().toLocaleLowerCase(), within = ui.within, has = (...texts: string[]) => texts.some(one => one.toLocaleLowerCase().includes(query));
   if (within?.more) {
@@ -54,7 +73,7 @@ export function pickerRows(ui: Ui): string {
   if (query) {
     const found = ui.abilities.filter(one => has(one.group, one.title, one.description)).sort((left, right) => place(left) - place(right)).slice(0, FOUND), things = (ui.objects ?? []).filter(one => has(one.title)).slice(0, FOUND);
     const rows = ownHere(ui).filter(([, , name, note]) => has(name, note)).map(ownRow).join("") + found.map(one => abilityRow(one, t.text("workflows.pick.of", { group: one.group, ability: one.title }))).join("") + things.map(one => objectRow(ui, one)).join("");
-    return rows || quiet(t("workflows.pick.none"));
+    return (rows || (ui.rest.length ? "" : quiet(t("workflows.pick.none")))) + restHtml(ui);
   }
   // What the project's plugins keep comes before the platform's own things.
   const mine = (object: PickedObject) => ui.abilities!.some(one => one.owner === object.owner && one.from === "plugin");
@@ -67,7 +86,7 @@ export function pickerRows(ui: Ui): string {
 }
 const objectRow = (ui: Ui, object: PickedObject) => row(object.title, { wf: "within-object", owner: object.owner, kind: object.kind, object: object.id }, { glyph: glyphOf(ui, object.owner, object.kind) ?? "file", note: object.group });
 
-export const pickerHtml = (ui: Ui, inline = false) => `<input class="mw-input" type="search" data-wf-query autocomplete="off" placeholder="${t("workflows.pick.find")}" aria-label="${t("workflows.pick.find")}" value="${esc(ui.query)}">${inline ? `<button type="button" class="wf-say-it" data-wf="ask-assistant">${icon("sparkles")}<span>${t("workflows.page.ask-assistant")}</span></button>` : ""}<div data-wf-rows>${pickerRows(ui)}</div>`;
+export const pickerHtml = (ui: Ui, inline = false) => { const find = ui.menu?.kind === "thing" ? t("workflows.start.find") : t("workflows.pick.find"); return `<input class="mw-input" type="search" data-wf-query autocomplete="off" placeholder="${find}" aria-label="${find}" value="${esc(ui.query)}">${inline ? `<button type="button" class="wf-say-it" data-wf="ask-assistant">${icon("sparkles")}<span>${t("workflows.page.ask-assistant")}</span></button>` : ""}<div data-wf-rows>${pickerRows(ui)}</div>`; };
 
 // ── One blank ──
 
@@ -80,9 +99,11 @@ export function valueMenu(ui: Ui, steps: readonly WorkflowStep[], step: Workflow
   const before = stepsBefore(steps, step.step_id) ?? [], field = step.type === "ability" ? abilityFor(ui, step)?.fields.find(one => one.name === fieldName) : undefined;
   const now = step.type === "ability" ? step.input[fieldName] : undefined, chosen = step.type === "ability" ? [] : step.uses;
   const earlier = before.map(from => {
-    const values = handedBy(ui, steps, from, step.step_id).filter(value => step.type === "each" ? value.type === "list" && !value.path.includes("[]") : fits(value, field?.type));
-    return values.length ? group(t.text("workflows.pick.from-step", { step: numberOf(steps, from.step_id)! })) + values.map(value => row(value.title, { wf: "take", from: from.step_id, path: value.path },
-      { now: same(now, { step: from.step_id, path: value.path }) || chosen.some(use => use.step === from.step_id && use.path === value.path) })).join("") : "";
+    // A whole thing is for something to read through; shown to the person, or compared, it is one part of it.
+    const parts = step.type === "review" || step.type === "judge" && !step.rule;
+    const values = handedBy(ui, steps, from, step.step_id).filter(value => step.type === "each" ? value.type === "list" && !value.path.includes("[]") : fits(value, field?.type) && !(parts && value.type === "object"));
+    const isNow = (value: HandedValue) => same(now, { step: from.step_id, path: value.path }) || chosen.some(use => use.step === from.step_id && use.path === value.path);
+    return values.length ? group(t.text("workflows.pick.from-step", { step: numberOf(steps, from.step_id)! })) + folded(values, value => row(value.title, { wf: "take", from: from.step_id, path: value.path }, { now: isNow(value) }), isNow) : "";
   }).join("");
   // A path that ends before this step: what was done on it cannot be read here.
   const apart = before.some(from => listsIn(from).some(list => list.length && !stepsWithin(list, step.step_id))) ? quiet(t("workflows.pick.apart")) : "";
@@ -162,11 +183,12 @@ export function otherwiseMenu(step: WorkflowStep): string {
 /** The blanks an ability can also take: choosing one adds it to the sentence, empty. */
 export function moreMenu(ui: Ui, step: WorkflowStep): string {
   if (step.type !== "ability") return "";
-  return (abilityFor(ui, step)?.fields ?? []).filter(field => !field.required && !step.input[field.name] && !(field.subject && step.subject)).map(field => row(field.title, { wf: "also", field: field.name })).join("");
+  return folded((abilityFor(ui, step)?.fields ?? []).filter(field => !field.required && !step.input[field.name] && !(field.subject && step.subject)), field => row(field.title, { wf: "also", field: field.name }));
 }
 
 /** What starts it besides the person's own press. With nothing chosen only they do. */
-export const startMenu = (ui: Ui): string => group(t.text("workflows.start.pick")) + row(t.text("workflows.start.pick-time"), { wf: "start-time" }, { glyph: "clock", note: t.text("workflows.start.pick-time-note"), now: !!ui.flow?.start?.time }) + quiet(t("workflows.start.pick-hint"));
+export const startMenu = (ui: Ui): string => group(t.text("workflows.start.pick")) + row(t.text("workflows.start.pick-time"), { wf: "start-time" }, { glyph: "clock", note: t.text("workflows.start.pick-time-note"), now: !!ui.flow?.start?.time })
+  + row(t.text("workflows.start.pick-watch"), { wf: "start-watch" }, { glyph: "eye", note: t.text("workflows.start.pick-watch-note"), now: !!ui.flow?.start?.watch }) + quiet(t("workflows.start.pick-hint"));
 
 /** `steps` is the list the step stands in: the workflow's own, or that of a path. */
 export function stepMenu(steps: readonly WorkflowStep[], step: WorkflowStep): string {

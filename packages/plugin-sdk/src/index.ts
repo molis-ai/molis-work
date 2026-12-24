@@ -25,7 +25,7 @@ export { addLocalDays, firstDayOfWeek, localDate } from "./local-date.js";
 /** The calendar arithmetic of a repeat rule: which dates it falls on, and when it next comes up. */
 export { clockInstant, moveRecurrence, nextRecurrenceDates, nextRecurrenceTimes, recurrenceDates, recurrenceIncludes, recurrenceProblem, sameRecurrenceDays,
   type RecurrenceDate, type RecurrenceProblem, type RecurrenceTime } from "./recurrence.js";
-export { recurrenceRuleSchema, recurrenceTimingSchema, type RecurrenceDay, type RecurrenceRule, type RecurrenceTiming } from "@molis-ai/molis-work-contracts/platform/recurrence";
+export { RECURRENCE_MAX_COUNT, recurrenceRuleSchema, recurrenceTimingSchema, type RecurrenceDay, type RecurrenceRule, type RecurrenceTiming } from "@molis-ai/molis-work-contracts/platform/recurrence";
 export type { InvalidateTarget, InvalidateTopic, Page, PageRequest, PluginRefreshInput, PluginRefreshOutput, PluginRefreshPolicy, RefreshEvent, RefreshTrigger } from "@molis-ai/molis-work-contracts/platform/refresh";
 export { inspectDeclarationsOnly } from "./declaration-problems.js";
 export { completeContentPackagePayload, parseContentPackage, type ContentPackage } from "./content-package.js";
@@ -356,6 +356,7 @@ export {
   type PartitionStores,
   type PartitionStoresOptions,
 } from "./partition-stores.js";
+export { ObjectChanges } from "./object-changes.js";
 
 export type { PluginSyncClient, SyncAggregateDefinition, SyncAggregateRecords, SyncPortableRow } from '@molis-ai/molis-work-contracts/platform/plugin-sync';
 

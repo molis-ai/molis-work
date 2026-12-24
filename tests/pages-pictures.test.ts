@@ -94,5 +94,62 @@ test("the text keeps its own limit whatever the pictures weigh, and a picture ov
   const over = await request("/pictures", { src: dataUrl(Buffer.alloc(MATERIAL_FILE_MAX_BYTES + 3)) });
   assert.equal(over.status, 400, await over.clone().text());
   assert.match(await over.text(), /32 MB/u);
-  assert.equal((await request("/pictures", { src: dataUrl(Buffer.alloc(MATERIAL_FILE_MAX_BYTES)) })).status, 200);
+  const exact = Buffer.alloc(MATERIAL_FILE_MAX_BYTES);
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(exact);
+  assert.equal((await request("/pictures", { src: dataUrl(exact) })).status, 200);
+});
+
+test("GIF pictures are served inline, non-image bytes claiming raster MIME are rejected, and missing refs do not abort content.pictures", async t => {
+  const pages = await servePages(t), { http, request } = pages;
+  const gif = Buffer.from("R0lGODlhAgABAIAAAP///wAAACwAAAAAAgABAAACAgQKADs=", "base64");
+  const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46]);
+  const webp = Buffer.from("RIFF\x10\x00\x00\x00WEBPVP8 ", "latin1");
+
+  const keptGif = await http<{ src: string }>("/pictures", { src: dataUrl(gif, "image/gif") });
+  assert.equal(keptGif.src, refOf(gif));
+  const shownGif = await request("/pictures/" + refOf(gif).slice(8));
+  assert.equal(shownGif.status, 200);
+  assert.equal(shownGif.headers.get("content-type"), "image/gif");
+  assert.equal(shownGif.headers.get("content-disposition"), "inline; filename*=UTF-8''picture.gif");
+  assert.equal(shownGif.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(shownGif.headers.get("content-security-policy"), "sandbox");
+  assert.ok(Buffer.from(await shownGif.arrayBuffer()).equals(gif));
+
+  // Sniffed JPEG/WebP magic bytes override a mismatched declared raster MIME.
+  const keptJpeg = await http<{ src: string }>("/pictures", { src: dataUrl(jpeg, "image/png") });
+  assert.equal((await request("/pictures/" + keptJpeg.src.slice(8))).headers.get("content-type"), "image/jpeg");
+  const keptWebp = await http<{ src: string }>("/pictures", { src: dataUrl(webp, "image/png") });
+  assert.equal((await request("/pictures/" + keptWebp.src.slice(8))).headers.get("content-type"), "image/webp");
+
+  // Non-image bytes disguised with a raster MIME header are rejected and never stored.
+  for (const [bytes, declared] of [
+    [Buffer.from("<html><script>alert(1)</script></html>"), "image/png"],
+    [Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'/>"), "image/jpeg"],
+    [Buffer.alloc(16), "image/gif"],
+    [Buffer.from("RIFF\x10\x00\x00\x00WAVEfmt ", "latin1"), "image/webp"],
+  ] as const) {
+    const refused = await request("/pictures", { src: dataUrl(bytes, declared) });
+    assert.equal(refused.status, 400);
+    const body = await refused.json() as { code?: string; text_key?: string };
+    assert.equal(body.code, "pages.invalid");
+    assert.equal(body.text_key, "pages.error.picture-unfit");
+    assert.equal((await request("/pictures/" + refOf(bytes).slice(8))).status, 404);
+  }
+  const refusedDoc = await request("", { title: "伪造图片", body: doc(image(dataUrl(Buffer.from("<script>alert(1)</script>"), "image/png"))) });
+  assert.equal(refusedDoc.status, 400);
+  const refusedDocBody = await refusedDoc.json() as { code?: string; text_key?: string };
+  assert.equal(refusedDocBody.code, "pages.invalid");
+  assert.equal(refusedDocBody.text_key, "pages.error.picture-unfit");
+
+  // A missing picture:<sha256> ref is skipped and counted in linked instead of failing pages.content.pictures.
+  const valid = noisePng(20, "valid-for-picker");
+  const missingRef = "picture:" + "f".repeat(64);
+  const { document } = await http<Answer>("", {
+    title: "含缺图文档",
+    body: doc(image(dataUrl(valid), "完好图"), image(missingRef, "缺图"), image("https://example.com/web.png", "网图")),
+  });
+  const picked = await pages.bound.invoke(pagesContentActions.pictures!, { item_id: document.id });
+  assert.equal(picked.title, "含缺图文档");
+  assert.deepEqual(picked.pictures, [{ alt: "完好图", media_type: "image/png", data: valid.toString("base64") }]);
+  assert.equal(picked.linked, 2);
 });

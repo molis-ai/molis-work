@@ -142,7 +142,7 @@ export function createFeedRuntimePorts(services: FeedRuntimeServices): FeedRunti
     if (result.created) inboxCreated({ project_id: services.projectId, owner_plugin_uuid: FEED_PLUGIN_ID, entry_id: result.entry.entry_id });
     return result;
   };
-  const attentionChanged = (type: AttentionSubjectType, id: string) => writing().changed(type === "source_fault" ? "source" : "feed_item", id, ["self", "mainline"]);
+  const attentionChanged = (type: AttentionSubjectType, id: string) => writing().changed(type === "source_fault" ? "source" : "feed_item", id, ["self", "mainline"], "same");
   const createEntry = (input: PluginAttentionEntryInput) => {
     const raw = ownWriter().create(input);
     const result = created({ entry: toRecord(raw.entry), created: raw.created });
@@ -151,7 +151,7 @@ export function createFeedRuntimePorts(services: FeedRuntimeServices): FeedRunti
   };
 
   const sql: FeedSql = {
-    changed: (kind, id, topics) => writing().changed(kind, id, topics),
+    changed: (...one) => writing().changed(...one),
     get: (statement, ...params) => current().get(statement, ...params),
     all: (statement, ...params) => current().all(statement, ...params),
     run: (statement, ...params) => current().run(statement, ...params),
@@ -180,7 +180,7 @@ export function createFeedRuntimePorts(services: FeedRuntimeServices): FeedRunti
         inProject(projectId);
         const previous = getOwnEntry(entryId);
         const entry = toRecord(ownWriter().setStatus(entryId, status));
-        if (previous.revision !== entry.revision) writing().changed(entry.subject_type === "source_fault" ? "source" : "feed_item", entry.subject_id, ["self"]);
+        if (previous.revision !== entry.revision) writing().changed(entry.subject_type === "source_fault" ? "source" : "feed_item", entry.subject_id, ["self"], "same");
         return entry;
       },
       deleteSubject: (projectId, type, id) => {
@@ -239,9 +239,9 @@ export function createFeedRuntimePorts(services: FeedRuntimeServices): FeedRunti
     within: (transaction, actorId, body, collect, captures = []) => {
       if (bound) throw new ActionError("actions.execution_failed", "Feed's ports are already bound to a transaction", { text_key: "common.error.internal" });
       let overviewChanged = false;
-      bound = { transaction, sql: fromPluginTransaction(transaction), actorId, captures, ledgerOverlay: new Map(), changed(kind, id, topics) {
+      bound = { transaction, sql: fromPluginTransaction(transaction), actorId, captures, ledgerOverlay: new Map(), changed(kind, id, topics, became) {
         overviewChanged ||= topics.includes("overview");
-        collect?.(kind, id, topics);
+        collect?.(kind, id, topics, became);
       } };
       try {
         const result = body();

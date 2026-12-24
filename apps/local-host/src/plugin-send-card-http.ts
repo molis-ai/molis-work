@@ -76,6 +76,13 @@ export function cardAccounts({ localHost: host, serverOptions }: WebRequestConte
   return home === undefined ? [] : listActionAccounts(home, caller, account, host.permissions?.service).map(row => ({ account: row.account, label: row.label }));
 }
 
+/** The words of an action's owner, read from its files in the person's language. */
+function titleReader(host: WebRequestContext["localHost"], { provider }: ActionView) {
+  const resolve = manifestWordResolver(provider.plugin_id === undefined ? null : actionProviderReaders(() => undefined, host.shelf)(provider.plugin_id));
+  return (title: TextRef) => resolveManifestText(providerTextOwner(provider), "", title, resolve) || undefined;
+}
+export const actionTitleOf = (host: WebRequestContext["localHost"], view: ActionView, read = titleReader(host, view)): string => view.action.title_text && read(view.action.title_text) || view.action.title;
+
 /** `POST /api/host/plugin-page-send`: what the pending command sends, and the person's press on the card. */
 export async function pageSendCard(context: WebRequestContext, reference: LocalHostProjectReference | undefined, body: Record<string, unknown>): Promise<SendCardView | { decided: true }> {
   const { page, project } = trustedPluginPage(context, reference), { request, localHost: host, serverOptions } = context;
@@ -97,12 +104,9 @@ export async function pageSendCard(context: WebRequestContext, reference: LocalH
   if (operation === "read") {
     const pending = await readPendingSend(host, project, lookup, { caller: person, assertCurrent }), view = await sender(pending.action), { account } = view.action;
     if (!isRecord(pending.input)) throw invalid("A send carries named fields");
-    const { properties = {} } = view.action.input_schema as { properties?: Record<string, FieldSchema> }, { plugin_id } = view.provider;
-    // The words are the sending plugin's own, read from its files in the person's language.
-    const resolve = manifestWordResolver(plugin_id === undefined ? null : actionProviderReaders(() => undefined, host.shelf)(plugin_id));
-    const readTitle = (title: TextRef) => resolveManifestText(providerTextOwner(view.provider), "", title, resolve) || undefined;
+    const { properties = {} } = view.action.input_schema as { properties?: Record<string, FieldSchema> }, readTitle = titleReader(host, view);
     const press = view.action.press_text && readTitle(view.action.press_text);
-    return { sends: pending.action, title: view.action.title_text && readTitle(view.action.title_text) || view.action.title, provider: view.provider.title, input: pending.input,
+    return { sends: pending.action, title: actionTitleOf(host, view, readTitle), provider: view.provider.title, input: pending.input,
       rows: sendCardRows(pending.input, properties, readTitle), ...(press ? { press } : {}),
       // As the page's plugin reaches them, since it sends: one it may not use is not offered, and the one chosen for it comes first.
       ...(account ? { accounts: usable(account) } : {}) };

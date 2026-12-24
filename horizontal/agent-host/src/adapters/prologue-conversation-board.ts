@@ -200,6 +200,8 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
     }
   };
 
+  /** Handed out and done by the plugin itself: it is nobody's conversation but the one that handed it out. */
+  const isPart = ({ handed_from }: Pick<SessionIndex, "handed_from">) => handed_from !== undefined && !handed_from.taken_as;
   const project = {
     /** The title supplied by the conversation's round for this project. */
     async title(projectId: string, session: string): Promise<string | undefined> {
@@ -212,8 +214,8 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
      */
     async sync(projectId: string, session: string, reserveWait = false): Promise<void> {
       const saved = await indexOf(session);
-      // A part is on the board of the conversation that handed it out, and that one is the project's.
-      if (saved.handed_from) return;
+      // A part is on the board of the conversation that handed it out, and that one is the project's. One another plugin took is a conversation of that plugin's as well.
+      if (isPart(saved)) return;
       const mine = await conversation(session), board = runtime.boards.get(mine);
       const ref = await projectBoard(projectId), cell = runtime.boards.get(ref).nodes.find(node => node.id === mine.id);
       await mirror(ref, board);
@@ -245,7 +247,7 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
         const saved = await index.read(session).catch(() => undefined);
         if (!saved) continue;
         // A part a conversation handed out is that conversation's work, and so are the files it works on.
-        if (saved.handed_from) { parts.push({ of: conversationOf(saved.handed_from.board), scope }); continue; }
+        if (isPart(saved)) { parts.push({ of: conversationOf(saved.handed_from!.board), scope }); continue; }
         const mine = await conversation(session), cell = cells.find(node => node.id === mine.id);
         const { nodes } = runtime.boards.get(mine), queued = scope.queue && nodes.find(node => node.id === scope.queue!.cell && !ENDED_CELL.includes(node.state));
         // A session of another tool goes on by itself: only one that asks is the person's.
@@ -272,7 +274,7 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
       const found: SessionIndex[] = [];
       for (const session of Object.keys(await scopesOf(projectId))) {
         const saved = await index.read(session).catch(() => undefined);
-        if (saved && !saved.continued_by && !saved.handed_from && plugins.includes(saved.owner.plugin_id)) found.push(saved);
+        if (saved && !saved.continued_by && !isPart(saved) && plugins.includes(saved.owner.plugin_id)) found.push(saved);
       }
       const startedAt = ({ attempts }: SessionIndex) => Date.parse(attempts.at(-1)?.started_at ?? "") || 0;
       for (const saved of found.sort((a, b) => startedAt(b) - startedAt(a))) {

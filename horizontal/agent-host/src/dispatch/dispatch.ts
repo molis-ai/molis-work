@@ -181,10 +181,10 @@ export class Dispatches {
     };
     const view = async (part: DispatchConversation, handout: Pick<AgentHandout, "node_id" | "unstarted">, nodes: readonly AgentBoardCell[]): Promise<AgentDelegatedWork> => {
       const state = await scene.state(part), question = state === "waiting-input" || state === "needs-check" ? await returns.question(now(), part) : undefined;
-      const steps = partSteps(nodes, handout.node_id), [active] = openSteps(steps), step = active ?? lastEnded(steps), unstarted = unstartedOf(handout, steps);
+      const steps = partSteps(nodes, handout.node_id), [active] = openSteps(steps), unstarted = unstartedOf(handout, steps), step = active ?? unstarted?.before ?? lastEnded(steps);
       // The run may settle during this read. The text and receipt must describe the same attempt.
       const reply = await partReply(scene, part, step?.attempt_run), facts = await scene.facts?.(part);
-      return { work_id: part.id, title: part.title, state: unstarted?.state ?? (!active && step?.attempt_run && !reply ? "needs-check" : state),
+      return { work_id: part.id, title: part.title, state: (unstarted?.before ? undefined : unstarted?.state) ?? (!active && step?.attempt_run && !reply ? "needs-check" : state),
         ...(reply && isTerminalAgentPhase(reply.phase as AgentRunView["phase"]) ? { result_run_id: reply.run_id } : {}),
         ...(question ? { information: question.information } : {}), ...(reply?.text ? { reply: reply.text } : {}),
         follow_ups: followUps(steps), ...facts?.shown, ...(part.taken_back ? { taken_back: true } : {}) };
@@ -284,7 +284,7 @@ export class Dispatches {
         if (part.taken_back) throw refusal.takenBack();
         if (part.gone) throw part.gone === "archived" ? refusal.archived() : refusal.elsewhere();
         const steps = partSteps(await boards.read(board), handout.node_id), used = followUps(steps), unstarted = unstartedOf(handout, steps);
-        if (unstarted) throw refusal[unstarted.state]();
+        if (unstarted && !unstarted.before) throw refusal[unstarted.state]();
         if (part.held === "stopped") throw refusal.stopped();
         // What the person let go there this once they let for as long as it takes; what they let for good, only while they do.
         const leave = part.taken && (permit ?? { plugin_id: part.taken.plugin_id, once: handout.let_once === true }), holds = leave && await holdPermit(scene, from, leave);
@@ -299,7 +299,8 @@ export class Dispatches {
         // A follow-up is a step of its own beside the part, named after it: an ended step is never reopened. It is waited for too.
         const node_id = steps.length ? `${handout.node_id}.f${used + 1}` : handout.node_id;
         try {
-          await starts.assign(from, part, leave?.once ? { ...handout, let_once: true } : handout, { node_id, under, title: steps.length ? `Follow-up: ${cutHead(text.split("\n")[0]!, 60)}` : part.title }, { brief: text, materials: [] }, assertCurrent);
+          const called = scene.latestRun(from);
+          await starts.assign(from, part, { ...handout, ...(leave?.once ? { let_once: true as const } : {}), ...(called ? { called_by: { session_id, run_id: called } } : {}) }, { node_id, under, title: steps.length ? `Follow-up: ${cutHead(text.split("\n")[0]!, 60)}` : part.title }, { brief: text, materials: [] }, assertCurrent);
         } catch (error) {
           if (scene.startOf(part, handoutRequest(node_id)) === "none") {
             const check = await starts.guard(from, part, assertCurrent);

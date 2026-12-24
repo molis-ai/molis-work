@@ -175,7 +175,8 @@ export class DispatchStarts {
       // The conversation goes on past this input's removal, so only on the permissions it was handed out under.
       await inHandoutEffect(adapter, checked(guard), () => boards.goOn(parent.board!, node_id, guard));
       check();
-      await scene.hold(part);
+      // Only called back so, it stands as it did before.
+      if (node_id === handout.node_id) await scene.hold(part);
       await this.drop(boards, parent, part);
       scene.blocked(part, error, request);
       this.slots.forget(id);
@@ -192,7 +193,7 @@ export class DispatchStarts {
   async withdraw(part: DispatchConversation, control: Pick<AgentActionReviewControl, "beforeEffect" | "assertCurrent">, by: "person" | "conversation" = "person") {
     const parent = this.scene.parentOf(part);
     if (!parent?.board) return;
-    const { adapter, boards } = await this.boards(parent), pending = handoutOf(boards, parent, part)?.pending;
+    const { adapter, boards } = await this.boards(parent), handout = handoutOf(boards, parent, part), pending = handout?.pending;
     if (!pending) return;
     const at = { taskboard_id: parent.board, node_id: pending.node_id }, step = (await boards.read(parent.board)).find(node => node.node_id === pending.node_id);
     const untouched = step && !step.attempted && step.session_id === part.session_id && step.generation === pending.generation
@@ -200,7 +201,7 @@ export class DispatchStarts {
     if (untouched) await inHandoutEffect(adapter, control, () => boards.end({ ...at, if_ready: true, note: "Cancelled before execution" }));
     control.assertCurrent();
     if (untouched) this.slots.forget(part.id);
-    await this.scene.hold(part);
+    if (by === "person" || pending.node_id === handout!.node_id) await this.scene.hold(part);
     // Its input is dropped all the same, so nothing can send it a second time.
     await this.drop(boards, parent, part, undefined, untouched && by === "conversation" ? { node_id: pending.node_id } : undefined);
   }

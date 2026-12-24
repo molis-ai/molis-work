@@ -25,7 +25,7 @@ import {
   dropPartitionPluginHost, existingPartitionPluginHost, keepPartitionPluginHost, partitionHostHome,
 } from "./partition-plugin-hosts.js";
 import {
-  closePartitionHost, entryOf, fixtureManifestOf, holdPartitionInstall, installDatabaseOf, manifestOf,
+  closePartitionHost, entryOf, fixtureManifestOf, holdPartitionInstall, installDatabaseOf, manifestOf, partitionEnabling,
   notePartitionStore, openPluginInstance, type PartitionHostState, type PartitionOpener, type PartitionPeer,
   PartitionPeers, type PartitionPluginInstance, partitionMembersOf, partitionPluginFailure, reconcile,
   releasePartition, runningPlatform, runningPlatforms, type StartInstance, startPartitionPlugin,
@@ -235,6 +235,15 @@ export class PartitionPluginHost {
     return this.plugins().filter(id => this.state.entries.get(id)?.definition.manifest.integrations?.some(declares));
   }
 
+  /** What each plugin enabled in a partition declares, whether it runs or not; none is started for it. */
+  async enabledManifests(partitionId: string): Promise<readonly PluginManifest[]> {
+    const enabled = this.plugins(), { members } = await partitionMembersOf(this.state, partitionId);
+    return enabled.filter(id => members.includes(id)).flatMap(id => this.state.entries.get(id)?.definition.manifest ?? []);
+  }
+
+  /** Over once what a partition enables is up, when it is just being opened or changed; at once otherwise. */
+  async settled(partitionId: string): Promise<void> { await this.state.rounds.get(partitionId); }
+
   /** Whether this partition is currently held open by the Host. */
   isPartitionOpen(partitionId: string): boolean { return this.state.open.has(partitionId); }
 
@@ -269,6 +278,9 @@ export class PartitionPluginHost {
 
   /** Holds a package install in flight so membership rounds leave its instance to that install until it commits (`P0-1 / host-01`). */
   holdInstall(pluginId: string, partitionId: string): () => void { return holdPartitionInstall(this.state, pluginId, partitionId); }
+
+  /** What a plugin does by itself as it starts waits for this while the install or enable that starts it has not committed; none when it is on here. */
+  enabling(pluginId: string, partitionId: string): Promise<void> | undefined { return partitionEnabling(this.state, pluginId, partitionId); }
 
   /**
    * Has the plugin that owns a session start its next round (`onContinue`), its instance started for it when it does not run there. A plugin

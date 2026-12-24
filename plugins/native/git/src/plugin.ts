@@ -1,9 +1,12 @@
+import { setTimeout } from "node:timers/promises";
+import type { ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   HOST_REVIEW_SETTLED_EVENT,
   HOST_WORKSPACE_CHANGED_EVENT,
   type HostReviewSettledPayload,
   type PluginContribution,
   type PluginDefinition,
+  type PluginExecutionControl,
   type PluginEventDeliveryContext,
   type PluginRouteBinding,
   type PluginStartContext,
@@ -11,8 +14,9 @@ import {
 import { chunkedJsonRoute, createPluginRouteBinder, routePageQuery } from "@molis-ai/molis-work-plugin-sdk";
 import { gitActions } from "./action-definitions.js";
 import { GIT_OPERATION_UPDATED_EVENT, type GitOperationUpdate, gitEventTypes } from "./events.js";
-import { GIT_PUSHES_JOB, gitManifest, gitUiContribution } from "./manifest.js";
+import { GIT_NOTES_JOB, GIT_PUSHES_JOB, gitManifest, gitUiContribution } from "./manifest.js";
 import { gitActionHandlers } from "./actions.js";
+import { listening } from "./pull-notes.js";
 import { gitPushNotices } from "./push-notices.js";
 import { gitPlatform } from "./vcs.js";
 
@@ -60,6 +64,8 @@ function gitRoutes(context: PluginStartContext): PluginRouteBinding[] {
     route(gitActions.pullsFix, request => request.body),
     route(gitActions.pullsFixes, request => ({ ...named(request), number: numbered(request, "number") })),
     route(gitActions.pullsFixStop, request => request.body),
+    route(gitActions.notesRead, () => ({})),
+    route(gitActions.notesClose, () => ({})),
     route(gitActions.conflict, request => ({ path: String(request.query?.path ?? ""), ...named(request) })),
     route(gitActions.operations, request => paged(request, "operation_id")),
     chunkedJsonRoute(route(gitActions.prepareOperation, request => request.body)),
@@ -87,15 +93,25 @@ export function createGitPlugin(ports: GitPluginPorts = {}): PluginDefinition {
       // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
       // Git's own pages read the working tree again (PG-061). Only from a delivery: Git keeps no timer or listener that could
       // call it once this activation has stopped (BL-411).
-      const readAgain = () => context.services?.ui.invalidate();
+      const readAgain = () => context.services?.ui.invalidate(), actions = context.services?.actions;
       const platform = gitPlatform(context), pushes = gitPushNotices(platform);
       // A delivery is no call of Git's own, and only a call can tell the person something or run git.
       const followPushes = async (delivery: PluginEventDeliveryContext, operation?: { kind: string; operation_id: string }) => {
         if (pushes.waiting(operation)) await context.services!.actions!.invoke(gitActions.pushesFollow, operation ? { operation } : {},
           { signal: delivery.signal, beforeEffect: async () => { delivery.beforeEffect(); }, assert_authority_current: delivery.beforeEffect });
       };
-      if (pushes.waiting()) context.services!.background?.keep(GIT_PUSHES_JOB, async control => { await context.services!.actions!.invoke(gitActions.pushesFollow, {}, control); });
+      // A job kept here can run before the platform has registered what Git offers, and would find its own action missing.
+      const offered = async (action: ActionReference, { signal }: PluginExecutionControl) => { for (let turns = 0; turns < 400 && !actions!.availability(action).available; turns++) await setTimeout(25, undefined, { signal }); };
+      if (pushes.waiting()) context.services!.background?.keep(GIT_PUSHES_JOB, async control => { await offered(gitActions.pushesFollow, control); await actions!.invoke(gitActions.pushesFollow, {}, control); });
+      // Git's times are let go while it is turned off, and a note may have come meanwhile: each start looks once, where that is turned on.
+      context.services?.background?.keep(GIT_NOTES_JOB, async control => { if (!listening(context.services!.database!)) return; await offered(gitActions.notesWake, control); await actions!.invoke(gitActions.notesWake, { started: true }, control); });
       return {
+        // Taken inside an action of Git's own, so that it is recorded and may reach the platform's services.
+        onDue: async (_entry, delivery) => {
+          const control: PluginExecutionControl = { signal: delivery.signal, beforeEffect: async () => { delivery.beforeEffect(); }, assert_authority_current: delivery.beforeEffect };
+          if ((await actions?.invoke(gitActions.notesCheck, {}, control))?.wake) await actions!.invoke(gitActions.notesWake, { started: false }, control);
+          return {};
+        },
         views: [gitUiContribution],
         routes: gitRoutes(context),
         actions: gitActionHandlers(context, platform, pushes),

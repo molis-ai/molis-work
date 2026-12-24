@@ -24,7 +24,8 @@ export type Menu =
   | { readonly kind: "add"; readonly after: string | null; /** Inside a step: one of its paths, or the step done for each thing. */ readonly inside?: string }
   | { readonly kind: "answers"; readonly step: string; readonly path: string }
   | { readonly kind: "value"; readonly step: string; readonly field: string }
-  | { readonly kind: "start" }
+  /** What starts it, and which object it starts for. */
+  | { readonly kind: "start" | "thing" }
   | { readonly kind: "swap" | "how" | "pass" | "otherwise" | "only" | "more" | "step" | "who" | "doing" | "out"; readonly step: string };
 
 /** Before it is turned on: what is there already (null while it is counted), and what the person says to do with it. */
@@ -51,6 +52,10 @@ export interface Ui {
   abilities: readonly Ability[] | null;
   sources: readonly ObjectSource[];
   objects: PickedObject[] | null;
+  /** The sources that hold more than was read so far, each with where it goes on; they are read when the person looks for something by name. */
+  rest: { readonly source: ObjectSource; readonly cursor: string }[];
+  /** More is being read just now. */
+  seeking: boolean;
   rules: readonly JudgeRule[] | null;
   /** The person's roles, as an AI step can work as one. */
   roles: readonly PickedRole[];
@@ -64,7 +69,7 @@ export interface Ui {
   asked: boolean;
   folds: Record<string, boolean>;
   /** The thing of a run that is opened, and what was read of it. */
-  opened: { readonly step: string; readonly item: string; /** It waited for the person when it was opened: once dealt with, the next one opens. */ readonly asked?: true; readonly whole?: RunItem } | null;
+  opened: { readonly run: string; readonly step: string; readonly item: string; /** It waited for the person when it was opened: once dealt with, the next one opens. */ readonly asked?: true; readonly whole?: RunItem } | null;
   busy: boolean;
 }
 
@@ -84,6 +89,8 @@ export interface WorkflowsPage {
   asks: string | null;
   /** The place the platform's send card stands over. */
   sending?: HTMLElement;
+  /** The person opened a thing themselves, and its send, if it has one, is still to be put before the others. */
+  picked?: boolean;
   /** The place the platform's card for turning it on stands over. */
   granting?: HTMLElement;
   /** The repeat editor, for as long as its place is there. */
@@ -99,7 +106,7 @@ export function createPage(host: WorkflowsHost, root: HTMLElement): WorkflowsPag
   const request = pluginRequest(host, { readRefusal: true, fallback: () => t.text("workflows.error.request") });
   return { host, root, listEl: required(root, "[data-wf-list]"), space: required(root, "[data-wf-workspace]"), view: required(root, "[data-wf-view]"), pop: required(root, "[data-wf-pop]"),
     api: (path, body) => request(body === undefined ? "GET" : "POST", "/workflows" + path, body), failure: createFailureToast(root, host.scope),
-    ui: { list: [], listCursor: null, loaded: false, flow: null, gaps: {}, auto: null, asking: null, timing: false, ai: false, run: null, past: false, runs: [], runsCursor: null, abilities: null, sources: [], objects: null, rules: null, roles: [],
+    ui: { list: [], listCursor: null, loaded: false, flow: null, gaps: {}, auto: null, asking: null, timing: false, ai: false, run: null, past: false, runs: [], runsCursor: null, abilities: null, sources: [], objects: null, rest: [], seeking: false, rules: null, roles: [],
       menu: null, query: "", within: null, undo: null, asked: false, folds: {}, opened: null, busy: false },
     nav: 0, asks: null, saving: Promise.resolve(), typed: null };
 }
@@ -151,14 +158,39 @@ function rolesOf(catalog: CharacterRoleCatalog | null): PickedRole[] {
 
 /** The things of this project that can be picked. A plugin that cannot list its own just now leaves the others there. */
 export async function loadObjects(page: WorkflowsPage): Promise<void> {
-  const { ui } = page;
-  const lists = await Promise.all(ui.sources.map(async source => {
+  const { ui } = page, { items, rest } = await readObjects(page, ui.sources.map(source => ({ source, cursor: null })));
+  Object.assign(ui, { objects: items, rest });
+}
+async function readObjects(page: WorkflowsPage, from: readonly { readonly source: ObjectSource; readonly cursor: string | null }[]): Promise<{ items: PickedObject[]; rest: Ui["rest"] }> {
+  const rest: Ui["rest"] = [], lists = await Promise.all(from.map(async ({ source, cursor }) => {
     try {
-      const { items } = await page.api<{ items: readonly SearchEntry[] }>("/objects", { source: source.action });
+      const { items, next_cursor } = await page.api<{ items: readonly SearchEntry[]; next_cursor: string | null }>("/objects", { source: source.action, cursor });
+      if (next_cursor !== null) rest.push({ source, cursor: next_cursor });
       return items.map((entry): PickedObject => ({ owner: source.owner, group: source.group, kind: entry.subject.kind, id: entry.subject.id, title: entry.title || t.text("workflows.page.untitled") }));
-    } catch { return []; }
+    } catch {
+      // What could not be read on is not all there is: it is gone on with the next time something is typed.
+      if (cursor !== null) rest.push({ source, cursor });
+      return [];
+    }
   }));
-  ui.objects = lists.flat();
+  return { items: lists.flat(), rest };
+}
+/** How far each source is read on for one thing typed; typing more goes on from there. */
+const PAGES_AT_ONCE = 20;
+/** Reads on where a source holds more, for as long as the person looks for something by its name. */
+export async function seekObjects(page: WorkflowsPage, show: () => void): Promise<void> {
+  const { ui } = page;
+  if (ui.seeking || !ui.objects) return;
+  ui.seeking = true;
+  try {
+    for (let pages = 0; ui.rest.length && ui.query.trim() && pages < PAGES_AT_ONCE; pages++) {
+      const { items, rest } = await readObjects(page, ui.rest);
+      const stuck = !items.length && rest.length === ui.rest.length;
+      ui.objects.push(...items); ui.rest = rest;
+      if (stuck) break;
+      show();
+    }
+  } finally { ui.seeking = false; show(); }
 }
 
 export const abilityFor = (ui: Ui, step: WorkflowStep) => step.type === "ability"

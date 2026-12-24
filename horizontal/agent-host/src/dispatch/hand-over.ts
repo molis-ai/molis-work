@@ -5,7 +5,7 @@ import { isTerminalAgentPhase, type AgentHandoutPermit, type AgentRunPhase, type
 import { agentErrors } from "../errors.js";
 import { DELEGATION_TOOLS } from "../gateway-prompts.js";
 import { mayHandWork, reviewField, reviewText } from "../review-decisions.js";
-import { boardsOf } from "./parts.js";
+import { boardsOf, handoutChanged, worksFor } from "./parts.js";
 import type { DispatchConversation, DispatchPlace, DispatchScene, DispatchTaken, DispatchTaker, DispatchTakers } from "./port.js";
 import { dispatchRole, type DispatchRole, type RolePlaces } from "./roles.js";
 
@@ -131,6 +131,23 @@ export async function openThere(scene: Pick<DispatchScene, "host" | "takers">, f
   await boards.handouts.load(runtime_session_id);
   await boards.handouts.adopt(runtime_session_id, { board: from.board!, role_id: there.role_id, as: { id: characterRefKey(as.ref), character_id: as.character_id, title: as.title }, taken_as: session_id });
   return { plugin_id: there.plugin_id, session_id, runtime_session_id };
+}
+
+/**
+ * For a conversation another plugin took: whose part it is, and the round there it is at work for, if not for the person. None for any other
+ * conversation. Its own plugin goes on with it by itself, and what may still go on is asked where the work came from (S-executor-handed).
+ */
+export async function takenFor(boards: AgentConversationBoardPort, session: string): Promise<{ readonly plugin_id: string; readonly round?: AgentRunRef } | undefined> {
+  const { handouts } = boards;
+  await handouts.load(session);
+  const from = handouts.session(session)?.handed_from;
+  if (!from?.taken_as) return undefined;
+  const giver = handouts.conversationOf(from.board);
+  if (giver) await handouts.load(giver);
+  const owner = giver && handouts.session(giver)?.owner;
+  if (!owner) throw handoutChanged("Whose part it is cannot be told");
+  const handout = handouts.of(giver).find(one => one.part_id === session), round = handout && worksFor(boards, session, handout);
+  return { plugin_id: owner.plugin_id, ...(round ? { round } : {}) };
 }
 
 /** How a round of a part ended or stands, and what it said last in its own words. */

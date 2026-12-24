@@ -14,7 +14,8 @@ import { sessionNotices } from "./notices.js";
 import { codingHeldChange, codingInputPatch } from "./inputs.js";
 import { codingWriterAssignments } from "./writers.js";
 import { codingStoreErrors, nextUpdatedAt, tellSessionChanged, type CodingSessionRecord } from "./store.js";
-import { queuedRound, type CodingWaitView } from "./waits.js";
+import { queuedByPerson } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import type { CodingWaitView } from "./waits.js";
 import { stateFromStatus, type CodingSessionState, sessionState } from "./projection.js";
 import { inspectCodingEnvironment } from "./git-actions.js";
 import { ActionError, defineErrorCodes, searchRevisionOf, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -82,7 +83,7 @@ const readState = async (a: CodingActivation, api: Capabilities, execution: Codi
     }))),
   ]);
   const defaultWorkspace = folders?.directories.find(folder => folder.default) ?? null;
-  return { sessions: shown, skills, mcp, models: execution.models.list(),
+  return { sessions: shown, skills, mcp, models: execution.models.list(), starting_model: execution.models.starting(),
     // The Runtime a new session runs on; the page reads the role matrix of the open session's Runtime, or this one when none is open.
     project_runtime_id: library?.runtime_id ?? null,
     // Where the page's new rounds run unless the person picks another folder on the page: the project's default directory (SSC-17). Which folder
@@ -447,7 +448,7 @@ const ROUTES: RouteMaker[] = [
       if (action === "cancel") {
         // Its round is being started this moment, whoever asked for it: nothing is left to give up, only a round to stop. One the person
         // queued is given up at the Host, which refuses that start.
-        if (!queuedRound(wait!.wait) && (busy.has(record.session_id) || wait!.continuation?.starting || wait!.continuation?.state === "claimed"))
+        if (!queuedByPerson(wait!.wait) && (busy.has(record.session_id) || wait!.continuation?.starting || wait!.continuation?.state === "claimed"))
           throw codingSessionErrors.not_waiting("The round is already starting", { key: "coding.server.not-waiting" });
         await giveUp(wait!);
         return { cancelled: true };

@@ -126,7 +126,7 @@ export interface PluginBackgroundClient {
   /**
    * A job declared in the Manifest's `background.jobs`, kept for as long as this activation runs (PG-038). It is kept only from three
    * places: this installation's command once its last authority check passed (`beforeEffect()` returned), the activation's `start()`
-   * before it returns, and another job of this activation. It reaches actions only as this installation, never as the caller. It stops
+   * before it returns (it begins once the project has the plugin on, so `start()` must not wait for it), and another job of this activation. It reaches actions only as this installation, never as the caller. It stops
    * when the call that registered it is cancelled or revoked (C-09), the plugin stops, the installation is revoked or replaced, its
    * project is closed or deleted, or the Home closes; from then on every write through the platform is refused. Record what is
    * unfinished before registering, so the next `start()` can pick it up.
@@ -162,10 +162,12 @@ export interface PluginKeptJob {
 /**
  * One thing a piece of work does when nobody is there, as the plugin names it for the platform's card. With `action` the card says what that action
  * is and whose; without one it is `model` (the plugin's own text model) or `person` (it stops there for the person). `about` says what it is done
- * to, in the plugin's words; `later` that this is known only once an earlier step has run.
+ * to, in the plugin's words; `later` that this is known only once an earlier step has run. `role` names the role an action reads how to work as
+ * (`characters.content.read`): the card says its name as it is kept, and the work reads that one and no other.
  */
 export type UnattendedUse =
-  | { readonly action: import("./actions.js").ExactActionReference; readonly account?: string; readonly about?: string; readonly later?: true }
+  | { readonly action: import("./actions.js").ExactActionReference; readonly account?: string;
+      readonly role?: import("../modules/character-refs.js").CharacterChoiceRef; readonly about?: string; readonly later?: true }
   | { readonly kind: "model" | "person"; readonly about?: string };
 
 /** What a person's grant for work with nobody there covers, as the card listed it (`capability.runsByItself`). */
@@ -175,7 +177,12 @@ export interface UnattendedCoverage {
   readonly version: string;
   readonly uses: readonly { readonly action: import("./actions.js").ExactActionReference; readonly effect: import("./shared-helpers.js").EffectClass;
     /** What the action asked for then. */
-    readonly permissions: readonly string[]; readonly account?: string }[];
+    readonly permissions: readonly string[]; readonly account?: string; /** The one role it reads (`characterRefKey`). */ readonly role?: string;
+    /** It may read what the project's plugins keep while it is called (`ActionMetadata.reads_project`): the actions of `reads`. */ readonly reads_project?: true }[];
+  /** The reading actions the project offered when the person agreed that it reads what they can see there. One that came later is not among them. */
+  readonly reads?: readonly { readonly action: import("./actions.js").ExactActionReference; readonly permissions: readonly string[] }[];
+  /** With `reads`: the providers whose content is the person's alone (`owner_only`, their roles), which the card said is not read. */
+  readonly apart?: readonly string[];
   /** What it stops at for the person each time, such as a send: it may look these up to say what waits, and calls none of them. */
   readonly asks: readonly import("./actions.js").ExactActionReference[];
 }
@@ -218,6 +225,18 @@ export interface PluginDueEntry {
   readonly due_at: string;
 }
 
+/** What an entry waits for. `quiet_ms` is two minutes and `most_ms` half an hour unless said otherwise. */
+export interface PluginDueWatch {
+  readonly subject: { readonly plugin_uuid: string; readonly kind: string; readonly id: string };
+  readonly quiet_ms?: number;
+  readonly most_ms?: number;
+}
+/**
+ * Who changed the object since the last wake: this plugin's own pieces of work, by the name their calls carried (`PluginExecutionControl.work`), and
+ * whether anyone else did. `gone`: the last thing done to it was deleting it.
+ */
+export interface PluginDueChange { readonly works: readonly string[]; readonly others: boolean; readonly gone?: true }
+
 /** `services.due`: a per-partition instance's own entries. The owner (installation, plugin, partition) is the platform's stamp, never the plugin's word. */
 export interface PluginDueClient {
   /** Registers or moves one entry; the same key again moves it. */
@@ -228,7 +247,15 @@ export interface PluginDueClient {
    * The same rule or interval again changes nothing.
    */
   repeat(entryKey: string, timing: DueRepeat): PluginDueEntry | null;
+  /**
+   * Keeps one entry that falls due once an object changed: `quiet_ms` after its last change, and `most_ms` after the first at the latest while it
+   * goes on changing. It stays and waits for the next change after each wake; the same watch again changes nothing. What counts is a change made in
+   * this partition on this computer by an action whose result names that object; one that another device synced here does not. An object of
+   * another plugin needs `actions:delegate`.
+   */
+  watch(entryKey: string, watch: PluginDueWatch): void;
   cancel(entryKey: string): boolean;
+  /** The entries with a time: one that watches is here once its object changed. */
   list(page?: PageRequest): Page<PluginDueEntry>;
   /** The times this instance's own entries missed in the last 30 days (the Host was off or asleep past the grace); none of them was run. Oldest first. */
   missed(page?: PageRequest & { readonly entry_key?: string }): Page<PluginDueEntry>;
@@ -239,6 +266,8 @@ export interface PluginDueDelivery extends PluginDueEntry {
   readonly source: "plugin" | "overview";
   readonly late: boolean;
   readonly delivered_at?: string;
+  /** Set for an entry that watches an object (`services.due.watch`). */
+  readonly change?: PluginDueChange;
 }
 
 /** What `onDue` is given: the partition it runs in and the delivery's own authority, as an event handler is. */
@@ -441,6 +470,11 @@ export type PluginExecutionControl = import("./action-errors-and-client.js").Act
   readonly project_id?: string;
   /** Display name read from the Host catalog; grants no authority. */
   readonly project_title?: string;
+  /**
+   * On a call through `services.actions.directory`: the piece of this plugin's own work the call belongs to, by the plugin's own name for it. What
+   * the call changes, and whatever it causes changes, is then known as made by that work (`PluginDueChange.works`). It grants nothing.
+   */
+  readonly work?: string;
 };
 
 export interface PluginRouteResponse {

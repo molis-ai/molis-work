@@ -1,6 +1,6 @@
 import type { OwnedTextRef } from "../platform/ui-surface-types.js";
 import type { ActionReference, ActionDefinition } from "../platform/actions.js";
-import type { PluginFileChangesReviewDocument, PluginOperationReviewDocument } from "../platform/plugin-reviews.js";
+import type { PluginFileChangesReviewDocument, PluginOperationReviewDocument, PluginReviewField } from "../platform/plugin-reviews.js";
 import type { PluginVcsSourceRun } from "../platform/plugin-vcs.js";
 import type { ReviewReference, ReviewDecisionAvailability, ReviewDecisionReference, ReviewDecisionSource, ReviewNotice } from "../platform/placement-review-types.js";
 import type { AgentRunRef } from "./agent-host-runtime.js";
@@ -270,6 +270,11 @@ export interface AgentReviewReceipt {
   source?: ReviewDecisionSource;
   /** Human evidence, projected only after the execution owner has settled the original effect. */
   reconciliation?: { actor_id: string; at: string; reason: string };
+  /**
+   * Beside `effect_uncertain` only: a person looked at how the place stands and goes on with it. It claims neither that the operation happened
+   * nor that it did not, and never runs it again; other operations in the folder no longer wait for it.
+   */
+  acknowledged?: { actor_id: string; at: string };
   /** Approved by a person's lasting command grant in UnifiedPermissionService, not by a new click. */
   standing_rule?: { set_by: string; set_at: string };
 }
@@ -291,6 +296,8 @@ export interface AgentReviewObservation {
   observed_at: string;
   matches_before: boolean;
   matches_after: boolean;
+  /** How the place stands now, in the asking plugin's own words. */
+  fields?: readonly PluginReviewField[];
 }
 
 export interface AgentReviewRecoveryView {
@@ -298,13 +305,15 @@ export interface AgentReviewRecoveryView {
   receipt: AgentReviewReceipt;
   observation: AgentReviewObservation | null;
   can_confirm_not_happened: boolean;
+  /** Whether the person can go on with the folder, the outcome left unknown (`AgentReviewReceipt.acknowledged`). */
+  can_acknowledge: boolean;
   /** A platform state message, or the complete original error from the kind's reconcile action. */
   message: OwnedTextRef | string;
 }
 
 export interface AgentReviewRecoveryInput {
   review_id: string;
-  action: "refresh" | "not-happened" | "undo";
+  action: "refresh" | "not-happened" | "acknowledge" | "undo";
   actor_id: string;
   revision?: string;
   reason?: string;

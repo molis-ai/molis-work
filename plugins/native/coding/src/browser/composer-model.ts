@@ -30,8 +30,8 @@ export interface ComposerModelPorts extends Pick<PagePorts, "lifetime" | "transl
 }
 
 export interface ComposerModels {
-  /** Fills the model choice from the catalog. */
-  fill(next: readonly ModelChoice[]): void;
+  /** Fills the model choice from the catalog; `starting` is what a session that has chosen none starts with, if anything is. */
+  fill(next: readonly ModelChoice[], starting?: ModelChoice | null): void;
   /** The chosen model as `[provider_id, model_id]` in JSON, the way rounds are started with it; "" when none is. */
   value(): string;
   /** Chooses a model by that value; one the catalog no longer lists is kept, said to be unavailable, so a send can say so. */
@@ -62,15 +62,15 @@ export function composerModels(ports: ComposerModelPorts): ComposerModels {
   const note = q("[data-coding-model-note]"), rows = q("[data-coding-round-model] > :last-child"); // the rows of the SDK's settings section (ui.ts), which has no title or lead and nothing after its rows
   const effortKeys: Readonly<Record<string, string>> = { low: "coding.effort.low", medium: "coding.effort.medium", high: "coding.effort.high" };
   let list: readonly ModelChoice[] = [], live: ComposerRun | null = null, busy = false, switching = false, round: ComposerRun | null = null;
-  let value = "", effort = "", listed = "", effortListed = "";
+  let value = "", start = "", effort = "", listed = "", effortListed = "";
   const key = (item: Pick<ModelChoice, "provider_id" | "model_id">) => JSON.stringify([item.provider_id, item.model_id]);
   const inUse = (run: ComposerRun, choice: ModelChoice) => {
     const provider = run.model_switch?.now ? run.model_switch.now_provider_id : run.frozen?.provider_id;
     return choice.model_id === (run.model_switch?.now ?? run.frozen?.model_id) && (!provider || choice.provider_id === provider);
   };
   const chosen = () => list.find((item) => key(item) === value) || null;
-  /** No model chosen yet (a session started before any was set up): the first the catalog lists, as the select shows it. */
-  const settle = () => { if (!value && list.length) value = key(list[0]!); };
+  /** No model chosen yet (a session started before any was set up): the one a new session starts with, and none when the person has to pick. */
+  const settle = () => { if (!value) value = start; };
   /** What the round on show really uses: its start model, a switch taken or asked for, its effort and thinking. */
   const noteOf = (on: ComposerRun) => [
     readText("coding.model.round", { model: on.model_switch?.now ? readText("coding.model.switched", { now: on.model_switch.now, start: on.frozen?.model_id ?? "" }) : on.frozen?.model_id || "" }),
@@ -107,7 +107,7 @@ export function composerModels(ports: ComposerModelPorts): ComposerModels {
     const options = list.map((item) => ({ value: key(item), label: item.label }));
     // A session started on a model the catalog no longer lists keeps it, said to be unavailable, until another is chosen.
     if (value && !options.some((one) => one.value === value)) options.push({ value, label: readText("coding.model.unavailable") });
-    if (!options.length) options.push({ value: "", label: readText("coding.model.none") });
+    if (!value) options.unshift({ value: "", label: readText(options.length ? "coding.model.choose-first" : "coding.model.none") });
     const modelLabel = readText("coding.model.label");
     const modelRow = row("data-coding-model-row", () => renderSettingRow({ name: modelLabel, hint: "", attrs: { "data-coding-model-row": "" }, nameAttrs: { "data-coding-model-name": "" }, hintAttrs: { "data-coding-model-hint": "" },
       control: renderSelect({ attrs: { "data-coding-model": "", "aria-label": modelLabel } }) }))!;
@@ -209,8 +209,9 @@ export function composerModels(ports: ComposerModelPorts): ComposerModels {
   });
   lifetime.listen(rows, "click", (event) => { if (event.target instanceof Element && event.target.closest("[data-coding-model-switch]")) void switchTo(); });
   return {
-    fill(next) {
+    fill(next, starting) {
       list = next;
+      start = starting ? key(starting) : "";
       settle();
       paint();
     },

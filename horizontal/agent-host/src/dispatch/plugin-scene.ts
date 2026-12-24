@@ -14,7 +14,7 @@ import { goOn, startedLike } from "../rounds/going-on.js";
 import { sessionSubagentExecution } from "../run-start.js";
 import { Dispatches } from "./dispatch.js";
 import { eachRound, openThere, replyIn, rolesFor, takenState } from "./hand-over.js";
-import { checked, handoutChanged, handoutOf, inHandoutEffect, openSteps, partSteps, unstartedOf } from "./parts.js";
+import { calledBy, checked, handoutChanged, handoutOf, inHandoutEffect, openSteps, partSteps, unstartedOf, worksFor } from "./parts.js";
 import type { DispatchConversation, DispatchInput, DispatchScene, DispatchTaken, DispatchTakers } from "./port.js";
 import { dispatchRole } from "./roles.js";
 
@@ -37,8 +37,15 @@ export interface PluginDispatchPorts {
   assertMayStart(): void;
   /** What it may start now, outside any call of its own. */
   authorize(): Promise<AgentStartAuthority>;
+  /**
+   * Has a round of a part start, as far as the work it is for may still go on: `undefined`, with nothing started, once what another plugin handed over
+   * (S-executor-handed) was stopped or taken back. `round`: that of the conversation the part works for.
+   */
+  onward<T>(round: AgentRunRef, start: () => Promise<T>): Promise<T | undefined>;
 }
 
+/** What a round of a part is told. */
+type PartTold = Pick<AgentStartRequest, "task"> & Partial<Pick<AgentStartRequest, "text_materials" | "queued" | "resume_answer" | "original_input">>;
 /** How a round of a part is started beside what it is told. `request`: the key it starts under, once. `person`: their own words, which may use their fresh permission of the part. */
 interface PartStart { request?: string; round_instructions?: AgentStartAuthority["round_instructions"]; check?(): void; person?: NonNullable<AgentStartRequest["original_input"]> }
 
@@ -123,9 +130,29 @@ export class PluginDispatches {
     const part = this.#conversation(session.session_id);
     // What the person stopped goes on when they say so, and not before.
     if (!part || part.held === "stopped") return { later: { code: "agent.handout_changed" } };
-    const { authority, taken } = await this.#under(part), answer = await goOn(this.host, session, this.ports.owner, authority);
-    if ("run" in answer) await taken(answer.run);
-    return answer;
+    return await this.#onward(part, async () => {
+      const { authority, taken } = await this.#under(part), answer = await goOn(this.host, session, this.ports.owner, authority);
+      if ("run" in answer) await taken(answer.run);
+      return answer;
+    }) ?? { refused: { code: "agent.continuation_stopped" } };
+  }
+
+  /** A round of a part as far as the work it is for may still go on. `step`: the Host starts it on a step of the part's (its assignment, a call-back), which is never the person's, whatever they did with it before. */
+  #onward<T>(part: DispatchConversation, start: () => Promise<T>, step = false): Promise<T | undefined> {
+    const handout = handoutOf(this.#boards, this.dispatches.scene.parentOf(part), part);
+    if (!handout) throw handoutChanged();
+    const round = step ? calledBy(handout) : worksFor(this.#boards, part.id, handout);
+    return round ? this.ports.onward(round, start) : start();
+  }
+  /** Each round of a part, here or in another plugin, but one the person starts themselves. */
+  async #begin<T>(part: DispatchConversation, { person, request }: Pick<PartStart, "person" | "request">, start: () => Promise<T>): Promise<T> {
+    const begun = person ? await start() : await this.#onward(part, start, request !== undefined);
+    if (!begun) throw agentErrors.delegation_ended("The work this part is for was stopped or taken back", { key: "workbench.agent-host.error.grant-ended" });
+    return begun;
+  }
+  /** The same for a helper of `round`, be that one of a part or of the conversation itself. One of a part taken from elsewhere is asked for where that came from (`takenFor`). */
+  async onward<T>(round: AgentRunRef, start: () => Promise<T>): Promise<T | undefined> {
+    return await this.carries(round.session_id) ? this.#onward(this.#conversation(round.session_id)!, start) : this.ports.onward(round, start);
   }
 
   /** The person answered what a part asks, or the conversation that handed it out did. A question kept over a restart has no round left to take the answer: the next one does. */
@@ -157,7 +184,7 @@ export class PluginDispatches {
       : (await this.#start(part, { task, original_input: given }, { person: given, check })).ref);
   }
 
-  /** What a round of this session handed out, each as it stands now. */
+  /** What a round of this session handed out, each as it stands now. `works_for`: the round it is at work for, if not for the person. */
   async parts(session: string) {
     await this.#boards.handouts.load(session);
     const parent = this.#conversation(session);
@@ -165,7 +192,7 @@ export class PluginDispatches {
     return Promise.all(this.dispatches.returns.parts(this.#boards, parent).map(async ({ part, handout }) => {
       await this.#boards.handouts.load(part.id);
       const { taken } = part, there = taken && await this.ports.takers?.standing(parent.space, taken.plugin_id).catch(() => undefined);
-      return { part, handout, title: this.#boards.handouts.session(part.id)?.handed_from?.as?.title, state: await this.dispatches.scene.state(part),
+      return { part, handout, title: this.#boards.handouts.session(part.id)?.handed_from?.as?.title, state: await this.dispatches.scene.state(part), works_for: worksFor(this.#boards, part.id, handout)?.run_id,
         ...(taken && there ? { works_in: { title: there.title, session: { kind: there.session_kind, id: taken.session_id } } } : {}) };
     }));
   }
@@ -205,12 +232,12 @@ export class PluginDispatches {
     return this.dispatches.endOpen(part, "This subtask was stopped", person, control);
   }
 
-  /** The person puts a conversation away: what it handed out and is not done ends first, and nothing of that starts a turn of it. */
-  async end(session: string, control: AgentActionReviewControl): Promise<void> {
-    await this.#boards.handouts.load(session);
-    const of = this.#conversation(session), parts = of?.board && !of.handed_on ? this.dispatches.returns.parts(this.#boards, of) : [];
-    if (!parts.length) return;
-    await inHandoutEffect(this.#adapter, control, () => this.#boards.hold({ taskboard_id: of!.board!, note: "The user put this conversation away" }));
+  /** The person puts a conversation away: what it handed out (`rounds`: what works for these alone) and is not done ends first, and nothing of that starts a turn of it. */
+  async end(session: string, control: AgentActionReviewControl, rounds?: readonly AgentRunRef[]): Promise<void> {
+    const all = await this.parts(session), parts = rounds ? all.filter(({ works_for }) => rounds.some(round => round.run_id === works_for)) : all;
+    const of = this.#conversation(session);
+    if (!of?.board || of.handed_on || !parts.length) return;
+    if (parts.length === all.length) await inHandoutEffect(this.#adapter, control, () => this.#boards.hold({ taskboard_id: of.board!, note: "The user put this conversation away" }));
     for (const { part } of parts) await this.stop(part, control);
     const over = [...this.#stopping.values()].flatMap(one => parts.some(({ part }) => part.id === one.part) ? [one.over] : []);
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -287,17 +314,18 @@ export class PluginDispatches {
       beforeDispatch: async () => { await slots.enter(part.id); current(); return authority.beforeDispatch?.(); },
       assertBeforeDispatch: purpose => { requireSynchronous(authority.assertBeforeDispatch?.(purpose)); current(purpose); },
       handing: () => { if (also.request) this.#sent.add(also.request); } };
-    return { round, authority: under, taken: async (run: AgentRunRef) => { this.#follow(part.id, run); await accepted(); await this.#hold(part, false); } };
+    return { round, authority: under, taken: async (run: AgentRunRef) => { this.#follow(part.id, run); await accepted(); if (also.person) await this.#hold(part, false); } };
   }
 
   /** Start a round of a part that is told something: its assignment, an answer, the person's words. Each is started alike. */
-  async #start(part: DispatchConversation, told: Pick<AgentStartRequest, "task"> & Partial<Pick<AgentStartRequest, "text_materials" | "queued" | "resume_answer" | "original_input">>,
-    also: PartStart = {}): Promise<AgentRunHandle> {
-    const { round, authority, taken } = await this.#under(part, also), { role } = part;
-    const handle = await this.host.start(RUNTIME, { ...this.ports.owner, session: this.#ref(part.id), session_title: part.title, ...startedLike(round, withDefaults(authority.manifest).conversation),
-      ...(role ? { character: dispatchRole(authority.roles?.() ?? null, role.id).ref } : {}), ...(round.frozen.action_gateway ? { action_gateway: true } : {}), ...told }, authority);
-    await taken(handle.ref);
-    return handle;
+  async #start(part: DispatchConversation, told: PartTold, also: PartStart = {}): Promise<AgentRunHandle> {
+    return this.#begin(part, also, async () => {
+      const { round, authority, taken } = await this.#under(part, also), { role } = part;
+      const handle = await this.host.start(RUNTIME, { ...this.ports.owner, session: this.#ref(part.id), session_title: part.title, ...startedLike(round, withDefaults(authority.manifest).conversation),
+        ...(role ? { character: dispatchRole(authority.roles?.() ?? null, role.id).ref } : {}), ...(round.frozen.action_gateway ? { action_gateway: true } : {}), ...told }, authority);
+      await taken(handle.ref);
+      return handle;
+    });
   }
 
   /** The same of a part in another plugin: its own settings, folder and tools are that plugin's, and so is every check of them. */
@@ -311,14 +339,14 @@ export class PluginDispatches {
     current();
     if (also.request) this.#sent.add(also.request);
     let run_id: string;
-    try { ({ run_id } = await this.ports.takers!.start(part.space, taken, given, current)); }
+    try { ({ run_id } = await this.#begin(part, also, () => this.ports.takers!.start(part.space, taken, given, current))); }
     catch (error) {
       // Refused there before anything ran: it was not sent after all.
       if (also.request && (await this.#adapter.readSession(this.#ref(part.id)).catch(() => undefined))?.latest_run?.ref.run_id === before) this.#sent.delete(also.request);
       throw error;
     }
     await accepted();
-    await this.#hold(part, false);
+    if (also.person) await this.#hold(part, false);
     this.#hear(part);
     return { session_id: part.id, run_id };
   }
@@ -413,9 +441,11 @@ export class PluginDispatches {
       hold: () => {}, blocked: (_part, error, key) => ports.failures.failed(key, error),
       state: async part => {
         const view = await adapter.readSession(this.#ref(part.id)), parent = this.dispatches.scene.parentOf(part), phase = view.latest_run?.phase, handout = handoutOf(this.#boards, parent, part);
-        if (ports.slots.waiting(part.id) || handout?.pending) return "queued";
+        if (ports.slots.waiting(part.id) || handout?.pending && ports.slots.reserved(part.id)) return "queued";
+        // It waits for a turn that will not come: what it was handed out under ended or changed meanwhile.
+        if (handout?.pending) return "needs-check";
         const unstarted = handout?.unstarted && parent?.board ? unstartedOf(handout, partSteps(await this.#boards.read(parent.board), handout.node_id)) : undefined;
-        if (unstarted) return unstarted.state;
+        if (unstarted && !unstarted.before) return unstarted.state;
         if (this.#conversation(part.id)?.held === "stopped" && (!phase || isTerminalAgentPhase(phase))) return "stopped";
         if (part.taken) return takenState(await ports.takers!.read(part.space, part.taken));
         // One the Host stopped with a question open is still the person's to answer, not something to check.

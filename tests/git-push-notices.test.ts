@@ -5,11 +5,14 @@ import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
+import { PLUGIN_INSTALL_PERMISSIONS, pluginControlActions } from "@molis-ai/molis-work-app-local-host";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import type { PersonNotification, PersonNotifications } from "@molis-ai/molis-work-contracts/services/notifications";
 import { gitActions, gitManifest, type GitOperation } from "@molis-ai/molis-work-plugin-git";
 import { readBranchId } from "../plugins/native/git/dist/changes.js";
 import { pushProblem } from "../plugins/native/git/dist/push-notices.js";
+import { projectInstallation } from "./fixtures/installed-package-host.js";
 import { setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
 import { openTestHome } from "./fixtures/test-home.js";
 
@@ -74,7 +77,17 @@ async function pushShop(t: TestContext) {
     s = await openTestHome(t, { homeDirectory: home }); actions = await asPerson();
     await actions.invoke(gitActions.summary, { workspace_id });
   };
-  return { home, root, bare, git, workspace_id, follow: (operation_id: string) => actions.invoke(gitActions.pushesFollow, { operation: { kind: "git-operation", operation_id } }), commit, run, push, told, listed, elsewhere, hook, restart };
+  /** The person switches Git off in the project and on again, with each check of their authority slow: Git has long started when the project's switch is written. */
+  const offAndOn = async (whileOff: () => void) => {
+    const trust = `${api}/plugin-trust`, row = async () => (await s.web.get<{ plugins: ProjectPluginInstalledView[] }>(`${trust}/overview`)).plugins.find(one => one.plugin_id === GIT)!;
+    assert.equal((await s.web.post<{ state: string }>(`${trust}/installed/disable`, { plugin_id: GIT })).state, "disabled");
+    whileOff();
+    const { state } = await s.host.actionClient(project.reference).invoke({ ...await s.host.localPersonContext(project.reference), permissions: PLUGIN_INSTALL_PERMISSIONS,
+      user_action: { source: "management", conversation_ref: "enable:slowly", message_ref: "enable:press" }, validate_authority: () => new Promise(resolve => setTimeout(resolve, 50)) },
+      pluginControlActions.enable, { plugin_id: GIT, expected_installation: projectInstallation(await row()) }) as { state: string };
+    assert.equal(state, "running");
+  };
+  return { offAndOn, home, root, bare, git, workspace_id, follow: (operation_id: string) => actions.invoke(gitActions.pushesFollow, { operation: { kind: "git-operation", operation_id } }), commit, run, push, told, listed, elsewhere, hook, restart };
 }
 
 test("a push the remote refuses is told once with the branch and why, a newer try takes its place, and a push that lands takes it down", { timeout: 180_000 }, async t => {
@@ -84,7 +97,7 @@ test("a push the remote refuses is told once with the branch and why, a newer tr
   const [notice] = await s.listed(1);
   assert.deepEqual([notice!.channel_id, notice!.level, notice!.waits, notice!.unseen, notice!.text.literal], ["push-failed", "gentle", undefined, true, "「main」没有推上去"]);
   assert.equal(notice!.detail.literal, "origin 上的「main」有本机还没有的提交。先拉取，再推送。");
-  assert.deepEqual([notice!.open?.surface, readBranchId(notice!.open!.id!)], [GIT, { workspace_id: s.workspace_id, branch: "main" }]);
+  assert.deepEqual([notice!.open?.surface, notice!.open?.title, readBranchId(notice!.open!.id!)], [GIT, "main", { workspace_id: s.workspace_id, branch: "main" }]);
 
   // The same commit, refused the same way again: that is news again, and there is still one.
   assert.equal(await s.push(), "failed");
@@ -130,6 +143,18 @@ test("a branch pushed in a terminal, or deleted, is no longer told as not pushed
   await s.listed(1);
   s.git("switch", "-q", "main"); s.git("branch", "-q", "-D", "short");
   await s.restart();
+  await s.listed(0);
+});
+
+test("a branch pushed in a terminal while Git is switched off in the project is no longer told as not pushed once Git is on again", { timeout: 180_000 }, async t => {
+  const s = await pushShop(t);
+  await s.hook("pre-push", "exit 1"); s.commit("mine"); await s.push();
+  const [notice] = await s.listed(1);
+  // Still not pushed, it shows again as soon as Git is on: only what Git looks at as it starts takes it down below.
+  await s.offAndOn(() => undefined);
+  assert.deepEqual((await s.told()).map(one => one.notification_id), [notice!.notification_id]);
+  await s.hook("pre-push", "exit 0");
+  await s.offAndOn(() => s.git("push", "-q", "origin", "main"));
   await s.listed(0);
 });
 

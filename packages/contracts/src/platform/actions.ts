@@ -119,6 +119,8 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
    * Host never reads it back from there.
    */
   readonly principal: CallPrincipal;
+  /** The pieces of work of the plugins this call came through (`PluginExecutionControl.work`), each under the plugin the Host knows it from. It grants nothing. */
+  readonly pieces_of_work?: readonly { readonly plugin_uuid: string; readonly work: string }[];
   /** Memory read intent fixed by a protected Host entry; never copied from business/model input. Absent means task. */
   readonly memory_read_mode?: "explicit" | "task";
   /** Validated Memory HTTP command identity, separate from this request's call_id. Grants nothing; never a model argument. */
@@ -234,6 +236,22 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
     readonly refs: readonly import("./project-materials.js").MaterialRef[];
   };
   readonly account_visible?: (id: string) => boolean;
+  /**
+   * On work with nobody there, which sees only the actions of its grant. `own`, the provider whose work it is, goes by that. Any other action would
+   * take the few for all there is: a listing it asks for is refused, and so is an action it asks for by name that is there and not given (never "not
+   * installed"). With an action that only reads, so is whatever it makes of that, so that nothing is said to be missing or empty for want of it. What
+   * an action wrote stands. Without `own`, on an action that reads the project, a listing gives what it may read. `declared` knows what a plugin that
+   * is on in the project declares while it is asleep, when nothing of it is registered. Issued only by the Host.
+   */
+  readonly kept_to_grant?: { readonly own?: string; declared?(reference: ActionReference): Promise<boolean>; refusal(): ActionError };
+  /**
+   * On work with nobody there: the caller that `target` is called as when it is an action of the grant that may read through the project
+   * (`ActionMetadata.reads_project`), with the plugins that keep something to read kept up until `release`. Nothing for any other action, which is
+   * called as it came. `offered` is what the project offers then. Issued only by the Host.
+   */
+  readonly reads_through?: (caller: ActionCallContext, target: ActionReference, offered: () => readonly Omit<ActionView, "availability">[]) => Promise<{ readonly caller: ActionCallContext; release(): void } | undefined>;
+  /** Which roles work with nobody there may read, by `characterRefKey`; without it, none. Issued only by the Host. */
+  readonly role_visible?: (key: string) => boolean;
   /** Restrict this call and its descendants to registered query operations; never grants authority. */
   readonly query_only?: true;
   /** Host-bound plugin report. After dispatch, calls from its handler are read-only except for writes to its own private storage. */
@@ -537,6 +555,18 @@ export interface ActionMetadata {
    * undeclared, `actionResultSubject` reads the result by the rule written in its comment.
    */
   readonly result_subject?: { readonly id: string; readonly revision?: string };
+  /**
+   * A command that deletes the very object it is asked to: the one its `input_subject` names, or `id` in its input. Whatever waits for that
+   * object (`services.due.watch`) is told that it is gone. One that deletes something of the object, such as a comment on it, leaves this out.
+   */
+  readonly removes_subject?: true;
+  /**
+   * It answers out of what other plugins of the project keep, read as its caller through their own reading actions (a search, a chart drawn from a
+   * table). Work with nobody there (`services.unattended`) sees only the actions of its grant and is refused a listing inside such an action. With
+   * this, the platform's card says that the work reads what the person can see in the project; once they agreed, this action may read it while it is
+   * called, and nothing more than read (S-unattended-work). A plugin's action reaches others only with `actions:delegate`.
+   */
+  readonly reads_project?: true;
   /**
    * On a query that answers with a list of things: `list` is the dot path to that list in this query's output, `id` and `title` the dot paths
    * inside one item to what tells it from every other (a text or a number) and to its name, which may be empty, e.g.

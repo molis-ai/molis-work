@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { awaitPluginEffect } from "@molis-ai/molis-work-plugin-runtime";
 import type { PluginDatabase, PluginDatabaseDeclaration, PluginDefinition, PluginHostServices, PluginManifest, PluginRouteRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginSyncDatabaseDeclaration, pluginSyncNamespace, createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, partitionPluginScope, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
@@ -317,6 +318,108 @@ test("PLIB-06 S-18 a page's route writes for its request: once the request ended
   assert.equal(count("libprobe_notes"), 0, "nothing is written for a request that ended");
   assert.equal((await request("current")).status, 200);
   assert.equal(count("libprobe_notes"), 1);
+});
+
+test("S-18 C-09 P1-2 a route write started after the route returned, aborted, or ended mid-beforeEffect is rejected with actions.expired and writes 0 rows", async t => {
+  const home = mkdtempSync(join(tmpdir(), "plugin-route-ended-")), file = partitionDatabasePath(home, DEMO_PROJECT_ID);
+  mkdirSync(dirname(file), { recursive: true });
+  ensureStorageSpace(home);
+  seedDemoBoard(file);
+  const store = new LocalProjectDatabase(file), actions = pluginActions(store, DEMO_PROJECT_ID);
+  const ports = { db: store.db, appendEvent: (event: Parameters<LocalProjectDatabase["appendEvent"]>[0]) => store.appendEvent(event),
+    eventCursor: (projectId: string) => store.eventCursor(projectId) };
+  const id = testPluginUuid("com.example.routeended");
+  const declaration: PluginDatabaseDeclaration = { version: 1, read_permission: "routeended:read", write_permission: "routeended:write",
+    schema: "CREATE TABLE routeended_notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL);" };
+  let deferredDbWrite: Promise<unknown> | undefined;
+  let deferredEffectCheck: Promise<unknown> | undefined;
+  let deferredReady = Promise.withResolvers<void>();
+  let inflightWrite: Promise<unknown> | undefined;
+  const manifest: PluginManifest = { plugin_uuid: id, name: id,
+    publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+    permissions: ["storage:private", declaration.read_permission, declaration.write_permission].map(permission => ({ permission, reason: "test route writes" })),
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [],
+    routes: [
+      { route_id: "defer", method: "POST", path: "/defer" },
+      { route_id: "abort-mid-route", method: "POST", path: "/abort-mid-route" },
+      { route_id: "fire-and-forget", method: "POST", path: "/fire-and-forget" },
+    ],
+    databases: { partition: declaration } };
+  const definition: PluginDefinition = { manifest, async start(context) {
+    const db = context.services!.database!;
+    return { views: [], actions: [], routes: [
+      { route_id: "defer", async handle() {
+        setTimeout(() => {
+          deferredEffectCheck = awaitPluginEffect();
+          deferredDbWrite = db.transaction(tx => tx.run("INSERT INTO routeended_notes(text) VALUES(?)", ["after-return"]));
+          // Prevent unhandled rejection before the test awaits both promises.
+          void deferredEffectCheck.catch(() => {});
+          void deferredDbWrite.catch(() => {});
+          deferredReady.resolve();
+        }, 0);
+        return { status: 200, body: { ok: true } };
+      } },
+      { route_id: "abort-mid-route", async handle({ body }) {
+        const { abort } = body as { abort: () => void };
+        abort();
+        await db.transaction(tx => tx.run("INSERT INTO routeended_notes(text) VALUES(?)", ["after-abort"]));
+        return { status: 200, body: { ok: true } };
+      } },
+      { route_id: "fire-and-forget", async handle() {
+        inflightWrite = db.transaction(tx => tx.run("INSERT INTO routeended_notes(text) VALUES(?)", ["mid-before-effect"]));
+        void inflightWrite.catch(() => {});
+        return { status: 200, body: { ok: true } };
+      } },
+    ] };
+  } };
+  const running = createPluginPlatform({ actions, project_id: DEMO_PROJECT_ID, actor_id: "tester", db: store.db, journal: store,
+    artifacts: new ArtifactsModule(ports), processItems: new ProcessItemsModule(ports), ui: new UiHost(),
+    privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }),
+    home: testPluginPlatformHome(home, () => null),
+    partitionScope: partitionPluginScope(home, DEMO_PROJECT_ID, id, id) });
+  const started = await running.start([preinstalledEntry(running, definition)]);
+  assert.deepEqual([...started.running], [id]);
+  const ownDb = openHomeSqliteFile(partitionPluginScope(home, DEMO_PROJECT_ID, id, id).libraryPath());
+  t.after(async () => {
+    try {
+      ownDb.close();
+      await running.closeCoordination();
+      for (const instance of running.runtime.list()) if (instance.state === "running") await running.runtime.stop(instance.install_id);
+    } finally { store.close(); rmSync(home, { recursive: true, force: true }); }
+  });
+  const installId = running.runtime.list().find(record => record.plugin_id === id)!.install_id;
+  const route = (routeId: string) => running.runtime.contribution(installId)!.routes!.find(r => r.route_id === routeId)!;
+  const rowCount = () => Number((ownDb.prepare("SELECT count(*) AS n FROM routeended_notes").get() as { n: number }).n);
+  const expired = { code: "actions.expired", text_key: "common.error.forbidden" };
+
+  // 1. Timer fires after route returned HTTP 200 (`ended.has(route) === true`).
+  let beforeEffectCalls = 0;
+  const deferAnswer = await route("defer").handle({ params: {}, query: {}, method: "POST", pathname: "/defer", actor_id: "tester", body: {},
+    execution: { beforeEffect: async () => { beforeEffectCalls += 1; } } } as unknown as PluginRouteRequest);
+  assert.equal(deferAnswer.status, 200);
+  await deferredReady.promise;
+  await assert.rejects(deferredEffectCheck!, expired);
+  await assert.rejects(deferredDbWrite!, expired);
+  assert.equal(beforeEffectCalls, 0, "ended route never silently bypasses or re-runs beforeEffect");
+  assert.equal(rowCount(), 0, "0 rows persisted by deferred post-return write");
+
+  // 2. Caller signal aborts while the route handler is still running (even with a no-op beforeEffect).
+  const controller = new AbortController();
+  const abortAnswer = await route("abort-mid-route").handle({ params: {}, query: {}, method: "POST", pathname: "/abort-mid-route", actor_id: "tester",
+    body: { abort: () => controller.abort() },
+    execution: { signal: controller.signal, beforeEffect: async () => {} } } as unknown as PluginRouteRequest);
+  assert.equal(abortAnswer.status, 409);
+  assert.equal((abortAnswer.body as { code?: string }).code, "actions.expired");
+  assert.equal(rowCount(), 0, "0 rows persisted after route signal aborted");
+
+  // 3. Unawaited write starts while route is open, route returns 200 before beforeEffect settles.
+  const releaseBeforeEffect = Promise.withResolvers<void>();
+  const fafAnswer = await route("fire-and-forget").handle({ params: {}, query: {}, method: "POST", pathname: "/fire-and-forget", actor_id: "tester", body: {},
+    execution: { beforeEffect: () => releaseBeforeEffect.promise } } as unknown as PluginRouteRequest);
+  assert.equal(fafAnswer.status, 200);
+  releaseBeforeEffect.resolve();
+  await assert.rejects(inflightWrite!, expired);
+  assert.equal(rowCount(), 0, "0 rows persisted when route ended while beforeEffect was pending");
 });
 
 test("PLIB-06 a stopped plugin's client is refused, the same after it starts again", async t => {

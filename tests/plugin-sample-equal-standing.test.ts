@@ -529,7 +529,7 @@ test("the sample's helper goes on until the sample's own check finds the note, w
   assert.deepEqual(notes.map(note => note.title), ["周五前交报名表"]);
   // 125-3a: a plugin from outside tells the person under the kind it declares, with nothing of it known to the platform.
   assert.deepEqual(withPersonNotices(home.home, false, ({ all }) => all.current())!.filter(row => row.owner_id === PLUGIN).map(row => [row.channel_id, row.level, row.content.text, row.content.detail, row.content.open]),
-    [["helper-done", "gentle", { owner: PLUGIN, key: "notes.notification.helper-wrote" }, { literal: "周五前交报名表" }, { surface: PLUGIN, id: notes[0]!.id, project_id: project.project_id }]]);
+    [["helper-done", "gentle", { owner: PLUGIN, key: "notes.notification.helper-wrote" }, { literal: "周五前交报名表" }, { surface: PLUGIN, id: notes[0]!.id, title: "周五前交报名表", project_id: project.project_id }]]);
 });
 
 test("Home dock judges with the joins enabled in each project, across install and disable", sandboxTimeout, async t => {

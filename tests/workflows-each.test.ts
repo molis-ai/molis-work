@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ActionError, bindActionHandler, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionHandler, bindWorkflowContentHandlers, defineWorkflowContentActions, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { assistantHandedActions, type AssistantHandedRunInput, type AssistantHandedWork } from "@molis-ai/molis-work-contracts/services/assistant-handed";
 import { withTrustedDecision } from "@molis-ai/molis-work-kernel";
 import { createActionDefinition, objectSchema as object, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
@@ -95,6 +95,21 @@ test("things take their own paths; one that fails or waits keeps none back, and 
   assert.deepEqual([states(again)[3], again.run.state], ["done", "waiting"]);
   const left = await s.answer(id, { step: EACH, item: "5", answer: "skip" });
   assert.deepEqual([main(left), states(left)[5], s.sent, s.added], [["done", ["done", "done", "done"]], "skipped", ["人2"], ["人1", "人4", "人3", "做完 4，跳过 1"]]);
+  // The step it stood at is over with it: nothing asks for its letter any more, and what was written stays to be read.
+  const line = (id: string) => left.items[EACH]!.find(one => one.id === id)!, { item: whole } = await s.call(w.item, { id, step: EACH, item: "5" });
+  assert.deepEqual([line("5").letter, line("2").letter, line("1").letter], ["left", "sent", undefined]);
+  assert.deepEqual(whole.steps.filter(step => step.send).map(step => [step.state, step.send!.input.text]), [["skipped", "写给人5"]]);
+});
+
+test("a thing left out after its letter went out is still said to have been written to", async () => {
+  const s = world({ add: () => { throw new ActionError("form.closed", "closed", { kind: "conflict", text_key: "" }); } }), [read, each] = flow() as unknown as [object, { steps: [{ paths: [{ steps: object[] }] }] }];
+  const both = { ...each, steps: [{ ...each.steps[0], paths: [{ ...each.steps[0].paths[0], steps: [...each.steps[0].paths[0].steps, { step_id: "step-later", type: "ability", title: "加一行", group: "报名表", action: { capability_id: "list.add", provider_id: FORM }, input: { name: item("name") } }] }] }] };
+  s.people(who("1", true));
+  const { workflow } = await s.call(w.create, { title: "", steps: [read, both] as never }), asked = await s.start(workflow.workflow_id), id = asked.run.run_id;
+  const went = await s.sendTo(await s.answer(id, { step: EACH, answer: "all" }), "1");
+  assert.deepEqual([s.sent, states(went)[1]], [["人1"], "held"]);
+  const [left] = (await s.answer(id, { step: EACH, item: "1", answer: "skip" })).items[EACH]!;
+  assert.deepEqual([left!.state, left!.letter], ["skipped", "sent"]);
 });
 
 test("S-irreversible-callers one thing's send goes out only on the person's own press, once, and one whose outcome is not known is looked into, never sent again by itself", async () => {
@@ -232,14 +247,28 @@ test("a step done for each thing is refused where it cannot stand, and says what
 
 const add = (step_id: string, name: object) => ({ step_id, type: "ability", title: "加一行", group: "报名表", action: { capability_id: "list.add", provider_id: FORM }, input: { name } });
 const letter = (step_id: string, to: object) => ({ step_id, type: "ability", title: "发信", group: "信箱", action: { capability_id: "letters.send", provider_id: POST }, input: { to, text: { text: ["你好"] } } });
-/** Conversations handed to the Assistant: the first waits for the person, any other is done at once. */
-function assistant(s: ReturnType<typeof world>) {
+/** Conversations handed to the Assistant: the first, or the first few, wait for the person, any other is done at once. */
+function assistant(s: ReturnType<typeof world>, waiting = 1) {
   const works: { id: string; input: AssistantHandedRunInput; state: AssistantHandedWork["state"]; reply: string | null }[] = [], stopped: string[] = [];
   s.service.registerProvider({ provider: { provider_id: "system.assistant.rules", title: "助理", kind: "system" }, definitions: Object.values(assistantHandedActions), handlers: [
-    bindActionHandler(assistantHandedActions.run, async input => { const first = !works.length; works.push({ id: `work-${works.length + 1}`, input, state: first ? "waiting" : "succeeded", reply: first ? null : "办好了" }); return { work_id: works.at(-1)!.id }; }),
+    bindActionHandler(assistantHandedActions.run, async input => { const first = works.length < waiting; works.push({ id: `work-${works.length + 1}`, input, state: first ? "waiting" : "succeeded", reply: first ? null : "办好了" }); return { work_id: works.at(-1)!.id }; }),
     bindActionHandler(assistantHandedActions.read, async input => { const { state, reply } = works.find(one => one.id === input.work_id)!; return { state, reply }; }),
     bindActionHandler(assistantHandedActions.stop, async ({ work_id }) => { stopped.push(work_id); return { stopped: true as const }; })] });
   return { works, stopped };
+}
+/** A plugin that takes things in, by the platform's own definition: the same request is the same delivery, and other words under it are refused. */
+function notebook(s: ReturnType<typeof world>) {
+  const NOTES = "5d1a7c3e-2b64-4f0d-9a18-6e0f3b7c8d21", kept: { request_id: string; body: string }[] = [];
+  const actions = defineWorkflowContentActions({ id: "notes", title: "本子", icon: "note", subject_kind: "note", read_permissions: [], write_permissions: [] });
+  s.service.registerProvider({ provider: { provider_id: NOTES, plugin_id: NOTES, title: "本子", kind: "plugin", project_id: PROJECT }, definitions: Object.values(actions), handlers: bindWorkflowContentHandlers(actions, {
+    list: async () => ({ items: [], next_cursor: null }), read: async () => ({ title: "", body: "" }),
+    receive: async ({ request_id, title, body }) => {
+      const had = kept.find(one => one.request_id === request_id);
+      if (had && had.body !== body) throw new ActionError("notes.conflict", "Other words under the same request", { kind: "conflict", text_key: "" });
+      if (!had) kept.push({ request_id, body });
+      return { subject: { kind: "note", id: `note-${kept.findIndex(one => one.request_id === request_id) + 1}` }, title };
+    } }) });
+  return { kept, take: (body: object) => ({ step_id: "step-take-1", type: "ability", title: "记下来", group: "本子", action: { capability_id: actions.receive.capability_id, provider_id: NOTES }, input: { title: item("name"), body } }) };
 }
 const until = async (ready: () => Promise<boolean>) => { while (!await ready()) await new Promise(resolve => setTimeout(resolve, 20)); };
 const begin = async (s: ReturnType<typeof world>, steps: object[]) => { const { workflow } = await s.call(w.create, { title: "", steps: steps as never }), run = await s.start(workflow.workflow_id); return { flow: workflow.workflow_id, run, id: run.run.run_id }; };
@@ -462,14 +491,13 @@ test("what is picked out right after a stop is done, though what was called befo
 });
 
 test("the run's own letter goes out while one thing done again waits for the person in a conversation", async () => {
-  const s = world(), { works } = assistant(s); s.people(who("1"));
+  const s = world(), { works } = assistant(s, 2); s.people(who("1"));
   const steps = [flow()[0]!, { step_id: EACH, type: "each", all: true, uses: [{ step: READ, path: "items" }], steps: [{ step_id: WRITE, type: "ai", how: "work", instructions: "去问问", uses: [item("name")] }] }, letter("step-tell-1", { text: ["组长"] })];
   const { workflow } = await s.call(w.create, { title: "", steps: steps as never }), id = (await s.call(w.start, { id: workflow.workflow_id })).run.run_id;
   await until(async () => works.length === 1); works[0]!.state = "succeeded"; await s.settled();
   const told = (await s.now(id)).run.steps[2]!;
   await s.call(w.answer, { id, step: EACH, item: "1", answer: "redo" } as never);
-  await until(async () => works.length === 2);
-  works[1]!.state = "waiting"; await until(async () => states(await s.now(id))[1] === "waiting" || (works[1]!.state = "waiting") === undefined);
+  await until(async () => states(await s.now(id))[1] === "waiting");
   await s.press({ id, step: told.step_id, version: told.send!.version, action: told.send!.action, input: told.send!.input });
   assert.deepEqual([s.sent, main(await s.now(id))], [["组长"], ["waiting", ["done", "waiting", "done"]]]);
   works[1]!.state = "succeeded"; await s.settled();
@@ -525,4 +553,45 @@ test("fields that only together tell a thing apart are taken together; a list th
     const cut = world({ ...(next === null ? { next } : {}), more: true }); cut.people(who("1"));
     assert.deepEqual([main((await begin(cut, flow({ all: true }))).run), cut.added], [["held", ["failed", "queued", "queued"]], []]);
   }
+});
+
+test("a thing with a long id is taken in by another plugin and handed to the Assistant like any other", async () => {
+  const s = world(), { works } = assistant(s, 0), { kept, take } = notebook(s);
+  s.people(who("1"), who("AAMkAGI2/" + "长编号=".repeat(60)));
+  const { run } = await begin(s, [flow()[0]!, { step_id: EACH, type: "each", all: true, uses: [{ step: READ, path: "items" }], steps: [take(item("name")), { step_id: WRITE, type: "ai", how: "work", instructions: "去问问", uses: [item("name")] }] }]);
+  assert.deepEqual([run.run.state, kept.length, new Set(kept.map(one => one.request_id)).size, new Set(works.map(one => one.input.request_id)).size], ["done", 2, 2, 2]);
+});
+
+test("one thing done again is a new delivery to whoever takes it in, also when it says something else now; tried again after a cut-off it is the same", async () => {
+  let words = 0;
+  const s = world({ complete: async () => ({ text: "", validateResult() {}, value: { title: "", text: `第 ${++words} 稿` } }) }), { kept, take } = notebook(s); s.people(who("1"));
+  const { id } = await begin(s, [flow()[0]!, { step_id: EACH, type: "each", all: true, uses: [{ step: READ, path: "items" }], steps: [{ step_id: WRITE, type: "ai", how: "write", instructions: "写一句", uses: [item("name")] }, take({ step: WRITE, path: "text" })] }]);
+  const again = await s.answer(id, { step: EACH, item: "1", answer: "redo" });
+  assert.deepEqual([states(again), kept.map(one => one.body), again.items[EACH]![0]!.steps[1]!.state], [{ 1: "done" }, ["第 1 稿", "第 2 稿"], "done"]);
+
+  const lost = world({ knownById: true }), book = notebook(lost); lost.people(who("1"));
+  const flowing = await begin(lost, [flow()[0]!, { step_id: EACH, type: "each", all: true, uses: [{ step: READ, path: "items" }], steps: [book.take(item("name"))] }]);
+  const run = lost.store.run(flowing.id), step = run.definition[1] as never, stored = lost.store.item(flowing.id, EACH, "1");
+  // Taken in, and this computer stopped before that was written down.
+  lost.store.saveRun(run, { ...run, state: "running", steps: run.steps.map(one => one.step_id === EACH ? { ...one, state: "running" } : one) });
+  lost.store.saveItem(lost.store.run(flowing.id), step, stored, { ...stored, state: "running", steps: stored.steps.map(({ step_id }) => ({ step_id, state: "running" as const, attempted_at: new Date().toISOString(), changed: true as const })) });
+  assert.deepEqual(states(await lost.now(flowing.id)), { 1: "checking" });
+  await lost.answer(flowing.id, { step: "step-take-1", item: "1", answer: "again" });
+  assert.deepEqual([states(await lost.now(flowing.id)), book.kept.length], [{ 1: "done" }, 1]);
+});
+
+test("one answer with two lists: each is read to its end, and only the one whose things can be told apart is remembered", async () => {
+  const s = world(), pages = [{ drafts: ["甲", "乙"], items: [who("1")] }, { drafts: ["丙"], items: [who("2")] }], SHELF = "3a9c5e17-0b2d-4c68-8f43-1d7e6a5b9c02";
+  const both = withResultItems(define<{ cursor?: string | null }, { drafts: string[]; items: Signup[]; next_cursor: string | null }>("shelf.both", "query", object({ cursor: { type: ["string", "null"] } }, []),
+    object({ drafts: { type: "array", items: text }, items: { type: "array", items: object({ id: text, name: text, note: text }) }, next_cursor: { type: ["string", "null"] } })), { list: "items", id: "id", title: "name" });
+  s.service.registerProvider({ provider: { provider_id: SHELF, plugin_id: SHELF, title: "架子", kind: "plugin", project_id: PROJECT }, definitions: [both], handlers: [
+    bindActionHandler(both, async ({ cursor }) => { const at = Number(cursor ?? 0); return { ...pages[at]!, next_cursor: at + 1 < pages.length ? String(at + 1) : null }; })] });
+  const drafts = "step-drafts", steps = [{ step_id: READ, type: "ability", title: "都查出来", group: "架子", action: { capability_id: "shelf.both", provider_id: SHELF }, input: {} },
+    { step_id: drafts, type: "each", uses: [{ step: READ, path: "drafts" }], steps: [add("step-add-d1", { step: drafts, path: "item" })] },
+    { step_id: EACH, type: "each", uses: [{ step: READ, path: "items" }], steps: [add(ADD, item("name"))] }];
+  const { flow: workflow, run, id } = await begin(s, steps);
+  assert.deepEqual([run.run.steps[2]!.asks, s.added], [2, ["甲", "乙", "丙"]], "those that cannot be told apart are all done, those that can are asked about first");
+  await s.answer(id, { step: EACH, answer: "none" });
+  await s.start(workflow);
+  assert.deepEqual(s.added.slice(3), ["甲", "乙", "丙"], "the next time nothing of what the person left out is done");
 });

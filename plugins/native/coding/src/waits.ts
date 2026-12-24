@@ -8,7 +8,7 @@ import { rethrowIfCancelledOrDenied } from "./errors.js";
 import { ActionError, pluginMayNameTextKey } from "@molis-ai/molis-work-contracts/platform/actions";
 import { joinMaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginContinuation, PluginJobControl, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { AGENT_ROUNDS_ALONE, agentCollaborationActions as collaboration, type AgentCollaborationSessionView, type AgentCollaborationWait, type AgentContinuationStartAnswer } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import { AGENT_ROUNDS_ALONE, agentCollaborationActions as collaboration, queuedByPerson, type AgentCollaborationSessionView, type AgentCollaborationWait, type AgentContinuationStartAnswer } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { agentHostCapabilities as agent, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { codingActions, codingActionControl, codingJobWrite, type CodingBeforeWrite } from "./route-entry.js";
@@ -30,9 +30,7 @@ export const openWait = (view: AgentCollaborationSessionView | undefined): Codin
 /** What it waits on, for a person, in the active UI language. */
 const waitingOnUi = (wait: AgentCollaborationWait) => wait.conditions.map(one => one.label)
   .join(wait.mode === "any" ? waitWord("coding.wait.join-any", "，或") : waitWord("coding.wait.join-all", "，以及"));
-/** The round the person queued behind other work: the Host's wait, and not the one for what a round handed out. */
-export const queuedRound = (wait: AgentCollaborationWait) => wait.by === "app" && !wait.background_subtasks;
-export const waitingFor = (wait: AgentCollaborationWait) => queuedRound(wait) ? "work" : wait.background_subtasks ? "subtasks" : wait.conditions.some(one => one.kind === "envelope") ? "reply" : "command";
+export const waitingFor = (wait: AgentCollaborationWait) => queuedByPerson(wait) ? "work" : wait.background_subtasks ? "subtasks" : wait.conditions.some(one => one.kind === "envelope") ? "reply" : "command";
 /** What the page shows about a waiting session; `note` is what was kept when the wait was held for the person. */
 export const waitViewOf = (view: CodingWaitView, note: string | undefined) => ({ wait_id: view.wait.wait_id, after_title: waitingOnUi(view.wait), waiting_for: waitingFor(view.wait),
   reason: view.wait.reason, at: view.wait.created_at, ...(note ? { note } : {}) });
@@ -66,7 +64,7 @@ export const holdReason = (view: CodingWaitView): string | undefined => {
  * queued behind another; `person` means the person chose to go on without it.
  */
 export const wakeBodyOf = (view: CodingWaitView, last: Record<string, unknown>, person = false, queued?: { body: Record<string, unknown> }) => {
-  if (queuedRound(view.wait)) {
+  if (queuedByPerson(view.wait)) {
     if (!queued) throw codingErrors.invalid("Queued round not found", { key: "coding.server.queued-round-missing" });
     return { ...queued.body, queued_wait_id: view.wait.wait_id };
   }
@@ -128,7 +126,7 @@ export function codingWaits<Execution>(deps: CodingWaitDeps<Execution>) {
   const forget = (waitId: string) => { storage()?.delete(queuedKey(waitId)); storage()?.delete(noteKey(waitId)); };
   /** The round a wait goes on to, from the body of the round that waited, or the round the person queued. */
   const nextBody = (view: CodingWaitView, person = false) => {
-    if (queuedRound(view.wait)) return wakeBodyOf(view, {}, person, queuedOf(view.wait.wait_id));
+    if (queuedByPerson(view.wait)) return wakeBodyOf(view, {}, person, queuedOf(view.wait.wait_id));
     const { run_id } = view.wait;
     return wakeBodyOf(view, run_id ? readStart(storage(), { session_id: view.session_id, run_id }) ?? {} : {}, person);
   };
@@ -166,7 +164,7 @@ export function codingWaits<Execution>(deps: CodingWaitDeps<Execution>) {
         const { run } = await deps.startRound(record, nextBody(view), hostActions(), deps.execution, codingJobWrite(control));
         forget(view.wait.wait_id);
         // A queued round takes its own cell out of the queue as it starts, and the wait on that cell ends with it: there is nothing left to begin.
-        return queuedRound(view.wait) ? later("coding.queued_round_started") : { run: run.ref };
+        return queuedByPerson(view.wait) ? later("coding.queued_round_started") : { run: run.ref };
       } catch (error) {
         const code = (error as { code?: unknown } | undefined)?.code;
         // The round it waited in may still be closing.

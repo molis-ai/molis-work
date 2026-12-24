@@ -479,6 +479,11 @@ export interface WorkExecutorRunStart extends MaterialNotices {
    * freezes the union or refuses the round; it never drops one silently or reads another version.
    */
   skills?: SkillSelection[];
+  /**
+   * Whoever hands it over does not hear what the round asks the person (a plugin through `executors.handed.*`): the executor tells them of a question, as
+   * for a round they started there, and of nothing else. Without it the one who handed it over does.
+   */
+  asks_person?: true;
 }
 export interface WorkExecutorRunStarted { run_id: string }
 type RoundRef = { session_id: string; run_id: string };
@@ -547,7 +552,7 @@ export const WORK_EXECUTOR_PROTOCOL: Readonly<Record<WorkExecutorRole, WorkExecu
   "run.start": role("run.start", "command", inputSchemaFor<WorkExecutorRunStart>()(closed({ session_id: executorId, task: words, material_notice_offsets: MATERIAL_NOTICE_OFFSETS_SCHEMA,
     material: closed({ material_id: executorId, title: words, text: words, material_notice_offsets: MATERIAL_NOTICE_OFFSETS_SCHEMA }, ["material_id", "title", "text"]),
     resume_answer: closed({ run_id: executorId, pending_id: executorId, queued_input_id: executorId }),
-    skills: { type: "array", items: skillSelectionSchema } }, ["session_id", "task"])), closed({ run_id: executorId })),
+    skills: { type: "array", items: skillSelectionSchema }, asks_person: { const: true } }, ["session_id", "task"])), closed({ run_id: executorId })),
   // A questionnaire answer's items are the Agent Host's answer shape; the executor checks them against the question it asked.
   // So its input is not held to `WorkExecutorRunControl`: the interface says more than `{ type: "object" }` does.
   "run.control": role("run.control", "command", { oneOf: [

@@ -1,3 +1,4 @@
+import "./fixtures/own-home.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";

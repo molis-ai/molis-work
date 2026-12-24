@@ -69,6 +69,30 @@ for (const holdLayout of [false, true]) test(`SYS-15-U10 S-47 Git's reviews show
     await browser.click(`[data-host-review-slot] ${button}`);
     assert.equal(await browser.evaluate("!!document.querySelector('[data-page-dialog=confirm]')"), false, "one press on the whole card is the decision");
   };
+  // How long a card may go unlooked at is counted between the Host's looks (S-47): a page that stands still while the button is down was seen by
+  // nobody and is asked about, and the looks themselves, which take that long on a slow computer, are no reason to ask.
+  const APPROVE = "[data-host-review-slot] [data-agent-review-approve]", asked = () => browser.evaluate<boolean>("!!document.querySelector('[data-page-dialog=confirm]')");
+  const pressStalled = async () => {
+    await cardStands(browser, APPROVE);
+    await browser.evaluate(`void document.querySelector('${APPROVE}').addEventListener("pointerdown", () => { for (const end = performance.now() + 700; performance.now() < end;); }, { once: true })`);
+    await browser.click(APPROVE);
+    assert.equal(await asked(), true, "a card nobody could see until the press is asked about");
+    await browser.click("[data-page-dialog=confirm] [type=button]");
+    await browser.waitFor("!document.querySelector('[data-page-dialog=confirm]')");
+  };
+  const pressLookedAtSlowly = async () => {
+    await browser.waitFor(`document.querySelector('${APPROVE}')?.disabled === false`);
+    await cardStands(browser, APPROVE);
+    // The wide look at the press, and the close one, which adds a sheet of its own.
+    await browser.evaluate(`void (() => { const real = Document.prototype.elementFromPoint, sheets = document.adoptedStyleSheets.length, slow = window.slowLooks = { wide: 0, close: 0 };
+      window.addEventListener("pointerdown", () => { Document.prototype.elementFromPoint = function (...at) {
+        const look = this.adoptedStyleSheets.length > sheets ? "close" : "wide";
+        if (!slow[look]) { slow[look]++; for (const end = performance.now() + 700; performance.now() < end;); }
+        if (slow.close) Document.prototype.elementFromPoint = real;
+        return real.apply(this, at); }; }, { capture: true, once: true }); })()`);
+    await browser.click(APPROVE);
+    assert.deepEqual([await asked(), await browser.evaluate("window.slowLooks")], [false, { wide: 1, close: 1 }], "the Host's own looks are no time the card went unseen");
+  };
   let indexPreparations = 0, commitPreparations = 0;
   browser.server.on("request", request => {
     if (request.method !== "POST") return;
@@ -135,7 +159,9 @@ for (const holdLayout of [false, true]) test(`SYS-15-U10 S-47 Git's reviews show
   await browser.waitFor("!document.querySelector('[data-page-dialog=confirm]')");
   await browser.evaluate("document.getElementById('over-the-card').remove()");
   assert.equal(git("diff", "--cached", "--name-only"), "", "taking the question back decides nothing");
-  await pressCard("[data-agent-review-approve]");
+  await pressStalled();
+  assert.equal(git("diff", "--cached", "--name-only"), "", "nor does a press the page slept through");
+  await pressLookedAtSlowly();
   await child.waitFor("[...document.querySelectorAll('[data-git-path]')].some(node=>node.textContent.includes('note.md'))");
   await browser.waitFor("!document.querySelector('[data-host-review-slot] [data-agent-review-approve]')");
   // Batch 109-2: the review is Git's own kind, and Git publishes the index after the person's decision settles it, so the card can leave

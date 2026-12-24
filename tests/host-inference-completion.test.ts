@@ -1,3 +1,4 @@
+import "./fixtures/own-home.js";
 import assert from "node:assert/strict";
 import { pageText } from "./fixtures/page-text.js";
 import test from "node:test";

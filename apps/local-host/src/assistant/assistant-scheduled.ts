@@ -25,8 +25,8 @@ export class AssistantScheduledWorks {
       // What it is about goes as the object the conversation is on: only a pointer, read again from its owner for the round.
       context: input.about ? { source: { surface, title, plugin_id: surface }, object: { ...input.about, title }, captured_at: new Date().toISOString() } : null,
       intent: { byHost: true, report_only: true, schedule_label: title,
-        ...(held ? { folder: { ...held, directory: { ...held.directory, read_only: true as const }, authority: { readFolder: { canonical_path: held.directory.canonical_path, workspace_id: held.folder.workspace_id },
-            ...(held.authority.prepareFolder ? { prepareFolder: held.authority.prepareFolder } : {}) } } } : {}) } }, caller);
+        ...(held ? { folder: { ...held, folder: { ...held.folder, access: "read" as const }, directory: { ...held.directory, read_only: true as const }, authority: { readFolder: { canonical_path: held.directory.canonical_path, workspace_id: held.folder.workspace_id },
+            ...(held.authority.prepareFolder ? { prepareFolder: held.authority.prepareFolder } : {}) } } } : { no_folder: { default: true } }) } }, caller);
   }
 
   async read(ids: readonly string[], projectId: string, withReply: boolean, plugin: string | undefined): Promise<{ works: AssistantScheduledWork[] }> {

@@ -1,4 +1,5 @@
 // Child entries invoke the built CLI (`dist/cli/main.js`) and native-Node fixtures directly (avoiding repeated cold tsx startup).
+import "./fixtures/own-home.js";
 import { cliEntryProbe } from "./fixtures/cli-entry-probe.js";
 import { createStandaloneProject } from "./fixtures/standalone-project.js";
 import assert from "node:assert/strict";

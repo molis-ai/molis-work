@@ -94,8 +94,15 @@ export const CATALOG_ROUTES: readonly WebRoute<CatalogRequestContext>[] = [
   ...HOME_PLATFORM_SURFACE_ROUTES,
   { id: "composer-sources", handle: ({ request, response, url, localHost }) => handleComposerSourcesHttp(request, response, url,
     signal => bindLocalWebActions(localHost, undefined, LOCAL_OWNER_PERMISSIONS, { signal }), runningHomePluginText(localHost)) },
-  { id: "composer-drafts", handle: ({ request, response, url, localHost, projects }) => handleComposerDraftsHttp(request, response, url,
-    { projects: () => projects.map(project => project.project_id), reach: project => localHost.projectPluginReach(project) }) },
+  { id: "composer-drafts", handle: ({ request, response, url, localHost, serverOptions, composition }) => handleComposerDraftsHttp(request, response, url, {
+    // Both read at once and here: a project restored meanwhile is never in neither, and the request's own list is empty when the catalog was refused.
+    standing: ids => composition.withCatalog({ homeDirectory: serverOptions.homeDirectory }, catalog => {
+      const live = catalog.existingPartitionIds(ids), standing = new Map<string, "live" | "recycled">();
+      for (const id of ids) if (live.has(id)) standing.set(id, "live"); else if (catalog.recycle.isRecycled(id)) standing.set(id, "recycled");
+      return standing;
+    }),
+    reach: project => localHost.projectPluginReach(project),
+  }) },
   { id: "placement", handle: ({ request, response, url, localHost }) => handlePlacementHttp(request, response, url, () => homeActions(localHost)) },
   { id: "observation-ui", handle: ({ request, response, url, localHost }) => handleObservationShellHttp(request, response, url, localHost) },
   { id: "observation-api", handle: ({ request, response, url, localHost }) => handleObservationHttp(request, response, url, localHost) },

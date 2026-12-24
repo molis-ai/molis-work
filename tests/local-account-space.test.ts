@@ -143,6 +143,39 @@ test('A → B → A keeps the shared device Home separate from both personal rep
   assert.deepEqual(await projects(), [bob]);
 });
 
+test('Discussions know the person signed in: nobody gives a name, and each account keeps its own beside the device\'s', async t => {
+  const {f, proof, signIn, status, select, create, useProof} = await setup(t);
+  const jar = new Map<string, string>();
+  const ask = async (path: string, method: 'GET' | 'POST') => {
+    const response = await f.request(path, method, {...proof(), Cookie:[f.cookie, ...jar.values()].join('; ')});
+    assert.equal(response.status, 200, path + ': ' + await response.clone().text());
+    for (const cookie of response.headers.getSetCookie()) if (cookie.startsWith('molis_work_session_')) jar.set(cookie.split('=')[0]!, cookie.split(';')[0]!);
+    return response.json();
+  };
+  const open = async (project: string) => {
+    await ask(`/projects/${project}/api/im/connect`, 'POST');
+    const {room} = await ask(`/im/api/projects/${project}/room`, 'POST');
+    assert.equal(room.member_count, 1);
+    return (await ask('/im/api/session', 'GET')).member as {id: string; display_name: string};
+  };
+  await signIn('alice');
+  await status();
+  const device = await open(await create());
+  assert.equal(device.display_name, 'alice');
+  await select('personal');
+  const own = await create(), alice = await open(own);
+  assert.equal(alice.display_name, 'alice');
+  assert.notEqual(alice.id, device.id, 'another space, other discussions');
+  jar.clear();
+  assert.deepEqual(await open(await create()), alice, 'a browser new to discussions, in a project never opened before');
+  assert.deepEqual(await open(own), alice);
+
+  await signIn('bob', true);
+  useProof('personal', 'bob');
+  await status();
+  assert.equal((await open(await create())).display_name, 'bob');
+});
+
 test('An unavailable team or failed personal Home never strands the device workspace, and an active team can return to local', async t => {
   let fail = true, active = false;
   const {json, status, signIn, call, prepare, create, projects, select} = await setup(t, home => fail && home.includes('/spaces/'));

@@ -41,8 +41,11 @@ export async function waitForAttempt<T>(promise: Promise<T>, signal: AbortSignal
   }
 }
 
+/** How long one look waits for a listener to answer. Whoever keeps looking looks again; an account connection looks once and waits longer. */
+const PROBE_ANSWER_MS = 1_000;
+
 /** Read-only challenge probe returning the verified status plus signed space-transition metadata. */
-export async function probeMcpResidentReport(home: string, address: string, signal: AbortSignal): Promise<McpResidentHealthReport> {
+export async function probeMcpResidentReport(home: string, address: string, signal: AbortSignal, answerMs = PROBE_ANSWER_MS): Promise<McpResidentHealthReport> {
   const origin = residentHostOrigin(address);
   signal.throwIfAborted();
   const challenge = randomBytes(32).toString("base64url");
@@ -66,7 +69,7 @@ export async function probeMcpResidentReport(home: string, address: string, sign
         body: Buffer.concat(chunks),
       }));
     });
-    const timer = setTimeout(() => { resolve("pending"); req.destroy(); }, 1000);
+    const timer = setTimeout(() => { resolve("pending"); req.destroy(); }, answerMs);
     req.once("close", () => clearTimeout(timer));
     req.once("error", (error: NodeJS.ErrnoException) => {
       if (signal.aborted) reject(signal.reason);
@@ -105,8 +108,8 @@ export async function probeMcpResidentReport(home: string, address: string, sign
 }
 
 /** Read-only challenge probe. A listener that cannot prove this Home is never a reason to spawn or send credentials. */
-export async function probeMcpResident(home: string, address: string, signal: AbortSignal): Promise<McpResidentHealth> {
-  return (await probeMcpResidentReport(home, address, signal)).status;
+export async function probeMcpResident(home: string, address: string, signal: AbortSignal, answerMs?: number): Promise<McpResidentHealth> {
+  return (await probeMcpResidentReport(home, address, signal, answerMs)).status;
 }
 
 /** Only the MCP startup mode owns this descriptor; an ordinary Web/App caller may have its own fd 3. */

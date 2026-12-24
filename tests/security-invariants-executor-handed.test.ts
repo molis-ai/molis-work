@@ -19,7 +19,7 @@ const GIT = "920e5488-c8d1-41dc-a336-5bcfd3581a69", OTHER = "c0e291ad-8f48-464e-
 async function bench(t: TestContext) {
   const home = await mkdtemp(join(tmpdir(), "executor-handed-"));
   t.after(() => rm(home, { recursive: true, force: true }));
-  const awake: string[] = [], watched: string[] = [], works = new Map<string, AbortController>(), called: { role: string; input: Record<string, any> }[] = [], world = { workspace_id: FOLDER as string | null, runs: [] as Record<string, unknown>[], refuse: null as Error | null, deleted: false, /** What happens as a round is accepted, before its answer is given. */ accepts: null as (() => void) | null, views: roleViews(CODER, "Coder", "coder_session"), gate: null as Promise<void> | null,
+  const awake: string[] = [], watched: string[] = [], works = new Map<string, AbortController>(), called: { role: string; input: Record<string, any> }[] = [], world = { /** What the platform is told of the rounds that are to begin. */ starts: [] as object[], workspace_id: FOLDER as string | null, runs: [] as Record<string, unknown>[], refuse: null as Error | null, deleted: false, /** What happens as a round is accepted, before its answer is given. */ accepts: null as (() => void) | null, views: roleViews(CODER, "Coder", "coder_session"), gate: null as Promise<void> | null,
     begins: "run-1", /** The conversation as the platform holds it; none as for a plugin whose rounds are not the platform's. */
     held: null as Pick<HandedConversation, "next" | "started"> | null, /** The conversation is to be checked after a restart. */ recovery: null as { message: string } | null, /** Rounds there that the person began. */ theirs: [] as string[], ended: [] as string[][], /** Since when each piece of work may run by itself. */ standing: new Map<string, string>() };
   const client = { discover: async () => world.views, discoverOne: async () => undefined, invoke: async ({ capability_id }: { capability_id: string }, input: Record<string, unknown>) => {
@@ -35,7 +35,7 @@ async function bench(t: TestContext) {
   } } as unknown as BoundActionClient;
   let leave = () => {};
   t.after(() => leave());
-  const started = () => { const handed = new ExecutorHandedWorks({ homeDirectory: home, project: async id => molisWorkHostProjectReference({ databasePath: `/tmp/${id}.db`, projectId: id }), person: () => client,
+  const started = () => { const handed = new ExecutorHandedWorks({ homeDirectory: home, project: async id => molisWorkHostProjectReference({ databasePath: `/tmp/${id}.db`, projectId: id }), person: (_project, starts) => { if (starts) world.starts.push(starts); return client; },
     standing: (_project, by, id) => by === GIT ? world.standing.get(id) ?? null : null,
     conversation: async () => world.held ? { ...world.held, latest: (world.runs.at(-1)?.ref as { run_id: string } | undefined)?.run_id, busy: false, came: async run_id => !world.theirs.includes(run_id), wrote: async () => [], end: async rounds => { world.ended.push(rounds.map(({ run_id }) => run_id)); world.held = { ...world.held!, next: null }; world.runs = world.runs.map(run => run.phase === "running" ? { ...run, phase: "stopped" } : run); } } : undefined, awake: async (_project, pluginId) => { awake.push(`+${pluginId}`); return { release: () => { awake.push(`-${pluginId}`); } }; }, takenBack: (_project, id, ended) => { watched.push(id); ended.addEventListener("abort", () => { watched.splice(watched.indexOf(id), 1); }); return works.get(id)!.signal; } });
     leave(); leave = handedWorksOf.bind(home, handed);
@@ -333,6 +333,15 @@ test("S-executor-handed a round the person queued there hides no role still at w
   assert.deepEqual([ended, stopped], [[["run-1", "run-2"], "run-1", "run-2", "a-1"], []], "the role the person went on with is theirs");
   parts = [part("a", "run-2", "completed"), part("b", undefined, "running")];
   assert.deepEqual([(await look()).next, (await look()).busy], [null, false]);
+});
+
+test("S-partition-wake-scope a round handed over is begun for the work it was handed over for, so that what it changes is not taken for somebody else's", async t => {
+  const b = await bench(t), behind = [{ plugin_uuid: GIT, work: "run-7" }];
+  b.works.set("w", new AbortController());
+  await b.run();
+  await b.run({ request_id: "check:9002" }, { pieces_of_work: behind });
+  await b.run({ request_id: "check:9003" }, { principal: { kind: "workflow", workflow_id: "w" }, pieces_of_work: behind } as never);
+  assert.deepEqual(b.world.starts, [{ plugin_id: CODER }, { plugin_id: CODER, behind }, { plugin_id: CODER, alone: true, behind }]);
 });
 
 test("C-09 S-executor-handed of the rounds that are to end, one that runs is stopped whatever became of the others, and one a restart cut off is closed unless something is left to check", async () => {

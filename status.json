@@ -1,6 +1,6 @@
 {
   "revision": "a31054e5dd9e4c7ed901af6535740ec1955e81ea",
-  "generatedAt": "2026-12-24T22:53:23Z",
+  "generatedAt": "2026-12-24T22:55:02Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -7002,8 +7002,8 @@
       "batch": "120",
       "title": "消息、任务和材料能追到对应的回执",
       "kind": "实现",
-      "status": "实施中",
-      "progressText": "部分合入 · 实施中",
+      "status": "待评审",
+      "progressText": "部分合入 · 待评审",
       "condition": "",
       "group": "active",
       "prs": [

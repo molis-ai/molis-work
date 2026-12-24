@@ -3,7 +3,7 @@ import { readReviewWords } from "@molis-ai/molis-work-contracts/services/agent-h
 import type { OwnedTextRef, UiSayTool } from "@molis-ai/molis-work-contracts/platform/ui";
 import { citationHtml, citationOf, escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AssistantReviewDisplay, AssistantReviewField, AssistantReviewWords, FormattedReviewField } from "@molis-ai/molis-work-ui-host";
-import { renderFullChange } from "./agent-review-diff.js";
+import { refusedAsUnreadable, renderFullChange } from "./agent-review-diff.js";
 
 export interface AssistantTextPorts {
   say(key: string, args?: Record<string, string | number>): string;
@@ -269,11 +269,13 @@ const fixedWord = (ref: OwnedTextRef, words: string) => '<span' + ("key" in ref 
 export function renderAssistantReviewHtml(review: AssistantPendingReview, ports: AssistantTextPorts, read: UiSayTool["text"], display?: AssistantReviewDisplay): string {
   const copy = (words: AssistantReviewWords) => words.map(word => typeof word === "string" ? '<span translate="no">' + escaped(word) + '</span>' : fixedWord(word, read(word))).join("");
   const say = (key: string) => fixedWord({ owner: "workbench", key }, ports.say(key));
+  const { approve, reject } = review.decisions;
+  const hint = (offered: string) => refusedAsUnreadable(approve) ? "" : `<p class="assistant-card-hint">${approve.available ? say(offered) : fixedWord(approve.reason, read(approve.reason))}</p>`;
   // 「接着做下一步？」 (PWA-156): nothing is held but the step itself, so it asks to go on, not to run something. The platform's step
   // continuation (`step-continuation`, any Agent's "ask before each next step") uses the same card with its batch-continuation hint.
   if (review.kind === ASSISTANT_NEXT_STEP_REVIEW || review.kind === "step-continuation") return `<div class="assistant-card-head"><span class="assistant-card-kicker is-attention"><span class="assistant-state-ring" data-mw-state="approval" aria-hidden="true"></span>${say("workbench.assistant-step-gate.kicker")}</span></div><p class="assistant-card-title">${copy([review.summary])}</p>`
     + review.fields.map(field => `<p class="assistant-muted">${copy([field.value])}</p>`).join("")
-    + `<div class="assistant-card-actions"><button class="mw-btn mw-btn--primary mw-btn--sm" type="button" data-assistant-decision="approve">${say("workbench.assistant-step-gate.go-on-short")}</button><button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-assistant-decision="reject">${say("workbench.assistant-step-gate.not-now-short")}</button></div><p class="assistant-card-hint">${say(review.kind === "step-continuation" ? "workbench.agent-review.step-continue-hint" : "workbench.assistant-step-gate.hint")}</p>`;
+    + `<div class="assistant-card-actions">${approve.available ? `<button class="mw-btn mw-btn--primary mw-btn--sm" type="button" data-assistant-decision="approve">${say("workbench.assistant-step-gate.go-on-short")}</button>` : ""}${reject.available ? `<button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-assistant-decision="reject">${say("workbench.assistant-step-gate.not-now-short")}</button>` : ""}</div>${hint(review.kind === "step-continuation" ? "workbench.agent-review.step-continue-hint" : "workbench.assistant-step-gate.hint")}`;
   const [kind, kindIcon] = REVIEW_KIND[review.kind];
   const fields: readonly AssistantReviewField[] = display?.fields ?? review.fields.map(field => field.format ? { label: [field.label], value: field.value, format: field.format } : { label: [field.label], value: [field.value] });
   let html = `<div class="assistant-card-head"><span class="assistant-card-kicker is-attention"><span class="assistant-state-ring" data-mw-state="approval" aria-hidden="true"></span>${say("workbench.assistant-review.confirm-before-running")}</span><span class="assistant-card-badge"><span data-assistant-review-glyph="${kindIcon}"></span>${say(kind)}</span></div><p class="assistant-card-title">${copy(display?.summary ?? [review.summary])}</p>`;
@@ -292,11 +294,9 @@ export function renderAssistantReviewHtml(review: AssistantPendingReview, ports:
   }
   const exact = fields.filter((field): field is FormattedReviewField => field.format === "exact");
   if (exact.length) html += `<details class="assistant-exact"><summary>${say("workbench.assistant-review.exact-arguments-capability")}</summary>${exact.map(field => `<p class="assistant-muted">${copy(field.label)}</p><pre><span translate="no">${escaped(field.value)}</span></pre>`).join("")}</details>`;
-  const { approve, reject } = review.decisions;
   const choices = (approve.available ? `<button class="mw-btn mw-btn--primary mw-btn--sm" type="button" data-assistant-decision="approve">${say("workbench.assistant-review.allow-run")}</button>` : "")
     + (review.remember_tool && approve.available ? `<button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-assistant-decision="approve" data-assistant-remember>${say("workbench.assistant-review.allow-remember-tool")}</button>` : "")
     + (reject.available ? `<button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-assistant-decision="reject">${say("workbench.agent-review.reject")}</button>` : "")
     + (review.permission_available && approve.available ? `<button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-assistant-permission-open="${escaped(review.review_id)}">${say("workbench.authorization.choose")}</button>` : "");
-  const hint = approve.available ? say("workbench.assistant-review.decision-hint") : fixedWord(approve.reason, read(approve.reason));
-  return html + `<div class="assistant-card-actions">${choices}</div><p class="assistant-card-hint">${hint}</p>`;
+  return html + `<div class="assistant-card-actions">${choices}</div>${hint("workbench.assistant-review.decision-hint")}`;
 }

@@ -10,7 +10,7 @@ import type {
 import { readReviewNotice, readReviewWords } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { PluginReviewField } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import { compareTexts, isOwnedTextRef, isReviewDocumentReadable, isReviewWords, reviewTextChange, type ReviewTextChange } from "@molis-ai/molis-work-plugin-sdk";
-import { renderTextDiff, reviewChecks } from "./agent-review-diff.js";
+import { refusedAsUnreadable, renderTextDiff, reviewChecks } from "./agent-review-diff.js";
 
 /**
  * The Host's review surface: where a user decides whether an Agent's side
@@ -262,10 +262,9 @@ export function reviewPhase(row: Pick<AgentReviewRow, "receipt">): AgentReviewPh
   return row.receipt?.effect_settled === true ? "done" : "approved";
 }
 
-/** Only a pending item can still be decided. Everything else is settled history. */
+/** Only a pending item can still be decided; one that cannot be read can only be rejected. Everything else is settled history. */
 export function isDecidable(row: AgentReviewRow, readable = isReviewDocumentReadable(row.request.document)): boolean {
-  return reviewPhase(row) === "pending" && (readable && row.decisions.approve.available
-    || (readable || row.request.document.kind === "text-edit") && row.decisions.reject.available);
+  return reviewPhase(row) === "pending" && (readable && row.decisions.approve.available || row.decisions.reject.available);
 }
 
 const SOURCE_WORD = {
@@ -331,8 +330,9 @@ const rememberable = (row: AgentReviewRow) => row.request.remember_tool === true
   && row.request.document.grants === undefined && !row.request.document.session_rule_blocked && Boolean(row.request.run);
 /** Files the approved operation removes, from the document's own structure (a deleted file has no text after), never from its words. */
 function deletedFiles(document: AgentReviewDocument): number {
-  return document.kind === "file-changes" && Array.isArray(document.files) ? document.files.filter(file => file.after_text === null).length
-    : document.kind === "rewind" && Array.isArray(document.files) ? document.files.filter(file => file.change === "delete").length : 0;
+  if (!isReviewDocumentReadable(document)) return 0;
+  return document.kind === "file-changes" ? document.files.filter(file => file.after_text === null).length
+    : document.kind === "rewind" ? document.files.filter(file => file.change === "delete").length : 0;
 }
 const DECK_RINGS: readonly StateRingState[] = ["idle", "done", "cancelled", "paused", "approval", "saving"];
 
@@ -495,8 +495,7 @@ function renderDeckCard(row: AgentReviewRow, question: string, hidden: boolean, 
 /** Why the approval owner refuses an approval, unless the card's body already says that the content cannot be read. */
 function approvalBlocked(row: AgentReviewRow, readable: boolean): string {
   const { approve } = row.decisions;
-  if (approve.available || !readable && (row.request.document.kind === "text-edit"
-    || "key" in approve.reason && approve.reason.key === "workbench.agent-review.unreadable")) return "";
+  if (approve.available || !readable && (row.request.document.kind === "text-edit" || refusedAsUnreadable(approve))) return "";
   return `<p class="agent-review-error">${say(approve.reason)}</p>`;
 }
 
@@ -559,7 +558,7 @@ function renderRow(row: AgentReviewRow, p: AgentReviewPrimitives): string {
       <span class="${labelClass}"${document.kind === "command" || document.kind === "text-edit" ? ' translate="no"' : ""}>${p.escape(label)}</span>${renderOrigin(row, p)}
       <time>${p.escape(p.formatDate(row.request.requested_at))}</time>
     </header>${history ? "</summary>" : ""}
-    ${documentReadable || document.kind === "text-edit" ? renderAgentReviewDocument(document, p, change) : `<div class="agent-review-doc" data-agent-review-kind="${p.escape(document.kind)}"><p>${p.escape(uiText.text("workbench.agent-review.unreadable"))}</p></div>`}
+    ${renderAgentReviewDocument(document, p, change)}
     ${renderFooter(row, decidable, documentReadable, p)}${history ? "</details>" : ""}
   </article>`;
 }
@@ -654,6 +653,9 @@ function renderFileChange(document: FileChangesDocument, file: FileChangesDocume
 
 export function renderAgentReviewDocument(document: AgentReviewDocument, p: Pick<AgentReviewPrimitives, "escape" | "icon">, prepared?: ReviewTextChange | null,
   shown: { readonly checks?: boolean } = {}): string {
+  if (document.kind !== "text-edit" && !isReviewDocumentReadable(document)) {
+    return `<div class="agent-review-doc" data-agent-review-kind="${p.escape(document.kind)}"><p>${p.escape(uiText.text("workbench.agent-review.unreadable"))}</p></div>`;
+  }
   switch (document.kind) {
     // A plugin's cards (batch 109-2): drawn by shape, every sentence and label in the plugin's own words, file names and contents as data.
     case "file-changes": return `<div class="agent-review-doc" data-agent-review-kind="file-changes">

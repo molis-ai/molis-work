@@ -380,14 +380,14 @@ const quoted = (value: string): OwnedTextRef => ({ owner: "workbench", key: "com
 /** The Host's words on a review, read in the current language: data pieces as they are. */
 export const reviewWordsText = (words: AgentReviewWords) => readReviewWords(words, text => say.text(text));
 
-/** A tool card of a shape this version no longer reads (stored before its fields changed) is named unreadable, never read as it is. */
+/** A card of a shape this version does not read (stored before its fields changed) is named unreadable, never read as it is. An edit names its file and says itself that its change is missing. */
 const UNREADABLE: OwnedTextRef = { owner: "workbench", key: "workbench.agent-review.unreadable" };
 
-const unreadableTool = (document: Document) => document.kind === "tool-operation" && !isReviewDocumentReadable(document);
+const unreadable = (document: Document) => document.kind !== "text-edit" && !isReviewDocumentReadable(document);
 
 /** The original review words and data, also carried by the work line's task decision. */
 export function describeReview(document: Document): RawReview {
-  if (unreadableTool(document)) return { summary: say.text(UNREADABLE), fields: [] };
+  if (unreadable(document)) return { summary: say.text(UNREADABLE), fields: [] };
   switch (document.kind) {
     case "tool-operation": return drawReviewWords(document.fields.map(field => field.label_text), () => ({ summary: reviewWordsText(document.summary_text),
       fields: document.fields.map(field => ({ label: reviewWordsText(field.label_text), value: field.value ?? reviewWordsText(field.value_text) })) }));
@@ -426,7 +426,7 @@ function grantWords(grants: NonNullable<Extract<Document, { kind: "command" }>["
 }
 
 function displayReview(document: Document, raw: RawReview, titleOf: (value: string) => string | null): AssistantReviewDisplay {
-  if (unreadableTool(document)) return { summary: [UNREADABLE], fields: [] };
+  if (unreadable(document)) return { summary: [UNREADABLE], fields: [] };
   switch (document.kind) {
     case "tool-operation": {
       const registered = document.plugin_review;

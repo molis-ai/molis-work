@@ -10,9 +10,7 @@ import { ASSISTANT_INSTALL_ID, type AssistantSendInput } from "@molis-ai/molis-w
 import { CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/materials";
 import { MEMORY_PROVIDER_ID, MEMORY_WRITE_PERMISSION, memoryActions as memoryContract } from "@molis-ai/molis-work-contracts/services/memory";
 import type { SurfaceRequest } from "@molis-ai/molis-work-contracts/services/surface-composition";
-import { pluginTabTitles } from "@molis-ai/molis-work-app-workbench";
 import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
-import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { authorizationSettingsControl, webEffectControl } from "../authorization-settings-control.js";
 import { entryUserAction } from "../entry-user-action.js";
 import { hostLog, readText, captureWebSessionAuthority } from "@molis-ai/molis-work-host-base";
@@ -20,7 +18,6 @@ import { LOCAL_OWNER_PERMISSIONS } from "../local-web-actions.js";
 import { bindLocalWebActions, localWebActionContext } from "../local-web-actions.js";
 import { receiveFile } from "../received-file.js";
 import { dispatchNativePluginJsonHttp, writeNativePluginJsonResponse, type NativePluginJsonResult } from "../native-plugin-http.js";
-import { effectivePageDirectory } from "../plugin-directory.js";
 import { pluginPageRequest } from "../plugin-page-authority.js";
 import type { HostHomeParts, HostPersonEntry } from "../project-host-ports.js";
 import { needsPositionWindow } from "../surface-position-offers.js";
@@ -31,11 +28,10 @@ import { TEAM_PAGE_DRAFT_BODY_BYTES, teamPageDraft } from "../team-page-drafts.j
 import { responseAbortSignal } from "../web-entry-actions.js";
 import { receivingAttachment } from "@molis-ai/molis-work-service-materials";
 import { markSyncUnchanged, readLocalWebBody, sendLocalWebJson } from "../web-http.js";
-import type { LocalWebCatalogRunner } from "../web-project-settings.js";
 import { assistantActionPolicies, changeAssistantActionPolicy } from "./assistant-action-policy.js";
 import { ASSISTANT_AGENT, ASSISTANT_ROLE_ID } from "./assistant-agent.js";
 import { assistantErrors } from "./assistant-errors.js";
-import type { AssistantHttpPorts, assistantNotices, assistantServiceFor } from "./assistant-http.js";
+import type { AssistantHttpPorts, assistantServiceFor } from "./assistant-http.js";
 import { checkDelivery } from "./assistant-inputs.js";
 import { assistantThreadActions } from "./assistant-line-actions.js";
 import { identity } from "./assistant-relations.js";
@@ -61,7 +57,6 @@ type InWorkRunner = (id: string, project: string | undefined, handle: (control: 
 
 export interface AssistantHttpRouteDeps {
   serviceFor: typeof assistantServiceFor;
-  notices: typeof assistantNotices;
   panelWrite(parts: readonly string[], body: Readonly<Record<string, unknown>>, ports: ScopedPorts, request: IncomingMessage, control: PanelControl): Promise<{ result: unknown } | undefined>;
   settleMemoryCandidate(ports: AssistantHttpPorts, candidateId: string, decision: "accept" | "discard", body: Record<string, unknown>, signal: AbortSignal, assertCurrent?: () => void): Promise<unknown>;
 }
@@ -229,7 +224,7 @@ async function handleCollectionRoute(ctx: RouteContext): Promise<NativePluginJso
   if (method === "GET" && parts.length === 1 && parts[0] === "executors") {
     return { status: 200, body: { executors: await service.dispatcher.executors(await pagePartition()) } };
   }
-  // The panel's own writes (send, a card a page prepared, an attachment, notices, a follow-up) are actions behind its door (B9).
+  // The panel's own writes (send, a card a page prepared, an attachment, a follow-up) are actions behind its door (B9).
   if (method === "POST" && parts[0] !== "works") {
     const write = async (control: WorkControl) => {
       const written = await deps.panelWrite(parts, body, ports, request, { ...control, ...(received ? { received } : {}) });
@@ -274,7 +269,6 @@ async function handleCollectionRoute(ctx: RouteContext): Promise<NativePluginJso
     const current = await changeAssistantActionPolicy(ports.localHost, store, await pagePartition(), { capability_id, provider_id }, { expected, enabled, confirm_always }, policyControl);
     return { status: 200, body: { ok: true, ...current } };
   }
-  if (method === "GET" && parts.length === 1 && parts[0] === "notices") return { status: 200, body: { notices: await deps.notices(ports, url.searchParams.get("surface") || null) } };
   // Methods Plugins offer that this scope can use (for “/”).
   if (method === "GET" && parts.length === 1 && parts[0] === "methods") return { status: 200, body: { methods: await service.reads.methods(await pagePartition()) } };
   // Which object kind each surface's tab items are, and each kind's icon, from the plugins' search source declarations.
@@ -314,7 +308,6 @@ async function handleCollectionRoute(ctx: RouteContext): Promise<NativePluginJso
     requestControl.assertCurrent();
     return { status: 200, body: await deps.settleMemoryCandidate(ports, parts[1]!, parts[2], body, responseAbortSignal(response), requestControl.assertCurrent) };
   }
-  if (method === "GET" && parts.length === 1 && parts[0] === "rules") return { status: 200, body: { rules: service.followUps.rules(), pages: pageChoices(await ports.pages(), ports.homeDirectory) } };
   return undefined;
 }
 
@@ -613,33 +606,4 @@ function selectWorkPermission(choice: AgentDelegationActionChoice | undefined, m
   const operations = choice.operations.filter(operation => selected.includes(operation.key));
   if (operations.length !== selected.length) throw assistantErrors.invalid("Selection exceeds the original grant", { key: "workbench.assistant.error.original-scope" });
   return [{ ...choice, operations }];
-}
-
-/** The project's first page. It is a fixed entry of the workbench rail, not a plugin, so no project lists it. */
-const PROJECT_HOME_PAGE = "home";
-
-/**
- * Attention rules use the page ids reported by the workbench rail (PG-036). A page is available when the plugin
- * declares a rail or island entry and is a member of at least one partition in the current catalog. The project home is always included.
- */
-export function installedPagesPort(withCatalog: LocalWebCatalogRunner, homeDirectory: string): () => Promise<readonly string[]> {
-  return () => withCatalog({ homeDirectory }, catalog => {
-    const pages = new Set<string>([PROJECT_HOME_PAGE]);
-    for (const project of catalog.listPartitions()) {
-      const members = new Set(catalog.projectPluginMembership(project.project_id).plugins);
-      for (const entry of effectivePageDirectory(project.project_id, homeDirectory)) {
-        if (members.has(entry.plugin_id) && entry.ui.views.some(view => view.slot === "navigator" || view.slot === "island")) pages.add(entry.plugin_id);
-      }
-    }
-    return [...pages];
-  });
-}
-
-/**
- * The pages a person can pick when writing a rule: each page id from `installedPagesPort` with the name the workbench rail
- * shows for it. The rules apply across projects, so names come from the whole Home’s directory.
- */
-export function pageChoices(pages: readonly string[], homeDirectory: string): Array<{ page_id: string; label: string }> {
-  const titles = pluginTabTitles(effectivePageDirectory(undefined, homeDirectory));
-  return pages.map(page => ({ page_id: page, label: page === PROJECT_HOME_PAGE ? t.text("workbench.project-home.project-home") : titles[page] ?? t.text("workbench.immersive-shell.plugin") }));
 }

@@ -1,8 +1,12 @@
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PluginEventRecoveryView } from "@molis-ai/molis-work-contracts/platform/plugin-events";
 import type { ConnectorCallObservation } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { hostLog } from "@molis-ai/molis-work-host-base";
+import type { ImUnread } from "@molis-ai/molis-work-module-local-collab";
+import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assistantWords } from "../assistant/assistant-errors.js";
-import { withPersonNotices } from "./person-notices.js";
+import { OWN_KINDS, type OwnKind } from "./kinds.js";
+import { type NewNotice, withPersonNotices } from "./person-notices.js";
 
 /**
  * A connection's notices (ASC-53, ASC-58): the connection code says when one of the person's connections needs them and when that is
@@ -50,8 +54,7 @@ export function raiseConnectionNotice(home: string, input: ConnectionNoticeInput
     const version = `${dedupePrefix(input.connection_id)}${input.revision}:`;
     return withPersonNotices(home, true, notices => {
       notices.over("upkeep", dedupePrefix(input.connection_id), version);
-      return notices.raise("upkeep", null, { kind: "connection", work_title: input.name,
-        text: assistantWords(FAILURE_KEYS[input.failure_class], { name: input.name }), ...(path ? { settings_path: path } : {}) },
+      return notices.raise("upkeep", null, { text: assistantWords(FAILURE_KEYS[input.failure_class], { name: input.name }), ...(path ? { settings_path: path } : {}) },
       `${version}${input.failure_class}:${input.failing_since}`);
     }) ?? false;
   } catch (error) {
@@ -87,7 +90,7 @@ export function raisePluginWithdrawnNotices(home: string, release: string, plugi
   try {
     withPersonNotices(home, true, notices => {
       for (const { plugin_id, plugin } of plugins) {
-        notices.raise("upkeep", null, { kind: "plugin", work_title: plugin, text: assistantWords("workbench.assistant-plugin.withdrawn", { plugin }),
+        notices.raise("upkeep", null, { text: assistantWords("workbench.assistant-plugin.withdrawn", { plugin }),
           settings_path: PLUGIN_SETTINGS }, `plugin-withdrawn:${release}:${plugin_id}`);
       }
     });
@@ -103,8 +106,35 @@ export function raisePluginWithdrawnNotices(home: string, release: string, plugi
 export function raisePublishedNotices(home: string, version: { readonly version_uuid: string; readonly title: string }, projects: readonly { readonly project_id: string; readonly title: string; readonly finished: boolean }[]): void {
   withPersonNotices(home, true, notices => {
     for (const project of projects) {
-      notices.raise(project.finished ? "done" : "stuck", project.project_id, { kind: "result", work_title: version.title, text: assistantWords(project.finished ? "workbench.assistant-notice.published" : "workbench.assistant-notice.publish-unfinished", { title: version.title, project: project.title }) },
+      notices.raise(project.finished ? "done" : "stuck", project.project_id, { text: assistantWords(project.finished ? "workbench.assistant-notice.published" : "workbench.assistant-notice.publish-unfinished", { title: version.title, project: project.title }) },
         `published:${version.version_uuid}:${project.project_id}:${project.finished}`);
     }
   });
+}
+
+/** What is told for one place: its newest thing, and the notice that stands for it. */
+interface PlaceNews { readonly space: string; readonly newest: string; readonly notice: NewNotice }
+
+/** One notice for each place where something is new or waits: told again when a newer thing comes there, and over when nothing is left. */
+function tellByPlace(home: string, kind: OwnKind, prefix: string, places: ReadonlyMap<string, PlaceNews>, within: (space: string | null) => boolean = () => true): void {
+  withPersonNotices(home, places.size > 0, notices => {
+    const told = new Map([...places].map(([place, news]) => [`${prefix}:${place}:${news.newest}`, news])), { owner } = OWN_KINDS[kind];
+    for (const { notification_id, key, partition_id } of notices.all.standing(owner, `${prefix}:`)) {
+      if (within(partition_id) && !told.has(key)) notices.settle({ notice_id: notification_id }, "over");
+    }
+    for (const [key, { space, notice }] of told) notices.raise(kind, space, notice, key);
+  });
+}
+
+/** Deliveries to a plugin that wait for the person's review in a project, one notice for each plugin. The market lists them. */
+export function tellPluginEvents(home: string, projectId: string, waiting: readonly PluginEventRecoveryView[]): void {
+  tellByPlace(home, "upkeep", "plugin-events", new Map(waiting.map(({ cursor: { subscriber_plugin_id: by }, event }) => [by, { space: projectId, newest: event?.event_id ?? "", notice: {
+    by, open: { surface: "market", project_id: projectId }, text: { owner: "workbench", key: "workbench.notification.plugin-events" } } }])), space => space === projectId);
+}
+
+/** What others said since the person last read, one notice for each discussion or topic. It only marks the icon until they ask for more. */
+export function tellDiscussions(home: string, unread: readonly ImUnread[]): void {
+  tellByPlace(home, "message", "discussion", new Map(unread.map(({ project_id, thread_id, message_id, title, author, body }) => [`${project_id}:${thread_id ?? ""}`, { space: project_id, newest: message_id, notice: {
+    open: { surface: "discussion", project_id, ...(thread_id === null ? {} : { id: thread_id }) },
+    text: { owner: "workbench", key: "workbench.notification.message", args: textArgs({ author, room: title }) }, ...(body ? { detail: { literal: body } } : {}) } }])));
 }

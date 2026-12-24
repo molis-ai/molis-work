@@ -133,14 +133,14 @@ const ROW_FIT = `(() => {
   return { count: boxes.length, vw, overlap: Math.round(overlap * 10) / 10, where, outside: Math.round(outside * 10) / 10, width: boxes.reduce((sum, item) => sum + item.box.width, 0) };
 })()`;
 
-/** Every popover the bar opens, with the controls inside it that are shorter or narrower than 44px. The notices are the island's own rows,
- * fed by an answer to its read of them; the strip has a page object to offer. `present` names what must be in the list, so a
+/** Every popover the bar opens, with the controls inside it that are shorter or narrower than 44px. The notifications are fed by
+ * an answer to the page's read of them; the strip has a page object to offer. `present` names what must be in the list, so a
  * list that did not open (or lost its buttons) cannot pass by having nothing to measure. */
 const POPOVER_CONTENTS: Array<[string, string, string, string[]]> = [
   // K3: who does it, the mode and the Character are the composer's selects now (measured on the bar); the ＋ menu lists files and the `/` commands.
   ["the + menu", "[data-assistant-composer] [data-composer-add]", "[data-assistant-composer] .mw-composer__start [data-compose-menu]", ["[data-composer-files]", "[data-composer-command]"]],
   ["the strip", "[data-assistant-composer] .mw-composer__input", "[data-assistant-context-strip]", [".assistant-strip-act[aria-label^='加入']", ".assistant-strip-act[aria-label^='不带上']"]],
-  ["the notices", "[data-bar-notices]", "[data-assistant-notices]", ["[data-notice-action=open]", "[data-notice-action=dismiss]", "summary"]],
+  ["the notices", "[data-bar-notices]", "[data-notifications]", ["[data-notice-open]", "[data-notice-more]", "[data-notice-mute]", "[data-notice-settings]"]],
   ["the plugin switcher", "[data-bar-menu=plugins]", "[data-plugin-panel]", ["[data-plugin-toggle]", "[data-plugin-find]"]],
   ["the project menu", "[data-bar-menu=projects]", "[data-project-panel]", ["[data-project-home]", "[data-directory-open=project-settings]"]],
   ["the account menu", "[data-bar-you]", "#mw-account-menu", ["[data-personal-action]", "[data-unified-account-link]", "[data-bar-notices]"]],
@@ -157,23 +157,23 @@ const findOwnedPlugin = `(() => {
 })()`;
 const popoversScript = (floor: number) => `(async () => {
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-  const notices = [
-    { notice_id: "t1", kind: "needs-decision", text: { original: "需要你决定发布时间" }, work_id: "w1" },
-    { notice_id: "t2", kind: "reminder", text: { original: "下午三点的评审" }, work_id: "w2", open: { surface: "${builtinPluginUuid("todo")}", id: "x", title: "评审" } },
-    { notice_id: "t3", kind: "finished", text: { original: "整理待办已完成" }, work_id: "w3" },
-    { notice_id: "t4", kind: "finished", text: { original: "一条被规则压下的结果" }, work_id: "w4", held: { reason: "安静时段" } },
+  const item = (notification_id, channel_id, literal, more) => ({ notification_id, owner_id: "system.platform", channel_id, partition_id: null, level: "gentle", unseen: true, arrived_at: new Date().toISOString(), from: "平台", text: { literal }, banner: false, ...more });
+  const items = [
+    item("t1", "confirm", "需要你决定发布时间", { level: "strong", waits: true, work_id: "w1" }),
+    item("t2", "reminder", "下午三点的评审", { level: "strong", open: { surface: "${builtinPluginUuid("todo")}", id: "x", title: "评审", project_id: null } }),
+    item("t3", "done", "整理待办已完成", { work_id: "w3" }),
   ];
   const real = window.fetch;
-  // The notices come with the page's one attention read (W4-10): the test's notices replace the Assistant's in its answer.
+  // The notifications come with the page's one attention read (W4-10): the test's replace the person's in its answer.
   window.fetch = (input, init) => /\\/api\\/attention\\b/.test(String(input?.url ?? input)) && !(init && init.method && init.method !== "GET")
-    ? real(input, init).then(response => response.json()).then(body => new Response(JSON.stringify({ ...body, notices }), { status: 200, headers: { "content-type": "application/json" } }))
+    ? real(input, init).then(response => response.json()).then(body => new Response(JSON.stringify({ ...body, notifications: { items, put_off: [] } }), { status: 200, headers: { "content-type": "application/json" } }))
     : real(input, init);
   await new Promise((resolve, reject) => {
     const listen = event => {
-      if (!event.detail?.notices?.some(notice => notice.notice_id === "t1")) return;
+      if (!event.detail?.notifications?.items.some(one => one.notification_id === "t1")) return;
       clearTimeout(timer); document.removeEventListener("molis-work:attention", listen); resolve();
     };
-    const timer = setTimeout(() => { document.removeEventListener("molis-work:attention", listen); reject(new Error("Test notices did not reach the bell")); }, 10000);
+    const timer = setTimeout(() => { document.removeEventListener("molis-work:attention", listen); reject(new Error("Test notifications did not reach the page")); }, 10000);
     document.addEventListener("molis-work:attention", listen);
     document.dispatchEvent(new CustomEvent("molis-work:attention-refresh"));
   });
@@ -188,6 +188,8 @@ const popoversScript = (floor: number) => `(async () => {
     if (button) { if (opener.matches("input, textarea")) opener.focus(); else opener.click(); }
     else window.dispatchEvent(new CustomEvent("molis:assistant-message", { detail: { message_id: "touch-offer", purpose: "suggest", source: { surface: "${builtinPluginUuid("todo")}", title: "待办" }, text: "整理本周的待办" } }));
     await wait(300);
+    // Its program is fetched the first time.
+    if (name === "the notices") for (let tries = 0; tries < 50 && !document.querySelector(popover)?.checkVisibility(); tries++) await wait(100);
     if (name === "the plugin switcher") ${findOwnedPlugin};
     const pop = document.querySelector(popover);
     const shown = !!pop && !pop.hidden && pop.checkVisibility();

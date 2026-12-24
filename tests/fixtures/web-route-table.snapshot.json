@@ -163,9 +163,8 @@
       "background_tasks",
       "board_cursor",
       "line",
-      "notices",
+      "notifications",
       "personal_access",
-      "plugin_events_pending",
       "tasks"
     ]
   },
@@ -819,9 +818,8 @@
       "board_cursor",
       "line",
       "mainline_summary",
-      "notices",
+      "notifications",
       "personal_access",
-      "plugin_events_pending",
       "tasks"
     ]
   },

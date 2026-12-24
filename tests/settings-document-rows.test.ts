@@ -134,17 +134,33 @@ test("AI 与执行工具: one tool one row, its paths inside it, and no button t
   assert.doesNotMatch(none, /id="runtimes-connected"/, "POLISH-30: a section with nothing in it is not drawn");
 });
 
-test("助理: the places a rule may name are one row that opens in place, not a wall of checkboxes (POLISH-31)", () => {
+test("助理: what needs more than one choice opens in place, not a wall of checkboxes (POLISH-31)", () => {
   const html = documentOf(page(settings("assistant")));
   const closed = html.replace(/<div class="mw-setting-open">[\s\S]*?<\/details>/g, "</details>");
   const boxes = (text: string) => (text.match(/type="checkbox"/g) ?? []).length;
   assert.ok(boxes(closed) <= 5, `${boxes(closed)} checkboxes before anything is opened`);
-  assert.equal((html.match(/<details class="mw-setting-fold" data-slot="setting-fold"/g) ?? []).length, 4, "the two rule rows, the capabilities and the allowed local apps open in place (PF-A15)");
+  assert.equal((html.match(/<details class="mw-setting-fold" data-slot="setting-fold"/g) ?? []).length, 2, "the capabilities and the allowed local apps open in place (PF-A15)");
   assert.doesNotMatch(html, /<details class="mw-setting-fold" data-slot="setting-fold" open/, "and start closed");
   assert.doesNotMatch(html, /<\/header>\s*<p class="mw-settings-section__note">[^<]{40,}/, "section titles have no long lead paragraph");
-  assert.match(html, /data-assistant-rule-surfaces><\/div>/, "the places are filled in as a multiple choice by the page");
+  assert.match(html, /href="\/settings\/notifications"/, "when it may interrupt is set with every other notification");
   assert.doesNotMatch(html, /class="settings-check"|class="settings-section/, "switch rows, each section one card");
   assert.equal(boxes(html), (html.match(/role="switch"/g) ?? []).length, "what is left is switches in setting rows");
+});
+
+test("通知: each kind is one choice of four with the recommended one named, a switched-off plugin's cannot be changed, and a quiet time keeps the person's own words", () => {
+  const kind = (channel_id: string, recommended: "strong" | "gentle") => ({ channel_id, name: channel_id, description: "说明", recommended });
+  const html = documentOf(page({ ...settings("notifications"), notifications: {
+    groups: [{ owner_id: "system.platform", name: "平台", kinds: [kind("confirm", "strong"), kind("done", "gentle")] }, { owner_id: "off", name: "停用的", plugin: "off", kinds: [kind("reminder", "strong")] }],
+    choices: [{ owner_id: "system.platform", channel_id: "done", level: "off" }], pages: [{ page_id: "home", label: "项目主页" }],
+    quiet: [{ rule_id: "r1", kind: "places", surfaces: ["home"], except: [{ owner_id: "system.platform", channel_id: "confirm" }], label: "写 <文档> 时别吵我", enabled: true, created_at: "2026-12-01T00:00:00.000Z" }],
+  } }));
+  const rows = [...html.matchAll(/data-kind data-owner="([^"]+)" data-channel="([^"]+)"[\s\S]*?role="radiogroup"[^>]*>([\s\S]*?)<\/div>/g)].map(([, owner, channel, dots]) => ({ owner, channel,
+    dots: [...dots!.matchAll(/data-level="(\w+)" aria-checked="(\w+)" tabindex="(-?\d)"( data-recommended)?( disabled)?/g)].map(([, level, checked, tab, recommended, disabled]) => ({ level, checked, tab, recommended: Boolean(recommended), disabled: Boolean(disabled) })) }));
+  assert.deepEqual(rows.map(row => [row.channel, row.dots.length, row.dots.find(dot => dot.checked === "true")!.level, row.dots.find(dot => dot.recommended)!.level]), [["confirm", 4, "strong", "strong"], ["done", 4, "off", "gentle"], ["reminder", 4, "strong", "strong"]]);
+  assert.deepEqual(rows.map(row => row.dots.filter(dot => dot.tab === "0").length), [1, 1, 0], "one stop for a row, none for what cannot be changed");
+  assert.equal(rows[2]!.dots.every(dot => dot.disabled), true);
+  assert.equal((html.match(/data-notice-recommended/g) ?? []).length, 1, "only a group that was changed goes back to recommended");
+  assert.match(html, /data-quiet-rule="r1"[\s\S]*?写 &lt;文档&gt; 时别吵我/);
 });
 
 test("记忆: one toolbar with the search and two filters, the rest behind 更多筛选; no empty card (POLISH-30)", () => {

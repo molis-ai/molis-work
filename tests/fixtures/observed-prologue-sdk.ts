@@ -1,3 +1,4 @@
+import "./own-home.js";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createRequire } from "node:module";
@@ -29,7 +30,7 @@ if (observing) {
   mock.module(sdkPath, replacement);
 }
 
-/** Node enables dependency mocks per process. Run just this case with the SDK factory observed. */
+/** Node enables dependency mocks per process. Run just this case with the SDK factory observed. That process is no test runner's child, so it needs the Home named here. */
 export async function withObservedSdk(t: TestContext, file: string, check: (sdk: () => ObservedSdk) => Promise<void>, timeout?: number) {
   if (observing) {
     maxToolTimeout = timeout;

@@ -4,7 +4,8 @@ import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
 import { presentationValuesProblems } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { readFailureReason, subjectKey, viewRef, type SurfaceComposePorts, type SurfacePlugin } from "./ports.js";
 
-/** One whole composition shares this deadline (surface-composition §8.1; 3 s since the user's 2026-11-13 decision, was 1 s). */
+/** One whole composition shares this deadline (surface-composition §8.1; 3 s since the user's 2026-11-13 decision, was 1 s). A page's
+ *  home counts it from its first content read: finding the plugins and their actions right after a start is not an owner being slow. */
 const DEADLINE_MS = 3_000;
 const PARALLEL_READS = 4;
 type ReadResult<T> = { value: T } | { error: unknown };
@@ -12,8 +13,13 @@ type ReadResult<T> = { value: T } | { error: unknown };
 export function startDeadline(parent: AbortSignal | undefined, mode: "bounded" | "home" | "slice" = "bounded") {
   const expires = new AbortController();
   const signal = parent ? AbortSignal.any([parent, expires.signal]) : expires.signal;
-  const at = performance.now() + DEADLINE_MS;
-  const timer = mode === "slice" ? undefined : setTimeout(() => expires.abort(), DEADLINE_MS);
+  let at = Number.POSITIVE_INFINITY, timer: ReturnType<typeof setTimeout> | undefined;
+  const startClock = () => {
+    if (mode === "slice" || timer || signal.aborted) return;
+    at = performance.now() + DEADLINE_MS;
+    timer = setTimeout(() => expires.abort(), DEADLINE_MS);
+  };
+  if (mode === "bounded") startClock();
   let stopped: () => void = () => undefined;
   const untilStopped = signal.aborted ? Promise.resolve(undefined) : new Promise<undefined>(resolve => {
     stopped = () => resolve(undefined);
@@ -21,18 +27,22 @@ export function startDeadline(parent: AbortSignal | undefined, mode: "bounded" |
   });
   let closedSlots = 0;
   const active = () => {
-    if (mode !== "slice" && performance.now() >= at) expires.abort();
+    if (performance.now() >= at) expires.abort();
     return !signal.aborted;
   };
-  const wait = <T>(pending: Promise<T>) => Promise.race([untilStopped, pending]);
+  /** What every read depends on. It does not start a home's clock, so only the parent (or a clock already running) ends it. */
+  const prepare = <T>(pending: Promise<T>) => Promise.race([untilStopped, pending]);
+  const wait = <T>(pending: Promise<T>) => { startClock(); return prepare(pending); };
   const workSignal = mode === "bounded" ? signal : parent ?? new AbortController().signal;
   return {
     signal: workSignal,
     get progressive() { return mode !== "bounded"; },
     get active() { return active(); },
+    prepare,
     wait,
     async read<Job, Output>(jobs: readonly Job[], current: () => void, invoke: (job: Job, signal: AbortSignal) => Promise<Output>,
       receive: (job: Job, result: ReadResult<Output>) => void) {
+      startClock();
       if (!active()) return;
       let cursor = 0;
       const worker = async () => {

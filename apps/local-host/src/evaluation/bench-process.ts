@@ -7,9 +7,12 @@ import { realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname } from "node:path";
 import { EvaluationBenchFailure } from "@molis-ai/molis-work-service-evaluation";
-import { releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
+import { releaseHeldHomeSqlite, sqliteErrorName } from "@molis-ai/molis-work-storage";
+// This process does not load the Host's entry, so what the Host hands to the packages below it is handed over here.
+import "../connector-host.js";
+import "../model-host.js";
 import { answerInRoom } from "./room.js";
-import { OWN_PREFIX, ROOM_PREFIX, type BenchOrder, type BenchReply } from "./host.js";
+import { OWN_PREFIX, ROOM_PREFIX, type BenchError, type BenchOrder, type BenchReply } from "./host.js";
 
 const home = process.env.MOLIS_WORK_HOME, own = process.env.HOME, leaving = new AbortController();
 
@@ -25,6 +28,11 @@ function leaveNothing(): void {
   if (made(home, ROOM_PREFIX)) { releaseHeldHomeSqlite(home); rmSync(home, { recursive: true, force: true }); }
   if (made(own, OWN_PREFIX)) rmSync(own, { recursive: true, force: true });
 }
+/** What an error is, without its words. SQLite reports every failure under one code; its own name says whether the file was busy or damaged. */
+const nameOf = (error: unknown): BenchError => {
+  const code = sqliteErrorName(error) ?? (error as { code?: unknown } | null)?.code;
+  return { name: error instanceof Error ? error.name : typeof error, ...(typeof code === "string" ? { code } : {}) };
+};
 let answering = false;
 const leave = () => leaving.abort();
 // Gone before it gave the question: there is nothing to finish, only the folders to delete.
@@ -33,11 +41,14 @@ process.once("SIGTERM", leave);
 
 process.once("message", (order: BenchOrder) => {
   answering = true;
+  let unclosed: BenchReply["unclosed"];
   void (async (): Promise<BenchReply> => {
     if (!home) throw new Error("A question needs a Home of its own");
-    return { t: "done", result: await answerInRoom(home, order.sample, order.model, leaving.signal) };
-  })().catch((error: unknown): BenchReply => ({ t: "failed", reason: error instanceof EvaluationBenchFailure ? error.reason : "failed", message: error instanceof Error ? error.message : String(error) }))
-    .then(reply => {
+    return { t: "done", result: await answerInRoom(home, order.sample, order.model, leaving.signal, error => { unclosed = nameOf(error); }) };
+  })().catch((error: unknown): BenchReply => ({ t: "failed", reason: error instanceof EvaluationBenchFailure ? error.reason : "failed", message: error instanceof Error ? error.message : String(error),
+    error: nameOf(error) }))
+    .then(answered => {
+      const reply: BenchReply = unclosed ? { ...answered, unclosed } : answered;
       if (process.connected) return process.send!(reply, () => process.exit(0));
       leaveNothing();
       process.exit(0);

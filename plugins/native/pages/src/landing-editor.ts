@@ -49,7 +49,7 @@ const landingOf = (doc: Node, open: { readonly id: string; readonly version: num
 export function mountPagesLanding(port: PagesLandingPort): { report(): void } {
   let touched = "";
   let shown = NONE;
-  /** Where the last drag over the document would have landed; the choice made by letting go names it by its position. */
+  /** Where the last drag over the document would have landed; the choice made by letting go names it by its position, as long as this is still its text. */
   let aimed = NONE;
   const send = (detail: unknown) => port.bench.dispatchEvent(new CustomEvent("molis:surface-landing", { bubbles: true, detail }));
   const report = (reclaim = false) => {
@@ -75,7 +75,7 @@ export function mountPagesLanding(port: PagesLandingPort): { report(): void } {
   const close = () => { pop?.remove(); pop = null; };
   const preview = async (chosen: ContextActionChosen, view: EditorView, id: string) => {
     close();
-    const box = pop = document.createElement("div"), at = chosen.landing!.targets?.[0], base = aimed.doc && at?.anchor === aimed.from && at.head === aimed.to ? aimed : shown;
+    const box = pop = document.createElement("div"), at = chosen.landing!.targets?.[0], base = aimed.doc?.eq(view.state.doc) && at?.anchor === aimed.from && at.head === aimed.to ? aimed : shown;
     box.className = "pages-pop";
     box.role = "dialog";
     box.ariaLabel = chosen.title;

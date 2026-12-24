@@ -9,9 +9,8 @@ import { publishingProject } from "./fixtures/published-object.js";
 import { publishingActions } from "@molis-ai/molis-work-contracts/services/placement";
 import { createLingguangPlugin, lingguangManifest, lingguangActions as actions, lingguangContentActions as content, LINGGUANG_ACTION_PERMISSIONS, LINGGUANG_PLUGIN_ID } from "@molis-ai/molis-work-plugin-lingguang";
 import { openLingguangStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
-import {
-  draftRequest, homeAgentDefinitions, hostCompleteText, molisWorkHostProjectReference, MolisWorkLocalHost, rememberUiLocale,
-} from "@molis-ai/molis-work-app-local-host";
+import { hostCompleteText, type HostCompleteText } from "@molis-ai/molis-work-service-models";
+import { draftRequest, homeAgentDefinitions, molisWorkHostProjectReference, MolisWorkLocalHost, rememberUiLocale } from "@molis-ai/molis-work-app-local-host";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { currentPluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { createPrologueNodeAdapter, READ_MATERIALS, screenModelMaterial, TASK_POINTER } from "@molis-ai/molis-work-service-agent-host";
@@ -24,7 +23,6 @@ import { allowedEditor } from "./fixtures/agent-prompts.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
-import type { HostCompleteText } from "@molis-ai/molis-work-app-local-host";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { recordingTextModel } from "./fixtures/recording-text-model.js";

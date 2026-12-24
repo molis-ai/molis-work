@@ -662,6 +662,15 @@ test("IM-04 picking a word in an input method does not send, and a draft that ca
   await page.wait(`${bottomNotice}.hidden && document.querySelector('${bottomInput}').hasAttribute('data-draft-kept')`);
 });
 
+test("IM-04 what was written in a project deleted since goes as the next page opens; this project's stays, and that of another one still there", { timeout: 90_000 }, async t => {
+  const page = await discussion(t), { project_id: other } = await homes.get(page)!.project("Second"), D = "molis.discussion.draft:";
+  const mine = await page.evaluate<string>("molisWorkDiscussion.draftKey()"), kept = [mine, D + other + ":main"], gone = [D + "p-deleted:main", D + "p-deleted:main:sent:message:me"];
+  await page.evaluate(`${JSON.stringify([...kept, ...gone])}.forEach(key => localStorage.setItem(key, JSON.stringify({ text: 'half a sentence' })))`);
+  await reload(page);
+  await page.wait(`${JSON.stringify(gone)}.every(key => localStorage.getItem(key) === null)`);
+  assert.deepEqual(await page.evaluate(`${JSON.stringify(kept)}.map(key => JSON.parse(localStorage.getItem(key) ?? 'null')?.text)`), ["half a sentence", "half a sentence"]);
+});
+
 test("IM-12 an answer that arrives after the person changed project touches nothing there, and is there to check on return", { timeout: 90_000 }, async t => {
   const page = await discussion(t);
   const first = await page.evaluate<string>("document.body.dataset.projectId"), other = await homes.get(page)!.project("Other");
@@ -3643,6 +3652,11 @@ test("IM-01 at the bottom of a narrow window the name is asked for in view, over
   await page.evaluate("globalThis.molisWorkRequest = imRequest");
   await page.click("[data-discussion-status] button");
   await page.wait("document.querySelector('[data-discussion-status]').hidden");
+
+  await page.fill(name, "Lee");
+  await page.click("[data-discussion-name-form] button");
+  await page.wait("molisWorkDiscussion.memberCount() === 1");
+  assert.equal(await page.evaluate(`document.querySelector('${bottomInput}').value`), "good morning");
 });
 
 test("IM-08 IM-11 answering or going to the newest where a source is looked at still leads back to the conclusion that waits", { timeout: 150_000 }, async t => {

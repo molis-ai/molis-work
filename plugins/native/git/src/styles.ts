@@ -92,8 +92,10 @@ body.immersive-workbench .git-list .git-row { display: grid; grid: auto / 16px m
 .pr-flat { padding: 0 0 8px; }
 .pr-hint { margin: 0 0 8px; font-size: 12px; line-height: 18px; color: var(--muted); }
 .pr-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 8px 0 0 -12px; }
-:is(.pr-acts, .pr-deploy) > .mw-btn { border-color: transparent; background: transparent; box-shadow: none; color: var(--muted); }
-:is(.pr-acts, .pr-deploy) > .mw-btn:hover { background: var(--nav-hover); color: var(--ink); }
+:is(.pr-acts, .pr-deploy) > .mw-btn:not(.mw-btn--primary) { border-color: transparent; background: transparent; box-shadow: none; color: var(--muted); }
+:is(.pr-acts, .pr-deploy) > .mw-btn:not(.mw-btn--primary):hover { background: var(--nav-hover); color: var(--ink); }
+.pr-acts > .mw-btn--primary:first-child { margin-left: 12px; }
+.pr-work > .pr-acts:has(> .mw-btn--primary) { margin-top: 8px; }
 /* Someone else's Markdown, at the size of the page it is quoted in. */
 .pr-rich { font-size: 13px; line-height: 1.7; overflow-wrap: anywhere; }
 .pr-rich > :first-child { margin-top: 0; }
@@ -164,6 +166,13 @@ body.immersive-workbench .git-list .git-row { display: grid; grid: auto / 16px m
 .pr-code code { font: inherit; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
 .pr-code > [data-kind="insert"] { background: color-mix(in srgb, var(--green) 9%, transparent); }
 .pr-code > [data-kind="delete"] { background: color-mix(in srgb, var(--red) 8%, transparent); }
+.pr-work { margin: 8px 0; padding: 8px 12px; border-radius: 8px; background: var(--surface-soft); }
+.pr-work > p { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 13px; line-height: 20px; }
+.pr-work > p > span { min-width: 0; overflow-wrap: anywhere; }
+.pr-work > .pr-quiet { margin: 4px 0 0; }
+.pr-work > .pr-acts { margin-top: 4px; }
+.pr-work > textarea { display: block; width: 100%; min-height: 0; margin-top: 8px; font-size: 13px; line-height: 20px; }
+.pr-work > .pr-card { margin-top: 8px; }
 .pr-hid { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 8px 0; font-size: 12px; line-height: 18px; color: var(--muted); }
 .pr-hid > svg { width: 14px; height: 14px; }
 .pr-hid > button { padding: 0 2px; border: 0; background: none; color: var(--ink-soft); font: inherit; text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; cursor: pointer; }

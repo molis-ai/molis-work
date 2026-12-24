@@ -246,6 +246,9 @@ export function discussionSurfaces(
   });
 }
 
+/** Who is signed in to the workbench. `own`: the Home is this account's alone; the device's Home is shared by whoever signs in there. */
+export interface DiscussionAccount { name(): string | undefined; readonly own: boolean }
+
 /** Only the IM surface is mounted here; the shared server owns identity and transport. */
 export function createLocalImServer(
   homeDirectory: string,
@@ -253,6 +256,7 @@ export function createLocalImServer(
   localHost?: HostHomeParts,
   cloud?: CloudImClient,
   teamSpace = false,
+  account?: DiscussionAccount,
 ) {
   let resources: ReturnType<typeof initialize> | null = null;
   let stopping = false;
@@ -319,25 +323,29 @@ export function createLocalImServer(
           if (!project) throw new ActionError("actions.forbidden", "Discussion project not found", { text_key: "common.error.not-found" });
           const { identity, continuity } = current.collab;
           let session = identity.session(request);
-          const stored = continuity.projectOwner(project.id), owners = continuity.projectOwners();
+          const stored = continuity.projectOwner(project.id), owners = continuity.projectOwners(), name = account?.name()?.trim();
           // Possession of the host control token authorizes this local operator, who is the persisted owner of this project or, when
-          // nobody has opened its discussion yet, of this Home's first one. No browser-supplied ID/name is accepted.
-          const operator = stored ?? owners[0];
-          if (!session?.member_id && operator) {
+          // nobody has opened its discussion yet, of this Home's first one. The first of all goes by the name of the account signed in.
+          // No browser-supplied ID/name is accepted.
+          const operator = stored ?? owners.find(owner => owner.id === session?.member_id) ?? owners[0]
+            ?? (name ? identity.createMember(name) : null);
+          // Signed in, the person is known, whoever this browser's discussion session was for.
+          if (operator && session?.member_id !== operator.id && (name || !session?.member_id)) {
             const { code } = identity.code("bootstrap", operator.id);
             session = identity.connect({ code, display_name: operator.display_name, device_label: readWorkbenchText("workbench.discussion.local-device-label") }, request, response, false);
           }
           if (session?.member_id) {
             const member = identity.requireMember(session);
+            if (account?.own && name && member.display_name !== name) identity.name(session, name);
             if (!stored) {
               // This Home has its owner: another member's session, such as an invited colleague's, does not become a second one.
-              if (operator && !owners.some(owner => owner.id === member.id)) throw new ImError("im.identity.forbidden", "Session does not belong to this Home's owner", 403, { text_key: "workbench.local-collab.error.project-denied" });
+              if (operator && operator.id !== member.id) throw new ImError("im.identity.forbidden", "Session does not belong to this Home's owner", 403, { text_key: "workbench.local-collab.error.project-denied" });
               continuity.registerProject({ id: project.id, title: project.title, item_ids: [], artifacts: [] }, member.id);
             }
             identity.access(session, project.id);
             if (stored) continuity.syncProjectTitle(project);
           }
-          // In a Home where nobody has opened a discussion yet, the person still needs the normal name form.
+          // Signed in to no account, in a Home where nobody has opened a discussion yet, the person still needs the normal name form.
           response.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
           response.end(JSON.stringify({ ok: true }));
         } catch (error) {

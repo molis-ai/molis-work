@@ -7,7 +7,7 @@ import { clearResultSelection, createPage, gitRequests, inItem, openKey, reading
 import { afterDecision, clearOutcome, installBranches, installSource, loadSource, openReview, paintFoot, paintSource, prepare, refreshPrepared, refusedElsewhere, remember, settleFocus } from "./source.js";
 import type { GitFactoryHost } from "./types.js";
 import { installPullRequest, openPullRequest, paintPullRequest } from "./pull-create.js";
-import { installPulls, readPulls, showPull } from "./pulls.js";
+import { installPulls, readPulls, showPull, paintWaiting } from "./pulls.js";
 import { installSigning } from "./signing.js";
 import { renderGitStage } from "./workbench.js";
 
@@ -23,7 +23,7 @@ function gitClient(page: GitPage): void {
     openDiff: (path, side, options) => openDiff(page, path, side, options),
     openConflict: (path, options) => openConflict(page, path, options),
     openPullRequest: source => openPullRequest(page, source),
-    paintPullRequest: () => paintPullRequest(page),
+    paintPullRequest: () => { paintPullRequest(page); paintWaiting(page); },
     openReview: (source, back) => openReview(page, source, back),
     stageFiles: (action, paths, item) => stageFiles(page, action, paths, item),
     prepare: (operation, title, source, revision) => prepare(page, operation, title, source, revision),
@@ -88,7 +88,7 @@ export function mountGit(host: GitFactoryHost): void | null {
   const page: GitPage = createPage({
     ...host,
     ...gitRequests(host),
-    showReviews: (element, workspaceId, signal) => host.reviews.show(element, { runIds: [], workspaceId, limit: 1 },
+    showReviews: (element, workspaceId, signal, only) => host.reviews.show(element, { runIds: [], workspaceId, limit: only ? 0 : 1 },
       { signal, onDecision: () => afterDecision(page, workspaceId) }),
   }, scope);
   gitClient(page);

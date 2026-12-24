@@ -14,7 +14,7 @@ import { organizedCard } from "./fixtures/knowledge-organize.js";
 import { openCogniaStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 import { directoryForHome, MolisWorkLocalHost, pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
-import type { HostCompleteText } from "@molis-ai/molis-work-app-local-host";
+import type { HostCompleteText } from "@molis-ai/molis-work-service-models";
 import { validateKnowledgeGraph } from "../plugins/native/cognia/dist/sync-validation.js";
 import { currentPluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";

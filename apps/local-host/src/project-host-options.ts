@@ -3,7 +3,7 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ProjectDirectories, ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { FunctionsHostOptions } from "./judgment-rules-host.js";
-import type { HostCompleteText } from "./host-complete-text.js";
+import type { HostCompleteText } from "@molis-ai/molis-work-service-models";
 import type { HostSessionsOptions } from "./sessions-ports.js";
 import type { LocalHost, LocalHostOptions } from "./local-host.js";
 import type { LocalProjectDatabase } from "./project-database-schema.js";

@@ -3,8 +3,9 @@ import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-p
 import type { PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
 import { materialPrompt, promptRequest } from "../agent-definitions/instructions.js";
 import { COMPUTER_ACTION_RISK } from "../agent-definitions/system-prompts.js";
-import { hostTextGeneration, type HostTextGeneration, type HostTextGenerationResult, type HostTextRequestOptions } from "../host-complete-text.js";
-import { hostTextOrigin, observeHostTextUsage } from "../host-complete-text.js";
+import {
+  hostTextGeneration, type HostTextGeneration, type HostTextGenerationResult, type HostTextRequestOptions, hostTextOrigin, observeHostTextUsage,
+} from "@molis-ai/molis-work-service-models";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { isDesktopRiskWithdrawalError, type DesktopActionRiskAssessor, type DesktopActionRiskInput, type DesktopActionRiskResult } from "@molis-ai/molis-work-service-computer";
 

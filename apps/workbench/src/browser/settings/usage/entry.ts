@@ -1,4 +1,4 @@
-import type { ModelPrice, ModelPriceChoice } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import type { ModelPrice, ModelPriceChoice } from "@molis-ai/molis-work-contracts/services/models";
 import type {
   ObservationKnownSum,
   ObservationModelSummary,

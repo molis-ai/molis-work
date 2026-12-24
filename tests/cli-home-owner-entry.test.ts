@@ -1,3 +1,4 @@
+import "./fixtures/own-home.js";
 import assert from "node:assert/strict";
 import { mkdtemp, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";

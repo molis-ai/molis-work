@@ -76,8 +76,43 @@
       "reason_text": {
         "key": "notes.permission.materials-read.reason"
       }
+    },
+    {
+      "permission": "notifications:write",
+      "reason": "Tell you when the sample's helper has written a note",
+      "reason_text": {
+        "key": "notes.permission.notifications-write.reason"
+      }
     }
   ],
+  "notifications": {
+    "channels": [
+      {
+        "channel_id": "helper-done",
+        "name": "Written by the helper",
+        "name_text": {
+          "key": "notes.notification.helper-done"
+        },
+        "description": "The helper has written a note you asked for",
+        "description_text": {
+          "key": "notes.notification.helper-done-about"
+        },
+        "recommended": "gentle"
+      },
+      {
+        "channel_id": "time-came",
+        "name": "A time came",
+        "name_text": {
+          "key": "notes.notification.time-came"
+        },
+        "description": "A time the sample set has come",
+        "description_text": {
+          "key": "notes.notification.time-came-about"
+        },
+        "recommended": "strong"
+      }
+    ]
+  },
   "prompts": [
     {
       "prompt_id": "notes-helper",
@@ -2104,7 +2139,8 @@
         ],
         "permissions": [
           "storage:private",
-          "agent:run"
+          "agent:run",
+          "notifications:write"
         ],
         "subject_kinds": [
           "sample_note"

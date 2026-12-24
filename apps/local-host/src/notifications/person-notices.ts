@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
-import { REMINDER_CHANNEL_ID } from "@molis-ai/molis-work-contracts/platform/notifications";
+import type { NotificationChannelDeclaration } from "@molis-ai/molis-work-contracts/platform/notifications";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { NotificationRecord, NotificationState, PersonNotification } from "@molis-ai/molis-work-contracts/services/notifications";
+import type { NotificationReceipt, NotificationRecord, NotificationState, PersonNotification } from "@molis-ai/molis-work-contracts/services/notifications";
 import { NOTIFICATION_HOME_TABLES, Notifications } from "@molis-ai/molis-work-service-notifications";
 import { homeSqlitePath, openHomeBlockDatabase } from "@molis-ai/molis-work-storage";
 import type { SavedFailure } from "../assistant/assistant-errors.js";
@@ -22,6 +22,10 @@ export interface NoticeContent extends Pick<PersonNotification, "detail" | "open
 export type NewNotice = NoticeContent & { readonly work_id?: string };
 export type StoredNotice = NotificationRecord<NoticeContent>;
 
+/** The plugin installation something is said for, and where: the Host's stamp. */
+export interface NoticeSource { readonly plugin_id: string; readonly install_id: string; readonly partition_id: string }
+export type NoticeChannel = Pick<NotificationChannelDeclaration, "channel_id" | "recommended">;
+
 /** Which of a conversation's notices are meant, or one notice. */
 export type NoticeTarget = { readonly notice_id: string } | { readonly work_id: string; readonly kinds?: readonly OwnKind[] };
 
@@ -41,10 +45,11 @@ export class PersonNotices {
       ...(work_id === undefined ? {} : { work_id }), ...(object_id === undefined ? {} : { object_id }) }).outcome !== "same";
   }
 
-  /** A plugin's reminder whose time has come, under the kind every plugin has. */
-  remind(source: { readonly plugin_id: string; readonly install_id: string; readonly partition_id: string }, content: NoticeContent, key: string): boolean {
-    return this.all.post({ owner_id: source.plugin_id, install_id: source.install_id, partition_id: source.partition_id, channel_id: REMINDER_CHANNEL_ID,
-      recommended: "strong", key, content, ...(content.open?.id ? { object_id: content.open.id } : {}) }).outcome !== "same";
+  /** What a plugin says, or the platform for it, under one of the kinds that plugin has. Each way of saying has keys of its own. */
+  say(source: NoticeSource, { channel_id, recommended }: NoticeChannel, { work_id, ...content }: NewNotice, key: string): NotificationReceipt {
+    const object_id = content.open?.id ?? work_id;
+    return this.all.post({ owner_id: source.plugin_id, install_id: source.install_id, partition_id: source.partition_id, channel_id, recommended, key, content,
+      ...(work_id === undefined ? {} : { work_id }), ...(object_id === undefined ? {} : { object_id }) });
   }
 
   /** Whether the platform ever told this, under whichever of its kinds. */

@@ -7,6 +7,7 @@
 ## Provides
 
 - `Notifications`: `post` says something happened, `close` says it was seen, put away or is over, `told` answers whether an occurrence was ever told, `current` lists what counts now and `earlier` the rest, `later` and `putOff` put something off, `claimBanners` gives each banner to one window. `choose` keeps the level of a kind, `saveQuietRule` a quiet time. The tables are `notifications` and `notification_settings` in the Home block `home` ([HOME-DATA.md](../system/HOME-DATA.md)).
+- A plugin declares its kinds in the Manifest (`notifications.channels`) and says things through `services.notifications` ([how](../platform/PLUGIN-DEVELOPMENT.md#telling-the-person-something-notifications)).
 - The kinds the platform has, and who says what, are the Host's: [`apps/local-host/src/notifications`](../../apps/local-host/src/notifications).
 
 ## Does not own
@@ -15,4 +16,4 @@ When something is worth telling, the words, the approval queue, and the pages th
 
 ## Current source and requirements
 
-The plan is [125-3a](../../specs/post-anticorruption-roadmap/reference/batches/125.md#batch-125-item-3). What plugins declare and say comes in its last PR.
+The plan is [125-3a](../../specs/post-anticorruption-roadmap/reference/batches/125.md#batch-125-item-3). What must be refused: [S-notification-source](../system/security-invariants/S-notification-source.md), [S-15](../system/security-invariants/S-15.md).

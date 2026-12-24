@@ -6,9 +6,10 @@ import type { AssistantPendingReview, AssistantRound } from "@molis-ai/molis-wor
 import type { AgentRunView, AgentStopCategory } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { EvaluationAnswerEnd, EvaluationRecordedAnswer, EvaluationRecordedCapability, EvaluationSampleView } from "@molis-ai/molis-work-contracts/services/evaluation";
 import { EvaluationBenchFailure, collectTaskWork, externalEffectOf, type EvaluationBenchResult } from "@molis-ai/molis-work-service-evaluation";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import { openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { assistantServiceFor } from "../assistant/assistant-http.js";
-import { ModelProviderStore, createModelProviderTables, type ModelProviderStore as Models } from "../model-provider-store.js";
+import { ModelProviderStore, createModelProviderTables, type ModelProviderStore as Models } from "@molis-ai/molis-work-service-models";
 import { molisWorkHostProjectReference } from "../host-project-reference.js";
 import { MolisWorkLocalHost } from "../project-host.js";
 import type { MolisWorkLocalHostOptions } from "../project-host-options.js";
@@ -186,9 +187,9 @@ const replyOf = (round: AssistantRound | undefined): string => round ? [
 /**
  * Does one question in an empty Home: a project with what the question names, the Assistant as it ships, the person's model. What the Assistant
  * asks to change in the room is agreed to, as the person would; anything outside it is refused. Returns what was recorded, as plain data, and
- * leaves the Home closed. The caller owns the directory and deletes it.
+ * closes the Home; `unclosed` hears of one that would not close, and the result stands. The caller owns the directory and deletes it.
  */
-export async function answerInRoom(home: string, sample: EvaluationSampleView, model: RoomModel, signal?: AbortSignal): Promise<EvaluationBenchResult> {
+export async function answerInRoom(home: string, sample: EvaluationSampleView, model: RoomModel, signal?: AbortSignal, unclosed: (error: unknown) => void = error => hostLog.warn("evaluation", "room_close_failed", error)): Promise<EvaluationBenchResult> {
   const task = sample.task!;
   installHostUiText();
   let withCatalog!: LocalWebCatalogRunner;
@@ -290,6 +291,8 @@ export async function answerInRoom(home: string, sample: EvaluationSampleView, m
         ...stopped },
     };
   } finally {
-    await host.close();
+    // A Home slow to close on a busy computer takes away neither the answer in hand nor the error that ended the question: the question's process
+    // ends next and its directory goes with it.
+    await host.close().catch(unclosed);
   }
 }

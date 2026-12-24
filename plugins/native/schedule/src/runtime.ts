@@ -1,11 +1,12 @@
 import { ActionError, pluginMayNameTextKey, requireSynchronous, RUN_MISSED_GRACE_MS, runIsMissed, type ActionDefinition, type ActionExecutionContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import { OVERVIEW_REFRESH_ENTRY_KEY, OVERVIEW_TABLE, type OverviewScheduledRunRow, type PluginDatabaseTransaction, type PluginDueDelivery, type PluginHostServices, type PluginInstallationView, type PluginNotificationInput } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { OVERVIEW_REFRESH_ENTRY_KEY, OVERVIEW_TABLE, type OverviewScheduledRunRow, type PluginDatabaseTransaction, type PluginDueDelivery, type PluginHostServices, type PluginInstallationView, type PluginNotificationPost } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { assistantScheduledActions } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
-import { overviewRows } from "@molis-ai/molis-work-plugin-sdk";
-import { t, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { collectPagesSync, overviewRows } from "@molis-ai/molis-work-plugin-sdk";
+import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
+import { dateArg, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { nextAt, SCHEDULE_PLUGIN_ID, scheduleErrors, type ScheduleReader, type ScheduleTiming } from "./shared.js";
 import {
-  beginRun, deleteOperation, endRun, getOperation, getRun, getTask, listOperations, listTasks, retryRun, unfinishedRuns, unknownRuns, type ScheduleOperation, type ScheduleProblem, type ScheduleRun, type ScheduleTask,
+  beginRun, deleteOperation, deleteTask, endRun, getOperation, getRun, getTask, latestRuns, listOperations, listTasks, retryRun, unfinishedRuns, unknownRuns, type ScheduleOperation, type ScheduleProblem, type ScheduleRun, type ScheduleTask,
 } from "./store.js";
 
 /** What a call or a due time lets Schedule do: it is asked right before every write and every call out (C-09). */
@@ -31,6 +32,18 @@ export function problemOf(error: unknown): ScheduleProblem | undefined {
   if (!(error instanceof ActionError) || !error.text_key || !pluginMayNameTextKey(error.text_key, "schedule")) return undefined;
   const args = Object.entries(error.text_args ?? {}).filter((entry): entry is [string, string | number] => typeof entry[1] === "string" || typeof entry[1] === "number");
   return { text_key: error.text_key, ...(args.length ? { text_args: Object.fromEntries(args) } : {}) };
+}
+
+/** Why, in Schedule's own words; nothing when the reason is another's to say. */
+const why = (problem?: ScheduleProblem): { body?: TextRef } => problem ? { body: { key: problem.text_key, ...(problem.text_args ? { args: textArgs(problem.text_args) } : {}) } } : {};
+/** The Assistant tells how a conversation ended; one that never opened is for Schedule to tell. */
+const notOpened = (task: ScheduleTask, dueAt: string, problem?: ScheduleProblem): PluginNotificationPost => ({ channel_id: "failed", key: `${task.task_id}:${dueAt}`,
+  title: { key: "schedule.notification.task-failed", args: textArgs({ title: task.title }) }, ...why(problem), open: { surface: SCHEDULE_PLUGIN_ID, id: task.task_id } });
+function operationEnded(operation: ScheduleOperation, dueAt: string, end: { state: string; result?: string; problem?: ScheduleProblem }): PluginNotificationPost {
+  const args = textArgs({ plugin: operation.plugin_title, title: operation.title }), common = { key: `${operation.operation_id}:${dueAt}`, open: { surface: SCHEDULE_PLUGIN_ID, id: operation.operation_id } };
+  return end.state === "succeeded"
+    ? { ...common, channel_id: "done", title: { key: "schedule.notification.operation-succeeded", args }, body: end.result?.trim() ? end.result : { key: "schedule.notification.operation-ended" } }
+    : { ...common, channel_id: "failed", title: { key: "schedule.notification.operation-failed", args }, ...why(end.problem) };
 }
 
 /** An operation's answer as the person reads it: its text, or the value as it came. */
@@ -64,9 +77,9 @@ export class ScheduleRuntime {
   clock(): number { return this.now(); }
 
   /** One Schedule write. The upcoming runs in the overview follow in the same transaction; the due entries of `touched` and the notices follow it. */
-  async write<T>(authority: Pick<ScheduleAuthority, "beforeEffect">, run: (tx: PluginDatabaseTransaction, touched: (kind: TimerKind, id: string) => void, notify: (input: PluginNotificationInput) => void) => T): Promise<T> {
+  async write<T>(authority: Pick<ScheduleAuthority, "beforeEffect">, run: (tx: PluginDatabaseTransaction, touched: (kind: TimerKind, id: string) => void, notify: (input: PluginNotificationPost) => void) => T): Promise<T> {
     const touched: [TimerKind, string][] = [];
-    const notices: PluginNotificationInput[] = [];
+    const notices: PluginNotificationPost[] = [];
     const value = await this.services.database!.transaction(tx => {
       const answer = run(tx, (kind, id) => { touched.push([kind, id]); }, input => {
         tx.run("INSERT OR IGNORE INTO schedule_pending_notifications (key, payload_json, created_at) VALUES (?, ?, ?)", [input.key, JSON.stringify(input), new Date(this.now()).toISOString()]);
@@ -185,7 +198,7 @@ export class ScheduleRuntime {
       if (asked === "now") this.services.due!.register({ entry_key: settle, due_at: new Date(this.now() + MARGIN_MS).toISOString() });
       let end: Parameters<typeof endRun>[3];
       try {
-        const { work_id } = await this.assistant(assistantScheduledActions.run, { request_id: `${id}:${dueAt}`, title: task.title, text: task.instructions, ...(task.subject ? { about: task.subject } : {}) }, authority);
+        const { work_id } = await this.assistant(assistantScheduledActions.run, { request_id: `${id}:${dueAt}`, title: task.title, text: task.instructions, tell: { done: "done", failed: "failed" }, ...(task.subject ? { about: task.subject } : {}) }, authority);
         end = { state: "opened", work_id };
         if (asked === "now") this.#cutOff.set(run, end);
       } catch (error) {
@@ -194,7 +207,11 @@ export class ScheduleRuntime {
         const problem = problemOf(error);
         end = { state: "failed", ...(problem ? { problem } : {}) };
       }
-      await this.write(authority, (tx, touched) => { touched("task", id); endRun(tx, id, dueAt, end, stamp()); });
+      await this.write(authority, (tx, touched, notify) => {
+        touched("task", id); endRun(tx, id, dueAt, end, stamp());
+        // Who runs it now is there, and sees why; and theirs is no call that may tell.
+        if (end.state === "failed" && asked !== "now") notify(notOpened(task, dueAt, end.problem));
+      });
       if (asked === "now") { this.#cutOff.delete(run); this.services.due!.cancel(settle); }
     } finally { this.#opening.delete(run); }
   }
@@ -246,7 +263,7 @@ export class ScheduleRuntime {
     if (!known) { this.#keepTime("operation", id); return; }
     // Removed for good: nothing of it is left to run. Only stopped for now: thrown, so the platform tries this time again within the grace.
     if (this.services.installations!.get(known.installation_id)?.state === "uninstalled" && !this.services.installations!.list().some(item => item.plugin_id === known.plugin_id && item.state !== "uninstalled")) {
-      await this.write(authority, (tx, touched) => { touched("operation", id); deleteOperation(tx, id); });
+      await this.remove("operation", id, authority);
       return;
     }
     const { installation, view } = await this.#target(known);
@@ -287,18 +304,17 @@ export class ScheduleRuntime {
         touched("operation", id);
         if (!getOperation(tx, id)) return;
         endRun(tx, id, dueAt, end, stamp());
-        if (end.state === "failed" || end.state === "succeeded" && operation.inbox) notify(this.#notice(operation, dueAt, end));
+        if (end.state === "failed" || end.state === "succeeded" && operation.notify_done) notify(operationEnded(operation, dueAt, end));
       });
     } finally { this.#running.delete(id); }
   }
 
-  #notice(operation: ScheduleOperation, dueAt: string, end: { state: string; result?: string; problem?: ScheduleProblem }): PluginNotificationInput {
-    const said = end.result ?? (end.problem ? tryUiText(end.problem.text_key, end.problem.text_args) ?? "" : "");
-    const title = t.text(end.state === "succeeded" ? "schedule.notification.operation-succeeded" : "schedule.notification.operation-failed", { plugin: operation.plugin_title, title: operation.title });
-    const body = said.trim() || t.text("schedule.notification.operation-ended");
-    // The notification service bounds a title; a longer one goes whole at the head of the body (decision 91).
-    const long = title.length > 200;
-    return { key: `${operation.operation_id}:${dueAt}`, title: long ? t.text("schedule.notification.operation-short", { plugin: operation.plugin_title }) : title, summary: long ? title : body, body: long ? `${title}\n\n${body}` : body, open_plugin_id: operation.plugin_id };
+  /** Deleted, with the run under way and what was said about it. */
+  async remove(kind: TimerKind, id: string, authority: Pick<ScheduleAuthority, "beforeEffect">): Promise<void> {
+    await this.write(authority, (tx, touched) => { touched(kind, id); if (kind === "operation") deleteOperation(tx, id); else deleteTask(tx, id); });
+    this.stopOperation(id);
+    // It is deleted, also when taking down what was said does not work.
+    await this.services.notifications!.settle({ id }).catch(() => undefined);
   }
 
   isRunning(id: string): boolean { return this.#running.has(id); }
@@ -323,11 +339,11 @@ export class ScheduleRuntime {
 
   // ---- Notices and starting again ----------------------------------------------------------------------------------------------
 
-  async #deliver(authority: Pick<ScheduleAuthority, "beforeEffect">, notices: readonly PluginNotificationInput[]): Promise<void> {
+  async #deliver(authority: Pick<ScheduleAuthority, "beforeEffect">, notices: readonly PluginNotificationPost[]): Promise<void> {
     for (const input of notices) {
       await authority.beforeEffect();
       await this.services.notifications!.send(input);
-      // The queue drops a second send of the same key, so a stop between the two costs nothing.
+      // The same key again says nothing twice, so a stop between the two costs nothing.
       await this.services.database!.transaction(tx => { tx.run("DELETE FROM schedule_pending_notifications WHERE key = ?", [input.key]); }, { before: () => authority.beforeEffect() }).catch(() => undefined);
     }
   }
@@ -337,7 +353,7 @@ export class ScheduleRuntime {
    * would show something else now.
    */
   async reconcile(authority: ScheduleAuthority): Promise<boolean> {
-    const changed = await this.write(authority, (tx, touched) => {
+    const changed = await this.write(authority, (tx, touched, notify) => {
       const now = this.now(), at = new Date(now).toISOString();
       let ended = 0;
       for (const run of unfinishedRuns(tx)) {
@@ -347,14 +363,33 @@ export class ScheduleRuntime {
         if (waits && now - Date.parse(run.started_at) <= RUN_MISSED_GRACE_MS) continue;
         const problem = { text_key: run.state === "retry" ? "schedule.error.plugin-not-running" : "schedule.run.interrupted" };
         endRun(tx, run.timer_id, run.due_at, { state: operation ? "unknown" : "failed", problem }, at);
+        const task = operation ? null : getTask(tx, run.timer_id);
+        if (task) notify(notOpened(task, run.due_at, problem));
         ended++;
       }
       for (const task of listTasks(tx)) touched("task", task.task_id);
       for (const operation of listOperations(tx)) touched("operation", operation.operation_id);
       return ended > 0;
     });
-    const pending = this.db.all("SELECT payload_json FROM schedule_pending_notifications ORDER BY created_at, key").map(row => JSON.parse(String(row.payload_json)) as PluginNotificationInput);
-    await this.#deliver(authority, pending);
+    const pending = this.db.all("SELECT payload_json FROM schedule_pending_notifications ORDER BY created_at, key").map(row => JSON.parse(String(row.payload_json)) as PluginNotificationPost);
+    await this.#deliver(authority, [...pending, ...this.#missed()]);
     return changed;
+  }
+
+  /**
+   * The times nobody was running for, one notice for each timer since it last ran: one more missed says so again under the same key, and
+   * the same ones say nothing twice. They are the registry's own record, so nothing is kept here to say them from.
+   */
+  #missed(): PluginNotificationPost[] {
+    const times = new Map<string, string[]>();
+    for (const { entry_key, due_at } of collectPagesSync(cursor => this.services.due!.missed({ cursor }))) {
+      const [kind, id = ""] = entry_key.split(":");
+      if (kind === "task" || kind === "operation") times.set(id, [...times.get(id) ?? [], due_at]);
+    }
+    return [...times].flatMap(([id, all]) => {
+      const item = getTask(this.db, id) ?? getOperation(this.db, id), ran = latestRuns(this.db, [id], 1).get(id)?.[0]?.due_at ?? "", since = all.filter(at => at > ran).sort();
+      return item?.enabled && since.length ? [{ channel_id: "failed", key: `missed:${id}:${since[0]}`, title: { key: "schedule.notification.missed", args: textArgs({ title: item.title }) },
+        body: { key: "schedule.notification.missed-last", args: textArgs({ count: since.length, at: dateArg(since.at(-1)!, "month-day-time") }) }, open: { surface: SCHEDULE_PLUGIN_ID, id } }] : [];
+    });
   }
 }

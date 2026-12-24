@@ -104,17 +104,18 @@ test("SYS-15-S7: settings stop Schedule here, keep what is set, and give it back
   await until(async () => entries().length === 1, "its time is waited for again");
 });
 
-test("SYS-15-D1/N1: a plugin's own timed action survives reopening, runs once, and its result reaches the Inbox under its plugin", { timeout: 60_000 }, async t => {
+test("SYS-15-D1/N1: a plugin's own timed action survives reopening, runs once, and the person is told its result once", { timeout: 60_000 }, async t => {
   const f = await scheduleRuntimeFixture(t), at = new Date(Date.now() + 86_400_000).toISOString();
   assert.deepEqual(runningPartitionPlatformServices(f.home)!.due.entries({ partition_id: f.project.project_id }).items.filter(entry => entry.plugin_id === FEED_PLUGIN_ID), []);
   await assert.rejects(f.sdk.invoke(scheduledOperationActions.add, { at, operation: "summarize", input: { unexpected: true } }), { code: "actions.input_invalid" });
-  const { scheduleId } = await f.sdk.invoke(scheduledOperationActions.add, { at, operation: "summarize", input: { text: "今天的汇总" }, inbox: true });
+  const { scheduleId } = await f.sdk.invoke(scheduledOperationActions.add, { at, operation: "summarize", input: { text: "今天的汇总" }, notify_done: true });
   const installation = await f.record();
   await f.reopen();
   assert.equal((await f.record()).installation_generation, installation.installation_generation);
   assert.deepEqual([await f.tick(at), (await f.tick(at)).invoked, f.calls()], [{ invoked: 1, failed: 0, skipped: 0 }, 0, 1]);
-  const [notice, ...more] = await f.inbox();
-  assert.deepEqual([notice!.title, notice!.summary, notice!.url, more.length], ["定时笔记：汇总", "今天的汇总", `/projects/${f.project.project_id}/plugins/${f.id}`, 0]);
+  const [notice, ...more] = f.told();
+  assert.deepEqual([notice!.channel_id, notice!.level, notice!.content.detail, notice!.content.open, more.length],
+    ["done", "gentle", { literal: "今天的汇总" }, { surface: SCHEDULE_PLUGIN_ID, id: scheduleId, project_id: f.project.project_id }, 0]);
   assert.deepEqual([(await f.item(scheduleId)).state, (await f.item(scheduleId)).runs[0]!.state], ["ended", "succeeded"]);
 });
 
@@ -125,7 +126,7 @@ for (const outcome of ["failed", "unknown"] as const) test(`SYS-15-D2: a real sc
   const due = (await f.item(scheduleId)).next_at!;
   await f.tick(due);
   const item = await f.item(scheduleId);
-  assert.deepEqual([item.runs[0]!.state, item.state, (await f.inbox()).length], outcome === "unknown" ? ["unknown", "review", 0] : ["failed", "on", 1]);
+  assert.deepEqual([item.runs[0]!.state, item.state, f.told().length], outcome === "unknown" ? ["unknown", "review", 0] : ["failed", "on", 1]);
   await f.tick(new Date(Date.parse(due) + 86_400_000).toISOString());
   assert.equal(f.calls(), outcome === "unknown" ? 1 : 2);
 });
@@ -152,5 +153,5 @@ test("125-4b C-08 on a real Host, an operation whose plugin is turned off while 
   await existingPartitionPluginHost(f.home)!.platform(f.id, f.project.project_id)!.runtime.stop((await f.record()).install_id);
   await fired;
   const item = await f.item(scheduleId);
-  assert.deepEqual([item.state, item.runs.map(run => run.state), await f.inbox()], ["review", ["unknown"], []]);
+  assert.deepEqual([item.state, item.runs.map(run => run.state), f.told()], ["review", ["unknown"], []]);
 });

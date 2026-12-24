@@ -1,3 +1,4 @@
+import "./own-home.js";
 import { createHash } from "node:crypto";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginManifestDigest, type PluginOwners } from "@molis-ai/molis-work-plugin-runtime";

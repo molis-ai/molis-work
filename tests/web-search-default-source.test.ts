@@ -183,8 +183,10 @@ test("the used-up notice goes away once the person chooses another source, and a
     /** Sends a search, does `meanwhile` before AnySearch answers it, and returns what the search was refused with. */
     const refusedAfter = async (meanwhile?: () => Promise<unknown>) => {
       const sent = seen.calls.length;
-      const outcome = search.query({ query: "interview evidence" }).then(() => "answered", (error: { code?: string }) => error.code);
-      while (seen.calls.length === sent) await new Promise(resolve => setImmediate(resolve));
+      let ended = false;
+      const outcome = search.query({ query: "interview evidence" }).then(() => "answered", (error: { code?: string }) => error.code).finally(() => { ended = true; });
+      while (seen.calls.length === sent && !ended) await new Promise(resolve => setImmediate(resolve));
+      assert.equal(ended, false, "the search went out before it was answered");
       await meanwhile?.();
       seen.answer();
       return outcome;

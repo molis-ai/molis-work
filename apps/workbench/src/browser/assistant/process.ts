@@ -161,7 +161,7 @@ function renderProcessLine(
     const rows: HTMLElement[] = shown.map(([label, value, original]) => { const row = el("p"), content = el("span", "", value); if (original) content.translate = false; row.append(el("span", "assistant-activity-label", label), content); return row; });
     if (item.failure && CONNECTION_LINKS[item.error_code!]) {
       const link = el("a", "mw-btn mw-btn--secondary mw-btn--sm", globalThis.t.text(CONNECTION_LINKS[item.error_code!]));
-      // In a row of its own: the step's body sets the padding of what it holds, which would cut the button's words.
+      // In a row of its own: the body around a step lays out what it holds directly, which would take the button's own padding or width.
       const row = el("p"); link.href = ACTION_RECOVERY_SETTINGS.reconnect; row.append(link); rows.push(row);
     }
     if (target) rows.unshift(el("p", "assistant-activity", target));

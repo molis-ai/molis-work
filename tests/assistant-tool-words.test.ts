@@ -452,7 +452,7 @@ test("a web search refused because the free quota is used up says so in the step
     const links = round.querySelectorAll("a") as (MockNode & { href?: string })[];
     assert.deepEqual(links.map(link => link.href), ["/settings/connectors"]);
     assert.ok(links[0]!.textContent);
-    assert.equal(links[0]!.parent?.tagName, "P", "in a row of its own: the step's body pads what it holds, which would cut the button's words");
+    assert.equal(links[0]!.parent?.tagName, "P", "in a row of its own: the body around the step sets the padding of what it holds directly");
   });
 });
 

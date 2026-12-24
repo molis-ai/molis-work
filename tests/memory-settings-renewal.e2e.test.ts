@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import test, { after } from "node:test";
+import test, { after, type TestContext } from "node:test";
 import { ChromeHarness, locateTestChrome, type ChromeContext, type ChromePage } from "@molis-ai/molis-work-test-kit/browser";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MEMORY_PERMISSIONS, memoryActions, type MemoryPageResponse } from "@molis-ai/molis-work-contracts/services/memory";
@@ -281,4 +281,120 @@ test("a memory being written survives searching, another row's action and a chan
   assert.equal(await page.evaluate("document.querySelector('[data-memory-new]').checkVisibility()"), false);
   await page.click("[data-memory-add]");
   assert.equal(await page.evaluate(`document.querySelector(${JSON.stringify(fresh)}).value`), "", "cancelled words are gone");
+});
+
+// Put together here, so that this file holds no key shape itself.
+const KEY = ["sk-proj-", "abcdefghijklmnopqrstu12345"].join("");
+async function memoryPage(t: TestContext, name: string) {
+  const executable = locateTestChrome(); assert.ok(executable);
+  const browser = await getRenewalChrome(executable), context = await browser.context();
+  const env = await openTestHome(t), project = await env.createProject(name);
+  const client = bindActionClient(env.host.actionClient(project.reference), () => person(MEMORY_PERMISSIONS, project.project_id));
+  const page = await context.page(), sent: Array<{ operation_id: string; text?: string }> = [];
+  const stop = browser.on("Network.requestWillBeSent", (params, sessionId) => {
+    const request = params.request as { url?: string; postData?: string };
+    if (sessionId === page.sessionId && /\/api\/memory\/(items|change)$/.test(request.url ?? "") && request.postData) sent.push(JSON.parse(request.postData));
+  });
+  t.after(async () => { stop(); await context.close(); });
+  await page.command("Network.enable");
+  await page.viewport(1440, 1000);
+  const idle = "document.querySelector('[data-memory-list]')?.getAttribute('aria-busy') === 'false' && !document.querySelector('[data-memory-list]').inert";
+  const shows = (selector: string, words: string) => page.wait(`document.querySelector(${JSON.stringify(selector)})?.checkVisibility() && document.querySelector(${JSON.stringify(selector)}).textContent.includes(${JSON.stringify(words)})`);
+  return { client, page, sent, shows,
+    open: async () => {
+      await page.command("Page.navigate", { url: "about:blank" }); await page.wait("location.href === 'about:blank'");
+      await page.command("Page.navigate", { url: env.origin + "/projects/" + project.project_id + "/settings/memory" });
+      await page.wait(idle);
+    },
+    idle: () => page.wait(idle),
+    value: (selector: string) => page.evaluate<string | null>(`document.querySelector(${JSON.stringify(selector)})?.value ?? null`),
+    retries: () => page.evaluate<number>("document.querySelectorAll('[data-memory-retry]').length"),
+    stored: async () => (await client.invoke(memoryActions.page, { scope: "project" })).items.map(item => item.text) };
+}
+
+test("a save the Host refuses keeps the words and says why, and one already kept is not called new", { timeout: 90_000 }, async t => {
+  const f = await memoryPage(t, "没存就说没存"), fresh = "[data-memory-new] textarea", save = "[data-memory-new] button[type=submit]", error = "[data-memory-error]", toast = "[data-toast]";
+  await f.open();
+  await f.page.click("[data-memory-add]");
+  const withKey = `部署用这个密钥 ${KEY}`, plain = "部署前先跑冒烟测试";
+  await f.page.fill(fresh, withKey);
+  await f.page.click(save);
+  await f.shows(error, ZH["workbench.memory.refused.vendor-key"]!);
+  assert.deepEqual([await f.value(fresh), await f.retries(), await f.stored()], [withKey, 0, []], "the words stay, with nothing to retry and nothing kept");
+  await f.page.fill(fresh, plain);
+  await f.page.click(save);
+  await f.shows("[data-memory-list] .memory-text", plain);
+  assert.equal(await f.page.evaluate(`document.querySelector('${error}').checkVisibility()`), false);
+
+  const row = "[data-memory-list] [data-memory-id]", words = row + " textarea", edited = "部署前先跑完整的冒烟测试";
+  await f.page.click(row + " .memory-actions > button");
+  await f.page.fill(words, withKey);
+  await f.page.click(row + " button[type=submit]");
+  await f.shows(error, ZH["workbench.memory.refused.vendor-key"]!);
+  assert.deepEqual([await f.value(words), await f.retries(), await f.stored()], [withKey, 0, [plain]], "an edit refused the same way");
+  await f.page.fill(words, edited);
+  await f.page.click(row + " button[type=submit]");
+  await f.shows(row + " .memory-text", edited);
+
+  const [kept] = (await f.client.invoke(memoryActions.page, { scope: "project" })).items;
+  for (const state of ["active", "disabled"] as const) {
+    if (state === "disabled") await f.client.invoke(memoryActions.change, { action: "disable", memory_id: kept!.memory_id, expected_version: kept!.version });
+    await f.page.click("[data-memory-add]");
+    await f.page.fill(fresh, edited);
+    await f.page.click(save);
+    await f.shows(toast, ZH[`workbench.memory.duplicate.${state}`]!);
+    await f.idle();
+    assert.deepEqual([await f.page.evaluate("document.querySelector('[data-memory-new]').hidden"), await f.stored()], [true, [edited]]);
+  }
+});
+
+test("words refused while memory is off are saved by the next Save; one whose reply was lost keeps its operation", { timeout: 90_000 }, async t => {
+  const f = await memoryPage(t, "关了再开"), fresh = "[data-memory-new] textarea", save = "[data-memory-new] button[type=submit]", error = "[data-memory-error]";
+  const turn = (preset: "off" | "assisted") => f.client.invoke(memoryActions.savePrefs, { scope: "project", preset });
+  const add = async (text: string) => { await f.page.click("[data-memory-add]"); await f.page.fill(fresh, text); await f.page.click(save); };
+  await f.open();
+  await turn("off");
+  await add("发布说明写明影响范围");
+  await f.shows(error, ZH["workbench.memory.error.memory-off"]!);
+  assert.deepEqual([await f.value(fresh), await f.retries()], ["发布说明写明影响范围", 0]);
+  await turn("assisted");
+  await f.page.click(save);
+  await f.shows("[data-memory-list] .memory-text", "发布说明写明影响范围");
+  assert.notEqual(f.sent[0]!.operation_id, f.sent[1]!.operation_id, "a refusal known to have written nothing ends that operation");
+
+  // This one was saved and only its reply was lost: whatever is answered later, it must never be written twice.
+  const write = MemoryService.prototype.write;
+  const lost = t.mock.method(MemoryService.prototype, "write", async function(this: MemoryService, ...args: Parameters<MemoryService["write"]>) {
+    await write.apply(this, args);
+    throw new Error("Reply lost");
+  });
+  f.sent.length = 0;
+  await add("接口改动先写迁移步骤");
+  await f.page.wait("document.querySelectorAll('[data-memory-retry]').length === 1");
+  lost.mock.restore();
+  await turn("off");
+  await f.page.click(save);
+  await f.shows(error, ZH["workbench.memory.error.memory-off"]!);
+  assert.equal(await f.retries(), 1, "the refusal says nothing about the delivery before it");
+  await turn("assisted");
+  await f.page.click(save);
+  await f.page.wait("document.querySelector('[data-memory-new]').hidden && !document.querySelector('[data-memory-retry]')");
+  await f.idle();
+  assert.equal(new Set(f.sent.map(one => one.operation_id)).size, 1, `one operation throughout: ${JSON.stringify(f.sent)}`);
+  assert.deepEqual((await f.stored()).sort(), ["发布说明写明影响范围", "接口改动先写迁移步骤"].sort());
+});
+
+test("suggestions that could not be read are not shown as none, and tidying that only resumed says so", { timeout: 90_000 }, async t => {
+  const f = await memoryPage(t, "没读到就说没读到"), section = "[data-memory-candidates-section]", unread = ZH["workbench.assistant-island.memory-candidates-unavailable"]!;
+  const down = t.mock.method(MemoryService.prototype, "candidates", async () => { throw new Error("Suggestions unavailable"); });
+  t.mock.method(MemoryService.prototype, "lastUpkeep", () => ({ at: new Date().toISOString(), expired: 0, unused: 0, merged: 0, basis_gone: 0, resumed: 2, pairs: 0, tidied: false }));
+  await f.open();
+  await f.shows(section, unread);
+  await f.shows("[data-memory-summary]", unread);
+  await f.shows("[data-memory-upkeep]", ZH["workbench.settings-memory.resumed-n"]!.replace("{n}", "2"));
+  assert.equal(await f.page.evaluate(`document.querySelector('[data-memory-upkeep]').textContent.includes(${JSON.stringify(ZH["workbench.settings-memory.nothing-do"])})`), false);
+  down.mock.restore();
+  await f.page.click(section + " .memory-row button");
+  await f.page.wait(`document.querySelector('${section}').hidden`);
+  assert.equal(await f.page.evaluate(`document.querySelector('[data-memory-summary]').textContent.includes(${JSON.stringify(unread)})`), false);
 });

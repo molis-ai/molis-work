@@ -295,7 +295,12 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
     bindActionHandler(memoryActions.page, (input, context) => forCall(context).page(caller(context), input)),
     bindActionHandler(memoryActions.list, (input, context) => forCall(context).list(caller(context), input)),
     bindActionHandler(memoryActions.write, async (input, context) => { const call = forCall(context); await context.beforeEffect(); return call.write(caller(context), input); }),
-    bindActionHandler(memoryActions.change, async (input, context) => { const call = forCall(context); await context.beforeEffect(); return call.change(caller(context), input); }),
+    bindActionHandler(memoryActions.change, async (input, context) => { const call = forCall(context); await context.beforeEffect();
+      return call.change(caller(context), input).catch((error: unknown) => {
+        // Only the edit known to carry a provider's key: the store's code also stands for a changed retry and a damaged row, whose outcome is not known.
+        if (error instanceof ActionError && error.details?.outcome === "refused") throw memoryErrors.invalid(error.message, { key: "workbench.memory.refused.vendor-key" }, error.details);
+        throw error;
+      }); }),
     bindActionHandler(memoryActions.remove, async (input, context) => { const call = forCall(context); await context.beforeEffect();
       return call.change(caller(context), { ...input, action: "remove" }); }),
     bindActionHandler(memoryActions.erase, async (input, context) => { const call = forCall(context); await context.beforeEffect();

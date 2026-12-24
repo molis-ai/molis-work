@@ -16,6 +16,7 @@ import type {
   MemoryWriteRequest,
   MemoryWriteResult,
 } from "@molis-ai/molis-work-contracts/services/memory";
+import type { UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
 import {
   actorText,
   button,
@@ -239,7 +240,10 @@ function showClearResult(page: MemoryPage, done: MemoryClearResult) {
 }
 
 const unfinished = () => readText("workbench.settings-memory.operation-unfinished-continue-original-operation");
-async function deliver(page: MemoryPage, command: Command): Promise<{ complete: boolean; undo?: string[] }> {
+/** What came of a decision, for the page to say. `notice`: the Host's own sentence, in place of the usual one. */
+export interface Outcome { undo?: string[]; notice?: string }
+/** `refused`: the Host's reason for writing nothing. */
+async function deliver(page: MemoryPage, command: Command): Promise<Outcome & { complete: boolean; refused?: string }> {
   const { api, state } = page;
   switch (command.path) {
     case "/import": {
@@ -277,8 +281,9 @@ async function deliver(page: MemoryPage, command: Command): Promise<{ complete: 
     }
     case "/items": {
       const result = await api.send<MemoryWriteResult>(command);
-      if (result.change_id && result.memory?.source === "manual" && (result.outcome === "written" || result.outcome === "replaced"))
-        return { complete: true, undo: [result.change_id] };
+      if (result.outcome === "refused") return { complete: true, refused: result.reason };
+      if (result.outcome !== "written" && result.outcome !== "replaced") return { complete: true, notice: result.reason };
+      if (result.change_id && result.memory?.source === "manual") return { complete: true, undo: [result.change_id] };
       break;
     }
     default: {
@@ -289,29 +294,43 @@ async function deliver(page: MemoryPage, command: Command): Promise<{ complete: 
   return { complete: true };
 }
 
-export async function dispatch(page: MemoryPage, original: Command) {
+/**
+ * Refused before anything was written: memory is off here, which every save checks first, or the Host says the words were refused.
+ * An import saves entry by entry and may have saved some by then.
+ */
+const nothingWritten = ({ path }: Command, failure: unknown) => {
+  const { code, body } = failure as Partial<UiRequestFailure>;
+  return path !== "/import" && (code === "memory.off" || (body as { details?: { outcome?: unknown } } | null | undefined)?.details?.outcome === "refused");
+};
+
+export async function dispatch(page: MemoryPage, original: Command): Promise<Outcome> {
   const { state, paintRetries } = page;
+  // Sent before without a known outcome: a refusal now says nothing about that delivery, so the operation keeps its ID.
+  const unsettled = state.pendingCommands.has(original.id);
   const command = { ...(state.pendingCommands.get(original.id) || original), settled: original.settled };
   if (command.removal) {
     state.removing = true;
     state.pendingCommands.set(command.id, command);
     invalidateRead(page);
   }
+  let refused: string | undefined;
   try {
     const result = await deliver(page, command);
+    refused = result.refused;
     if (!result.complete) {
       state.pendingCommands.set(command.id, command);
       if (command.path === "/batch") page.fail(new Error(unfinished()));
     } else {
       state.pendingCommands.delete(command.id);
       state.discovered.delete(command.id);
-      command.settled?.(true);
+      command.settled?.(refused === undefined);
     }
     paintRetries();
-    return result.undo;
+    if (refused === undefined) return result;
   } catch (failure) {
     command.settled?.(false);
-    state.pendingCommands.set(command.id, command);
+    // The next Save of the same words is then a decision of its own; asked again under this ID, the Host would only repeat the refusal.
+    if (unsettled || !nothingWritten(command, failure)) state.pendingCommands.set(command.id, command);
     paintRetries();
     if (command.path === "/clear") showClear(page, unfinished());
     throw failure;
@@ -321,6 +340,7 @@ export async function dispatch(page: MemoryPage, original: Command) {
       invalidateRead(page);
     }
   }
+  throw new Error(refused);
 }
 
 export function mutation(page: MemoryPage, editor?: OpenEditor) {
@@ -333,21 +353,22 @@ export function mutation(page: MemoryPage, editor?: OpenEditor) {
   };
 }
 
-export async function run(page: MemoryPage, work: () => Promise<string[] | void>, message?: string): Promise<void> {
+export async function run(page: MemoryPage, work: () => Promise<Outcome | void>, message?: string): Promise<void> {
   const { state, fail } = page;
   if (state.busy) return;
   state.busy = true;
   page.part("error").hidden = true;
   try {
-    const changes = await work();
+    const done: Outcome = (await work()) ?? {};
     await load(page);
+    const changes = done.undo, notice = done.notice ?? (message && readText(message));
     if (changes?.length && window.molisToast) {
-      window.molisToast(message ? readText(message) : readText("workbench.settings-memory.operation-completed"), {
+      window.molisToast(notice || readText("workbench.settings-memory.operation-completed"), {
         tone: "success",
         undo: () =>
           run(page, async () => { for (const id of changes) await mutation(page)(`/changes/${encodeURIComponent(id)}/undo`, {}); }, "workbench.settings-memory.undo-done"),
       });
-    } else if (message) toast(readText(message));
+    } else if (notice) toast(notice);
   } catch (failure) {
     if ([...state.pendingCommands.values()].some((command) => command.removal)) await load(page).catch(fail);
     fail(failure);

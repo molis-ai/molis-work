@@ -841,6 +841,23 @@ test("the Assistant's page says how many memories there are", async () => {
   assert.deepEqual(summary.match(/\d+/g), ["12", "57", "1"], summary);
 });
 
+test("the Assistant's page says when memory suggestions could not be read", async () => {
+  resetEnv();
+  const root = doc.createElement("div");
+  root.innerHTML = "<p data-assistant-memory-summary></p>";
+  let candidates: unknown[] | null = null;
+  requestHandler = async () => ({ counts: { personal: 12, project: 0 }, candidates });
+  const summary = async () => {
+    readMemorySummary(root as unknown as HTMLElement, "");
+    await flush();
+    return root.querySelector("[data-assistant-memory-summary]")!.textContent;
+  };
+  const unread = enPack.messages["workbench.assistant-island.memory-candidates-unavailable"];
+  assert.ok((await summary()).includes(unread));
+  candidates = [];
+  assert.equal((await summary()).includes(unread), false);
+});
+
 test("settings assistant preferences preserves user draft on save failure and conflict reload", async () => {
   resetEnv();
   const root = doc.createElement("div");

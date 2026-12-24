@@ -224,7 +224,8 @@ export function bindComputer(root: HTMLElement) {
 type Consumers = { assistant?: boolean };
 interface MemorySummary {
   counts: MemoryListResponse["counts"];
-  candidates?: unknown[];
+  /** `null`: they could not be read, which is not the same as none. */
+  candidates: unknown[] | null;
   prefs?: { consumers?: Consumers; prefs?: { consumers?: Consumers } };
 }
 
@@ -238,8 +239,8 @@ export function readMemorySummary(root: HTMLElement, project: string) {
         const own = await molisWorkRequest<MemorySummary>("/projects/" + encodeURIComponent(project) + "/api/memory/overview?scope=project&counts=1");
         parts.push(globalThis.t.text("workbench.settings-memory.project-count", { count: own.counts.project }));
       }
-      const waiting = (personal.candidates || []).length;
-      if (waiting) parts.push(globalThis.t.text("workbench.settings-assistant.waiting-count", { count: waiting }));
+      if (!personal.candidates) parts.push(globalThis.t.text("workbench.assistant-island.memory-candidates-unavailable"));
+      else if (personal.candidates.length) parts.push(globalThis.t.text("workbench.settings-assistant.waiting-count", { count: personal.candidates.length }));
       const prefs = personal.prefs && personal.prefs.consumers ? personal.prefs : personal.prefs && personal.prefs.prefs;
       if (prefs?.consumers?.assistant === false)
         parts.push(globalThis.t.text("workbench.settings-assistant.turned-off-assistant-s-use-personal-memories"));

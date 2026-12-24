@@ -5,31 +5,38 @@ import { isPluginUuid, pluginSubjectKey } from "@molis-ai/molis-work-contracts/p
 import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { MemoryCardReader, MemoryCategory } from "@molis-ai/molis-work-contracts/services/memory";
-import { pluginTextOwner, resolveManifestText, t, type ManifestTextResolver } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { pluginTextOwner, resolveManifestText, say, tryUiText, uiTextOrFallback, WORKBENCH_TEXT_OWNER, type ManifestTextResolver } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { memoryErrors, type BroughtCategories, type BroughtGuide, type MemoryCardsPort } from "@molis-ai/molis-work-service-memory";
 import { scopedMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { pluginNameWords } from "@molis-ai/molis-work-ui-host";
 import { activeLocale, runBackgroundWork } from "@molis-ai/molis-work-host-base";
 import { installedPluginDeclarations } from "../effective-plugin-manifests.js";
 import { isAvailableInstallState } from "../installed-release.js";
-import { lastUsedLocale } from "../product-home.js";
+import { lastUsedLocale, resolveConfiguredHome } from "../product-home.js";
 import { declarationText, directoryWordResolver } from "../ui-text-provider.js";
 
 /**
  * The categories memories are kept in (116-3, decision 122): the Assistant's, then what each installed plugin's Manifest brings, read from the
  * Manifests as they are now. Who opens a card is the permission service's to answer (谁会翻); here is only which of its switches that is.
  */
-const card = (card_id: string, key: string, words: { name: string; keeps: string; open_when: string }) => ({ card_id, ...words,
-  name_text: { key: `workbench.memory-cards.${key}` }, keeps_text: { key: `workbench.memory-cards.${key}-keeps` }, open_when_text: { key: `workbench.memory-cards.${key}-open` } });
-const { card_id: _none, ...conversation } = card("conversation", "conversation", { name: "Conversation",
-  keeps: "Habits from talking to the Assistant and asking it for things.", open_when: "When working with the person on anything that is not a plugin's own work." });
 /** What the Assistant brings. The words are the workbench's own dictionary; the English is what the model reads. */
-const ASSISTANT_MEMORY = { categories: [{ category_id: "conversation", ...conversation, cards: [
-  card("notices", "notices", { name: "Writing notices", keeps: "How notices, emails and posters for others should read. One-off requests don't count.", open_when: "Before writing something people outside will read." }),
-  card("working", "working", { name: "How I like to work", keeps: "How they want things done: what comes first, what to check, when to ask.", open_when: "Before starting work for them." }),
-  card("naming", "naming", { name: "Naming", keeps: "How documents, conversations and tables are named.", open_when: "When something is given a name." }),
-  card("getting-around", "getting-around", { name: "Getting around", keeps: "How they travel, the routes they take, and habits about time.", open_when: "When arranging a route, a trip or a day." }),
-] }] } satisfies PluginMemoryDeclaration;
+const ASSISTANT_MEMORY = { categories: [{ category_id: "conversation", name: "Conversation", name_text: { key: "workbench.memory-cards.conversation" },
+  keeps: "Habits from talking to the Assistant and asking it for things.", keeps_text: { key: "workbench.memory-cards.conversation-keeps" },
+  open_when: "When working with the person on anything that is not a plugin's own work.", open_when_text: { key: "workbench.memory-cards.conversation-open" },
+  cards: [
+    { card_id: "notices", name: "Writing notices", name_text: { key: "workbench.memory-cards.notices" },
+      keeps: "How notices, emails and posters for others should read. One-off requests don't count.", keeps_text: { key: "workbench.memory-cards.notices-keeps" },
+      open_when: "Before writing something people outside will read.", open_when_text: { key: "workbench.memory-cards.notices-open" } },
+    { card_id: "working", name: "How I like to work", name_text: { key: "workbench.memory-cards.working" },
+      keeps: "How they want things done: what comes first, what to check, when to ask.", keeps_text: { key: "workbench.memory-cards.working-keeps" },
+      open_when: "Before starting work for them.", open_when_text: { key: "workbench.memory-cards.working-open" } },
+    { card_id: "naming", name: "Naming", name_text: { key: "workbench.memory-cards.naming" },
+      keeps: "How documents, conversations and tables are named.", keeps_text: { key: "workbench.memory-cards.naming-keeps" },
+      open_when: "When something is given a name.", open_when_text: { key: "workbench.memory-cards.naming-open" } },
+    { card_id: "getting-around", name: "Getting around", name_text: { key: "workbench.memory-cards.getting-around" },
+      keeps: "How they travel, the routes they take, and habits about time.", keeps_text: { key: "workbench.memory-cards.getting-around-keeps" },
+      open_when: "When arranging a route, a trip or a day.", open_when_text: { key: "workbench.memory-cards.getting-around-open" } },
+  ] }] } satisfies PluginMemoryDeclaration;
 
 type Words = { name: string; name_text?: TextRef; keeps: string; keeps_text?: TextRef; open_when: string; open_when_text?: TextRef; suggested_scope?: "everywhere" };
 const guide = (words: Words, say: (original: string, ref: TextRef | undefined) => string): BroughtGuide => ({ suggests_everywhere: words.suggested_scope === "everywhere",
@@ -43,17 +50,18 @@ interface PluginMemory extends BroughtCategories { reads: ReadonlyArray<MemoryCa
 /** The categories and reads declared now. Read once for everything one synchronous step asks, and anew for the next. */
 function declaredMemory(home: string | undefined): () => { assistant: BroughtCategories; plugins: readonly PluginMemory[] } {
   let held: ReturnType<ReturnType<typeof declaredMemory>> | undefined;
-  // An AI at work and what a stop left unfinished ask too, with no page to take the language from: then it is the one the person last used.
-  const inWords = <T>(read: () => T): T => activeLocale() ? read() : runBackgroundWork(lastUsedLocale(home), read);
+  // An AI at work and what a stop left unfinished ask too, with no page to take the language from: then it is the one the person last used, and
+  // before the Host has any words at all, the Manifest's own.
+  const inWords = <T>(read: () => T): T => activeLocale() ? read() : runBackgroundWork(lastUsedLocale(resolveConfiguredHome(home)), read);
   return () => {
     if (held) return held;
     held = inWords(() => ({
-      assistant: { provider_id: ASSISTANT_PLUGIN_ID, name: t.text("workbench.memory.consumer.assistant"), categories: categoriesOf(ASSISTANT_MEMORY, (original, ref) => ref && "key" in ref ? t.text(ref.key as Parameters<typeof t.text>[0]) : original) },
+      assistant: { provider_id: ASSISTANT_PLUGIN_ID, name: tryUiText("workbench.memory.consumer.assistant") ?? "Assistant", categories: categoriesOf(ASSISTANT_MEMORY, (original, ref) => resolveManifestText(WORKBENCH_TEXT_OWNER, original, ref, word => uiTextOrFallback(original, () => say.text(word)))) },
       plugins: installedPluginDeclarations(home).flatMap((entry): PluginMemory[] => {
         const { manifest, record } = entry;
         if (!manifest || !record || record.state === "uninstalled" || !isAvailableInstallState(record)) return [];
-        const word = directoryWordResolver(declarationText(entry, home)), owner = pluginTextOwner(manifest), say = (original: string, ref: TextRef | undefined) => resolveManifestText(owner, original, ref, word);
-        return [{ provider_id: manifest.plugin_uuid, name: pluginNameWords(manifest, word).name, categories: categoriesOf(manifest.memory, say), agent: !!manifest.agent,
+        const word = directoryWordResolver(declarationText(entry, home)), owner = pluginTextOwner(manifest), say = (original: string, ref: TextRef | undefined) => uiTextOrFallback(original, () => resolveManifestText(owner, original, ref, word));
+        return [{ provider_id: manifest.plugin_uuid, name: uiTextOrFallback(manifest.name, () => pluginNameWords(manifest, word).name), categories: categoriesOf(manifest.memory, say), agent: !!manifest.agent,
           reads: (manifest.memory?.reads ?? []).map(read => ({ ...read, shown: say(read.reason, read.reason_text) })) }];
       }),
     }));

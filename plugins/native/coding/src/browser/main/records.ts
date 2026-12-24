@@ -6,7 +6,7 @@ import { sessionTitle } from "../dom.js";
 import { childIdOf } from "../task-lines.js";
 import { subtaskRecord } from "../subagents.js";
 import { boardVerified, drawBoardTab, tasksOf, tellColumn } from "./board.js";
-import { api, controls, following, sessionPath, status } from "./helpers.js";
+import { api, controls, focusWhenHere, following, sessionPath, status } from "./helpers.js";
 import type { Page } from "./page.js";
 import { closeReport } from "./report.js";
 
@@ -57,7 +57,7 @@ function drawTabs(page: Page) {
   root.toggleAttribute("data-coding-tabs", Boolean(html));
   if (held) focusTab(page);
 }
-const focusTab = (page: Page) => page.q("[data-coding-records]").querySelector<HTMLElement>("[role=tab][aria-selected=true]")?.focus({ preventScroll: true });
+const focusTab = (page: Page) => focusWhenHere(page, () => page.q("[data-coding-records]").querySelector<HTMLElement>("[role=tab][aria-selected=true]"));
 
 /** From the conversation down to the task whose record is open; a task above it with a record of its own can be gone back to. */
 function drawPath(page: Page, tab: RecordTab | undefined) {
@@ -186,7 +186,10 @@ export async function openRecord(page: Page, target: RecordTarget, title: string
   } else {
     s.records = [...s.records, { key, title, target, ...of, ...(binding !== undefined ? { binding } : {}), ...(from instanceof HTMLElement && turns.contains(from) ? { from } : {}) }];
   }
-  showRecord(page, key);
+  if (s.record !== key) { showRecord(page, key); return; }
+  // Pressed again: a report over it is put away, and the keyboard comes to it all the same.
+  if (s.reportRun) closeReport(page);
+  focusTab(page);
 }
 
 /** Where the conversation itself was left, whatever record stands over it: its offset, or null when it was being followed. */

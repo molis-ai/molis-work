@@ -288,6 +288,8 @@ function createReloadHandle(state: InstalledHostState) {
         return;
       }
       await stopPluginHere(state, pluginId);
+      // What went wrong at an earlier start is over; what goes wrong at this one is recorded anew.
+      state.recoveryErrors.delete(pluginId);
       try { await state.recovery!.restoreOne(record); } catch (error) { state.recoveryErrors.set(pluginId, error); }
     },
   };

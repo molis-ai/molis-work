@@ -3,8 +3,9 @@ import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
 import { ActionError, isIrreversible, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionDefinition, type ActionProvider } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
-import { ASSET_MANAGE_PERMISSIONS, askedAtEachUse, capability, isDirectHuman, isHostAgentClient, permissionSubjectOf, type EffectClass, type PermissionCaller, type PermissionCheckRequest, type PermissionDecision, type PermissionDenyFloor, type PermissionGrantRecord, type PermissionScope, type PermissionSubject, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { askedAtEachUse, ASSET_MANAGE_PERMISSIONS, capability, isDirectHuman, isHostAgentClient, permissionScopeKey, permissionSubjectOf, type EffectClass, type PermissionCaller, type PermissionCheckRequest, type PermissionDecision, type PermissionDenyFloor, type PermissionGrantRecord, type PermissionScope, type PermissionSubject, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginErrors, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { ClosedPluginPermission } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { isPluginUuid, pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { abortPluginActivationCalls, onPluginActivationRevoked, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
 import { mcpServerEnabled } from "@molis-ai/molis-work-service-connectors";
@@ -614,6 +615,49 @@ export async function recordInstallConsent(service: LocalPermissionService, mani
   partitionId: string | null, caller: PermissionCaller): Promise<void> {
   const scope: PermissionScope = manifest.runtime?.scope === "home" ? { kind: "home" } : consentScope(partitionId);
   service.applySync(caller, confirmedConsent(manifest, manifest.permissions.map(item => item.permission), scope, { kind: "home" }));
+}
+
+/** What the person turned off among what this plugin declares, as it applies in one project: refusals of the project and of the whole Home. */
+export function closedPluginPermissions(service: LocalPermissionService, manifest: ConsentManifest, projectId: string | null): readonly ClosedPluginPermission[] {
+  const home = permissionScopeKey({ kind: "home" }), here = projectId === null ? home : permissionScopeKey(consentScope(projectId));
+  const denied = service.listGrantsSync({ subjectKey: pluginSubjectKey(manifest.plugin_uuid), effect: "deny" });
+  const declared: Array<readonly [string, string]> = manifest.permissions.map(({ permission }) => [permission, capability.service(permission)]);
+  if (manifest.local_access?.files) declared.push([capability.localFiles, capability.localFiles]);
+  if (manifest.local_access?.network) declared.push([capability.localNetwork, capability.localNetwork]);
+  return [...new Map(declared)].flatMap(([permission, name]) => {
+    const rows = denied.filter(row => row.capability === name && [home, here].includes(permissionScopeKey(row.scope)));
+    return rows.length ? [{ permission, scopes: rows.map(row => row.scope.kind === "home" ? "home" as const : "project" as const).sort(),
+      expected: rows.map(row => row.grantId).sort().join(",") }] : [];
+  });
+}
+
+/**
+ * The person turns these on again: only the refusals they were shown go (`expected`; any other stays, C-09), and only what the Manifest
+ * declares is held after it (C-11). Answers what was turned on, so the same press can be taken back.
+ */
+export function openPluginPermissions(service: LocalPermissionService, manifest: ConsentManifest, projectId: string | null, caller: PermissionCaller,
+  shown: readonly Pick<ClosedPluginPermission, "permission" | "expected">[]): readonly ClosedPluginPermission[] {
+  const opened = closedPluginPermissions(service, manifest, projectId).filter(row => shown.some(item => item.permission === row.permission && item.expected === row.expected));
+  const home: PermissionScope = { kind: "home" }, here = consentScope(projectId), own = manifest.runtime?.scope === "home" ? home : here;
+  // Held where it was off: a refusal of this project alone never becomes an agreement for the whole Home.
+  service.applySync(caller, opened.flatMap(({ permission, expected, scopes }): PermissionSyncOp[] => [
+    ...expected.split(",").map(grantId => ({ kind: "revoke" as const, grantId })),
+    ...confirmedConsent({ plugin_uuid: manifest.plugin_uuid, local_access: { files: permission === capability.localFiles, network: permission === capability.localNetwork } as PluginManifest["local_access"] },
+      [permission], scopes.includes("home") ? own : here, scopes.includes("home") ? home : here).map(op => op.kind === "store" ? { ...op, input: { ...op.input, source: "ui_toggle" as const } } : op),
+  ]));
+  return opened;
+}
+
+/** The person turns these off again, where they were off before: what a press on 「撤销」 puts back. */
+export function closePluginPermissions(service: LocalPermissionService, manifest: ConsentManifest, projectId: string | null, caller: PermissionCaller,
+  rows: readonly Pick<ClosedPluginPermission, "permission" | "scopes">[]): void {
+  const declared = new Set([...declaredPluginCapabilities(manifest)]);
+  service.applySync(caller, rows.flatMap(({ permission, scopes }) => {
+    const name = permission === capability.localFiles || permission === capability.localNetwork ? permission : capability.service(permission);
+    if (!declared.has(name)) throw new ActionError("actions.input_invalid", `Plugin does not declare ${permission}`, { text_key: "common.error.invalid" });
+    return scopes.map((scope): PermissionSyncOp => ({ kind: "store", effect: "deny", input: { scope: scope === "home" ? { kind: "home" } : consentScope(projectId),
+      subjectKey: pluginSubjectKey(manifest.plugin_uuid), capability: name, source: "ui_toggle", origin: "explicit_grant" } }));
+  }));
 }
 
 const PREDECESSOR_CAPABILITY_PREFIX = "plugin:read-predecessor:";

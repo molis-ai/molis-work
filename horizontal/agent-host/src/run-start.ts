@@ -653,9 +653,9 @@ export function subagentExecution(given: AgentStartAuthority, runtimeId: string,
         ...(prepareReview ? { prepareReview: (...args: Parameters<NonNullable<typeof prepareReview>>) => prepareReview.call(granted, ...args) } : {}),
         ...(direct ? { direct: (...args: Parameters<NonNullable<typeof direct>>) => direct.call(granted, ...args) } : {}),
         ...(budgetSkills ? { budgetSkills: (autoChars: number) => budgetSkills.call(granted, autoChars) } : {}),
-        memory: { list: async call => {
+        memory: { list: async (call, asked) => {
           if (!kept) throw new ActionError("memory.unavailable", "The look-up of this child's parent is gone", { text_key: "common.error.unavailable" });
-          return kept.list(call);
+          return kept.list(call, asked);
         } },
       } };
     },

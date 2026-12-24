@@ -1,4 +1,4 @@
-import type { PluginArtifactReadView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
+import type { ClosedPluginPermission, PluginArtifactReadView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { format, listArg, t as uiText, escapeHtml as escape, renderStateRing } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { PERMISSION_WORDS, permissionWords, seesWorkKey } from "./permission-words.js";
 
@@ -14,7 +14,7 @@ export type PackageInstallStage = "loading" | "review" | "working" | "done" | "f
 type Say = (text: string, values?: Record<string, string | number>) => string;
 
 /** One permission the package asks for, as the Host's sheet route answers it. */
-export interface PackageInstallPermission { permission: string; reason: string; fresh: boolean }
+export interface PackageInstallPermission { permission: string; reason: string; fresh: boolean; closed?: ClosedPluginPermission }
 /** The Host's answer for one package (`PageInstallView`, apps/local-host/src/plugin-page-install-http.ts). */
 export interface PackageInstallSheet {
   preview_id: string; plugin_id: string; name: string;
@@ -42,6 +42,8 @@ export interface PackageInstallSheet {
   agent_prompts?: Array<{ prompt_id: string; title: string; excerpt: string; body?: string; change?: "added" | "body_changed" | "removed" }>;
   /** Present when the package declares `supersedes` (S14): predecessor whose data this package may read once installed. */
   predecessor?: { plugin_id: string; name: string | null; can_inherit_grants: boolean };
+  /** What the person had turned off for this plugin: agreeing turns it on again, so each one is marked. */
+  closed_permissions?: readonly ClosedPluginPermission[];
 }
 
 /**
@@ -51,7 +53,10 @@ export interface PackageInstallSheet {
 export function packageInstallRows(sheet: PackageInstallSheet): PackageInstallPermission[] {
   const local = sheet.local_access, row = (permission: string) => ({ permission, reason: local!.reason, fresh: false });
   const memories = (sheet.memory?.reads ?? []).map(read => ({ permission: "memory:cards", reason: uiText("workbench.settings-plugins.memory-reads-why", { from: read.from, category: read.category, reason: read.reason }), fresh: false }));
-  return [...sheet.permissions, ...(local?.files ? [row("local:files")] : []), ...(local?.network ? [row("local:network")] : []), ...memories];
+  return [...sheet.permissions, ...(local?.files ? [row("local:files")] : []), ...(local?.network ? [row("local:network")] : []), ...memories].map(item => {
+    const closed = sheet.closed_permissions?.find(one => one.permission === item.permission);
+    return closed ? { ...item, closed } : item;
+  });
 }
 /** What the markup reads. */
 export interface PackageInstallView {
@@ -81,7 +86,7 @@ export function packageInstallTiles(sheet: PackageInstallSheet): PackageInstallT
   for (const row of packageInstallRows(sheet)) {
     if (!row.permission.startsWith("network:")) { tiles.push({ row }); continue; }
     const address = { text: row.permission.slice("network:".length), reason: row.reason, fresh: row.fresh };
-    if (sites) { sites.addresses!.push(address); sites.row = { ...sites.row, fresh: sites.row.fresh && row.fresh, reason: sites.row.reason || address.reason }; continue; }
+    if (sites) { sites.addresses!.push(address); sites.row = { ...sites.row, ...(row.closed ? { closed: row.closed } : {}), fresh: sites.row.fresh && row.fresh, reason: sites.row.reason || address.reason }; continue; }
     sites = { row: { ...row, reason: address.reason }, addresses: [address] };
     tiles.push(sites);
   }
@@ -255,8 +260,9 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
     return `<ul class="install-tile__addresses" aria-label="${format.list(all.map(one => one.text))}">${shown.map(one => address(one, mark)).join("")}${more}</ul>`;
   };
   const tile = (entry: PackageInstallTile) => {
-    const row = entry.row, w = words(t, sheet, row, Boolean(entry.addresses)), note = entry.account ?? w.note, tags = (w.tag ? `<em class="install-tile__tag" data-tint="amber">${escape(w.tag)}</em>` : "")
-      + (row.fresh ? `<em class="install-tile__tag" data-tint="accent">${isNew}</em>` : "");
+    const row = entry.row, w = words(t, sheet, row, Boolean(entry.addresses)), note = entry.account ?? [row.closed?.scopes.includes("home") ? t("workbench.closed-permissions.every-project") : "", w.note].filter(Boolean).join(" · "), tags = (w.tag ? `<em class="install-tile__tag" data-tint="amber">${escape(w.tag)}</em>` : "")
+      + (row.fresh ? `<em class="install-tile__tag" data-tint="accent">${isNew}</em>` : "")
+      + (row.closed ? `<em class="install-tile__tag" data-tint="amber" title="${escape(t("workbench.closed-permissions.agreeing-reopens"))}">${escape(t("workbench.closed-permissions.you-took-it-back"))}</em>` : "");
     const copy = `${mark(w.icon, w.tint)}<span class="install-tile__copy"><strong><span title="${escape(w.name)}">${escape(w.name)}</span>${tags}</strong><span title="${escape(note)}">${escape(note)}</span></span>`;
     // A tile takes keyboard focus, so a cut name or note is shown whole by the shared tooltip there too (VUX-05).
     return `<li class="install-tile" tabindex="0"${entry.addresses ? ` data-addresses="${addressLines(entry)}"` : ""}>${copy}${entry.addresses ? addresses(entry, entry.account ?? w.name, note) : ""}</li>`;

@@ -6,7 +6,7 @@ import { directCallOf, platformPromptBody } from "./prompt-body.js";
 // Like isKnowledgeOrganize, this is protocol shape matching rather than caller authentication: quoted phrases are not matched.
 const INSTRUCTION = platformPromptBody("memory.extract");
 
-const ALLOWED_KEYS = new Set(["work_title", "sources", "existing", "pending", "destinations"]);
+const ALLOWED_KEYS = new Set(["work_title", "sources", "existing", "pending", "destinations", "cards"]);
 
 /** Empty valid extraction answer for tests that script foreground turns rather than background memory learning. */
 export const MEMORY_EXTRACT_EMPTY = JSON.stringify({ drafts: [] });

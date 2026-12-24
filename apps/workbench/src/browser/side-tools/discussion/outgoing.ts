@@ -398,6 +398,17 @@ export function createSender(
     return { id: entry.id, topic: entry.ask.topic, cause: entry.cause };
   };
 
+  /** Says it is gone from here, with the way back: these may be the only words they have of it. */
+  const offerBack = (key: string, entry: Outgoing, said: string) =>
+    window.molisToast?.(said, {
+      undo: () => {
+        // The next one has its place meanwhile. Neither is given up for the other.
+        if (outgoing.get(key)) return offerBack(key, entry, globalThis.t.text("workbench.discussion.undo-later"));
+        outgoing.put(key, entry);
+        view.paintNotices();
+      },
+    });
+
   const kinds = (): Kind[] => (state.target.threadId ? ["message", "topic", "share", "conclusion"] : ["message", "topic", "conclusion"]);
   /** What the page offers for what is not settled in the open conversation. */
   const settle = {
@@ -465,6 +476,9 @@ export function createSender(
       if (!entry.asking) outgoing.drop(key, entry);
       stopWaiting();
       view.paintNotices();
+      if (entry.asking || entry.state === "confirmed") return;
+      const { t } = globalThis;
+      offerBack(key, entry, entry.state === "refused" ? t.text("workbench.discussion.discarded") : t.text("workbench.discussion.stopped-checking"));
     },
   };
   /** Something may have become of one that another window sent, or that nobody has answered for. */

@@ -2134,6 +2134,47 @@ test("IM-06 IM-07 a topic that waits for the last one is no longer told to once 
   await page.wait(`${line} === '' && ${railNotice}.hidden`);
 });
 
+test("IM-06 what the person lets go of before it is settled is gone from this device, says so, and comes back whole when undone, never in the place of the next one", { timeout: 120_000 }, async t => {
+  const page = await discussion(t), words = "tell everyone about Friday";
+  const settle = (label: string) => page.evaluate(`[...document.querySelectorAll('${rail}${noticeButton}')].find(n => n.textContent === t.text('workbench.discussion.${label}')).click()`);
+  const stored = () => page.evaluate<boolean>(`Object.values(localStorage).some(value => value.includes('${words}'))`);
+  const waiting = (text: string) => page.wait(`${railNotice}.textContent.includes(t.text('workbench.discussion.unconfirmed')) && ${railNotice}.textContent.includes('${text}')`);
+  await page.evaluate(loseAnswer());
+  await page.fill(railInput, words);
+  await page.click("[data-discussion-dock-send]");
+  await waiting(words);
+  // Each offer to undo stays within reach here, however slow the machine is.
+  await page.evaluate("globalThis.offers = []; const show = molisToast; globalThis.molisToast = (said, options) => { offers.push({ said, undo: options?.undo }); show(said, options); }");
+  const told = (label: string) => page.evaluate<boolean>(`offers.at(-1)?.said === t.text('workbench.discussion.${label}')`);
+
+  await settle("stop-checking");
+  await page.wait(`${railNotice}.hidden && document.querySelector('.mw-toast__action')?.checkVisibility()`);
+  assert.ok(await told("stopped-checking"));
+  assert.equal(await stored(), false, "it does not come back by itself after a restart");
+  await page.click(".mw-toast__action");
+  await waiting(words);
+  assert.equal(await stored(), true);
+
+  await settle("stop-checking");
+  await page.wait(`${railNotice}.hidden`);
+  await page.fill(railInput, "and on Saturday too");
+  await page.click("[data-discussion-dock-send]");
+  await waiting("and on Saturday too");
+  await page.evaluate("offers.at(-1).undo()");
+  assert.ok(await told("undo-later"));
+  await waiting("and on Saturday too");
+  await page.evaluate("globalThis.answered = true");
+  await settle("check-send");
+  await page.wait("readMessages().then(said => said.length === 2)");
+  await page.wait(`!${railNotice}.textContent.includes('and on Saturday too') || ${railNotice}.textContent.includes(t.text('workbench.discussion.checked-sent'))`);
+  await page.evaluate("offers.at(-1).undo()");
+  await waiting(words);
+  // It had arrived all along: asked again under its own receipt, it is not written twice.
+  await settle("check-send");
+  await page.wait(`!${railNotice}.textContent.includes(t.text('workbench.discussion.unconfirmed'))`);
+  assert.deepEqual(await page.evaluate("readMessages()"), [words, "and on Saturday too"]);
+});
+
 test("IM-08 at the bottom Escape goes back one step too, what is open over a message closes first, and a quote is followed while the messages are folded away", { timeout: 120_000 }, async t => {
   const page = await discussion(t);
   await page.viewport(1440, 900);

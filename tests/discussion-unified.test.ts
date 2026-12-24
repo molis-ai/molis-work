@@ -313,7 +313,7 @@ test("words typed while the project's room is still opening stay in the box, bes
   assert.deepEqual([kept.text, kept.subjects], ["saved before, and more", subjects]);
 });
 
-test("BLIND-25 a failed object search shows a retry in place and the dock flushes the active draft", async () => {
+test("BLIND-25 a failed object search shows a retry in place, and what another window wrote since is not put back to an older copy before a reload", async () => {
   let searches = 0;
   const { document, elements, api, storage } = await openDiscussion("hi", async () => {
     if (++searches === 1) throw Error("offline");
@@ -335,9 +335,10 @@ test("BLIND-25 a failed object search shows a retry in place and the dock flushe
 
   await api.dockRight();
   const draftKey = "molis.discussion.draft:one:main";
-  elements.set("[data-discussion-dock-input]", new FakeNode({ value: "unsent", dataset: { draftFor: draftKey } }));
+  elements.set("[data-discussion-dock-input]", new FakeNode({ value: "older", dataset: { draftFor: draftKey } }));
+  storage.set(draftKey, JSON.stringify({ text: "written in another window since", subjects: [] }));
   document.dispatchEvent(new Event("molis-work:draft-flush"));
-  assert.equal(JSON.parse(storage.get(draftKey)!).text, "unsent");
+  assert.equal(JSON.parse(storage.get(draftKey)!).text, "written in another window since");
 });
 
 test("BLIND-25: discussion yields the primary action, closes old subscriptions and shows errors in both views instead of an empty state", async () => {

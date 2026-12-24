@@ -42,6 +42,8 @@ function bindDockComposer(
   const ime = createImeGuard();
   ime.bind(dockInput);
   const taking = new Set<string>();
+  // Kept as it is typed, unfinished words of an input method too. So nothing is left to save when the page is about to reload, and an
+  // older copy in this window never goes over what another one wrote since.
   dockInput.addEventListener("input", () => writeText(dockInput.value));
   dockInput.addEventListener("keydown", (event) => {
     if (ime.isActive(event)) return;

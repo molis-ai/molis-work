@@ -1,6 +1,6 @@
 {
-  "revision": "0fc92b6a5116551f93bad81b69cecbbdd07ca34c",
-  "generatedAt": "2026-12-24T10:58:35Z",
+  "revision": "f904be1afb2ad0bb8dfb51d92240be68af5361e6",
+  "generatedAt": "2026-12-24T11:02:32Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 0,
@@ -8951,7 +8951,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/0fc92b6a5116551f93bad81b69cecbbdd07ca34c/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/f904be1afb2ad0bb8dfb51d92240be68af5361e6/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10083,10 +10083,6 @@
       "title": "fix: 修复 2026-12-21 日评复核确认的 P1/P2 缺陷与文档/Skill 收口"
     },
     {
-      "number": 3910,
-      "title": "打开平台积分后，点名的模型不再被换掉；分包收尾"
-    },
-    {
       "number": 3925,
       "title": "115-9 ⑤ · 在 GitHub 上留话就去修"
     },
@@ -10101,10 +10097,6 @@
     {
       "number": 3945,
       "title": "124-8 收尾 · 整批审查修好，自己跑的工作流可以读这个项目（只放开读）"
-    },
-    {
-      "number": 3947,
-      "title": "132 审查补修 · 讨论写明在哪个空间、谁看得到，点亮的键按下去就到新消息"
     },
     {
       "number": 3952,

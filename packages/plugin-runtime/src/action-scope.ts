@@ -8,6 +8,7 @@ import {
   type ActionDefinition,
   type ActionExecutionContext,
   type ExactActionReference,
+  type PieceOfWork,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PermissionRevokedEvent } from "@molis-ai/molis-work-contracts/platform/permissions";
 import {
@@ -113,6 +114,8 @@ export interface PluginRouteCall {
 }
 const routes = new AsyncLocalStorage<PluginRouteCall>();
 const permissionCalls = new AsyncLocalStorage<PluginInstance>();
+/** What set off the work the platform woke a plugin for, while it is handed that (`ledBy`). */
+const leading = new AsyncLocalStorage<readonly PieceOfWork[]>();
 
 /** Calls whose handler has returned, thrown or settled (`pluginInvocationOpen`), and routes ended before theirs did. */
 const ended = new WeakSet<object>();
@@ -302,7 +305,24 @@ export function runInPluginJob<T>(scope: Omit<PluginJobScope, "begun" | "signal"
  * caller, and a timer set up in a lazily started Plugin's `start` would answer to it for good.
  */
 export function outsidePluginAction<T>(run: () => T): T {
-  return running.exit(() => routes.exit(() => permissionCalls.exit(run)));
+  return running.exit(() => routes.exit(() => permissionCalls.exit(() => leading.exit(run))));
+}
+
+/**
+ * Hands a plugin what changed, with the pieces of work that came from: each call it makes there, and whatever comes of those, carries them on as what
+ * set it off (`workBehind`), so that a plugin whose own work comes round to it again is told (`PluginDueChange.led`). The plugin adds nothing to that.
+ */
+export function ledBy<T>(pieces: readonly PieceOfWork[], run: () => T): T {
+  return pieces.length ? leading.run(pieces.map(({ plugin_uuid, work }) => Object.freeze({ plugin_uuid, work, led: true as const })), run) : run();
+}
+
+/**
+ * The pieces of work a call made inside `outer` is still for, and what set that off (`ActionCallContext.pieces_of_work`), on the same roads as the
+ * plugins it came through: what any of them changes was changed for that work (`PluginDueChange.works`). It grants nothing.
+ */
+export function workBehind(outer: Pick<ActionCallContext, "pieces_of_work"> | undefined): { readonly pieces_of_work?: ActionCallContext["pieces_of_work"] } {
+  const pieces = outer ? outer.pieces_of_work : leading.getStore();
+  return pieces?.length ? { pieces_of_work: pieces } : {};
 }
 
 /** The action the calling code is running for, or nothing outside every action (`start`, a route, a timer set up elsewhere). */

@@ -66,7 +66,7 @@ export function requireProject(caller: ActionCallContext, message: string): stri
  */
 const APART_KEY = "workbench.unattended.error.apart";
 export const isAlone = ({ caller }: KnowledgeAccess): boolean => caller.principal?.kind === "workflow";
-export const apartFromPerson = (): ActionError => new ActionError("actions.forbidden", "Work with nobody there cannot read this", { text_key: APART_KEY });
+export const apartFromPerson = (): ActionError => new ActionError("actions.forbidden", "Work with nobody there cannot read this", { text_key: APART_KEY, recovery: "ask_person" });
 export const isApart = (error: unknown): boolean => error instanceof ActionError && error.text_key === APART_KEY;
 
 type Failure = Pick<ActionError, "code" | "text_key" | "text_args">;

@@ -3,6 +3,7 @@ import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { PluginExecutionControl, PluginNotificationClient, PluginNotificationPost } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionService, assertActionInput } from "@molis-ai/molis-work-kernel";
 import { ActionError, type ActionAvailability, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionReference, type BoundActionClient, type WorkflowPayload } from "@molis-ai/molis-work-contracts/platform/actions";
+import { unattendedWorkId } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { assistantHandedActions } from "@molis-ai/molis-work-contracts/services/assistant-handed";
 import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
 import { createWorkflowsActionHandlers, workflowsManifest, WorkflowsStore, WORKFLOWS_DATABASE, type WorkflowRun, type WorkflowsActionPorts } from "@molis-ai/molis-work-plugin-workflows";
@@ -53,7 +54,7 @@ export function workflowsTestPorts(store: WorkflowsStore, service: ActionClient,
     unattended: { standing: id => auto.grants.get(id) ?? null, withdraw: async id => { auto.grants.delete(id); },
       run: async (id, version, command, input) => {
         if (auto.refuses || auto.grants.get(id)?.version !== version) throw new ActionError("actions.forbidden", "not on", { text_key: "" });
-        acting = { actor_id: `workflow:${id}`, project_id: caller().project_id, audience: "workflow", principal: { kind: "workflow", workflow_id: id }, permissions: caller().permissions } as ActionCallContext;
+        acting = { actor_id: `workflow:${id}`, project_id: caller().project_id, audience: "workflow", principal: { kind: "workflow", workflow_id: unattendedWorkId(workflowsManifest.plugin_uuid, id) }, permissions: caller().permissions } as ActionCallContext;
         try { return await service.invoke(acting, command, input) as never; } finally { acting = undefined; }
       } },
     due: { register: entry => { auto.times.set(entry.entry_key, entry.due_at); return entry; }, repeat: (entry_key, timing) => { auto.times.set(entry_key, timing); return { entry_key, due_at: "" }; }, watch: (entry_key, watch) => { auto.times.set(entry_key, watch); }, cancel: key => auto.times.delete(key),

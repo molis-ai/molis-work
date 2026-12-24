@@ -13,6 +13,7 @@
     "core:app:default",
     "core:webview:default",
     "allow-native-language",
-    "allow-shelf-desktop"
+    "allow-shelf-desktop",
+    "allow-system-notices"
   ]
 }

@@ -1,3 +1,4 @@
+import type { PieceOfWork } from "../platform/actions.js";
 import type { PluginDueChange, PluginDueWatch } from "../platform/plugin-capability-specs.js";
 import type { DueRepeat } from "../platform/recurrence.js";
 
@@ -19,8 +20,12 @@ export interface DueEntryRecord extends DueEntryOwner {
   readonly source: DueEntrySource;
   /** The rule or interval of an entry that repeats. */
   readonly repeat?: DueRepeat;
-  /** Set as it is handed over, on an entry that waited for an object to change; `upto` is the last change it hands over. */
-  readonly change?: PluginDueChange & { readonly of: string; readonly upto: number };
+  /**
+   * Set as it is handed over, on an entry that waited for an object to change; `upto` is the last change it hands over. `behind`: the pieces of work
+   * the changes came from, whoever's they are, for the Host to go on with; none when one of the changes had no work behind it, for then it would
+   * have been handed over without them too. The plugin is not told whose they are.
+   */
+  readonly change?: PluginDueChange & { readonly of: string; readonly upto: number; readonly behind: readonly PieceOfWork[] };
 }
 /** `PluginDueWatch` with every part said. */
 export interface DueWatch extends Required<PluginDueWatch> {}

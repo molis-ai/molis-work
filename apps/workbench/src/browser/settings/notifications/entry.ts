@@ -5,6 +5,7 @@ import { LEVEL_WORD } from "../../../notification-parts.js";
 import { currentQuiet, kindName, levelOf, quietWords, renderNotificationKinds, renderQuietExceptions, renderQuietTimes, sameKind } from "../../../settings-notifications.js";
 import { createBannerPlace } from "../../notifications/banner.js";
 import { addNotificationStyles } from "../../notifications/entry.js";
+import { systemDelivery } from "../../notifications/system.js";
 
 type Change = NotificationKindRef & { readonly level: NotificationLevel | null };
 const HOUR_MS = 3_600_000;
@@ -59,16 +60,16 @@ export function mount(root: HTMLElement): void {
     inKind(ref, " [aria-checked=true]")?.focus({ preventScroll: true });
   };
   let banner: ReturnType<typeof createBannerPlace> | undefined;
-  /** Shows what this level does, on this page alone: nothing is sent and nothing is kept. */
-  const attempt = (ref: NotificationKindRef) => {
+  /** Shows what this level does: nothing is sent and nothing is kept. A banner comes from the system where the system shows them. */
+  const attempt = async (ref: NotificationKindRef) => {
     const { group, kind } = find(ref), level = levelOf(settings, ref.owner_id, kind);
-    if (level === "strong") { addNotificationStyles(); (banner ??= createBannerPlace()).show({ from: kindName(group, kind), text: { literal: t.text("workbench.notification.sample-text") }, sample: true }); return; }
+    if (level === "strong") { if (await systemDelivery("sample") === "on") return; addNotificationStyles(); (banner ??= createBannerPlace()).show({ from: kindName(group, kind), text: { literal: t.text("workbench.notification.sample-text") }, sample: true }); return; }
     window.molisToast?.(level === "gentle" ? t.text("workbench.notification.tried-gentle") : level === "silent" ? t.text("workbench.notification.tried-silent", { name: group.name }) : t.text("workbench.notification.tried-off"));
   };
   kinds.addEventListener("click", event => {
     const target = event.target as Element, row = target.closest<HTMLElement>("[data-kind]"), level = target.closest<HTMLElement>("[data-level]")?.dataset.level;
     if (row && level) pick(refOf(row), level as NotificationLevel);
-    else if (row && target.closest("[data-notice-try]")) attempt(refOf(row));
+    else if (row && target.closest("[data-notice-try]")) void attempt(refOf(row));
     else if (target.closest("[data-notice-recommended]")) {
       const group = settings.groups.find(one => one.owner_id === target.closest<HTMLElement>("[data-kind-group]")!.dataset.kindGroup)!;
       choose(group.kinds.map(({ channel_id }) => ({ owner_id: group.owner_id, channel_id, level: null })), t.text("workbench.notification.back-to-recommended", { name: group.name }));
@@ -85,6 +86,21 @@ export function mount(root: HTMLElement): void {
       event.preventDefault(); rows[rows.indexOf(row) + (event.key === "ArrowDown" ? 1 : -1)]?.querySelector<HTMLElement>("[aria-checked=true]")?.focus();
     }
   });
+
+  const system = globalThis.molisWorkSystemNotices, off = root.querySelector<HTMLElement>("[data-system-off]")!;
+  if (system) {
+    let left = false;
+    /** The person may change it in System Settings and come back. */
+    const show = async () => { const state = await systemDelivery(); off.hidden = state !== "off" || left; root.querySelector<HTMLElement>("[data-system-quiet]")!.hidden = state !== "on"; };
+    off.addEventListener("click", event => {
+      const target = event.target as Element;
+      if (target.closest("[data-system-settings]")) system.openSettings().catch(failure => window.molisToast?.(String(failure)));
+      else if (target.closest("[data-system-leave]")) { left = true; off.hidden = true; root.querySelector<HTMLElement>("[data-level][tabindex='0']")?.focus({ preventScroll: true }); }
+    });
+    const back = new MutationObserver(() => { if (!root.isConnected) back.disconnect(); else if (document.documentElement.dataset.windowActive === "true") void show(); });
+    back.observe(document.documentElement, { attributes: true, attributeFilter: ["data-window-active"] });
+    void show();
+  }
 
   const drawQuiet = () => { quiet.innerHTML = renderQuietTimes(settings); };
   /** One change of the quiet times; the page shows what the Host kept. True when it was kept. */

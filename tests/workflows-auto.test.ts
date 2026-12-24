@@ -488,9 +488,9 @@ test("a run that began by itself stops with another computer's change, and with 
 /** How many times and objects it waits for, beside the platform's own entry that looks after a run under way. */
 const waits = (s: ReturnType<typeof world>) => [...s.platform.times.keys()].filter(key => key.startsWith("start:") || key.startsWith("watch:")).length;
 const SIGNUPS = { owner: FORM, kind: "form", id: "signups", title: "报名表" };
-/** The platform says that what a workflow watches changed: by which runs of this plugin, and whether by anyone else. */
-const changed = async (s: ReturnType<typeof world>, id: string, change: { works?: string[]; others?: boolean; gone?: true }, at = new Date().toISOString()) => {
-  await s.call(w.autoWake, { entry_key: `watch:${id}`, due_at: at, change: { works: change.works ?? [], others: change.others ?? false, ...(change.gone ? { gone: true } : {}) } } as never, plugin); await s.settled();
+/** The platform says that what a workflow watches changed: by which runs of this plugin, by whom those set off, and whether by anyone else. */
+const changed = async (s: ReturnType<typeof world>, id: string, change: { works?: string[]; led?: string[]; others?: boolean; gone?: true }, at = new Date().toISOString()) => {
+  await s.call(w.autoWake, { entry_key: `watch:${id}`, due_at: at, change: { works: change.works ?? [], led: change.led ?? [], others: change.others ?? false, ...(change.gone ? { gone: true } : {}) } } as never, plugin); await s.settled();
 };
 
 test("an object it watches changed: it starts once for that, never for what it changed itself, and is asked about again when it is to watch another", async () => {
@@ -540,6 +540,46 @@ test("two workflows that set each other off stop at the second turn and say so; 
   await own.call(w.answer, { id: stands.run.run_id, step: LETTER, item: "1", answer: "skip" }); await own.settled();
   const next = await own.last(id);
   assert.deepEqual([(await own.runs(id)).length, next.items[EACH]?.map(one => one.id), (await own.get(id)).auto?.owes], [2, ["2"], undefined], "one more run, for all that changed");
+});
+
+test("another plugin that changes what it watches because of what it did is a round without end: it stops at once and says so; set off by another workflow, or changed by the person as well, it starts", async () => {
+  const s = world(), { workflow_id: a } = await made(s, flow(), { watch: SIGNUPS }), { workflow_id: b } = await made(s, flow(), { watch: SIGNUPS });
+  await s.open(a); await s.open(b);
+  await changed(s, a, { others: true }); const first = (await s.last(a)).run.run_id;
+  await changed(s, a, { led: [first], others: true });
+  assert.deepEqual([(await s.runs(a)).length, (await s.get(a)).auto!.on], [2, true], "the person changed it too");
+  await changed(s, b, { led: [first] }); const second = (await s.last(b)).run;
+  assert.deepEqual([second.by && "from" in second.by && second.by.from, (await s.get(b)).auto!.on], [[first], true], "not a round for this one");
+  await changed(s, a, { led: [first] });
+  const { on, note } = (await s.get(a)).auto!;
+  assert.deepEqual([(await s.runs(a)).length, on, note?.kind, (note as { workflow_id?: string }).workflow_id], [2, false, "loop", undefined], "which plugin it was is not told");
+  assert.deepEqual(s.platform.notices.map(notice => [notice.channel_id, notice.open?.id, (notice.body as { key: string }).key]), [["off", a, "workflows.auto.notice.off-loop"]]);
+  // What the other workflow did by then counts too, though a plugin stood between.
+  await s.open(a);
+  await changed(s, a, { led: [second.run_id] });
+  assert.deepEqual([(await s.runs(a)).length, (await s.get(a)).auto!.note?.kind], [2, "loop"]);
+});
+
+test("whoever refuses a step says that it is the person's to do; whatever the words, it waits for their press and is done as them", async () => {
+  let refuses: string | undefined = "ask_person";
+  const once = [{ step_id: ADD, type: "ability", title: "加一行", group: "报名表", action: { capability_id: "list.add", provider_id: FORM }, input: { name: { value: "一行" } } }] as never;
+  const s = world({ add: async () => { if (refuses) throw new ActionError("actions.forbidden", "Not with nobody there", { text_key: "common.error.forbidden", ...(refuses === "ask_person" ? { recovery: "ask_person" as const } : {}) }); } });
+  const { workflow_id: id } = await made(s, once);
+  await s.open(id); await s.due(id);
+  const stands = await s.last(id);
+  assert.deepEqual([stands.run.state, stands.run.steps[0]!.state, stands.run.steps[0]!.press, s.added], ["held", "failed", true, []]);
+  refuses = undefined;
+  await s.call(w.answer, { id: stands.run.run_id, step: ADD, answer: "again" }); await s.settled();
+  const done = await s.last(id);
+  assert.deepEqual([done.run.state, done.run.steps[0]!.press, s.as], ["done", undefined, ["human"]]);
+  // The same words without that are a failure: trying it again is the workflow's own doing.
+  refuses = "no";
+  await s.due(id, "2027-01-01T01:00:00.000Z");
+  const failed = await s.last(id);
+  assert.deepEqual([failed.run.steps[0]!.state, failed.run.steps[0]!.press], ["failed", undefined]);
+  refuses = undefined;
+  await s.call(w.answer, { id: failed.run.run_id, step: ADD, answer: "again" }); await s.settled();
+  assert.deepEqual([(await s.last(id)).run.state, s.as], ["done", ["human", "workflow"]]);
 });
 
 test("a change that came while the last step waited for the person is taken up once they sent it, read it, or had the work with tools done", async () => {

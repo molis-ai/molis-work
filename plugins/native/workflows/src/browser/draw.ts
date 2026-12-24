@@ -1,7 +1,7 @@
 import { escapeHtml as esc, icon, recurrenceTimingText, say, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { RunStep, WorkflowRun } from "../run.js";
-import { asksForPress, asText, isInternalHref, itemIdOf, OPEN_RUN_STATES, valueAt, type EachStep, type JudgeStep, type ReviewStep, type RunState, type WorkflowStep } from "../shape.js";
+import { asText, isInternalHref, itemIdOf, OPEN_RUN_STATES, valueAt, type EachStep, type JudgeStep, type ReviewStep, type RunState, type WorkflowStep } from "../shape.js";
 import { definitionAt, laneSteps, numberOf } from "../tree.js";
 import { abilityFor, type Ui, type WorkflowsPage } from "./page.js";
 import { button, note, problem, when } from "./parts.js";
@@ -146,7 +146,7 @@ function result(page: WorkflowsPage, run: WorkflowRun, index: number): string {
     ${here ? `<div class="wf-go">${button(step.send ? t("workflows.check.was-sent") : t("workflows.check.was-done"), "settled", at(run, step))}${button(step.send ? t("workflows.check.not-sent") : t("workflows.check.not-done"), "again", at(run, step))}</div>` : ""}</div>`;
   // Nothing went wrong: it is the person's to begin, and is done as them. In a run of the workflow's own that is this step alone.
   const { by } = run.outer?.run ?? run, itself = !!by && !by.taken;
-  if ((step.state === "held" || step.state === "failed") && asksForPress(step)) return problem(`${words(step.problem)} <span class="wf-low">${itself ? t("workflows.work.as-you") : t("workflows.work.as-you-on")}</span>`, again(t("workflows.work.begin")) + stop);
+  if ((step.state === "held" || step.state === "failed") && step.press) return problem(`${words(step.problem)} <span class="wf-low">${itself ? t("workflows.work.as-you") : t("workflows.work.as-you-on")}</span>`, again(t("workflows.work.begin")) + stop);
   if (step.state === "held" || step.state === "failed") return (step.problem && "key" in step.problem && step.problem.key === "workflows.ready.no-model" && !page.ui.ai ? noModel() : "") + problem(words(step.problem) || t("workflows.run.step-failed"), again(isHalf(step) ? t("workflows.each.go-on") : t("workflows.page.try-again")) + stop);
   // A send the person left.
   return step.state === "skipped" && step.send ? note(t("workflows.result.not-sent")) + letterHtml(page.ui, run, index) : "";
@@ -177,7 +177,7 @@ function itemWords(one: ItemView): string {
   if (one.state === "running") return t.text("workflows.item.running");
   if (one.state === "waiting") return step?.send ? t.text("workflows.item.nod") : t.text("workflows.item.read");
   if (one.state === "checking") return t.text("workflows.item.checking");
-  if (one.state === "held") return step && isHalf(step) ? t.text("workflows.item.half") : step && asksForPress(step) ? t.text("workflows.item.begin") : t.text("workflows.item.held");
+  if (one.state === "held") return step && isHalf(step) ? t.text("workflows.item.half") : step?.press ? t.text("workflows.item.begin") : t.text("workflows.item.held");
   if (one.state === "done") return one.letter === "sent" ? t.text("workflows.item.sent") : t.text("workflows.item.done");
   if (one.state === "ended") return t.text("workflows.item.ended");
   if (one.state === "skipped" && one.letter) return one.letter === "sent" ? t.text("workflows.item.sent") : t.text("workflows.item.left");

@@ -103,7 +103,7 @@ export function createFeedPlugin(): PluginDefinition {
     ports.summarizeWith(transaction => writeFeedRunRows(overviewRows(transaction), feed, projectId, Date.now()));
     const writer = createFeedWriter(database, ports, services.ui, { feed: application, versions: fixedVersions });
     const syncDue = () => syncFeedDue(services?.due, feed, projectId);
-    const commitSource = <T>(caller: ActionExecutionContext, operation: () => T) => writer.commit(caller, operation, () => { syncDue(); attachments.wake(); });
+    const commitSource = <T>(caller: ActionExecutionContext, operation: () => T) => writer.commit(caller, operation, syncDue);
     const newMail = services.notifications && new NewMail({ projectId, sql: ports.sql, sources: () => feed.sources, notifications: services.notifications });
     const later = (what: string) => (): never => { throw new ActionError("actions.dependency_missing", `Feed lacks the ${what} service`, { text_key: "common.error.unavailable" }); };
     const sourcePull = services?.sourcePull;
@@ -150,7 +150,7 @@ export function createFeedPlugin(): PluginDefinition {
       } }, projectId);
     const connectorSync = (caller: ActionExecutionContext) => {
       if (!connections || !connector) throw new ActionError("actions.dependency_missing", "Account source services are unavailable to Feed", { text_key: "feed.error.account-source-permission" });
-      return createRuntimeConnectorSync({ feed, caller, projectId, wantAttachments: itemId => askForAttachments(ports.sql, itemId, new Date().toISOString()), sql: ports.sql, signals: signals.commands, services: { connections, connector }, commit: operation => commitSource(caller, operation),
+      return createRuntimeConnectorSync({ feed, caller, projectId, wantAttachments: itemId => { askForAttachments(ports.sql, itemId, new Date().toISOString()); attachments.wake(); }, sql: ports.sql, signals: signals.commands, services: { connections, connector }, commit: operation => commitSource(caller, operation),
         acquireSync: lease, appendEvent });
     };
     const attachments = new FeedAttachments({ feed, projectId, sql: ports.sql, files: ownerFiles, connector, materials: services?.materials });

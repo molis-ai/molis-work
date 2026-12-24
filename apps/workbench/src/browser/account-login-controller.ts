@@ -162,8 +162,10 @@ export function mountAccount(client: ReturnType<typeof accountRequests>, trigger
         ).className = "mw-btn mw-btn--link account-recover";
       rememberControl(form);
     } else if (challenge || mode === "reset" || mode === "reset-ready")
-      button("workbench.account.back-to-login", () => switchMode("login")).className =
-        "mw-btn mw-btn--link account-back";
+      // From a sign-in code, back to where the number or address was typed; from a reset, to the password.
+      button("workbench.account.back-to-login", () =>
+        switchMode(mode === "phone" || mode === "email" ? mode : "login"),
+      ).className = "mw-btn mw-btn--link account-back";
     const submit = node(
       "button",
       readText(

@@ -25,6 +25,7 @@ import {
   createPluginInputsClient,
   createPluginOutputsClient,
   currentPluginInvocation,
+  workBehind,
   inPluginInstance,
   isFrozenRegisteredManifest,
   type StoppedServiceCalls,
@@ -111,7 +112,7 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
         const caller = currentPluginInvocation()?.caller;
         const { objects, ...target } = said ?? {};
         if (live) pages.events.invalidate(live.owner, target, commandFromPluginPage(caller ?? {}, context.plugin_id)?.origin_page);
-        if (options.project_id && target.subjects?.length && objects !== "same") partitionObjectsChanged(options.home.directory, options.project_id, context.plugin_id, target.subjects, caller, { gone: objects === "gone" });
+        if (options.project_id && target.subjects?.length && objects !== "same") partitionObjectsChanged(options.home.directory, options.project_id, context.plugin_id, target.subjects, workBehind(caller), { gone: objects === "gone" });
       }
     }, active: () => active });
   let disposeArtifacts = () => {};

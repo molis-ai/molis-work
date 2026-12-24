@@ -598,7 +598,7 @@ test("what a turn's edits did is read back from their owner, those in a row as o
   f.local.actionRegistry(f.project).registerProvider({ provider: { ...at, kind: "plugin", title: "Documents" }, definitions: [edit, change], handlers: [
     { ...edit, handle: () => ({}) }, { ...change, handle: (_context, input) => { const [before, after] = kept[(input as { change: string }).change]!; return { changes: [{ name: "Tomorrow", before, after }] }; } }] });
   const person: ActionCallContext = { actor_id: "web-user", project_id: f.project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
-  f.ports.scopeActions = async () => bindActionClient(f.local.actionClient(f.project), () => person);
+  f.ports.scopeActions = async () => ({ discover: async () => f.local.actionClient(f.project).discover(person), invoke: (action, input) => f.local.actionClient(f.project).invoke(person, action, input) });
   try {
     const say = async (request_id: string, work_id?: string) => { const sent = await f.service.send({ text: "Go on", request_id, ...(work_id ? { work_id } : {}) }, { project_ref: f.project }); await until(async () => (await f.service.read(sent.work.work_id)).work.state === "completed" || undefined, "done"); return sent; };
     const first = await say("req-change-0001"), work_id = first.work.work_id, second = await say("req-change-0002", work_id), work = f.store.get("web-user", work_id);

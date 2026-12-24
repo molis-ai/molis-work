@@ -15,6 +15,11 @@ const CODING_RUN_UPDATED_EVENT = "4195638c-0ef3-4d89-9f95-e97baad5e8c8.run-updat
 const CODING_FILE_CHANGED_EVENT = "4195638c-0ef3-4d89-9f95-e97baad5e8c8.file-changed";
 const CODING_WORKSPACE_INVALIDATED_EVENT = "4195638c-0ef3-4d89-9f95-e97baad5e8c8.workspace-invalidated";
 
+/** The one thing Git tells the person by itself; what waits for their approval is told by the platform. */
+export const PUSH_FAILED_CHANNEL = "push-failed";
+/** Whether what was told still stands, looked at again as Git starts. */
+export const GIT_PUSHES_JOB = "pushes";
+
 export const GIT_WORKSPACE_INPUT_PORT = "workspace";
 export const GIT_RUN_CHANGESET_INPUT_PORT = "run-changeset";
 export const GIT_CHANGESET_OUTPUT_PORT = "changeset";
@@ -65,9 +70,14 @@ export const gitManifest: PluginManifest = {
     // What the person approved on the platform's card goes out as their own act, through the action directory (S-plugin-send-card).
     { permission: "actions:delegate", reason: "发出你在平台的卡上看过并按下发出的内容，或把你点了「去修复」的事交给别的插件做", reason_text: { key: "git.permission.actions-delegate.reason" } },
     { permission: "agent:run", reason: "你点「去修复」时，请能改项目文件的插件新开一段对话去修", reason_text: { key: "git.permission.agent-run.reason" } },
+    { permission: "notifications:write", reason: "你批准的推送没成时告诉你", reason_text: { key: "git.permission.notifications-write.reason" } },
     { permission: "vcs:run", reason: "经平台的受限通道运行 git：读取仓库，或执行你批准过的操作", reason_text: { key: "git.permission.vcs-run.reason" } },
   ],
   databases: { partition: GIT_DATABASE },
+  notifications: { channels: [
+    { channel_id: PUSH_FAILED_CHANNEL, name: "推送没成", name_text: { key: "git.notification.kind-push-failed" }, description: "你批准的推送没有成功，或者没能确认成功", description_text: { key: "git.notification.kind-push-failed-about" }, recommended: "gentle" },
+  ] },
+  background: { jobs: [{ job_id: GIT_PUSHES_JOB, reason: "启动时核对说过没推成的分支，推上去了或删掉了就撤下", permissions: ["storage:private", "workspace:read", "vcs:run", "notifications:write"] }] },
   vcs: { programs: ["git"] },
   connections: { slots: [{ slot_id: GITHUB_SLOT, service_id: "github", reason: "Read this repository's pull requests, checks and comments", reason_text: { key: "git.permission.connections-use.reason" } }] },
   // The person-reviewed operations Git starts, each with its permission above; the platform draws the card by its shape (batch 109-2).
@@ -175,7 +185,7 @@ export const gitManifest: PluginManifest = {
       }],
     },
     contributions: [GIT_UI_CONTRIBUTION_ID],
-    search_row: { selector: "[data-git-path]", id_dataset: "gitPath" },
+    search_row: { selector: "[data-git-path]", id_dataset: "gitItem" },
     style_features: ["settings-document"],
     views: [
       {

@@ -1,8 +1,8 @@
 import { bindListboxSelection, escapeHtml, renderStateRing } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { changeGroups, changeId, sideOf } from "../changes.js";
+import { changeGroups, changeId, folderId, sideOf } from "../changes.js";
 import { resetEditors } from "./form-drafts.js";
 import { drawRecent, openHistory } from "./history.js";
-import { active, begin, bindPopover, changeOf, clearResultSelection, openKey, reading, request, sayFailure, showPage, showReviews, tell, type GitPage, type Place, type Popover, type ShowOptions } from "./page.js";
+import { active, begin, bindPopover, changeOf, clearResultSelection, elsewhere, openKey, reading, request, sayFailure, showPage, showReviews, tell, type GitPage, type Place, type Popover, type ShowOptions } from "./page.js";
 import type { ListItem, StateAnswer, View } from "./types.js";
 
 const uiText = globalThis.t;
@@ -46,6 +46,8 @@ export function paint(page: GitPage): void {
         row.dataset.gitPath = key;
         row.classList.toggle("is-fresh", page.landed.has(key));
       }
+      // The id the workbench opens this row by in a tab of its own.
+      row.dataset.gitItem = folderId(key, elsewhere(page));
       drawRow(row, item, asked.has(key));
       if (box.children[index] !== row) box.insertBefore(row, box.children[index] ?? null);
     });
@@ -118,11 +120,19 @@ export function openDirectoryItem(page: GitPage): boolean {
   return Boolean(row);
 }
 
+/** Which folder the page reads; without one, the project's default. */
+export function showFolder(page: GitPage, folder: string | undefined): void {
+  if (page.folder === folder) return;
+  page.folder = folder;
+  if (folder === undefined ? page.elsewhere : folder !== page.workspace) void refresh(page);
+}
+
 const PAGE_SIZE = 60;
 
 function readChanges(page: GitPage, size: number, cursor: string | null) {
   const query = new URLSearchParams({ page_size: String(size) });
   if (cursor !== null) query.set("cursor", cursor);
+  if (page.folder !== undefined) query.set("workspace_id", page.folder);
   return request<StateAnswer>(page, "/state?" + query);
 }
 
@@ -180,6 +190,7 @@ export async function refresh(page: GitPage, then?: () => void): Promise<void> {
     }
     page.workspace = value.workspace.workspace_id;
     page.workspaceName = value.workspace.name ?? "";
+    page.elsewhere = value.elsewhere === true;
     if (view.phase !== "ready") {
       if (view.phase === "not-a-repository") quiet(page, status => {
         status.textContent = view.reason === "directory_not_created" ? uiText.text("git.projection.directory-not-created") : uiText.text("git.stage.not-repository", { name: page.workspaceName });
